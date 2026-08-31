@@ -1,0 +1,53 @@
+{
+  "name": "@maiaos/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "expo-router/entry",
+  "engines": {
+    "node": "24.19.0"
+  },
+  "scripts": {
+    "build": "EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1 EXPO_UNSTABLE_TREE_SHAKING=1 expo export --platform web --output-dir dist && node scripts/terminal-export-architecture.test.mjs",
+    "dev": "expo start --web",
+    "lint": "eslint . --max-warnings 0",
+    "test": "node --test --test-concurrency=2 scripts/design-system-architecture.test.mjs scripts/serve-export.test.mjs src/features/terminal/*.test.ts src/features/workspace/*.test.ts src/ui/atoms/*.test.ts src/ui/molecules/*.test.ts",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit && tsc --project scripts/tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "57.0.8",
+    "@maiaos/client-core": "workspace:*",
+    "@maiaos/platform-services": "workspace:*",
+    "@tamagui/core": "catalog:",
+    "@xterm/xterm": "6.0.0",
+    "expo": "57.0.11",
+    "expo-linking": "57.0.5",
+    "expo-router": "57.0.11",
+    "effect": "catalog:",
+    "lucide-react-native": "1.30.0",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-native": "0.86.2",
+    "react-native-gesture-handler": "2.32.0",
+    "react-native-reanimated": "4.5.1",
+    "react-native-safe-area-context": "5.7.0",
+    "react-native-svg": "15.15.4",
+    "react-native-web": "0.21.2",
+    "react-native-worklets": "0.10.1",
+    "xstate": "catalog:"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.12.1",
+    "@babel/core": "7.29.7",
+    "@playwright/test": "1.62.1",
+    "@react-native/metro-config": "0.86.2",
+    "@testing-library/dom": "10.4.1",
+    "@types/node": "catalog:",
+    "@types/react": "19.2.18",
+    "@vllnt/eslint-config": "catalog:",
+    "eslint": "catalog:",
+    "prettier": "catalog:",
+    "typescript": "6.0.3"
+  }
+}

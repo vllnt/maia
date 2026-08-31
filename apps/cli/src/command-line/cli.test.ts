@@ -1,0 +1,334 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { createLocalNodeClient } from "@maiaos/sdk";
+
+import { type CliIo, runCli } from "../index.js";
+
+import { AGENT_HELP_USAGE, createHelpIndex, HELP_USAGE } from "./help.js";
+import {
+  CLI_NODE_OPERATION_INVENTORY,
+  CLI_NODE_OPERATION_USAGE,
+} from "./node-operation-registry.test.js";
+import { reportError } from "./output.js";
+
+const CLI_BIN_PATH = fileURLToPath(
+  new URL("../../dist/bin/maia.mjs", import.meta.url),
+);
+const CLI_INDEX_DECLARATION_PATH = fileURLToPath(
+  new URL("../../dist/index.d.ts", import.meta.url),
+);
+const CLI_INDEX_MODULE_URL = new URL("../../dist/index.js", import.meta.url);
+const PROCESS_MAX_BUFFER_BYTES = 65_536;
+const PROCESS_TIMEOUT_MS = 5000;
+
+const createIo = () => {
+  const stderr: string[] = [];
+  const stdout: string[] = [];
+  const io: CliIo = {
+    stderr(text) {
+      stderr.push(text);
+    },
+    stdout(text) {
+      stdout.push(text);
+    },
+  };
+
+  return { io, stderr, stdout };
+};
+
+void test("prints truthful human help when no command is provided", async () => {
+  const capture = createIo();
+
+  assert.equal(await runCli([], "0.0.0", capture.io), 0);
+  assert.match(capture.stdout.join(""), /status\s+Inspect Maia node/u);
+  assert.match(capture.stdout.join(""), /same durable node state/u);
+  assert.deepEqual(capture.stderr, []);
+});
+
+void test("prints stable JSON help and version results", async () => {
+  const helpCapture = createIo();
+  const versionCapture = createIo();
+
+  assert.equal(await runCli(["help", "--json"], "0.0.0", helpCapture.io), 0);
+  assert.deepEqual(JSON.parse(helpCapture.stdout.join("")), {
+    ok: true,
+    result: createHelpIndex("0.0.0"),
+  });
+  assert.equal(
+    "usage" in JSON.parse(helpCapture.stdout.join("")).result,
+    false,
+  );
+
+  assert.equal(
+    await runCli(["--json", "--version"], "0.0.0", versionCapture.io),
+    0,
+  );
+  assert.deepEqual(JSON.parse(versionCapture.stdout.join("")), {
+    ok: true,
+    result: { command: "version", name: "maia", version: "0.0.0" },
+  });
+});
+
+(
+  [
+    ["deadline_exceeded", 74, true],
+    ["outcome_unknown", 76, false],
+    ["saturated", 75, true],
+  ] as const
+).forEach(([code, exitCode, retryable]) => {
+  void test(`renders ${code} as stable JSON with exit ${String(exitCode)}`, () => {
+    const capture = createIo();
+
+    assert.equal(
+      reportError(
+        {
+          code,
+          message: "The bounded local-node operation did not complete.",
+          retryable,
+        },
+        { io: capture.io, json: true },
+      ),
+      exitCode,
+    );
+    assert.deepEqual(JSON.parse(capture.stderr.join("")), {
+      error: {
+        code,
+        message: "The bounded local-node operation did not complete.",
+        retryable,
+      },
+      ok: false,
+    });
+    assert.deepEqual(capture.stdout, []);
+  });
+});
+
+void test("keeps built help exhaustive with the public protocol and SDK registries", () => {
+  const protocolMethods = CLI_NODE_OPERATION_INVENTORY.map(
+    ({ method }) => method,
+  );
+  const sdkOperations = CLI_NODE_OPERATION_INVENTORY.flatMap((entry) =>
+    "sdkOperation" in entry ? [entry.sdkOperation] : [],
+  );
+  const runtimeSdkOperations = Object.keys(
+    createLocalNodeClient({
+      request: () => Promise.reject(new Error("inventory transport is inert")),
+    }),
+  );
+
+  assert.equal(new Set(protocolMethods).size, protocolMethods.length);
+  assert.equal(new Set(sdkOperations).size, sdkOperations.length);
+  assert.deepEqual(runtimeSdkOperations.toSorted(), sdkOperations.toSorted());
+
+  const help = spawnSync(process.execPath, [CLI_BIN_PATH, "help", "--json"], {
+    encoding: "utf8",
+    maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+    timeout: PROCESS_TIMEOUT_MS,
+  });
+  assert.equal(help.error, undefined);
+  assert.equal(help.status, 0);
+  assert.equal(help.stderr, "");
+  const output = JSON.parse(help.stdout) as {
+    readonly result: {
+      readonly registryDigest: string;
+      readonly usage?: unknown;
+    };
+  };
+  assert.equal(output.result.usage, undefined);
+  assert.deepEqual(HELP_USAGE, [
+    ...AGENT_HELP_USAGE,
+    ...CLI_NODE_OPERATION_USAGE,
+    "maia [--json] version",
+  ]);
+  assert.equal(
+    output.result.registryDigest,
+    createHelpIndex("0.0.0").registryDigest,
+  );
+});
+
+void test("rejects unknown options, duplicate flags, and extra arguments", async () => {
+  const duplicateCapture = createIo();
+  const extraCapture = createIo();
+  const optionCapture = createIo();
+  const oversizedCapture = createIo();
+
+  assert.equal(await runCli(["--verbose"], "0.0.0", optionCapture.io), 64);
+  assert.match(optionCapture.stderr.join(""), /unknown option/u);
+  assert.equal(
+    await runCli(["version", "extra"], "0.0.0", extraCapture.io),
+    64,
+  );
+  assert.match(extraCapture.stderr.join(""), /does not accept additional/u);
+  assert.equal(
+    await runCli(["--json", "--json"], "0.0.0", duplicateCapture.io),
+    64,
+  );
+  assert.equal(JSON.parse(duplicateCapture.stderr.join("")).ok, false);
+  assert.equal(
+    await runCli(
+      ["project", "show", "x".repeat(4097), "--json"],
+      "0.0.0",
+      oversizedCapture.io,
+    ),
+    64,
+  );
+  assert.ok(Buffer.byteLength(oversizedCapture.stderr.join(""), "utf8") < 2048);
+  assert.doesNotMatch(oversizedCapture.stderr.join(""), /x{128}/u);
+});
+
+void test("executes the built maia binary for version and errors", () => {
+  const version = spawnSync(
+    process.execPath,
+    [CLI_BIN_PATH, "--json", "--version"],
+    {
+      encoding: "utf8",
+      maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+      timeout: PROCESS_TIMEOUT_MS,
+    },
+  );
+  const incomplete = spawnSync(
+    process.execPath,
+    [CLI_BIN_PATH, "project", "--json"],
+    {
+      encoding: "utf8",
+      maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+      timeout: PROCESS_TIMEOUT_MS,
+    },
+  );
+
+  assert.equal(version.error, undefined);
+  assert.equal(version.status, 0);
+  assert.equal(version.stderr, "");
+  assert.deepEqual(JSON.parse(version.stdout), {
+    ok: true,
+    result: { command: "version", name: "maia", version: "0.0.0" },
+  });
+  assert.equal(incomplete.error, undefined);
+  assert.equal(incomplete.status, 64);
+  assert.equal(incomplete.stdout, "");
+  assert.equal(JSON.parse(incomplete.stderr).error.code, "invalid_argument");
+
+  const turn = spawnSync(process.execPath, [CLI_BIN_PATH, "turn"], {
+    encoding: "utf8",
+    maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+    timeout: PROCESS_TIMEOUT_MS,
+  });
+  assert.equal(turn.error, undefined);
+  assert.equal(turn.status, 64);
+  assert.match(turn.stderr, /maia turn <interrupt\|send\|show>/u);
+
+  const turnInterrupt = spawnSync(
+    process.execPath,
+    [
+      CLI_BIN_PATH,
+      "turn",
+      "interrupt",
+      "turn_01",
+      "--expected-revision",
+      "1",
+      "--json",
+    ],
+    {
+      encoding: "utf8",
+      maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+      timeout: PROCESS_TIMEOUT_MS,
+    },
+  );
+  assert.equal(turnInterrupt.error, undefined);
+  assert.equal(turnInterrupt.status, 69);
+  assert.equal(turnInterrupt.stdout, "");
+  assert.equal(JSON.parse(turnInterrupt.stderr).error.code, "node_unavailable");
+});
+
+void test("ordinary runCli exposes the release-disabled turn grammar", async () => {
+  const capture = createIo();
+
+  assert.equal(await runCli(["turn"], "0.0.0", capture.io), 64);
+  assert.match(capture.stderr.join(""), /maia turn <interrupt\|send\|show>/u);
+});
+
+void test("keeps concrete default wiring out of the published index", async () => {
+  const declaration = await readFile(CLI_INDEX_DECLARATION_PATH, "utf8");
+  const published = (await import(CLI_INDEX_MODULE_URL.href)) as {
+    readonly defaultCliDependencies?: unknown;
+    readonly makeCli: unknown;
+    readonly runCli: unknown;
+  };
+
+  assert.match(declaration, /export declare const makeCli:/u);
+  assert.match(
+    declaration,
+    /export declare const runCli: \(arguments_: readonly string\[\], version: string, io: CliIo\) => Promise<number>;/u,
+  );
+  assert.doesNotMatch(declaration, /defaultCliDependencies/u);
+  assert.doesNotMatch(
+    declaration,
+    /runCli: \(arguments_: readonly string\[\], version: string, io: CliIo,/u,
+  );
+  assert.equal(Object.hasOwn(published, "defaultCliDependencies"), false);
+  assert.equal(published.defaultCliDependencies, undefined);
+  assert.deepEqual(Object.keys(published).toSorted(), ["makeCli", "runCli"]);
+});
+
+void test("runs independently of package metadata and dependencies", async () => {
+  const stage = await mkdtemp(join(tmpdir(), "maia-cli-artifact-"));
+  const executable = join(stage, "maia.mjs");
+  try {
+    await copyFile(CLI_BIN_PATH, executable);
+    const result = spawnSync(
+      process.execPath,
+      [executable, "--json", "--version"],
+      {
+        cwd: stage,
+        encoding: "utf8",
+        maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+        timeout: PROCESS_TIMEOUT_MS,
+      },
+    );
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 0);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      ok: true,
+      result: { command: "version", name: "maia", version: "0.0.0" },
+    });
+  } finally {
+    await rm(stage, { force: true, recursive: true });
+  }
+});
+
+void test("rejects a Node runtime other than the embedded exact version", async () => {
+  const stage = await mkdtemp(join(tmpdir(), "maia-cli-runtime-"));
+  const preload = join(stage, "unsupported-node.mjs");
+  try {
+    await writeFile(
+      preload,
+      'Object.defineProperty(process.versions, "node", { value: "24.18.0" });\n',
+    );
+    const result = spawnSync(
+      process.execPath,
+      ["--import", preload, CLI_BIN_PATH, "--json", "--version"],
+      {
+        cwd: stage,
+        encoding: "utf8",
+        maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+        timeout: PROCESS_TIMEOUT_MS,
+      },
+    );
+
+    assert.equal(result.error, undefined);
+    assert.equal(result.signal ?? undefined, undefined);
+    assert.equal(result.status, 69);
+    assert.equal(result.stdout, "");
+    assert.equal(
+      result.stderr,
+      "Maia CLI requires Node 24.19.0; received 24.18.0.\n",
+    );
+  } finally {
+    await rm(stage, { force: true, recursive: true });
+  }
+});

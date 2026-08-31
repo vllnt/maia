@@ -1,0 +1,90 @@
+{
+  "schemaVersion": "maia.skill-destination/v1",
+  "writes": "none_in_hps0",
+  "destinations": [
+    {
+      "destinationId": "codex-host-skills",
+      "harnessFamily": "codex",
+      "scope": "node_host",
+      "enabled": false,
+      "rootKind": "allowlisted_native_skill_root",
+      "rootResolution": "adapter_owned",
+      "followSymlinks": false,
+      "writes": "none_in_hps0",
+      "conflictPolicy": "fail_on_drift",
+      "removalPolicy": "still_matching_only"
+    },
+    {
+      "destinationId": "claude-host-skills",
+      "harnessFamily": "claude",
+      "scope": "node_host",
+      "enabled": false,
+      "rootKind": "allowlisted_native_skill_root",
+      "rootResolution": "adapter_owned",
+      "followSymlinks": false,
+      "writes": "none_in_hps0",
+      "conflictPolicy": "fail_on_drift",
+      "removalPolicy": "still_matching_only"
+    },
+    {
+      "destinationId": "cursor-host-skills",
+      "harnessFamily": "cursor",
+      "scope": "node_host",
+      "enabled": false,
+      "rootKind": "allowlisted_native_skill_root",
+      "rootResolution": "adapter_owned",
+      "followSymlinks": false,
+      "writes": "none_in_hps0",
+      "conflictPolicy": "fail_on_drift",
+      "removalPolicy": "still_matching_only"
+    },
+    {
+      "destinationId": "grok-host-skills",
+      "harnessFamily": "grok",
+      "scope": "node_host",
+      "enabled": false,
+      "rootKind": "allowlisted_native_skill_root",
+      "rootResolution": "adapter_owned",
+      "followSymlinks": false,
+      "writes": "none_in_hps0",
+      "conflictPolicy": "fail_on_drift",
+      "removalPolicy": "still_matching_only"
+    },
+    {
+      "destinationId": "pi-host-skills",
+      "harnessFamily": "pi",
+      "scope": "node_host",
+      "enabled": false,
+      "rootKind": "allowlisted_native_skill_root",
+      "rootResolution": "adapter_owned",
+      "followSymlinks": false,
+      "writes": "none_in_hps0",
+      "conflictPolicy": "fail_on_drift",
+      "removalPolicy": "still_matching_only"
+    },
+    {
+      "destinationId": "orca-host-skills",
+      "harnessFamily": "orca",
+      "scope": "node_host",
+      "enabled": false,
+      "rootKind": "allowlisted_native_skill_root",
+      "rootResolution": "adapter_owned",
+      "followSymlinks": false,
+      "writes": "none_in_hps0",
+      "conflictPolicy": "fail_on_drift",
+      "removalPolicy": "still_matching_only"
+    },
+    {
+      "destinationId": "codex-device-skills",
+      "harnessFamily": "codex",
+      "scope": "device",
+      "enabled": false,
+      "rootKind": "allowlisted_native_skill_root",
+      "rootResolution": "adapter_owned",
+      "followSymlinks": false,
+      "writes": "none_in_hps0",
+      "conflictPolicy": "fail_on_drift",
+      "removalPolicy": "still_matching_only"
+    }
+  ]
+}

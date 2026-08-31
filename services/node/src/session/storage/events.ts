@@ -1,0 +1,186 @@
+import { Buffer } from "node:buffer";
+import type { DatabaseSync } from "node:sqlite";
+
+import {
+  type Session,
+  SESSION_EVENT_SCHEMA_VERSION,
+  type SessionEvent,
+  sessionEventSchema,
+  type SessionEventsListParameters,
+  sessionEventsListParametersSchema,
+  type SessionEventsListResult,
+  sessionEventsListResultSchema,
+} from "@maiaos/protocol";
+
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../../runtime/errors.js";
+import {
+  getAggregateRevision,
+  listAggregateEvents,
+  type PersistedEvent,
+} from "../../storage/journal.js";
+
+import { readSession, SESSION_AGGREGATE_TYPE } from "./session-record.js";
+
+const MAX_EVENT_PAGE_BYTES = 256 * 1024;
+const SESSION_EVENT_TYPES = new Set([
+  "session.created",
+  "session.runtime.failed",
+  "session.runtime.recovery.requested",
+  "session.runtime.resumed",
+  "session.runtime.started",
+  "session.start.requested",
+  "turn.completed",
+  "turn.dispatching",
+  "turn.failed",
+  "turn.interrupted",
+  "turn.queued",
+  "turn.started",
+]);
+
+const decodeSessionEvent = (event: PersistedEvent): SessionEvent => {
+  const persistedPayload: unknown = JSON.parse(event.payloadJson);
+  const payload =
+    typeof persistedPayload === "object" &&
+    persistedPayload !== null &&
+    !Array.isArray(persistedPayload) &&
+    !("profile" in persistedPayload)
+      ? { ...persistedPayload, profile: "codex" }
+      : persistedPayload;
+  return sessionEventSchema.parse({
+    commandId: event.commandId,
+    eventType: event.eventType,
+    globalCursor: event.cursor,
+    payload,
+    recordedAt: event.recordedAt,
+    schemaVersion: SESSION_EVENT_SCHEMA_VERSION,
+    sessionCursor: event.aggregateSequence,
+    sessionId: event.aggregateId,
+  });
+};
+
+const requireEventMatchesSession = (
+  event: SessionEvent,
+  session: Session,
+): void => {
+  const matches =
+    event.eventType === "session.created"
+      ? "projectId" in event.payload &&
+        "workspaceId" in event.payload &&
+        "workspaceRevision" in event.payload &&
+        event.payload.projectId === session.projectId &&
+        event.payload.runtime === session.runtime &&
+        event.payload.workspaceId === session.workspaceId &&
+        event.payload.workspaceRevision === session.workspaceRevision
+      : event.payload.runtime === session.runtime;
+  const profileMatches =
+    !("profile" in session) || event.payload.profile === session.profile;
+  if (!matches || !profileMatches) {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted session event does not match its session.",
+    );
+  }
+};
+
+const sessionEventFromPersisted = (
+  event: PersistedEvent,
+  session: Session,
+): SessionEvent => {
+  try {
+    if (!SESSION_EVENT_TYPES.has(event.eventType)) {
+      throw makeNodeRuntimeError(
+        "storage_corrupt",
+        "The persisted session event type is unsupported.",
+      );
+    }
+    const decoded = decodeSessionEvent(event);
+    requireEventMatchesSession(decoded, session);
+    return decoded;
+  } catch (error) {
+    if (error instanceof NodeRuntimeError) throw error;
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted session event is invalid.",
+    );
+  }
+};
+
+const requireSessionHead = (
+  database: DatabaseSync,
+  sessionId: string,
+): string => {
+  const revision = getAggregateRevision(database, {
+    aggregateId: sessionId,
+    aggregateType: SESSION_AGGREGATE_TYPE,
+  });
+  if (revision !== undefined) return revision;
+  throw makeNodeRuntimeError(
+    "storage_corrupt",
+    "The session aggregate revision is missing.",
+  );
+};
+
+const makeEventPage = (input: {
+  readonly headSessionCursor: string;
+  readonly limit: number;
+  readonly rows: readonly PersistedEvent[];
+  readonly session: Session;
+  readonly sessionId: string;
+}): SessionEventsListResult => {
+  const visible = input.rows.slice(0, input.limit);
+  const last = visible.at(-1);
+  return sessionEventsListResultSchema.parse({
+    headSessionCursor: input.headSessionCursor,
+    items: visible.map((event) =>
+      sessionEventFromPersisted(event, input.session),
+    ),
+    method: "session.events.list",
+    ...(input.rows.length > input.limit && last !== undefined
+      ? { nextSessionCursor: last.aggregateSequence }
+      : {}),
+    sessionId: input.sessionId,
+  });
+};
+
+const enforceEventPageBytes = (result: SessionEventsListResult): void => {
+  if (
+    Buffer.byteLength(JSON.stringify(result), "utf8") > MAX_EVENT_PAGE_BYTES
+  ) {
+    throw makeNodeRuntimeError(
+      "storage_failed",
+      "The session event page exceeds its encoded byte limit.",
+    );
+  }
+};
+
+export const listSessionEvents = (
+  database: DatabaseSync,
+  rawParameters: SessionEventsListParameters,
+): SessionEventsListResult => {
+  const parameters = sessionEventsListParametersSchema.parse(rawParameters);
+  const session = readSession(database, parameters.sessionId);
+  const headSessionCursor = requireSessionHead(database, parameters.sessionId);
+  if (BigInt(parameters.afterSessionCursor) > BigInt(headSessionCursor)) {
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The session event cursor is ahead of the durable session head.",
+    );
+  }
+  const result = makeEventPage({
+    headSessionCursor,
+    limit: parameters.limit,
+    rows: listAggregateEvents(database, {
+      afterAggregateSequence: parameters.afterSessionCursor,
+      aggregateId: parameters.sessionId,
+      aggregateType: SESSION_AGGREGATE_TYPE,
+      limit: parameters.limit + 1,
+    }),
+    session,
+    sessionId: parameters.sessionId,
+  });
+  enforceEventPageBytes(result);
+  return result;
+};

@@ -1,0 +1,44 @@
+{
+  "name": "@maiaos/client-core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./terminal": {
+      "types": "./dist/terminal.d.ts",
+      "import": "./dist/terminal.js"
+    },
+    "./terminal-unavailable": {
+      "types": "./dist/terminal-unavailable.d.ts",
+      "import": "./dist/terminal-unavailable.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": "24.19.0"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json",
+    "lint": "eslint src --max-warnings 0",
+    "test": "node -e \"require('node:fs').rmSync('.test-dist',{force:true,recursive:true})\" && tsc --project tsconfig.test.json && node --test --test-concurrency=2 --enable-source-maps .test-dist/terminal.test.js",
+    "typecheck": "tsc --project tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@maiaos/sdk": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@vllnt/typescript": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:"
+  }
+}

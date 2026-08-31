@@ -1,0 +1,327 @@
+import { createHash, randomUUID } from "node:crypto";
+import { watch } from "node:fs";
+import {
+  access,
+  chmod,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/local-ipc";
+import { Effect, Fiber } from "effect";
+import { afterEach, expect, it, vi } from "vitest";
+
+vi.setConfig({ testTimeout: 15_000 });
+
+import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/host-protocol-contract.js";
+
+import { runDesktopNode } from "./run-desktop-node.js";
+
+const roots = new Set<string>();
+const noOperation = (): void => {
+  return;
+};
+
+afterEach(async () => {
+  await Promise.all(
+    [...roots].map((root) => rm(root, { force: true, recursive: true })),
+  );
+  roots.clear();
+});
+
+const withDeadline = async <T>(
+  promise: Promise<T>,
+  label: string,
+): Promise<T> => {
+  let timeout: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => {
+      reject(new Error(`${label} timed out.`));
+    }, 8000);
+  });
+  try {
+    return await Promise.race([promise, deadline]);
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout);
+  }
+};
+
+const expectMissing = async (path: string): Promise<void> => {
+  await expect(access(path)).rejects.toMatchObject({ code: "ENOENT" });
+};
+
+const isMissing = (error: unknown): boolean =>
+  error instanceof Error && "code" in error && error.code === "ENOENT";
+
+const waitForPathCreation = async (
+  directory: string,
+  path: string,
+  label: string,
+): Promise<string> => {
+  const watchedDirectory = await realpath(directory);
+  let closeWatcher = noOperation;
+  try {
+    return await withDeadline(
+      new Promise((resolve, reject) => {
+        const inspect = (): void => {
+          void access(path)
+            .then(() => {
+              resolve(path);
+            })
+            .catch((error: unknown) => {
+              if (!isMissing(error)) {
+                reject(
+                  error instanceof Error ? error : new Error(String(error)),
+                );
+              }
+            });
+        };
+        const watcher = watch(watchedDirectory, { persistent: false }, inspect);
+        closeWatcher = () => {
+          watcher.close();
+        };
+        inspect();
+      }),
+      label,
+    );
+  } finally {
+    closeWatcher();
+  }
+};
+
+const waitForRuntimeDirectory = (root: string, runtimeDirectory: string) =>
+  waitForPathCreation(root, runtimeDirectory, "runtime directory creation");
+
+const waitForFileCreation = (directory: string, name: string) =>
+  waitForPathCreation(
+    directory,
+    join(directory, name),
+    "reconciliation admission barrier creation",
+  );
+
+const expectNoListener = (address: string): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const socket = createConnection(address);
+    const finish = (error?: Error): void => {
+      socket.off("connect", onConnect);
+      socket.off("error", onError);
+      socket.destroy();
+      if (error === undefined) {
+        resolve();
+        return;
+      }
+      reject(error);
+    };
+    const onConnect = (): void => {
+      finish(new Error(`Unexpected listener at ${address}.`));
+    };
+    const onError = (error: NodeJS.ErrnoException): void => {
+      if (error.code === "ENOENT" || error.code === "ECONNREFUSED") {
+        finish();
+        return;
+      }
+      finish(error);
+    };
+    socket.once("connect", onConnect);
+    socket.once("error", onError);
+  });
+
+const restoreEnvironment = (
+  name: string,
+  previous: string | undefined,
+): void => {
+  if (previous === undefined) {
+    Reflect.deleteProperty(process.env, name);
+    return;
+  }
+  process.env[name] = previous;
+};
+
+const skipWindows = it.skipIf(process.platform === "win32");
+
+skipWindows(
+  "does not listen, publish readiness, or accept a request before reconciliation",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "m-ra-"));
+    roots.add(root);
+    const location = resolveCurrentLocalNodeProfileLocation({
+      profile: "default",
+      runtimeRootOverride: root,
+    });
+    const previousMode = process.env.MAIA_NODE_TEST_MODE;
+    const previousFixture =
+      process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE;
+    const previousBarrier = process.env.MAIA_NODE_TEST_RECONCILE_BARRIER;
+    process.env.MAIA_NODE_TEST_MODE = "1";
+    process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
+    process.env.MAIA_NODE_TEST_RECONCILE_BARRIER = "1";
+    let stdout = "";
+    const program = runDesktopNode({
+      io: {
+        stderr: noOperation,
+        stdout: (text) => {
+          stdout += text;
+        },
+      },
+      profile: "default",
+      runtimeRootOverride: root,
+      version: "0.0.0-test",
+    });
+    const fiber = Effect.runFork(program);
+
+    try {
+      await waitForRuntimeDirectory(root, location.runtimeDirectory);
+      await waitForFileCreation(
+        location.runtimeDirectory,
+        "reconciliation-admission.barrier",
+      );
+      await expect(access(location.credentialPath)).resolves.toBeUndefined();
+      await expect(access(location.lockPath)).resolves.toBeUndefined();
+      await expectMissing(location.endpointAddress);
+      await expectMissing(location.controlEndpointAddress);
+      await expectMissing(location.connectionDescriptorPath);
+      await expectMissing(
+        join(location.runtimeDirectory, "session-reconciliation.barrier"),
+      );
+      await expectNoListener(location.endpointAddress);
+      await expectNoListener(location.controlEndpointAddress);
+      expect(stdout).toBe("");
+    } finally {
+      await Effect.runPromise(Fiber.interrupt(fiber));
+      restoreEnvironment("MAIA_NODE_TEST_MODE", previousMode);
+      restoreEnvironment(
+        "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
+        previousFixture,
+      );
+      restoreEnvironment("MAIA_NODE_TEST_RECONCILE_BARRIER", previousBarrier);
+    }
+  },
+);
+
+const darwinArm64 =
+  process.platform === "darwin" && process.arch === "arm64" ? it : it.skip;
+
+darwinArm64(
+  "composes the verified H2 and E2 source layer in an ordinary node without launching a consumer",
+  async () => {
+    const fixtureRoot = await mkdtemp(join(tmpdir(), "maia-h2-node-"));
+    const home = join(fixtureRoot, "home");
+    const helperMarker = join(fixtureRoot, "helper-started.txt");
+    const helperSource = `#!/bin/sh\ntouch ${JSON.stringify(helperMarker)}\nexit 99\n`;
+    const helperPath = join(fixtureRoot, "maia-process-host-darwin-arm64");
+    const nodeExecutablePath = join(fixtureRoot, "maia-node.mjs");
+    const profile = `h2-${randomUUID()}`;
+    const location = resolveCurrentLocalNodeProfileLocation({ profile });
+    roots.add(fixtureRoot);
+    roots.add(location.runtimeDirectory);
+    await Promise.all([
+      mkdir(location.runtimeRoot, { mode: 0o700, recursive: true }),
+      writeFile(helperPath, helperSource, { mode: 0o700 }),
+      writeFile(nodeExecutablePath, "// fixture\n", { mode: 0o600 }),
+    ]);
+    await chmod(helperPath, 0o700);
+    const previousHome = process.env.HOME;
+    process.env.HOME = home;
+    let stdout = "";
+    const fiber = Effect.runFork(
+      runDesktopNode({
+        io: {
+          stderr: noOperation,
+          stdout: (text) => {
+            stdout += text;
+          },
+        },
+        nativeProcessHostIdentity: {
+          basename: "maia-process-host-darwin-arm64",
+          protocolVersion: PROCESS_HOST_PROTOCOL_VERSION,
+          sha256: createHash("sha256").update(helperSource).digest("hex"),
+          targetTriple: "darwin-arm64",
+        },
+        nodeExecutablePath,
+        profile,
+        version: "0.0.0-test",
+      }),
+    );
+
+    try {
+      await waitForRuntimeDirectory(
+        location.runtimeRoot,
+        location.runtimeDirectory,
+      );
+      await waitForPathCreation(
+        location.runtimeDirectory,
+        location.connectionDescriptorPath,
+        "H2 ordinary-node readiness",
+      );
+      expect(stdout).toContain('"kind":"maia.node.ready"');
+      await expectMissing(helperMarker);
+    } finally {
+      await Effect.runPromise(Fiber.interrupt(fiber));
+      restoreEnvironment("HOME", previousHome);
+    }
+  },
+);
+
+skipWindows(
+  "fails closed without listen or readiness when reconciliation fails",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "m-rf-"));
+    roots.add(root);
+    const location = resolveCurrentLocalNodeProfileLocation({
+      profile: "default",
+      runtimeRootOverride: root,
+    });
+    const previousMode = process.env.MAIA_NODE_TEST_MODE;
+    const previousFixture =
+      process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE;
+    const previousFailure = process.env.MAIA_NODE_TEST_RECONCILE_FAILURE;
+    process.env.MAIA_NODE_TEST_MODE = "1";
+    process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
+    process.env.MAIA_NODE_TEST_RECONCILE_FAILURE = "1";
+    let stdout = "";
+    const program = runDesktopNode({
+      io: {
+        stderr: noOperation,
+        stdout: (text) => {
+          stdout += text;
+        },
+      },
+      profile: "default",
+      runtimeRootOverride: root,
+      version: "0.0.0-test",
+    });
+
+    try {
+      const failure = await Effect.runPromise(program.pipe(Effect.flip));
+      expect(failure).toMatchObject({
+        code: "internal_error",
+        message: "Session activation reconciliation failed.",
+        retryable: false,
+      });
+      expect(stdout).toBe("");
+      await expectMissing(location.endpointAddress);
+      await expectMissing(location.controlEndpointAddress);
+      await expectMissing(location.connectionDescriptorPath);
+      await expectMissing(location.lockPath);
+      await expectMissing(location.credentialPath);
+      await expectMissing(
+        join(location.runtimeDirectory, "session-reconciliation.barrier"),
+      );
+      await expectNoListener(location.endpointAddress);
+      await expectNoListener(location.controlEndpointAddress);
+    } finally {
+      restoreEnvironment("MAIA_NODE_TEST_MODE", previousMode);
+      restoreEnvironment(
+        "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
+        previousFixture,
+      );
+      restoreEnvironment("MAIA_NODE_TEST_RECONCILE_FAILURE", previousFailure);
+    }
+  },
+);

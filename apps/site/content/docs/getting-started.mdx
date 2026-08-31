@@ -1,0 +1,51 @@
+# Getting started
+
+Maia is in the architecture and consolidation phase. There is no production
+installer, hosted signup, or implemented desktop product. Work from the
+repository on Node 24.19.0 and pnpm 11.20.0.
+
+<SiteNotice title="Not a product onboarding flow" tone="warning">
+  These steps exercise the source-callable local foundation. That is current
+  evidence for source-implemented candidates, not the AGENTS implemented label
+  and not product enablement. They do not enable session start, turns,
+  terminals, Skills, Rooms, Routines, or Desktop.
+</SiteNotice>
+
+## What you can do today
+
+1. Clone [vllnt/maia-os](https://github.com/vllnt/maia-os).
+2. Use Node 24.19.0. Other Node versions are not the reference runtime.
+3. Install with pnpm 11.20.0 and follow the
+   [repository development notes](https://github.com/vllnt/maia-os/blob/main/packages/README.md#development).
+4. Run the local node as documented by `@maiaos/node`.
+5. Use source-callable `maia` commands against that node.
+
+The CLI does not start or stop the node. Project registration records one
+canonical Git repository and a `local-main` workspace. Public JSON uses opaque
+location identifiers.
+
+## Implemented control path
+
+```text
+maia-node -> protocol -> @maiaos/sdk -> built maia CLI
+```
+
+Installed discovery is the classified `maia help --json` index plus `maia help <family> --json`. Treat those pages, plus the
+[CLI README](https://github.com/vllnt/maia-os/blob/main/apps/cli/README.md),
+as the executable grammar. Workflow notes live in the
+[CLI guide](https://github.com/vllnt/maia-os/blob/main/apps/README.md#cli-for-agents).
+Planned families live in the
+[CLI roadmap](https://github.com/vllnt/maia-os/blob/main/apps/README.md#cli-roadmap).
+This site does not duplicate command flags.
+
+## What not to expect
+
+- No Skill, Teammate, Room, Routine, or Runtime Extension product surface
+- No approval or resource-admission UI
+- No offline Skill bundle synchronization
+- No implemented Desktop or mobile ADE
+- No enabled terminal or session-start product path
+
+Continue with [Concepts](/docs/concepts), [Node](/docs/node),
+[Protocol](/docs/protocol), [SDK](/docs/sdk), the [CLI notes](/docs/cli), or
+[Product Surfaces](/docs/surfaces).

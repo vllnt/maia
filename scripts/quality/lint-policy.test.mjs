@@ -1,0 +1,725 @@
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+
+import { repositoryRoot } from "../dev/environment.mjs";
+import { runCommand, runIsolatedGit } from "../lib/process.mjs";
+
+import { checkLintPolicy, inspectLintPolicy } from "./lint-policy.mjs";
+
+const createRepository = () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-lint-policy-"));
+  runIsolatedGit({ arguments: ["init", "--quiet"], cwd: root });
+  return root;
+};
+
+/** @param {string} reference */
+const workflowUsing = (reference) =>
+  `jobs:\n  build:\n    steps:\n      - uses: ${reference}\n`;
+
+/** @param {string} image @param {string} character */
+const imageAtDigest = (image, character) =>
+  `${image}@sha256:${character.repeat(64)}`;
+
+/** @param {string} root */
+const runPolicyInBoundedChild = (root) => {
+  const hookUrl = pathToFileURL(
+    join(repositoryRoot, "scripts", "hooks", "pre-commit.mjs"),
+  ).href;
+  const program = [
+    `import { readValidatedStagedEntries } from ${JSON.stringify(hookUrl)};`,
+    `try { readValidatedStagedEntries(${JSON.stringify(root)}); process.exitCode = 2; }`,
+    'catch (error) { const message = error instanceof Error ? error.message : String(error); if (!message.includes("Staged file is too large")) throw error; process.stdout.write(message); }',
+  ].join("\n");
+  return runCommand({
+    arguments: [
+      "--max-old-space-size=128",
+      "--input-type=module",
+      "--eval",
+      program,
+    ],
+    command: process.execPath,
+    cwd: root,
+    maximumBufferBytes: 64 * 1024,
+    timeoutMilliseconds: 10_000,
+  });
+};
+
+/** @param {string} root */
+const runWorkingPolicyInBoundedChild = (root) => {
+  const policyUrl = pathToFileURL(
+    join(repositoryRoot, "scripts", "quality", "lint-policy.mjs"),
+  ).href;
+  const program = [
+    `import { checkLintPolicy } from ${JSON.stringify(policyUrl)};`,
+    `const findings = checkLintPolicy({ root: ${JSON.stringify(root)} });`,
+    "if (findings.length === 0) process.exitCode = 2;",
+    "else process.stdout.write(JSON.stringify(findings));",
+  ].join("\n");
+  return runCommand({
+    arguments: [
+      "--max-old-space-size=128",
+      "--input-type=module",
+      "--eval",
+      program,
+    ],
+    command: process.execPath,
+    cwd: root,
+    maximumBufferBytes: 64 * 1024,
+    timeoutMilliseconds: 10_000,
+  });
+};
+
+void test("ignores tracked files deleted in the working tree", () => {
+  const root = createRepository();
+  try {
+    const deletedPath = join(root, "deleted.ts");
+    writeFileSync(deletedPath, "export const value = 1;\n");
+    runIsolatedGit({
+      arguments: ["add", "--", "deleted.ts"],
+      cwd: root,
+    });
+    unlinkSync(deletedPath);
+
+    assert.deepEqual(checkLintPolicy({ root }), []);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("rejects inline suppressions in source", () => {
+  const directive = ["// eslint-", "disable-next-line"].join("");
+  const findings = inspectLintPolicy([
+    { content: `${directive}\nconst value = 1;`, path: "src/example.ts" },
+  ]);
+  assert.equal(findings.length, 1);
+  const [message] = findings;
+  assert.ok(message);
+  assert.match(message, /inline ESLint configuration/u);
+});
+
+void test("rejects generic source-root declaration dumping grounds", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: "export const value = 1;",
+      path: "apps/client/src/constants.ts",
+    },
+    {
+      content: "export type Value = string;",
+      path: "packages/sdk/src/types.ts",
+    },
+    { content: "export {};", path: "services/node/src/shared.ts" },
+    { content: "export {};", path: "packages/sdk/src/helpers/index.ts" },
+    { content: "export {};", path: "packages/sdk/src/Types.d.ts" },
+    {
+      content: "export const limit = 1;",
+      path: "services/node/src/storage/policy.ts",
+    },
+    {
+      content: 'export * from "./local-node.js";',
+      path: "packages/protocol/src/index.ts",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    "apps/client/src/constants.ts: source-root dumping grounds are forbidden; use the semantic owner",
+    "packages/sdk/src/types.ts: source-root dumping grounds are forbidden; use the semantic owner",
+    "services/node/src/shared.ts: source-root dumping grounds are forbidden; use the semantic owner",
+    "packages/sdk/src/helpers/index.ts: source-root dumping grounds are forbidden; use the semantic owner",
+    "packages/sdk/src/Types.d.ts: source-root dumping grounds are forbidden; use the semantic owner",
+  ]);
+});
+
+const zodSourceEntries = [
+  {
+    content: 'import { z } from "zod";\nexport const schema = z.string();',
+    path: "packages/protocol/src/capability.ts",
+  },
+  {
+    content: 'import schema from "zod";\nexport const value = schema.string();',
+    path: "packages/sdk/src/schema.test.ts",
+  },
+  {
+    content:
+      'import * as schemas from "zod/v4";\nexport const value = schemas.string();',
+    path: "services/node/src/schema.ts",
+  },
+  {
+    content: 'export * as schemas from "zod/mini";',
+    path: "apps/client/src/schema.ts",
+  },
+  {
+    content: "const schemas = await import(`zod/${variant}`);",
+    path: "packages/sdk/src/dynamic.ts",
+  },
+  {
+    content: '// import { z } from "zod";\nexport const value = 1;',
+    path: "packages/sdk/src/comment.ts",
+  },
+  {
+    content: 'import * as Schema from "effect/Schema";',
+    path: "packages/protocol/src/effect-schema.ts",
+  },
+];
+
+const zodSourceFindings = [
+  "packages/protocol/src/capability.ts: Zod imports are forbidden; use Effect Schema",
+  "packages/sdk/src/schema.test.ts: Zod imports are forbidden; use Effect Schema",
+  "services/node/src/schema.ts: Zod imports are forbidden; use Effect Schema",
+  "apps/client/src/schema.ts: Zod imports are forbidden; use Effect Schema",
+  "packages/sdk/src/dynamic.ts: Zod imports are forbidden; use Effect Schema",
+];
+
+const clientArchitectureEntries = [
+  {
+    content: 'import { invoke } from "@tauri-apps/api/core";',
+    path: "apps/client/src/features/session/native.ts",
+  },
+  {
+    content: 'import { createNodeClient } from "@maiaos/sdk/node";',
+    path: "apps/client/src/bootstrap/node.ts",
+  },
+  {
+    content: 'import { readFile } from "node:fs/promises";',
+    path: "apps/client/src/features/filesystem/read.ts",
+  },
+  {
+    content: 'export { value } from "../../../../services/node/src/index.js";',
+    path: "apps/client/src/features/session/authority.ts",
+  },
+  {
+    content: 'import { View } from "react-native";',
+    path: "apps/client/src/features/session/view.tsx",
+  },
+];
+
+void test("rejects Zod imports across workspace source", () => {
+  assert.deepEqual(inspectLintPolicy(zodSourceEntries), zodSourceFindings);
+});
+
+void test("requires a static protocol runtime schema graph", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: 'const local = await import("./local.js");',
+      path: "packages/protocol/src/dynamic.ts",
+    },
+    {
+      content: 'const local = await import("./local.js");',
+      path: "packages/protocol/src/index.test.ts",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    "packages/protocol/src/dynamic.ts: protocol runtime modules require a static schema graph",
+  ]);
+});
+
+void test("rejects native authority and direct node transports in the client renderer", () => {
+  const findings = inspectLintPolicy(clientArchitectureEntries);
+  assert.deepEqual(findings, [
+    "apps/client/src/features/session/native.ts: client renderer must use client-core/platform ports instead of @tauri-apps/api/core",
+    "apps/client/src/bootstrap/node.ts: client renderer must use client-core/platform ports instead of @maiaos/sdk/node",
+    "apps/client/src/features/filesystem/read.ts: client renderer must use client-core/platform ports instead of node:fs/promises",
+    "apps/client/src/features/session/authority.ts: client renderer must use client-core/platform ports instead of ../../../../services/node/src/index.js",
+  ]);
+});
+
+void test("keeps Expo platform modules out of shared UI", () => {
+  assert.deepEqual(
+    inspectLintPolicy([
+      {
+        content: 'import * as SecureStore from "expo-secure-store";',
+        path: "apps/client/src/ui/credential.ts",
+      },
+      {
+        content: 'import { View } from "react-native";',
+        path: "apps/client/src/ui/view.tsx",
+      },
+    ]),
+    [
+      "apps/client/src/ui/credential.ts: shared UI must not import Expo platform module expo-secure-store",
+    ],
+  );
+});
+
+void test("rejects Zod dependency declarations and catalog entries", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: JSON.stringify({
+        dependencies: { zod: "catalog:" },
+        scripts: { lint: "eslint src --max-warnings 0" },
+      }),
+      path: "packages/protocol/package.json",
+    },
+    {
+      content: "packages: []\ncatalog:\n  effect: 4.0.0\n  zod: 4.4.3\n",
+      path: "pnpm-workspace.yaml",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    "packages/protocol/package.json: must not declare Zod; use Effect Schema",
+    "pnpm-workspace.yaml: must not add Zod dependency authority; use Effect Schema",
+  ]);
+});
+
+void test("rejects Zod package and named-catalog aliases", () => {
+  assert.deepEqual(
+    inspectLintPolicy([
+      {
+        content: JSON.stringify({
+          dependencies: { validator: "npm:zod@4.4.3" },
+          scripts: { lint: "eslint src --max-warnings 0" },
+        }),
+        path: "packages/protocol/package.json",
+      },
+      {
+        content:
+          'import { z } from "validator";\nexport const schema = z.string();',
+        path: "packages/protocol/src/aliased-schema.ts",
+      },
+      {
+        content:
+          "packages: []\ncatalogs:\n  legacy:\n    effect: 4.0.0-beta.106\n    validator: npm:zod@4.4.3\n",
+        path: "pnpm-workspace.yaml",
+      },
+    ]),
+    [
+      "packages/protocol/package.json: must not declare Zod; use Effect Schema",
+      "pnpm-workspace.yaml: must not add Zod dependency authority; use Effect Schema",
+    ],
+  );
+});
+
+void test("rejects YAML aliases in workspace dependency policy", () => {
+  assert.deepEqual(
+    inspectLintPolicy([
+      {
+        content:
+          "packages: []\nforbidden: &validation\n  zod: 4.4.3\ncatalog: *validation\n",
+        path: "pnpm-workspace.yaml",
+      },
+    ]),
+    ["pnpm-workspace.yaml: YAML aliases are forbidden in policy inputs"],
+  );
+});
+
+void test("rejects Zod overrides and package-extension injection", () => {
+  const message =
+    "pnpm-workspace.yaml: must not add Zod dependency authority; use Effect Schema";
+  assert.deepEqual(
+    inspectLintPolicy([
+      {
+        content: "packages: []\noverrides:\n  validator: npm:zod@4.4.3\n",
+        path: "pnpm-workspace.yaml",
+      },
+    ]),
+    [message],
+  );
+  assert.deepEqual(
+    inspectLintPolicy([
+      {
+        content:
+          'packages: []\npackageExtensions:\n  "@maiaos/protocol@*":\n    dependencies:\n      zod: 4.4.3\n',
+        path: "pnpm-workspace.yaml",
+      },
+    ]),
+    [message],
+  );
+});
+
+void test("reads the workspace catalog from working and staged policy", () => {
+  const root = createRepository();
+  try {
+    const path = join(root, "pnpm-workspace.yaml");
+    const forbidden = "packages: []\ncatalog:\n  validator: npm:zod@4.4.3\n";
+    const allowed = "packages: []\ncatalog:\n  effect: 4.0.0-beta.106\n";
+    writeFileSync(path, forbidden);
+    assert.deepEqual(checkLintPolicy({ root }), [
+      "pnpm-workspace.yaml: must not add Zod dependency authority; use Effect Schema",
+    ]);
+
+    runIsolatedGit({
+      arguments: ["add", "pnpm-workspace.yaml"],
+      cwd: root,
+    });
+    writeFileSync(path, allowed);
+    assert.deepEqual(checkLintPolicy({ root, staged: true }), [
+      "pnpm-workspace.yaml: must not add Zod dependency authority; use Effect Schema",
+    ]);
+    assert.deepEqual(checkLintPolicy({ root }), []);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("requires the shared floor and forbids local rule overrides", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: "export default [{ rules: { semi: 'off' } }];",
+      path: "eslint.config.mjs",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    "eslint.config.mjs: must compose an @vllnt/eslint-config profile",
+    "eslint.config.mjs: local rule overrides are forbidden",
+  ]);
+});
+
+void test("rejects an imported but unused shared profile", () => {
+  const findings = inspectLintPolicy([
+    {
+      content:
+        'import { nodejs } from "@vllnt/eslint-config/nodejs";\nexport default [];',
+      path: "eslint.config.mjs",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    "eslint.config.mjs: must compose an @vllnt/eslint-config profile",
+  ]);
+});
+
+void test("accepts generated Next.js ignore patterns used by the site", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: `import { nextjs } from "@vllnt/eslint-config/nextjs";
+export default [
+  {
+    ignores: [
+      ".next/**",
+      "dist/**",
+      "eslint.config.mjs",
+      "next-env.d.ts",
+      "node_modules/**",
+      "playwright-report/**",
+      "postcss.config.mjs",
+      "test-results/**",
+    ],
+  },
+  ...nextjs,
+];
+`,
+      path: "apps/site/eslint.config.mjs",
+    },
+  ]);
+  assert.deepEqual(findings, []);
+});
+
+void test("rejects source ignores and alternate config flags", () => {
+  const findings = inspectLintPolicy([
+    {
+      content:
+        'import { nodejs } from "@vllnt/eslint-config/nodejs";\nexport default [{ ignores: ["src/**"] }, ...nodejs];',
+      path: "eslint.config.mjs",
+    },
+    {
+      content: JSON.stringify({
+        scripts: {
+          lint: "eslint src --config relaxed.mjs --max-warnings 0",
+        },
+      }),
+      path: "packages/example/package.json",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    "eslint.config.mjs: forbidden ignore pattern: src/**",
+    "packages/example/package.json: lint contains a forbidden bypass",
+  ]);
+});
+
+void test("requires zero-warning workspace lint scripts", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: JSON.stringify({ scripts: { lint: "eslint src" } }),
+      path: "packages/example/package.json",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    "packages/example/package.json: lint must enforce --max-warnings 0",
+  ]);
+});
+
+void test("requires immutable full-SHA pins for external workflow actions", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: [
+        "jobs:",
+        "  build:",
+        "    steps:",
+        "      - { uses: actions/checkout@3d3c42e5aac5ba805825a76410c181273ba90b1 }",
+        '      - { "uses": "actions/setup-node@v7" }',
+        '      - uses: "docker://alpine:3.23"',
+        `      - uses: "docker://alpine@${"e".repeat(40)}"`,
+        "  reusable:",
+        "    uses: organization/repository/.github/workflows/build.yml@main",
+      ].join("\n"),
+      path: ".github/workflows/ci.yml",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    ".github/workflows/ci.yml: external action actions/checkout@3d3c42e5aac5ba805825a76410c181273ba90b1 must use a full 40-character lowercase commit SHA or immutable lowercase sha256 container digest",
+    ".github/workflows/ci.yml: external action actions/setup-node@v7 must use a full 40-character lowercase commit SHA or immutable lowercase sha256 container digest",
+    ".github/workflows/ci.yml: external action docker://alpine:3.23 must use a full 40-character lowercase commit SHA or immutable lowercase sha256 container digest",
+    `.github/workflows/ci.yml: external action docker://alpine@${"e".repeat(40)} must use a full 40-character lowercase commit SHA or immutable lowercase sha256 container digest`,
+    ".github/workflows/ci.yml: external action organization/repository/.github/workflows/build.yml@main must use a full 40-character lowercase commit SHA or immutable lowercase sha256 container digest",
+  ]);
+});
+
+void test("accepts immutable, local, and container workflow actions", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: [
+        "jobs:",
+        "  build:",
+        "    steps:",
+        '      - { "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" }',
+        '      - uses: "./actions/local"',
+        `      - uses : "docker://alpine@sha256:${"a".repeat(64)}"`,
+      ].join("\n"),
+      path: ".github/workflows/ci.yaml",
+    },
+  ]);
+  assert.deepEqual(findings, []);
+});
+
+void test("ignores data fields named uses outside action reference paths", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: [
+        "jobs:",
+        "  build:",
+        "    env: { uses: harmless-data }",
+        "    steps:",
+        "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "        with: { uses: cache-key }",
+      ].join("\n"),
+      path: ".github/workflows/context.yml",
+    },
+    {
+      content: [
+        "inputs:",
+        "  uses: { description: harmless-data }",
+        "runs: { using: node24, main: index.js }",
+      ].join("\n"),
+      path: "actions/local/action.yml",
+    },
+  ]);
+  assert.deepEqual(findings, []);
+});
+
+void test("inspects external actions nested in a local action manifest", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: [
+        'name: "Local action"',
+        "runs:",
+        '  using: "composite"',
+        "  steps:",
+        "    - { uses: external/action@main }",
+      ].join("\n"),
+      path: "actions/local/action.yml",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    "actions/local/action.yml: external action external/action@main must use a full 40-character lowercase commit SHA or immutable lowercase sha256 container digest",
+  ]);
+});
+
+void test("requires immutable Docker action images", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: "runs: { using: docker, image: docker://debian:stretch-slim }",
+      path: "actions/mutable/action.yml",
+    },
+    {
+      content: "runs: { using: docker, image: docker://evil/Dockerfile }",
+      path: "actions/dockerfile-image/action.yml",
+    },
+    {
+      content: `runs: { using: docker, image: "docker://${imageAtDigest("debian", "b")}" }`,
+      path: "actions/immutable/action.yml",
+    },
+    {
+      content: `runs: { using: docker, image: "${imageAtDigest("debian", "c")}" }`,
+      path: "actions/immutable-name/action.yml",
+    },
+    {
+      content: "runs: { using: docker, image: ./containers/Dockerfile }",
+      path: "actions/local/action.yml",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    "actions/mutable/action.yml: Docker action image docker://debian:stretch-slim must use a local Dockerfile path or immutable lowercase sha256 digest",
+    "actions/dockerfile-image/action.yml: Docker action image docker://evil/Dockerfile must use a local Dockerfile path or immutable lowercase sha256 digest",
+  ]);
+});
+
+void test("requires immutable workflow container images", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: [
+        "jobs:",
+        "  build:",
+        "    container: node:24",
+        "    services:",
+        "      database: { image: postgres:18 }",
+      ].join("\n"),
+      path: ".github/workflows/mutable-images.yml",
+    },
+    {
+      content: [
+        "jobs:",
+        "  build:",
+        `    container: { image: "${imageAtDigest("node", "c")}" }`,
+        "    services:",
+        `      database: { image: "${imageAtDigest("postgres", "d")}" }`,
+      ].join("\n"),
+      path: ".github/workflows/immutable-images.yml",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    ".github/workflows/mutable-images.yml: job container image node:24 must use an immutable lowercase sha256 digest",
+    ".github/workflows/mutable-images.yml: service container image postgres:18 must use an immutable lowercase sha256 digest",
+  ]);
+});
+
+void test("rejects aliases and malformed action policy YAML", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: "steps: &shared\n  - uses: ./local\ncopy: *shared\n",
+      path: ".github/workflows/alias.yml",
+    },
+    {
+      content: "steps: [\n",
+      path: ".github/workflows/malformed.yml",
+    },
+  ]);
+  assert.equal(findings.length, 2);
+  assert.match(findings[0] ?? "", /YAML aliases are forbidden/u);
+  assert.match(findings[1] ?? "", /invalid YAML/u);
+});
+
+void test("rejects multiple YAML documents", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: `${workflowUsing("./local")}---\n${workflowUsing("external/action@main")}`,
+      path: ".github/workflows/multiple.yml",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    ".github/workflows/multiple.yml: must contain exactly one YAML document",
+  ]);
+});
+
+void test("bounds semantic YAML traversal", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: `steps:\n${"  - uses: ./local\n".repeat(4000)}`,
+      path: ".github/workflows/large-tree.yml",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    ".github/workflows/large-tree.yml: YAML policy input exceeds the 10000-node limit",
+  ]);
+});
+
+void test("reads workflow policy from the staged index", () => {
+  const root = createRepository();
+  try {
+    const directory = join(root, ".github", "workflows");
+    mkdirSync(directory, { recursive: true });
+    const path = join(directory, "ci.yml");
+    writeFileSync(path, workflowUsing("external/action@main"));
+    runIsolatedGit({
+      arguments: ["add", ".github/workflows/ci.yml"],
+      cwd: root,
+    });
+    writeFileSync(
+      path,
+      workflowUsing("external/action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+    );
+    assert.equal(checkLintPolicy({ root, staged: true }).length, 1);
+
+    runIsolatedGit({
+      arguments: ["add", ".github/workflows/ci.yml"],
+      cwd: root,
+    });
+    writeFileSync(path, workflowUsing("external/action@main"));
+    assert.deepEqual(checkLintPolicy({ root, staged: true }), []);
+    assert.equal(checkLintPolicy({ root }).length, 1);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("bounds working policy files before reading content", () => {
+  const root = createRepository();
+  try {
+    const directory = join(root, ".github", "workflows");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "ci.yml"), "x".repeat(64 * 1024 + 1));
+    assert.throws(() => checkLintPolicy({ root }), /Policy file is too large/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("rejects pathological YAML before parsing under a bounded heap", () => {
+  const root = createRepository();
+  try {
+    const directory = join(root, ".github", "workflows");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "ci.yml"), `[${"0,".repeat(1_000_000)}0]`);
+    runIsolatedGit({
+      arguments: ["add", ".github/workflows/ci.yml"],
+      cwd: root,
+    });
+    const result = runPolicyInBoundedChild(root);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Staged file is too large/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("bounds protocol AST parsing before hostile input can exhaust it", () => {
+  const root = createRepository();
+  try {
+    const directory = join(root, "packages", "protocol", "src", "nested");
+    mkdirSync(directory, { recursive: true });
+    const path = join(directory, "hostile.ts");
+    writeFileSync(path, `${"(".repeat(20_000)}0${")".repeat(20_000)}`);
+    const result = runWorkingPolicyInBoundedChild(root);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /could not be parsed safely/u);
+
+    writeFileSync(path, "x".repeat(64 * 1024 + 1));
+    assert.throws(() => checkLintPolicy({ root }), /Policy file is too large/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("accepts shared profiles and strict lint scripts", () => {
+  const findings = inspectLintPolicy([
+    {
+      content:
+        'import { nodejs } from "@vllnt/eslint-config/nodejs";\nexport default [...nodejs];',
+      path: "eslint.config.mjs",
+    },
+    {
+      content: JSON.stringify({
+        scripts: { lint: "eslint src --max-warnings 0" },
+      }),
+      path: "packages/example/package.json",
+    },
+  ]);
+  assert.deepEqual(findings, []);
+});

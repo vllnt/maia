@@ -1,0 +1,723 @@
+import type { BigIntStats } from "node:fs";
+import { lstat, realpath, writeFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
+
+import { Context, Effect, Layer, Option, Semaphore, Stream } from "effect";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors.js";
+import type {
+  ManagedOrdinaryProcess,
+  ManagedProcess,
+  ProcessResourceManagerService,
+  ProcessResourceOwner,
+} from "../../runtime/process/resource/contract.js";
+import { ProcessResourceManager } from "../../runtime/process/resource/service.js";
+
+const GIT_DEADLINE_MS = 5000;
+const MAX_GIT_OUTPUT_BYTES = 64 * 1024;
+const MAX_REPOSITORY_PATH_BYTES = 4096;
+
+const gitResourceLimits = {
+  maximumCpuTimeMilliseconds: GIT_DEADLINE_MS,
+  maximumMemoryBytes: 512 * 1024 * 1024,
+  maximumProcessCount: 32,
+  maximumWallTimeMilliseconds: GIT_DEADLINE_MS,
+} as const;
+
+const gitStreamLimits = {
+  maximumDataChunkBytes: 16 * 1024,
+  maximumPendingInputBytes: 1024,
+  maximumPendingOutputBytes: MAX_GIT_OUTPUT_BYTES,
+} as const;
+
+export type RepositoryInspectionOwner = ProcessResourceOwner & {
+  readonly kind: "git-inspection";
+};
+
+export type RepositoryInspectionRequest = {
+  readonly owner: RepositoryInspectionOwner;
+  readonly rootPath: string;
+};
+
+export type InspectedRepository = {
+  readonly branch: string;
+  readonly dirty: boolean;
+  readonly gitCommonDirectory: string;
+  readonly gitCommonDirectoryIdentity: RepositoryDirectoryIdentity;
+  readonly gitDirectory?: string;
+  readonly gitDirectoryIdentity?: RepositoryDirectoryIdentity;
+  readonly headRevision: string;
+  readonly rootIdentity: RepositoryDirectoryIdentity;
+  readonly rootPath: string;
+};
+
+export type RepositoryDirectoryIdentity = {
+  readonly device: bigint;
+  readonly inode: bigint;
+};
+
+export type RevalidatableRepositoryIdentity = Pick<
+  InspectedRepository,
+  | "gitCommonDirectory"
+  | "gitCommonDirectoryIdentity"
+  | "rootIdentity"
+  | "rootPath"
+>;
+
+export const repositoryPathKey = (path: string): string =>
+  process.platform === "win32" ? path.toLocaleLowerCase("en-US") : path;
+
+const ownedByCurrentUser = (metadata: BigIntStats): boolean =>
+  typeof process.getuid !== "function" ||
+  metadata.uid === BigInt(process.getuid());
+
+const validateDirectory = (
+  metadata: BigIntStats,
+  message: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  metadata.isDirectory() &&
+  !metadata.isSymbolicLink() &&
+  ownedByCurrentUser(metadata)
+    ? Effect.void
+    : Effect.fail(makeNodeRuntimeError("repository_invalid", message));
+
+const statDirectory = Effect.fn("RepositoryInspector.statDirectory")(function* (
+  path: string,
+  message: string,
+) {
+  const metadata = yield* Effect.tryPromise({
+    catch: () => makeNodeRuntimeError("repository_invalid", message),
+    try: () => lstat(path, { bigint: true }),
+  });
+  yield* validateDirectory(metadata, message);
+  return metadata;
+});
+
+const sameDirectory = (before: BigIntStats, after: BigIntStats): boolean =>
+  before.dev === after.dev && before.ino === after.ino;
+
+const directoryIdentity = (
+  metadata: BigIntStats,
+): RepositoryDirectoryIdentity => ({
+  device: metadata.dev,
+  inode: metadata.ino,
+});
+
+const matchesIdentity = (
+  metadata: BigIntStats,
+  identity: RepositoryDirectoryIdentity,
+): boolean =>
+  metadata.dev === identity.device && metadata.ino === identity.inode;
+
+const gitEnvironment = (): NodeJS.ProcessEnv => {
+  const environment: NodeJS.ProcessEnv = {};
+  const windows = process.platform === "win32";
+  environment.GIT_ASKPASS = windows ? "NUL" : "/usr/bin/false";
+  environment.GIT_CONFIG_GLOBAL = windows ? "NUL" : "/dev/null";
+  environment.GIT_CONFIG_NOSYSTEM = "1";
+  environment.GIT_OPTIONAL_LOCKS = "0";
+  environment.GIT_PAGER = "cat";
+  environment.GIT_SSH_COMMAND = windows ? "exit 1" : "/usr/bin/false";
+  environment.GIT_TERMINAL_PROMPT = "0";
+  environment.HOME = windows ? "C:\\Windows\\Temp" : "/var/empty";
+  environment.LANG = "C";
+  environment.LC_ALL = "C";
+  environment.NO_COLOR = "1";
+  environment.PATH = windows
+    ? "C:\\Windows\\System32"
+    : "/usr/bin:/bin:/usr/sbin:/sbin";
+  if (windows) {
+    environment.SystemRoot = "C:\\Windows";
+    environment.TEMP = "C:\\Windows\\Temp";
+  } else {
+    environment.TMPDIR = "/tmp";
+  }
+  return environment;
+};
+
+const makeGitArguments = (
+  rootPath: string,
+  arguments_: readonly string[],
+): readonly string[] => [
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
+  "-c",
+  "core.untrackedCache=false",
+  "-c",
+  "credential.helper=",
+  "-c",
+  "fetch.recurseSubmodules=false",
+  "-c",
+  "protocol.allow=never",
+  "-c",
+  "submodule.recurse=false",
+  "-C",
+  rootPath,
+  ...arguments_,
+];
+
+const gitTestDriver = (): string | undefined =>
+  process.env.MAIA_NODE_TEST_MODE === "1"
+    ? process.env.MAIA_NODE_TEST_GIT_DRIVER
+    : undefined;
+
+type ManagedGitCommand = {
+  readonly args: readonly string[];
+  readonly executable: string;
+  readonly owner: RepositoryInspectionOwner;
+  readonly prefixArguments: readonly string[];
+  readonly rootPath: string;
+};
+
+type GitOutputAccumulator = {
+  readonly stdout: Buffer[];
+  totalBytes: number;
+};
+
+type GitOutputChunk = {
+  readonly bytes: Uint8Array;
+  readonly retain: boolean;
+};
+
+const repositoryOutputLimit = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "repository_invalid",
+    "The Git repository response exceeds its resource limit.",
+  );
+
+const collectGitOutput = Effect.fn("RepositoryInspector.collectGitOutput")(
+  function* (process_: ManagedProcess) {
+    const output = process_.standardOutput.pipe(
+      Stream.map((bytes): GitOutputChunk => ({ bytes, retain: true })),
+      Stream.merge(
+        process_.standardError.pipe(
+          Stream.map((bytes): GitOutputChunk => ({ bytes, retain: false })),
+        ),
+      ),
+    );
+    return yield* Stream.runFoldEffect(
+      output,
+      (): GitOutputAccumulator => ({ stdout: [], totalBytes: 0 }),
+      (accumulator, chunk) => {
+        const totalBytes = accumulator.totalBytes + chunk.bytes.byteLength;
+        if (totalBytes > MAX_GIT_OUTPUT_BYTES) {
+          return Effect.fail(repositoryOutputLimit());
+        }
+        accumulator.totalBytes = totalBytes;
+        if (chunk.retain) accumulator.stdout.push(Buffer.from(chunk.bytes));
+        return Effect.succeed(accumulator);
+      },
+    );
+  },
+);
+
+const requireCleanManagedGit = Effect.fn(
+  "RepositoryInspector.requireCleanManagedGit",
+)(function* (process_: ManagedProcess) {
+  if (process_.control !== "process") {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "transport_failed",
+        "The Git process received an invalid Terminal control authority.",
+      ),
+    );
+  }
+  const cleanup = yield* process_.terminate;
+  if (cleanup.state !== "clean") {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "resource_cleanup_failed",
+        "The Git process tree cleanup outcome is unknown.",
+      ),
+    );
+  }
+});
+
+const writeRepositoryCleanupTestBarrier = (
+  process_: Pick<ManagedProcess, "treeId">,
+): Effect.Effect<void, NodeRuntimeError> => {
+  const runtimeRoot = process.env.MAIA_NODE_TEST_RUNTIME_ROOT;
+  if (
+    process.env.MAIA_NODE_TEST_MODE !== "1" ||
+    process.env.MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER !== "1" ||
+    runtimeRoot === undefined
+  ) {
+    return Effect.void;
+  }
+  return Effect.tryPromise({
+    catch: () =>
+      makeNodeRuntimeError(
+        "resource_cleanup_failed",
+        "The Git cleanup test barrier could not be written.",
+      ),
+    try: () =>
+      writeFile(
+        join(runtimeRoot, `repository-cleanup-${process_.treeId}.barrier`),
+        "reaped\n",
+        { encoding: "utf8", flag: "wx", mode: 0o600 },
+      ),
+  });
+};
+
+const releaseManagedGit = (
+  process_: ManagedOrdinaryProcess,
+): Effect.Effect<void> =>
+  requireCleanManagedGit(process_).pipe(
+    Effect.andThen(writeRepositoryCleanupTestBarrier(process_)),
+    // The manager owns durable cleanup fencing and telemetry. A scoped
+    // finalizer must not replace the operation's typed failure with a defect;
+    // the ordinary observation path reports cleanup_unknown explicitly.
+    Effect.ignore,
+  );
+
+const observeManagedGitProcess = Effect.fn(
+  "RepositoryInspector.observeManagedGitProcess",
+)(function* (process_: ManagedProcess) {
+  if (process_.control !== "process") {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "transport_failed",
+        "The Git process received an invalid Terminal control authority.",
+      ),
+    );
+  }
+  const output = yield* collectGitOutput(process_);
+  const exit = yield* process_.exit;
+  yield* requireCleanManagedGit(process_);
+  return {
+    exit,
+    stdout: Buffer.concat(output.stdout).toString("utf8"),
+  } as const;
+});
+
+const requireSuccessfulGit = (
+  result: Effect.Success<ReturnType<typeof observeManagedGitProcess>>,
+): Effect.Effect<string, NodeRuntimeError> =>
+  result.exit.state === "exited" &&
+  result.exit.code === 0 &&
+  result.exit.signal === null
+    ? Effect.succeed(result.stdout)
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "repository_invalid",
+          "The selected directory is not an inspectable Git repository.",
+        ),
+      );
+
+const managedGitSpawnRequest = (
+  command: ManagedGitCommand,
+  gitArguments: readonly string[],
+) => ({
+  arguments_: [...command.prefixArguments, ...gitArguments],
+  environment: gitEnvironment(),
+  executable: command.executable,
+  limits: gitResourceLimits,
+  owner: command.owner,
+  standardInput: "ignore" as const,
+  streamLimits: gitStreamLimits,
+  workingDirectory: command.rootPath,
+});
+
+const runManagedGitScoped = Effect.fn("RepositoryInspector.runGitScoped")(
+  function* (
+    manager: ProcessResourceManagerService,
+    command: ManagedGitCommand,
+  ) {
+    const gitArguments = makeGitArguments(command.rootPath, command.args);
+    const process_ = yield* manager.spawn(
+      managedGitSpawnRequest(command, gitArguments),
+    );
+    if (process_.control !== "process") {
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "transport_failed",
+          "The Git process received an invalid Terminal control authority.",
+        ),
+      );
+    }
+    yield* Effect.addFinalizer(() => releaseManagedGit(process_));
+    return yield* observeManagedGitProcess(process_);
+  },
+);
+
+const runManagedGitProcessResult = Effect.fn(
+  "RepositoryInspector.runManagedGitProcessResult",
+)(function (
+  manager: ProcessResourceManagerService,
+  command: ManagedGitCommand,
+) {
+  return Effect.scoped(runManagedGitScoped(manager, command)).pipe(
+    Effect.timeoutOrElse({
+      duration: GIT_DEADLINE_MS,
+      orElse: () =>
+        Effect.fail(
+          makeNodeRuntimeError(
+            "repository_unavailable",
+            "Git repository inspection exceeded its deadline.",
+            true,
+          ),
+        ),
+    }),
+  );
+});
+
+const runManagedGitProcess = Effect.fn(
+  "RepositoryInspector.runManagedGitProcess",
+)(function (
+  manager: ProcessResourceManagerService,
+  command: ManagedGitCommand,
+) {
+  return runManagedGitProcessResult(manager, command).pipe(
+    Effect.flatMap(requireSuccessfulGit),
+  );
+});
+
+type RepositoryPaths = {
+  readonly commonDirectory: string;
+  readonly gitDirectory: string;
+  readonly topLevel: string;
+};
+
+type RepositorySnapshot = {
+  readonly branch: string;
+  readonly dirty: boolean;
+  readonly headRevision: string;
+};
+
+const pathGitArguments = [
+  "rev-parse",
+  "--path-format=absolute",
+  "--show-toplevel",
+  "--git-common-dir",
+  "--absolute-git-dir",
+] as const;
+const statusGitArguments = [
+  "status",
+  "--porcelain=v2",
+  "--branch",
+  "--untracked-files=normal",
+] as const;
+
+const parseRepositoryPaths = (output: string): RepositoryPaths => {
+  const lines = output.trimEnd().split("\n");
+  const [topLevel, commonDirectory, gitDirectory] = lines;
+  if (
+    lines.length !== 3 ||
+    topLevel === undefined ||
+    commonDirectory === undefined ||
+    gitDirectory === undefined
+  ) {
+    throw makeNodeRuntimeError(
+      "repository_invalid",
+      "Git returned invalid repository paths.",
+    );
+  }
+  return { commonDirectory, gitDirectory, topLevel };
+};
+
+const parseRepositorySnapshot = (output: string): RepositorySnapshot => {
+  const lines = output.trimEnd().split("\n");
+  const oidPrefix = "# branch.oid ";
+  const headPrefix = "# branch.head ";
+  const oid = lines
+    .find((line) => line.startsWith(oidPrefix))
+    ?.slice(oidPrefix.length);
+  const head = lines
+    .find((line) => line.startsWith(headPrefix))
+    ?.slice(headPrefix.length);
+  if (
+    oid === undefined ||
+    head === undefined ||
+    !/^[a-f0-9]{40,64}$/u.test(oid)
+  ) {
+    throw makeNodeRuntimeError(
+      "repository_invalid",
+      "Git returned an invalid repository snapshot.",
+    );
+  }
+  return {
+    branch: head === "(detached)" ? "" : head,
+    dirty: lines.some((line) => !line.startsWith("# ") && line.length > 0),
+    headRevision: oid,
+  };
+};
+
+const requireRequestedPath = (
+  requestedPath: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  isAbsolute(requestedPath) &&
+  Buffer.byteLength(requestedPath, "utf8") <= MAX_REPOSITORY_PATH_BYTES
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "repository_invalid",
+          "The repository path must be a bounded absolute path.",
+        ),
+      );
+
+const resolveDirectory = (path: string, message: string) =>
+  Effect.tryPromise({
+    catch: () => makeNodeRuntimeError("repository_invalid", message),
+    try: () => realpath(path),
+  });
+
+const managedGitTarget = (): {
+  readonly executable: string;
+  readonly prefixArguments: readonly string[];
+} => {
+  const driver = gitTestDriver();
+  if (driver !== undefined) {
+    return { executable: process.execPath, prefixArguments: [driver] };
+  }
+  return { executable: "/usr/bin/git", prefixArguments: [] };
+};
+
+const decodeRepositoryPaths = (output: string) =>
+  Effect.try({
+    catch: () =>
+      makeNodeRuntimeError(
+        "repository_invalid",
+        "Git returned invalid repository paths.",
+      ),
+    try: () => parseRepositoryPaths(output),
+  });
+
+const decodeRepositorySnapshot = (output: string) =>
+  Effect.try({
+    catch: () =>
+      makeNodeRuntimeError(
+        "repository_invalid",
+        "Git returned an invalid repository snapshot.",
+      ),
+    try: () => parseRepositorySnapshot(output),
+  });
+
+const readGitSnapshot = Effect.fn("RepositoryInspector.readGitSnapshot")(
+  function* (
+    manager: ProcessResourceManagerService,
+    rootPath: string,
+    owner: RepositoryInspectionOwner,
+  ) {
+    const target = managedGitTarget();
+    const [pathsOutput, statusOutput] = yield* Effect.all(
+      [
+        runManagedGitProcess(manager, {
+          args: pathGitArguments,
+          owner,
+          rootPath,
+          ...target,
+        }),
+        runManagedGitProcess(manager, {
+          args: statusGitArguments,
+          owner,
+          rootPath,
+          ...target,
+        }),
+      ],
+      { concurrency: 2 },
+    );
+    const [paths, snapshot] = yield* Effect.all([
+      decodeRepositoryPaths(pathsOutput),
+      decodeRepositorySnapshot(statusOutput),
+    ]);
+    return { paths, snapshot } as const;
+  },
+);
+
+const resolveRepositoryPaths = (paths: RepositoryPaths) =>
+  Effect.all(
+    {
+      commonDirectory: resolveDirectory(
+        paths.commonDirectory,
+        "The Git common directory could not be resolved.",
+      ),
+      gitDirectory: resolveDirectory(
+        paths.gitDirectory,
+        "The Git directory could not be resolved.",
+      ),
+      topLevel: resolveDirectory(
+        paths.topLevel,
+        "The Git repository root could not be resolved.",
+      ),
+    },
+    { concurrency: 3 },
+  );
+
+const statGitDirectories = (paths: {
+  readonly commonDirectory: string;
+  readonly gitDirectory: string;
+}) =>
+  Effect.all(
+    {
+      commonDirectoryMetadata: statDirectory(
+        paths.commonDirectory,
+        "The Git common directory is unavailable or unsafe.",
+      ),
+      gitDirectoryMetadata: statDirectory(
+        paths.gitDirectory,
+        "The Git directory is unavailable or unsafe.",
+      ),
+    },
+    { concurrency: 2 },
+  );
+
+const resolveGitPaths = Effect.fn("RepositoryInspector.resolveGitPaths")(
+  function* (repositoryPaths: RepositoryPaths, requestedRoot: string) {
+    const paths = yield* resolveRepositoryPaths(repositoryPaths);
+    if (
+      repositoryPathKey(paths.topLevel) !== repositoryPathKey(requestedRoot)
+    ) {
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "repository_invalid",
+          "The selected path must be the exact Git repository root.",
+        ),
+      );
+    }
+    const metadata = yield* statGitDirectories(paths);
+    return { ...metadata, ...paths } as const;
+  },
+);
+
+const requireUnchangedRoot = Effect.fn("RepositoryInspector.requireUnchanged")(
+  function* (before: BigIntStats, path: string) {
+    const after = yield* statDirectory(
+      path,
+      "The repository root changed during inspection.",
+    );
+    if (!sameDirectory(before, after)) {
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "repository_invalid",
+          "The repository root changed during inspection.",
+        ),
+      );
+    }
+    return after;
+  },
+);
+
+const requireRepositoryIdentity = Effect.fn(
+  "RepositoryInspector.requireIdentity",
+)(function* (
+  path: string,
+  identity: RepositoryDirectoryIdentity,
+  message: string,
+) {
+  const metadata = yield* statDirectory(path, message);
+  if (!matchesIdentity(metadata, identity)) {
+    return yield* Effect.fail(
+      makeNodeRuntimeError("repository_invalid", message),
+    );
+  }
+});
+
+const revalidateRepository = Effect.fn("RepositoryInspector.revalidate")(
+  function* (repository: RevalidatableRepositoryIdentity) {
+    yield* requireRepositoryIdentity(
+      repository.rootPath,
+      repository.rootIdentity,
+      "The repository root changed before use.",
+    );
+    yield* requireRepositoryIdentity(
+      repository.gitCommonDirectory,
+      repository.gitCommonDirectoryIdentity,
+      "The Git common directory changed before use.",
+    );
+  },
+);
+
+const inspectedRepository = (input: {
+  readonly paths: Effect.Success<ReturnType<typeof resolveGitPaths>>;
+  readonly snapshot: RepositorySnapshot;
+  readonly stableRoot: BigIntStats;
+}): InspectedRepository => ({
+  branch: input.snapshot.branch,
+  dirty: input.snapshot.dirty,
+  gitCommonDirectory: input.paths.commonDirectory,
+  gitCommonDirectoryIdentity: directoryIdentity(
+    input.paths.commonDirectoryMetadata,
+  ),
+  gitDirectory: input.paths.gitDirectory,
+  gitDirectoryIdentity: directoryIdentity(input.paths.gitDirectoryMetadata),
+  headRevision: input.snapshot.headRevision,
+  rootIdentity: directoryIdentity(input.stableRoot),
+  rootPath: input.paths.topLevel,
+});
+
+const inspectRepository = Effect.fn("RepositoryInspector.inspectUnadmitted")(
+  function* (
+    manager: ProcessResourceManagerService,
+    request: RepositoryInspectionRequest,
+  ): Effect.fn.Return<InspectedRepository, NodeRuntimeError> {
+    yield* requireRequestedPath(request.rootPath);
+    const before = yield* statDirectory(
+      request.rootPath,
+      "The repository root is unavailable or unsafe.",
+    );
+    const rootPath = yield* resolveDirectory(
+      request.rootPath,
+      "The repository root could not be resolved.",
+    );
+    const snapshot = yield* readGitSnapshot(manager, rootPath, request.owner);
+    return inspectedRepository({
+      paths: yield* resolveGitPaths(snapshot.paths, rootPath),
+      snapshot: snapshot.snapshot,
+      stableRoot: yield* requireUnchangedRoot(before, rootPath),
+    });
+  },
+);
+
+const makeRepositoryInspector = Effect.gen(function* () {
+  const manager = yield* ProcessResourceManager;
+  const admission = yield* Semaphore.make(2);
+  const inspect = Effect.fn("RepositoryInspector.inspect")(
+    (request: RepositoryInspectionRequest) =>
+      admission
+        .withPermitsIfAvailable(1)(inspectRepository(manager, request))
+        .pipe(
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.fail(
+                  makeNodeRuntimeError(
+                    "repository_unavailable",
+                    "Repository inspection is at capacity.",
+                    true,
+                  ),
+                ),
+              onSome: Effect.succeed,
+            }),
+          ),
+        ),
+  );
+  return { inspect, revalidate: revalidateRepository } as const;
+});
+
+export class RepositoryInspector extends Context.Service<
+  RepositoryInspector,
+  {
+    readonly inspect: (
+      request: RepositoryInspectionRequest,
+    ) => ReturnType<typeof inspectRepository>;
+    readonly revalidate: (
+      repository: RevalidatableRepositoryIdentity,
+    ) => ReturnType<typeof revalidateRepository>;
+  }
+>()("@maiaos/node/project-workspace/RepositoryInspector") {
+  static readonly layer = Layer.effect(
+    RepositoryInspector,
+    makeRepositoryInspector.pipe(Effect.map(RepositoryInspector.of)),
+  );
+}
+
+export const repositoryInspectorInternals = {
+  managedGitTarget,
+  runManagedGitProcess,
+  runManagedGitProcessResult,
+} as const;

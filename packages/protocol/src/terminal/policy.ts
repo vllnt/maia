@@ -1,0 +1,4 @@
+export const MAX_TERMINAL_PAGE_SIZE = 100;
+export const MAX_TERMINAL_EVENT_PAGE_SIZE = 32;
+export const MAX_TERMINAL_CHUNK_PAGE_SIZE = 8;
+export const MAX_TERMINAL_CHUNK_BYTES = 32 * 1024;

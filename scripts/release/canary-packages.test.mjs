@@ -1,0 +1,791 @@
+import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import test from "node:test";
+import { fileURLToPath, URL } from "node:url";
+import { gunzipSync, gzipSync } from "node:zlib";
+
+import {
+  assertPublicMarkdown,
+  CANARY_PACKAGES,
+  canaryVersionFromEnvironment,
+  inspectNpmTarball,
+  prepareCanaryPackages,
+  prepareNpmPackages,
+  prepareStableNpmPackages,
+  STABLE_NPM_VERSION,
+  verifyCanaryTarballs,
+  verifyNpmTarballs,
+  verifyStableNpmTarballs,
+} from "./canary-packages.mjs";
+
+/** @typedef {Record<string, unknown>} JsonObject */
+/** @typedef {(packageDirectory: string) => void} TarballConfigure */
+
+const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
+const canaryVersion = "0.1.0-canary.61321b2.42.1";
+const sdkPackage = "@maiaos/sdk";
+const protocolPackage = "@maiaos/protocol";
+
+/** @param {(root: string) => void} run */
+const withTemporary = (run) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-canary-packages-"));
+  try {
+    run(root);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+/** @param {string} path @param {unknown} value */
+const writeJson = (path, value) => {
+  writeFileSync(path, `${JSON.stringify(value, undefined, 2)}\n`, "utf8");
+};
+
+/** @param {string} path @returns {JsonObject} */
+const readJson = (path) => {
+  const parsed = /** @type {unknown} */ (
+    JSON.parse(readFileSync(path, "utf8"))
+  );
+  if (typeof parsed !== "object" || !parsed || Array.isArray(parsed)) {
+    throw new TypeError(`${path} is not an object.`);
+  }
+  return /** @type {JsonObject} */ (parsed);
+};
+
+/** @param {string} id */
+const packageBinary = (id) => {
+  if (id === "@maiaos/node") {
+    return Object.fromEntries([["maia-node", "./dist/bin/maia-node.mjs"]]);
+  }
+  return id === "@maiaos/cli"
+    ? Object.fromEntries([["maia", "./dist/bin/maia.mjs"]])
+    : undefined;
+};
+
+/** @param {string} id */
+const packageExports = (id) => {
+  const root = {
+    ...(id === "@maiaos/telemetry" ? {} : { default: "./dist/index.js" }),
+    import: "./dist/index.js",
+    types: "./dist/index.d.ts",
+  };
+  const node = {
+    ...(id === "@maiaos/sdk" ? { default: "./dist/node.js" } : {}),
+    import: "./dist/node.js",
+    types: "./dist/node.d.ts",
+  };
+  /** @type {Array<readonly [string, Record<string, string>]>} */
+  const entries = [[".", root]];
+  if (id === "@maiaos/sdk" || id === "@maiaos/telemetry") {
+    entries.push(["./node", node]);
+  }
+  return Object.fromEntries(entries);
+};
+
+/** @param {string} id @param {string} [dependencySpecifier] */
+const baseManifest = (id, dependencySpecifier = "workspace:*") => ({
+  bin: packageBinary(id),
+  dependencies:
+    id === "@maiaos/cli"
+      ? Object.fromEntries([[sdkPackage, dependencySpecifier]])
+      : {},
+  engines: { node: "24.19.0" },
+  exports: packageExports(id),
+  name: id,
+  packageManager: "pnpm@11.20.0",
+  publishConfig: { access: "public" },
+  type: "module",
+  version: "0.0.0",
+});
+
+/** @param {string} root */
+const createRepositoryFixture = (root) => {
+  writeJson(join(root, "package.json"), {
+    name: "maia-os",
+    packageManager: "pnpm@11.20.0",
+    private: true,
+  });
+  CANARY_PACKAGES.forEach(({ directory, id }) => {
+    const packageDirectory = join(root, directory);
+    mkdirSync(packageDirectory, { recursive: true });
+    writeJson(join(packageDirectory, "package.json"), baseManifest(id));
+  });
+};
+
+/** @param {string} packageDirectory @param {string} id */
+const writeCommonFixtureFiles = (packageDirectory, id) => {
+  writeFileSync(join(packageDirectory, "README.md"), `${id}\n`, "utf8");
+  const distributionDirectory = join(packageDirectory, "dist");
+  mkdirSync(distributionDirectory);
+  writeFileSync(
+    join(distributionDirectory, "index.js"),
+    "export {};\n",
+    "utf8",
+  );
+  writeFileSync(
+    join(distributionDirectory, "index.d.ts"),
+    "export {};\n",
+    "utf8",
+  );
+  return distributionDirectory;
+};
+
+/** @param {string} distributionDirectory */
+const writeNodeFixtureFiles = (distributionDirectory) => {
+  const binaryDirectory = join(distributionDirectory, "bin");
+  mkdirSync(binaryDirectory);
+  const nodeBinary = join(binaryDirectory, "maia-node.mjs");
+  const helper = join(binaryDirectory, "maia-process-host-darwin-arm64");
+  writeFileSync(nodeBinary, "#!/usr/bin/env node\n", "utf8");
+  writeFileSync(helper, "helper\n", "utf8");
+  chmodSync(nodeBinary, 0o755);
+  chmodSync(helper, 0o755);
+};
+
+/** @param {string} packageDirectory @param {string} distributionDirectory */
+const writeCliFixtureFiles = (packageDirectory, distributionDirectory) => {
+  const binaryDirectory = join(distributionDirectory, "bin");
+  mkdirSync(binaryDirectory);
+  const cliBinary = join(binaryDirectory, "maia.mjs");
+  writeFileSync(cliBinary, "#!/usr/bin/env node\n", "utf8");
+  chmodSync(cliBinary, 0o755);
+  ["maia-cli", "maia-orchestration"].forEach((name) => {
+    const skillDirectory = join(packageDirectory, "guidance", name);
+    mkdirSync(skillDirectory, { recursive: true });
+    writeFileSync(join(skillDirectory, "SKILL.md"), `${name}\n`, "utf8");
+  });
+};
+
+/** @param {string} packageDirectory @param {string} id */
+const writePackageFixtureFiles = (packageDirectory, id) => {
+  const distributionDirectory = writeCommonFixtureFiles(packageDirectory, id);
+  if (id === "@maiaos/sdk" || id === "@maiaos/telemetry") {
+    writeFileSync(
+      join(distributionDirectory, "node.js"),
+      "export {};\n",
+      "utf8",
+    );
+    writeFileSync(
+      join(distributionDirectory, "node.d.ts"),
+      "export {};\n",
+      "utf8",
+    );
+  }
+  if (id === "@maiaos/node") writeNodeFixtureFiles(distributionDirectory);
+  if (id === "@maiaos/cli") {
+    writeCliFixtureFiles(packageDirectory, distributionDirectory);
+  }
+};
+
+/** @param {string} directory @param {string} staging @param {string} file */
+const writeFixtureTarball = (directory, staging, file) => {
+  const environment = Object.fromEntries([
+    ...Object.entries(process.env),
+    ["COPY_EXTENDED_ATTRIBUTES_DISABLE", "1"],
+    ["COPYFILE_DISABLE", "1"],
+  ]);
+  const result = spawnSync(
+    "tar",
+    ["--no-xattrs", "-czf", join(directory, file), "package"],
+    { cwd: staging, encoding: "utf8", env: environment },
+  );
+  assert.equal(result.status, 0, result.stderr);
+};
+
+/** @param {string} directory @param {string} id @param {{ configure?: TarballConfigure; manifest: JsonObject }} input */
+const createTarball = (directory, id, input) => {
+  const staging = mkdtempSync(join(tmpdir(), "maia-canary-tarball-"));
+  try {
+    const packageDirectory = join(staging, "package");
+    mkdirSync(packageDirectory);
+    writeJson(join(packageDirectory, "package.json"), input.manifest);
+    writePackageFixtureFiles(packageDirectory, id);
+    input.configure?.(packageDirectory);
+    if (typeof input.manifest.version !== "string") {
+      throw new TypeError("The fixture manifest needs a version.");
+    }
+    const file = `${id.slice(1).replace("/", "-")}-${input.manifest.version}.tgz`;
+    writeFixtureTarball(directory, staging, file);
+  } finally {
+    rmSync(staging, { force: true, recursive: true });
+  }
+};
+
+/** @param {Buffer} header */
+const tarHeaderName = (header) => {
+  const terminator = header.indexOf(0, 0);
+  const end = terminator < 0 || terminator > 100 ? 100 : terminator;
+  return header.subarray(0, end).toString("utf8");
+};
+
+/** @param {Buffer} header */
+const tarHeaderBodySize = (header) => {
+  const text = header
+    .subarray(124, 136)
+    .toString("ascii")
+    .replaceAll("\0", "")
+    .trim();
+  return text === "" ? 0 : Number.parseInt(text, 8);
+};
+
+/** @param {Buffer} tar @param {string} name @param {number} [offset] */
+const findTarHeader = (tar, name, offset = 0) => {
+  assert.ok(offset + 512 <= tar.length);
+  const header = tar.subarray(offset, offset + 512);
+  assert.equal(
+    header.every((byte) => byte === 0),
+    false,
+  );
+  if (tarHeaderName(header) === name) return header;
+  return findTarHeader(
+    tar,
+    name,
+    offset + 512 + Math.ceil(tarHeaderBodySize(header) / 512) * 512,
+  );
+};
+
+/** @param {Buffer} header @param {string} path */
+const replaceTarHeaderPath = (header, path) => {
+  header.fill(0, 0, 100);
+  header.write(path, 0, 100, "utf8");
+  header.fill(32, 148, 156);
+  const checksum = [...header].reduce((sum, byte) => sum + byte, 0);
+  header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+};
+
+/** @param {string} tarballPath @param {string} from @param {string} to */
+const rewriteTarEntryPath = (tarballPath, from, to) => {
+  assert.ok(Buffer.byteLength(to, "utf8") <= 100);
+  const tar = gunzipSync(readFileSync(tarballPath));
+  replaceTarHeaderPath(findTarHeader(tar, from), to);
+  writeFileSync(tarballPath, gzipSync(tar));
+};
+
+/** @returns {Buffer} */
+const emptyPaxHeader = () => {
+  const header = Buffer.alloc(512);
+  header.write("PaxHeader", 0, 100, "utf8");
+  header.write("0000644\0", 100, 8, "ascii");
+  header.write("00000000000\0", 124, 12, "ascii");
+  header[156] = "x".codePointAt(0) ?? 0;
+  header.fill(32, 148, 156);
+  const checksum = [...header].reduce((sum, byte) => sum + byte, 0);
+  header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+  return header;
+};
+
+/** @param {string} path */
+const writeMetadataFloodTarball = (path) => {
+  const header = emptyPaxHeader();
+  writeFileSync(
+    path,
+    gzipSync(
+      Buffer.concat([
+        ...Array.from({ length: 4097 }, () => header),
+        Buffer.alloc(1024),
+      ]),
+    ),
+  );
+};
+
+/** @param {string} script @param {unknown} [value] */
+const assertRejectedSourceLifecycle = (script, value = "echo unsafe") => {
+  withTemporary((root) => {
+    createRepositoryFixture(root);
+    const cliPath = join(root, "apps/cli/package.json");
+    const cli = readJson(cliPath);
+    cli.scripts = { [script]: value };
+    writeJson(cliPath, cli);
+    assert.throws(
+      () => prepareStableNpmPackages({ root }),
+      new RegExp(`lifecycle script ${script}`, "u"),
+    );
+  });
+};
+
+const assertLifecycleRejectionIsAtomic = () => {
+  withTemporary((root) => {
+    createRepositoryFixture(root);
+    const cliPath = join(root, "apps/cli/package.json");
+    const cli = readJson(cliPath);
+    cli.scripts = { postpack: "echo unsafe", prepack: "echo unsafe" };
+    writeJson(cliPath, cli);
+    assert.throws(
+      () => prepareStableNpmPackages({ root }),
+      /lifecycle script (?:postpack|prepack)/u,
+    );
+    assert.equal(
+      readJson(join(root, "packages/local-ipc/package.json")).version,
+      "0.0.0",
+    );
+  });
+};
+
+const assertMetadataEntryBound = () => {
+  withTemporary((directory) => {
+    const tarball = join(directory, "metadata-flood.tgz");
+    writeMetadataFloodTarball(tarball);
+    assert.throws(
+      () => inspectNpmTarball(tarball),
+      /contains too many tar entries/u,
+    );
+  });
+};
+
+void test("derives a unique bounded canary version from GitHub identity", () => {
+  const environment = Object.fromEntries([
+    ["GITHUB_RUN_ATTEMPT", "1"],
+    ["GITHUB_RUN_NUMBER", "42"],
+    ["GITHUB_SHA", "61321b2d34b7eefcba4045cb4263bce01258f21f"],
+  ]);
+  assert.equal(canaryVersionFromEnvironment(environment), canaryVersion);
+  assert.equal(
+    canaryVersionFromEnvironment(
+      Object.fromEntries([
+        ...Object.entries(environment),
+        ["GITHUB_SHA", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+        [
+          "MAIA_NPM_CANARY_SOURCE_SHA",
+          "61321b2d34b7eefcba4045cb4263bce01258f21f",
+        ],
+      ]),
+    ),
+    canaryVersion,
+  );
+  const invalidEnvironment = Object.fromEntries([
+    ...Object.entries(environment).filter(([name]) => name !== "GITHUB_SHA"),
+    ["GITHUB_SHA", "61321b2"],
+  ]);
+  assert.throws(
+    () => canaryVersionFromEnvironment(invalidEnvironment),
+    /canary source SHA must be a full lowercase Git commit SHA/u,
+  );
+});
+
+void test("prepares only the exact public Maia package closure", () => {
+  withTemporary((root) => {
+    createRepositoryFixture(root);
+    const prepared = prepareCanaryPackages({ root, version: canaryVersion });
+    assert.equal(prepared.length, CANARY_PACKAGES.length);
+    CANARY_PACKAGES.forEach(({ directory, id }) => {
+      const manifest = readJson(join(root, directory, "package.json"));
+      assert.equal(manifest.name, id);
+      assert.equal(manifest.version, canaryVersion);
+      const dependencies = manifest.dependencies;
+      if (typeof dependencies !== "object" || !dependencies) {
+        throw new TypeError("dependencies must be an object.");
+      }
+      Object.values(dependencies).forEach((specifier) => {
+        assert.equal(specifier, canaryVersion);
+      });
+    });
+  });
+});
+
+void test("accepts manual canary versions and rejects stable versions", () => {
+  withTemporary((root) => {
+    createRepositoryFixture(root);
+    const manualVersion = "0.1.0-canary.61321b2.manual.1";
+    const prepared = prepareNpmPackages({ root, version: manualVersion });
+    assert.deepEqual(
+      prepared.map(({ id }) => id),
+      CANARY_PACKAGES.map(({ id }) => id),
+    );
+    CANARY_PACKAGES.forEach(({ directory }) => {
+      assert.equal(
+        readJson(join(root, directory, "package.json")).version,
+        manualVersion,
+      );
+    });
+  });
+  assert.throws(
+    () => prepareNpmPackages({ root: "/unused", version: "0.1.0" }),
+    /canary version/u,
+  );
+});
+
+void test("prepares the exact stable six-package closure without weakening canaries", () => {
+  withTemporary((root) => {
+    createRepositoryFixture(root);
+    const prepared = prepareStableNpmPackages({ root });
+    assert.deepEqual(
+      prepared.map(({ id }) => id),
+      CANARY_PACKAGES.map(({ id }) => id),
+    );
+    CANARY_PACKAGES.forEach(({ directory }) => {
+      const manifest = readJson(join(root, directory, "package.json"));
+      assert.equal(manifest.version, STABLE_NPM_VERSION);
+      const dependencies = manifest.dependencies;
+      if (typeof dependencies !== "object" || !dependencies) {
+        throw new TypeError("dependencies must be an object.");
+      }
+      Object.values(dependencies).forEach((specifier) => {
+        assert.equal(specifier, STABLE_NPM_VERSION);
+      });
+    });
+  });
+  assert.throws(
+    () =>
+      prepareStableNpmPackages({
+        root: "/unused",
+        version: canaryVersion,
+      }),
+    /stable npm version/u,
+  );
+});
+
+void test("fails closed for unknown Maia package dependencies", () => {
+  withTemporary((root) => {
+    createRepositoryFixture(root);
+    const cliPath = join(root, "apps/cli/package.json");
+    const cli = readJson(cliPath);
+    const dependencies = cli.dependencies;
+    if (typeof dependencies !== "object" || !dependencies) {
+      throw new TypeError("dependencies must be an object.");
+    }
+    const dependencyRecord = /** @type {JsonObject} */ (dependencies);
+    dependencyRecord["@maiaos/unowned"] = "workspace:*";
+    writeJson(cliPath, cli);
+    assert.throws(
+      () => prepareCanaryPackages({ root, version: canaryVersion }),
+      /unknown package @maiaos\/unowned/u,
+    );
+    assert.equal(
+      readJson(join(root, "packages/local-ipc/package.json")).version,
+      "0.0.0",
+    );
+  });
+});
+
+void test("rejects source lifecycle scripts before rewriting package versions", () => {
+  assertLifecycleRejectionIsAtomic();
+  assertRejectedSourceLifecycle("postinstall", false);
+  [
+    "dependencies",
+    "postdependencies",
+    "postprepare",
+    "predependencies",
+    "preprepare",
+    "publish",
+  ].forEach(assertRejectedSourceLifecycle);
+});
+
+void test("verifies exact canary tarball manifests", () => {
+  withTemporary((directory) => {
+    CANARY_PACKAGES.forEach(({ id }) => {
+      createTarball(directory, id, {
+        manifest: {
+          ...baseManifest(id, canaryVersion),
+          version: canaryVersion,
+        },
+      });
+    });
+    assert.equal(
+      verifyCanaryTarballs({ directory, version: canaryVersion }).length,
+      CANARY_PACKAGES.length,
+    );
+  });
+});
+
+void test("rejects stable tarball versions", () => {
+  assert.throws(
+    () => verifyNpmTarballs({ directory: "/unused", version: "0.1.0" }),
+    /canary version/u,
+  );
+});
+
+void test("verifies exact stable tarballs through the stable-only boundary", () => {
+  withTemporary((directory) => {
+    CANARY_PACKAGES.forEach(({ id }) => {
+      createTarball(directory, id, {
+        manifest: {
+          ...baseManifest(id, STABLE_NPM_VERSION),
+          version: STABLE_NPM_VERSION,
+        },
+      });
+    });
+    const verified = verifyStableNpmTarballs({ directory });
+    assert.equal(verified.length, CANARY_PACKAGES.length);
+    verified.forEach(({ archive }) => {
+      assert.ok(archive.entryCount >= 4);
+      assert.match(archive.inventorySha256, /^[0-9a-f]{64}$/u);
+    });
+  });
+  assert.throws(
+    () =>
+      verifyStableNpmTarballs({
+        directory: "/unused",
+        version: canaryVersion,
+      }),
+    /stable npm version/u,
+  );
+});
+
+void test("uses the bounded in-process tar inspector instead of caller PATH", () => {
+  withTemporary((directory) => {
+    CANARY_PACKAGES.forEach(({ id }) => {
+      createTarball(directory, id, {
+        manifest: {
+          ...baseManifest(id, STABLE_NPM_VERSION),
+          version: STABLE_NPM_VERSION,
+        },
+      });
+    });
+    const previousPath = process.env.PATH;
+    process.env.PATH = directory;
+    try {
+      assert.equal(
+        verifyStableNpmTarballs({ directory }).length,
+        CANARY_PACKAGES.length,
+      );
+    } finally {
+      if (previousPath === undefined) delete process.env.PATH;
+      else process.env.PATH = previousPath;
+    }
+  });
+  assertMetadataEntryBound();
+});
+
+/** @param {string} directory @param {(id: string) => TarballConfigure | undefined} [configure] */
+const makeStableTarballs = (directory, configure) => {
+  CANARY_PACKAGES.forEach(({ id }) => {
+    const packageConfigure = configure?.(id);
+    createTarball(directory, id, {
+      ...(packageConfigure === undefined
+        ? {}
+        : { configure: packageConfigure }),
+      manifest: {
+        ...baseManifest(id, STABLE_NPM_VERSION),
+        version: STABLE_NPM_VERSION,
+      },
+    });
+  });
+};
+
+void test("rejects symlink archive entries", () => {
+  withTemporary((directory) => {
+    makeStableTarballs(directory, (id) =>
+      id === "@maiaos/local-ipc"
+        ? (packageDirectory) => {
+            symlinkSync("index.js", join(packageDirectory, "dist/link.js"));
+          }
+        : undefined,
+    );
+    assert.throws(
+      () => verifyStableNpmTarballs({ directory }),
+      /unsupported tar entry type/u,
+    );
+  });
+});
+
+void test("rejects extra archive entries", () => {
+  withTemporary((directory) => {
+    makeStableTarballs(directory, (id) =>
+      id === "@maiaos/local-ipc"
+        ? (packageDirectory) => {
+            writeFileSync(join(packageDirectory, "secret.txt"), "secret\n");
+          }
+        : undefined,
+    );
+    assert.throws(
+      () => verifyStableNpmTarballs({ directory }),
+      /unexpected path package\/secret\.txt/u,
+    );
+  });
+});
+
+void test("rejects sensitive package README content", () => {
+  withTemporary((directory) => {
+    makeStableTarballs(directory, (id) =>
+      id === "@maiaos/local-ipc"
+        ? (packageDirectory) => {
+            writeFileSync(
+              join(packageDirectory, "README.md"),
+              "accidental npm_abcdefghijklmnopqrstuvwxyz1234567890\n",
+            );
+          }
+        : undefined,
+    );
+    assert.throws(
+      () => verifyStableNpmTarballs({ directory }),
+      /package\/README\.md contains an npm access token/u,
+    );
+  });
+});
+
+void test("rejects sensitive packed guidance", () => {
+  withTemporary((directory) => {
+    makeStableTarballs(directory, (id) =>
+      id === "@maiaos/cli"
+        ? (packageDirectory) => {
+            writeFileSync(
+              join(packageDirectory, "guidance/maia-cli/SKILL.md"),
+              "accidental github_pat_abcdefghijklmnopqrstuvwxyz1234567890\n",
+            );
+          }
+        : undefined,
+    );
+    assert.throws(
+      () => verifyStableNpmTarballs({ directory }),
+      /guidance\/maia-cli\/SKILL\.md contains a GitHub access token/u,
+    );
+  });
+});
+
+void test("accepts the six current public package READMEs", () => {
+  CANARY_PACKAGES.forEach(({ directory, id }) => {
+    assertPublicMarkdown(
+      readFileSync(join(repositoryRoot, directory, "README.md"), "utf8"),
+      `${id} README`,
+    );
+  });
+});
+
+void test("rejects common public Markdown credential forms", () => {
+  [
+    "xoxb-1234567890-secretvalue",
+    `AIza${"a".repeat(35)}`,
+    "sk_live_1234567890abcdefghijklmnop",
+    "/Users/alice",
+    "/Users/Alice Smith",
+    "C:\\Users\\alice",
+    "-----BEGIN DSA PRIVATE KEY-----",
+    "-----BEGIN ENCRYPTED PRIVATE KEY-----",
+  ].forEach((credential) => {
+    assert.throws(() => {
+      assertPublicMarkdown(`accidental ${credential}\n`, "fixture");
+    }, /fixture contains/u);
+  });
+});
+
+void test("rejects a non-executable required archive entry", () => {
+  withTemporary((directory) => {
+    makeStableTarballs(directory, (id) =>
+      id === "@maiaos/node"
+        ? (packageDirectory) => {
+            chmodSync(
+              join(packageDirectory, "dist/bin/maia-process-host-darwin-arm64"),
+              0o644,
+            );
+          }
+        : undefined,
+    );
+    assert.throws(
+      () => verifyStableNpmTarballs({ directory }),
+      /is not mode 755/u,
+    );
+  });
+});
+
+void test("rejects traversal archive entries", () => {
+  withTemporary((directory) => {
+    makeStableTarballs(directory);
+    const tarballPath = join(
+      directory,
+      `maiaos-local-ipc-${STABLE_NPM_VERSION}.tgz`,
+    );
+    rewriteTarEntryPath(
+      tarballPath,
+      "package/dist/index.js",
+      "package/../escape.js",
+    );
+    assert.throws(
+      () => verifyStableNpmTarballs({ directory }),
+      /unsafe archive path/u,
+    );
+  });
+});
+
+void test("rejects unknown Maia dependencies in packed manifests", () => {
+  withTemporary((directory) => {
+    CANARY_PACKAGES.forEach(({ id }) => {
+      const manifest = /** @type {JsonObject} */ ({
+        ...baseManifest(id, canaryVersion),
+        version: canaryVersion,
+      });
+      if (id === sdkPackage) {
+        manifest.dependencies = Object.fromEntries([
+          ["@maiaos/unowned", canaryVersion],
+        ]);
+      }
+      createTarball(directory, id, { manifest });
+    });
+    assert.throws(
+      () => verifyCanaryTarballs({ directory, version: canaryVersion }),
+      /unknown package @maiaos\/unowned/u,
+    );
+  });
+});
+
+void test("rejects a tarball symlink", () => {
+  withTemporary((directory) => {
+    CANARY_PACKAGES.forEach(({ id }) => {
+      createTarball(directory, id, {
+        manifest: {
+          ...baseManifest(id, canaryVersion),
+          version: canaryVersion,
+        },
+      });
+    });
+    const file = `maiaos-local-ipc-${canaryVersion}.tgz`;
+    renameSync(join(directory, file), join(directory, `${file}.real`));
+    symlinkSync(`${file}.real`, join(directory, file));
+    assert.throws(
+      () => verifyCanaryTarballs({ directory, version: canaryVersion }),
+      /bounded regular file/u,
+    );
+  });
+});
+
+void test("rejects string lifecycle scripts and local dependency references", () => {
+  withTemporary((directory) => {
+    CANARY_PACKAGES.forEach(({ id }) => {
+      const manifest = /** @type {JsonObject} */ ({
+        ...baseManifest(id, canaryVersion),
+        version: canaryVersion,
+      });
+      if (id === "@maiaos/cli") manifest.scripts = { postpack: "echo unsafe" };
+      if (id === sdkPackage) {
+        manifest.dependencies = Object.fromEntries([
+          [protocolPackage, "workspace:*"],
+        ]);
+      }
+      createTarball(directory, id, { manifest });
+    });
+    assert.throws(
+      () => verifyCanaryTarballs({ directory, version: canaryVersion }),
+      /lifecycle script postpack|local dependency @maiaos\/protocol/u,
+    );
+  });
+});
+
+void test("rejects lifecycle keys with non-string values", () => {
+  withTemporary((directory) => {
+    CANARY_PACKAGES.forEach(({ id }) => {
+      const manifest = /** @type {JsonObject} */ ({
+        ...baseManifest(id, canaryVersion),
+        version: canaryVersion,
+      });
+      if (id === "@maiaos/cli") manifest.scripts = { preprepare: false };
+      createTarball(directory, id, { manifest });
+    });
+    assert.throws(
+      () => verifyCanaryTarballs({ directory, version: canaryVersion }),
+      /lifecycle script preprepare/u,
+    );
+  });
+});

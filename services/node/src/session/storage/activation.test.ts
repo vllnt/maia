@@ -1,0 +1,566 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { NodeRuntimeError } from "../../runtime/errors.js";
+import { MAX_SIGNED_SQLITE_INTEGER } from "../../storage/sqlite-integer.js";
+
+import {
+  claimQueuedSessionActivation,
+  claimReadySessionRecovery,
+  completeSessionActivation,
+  failSessionActivation,
+  listSessionActivations,
+  startSession,
+} from "./activation.js";
+import { createSession } from "./create.js";
+import { listSessionEvents } from "./events.js";
+import {
+  sessionCreateRequestDigest,
+  sessionStartRequestDigest,
+} from "./request-digest.js";
+import {
+  makeSessionTestDatabase,
+  seedSessionTestPrimaryCheckout,
+  sessionTestRecordedAt,
+} from "./testing/database.js";
+
+const actorId = "actor_local_user";
+
+const seedSessionRevision = (
+  database: DatabaseSync,
+  sessionId: string,
+  revision: bigint,
+): void => {
+  database
+    .prepare("UPDATE sessions SET revision = ? WHERE session_id = ?")
+    .run(revision, sessionId);
+  database
+    .prepare(
+      `UPDATE aggregate_revisions SET revision = ?
+       WHERE aggregate_type = 'session' AND aggregate_id = ?`,
+    )
+    .run(revision, sessionId);
+};
+
+const seedSaturatedSessionRevision = (
+  database: DatabaseSync,
+  sessionId: string,
+): void => {
+  seedSessionRevision(database, sessionId, MAX_SIGNED_SQLITE_INTEGER);
+};
+
+const expectSaturated = (run: () => unknown): void => {
+  let failure: unknown;
+  try {
+    run();
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure).toBeInstanceOf(NodeRuntimeError);
+  expect(failure).toMatchObject({ code: "saturated" });
+};
+
+const sessionWriteSnapshot = (database: DatabaseSync, sessionId: string) =>
+  database
+    .prepare(
+      `SELECT
+        (SELECT CAST(revision AS TEXT) FROM sessions
+          WHERE session_id = ?) AS revision,
+        (SELECT state FROM sessions WHERE session_id = ?) AS state,
+        (SELECT status FROM session_runtime_activations
+          WHERE session_id = ?) AS activationStatus,
+        (SELECT count(*) FROM command_receipts) AS receipts,
+        (SELECT count(*) FROM domain_events) AS events`,
+    )
+    .get(sessionId, sessionId, sessionId);
+
+describe("session runtime activation", () => {
+  let database: DatabaseSync;
+  let sessionId: string;
+
+  beforeEach(() => {
+    database = makeSessionTestDatabase();
+    seedSessionTestPrimaryCheckout(database, {
+      path: "/workspace/project",
+      workspaceId: "workspace_01",
+    });
+    const parameters = {
+      commandId: "command_session_create",
+      expectedRevision: "0",
+      runtime: "codex",
+      workspaceId: "workspace_01",
+    } as const;
+    sessionId = createSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionCreateRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    ).session.id;
+  });
+
+  afterEach(() => {
+    database.close();
+  });
+
+  it("persists a replayable queued activation before external work", () => {
+    const parameters = {
+      commandId: "command_session_start",
+      expectedRevision: "1",
+      sessionId,
+    } as const;
+    const input = {
+      actorId,
+      parameters,
+      requestDigest: sessionStartRequestDigest(parameters),
+    };
+    const started = startSession(database, input, sessionTestRecordedAt);
+    const duplicate = startSession(database, input, sessionTestRecordedAt);
+
+    expect(started).toMatchObject({
+      delivery: "new",
+      method: "session.start",
+      session: { revision: "2", state: "starting" },
+    });
+    expect(duplicate).toEqual({ ...started, delivery: "duplicate" });
+    expect(listSessionActivations(database, "queued", 8)).toEqual([
+      expect.objectContaining({
+        commandId: parameters.commandId,
+        sessionId,
+        status: "queued",
+        workingDirectory: "/workspace/project",
+      }),
+    ]);
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "0",
+        limit: 8,
+        sessionId,
+      }).items.map(({ eventType, sessionCursor }) => ({
+        eventType,
+        sessionCursor,
+      })),
+    ).toEqual([
+      { eventType: "session.created", sessionCursor: "1" },
+      { eventType: "session.start.requested", sessionCursor: "2" },
+    ]);
+  });
+
+  it("preserves the Pi RPC profile through activation and durable binding", () => {
+    const createParameters = {
+      commandId: "command_session_create_pi_rpc",
+      expectedRevision: "0",
+      profile: "pi-rpc",
+      runtime: "pi",
+      workspaceId: "workspace_01",
+    } as const;
+    const piSessionId = createSession(
+      database,
+      {
+        actorId,
+        parameters: createParameters,
+        requestDigest: sessionCreateRequestDigest(createParameters),
+      },
+      sessionTestRecordedAt,
+    ).session.id;
+    const startParameters = {
+      commandId: "command_session_start_pi_rpc",
+      expectedRevision: "1",
+      sessionId: piSessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId,
+        parameters: startParameters,
+        requestDigest: sessionStartRequestDigest(startParameters),
+      },
+      sessionTestRecordedAt,
+    );
+    expect(
+      claimQueuedSessionActivation(
+        database,
+        piSessionId,
+        "2026-08-10T08:00:01.000Z",
+      ),
+    ).toMatchObject({ profile: "pi-rpc", runtime: "pi" });
+    completeSessionActivation(
+      database,
+      {
+        executableVersion: "0.84.2",
+        runtimeSessionId: "native-pi-session",
+        runtimeThreadId: "/private/maia/pi/sessions/native-pi-session.jsonl",
+        sessionId: piSessionId,
+      },
+      "2026-08-10T08:00:02.000Z",
+    );
+    expect(listSessionActivations(database, "ready", 8)).toContainEqual(
+      expect.objectContaining({
+        profile: "pi-rpc",
+        runtime: "pi",
+        runtimeSessionId: "native-pi-session",
+        runtimeThreadId: "/private/maia/pi/sessions/native-pi-session.jsonl",
+      }),
+    );
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "0",
+        limit: 8,
+        sessionId: piSessionId,
+      }).items.map(({ eventType, payload }) => ({ eventType, payload })),
+    ).toEqual([
+      {
+        eventType: "session.created",
+        payload: {
+          profile: "pi-rpc",
+          projectId: "project_01",
+          runtime: "pi",
+          workspaceId: "workspace_01",
+          workspaceRevision: "2",
+        },
+      },
+      {
+        eventType: "session.start.requested",
+        payload: { profile: "pi-rpc", runtime: "pi" },
+      },
+      {
+        eventType: "session.runtime.started",
+        payload: {
+          executableVersion: "0.84.2",
+          profile: "pi-rpc",
+          runtime: "pi",
+        },
+      },
+    ]);
+  });
+
+  it("rejects a saturated session-start revision before durable activation work", () => {
+    seedSaturatedSessionRevision(database, sessionId);
+    const before = sessionWriteSnapshot(database, sessionId);
+    const parameters = {
+      commandId: "command_session_start_saturated",
+      expectedRevision: MAX_SIGNED_SQLITE_INTEGER.toString(),
+      sessionId,
+    } as const;
+    expectSaturated(() =>
+      startSession(
+        database,
+        {
+          actorId,
+          parameters,
+          requestDigest: sessionStartRequestDigest(parameters),
+        },
+        sessionTestRecordedAt,
+      ),
+    );
+    expect(sessionWriteSnapshot(database, sessionId)).toEqual(before);
+  });
+
+  it("advances session start to the signed maximum and replays it exactly", () => {
+    const previousRevision = MAX_SIGNED_SQLITE_INTEGER - 1n;
+    seedSessionRevision(database, sessionId, previousRevision);
+    const parameters = {
+      commandId: "command_session_start_maximum",
+      expectedRevision: previousRevision.toString(),
+      sessionId,
+    } as const;
+    const input = {
+      actorId,
+      parameters,
+      requestDigest: sessionStartRequestDigest(parameters),
+    };
+    const started = startSession(database, input, sessionTestRecordedAt);
+    const duplicate = startSession(database, input, sessionTestRecordedAt);
+    expect(started).toMatchObject({
+      delivery: "new",
+      session: { revision: MAX_SIGNED_SQLITE_INTEGER.toString() },
+    });
+    expect(duplicate).toEqual({ ...started, delivery: "duplicate" });
+    expect(sessionWriteSnapshot(database, sessionId)).toMatchObject({
+      activationStatus: "queued",
+      revision: MAX_SIGNED_SQLITE_INTEGER.toString(),
+    });
+  });
+
+  it("claims and completes the activation with a private runtime mapping", () => {
+    const parameters = {
+      commandId: "command_session_start_ready",
+      expectedRevision: "1",
+      sessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionStartRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    expect(
+      claimQueuedSessionActivation(
+        database,
+        sessionId,
+        "2026-08-10T08:00:01.000Z",
+      ),
+    ).toMatchObject({ status: "launching" });
+
+    const session = completeSessionActivation(
+      database,
+      {
+        executableVersion: "0.147.0",
+        runtimeSessionId: "runtime_session_01",
+        runtimeThreadId: "runtime_thread_01",
+        sessionId,
+      },
+      "2026-08-10T08:00:02.000Z",
+    );
+
+    expect(session).toMatchObject({ revision: "3", state: "running" });
+    expect(listSessionActivations(database, "ready", 8)).toEqual([
+      expect.objectContaining({
+        executableVersion: "0.147.0",
+        runtimeSessionId: "runtime_session_01",
+        runtimeThreadId: "runtime_thread_01",
+        status: "ready",
+      }),
+    ]);
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "2",
+        limit: 8,
+        sessionId,
+      }).items,
+    ).toEqual([
+      expect.objectContaining({
+        eventType: "session.runtime.started",
+        payload: {
+          executableVersion: "0.147.0",
+          profile: "codex",
+          runtime: "codex",
+        },
+        sessionCursor: "3",
+      }),
+    ]);
+  });
+
+  it("rolls back saturated activation completion without a mapping or event", () => {
+    const parameters = {
+      commandId: "command_session_completion_saturated",
+      expectedRevision: "1",
+      sessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionStartRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    claimQueuedSessionActivation(database, sessionId, sessionTestRecordedAt);
+    seedSaturatedSessionRevision(database, sessionId);
+    const before = sessionWriteSnapshot(database, sessionId);
+    expectSaturated(() =>
+      completeSessionActivation(
+        database,
+        {
+          executableVersion: "0.147.0",
+          runtimeSessionId: "runtime_session_saturated",
+          runtimeThreadId: "runtime_thread_saturated",
+          sessionId,
+        },
+        sessionTestRecordedAt,
+      ),
+    );
+    expect(sessionWriteSnapshot(database, sessionId)).toEqual(before);
+  });
+
+  it("records a fail-closed activation outcome without fabricating a mapping", () => {
+    const parameters = {
+      commandId: "command_session_start_failed",
+      expectedRevision: "1",
+      sessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionStartRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    claimQueuedSessionActivation(
+      database,
+      sessionId,
+      "2026-08-10T08:00:01.000Z",
+    );
+
+    expect(
+      failSessionActivation(
+        database,
+        { reason: "activation_outcome_unknown", sessionId },
+        "2026-08-10T08:00:02.000Z",
+      ),
+    ).toMatchObject({ revision: "3", state: "failed" });
+    const persisted = database
+      .prepare(
+        `SELECT status, runtime_thread_id AS runtimeThreadId,
+          failure_reason AS failureReason
+         FROM session_runtime_activations WHERE session_id = ?`,
+      )
+      .get(sessionId) as { readonly runtimeThreadId: unknown };
+    expect(persisted).toMatchObject({
+      failureReason: "activation_outcome_unknown",
+      status: "failed",
+    });
+    expect(persisted.runtimeThreadId).toBeNull();
+  });
+
+  it("rolls back saturated activation failure without terminalizing it", () => {
+    const parameters = {
+      commandId: "command_session_failure_saturated",
+      expectedRevision: "1",
+      sessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionStartRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    claimQueuedSessionActivation(database, sessionId, sessionTestRecordedAt);
+    seedSaturatedSessionRevision(database, sessionId);
+    const before = sessionWriteSnapshot(database, sessionId);
+    expectSaturated(() =>
+      failSessionActivation(
+        database,
+        { reason: "activation_outcome_unknown", sessionId },
+        sessionTestRecordedAt,
+      ),
+    );
+    expect(sessionWriteSnapshot(database, sessionId)).toEqual(before);
+  });
+
+  it("recovers only the exact durable native thread identity", () => {
+    const parameters = {
+      commandId: "command_session_start_recovery",
+      expectedRevision: "1",
+      sessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionStartRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    claimQueuedSessionActivation(
+      database,
+      sessionId,
+      "2026-08-10T08:00:01.000Z",
+    );
+    completeSessionActivation(
+      database,
+      {
+        executableVersion: "0.147.0",
+        runtimeSessionId: "runtime_session_recovery",
+        runtimeThreadId: "runtime_thread_recovery",
+        sessionId,
+      },
+      "2026-08-10T08:00:02.000Z",
+    );
+
+    expect(
+      claimReadySessionRecovery(
+        database,
+        sessionId,
+        "2026-08-10T08:00:03.000Z",
+      ),
+    ).toMatchObject({ status: "recovering" });
+    expect(() =>
+      completeSessionActivation(
+        database,
+        {
+          executableVersion: "0.147.0",
+          runtimeSessionId: "runtime_session_recovery",
+          runtimeThreadId: "runtime_thread_other",
+          sessionId,
+        },
+        "2026-08-10T08:00:04.000Z",
+      ),
+    ).toThrow(/does not match/u);
+    expect(
+      completeSessionActivation(
+        database,
+        {
+          executableVersion: "0.147.0",
+          runtimeSessionId: "runtime_session_recovery",
+          runtimeThreadId: "runtime_thread_recovery",
+          sessionId,
+        },
+        "2026-08-10T08:00:04.000Z",
+      ),
+    ).toMatchObject({ revision: "5", state: "running" });
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "3",
+        limit: 8,
+        sessionId,
+      }).items.map(({ eventType, sessionCursor }) => ({
+        eventType,
+        sessionCursor,
+      })),
+    ).toEqual([
+      {
+        eventType: "session.runtime.recovery.requested",
+        sessionCursor: "4",
+      },
+      { eventType: "session.runtime.resumed", sessionCursor: "5" },
+    ]);
+  });
+
+  it("rolls back saturated recovery admission without changing ready authority", () => {
+    const parameters = {
+      commandId: "command_session_recovery_saturated",
+      expectedRevision: "1",
+      sessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionStartRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    claimQueuedSessionActivation(database, sessionId, sessionTestRecordedAt);
+    completeSessionActivation(
+      database,
+      {
+        executableVersion: "0.147.0",
+        runtimeSessionId: "runtime_session_recovery_saturated",
+        runtimeThreadId: "runtime_thread_recovery_saturated",
+        sessionId,
+      },
+      sessionTestRecordedAt,
+    );
+    seedSaturatedSessionRevision(database, sessionId);
+    const before = sessionWriteSnapshot(database, sessionId);
+    expectSaturated(() =>
+      claimReadySessionRecovery(database, sessionId, sessionTestRecordedAt),
+    );
+    expect(sessionWriteSnapshot(database, sessionId)).toEqual(before);
+  });
+});

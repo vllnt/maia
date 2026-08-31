@@ -1,0 +1,227 @@
+import { describe, expect, it } from "vitest";
+
+import type { ProcessResourceLaunchRequest } from "./contract.js";
+import {
+  normalizeProcessLaunch,
+  processResourcePolicy,
+  validateProcessLaunch,
+} from "./policy.js";
+
+const request = (): ProcessResourceLaunchRequest => ({
+  arguments_: ["status", "--porcelain=v2"],
+  environment: { ["LANG"]: "C" },
+  executable: "/usr/bin/git",
+  limits: {
+    maximumCpuTimeMilliseconds: 60_000,
+    maximumMemoryBytes: 512 * 1024 * 1024,
+    maximumProcessCount: 8,
+    maximumWallTimeMilliseconds: 60_000,
+  },
+  owner: { kind: "git-inspection", workspaceId: "workspace_01" },
+  standardInput: "ignore",
+  streamLimits: {
+    maximumDataChunkBytes: 16 * 1024,
+    maximumPendingInputBytes: 64 * 1024,
+    maximumPendingOutputBytes: 256 * 1024,
+  },
+  workingDirectory: "/private/tmp/repository",
+});
+
+const expectInvalid = (
+  override: Partial<ProcessResourceLaunchRequest>,
+): void => {
+  expect(validateProcessLaunch({ ...request(), ...override })).toMatchObject({
+    code: "transport_failed",
+  });
+};
+
+const revoked = <TTarget extends object>(target: TTarget): TTarget => {
+  const revocable = Proxy.revocable(target, {});
+  revocable.revoke();
+  return revocable.proxy;
+};
+
+const revokedLaunchCases = [
+  ["top-level request", () => revoked(request())],
+  [
+    "arguments",
+    () => ({ ...request(), arguments_: revoked([...request().arguments_]) }),
+  ],
+  [
+    "environment",
+    () => ({
+      ...request(),
+      environment: revoked({ ...request().environment }),
+    }),
+  ],
+  [
+    "limits",
+    () => ({ ...request(), limits: revoked({ ...request().limits }) }),
+  ],
+  ["owner", () => ({ ...request(), owner: revoked({ ...request().owner }) })],
+  [
+    "stream limits",
+    () => ({
+      ...request(),
+      streamLimits: revoked({ ...request().streamLimits }),
+    }),
+  ],
+] as const;
+
+describe("process resource launch policy", () => {
+  it("accepts a bounded attributed process launch", () => {
+    expect(validateProcessLaunch(request())).toBeUndefined();
+  });
+
+  it("copies and freezes one immutable launch snapshot", () => {
+    const mutable = request();
+    const normalized = normalizeProcessLaunch(mutable);
+    expect(normalized.state).toBe("valid");
+    if (normalized.state === "invalid") return;
+    (mutable.arguments_ as string[])[0] = "mutated";
+    (mutable.environment as NodeJS.ProcessEnv).LANG = "mutated";
+    (mutable.limits as { maximumProcessCount: number }).maximumProcessCount = 1;
+    (mutable.owner as { workspaceId?: string }).workspaceId = "mutated";
+    (
+      mutable.streamLimits as { maximumPendingOutputBytes: number }
+    ).maximumPendingOutputBytes = 1;
+    expect(normalized.request.arguments_[0]).toBe("status");
+    expect(normalized.request.environment.LANG).toBe("C");
+    expect(normalized.request.limits.maximumProcessCount).toBe(8);
+    expect(normalized.request.owner.workspaceId).toBe("workspace_01");
+    expect(normalized.request.streamLimits.maximumPendingOutputBytes).toBe(
+      256 * 1024,
+    );
+    expect(
+      [
+        normalized.request,
+        normalized.request.arguments_,
+        normalized.request.environment,
+        normalized.request.limits,
+        normalized.request.owner,
+        normalized.request.streamLimits,
+      ].every(Object.isFrozen),
+    ).toBe(true);
+  });
+
+  it("does not expose a caller-selected ownership field", () => {
+    const normalized = normalizeProcessLaunch({
+      ...request(),
+      ownership: { mode: "forged_weaker_tier" },
+    });
+    expect(normalized.state).toBe("valid");
+    if (normalized.state === "invalid") return;
+    expect("ownership" in normalized.request).toBe(false);
+    expect("selectedTier" in normalized.request).toBe(false);
+  });
+
+  it("omits explicitly unset environment entries from the frozen launch", () => {
+    const normalized = normalizeProcessLaunch({
+      ...request(),
+      environment: { ["LANG"]: "C", ["OPTIONAL"]: undefined },
+    });
+    expect(normalized.state).toBe("valid");
+    if (normalized.state === "invalid") return;
+    expect(normalized.request.environment).toEqual({ ["LANG"]: "C" });
+    expect(Object.isFrozen(normalized.request.environment)).toBe(true);
+  });
+
+  it.each(revokedLaunchCases)(
+    "returns one typed invalid result for a revoked %s Proxy",
+    (_name, makeLaunch) => {
+      expect(normalizeProcessLaunch(makeLaunch())).toMatchObject({
+        error: {
+          code: "transport_failed",
+          message: "The managed process launch request is invalid.",
+        },
+        state: "invalid",
+      });
+    },
+  );
+
+  it("rejects oversized arguments and malformed owner identities", () => {
+    expectInvalid({
+      arguments_: ["x".repeat(processResourcePolicy.maximumArgumentBytes + 1)],
+    });
+    expectInvalid({ owner: { kind: "codex-session" } });
+  });
+
+  it("rejects unbounded environment authority", () => {
+    const environment = Object.fromEntries(
+      Array.from(
+        { length: processResourcePolicy.maximumEnvironmentEntries + 1 },
+        (_, index) => [`KEY_${String(index)}`, "value"],
+      ),
+    );
+    expectInvalid({ environment });
+    expectInvalid({ environment: { ["INVALID-NAME"]: "value" } });
+    expectInvalid({ environment: { ["VALID_NAME"]: "value\0suffix" } });
+  });
+
+  it("rejects invalid paths and argument edge cases", () => {
+    expectInvalid({ executable: "relative/node" });
+    expectInvalid({ workingDirectory: "relative/repository" });
+    expectInvalid({ arguments_: ["valid", "invalid\0argument"] });
+    expectInvalid({
+      arguments_: Array.from(
+        { length: processResourcePolicy.maximumArguments + 1 },
+        () => "argument",
+      ),
+    });
+  });
+
+  it("admits execution commands only with exact repository authority", () => {
+    const repositoryAuthority = {
+      gitCommonDevice: "1",
+      gitCommonDirectory: "/private/tmp/repository/.git",
+      gitCommonInode: "3",
+      rootDevice: "1",
+      rootInode: "2",
+      rootPath: "/private/tmp/repository",
+    };
+    const execution = {
+      ...request(),
+      owner: {
+        commandId: "command_execution",
+        kind: "execution-command" as const,
+        workspaceId: "workspace_01",
+      },
+      repositoryAuthority,
+    };
+    expect(validateProcessLaunch(execution)).toBeUndefined();
+    expectInvalid({ owner: execution.owner });
+    expectInvalid({
+      owner: execution.owner,
+      repositoryAuthority: { ...repositoryAuthority, rootPath: "/tmp/other" },
+    });
+    expectInvalid({
+      owner: { ...execution.owner, sessionId: "session_forged" },
+      repositoryAuthority,
+    });
+  });
+
+  it("rejects invalid resource, stream, and owner bounds", () => {
+    expectInvalid({
+      limits: { ...request().limits, maximumProcessCount: 0 },
+    });
+    expectInvalid({
+      limits: {
+        ...request().limits,
+        maximumMemoryBytes: processResourcePolicy.maximumMemoryBytes + 1,
+      },
+    });
+    expectInvalid({
+      streamLimits: {
+        ...request().streamLimits,
+        maximumPendingOutputBytes:
+          processResourcePolicy.maximumPendingOutputBytes + 1,
+      },
+    });
+    expectInvalid({
+      owner: {
+        kind: "git-inspection",
+        workspaceId: "é".repeat(processResourcePolicy.maximumIdentifierBytes),
+      },
+    });
+  });
+});

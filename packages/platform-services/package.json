@@ -1,0 +1,41 @@
+{
+  "name": "@maiaos/platform-services",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./desktop-terminal": {
+      "types": "./dist/desktop-terminal.d.ts",
+      "import": "./dist/desktop-terminal.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": "24.19.0"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json",
+    "lint": "eslint src --max-warnings 0",
+    "test": "node -e \"require('node:fs').rmSync('.test-dist',{force:true,recursive:true})\" && tsc --project tsconfig.test.json && node --test --test-concurrency=2 --enable-source-maps .test-dist/desktop-terminal.test.js",
+    "typecheck": "tsc --project tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@maiaos/client-core": "workspace:*",
+    "@maiaos/sdk": "workspace:*",
+    "@tauri-apps/api": "2.11.1"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@vllnt/typescript": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:"
+  }
+}

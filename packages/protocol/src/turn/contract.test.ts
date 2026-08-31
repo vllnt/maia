@@ -1,0 +1,331 @@
+import { describe, expect, it } from "vitest";
+
+import { sessionEventSchema } from "../session/contract.js";
+
+import {
+  MAX_TURN_INPUT_BYTES,
+  MAX_TURN_RESPONSE_BYTES,
+  turnInterruptParametersSchema,
+  turnInterruptResultSchema,
+  turnSchema,
+  turnSendParametersSchema,
+  turnTokenUsageSchema,
+} from "./contract.js";
+
+const queuedTurn = {
+  createdAt: "2026-08-10T08:00:00.000Z",
+  id: "turn_01",
+  input: { text: "Inspect the repository.", type: "text" },
+  revision: "1",
+  schemaVersion: 1,
+  sessionId: "session_01",
+  sessionRevision: "4",
+  state: "queued",
+  updatedAt: "2026-08-10T08:00:00.000Z",
+} as const;
+
+describe("turn protocol", () => {
+  it("accepts strict bounded turn input and lifecycle projections", () => {
+    expect(turnSchema.parse(queuedTurn)).toEqual(queuedTurn);
+    expect(
+      turnSchema.parse({
+        ...queuedTurn,
+        responseText: "Repository inspected.",
+        revision: "4",
+        sessionRevision: "7",
+        state: "completed",
+        tokenUsage: {
+          cachedInputTokens: 12,
+          inputTokens: 20,
+          outputTokens: 8,
+          reasoningOutputTokens: 3,
+          totalTokens: 28,
+        },
+      }),
+    ).toMatchObject({
+      responseText: "Repository inspected.",
+      state: "completed",
+    });
+    expect(
+      turnSendParametersSchema.parse({
+        commandId: "command_turn_01",
+        expectedRevision: "3",
+        input: queuedTurn.input,
+        sessionId: queuedTurn.sessionId,
+      }),
+    ).toEqual({
+      commandId: "command_turn_01",
+      expectedRevision: "3",
+      input: queuedTurn.input,
+      sessionId: queuedTurn.sessionId,
+    });
+    expect(
+      turnSendParametersSchema.safeParse({
+        commandId: "command_turn_boundary",
+        expectedRevision: "3",
+        input: { text: "🧠".repeat(MAX_TURN_INPUT_BYTES / 4), type: "text" },
+        sessionId: queuedTurn.sessionId,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects lifecycle field smuggling and oversized UTF-8 input", () => {
+    expect(MAX_TURN_INPUT_BYTES).toBe(16 * 1024);
+    expect(MAX_TURN_RESPONSE_BYTES).toBe(32 * 1024);
+    expect(
+      turnSchema.safeParse({ ...queuedTurn, responseText: "not completed" })
+        .success,
+    ).toBe(false);
+    expect(
+      turnSchema.safeParse({
+        ...queuedTurn,
+        failureReason: "runtime_failed",
+        state: "completed",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSendParametersSchema.safeParse({
+        commandId: "command_turn_01",
+        expectedRevision: "3",
+        input: { text: "🧠".repeat(4097), type: "text" },
+        sessionId: queuedTurn.sessionId,
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSendParametersSchema.safeParse({
+        commandId: "command_turn_empty",
+        expectedRevision: "3",
+        input: { text: "", type: "text" },
+        sessionId: queuedTurn.sessionId,
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSchema.safeParse({
+        ...queuedTurn,
+        failureReason: "approval_required",
+        state: "outcome-unknown",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSchema.safeParse({
+        ...queuedTurn,
+        failureReason: "runtime_exited",
+        state: "failed",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSchema.safeParse({
+        ...queuedTurn,
+        responseText: "🧠".repeat(MAX_TURN_RESPONSE_BYTES / 4 + 1),
+        state: "completed",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSchema.safeParse({
+        ...queuedTurn,
+        responseText: "x".repeat(MAX_TURN_RESPONSE_BYTES),
+        state: "completed",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("keeps usage non-negative and session turn events digest-addressed", () => {
+    expect(
+      turnTokenUsageSchema.safeParse({
+        cachedInputTokens: 0,
+        inputTokens: 1,
+        outputTokens: -1,
+        reasoningOutputTokens: 0,
+        totalTokens: 0,
+      }).success,
+    ).toBe(false);
+    const event = {
+      commandId: "command_turn_01",
+      eventType: "turn.queued",
+      globalCursor: "8",
+      payload: {
+        inputDigest: "a".repeat(64),
+        profile: "codex",
+        runtime: "codex",
+        turnId: "turn_01",
+      },
+      recordedAt: "2026-08-10T08:00:00.000Z",
+      schemaVersion: 3,
+      sessionCursor: "4",
+      sessionId: "session_01",
+    } as const;
+    expect(sessionEventSchema.parse(event)).toEqual(event);
+    expect(
+      sessionEventSchema.parse({
+        ...event,
+        eventType: "turn.interrupted",
+        payload: {
+          profile: "codex",
+          runtime: "codex",
+          turnId: "turn_01",
+        },
+      }),
+    ).toMatchObject({ eventType: "turn.interrupted" });
+    expect(
+      sessionEventSchema.safeParse({
+        ...event,
+        payload: { ...event.payload, inputText: "secret" },
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("turn.interrupt protocol", () => {
+  const interruptParameters = {
+    commandId: "command_turn_01",
+    expectedRevision: "3",
+    turnId: "turn_01",
+  } as const;
+  const interruptReceipt = {
+    actorId: "actor_local_user",
+    aggregateRevision: "1",
+    commandId: "command_turn_01",
+    createdAt: "2026-08-10T08:00:00.000Z",
+    eventCursor: "8",
+    method: "turn.interrupt",
+    receiptId: "receipt_turn_01",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: "turn_01", type: "turn" },
+    updatedAt: "2026-08-10T08:00:00.000Z",
+  } as const;
+  const runningTurn = {
+    createdAt: "2026-08-10T08:00:00.000Z",
+    id: "turn_01",
+    input: { text: "Inspect the repository.", type: "text" },
+    revision: "5",
+    schemaVersion: 1,
+    sessionId: "session_01",
+    sessionRevision: "4",
+    state: "running",
+    updatedAt: "2026-08-10T08:00:00.000Z",
+  } as const;
+  const interruptResult = {
+    delivery: "new",
+    method: "turn.interrupt",
+    receipt: interruptReceipt,
+    turn: runningTurn,
+  } as const;
+
+  it("accepts exact interrupt parameters and the lossless send-shaped result", () => {
+    expect(turnInterruptParametersSchema.parse(interruptParameters)).toEqual(
+      interruptParameters,
+    );
+    expect(turnInterruptResultSchema.parse(interruptResult)).toEqual(
+      interruptResult,
+    );
+    expect(
+      turnInterruptResultSchema.parse({
+        ...interruptResult,
+        delivery: "duplicate",
+        turn: { ...runningTurn, revision: "6", state: "interrupted" },
+      }),
+    ).toMatchObject({
+      delivery: "duplicate",
+      method: "turn.interrupt",
+      turn: { state: "interrupted" },
+    });
+  });
+
+  it("rejects excess keys, empty ids, and hostile revision encodings", () => {
+    expect(
+      turnInterruptParametersSchema.safeParse({
+        ...interruptParameters,
+        extra: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptParametersSchema.safeParse({
+        ...interruptParameters,
+        commandId: "",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptParametersSchema.safeParse({
+        ...interruptParameters,
+        turnId: "",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptParametersSchema.safeParse({
+        ...interruptParameters,
+        expectedRevision: "",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptParametersSchema.safeParse({
+        ...interruptParameters,
+        expectedRevision: "1".repeat(20),
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptParametersSchema.safeParse({
+        ...interruptParameters,
+        expectedRevision: "3.5",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptParametersSchema.safeParse({
+        ...interruptParameters,
+        expectedRevision: "9223372036854775808",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptParametersSchema.safeParse({
+        commandId: interruptParameters.commandId,
+        expectedRevision: interruptParameters.expectedRevision,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects private storage fields and a non-interrupt method on the result", () => {
+    expect(
+      turnInterruptResultSchema.safeParse({
+        ...interruptResult,
+        extra: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptResultSchema.safeParse({
+        ...interruptResult,
+        phase: "prepared",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptResultSchema.safeParse({
+        ...interruptResult,
+        nativeRequired: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptResultSchema.safeParse({
+        ...interruptResult,
+        runtimeTurnId: "codex_turn_01",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptResultSchema.safeParse({
+        ...interruptResult,
+        threadId: "thread_01",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptResultSchema.safeParse({
+        ...interruptResult,
+        method: "turn.send",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnInterruptResultSchema.safeParse({
+        delivery: "new",
+        method: "turn.interrupt",
+        receipt: interruptReceipt,
+      }).success,
+    ).toBe(false);
+  });
+});

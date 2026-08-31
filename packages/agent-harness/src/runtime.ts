@@ -1,0 +1,156 @@
+import { join } from "node:path";
+
+import {
+  AuthStorage,
+  createAgentSessionFromServices,
+  type CreateAgentSessionRuntimeFactory,
+  createAgentSessionServices,
+  ModelRegistry,
+  type SessionManager,
+  SettingsManager,
+} from "@mariozechner/pi-coding-agent";
+import { Effect } from "effect";
+
+import { makeGoalExtension } from "./extensions/goal/index.js";
+import processExtension from "./extensions/process/index.js";
+import safetyExtension from "./extensions/safety/index.js";
+import { makeTasksExtension } from "./extensions/tasks/index.js";
+import { resolveAgentResourcePlan } from "./resources.js";
+
+export type MaiaAgentThinkingLevel =
+  "high" | "low" | "medium" | "minimal" | "off" | "xhigh";
+
+export type MaiaAgentProviderCredential = {
+  readonly auth: {
+    readonly access: string;
+    readonly accountId: string;
+    readonly expires: number;
+    readonly refresh: string;
+    readonly type: "oauth";
+  };
+  readonly providerId: string;
+};
+
+export type CreateMaiaAgentSessionInput = {
+  readonly agentDirectory: string;
+  readonly cwd: string;
+  readonly durableSessionId?: string;
+  readonly model?: string;
+  readonly providerCredential?: MaiaAgentProviderCredential;
+  readonly sessionManager: SessionManager;
+  readonly thinkingLevel?: MaiaAgentThinkingLevel;
+  readonly verbose?: boolean;
+};
+
+const resolveModel = (registry: ModelRegistry, model: string | undefined) => {
+  if (model === undefined) return;
+  const separator = model.indexOf("/");
+  if (separator < 1 || separator === model.length - 1) {
+    throw new Error("The model must use <provider/model> format.");
+  }
+  const resolved = registry.find(
+    model.slice(0, separator),
+    model.slice(separator + 1),
+  );
+  if (resolved === undefined) throw new Error(`Unknown Pi model: ${model}`);
+  return resolved;
+};
+
+const resourceLoaderOptions = async (
+  cwd: string,
+  stateRoot: string,
+  durableSessionId?: string,
+) => {
+  const resources = await Effect.runPromise(resolveAgentResourcePlan(cwd));
+  return {
+    additionalExtensionPaths: [...resources.extensionPaths],
+    additionalSkillPaths: [...resources.skillPaths],
+    agentsFilesOverride: () => ({ agentsFiles: [...resources.agentsFiles] }),
+    extensionFactories: [
+      safetyExtension,
+      makeTasksExtension(stateRoot, durableSessionId),
+      makeGoalExtension(stateRoot, durableSessionId),
+      processExtension,
+    ],
+    noContextFiles: true,
+    noExtensions: true,
+    noPromptTemplates: true,
+    noSkills: true,
+    noThemes: true,
+  };
+};
+
+const inMemoryAuthStorage = (input: CreateMaiaAgentSessionInput) =>
+  AuthStorage.inMemory(
+    input.providerCredential === undefined
+      ? {}
+      : {
+          [input.providerCredential.providerId]: input.providerCredential.auth,
+        },
+  );
+
+const createRuntimeServices = async (input: CreateMaiaAgentSessionInput) => {
+  const authStorage = inMemoryAuthStorage(input);
+  const modelRegistry = ModelRegistry.create(
+    authStorage,
+    join(input.agentDirectory, "models.json"),
+  );
+  const services = await createAgentSessionServices({
+    agentDir: input.agentDirectory,
+    authStorage,
+    cwd: input.cwd,
+    modelRegistry,
+    resourceLoaderOptions: await resourceLoaderOptions(
+      input.cwd,
+      join(input.agentDirectory, "state"),
+      input.durableSessionId,
+    ),
+    settingsManager: SettingsManager.inMemory({
+      enableInstallTelemetry: false,
+      quietStartup: input.verbose !== true,
+    }),
+  });
+  const fatal = services.diagnostics.find(({ type }) => type === "error");
+  if (fatal !== undefined) throw new Error(fatal.message);
+  return { modelRegistry, services };
+};
+
+export const createMaiaAgentSession = async (
+  input: CreateMaiaAgentSessionInput,
+) => {
+  const { modelRegistry, services } = await createRuntimeServices(input);
+  const result = await createAgentSessionFromServices({
+    ...(input.model === undefined
+      ? {}
+      : { model: resolveModel(modelRegistry, input.model) }),
+    services,
+    sessionManager: input.sessionManager,
+    ...(input.thinkingLevel === undefined
+      ? {}
+      : { thinkingLevel: input.thinkingLevel }),
+  });
+  const errors = result.extensionsResult.errors;
+  if (errors.length > 0) {
+    throw new Error(
+      `Pi extension loading failed: ${errors
+        .map(({ error, path }) => `${path}: ${error}`)
+        .join("; ")}`,
+    );
+  }
+  return { ...result, diagnostics: services.diagnostics, services };
+};
+
+export const createMaiaAgentRuntimeFactory =
+  (
+    options: Omit<
+      CreateMaiaAgentSessionInput,
+      "agentDirectory" | "cwd" | "sessionManager"
+    >,
+  ): CreateAgentSessionRuntimeFactory =>
+  (input) =>
+    createMaiaAgentSession({
+      ...options,
+      agentDirectory: input.agentDir,
+      cwd: input.cwd,
+      sessionManager: input.sessionManager,
+    });

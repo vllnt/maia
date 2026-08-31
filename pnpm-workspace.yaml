@@ -1,5 +1,54 @@
-packages:
-  - "apps/*"
-  - "packages/*"
-  - "services/*"
+autoInstallPeers: false
+engineStrict: true
+saveExact: true
+strictPeerDependencies: true
 
+packageExtensions:
+  "@convex-dev/eslint-plugin@1.2.2":
+    peerDependenciesMeta:
+      convex:
+        optional: true
+
+overrides:
+  handlebars: 4.7.9
+
+peerDependencyRules:
+  allowedVersions:
+    effect: "4.0.0-beta.106"
+
+packages:
+  - apps/*
+  - packages/*
+  - services/*
+
+catalog:
+  "@tamagui/core": 2.7.4
+  "@types/node": 24.13.3
+  "@effect/platform-node-shared": 4.0.0-beta.106
+  "@effect/vitest": 4.0.0-beta.106
+  "@mariozechner/pi-coding-agent": 0.73.1
+  "@vllnt/eslint-config": 1.0.1
+  "@vllnt/typescript": 1.0.0
+  eslint: 9.39.5
+  effect: 4.0.0-beta.106
+  jsonc-parser: 3.3.1
+  prettier: 3.9.6
+  turbo: 2.10.8
+  typebox: 1.3.22
+  typescript: 5.9.3
+  vitest: 4.1.10
+  xstate: 5.32.5
+  yaml: 2.9.0
+
+allowBuilds:
+  "@google/genai": false
+  esbuild: false
+  koffi: false
+  msgpackr-extract: false
+  protobufjs: false
+
+minimumReleaseAgeExclude:
+  - "@effect/platform-node-shared@4.0.0-beta.106"
+  - "@mariozechner/pi-coding-agent@0.73.1"
+  - effect@4.0.0-beta.106
+  - "@effect/vitest@4.0.0-beta.106"

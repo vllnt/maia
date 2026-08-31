@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "agent": {
+    "runtime": "pi",
+    "transport": "managed",
+    "resources": {
+      "extensionPolicy": "explicit",
+      "extensionRoot": "agent/extensions",
+      "extensions": [],
+      "skills": []
+    }
+  },
+  "factories": []
+}

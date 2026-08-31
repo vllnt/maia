@@ -1,0 +1,283 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import type { Session } from "@maiaos/protocol";
+
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { appendFollowUpEventWithMutation } from "../../storage/journal.js";
+import { advanceSignedSqliteInteger } from "../../storage/sqlite-integer.js";
+
+import {
+  markActivationFailed,
+  markActivationReady,
+  markActivationRecovering,
+} from "./activation-mutations.js";
+import {
+  readSessionActivation,
+  type SessionActivationFailureReason,
+  type SessionRuntimeActivation,
+} from "./activation-record.js";
+import { sessionRuntimeProfile } from "./runtime-profile.js";
+import { readSession, SESSION_AGGREGATE_TYPE } from "./session-record.js";
+
+export const claimQueuedSessionActivation = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+): SessionRuntimeActivation | undefined => {
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const activation = readSessionActivation(database, sessionId);
+    if (activation?.status !== "queued") {
+      database.exec("COMMIT");
+      return;
+    }
+    database
+      .prepare(
+        `UPDATE session_runtime_activations
+         SET status = 'launching', updated_at = ? WHERE session_id = ?`,
+      )
+      .run(recordedAt, sessionId);
+    const claimed = readSessionActivation(database, sessionId);
+    database.exec("COMMIT");
+    return claimed;
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+};
+
+type ActivationCompletion = {
+  readonly executableVersion: string;
+  readonly runtimeSessionId: string;
+  readonly runtimeThreadId: string;
+  readonly sessionId: string;
+};
+
+type ActivationEvent = {
+  readonly activation: SessionRuntimeActivation;
+  readonly database: DatabaseSync;
+  readonly eventPayload: unknown;
+  readonly eventType: string;
+  readonly mutate: () => void;
+  readonly recordedAt: string;
+  readonly session: Session;
+};
+
+const appendActivationEvent = (input: ActivationEvent): void => {
+  appendFollowUpEventWithMutation({
+    database: input.database,
+    event: {
+      aggregateId: input.session.id,
+      aggregateType: SESSION_AGGREGATE_TYPE,
+      commandId: input.activation.commandId,
+      eventPayloadJson: JSON.stringify(input.eventPayload),
+      eventType: input.eventType,
+      expectedRevision: BigInt(input.session.revision),
+    },
+    mutate: input.mutate,
+    recordedAt: input.recordedAt,
+  });
+};
+
+const requireActiveActivation = (
+  database: DatabaseSync,
+  sessionId: string,
+): SessionRuntimeActivation => {
+  const activation = readSessionActivation(database, sessionId);
+  if (
+    activation?.status === "launching" ||
+    activation?.status === "recovering"
+  ) {
+    return activation;
+  }
+  throw makeNodeRuntimeError(
+    "storage_conflict",
+    "The session activation is no longer active.",
+    true,
+  );
+};
+
+const validateCompletionSession = (
+  activation: SessionRuntimeActivation,
+  session: Session,
+): void => {
+  const valid =
+    (activation.status === "launching" && session.state === "starting") ||
+    (activation.status === "recovering" && session.state === "recovering");
+  if (!valid) {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The active runtime session state is invalid.",
+    );
+  }
+};
+
+const validateRecoveryIdentity = (
+  activation: SessionRuntimeActivation,
+  input: ActivationCompletion,
+): void => {
+  if (
+    activation.status === "recovering" &&
+    (activation.runtimeThreadId !== input.runtimeThreadId ||
+      activation.runtimeSessionId !== input.runtimeSessionId)
+  ) {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The resumed runtime identity does not match its durable session.",
+    );
+  }
+};
+
+const requireCompletionState = (
+  database: DatabaseSync,
+  input: ActivationCompletion,
+): readonly [SessionRuntimeActivation, Session] => {
+  const activation = requireActiveActivation(database, input.sessionId);
+  const session = readSession(database, input.sessionId);
+  validateCompletionSession(activation, session);
+  validateRecoveryIdentity(activation, input);
+  return [activation, session];
+};
+
+type CompletionEventInput = {
+  readonly activation: SessionRuntimeActivation;
+  readonly completion: ActivationCompletion;
+  readonly database: DatabaseSync;
+  readonly recordedAt: string;
+  readonly session: Session;
+};
+
+const appendCompletionEvent = (input: CompletionEventInput): void => {
+  const revision = advanceSignedSqliteInteger(input.session.revision);
+  appendActivationEvent({
+    activation: input.activation,
+    database: input.database,
+    eventPayload: {
+      executableVersion: input.completion.executableVersion,
+      ...sessionRuntimeProfile(input.session),
+    },
+    eventType:
+      input.activation.status === "recovering"
+        ? "session.runtime.resumed"
+        : "session.runtime.started",
+    mutate: () => {
+      markActivationReady({
+        database: input.database,
+        executableVersion: input.completion.executableVersion,
+        recordedAt: input.recordedAt,
+        revision,
+        runtimeSessionId: input.completion.runtimeSessionId,
+        runtimeThreadId: input.completion.runtimeThreadId,
+        sessionId: input.completion.sessionId,
+      });
+    },
+    recordedAt: input.recordedAt,
+    session: input.session,
+  });
+};
+
+export const completeSessionActivation = (
+  database: DatabaseSync,
+  input: ActivationCompletion,
+  recordedAt: string,
+): Session => {
+  const [activation, session] = requireCompletionState(database, input);
+  appendCompletionEvent({
+    activation,
+    completion: input,
+    database,
+    recordedAt,
+    session,
+  });
+  return readSession(database, input.sessionId);
+};
+
+const appendRecoveryEvent = (input: {
+  readonly activation: SessionRuntimeActivation;
+  readonly database: DatabaseSync;
+  readonly recordedAt: string;
+  readonly session: Session;
+}): void => {
+  const revision = advanceSignedSqliteInteger(input.session.revision);
+  appendActivationEvent({
+    ...input,
+    eventPayload: sessionRuntimeProfile(input.session),
+    eventType: "session.runtime.recovery.requested",
+    mutate: () => {
+      markActivationRecovering({
+        database: input.database,
+        recordedAt: input.recordedAt,
+        revision,
+        sessionId: input.session.id,
+      });
+    },
+  });
+};
+
+export const claimReadySessionRecovery = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+): SessionRuntimeActivation | undefined => {
+  const activation = readSessionActivation(database, sessionId);
+  if (activation?.status !== "ready") return;
+  const session = readSession(database, sessionId);
+  if (session.state !== "running") {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The ready runtime session state is invalid.",
+    );
+  }
+  appendRecoveryEvent({ activation, database, recordedAt, session });
+  return readSessionActivation(database, sessionId);
+};
+
+const appendFailureEvent = (input: {
+  readonly activation: SessionRuntimeActivation;
+  readonly database: DatabaseSync;
+  readonly reason: SessionActivationFailureReason;
+  readonly recordedAt: string;
+  readonly session: Session;
+}): void => {
+  const revision = advanceSignedSqliteInteger(input.session.revision);
+  appendActivationEvent({
+    ...input,
+    eventPayload: {
+      reason: input.reason,
+      ...sessionRuntimeProfile(input.session),
+    },
+    eventType: "session.runtime.failed",
+    mutate: () => {
+      markActivationFailed({
+        database: input.database,
+        reason: input.reason,
+        recordedAt: input.recordedAt,
+        revision,
+        sessionId: input.session.id,
+      });
+    },
+  });
+};
+
+export const failSessionActivation = (
+  database: DatabaseSync,
+  input: {
+    readonly reason: SessionActivationFailureReason;
+    readonly sessionId: string;
+  },
+  recordedAt: string,
+): Session => {
+  const activation = readSessionActivation(database, input.sessionId);
+  if (activation === undefined || activation.status === "failed") {
+    return readSession(database, input.sessionId);
+  }
+  const session = readSession(database, input.sessionId);
+  appendFailureEvent({
+    activation,
+    database,
+    reason: input.reason,
+    recordedAt,
+    session,
+  });
+  return readSession(database, input.sessionId);
+};

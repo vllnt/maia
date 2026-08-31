@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "maia.skill/v1",
+  "bundleKind": "maia-cli",
+  "publisher": "maia",
+  "compatibility": {
+    "cliMin": "0.0.0-unreleased",
+    "protocol": "maia.local-node/v1",
+    "generatedFrom": "maia help --json + node-operation-registry"
+  },
+  "requestedCapabilities": [],
+  "scripts": [],
+  "commandClaims": {
+    "implemented": ["status"],
+    "sourceCandidatesReleaseDisabled": [],
+    "planned": []
+  },
+  "claimsDigest": "f2fea4c0b520044994b1c13c9aa0b32840a488b45295cd55d5301403d8457c52"
+}

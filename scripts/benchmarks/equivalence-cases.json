@@ -1,0 +1,468 @@
+{
+  "benchmarkVersion": "equivalent-ade-attach/v1",
+  "forbiddenSurfaces": [
+    "automations.list",
+    "browser",
+    "context.show",
+    "emulator",
+    "run.inbox.check",
+    "run.list",
+    "runtime.list",
+    "session.start",
+    "terminal.control",
+    "terminal.list",
+    "turn.send",
+    "turn.show",
+    "worker.list"
+  ],
+  "maiaOnlyBudgets": [
+    {
+      "budget": "Classified command index; 2048 B; no usage dump. Later Public operation catalog.",
+      "id": "maia.help",
+      "note": "Absolute Maia budget. Not an Orca pair."
+    },
+    {
+      "budget": "75 B version page; cold process target 100 ms",
+      "id": "maia.version",
+      "note": "Orca has no version command."
+    },
+    {
+      "budget": "List ceiling 2048 B",
+      "id": "maia.runtime.list",
+      "note": "Orca 1.4.182 has no installed-harness inventory."
+    },
+    {
+      "budget": "IC0 compact page; list ceiling 2048 B",
+      "id": "maia.context.show",
+      "note": "Client-only. Not a Run or Dispatch peer."
+    },
+    {
+      "budget": "Empty inbox 512 B; with items 64 KiB",
+      "id": "maia.run.inbox.check",
+      "note": "Mutates attempt_count. Not a peek."
+    },
+    {
+      "budget": "Compact OrchestrationRun page; list target 2048 B",
+      "id": "maia.run.list",
+      "note": "No display-safe objective. Release-disabled."
+    }
+  ],
+  "pairs": [
+    {
+      "declaredDifferences": [
+        "Orca capabilities[] is not required for readiness",
+        "Maia processResources is Maia-specific recovery"
+      ],
+      "eligible25Percent": true,
+      "equivalence": "equivalent",
+      "fixture": "already-running isolated maia-node --desktop and already-running Orca; runner must not spawn either",
+      "id": "E1",
+      "layerBFields": {
+        "maia": [
+          "error.code",
+          "error.retryable",
+          "lifecycle",
+          "ok",
+          "processResources.nextStep"
+        ],
+        "orca": [
+          "error.code",
+          "ok",
+          "runtime.appVersion",
+          "runtime.reachable",
+          "runtime.state"
+        ]
+      },
+      "maia": {
+        "command": ["status", "--json"],
+        "family": "status"
+      },
+      "orca": {
+        "command": ["status", "--json"],
+        "family": "status"
+      },
+      "outcome": "Authenticated local ADE is reachable; if not, typed recovery"
+    },
+    {
+      "declaredDifferences": [
+        "Orca has no --limit",
+        "Orca badgeColor, repoIcon, and providerIdentity are surplus for list-and-show"
+      ],
+      "eligible25Percent": true,
+      "equivalence": "equivalent",
+      "fixture": "disposable inventory of exactly 3 registered git projects; never the user ADE",
+      "id": "E2",
+      "layerBFields": {
+        "maia": ["items[].id", "items[].name", "nextCursor"],
+        "orca": ["projects[].displayName", "projects[].id"]
+      },
+      "maia": {
+        "command": ["project", "list", "--limit", "3", "--json"],
+        "family": "project"
+      },
+      "orca": {
+        "command": ["project", "list", "--json"],
+        "family": "project"
+      },
+      "outcome": "List the same N registered durable projects and obtain IDs for show"
+    },
+    {
+      "declaredDifferences": [
+        "Maia project.show also returns repositories",
+        "Prefer orca repo show for source identity plus path; do not mix worktree show"
+      ],
+      "eligible25Percent": true,
+      "equivalence": "equivalent",
+      "fixture": "the first ID returned by E2 on the same 3-project fixture",
+      "id": "E3",
+      "layerBFields": {
+        "maia": ["id", "name", "repositories[].id"],
+        "orca": ["canonicalKey", "id", "name", "path"]
+      },
+      "maia": {
+        "command": ["project", "show", "<id>", "--json"],
+        "family": "project"
+      },
+      "orca": {
+        "command": ["repo", "show", "--repo", "id:<id>", "--json"],
+        "family": "repo"
+      },
+      "outcome": "Show one project or repo identity after E2"
+    },
+    {
+      "declaredDifferences": [
+        "Orca help --json is human text, not JSON",
+        "Maia default help --json is a classified family index with no usage array"
+      ],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N1",
+      "maia": {
+        "command": ["help", "--json"],
+        "family": "help"
+      },
+      "orca": {
+        "command": ["help", "--json"],
+        "family": "help"
+      },
+      "outcome": "What commands can I type?",
+      "whyForbidden": "Same question, different completeness and encoding. Orca --json is not JSON."
+    },
+    {
+      "declaredDifferences": [
+        "agent-context is a schema dump; Maia default help --json is a classified family index (no usage array). Honest future peer is the ADR-015 Public operation catalog after A3."
+      ],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N2",
+      "maia": {
+        "command": ["help", "--json"],
+        "family": "help"
+      },
+      "orca": {
+        "command": ["agent-context", "--json"],
+        "family": "agent-context"
+      },
+      "outcome": "Discover the operable command surface",
+      "whyForbidden": "Category error. Honest future peer is the ADR-015 Public operation catalog after A3."
+    },
+    {
+      "declaredDifferences": [
+        "Orca has no version command",
+        "status is readiness, not package version"
+      ],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N3",
+      "maia": {
+        "command": ["version", "--json"],
+        "family": "version"
+      },
+      "orca": {
+        "command": ["status", "--json"],
+        "family": "status"
+      },
+      "outcome": "Package version",
+      "whyForbidden": "Orca has no version command. Status is readiness, not package version."
+    },
+    {
+      "declaredDifferences": ["Workspace is not a Worktree"],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N4",
+      "maia": {
+        "command": ["workspace", "list", "--json"],
+        "family": "workspace"
+      },
+      "orca": {
+        "command": ["worktree", "list", "--limit", "10", "--json"],
+        "family": "worktree"
+      },
+      "outcome": "List work contexts",
+      "whyForbidden": "Workspace is not a Worktree. Git-worktree lifecycle remains planned."
+    },
+    {
+      "declaredDifferences": ["worktree ps is an orchestration summary"],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N5",
+      "maia": {
+        "command": ["workspace", "list", "--json"],
+        "family": "workspace"
+      },
+      "orca": {
+        "command": ["worktree", "ps", "--limit", "10", "--json"],
+        "family": "worktree"
+      },
+      "outcome": "List work contexts",
+      "whyForbidden": "ps is an orchestration summary across worktrees, not a Workspace page."
+    },
+    {
+      "declaredDifferences": ["Session is not a Terminal"],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N6",
+      "maia": {
+        "command": ["session", "list", "--json"],
+        "family": "session"
+      },
+      "orca": {
+        "command": ["terminal", "list", "--limit", "10", "--json"],
+        "family": "terminal"
+      },
+      "outcome": "List conversation or terminal identities",
+      "whyForbidden": "Session is not a Terminal."
+    },
+    {
+      "declaredDifferences": [
+        "Maia terminal is a release-disabled cooperative macOS candidate",
+        "Orca terminals are live multiplexed editor PTYs"
+      ],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N7",
+      "maia": {
+        "command": ["terminal", "list", "--json"],
+        "family": "terminal"
+      },
+      "orca": {
+        "command": ["terminal", "list", "--limit", "10", "--json"],
+        "family": "terminal"
+      },
+      "outcome": "List terminals",
+      "whyForbidden": "Different identity, lifecycle, and enablement. Absolute Maia budget only."
+    },
+    {
+      "declaredDifferences": [
+        "Orca Run items require objective plus coordinator topology",
+        "Maia OrchestrationRun is local-v1 identity without goal text"
+      ],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N8",
+      "maia": {
+        "command": [
+          "run",
+          "list",
+          "--workspace",
+          "W",
+          "--limit",
+          "2",
+          "--json"
+        ],
+        "family": "run"
+      },
+      "orca": {
+        "command": ["orchestration", "run-list", "--limit", "2", "--json"],
+        "family": "orchestration"
+      },
+      "outcome": "Page runs",
+      "whyForbidden": "Same English noun, different record. Maia is workspace-scoped and release-disabled."
+    },
+    {
+      "declaredDifferences": [
+        "Maia mutates attempt_count",
+        "Orca --peek does not mark read and infers mailbox from the terminal"
+      ],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N9",
+      "maia": {
+        "command": ["run", "inbox", "check", "--json"],
+        "family": "run"
+      },
+      "orca": {
+        "command": ["orchestration", "check", "--peek", "--json"],
+        "family": "orchestration"
+      },
+      "outcome": "Check a mailbox without composing a reply",
+      "whyForbidden": "Maia requires explicit runId plus owner plus coordinatorEpoch and mutates attempt_count."
+    },
+    {
+      "declaredDifferences": ["IC0 is Client-only with no related IDs"],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N10",
+      "maia": {
+        "command": ["context", "show", "--json"],
+        "family": "context"
+      },
+      "orca": {
+        "command": ["orchestration", "run-current", "--json"],
+        "family": "orchestration"
+      },
+      "outcome": "Show current invocation context",
+      "whyForbidden": "IC0 is Client-only. Orca peers are bound Run, Dispatch, or cwd worktree."
+    },
+    {
+      "declaredDifferences": [
+        "Orca 1.4.182 has no installed-harness inventory"
+      ],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N11",
+      "maia": {
+        "command": ["runtime", "list", "--json"],
+        "family": "runtime"
+      },
+      "orca": {
+        "command": ["account", "list", "--json"],
+        "family": "account"
+      },
+      "outcome": "List installed harnesses",
+      "whyForbidden": "Orca runtime list and harness list are unknown commands."
+    },
+    {
+      "declaredDifferences": [
+        "Probe is initialize plus read-only account/read"
+      ],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N12",
+      "maia": {
+        "command": ["runtime", "probe", "codex", "--json"],
+        "family": "runtime"
+      },
+      "orca": {
+        "peer": "none",
+        "reason": "Orca has no Codex initialize plus account/read compatibility probe"
+      },
+      "outcome": "Prove Codex App Server compatibility without starting a turn",
+      "whyForbidden": "Compatibility evidence, not a token-win pair."
+    },
+    {
+      "declaredDifferences": [
+        "Historical 324 B status predates processResources"
+      ],
+      "eligible25Percent": false,
+      "equivalence": "near_miss",
+      "fixture": "none",
+      "id": "N13",
+      "maia": {
+        "command": ["status", "--json"],
+        "family": "status"
+      },
+      "orca": {
+        "command": ["status", "--json"],
+        "family": "status"
+      },
+      "outcome": "Compare historical Maia status bytes to current Orca status",
+      "whyForbidden": "The 324-byte payload neither describes nor qualifies the current source-candidate response size."
+    },
+    {
+      "declaredDifferences": ["Maia has no Worker list"],
+      "eligible25Percent": false,
+      "equivalence": "forbidden",
+      "fixture": "none",
+      "id": "N14",
+      "maia": {
+        "peer": "none",
+        "reason": "Fleet Worker list is planned"
+      },
+      "orca": {
+        "command": ["orchestration", "worker-list", "--json"],
+        "family": "orchestration"
+      },
+      "outcome": "List workers",
+      "whyForbidden": "Maia has no Worker list. Fleet is planned."
+    },
+    {
+      "declaredDifferences": ["Maia has no automations family"],
+      "eligible25Percent": false,
+      "equivalence": "forbidden",
+      "fixture": "none",
+      "id": "N15",
+      "maia": {
+        "peer": "none",
+        "reason": "Routines and triggers are planned"
+      },
+      "orca": {
+        "command": ["automations", "list", "--json"],
+        "family": "automations"
+      },
+      "outcome": "List automations",
+      "whyForbidden": "Maia has no automations family. Routines and triggers are planned."
+    }
+  ],
+  "schemaVersion": "maia.benchmark/equivalent-token-v1",
+  "workflowCases": [
+    {
+      "eligible25Percent": false,
+      "equivalence": "forbidden",
+      "fixture": "none",
+      "id": "C0",
+      "nonComparedReferences": ["orca.agent-context"],
+      "outcome": "Labeled process and payload baseline only",
+      "pairIds": ["N1"],
+      "sequenceIndex": 0
+    },
+    {
+      "eligible25Percent": true,
+      "equivalence": "equivalent",
+      "fixture": "already-running isolated maia-node --desktop and already-running Orca",
+      "id": "C1",
+      "outcome": "Authenticated local ADE reachable",
+      "pairIds": ["E1"],
+      "sequenceIndex": 1
+    },
+    {
+      "eligible25Percent": true,
+      "equivalence": "equivalent",
+      "fixture": "disposable inventory of exactly 3 registered git projects",
+      "id": "C2",
+      "outcome": "List the same N registered durable projects",
+      "pairIds": ["E2"],
+      "sequenceIndex": 2
+    },
+    {
+      "eligible25Percent": true,
+      "equivalence": "equivalent",
+      "fixture": "first ID returned by C2 on the same fixture",
+      "id": "C3",
+      "outcome": "Show one project or repo identity after C2",
+      "pairIds": ["E3"],
+      "sequenceIndex": 3
+    },
+    {
+      "eligible25Percent": true,
+      "equivalence": "equivalent",
+      "fixture": "same fixture as C1 through C3",
+      "id": "C4",
+      "outcome": "Workflow rollup of C1+C2+C3 Layer-A bytes and wall time",
+      "pairIds": ["E1", "E2", "E3"],
+      "sequenceIndex": 4
+    }
+  ]
+}

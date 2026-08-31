@@ -1,0 +1,9 @@
+{
+  "extends": "@vllnt/typescript/node-library.json",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": false,
+    "rootDir": "src",
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts"]
+}

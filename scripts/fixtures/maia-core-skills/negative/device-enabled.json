@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "maia.skill-destination/v1",
+  "writes": "none_in_hps0",
+  "destinations": [
+    {
+      "destinationId": "codex-device-skills",
+      "harnessFamily": "codex",
+      "scope": "device",
+      "enabled": true,
+      "rootKind": "allowlisted_native_skill_root",
+      "rootResolution": "adapter_owned",
+      "followSymlinks": false,
+      "writes": "none_in_hps0",
+      "conflictPolicy": "fail_on_drift",
+      "removalPolicy": "still_matching_only"
+    }
+  ]
+}

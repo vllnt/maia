@@ -1,0 +1,46 @@
+# `@maiaos/cli` rules
+
+Follow the root [AGENTS.md](../../AGENTS.md). This application is a thin,
+agent-efficient product client of `@maiaos/sdk`, never a second backend.
+
+- Node-facing commands use only public SDK entry points. Do not open IPC,
+  credentials, descriptors, SQLite, Git, PTYs, runtimes, or desktop APIs here.
+- Group commands by bounded product context and colocate their tests. Keep
+  `src/index.ts` as dependency-light command composition, not a registry of
+  parsing, formatting, transport, and domain implementations.
+- Desktop owns the current local node lifecycle. Read/probe commands may attach
+  to that node; they must not spawn, stop, replace, or adopt it implicitly.
+- Keep help/version on the dependency-light path. Load Node/Effect operational
+  modules only for commands that need them, and measure cold-process latency
+  before adding eager imports. JSON `help` is the classified command index;
+  `help <family>` is the allowlisted usage page. Do not add `--agent`,
+  `--fields`, `--include`, or a default full usage dump.
+- The release entry is a standalone tree-shaken executable with a 256 KiB hard
+  ceiling, external map, metafile, notices, and digest-bound SBOM. Preserve its
+  copied-artifact proof and measure both executable and package/install growth.
+- Use Effect v4 for non-trivial command execution, cancellation, resources,
+  timeouts, and typed operational failures. Keep parsing and formatting pure.
+  Add XState only when the CLI owns a real interactive lifecycle with multiple
+  legal states or externally observable race topology; a unary command is not
+  such a lifecycle. Effect owns the actual concurrency, interruption,
+  deadlines, supervision, queues, resources, and typed errors around that
+  machine. Never duplicate machine state with manual flags or status switches.
+- JSON/NDJSON output is a stable bounded API for LLMs and automation. Write one
+  compact result to stdout, bounded structured failures to stderr, preserve
+  stable exit categories, and never include credentials, paths, raw causes, or
+  unbounded collections by default.
+- Assume an LLM is a primary CLI operator. Commands are orthogonal tools with
+  explicit inputs, stable schemas, bounded projections, receipts, cursors,
+  capabilities, and machine-actionable errors. The caller is the brain: do not
+  add hidden planning, intent inference, automatic multi-command workflows, or
+  prose that forces a model to reverse-engineer state already available as a
+  field.
+- Prefer one complete primitive plus discoverable composition over overlapping
+  convenience commands. Do not add flags, abstractions, or nested envelopes
+  for imagined future agents; require a real use case and measure subprocess,
+  byte, token, latency, and package-size cost. Convenience aliases must map to
+  the same typed operation without introducing another semantic path.
+- Unit-test syntax and presentation through injected SDK operations. Every
+  activated node-facing command must also run through the exact built CLI and
+  built node at a real authenticated boundary, with raw latency/output-byte
+  evidence retained before budget assertions.

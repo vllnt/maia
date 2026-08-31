@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "maia.skill/v1",
+  "bundleKind": "maia-cli",
+  "publisher": "maia",
+  "compatibility": {
+    "cliMin": "0.0.0-unreleased",
+    "protocol": "maia.local-node/v1",
+    "generatedFrom": "maia help --json + node-operation-registry"
+  },
+  "requestedCapabilities": [],
+  "scripts": [],
+  "commandClaims": {
+    "implemented": ["status"],
+    "sourceCandidatesReleaseDisabled": [],
+    "planned": []
+  },
+  "claimsDigest": "invalid",
+  "secretRoot": "/Users/example/.codex"
+}

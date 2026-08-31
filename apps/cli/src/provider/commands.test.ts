@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+
+const SENTINEL_ACCESS_TOKEN = "sentinel-access-token-never-print";
+const SENTINEL_REFRESH_TOKEN = "sentinel-refresh-token-never-print";
+
+const createIo = () => {
+  const stderr: string[] = [];
+  const stdout: string[] = [];
+  const io: CliIo = {
+    stderr: (text) => stderr.push(text),
+    stdout: (text) => stdout.push(text),
+  };
+  return { io, stderr, stdout };
+};
+
+const dependencies = {
+  listProviderPools: () =>
+    Promise.resolve({
+      ok: true as const,
+      value: {
+        method: "provider.pool.list" as const,
+        pools: [
+          {
+            accessToken: SENTINEL_ACCESS_TOKEN,
+            availableCredentialCount: 2,
+            credentialCount: 3,
+            default: true,
+            model: "openai-codex/gpt-5.5",
+            poolId: "codex-primary",
+            providerId: "openai-codex",
+            refreshToken: SENTINEL_REFRESH_TOKEN,
+          },
+        ],
+        releaseQualified: false as const,
+        schemaVersion: 1 as const,
+        sourceCredential: SENTINEL_ACCESS_TOKEN,
+      },
+    }),
+} as unknown as CliDependencies;
+
+const assertNoCredentials = (capture: ReturnType<typeof createIo>): void => {
+  const output = `${capture.stdout.join("")}\n${capture.stderr.join("")}`;
+  assert.doesNotMatch(output, /sentinel-(?:access|refresh)-token/u);
+};
+
+void test("lists provider pool summaries as concise text without credentials", async () => {
+  const capture = createIo();
+  const exitCode = await makeCli(dependencies)(
+    ["provider", "list"],
+    "0.0.0",
+    capture.io,
+  );
+
+  assert.equal(exitCode, 0);
+  assert.deepEqual(capture.stderr, []);
+  assert.equal(
+    capture.stdout.join(""),
+    "codex-primary\topenai-codex\topenai-codex/gpt-5.5\t2/3\tdefault\n",
+  );
+  assertNoCredentials(capture);
+});
+
+void test("lists provider pool summaries as bounded JSON without credentials", async () => {
+  const capture = createIo();
+  const exitCode = await makeCli(dependencies)(
+    ["provider", "list", "--json"],
+    "0.0.0",
+    capture.io,
+  );
+
+  assert.equal(exitCode, 0);
+  assert.deepEqual(capture.stderr, []);
+  assert.deepEqual(JSON.parse(capture.stdout.join("")), {
+    ok: true,
+    result: {
+      command: "provider.list",
+      result: {
+        pools: [
+          {
+            availableCredentialCount: 2,
+            credentialCount: 3,
+            default: true,
+            model: "openai-codex/gpt-5.5",
+            poolId: "codex-primary",
+            providerId: "openai-codex",
+          },
+        ],
+        releaseQualified: false,
+      },
+    },
+  });
+  assertNoCredentials(capture);
+});
+
+(
+  [
+    ["provider", "list", "extra"],
+    ["provider", "list", "--limit", "1"],
+  ] as const
+).forEach((arguments_) => {
+  void test(`rejects unsupported provider list input: ${arguments_.join(" ")}`, async () => {
+    const capture = createIo();
+    const exitCode = await makeCli(dependencies)(
+      arguments_,
+      "0.0.0",
+      capture.io,
+    );
+
+    assert.equal(exitCode, 64);
+    assert.deepEqual(capture.stdout, []);
+    assertNoCredentials(capture);
+  });
+});

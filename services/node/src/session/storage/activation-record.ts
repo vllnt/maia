@@ -1,0 +1,171 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { Schema } from "effect";
+
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
+
+export type SessionActivationFailureReason =
+  "activation_failed" | "activation_outcome_unknown" | "runtime_exited";
+
+export type SessionActivationStatus =
+  "failed" | "launching" | "queued" | "ready" | "recovering";
+
+export type SessionRuntimeActivation = {
+  readonly commandId: string;
+  readonly createdAt: string;
+  readonly executableVersion?: string;
+  readonly failureReason?: SessionActivationFailureReason;
+  readonly profile: "codex" | "pi-rpc";
+  readonly repositoryIdentity: {
+    readonly gitCommonDevice: bigint;
+    readonly gitCommonDirectory: string;
+    readonly gitCommonInode: bigint;
+    readonly rootDevice: bigint;
+    readonly rootInode: bigint;
+  };
+  readonly runtime: "codex" | "pi";
+  readonly runtimeSessionId?: string;
+  readonly runtimeThreadId?: string;
+  readonly sessionId: string;
+  readonly status: SessionActivationStatus;
+  readonly updatedAt: string;
+  readonly workingDirectory: string;
+  readonly workspaceId: string;
+};
+
+const activationRowSchema = Schema.Struct({
+  commandId: Schema.String,
+  createdAt: Schema.String,
+  executableVersion: Schema.NullOr(Schema.String),
+  failureReason: Schema.NullOr(
+    Schema.Literals([
+      "activation_failed",
+      "activation_outcome_unknown",
+      "runtime_exited",
+    ]),
+  ),
+  gitCommonDevice: Schema.BigIntFromString,
+  gitCommonDirectory: Schema.String,
+  gitCommonInode: Schema.BigIntFromString,
+  profile: Schema.Literals(["codex", "pi-rpc"]),
+  rootDevice: Schema.BigIntFromString,
+  rootInode: Schema.BigIntFromString,
+  runtime: Schema.Literals(["codex", "pi"]),
+  runtimeSessionId: Schema.NullOr(Schema.String),
+  runtimeThreadId: Schema.NullOr(Schema.String),
+  sessionId: Schema.String,
+  status: Schema.Literals([
+    "failed",
+    "launching",
+    "queued",
+    "ready",
+    "recovering",
+  ]),
+  updatedAt: Schema.String,
+  workingDirectory: Schema.String,
+  workspaceId: Schema.String,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      (value.runtime === "codex" && value.profile === "codex") ||
+      (value.runtime === "pi" && value.profile === "pi-rpc"),
+    { expected: "a correlated session runtime and profile" },
+  ),
+);
+const decodeActivationRow = Schema.decodeUnknownSync(activationRowSchema);
+
+const decodePersistedActivation = (
+  row: unknown,
+): ReturnType<typeof decodeActivationRow> => {
+  try {
+    return decodeActivationRow(row);
+  } catch {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted session activation is invalid.",
+    );
+  }
+};
+
+const repositoryIdentityFromRow = (
+  value: ReturnType<typeof decodeActivationRow>,
+): SessionRuntimeActivation["repositoryIdentity"] => ({
+  gitCommonDevice: value.gitCommonDevice,
+  gitCommonDirectory: value.gitCommonDirectory,
+  gitCommonInode: value.gitCommonInode,
+  rootDevice: value.rootDevice,
+  rootInode: value.rootInode,
+});
+
+const activationFromRow = (row: unknown): SessionRuntimeActivation => {
+  const value = decodePersistedActivation(row);
+  return {
+    commandId: value.commandId,
+    createdAt: value.createdAt,
+    ...(value.executableVersion === null
+      ? {}
+      : { executableVersion: value.executableVersion }),
+    ...(value.failureReason === null
+      ? {}
+      : { failureReason: value.failureReason }),
+    profile: value.profile,
+    runtime: value.runtime,
+    ...(value.runtimeSessionId === null
+      ? {}
+      : { runtimeSessionId: value.runtimeSessionId }),
+    ...(value.runtimeThreadId === null
+      ? {}
+      : { runtimeThreadId: value.runtimeThreadId }),
+    repositoryIdentity: repositoryIdentityFromRow(value),
+    sessionId: value.sessionId,
+    status: value.status,
+    updatedAt: value.updatedAt,
+    workingDirectory: value.workingDirectory,
+    workspaceId: value.workspaceId,
+  };
+};
+
+const activationSelect = `SELECT activation.session_id AS sessionId,
+  activation.command_id AS commandId, activation.runtime, activation.profile,
+  sessions.workspace_id AS workspaceId,
+  activation.status, activation.working_directory AS workingDirectory,
+  activation.runtime_thread_id AS runtimeThreadId,
+  activation.runtime_session_id AS runtimeSessionId,
+  activation.executable_version AS executableVersion,
+  activation.failure_reason AS failureReason,
+  activation.created_at AS createdAt, activation.updated_at AS updatedAt,
+  repositories.root_device AS rootDevice,
+  repositories.root_inode AS rootInode,
+  repositories.git_common_directory AS gitCommonDirectory,
+  repositories.git_common_device AS gitCommonDevice,
+  repositories.git_common_inode AS gitCommonInode
+  FROM session_runtime_activations AS activation
+  JOIN sessions ON sessions.session_id = activation.session_id
+  JOIN workspace_checkouts ON
+    workspace_checkouts.workspace_id = sessions.workspace_id AND
+    workspace_checkouts.role = 'primary'
+  JOIN repositories ON
+    repositories.repository_id = workspace_checkouts.repository_id`;
+
+export const readSessionActivation = (
+  database: DatabaseSync,
+  sessionId: string,
+): SessionRuntimeActivation | undefined => {
+  const row = database
+    .prepare(`${activationSelect} WHERE activation.session_id = ?`)
+    .get(sessionId);
+  return row === undefined ? undefined : activationFromRow(row);
+};
+
+export const listSessionActivations = (
+  database: DatabaseSync,
+  status: Exclude<SessionActivationStatus, "failed">,
+  limit: number,
+): readonly SessionRuntimeActivation[] =>
+  database
+    .prepare(
+      `${activationSelect} WHERE activation.status = ?
+       ORDER BY activation.created_at LIMIT ?`,
+    )
+    .all(status, limit)
+    .map(activationFromRow);

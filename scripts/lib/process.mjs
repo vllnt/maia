@@ -1,0 +1,83 @@
+import { spawnSync } from "node:child_process";
+import process from "node:process";
+
+import { isolatedGitFixtureEnvironment } from "./git-fixture-environment.mjs";
+
+/**
+ * @typedef {Readonly<{
+ *   arguments?: ReadonlyArray<string>;
+ *   command: string;
+ *   cwd: string;
+ *   environment?: Readonly<NodeJS.ProcessEnv>;
+ *   input?: string;
+ *   isolatedGit?: boolean;
+ *   maximumBufferBytes?: number;
+ *   timeoutMilliseconds?: number;
+ * }>} CommandOptions
+ */
+
+/**
+ * @typedef {Omit<CommandOptions, "command" | "isolatedGit">} IsolatedGitOptions
+ */
+
+/**
+ * @typedef {Readonly<{
+ *   status: number;
+ *   stderr: string;
+ *   stdout: string;
+ * }>} CommandResult
+ */
+
+/** @param {Readonly<{ command: string; result: CommandResult }>} options */
+const commandFailure = ({ command, result }) => {
+  const detail = result.stderr.trim() || result.stdout.trim();
+  const suffix = detail.length > 0 ? `\n${detail}` : "";
+  return new Error(`Command failed: ${command}${suffix}`);
+};
+
+/** @param {CommandOptions} options */
+export const runCommand = ({
+  arguments: commandArguments = [],
+  command,
+  cwd,
+  environment = {},
+  input,
+  isolatedGit = false,
+  maximumBufferBytes,
+  timeoutMilliseconds,
+}) => {
+  const mergedEnvironment = { ...process.env, ...environment };
+  const result = spawnSync(command, commandArguments, {
+    cwd,
+    encoding: "utf8",
+    env: isolatedGit
+      ? isolatedGitFixtureEnvironment(mergedEnvironment)
+      : mergedEnvironment,
+    input,
+    maxBuffer: maximumBufferBytes,
+    timeout: timeoutMilliseconds,
+  });
+
+  if (result.error) {
+    throw result.error;
+  }
+
+  return {
+    status: result.status ?? 1,
+    stderr: result.stderr,
+    stdout: result.stdout,
+  };
+};
+
+/** @param {CommandOptions} options */
+export const runChecked = (options) => {
+  const result = runCommand(options);
+  if (result.status !== 0) {
+    throw commandFailure({ command: options.command, result });
+  }
+  return result.stdout;
+};
+
+/** @param {IsolatedGitOptions} options */
+export const runIsolatedGit = (options) =>
+  runChecked({ ...options, command: "git", isolatedGit: true });

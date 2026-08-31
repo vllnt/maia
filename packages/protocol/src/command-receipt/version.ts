@@ -1,0 +1,1 @@
+export const COMMAND_RECEIPT_SCHEMA_VERSION = 1;

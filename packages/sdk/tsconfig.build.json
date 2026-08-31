@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "removeComments": true,
+    "stripInternal": true
+  },
+  "exclude": ["src/**/*.test.ts"]
+}

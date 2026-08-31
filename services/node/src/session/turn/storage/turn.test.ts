@@ -1,0 +1,796 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { MAX_TURN_RESPONSE_BYTES } from "@maiaos/protocol";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { NodeRuntimeError } from "../../../runtime/errors.js";
+import { MAX_SIGNED_SQLITE_INTEGER } from "../../../storage/sqlite-integer.js";
+import {
+  claimQueuedSessionActivation,
+  completeSessionActivation,
+  failSessionActivation,
+  startSession,
+} from "../../storage/activation.js";
+import { createSession } from "../../storage/create.js";
+import { listSessionEvents } from "../../storage/events.js";
+import {
+  sessionCreateRequestDigest,
+  sessionStartRequestDigest,
+} from "../../storage/request-digest.js";
+import {
+  makeSessionTestDatabase,
+  seedSessionTestPrimaryCheckout,
+  sessionTestRecordedAt,
+} from "../../storage/testing/database.js";
+
+import {
+  claimNextQueuedTurn,
+  completeTurn,
+  failPendingSessionTurns,
+  failPendingSessionTurnsForRepositoryChange,
+  interruptTurn,
+  markTurnRunning,
+  reconcileInFlightTurns,
+} from "./lifecycle.js";
+import { listManagedPiHistory, showTurn } from "./queries.js";
+import { turnSendRequestDigest } from "./request-digest.js";
+import { sendTurn } from "./send.js";
+
+const actorId = "actor_local_user";
+
+const makeReadySession = (database: DatabaseSync): string => {
+  seedSessionTestPrimaryCheckout(database, {
+    path: "/workspace/project",
+    workspaceId: "workspace_01",
+  });
+  const createParameters = {
+    commandId: "command_session_create_for_turn",
+    expectedRevision: "0",
+    runtime: "codex",
+    workspaceId: "workspace_01",
+  } as const;
+  const sessionId = createSession(
+    database,
+    {
+      actorId,
+      parameters: createParameters,
+      requestDigest: sessionCreateRequestDigest(createParameters),
+    },
+    sessionTestRecordedAt,
+  ).session.id;
+  const startParameters = {
+    commandId: "command_session_start_for_turn",
+    expectedRevision: "1",
+    sessionId,
+  } as const;
+  startSession(
+    database,
+    {
+      actorId,
+      parameters: startParameters,
+      requestDigest: sessionStartRequestDigest(startParameters),
+    },
+    "2026-08-10T08:00:01.000Z",
+  );
+  claimQueuedSessionActivation(database, sessionId, "2026-08-10T08:00:02.000Z");
+  completeSessionActivation(
+    database,
+    {
+      executableVersion: "0.147.0",
+      runtimeSessionId: "runtime_session_turn",
+      runtimeThreadId: "runtime_thread_turn",
+      sessionId,
+    },
+    "2026-08-10T08:00:03.000Z",
+  );
+  return sessionId;
+};
+
+const send = (
+  database: DatabaseSync,
+  input: {
+    readonly commandId: string;
+    readonly expectedRevision: string;
+    readonly sessionId: string;
+  },
+) => {
+  const parameters = {
+    ...input,
+    input: { text: `Prompt for ${input.commandId}`, type: "text" },
+  } as const;
+  return sendTurn(
+    database,
+    {
+      actorId,
+      parameters,
+      requestDigest: turnSendRequestDigest(parameters),
+    },
+    "2026-08-10T08:00:04.000Z",
+  );
+};
+
+describe("durable session turns", () => {
+  let database: DatabaseSync;
+  let sessionId: string;
+
+  beforeEach(() => {
+    database = makeSessionTestDatabase();
+    sessionId = makeReadySession(database);
+  });
+
+  afterEach(() => {
+    database.close();
+  });
+
+  it("projects completed managed Pi history in durable order", () => {
+    const created = send(database, {
+      commandId: "command_history_complete",
+      expectedRevision: "3",
+      sessionId,
+    });
+    const claimed = claimNextQueuedTurn(
+      database,
+      sessionId,
+      "2026-08-10T08:00:05.000Z",
+    );
+    if (claimed === undefined) throw new Error("Expected a claimed turn.");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_history", turnId: created.turn.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    completeTurn(
+      database,
+      { responseText: "History response", turnId: created.turn.id },
+      "2026-08-10T08:00:07.000Z",
+    );
+    send(database, {
+      commandId: "command_history_queued",
+      expectedRevision: "7",
+      sessionId,
+    });
+
+    expect(listManagedPiHistory(database, sessionId)).toEqual([
+      {
+        inputText: "Prompt for command_history_complete",
+        responseText: "History response",
+      },
+    ]);
+  });
+
+  it("atomically accepts, replays, shows, and journals a queued turn", () => {
+    const created = send(database, {
+      commandId: "command_turn_send",
+      expectedRevision: "3",
+      sessionId,
+    });
+    const duplicate = send(database, {
+      commandId: "command_turn_send",
+      expectedRevision: "3",
+      sessionId,
+    });
+
+    expect(created).toMatchObject({
+      delivery: "new",
+      method: "turn.send",
+      receipt: { target: { type: "turn" } },
+      turn: { sessionRevision: "4", state: "queued" },
+    });
+    expect(duplicate).toEqual({ ...created, delivery: "duplicate" });
+    expect(showTurn(database, created.turn.id)).toEqual({
+      method: "turn.show",
+      turn: created.turn,
+    });
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "3",
+        limit: 8,
+        sessionId,
+      }).items,
+    ).toEqual([
+      expect.objectContaining({
+        eventType: "turn.queued",
+        payload: expect.objectContaining({ turnId: created.turn.id }),
+        sessionCursor: "4",
+      }),
+    ]);
+  });
+
+  it("rejects a saturated turn-send session revision before any durable write", () => {
+    database
+      .prepare("UPDATE sessions SET revision = ? WHERE session_id = ?")
+      .run(MAX_SIGNED_SQLITE_INTEGER, sessionId);
+    database
+      .prepare(
+        `UPDATE aggregate_revisions SET revision = ?
+         WHERE aggregate_type = 'session' AND aggregate_id = ?`,
+      )
+      .run(MAX_SIGNED_SQLITE_INTEGER, sessionId);
+    const snapshot = () =>
+      database
+        .prepare(
+          `SELECT
+            (SELECT count(*) FROM session_turns) AS turns,
+            (SELECT count(*) FROM command_receipts
+              WHERE method = 'turn.send') AS receipts,
+            (SELECT count(*) FROM domain_events) AS events,
+            (SELECT CAST(revision AS TEXT) FROM sessions
+              WHERE session_id = ?) AS revision`,
+        )
+        .get(sessionId);
+    const before = snapshot();
+    const input = {
+      commandId: "command_turn_send_saturated",
+      expectedRevision: MAX_SIGNED_SQLITE_INTEGER.toString(),
+      sessionId,
+    };
+    expect(() => send(database, input)).toThrow(NodeRuntimeError);
+    expect(() => send(database, input)).toThrow(/exhausted/u);
+    expect(snapshot()).toEqual(before);
+  });
+
+  it("advances turn send to the signed maximum and replays it exactly", () => {
+    const previousRevision = MAX_SIGNED_SQLITE_INTEGER - 1n;
+    database
+      .prepare("UPDATE sessions SET revision = ? WHERE session_id = ?")
+      .run(previousRevision, sessionId);
+    database
+      .prepare(
+        `UPDATE aggregate_revisions SET revision = ?
+         WHERE aggregate_type = 'session' AND aggregate_id = ?`,
+      )
+      .run(previousRevision, sessionId);
+    const input = {
+      commandId: "command_turn_send_maximum",
+      expectedRevision: previousRevision.toString(),
+      sessionId,
+    };
+    const created = send(database, input);
+    const duplicate = send(database, input);
+    expect(created).toMatchObject({
+      delivery: "new",
+      turn: { sessionRevision: MAX_SIGNED_SQLITE_INTEGER.toString() },
+    });
+    expect(duplicate).toEqual({ ...created, delivery: "duplicate" });
+    expect(
+      database.prepare("SELECT count(*) AS value FROM session_turns").get(),
+    ).toEqual({ value: 1 });
+  });
+
+  it("rejects a saturated Turn revision before lifecycle or Session writes", () => {
+    const turn = send(database, {
+      commandId: "command_turn_lifecycle_saturated",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    database
+      .prepare("UPDATE session_turns SET revision = ? WHERE turn_id = ?")
+      .run(MAX_SIGNED_SQLITE_INTEGER, turn.id);
+    const snapshot = () =>
+      database
+        .prepare(
+          `SELECT
+            (SELECT state FROM session_turns WHERE turn_id = ?) AS turnState,
+            (SELECT CAST(revision AS TEXT) FROM session_turns
+              WHERE turn_id = ?) AS turnRevision,
+            (SELECT CAST(revision AS TEXT) FROM sessions
+              WHERE session_id = ?) AS sessionRevision,
+            (SELECT count(*) FROM domain_events) AS events`,
+        )
+        .get(turn.id, turn.id, sessionId);
+    const before = snapshot();
+    expect(() =>
+      claimNextQueuedTurn(database, sessionId, sessionTestRecordedAt),
+    ).toThrow(/exhausted/u);
+    expect(snapshot()).toEqual(before);
+  });
+
+  it("advances Turn and Session lifecycle revisions to the signed maximum", () => {
+    const turn = send(database, {
+      commandId: "command_turn_lifecycle_maximum",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    const previousRevision = MAX_SIGNED_SQLITE_INTEGER - 1n;
+    database
+      .prepare("UPDATE session_turns SET revision = ? WHERE turn_id = ?")
+      .run(previousRevision, turn.id);
+    database
+      .prepare("UPDATE sessions SET revision = ? WHERE session_id = ?")
+      .run(previousRevision, sessionId);
+    database
+      .prepare(
+        `UPDATE aggregate_revisions SET revision = ?
+         WHERE aggregate_type = 'session' AND aggregate_id = ?`,
+      )
+      .run(previousRevision, sessionId);
+    expect(
+      claimNextQueuedTurn(database, sessionId, sessionTestRecordedAt),
+    ).toMatchObject({
+      revision: MAX_SIGNED_SQLITE_INTEGER.toString(),
+      sessionRevision: MAX_SIGNED_SQLITE_INTEGER.toString(),
+      state: "dispatching",
+    });
+  });
+
+  it("recovers the original command result after the durable turn advances", () => {
+    const created = send(database, {
+      commandId: "command_turn_recovery",
+      expectedRevision: "3",
+      sessionId,
+    });
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn_recovery", turnId: created.turn.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    completeTurn(
+      database,
+      { responseText: "done", turnId: created.turn.id },
+      "2026-08-10T08:00:07.000Z",
+    );
+
+    expect(
+      send(database, {
+        commandId: "command_turn_recovery",
+        expectedRevision: "3",
+        sessionId,
+      }),
+    ).toEqual({ ...created, delivery: "duplicate" });
+    expect(showTurn(database, created.turn.id).turn).toMatchObject({
+      responseText: "done",
+      state: "completed",
+    });
+    expect(
+      database
+        .prepare(
+          "SELECT count(*) AS value FROM command_receipts WHERE command_id = ?",
+        )
+        .get(created.receipt.commandId),
+    ).toEqual({ value: 1 });
+    expect(
+      database
+        .prepare(
+          "SELECT count(*) AS value FROM session_turns WHERE turn_id = ?",
+        )
+        .get(created.turn.id),
+    ).toEqual({ value: 1 });
+  });
+
+  it("rejects stale revisions and changed replays without partial writes", () => {
+    expect(() =>
+      send(database, {
+        commandId: "command_turn_stale",
+        expectedRevision: "2",
+        sessionId,
+      }),
+    ).toThrow(
+      expect.objectContaining({ code: "storage_conflict", retryable: true }),
+    );
+    const created = send(database, {
+      commandId: "command_turn_digest",
+      expectedRevision: "3",
+      sessionId,
+    });
+    expect(() =>
+      send(database, {
+        commandId: "command_turn_digest",
+        expectedRevision: "4",
+        sessionId,
+      }),
+    ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+    expect(
+      database.prepare("SELECT count(*) AS value FROM session_turns").get(),
+    ).toEqual({ value: 1 });
+    expect(showTurn(database, created.turn.id).turn.state).toBe("queued");
+  });
+
+  it("persists dispatch, start, completion, usage, and ordered session cursors", () => {
+    const queued = send(database, {
+      commandId: "command_turn_lifecycle",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    expect(
+      claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z"),
+    ).toMatchObject({
+      revision: "2",
+      sessionRevision: "5",
+      state: "dispatching",
+    });
+    expect(
+      markTurnRunning(
+        database,
+        { runtimeTurnId: "runtime_turn_01", turnId: queued.id },
+        "2026-08-10T08:00:06.000Z",
+      ),
+    ).toMatchObject({ revision: "3", sessionRevision: "6", state: "running" });
+    const completed = completeTurn(
+      database,
+      {
+        responseText: "Repository inspected.",
+        tokenUsage: {
+          cachedInputTokens: 2,
+          inputTokens: 10,
+          outputTokens: 4,
+          reasoningOutputTokens: 1,
+          totalTokens: 14,
+        },
+        turnId: queued.id,
+      },
+      "2026-08-10T08:00:07.000Z",
+    );
+    expect(completed).toMatchObject({
+      responseText: "Repository inspected.",
+      revision: "4",
+      sessionRevision: "7",
+      state: "completed",
+      tokenUsage: { totalTokens: 14 },
+    });
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "3",
+        limit: 8,
+        sessionId,
+      }).items.map(({ eventType, sessionCursor }) => ({
+        eventType,
+        sessionCursor,
+      })),
+    ).toEqual([
+      { eventType: "turn.queued", sessionCursor: "4" },
+      { eventType: "turn.dispatching", sessionCursor: "5" },
+      { eventType: "turn.started", sessionCursor: "6" },
+      { eventType: "turn.completed", sessionCursor: "7" },
+    ]);
+  });
+
+  it("bounds the recoverable pending queue and releases capacity on completion", () => {
+    const revision = Array.from({ length: 8 }).reduce<bigint>(
+      (current, _, index) => {
+        send(database, {
+          commandId: `command_turn_capacity_${String(index)}`,
+          expectedRevision: current.toString(),
+          sessionId,
+        });
+        return current + 1n;
+      },
+      3n,
+    );
+    expect(() =>
+      send(database, {
+        commandId: "command_turn_capacity_excess",
+        expectedRevision: revision.toString(),
+        sessionId,
+      }),
+    ).toThrow(
+      expect.objectContaining({ code: "storage_conflict", retryable: true }),
+    );
+
+    const active = claimNextQueuedTurn(
+      database,
+      sessionId,
+      "2026-08-10T08:00:05.000Z",
+    );
+    expect(active).toBeDefined();
+    if (active === undefined) throw new Error("A queued turn was not claimed.");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn_capacity", turnId: active.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    completeTurn(
+      database,
+      { responseText: "done", turnId: active.id },
+      "2026-08-10T08:00:07.000Z",
+    );
+    expect(() =>
+      send(database, {
+        commandId: "command_turn_capacity_recovered",
+        expectedRevision: (revision + 3n).toString(),
+        sessionId,
+      }),
+    ).not.toThrow();
+  });
+
+  it("rejects an oversized response before commit and at the SQLite boundary", () => {
+    const turn = send(database, {
+      commandId: "command_turn_oversized_response",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn_oversized", turnId: turn.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    const oversized = "x".repeat(MAX_TURN_RESPONSE_BYTES + 1);
+
+    expect(() =>
+      completeTurn(
+        database,
+        { responseText: oversized, turnId: turn.id },
+        "2026-08-10T08:00:07.000Z",
+      ),
+    ).toThrow(expect.objectContaining({ code: "storage_corrupt" }));
+    expect(showTurn(database, turn.id).turn.state).toBe("running");
+    expect(() =>
+      database
+        .prepare(
+          `UPDATE session_turns SET state = 'completed', response_text = ?,
+           updated_at = ? WHERE turn_id = ?`,
+        )
+        .run(oversized, "2026-08-10T08:00:07.000Z", turn.id),
+    ).toThrow();
+  });
+
+  it("enforces persisted input and terminal-state checks at the SQLite boundary", () => {
+    const turn = send(database, {
+      commandId: "command_turn_database_checks",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+
+    expect(() =>
+      database
+        .prepare("UPDATE session_turns SET input_text = '' WHERE turn_id = ?")
+        .run(turn.id),
+    ).toThrow();
+    expect(() =>
+      database
+        .prepare("UPDATE session_turns SET input_text = ? WHERE turn_id = ?")
+        .run("🧠".repeat(4097), turn.id),
+    ).toThrow();
+    expect(() =>
+      database
+        .prepare(
+          `UPDATE session_turns SET state = 'outcome-unknown',
+           failure_reason = 'approval_required' WHERE turn_id = ?`,
+        )
+        .run(turn.id),
+    ).toThrow();
+    expect(() =>
+      database
+        .prepare("UPDATE session_turns SET state = 'failed' WHERE turn_id = ?")
+        .run(turn.id),
+    ).toThrow();
+    expect(() =>
+      database
+        .prepare(
+          "UPDATE session_turns SET state = 'interrupted' WHERE turn_id = ?",
+        )
+        .run(turn.id),
+    ).toThrow();
+    expect(showTurn(database, turn.id).turn).toMatchObject({
+      input: { text: "Prompt for command_turn_database_checks" },
+      state: "queued",
+    });
+  });
+
+  it("persists a native interruption as its own terminal state and event", () => {
+    const turn = send(database, {
+      commandId: "command_turn_interrupted",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn_interrupted", turnId: turn.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+
+    expect(
+      interruptTurn(database, turn.id, "2026-08-10T08:00:07.000Z"),
+    ).toMatchObject({ state: "interrupted" });
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "6",
+        limit: 8,
+        sessionId,
+      }).items,
+    ).toEqual([
+      expect.objectContaining({
+        eventType: "turn.interrupted",
+        payload: { profile: "codex", runtime: "codex", turnId: turn.id },
+      }),
+    ]);
+  });
+
+  it("fails in-flight work to an explicit unknown outcome during restart reconciliation", () => {
+    const turn = send(database, {
+      commandId: "command_turn_restart",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn_restart", turnId: turn.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+
+    expect(reconcileInFlightTurns(database, "2026-08-10T08:00:07.000Z")).toBe(
+      1,
+    );
+    expect(showTurn(database, turn.id).turn).toMatchObject({
+      failureReason: "runtime_exited",
+      state: "outcome-unknown",
+    });
+    expect(reconcileInFlightTurns(database, "2026-08-10T08:00:08.000Z")).toBe(
+      0,
+    );
+  });
+
+  it("terminalizes active and queued work after the runtime fails", () => {
+    const active = send(database, {
+      commandId: "command_turn_runtime_active",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    const queued = send(database, {
+      commandId: "command_turn_runtime_queued",
+      expectedRevision: "4",
+      sessionId,
+    }).turn;
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn_failed", turnId: active.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    failSessionActivation(
+      database,
+      { reason: "runtime_exited", sessionId },
+      "2026-08-10T08:00:07.000Z",
+    );
+
+    expect(
+      failPendingSessionTurns(database, sessionId, "2026-08-10T08:00:08.000Z"),
+    ).toBe(2);
+    expect(showTurn(database, active.id).turn).toMatchObject({
+      failureReason: "runtime_exited",
+      state: "outcome-unknown",
+    });
+    expect(showTurn(database, queued.id).turn).toMatchObject({
+      failureReason: "runtime_failed",
+      state: "failed",
+    });
+  });
+
+  it("records repository recovery failure without claiming queued work", () => {
+    const dispatching = send(database, {
+      commandId: "command_turn_repository_dispatching",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    const queued = send(database, {
+      commandId: "command_turn_repository_queued",
+      expectedRevision: "4",
+      sessionId,
+    }).turn;
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+
+    expect(
+      failPendingSessionTurnsForRepositoryChange(
+        database,
+        sessionId,
+        "2026-08-10T08:00:06.000Z",
+      ),
+    ).toBe(2);
+    expect(showTurn(database, dispatching.id).turn).toMatchObject({
+      failureReason: "runtime_exited",
+      state: "outcome-unknown",
+    });
+    expect(showTurn(database, queued.id).turn).toMatchObject({
+      failureReason: "repository_changed",
+      state: "failed",
+    });
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "6",
+        limit: 8,
+        sessionId,
+      }).items.map(({ eventType, payload }) => ({ eventType, payload })),
+    ).toEqual([
+      {
+        eventType: "turn.failed",
+        payload: {
+          profile: "codex",
+          reason: "runtime_exited",
+          runtime: "codex",
+          state: "outcome-unknown",
+          turnId: dispatching.id,
+        },
+      },
+      {
+        eventType: "turn.failed",
+        payload: {
+          profile: "codex",
+          reason: "repository_changed",
+          runtime: "codex",
+          state: "failed",
+          turnId: queued.id,
+        },
+      },
+    ]);
+  });
+
+  it("recovers queued work left behind by a failed session", () => {
+    const queued = send(database, {
+      commandId: "command_turn_failed_session_recovery",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    failSessionActivation(
+      database,
+      { reason: "runtime_exited", sessionId },
+      "2026-08-10T08:00:05.000Z",
+    );
+
+    expect(reconcileInFlightTurns(database, "2026-08-10T08:00:06.000Z")).toBe(
+      1,
+    );
+    expect(showTurn(database, queued.id).turn).toMatchObject({
+      failureReason: "runtime_failed",
+      state: "failed",
+    });
+  });
+
+  it("rolls back turn, receipt, event, and session revision together", () => {
+    database.exec(`CREATE TRIGGER reject_turn_event
+      BEFORE INSERT ON domain_events
+      WHEN NEW.event_type = 'turn.queued'
+      BEGIN
+        SELECT RAISE(ABORT, 'turn event rejected by test');
+      END`);
+    expect(() =>
+      send(database, {
+        commandId: "command_turn_rollback",
+        expectedRevision: "3",
+        sessionId,
+      }),
+    ).toThrow();
+    expect(
+      database.prepare("SELECT count(*) AS value FROM session_turns").get(),
+    ).toEqual({ value: 0 });
+    expect(
+      database
+        .prepare(
+          "SELECT count(*) AS value FROM command_receipts WHERE method = 'turn.send'",
+        )
+        .get(),
+    ).toEqual({ value: 0 });
+    expect(
+      database
+        .prepare("SELECT revision FROM sessions WHERE session_id = ?")
+        .get(sessionId),
+    ).toEqual({ revision: 3 });
+    database.exec("DROP TRIGGER reject_turn_event");
+    expect(
+      send(database, {
+        commandId: "command_turn_rollback",
+        expectedRevision: "3",
+        sessionId,
+      }),
+    ).toMatchObject({ delivery: "new" });
+  });
+
+  it("fails closed on semantically corrupt persisted turn data", () => {
+    const turn = send(database, {
+      commandId: "command_turn_corrupt",
+      expectedRevision: "3",
+      sessionId,
+    }).turn;
+    database
+      .prepare("UPDATE session_turns SET created_at = ? WHERE turn_id = ?")
+      .run("not-an-instant", turn.id);
+    expect(() => showTurn(database, turn.id)).toThrow(NodeRuntimeError);
+    try {
+      showTurn(database, turn.id);
+    } catch (error) {
+      expect(error).toMatchObject({ code: "storage_corrupt" });
+    }
+  });
+});

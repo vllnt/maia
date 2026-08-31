@@ -1,0 +1,717 @@
+/* eslint-disable unicorn/no-null -- Durable SQLite lease rows use null for an active lease reason. */
+import { chmod, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type {
+  ManagedPiWorkerCommand,
+  ManagedPiWorkerEvent,
+} from "@maiaos/agent-harness/managed-worker/protocol";
+import type { Turn } from "@maiaos/protocol";
+import { Deferred, Effect } from "effect";
+import { afterEach, describe, expect, it } from "vitest";
+
+import type {
+  ProviderCredentialLease,
+  ProviderCredentialLeaseAuthority,
+} from "../../provider/lease-authority.js";
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract.js";
+import type { NodeDatabaseResource } from "../../storage/node-database.js";
+
+import type {
+  ManagedPiWorkerRequest,
+  ManagedPiWorkerSession,
+} from "./session-launch.js";
+import { makePiManagedRuntimeService } from "./session-service.js";
+
+const roots = new Set<string>();
+
+const privateRoot = async (): Promise<string> => {
+  const created = await mkdtemp(join(tmpdir(), "maia-managed-session-"));
+  roots.add(created);
+  await chmod(created, 0o700);
+  return realpath(created);
+};
+
+afterEach(async () => {
+  await Promise.all(
+    [...roots].map(async (root) => rm(root, { force: true, recursive: true })),
+  );
+  roots.clear();
+});
+
+const unusedManager = {} as ProcessResourceManagerService;
+const provider = {
+  model: "openai-codex/gpt-5.5",
+  poolId: "openai-codex",
+  providerId: "openai-codex",
+} as const;
+const providerAuth = {
+  access: "private-access-token",
+  accountId: "private-account",
+  expires: Date.now() + 86_400_000,
+  refresh: "private-refresh-token",
+  type: "oauth" as const,
+};
+const providerLease = (): ProviderCredentialLease => ({
+  acquiredAt: new Date().toISOString(),
+  credentialId: "credential_managed",
+  expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+  fencingEpoch: 1,
+  leaseId: "lease_managed",
+  model: provider.model,
+  operationDigest: `sha256:${"a".repeat(64)}`,
+  operationId: "lease_acquire_managed",
+  ownerKind: "pi-managed-session",
+  poolId: provider.poolId,
+  providerId: provider.providerId,
+  reason: null,
+  revision: 1,
+  sessionId: "session_managed",
+  state: "active",
+  updatedAt: new Date().toISOString(),
+});
+const providerLeases = (
+  calls: string[] = [],
+): ProviderCredentialLeaseAuthority => ({
+  acquire: (input) =>
+    Effect.sync(() => {
+      calls.push(`lease.acquire:${input.operationId}`);
+      return { ...providerLease(), sessionId: input.sessionId };
+    }),
+  activeCredentialIds: () => Effect.succeed(new Set()),
+  hydrate: (input) =>
+    Effect.sync(() => {
+      calls.push(`lease.hydrate:${input.leaseId}`);
+      return providerAuth;
+    }),
+  reconcile: Effect.succeed(0),
+  release: (input) =>
+    Effect.sync(() => {
+      calls.push(
+        `lease.release:${input.leaseId}:${String(input.expectedRevision)}:${String(input.expectedFencingEpoch)}`,
+      );
+      return {
+        ...providerLease(),
+        fencingEpoch: 2,
+        revision: 2,
+        sessionId: input.sessionId,
+        state: "released",
+      };
+    }),
+});
+
+const requestWith = (
+  events: readonly ManagedPiWorkerEvent[],
+): ManagedPiWorkerRequest => {
+  let index = 0;
+  return {
+    close: Effect.void,
+    next: Effect.sync(() => {
+      const event = events[index];
+      index += 1;
+      if (event === undefined) throw new Error("missing fake worker event");
+      return event;
+    }),
+  };
+};
+
+const fakeWorker = (
+  commands: ManagedPiWorkerCommand[],
+): ManagedPiWorkerSession => ({
+  cleanup: Effect.succeed({
+    proof: "cooperative_group_complete",
+    state: "clean",
+  }),
+  failure: Effect.never,
+  openRequest: (command) => {
+    commands.push(command);
+    if (command.type === "initialize") {
+      return Effect.succeed(
+        requestWith([
+          {
+            protocolVersion: 1,
+            requestId: command.requestId,
+            type: "initialized",
+            workerSessionId: "worker_disposable",
+          },
+        ]),
+      );
+    }
+    if (command.type === "prompt") {
+      return Effect.succeed(
+        requestWith([
+          {
+            requestId: command.requestId,
+            turnId: command.turnId,
+            type: "turn.started",
+          },
+          {
+            requestId: command.requestId,
+            responseText: "durable response",
+            turnId: command.turnId,
+            type: "turn.completed",
+          },
+        ]),
+      );
+    }
+    return Effect.die(new Error("unexpected fake worker command"));
+  },
+  process: {} as ManagedPiWorkerSession["process"],
+});
+
+const queuedTurn = {
+  createdAt: "2026-01-01T00:00:00.000Z",
+  id: "turn_managed",
+  input: { text: "managed prompt" },
+  revision: "1",
+  schemaVersion: 1,
+  sessionId: "session_managed",
+  sessionRevision: "1",
+  state: "dispatching",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+} as unknown as Turn;
+
+describe("managed Pi session scheduler", () => {
+  it("rehydrates durable history and settles one turn in callback order", async () => {
+    const root = await privateRoot();
+    const commands: ManagedPiWorkerCommand[] = [];
+    const callbacks: string[] = [];
+    let claimed = false;
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const completed = yield* Deferred.make<true>();
+          const service = yield* makePiManagedRuntimeService(
+            {
+              database: {
+                listManagedPiHistory: () =>
+                  Effect.succeed([
+                    { inputText: "prior prompt", responseText: "prior reply" },
+                  ]),
+              } as unknown as NodeDatabaseResource,
+              manager: unusedManager,
+              providerLeases: providerLeases(callbacks),
+            },
+            {
+              openWorkerForTest: () => Effect.succeed(fakeWorker(commands)),
+            },
+          );
+          yield* service.activateSession({
+            activationAttemptId: "launching:attempt_managed",
+            commandId: "command_managed",
+            nodePrivateRoot: root,
+            onFailed: (reason) =>
+              Effect.sync(() => callbacks.push(`activation.failed:${reason}`)),
+            onStarted: (binding) =>
+              Effect.sync(() =>
+                callbacks.push(
+                  `activation.started:${binding.runtimeSessionId}:${binding.runtimeThreadId}`,
+                ),
+              ),
+            provider,
+            request: { kind: "start" },
+            sessionId: "session_managed",
+            turns: {
+              beforeDispatch: () =>
+                Effect.sync(() => callbacks.push("turn.revalidated")),
+              claimNext: () =>
+                Effect.sync(() => {
+                  if (claimed) return;
+                  claimed = true;
+                  callbacks.push("turn.claimed");
+                  return queuedTurn;
+                }),
+              onCompleted: ({ responseText }) =>
+                Effect.sync(() => {
+                  callbacks.push(`turn.completed:${responseText}`);
+                }).pipe(Effect.andThen(Deferred.succeed(completed, true))),
+              onFailed: ({ reason }) =>
+                Effect.sync(() => callbacks.push(`turn.failed:${reason}`)),
+              onInterrupted: () => Effect.void,
+              onStarted: ({ runtimeTurnId }) =>
+                Effect.sync(() =>
+                  callbacks.push(`turn.started:${runtimeTurnId}`),
+                ),
+            },
+            workingDirectory: root,
+            workspaceId: "workspace_managed",
+          });
+          yield* Deferred.await(completed).pipe(Effect.timeout("2 seconds"));
+        }),
+      ),
+    );
+
+    expect(commands[0]).toMatchObject({
+      history: [{ inputText: "prior prompt", responseText: "prior reply" }],
+      model: provider.model,
+      providerCredential: {
+        auth: providerAuth,
+        providerId: provider.providerId,
+      },
+      sessionId: "session_managed",
+      type: "initialize",
+    });
+    expect(commands[1]).toMatchObject({
+      text: "managed prompt",
+      turnId: "turn_managed",
+      type: "prompt",
+    });
+    expect(callbacks).toEqual([
+      expect.stringMatching(/^lease\.acquire:pi\.lease\.acquire\./u),
+      "lease.hydrate:lease_managed",
+      "activation.started:session_managed:session_managed",
+      "turn.revalidated",
+      "turn.claimed",
+      "turn.revalidated",
+      expect.stringMatching(/^turn\.started:pi\.turn\./u),
+      "turn.completed:durable response",
+      "turn.revalidated",
+      "lease.release:lease_managed:1:1",
+    ]);
+  });
+
+  it("settles a claimed turn when start acknowledgement transport fails", async () => {
+    const root = await privateRoot();
+    let claimed = false;
+    const failure = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const settled = yield* Deferred.make<{
+            readonly reason: string;
+            readonly state: string;
+          }>();
+          const worker = fakeWorker([]);
+          const failingWorker: ManagedPiWorkerSession = {
+            ...worker,
+            openRequest: (command) =>
+              command.type === "prompt"
+                ? Effect.succeed({
+                    close: Effect.void,
+                    next: Effect.fail(
+                      makeNodeRuntimeError(
+                        "transport_failed",
+                        "synthetic worker transport failure",
+                      ),
+                    ),
+                  })
+                : worker.openRequest(command),
+          };
+          const service = yield* makePiManagedRuntimeService(
+            {
+              database: {
+                listManagedPiHistory: () => Effect.succeed([]),
+              } as unknown as NodeDatabaseResource,
+              manager: unusedManager,
+              providerLeases: providerLeases(),
+            },
+            { openWorkerForTest: () => Effect.succeed(failingWorker) },
+          );
+          yield* service.activateSession({
+            activationAttemptId: "launching:attempt_start_failure",
+            commandId: "command_start_failure",
+            nodePrivateRoot: root,
+            onFailed: () => Effect.void,
+            onStarted: () => Effect.void,
+            provider,
+            request: { kind: "start" },
+            sessionId: "session_managed",
+            turns: {
+              beforeDispatch: () => Effect.void,
+              claimNext: () =>
+                Effect.sync(() => {
+                  if (claimed) return;
+                  claimed = true;
+                  return queuedTurn;
+                }),
+              onCompleted: () => Effect.void,
+              onFailed: (value) =>
+                Deferred.succeed(settled, value).pipe(Effect.asVoid),
+              onInterrupted: () => Effect.void,
+              onStarted: () => Effect.void,
+            },
+            workingDirectory: root,
+            workspaceId: "workspace_managed",
+          });
+          return yield* Deferred.await(settled).pipe(
+            Effect.timeout("2 seconds"),
+          );
+        }),
+      ),
+    );
+
+    expect(failure).toEqual({
+      reason: "runtime_exited",
+      state: "outcome-unknown",
+      turnId: "turn_managed",
+    });
+  });
+
+  it("acknowledges interruption only after durable turn settlement", async () => {
+    const root = await privateRoot();
+    let claimed = false;
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const running = yield* Deferred.make<string>();
+          const interrupted = yield* Deferred.make<true>();
+          const worker = fakeWorker([]);
+          const interruptibleWorker: ManagedPiWorkerSession = {
+            ...worker,
+            openRequest: (command) => {
+              if (command.type === "initialize") {
+                return worker.openRequest(command);
+              }
+              if (command.type === "prompt") {
+                let started = false;
+                return Effect.succeed({
+                  close: Effect.void,
+                  next: Effect.suspend(() => {
+                    if (started) return Effect.never;
+                    started = true;
+                    return Effect.succeed({
+                      requestId: command.requestId,
+                      turnId: command.turnId,
+                      type: "turn.started" as const,
+                    });
+                  }),
+                });
+              }
+              if (command.type === "interrupt") {
+                return Effect.succeed(
+                  requestWith([
+                    {
+                      requestId: command.requestId,
+                      turnId: command.turnId,
+                      type: "turn.interrupted",
+                    },
+                  ]),
+                );
+              }
+              return Effect.die(new Error("unexpected shutdown"));
+            },
+          };
+          const service = yield* makePiManagedRuntimeService(
+            {
+              database: {
+                listManagedPiHistory: () => Effect.succeed([]),
+              } as unknown as NodeDatabaseResource,
+              manager: unusedManager,
+              providerLeases: providerLeases(),
+            },
+            {
+              openWorkerForTest: () => Effect.succeed(interruptibleWorker),
+            },
+          );
+          yield* service.activateSession({
+            activationAttemptId: "launching:attempt_interrupt",
+            commandId: "command_interrupt",
+            nodePrivateRoot: root,
+            onFailed: () => Effect.void,
+            onStarted: () => Effect.void,
+            provider,
+            request: { kind: "start" },
+            sessionId: "session_managed",
+            turns: {
+              beforeDispatch: () => Effect.void,
+              claimNext: () =>
+                Effect.sync(() => {
+                  if (claimed) return;
+                  claimed = true;
+                  return queuedTurn;
+                }),
+              onCompleted: () =>
+                Effect.die(new Error("interrupted turn completed")),
+              onFailed: () => Effect.void,
+              onInterrupted: () =>
+                Deferred.succeed(interrupted, true).pipe(Effect.asVoid),
+              onStarted: ({ runtimeTurnId }) =>
+                Deferred.succeed(running, runtimeTurnId).pipe(Effect.asVoid),
+            },
+            workingDirectory: root,
+            workspaceId: "workspace_managed",
+          });
+          const runtimeTurnId = yield* Deferred.await(running).pipe(
+            Effect.timeout("2 seconds"),
+          );
+          const acknowledgement = yield* service.interruptRunningTurn({
+            runtimeTurnId,
+            sessionId: "session_managed",
+          });
+          expect(acknowledgement).toEqual({ acknowledged: true });
+          expect(yield* Deferred.isDone(interrupted)).toBe(true);
+        }),
+      ),
+    );
+  });
+
+  it("uses a distinct acquisition replay identity for each durable activation claim", async () => {
+    const root = await privateRoot();
+    const calls: string[] = [];
+    const runAttempt = (activationAttemptId: string) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const failed = yield* Deferred.make<
+            "activation_failed" | "runtime_exited"
+          >();
+          const worker = fakeWorker([]);
+          const service = yield* makePiManagedRuntimeService(
+            {
+              database: {
+                listManagedPiHistory: () => Effect.succeed([]),
+              } as unknown as NodeDatabaseResource,
+              manager: unusedManager,
+              providerLeases: providerLeases(calls),
+            },
+            {
+              openWorkerForTest: () =>
+                Effect.succeed({
+                  ...worker,
+                  failure: Effect.fail(
+                    makeNodeRuntimeError(
+                      "transport_failed",
+                      "Synthetic worker exit.",
+                    ),
+                  ),
+                }),
+            },
+          );
+          yield* service.activateSession({
+            activationAttemptId,
+            commandId: "command_recovered",
+            nodePrivateRoot: root,
+            onFailed: (value) =>
+              Deferred.succeed(failed, value).pipe(Effect.asVoid),
+            onStarted: () => Effect.void,
+            provider,
+            request: { kind: "start" },
+            sessionId: "session_managed",
+            turns: {
+              beforeDispatch: () => Effect.void,
+              claimNext: () => Effect.sync((): Turn | undefined => undefined),
+              onCompleted: () => Effect.void,
+              onFailed: () => Effect.void,
+              onInterrupted: () => Effect.void,
+              onStarted: () => Effect.void,
+            },
+            workingDirectory: root,
+            workspaceId: "workspace_managed",
+          });
+          yield* Deferred.await(failed).pipe(Effect.timeout("2 seconds"));
+        }),
+      );
+
+    await Effect.runPromise(runAttempt("launching:2026-01-01T00:00:00.000Z"));
+    await Effect.runPromise(runAttempt("recovering:2026-01-01T00:01:00.000Z"));
+
+    const acquisitionIds = calls
+      .filter((call) => call.startsWith("lease.acquire:"))
+      .map((call) => call.slice("lease.acquire:".length));
+    expect(acquisitionIds).toHaveLength(2);
+    expect(new Set(acquisitionIds).size).toBe(2);
+  });
+
+  it("preserves the lease when worker cleanup is uncertain", async () => {
+    const root = await privateRoot();
+    const calls: string[] = [];
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const failed = yield* Deferred.make<
+            "activation_failed" | "runtime_exited"
+          >();
+          const worker = fakeWorker([]);
+          const service = yield* makePiManagedRuntimeService(
+            {
+              database: {
+                listManagedPiHistory: () => Effect.succeed([]),
+              } as unknown as NodeDatabaseResource,
+              manager: unusedManager,
+              providerLeases: providerLeases(calls),
+            },
+            {
+              openWorkerForTest: () =>
+                Effect.succeed({
+                  ...worker,
+                  cleanup: Effect.succeed({
+                    reason: "cleanup_unknown",
+                    state: "unknown",
+                  }),
+                  failure: Effect.fail(
+                    makeNodeRuntimeError(
+                      "transport_failed",
+                      "Synthetic worker exit.",
+                    ),
+                  ),
+                }),
+            },
+          );
+          yield* service.activateSession({
+            activationAttemptId: "launching:attempt_uncertain_cleanup",
+            commandId: "command_uncertain_cleanup",
+            nodePrivateRoot: root,
+            onFailed: (value) =>
+              Deferred.succeed(failed, value).pipe(Effect.asVoid),
+            onStarted: () => Effect.void,
+            provider,
+            request: { kind: "start" },
+            sessionId: "session_managed",
+            turns: {
+              beforeDispatch: () => Effect.void,
+              claimNext: () => Effect.sync((): Turn | undefined => undefined),
+              onCompleted: () => Effect.void,
+              onFailed: () => Effect.void,
+              onInterrupted: () => Effect.void,
+              onStarted: () => Effect.void,
+            },
+            workingDirectory: root,
+            workspaceId: "workspace_managed",
+          });
+          yield* Deferred.await(failed).pipe(Effect.timeout("2 seconds"));
+        }),
+      ),
+    );
+
+    expect(calls.some((call) => call.startsWith("lease.release:"))).toBe(false);
+  });
+
+  it("releases the exact lease when private hydration fails before launch", async () => {
+    const root = await privateRoot();
+    const calls: string[] = [];
+    let opened = false;
+    const base = providerLeases(calls);
+    const authority: ProviderCredentialLeaseAuthority = {
+      ...base,
+      hydrate: (input) =>
+        Effect.sync(() => {
+          calls.push(`lease.hydrate:${input.leaseId}`);
+        }).pipe(
+          Effect.andThen(
+            Effect.fail(
+              makeNodeRuntimeError(
+                "resource_not_found",
+                "Synthetic unavailable private credential.",
+              ),
+            ),
+          ),
+        ),
+    };
+    const reason = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const failed = yield* Deferred.make<
+            "activation_failed" | "runtime_exited"
+          >();
+          const service = yield* makePiManagedRuntimeService(
+            {
+              database: {} as NodeDatabaseResource,
+              manager: unusedManager,
+              providerLeases: authority,
+            },
+            {
+              openWorkerForTest: () => {
+                opened = true;
+                return Effect.succeed(fakeWorker([]));
+              },
+            },
+          );
+          yield* service.activateSession({
+            activationAttemptId: "launching:attempt_hydration_failure",
+            commandId: "command_hydration_failure",
+            nodePrivateRoot: root,
+            onFailed: (value) =>
+              Deferred.succeed(failed, value).pipe(Effect.asVoid),
+            onStarted: () =>
+              Effect.die(new Error("hydration failure unexpectedly started")),
+            provider,
+            request: { kind: "start" },
+            sessionId: "session_managed",
+            turns: {
+              beforeDispatch: () => Effect.void,
+              claimNext: () => Effect.sync((): Turn | undefined => undefined),
+              onCompleted: () => Effect.void,
+              onFailed: () => Effect.void,
+              onInterrupted: () => Effect.void,
+              onStarted: () => Effect.void,
+            },
+            workingDirectory: root,
+            workspaceId: "workspace_managed",
+          });
+          return yield* Deferred.await(failed).pipe(
+            Effect.timeout("2 seconds"),
+          );
+        }),
+      ),
+    );
+
+    expect(reason).toBe("activation_failed");
+    expect(opened).toBe(false);
+    expect(calls).toEqual([
+      expect.stringMatching(/^lease\.acquire:pi\.lease\.acquire\./u),
+      "lease.hydrate:lease_managed",
+      "lease.release:lease_managed:1:1",
+    ]);
+  });
+
+  it("fails closed before launch when a resume identity is not Maia-owned", async () => {
+    const root = await privateRoot();
+    let opened = false;
+    const reason = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const failed = yield* Deferred.make<
+            "activation_failed" | "runtime_exited"
+          >();
+          const service = yield* makePiManagedRuntimeService(
+            {
+              database: {} as NodeDatabaseResource,
+              manager: unusedManager,
+              providerLeases: providerLeases(),
+            },
+            {
+              openWorkerForTest: () => {
+                opened = true;
+                return Effect.succeed(fakeWorker([]));
+              },
+            },
+          );
+          yield* service.activateSession({
+            activationAttemptId: "recovering:attempt_resume",
+            commandId: "command_resume",
+            nodePrivateRoot: root,
+            onFailed: (value) =>
+              Deferred.succeed(failed, value).pipe(Effect.asVoid),
+            onStarted: () =>
+              Effect.die(new Error("resume unexpectedly started")),
+            provider,
+            request: {
+              kind: "resume",
+              runtimeSessionId: "legacy_runtime",
+              runtimeThreadId: "legacy_thread",
+            },
+            sessionId: "session_resume",
+            turns: {
+              beforeDispatch: () => Effect.void,
+              claimNext: () => Effect.sync((): Turn | undefined => undefined),
+              onCompleted: () => Effect.void,
+              onFailed: () => Effect.void,
+              onInterrupted: () => Effect.void,
+              onStarted: () => Effect.void,
+            },
+            workingDirectory: root,
+            workspaceId: "workspace_resume",
+          });
+          return yield* Deferred.await(failed).pipe(
+            Effect.timeout("2 seconds"),
+          );
+        }),
+      ),
+    );
+
+    expect(reason).toBe("activation_failed");
+    expect(opened).toBe(false);
+  });
+});

@@ -1,0 +1,277 @@
+# This filename is the npm trusted-publisher identity. Keep publication
+# canary-only until a separate stable-release decision updates this workflow.
+name: Publish
+
+on:
+  workflow_run:
+    branches:
+      - main
+    types:
+      - completed
+    workflows:
+      - CI
+
+concurrency:
+  cancel-in-progress: false
+  group: publish-main
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+  DO_NOT_TRACK: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  canary:
+    name: Build exact canary packages after CI
+    if: >-
+      ${{
+        vars.CANARY_ENABLED == 'true' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      }}
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      MAIA_NPM_CANARY_SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha }}
+          set-safe-directory: false
+      - name: Install pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          run_install: false
+          version: 11.20.0
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          node-version-file: .node-version
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - id: version
+        name: Derive unique canary version
+        run: |
+          VERSION=$(node --input-type=module -e 'import { canaryVersionFromEnvironment } from "./scripts/release/canary-packages.mjs"; process.stdout.write(canaryVersionFromEnvironment(process.env))')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Build public package closure
+        env:
+          MAIA_NPM_CANARY_VERSION: ${{ steps.version.outputs.version }}
+        run: pnpm --filter @maiaos/node... --filter @maiaos/cli... build
+      - name: Prepare exact canary manifests
+        env:
+          CANARY_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node scripts/release/canary-packages.mjs prepare > "$RUNNER_TEMP/maia-canary.json"
+          PREPARED_VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).version" "$RUNNER_TEMP/maia-canary.json")
+          test "$PREPARED_VERSION" = "$CANARY_VERSION"
+      - name: Pack exact canary tarballs
+        env:
+          CANARY_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ARTIFACT_DIRECTORY="$GITHUB_WORKSPACE/.artifacts/npm-canary"
+          mkdir -p "$ARTIFACT_DIRECTORY"
+          for DIRECTORY in \
+            packages/local-ipc \
+            packages/protocol \
+            packages/telemetry \
+            packages/sdk \
+            services/node \
+            apps/cli
+          do
+            pnpm --dir "$DIRECTORY" pack --pack-destination "$ARTIFACT_DIRECTORY"
+          done
+          node scripts/release/canary-packages.mjs verify \
+            --directory "$ARTIFACT_DIRECTORY" \
+            --version "$CANARY_VERSION"
+      - name: Upload exact canary tarballs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          if-no-files-found: error
+          include-hidden-files: false
+          name: npm-canary-${{ github.event.workflow_run.head_sha }}-${{ github.run_attempt }}
+          path: .artifacts/npm-canary/*.tgz
+          retention-days: 14
+
+  publish:
+    name: Publish canary dist-tag
+    needs: canary
+    if: ${{ vars.CANARY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out verification source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha }}
+          set-safe-directory: false
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.19.0
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+      - name: Download exact canary tarballs
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: npm-canary-${{ github.event.workflow_run.head_sha }}-${{ github.run_attempt }}
+          path: .artifacts/npm-canary
+      - name: Reverify downloaded canary tarballs
+        env:
+          CANARY_VERSION: ${{ needs.canary.outputs.version }}
+        run: >-
+          node scripts/release/canary-packages.mjs verify
+          --directory "$GITHUB_WORKSPACE/.artifacts/npm-canary"
+          --version "$CANARY_VERSION"
+      - name: Publish and verify private-source OIDC canary
+        env:
+          CANARY_VERSION: ${{ needs.canary.outputs.version }}
+          MAIA_NPM_CANARY_SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          [[ "$MAIA_NPM_CANARY_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$GITHUB_RUN_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          EXPECTED_VERSION="0.1.0-canary.${MAIA_NPM_CANARY_SOURCE_SHA:0:7}.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          test "$CANARY_VERSION" = "$EXPECTED_VERSION"
+
+          node -e 'const forbidden = /^(?:NPM_TOKEN|NODE_AUTH_TOKEN|npm_config_(?:.*(?:_auth|authtoken)|otp|password|token))$/iu; const found = Object.keys(process.env).filter((name) => forbidden.test(name)); if (found.length > 0) { console.error(`Ambient npm authentication is forbidden: ${found.join(", ")}`); process.exit(1); }'
+          unset NODE_AUTH_TOKEN NPM_TOKEN
+          ISOLATED_NPM_CONFIG="$RUNNER_TEMP/maia-publish.npmrc"
+          ISOLATED_GLOBAL_CONFIG="$RUNNER_TEMP/maia-publish-global.npmrc"
+          printf 'registry=https://registry.npmjs.org/\nprovenance=false\n' > "$ISOLATED_NPM_CONFIG"
+          : > "$ISOLATED_GLOBAL_CONFIG"
+          chmod 600 "$ISOLATED_NPM_CONFIG" "$ISOLATED_GLOBAL_CONFIG"
+          export NPM_CONFIG_USERCONFIG="$ISOLATED_NPM_CONFIG"
+          export NPM_CONFIG_GLOBALCONFIG="$ISOLATED_GLOBAL_CONFIG"
+          export NPM_CONFIG_REGISTRY="https://registry.npmjs.org/"
+          cd "$RUNNER_TEMP"
+          npm --version
+          node -e 'const [major, minor, patch] = require("node:child_process").execFileSync("npm", ["--version"], { encoding: "utf8" }).trim().split(".").map(Number); if (major !== 11 || minor < 5 || (minor === 5 && patch < 1)) process.exit(1)'
+
+          ARTIFACT_DIRECTORY="$GITHUB_WORKSPACE/.artifacts/npm-canary"
+          shopt -s nullglob
+          TARBALLS=("$ARTIFACT_DIRECTORY"/*.tgz)
+          test "${#TARBALLS[@]}" -eq 6
+          PACKAGES=(
+            maiaos-local-ipc
+            maiaos-protocol
+            maiaos-telemetry
+            maiaos-sdk
+            maiaos-node
+            maiaos-cli
+          )
+          for PACKAGE in "${PACKAGES[@]}"
+          do
+            ID="@maiaos/${PACKAGE#maiaos-}"
+            TARBALL="$ARTIFACT_DIRECTORY/$PACKAGE-$CANARY_VERSION.tgz"
+            test -f "$TARBALL"
+            EXPECTED=$(node -e 'const { createHash } = require("node:crypto"); const { readFileSync } = require("node:fs"); process.stdout.write(`sha512-${createHash("sha512").update(readFileSync(process.argv[1])).digest("base64")}`)' "$TARBALL")
+            LATEST_BEFORE=$(npm view "$ID" dist-tags.latest --json --registry=https://registry.npmjs.org/)
+            test -n "$LATEST_BEFORE"
+            npm publish "$TARBALL" \
+              --access public \
+              --ignore-scripts \
+              --provenance=false \
+              --registry=https://registry.npmjs.org/ \
+              --tag canary
+
+            OBSERVED=""
+            for ATTEMPT in $(seq 1 61)
+            do
+              REGISTRY_OUTPUT=$(npm view "$ID@$CANARY_VERSION" dist.integrity --json --registry=https://registry.npmjs.org/ 2>/dev/null || true)
+              OBSERVED=$(printf '%s' "$REGISTRY_OUTPUT" | node -e 'let value = ""; process.stdin.on("data", (chunk) => { value += chunk; }).on("end", () => { try { const parsed = JSON.parse(value); if (typeof parsed === "string") process.stdout.write(parsed); } catch {} });')
+              CANARY=$(npm view "$ID" dist-tags.canary --json --registry=https://registry.npmjs.org/ 2>/dev/null || true)
+              if [ "$OBSERVED" = "$EXPECTED" ] && [ "$CANARY" = "\"$CANARY_VERSION\"" ]; then break; fi
+              if [ -n "$OBSERVED" ] && [ "$OBSERVED" != "$EXPECTED" ]; then
+                echo "$ID published with unexpected registry bytes" >&2
+                exit 1
+              fi
+              if [ "$ATTEMPT" -eq 61 ]; then
+                echo "$ID registry integrity or canary tag remained unavailable" >&2
+                exit 1
+              fi
+              sleep 5
+            done
+            test "$(npm view "$ID" dist-tags.latest --json --registry=https://registry.npmjs.org/)" = "$LATEST_BEFORE"
+            echo "$ID@$CANARY_VERSION: exact OIDC canary; latest unchanged"
+          done
+      - name: Install exact published canary closure
+        env:
+          CANARY_VERSION: ${{ needs.canary.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$CANARY_VERSION" =~ ^0\.1\.0-canary\.[0-9a-f]{7}\.[1-9][0-9]*\.[1-9][0-9]*$ ]]
+          unset NODE_AUTH_TOKEN NPM_TOKEN
+
+          INSTALL_ROOT=$(mktemp -d "$RUNNER_TEMP/maia-canary-install.XXXXXX")
+          trap 'rm -rf "$INSTALL_ROOT"' EXIT
+          mkdir -p "$INSTALL_ROOT/home" "$INSTALL_ROOT/project"
+          printf '{"name":"maia-canary-install-verification","private":true,"version":"0.0.0"}\n' > "$INSTALL_ROOT/project/package.json"
+          printf 'registry=https://registry.npmjs.org/\nignore-scripts=true\naudit=false\nfund=false\n' > "$INSTALL_ROOT/home/.npmrc"
+          chmod 600 "$INSTALL_ROOT/home/.npmrc"
+          export HOME="$INSTALL_ROOT/home"
+          export NPM_CONFIG_USERCONFIG="$INSTALL_ROOT/home/.npmrc"
+          export NPM_CONFIG_REGISTRY="https://registry.npmjs.org/"
+          cd "$INSTALL_ROOT/project"
+
+          npm install \
+            --ignore-scripts \
+            --no-audit \
+            --no-fund \
+            --package-lock=true \
+            --save-exact \
+            "@maiaos/cli@$CANARY_VERSION" \
+            "@maiaos/node@$CANARY_VERSION"
+
+          test "$(./node_modules/.bin/maia --version)" = "$CANARY_VERSION"
+          test "$(./node_modules/.bin/maia-node --version)" = "$CANARY_VERSION"
+          ./node_modules/.bin/maia help --json > help.json
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+
+          const expectedVersion = process.env.CANARY_VERSION;
+          const packageNames = [
+            "cli",
+            "local-ipc",
+            "node",
+            "protocol",
+            "sdk",
+            "telemetry",
+          ];
+          for (const name of packageNames) {
+            const manifest = JSON.parse(
+              readFileSync(`node_modules/@maiaos/${name}/package.json`, "utf8"),
+            );
+            if (manifest.version !== expectedVersion) {
+              throw new Error(`@maiaos/${name} resolved to ${manifest.version}.`);
+            }
+          }
+          const help = JSON.parse(readFileSync("help.json", "utf8"));
+          if (help?.result?.version !== expectedVersion) {
+            throw new Error("Installed CLI help did not report the exact canary version.");
+          }
+          NODE
+
+          mkdir -p "$INSTALL_ROOT/runtime"
+          chmod 700 "$INSTALL_ROOT/runtime"
+          export XDG_CACHE_HOME="$HOME/.cache"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export XDG_RUNTIME_DIR="$INSTALL_ROOT/runtime"
+          node "$GITHUB_WORKSPACE/scripts/release/installed-canary-lifecycle.mjs" \
+            --root "$INSTALL_ROOT/project"

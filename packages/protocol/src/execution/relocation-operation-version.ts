@@ -1,0 +1,5 @@
+export const EXECUTION_RELOCATION_SCHEMA_VERSION =
+  "maia.execution-relocation/v1alpha1";
+
+export const MAX_EXECUTION_RELOCATION_BLOCKERS = 16;
+export const MAX_EXECUTION_RELOCATION_CHECKPOINT_BYTES = 1024 * 1024;

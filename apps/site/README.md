@@ -1,0 +1,103 @@
+# `@maiaos/site`
+
+> Status: source-implemented candidate. Isolated Next.js marketing and public
+> documentation presentation for `maia-os.vllnt.com`. The first public host is
+> declared through repository-root `ntk.yaml`; this is not a product 1.0.
+
+## Purpose
+
+`@maiaos/site` is the public presentation lane for Maia OS and Build. It explains
+sovereignty, one node / one brain, local-first open source, and the CLI-led ADE
+without becoming a product authority.
+
+## Ownership and boundaries
+
+This package owns public routes, local MDX, robots/sitemap/llms metadata, and
+the visual presentation. It does not own the node, protocol, SDK, CLI grammar,
+credentials, analytics, or deployment.
+
+It must not present planned Skills, Teammates, Rooms, Routines, Runtime
+Extensions, Activity, approvals, resource admission, Skill bundle sync,
+Desktop/mobile parity, or terminal/session candidates as enabled. Dedicated
+Node, Protocol, SDK, and Product Surfaces pages summarize repository
+authority; they do not replace component READMEs.
+
+## Implemented public surface
+
+- `/` landing page
+- `/docs` index
+- `/docs/concepts`
+- `/docs/getting-started`
+- `/docs/node`
+- `/docs/protocol`
+- `/docs/sdk`
+- `/docs/cli`
+- `/docs/surfaces`
+- `/robots.txt`, `/sitemap.xml`, `/llms.txt`
+
+Content lives in `content/docs/*.mdx`. Status labels are the AGENTS vocabulary:
+implemented, source-implemented candidate, planned, unsupported, and
+deprecated. No public surface on this site is implemented. `/llms.txt` is an
+App Router route derived from `lib/llms-text.ts` and the typed content catalog.
+
+## Usage
+
+```text
+pnpm --filter @maiaos/site dev
+```
+
+Local production serving:
+
+```text
+pnpm --filter @maiaos/site build
+pnpm --filter @maiaos/site start
+```
+
+Internal PaaS deploy is declared in the repository-root `ntk.yaml`. A push to
+`main` promotes only `maia-os-site` to `maia-os.vllnt.com` on the apps cell.
+PR previews are `https://pr-<N>-maia-os-site.preview.vllnt.ai`. This site is
+presentation only and is not the Personal AI OS 1.0 release.
+
+## Security, limits, and recovery
+
+- No analytics, cookies, remote fonts, third-party scripts, or secrets
+- Security headers are declared in `lib/security-headers.ts`
+- Referrer-Policy is `strict-origin-when-cross-origin` in both metadata and
+  response headers
+- HSTS is declared without `preload` on this first public host
+- Content-Security-Policy includes `'unsafe-inline'` for script and style as a
+  current Next.js tradeoff for Flight scripts and JSON-LD. It is not a
+  nonce/hash CSP
+- CSS-only light/dark via `prefers-color-scheme`
+- No React client islands. Built App Router client-reference manifests must not
+  register `@vllnt/ui` Banner, Separator, or other UI client modules
+- `@vllnt/ui@0.3.0` remains required for server-safe primitives
+- Sitemap `lastModified` is the production-build instant for this artifact
+- This app cannot recover node, session, or receipt state
+
+## Development and verification
+
+```text
+pnpm --filter @maiaos/site lint
+pnpm --filter @maiaos/site typecheck
+pnpm --filter @maiaos/site test
+pnpm --filter @maiaos/site build
+pnpm --filter @maiaos/site test:built
+pnpm --filter @maiaos/site test:e2e
+```
+
+`test:e2e` expects a production build and starts `next start` headlessly,
+unless `NTK_PREVIEW_URL` points at a remote preview. `test:built` inspects the
+production `.next` output. Node 24.19.0 and pnpm 11.20.0 are required.
+
+## Related specifications and decisions
+
+- [Repository README](../../README.md)
+- [Component catalog](../../AGENTS.md#component-catalog)
+- [CLI README](../cli/README.md)
+- [CLI guide](../README.md#cli-for-agents)
+- [CLI roadmap](../README.md#cli-roadmap)
+- [SDK README](../../packages/sdk/README.md)
+- [Protocol README](../../packages/protocol/README.md)
+- [Node README](../../services/node/README.md)
+- [VLLNT UI design](https://ui.vllnt.com/DESIGN.md)

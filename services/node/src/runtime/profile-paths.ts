@@ -1,0 +1,209 @@
+import { chmod, lstat, mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
+
+import {
+  type LocalNodeProfileLocation,
+  resolveCurrentLocalNodeProfileLocation,
+} from "@maiaos/local-ipc";
+import { LOCAL_NODE_MAX_UNIX_SOCKET_PATH_BYTES } from "@maiaos/protocol";
+import { Context, Effect, Layer } from "effect";
+
+import {
+  asNodeRuntimeError,
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "./errors.js";
+
+export type ProfilePathsInput = {
+  readonly profile: string;
+  readonly runtimeRootOverride?: string;
+};
+
+export type ResolvedProfilePaths = {
+  readonly connectionDescriptorPath: string;
+  readonly credentialPath: string;
+  readonly databasePath: string;
+  readonly endpointAddress: string;
+  readonly lockPath: string;
+  readonly observabilityPath: string;
+  readonly profile: string;
+  readonly runtimeDirectory: string;
+  readonly stateDirectory: string;
+  readonly transport: "unix" | "windows-pipe";
+};
+
+const ensurePrivateDirectory = async (path: string): Promise<void> => {
+  await mkdir(path, { mode: 0o700, recursive: true });
+  const metadata = await lstat(path);
+  if (!metadata.isDirectory() || metadata.isSymbolicLink()) {
+    throw makeNodeRuntimeError(
+      "path_invalid",
+      "The local runtime path is not a private directory.",
+    );
+  }
+  if (
+    typeof process.getuid === "function" &&
+    metadata.uid !== process.getuid()
+  ) {
+    throw makeNodeRuntimeError(
+      "path_invalid",
+      "The local runtime directory belongs to another user.",
+    );
+  }
+  if (process.platform !== "win32") await chmod(path, 0o700);
+};
+
+const currentRuntimeRoot = (): string =>
+  resolveCurrentLocalNodeProfileLocation({ profile: "default" }).runtimeRoot;
+
+const defaultObservabilityRoot = (): string => {
+  if (process.platform === "win32") {
+    return join(currentRuntimeRoot(), "..", "observability");
+  }
+  if (process.platform === "darwin") {
+    return join(
+      homedir(),
+      "Library",
+      "Application Support",
+      "Maia",
+      "observability",
+    );
+  }
+  const xdgStateDirectory = process.env.XDG_STATE_HOME;
+  const stateRoot =
+    xdgStateDirectory !== undefined && isAbsolute(xdgStateDirectory)
+      ? xdgStateDirectory
+      : join(homedir(), ".local", "state");
+  return join(stateRoot, "maia", "observability");
+};
+
+const defaultStateRoot = (): string => {
+  if (process.platform === "win32") {
+    return join(currentRuntimeRoot(), "..", "state");
+  }
+  if (process.platform === "darwin") {
+    return join(homedir(), "Library", "Application Support", "Maia", "state");
+  }
+  const xdgStateDirectory = process.env.XDG_STATE_HOME;
+  const stateRoot =
+    xdgStateDirectory !== undefined && isAbsolute(xdgStateDirectory)
+      ? xdgStateDirectory
+      : join(homedir(), ".local", "state");
+  return join(stateRoot, "maia", "state");
+};
+
+const validateSocketPath = (endpointAddress: string): void => {
+  if (
+    process.platform !== "win32" &&
+    Buffer.byteLength(endpointAddress) > LOCAL_NODE_MAX_UNIX_SOCKET_PATH_BYTES
+  ) {
+    throw makeNodeRuntimeError(
+      "path_invalid",
+      "The Maia runtime root is too long for a Unix-domain socket.",
+    );
+  }
+};
+
+const createResolvedPaths = (
+  input: ProfilePathsInput,
+  directories: {
+    readonly observability: string;
+    readonly runtime: string;
+    readonly state: string;
+  },
+  location: LocalNodeProfileLocation,
+): ResolvedProfilePaths => {
+  validateSocketPath(location.endpointAddress);
+  validateSocketPath(location.controlEndpointAddress);
+  return {
+    connectionDescriptorPath: location.connectionDescriptorPath,
+    credentialPath: location.credentialPath,
+    databasePath: join(directories.state, "maia.sqlite"),
+    endpointAddress: location.endpointAddress,
+    lockPath: location.lockPath,
+    observabilityPath: join(directories.observability, "events.ndjson"),
+    profile: input.profile,
+    runtimeDirectory: directories.runtime,
+    stateDirectory: directories.state,
+    transport: location.transport,
+  };
+};
+
+const resolvePersistentDirectories = async (): Promise<{
+  readonly observability: string;
+  readonly state: string;
+}> => {
+  const observabilityRoot = defaultObservabilityRoot();
+  await ensurePrivateDirectory(observabilityRoot);
+  const stateRoot = defaultStateRoot();
+  await ensurePrivateDirectory(stateRoot);
+  return { observability: observabilityRoot, state: stateRoot };
+};
+
+const resolveDefaultPaths = async (
+  input: ProfilePathsInput,
+  location: LocalNodeProfileLocation,
+): Promise<ResolvedProfilePaths> => {
+  const persistent = await resolvePersistentDirectories();
+  const observabilityDirectory = join(
+    persistent.observability,
+    location.profileHash,
+  );
+  await ensurePrivateDirectory(observabilityDirectory);
+  const stateDirectory = join(persistent.state, location.profileHash);
+  await ensurePrivateDirectory(stateDirectory);
+  return createResolvedPaths(
+    input,
+    {
+      observability: observabilityDirectory,
+      runtime: location.runtimeDirectory,
+      state: stateDirectory,
+    },
+    location,
+  );
+};
+
+const resolvePaths = async (
+  input: ProfilePathsInput,
+): Promise<ResolvedProfilePaths> => {
+  const location = resolveCurrentLocalNodeProfileLocation(input);
+  await ensurePrivateDirectory(location.runtimeRoot);
+  await ensurePrivateDirectory(location.runtimeDirectory);
+  if (input.runtimeRootOverride !== undefined) {
+    return createResolvedPaths(
+      input,
+      {
+        observability: location.runtimeDirectory,
+        runtime: location.runtimeDirectory,
+        state: location.runtimeDirectory,
+      },
+      location,
+    );
+  }
+  return resolveDefaultPaths(input, location);
+};
+
+const resolve = Effect.fn("ProfilePaths.resolve")(function* (
+  input: ProfilePathsInput,
+): Effect.fn.Return<ResolvedProfilePaths, NodeRuntimeError> {
+  return yield* Effect.tryPromise({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "path_invalid",
+        "Could not prepare the local runtime directory.",
+      ),
+    try: () => resolvePaths(input),
+  });
+});
+
+export class ProfilePaths extends Context.Service<
+  ProfilePaths,
+  { readonly resolve: typeof resolve }
+>()("@maiaos/node/runtime/ProfilePaths") {
+  static readonly layer = Layer.succeed(
+    ProfilePaths,
+    ProfilePaths.of({ resolve }),
+  );
+}

@@ -1,0 +1,81 @@
+import type { Turn } from "@maiaos/protocol";
+import type { Effect } from "effect";
+
+import type { NodeRuntimeError } from "../../runtime/errors.js";
+
+export type PiManagedSessionBinding = {
+  readonly executableVersion: string;
+  readonly runtimeSessionId: string;
+  readonly runtimeThreadId: string;
+};
+
+export type PiManagedTurnOperations = {
+  readonly beforeDispatch: () => Effect.Effect<void, NodeRuntimeError>;
+  readonly claimNext: () => Effect.Effect<Turn | undefined, NodeRuntimeError>;
+  readonly onCompleted: (input: {
+    readonly responseText: string;
+    readonly turnId: string;
+  }) => Effect.Effect<void, NodeRuntimeError>;
+  readonly onFailed: (input: {
+    readonly reason:
+      | "output_limit_exceeded"
+      | "protocol_invalid"
+      | "runtime_exited"
+      | "turn_deadline_exceeded"
+      | "turn_rejected";
+    readonly state: "failed" | "outcome-unknown";
+    readonly turnId: string;
+  }) => Effect.Effect<void, NodeRuntimeError>;
+  readonly onInterrupted: (
+    turnId: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly onStarted: (input: {
+    readonly runtimeTurnId: string;
+    readonly turnId: string;
+  }) => Effect.Effect<void, NodeRuntimeError>;
+};
+
+export type PiManagedProviderSelection = {
+  readonly model: string;
+  readonly poolId: string;
+  readonly providerId: string;
+};
+
+export type PiManagedSessionActivationInput = {
+  /** Stable across one durable launch or recovery claim. */
+  readonly activationAttemptId?: string;
+  readonly commandId: string;
+  readonly nodePrivateRoot: string;
+  readonly onFailed: (
+    reason: "activation_failed" | "runtime_exited",
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly onStarted: (
+    binding: PiManagedSessionBinding,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Required by the managed source candidate; absent on the legacy adapter. */
+  readonly provider?: PiManagedProviderSelection;
+  readonly request:
+    | {
+        readonly kind: "resume";
+        readonly runtimeSessionId: string;
+        readonly runtimeThreadId: string;
+      }
+    | { readonly kind: "start" };
+  readonly sessionId: string;
+  readonly turns: PiManagedTurnOperations;
+  readonly workingDirectory: string;
+  readonly workspaceId: string;
+};
+
+export type PiManagedRuntimeService = {
+  readonly activateSession: (
+    input: PiManagedSessionActivationInput,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly interruptRunningTurn: (input: {
+    readonly runtimeTurnId: string;
+    readonly sessionId: string;
+  }) => Effect.Effect<{ readonly acknowledged: true }, NodeRuntimeError>;
+  readonly wakeSession: (
+    sessionId: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+};

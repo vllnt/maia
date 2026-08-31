@@ -1,0 +1,1981 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import type { ManagedPiHistoryTurn } from "@maiaos/agent-harness/managed-worker/protocol";
+import type {
+  CommandReceipt,
+  LiveTerminalControllerAcquireParameters,
+  LiveTerminalControllerAcquireResult,
+  LiveTerminalControllerReleaseParameters,
+  LiveTerminalControllerReleaseResult,
+  LiveTerminalControllerRequestParameters,
+  LiveTerminalControllerRequestResult,
+  LiveTerminalControllerRequestShowParameters,
+  LiveTerminalControllerRequestShowResult,
+  LiveTerminalCreateParameters,
+  LiveTerminalCreateResult,
+  LiveTerminalMutationOutcomeUnknown,
+  OrchestrationDispatchSettleTerminalParameters,
+  OrchestrationDispatchSettleTerminalResult,
+  OrchestrationDispatchShowParameters,
+  OrchestrationDispatchShowResult,
+  OrchestrationInboxAckParameters,
+  OrchestrationInboxAckResult,
+  OrchestrationInboxCheckParameters,
+  OrchestrationInboxCheckResult,
+  OrchestrationQuestionCancelParameters,
+  OrchestrationQuestionCancelResult,
+  OrchestrationQuestionOpenParameters,
+  OrchestrationQuestionOpenResult,
+  OrchestrationQuestionReplyParameters,
+  OrchestrationQuestionReplyResult,
+  OrchestrationRunCreateParameters,
+  OrchestrationRunCreateResult,
+  OrchestrationRunListParameters,
+  OrchestrationRunListResult,
+  OrchestrationRunShowResult,
+  OrchestrationTaskListParameters,
+  OrchestrationTaskListResult,
+  OrchestrationTaskShowParameters,
+  OrchestrationTaskShowResult,
+  ProjectListParameters,
+  ProjectListResult,
+  ProjectRegisterParameters,
+  ProjectRegisterResult,
+  ProjectShowResult,
+  ReceiptGetResult,
+  ReceiptListParameters,
+  ReceiptListResult,
+  SessionCreateParameters,
+  SessionCreateResult,
+  SessionEventsListParameters,
+  SessionEventsListResult,
+  SessionListParameters,
+  SessionListResult,
+  SessionShowResult,
+  SessionStartParameters,
+  SessionStartResult,
+  TerminalCreateParameters,
+  TerminalCreateResult,
+  TerminalEventsListParameters,
+  TerminalEventsListResult,
+  TerminalListParameters,
+  TerminalListResult,
+  TerminalReadParameters,
+  TerminalReadResult,
+  TerminalShowResult,
+  Turn,
+  TurnSendParameters,
+  TurnSendResult,
+  TurnShowResult,
+  TurnTokenUsage,
+  WorkspaceListParameters,
+  WorkspaceListResult,
+  WorkspaceRepositoryAttachParameters,
+  WorkspaceRepositoryAttachResult,
+  WorkspaceShowResult,
+} from "@maiaos/protocol";
+import { Context, DateTime, Effect, Layer, Semaphore } from "effect";
+
+import { receiptResultFromCommand } from "../command-receipt/storage/codec.js";
+import { listPersistedReceipts } from "../command-receipt/storage/list.js";
+import {
+  type ExecutionDatabaseOperations,
+  makeExecutionDatabaseOperations,
+} from "../execution/database-operations.js";
+import {
+  makePlacementDatabaseOperations,
+  type PlacementDatabaseOperations,
+} from "../execution/placement-database-operations.js";
+import { recoverPiRpcAuthorizationStorage } from "../harness/pi-rpc/authorization/index.js";
+import {
+  cancelOrchestrationQuestion,
+  openOrchestrationQuestion,
+  replyOrchestrationQuestion,
+  settleOrchestrationDispatchTerminal,
+} from "../orchestration/mutations.js";
+import {
+  acknowledgeOrchestrationDelivery,
+  checkOrchestrationInbox,
+  createOrchestrationRun,
+  listOrchestrationRuns,
+  listOrchestrationTasks,
+  showOrchestrationDispatch,
+  showOrchestrationRun,
+  showOrchestrationTask,
+} from "../orchestration/storage.js";
+import type { InspectedRepository } from "../project-workspace/repository/inspector.js";
+import {
+  attachWorkspaceRepository,
+  listProjects,
+  listWorkspaces,
+  registerProject,
+  showProject,
+  showWorkspace,
+} from "../project-workspace/storage/store.js";
+import {
+  makeProviderCredentialLeaseAuthority,
+  type ProviderCredentialLeaseAuthority,
+} from "../provider/lease-authority.js";
+import type { ProviderPoolStore } from "../provider/pool-store.js";
+import {
+  asNodeRuntimeError,
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors.js";
+import type {
+  AuthorizationProjection,
+  CodexIntegrationPlanRecord,
+  CodexIntegrationPlanTarget,
+  CodexPolicyRevisionSnapshot,
+} from "../runtime/process/resource/integration-authorization/index.js";
+import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
+import {
+  claimQueuedSessionActivation,
+  claimReadySessionRecovery,
+  completeSessionActivation,
+  failSessionActivation,
+  listSessionActivations,
+  type SessionActivationFailureReason,
+  type SessionRuntimeActivation,
+  startSession,
+} from "../session/storage/activation.js";
+import { createSession } from "../session/storage/create.js";
+import { listSessionEvents } from "../session/storage/events.js";
+import {
+  makeSessionMailboxDatabaseOperations,
+  type SessionMailboxDatabaseOperations,
+} from "../session/storage/mailbox-operations.js";
+import { listSessions, showSession } from "../session/storage/queries.js";
+import {
+  acknowledgeTurnInterrupt,
+  claimPreparedTurnInterrupt,
+  fenceTurnInterruptUnknown,
+  prepareTurnInterrupt,
+  readTurnInterrupt,
+  reconcileInFlightTurnInterrupts,
+  settleRuntimeTurnInterrupt,
+  settleTurnInterrupt,
+  type TurnInterruptClaim,
+  type TurnInterruptCommand,
+  type TurnInterruptParameters,
+  type TurnInterruptResult,
+  type TurnInterruptRuntimeSettlement,
+} from "../session/turn/storage/interrupt.js";
+import {
+  claimNextQueuedTurn,
+  completeTurn,
+  failPendingSessionTurns,
+  failPendingSessionTurnsForRepositoryChange,
+  failTurn,
+  interruptTurn,
+  markTurnRunning,
+  reconcileInFlightTurns,
+  type TurnFailureReason,
+  type TurnFailureState,
+} from "../session/turn/storage/lifecycle.js";
+import {
+  listManagedPiHistory,
+  showTurn,
+} from "../session/turn/storage/queries.js";
+import { sendTurn } from "../session/turn/storage/send.js";
+import {
+  createTerminal,
+  type TerminalPlatform,
+} from "../terminal/storage/create.js";
+import { listTerminalEvents } from "../terminal/storage/events.js";
+import {
+  acknowledgeLiveTerminalCreate,
+  acknowledgeLiveTerminalNativeMutation,
+  acquireLiveTerminalController,
+  type LiveTerminalLaunchContext,
+  type LiveTerminalNativeMutationResult,
+  type LiveTerminalNativePreparation,
+  type LiveTerminalProcessSettlement,
+  type NativeAcknowledgement,
+  type PreparedLiveTerminalCreate,
+  prepareLiveTerminalCreate,
+  prepareLiveTerminalNativeMutation,
+  readLiveTerminalLaunchContext,
+  reconcileLiveTerminalControllerPolicy,
+  recordLiveTerminalNativeOutcomeUnknown,
+  recordLiveTerminalProcessSettlement,
+  releaseLiveTerminalController,
+  requestLiveTerminalController,
+  showLiveTerminalControllerRequest,
+} from "../terminal/storage/live-commands.js";
+import {
+  claimLiveTerminalMutationDispatch,
+  type LiveTerminalMutationIdentity,
+  type LiveTerminalMutationRecord,
+  markLiveTerminalMutationAttempted,
+  prepareLiveTerminalRestart,
+  type PrepareLiveTerminalRestartInput,
+  recordLiveTerminalRestartSourceCleanup,
+} from "../terminal/storage/live-mutations.js";
+import { readLiveTerminalSession } from "../terminal/storage/live-record.js";
+import {
+  appendLiveTerminalOutput,
+  type AppendLiveTerminalOutputInput,
+  type AppendLiveTerminalOutputResult,
+} from "../terminal/storage/live-retention.js";
+import {
+  listTerminals,
+  readTerminalChunks,
+  showTerminal,
+} from "../terminal/storage/queries.js";
+
+import {
+  createMigrationBackup,
+  ensureOwnedRegularFile,
+  prepareDatabaseFile,
+} from "./database-files.js";
+import { makeIntegrationAuthorizationOperations } from "./integration-authorization-operations.js";
+import {
+  commitCommand,
+  findPersistedCommand,
+  getPersistedCommand,
+  listEvents,
+  type PersistedCommand,
+  type PersistedCommandResult,
+  type PersistedEvent,
+} from "./journal.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+  readPragmaNumber,
+  readPragmaString,
+  readSchemaTag,
+  schemaTagForVersion,
+  verifyIntegrity,
+} from "./migrations.js";
+import {
+  makePiRpcAuthorizationDatabaseOperations,
+  type PiRpcAuthorizationDatabaseOperations,
+} from "./pi-rpc-authorization-operations.js";
+import { recoverNodeRuntimeStorage } from "./recovery.js";
+import { wrapStoreRead, wrapStoreWrite } from "./store-effect.js";
+export type {
+  PersistedCommand,
+  PersistedCommandResult,
+  PersistedEvent,
+} from "./journal.js";
+export { persistedCommandSchema } from "./journal.js";
+
+export type DatabaseHealth = {
+  readonly integrity: "ok";
+  readonly journalMode: "wal";
+  readonly schemaTag: string;
+  readonly schemaVersion: number;
+};
+
+export type NodeDatabaseResource = ExecutionDatabaseOperations &
+  PiRpcAuthorizationDatabaseOperations &
+  PlacementDatabaseOperations &
+  SessionMailboxDatabaseOperations & {
+    readonly acknowledgeLiveTerminalCreate: (input: {
+      readonly commandId: string;
+      readonly requestDigest: string;
+    }) => Effect.Effect<LiveTerminalCreateResult, NodeRuntimeError>;
+    readonly acknowledgeLiveTerminalNativeMutation: (input: {
+      readonly acknowledgement: NativeAcknowledgement;
+      readonly commandId: string;
+      readonly requestDigest: string;
+    }) => Effect.Effect<LiveTerminalNativeMutationResult, NodeRuntimeError>;
+    readonly acknowledgeOrchestrationDelivery: (input: {
+      readonly actorId: string;
+      readonly parameters: OrchestrationInboxAckParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<OrchestrationInboxAckResult, NodeRuntimeError>;
+    readonly acknowledgeTurnInterrupt: (
+      commandId: string,
+    ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
+    readonly acquireLiveTerminalController: (input: {
+      readonly parameters: LiveTerminalControllerAcquireParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<LiveTerminalControllerAcquireResult, NodeRuntimeError>;
+    readonly appendLiveTerminalOutput: (
+      input: Omit<AppendLiveTerminalOutputInput, "recordedAt">,
+    ) => Effect.Effect<AppendLiveTerminalOutputResult, NodeRuntimeError>;
+    readonly applyCodexIntegrationAuthorization: (input: {
+      readonly commandId: string;
+      readonly planId: string;
+      readonly policy: CodexPolicyRevisionSnapshot;
+      readonly requestDigest: string;
+      readonly verifyTargetIdentity: () => void;
+    }) => Effect.Effect<
+      {
+        readonly authorization: AuthorizationProjection;
+        readonly delivery: "duplicate" | "new";
+        readonly receipt: CommandReceipt;
+        readonly recordedAt: string;
+      },
+      NodeRuntimeError
+    >;
+    readonly attachWorkspaceRepository: (input: {
+      readonly actorId: string;
+      readonly inspected: InspectedRepository;
+      readonly parameters: WorkspaceRepositoryAttachParameters;
+      readonly requestDigest: string;
+      readonly verifyRepositoryIdentity: Effect.Effect<void, NodeRuntimeError>;
+    }) => Effect.Effect<WorkspaceRepositoryAttachResult, NodeRuntimeError>;
+    readonly beginCodexIntegrationRevocation: (input: {
+      readonly commandId: string;
+      readonly requestDigest: string;
+    }) => Effect.Effect<
+      {
+        readonly authorization: AuthorizationProjection;
+        readonly delivery: "duplicate" | "new";
+        readonly invalidatedIssuedPermits: number;
+        readonly receipt: CommandReceipt;
+        readonly recordedAt: string;
+      },
+      NodeRuntimeError
+    >;
+    readonly cancelOrchestrationQuestion: (input: {
+      readonly actorId: string;
+      readonly parameters: OrchestrationQuestionCancelParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<OrchestrationQuestionCancelResult, NodeRuntimeError>;
+    readonly checkOrchestrationInbox: (
+      parameters: OrchestrationInboxCheckParameters,
+    ) => Effect.Effect<OrchestrationInboxCheckResult, NodeRuntimeError>;
+    readonly claimLiveTerminalMutationDispatch: (
+      input: LiveTerminalMutationIdentity & {
+        readonly verifyAuthority: Effect.Effect<void, NodeRuntimeError>;
+      },
+    ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
+    readonly claimNextQueuedTurn: (
+      sessionId: string,
+    ) => Effect.Effect<Turn | undefined, NodeRuntimeError>;
+    readonly claimPreparedTurnInterrupt: (
+      commandId: string,
+    ) => Effect.Effect<TurnInterruptClaim, NodeRuntimeError>;
+    readonly claimQueuedSessionActivation: (
+      sessionId: string,
+    ) => Effect.Effect<SessionRuntimeActivation | undefined, NodeRuntimeError>;
+    readonly claimReadySessionRecovery: (
+      sessionId: string,
+    ) => Effect.Effect<SessionRuntimeActivation | undefined, NodeRuntimeError>;
+    readonly commit: (
+      input: PersistedCommand,
+    ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
+    readonly completeSessionActivation: (input: {
+      readonly executableVersion: string;
+      readonly runtimeSessionId: string;
+      readonly runtimeThreadId: string;
+      readonly sessionId: string;
+    }) => Effect.Effect<void, NodeRuntimeError>;
+    readonly completeTurn: (input: {
+      readonly responseText: string;
+      readonly tokenUsage?: TurnTokenUsage;
+      readonly turnId: string;
+    }) => Effect.Effect<Turn, NodeRuntimeError>;
+    readonly createCodexIntegrationPlan: (input: {
+      readonly commandId: string;
+      readonly planId: string;
+      readonly requestDigest: string;
+      readonly target: CodexIntegrationPlanTarget;
+    }) => Effect.Effect<CodexIntegrationPlanRecord, NodeRuntimeError>;
+    readonly createOrchestrationRun: (input: {
+      readonly actorId: string;
+      readonly parameters: OrchestrationRunCreateParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<OrchestrationRunCreateResult, NodeRuntimeError>;
+    readonly createSession: (input: {
+      readonly actorId: string;
+      readonly parameters: SessionCreateParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<SessionCreateResult, NodeRuntimeError>;
+    readonly createTerminal: (input: {
+      readonly actorId: string;
+      readonly parameters: TerminalCreateParameters;
+      readonly platform: TerminalPlatform;
+      readonly requestDigest: string;
+    }) => Effect.Effect<TerminalCreateResult, NodeRuntimeError>;
+    readonly failPendingSessionTurns: (
+      sessionId: string,
+    ) => Effect.Effect<number, NodeRuntimeError>;
+    readonly failPendingSessionTurnsForRepositoryChange: (
+      sessionId: string,
+    ) => Effect.Effect<number, NodeRuntimeError>;
+    readonly failSessionActivation: (input: {
+      readonly reason: SessionActivationFailureReason;
+      readonly sessionId: string;
+    }) => Effect.Effect<void, NodeRuntimeError>;
+    readonly failTurn: (input: {
+      readonly reason: TurnFailureReason;
+      readonly state: TurnFailureState;
+      readonly turnId: string;
+    }) => Effect.Effect<Turn, NodeRuntimeError>;
+    readonly fenceTurnInterruptUnknown: (
+      commandId: string,
+    ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
+    readonly findCommand: (input: {
+      readonly actorId: string;
+      readonly commandId: string;
+      readonly method: string;
+      readonly requestDigest: string;
+    }) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
+    readonly getReceipt: (
+      commandId: string,
+    ) => Effect.Effect<ReceiptGetResult, NodeRuntimeError>;
+    readonly health: DatabaseHealth;
+    readonly interruptTurn: (
+      turnId: string,
+    ) => Effect.Effect<Turn, NodeRuntimeError>;
+    readonly listEvents: (input: {
+      readonly afterCursor: string;
+      readonly limit: number;
+    }) => Effect.Effect<readonly PersistedEvent[], NodeRuntimeError>;
+    readonly listManagedPiHistory: (
+      sessionId: string,
+    ) => Effect.Effect<readonly ManagedPiHistoryTurn[], NodeRuntimeError>;
+    readonly listOrchestrationRuns: (
+      input: OrchestrationRunListParameters,
+    ) => Effect.Effect<OrchestrationRunListResult, NodeRuntimeError>;
+    readonly listOrchestrationTasks: (
+      input: OrchestrationTaskListParameters,
+    ) => Effect.Effect<OrchestrationTaskListResult, NodeRuntimeError>;
+    readonly listProjects: (
+      input: ProjectListParameters,
+    ) => Effect.Effect<ProjectListResult, NodeRuntimeError>;
+    readonly listReceipts: (
+      input: ReceiptListParameters,
+    ) => Effect.Effect<ReceiptListResult, NodeRuntimeError>;
+    readonly listSessionActivations: (
+      status: "launching" | "queued" | "ready" | "recovering",
+      limit: number,
+    ) => Effect.Effect<readonly SessionRuntimeActivation[], NodeRuntimeError>;
+    readonly listSessionEvents: (
+      input: SessionEventsListParameters,
+    ) => Effect.Effect<SessionEventsListResult, NodeRuntimeError>;
+    readonly listSessions: (
+      input: SessionListParameters,
+    ) => Effect.Effect<SessionListResult, NodeRuntimeError>;
+    readonly listTerminalEvents: (
+      input: TerminalEventsListParameters,
+    ) => Effect.Effect<TerminalEventsListResult, NodeRuntimeError>;
+    readonly listTerminals: (
+      input: TerminalListParameters,
+    ) => Effect.Effect<TerminalListResult, NodeRuntimeError>;
+    readonly listWorkspaces: (
+      input: WorkspaceListParameters,
+    ) => Effect.Effect<WorkspaceListResult, NodeRuntimeError>;
+    readonly makeProviderCredentialLeaseAuthority: (
+      store: ProviderPoolStore,
+    ) => ProviderCredentialLeaseAuthority;
+    readonly markLiveTerminalMutationAttempted: (
+      input: LiveTerminalMutationIdentity,
+    ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
+    readonly markTurnRunning: (input: {
+      readonly runtimeTurnId: string;
+      readonly turnId: string;
+    }) => Effect.Effect<Turn, NodeRuntimeError>;
+    readonly openOrchestrationQuestion: (input: {
+      readonly actorId: string;
+      readonly parameters: OrchestrationQuestionOpenParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<OrchestrationQuestionOpenResult, NodeRuntimeError>;
+    readonly prepareLiveTerminalCreate: (input: {
+      readonly parameters: LiveTerminalCreateParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<PreparedLiveTerminalCreate, NodeRuntimeError>;
+    readonly prepareLiveTerminalNativeMutation: (
+      input: Omit<LiveTerminalNativePreparation, "recordedAt">,
+    ) => Effect.Effect<
+      ReturnType<typeof prepareLiveTerminalNativeMutation>,
+      NodeRuntimeError
+    >;
+    readonly prepareLiveTerminalRestart: (
+      input: Omit<PrepareLiveTerminalRestartInput, "recordedAt">,
+    ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
+    readonly prepareTurnInterrupt: (input: {
+      readonly actorId: string;
+      readonly parameters: TurnInterruptParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<TurnInterruptResult, NodeRuntimeError>;
+    readonly readCodexIntegrationPlan: (
+      planId: string,
+    ) => Effect.Effect<
+      CodexIntegrationPlanRecord | undefined,
+      NodeRuntimeError
+    >;
+    readonly readLiveTerminalLaunchContext: (
+      workspaceId: string,
+    ) => Effect.Effect<LiveTerminalLaunchContext, NodeRuntimeError>;
+    readonly readLiveTerminalSession: (
+      terminalId: string,
+    ) => Effect.Effect<
+      ReturnType<typeof readLiveTerminalSession>,
+      NodeRuntimeError
+    >;
+    readonly readTerminal: (
+      input: TerminalReadParameters,
+    ) => Effect.Effect<TerminalReadResult, NodeRuntimeError>;
+    readonly readTurnInterrupt: (
+      commandId: string,
+    ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
+    readonly reconcileInFlightTurns: () => Effect.Effect<
+      number,
+      NodeRuntimeError
+    >;
+    readonly reconcileLiveTerminalControllerPolicy: (input: {
+      readonly terminalGeneration: number;
+      readonly terminalId: string;
+    }) => Effect.Effect<void, NodeRuntimeError>;
+    readonly recordLiveTerminalNativeOutcomeUnknown: (input: {
+      readonly commandId: string;
+      readonly reason:
+        | "deadline_exceeded"
+        | "host_failed"
+        | "interrupted"
+        | "native_acknowledgement_lost"
+        | "transport_failed";
+      readonly requestDigest: string;
+      readonly settlement?: {
+        readonly cleanup: "known_identity_members_complete" | "unknown";
+        readonly exit:
+          | { readonly code: null | number; readonly signal: null | string }
+          | { readonly failed: true };
+      };
+    }) => Effect.Effect<LiveTerminalMutationOutcomeUnknown, NodeRuntimeError>;
+    readonly recordLiveTerminalProcessSettlement: (
+      input: Omit<LiveTerminalProcessSettlement, "recordedAt">,
+    ) => Effect.Effect<
+      ReturnType<typeof readLiveTerminalSession>,
+      NodeRuntimeError
+    >;
+    readonly recordLiveTerminalRestartSourceCleanup: (
+      input: LiveTerminalMutationIdentity & {
+        readonly acknowledgementDigest: string;
+      },
+    ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
+    readonly registerProject: (input: {
+      readonly actorId: string;
+      readonly inspected: InspectedRepository;
+      readonly parameters: ProjectRegisterParameters;
+      readonly requestDigest: string;
+      readonly verifyRepositoryIdentity: Effect.Effect<void, NodeRuntimeError>;
+    }) => Effect.Effect<ProjectRegisterResult, NodeRuntimeError>;
+    readonly release: Effect.Effect<void, NodeRuntimeError>;
+    readonly releaseLiveTerminalController: (input: {
+      readonly parameters: LiveTerminalControllerReleaseParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<LiveTerminalControllerReleaseResult, NodeRuntimeError>;
+    readonly replyOrchestrationQuestion: (input: {
+      readonly actorId: string;
+      readonly parameters: OrchestrationQuestionReplyParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<OrchestrationQuestionReplyResult, NodeRuntimeError>;
+    readonly requestLiveTerminalController: (input: {
+      readonly parameters: LiveTerminalControllerRequestParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<LiveTerminalControllerRequestResult, NodeRuntimeError>;
+    readonly sendTurn: (input: {
+      readonly actorId: string;
+      readonly parameters: TurnSendParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<TurnSendResult, NodeRuntimeError>;
+    readonly settleCodexIntegrationRevocation: (input: {
+      readonly commandId: string;
+      readonly outcome: "cleanup_unknown" | "revoked";
+      readonly requestDigest: string;
+    }) => Effect.Effect<
+      {
+        readonly authorization: AuthorizationProjection;
+        readonly delivery: "duplicate" | "new";
+        readonly recordedAt: string;
+        readonly remainingUnsettledPermits: number;
+      },
+      NodeRuntimeError
+    >;
+    readonly settleOrchestrationDispatchTerminal: (input: {
+      readonly actorId: string;
+      readonly parameters: OrchestrationDispatchSettleTerminalParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<
+      OrchestrationDispatchSettleTerminalResult,
+      NodeRuntimeError
+    >;
+    readonly settleRuntimeTurnInterrupt: (
+      turnId: string,
+    ) => Effect.Effect<TurnInterruptRuntimeSettlement, NodeRuntimeError>;
+    readonly settleTurnInterrupt: (
+      commandId: string,
+    ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
+    readonly showCodexIntegrationAuthorization: () => Effect.Effect<
+      | undefined
+      | {
+          readonly activeUnsettledPermits: number;
+          readonly authorization: AuthorizationProjection;
+          readonly revokingUnsettledPermits: number;
+        },
+      NodeRuntimeError
+    >;
+    readonly showLiveTerminalControllerRequest: (
+      parameters: LiveTerminalControllerRequestShowParameters,
+    ) => Effect.Effect<
+      LiveTerminalControllerRequestShowResult,
+      NodeRuntimeError
+    >;
+    readonly showOrchestrationDispatch: (
+      input: OrchestrationDispatchShowParameters,
+    ) => Effect.Effect<OrchestrationDispatchShowResult, NodeRuntimeError>;
+    readonly showOrchestrationRun: (
+      runId: string,
+    ) => Effect.Effect<OrchestrationRunShowResult, NodeRuntimeError>;
+    readonly showOrchestrationTask: (
+      input: OrchestrationTaskShowParameters,
+    ) => Effect.Effect<OrchestrationTaskShowResult, NodeRuntimeError>;
+    readonly showProject: (
+      projectId: string,
+    ) => Effect.Effect<ProjectShowResult, NodeRuntimeError>;
+    readonly showSession: (
+      sessionId: string,
+    ) => Effect.Effect<SessionShowResult, NodeRuntimeError>;
+    readonly showTerminal: (
+      terminalId: string,
+    ) => Effect.Effect<TerminalShowResult, NodeRuntimeError>;
+    readonly showTurn: (
+      turnId: string,
+    ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
+    readonly showWorkspace: (
+      workspaceId: string,
+    ) => Effect.Effect<WorkspaceShowResult, NodeRuntimeError>;
+    readonly startSession: (input: {
+      readonly actorId: string;
+      readonly parameters: SessionStartParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<SessionStartResult, NodeRuntimeError>;
+  };
+
+type NodeSqliteRuntime = readonly [database: typeof DatabaseSync];
+
+const loadSqliteModule = Effect.tryPromise({
+  catch: (error) =>
+    asNodeRuntimeError(
+      error,
+      "storage_corrupt",
+      "The Maia database runtime could not be loaded.",
+    ),
+  try: () => import("node:sqlite"),
+}).pipe(
+  Effect.map((sqlite) => [sqlite.DatabaseSync] satisfies NodeSqliteRuntime),
+);
+
+const makeOpenDatabase =
+  (load: Effect.Effect<NodeSqliteRuntime, NodeRuntimeError>) =>
+  (path: string) =>
+    load.pipe(
+      Effect.flatMap(([databaseConstructor]) =>
+        Effect.try({
+          catch: (error) =>
+            asNodeRuntimeError(
+              error,
+              "storage_corrupt",
+              "The Maia database could not be opened.",
+            ),
+          try: () =>
+            new databaseConstructor(path, {
+              allowExtension: false,
+              enableDoubleQuotedStringLiterals: false,
+              enableForeignKeyConstraints: true,
+            }),
+        }),
+      ),
+    );
+
+const configureAndInspect = (database: DatabaseSync) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_corrupt",
+        "The Maia database could not be configured or inspected.",
+      ),
+    try: () => {
+      configureDatabase(database);
+      verifyIntegrity(database);
+      return readPragmaNumber(database, "PRAGMA user_version");
+    },
+  });
+
+type MigrationBackupInput = {
+  readonly currentVersion: number;
+  readonly database: DatabaseSync;
+  readonly paths: ResolvedProfilePaths;
+  readonly targetVersion: number;
+};
+
+const backUpIfRequired = (input: MigrationBackupInput) =>
+  input.currentVersion > 0 && input.currentVersion < input.targetVersion
+    ? Effect.tryPromise({
+        catch: (error) =>
+          asNodeRuntimeError(
+            error,
+            "storage_failed",
+            "The Maia database migration backup could not be created.",
+          ),
+        try: () =>
+          createMigrationBackup(
+            input.database,
+            input.paths,
+            input.currentVersion,
+          ),
+      })
+    : Effect.void;
+
+const migrateAndVerify = (
+  database: DatabaseSync,
+  targetVersion: number,
+  appliedAt: string,
+) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_corrupt",
+        "The Maia database migration could not be applied.",
+      ),
+    try: () => {
+      applyMigrations(database, targetVersion, appliedAt);
+      verifyIntegrity(database);
+      if (readPragmaString(database, "PRAGMA journal_mode") !== "wal") {
+        throw new TypeError(
+          "The Maia database did not enter WAL journal mode.",
+        );
+      }
+      if (readSchemaTag(database) !== schemaTagForVersion(targetVersion)) {
+        throw new TypeError("The Maia database schema tag is invalid.");
+      }
+    },
+  });
+
+const makeCommit = (database: DatabaseSync, semaphore: Semaphore.Semaphore) =>
+  Effect.fn("NodeDatabase.commit")(function* (
+    input: PersistedCommand,
+  ): Effect.fn.Return<PersistedCommandResult, NodeRuntimeError> {
+    const recordedAt = DateTime.formatIso(yield* DateTime.now);
+    return yield* semaphore.withPermit(
+      Effect.try({
+        catch: (error) =>
+          asNodeRuntimeError(
+            error,
+            "storage_failed",
+            "The Maia command could not be persisted.",
+          ),
+        try: () => commitCommand(database, input, recordedAt),
+      }),
+    );
+  });
+
+const makeEventReader = (database: DatabaseSync) =>
+  Effect.fn("NodeDatabase.listEvents")(
+    (input: { readonly afterCursor: string; readonly limit: number }) =>
+      Effect.try({
+        catch: (error) =>
+          asNodeRuntimeError(
+            error,
+            "storage_failed",
+            "The Maia event page could not be read.",
+          ),
+        try: () => listEvents(database, input),
+      }),
+  );
+
+const makeCommandReader = (database: DatabaseSync) =>
+  Effect.fn("NodeDatabase.findCommand")(
+    (input: {
+      readonly actorId: string;
+      readonly commandId: string;
+      readonly method: string;
+      readonly requestDigest: string;
+    }) =>
+      Effect.try({
+        catch: (error) =>
+          asNodeRuntimeError(
+            error,
+            "storage_failed",
+            "The Maia command receipt could not be read.",
+          ),
+        try: () => findPersistedCommand(database, input),
+      }),
+  );
+
+const makeReceiptLister = (database: DatabaseSync) =>
+  Effect.fn("NodeDatabase.listReceipts")((input: ReceiptListParameters) =>
+    Effect.try({
+      catch: (error) =>
+        asNodeRuntimeError(
+          error,
+          "storage_failed",
+          "The Maia command receipt page could not be read.",
+        ),
+      try: () => listPersistedReceipts(database, input),
+    }),
+  );
+
+const makeReceiptReader = (database: DatabaseSync) =>
+  Effect.fn("NodeDatabase.getReceipt")(function* (commandId: string) {
+    const result = yield* Effect.try({
+      catch: (error) =>
+        asNodeRuntimeError(
+          error,
+          "storage_failed",
+          "The Maia command receipt could not be read.",
+        ),
+      try: () => getPersistedCommand(database, commandId),
+    });
+    if (result === undefined) {
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "resource_not_found",
+          "The command receipt was not found.",
+        ),
+      );
+    }
+    return yield* Effect.try({
+      catch: () =>
+        makeNodeRuntimeError(
+          "storage_corrupt",
+          "The persisted command receipt result is invalid.",
+        ),
+      try: () => receiptResultFromCommand(commandId, result),
+    });
+  });
+
+const makeRelease = (database: DatabaseSync, paths: ResolvedProfilePaths) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "resource_cleanup_failed",
+        "The Maia database could not be closed safely.",
+      ),
+    try: () => {
+      database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      database.close();
+    },
+  }).pipe(
+    Effect.andThen(
+      Effect.tryPromise({
+        catch: (error) =>
+          asNodeRuntimeError(
+            error,
+            "resource_cleanup_failed",
+            "The Maia database permissions could not be finalized.",
+          ),
+        try: () => ensureOwnedRegularFile(paths.databasePath),
+      }),
+    ),
+  );
+
+const makeProjectWorkspaceOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  NodeDatabaseResource,
+  | "attachWorkspaceRepository"
+  | "listProjects"
+  | "listWorkspaces"
+  | "registerProject"
+  | "showProject"
+  | "showWorkspace"
+> => ({
+  attachWorkspaceRepository: (input) =>
+    wrapStoreWrite(semaphore, input.verifyRepositoryIdentity, (recordedAt) =>
+      attachWorkspaceRepository(database, input, recordedAt),
+    ),
+  listProjects: (input) => wrapStoreRead(() => listProjects(database, input)),
+  listWorkspaces: (input) =>
+    wrapStoreRead(() => listWorkspaces(database, input)),
+  registerProject: (input) =>
+    wrapStoreWrite(semaphore, input.verifyRepositoryIdentity, (recordedAt) =>
+      registerProject(database, input, recordedAt),
+    ),
+  showProject: (projectId) =>
+    wrapStoreRead(() => showProject(database, projectId)),
+  showWorkspace: (workspaceId) =>
+    wrapStoreRead(() => showWorkspace(database, workspaceId)),
+});
+
+const wrapSessionRead = <TValue>(
+  operation: () => TValue,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "The Maia session store could not be read.",
+      ),
+    try: operation,
+  });
+
+const withSessionWrite = <TValue>(
+  semaphore: Semaphore.Semaphore,
+  message: string,
+  operation: (recordedAt: string) => TValue,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  semaphore.withPermit(
+    Effect.gen(function* () {
+      const recordedAt = DateTime.formatIso(yield* DateTime.now);
+      return yield* Effect.try({
+        catch: (error) => asNodeRuntimeError(error, "storage_failed", message),
+        try: () => operation(recordedAt),
+      });
+    }),
+  );
+
+type SessionActivationOperations = Pick<
+  NodeDatabaseResource,
+  | "claimQueuedSessionActivation"
+  | "claimReadySessionRecovery"
+  | "completeSessionActivation"
+  | "failSessionActivation"
+  | "listSessionActivations"
+>;
+
+type SessionActivationMutationOperations = Omit<
+  SessionActivationOperations,
+  "listSessionActivations"
+>;
+
+const makeSessionActivationClaimOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  SessionActivationMutationOperations,
+  "claimQueuedSessionActivation" | "claimReadySessionRecovery"
+> => ({
+  claimQueuedSessionActivation: (sessionId) =>
+    withSessionWrite(
+      semaphore,
+      "The session activation could not be claimed.",
+      (recordedAt) =>
+        claimQueuedSessionActivation(database, sessionId, recordedAt),
+    ),
+  claimReadySessionRecovery: (sessionId) =>
+    withSessionWrite(
+      semaphore,
+      "The session recovery could not be claimed.",
+      (recordedAt) =>
+        claimReadySessionRecovery(database, sessionId, recordedAt),
+    ),
+});
+
+const makeSessionActivationCompletionOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  SessionActivationMutationOperations,
+  "completeSessionActivation" | "failSessionActivation"
+> => ({
+  completeSessionActivation: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The session activation could not be completed.",
+      (recordedAt) => {
+        completeSessionActivation(database, input, recordedAt);
+      },
+    ),
+  failSessionActivation: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The session activation failure could not be persisted.",
+      (recordedAt) => {
+        failSessionActivation(database, input, recordedAt);
+      },
+    ),
+});
+
+const makeSessionActivationOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): SessionActivationOperations => ({
+  ...makeSessionActivationClaimOperations(database, semaphore),
+  ...makeSessionActivationCompletionOperations(database, semaphore),
+  listSessionActivations: (status, limit) =>
+    wrapSessionRead(() => listSessionActivations(database, status, limit)),
+});
+
+type SessionTurnLifecycleOperations = Pick<
+  NodeDatabaseResource,
+  | "acknowledgeTurnInterrupt"
+  | "claimNextQueuedTurn"
+  | "claimPreparedTurnInterrupt"
+  | "completeTurn"
+  | "failPendingSessionTurns"
+  | "failPendingSessionTurnsForRepositoryChange"
+  | "failTurn"
+  | "fenceTurnInterruptUnknown"
+  | "interruptTurn"
+  | "markTurnRunning"
+  | "prepareTurnInterrupt"
+  | "readTurnInterrupt"
+  | "reconcileInFlightTurns"
+  | "settleRuntimeTurnInterrupt"
+  | "settleTurnInterrupt"
+>;
+
+const makeTurnDispatchOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  SessionTurnLifecycleOperations,
+  "claimNextQueuedTurn" | "markTurnRunning" | "reconcileInFlightTurns"
+> => ({
+  claimNextQueuedTurn: (sessionId) =>
+    withSessionWrite(
+      semaphore,
+      "The queued turn could not be claimed.",
+      (recordedAt) => claimNextQueuedTurn(database, sessionId, recordedAt),
+    ),
+  markTurnRunning: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The running turn could not be persisted.",
+      (recordedAt) => markTurnRunning(database, input, recordedAt),
+    ),
+  reconcileInFlightTurns: () =>
+    withSessionWrite(
+      semaphore,
+      "The in-flight turns could not be reconciled.",
+      (recordedAt) =>
+        reconcileInFlightTurns(database, recordedAt) +
+        reconcileInFlightTurnInterrupts(database, recordedAt),
+    ),
+});
+
+const makePendingTurnFailureOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  SessionTurnLifecycleOperations,
+  "failPendingSessionTurns" | "failPendingSessionTurnsForRepositoryChange"
+> => ({
+  failPendingSessionTurns: (sessionId) =>
+    withSessionWrite(
+      semaphore,
+      "The failed session turns could not be reconciled.",
+      (recordedAt) => failPendingSessionTurns(database, sessionId, recordedAt),
+    ),
+  failPendingSessionTurnsForRepositoryChange: (sessionId) =>
+    withSessionWrite(
+      semaphore,
+      "The repository-changed session turns could not be reconciled.",
+      (recordedAt) =>
+        failPendingSessionTurnsForRepositoryChange(
+          database,
+          sessionId,
+          recordedAt,
+        ),
+    ),
+});
+
+const makeTurnFailureOperation = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionTurnLifecycleOperations, "failTurn"> => ({
+  failTurn: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The failed turn outcome could not be persisted.",
+      (recordedAt) => failTurn(database, input, recordedAt),
+    ),
+});
+
+const makeTurnCompletionOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionTurnLifecycleOperations, "completeTurn" | "interruptTurn"> => ({
+  completeTurn: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The completed turn could not be persisted.",
+      (recordedAt) => completeTurn(database, input, recordedAt),
+    ),
+  interruptTurn: (turnId) =>
+    withSessionWrite(
+      semaphore,
+      "The interrupted turn outcome could not be persisted.",
+      (recordedAt) => interruptTurn(database, turnId, recordedAt),
+    ),
+});
+
+const makeTurnInterruptPrepareOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  SessionTurnLifecycleOperations,
+  "prepareTurnInterrupt" | "readTurnInterrupt"
+> => ({
+  prepareTurnInterrupt: Effect.fn("Turn.interrupt")(function* (input) {
+    return yield* withSessionWrite(
+      semaphore,
+      "The Maia turn interrupt could not be persisted.",
+      (recordedAt) => prepareTurnInterrupt(database, input, recordedAt),
+    );
+  }),
+  readTurnInterrupt: Effect.fn("Turn.interrupt.read")(function* (commandId) {
+    return yield* wrapSessionRead(() => readTurnInterrupt(database, commandId));
+  }),
+});
+
+const makeTurnInterruptClaimOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  SessionTurnLifecycleOperations,
+  "acknowledgeTurnInterrupt" | "claimPreparedTurnInterrupt"
+> => ({
+  acknowledgeTurnInterrupt: Effect.fn("Turn.interrupt.acknowledge")(
+    function* (commandId) {
+      return yield* withSessionWrite(
+        semaphore,
+        "The turn interrupt acknowledgement could not be persisted.",
+        (recordedAt) =>
+          acknowledgeTurnInterrupt(database, commandId, recordedAt),
+      );
+    },
+  ),
+  claimPreparedTurnInterrupt: Effect.fn("Turn.interrupt.claim")(
+    function* (commandId) {
+      return yield* withSessionWrite(
+        semaphore,
+        "The turn interrupt could not be claimed.",
+        (recordedAt) =>
+          claimPreparedTurnInterrupt(database, commandId, recordedAt),
+      );
+    },
+  ),
+});
+
+const makeTurnInterruptFenceOperation = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionTurnLifecycleOperations, "fenceTurnInterruptUnknown"> => ({
+  fenceTurnInterruptUnknown: Effect.fn("Turn.interrupt.fenceUnknown")(
+    function* (commandId) {
+      return yield* withSessionWrite(
+        semaphore,
+        "The turn interrupt could not be fenced.",
+        (recordedAt) =>
+          fenceTurnInterruptUnknown(database, commandId, recordedAt),
+      );
+    },
+  ),
+});
+
+const makeTurnInterruptRuntimeSettleOperation = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionTurnLifecycleOperations, "settleRuntimeTurnInterrupt"> => ({
+  settleRuntimeTurnInterrupt: Effect.fn("Turn.interrupt.settleRuntime")(
+    function* (turnId) {
+      return yield* withSessionWrite(
+        semaphore,
+        "The runtime turn interrupt could not be settled.",
+        (recordedAt) =>
+          settleRuntimeTurnInterrupt(database, turnId, recordedAt),
+      );
+    },
+  ),
+});
+
+const makeTurnInterruptCommandSettleOperation = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionTurnLifecycleOperations, "settleTurnInterrupt"> => ({
+  settleTurnInterrupt: Effect.fn("Turn.interrupt.settle")(
+    function* (commandId) {
+      return yield* withSessionWrite(
+        semaphore,
+        "The turn interrupt could not be settled.",
+        (recordedAt) => settleTurnInterrupt(database, commandId, recordedAt),
+      );
+    },
+  ),
+});
+
+const makeTurnInterruptSettleOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  SessionTurnLifecycleOperations,
+  | "fenceTurnInterruptUnknown"
+  | "settleRuntimeTurnInterrupt"
+  | "settleTurnInterrupt"
+> => ({
+  ...makeTurnInterruptFenceOperation(database, semaphore),
+  ...makeTurnInterruptRuntimeSettleOperation(database, semaphore),
+  ...makeTurnInterruptCommandSettleOperation(database, semaphore),
+});
+
+const makeTurnInterruptProgressOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  SessionTurnLifecycleOperations,
+  | "acknowledgeTurnInterrupt"
+  | "claimPreparedTurnInterrupt"
+  | "fenceTurnInterruptUnknown"
+  | "settleRuntimeTurnInterrupt"
+  | "settleTurnInterrupt"
+> => ({
+  ...makeTurnInterruptClaimOperations(database, semaphore),
+  ...makeTurnInterruptSettleOperations(database, semaphore),
+});
+
+const makeTurnInterruptOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  SessionTurnLifecycleOperations,
+  | "acknowledgeTurnInterrupt"
+  | "claimPreparedTurnInterrupt"
+  | "fenceTurnInterruptUnknown"
+  | "prepareTurnInterrupt"
+  | "readTurnInterrupt"
+  | "settleRuntimeTurnInterrupt"
+  | "settleTurnInterrupt"
+> => ({
+  ...makeTurnInterruptPrepareOperations(database, semaphore),
+  ...makeTurnInterruptProgressOperations(database, semaphore),
+});
+
+const makeSessionTurnLifecycleOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): SessionTurnLifecycleOperations => ({
+  ...makeTurnDispatchOperations(database, semaphore),
+  ...makeTurnCompletionOperations(database, semaphore),
+  ...makeTurnInterruptOperations(database, semaphore),
+  ...makePendingTurnFailureOperations(database, semaphore),
+  ...makeTurnFailureOperation(database, semaphore),
+});
+
+type SessionLedgerOperations = Pick<
+  NodeDatabaseResource,
+  | "acknowledgeSessionDelivery"
+  | "checkSessionInbox"
+  | "createSession"
+  | "listManagedPiHistory"
+  | "listSessionEvents"
+  | "listSessions"
+  | "sendSessionMessage"
+  | "sendTurn"
+  | "showSession"
+  | "showTurn"
+  | "startSession"
+>;
+
+const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
+  listManagedPiHistory: (sessionId: string) =>
+    wrapSessionRead(() => listManagedPiHistory(database, sessionId)),
+  listSessionEvents: (input: SessionEventsListParameters) =>
+    wrapSessionRead(() => listSessionEvents(database, input)),
+  listSessions: (input: SessionListParameters) =>
+    wrapSessionRead(() => listSessions(database, input)),
+  showSession: (sessionId: string) =>
+    wrapSessionRead(() => showSession(database, sessionId)),
+  showTurn: (turnId: string) =>
+    wrapSessionRead(() => showTurn(database, turnId)),
+});
+
+const makeSessionLedgerOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): SessionLedgerOperations => ({
+  ...makeSessionMailboxDatabaseOperations(database, semaphore),
+  ...makeSessionLedgerReadOperations(database),
+  createSession: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The Maia session could not be persisted.",
+      (recordedAt) => createSession(database, input, recordedAt),
+    ),
+  sendTurn: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The Maia turn could not be persisted.",
+      (recordedAt) => sendTurn(database, input, recordedAt),
+    ),
+  startSession: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The Maia session start could not be persisted.",
+      (recordedAt) => startSession(database, input, recordedAt),
+    ),
+});
+
+type SessionOperations = SessionActivationOperations &
+  SessionLedgerOperations &
+  SessionTurnLifecycleOperations;
+
+const makeSessionOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): SessionOperations => ({
+  ...makeSessionActivationOperations(database, semaphore),
+  ...makeSessionLedgerOperations(database, semaphore),
+  ...makeSessionTurnLifecycleOperations(database, semaphore),
+});
+
+const makeTerminalOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  NodeDatabaseResource,
+  | "createTerminal"
+  | "listTerminalEvents"
+  | "listTerminals"
+  | "readTerminal"
+  | "showTerminal"
+> => ({
+  createTerminal: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The Maia terminal request could not be persisted.",
+      (recordedAt) => createTerminal(database, input, recordedAt),
+    ),
+  listTerminalEvents: (input) =>
+    wrapSessionRead(() => listTerminalEvents(database, input)),
+  listTerminals: (input) =>
+    wrapSessionRead(() => listTerminals(database, input)),
+  readTerminal: (input) =>
+    wrapSessionRead(() => readTerminalChunks(database, input)),
+  showTerminal: (terminalId) =>
+    wrapSessionRead(() => showTerminal(database, terminalId)),
+});
+
+type LiveTerminalStorageOperations = Pick<
+  NodeDatabaseResource,
+  | "acknowledgeLiveTerminalCreate"
+  | "acknowledgeLiveTerminalNativeMutation"
+  | "acquireLiveTerminalController"
+  | "appendLiveTerminalOutput"
+  | "claimLiveTerminalMutationDispatch"
+  | "markLiveTerminalMutationAttempted"
+  | "prepareLiveTerminalCreate"
+  | "prepareLiveTerminalNativeMutation"
+  | "prepareLiveTerminalRestart"
+  | "readLiveTerminalLaunchContext"
+  | "readLiveTerminalSession"
+  | "reconcileLiveTerminalControllerPolicy"
+  | "recordLiveTerminalNativeOutcomeUnknown"
+  | "recordLiveTerminalProcessSettlement"
+  | "recordLiveTerminalRestartSourceCleanup"
+  | "releaseLiveTerminalController"
+  | "requestLiveTerminalController"
+  | "showLiveTerminalControllerRequest"
+>;
+
+type LiveTerminalAcknowledgementOperations = Pick<
+  LiveTerminalStorageOperations,
+  "acknowledgeLiveTerminalCreate" | "acknowledgeLiveTerminalNativeMutation"
+>;
+
+type LiveTerminalPreparationOperations = Pick<
+  LiveTerminalStorageOperations,
+  "prepareLiveTerminalCreate" | "prepareLiveTerminalNativeMutation"
+>;
+
+type LiveTerminalControllerOperations = Pick<
+  LiveTerminalStorageOperations,
+  | "acquireLiveTerminalController"
+  | "reconcileLiveTerminalControllerPolicy"
+  | "releaseLiveTerminalController"
+  | "requestLiveTerminalController"
+  | "showLiveTerminalControllerRequest"
+>;
+
+type LiveTerminalControllerMutationOperations = Pick<
+  LiveTerminalControllerOperations,
+  | "acquireLiveTerminalController"
+  | "releaseLiveTerminalController"
+  | "requestLiveTerminalController"
+>;
+
+type LiveTerminalControllerPolicyOperations = Pick<
+  LiveTerminalControllerOperations,
+  "reconcileLiveTerminalControllerPolicy" | "showLiveTerminalControllerRequest"
+>;
+
+type LiveTerminalSettlementOperations = Pick<
+  LiveTerminalStorageOperations,
+  | "recordLiveTerminalNativeOutcomeUnknown"
+  | "recordLiveTerminalProcessSettlement"
+>;
+
+const makeLiveTerminalAcknowledgementOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): LiveTerminalAcknowledgementOperations => ({
+  acknowledgeLiveTerminalCreate: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The live Terminal creation acknowledgement could not be persisted.",
+      (recordedAt) =>
+        acknowledgeLiveTerminalCreate(database, { ...input, recordedAt }),
+    ),
+  acknowledgeLiveTerminalNativeMutation: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The live Terminal native acknowledgement could not be persisted.",
+      (recordedAt) =>
+        acknowledgeLiveTerminalNativeMutation(database, {
+          ...input,
+          recordedAt,
+        }),
+    ),
+});
+
+const makeLiveTerminalPreparationOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): LiveTerminalPreparationOperations => ({
+  prepareLiveTerminalCreate: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The live Terminal creation could not be prepared.",
+      (recordedAt) =>
+        prepareLiveTerminalCreate(database, { ...input, recordedAt }),
+    ),
+  prepareLiveTerminalNativeMutation: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The live Terminal native mutation could not be prepared.",
+      (recordedAt) =>
+        prepareLiveTerminalNativeMutation(database, { ...input, recordedAt }),
+    ),
+});
+
+const makeLiveTerminalControllerMutationOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): LiveTerminalControllerMutationOperations => ({
+  acquireLiveTerminalController: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The live Terminal controller could not be acquired.",
+      (recordedAt) =>
+        acquireLiveTerminalController(database, { ...input, recordedAt }),
+    ),
+  releaseLiveTerminalController: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The live Terminal controller could not be released.",
+      (recordedAt) =>
+        releaseLiveTerminalController(database, { ...input, recordedAt }),
+    ),
+  requestLiveTerminalController: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The live Terminal controller request could not be persisted.",
+      (recordedAt) =>
+        requestLiveTerminalController(database, { ...input, recordedAt }),
+    ),
+});
+
+const makeLiveTerminalControllerPolicyOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): LiveTerminalControllerPolicyOperations => ({
+  reconcileLiveTerminalControllerPolicy: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The live Terminal controller policy could not be reconciled.",
+      (recordedAt) => {
+        reconcileLiveTerminalControllerPolicy(database, {
+          ...input,
+          recordedAt,
+        });
+      },
+    ),
+  showLiveTerminalControllerRequest: (parameters) =>
+    withSessionWrite(
+      semaphore,
+      "The live Terminal controller request could not be read.",
+      (recordedAt) =>
+        showLiveTerminalControllerRequest(database, parameters, recordedAt),
+    ),
+});
+
+const makeLiveTerminalSettlementOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): LiveTerminalSettlementOperations => ({
+  recordLiveTerminalNativeOutcomeUnknown: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The live Terminal unknown native outcome could not be persisted.",
+      (recordedAt) =>
+        recordLiveTerminalNativeOutcomeUnknown(database, {
+          ...input,
+          recordedAt,
+        }),
+    ),
+  recordLiveTerminalProcessSettlement: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The live Terminal process settlement could not be persisted.",
+      (recordedAt) =>
+        recordLiveTerminalProcessSettlement(database, {
+          ...input,
+          recordedAt,
+        }),
+    ),
+});
+
+const makeLiveTerminalCommandOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  LiveTerminalStorageOperations,
+  | "acknowledgeLiveTerminalCreate"
+  | "acknowledgeLiveTerminalNativeMutation"
+  | "acquireLiveTerminalController"
+  | "prepareLiveTerminalCreate"
+  | "prepareLiveTerminalNativeMutation"
+  | "reconcileLiveTerminalControllerPolicy"
+  | "recordLiveTerminalNativeOutcomeUnknown"
+  | "recordLiveTerminalProcessSettlement"
+  | "releaseLiveTerminalController"
+  | "requestLiveTerminalController"
+  | "showLiveTerminalControllerRequest"
+> => ({
+  ...makeLiveTerminalAcknowledgementOperations(database, semaphore),
+  ...makeLiveTerminalPreparationOperations(database, semaphore),
+  ...makeLiveTerminalControllerMutationOperations(database, semaphore),
+  ...makeLiveTerminalControllerPolicyOperations(database, semaphore),
+  ...makeLiveTerminalSettlementOperations(database, semaphore),
+});
+
+const makeAppendLiveTerminalOutput = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) =>
+  Effect.fn("NodeDatabase.appendLiveTerminalOutput")(function* (
+    input: Omit<AppendLiveTerminalOutputInput, "recordedAt">,
+  ): Effect.fn.Return<AppendLiveTerminalOutputResult, NodeRuntimeError> {
+    return yield* withSessionWrite(
+      semaphore,
+      "The live Terminal output could not be persisted.",
+      (recordedAt) =>
+        appendLiveTerminalOutput(database, { ...input, recordedAt }),
+    );
+  });
+
+const persistLiveTerminalDispatchClaim = (
+  database: DatabaseSync,
+  input: LiveTerminalMutationIdentity,
+  recordedAt: string,
+) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "The live Terminal mutation could not cross its dispatch boundary.",
+      ),
+    try: () =>
+      claimLiveTerminalMutationDispatch(database, { ...input, recordedAt }),
+  });
+
+const makeClaimLiveTerminalMutationDispatch = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) =>
+  Effect.fn("NodeDatabase.claimLiveTerminalMutationDispatch")(function* (
+    input: LiveTerminalMutationIdentity & {
+      readonly verifyAuthority: Effect.Effect<void, NodeRuntimeError>;
+    },
+  ): Effect.fn.Return<LiveTerminalMutationRecord, NodeRuntimeError> {
+    return yield* semaphore.withPermit(
+      Effect.gen(function* () {
+        yield* input.verifyAuthority;
+        const recordedAt = DateTime.formatIso(yield* DateTime.now);
+        return yield* persistLiveTerminalDispatchClaim(
+          database,
+          input,
+          recordedAt,
+        );
+      }),
+    );
+  });
+
+const makeMarkLiveTerminalMutationAttempted = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) =>
+  Effect.fn("NodeDatabase.markLiveTerminalMutationAttempted")(function* (
+    input: LiveTerminalMutationIdentity,
+  ): Effect.fn.Return<LiveTerminalMutationRecord, NodeRuntimeError> {
+    return yield* withSessionWrite(
+      semaphore,
+      "The live Terminal mutation attempt could not be persisted.",
+      (recordedAt) =>
+        markLiveTerminalMutationAttempted(database, { ...input, recordedAt }),
+    );
+  });
+
+const makePrepareLiveTerminalRestart = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) =>
+  Effect.fn("NodeDatabase.prepareLiveTerminalRestart")(function* (
+    input: Omit<PrepareLiveTerminalRestartInput, "recordedAt">,
+  ): Effect.fn.Return<LiveTerminalMutationRecord, NodeRuntimeError> {
+    return yield* withSessionWrite(
+      semaphore,
+      "The live Terminal restart could not be prepared.",
+      (recordedAt) =>
+        prepareLiveTerminalRestart(database, { ...input, recordedAt }),
+    );
+  });
+
+const makeReadLiveTerminalSession = (database: DatabaseSync) =>
+  Effect.fn("NodeDatabase.readLiveTerminalSession")(function* (
+    terminalId: string,
+  ) {
+    return yield* wrapSessionRead(() =>
+      readLiveTerminalSession(database, terminalId),
+    );
+  });
+
+const makeReadLiveTerminalLaunchContext = (database: DatabaseSync) =>
+  Effect.fn("NodeDatabase.readLiveTerminalLaunchContext")(function* (
+    workspaceId: string,
+  ) {
+    return yield* wrapSessionRead(() =>
+      readLiveTerminalLaunchContext(database, workspaceId),
+    );
+  });
+
+const makeRecordLiveTerminalRestartSourceCleanup = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) =>
+  Effect.fn("NodeDatabase.recordLiveTerminalRestartSourceCleanup")(function* (
+    input: LiveTerminalMutationIdentity & {
+      readonly acknowledgementDigest: string;
+    },
+  ): Effect.fn.Return<LiveTerminalMutationRecord, NodeRuntimeError> {
+    return yield* withSessionWrite(
+      semaphore,
+      "The live Terminal restart cleanup could not be persisted.",
+      (recordedAt) =>
+        recordLiveTerminalRestartSourceCleanup(database, {
+          ...input,
+          recordedAt,
+        }),
+    );
+  });
+
+const makeLiveTerminalStorageOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): LiveTerminalStorageOperations => ({
+  ...makeLiveTerminalCommandOperations(database, semaphore),
+  appendLiveTerminalOutput: makeAppendLiveTerminalOutput(database, semaphore),
+  claimLiveTerminalMutationDispatch: makeClaimLiveTerminalMutationDispatch(
+    database,
+    semaphore,
+  ),
+  markLiveTerminalMutationAttempted: makeMarkLiveTerminalMutationAttempted(
+    database,
+    semaphore,
+  ),
+  prepareLiveTerminalRestart: makePrepareLiveTerminalRestart(
+    database,
+    semaphore,
+  ),
+  readLiveTerminalLaunchContext: makeReadLiveTerminalLaunchContext(database),
+  readLiveTerminalSession: makeReadLiveTerminalSession(database),
+  recordLiveTerminalRestartSourceCleanup:
+    makeRecordLiveTerminalRestartSourceCleanup(database, semaphore),
+});
+
+type OrchestrationOperations = Pick<
+  NodeDatabaseResource,
+  | "acknowledgeOrchestrationDelivery"
+  | "cancelOrchestrationQuestion"
+  | "checkOrchestrationInbox"
+  | "createOrchestrationRun"
+  | "listOrchestrationRuns"
+  | "listOrchestrationTasks"
+  | "openOrchestrationQuestion"
+  | "replyOrchestrationQuestion"
+  | "settleOrchestrationDispatchTerminal"
+  | "showOrchestrationDispatch"
+  | "showOrchestrationRun"
+  | "showOrchestrationTask"
+>;
+
+const makeOrchestrationMailboxOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  OrchestrationOperations,
+  "acknowledgeOrchestrationDelivery" | "checkOrchestrationInbox"
+> => ({
+  acknowledgeOrchestrationDelivery: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The orchestration Delivery acknowledgement could not be persisted.",
+      (recordedAt) =>
+        acknowledgeOrchestrationDelivery(database, input, recordedAt),
+    ),
+  checkOrchestrationInbox: (parameters) =>
+    withSessionWrite(
+      semaphore,
+      "The orchestration inbox could not be checked.",
+      (recordedAt) => checkOrchestrationInbox(database, parameters, recordedAt),
+    ),
+});
+
+const makeOrchestrationRunOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  OrchestrationOperations,
+  | "createOrchestrationRun"
+  | "listOrchestrationRuns"
+  | "settleOrchestrationDispatchTerminal"
+  | "showOrchestrationRun"
+> => ({
+  createOrchestrationRun: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The orchestration Run could not be persisted.",
+      (recordedAt) => createOrchestrationRun(database, input, recordedAt),
+    ),
+  listOrchestrationRuns: (parameters) =>
+    wrapSessionRead(() => listOrchestrationRuns(database, parameters)),
+  settleOrchestrationDispatchTerminal: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The orchestration Dispatch settlement could not be persisted.",
+      (recordedAt) =>
+        settleOrchestrationDispatchTerminal(database, input, recordedAt),
+    ),
+  showOrchestrationRun: (runId) =>
+    wrapSessionRead(() => showOrchestrationRun(database, runId)),
+});
+
+const makeOrchestrationDispatchShowOperation = (
+  database: DatabaseSync,
+): Pick<OrchestrationOperations, "showOrchestrationDispatch"> => ({
+  showOrchestrationDispatch: (parameters) =>
+    wrapSessionRead(() => showOrchestrationDispatch(database, parameters)),
+});
+
+const makeOrchestrationTaskOperations = (
+  database: DatabaseSync,
+): Pick<
+  OrchestrationOperations,
+  "listOrchestrationTasks" | "showOrchestrationTask"
+> => ({
+  listOrchestrationTasks: (parameters) =>
+    wrapSessionRead(() => listOrchestrationTasks(database, parameters)),
+  showOrchestrationTask: (parameters) =>
+    wrapSessionRead(() => showOrchestrationTask(database, parameters)),
+});
+
+const makeOrchestrationQuestionOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  OrchestrationOperations,
+  | "cancelOrchestrationQuestion"
+  | "openOrchestrationQuestion"
+  | "replyOrchestrationQuestion"
+> => ({
+  cancelOrchestrationQuestion: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The orchestration Question cancellation could not be persisted.",
+      (recordedAt) => cancelOrchestrationQuestion(database, input, recordedAt),
+    ),
+  openOrchestrationQuestion: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The orchestration Question could not be opened.",
+      (recordedAt) => openOrchestrationQuestion(database, input, recordedAt),
+    ),
+  replyOrchestrationQuestion: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The orchestration Question reply could not be persisted.",
+      (recordedAt) => replyOrchestrationQuestion(database, input, recordedAt),
+    ),
+});
+
+const makeOrchestrationOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): OrchestrationOperations => ({
+  ...makeOrchestrationMailboxOperations(database, semaphore),
+  ...makeOrchestrationQuestionOperations(database, semaphore),
+  ...makeOrchestrationDispatchShowOperation(database),
+  ...makeOrchestrationRunOperations(database, semaphore),
+  ...makeOrchestrationTaskOperations(database),
+});
+
+const databaseHealth = (schemaVersion: number): DatabaseHealth => ({
+  integrity: "ok",
+  journalMode: "wal",
+  schemaTag: schemaTagForVersion(schemaVersion),
+  schemaVersion,
+});
+
+const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
+  database: DatabaseSync,
+  paths: ResolvedProfilePaths,
+  schemaVersion: number,
+) {
+  const semaphore = yield* Semaphore.make(1);
+  yield* recoverNodeRuntimeStorage(database, schemaVersion);
+  return {
+    commit: makeCommit(database, semaphore),
+    findCommand: makeCommandReader(database),
+    getReceipt: makeReceiptReader(database),
+    health: databaseHealth(schemaVersion),
+    listEvents: makeEventReader(database),
+    listReceipts: makeReceiptLister(database),
+    makeProviderCredentialLeaseAuthority: (store) =>
+      makeProviderCredentialLeaseAuthority(database, semaphore, store),
+    ...makeIntegrationAuthorizationOperations(database, semaphore),
+    ...makePiRpcAuthorizationDatabaseOperations(database, semaphore),
+    ...makeExecutionDatabaseOperations(database, semaphore),
+    ...makePlacementDatabaseOperations(database, semaphore),
+    ...makeProjectWorkspaceOperations(database, semaphore),
+    ...makeOrchestrationOperations(database, semaphore),
+    ...makeSessionOperations(database, semaphore),
+    ...makeTerminalOperations(database, semaphore),
+    ...makeLiveTerminalStorageOperations(database, semaphore),
+    release: makeRelease(database, paths),
+  } satisfies NodeDatabaseResource;
+});
+
+const initializeDatabase = Effect.fn("NodeDatabase.initialize")(function* (
+  database: DatabaseSync,
+  paths: ResolvedProfilePaths,
+  targetVersion: number,
+): Effect.fn.Return<NodeDatabaseResource, NodeRuntimeError> {
+  const appliedAt = DateTime.formatIso(yield* DateTime.now);
+  const currentVersion = yield* configureAndInspect(database);
+  yield* backUpIfRequired({
+    currentVersion,
+    database,
+    paths,
+    targetVersion,
+  });
+  yield* migrateAndVerify(database, targetVersion, appliedAt);
+  if (targetVersion >= 14) {
+    yield* Effect.try({
+      catch: (error) =>
+        asNodeRuntimeError(error, "storage_failed", "Pi recovery failed."),
+      try: () => {
+        recoverPiRpcAuthorizationStorage(database, appliedAt);
+      },
+    });
+  }
+  return yield* makeResource(database, paths, targetVersion);
+});
+
+const closeAfterFailedInitialization = (database: DatabaseSync) =>
+  Effect.sync(() => {
+    try {
+      database.close();
+    } catch {
+      return;
+    }
+  });
+
+const validateTargetVersion = (
+  targetVersion: number,
+): Effect.Effect<void, NodeRuntimeError> =>
+  Number.isSafeInteger(targetVersion) &&
+  targetVersion >= 1 &&
+  targetVersion <= LATEST_SCHEMA_VERSION
+    ? Effect.void
+    : Effect.fail(
+        asNodeRuntimeError(
+          undefined,
+          "storage_failed",
+          "The requested Maia database schema version is invalid.",
+        ),
+      );
+
+const prepareDatabase = (paths: ResolvedProfilePaths) =>
+  Effect.tryPromise({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "The Maia database file could not be prepared.",
+      ),
+    try: () => prepareDatabaseFile(paths.databasePath),
+  });
+
+const makeAcquireAtVersion = (
+  openDatabase: ReturnType<typeof makeOpenDatabase>,
+) =>
+  Effect.fn("NodeDatabase.acquireAtVersion")(function* (
+    paths: ResolvedProfilePaths,
+    targetVersion: number,
+  ): Effect.fn.Return<NodeDatabaseResource, NodeRuntimeError> {
+    yield* validateTargetVersion(targetVersion);
+    yield* prepareDatabase(paths);
+    const database = yield* openDatabase(paths.databasePath);
+    return yield* initializeDatabase(database, paths, targetVersion).pipe(
+      Effect.onError(() => closeAfterFailedInitialization(database)),
+    );
+  });
+
+const makeNodeDatabase = Effect.gen(function* () {
+  const load = yield* Effect.cached(loadSqliteModule);
+  const acquireAtVersion = makeAcquireAtVersion(makeOpenDatabase(load));
+  const acquire = Effect.fn("NodeDatabase.acquire")(
+    (paths: ResolvedProfilePaths) =>
+      acquireAtVersion(paths, LATEST_SCHEMA_VERSION),
+  );
+  return {
+    acquire,
+    acquireAtVersion,
+    preload: load.pipe(Effect.asVoid),
+  };
+});
+
+export class NodeDatabase extends Context.Service<
+  NodeDatabase,
+  {
+    readonly acquire: (
+      paths: ResolvedProfilePaths,
+    ) => Effect.Effect<NodeDatabaseResource, NodeRuntimeError>;
+    readonly preload: Effect.Effect<void, NodeRuntimeError>;
+  }
+>()("@maiaos/node/storage/NodeDatabase") {
+  static readonly layer = Layer.effect(
+    NodeDatabase,
+    makeNodeDatabase.pipe(
+      Effect.map(({ acquire, preload }) =>
+        NodeDatabase.of({ acquire, preload }),
+      ),
+    ),
+  );
+}
+
+export const nodeDatabaseInternals = {
+  acquireAtVersion: (paths: ResolvedProfilePaths, targetVersion: number) =>
+    makeNodeDatabase.pipe(
+      Effect.flatMap(({ acquireAtVersion }) =>
+        acquireAtVersion(paths, targetVersion),
+      ),
+    ),
+  latestSchemaVersion: LATEST_SCHEMA_VERSION,
+  schemaTagForVersion,
+} as const;

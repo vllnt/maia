@@ -1,0 +1,436 @@
+import { createHash } from "node:crypto";
+
+import { CliArgumentError } from "./arguments.js";
+
+export const HELP_FAMILY_NAMES = [
+  "context",
+  "execution",
+  "help",
+  "project",
+  "receipt",
+  "run",
+  "session",
+  "status",
+  "terminal",
+  "version",
+  "workspace",
+  "monitor",
+  "turn",
+  "agent",
+  "provider",
+] as const;
+
+export type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
+
+export type CliHelpAvailability =
+  "implemented" | "source_implemented_candidate";
+
+export type CliHelpIndexCommand = {
+  readonly candidateUsageCount: number;
+  readonly implementedUsageCount: number;
+  readonly name: CliHelpFamilyName;
+  readonly summary: string;
+};
+
+export type CliHelpIndexResult = {
+  readonly command: "help";
+  readonly commands: readonly CliHelpIndexCommand[];
+  readonly name: "maia";
+  readonly registryDigest: string;
+  readonly version: string;
+};
+
+export type CliHelpFamilyUsage = {
+  readonly availability: CliHelpAvailability;
+  readonly usage: string;
+};
+
+export type CliHelpFamilyResult = {
+  readonly command: "help";
+  readonly family: CliHelpFamilyName;
+  readonly name: "maia";
+  readonly usage: readonly CliHelpFamilyUsage[];
+  readonly version: string;
+};
+
+export type CliHelpResult = CliHelpFamilyResult | CliHelpIndexResult;
+
+type HelpUsageSource = readonly [
+  availability: CliHelpAvailability,
+  family: HelpFamily,
+  usageTail: string,
+];
+
+type HelpFamily = 0 | 1 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
+
+const implemented = "implemented";
+const candidate = "source_implemented_candidate";
+const usagePrefix = "maia [--json] ";
+const commandIdOption = " [--command-id <id>]";
+const expectedRevisionOption = " --expected-revision <revision>";
+const pageOptions = " [--limit <1..100>] [--after <cursor>]";
+const coordinatorOption = " --coordinator-epoch 1";
+const orchestrationRevisionOptions =
+  " --expected-run-revision <revision> --expected-dispatch-revision <revision>";
+const terminalGenerationOption = " --terminal-generation <1..65535>";
+
+const terminalFencedUsage = (prefix: string): string =>
+  `${prefix} --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp>${terminalGenerationOption}${expectedRevisionOption}${commandIdOption}`;
+
+export const AGENT_HELP_USAGE = [
+  "maia [--json] agent [--continue] [--model <provider/model>] [--thinking <level>] [--verbose] [--] [prompt]",
+  "maia [--json] agent --print [--no-session] [--model <provider/model>] [--thinking <level>] [--] <prompt>",
+  "maia [--json] agent --json-events [--no-session] [--model <provider/model>] [--thinking <level>] [--] <prompt>",
+  "maia [--json] agent extension digest <path>",
+] as const;
+
+const HELP_USAGE_ROWS = [
+  [
+    implemented,
+    13,
+    "agent [--continue] [--model <provider/model>] [--thinking <level>] [--verbose] [--] [prompt]",
+  ],
+  [
+    implemented,
+    13,
+    "agent --print [--no-session] [--model <provider/model>] [--thinking <level>] [--] <prompt>",
+  ],
+  [
+    implemented,
+    13,
+    "agent --json-events [--no-session] [--model <provider/model>] [--thinking <level>] [--] <prompt>",
+  ],
+  [implemented, 13, "agent extension digest <path>"],
+  [implemented, 7, "status"],
+  [implemented, 11, "monitor"],
+  [candidate, 0, "context show [--attached]"],
+  [candidate, 1, "execution catalog"],
+  [
+    candidate,
+    1,
+    `execution command run <instance-id>${expectedRevisionOption}${commandIdOption} -- <absolute-executable> [arguments...]`,
+  ],
+  [
+    candidate,
+    1,
+    `execution file read <instance-id> <relative-path>${expectedRevisionOption}${commandIdOption}`,
+  ],
+  [
+    candidate,
+    1,
+    "execution checkpoint create <instance-id> --expected-instance-revision <revision> [--command-id <id>]",
+  ],
+  [candidate, 1, "execution checkpoint show <checkpoint-id>"],
+  [
+    candidate,
+    1,
+    "execution worktree create <project-id> <repository-id> <base-revision> --expected-project-revision <revision> [--command-id <id>]",
+  ],
+  [
+    candidate,
+    1,
+    "execution worktree import <project-id> <repository-id> <root-path> --expected-project-revision <revision> [--command-id <id>]",
+  ],
+  [candidate, 1, "execution worktree status <workspace-id>"],
+  [
+    candidate,
+    1,
+    "execution worktree reconcile <operation-id> --expected-operation-revision <revision> [--command-id <id>]",
+  ],
+  [candidate, 1, "execution worktree remove plan <workspace-id>"],
+  [
+    candidate,
+    1,
+    "execution worktree remove apply <workspace-id> <plan-id> --plan-digest <digest> --expected-workspace-revision <revision> [--command-id <id>]",
+  ],
+  [
+    candidate,
+    1,
+    `execution placement create session <session-id> <instance-id> --expected-session-revision <revision> --expected-workspace-revision <revision> --expected-instance-revision <revision>${commandIdOption}`,
+  ],
+  [
+    candidate,
+    1,
+    `execution placement create attempt <run-id> <task-id> <attempt-id> <instance-id> --expected-attempt-revision <revision> --expected-workspace-revision <revision> --expected-instance-revision <revision>${commandIdOption}`,
+  ],
+  [candidate, 1, "execution placement show session <session-id>"],
+  [candidate, 1, "execution placement show attempt <attempt-id>"],
+  [
+    implemented,
+    3,
+    `project add <repository> [--name <name>]${commandIdOption}`,
+  ],
+  [implemented, 3, `project list${pageOptions}`],
+  [implemented, 3, "project show <project-id>"],
+  [candidate, 14, "provider list"],
+  [
+    implemented,
+    4,
+    "receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]",
+  ],
+  [implemented, 4, "receipt show <command-id>"],
+  [
+    candidate,
+    5,
+    `run create <workspace-id> <terminal-id> --graph-stdin${commandIdOption}`,
+  ],
+  [
+    candidate,
+    5,
+    "run list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]",
+  ],
+  [candidate, 5, "run show <run-id>"],
+  [candidate, 5, "run task list <run-id> [--limit <1..32>] [--after <cursor>]"],
+  [candidate, 5, "run task show <run-id> <task-id>"],
+  [
+    candidate,
+    5,
+    "run inbox check <run-id> --owner <run|dispatch> --owner-id <id> --coordinator-epoch 1 [--limit <1..16>]",
+  ],
+  [
+    candidate,
+    5,
+    `run inbox ack <run-id> --owner <run|dispatch> --owner-id <id> --delivery-id <id> --expected-mailbox-revision <revision> --coordinator-epoch 1${commandIdOption}`,
+  ],
+  [
+    candidate,
+    5,
+    `run question open <run-id> <dispatch-id> --subject <text> --body-stdin${orchestrationRevisionOptions}${coordinatorOption}${commandIdOption}`,
+  ],
+  [
+    candidate,
+    5,
+    `run question reply <run-id> <dispatch-id> <question-id> --answer-stdin${orchestrationRevisionOptions} --expected-question-revision <revision>${coordinatorOption}${commandIdOption}`,
+  ],
+  [
+    candidate,
+    5,
+    `run question cancel <run-id> <dispatch-id> <question-id>${orchestrationRevisionOptions} --expected-question-revision <revision>${coordinatorOption}${commandIdOption}`,
+  ],
+  [candidate, 5, "run dispatch show <run-id>"],
+  [
+    candidate,
+    5,
+    `run dispatch settle-terminal <run-id> <dispatch-id>${orchestrationRevisionOptions}${coordinatorOption}${commandIdOption}`,
+  ],
+  [implemented, 6, `session create <workspace-id>${commandIdOption}`],
+  [
+    implemented,
+    6,
+    "session events <session-id> [--limit <1..32>] [--after <session-cursor>]",
+  ],
+  [
+    candidate,
+    6,
+    `session inbox ack <delivery-id> --attached --expected-mailbox-revision <revision>${commandIdOption}`,
+  ],
+  [candidate, 6, "session inbox check --attached [--limit <1..16>]"],
+  [implemented, 6, `session list --project <project-id>${pageOptions}`],
+  [
+    candidate,
+    6,
+    `session message send <recipient-session-id> --attached --subject <text> --body-stdin${commandIdOption}`,
+  ],
+  [implemented, 6, "session show <session-id>"],
+  [
+    candidate,
+    6,
+    `session start <session-id>${expectedRevisionOption}${commandIdOption}`,
+  ],
+  [
+    candidate,
+    6,
+    "session relocate plan <session-id> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch>",
+  ],
+  [
+    candidate,
+    6,
+    `session relocate apply <session-id> <plan-id> --plan-digest <digest> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch>${commandIdOption}`,
+  ],
+  [candidate, 6, "session relocate show <relocation-id>"],
+  [
+    candidate,
+    6,
+    `session relocate reconcile <relocation-id> --expected-operation-revision <revision>${commandIdOption}`,
+  ],
+  [
+    candidate,
+    8,
+    `terminal create <workspace-id> [--interactive --columns <2..500> --rows <2..300>]${commandIdOption}`,
+  ],
+  [
+    candidate,
+    8,
+    `terminal controller request <terminal-id>${terminalGenerationOption} --lease-ms <1000..30000>${commandIdOption}`,
+  ],
+  [
+    candidate,
+    8,
+    `terminal controller request show <terminal-id> <controller-request-id>${terminalGenerationOption}`,
+  ],
+  [
+    candidate,
+    8,
+    `terminal controller acquire <terminal-id> <controller-request-id>${terminalGenerationOption}${expectedRevisionOption}${commandIdOption}`,
+  ],
+  [
+    candidate,
+    8,
+    terminalFencedUsage("terminal controller release <terminal-id>"),
+  ],
+  [
+    candidate,
+    8,
+    "terminal events <terminal-id> [--limit <1..32>] [--after <terminal-cursor>]",
+  ],
+  [
+    candidate,
+    8,
+    terminalFencedUsage(
+      "terminal input write <terminal-id> --input-stdin --input-id <id> --input-sequence <1..2147483647>",
+    ),
+  ],
+  [candidate, 8, `terminal list --workspace <workspace-id>${pageOptions}`],
+  [
+    candidate,
+    8,
+    "terminal read <terminal-id> [--limit <1..8>] [--after <chunk-cursor>]",
+  ],
+  [
+    candidate,
+    8,
+    terminalFencedUsage(
+      "terminal resize <terminal-id> --columns <2..500> --rows <2..300>",
+    ),
+  ],
+  [candidate, 8, "terminal show <terminal-id>"],
+  [
+    candidate,
+    8,
+    terminalFencedUsage(
+      "terminal signal <terminal-id> --signal <hangup|interrupt|terminate>",
+    ),
+  ],
+  [candidate, 8, terminalFencedUsage("terminal close <terminal-id>")],
+  [
+    candidate,
+    12,
+    `turn interrupt <turn-id>${expectedRevisionOption}${commandIdOption}`,
+  ],
+  [
+    candidate,
+    12,
+    `turn send <session-id> --prompt-stdin${expectedRevisionOption}${commandIdOption}`,
+  ],
+  [candidate, 12, "turn show <turn-id> [--include-content]"],
+  [implemented, 10, `workspace list --project <project-id>${pageOptions}`],
+  [candidate, 10, "workspace execution show <workspace-id>"],
+  [
+    candidate,
+    10,
+    `workspace execution set <workspace-id> (--profile <profile-id> | --policy <policy-id>)${expectedRevisionOption}${commandIdOption}`,
+  ],
+  [
+    candidate,
+    10,
+    `workspace execution clear <workspace-id>${expectedRevisionOption}${commandIdOption}`,
+  ],
+  [implemented, 10, "workspace show <workspace-id>"],
+  [
+    implemented,
+    10,
+    `workspace repo add <workspace-id> <repository>${expectedRevisionOption} [--name <name>]${commandIdOption}`,
+  ],
+  [implemented, 9, "version"],
+] as const satisfies readonly HelpUsageSource[];
+
+const fullUsage = (tail: string): string => `${usagePrefix}${tail}`;
+
+export const HELP_USAGE = HELP_USAGE_ROWS.map((row) => fullUsage(row[2]));
+
+const HELP_SUMMARIES = [
+  "Context.",
+  "Execution.",
+  "Show command index.",
+  "Projects.",
+  "Results.",
+  "Runs.",
+  "Sessions.",
+  "Inspect Maia node.",
+  "Terminal.",
+  "Version.",
+  "Workspaces.",
+  "Monitor.",
+  "Turns.",
+  "First-party Pi agent.",
+  "Provider pools.",
+] as const;
+
+export const createHelpRegistryDigest = (
+  usages: readonly string[] = HELP_USAGE,
+): string =>
+  `sha256:${createHash("sha256").update(usages.join("\n")).digest("hex")}`;
+
+const countAvailability = (
+  family: number,
+  availability: CliHelpAvailability,
+): number =>
+  HELP_USAGE_ROWS.filter((row) => row[1] === family && row[0] === availability)
+    .length;
+
+export const createHelpIndex = (version: string): CliHelpIndexResult => ({
+  command: "help",
+  commands: HELP_FAMILY_NAMES.map((name, index) => ({
+    candidateUsageCount: countAvailability(index, candidate),
+    implementedUsageCount: countAvailability(index, implemented),
+    name,
+    summary: HELP_SUMMARIES[index] as string,
+  })),
+  name: "maia",
+  registryDigest: createHelpRegistryDigest(),
+  version,
+});
+
+export const createHelpFamily = (
+  version: string,
+  family: CliHelpFamilyName,
+): CliHelpFamilyResult => ({
+  command: "help",
+  family,
+  name: "maia",
+  usage: HELP_USAGE_ROWS.filter(
+    (row) => HELP_FAMILY_NAMES[row[1]] === family,
+  ).map((row) => ({ availability: row[0], usage: fullUsage(row[2]) })),
+  version,
+});
+
+export const parseHelpFamily = (
+  tokens: readonly string[],
+): CliHelpFamilyName | undefined => {
+  if (tokens.length > 1) {
+    throw new CliArgumentError("Help accepts at most one command family.");
+  }
+  const family = tokens[0] as CliHelpFamilyName | undefined;
+  if (
+    tokens.length === 1 &&
+    (family === undefined || !HELP_FAMILY_NAMES.includes(family))
+  ) {
+    throw new CliArgumentError("Help does not include that command family.");
+  }
+  return family;
+};
+
+export const createHelpResult = (
+  version: string,
+  tokens: readonly string[],
+): CliHelpResult => {
+  const family = parseHelpFamily(tokens);
+  return family === undefined
+    ? createHelpIndex(version)
+    : createHelpFamily(version, family);
+};
+
+export const helpUsageAvailability = (
+  usage: string,
+): CliHelpAvailability | undefined =>
+  HELP_USAGE_ROWS[HELP_USAGE.indexOf(usage)]?.[0];

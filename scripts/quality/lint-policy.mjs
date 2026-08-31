@@ -1,0 +1,855 @@
+import { Buffer } from "node:buffer";
+import console from "node:console";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { builtinModules } from "node:module";
+import { resolve } from "node:path";
+import process from "node:process";
+
+import ts from "typescript";
+import {
+  isAlias,
+  isMap,
+  isScalar,
+  isSeq,
+  parseAllDocuments,
+  visit,
+} from "yaml";
+
+import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { readStagedFiles } from "../hooks/staged-files.mjs";
+import { runChecked } from "../lib/process.mjs";
+
+const configPattern = /(?:^|\/)eslint\.config\.(?:[cm]?[jt]s)$/u;
+const sourcePattern = /\.(?:[cm]?[jt]sx?)$/u;
+const manifestPattern = /^(?:apps|packages|services)\/[^/]+\/package\.json$/u;
+const workflowPattern = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
+const actionManifestPattern = /(?:^|\/)action\.ya?ml$/u;
+const genericSourceRootPattern =
+  /^(?:apps|packages|services)\/[^/]+\/src\/(?:common|constants|helpers|shared|types|utils)(?:\/.*)?(?:\.d)?\.(?:[cm]?[jt]sx?)$/iu;
+const protocolRuntimeSourcePattern =
+  /^packages\/protocol\/src\/(?!.*\.(?:spec|test)\.)[^/].*\.(?:[cm]?[jt]s)$/u;
+const workspaceSourcePattern =
+  /^(?:apps|packages|services)\/[^/]+\/src\/.*\.(?:[cm]?[jt]sx?)$/u;
+const clientRendererSourcePattern =
+  /^apps\/client\/src\/.*\.(?:[cm]?[jt]sx?)$/u;
+const clientSharedUiSourcePattern =
+  /^apps\/client\/src\/ui\/.*\.(?:[cm]?[jt]sx?)$/u;
+const immutableActionPattern = /^[^@\s]+@[0-9a-f]{40}$/u;
+const immutableContainerActionPattern =
+  /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/u;
+const immutableContainerImagePattern = /^[^@\s]+@sha256:[0-9a-f]{64}$/u;
+const zodPackageAliasPattern = /^npm:zod(?:@|$)/u;
+const localDockerfilePattern =
+  /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))(?:.*\/)?Dockerfile$/u;
+const maximumActionPolicyBytes = 64 * 1024;
+const maximumPolicyBytes = 2 * 1024 * 1024;
+const maximumProtocolRuntimeSourceBytes = 64 * 1024;
+const maximumStagedPolicyFiles = 200;
+const maximumStagedPolicyTotalBytes = 10 * 1024 * 1024;
+const maximumWorkingPolicyFiles = 10_000;
+const maximumWorkingPolicyTotalBytes = 100 * 1024 * 1024;
+const maximumYamlDepth = 64;
+const maximumYamlNodes = 10_000;
+const directivePattern = /eslint-(?:disable|enable|env)\b/u;
+const nodeBuiltinModules = new Set(
+  builtinModules.flatMap((name) => [name, `node:${name}`]),
+);
+const rulesPattern =
+  /(?:^|[{,]\s*)["']?rules["']?\s*:|\.rules\s*=|\bdelete\s+[^;\n]*\.rules\b/mu;
+const bypassPattern =
+  /(?:--config\b|--no-config-lookup|--quiet|--rule\b|(?:^|\s)-c(?:\s|$)|ESLINT_USE_FLAT_CONFIG|\|\|)/u;
+const profileImportPattern =
+  /import\s+(?:\{\s*)?([A-Za-z_$][\w$]*)(?:\s*\})?\s+from\s+["']@vllnt\/eslint-config\/[A-Za-z-]+["']/gu;
+const ignoreBlockPattern = /ignores\s*:\s*\[([^\]]*)\]/gu;
+const quotedValuePattern = /["']([^"']+)["']/gu;
+const allowedIgnorePattern =
+  /^(?:(?:\*\*\/)?(?:\.artifacts|\.cache|\.expo|\.next|\.test-dist|dist|node_modules|playwright-report|test-results)\/\*\*|eslint\.config\.mjs|expo-env\.d\.ts|next-env\.d\.ts|postcss\.config\.mjs)$/u;
+
+/**
+ * @typedef {Readonly<{
+ *   content: string;
+ *   path: string;
+ * }>} PolicyEntry
+ */
+
+/**
+ * @typedef {Readonly<{
+ *   dependencies?: Readonly<Record<string, string>>;
+ *   devDependencies?: Readonly<Record<string, string>>;
+ *   optionalDependencies?: Readonly<Record<string, string>>;
+ *   peerDependencies?: Readonly<Record<string, string>>;
+ *   scripts?: Readonly<Record<string, string>>;
+ * }>} PackageManifest
+ */
+
+/** @param {string} path @param {string} message */
+const finding = (path, message) => `${path}: ${message}`;
+
+/** @param {string} name */
+const isZodModuleName = (name) => name === "zod" || name.startsWith("zod/");
+
+/** @param {ts.Node} node */
+const isZodModuleSpecifier = (node) =>
+  ts.isStringLiteralLike(node) && isZodModuleName(node.text);
+
+/** @param {ts.Node} node */
+const isZodImportEquals = (node) =>
+  ts.isImportEqualsDeclaration(node) &&
+  ts.isExternalModuleReference(node.moduleReference) &&
+  node.moduleReference.expression !== undefined &&
+  isZodModuleSpecifier(node.moduleReference.expression);
+
+/** @param {ts.Node} node */
+const isDynamicModuleCall = (node) =>
+  ts.isCallExpression(node) &&
+  (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+    (ts.isIdentifier(node.expression) && node.expression.text === "require"));
+
+/** @param {ts.Node} node */
+const isZodExport = (node) =>
+  ts.isExportDeclaration(node) &&
+  node.moduleSpecifier !== undefined &&
+  isZodModuleSpecifier(node.moduleSpecifier);
+
+/** @param {ts.CallExpression} node @param {ts.SourceFile} source */
+const isZodDynamicCall = (node, source) =>
+  isDynamicModuleCall(node) &&
+  (node.arguments[0]?.getText(source).includes("zod") ?? false);
+
+/** @param {ts.Node} node @returns {string | undefined} */
+const staticModuleName = (node) => {
+  if (
+    (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+    node.moduleSpecifier !== undefined &&
+    ts.isStringLiteralLike(node.moduleSpecifier)
+  ) {
+    return node.moduleSpecifier.text;
+  }
+  if (
+    ts.isImportEqualsDeclaration(node) &&
+    ts.isExternalModuleReference(node.moduleReference) &&
+    node.moduleReference.expression !== undefined &&
+    ts.isStringLiteralLike(node.moduleReference.expression)
+  ) {
+    return node.moduleReference.expression.text;
+  }
+  if (ts.isCallExpression(node) && isDynamicModuleCall(node)) {
+    const argument = node.arguments[0];
+    if (argument !== undefined && ts.isStringLiteralLike(argument)) {
+      return argument.text;
+    }
+  }
+};
+
+/**
+ * @typedef {{
+ *   dynamicModuleCall: boolean;
+ *   moduleNames: Set<string>;
+ *   source: ts.SourceFile;
+ *   zodReference: boolean;
+ * }} ModuleInspection
+ */
+
+/** @param {ts.Node} node @param {ModuleInspection} inspection */
+const inspectModuleNode = (node, inspection) => {
+  inspection.dynamicModuleCall ||= isDynamicModuleCall(node);
+  inspection.zodReference ||=
+    (ts.isImportDeclaration(node) &&
+      isZodModuleSpecifier(node.moduleSpecifier)) ||
+    isZodImportEquals(node) ||
+    isZodExport(node) ||
+    (ts.isCallExpression(node) && isZodDynamicCall(node, inspection.source));
+  const moduleName = staticModuleName(node);
+  if (moduleName !== undefined) inspection.moduleNames.add(moduleName);
+  ts.forEachChild(node, (child) => {
+    inspectModuleNode(child, inspection);
+  });
+};
+
+/** @param {string} content @param {string} path */
+const inspectModuleSource = (content, path) => {
+  const source = ts.createSourceFile(
+    path,
+    content,
+    ts.ScriptTarget.Latest,
+    false,
+    ts.ScriptKind.TS,
+  );
+  const inspection = {
+    dynamicModuleCall: false,
+    moduleNames: /** @type {Set<string>} */ (new Set()),
+    source,
+    zodReference: false,
+  };
+  inspectModuleNode(source, inspection);
+  return {
+    dynamicModuleCall: inspection.dynamicModuleCall,
+    moduleNames: [...inspection.moduleNames].sort(),
+    zodReference: inspection.zodReference,
+  };
+};
+
+/** @param {string} name */
+const isForbiddenClientRendererModule = (name) =>
+  nodeBuiltinModules.has(name) ||
+  name === "@maiaos/local-ipc" ||
+  name.startsWith("@maiaos/local-ipc/") ||
+  name === "@maiaos/node" ||
+  name.startsWith("@maiaos/node/") ||
+  name === "@maiaos/sdk" ||
+  name.startsWith("@maiaos/sdk/") ||
+  name.startsWith("@tauri-apps/") ||
+  name.includes("/services/node");
+
+/** @param {string} name @param {string} path */
+const inspectClientModule = (name, path) => [
+  ...(isForbiddenClientRendererModule(name)
+    ? [
+        finding(
+          path,
+          `client renderer must use client-core/platform ports instead of ${name}`,
+        ),
+      ]
+    : []),
+  ...(clientSharedUiSourcePattern.test(path) &&
+  (name === "expo" || name.startsWith("expo-"))
+    ? [finding(path, `shared UI must not import Expo platform module ${name}`)]
+    : []),
+];
+
+/** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
+const inspectClientArchitecture = ({ content, path }) => {
+  if (
+    !clientRendererSourcePattern.test(path) ||
+    /\.(?:spec|test)\.(?:[cm]?[jt]sx?)$/u.test(path)
+  ) {
+    return [];
+  }
+  try {
+    const { moduleNames } = inspectModuleSource(content, path);
+    return moduleNames.flatMap((name) => inspectClientModule(name, path));
+  } catch {
+    return [finding(path, "client renderer source could not be parsed safely")];
+  }
+};
+
+/** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
+const inspectWorkspaceSourceDependencies = ({ content, path }) => {
+  if (!workspaceSourcePattern.test(path)) return [];
+  if (Buffer.byteLength(content) > maximumProtocolRuntimeSourceBytes) {
+    return [finding(path, "workspace source exceeds the 64 KiB policy limit")];
+  }
+  try {
+    return inspectModuleSource(content, path).zodReference
+      ? [finding(path, "Zod imports are forbidden; use Effect Schema")]
+      : [];
+  } catch {
+    return [finding(path, "workspace source could not be parsed safely")];
+  }
+};
+
+/** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
+const inspectProtocolRuntimeSource = ({ content, path }) => {
+  if (!protocolRuntimeSourcePattern.test(path)) return [];
+  if (Buffer.byteLength(content) > maximumProtocolRuntimeSourceBytes) {
+    return [finding(path, "protocol runtime source exceeds the 64 KiB limit")];
+  }
+  try {
+    return inspectModuleSource(content, path).dynamicModuleCall
+      ? [
+          finding(
+            path,
+            "protocol runtime modules require a static schema graph",
+          ),
+        ]
+      : [];
+  } catch {
+    return [
+      finding(path, "protocol runtime source could not be parsed safely"),
+    ];
+  }
+};
+
+/** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
+const inspectSource = ({ content, path }) => [
+  ...(sourcePattern.test(path) && directivePattern.test(content)
+    ? [finding(path, "inline ESLint configuration comments are forbidden")]
+    : []),
+  ...(genericSourceRootPattern.test(path)
+    ? [
+        finding(
+          path,
+          "source-root dumping grounds are forbidden; use the semantic owner",
+        ),
+      ]
+    : []),
+  ...inspectWorkspaceSourceDependencies({ content, path }),
+  ...inspectProtocolRuntimeSource({ content, path }),
+  ...inspectClientArchitecture({ content, path }),
+];
+
+/** @param {string} content */
+const usesSharedProfile = (content) => {
+  const compact = content.replaceAll(/\s/gu, "");
+  const names = [...content.matchAll(profileImportPattern)]
+    .map((match) => match[1])
+    .filter((name) => typeof name === "string");
+  return names.some(
+    (name) =>
+      compact.includes(`...${name}`) ||
+      compact.includes(`exportdefault${name}`),
+  );
+};
+
+/** @param {string} content */
+const unsupportedIgnores = (content) =>
+  [...content.matchAll(ignoreBlockPattern)]
+    .flatMap((block) => [...(block[1] ?? "").matchAll(quotedValuePattern)])
+    .map((match) => match[1])
+    .filter(
+      (value) => typeof value === "string" && !allowedIgnorePattern.test(value),
+    );
+
+/** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
+const inspectConfig = ({ content, path }) => {
+  if (!configPattern.test(path)) return [];
+  const invalidIgnores = unsupportedIgnores(content);
+  return [
+    ...(usesSharedProfile(content)
+      ? []
+      : [finding(path, "must compose an @vllnt/eslint-config profile")]),
+    ...(rulesPattern.test(content)
+      ? [finding(path, "local rule overrides are forbidden")]
+      : []),
+    ...(invalidIgnores.length > 0
+      ? [
+          finding(
+            path,
+            `forbidden ignore pattern: ${invalidIgnores.join(", ")}`,
+          ),
+        ]
+      : []),
+  ];
+};
+
+/** @param {unknown} value @returns {value is Readonly<Record<string, string>>} */
+const isStringRecord = (value) => {
+  if (typeof value !== "object" || !value) return false;
+  return Object.values(value).every((item) => typeof item === "string");
+};
+
+/** @param {unknown} value @returns {value is PackageManifest} */
+const isPackageManifest = (value) => {
+  if (typeof value !== "object" || !value) return false;
+  const manifest = /** @type {Record<string, unknown>} */ (value);
+  return (
+    (manifest.dependencies === undefined ||
+      isStringRecord(manifest.dependencies)) &&
+    (manifest.scripts === undefined || isStringRecord(manifest.scripts)) &&
+    (manifest.devDependencies === undefined ||
+      isStringRecord(manifest.devDependencies)) &&
+    (manifest.optionalDependencies === undefined ||
+      isStringRecord(manifest.optionalDependencies)) &&
+    (manifest.peerDependencies === undefined ||
+      isStringRecord(manifest.peerDependencies))
+  );
+};
+
+/** @param {PolicyEntry} entry @returns {unknown} */
+const parseJson = ({ content, path }) => {
+  try {
+    return /** @type {unknown} */ (JSON.parse(content));
+  } catch {
+    throw new Error(finding(path, "is not valid JSON"));
+  }
+};
+
+/** @param {PolicyEntry} entry @returns {PackageManifest} */
+const parseManifest = (entry) => {
+  const parsed = parseJson(entry);
+  if (!isPackageManifest(parsed)) {
+    throw new Error(finding(entry.path, "has an invalid scripts declaration"));
+  }
+  return parsed;
+};
+
+/** @param {string} path @param {string | undefined} script */
+const inspectLintScript = (path, script) => {
+  if (typeof script !== "string") {
+    return [finding(path, "must define a lint script")];
+  }
+  return [
+    ...(script.includes("eslint")
+      ? []
+      : [finding(path, "lint must execute ESLint")]),
+    ...(script.includes("--max-warnings 0")
+      ? []
+      : [finding(path, "lint must enforce --max-warnings 0")]),
+    ...(bypassPattern.test(script)
+      ? [finding(path, "lint contains a forbidden bypass")]
+      : []),
+  ];
+};
+
+/** @param {string} path @param {PackageManifest} manifest */
+const inspectZodDependency = (path, manifest) => {
+  const sections = [
+    manifest.dependencies,
+    manifest.devDependencies,
+    manifest.optionalDependencies,
+    manifest.peerDependencies,
+  ];
+  return sections.some(
+    (dependencies) =>
+      dependencies !== undefined &&
+      Object.entries(dependencies).some(
+        ([name, reference]) =>
+          name === "zod" || zodPackageAliasPattern.test(reference),
+      ),
+  )
+    ? [finding(path, "must not declare Zod; use Effect Schema")]
+    : [];
+};
+
+/** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
+const inspectManifest = (entry) => {
+  if (entry.path !== "package.json" && !manifestPattern.test(entry.path)) {
+    return [];
+  }
+  const manifest = parseManifest(entry);
+  const lintFindings = inspectLintScript(entry.path, manifest.scripts?.lint);
+  const dependencyFindings = inspectZodDependency(entry.path, manifest);
+  if (entry.path !== "package.json") {
+    return [...lintFindings, ...dependencyFindings];
+  }
+  return [
+    ...lintFindings,
+    ...dependencyFindings,
+    ...(manifest.devDependencies?.["@vllnt/eslint-config"] === "catalog:"
+      ? []
+      : [
+          finding(
+            entry.path,
+            "must pin @vllnt/eslint-config through the catalog",
+          ),
+        ]),
+  ];
+};
+
+/** @param {string} path @param {string} action */
+const inspectActionReference = (path, action) =>
+  action.startsWith("./") ||
+  (action.startsWith("docker://")
+    ? immutableContainerActionPattern.test(action)
+    : immutableActionPattern.test(action))
+    ? []
+    : [
+        finding(
+          path,
+          `external action ${action} must use a full 40-character lowercase commit SHA or immutable lowercase sha256 container digest`,
+        ),
+      ];
+
+/** @param {string} content */
+const parseActionDocuments = (content) =>
+  parseAllDocuments(content, {
+    logLevel: "silent",
+    merge: false,
+    prettyErrors: false,
+    schema: "core",
+    strict: true,
+    stringKeys: true,
+    uniqueKeys: true,
+    version: "1.2",
+  });
+
+/** @param {string} path @param {import("yaml").Pair} pair */
+const inspectActionPair = (path, pair) => {
+  if (!isScalar(pair.key) || pair.key.value !== "uses") return [];
+  if (!isScalar(pair.value) || typeof pair.value.value !== "string") {
+    return [finding(path, "uses must be a scalar string")];
+  }
+  return inspectActionReference(path, pair.value.value);
+};
+
+/** @param {unknown} node @param {string} key */
+const mappingPair = (node, key) =>
+  isMap(node)
+    ? node.items.find((pair) => isScalar(pair.key) && pair.key.value === key)
+    : undefined;
+
+/** @param {unknown} node @param {string} key */
+const mappingValue = (node, key) => mappingPair(node, key)?.value;
+
+/** @param {unknown} node @returns {boolean} */
+const catalogMapContainsZod = (node) =>
+  isMap(node) &&
+  node.items.some(({ key, value }) => {
+    const name =
+      isScalar(key) && typeof key.value === "string" ? key.value : "";
+    const reference =
+      isScalar(value) && typeof value.value === "string" ? value.value : "";
+    return name === "zod" || zodPackageAliasPattern.test(reference);
+  });
+
+/** @param {unknown} node @returns {boolean} */
+const containsZodCatalogEntry = (node) => {
+  if (catalogMapContainsZod(mappingValue(node, "catalog"))) return true;
+  const catalogs = mappingValue(node, "catalogs");
+  return (
+    isMap(catalogs) &&
+    catalogs.items.some(({ value }) => catalogMapContainsZod(value))
+  );
+};
+
+/** @param {unknown} node @returns {boolean} */
+const containsZodAliasScalar = (node) => {
+  if (!isMap(node) && !isSeq(node) && !isScalar(node) && !isAlias(node)) {
+    return false;
+  }
+  let found = false;
+  visit(node, (_key, value) => {
+    if (
+      isScalar(value) &&
+      typeof value.value === "string" &&
+      zodPackageAliasPattern.test(value.value)
+    ) {
+      found = true;
+      return visit.BREAK;
+    }
+  });
+  return found;
+};
+
+const packageExtensionDependencySections = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+  "peerDependencies",
+];
+
+/** @param {unknown} node @returns {boolean} */
+const containsZodPackageExtension = (node) => {
+  const extensions = mappingValue(node, "packageExtensions");
+  return (
+    isMap(extensions) &&
+    extensions.items.some(({ value }) =>
+      packageExtensionDependencySections.some((section) =>
+        catalogMapContainsZod(mappingValue(value, section)),
+      ),
+    )
+  );
+};
+
+/** @param {unknown} node @returns {boolean} */
+const containsWorkspaceZodAuthority = (node) =>
+  containsZodCatalogEntry(node) ||
+  containsZodAliasScalar(node) ||
+  containsZodPackageExtension(node);
+
+/** @param {string} path @param {unknown} node */
+const inspectUsesMapping = (path, node) => {
+  const pair = mappingPair(node, "uses");
+  return pair ? inspectActionPair(path, pair) : [];
+};
+
+/** @param {string} path @param {unknown} node */
+const inspectStepSequence = (path, node) =>
+  isSeq(node)
+    ? node.items.flatMap((item) => inspectUsesMapping(path, item))
+    : [];
+
+/** @param {string} path @param {unknown} node @param {string} context */
+const inspectWorkflowImage = (path, node, context) => {
+  if (!isScalar(node) || typeof node.value !== "string") {
+    return node === undefined
+      ? []
+      : [finding(path, `${context} image must be a scalar string`)];
+  }
+  return immutableContainerImagePattern.test(node.value)
+    ? []
+    : [
+        finding(
+          path,
+          `${context} image ${node.value} must use an immutable lowercase sha256 digest`,
+        ),
+      ];
+};
+
+/** @param {string} path @param {unknown} node */
+const inspectJobContainer = (path, node) =>
+  inspectWorkflowImage(
+    path,
+    isMap(node) ? mappingValue(node, "image") : node,
+    "job container",
+  );
+
+/** @param {string} path @param {unknown} node */
+const inspectJobServices = (path, node) =>
+  isMap(node)
+    ? node.items.flatMap(({ value }) =>
+        inspectWorkflowImage(
+          path,
+          mappingValue(value, "image"),
+          "service container",
+        ),
+      )
+    : [];
+
+/** @param {string} path @param {unknown} runs */
+const inspectDockerActionImage = (path, runs) => {
+  const using = mappingValue(runs, "using");
+  if (!isScalar(using) || using.value !== "docker") return [];
+  const image = mappingValue(runs, "image");
+  if (!isScalar(image) || typeof image.value !== "string") {
+    return [finding(path, "Docker action image must be a scalar string")];
+  }
+  const pinned = image.value.startsWith("docker://")
+    ? immutableContainerActionPattern.test(image.value)
+    : localDockerfilePattern.test(image.value) ||
+      immutableContainerImagePattern.test(image.value);
+  return pinned
+    ? []
+    : [
+        finding(
+          path,
+          `Docker action image ${image.value} must use a local Dockerfile path or immutable lowercase sha256 digest`,
+        ),
+      ];
+};
+
+/** @param {string} path @param {unknown} root */
+const inspectWorkflowReferences = (path, root) => {
+  const jobs = mappingValue(root, "jobs");
+  return isMap(jobs)
+    ? jobs.items.flatMap(({ value }) => [
+        ...inspectUsesMapping(path, value),
+        ...inspectStepSequence(path, mappingValue(value, "steps")),
+        ...inspectJobContainer(path, mappingValue(value, "container")),
+        ...inspectJobServices(path, mappingValue(value, "services")),
+      ])
+    : [];
+};
+
+/** @param {string} path @param {unknown} root */
+const inspectCompositeActionReferences = (path, root) => [
+  ...inspectStepSequence(
+    path,
+    mappingValue(mappingValue(root, "runs"), "steps"),
+  ),
+  ...inspectDockerActionImage(path, mappingValue(root, "runs")),
+];
+
+/**
+ * @param {string} path
+ * @param {Array<string>} findings
+ * @param {{ visited: number }} traversal
+ * @returns {import("yaml").visitorFn<unknown>}
+ */
+const makePolicyYamlVisitor =
+  (path, findings, traversal) => (_key, node, ancestors) => {
+    traversal.visited += 1;
+    if (traversal.visited > maximumYamlNodes) {
+      findings.push(
+        finding(path, "YAML policy input exceeds the 10000-node limit"),
+      );
+      return visit.BREAK;
+    }
+    if (ancestors.length > maximumYamlDepth) {
+      findings.push(
+        finding(path, "YAML policy input exceeds the 64-level limit"),
+      );
+      return visit.BREAK;
+    }
+    if (isAlias(node)) {
+      findings.push(
+        finding(path, "YAML aliases are forbidden in policy inputs"),
+      );
+      return visit.SKIP;
+    }
+  };
+
+/**
+ * @param {string} path
+ * @param {import("yaml").Document.Parsed} document
+ * @param {(path: string, root: unknown) => ReadonlyArray<string>} inspectReferences
+ */
+const inspectActionDocument = (path, document, inspectReferences) => {
+  const parseIssue = document.errors[0] ?? document.warnings[0];
+  if (parseIssue) {
+    return [finding(path, `invalid YAML: ${parseIssue.message}`)];
+  }
+  /** @type {Array<string>} */
+  const findings = [];
+  visit(document, makePolicyYamlVisitor(path, findings, { visited: 0 }));
+  return findings.length > 0
+    ? findings
+    : inspectReferences(path, document.contents);
+};
+
+/** @param {string} path @param {unknown} root */
+const inspectCatalogReferences = (path, root) =>
+  containsWorkspaceZodAuthority(root)
+    ? [
+        finding(
+          path,
+          "must not add Zod dependency authority; use Effect Schema",
+        ),
+      ]
+    : [];
+
+/** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
+const inspectWorkspaceCatalog = ({ content, path }) => {
+  if (path !== "pnpm-workspace.yaml") return [];
+  const documents = parseActionDocuments(content);
+  if (documents.length !== 1) {
+    return [
+      finding(path, "dependency catalog must be valid single-document YAML"),
+    ];
+  }
+  const [document] = documents;
+  return document
+    ? inspectActionDocument(path, document, inspectCatalogReferences)
+    : [finding(path, "dependency catalog must contain one YAML document")];
+};
+
+/** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
+const inspectActionPolicy = ({ content, path }) => {
+  if (!workflowPattern.test(path) && !actionManifestPattern.test(path)) {
+    return [];
+  }
+  const documents = parseActionDocuments(content);
+  if (documents.length !== 1) {
+    return [finding(path, "must contain exactly one YAML document")];
+  }
+  const [document] = documents;
+  if (!document) return [finding(path, "must contain one YAML document")];
+  return inspectActionDocument(
+    path,
+    document,
+    workflowPattern.test(path)
+      ? inspectWorkflowReferences
+      : inspectCompositeActionReferences,
+  );
+};
+
+/** @param {ReadonlyArray<PolicyEntry>} entries @returns {ReadonlyArray<string>} */
+export const inspectLintPolicy = (entries) =>
+  entries.flatMap((entry) => [
+    ...inspectSource(entry),
+    ...inspectConfig(entry),
+    ...inspectManifest(entry),
+    ...inspectWorkspaceCatalog(entry),
+    ...inspectActionPolicy(entry),
+  ]);
+
+/** @param {string} path */
+const isPolicyPath = (path) =>
+  sourcePattern.test(path) ||
+  configPattern.test(path) ||
+  workflowPattern.test(path) ||
+  actionManifestPattern.test(path) ||
+  path === "pnpm-workspace.yaml" ||
+  path === "package.json" ||
+  manifestPattern.test(path);
+
+/** @param {string} path */
+const maximumBytesForPolicyPath = (path) => {
+  if (protocolRuntimeSourcePattern.test(path)) {
+    return maximumProtocolRuntimeSourceBytes;
+  }
+  if (
+    workflowPattern.test(path) ||
+    actionManifestPattern.test(path) ||
+    path === "pnpm-workspace.yaml"
+  ) {
+    return maximumActionPolicyBytes;
+  }
+  return maximumPolicyBytes;
+};
+
+/** @param {string} root */
+const workingPolicyPaths = (root) => {
+  const output = runChecked({
+    arguments: ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+    command: "git",
+    cwd: root,
+  });
+  return output
+    .split("\0")
+    .filter(
+      (path) =>
+        path.length > 0 &&
+        isPolicyPath(path) &&
+        existsSync(resolve(root, path)),
+    );
+};
+
+/** @param {string} root @param {ReadonlyArray<string>} paths */
+const measureWorkingPolicyFiles = (root, paths) => {
+  if (paths.length > maximumWorkingPolicyFiles) {
+    throw new Error(
+      `Too many relevant policy files (${String(paths.length)}).`,
+    );
+  }
+  const files = paths.map((path) => {
+    const metadata = lstatSync(resolve(root, path));
+    if (!metadata.isFile()) {
+      throw new Error(`Policy path is not a regular file: ${path}.`);
+    }
+    if (metadata.size > maximumBytesForPolicyPath(path)) {
+      throw new Error(`Policy file is too large: ${path}.`);
+    }
+    return { path, size: metadata.size };
+  });
+  const totalBytes = files.reduce((total, { size }) => total + size, 0);
+  if (totalBytes > maximumWorkingPolicyTotalBytes) {
+    throw new Error("Working policy content exceeds the 100 MiB safety limit.");
+  }
+  return files;
+};
+
+/** @param {string} root @returns {ReadonlyArray<PolicyEntry>} */
+const readWorkingEntries = (root) =>
+  measureWorkingPolicyFiles(root, workingPolicyPaths(root)).map(({ path }) => ({
+    content: readFileSync(resolve(root, path), "utf8"),
+    path,
+  }));
+
+/** @param {Readonly<{ root?: string; staged?: boolean }>} [options] */
+export const checkLintPolicy = ({
+  root = repositoryRoot,
+  staged = false,
+} = {}) =>
+  inspectLintPolicy(
+    staged
+      ? readStagedFiles(root, {
+          include: isPolicyPath,
+          maximumBytes: maximumPolicyBytes,
+          maximumBytesForPath: maximumBytesForPolicyPath,
+          maximumFiles: maximumStagedPolicyFiles,
+          maximumTotalBytes: maximumStagedPolicyTotalBytes,
+        })
+      : readWorkingEntries(root),
+  );
+
+const run = () => {
+  const arguments_ = process.argv.slice(2);
+  if (arguments_.some((argument) => argument !== "--staged")) {
+    throw new Error("Usage: lint-policy.mjs [--staged]");
+  }
+  const findings = checkLintPolicy({ staged: arguments_.includes("--staged") });
+  findings.forEach((message) => {
+    console.error(message);
+  });
+  if (findings.length > 0) process.exitCode = 1;
+};
+
+if (isDirectRun(import.meta.url)) {
+  try {
+    run();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}

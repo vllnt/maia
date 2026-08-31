@@ -1,0 +1,615 @@
+import { createHash } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+
+import {
+  MAX_TURN_RESPONSE_BYTES,
+  type Turn,
+  type TurnTokenUsage,
+} from "@maiaos/protocol";
+import { Predicate } from "effect";
+
+import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { appendFollowUpEventWithMutation } from "../../../storage/journal.js";
+import { advanceSignedSqliteInteger } from "../../../storage/sqlite-integer.js";
+import { sessionRuntimePolicy } from "../../runtime/policy.js";
+import { sessionRuntimeProfile } from "../../storage/runtime-profile.js";
+import {
+  readSession,
+  SESSION_AGGREGATE_TYPE,
+} from "../../storage/session-record.js";
+
+import {
+  decodeTurnRow,
+  readTurn,
+  readTurnRow,
+  statementWithBigInts,
+  type TurnRow,
+  turnSelect,
+} from "./record.js";
+
+const utf8 = new TextEncoder();
+const TURN_FAILURE_SOURCE_STATES = [
+  "queued",
+  "dispatching",
+  "running",
+] as const;
+
+export type TurnFailureReason =
+  | "approval_required"
+  | "output_limit_exceeded"
+  | "protocol_invalid"
+  | "repository_changed"
+  | "runtime_exited"
+  | "runtime_failed"
+  | "turn_deadline_exceeded"
+  | "turn_rejected";
+
+export type TurnFailureState = "failed" | "outcome-unknown";
+
+type PendingTurnFailureReason = "repository_changed" | "runtime_failed";
+
+type CompleteTurnInput = {
+  readonly responseText: string;
+  readonly tokenUsage?: TurnTokenUsage;
+  readonly turnId: string;
+};
+
+type CompletedTurnUpdate = {
+  readonly input: CompleteTurnInput;
+  readonly nextRevision: bigint;
+  readonly nextSessionRevision: bigint;
+  readonly recordedAt: string;
+  readonly row: TurnRow;
+  readonly tokenUsageJson: null | string;
+};
+
+type FailTurnInput = {
+  readonly reason: TurnFailureReason;
+  readonly state: TurnFailureState;
+  readonly turnId: string;
+};
+
+type FailedTurnUpdate = {
+  readonly input: FailTurnInput;
+  readonly nextRevision: bigint;
+  readonly nextSessionRevision: bigint;
+  readonly recordedAt: string;
+  readonly row: TurnRow;
+};
+
+const requireSessionProjection = (database: DatabaseSync, row: TurnRow) => {
+  const session = readSession(database, row.sessionId);
+  if (BigInt(session.revision) < row.sessionRevision) {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The turn revision is ahead of its session.",
+    );
+  }
+  return session;
+};
+
+const requireChanged = (changes: bigint | number): void => {
+  if (changes !== 1 && changes !== 1n) {
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The turn changed before its lifecycle event was persisted.",
+      true,
+    );
+  }
+};
+
+const updateSessionRevision = (input: {
+  readonly database: DatabaseSync;
+  readonly expectedRevision: bigint;
+  readonly nextRevision: bigint;
+  readonly recordedAt: string;
+  readonly row: TurnRow;
+}): void => {
+  const result = input.database
+    .prepare(
+      `UPDATE sessions SET revision = ?, updated_at = ?
+       WHERE session_id = ? AND revision = ?`,
+    )
+    .run(
+      input.nextRevision,
+      input.recordedAt,
+      input.row.sessionId,
+      input.expectedRevision,
+    );
+  requireChanged(result.changes);
+};
+
+type TurnEventMutation = {
+  readonly eventPayload: Readonly<Record<string, unknown>>;
+  readonly eventType: string;
+  readonly mutateTurn: (input: {
+    readonly nextRevision: bigint;
+    readonly nextSessionRevision: bigint;
+  }) => void;
+  readonly recordedAt: string;
+  readonly row: TurnRow;
+};
+
+const applyTurnEventMutation = (
+  database: DatabaseSync,
+  input: TurnEventMutation,
+  revisions: {
+    readonly nextRevision: bigint;
+    readonly nextSessionRevision: bigint;
+    readonly sessionRevision: bigint;
+  },
+): void => {
+  input.mutateTurn(revisions);
+  updateSessionRevision({
+    database,
+    expectedRevision: revisions.sessionRevision,
+    nextRevision: revisions.nextSessionRevision,
+    recordedAt: input.recordedAt,
+    row: input.row,
+  });
+};
+
+const nextTurnEventRevisions = (
+  row: TurnRow,
+  session: ReturnType<typeof requireSessionProjection>,
+) => {
+  const sessionRevision = BigInt(session.revision);
+  return {
+    nextRevision: advanceSignedSqliteInteger(row.revision),
+    nextSessionRevision: advanceSignedSqliteInteger(sessionRevision),
+    sessionRevision,
+  };
+};
+
+const appendTurnEvent = (
+  database: DatabaseSync,
+  input: TurnEventMutation,
+): Turn => {
+  const session = requireSessionProjection(database, input.row);
+  const revisions = nextTurnEventRevisions(input.row, session);
+  appendFollowUpEventWithMutation({
+    database,
+    event: {
+      aggregateId: input.row.sessionId,
+      aggregateType: SESSION_AGGREGATE_TYPE,
+      commandId: input.row.commandId,
+      eventPayloadJson: JSON.stringify({
+        ...sessionRuntimeProfile(session),
+        ...input.eventPayload,
+      }),
+      eventType: input.eventType,
+      expectedRevision: revisions.sessionRevision,
+    },
+    mutate: () => {
+      applyTurnEventMutation(database, input, revisions);
+    },
+    recordedAt: input.recordedAt,
+  });
+  return readTurn(database, input.row.id);
+};
+
+const requireState = (
+  database: DatabaseSync,
+  turnId: string,
+  states: readonly string[],
+): TurnRow => {
+  const row = readTurnRow(database, turnId);
+  if (!states.includes(row.state)) {
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The turn is no longer in the required lifecycle state.",
+      true,
+    );
+  }
+  return row;
+};
+
+const setDispatching = (
+  database: DatabaseSync,
+  row: TurnRow,
+  recordedAt: string,
+): Turn =>
+  appendTurnEvent(database, {
+    eventPayload: { turnId: row.id },
+    eventType: "turn.dispatching",
+    mutateTurn: ({ nextRevision, nextSessionRevision }) => {
+      const result = database
+        .prepare(
+          `UPDATE session_turns SET state = 'dispatching', revision = ?,
+           session_revision = ?, updated_at = ?
+           WHERE turn_id = ? AND state = 'queued' AND revision = ?`,
+        )
+        .run(
+          nextRevision,
+          nextSessionRevision,
+          recordedAt,
+          row.id,
+          row.revision,
+        );
+      requireChanged(result.changes);
+    },
+    recordedAt,
+    row,
+  });
+
+const requireDispatchableSession = (
+  database: DatabaseSync,
+  sessionId: string,
+): void => {
+  const session = readSession(database, sessionId);
+  const activation = database
+    .prepare(
+      `SELECT 1 AS value FROM session_runtime_activations
+       WHERE session_id = ? AND status = 'ready'`,
+    )
+    .get(sessionId);
+  if (session.state !== "running" || activation === undefined) {
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The session runtime is not ready to dispatch a turn.",
+      true,
+    );
+  }
+};
+
+export const claimNextQueuedTurn = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+): Turn | undefined => {
+  requireDispatchableSession(database, sessionId);
+  const active = database
+    .prepare(
+      `SELECT 1 AS value FROM session_turns
+       WHERE session_id = ? AND state IN ('dispatching', 'running') LIMIT 1`,
+    )
+    .get(sessionId);
+  if (active !== undefined) return;
+  const raw = statementWithBigInts(
+    database,
+    `${turnSelect} WHERE session_id = ? AND state = 'queued'
+     ORDER BY sequence LIMIT 1`,
+  ).get(sessionId);
+  return raw === undefined
+    ? undefined
+    : setDispatching(database, decodeTurnRow(raw), recordedAt);
+};
+
+export const markTurnRunning = (
+  database: DatabaseSync,
+  input: { readonly runtimeTurnId: string; readonly turnId: string },
+  recordedAt: string,
+): Turn => {
+  const row = requireState(database, input.turnId, ["dispatching"]);
+  return appendTurnEvent(database, {
+    eventPayload: { turnId: row.id },
+    eventType: "turn.started",
+    mutateTurn: ({ nextRevision, nextSessionRevision }) => {
+      const result = database
+        .prepare(
+          `UPDATE session_turns SET state = 'running', runtime_turn_id = ?,
+           revision = ?, session_revision = ?, updated_at = ?
+           WHERE turn_id = ? AND state = 'dispatching' AND revision = ?`,
+        )
+        .run(
+          input.runtimeTurnId,
+          nextRevision,
+          nextSessionRevision,
+          recordedAt,
+          row.id,
+          row.revision,
+        );
+      requireChanged(result.changes);
+    },
+    recordedAt,
+    row,
+  });
+};
+
+const requireResponseWithinBound = (responseText: string): void => {
+  if (utf8.encode(responseText).byteLength <= MAX_TURN_RESPONSE_BYTES) return;
+  throw makeNodeRuntimeError(
+    "storage_corrupt",
+    "The completed turn response exceeds the protocol byte limit.",
+  );
+};
+
+const turnCompletionPayload = (input: CompleteTurnInput, row: TurnRow) => ({
+  outputDigest: createHash("sha256").update(input.responseText).digest("hex"),
+  ...(input.tokenUsage === undefined ? {} : { tokenUsage: input.tokenUsage }),
+  turnId: row.id,
+});
+
+const completionTokenUsageJson = (
+  input: CompleteTurnInput,
+  row: TurnRow,
+): null | string => {
+  if (input.tokenUsage !== undefined) return JSON.stringify(input.tokenUsage);
+  if (row.tokenUsageJson === null) return row.tokenUsageJson;
+  throw makeNodeRuntimeError(
+    "storage_corrupt",
+    "The running turn already contains terminal token usage.",
+  );
+};
+
+const updateCompletedTurn = (
+  database: DatabaseSync,
+  input: CompletedTurnUpdate,
+): void => {
+  const result = database
+    .prepare(
+      `UPDATE session_turns SET state = 'completed', response_text = ?,
+       token_usage_json = ?, revision = ?, session_revision = ?, updated_at = ?
+       WHERE turn_id = ? AND state = 'running' AND revision = ?`,
+    )
+    .run(
+      input.input.responseText,
+      input.tokenUsageJson,
+      input.nextRevision,
+      input.nextSessionRevision,
+      input.recordedAt,
+      input.row.id,
+      input.row.revision,
+    );
+  requireChanged(result.changes);
+};
+
+export const completeTurn = (
+  database: DatabaseSync,
+  input: CompleteTurnInput,
+  recordedAt: string,
+): Turn => {
+  requireResponseWithinBound(input.responseText);
+  const row = requireState(database, input.turnId, ["running"]);
+  const tokenUsageJson = completionTokenUsageJson(input, row);
+  return appendTurnEvent(database, {
+    eventPayload: turnCompletionPayload(input, row),
+    eventType: "turn.completed",
+    mutateTurn: ({ nextRevision, nextSessionRevision }) => {
+      updateCompletedTurn(database, {
+        input,
+        nextRevision,
+        nextSessionRevision,
+        recordedAt,
+        row,
+        tokenUsageJson,
+      });
+    },
+    recordedAt,
+    row,
+  });
+};
+
+export const interruptTurn = (
+  database: DatabaseSync,
+  turnId: string,
+  recordedAt: string,
+): Turn => {
+  const row = requireState(database, turnId, ["running"]);
+  return appendTurnEvent(database, {
+    eventPayload: { turnId: row.id },
+    eventType: "turn.interrupted",
+    mutateTurn: ({ nextRevision, nextSessionRevision }) => {
+      const result = database
+        .prepare(
+          `UPDATE session_turns SET state = 'interrupted', revision = ?,
+           session_revision = ?, updated_at = ?
+           WHERE turn_id = ? AND state = 'running' AND revision = ?`,
+        )
+        .run(
+          nextRevision,
+          nextSessionRevision,
+          recordedAt,
+          row.id,
+          row.revision,
+        );
+      requireChanged(result.changes);
+    },
+    recordedAt,
+    row,
+  });
+};
+
+const updateFailedTurn = (
+  database: DatabaseSync,
+  input: FailedTurnUpdate,
+): void => {
+  const result = database
+    .prepare(
+      `UPDATE session_turns SET state = ?, failure_reason = ?, revision = ?,
+       session_revision = ?, updated_at = ? WHERE turn_id = ?
+       AND state IN ('queued', 'dispatching', 'running') AND revision = ?`,
+    )
+    .run(
+      input.input.state,
+      input.input.reason,
+      input.nextRevision,
+      input.nextSessionRevision,
+      input.recordedAt,
+      input.row.id,
+      input.row.revision,
+    );
+  requireChanged(result.changes);
+};
+
+export const failTurn = (
+  database: DatabaseSync,
+  input: FailTurnInput,
+  recordedAt: string,
+): Turn => {
+  const row = requireState(database, input.turnId, TURN_FAILURE_SOURCE_STATES);
+  return appendTurnEvent(database, {
+    eventPayload: {
+      reason: input.reason,
+      state: input.state,
+      turnId: row.id,
+    },
+    eventType: "turn.failed",
+    mutateTurn: ({ nextRevision, nextSessionRevision }) => {
+      updateFailedTurn(database, {
+        input,
+        nextRevision,
+        nextSessionRevision,
+        recordedAt,
+        row,
+      });
+    },
+    recordedAt,
+    row,
+  });
+};
+
+const listPendingSessionTurns = (
+  database: DatabaseSync,
+  sessionId: string,
+  limit: number,
+): readonly TurnRow[] =>
+  statementWithBigInts(
+    database,
+    `${turnSelect} WHERE session_id = ?
+     AND state IN ('queued', 'dispatching', 'running')
+     ORDER BY sequence LIMIT ?`,
+  )
+    .all(sessionId, limit)
+    .map(decodeTurnRow);
+
+const requireBoundedPendingSessionTurns = (
+  database: DatabaseSync,
+  sessionId: string,
+): readonly TurnRow[] => {
+  const maximum = sessionRuntimePolicy.maximumPendingTurnsPerSession;
+  const rows = listPendingSessionTurns(database, sessionId, maximum + 1);
+  if (rows.length <= maximum) return rows;
+  throw makeNodeRuntimeError(
+    "storage_corrupt",
+    "The failed session exceeds the pending-turn bound.",
+  );
+};
+
+const terminalizePendingSessionTurns = (
+  database: DatabaseSync,
+  input: {
+    readonly queuedReason: PendingTurnFailureReason;
+    readonly recordedAt: string;
+    readonly sessionId: string;
+  },
+): number => {
+  const rows = requireBoundedPendingSessionTurns(database, input.sessionId);
+  rows.forEach((row) => {
+    failTurn(
+      database,
+      row.state === "queued"
+        ? { reason: input.queuedReason, state: "failed", turnId: row.id }
+        : {
+            reason: "runtime_exited",
+            state: "outcome-unknown",
+            turnId: row.id,
+          },
+      input.recordedAt,
+    );
+  });
+  return rows.length;
+};
+
+export const failPendingSessionTurns = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+): number =>
+  terminalizePendingSessionTurns(database, {
+    queuedReason: "runtime_failed",
+    recordedAt,
+    sessionId,
+  });
+
+export const failPendingSessionTurnsForRepositoryChange = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+): number =>
+  terminalizePendingSessionTurns(database, {
+    queuedReason: "repository_changed",
+    recordedAt,
+    sessionId,
+  });
+
+export const listInFlightTurns = (
+  database: DatabaseSync,
+  limit: number,
+): readonly TurnRow[] =>
+  statementWithBigInts(
+    database,
+    `${turnSelect} WHERE state IN ('dispatching', 'running')
+     ORDER BY sequence LIMIT ?`,
+  )
+    .all(limit)
+    .map(decodeTurnRow);
+
+const requireBoundedInFlightTurns = (
+  database: DatabaseSync,
+): readonly TurnRow[] => {
+  const maximum =
+    sessionRuntimePolicy.maximumActiveSessions *
+    sessionRuntimePolicy.maximumPendingTurnsPerSession;
+  const rows = listInFlightTurns(database, maximum + 1);
+  if (rows.length <= maximum) return rows;
+  throw makeNodeRuntimeError(
+    "storage_corrupt",
+    "The recoverable in-flight turn bound is invalid.",
+  );
+};
+
+const listFailedSessionRows = (database: DatabaseSync): readonly unknown[] =>
+  database
+    .prepare(
+      `SELECT session_id AS sessionId FROM sessions WHERE state = 'failed'
+       AND EXISTS (
+         SELECT 1 FROM session_turns
+         WHERE session_turns.session_id = sessions.session_id
+         AND session_turns.state = 'queued'
+       ) ORDER BY sequence LIMIT ?`,
+    )
+    .all(sessionRuntimePolicy.maximumActiveSessions + 1);
+
+const reconcileFailedSessionTurns = (
+  database: DatabaseSync,
+  recordedAt: string,
+): number => {
+  const rows = listFailedSessionRows(database);
+  if (rows.length > sessionRuntimePolicy.maximumActiveSessions) {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The failed-session reconciliation bound is invalid.",
+    );
+  }
+  return rows.reduce<number>((count, value) => {
+    if (!Predicate.isObject(value) || typeof value.sessionId !== "string") {
+      throw makeNodeRuntimeError(
+        "storage_corrupt",
+        "The failed-session reconciliation row is invalid.",
+      );
+    }
+    return (
+      count + failPendingSessionTurns(database, value.sessionId, recordedAt)
+    );
+  }, 0);
+};
+
+export const reconcileInFlightTurns = (
+  database: DatabaseSync,
+  recordedAt: string,
+): number => {
+  const rows = requireBoundedInFlightTurns(database);
+  rows.forEach((row) => {
+    failTurn(
+      database,
+      {
+        reason: "runtime_exited",
+        state: "outcome-unknown",
+        turnId: row.id,
+      },
+      recordedAt,
+    );
+  });
+  return rows.length + reconcileFailedSessionTurns(database, recordedAt);
+};

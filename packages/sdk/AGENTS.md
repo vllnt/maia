@@ -1,0 +1,42 @@
+# SDK rules
+
+These rules apply to `@maiaos/sdk` in addition to the repository root rules.
+
+- The root export stays platform- and transport-neutral. Node filesystem,
+  process, and socket imports belong only in the explicit `@maiaos/sdk/node`
+  subpath; browser/mobile adapters use separate subpaths when implemented.
+- Organize each platform subpath by discovery, transport, admission, and
+  subscription contexts as those seams become real; colocate their security
+  and resource-lifecycle tests. Do not let one platform file become the SDK's
+  hidden composition root.
+- The SDK is the only product-client transport boundary. It never reads node
+  storage, supervises a runtime, starts a node implicitly, or becomes a second
+  source of authority.
+- Node discovery reads only the deterministic private descriptor located by
+  `@maiaos/local-ipc`, verifies bounded no-follow metadata and expected paths,
+  then authenticates the exact process identity before returning a client. It
+  never adopts a lifecycle owner implicitly.
+- Public wire and persisted contracts remain schema-first in
+  `@maiaos/protocol`. SDK-only request, cancellation, transport, and connection
+  abstractions stay here and must not expose Effect implementation types.
+- Use standard `AbortSignal` at the public cancellation boundary. Effect owns
+  non-trivial resource cleanup, deadlines, admission limits, interruption, and
+  tracing inside adapters.
+- Keep adapter telemetry low-cardinality and redacted. Trace attributes may
+  carry bounded method/channel/transport/outcome enums and declared limits, but
+  never endpoint addresses, paths, credentials, message IDs, payload content,
+  or raw platform errors; protocol modules own no runtime telemetry.
+- Prefer direct scoped request/response effects plus `Semaphore` admission for
+  unary transports. Add a bounded `Queue` only when transport batching or
+  competing consumption is measured to help. A subscription consumes the
+  server's cursor/gap contract; do not assume a client-side `PubSub` isolates
+  slow subscribers or use one as the durable cursor source.
+- Validate credentials, endpoints, frames, correlation, and protocol output at
+  runtime. Apply hard byte, chunk, connection, queue, and deadline bounds before
+  allocation or external I/O, and never include paths, credentials, or raw
+  platform errors in public messages. Schema-invalid raw requests use ordinary
+  admission and fail before external I/O so they cannot starve lifecycle
+  control.
+- Prove Node adapters with real Unix sockets or Windows named pipes and with the
+  exact built Maia node. In-memory transports prove only the neutral client
+  contract, not local IPC compatibility.

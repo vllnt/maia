@@ -1,0 +1,130 @@
+import * as Schema from "effect/Schema";
+
+import { protocolIdentifierEffectSchema } from "../envelope-effect-schema.js";
+import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
+
+import {
+  MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS,
+  MAX_INVOCATION_CONTEXT_PROJECTION_BYTES,
+} from "./policy.js";
+import { INVOCATION_CONTEXT_SCHEMA_VERSION } from "./version.js";
+
+const utf8 = new TextEncoder();
+
+const emptyParametersEffectSchema = Schema.Record(Schema.String, Schema.Never);
+
+const allowedActionCodeEffectSchema = Schema.String.check(
+  Schema.isLengthBetween(1, 64),
+  Schema.isPattern(/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u),
+);
+
+const relatedIdsEffectSchema = Schema.Struct({
+  agentId: Schema.optional(protocolIdentifierEffectSchema),
+  attemptId: Schema.optional(protocolIdentifierEffectSchema),
+  cursor: Schema.optional(protocolIdentifierEffectSchema),
+  dispatchId: Schema.optional(protocolIdentifierEffectSchema),
+  instanceId: Schema.optional(protocolIdentifierEffectSchema),
+  mailboxId: Schema.optional(protocolIdentifierEffectSchema),
+  runId: Schema.optional(protocolIdentifierEffectSchema),
+  sessionId: Schema.optional(protocolIdentifierEffectSchema),
+  taskId: Schema.optional(protocolIdentifierEffectSchema),
+  workspaceId: Schema.optional(protocolIdentifierEffectSchema),
+});
+
+const invocationContextShowResultStructEffectSchema = Schema.Struct({
+  actorId: Schema.Literal("actor_local_user"),
+  allowedActions: Schema.Array(allowedActionCodeEffectSchema).check(
+    Schema.isMaxLength(MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS),
+  ),
+  attachmentUsed: Schema.Boolean,
+  contextRevision: Schema.String.check(
+    Schema.isLengthBetween(1, 19),
+    Schema.isPattern(/^(?:0|[1-9]\d*)$/u),
+  ),
+  deviceId: Schema.optional(protocolIdentifierEffectSchema),
+  expiresAt: Schema.optional(recordedAtEffectSchema),
+  issuedAt: Schema.optional(recordedAtEffectSchema),
+  method: Schema.Literal("context.show"),
+  nodeId: Schema.optional(protocolIdentifierEffectSchema),
+  principal: Schema.Struct({
+    id: protocolIdentifierEffectSchema,
+    kind: Schema.Literals(["client", "session"]),
+  }),
+  related: Schema.optional(relatedIdsEffectSchema),
+  schemaVersion: Schema.Literal(INVOCATION_CONTEXT_SCHEMA_VERSION),
+});
+
+type InvocationContextShowResultValue =
+  typeof invocationContextShowResultStructEffectSchema.Type;
+
+const encodedProjectionIsBounded = (
+  value: InvocationContextShowResultValue,
+): boolean =>
+  utf8.encode(JSON.stringify(value)).byteLength <=
+  MAX_INVOCATION_CONTEXT_PROJECTION_BYTES;
+
+const allowedActionsAreUnique = (
+  value: InvocationContextShowResultValue,
+): boolean =>
+  new Set(value.allowedActions).size === value.allowedActions.length;
+
+const clientProjectionIsExact = (
+  value: InvocationContextShowResultValue,
+): boolean =>
+  value.principal.kind !== "client" ||
+  (!value.attachmentUsed &&
+    value.deviceId === undefined &&
+    value.expiresAt === undefined &&
+    value.issuedAt === undefined &&
+    value.nodeId === undefined &&
+    value.related === undefined);
+
+const sessionProjectionIsExact = (
+  value: InvocationContextShowResultValue,
+): boolean =>
+  value.principal.kind !== "session" ||
+  (value.attachmentUsed &&
+    value.deviceId === undefined &&
+    value.expiresAt !== undefined &&
+    value.issuedAt !== undefined &&
+    value.nodeId === undefined &&
+    value.related?.sessionId === value.principal.id &&
+    value.related.workspaceId !== undefined &&
+    value.related.agentId === undefined &&
+    value.related.attemptId === undefined &&
+    value.related.cursor === undefined &&
+    value.related.dispatchId === undefined &&
+    value.related.instanceId === undefined &&
+    value.related.mailboxId === undefined &&
+    value.related.runId === undefined &&
+    value.related.taskId === undefined);
+
+export const invocationContextShowParametersEffectSchema =
+  emptyParametersEffectSchema;
+
+export const invocationContextShowResultEffectSchema =
+  invocationContextShowResultStructEffectSchema.check(
+    Schema.makeFilter(allowedActionsAreUnique, {
+      expected: "unique Invocation-context allowed-action codes",
+    }),
+    Schema.makeFilter(clientProjectionIsExact, {
+      expected:
+        "a Client Invocation-context projection without attachment, related IDs, or issue/expiry timestamps",
+    }),
+    Schema.makeFilter(sessionProjectionIsExact, {
+      expected:
+        "a Session Invocation-context projection with attachmentUsed and Session/Workspace related IDs",
+    }),
+    Schema.makeFilter(encodedProjectionIsBounded, {
+      expected:
+        "an encoded Invocation-context projection of at most 16384 UTF-8 bytes",
+    }),
+  );
+
+export const invocationContextRequestPayloadEffectSchema = Schema.Struct({
+  method: Schema.Literal("context.show"),
+  parameters: invocationContextShowParametersEffectSchema,
+});
+
+export const invocationContextSuccessResultEffectSchema =
+  invocationContextShowResultEffectSchema;

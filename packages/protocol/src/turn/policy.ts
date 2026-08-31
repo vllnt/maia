@@ -1,0 +1,2 @@
+export const MAX_TURN_INPUT_BYTES = 16 * 1024;
+export const MAX_TURN_RESPONSE_BYTES = 32 * 1024;

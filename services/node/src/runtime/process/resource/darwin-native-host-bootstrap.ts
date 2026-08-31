@@ -1,0 +1,388 @@
+import { type ChildProcessByStdio, spawn } from "node:child_process";
+import { lstat } from "node:fs/promises";
+import type { Readable, Writable } from "node:stream";
+
+import * as NodeStream from "@effect/platform-node-shared/NodeStream";
+import { Effect, type Scope } from "effect";
+
+import {
+  asNodeRuntimeError,
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../errors.js";
+
+import type {
+  ProcessLaunchAuthorization,
+  RegisteredProcessResourceLaunchRequest,
+} from "./contract.js";
+import {
+  type DarwinVouchedTargetExpectation,
+  openDarwinVouchedTarget,
+} from "./darwin-vouch-policy.js";
+import {
+  consumeInvocationAttachmentNativeLease,
+  type InvocationAttachmentNativeLease,
+} from "./invocation-attachment-launch.js";
+import type { NativeProcessHostArtifactLease } from "./native-host-artifact.js";
+import type {
+  NativeProcessHostBootstrap,
+  NativeProcessHostHelperExit,
+  NativeProcessHostTransport,
+} from "./native-host-bootstrap.js";
+
+type DarwinHelper = ChildProcessByStdio<Writable, Readable, null>;
+
+export type DarwinNativeProcessHostOptions = {
+  readonly targets: readonly DarwinVouchedTargetExpectation[];
+};
+
+const bootstrapError = (message: string): NodeRuntimeError =>
+  makeNodeRuntimeError("transport_failed", message);
+
+// Node Writable streams emit an `error` event and invoke the write callback.
+// The callback below owns the typed transport failure; this
+// listener prevents the duplicate EPIPE event from escaping Effect as an
+// uncaught exception when the helper wins a shutdown race.
+const observeHelperInputError = (): void => undefined;
+
+const requireDarwinHost = (
+  artifact: NativeProcessHostArtifactLease,
+): Effect.Effect<void, NodeRuntimeError> =>
+  process.platform === "darwin" &&
+  process.arch === "arm64" &&
+  artifact.targetTriple === "darwin-arm64"
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "transport_failed",
+          "The darwin-arm64 native process host is unavailable.",
+        ),
+      );
+
+const removeSpawnListeners = (
+  child: DarwinHelper,
+  onError: () => void,
+  onSpawn: () => void,
+): void => {
+  child.off("error", onError);
+  child.off("spawn", onSpawn);
+};
+
+const killHelper = (child: DarwinHelper): void => {
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill("SIGKILL");
+  }
+};
+
+const verifyArtifactBinding = (
+  artifact: NativeProcessHostArtifactLease,
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.tryPromise({
+    catch: () =>
+      bootstrapError("The native process-host artifact identity changed."),
+    try: async () => {
+      const metadata = await lstat(artifact.path, { bigint: true });
+      if (
+        metadata.ctimeNs !== artifact.changedAtNanoseconds ||
+        metadata.dev !== artifact.device ||
+        metadata.ino !== artifact.inode ||
+        metadata.mtimeNs !== artifact.modifiedAtNanoseconds ||
+        metadata.size !== artifact.size
+      ) {
+        throw bootstrapError(
+          "The native process-host artifact identity changed.",
+        );
+      }
+    },
+  });
+
+type SpawnHelperInput = {
+  readonly artifact: NativeProcessHostArtifactLease;
+  readonly attachmentDescriptor?: number;
+  readonly detached: boolean;
+  readonly targetDescriptor: number;
+};
+
+const spawnChild = (input: SpawnHelperInput): DarwinHelper =>
+  spawn(input.artifact.path, [], {
+    detached: input.detached,
+    env: {},
+    shell: false,
+    stdio: [
+      "pipe",
+      "pipe",
+      "ignore",
+      input.artifact.descriptor,
+      input.targetDescriptor,
+      input.attachmentDescriptor ?? "ignore",
+    ],
+  }) as DarwinHelper;
+
+const spawnHelper = (
+  input: SpawnHelperInput,
+): Effect.Effect<DarwinHelper, NodeRuntimeError> =>
+  Effect.callback((resume) => {
+    const child = spawnChild(input);
+    child.stdin.on("error", observeHelperInputError);
+    const onError = (): void => {
+      removeSpawnListeners(child, onError, onSpawn);
+      resume(
+        Effect.fail(bootstrapError("The native process host failed to start.")),
+      );
+    };
+    const onSpawn = (): void => {
+      removeSpawnListeners(child, onError, onSpawn);
+      resume(Effect.succeed(child));
+    };
+    child.once("error", onError);
+    child.once("spawn", onSpawn);
+    return Effect.sync(() => {
+      removeSpawnListeners(child, onError, onSpawn);
+      killHelper(child);
+    });
+  });
+
+const helperExit = (
+  child: DarwinHelper,
+): Effect.Effect<NativeProcessHostHelperExit, NodeRuntimeError> =>
+  Effect.callback((resume) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resume(
+        Effect.succeed({ code: child.exitCode, signal: child.signalCode }),
+      );
+      return;
+    }
+    const onError = (): void => {
+      child.off("error", onError);
+      child.off("exit", onExit);
+      resume(Effect.fail(bootstrapError("The native process host failed.")));
+    };
+    const onExit = (code: null | number, signal: null | string): void => {
+      child.off("error", onError);
+      child.off("exit", onExit);
+      resume(Effect.succeed({ code, signal }));
+    };
+    child.once("error", onError);
+    child.once("exit", onExit);
+    return Effect.sync(() => {
+      child.off("error", onError);
+      child.off("exit", onExit);
+    });
+  });
+
+const writeHelper = (
+  child: DarwinHelper,
+  bytes: Uint8Array,
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.callback((resume) => {
+    child.stdin.write(Buffer.from(bytes), (error) => {
+      resume(
+        error === null || error === undefined
+          ? Effect.void
+          : Effect.fail(bootstrapError("The process-host write failed.")),
+      );
+    });
+  });
+
+type ListenerResume = (effect: Effect.Effect<void, NodeRuntimeError>) => void;
+
+class SerializedHelperListener {
+  readonly #accept: (chunk: Uint8Array) => void;
+  readonly #child: DarwinHelper;
+  #listening = true;
+  readonly #resume: ListenerResume;
+
+  constructor(
+    child: DarwinHelper,
+    accept: (chunk: Uint8Array) => void,
+    resume: ListenerResume,
+  ) {
+    this.#accept = accept;
+    this.#child = child;
+    this.#resume = resume;
+  }
+
+  start(): void {
+    this.#child.stdout.on("data", this.#onData);
+    this.#child.stdout.once("end", this.#onEnd);
+    this.#child.stdout.once("error", this.#onError);
+    if (this.#child.stdout.readableEnded) this.#onEnd();
+  }
+
+  stop(): void {
+    this.#listening = false;
+    this.#child.stdout.off("data", this.#onData);
+    this.#child.stdout.off("end", this.#onEnd);
+    this.#child.stdout.off("error", this.#onError);
+  }
+
+  readonly #onData = (chunk: Buffer): void => {
+    try {
+      this.#accept(chunk);
+    } catch (error) {
+      this.#complete(
+        Effect.fail(
+          asNodeRuntimeError(
+            error,
+            "transport_failed",
+            "The process-host output failed validation.",
+          ),
+        ),
+      );
+    }
+  };
+
+  readonly #onEnd = (): void => {
+    this.#complete(Effect.void);
+  };
+
+  readonly #onError = (error: unknown): void => {
+    this.#complete(
+      Effect.fail(
+        asNodeRuntimeError(
+          error,
+          "transport_failed",
+          "The process-host output failed.",
+        ),
+      ),
+    );
+  };
+
+  #complete(effect: Effect.Effect<void, NodeRuntimeError>): void {
+    if (!this.#listening) return;
+    this.stop();
+    this.#resume(effect);
+  }
+}
+
+const listenHelper = (
+  child: DarwinHelper,
+  accept: (chunk: Uint8Array) => void,
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.callback((resume) => {
+    const listener = new SerializedHelperListener(child, accept, resume);
+    listener.start();
+    return Effect.sync(() => {
+      listener.stop();
+    });
+  });
+
+const helperTransport = (child: DarwinHelper): NativeProcessHostTransport => ({
+  abortHelper: Effect.sync(() => {
+    killHelper(child);
+  }),
+  closeInput: Effect.sync(() => {
+    if (!child.stdin.destroyed && !child.stdin.writableEnded) child.stdin.end();
+  }),
+  exit: helperExit(child),
+  listenSerialized: (accept) => listenHelper(child, accept),
+  read: NodeStream.fromReadable({
+    evaluate: () => child.stdout,
+    onError: (error) =>
+      asNodeRuntimeError(
+        error,
+        "transport_failed",
+        "The process-host output failed.",
+      ),
+  }),
+  write: (bytes) => writeHelper(child, bytes),
+});
+
+const codexLaunchTarget = (
+  authorization?: ProcessLaunchAuthorization,
+): DarwinVouchedTargetExpectation | undefined => {
+  const codex = authorization?.codex;
+  return codex?.vouchTarget.adapter === "codex" ? codex.vouchTarget : undefined;
+};
+
+const piRpcLaunchTarget = (
+  authorization?: ProcessLaunchAuthorization,
+): DarwinVouchedTargetExpectation | undefined => {
+  const piRpc = authorization?.piRpc;
+  if (piRpc === undefined) return;
+  return {
+    adapter: "pi-rpc",
+    adapterVersion: piRpc.policy.adapterVersion,
+    conversationPolicyRevision: piRpc.policy.conversationPolicyRevision,
+    executablePath: piRpc.artifact.interpreterPath,
+    ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
+    sandboxPolicyRevision: piRpc.policy.conversationPolicyRevision,
+    sha256: piRpc.artifact.interpreterSha256,
+    vouchPolicyRevision: piRpc.policy.vouchPolicyRevision,
+  };
+};
+
+const resolvedTargets = (
+  authorization: ProcessLaunchAuthorization | undefined,
+  options: DarwinNativeProcessHostOptions,
+): readonly DarwinVouchedTargetExpectation[] => {
+  const target =
+    codexLaunchTarget(authorization) ?? piRpcLaunchTarget(authorization);
+  return target === undefined ? options.targets : Object.freeze([target]);
+};
+
+type VouchedHelperInput = {
+  readonly artifact: NativeProcessHostArtifactLease;
+  readonly authorization?: ProcessLaunchAuthorization;
+  readonly options: DarwinNativeProcessHostOptions;
+  readonly request: RegisteredProcessResourceLaunchRequest;
+};
+
+const consumeAttachmentLease = (
+  input: VouchedHelperInput,
+): Effect.Effect<
+  InvocationAttachmentNativeLease | undefined,
+  NodeRuntimeError
+> =>
+  input.authorization?.invocationAttachment === undefined
+    ? Effect.succeed(void 0)
+    : consumeInvocationAttachmentNativeLease(
+        input.authorization.invocationAttachment,
+        input.request.owner,
+      );
+
+const spawnVouchedHelper = (input: VouchedHelperInput) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const attachment = yield* consumeAttachmentLease(input);
+      const target = yield* openDarwinVouchedTarget(
+        input.request,
+        resolvedTargets(input.authorization, input.options),
+      );
+      const spawn = spawnHelper({
+        artifact: input.artifact,
+        ...(attachment === undefined
+          ? {}
+          : { attachmentDescriptor: attachment.descriptor }),
+        detached: input.request.owner.kind === "interactive-terminal",
+        targetDescriptor: target.descriptor,
+      });
+      return yield* attachment === undefined
+        ? spawn
+        : spawn.pipe(Effect.ensuring(Effect.ignore(attachment.close)));
+    }),
+  );
+
+const openHelper = Effect.fnUntraced(function* (
+  input: VouchedHelperInput,
+): Effect.fn.Return<NativeProcessHostTransport, NodeRuntimeError, Scope.Scope> {
+  yield* requireDarwinHost(input.artifact);
+  const child = yield* Effect.acquireRelease(
+    spawnVouchedHelper(input),
+    (helper) =>
+      Effect.sync(() => {
+        helper.stdin.destroy();
+        helper.stdout.destroy();
+        killHelper(helper);
+      }),
+  );
+  yield* verifyArtifactBinding(input.artifact);
+  return helperTransport(child);
+});
+
+export const makeDarwinNativeProcessHostBootstrap = (
+  options: DarwinNativeProcessHostOptions,
+): NativeProcessHostBootstrap => ({
+  open: (artifact, request, authorization) =>
+    openHelper({ artifact, authorization, options, request }),
+});

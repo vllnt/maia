@@ -1,0 +1,97 @@
+import { chmod, mkdtemp, realpath, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Effect } from "effect";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { PROVIDER_CREDENTIAL_LEASE_TTL_MS } from "../../provider/lease-authority.js";
+import { validateProcessLaunch } from "../../runtime/process/resource/policy.js";
+
+import {
+  managedPiLaunchRequest,
+  managedPiRuntimeIdentity,
+  prepareManagedPiAgentDirectory,
+} from "./session-launch.js";
+
+const roots = new Set<string>();
+
+afterEach(async () => {
+  await Promise.all(
+    [...roots].map(async (root) => rm(root, { force: true, recursive: true })),
+  );
+  roots.clear();
+});
+
+describe("managed Pi worker launch", () => {
+  it("uses process.execPath, the canonical entry, curated environment, strict limits, and manager-owned attribution", () => {
+    const request = managedPiLaunchRequest({
+      commandId: "command_managed_pi",
+      entryPath: "/private/maia/package/managed-worker/main.js",
+      sessionId: "session_managed_pi",
+      workingDirectory: "/private/maia/workspace",
+      workspaceId: "workspace_managed_pi",
+    });
+
+    expect(request).toMatchObject({
+      arguments_: ["/private/maia/package/managed-worker/main.js"],
+      environment: { ["LANG"]: "C", ["LC_ALL"]: "C" },
+      executable: process.execPath,
+      limits: {
+        maximumMemoryBytes: 1024 * 1024 * 1024,
+        maximumProcessCount: 16,
+        maximumWallTimeMilliseconds: 4 * 60 * 1000,
+      },
+      owner: {
+        commandId: "command_managed_pi",
+        kind: "pi-managed-session",
+        sessionId: "session_managed_pi",
+        workspaceId: "workspace_managed_pi",
+      },
+      standardInput: "pipe",
+      streamLimits: {
+        maximumPendingInputBytes: 64 * 1024,
+        maximumPendingOutputBytes: 1024 * 1024,
+      },
+    });
+    expect(validateProcessLaunch(request)).toBeUndefined();
+    expect(request.limits.maximumWallTimeMilliseconds).toBeLessThan(
+      PROVIDER_CREDENTIAL_LEASE_TTL_MS,
+    );
+    expect(Object.keys(request.environment).toSorted()).toEqual([
+      "LANG",
+      "LC_ALL",
+    ]);
+  });
+
+  it("creates a private deterministic Maia-owned agent directory", async () => {
+    const createdRoot = await mkdtemp(join(tmpdir(), "maia-managed-pi-"));
+    roots.add(createdRoot);
+    await chmod(createdRoot, 0o700);
+    const root = await realpath(createdRoot);
+    const first = await Effect.runPromise(
+      prepareManagedPiAgentDirectory(root, "session_private_agent"),
+    );
+    const second = await Effect.runPromise(
+      prepareManagedPiAgentDirectory(root, "session_private_agent"),
+    );
+
+    expect(first).toBe(second);
+    expect(await realpath(first)).toBe(first);
+    const metadata = await stat(first);
+    expect(metadata.mode & 0o077).toBe(0);
+    expect(
+      first.startsWith(join(root, "harness", "pi-managed", "agents")),
+    ).toBe(true);
+  });
+
+  it("derives stable Maia-owned runtime identities without worker state", () => {
+    const first = managedPiRuntimeIdentity("session_stable");
+    expect(managedPiRuntimeIdentity("session_stable")).toEqual(first);
+    expect(managedPiRuntimeIdentity("session_other")).not.toEqual(first);
+    expect(first).toEqual({
+      runtimeSessionId: "session_stable",
+      runtimeThreadId: "session_stable",
+    });
+  });
+});

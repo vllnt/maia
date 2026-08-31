@@ -1,0 +1,32 @@
+# `@maiaos/cli`
+
+The `maia` CLI is the reference Maia client and the first complete client target.
+
+```sh
+maia help --json
+maia status --json
+maia agent
+maia project list --json
+maia provider list --json
+maia workspace list --project <project-id> --json
+maia session create <workspace-id> --json
+```
+
+`maia help --json` reports implemented and source-candidate commands separately. JSON results are written to stdout; diagnostics and errors are written to stderr.
+
+`maia provider list` is a source-candidate, release-disabled view of configured provider pools. It reports identifiers, model selection, availability counts, and the default pool; credential material is never included.
+
+`maia agent` is implemented by [`@maiaos/agent-harness`](../../packages/agent-harness/README.md) with official Pi packages. It is not a runtime selector for Codex, Claude, installed Pi, or `pi-rpc`.
+
+Consequential node mutations use exact identifiers, revisions, idempotency keys, and receipts. Large prompts and sensitive input belong on bounded stdin where the command contract provides it.
+
+## Development
+
+```sh
+pnpm --filter @maiaos/cli build
+pnpm --filter @maiaos/cli lint
+pnpm --filter @maiaos/cli typecheck
+pnpm --filter @maiaos/cli test
+```
+
+See the root [`README.md`](../../README.md), [`ARCHITECTURE.md`](../../ARCHITECTURE.md), and [`ROADMAP.md`](../../ROADMAP.md).

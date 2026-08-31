@@ -1,0 +1,52 @@
+{
+  "name": "@maiaos/cli",
+  "version": "0.0.0",
+  "packageManager": "pnpm@11.20.0",
+  "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "maia": "./dist/bin/maia.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/bin/*.meta.json",
+    "!dist/**/*.d.ts.map",
+    "!dist/**/*.js.map",
+    "!dist/**/*.mjs.map",
+    "!dist/bin/maia.d.ts",
+    "!dist/bin/maia.d.ts.map",
+    "guidance",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": "24.19.0"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node scripts/build-executable.mjs",
+    "lint": "eslint src scripts --max-warnings 0",
+    "test": "node -e \"require('node:fs').rmSync('.test-dist',{force:true,recursive:true})\" && tsc --project tsconfig.test.json && node --test --test-concurrency=2 --enable-source-maps .test-dist/command-line/cli.test.js .test-dist/command-line/help.test.js .test-dist/command-line/stdin.test.js .test-dist/command-receipt/command.test.js .test-dist/command-receipt/compact-list.test.js .test-dist/context/commands.test.js .test-dist/execution/client.test.js .test-dist/execution/commands.test.js .test-dist/guidance/pack-contents.test.js .test-dist/orchestration/compact-aggregate.test.js .test-dist/orchestration/compact-run-list.test.js .test-dist/orchestration/commands.test.js .test-dist/project-workspace/client.test.js .test-dist/project-workspace/commands.test.js .test-dist/provider/commands.test.js .test-dist/session/client.test.js .test-dist/session/commands.test.js .test-dist/status/command.test.js .test-dist/terminal/client.test.js .test-dist/terminal/compact-list.test.js .test-dist/terminal/commands.test.js .test-dist/turn/client.test.js .test-dist/turn/commands.test.js .test-dist/turn/prompt.test.js",
+    "typecheck": "tsc --project tsconfig.json --noEmit && tsc --project scripts/tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@vllnt/typescript": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:"
+  },
+  "dependencies": {
+    "@maiaos/agent-harness": "workspace:*",
+    "@maiaos/sdk": "workspace:*",
+    "effect": "catalog:"
+  }
+}

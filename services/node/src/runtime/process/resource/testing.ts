@@ -1,0 +1,660 @@
+import { type ChildProcess, spawn } from "node:child_process";
+
+import * as NodeStream from "@effect/platform-node-shared/NodeStream";
+import { Deferred, Effect, Ref } from "effect";
+import * as Semaphore from "effect/Semaphore";
+
+import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
+import {
+  OwnedProcessTreeTermination,
+  type ProcessGroupKill,
+} from "../owned-tree.js";
+
+import type {
+  ManagedOrdinaryProcess,
+  ManagedProcess,
+  ManagedProcessExit,
+  ProcessCapabilityAvailability,
+  ProcessLaunchAuthorization,
+  ProcessResourceCapability,
+  ProcessResourceLaunchRequest,
+  ProcessResourceManagerService,
+  ResourceValue,
+} from "./contract.js";
+import {
+  projectProcessResourceManagerHealth,
+  unavailableProcessResourceCapability,
+  unsampledProcessResourceObservations,
+} from "./health.js";
+import { processResourceManagerAuthorizedSpawn } from "./internal-spawn.js";
+import { processResourcePolicy } from "./policy.js";
+
+const unavailable = <TValue>(semantic: string): ResourceValue<TValue> => ({
+  reason: "not_exposed",
+  semantic,
+  state: "unavailable",
+});
+
+const unavailableCapability = (
+  semantic: string,
+): ProcessCapabilityAvailability => ({
+  reason: "not_exposed",
+  semantic,
+  state: "unavailable",
+});
+
+const testCapability: ProcessResourceCapability = {
+  limits: {
+    cpuTime: unavailableCapability("test process CPU-time limit"),
+    memory: unavailableCapability("test process memory limit"),
+    processCount: unavailableCapability("test process-count limit"),
+    wallTime: unavailableCapability("test process wall-time limit"),
+  },
+  metrics: {
+    cpuTime: unavailableCapability("test process CPU time"),
+    fileDescriptorCount: unavailableCapability("test process file descriptors"),
+    ioRead: unavailableCapability("test process I/O reads"),
+    ioWrite: unavailableCapability("test process I/O writes"),
+    memory: unavailableCapability("test process memory"),
+    observedPeakRss: unavailableCapability("test process peak RSS"),
+    processCount: unavailableCapability("test process count"),
+    rss: unavailableCapability("test process RSS"),
+    wallTime: unavailableCapability("test process wall time"),
+  },
+  survivorCleanup: unavailableCapability(
+    "test process fixture survivor cleanup",
+  ),
+  tier: "vouched_runtime",
+};
+
+const writeInput = (
+  child: ChildProcess,
+  bytes: Uint8Array,
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.callback((resume) => {
+    if (child.stdin === null || child.stdin.destroyed) {
+      resume(
+        Effect.fail(
+          makeNodeRuntimeError(
+            "transport_failed",
+            "The test managed-process input is unavailable.",
+          ),
+        ),
+      );
+      return;
+    }
+    child.stdin.write(bytes, (error) => {
+      resume(
+        error === null || error === undefined
+          ? Effect.void
+          : Effect.fail(
+              makeNodeRuntimeError(
+                "transport_failed",
+                "The test managed-process input failed.",
+              ),
+            ),
+      );
+    });
+  });
+
+export type TestProcessResourceManager = {
+  readonly manager: ProcessResourceManagerService;
+  readonly processes: ReadonlyMap<string, ChildProcess>;
+};
+
+type TestProcessResourceManagerOptions = {
+  readonly admitRequest?: (
+    request: ProcessResourceLaunchRequest,
+  ) => Effect.Effect<ProcessResourceLaunchRequest, NodeRuntimeError>;
+  readonly authorizeRequest?: (
+    request: ProcessResourceLaunchRequest,
+    authorization?: ProcessLaunchAuthorization,
+  ) => Effect.Effect<ProcessLaunchAuthorization, NodeRuntimeError>;
+  readonly killProcessGroup?: ProcessGroupKill;
+  readonly maximumActiveProcesses?: number;
+  readonly reportUnknownCleanup?: boolean;
+};
+
+type TestSpawnContext = {
+  readonly capacity?: Semaphore.Semaphore;
+  readonly fencedCapacity: Ref.Ref<number>;
+  nextAuthorizedTree: number;
+  readonly options?: TestProcessResourceManagerOptions;
+  readonly processes: Map<string, ChildProcess>;
+};
+
+type TestCapacityPermit = {
+  readonly disposition: Ref.Ref<"fenced" | "held" | "released">;
+};
+
+const spawnTestChild = (request: ProcessResourceLaunchRequest) =>
+  spawn(request.executable, request.arguments_, {
+    cwd: request.workingDirectory,
+    detached: process.platform !== "win32",
+    env: request.environment,
+    shell: false,
+    stdio: [
+      request.standardInput === "pipe" ? "pipe" : "ignore",
+      "pipe",
+      "pipe",
+    ],
+    windowsHide: true,
+  });
+
+const observeTestExit = (child: ChildProcess) => {
+  const exit = Deferred.makeUnsafe<ManagedProcessExit, NodeRuntimeError>();
+  const complete = (value: ManagedProcessExit): void => {
+    Deferred.doneUnsafe(exit, Effect.succeed(value));
+  };
+  child.once("error", () => {
+    complete({ reason: "host_failed", state: "failed" });
+  });
+  child.once("exit", (code, signal) => {
+    complete({ code, signal, state: "exited" });
+  });
+  child.once("close", (code, signal) => {
+    complete({ code, signal, state: "exited" });
+  });
+  return Deferred.await(exit);
+};
+
+const makeTestTermination = (
+  child: ChildProcess,
+  options: TestProcessResourceManagerOptions | undefined,
+) => {
+  const termination = new OwnedProcessTreeTermination(
+    child,
+    options?.killProcessGroup,
+    process.platform !== "win32",
+  );
+  child.once("exit", () => {
+    void termination.run();
+  });
+  return termination
+    .effect()
+    .pipe(
+      Effect.map((failure) =>
+        failure === undefined || options?.reportUnknownCleanup !== true
+          ? ({ proof: "cooperative_group_complete", state: "clean" } as const)
+          : ({ reason: "cleanup_unknown", state: "unknown" } as const),
+      ),
+    );
+};
+
+const testMetrics = () => {
+  const metric = unavailable<number>("test process metric");
+  return {
+    cpuTimeMilliseconds: metric,
+    fileDescriptorCount: metric,
+    ioReadBytes: metric,
+    ioWriteBytes: metric,
+    memoryBytes: metric,
+    observedPeakRssBytes: metric,
+    processCount: metric,
+    rssBytes: metric,
+    wallTimeMilliseconds: metric,
+  };
+};
+
+const testSnapshot = (treeId: string) => ({
+  capability: testCapability,
+  cleanup: { state: "active" as const },
+  exit: { state: "running" as const },
+  host: testMetrics(),
+  observedAt: new Date().toISOString(),
+  target: testMetrics(),
+  treeId,
+});
+
+const testSamplingDiagnostics = () => {
+  const metrics = testMetrics();
+  return {
+    host: {
+      cpuTimeMilliseconds: metrics.cpuTimeMilliseconds,
+      fileDescriptorCount: metrics.fileDescriptorCount,
+      observedPeakRssBytes: metrics.observedPeakRssBytes,
+    },
+    observedAtMilliseconds: [],
+    retainedSampleCount: 0,
+    sampleCount: 0,
+  };
+};
+
+const processOutput = (
+  stream: NonNullable<ChildProcess["stdout"]>,
+  label: "stderr" | "stdout",
+) =>
+  NodeStream.fromReadable<Uint8Array, NodeRuntimeError>({
+    evaluate: () => stream,
+    onError: () =>
+      makeNodeRuntimeError(
+        "transport_failed",
+        `The test managed-process ${label} stream failed.`,
+      ),
+  });
+
+const testStandardInput = (child: ChildProcess) => ({
+  close: Effect.sync(() => {
+    child.stdin?.end();
+  }),
+  write: (bytes: Uint8Array) => writeInput(child, bytes),
+});
+
+const makeManagedTestProcess = (input: {
+  readonly child: ChildProcess;
+  readonly exit: ManagedProcess["exit"];
+  readonly request: ProcessResourceLaunchRequest;
+  readonly standardError: NonNullable<ChildProcess["stderr"]>;
+  readonly standardOutput: NonNullable<ChildProcess["stdout"]>;
+  readonly terminate: ManagedOrdinaryProcess["terminate"];
+  readonly treeId: string;
+}): ManagedOrdinaryProcess => ({
+  capability: testCapability,
+  control: "process",
+  exit: input.exit,
+  latestSnapshot: Effect.succeed(testSnapshot(input.treeId)),
+  recentSnapshots: Effect.succeed([]),
+  samplingDiagnostics: Effect.succeed(testSamplingDiagnostics()),
+  standardError: processOutput(input.standardError, "stderr"),
+  ...(input.request.standardInput === "pipe"
+    ? { standardInput: testStandardInput(input.child) }
+    : {}),
+  standardOutput: processOutput(input.standardOutput, "stdout"),
+  terminate: input.terminate,
+  treeId: input.treeId,
+});
+
+const unavailableTestOutput = (child: ChildProcess) => {
+  child.kill("SIGKILL");
+  return Effect.fail(
+    makeNodeRuntimeError(
+      "transport_failed",
+      "The test managed-process output is unavailable.",
+    ),
+  );
+};
+
+const releaseSpawnedTestProcess = (
+  context: TestSpawnContext,
+  treeId: string,
+  terminate: ManagedOrdinaryProcess["terminate"],
+) =>
+  terminate.pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        context.processes.delete(treeId);
+      }),
+    ),
+    Effect.asVoid,
+    Effect.orDie,
+  );
+
+const reserveTestCapacity = Effect.fn(
+  "TestProcessResourceManager.reserveCapacity",
+)(function* (
+  context: TestSpawnContext,
+): Effect.fn.Return<TestCapacityPermit, NodeRuntimeError> {
+  if (context.capacity === undefined) {
+    return {
+      disposition: yield* Ref.make<"fenced" | "held" | "released">("released"),
+    };
+  }
+  const acquired = yield* context.capacity.takeIfAvailable(1);
+  if (!acquired) {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "saturated",
+        "The test process fixture reached its active-process bound.",
+        true,
+      ),
+    );
+  }
+  return {
+    disposition: yield* Ref.make<"fenced" | "held" | "released">("held"),
+  };
+});
+
+const releaseTestCapacity = Effect.fn(
+  "TestProcessResourceManager.releaseCapacity",
+)(function* (context: TestSpawnContext, permit: TestCapacityPermit) {
+  if (context.capacity === undefined) return;
+  const release = yield* Ref.modify(permit.disposition, (disposition) => [
+    disposition === "held",
+    disposition === "held" ? "released" : disposition,
+  ]);
+  if (release) yield* context.capacity.release(1);
+});
+
+const fenceTestCapacity = Effect.fn("TestProcessResourceManager.fenceCapacity")(
+  function* (context: TestSpawnContext, permit: TestCapacityPermit) {
+    const fenced = yield* Ref.modify(permit.disposition, (disposition) => [
+      disposition === "held",
+      disposition === "held" ? "fenced" : disposition,
+    ]);
+    if (fenced) yield* Ref.update(context.fencedCapacity, (count) => count + 1);
+  },
+);
+
+const admitSpawnRequest = (
+  context: TestSpawnContext,
+  request: ProcessResourceLaunchRequest,
+) =>
+  context.options?.admitRequest === undefined
+    ? Effect.succeed(request)
+    : context.options.admitRequest(request);
+
+const requireAdmittedTestSpawn = Effect.fn(
+  "TestProcessResourceManager.requireAdmittedSpawn",
+)(function* (
+  context: TestSpawnContext,
+  capacityPermit: TestCapacityPermit,
+  request: ProcessResourceLaunchRequest,
+) {
+  const admitted = yield* Effect.result(admitSpawnRequest(context, request));
+  if (admitted._tag === "Success") return admitted.success;
+  yield* releaseTestCapacity(context, capacityPermit);
+  return yield* Effect.fail(admitted.failure);
+});
+
+const startTestChild = (
+  context: TestSpawnContext,
+  request: ProcessResourceLaunchRequest,
+  preparedTreeId?: string,
+) =>
+  Effect.try({
+    catch: () =>
+      makeNodeRuntimeError(
+        "transport_failed",
+        "The test managed process could not be started.",
+      ),
+    try: () => spawnTestChild(request),
+  }).pipe(
+    Effect.map((child) => ({
+      child,
+      treeId:
+        preparedTreeId ??
+        (child.pid === undefined
+          ? `unavailable-${String(context.processes.size + 1)}`
+          : String(child.pid)),
+    })),
+  );
+
+const trackSpawnedTestProcess = Effect.fn(
+  "TestProcessResourceManager.trackSpawned",
+)(function* (
+  context: TestSpawnContext,
+  request: ProcessResourceLaunchRequest,
+  preparedTreeId?: string,
+) {
+  const started = yield* startTestChild(context, request, preparedTreeId);
+  if (started.child.stderr === null || started.child.stdout === null) {
+    return yield* unavailableTestOutput(started.child);
+  }
+  const terminate = makeTestTermination(started.child, context.options);
+  const process_ = makeManagedTestProcess({
+    child: started.child,
+    exit: observeTestExit(started.child),
+    request,
+    standardError: started.child.stderr,
+    standardOutput: started.child.stdout,
+    terminate,
+    treeId: started.treeId,
+  });
+  context.processes.set(started.treeId, started.child);
+  yield* Effect.addFinalizer(() =>
+    releaseSpawnedTestProcess(context, started.treeId, terminate),
+  );
+  return process_;
+});
+
+const spawnManaged = Effect.fn("TestProcessResourceManager.spawn")(function* (
+  context: TestSpawnContext,
+  request: ProcessResourceLaunchRequest,
+) {
+  const capacityPermit = yield* reserveTestCapacity(context);
+  yield* Effect.addFinalizer(() =>
+    releaseTestCapacity(context, capacityPermit),
+  );
+  const admitted = yield* requireAdmittedTestSpawn(
+    context,
+    capacityPermit,
+    request,
+  );
+  return yield* trackSpawnedTestProcess(context, admitted);
+});
+
+const lifecycleAuthorization = (authorization: ProcessLaunchAuthorization) =>
+  authorization.codex ?? authorization.piRpc;
+
+const settlementForExit = (exit: ManagedProcessExit): "completed" | "failed" =>
+  exit.state === "exited" && exit.code === 0 ? "completed" : "failed";
+
+type TestAuthorizationLifecycle = NonNullable<
+  ReturnType<typeof lifecycleAuthorization>
+>;
+
+type TestAuthorizedLaunch = {
+  readonly context: TestSpawnContext;
+  readonly lifecycle: TestAuthorizationLifecycle;
+  readonly permit: TestCapacityPermit;
+};
+
+type TestAuthorizedProcess = TestAuthorizedLaunch & {
+  readonly process_: ManagedOrdinaryProcess;
+  readonly settled: Ref.Ref<boolean>;
+};
+
+const settleAuthorizedTestProcess = Effect.fn(
+  "TestProcessResourceManager.settleAuthorized",
+)(function* (
+  launch: TestAuthorizedProcess,
+  reason: "cleanup_unknown" | "completed" | "failed",
+) {
+  const claimed = yield* Ref.modify(launch.settled, (current) => [
+    !current,
+    true,
+  ]);
+  if (!claimed) return;
+  const result = yield* Effect.result(launch.lifecycle.onTreeSettled(reason));
+  if (result._tag === "Success") return;
+  yield* fenceTestCapacity(launch.context, launch.permit);
+  return yield* Effect.fail(result.failure);
+});
+
+const failAuthorizedPreparation = Effect.fn(
+  "TestProcessResourceManager.failAuthorizedPreparation",
+)(function* (
+  launch: TestAuthorizedLaunch,
+  settlement: Effect.Effect<void, NodeRuntimeError>,
+  failure: NodeRuntimeError,
+) {
+  const settled = yield* Effect.result(settlement);
+  if (settled._tag === "Failure") {
+    yield* fenceTestCapacity(launch.context, launch.permit);
+    return yield* Effect.fail(settled.failure);
+  }
+  yield* releaseTestCapacity(launch.context, launch.permit);
+  return yield* Effect.fail(failure);
+});
+
+const prepareAuthorizedTestLaunch = Effect.fn(
+  "TestProcessResourceManager.prepareAuthorizedLaunch",
+)(function* (launch: TestAuthorizedLaunch, treeId: string) {
+  const prepared = yield* Effect.result(
+    launch.lifecycle.onPreparedToStart(treeId),
+  );
+  if (prepared._tag === "Failure") {
+    return yield* failAuthorizedPreparation(
+      launch,
+      launch.lifecycle.onTreeSettled("failed"),
+      prepared.failure,
+    );
+  }
+});
+
+const authorizedTestTermination = Effect.fn(
+  "TestProcessResourceManager.authorizedTermination",
+)(function* (launch: TestAuthorizedProcess) {
+  const cleanup = yield* launch.process_.terminate;
+  const exit = yield* launch.process_.exit;
+  yield* settleAuthorizedTestProcess(
+    launch,
+    cleanup.state === "clean" ? settlementForExit(exit) : "cleanup_unknown",
+  );
+  return cleanup;
+});
+
+const wrapAuthorizedTestProcess = Effect.fn(
+  "TestProcessResourceManager.wrapAuthorized",
+)(function* (launch: TestAuthorizedLaunch, process_: ManagedOrdinaryProcess) {
+  const authorized: TestAuthorizedProcess = {
+    ...launch,
+    process_,
+    settled: yield* Ref.make(false),
+  };
+  const terminate = authorizedTestTermination(authorized);
+  yield* Effect.addFinalizer(() => terminate.pipe(Effect.ignore));
+  return { ...process_, terminate } satisfies ManagedOrdinaryProcess;
+});
+
+const nextAuthorizedTreeId = (context: TestSpawnContext): string => {
+  context.nextAuthorizedTree += 1;
+  return `test-authorized-tree-${String(context.nextAuthorizedTree)}`;
+};
+
+const requireAuthorizedAdmission = Effect.fn(
+  "TestProcessResourceManager.requireAuthorizedAdmission",
+)(function* (
+  launch: TestAuthorizedLaunch,
+  request: ProcessResourceLaunchRequest,
+) {
+  const admitted = yield* Effect.result(
+    admitSpawnRequest(launch.context, request),
+  );
+  if (admitted._tag === "Success") return admitted.success;
+  return yield* failAuthorizedPreparation(
+    launch,
+    launch.lifecycle.onLaunchFailed("failed"),
+    admitted.failure,
+  );
+});
+
+const launchAuthorizedTestProcess = Effect.fn(
+  "TestProcessResourceManager.launchAuthorized",
+)(function* (
+  launch: TestAuthorizedLaunch,
+  request: ProcessResourceLaunchRequest,
+) {
+  const admitted = yield* requireAuthorizedAdmission(launch, request);
+  const treeId = nextAuthorizedTreeId(launch.context);
+  yield* prepareAuthorizedTestLaunch(launch, treeId);
+  const launched = yield* Effect.result(
+    trackSpawnedTestProcess(launch.context, admitted, treeId),
+  );
+  if (launched._tag === "Success") return launched.success;
+  return yield* failAuthorizedPreparation(
+    launch,
+    launch.lifecycle.onTreeSettled("failed"),
+    launched.failure,
+  );
+});
+
+const requireAuthorizedLifecycle = Effect.fn(
+  "TestProcessResourceManager.requireAuthorizedLifecycle",
+)(function* (
+  context: TestSpawnContext,
+  request: ProcessResourceLaunchRequest,
+  authorization?: ProcessLaunchAuthorization,
+) {
+  const authorizeRequest = context.options?.authorizeRequest;
+  if (authorizeRequest === undefined) {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "transport_failed",
+        "The cooperative test manager does not accept private authorization.",
+      ),
+    );
+  }
+  const accepted = yield* authorizeRequest(request, authorization);
+  const lifecycle = lifecycleAuthorization(accepted);
+  if (lifecycle !== undefined) return lifecycle;
+  return yield* Effect.fail(
+    makeNodeRuntimeError(
+      "transport_failed",
+      "The cooperative test authorization is invalid.",
+    ),
+  );
+});
+
+const spawnAuthorizedManaged = Effect.fn(
+  "TestProcessResourceManager.authorizedSpawn",
+)(function* (
+  context: TestSpawnContext,
+  request: ProcessResourceLaunchRequest,
+  authorization?: ProcessLaunchAuthorization,
+) {
+  const lifecycle = yield* requireAuthorizedLifecycle(
+    context,
+    request,
+    authorization,
+  );
+  const permit = yield* reserveTestCapacity(context);
+  yield* Effect.addFinalizer(() => releaseTestCapacity(context, permit));
+  const launch = { context, lifecycle, permit };
+  const process_ = yield* launchAuthorizedTestProcess(launch, request);
+  const wrapped = yield* wrapAuthorizedTestProcess(launch, process_);
+  return wrapped;
+});
+
+const testManagerHealth = (context: TestSpawnContext) =>
+  Effect.sync(() => {
+    const capacity = context.options?.maximumActiveProcesses ?? 0;
+    return projectProcessResourceManagerHealth({
+      activeTrees: context.processes.size,
+      admissionCapacity: capacity,
+      admissionUsedTrees: context.processes.size,
+      admissionWarningAvailableTrees:
+        processResourcePolicy.admissionWarningAvailableTrees,
+      capability: unavailableProcessResourceCapability,
+      cleanupUnknownTrees: 0,
+      fencedTrees: Ref.getUnsafe(context.fencedCapacity),
+      observations: unsampledProcessResourceObservations(
+        context.processes.size,
+      ),
+      trackedTrees: context.processes.size,
+      watcherFibers: 0,
+    });
+  });
+
+const makeTestManagerService = (
+  context: TestSpawnContext,
+): ProcessResourceManagerService => ({
+  activeCount: Effect.sync(() => context.processes.size),
+  health: testManagerHealth(context),
+  ...(context.options?.authorizeRequest === undefined
+    ? {}
+    : {
+        [processResourceManagerAuthorizedSpawn]: (
+          request: ProcessResourceLaunchRequest,
+          authorization?: ProcessLaunchAuthorization,
+        ) => spawnAuthorizedManaged(context, request, authorization),
+      }),
+  refresh: Effect.void,
+  spawn: (request) => spawnManaged(context, request),
+});
+
+export const makeTestProcessResourceManager = (
+  options?: TestProcessResourceManagerOptions,
+): TestProcessResourceManager => {
+  const processes = new Map<string, ChildProcess>();
+  const context: TestSpawnContext = {
+    ...(options?.maximumActiveProcesses === undefined
+      ? {}
+      : { capacity: Semaphore.makeUnsafe(options.maximumActiveProcesses) }),
+    fencedCapacity: Ref.makeUnsafe(0),
+    nextAuthorizedTree: 0,
+    options,
+    processes,
+  };
+  return { manager: makeTestManagerService(context), processes };
+};

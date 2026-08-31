@@ -1,0 +1,303 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { relative } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { CliArgumentError } from "../command-line/arguments.js";
+import {
+  createHelpIndex,
+  HELP_FAMILY_NAMES,
+  HELP_USAGE,
+  parseHelpFamily,
+} from "../command-line/help.js";
+
+const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const GUIDANCE_ROOT = fileURLToPath(new URL("../../guidance", import.meta.url));
+const FIXTURE_ROOT = fileURLToPath(
+  new URL("../../../../scripts/fixtures/maia-core-skills", import.meta.url),
+);
+const CLI_BIN_PATH = fileURLToPath(
+  new URL("../../dist/bin/maia.mjs", import.meta.url),
+);
+const PACKAGE_MANIFEST_PATH = fileURLToPath(
+  new URL("../../package.json", import.meta.url),
+);
+
+const SKILL_COPIES = [
+  {
+    bundle: "maia-cli",
+    digest: "3d301aec020ab64eb43b90b2ba7ddd58ddf0fcf6ac8c36094850a60df0ebb287",
+  },
+  {
+    bundle: "maia-orchestration",
+    digest: "d7dc3238cd43c01bf95c4069a90f3924eff8eae3acf67fca0de9a095b5d204d8",
+  },
+] as const;
+const MAX_SKILL_BYTES = 64 * 1024;
+const MAX_GUIDANCE_BYTES = 256 * 1024;
+const APPROVED_PACKED_BYTES = 230_670;
+const APPROVED_ENTRY_COUNT = 71;
+const SLICE_ENTRY_DELTA = 6;
+const OMITTED_BUILD_ENTRY_COUNT = 2;
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 135_615;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 667_231;
+const PACK_REVIEW_RELATIVE = 0.05;
+const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
+const STANDALONE_CEILING_BYTES = 317_440;
+const STANDALONE_COMPARISON_BYTES = 248_047;
+const STANDALONE_COMPARISON_SHA256 =
+  "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
+const CURRENT_PRODUCT_STANDALONE_BYTES = 313_115;
+const CURRENT_PRODUCT_STANDALONE_SHA256 =
+  "818a41445a61ca744db88e82fb1b2640fda19ccf8ea83c8dad7e1b8b5c56e34f";
+const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
+const PROCESS_TIMEOUT_MS = 60_000;
+const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
+const HELP_PROCESS_TIMEOUT_MS = 5000;
+const FORBIDDEN_PACK_FRAGMENTS = [
+  "registry-lock.json",
+  "plugins/",
+  ".codex-plugin",
+  ".maia-plugin",
+] as const;
+const ABSENT_HELP_FAMILIES = ["skill", "guidance"] as const;
+const ABSENT_STANDALONE_FRAGMENTS = [
+  "Do not invent verbs. Do not write `~/.codex`, `~/.claude`",
+  "Coordinate source-candidate, release-disabled local-v1 Maia Runs",
+] as const;
+
+type PackedFile = {
+  readonly path: string;
+};
+
+type PackInventory = {
+  readonly entryCount: number;
+  readonly files: readonly PackedFile[];
+  readonly size: number;
+  readonly unpackedSize: number;
+};
+
+const sha256 = (bytes: Buffer): string =>
+  createHash("sha256").update(bytes).digest("hex");
+
+const listRelativeFiles = (root: string): string[] => {
+  const visit = (directory: string): string[] =>
+    readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+      const absolute = `${directory}/${entry.name}`;
+      return entry.isDirectory()
+        ? visit(absolute)
+        : [relative(root, absolute).split("\\").join("/")];
+    });
+  return visit(root).toSorted();
+};
+
+const frontmatterKeys = (text: string): string[] => {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(text);
+  assert.ok(match);
+  return [
+    ...new Set(
+      (match[1] ?? "")
+        .split(/\r?\n/u)
+        .filter((line) => line.trim() !== "" && !line.startsWith("  "))
+        .map((line) => {
+          const separator = line.indexOf(":");
+          assert.ok(separator > 0);
+          return line.slice(0, separator).trim();
+        }),
+    ),
+  ].toSorted();
+};
+
+const readPackInventory = (): PackInventory => {
+  const pack = spawnSync(
+    "npm",
+    ["pack", "--dry-run", "--json", "--ignore-scripts"],
+    {
+      cwd: PACKAGE_ROOT,
+      encoding: "utf8",
+      maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+      timeout: PROCESS_TIMEOUT_MS,
+    },
+  );
+  assert.equal(pack.error, undefined);
+  assert.equal(pack.status, 0);
+  const parsed: unknown = JSON.parse(pack.stdout);
+  const record = Array.isArray(parsed) ? parsed[0] : parsed;
+  assert.equal(typeof record, "object");
+  assert.ok(record);
+  const inventory = record as PackInventory;
+  assert.equal(typeof inventory.size, "number");
+  assert.equal(typeof inventory.unpackedSize, "number");
+  assert.equal(typeof inventory.entryCount, "number");
+  assert.equal(Array.isArray(inventory.files), true);
+  return inventory;
+};
+
+const rejectAbsentHelpFamily = (family: string): string => {
+  try {
+    parseHelpFamily([family]);
+    return "accepted";
+  } catch (error) {
+    return error instanceof CliArgumentError ? error.message : "other";
+  }
+};
+
+void test("locks published SKILL.md copies to the HPS0 fixture digests", () => {
+  const published = listRelativeFiles(GUIDANCE_ROOT);
+  assert.deepEqual(published, [
+    "maia-cli/SKILL.md",
+    "maia-orchestration/SKILL.md",
+  ]);
+
+  const sizes = SKILL_COPIES.map((copy) => {
+    const product = readFileSync(`${GUIDANCE_ROOT}/${copy.bundle}/SKILL.md`);
+    const fixture = readFileSync(`${FIXTURE_ROOT}/${copy.bundle}/SKILL.md`);
+    assert.equal(product.equals(fixture), true);
+    assert.equal(sha256(product), copy.digest);
+    assert.ok(product.byteLength <= MAX_SKILL_BYTES);
+    assert.deepEqual(frontmatterKeys(product.toString("utf8")), [
+      "description",
+      "name",
+    ]);
+    return product.byteLength;
+  });
+  assert.ok(
+    sizes.reduce((total, size) => total + size, 0) <= MAX_GUIDANCE_BYTES,
+  );
+});
+
+void test("keeps registry locks, scripts, and plugins out of the published tree", () => {
+  const published = listRelativeFiles(GUIDANCE_ROOT);
+  assert.equal(
+    published.some((path) => path.endsWith("registry-lock.json")),
+    false,
+  );
+  assert.equal(
+    published.some((path) => path.split("/").includes("scripts")),
+    false,
+  );
+  assert.equal(
+    published.some((path) =>
+      FORBIDDEN_PACK_FRAGMENTS.some((fragment) => path.includes(fragment)),
+    ),
+    false,
+  );
+
+  const manifest = JSON.parse(readFileSync(PACKAGE_MANIFEST_PATH, "utf8")) as {
+    readonly files: readonly string[];
+  };
+  assert.equal(manifest.files.includes("guidance"), true);
+  assert.equal(manifest.files.includes("scripts"), false);
+});
+
+void test("npm pack inventory publishes only the digest-locked guidance copies", () => {
+  const inventory = readPackInventory();
+  const paths = inventory.files.map((file) => file.path).toSorted();
+  assert.equal(paths.includes("guidance/maia-cli/SKILL.md"), true);
+  assert.equal(paths.includes("guidance/maia-orchestration/SKILL.md"), true);
+  assert.deepEqual(
+    paths.filter((path) => path.startsWith("guidance/")),
+    ["guidance/maia-cli/SKILL.md", "guidance/maia-orchestration/SKILL.md"],
+  );
+  assert.equal(
+    paths.some((path) =>
+      FORBIDDEN_PACK_FRAGMENTS.some((fragment) => path.includes(fragment)),
+    ),
+    false,
+  );
+  assert.equal(
+    paths.some((path) => /(^|\/)scripts(\/|$)/u.test(path)),
+    false,
+  );
+});
+
+void test("keeps current product pack growth under the review trigger", () => {
+  const inventory = readPackInventory();
+  const packedGrowth = inventory.size - APPROVED_PACKED_BYTES;
+  const reviewTrigger = Math.min(
+    APPROVED_PACKED_BYTES * PACK_REVIEW_RELATIVE,
+    PACK_REVIEW_ABSOLUTE_BYTES,
+  );
+  assert.ok(packedGrowth <= reviewTrigger);
+  const currentPackedGrowth =
+    inventory.size - CURRENT_PRODUCT_PACKED_REFERENCE_BYTES;
+  const currentReviewTrigger = Math.min(
+    CURRENT_PRODUCT_PACKED_REFERENCE_BYTES * PACK_REVIEW_RELATIVE,
+    PACK_REVIEW_ABSOLUTE_BYTES,
+  );
+  assert.ok(Math.abs(currentPackedGrowth) <= currentReviewTrigger);
+  assert.equal(inventory.unpackedSize, CURRENT_PRODUCT_UNPACKED_BYTES);
+  assert.equal(
+    inventory.entryCount,
+    APPROVED_ENTRY_COUNT + SLICE_ENTRY_DELTA - OMITTED_BUILD_ENTRY_COUNT,
+  );
+});
+
+void test("keeps the current standalone footprint within its ceiling", () => {
+  const standalone = readFileSync(CLI_BIN_PATH);
+  const standaloneText = standalone.toString("utf8");
+  assert.equal(standalone.byteLength, CURRENT_PRODUCT_STANDALONE_BYTES);
+  assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
+  assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
+  assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 69_393);
+  assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
+  assert.deepEqual(
+    ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
+      standaloneText.includes(fragment),
+    ),
+    [],
+  );
+});
+
+void test("freezes help without a skill or guidance family", () => {
+  const familyNames = HELP_FAMILY_NAMES as readonly string[];
+  assert.equal(HELP_USAGE.length, 75);
+  assert.deepEqual(
+    ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
+    [],
+  );
+  const index = createHelpIndex("0.0.0");
+  assert.deepEqual(
+    index.commands.map((command) => command.name),
+    [...HELP_FAMILY_NAMES],
+  );
+  assert.equal(
+    index.commands.reduce(
+      (total, command) =>
+        total + command.implementedUsageCount + command.candidateUsageCount,
+      0,
+    ),
+    75,
+  );
+  assert.deepEqual(
+    ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),
+    ABSENT_HELP_FAMILIES.map(
+      () => "Help does not include that command family.",
+    ),
+  );
+
+  const built = spawnSync(process.execPath, [CLI_BIN_PATH, "help", "--json"], {
+    encoding: "utf8",
+    maxBuffer: HELP_PROCESS_MAX_BUFFER_BYTES,
+    timeout: HELP_PROCESS_TIMEOUT_MS,
+  });
+  assert.equal(built.error, undefined);
+  assert.equal(built.status, 0);
+  const parsed = JSON.parse(built.stdout) as {
+    readonly result: {
+      readonly commands: readonly { readonly name: string }[];
+    };
+  };
+  const names = parsed.result.commands.map((command) => command.name);
+  assert.deepEqual(
+    names.filter((name) =>
+      (ABSENT_HELP_FAMILIES as readonly string[]).includes(name),
+    ),
+    [],
+  );
+  assert.deepEqual(names, [...HELP_FAMILY_NAMES]);
+});

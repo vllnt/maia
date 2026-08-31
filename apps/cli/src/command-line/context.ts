@@ -1,0 +1,353 @@
+import type {
+  ExecutionCatalogGetResult,
+  ExecutionCommandRunResult,
+  ExecutionFileReadResult,
+  ExecutionPlacementCreateResult,
+  ExecutionPlacementShowResult,
+  ExecutionRelocationApplyResult,
+  ExecutionRelocationPlanResult,
+  ExecutionRelocationReconcileResult,
+  ExecutionRelocationShowResult,
+  ExecutionWorktreeCheckpointCreateResult,
+  ExecutionWorktreeCheckpointShowResult,
+  ExecutionWorktreeCreateResult,
+  ExecutionWorktreeImportResult,
+  ExecutionWorktreeReconcileResult,
+  ExecutionWorktreeRemoveApplyResult,
+  ExecutionWorktreeRemovePlanResult,
+  ExecutionWorktreeStatusResult,
+  InvocationContextShowResult,
+  LiveTerminalCloseResult,
+  LiveTerminalControllerAcquireResult,
+  LiveTerminalControllerReleaseResult,
+  LiveTerminalControllerRequestResult,
+  LiveTerminalControllerRequestShowResult,
+  LiveTerminalResizeResult,
+  LiveTerminalSignalResult,
+  LiveTerminalWriteResult,
+  LocalNodeStatusResult,
+  MonitorBootstrapCreateResult,
+  OrchestrationDispatchSettleTerminalResult,
+  OrchestrationDispatchShowResult,
+  OrchestrationInboxAckResult,
+  OrchestrationInboxCheckResult,
+  OrchestrationQuestionCancelResult,
+  OrchestrationQuestionOpenResult,
+  OrchestrationQuestionReplyResult,
+  OrchestrationRunCreateResult,
+  OrchestrationRunListResult,
+  OrchestrationRunShowResult,
+  OrchestrationTaskListResult,
+  OrchestrationTaskShowResult,
+  ProjectListResult,
+  ProjectRegisterResult,
+  ProjectShowResult,
+  ProviderPoolListResult,
+  ReceiptGetResult,
+  ReceiptListParameters,
+  ReceiptListResult,
+  SessionCreateResult,
+  SessionEventsListResult,
+  SessionInboxAckResult,
+  SessionInboxCheckResult,
+  SessionListResult,
+  SessionMessageSendResult,
+  SessionShowResult,
+  SessionStartResult,
+  TerminalCreateResult,
+  TerminalEventsListResult,
+  TerminalListResult,
+  TerminalReadResult,
+  TerminalShowResult,
+  TurnInterruptResult,
+  TurnSendResult,
+  TurnShowResult,
+  WorkspaceExecutionConfigureResult,
+  WorkspaceExecutionShowResult,
+  WorkspaceListResult,
+  WorkspaceRepositoryAttachResult,
+  WorkspaceShowResult,
+} from "@maiaos/sdk";
+
+import type {
+  acknowledgeRunDelivery,
+  cancelRunQuestion,
+  checkRunInbox,
+  createRun,
+  openRunQuestion,
+  replyRunQuestion,
+  settleRunDispatchTerminal,
+} from "../orchestration/client.js";
+import type {
+  AttachRepositoryInput,
+  CliNodeResult,
+  ConfigureWorkspaceExecutionInput,
+  CreateExecutionCheckpointInput,
+  CreateExecutionPlacementInput,
+  CreateExecutionWorktreeInput,
+  ImportExecutionWorktreeInput,
+  ReadExecutionFileInput,
+  ReconcileExecutionWorktreeInput,
+  RegisterProjectInput,
+  RemoveExecutionWorktreeInput,
+  RunExecutionCommandInput,
+} from "../project-workspace/client.js";
+import type {
+  acknowledgeAttachedSessionDelivery,
+  checkAttachedSessionInbox,
+  CreateSessionInput,
+  sendAttachedSessionMessage,
+  StartSessionInput,
+} from "../session/client.js";
+import type {
+  ApplyExecutionRelocationInput,
+  PlanExecutionRelocationInput,
+  ReconcileExecutionRelocationInput,
+} from "../session/relocate-client.js";
+import type {
+  acquireTerminalController,
+  closeTerminal,
+  CreateTerminalInput,
+  releaseTerminalController,
+  requestTerminalController,
+  resizeTerminal,
+  showTerminalControllerRequest,
+  signalTerminal,
+  writeTerminalInput,
+} from "../terminal/client.js";
+import type { InterruptTurnInput, SendTurnInput } from "../turn/client.js";
+
+import type { CliIo } from "./output.js";
+
+export type CliDependencies = {
+  readonly acknowledgeAttachedSessionDelivery?: (
+    input: Parameters<typeof acknowledgeAttachedSessionDelivery>[0],
+  ) => Promise<CliNodeResult<SessionInboxAckResult>>;
+  readonly acknowledgeRunDelivery: (
+    input: Parameters<typeof acknowledgeRunDelivery>[0],
+  ) => Promise<CliNodeResult<OrchestrationInboxAckResult>>;
+  readonly acquireTerminalController: (
+    input: Parameters<typeof acquireTerminalController>[0],
+  ) => Promise<CliNodeResult<LiveTerminalControllerAcquireResult>>;
+  readonly applyExecutionRelocation?: (
+    input: ApplyExecutionRelocationInput,
+  ) => Promise<CliNodeResult<ExecutionRelocationApplyResult>>;
+  readonly attachWorkspaceRepository: (
+    input: AttachRepositoryInput,
+  ) => Promise<CliNodeResult<WorkspaceRepositoryAttachResult>>;
+  readonly cancelRunQuestion: (
+    input: Parameters<typeof cancelRunQuestion>[0],
+  ) => Promise<CliNodeResult<OrchestrationQuestionCancelResult>>;
+  readonly checkAttachedSessionInbox?: (
+    input: Parameters<typeof checkAttachedSessionInbox>[0],
+  ) => Promise<CliNodeResult<SessionInboxCheckResult>>;
+  readonly checkRunInbox: (
+    input: Parameters<typeof checkRunInbox>[0],
+  ) => Promise<CliNodeResult<OrchestrationInboxCheckResult>>;
+  readonly closeTerminal: (
+    input: Parameters<typeof closeTerminal>[0],
+  ) => Promise<CliNodeResult<LiveTerminalCloseResult>>;
+  readonly configureWorkspaceExecution?: (
+    input: ConfigureWorkspaceExecutionInput,
+  ) => Promise<CliNodeResult<WorkspaceExecutionConfigureResult>>;
+  readonly createExecutionCheckpoint?: (
+    input: CreateExecutionCheckpointInput,
+  ) => Promise<CliNodeResult<ExecutionWorktreeCheckpointCreateResult>>;
+  readonly createExecutionPlacement?: (
+    input: CreateExecutionPlacementInput,
+  ) => Promise<CliNodeResult<ExecutionPlacementCreateResult>>;
+  readonly createExecutionWorktree?: (
+    input: CreateExecutionWorktreeInput,
+  ) => Promise<CliNodeResult<ExecutionWorktreeCreateResult>>;
+  readonly createMonitorBootstrap?: () => Promise<
+    CliNodeResult<MonitorBootstrapCreateResult>
+  >;
+  readonly createRun: (
+    input: Parameters<typeof createRun>[0],
+  ) => Promise<CliNodeResult<OrchestrationRunCreateResult>>;
+  readonly createSession: (
+    input: CreateSessionInput,
+  ) => Promise<CliNodeResult<SessionCreateResult>>;
+  readonly createTerminal: (
+    input: CreateTerminalInput,
+  ) => Promise<CliNodeResult<TerminalCreateResult>>;
+  readonly getReceipt: (
+    commandId: string,
+  ) => Promise<CliNodeResult<ReceiptGetResult>>;
+  readonly importExecutionWorktree?: (
+    input: ImportExecutionWorktreeInput,
+  ) => Promise<CliNodeResult<ExecutionWorktreeImportResult>>;
+  readonly interruptTurn: (
+    input: InterruptTurnInput,
+  ) => Promise<CliNodeResult<TurnInterruptResult>>;
+  readonly listProjects: (input: {
+    readonly afterCursor: string;
+    readonly limit: number;
+  }) => Promise<CliNodeResult<ProjectListResult>>;
+  readonly listProviderPools?: () => Promise<
+    CliNodeResult<ProviderPoolListResult>
+  >;
+  readonly listReceipts: (
+    parameters: ReceiptListParameters,
+  ) => Promise<CliNodeResult<ReceiptListResult>>;
+  readonly listRuns: (input: {
+    readonly afterCursor: string;
+    readonly limit: number;
+    readonly workspaceId: string;
+  }) => Promise<CliNodeResult<OrchestrationRunListResult>>;
+  readonly listSessionEvents: (input: {
+    readonly afterSessionCursor: string;
+    readonly limit: number;
+    readonly sessionId: string;
+  }) => Promise<CliNodeResult<SessionEventsListResult>>;
+  readonly listSessions: (input: {
+    readonly afterCursor: string;
+    readonly limit: number;
+    readonly projectId: string;
+  }) => Promise<CliNodeResult<SessionListResult>>;
+  readonly listTasks: (input: {
+    readonly afterCursor: string;
+    readonly limit: number;
+    readonly runId: string;
+  }) => Promise<CliNodeResult<OrchestrationTaskListResult>>;
+  readonly listTerminalEvents: (input: {
+    readonly afterTerminalCursor: string;
+    readonly limit: number;
+    readonly terminalId: string;
+  }) => Promise<CliNodeResult<TerminalEventsListResult>>;
+  readonly listTerminals: (input: {
+    readonly afterCursor: string;
+    readonly limit: number;
+    readonly workspaceId: string;
+  }) => Promise<CliNodeResult<TerminalListResult>>;
+  readonly listWorkspaces: (input: {
+    readonly afterCursor: string;
+    readonly limit: number;
+    readonly projectId: string;
+  }) => Promise<CliNodeResult<WorkspaceListResult>>;
+  readonly openRunQuestion: (
+    input: Parameters<typeof openRunQuestion>[0],
+  ) => Promise<CliNodeResult<OrchestrationQuestionOpenResult>>;
+  readonly planExecutionRelocation?: (
+    input: PlanExecutionRelocationInput,
+  ) => Promise<CliNodeResult<ExecutionRelocationPlanResult>>;
+  readonly planExecutionWorktreeRemove?: (
+    workspaceId: string,
+  ) => Promise<CliNodeResult<ExecutionWorktreeRemovePlanResult>>;
+  readonly readExecutionCatalog?: () => Promise<
+    CliNodeResult<ExecutionCatalogGetResult>
+  >;
+  readonly readExecutionFile?: (
+    input: ReadExecutionFileInput,
+  ) => Promise<CliNodeResult<ExecutionFileReadResult>>;
+  readonly readStatus: () => Promise<LocalNodeStatusResult>;
+  readonly readTerminal: (input: {
+    readonly afterChunkCursor: string;
+    readonly limit: number;
+    readonly terminalId: string;
+  }) => Promise<CliNodeResult<TerminalReadResult>>;
+  readonly reconcileExecutionRelocation?: (
+    input: ReconcileExecutionRelocationInput,
+  ) => Promise<CliNodeResult<ExecutionRelocationReconcileResult>>;
+  readonly reconcileExecutionWorktree?: (
+    input: ReconcileExecutionWorktreeInput,
+  ) => Promise<CliNodeResult<ExecutionWorktreeReconcileResult>>;
+  readonly registerProject: (
+    input: RegisterProjectInput,
+  ) => Promise<CliNodeResult<ProjectRegisterResult>>;
+  readonly releaseTerminalController: (
+    input: Parameters<typeof releaseTerminalController>[0],
+  ) => Promise<CliNodeResult<LiveTerminalControllerReleaseResult>>;
+  readonly removeExecutionWorktree?: (
+    input: RemoveExecutionWorktreeInput,
+  ) => Promise<CliNodeResult<ExecutionWorktreeRemoveApplyResult>>;
+  readonly replyRunQuestion: (
+    input: Parameters<typeof replyRunQuestion>[0],
+  ) => Promise<CliNodeResult<OrchestrationQuestionReplyResult>>;
+  readonly requestTerminalController: (
+    input: Parameters<typeof requestTerminalController>[0],
+  ) => Promise<CliNodeResult<LiveTerminalControllerRequestResult>>;
+  readonly resizeTerminal: (
+    input: Parameters<typeof resizeTerminal>[0],
+  ) => Promise<CliNodeResult<LiveTerminalResizeResult>>;
+  readonly runAgent?: (
+    arguments_: readonly string[],
+    io: CliIo,
+  ) => Promise<number>;
+  readonly runExecutionCommand?: (
+    input: RunExecutionCommandInput,
+  ) => Promise<CliNodeResult<ExecutionCommandRunResult>>;
+  readonly sendAttachedSessionMessage?: (
+    input: Parameters<typeof sendAttachedSessionMessage>[0],
+  ) => Promise<CliNodeResult<SessionMessageSendResult>>;
+  readonly sendTurn: (
+    input: SendTurnInput,
+  ) => Promise<CliNodeResult<TurnSendResult>>;
+  readonly settleRunDispatchTerminal: (
+    input: Parameters<typeof settleRunDispatchTerminal>[0],
+  ) => Promise<CliNodeResult<OrchestrationDispatchSettleTerminalResult>>;
+  readonly showAttachedCurrentContext?: () => Promise<
+    CliNodeResult<InvocationContextShowResult>
+  >;
+  readonly showCurrentContext: () => Promise<
+    CliNodeResult<InvocationContextShowResult>
+  >;
+  readonly showDispatch: (
+    runId: string,
+  ) => Promise<CliNodeResult<OrchestrationDispatchShowResult>>;
+  readonly showExecutionCheckpoint?: (
+    checkpointId: string,
+  ) => Promise<CliNodeResult<ExecutionWorktreeCheckpointShowResult>>;
+  readonly showExecutionPlacement?: (input: {
+    readonly kind: "attempt" | "session";
+    readonly ownerId: string;
+  }) => Promise<CliNodeResult<ExecutionPlacementShowResult>>;
+  readonly showExecutionRelocation?: (
+    relocationId: string,
+  ) => Promise<CliNodeResult<ExecutionRelocationShowResult>>;
+  readonly showExecutionWorktreeStatus?: (
+    workspaceId: string,
+  ) => Promise<CliNodeResult<ExecutionWorktreeStatusResult>>;
+  readonly showProject: (
+    projectId: string,
+  ) => Promise<CliNodeResult<ProjectShowResult>>;
+  readonly showRun: (
+    runId: string,
+  ) => Promise<CliNodeResult<OrchestrationRunShowResult>>;
+  readonly showSession: (
+    sessionId: string,
+  ) => Promise<CliNodeResult<SessionShowResult>>;
+  readonly showTask: (input: {
+    readonly runId: string;
+    readonly taskId: string;
+  }) => Promise<CliNodeResult<OrchestrationTaskShowResult>>;
+  readonly showTerminal: (
+    terminalId: string,
+  ) => Promise<CliNodeResult<TerminalShowResult>>;
+  readonly showTerminalControllerRequest: (
+    input: Parameters<typeof showTerminalControllerRequest>[0],
+  ) => Promise<CliNodeResult<LiveTerminalControllerRequestShowResult>>;
+  readonly showTurn: (turnId: string) => Promise<CliNodeResult<TurnShowResult>>;
+  readonly showWorkspace: (
+    workspaceId: string,
+  ) => Promise<CliNodeResult<WorkspaceShowResult>>;
+  readonly showWorkspaceExecution?: (
+    workspaceId: string,
+  ) => Promise<CliNodeResult<WorkspaceExecutionShowResult>>;
+  readonly signalTerminal: (
+    input: Parameters<typeof signalTerminal>[0],
+  ) => Promise<CliNodeResult<LiveTerminalSignalResult>>;
+  readonly startSession: (
+    input: StartSessionInput,
+  ) => Promise<CliNodeResult<SessionStartResult>>;
+  readonly writeTerminalInput: (
+    input: Parameters<typeof writeTerminalInput>[0],
+  ) => Promise<CliNodeResult<LiveTerminalWriteResult>>;
+};
+
+export type CommandContext = {
+  readonly dependencies: CliDependencies;
+  readonly io: CliIo;
+  readonly json: boolean;
+  readonly version: string;
+};

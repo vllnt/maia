@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  adjacentConcerns,
+  blockedCandidateCommands,
+  callableFoundationCommands,
+  documentationPages,
+  plannedFamilies,
+  productSurfaces,
+  statusVocabulary,
+} from "../lib/content-catalog.ts";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+const readDocument = (slug: string): string =>
+  readFileSync(resolve(root, "content/docs", `${slug}.mdx`), "utf8");
+
+void test("status vocabulary matches AGENTS labels", () => {
+  assert.deepEqual([...statusVocabulary].toSorted(), [
+    "deprecated",
+    "implemented",
+    "planned",
+    "source-implemented candidate",
+    "unsupported",
+  ]);
+  assert.equal(statusVocabulary.includes("release-qualified" as never), false);
+});
+
+void test("docs catalog matches the public routes", () => {
+  assert.deepEqual(
+    documentationPages.map((page) => page.href),
+    [
+      "/docs/concepts",
+      "/docs/getting-started",
+      "/docs/node",
+      "/docs/protocol",
+      "/docs/sdk",
+      "/docs/cli",
+      "/docs/surfaces",
+    ],
+  );
+});
+
+void test("every docs page carries required status language", () => {
+  documentationPages.forEach((page) => {
+    const body = readDocument(page.slug);
+    assert.match(body, /implemented|planned|source-implemented candidate/u);
+    assert.match(body, /not /iu);
+  });
+});
+
+void test("getting started links repository development notes", () => {
+  const body = readDocument("getting-started");
+  assert.match(body, /packages\/README\.md#development/u);
+});
+
+void test("CLI notes point at README-owned authority", () => {
+  const body = readDocument("cli");
+  assert.match(body, /apps\/cli\/README\.md/u);
+  assert.match(body, /apps\/README\.md#cli-roadmap/u);
+  assert.match(body, /apps\/README\.md#cli-for-agents/u);
+  assert.match(body, /maia help --json/u);
+});
+
+void test("foundation pages point at their canonical README owners", () => {
+  assert.match(readDocument("node"), /services\/node\/README\.md/u);
+  assert.match(readDocument("protocol"), /packages\/protocol\/README\.md/u);
+  assert.match(readDocument("sdk"), /packages\/sdk\/README\.md/u);
+  assert.match(
+    readDocument("surfaces"),
+    /services\/README\.md#agents-skills-rooms/u,
+  );
+});
+
+void test("product surfaces page states planned status for every surface", () => {
+  const body = readDocument("surfaces");
+  [
+    "Build",
+    "Teammates",
+    "Rooms",
+    "Routines",
+    "Skill Studio",
+    "Activity",
+    "Advanced → Runtime Extensions",
+    "Approvals",
+    "Resources",
+  ].forEach((name) => {
+    assert.match(body, new RegExp(name, "u"));
+  });
+  assert.match(body, /Status: planned/u);
+  assert.doesNotMatch(body, /Build is implemented/u);
+});
+
+void test("docs do not claim planned surfaces are enabled", () => {
+  const forbidden = [
+    "Skills are implemented",
+    "Teammates are implemented",
+    "Rooms are implemented",
+    "Routines are implemented",
+    "Desktop is release-qualified",
+  ];
+  const bodies = documentationPages
+    .map((page) => readDocument(page.slug))
+    .join("\n");
+  forbidden.forEach((phrase) => {
+    assert.equal(bodies.includes(phrase), false, phrase);
+  });
+});
+
+void test("command catalogs stay partitioned by status", () => {
+  callableFoundationCommands.forEach((command) => {
+    assert.equal(command.status, "source-implemented candidate");
+    assert.match(command.summary, /current evidence|Source-callable/u);
+  });
+  blockedCandidateCommands.forEach((command) => {
+    assert.equal(command.status, "source-implemented candidate");
+    assert.match(command.summary, /Blocked|Not enabled|unavailable/u);
+  });
+  plannedFamilies.forEach((command) => {
+    assert.equal(command.status, "planned");
+  });
+  productSurfaces.forEach((surface) => {
+    assert.equal(surface.status, "planned");
+  });
+  adjacentConcerns.forEach((concern) => {
+    assert.equal(concern.status, "planned");
+  });
+});
+
+void test("callable foundation is the complete current evidence set", () => {
+  assert.deepEqual(
+    callableFoundationCommands.map((command) => command.name),
+    [
+      "maia help",
+      "maia status",
+      "maia version",
+      "maia project add",
+      "maia project list",
+      "maia project show",
+      "maia workspace list",
+      "maia workspace show",
+      "maia workspace repo add",
+      "maia receipt list",
+      "maia receipt show",
+      "maia runtime probe codex",
+      "maia session create",
+      "maia session list",
+      "maia session show",
+      "maia session events",
+    ],
+  );
+});

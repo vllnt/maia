@@ -1,0 +1,51 @@
+{
+  "name": "@maiaos/protocol",
+  "version": "0.0.0",
+  "packageManager": "pnpm@11.20.0",
+  "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./execution-candidate": {
+      "types": "./dist/execution-candidate.d.ts",
+      "import": "./dist/execution-candidate.js",
+      "default": "./dist/execution-candidate.js"
+    },
+    "./invocation-context-candidate": {
+      "types": "./dist/invocation-context-candidate.d.ts",
+      "import": "./dist/invocation-context-candidate.js",
+      "default": "./dist/invocation-context-candidate.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": "24.19.0"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node ../../scripts/quality/verify-protocol-public-declarations.mjs packages/protocol/dist/index.d.ts",
+    "lint": "eslint src --max-warnings 0",
+    "test": "vitest run --maxWorkers=2 src",
+    "typecheck": "tsc --project tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@vllnt/typescript": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  }
+}

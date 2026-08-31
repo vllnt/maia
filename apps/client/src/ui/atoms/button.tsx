@@ -1,0 +1,159 @@
+import { getVariable, styled, Text, useTheme, View } from "@tamagui/core";
+import type { ComponentType, ReactNode } from "react";
+import type { StyleProp, TextStyle, ViewStyle } from "react-native";
+
+import { icon } from "../tamagui.config";
+
+import { InteractiveFrame } from "./interactive-frame";
+
+type IconComponent = ComponentType<{
+  color?: string;
+  size?: number;
+  strokeWidth?: number;
+}>;
+
+type ButtonSize = "compact" | "default";
+type ButtonVariant = "danger" | "ghost" | "primary" | "secondary";
+
+export type ButtonProps = {
+  accessibilityLabel?: string;
+  children: ReactNode;
+  disabled?: boolean;
+  icon?: IconComponent;
+  labelStyle?: StyleProp<TextStyle>;
+  onPress?: () => void;
+  size?: ButtonSize;
+  style?: StyleProp<ViewStyle>;
+  variant?: ButtonVariant;
+};
+
+const ButtonFrame = styled(View, {
+  alignItems: "center",
+  borderRadius: "$md",
+  borderWidth: 1,
+  flexDirection: "row",
+  focusStyle: {
+    borderColor: "$focusRing",
+  },
+  justifyContent: "center",
+  name: "MaiaButton",
+  pressStyle: { opacity: 0.72 },
+  variants: {
+    disabledStyle: {
+      true: { opacity: 0.52 },
+    },
+    focusedStyle: {
+      true: { borderColor: "$focusRing", borderWidth: 2 },
+    },
+    pressedStyle: {
+      true: { opacity: 0.72 },
+    },
+    size: {
+      compact: {
+        gap: "$space1",
+        minHeight: "$controlCompact",
+        paddingHorizontal: "$space2",
+      },
+      default: {
+        gap: "$space2",
+        minHeight: "$controlDefault",
+        paddingHorizontal: "$space3",
+      },
+    },
+    variant: {
+      danger: {
+        backgroundColor: "$destructive",
+        borderColor: "$destructive",
+      },
+      ghost: {
+        backgroundColor: "$background",
+        borderColor: "$background",
+      },
+      primary: {
+        backgroundColor: "$primary",
+        borderColor: "$primary",
+      },
+      secondary: {
+        backgroundColor: "$secondary",
+        borderColor: "$border",
+      },
+    },
+  } as const,
+});
+
+const ButtonLabel = styled(Text, {
+  fontFamily: "$body",
+  fontWeight: "600",
+  name: "MaiaButtonLabel",
+  variants: {
+    size: {
+      compact: {
+        fontSize: "$caption",
+        lineHeight: 16,
+      },
+      default: {
+        fontSize: "$bodySmall",
+        lineHeight: 20,
+      },
+    },
+    variant: {
+      danger: { color: "$destructiveForeground" },
+      ghost: { color: "$foreground" },
+      primary: { color: "$primaryForeground" },
+      secondary: { color: "$secondaryForeground" },
+    },
+  } as const,
+});
+
+export function Button({
+  accessibilityLabel,
+  children,
+  disabled,
+  icon: Icon,
+  labelStyle,
+  onPress,
+  size = "default",
+  style,
+  variant = "secondary",
+}: ButtonProps) {
+  const isDisabled = disabled === true;
+  const theme = useTheme();
+  const iconColor = getVariable(
+    variant === "danger"
+      ? theme.destructiveForeground
+      : variant === "ghost"
+        ? theme.foreground
+        : variant === "primary"
+          ? theme.primaryForeground
+          : theme.secondaryForeground,
+  );
+  return (
+    <InteractiveFrame
+      disabled={isDisabled}
+      label={accessibilityLabel ?? String(children)}
+      onPress={onPress}
+      style={style}
+    >
+      {({ focused, pressed }) => (
+        <ButtonFrame
+          disabledStyle={isDisabled}
+          focusedStyle={focused}
+          pressedStyle={pressed}
+          size={size}
+          variant={variant}
+        >
+          {Icon === undefined ? null : (
+            <Icon
+              color={iconColor}
+              size={size === "compact" ? icon.compact : icon.default}
+              strokeWidth={icon.strokeWidth}
+            />
+          )}
+          <ButtonLabel size={size} style={labelStyle} variant={variant}>
+            {children}
+          </ButtonLabel>
+        </ButtonFrame>
+      )}
+    </InteractiveFrame>
+  );
+}

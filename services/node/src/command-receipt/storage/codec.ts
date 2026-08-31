@@ -1,0 +1,100 @@
+import { Buffer } from "node:buffer";
+
+import {
+  COMMAND_RECEIPT_SCHEMA_VERSION,
+  type CommandReceipt,
+  commandReceiptSchema,
+  MAX_RECEIPT_LIST_RESULT_BYTES,
+  type ReceiptGetResult,
+  receiptGetResultSchema,
+  type ReceiptListItem,
+  receiptListItemSchema,
+  type ReceiptListResult,
+  receiptListResultSchema,
+} from "@maiaos/protocol";
+
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../../runtime/errors.js";
+import type { PersistedCommandResult } from "../../storage/journal.js";
+
+export type PersistedReceiptListRow = {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly createdAt: string;
+  readonly method: string;
+  readonly receiptId: string;
+  readonly targetId: string;
+  readonly targetType: string;
+};
+
+export const commandReceiptFromPersisted = (
+  commandId: string,
+  result: PersistedCommandResult,
+): CommandReceipt =>
+  commandReceiptSchema.parse({
+    actorId: result.actorId,
+    aggregateRevision: result.aggregateRevision,
+    commandId,
+    createdAt: result.createdAt,
+    eventCursor: result.eventCursor,
+    method: result.method,
+    receiptId: result.receiptId,
+    schemaVersion: COMMAND_RECEIPT_SCHEMA_VERSION,
+    state: "succeeded",
+    target: { id: result.targetId, type: result.targetType },
+    updatedAt: result.createdAt,
+  });
+
+export const receiptResultFromCommand = (
+  commandId: string,
+  result: PersistedCommandResult,
+): ReceiptGetResult =>
+  receiptGetResultSchema.parse({
+    method: "receipt.get",
+    receipt: commandReceiptFromPersisted(commandId, result),
+    result: JSON.parse(result.resultJson),
+  });
+
+export const receiptListItemFromPersisted = (
+  row: PersistedReceiptListRow,
+): ReceiptListItem => {
+  try {
+    return receiptListItemSchema.parse({
+      commandId: row.commandId,
+      createdAt: row.createdAt,
+      method: row.method,
+      receiptId: row.receiptId,
+      state: "succeeded",
+      target: { id: row.targetId, type: row.targetType },
+    });
+  } catch (error) {
+    if (error instanceof NodeRuntimeError) throw error;
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted command receipt list row is invalid.",
+    );
+  }
+};
+
+export const receiptListResultFromPersisted = (
+  rows: readonly PersistedReceiptListRow[],
+  nextCursor: string | undefined,
+): ReceiptListResult => {
+  const result = receiptListResultSchema.parse({
+    items: rows.map(receiptListItemFromPersisted),
+    method: "receipt.list",
+    ...(nextCursor === undefined ? {} : { nextCursor }),
+  });
+  if (
+    Buffer.byteLength(JSON.stringify(result), "utf8") >
+    MAX_RECEIPT_LIST_RESULT_BYTES
+  ) {
+    throw makeNodeRuntimeError(
+      "frame_too_large",
+      "The command receipt list result exceeds the encoded bound.",
+    );
+  }
+  return result;
+};

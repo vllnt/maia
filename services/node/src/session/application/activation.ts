@@ -1,0 +1,450 @@
+import { Effect } from "effect";
+
+import type { CodexRuntimeService } from "../../harness/codex/service.js";
+import type { CodexSessionBinding } from "../../harness/codex/session-protocol.js";
+import type {
+  PiManagedRuntimeService,
+  PiManagedSessionBinding,
+  PiManagedTurnOperations,
+} from "../../harness/pi-managed/service.js";
+import type { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors.js";
+import type { NodeDatabaseResource } from "../../storage/node-database.js";
+import { sessionRuntimePolicy } from "../runtime/policy.js";
+import type { SessionRuntimeActivation } from "../storage/activation.js";
+import {
+  hasDurableCodexTurnAuthorization,
+  requireCodexTurnDispatchAuthority,
+} from "../turn/application/codex-turn-authority.js";
+
+import {
+  writeSessionActivationBarrier,
+  writeSessionTurnBarrier,
+  writeSessionTurnRunningBarrier,
+} from "./testing/activation-barrier.js";
+
+export type SessionActivationRuntime = {
+  readonly maiaVersion: string;
+  readonly runtimeDirectory: string;
+  readonly stateDirectory?: string;
+};
+
+export type SessionActivationServices = {
+  readonly codex: CodexRuntimeService;
+  readonly database: NodeDatabaseResource;
+  readonly inspector: RepositoryInspector["Service"];
+  readonly pi?: PiManagedRuntimeService;
+  readonly runtime: SessionActivationRuntime;
+  readonly turnSourceCandidateTestAuthority?: unknown;
+};
+
+type CodexTurnOperations = Parameters<
+  SessionActivationServices["codex"]["activateSession"]
+>[0]["turns"];
+type PiActivationRequest = Parameters<
+  PiManagedRuntimeService["activateSession"]
+>[0]["request"];
+
+const noCandidateTurn = undefined;
+
+const resumeRequest = Effect.fn("Session.resumeRequest")(function* (
+  activation: SessionRuntimeActivation,
+) {
+  if (
+    activation.runtimeSessionId === undefined ||
+    activation.runtimeThreadId === undefined
+  ) {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "storage_corrupt",
+        "The recoverable session runtime identity is missing.",
+      ),
+    );
+  }
+  return {
+    kind: "resume" as const,
+    runtimeSessionId: activation.runtimeSessionId,
+    runtimeThreadId: activation.runtimeThreadId,
+  };
+});
+
+const activationBarrier = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) =>
+  writeSessionActivationBarrier(
+    services.runtime.runtimeDirectory,
+    activation.sessionId,
+  );
+
+const failRuntimeRecovery = Effect.fn("Session.failRuntimeRecovery")(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  reason: "activation_failed" | "runtime_exited",
+) {
+  yield* services.database.failSessionActivation({
+    reason,
+    sessionId: activation.sessionId,
+  });
+  yield* services.database.failPendingSessionTurns(activation.sessionId);
+  yield* activationBarrier(services, activation);
+});
+
+const makeActivationFailureCallback =
+  (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
+  (reason: "activation_failed" | "runtime_exited") =>
+    failRuntimeRecovery(services, activation, reason);
+
+const makeActivationStartedCallback =
+  (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
+  (binding: CodexSessionBinding | PiManagedSessionBinding) =>
+    services.database
+      .completeSessionActivation({
+        ...binding,
+        sessionId: activation.sessionId,
+      })
+      .pipe(Effect.andThen(activationBarrier(services, activation)));
+
+const turnBarrier = (services: SessionActivationServices, turnId: string) =>
+  writeSessionTurnBarrier(services.runtime.runtimeDirectory, turnId);
+
+const turnRunningBarrier = (
+  services: SessionActivationServices,
+  turnId: string,
+) => writeSessionTurnRunningBarrier(services.runtime.runtimeDirectory, turnId);
+
+const claimNextCandidateTurn = (
+  services: SessionActivationServices,
+  sessionId: string,
+) =>
+  hasDurableCodexTurnAuthorization(services).pipe(
+    Effect.flatMap((allowed) =>
+      allowed
+        ? services.database.claimNextQueuedTurn(sessionId)
+        : Effect.succeed(noCandidateTurn),
+    ),
+  );
+
+const makeTurnOperations = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+): CodexTurnOperations => ({
+  beforeDispatch: () =>
+    requireCodexTurnDispatchAuthority(services).pipe(
+      Effect.andThen(revalidateActivationRepository(services, activation)),
+    ),
+  claimNext: () => claimNextCandidateTurn(services, activation.sessionId),
+  onCompleted: (input) =>
+    services.database
+      .completeTurn(input)
+      .pipe(Effect.andThen(turnBarrier(services, input.turnId)), Effect.asVoid),
+  onFailed: (input) =>
+    services.database
+      .failTurn(input)
+      .pipe(Effect.andThen(turnBarrier(services, input.turnId)), Effect.asVoid),
+  onInterrupted: (turnId) =>
+    services.database
+      .settleRuntimeTurnInterrupt(turnId)
+      .pipe(Effect.andThen(turnBarrier(services, turnId)), Effect.asVoid),
+  onStarted: (input) =>
+    services.database
+      .markTurnRunning(input)
+      .pipe(
+        Effect.andThen(turnRunningBarrier(services, input.turnId)),
+        Effect.asVoid,
+      ),
+});
+
+const makePiTurnOperations = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+): PiManagedTurnOperations => ({
+  beforeDispatch: () => revalidateActivationRepository(services, activation),
+  claimNext: () => services.database.claimNextQueuedTurn(activation.sessionId),
+  onCompleted: (input) =>
+    services.database
+      .completeTurn(input)
+      .pipe(Effect.andThen(turnBarrier(services, input.turnId)), Effect.asVoid),
+  onFailed: (input) =>
+    services.database
+      .failTurn(input)
+      .pipe(Effect.andThen(turnBarrier(services, input.turnId)), Effect.asVoid),
+  onInterrupted: (turnId) =>
+    services.database
+      .settleRuntimeTurnInterrupt(turnId)
+      .pipe(Effect.andThen(turnBarrier(services, turnId)), Effect.asVoid),
+  onStarted: (input) =>
+    services.database
+      .markTurnRunning(input)
+      .pipe(
+        Effect.andThen(turnRunningBarrier(services, input.turnId)),
+        Effect.asVoid,
+      ),
+});
+
+const activationCallbacks = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+): Pick<
+  Parameters<SessionActivationServices["codex"]["activateSession"]>[0],
+  "onFailed" | "onStarted" | "turns"
+> => ({
+  onFailed: makeActivationFailureCallback(services, activation),
+  onStarted: makeActivationStartedCallback(services, activation),
+  turns: makeTurnOperations(services, activation),
+});
+
+const revalidateActivationRepository = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) =>
+  services.inspector.revalidate({
+    gitCommonDirectory: activation.repositoryIdentity.gitCommonDirectory,
+    gitCommonDirectoryIdentity: {
+      device: activation.repositoryIdentity.gitCommonDevice,
+      inode: activation.repositoryIdentity.gitCommonInode,
+    },
+    rootIdentity: {
+      device: activation.repositoryIdentity.rootDevice,
+      inode: activation.repositoryIdentity.rootInode,
+    },
+    rootPath: activation.workingDirectory,
+  });
+
+const failActivationAndRethrow = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  error: NodeRuntimeError,
+) =>
+  services.database
+    .failSessionActivation({
+      reason: "activation_failed",
+      sessionId: activation.sessionId,
+    })
+    .pipe(Effect.andThen(Effect.fail(error)));
+
+const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  request: PiActivationRequest,
+) {
+  if (services.pi === undefined) {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "Managed Pi sessions are not enabled by this node.",
+      ),
+    );
+  }
+  return yield* services.pi.activateSession({
+    activationAttemptId: `${activation.status}:${activation.updatedAt}`,
+    commandId: activation.commandId,
+    nodePrivateRoot:
+      services.runtime.stateDirectory ?? services.runtime.runtimeDirectory,
+    onFailed: makeActivationFailureCallback(services, activation),
+    onStarted: makeActivationStartedCallback(services, activation),
+    request,
+    sessionId: activation.sessionId,
+    turns: makePiTurnOperations(services, activation),
+    workingDirectory: activation.workingDirectory,
+    workspaceId: activation.workspaceId,
+  });
+});
+
+const activateValidatedSession = Effect.fn("Session.activateValidatedSession")(
+  function* (
+    services: SessionActivationServices,
+    activation: SessionRuntimeActivation,
+  ) {
+    const request =
+      activation.status === "launching"
+        ? ({ kind: "start" } as const)
+        : yield* resumeRequest(activation);
+    if (activation.runtime === "pi") {
+      return yield* activatePiSession(services, activation, request);
+    }
+    return yield* services.codex.activateSession({
+      ...activationCallbacks(services, activation),
+      commandId: activation.commandId,
+      maiaVersion: services.runtime.maiaVersion,
+      processWorkingDirectory: services.runtime.runtimeDirectory,
+      request,
+      sessionId: activation.sessionId,
+      workingDirectory: activation.workingDirectory,
+      workspaceId: activation.workspaceId,
+    });
+  },
+);
+
+const scheduleValidatedActivation = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) =>
+  activateValidatedSession(services, activation).pipe(
+    Effect.catch((error) =>
+      failActivationAndRethrow(services, activation, error),
+    ),
+  );
+
+const scheduleActivation = Effect.fn("Session.scheduleActivation")(
+  (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
+    revalidateActivationRepository(services, activation).pipe(
+      Effect.catch((error) =>
+        failActivationAndRethrow(services, activation, error),
+      ),
+      Effect.andThen(scheduleValidatedActivation(services, activation)),
+    ),
+);
+
+const failRepositoryRecovery = Effect.fn("Session.failRepositoryRecovery")(
+  function* (
+    services: SessionActivationServices,
+    activation: SessionRuntimeActivation,
+  ) {
+    yield* services.database.failPendingSessionTurnsForRepositoryChange(
+      activation.sessionId,
+    );
+    yield* services.database.failSessionActivation({
+      reason: "activation_failed",
+      sessionId: activation.sessionId,
+    });
+    yield* activationBarrier(services, activation);
+  },
+);
+
+const expectedRuntimeRecoveryCodes = new Set<NodeRuntimeError["code"]>([
+  "deadline_exceeded",
+  "frame_invalid",
+  "frame_too_large",
+  "outcome_unknown",
+  "saturated",
+  "transport_failed",
+]);
+
+const recoverExpectedActivationFailure = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  error: NodeRuntimeError,
+) => {
+  if (
+    error.code === "repository_invalid" ||
+    error.code === "repository_unavailable"
+  ) {
+    return failRepositoryRecovery(services, activation);
+  }
+  if (expectedRuntimeRecoveryCodes.has(error.code)) {
+    return failRuntimeRecovery(services, activation, "activation_failed");
+  }
+  return Effect.fail(error);
+};
+
+const scheduleRecoverableActivation = Effect.fn(
+  "Session.scheduleRecoverableActivation",
+)((
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) => {
+  const activate =
+    activation.runtime === "pi"
+      ? activateValidatedSession(services, activation)
+      : revalidateActivationRepository(services, activation).pipe(
+          Effect.flatMap(() => activateValidatedSession(services, activation)),
+        );
+  return activate.pipe(
+    Effect.catch((error) =>
+      recoverExpectedActivationFailure(services, activation, error),
+    ),
+  );
+});
+
+export const scheduleNewSessionActivation = Effect.fn(
+  "Session.scheduleNewActivation",
+)(function* (services: SessionActivationServices, sessionId: string) {
+  const activation =
+    yield* services.database.claimQueuedSessionActivation(sessionId);
+  if (activation !== undefined) {
+    yield* scheduleActivation(services, activation);
+  }
+});
+
+const failUncertainLaunches = Effect.fn("Session.failUncertainLaunches")(
+  function* (database: NodeDatabaseResource) {
+    const launching = yield* database.listSessionActivations(
+      "launching",
+      sessionRuntimePolicy.maximumActiveSessions,
+    );
+    yield* Effect.forEach(
+      launching,
+      (activation) =>
+        database.failSessionActivation({
+          reason: "activation_outcome_unknown",
+          sessionId: activation.sessionId,
+        }),
+      { discard: true },
+    );
+  },
+);
+
+const failUncertainTurns = Effect.fn("Session.failUncertainTurns")(function* (
+  database: NodeDatabaseResource,
+) {
+  yield* database.reconcileInFlightTurns();
+});
+
+const scheduleRecoverableActivations = Effect.fn(
+  "Session.scheduleRecoverableActivations",
+)(function* (services: SessionActivationServices) {
+  const alreadyRecovering = yield* services.database.listSessionActivations(
+    "recovering",
+    sessionRuntimePolicy.maximumActiveSessions,
+  );
+  const ready = yield* services.database.listSessionActivations(
+    "ready",
+    sessionRuntimePolicy.maximumActiveSessions,
+  );
+  const claimed = yield* Effect.all(
+    ready.map((activation) =>
+      services.database.claimReadySessionRecovery(activation.sessionId),
+    ),
+  );
+  yield* Effect.forEach(
+    [
+      ...alreadyRecovering,
+      ...claimed.filter(
+        (activation): activation is SessionRuntimeActivation =>
+          activation !== undefined,
+      ),
+    ],
+    (activation) => scheduleRecoverableActivation(services, activation),
+    { discard: true },
+  );
+});
+
+const scheduleQueuedActivations = Effect.fn(
+  "Session.scheduleQueuedActivations",
+)(function* (services: SessionActivationServices) {
+  const queued = yield* services.database.listSessionActivations(
+    "queued",
+    sessionRuntimePolicy.maximumActiveSessions,
+  );
+  yield* Effect.forEach(
+    queued,
+    (activation) =>
+      scheduleNewSessionActivation(services, activation.sessionId),
+    { discard: true },
+  );
+});
+
+export const reconcileSessionActivations = Effect.fn(
+  "Session.reconcileActivations",
+)(function* (
+  services: SessionActivationServices,
+): Effect.fn.Return<void, NodeRuntimeError> {
+  yield* failUncertainTurns(services.database);
+  yield* failUncertainLaunches(services.database);
+  yield* scheduleRecoverableActivations(services);
+  yield* scheduleQueuedActivations(services);
+});

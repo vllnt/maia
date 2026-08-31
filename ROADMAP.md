@@ -1,220 +1,125 @@
 # Roadmap
 
-Status: proposed delivery plan. Dates are intentionally omitted until the first executable slice establishes velocity.
+This file distinguishes observed implementation from candidate and planned work. Source presence alone does not qualify a feature.
 
-## North-star outcome
+## Status vocabulary
 
-From outside the home, on a phone connected to the tailnet, the owner can say:
+- **Implemented:** callable in the current foundation and covered at its useful boundary.
+- **Candidate:** source exists, but the public release surface or production evidence is incomplete.
+- **Blocked:** a required contract or boundary is unresolved.
+- **Planned:** design direction only.
 
-> “Maia, show the fleet. In the MaiaOS Factory, prepare the next CLI milestone with two agents. Read me the plan before starting.”
+## Implemented foundation
 
-Maia resolves exact targets, produces a preview, asks for confirmation, starts one durable task graph, streams progress, accepts steering, and returns verifiable receipts. The identical actions are available through CLI, SDK, and API.
+### Protocol and local control plane
 
-## Delivery principles
+- Effect schemas and runtime validation for the current protocol registry.
+- Local IPC envelopes, bounded framing, typed errors, and loopback discovery.
+- SQLite-backed projects, workspaces, sessions, turns, receipts, terminal records, and selected orchestration projections.
+- JSON-first CLI help with implemented versus source-candidate classifications.
+- Strict shared TypeScript and ESLint configuration.
 
-- CLI first, voice second, apps third.
-- One vertical slice at a time across protocol, authority, execution, and evidence.
-- One durable task identity; never duplicate uncertain or live work.
-- Standards at boundaries: A2A for agents, MCP for tools, Pi SDK for execution.
-- Start on one Host22 and one owner; distribute only after the authority model is proven.
+### First-party agent
 
-## Phase 0 — Greenfield foundation
+- `maia agent` based on official `@mariozechner/pi-coding-agent` packages.
+- Interactive, text-print, and JSON-event modes.
+- Maia-owned auth/model home under `~/.maia/agent`.
+- No ambient external agent-resource discovery.
+- Reviewed built-in destructive-command guard.
+- Explicit digest-pinned project extension and skill loading from `.maia/maia.json`.
+- Deterministic `AGENTS.md` context loading and isolated Pi session storage.
+- Versioned, bounded NDJSON managed-worker protocol with an in-memory Pi session, durable-history input, idempotent request handling, and interruption tests.
 
-Deliver:
+### CLI contract cleanup
 
-- private `maiaos/maiaos` Turborepo;
-- repository rules and architecture vocabulary;
-- CLI, API, voice, and protocol reference targets;
-- Node and pnpm pins;
-- CI skeleton when the first package exists.
+- Runtime selection is removed from `session create`; the client selects Pi internally.
+- Legacy Codex and `pi-rpc` integration and runtime-discovery families are not advertised by CLI help or routed by the CLI.
+- `maia agent extension digest` provides the activation digest for project resources.
 
-Done when:
+## Candidate
 
-- a clean clone installs deterministically;
-- `pnpm check` succeeds, even if there are no implementation packages yet;
-- documentation clearly marks proposed versus implemented behavior;
-- no legacy code or secret is present.
+These areas have meaningful source and tests but are not complete release claims:
 
-## Phase 1 — CLI kernel and operation contract
+- execution worktrees, checkpoints, placements, and relocation;
+- durable Runs, Tasks, Dispatches, questions, and mailboxes;
+- live terminal controller leases and recovery;
+- node packaging, native process ownership, monitoring, and telemetry;
+- desktop and web projections.
 
-First packages: `packages/protocol`, `packages/config`, `apps/cli`.
+Candidate commands remain classified as such in `maia help --json`.
 
-Deliver:
+## Blocked
 
-- `maia version`, `maia doctor`, `maia init`, `maia config validate`;
-- operation registry with IDs, schemas, risk classes, scopes, events, and CLI paths;
-- Effect services/layers for CLI runtime, terminal, config, filesystem, operations, and deterministic tests;
-- generated CLI help and JSON output;
-- `.maia` loader with source locations and deterministic resolution;
-- local read-only `maia fleet status` fixture.
+### Managed Pi worker activation
 
-Done when:
+The durable node-to-agent path still contains imported compatibility implementation. It must not become a public multi-runtime contract.
 
-- one operation definition generates CLI parsing, SDK types, and OpenAPI schema;
-- human and `--json` output are stable and tested;
-- invalid `.maia` files fail with exact paths and no partial writes;
-- CLI startup is fast enough for daily use and has deterministic exit codes.
-- no ad-hoc Promise retry/event/config subsystem duplicates an available official Effect capability.
+The official-Pi worker executable and transport contract now exist, and node session code depends on a neutral managed-Pi service boundary. Production activation still uses a transitional adapter over imported `pi-rpc` code.
 
-## Phase 2 — Durable server and Factory truth
+Completion requires:
 
-First service: `services/server`; first client package: `packages/sdk`.
+1. launch the packaged worker through the managed process layer with exact artifact authority;
+2. map Maia session/turn identity and durable history to worker state without exposing worker leases;
+3. finish interruption and crash reconciliation across the process boundary;
+4. delete Codex, installed-harness, and `pi-rpc` activation implementations after migration tests preserve durable data;
+5. collapse protocol runtime/profile variants into fixed Pi semantics;
+6. prove CLI, SDK, node, events, and receipts agree in contract tests.
 
-Deliver:
+### Release qualification
 
-- Effect server on loopback with health and capability endpoints;
-- SQLite event ledger, projections, migrations, and backup command;
-- Factory, Task, Run, Receipt, Node, and Worker schemas;
-- operation execute/preview/confirm endpoints;
-- idempotency, expected revision, exact target sets, and cursor event replay;
-- launchd install/start/status/logs lifecycle from the CLI.
+No npm release is qualified until packed artifacts, generated notices/SBOMs, clean-host install, startup, fault, recovery, and documentation checks pass with recorded evidence.
 
-Done when:
+## Planned delivery order
 
-- restarting during a command cannot duplicate the task;
-- projection rebuild matches the event ledger;
-- every accepted/rejected mutation has a receipt;
-- stale revision, expired preview, and repeated idempotency key tests pass.
+### 1. Protocol
 
-## Phase 3 — Pi SDK worker and first useful Factory
+- Collapse compatibility runtime/profile variants into one Pi agent contract.
+- Retain old database migrations only where required to read existing state.
+- Mechanically check every operation exposure against the registry.
 
-First worker: `services/pi-worker`; first real Factory: `maiaos`.
+### 2. CLI and SDK
 
-Deliver:
+- Complete the CLI as the first client.
+- Keep JSON bounded and stable; keep diagnostics on stderr.
+- Add preview and confirmation flows for every consequential mutation.
 
-- out-of-process Pi SDK worker with isolated runtime root;
-- official `@mariozechner/pi-*` packages only, wrapped by scoped Effect services and streams;
-- task -> assignment -> run -> session -> receipt lineage;
-- prompt, steer, follow-up, abort, resume, and event normalization;
-- worker lease, heartbeat, drain, quarantine, deadline, and reconciliation;
-- MaiaOS Factory files for agents, skills, rules, and acceptance criteria;
-- CLI flow: create task, preview, confirm, watch, steer, interrupt, inspect receipt.
+### 3. Node and Pi worker
 
-Done when:
+- Replace imported activation code with the official-Pi worker adapter.
+- Make interruption, retry, idempotency, event ordering, and cleanup observable.
+- Prove restart recovery without replaying completed model work.
 
-- one CLI command runs a bounded Pi task against an exact repository and returns evidence;
-- killing worker or server produces one reconciled outcome, not a duplicate run;
-- no ambient `~/.pi` state is required;
-- a denied command or path is demonstrably blocked.
+### 4. Orchestration and A2A
 
-## Phase 4 — A2A v1 piloting and swarm projection
+- Qualify Tasks, Runs, workers, leases, mailboxes, and artifacts.
+- Map each accepted A2A task to one durable Maia task while preserving both identities.
+- Keep MCP limited to tools and context, never task truth or Factory ownership.
 
-Deliver:
+### 5. Voice
 
-- A2A v1 Agent Card and authenticated endpoint;
-- outbound peer catalog and card verification;
-- send, stream, get, list, subscribe, and cancel task flows supported by the chosen A2A binding;
-- one-to-one mapping between A2A task IDs and Maia task IDs;
-- A2A skills for observe fleet, delegate bounded work, watch progress, and publish artifacts;
-- Swarm projection over related assignments/runs, with no separate mutable swarm state.
+- Expose only registry operations allowed by voice policy.
+- Default to no raw audio retention and opt-in transcript persistence.
+- Require the same confirmation and receipts as CLI and API.
 
-Done when:
+### 6. Desktop and mobile
 
-- an independent A2A conformance client can discover Maia and complete a task;
-- reconnecting a stream preserves event order or returns an explicit gap;
-- duplicate external messages do not duplicate Maia tasks;
-- an A2A peer cannot bypass Maia policy, preview, or worker leases.
+- Build replaceable projections after server and orchestration correctness.
+- Never let cached client state invent authority, health, or lifecycle state.
 
-## Phase 5 — Voice before full apps
+## Release gates
 
-First voice surface: `maia voice start`, serving a minimal local browser client.
+A release candidate must pass:
 
-Deliver:
+```sh
+pnpm check:quality
+pnpm test
+```
 
-- OpenAI Realtime WebRTC session creation through the Maia server;
-- generated voice tools from the operation registry;
-- push-to-talk, optional VAD, transcript, barge-in, and immediate interrupt;
-- read-only voice flows first: fleet status, Factory status, active runs, blockers;
-- mutation flow second: preview, exact spoken summary, confirmation, receipt readback;
-- no raw audio retention by default and redacted transcript policy.
+It must also prove:
 
-Done when:
-
-- voice, CLI, SDK, and API conformance fixtures produce the same normalized operation input and result;
-- an ambiguous target cannot mutate state;
-- confirmation is bound to preview digest and expires;
-- loss of voice provider leaves CLI/API control fully usable.
-
-## Phase 6 — Desktop and Expo mobile
-
-First shared package: `packages/client-core`; apps: `apps/desktop`, then `apps/mobile`.
-
-Deliver:
-
-- connection supervisor, device pairing, token refresh, event resume, and offline cache;
-- Tauri desktop client using the shared SDK and browser WebRTC;
-- Expo Router mobile client with secure credential storage and a native WebRTC development build;
-- Tailscale Serve setup/status/pair flow;
-- fleet, Factory, task, run, transcript, preview, confirm, and receipt screens;
-- background behavior limited to explicit OS-supported modes.
-
-Done when:
-
-- the phone controls the Host22 from another network through the tailnet;
-- desktop, mobile, and CLI show the same revisions and unknown/stale states;
-- reconnect does not overwrite newer projections;
-- no API key or worker credential exists on a client.
-
-## Phase 7 — Factories, routines, crons, rules, and skills
-
-Deliver:
-
-- versioned Factory manifests and admission policies;
-- routine compiler over canonical operations;
-- cron scheduler referencing immutable routine revisions;
-- agent assignment planner, evaluator role, budgets, concurrency, and capacity policies;
-- skill provenance, digest pinning, validation, testing, and controlled updates;
-- Factory memory and evidence curation without exposing raw private sessions by default.
-
-Done when:
-
-- a cron trigger and a spoken trigger produce the same operation lineage;
-- policy changes are previewed and versioned;
-- a Factory can pause admission without killing active work;
-- evaluators cannot mutate the work they evaluate unless separately authorized.
-
-## Phase 8 — Hardening and broader fleet
-
-Deliver:
-
-- additional Mac/Linux worker nodes and capacity placement;
-- signed releases, update previews, rollback, backup/restore drills;
-- audit export, retention controls, budgets, metrics, traces, and incident receipts;
-- A2A conformance matrix and hostile-peer tests;
-- optional local STT/TTS provider on the Host22;
-- explicit multi-user design only if it becomes a real requirement.
-
-Done when:
-
-- a node loss or version skew fails closed and is diagnosable;
-- backup restore reproduces authoritative state and receipt verification;
-- update and rollback do not duplicate work;
-- security and recovery drills have recorded evidence.
-
-## User stories
-
-### Simple — inspect by voice
-
-Flow: “Maia, fleet status” -> `fleet.status` -> current projection -> concise spoken summary plus source revision.
-
-Done when the same fixture returns equivalent data through voice, `maia fleet status --json`, SDK, and API, and stale evidence is spoken as unknown rather than healthy.
-
-### Medium — start and steer exact work
-
-Flow: “Create a task in MaiaOS to implement `factory list`” -> resolve Factory -> preview exact agent, repo, policy, budget, and acceptance criteria -> confirm -> run Pi worker -> speak progress -> steer -> receipt.
-
-Done when retries keep one task/run lineage, steering reaches the exact session, and the receipt links input revision, events, outputs, tests, and final state.
-
-### Complex — pilot a bounded swarm
-
-Flow: “Prepare the next release using planner, implementer, and evaluator agents” -> build dependency graph -> show target files/Factories, capacity, budget, and authority -> confirm -> launch bounded assignments -> surface blockers -> independently evaluate -> settle.
-
-Done when each assignment has one owner and lease, no agent broadens scope, evaluation is independent, partial failure is recoverable, and no command silently targets every Factory.
-
-## Explicitly deferred
-
-- Importing legacy Maia/Harness/Pi Config history.
-- Public SaaS or public API exposure.
-- A dashboard that duplicates server state or scheduling.
-- Unbounded autonomous swarms.
-- A custom agent interoperability protocol where A2A fits.
+- clean packed artifacts and provenance;
+- no committed secrets or runtime state;
+- operation registry, CLI, SDK, and node agreement;
+- deterministic clocks, identifiers, transports, and worker layers in tests;
+- no legacy runtime-selection surface in shipped help or documentation;
+- rollback and recovery instructions for every consequential migration.

@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+
+import { describe, test } from "vitest";
+
+import {
+  MAX_TERMINAL_CHUNK_BYTES,
+  terminalChunkSchema,
+  terminalCreateParametersSchema,
+  terminalCreateResultSchema,
+  terminalEventSchema,
+  terminalEventsListResultSchema,
+  terminalReadResultSchema,
+  terminalSchema,
+} from "./contract.js";
+
+const recordedAt = "2026-08-11T18:00:00.000Z";
+const terminal = {
+  chunkHead: "0",
+  createdAt: recordedAt,
+  id: "terminal_01",
+  projectId: "project_01",
+  revision: "1",
+  schemaVersion: 1,
+  state: "unavailable",
+  unavailability: {
+    code: "terminal_containment_unsupported",
+    platform: "darwin",
+  },
+  updatedAt: recordedAt,
+  workspaceId: "workspace_01",
+  workspaceRevision: "1",
+} as const;
+const receipt = {
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId: "command_01",
+  createdAt: recordedAt,
+  eventCursor: "1",
+  method: "terminal.create",
+  receiptId: "receipt_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "terminal_01", type: "terminal" },
+  updatedAt: recordedAt,
+} as const;
+
+describe("terminal contract", () => {
+  test("bounds a durable unavailable terminal without accepting argv", () => {
+    assert.deepEqual(terminalSchema.parse(terminal), terminal);
+    assert.deepEqual(
+      terminalCreateParametersSchema.parse({
+        commandId: "command_01",
+        expectedRevision: "0",
+        workspaceId: "workspace_01",
+      }),
+      {
+        commandId: "command_01",
+        expectedRevision: "0",
+        workspaceId: "workspace_01",
+      },
+    );
+    assert.throws(() =>
+      terminalCreateParametersSchema.parse({
+        argv: ["/bin/sh"],
+        commandId: "command_01",
+        expectedRevision: "0",
+        workspaceId: "workspace_01",
+      }),
+    );
+  });
+
+  test("returns a typed durable rejection with its receipt", () => {
+    assert.deepEqual(
+      terminalCreateResultSchema.parse({
+        accepted: false,
+        delivery: "new",
+        method: "terminal.create",
+        receipt,
+        terminal,
+      }),
+      {
+        accepted: false,
+        delivery: "new",
+        method: "terminal.create",
+        receipt,
+        terminal,
+      },
+    );
+    assert.throws(() =>
+      terminalCreateResultSchema.parse({
+        accepted: true,
+        delivery: "new",
+        method: "terminal.create",
+        receipt,
+        terminal,
+      }),
+    );
+  });
+
+  test("rejects platform and unavailability pairs that cannot occur", () => {
+    (
+      [
+        { code: "platform_unsupported", platform: "darwin" },
+        { code: "terminal_containment_unsupported", platform: "win32" },
+      ] as const
+    ).forEach((unavailability) => {
+      assert.equal(
+        terminalSchema.safeParse({ ...terminal, unavailability }).success,
+        false,
+      );
+      assert.equal(
+        terminalEventSchema.safeParse({
+          commandId: "command_01",
+          eventType: "terminal.create.rejected",
+          globalCursor: "1",
+          payload: {
+            ...unavailability,
+            projectId: "project_01",
+            workspaceId: "workspace_01",
+            workspaceRevision: "1",
+          },
+          recordedAt,
+          schemaVersion: 1,
+          terminalCursor: "1",
+          terminalId: "terminal_01",
+        }).success,
+        false,
+      );
+    });
+  });
+
+  test("keeps event and chunk cursors separate and bounded", () => {
+    assert.equal(
+      terminalEventsListResultSchema.parse({
+        headTerminalCursor: "1",
+        items: [
+          {
+            commandId: "command_01",
+            eventType: "terminal.create.rejected",
+            globalCursor: "1",
+            payload: {
+              code: "terminal_containment_unsupported",
+              platform: "darwin",
+              projectId: "project_01",
+              workspaceId: "workspace_01",
+              workspaceRevision: "1",
+            },
+            recordedAt,
+            schemaVersion: 1,
+            terminalCursor: "1",
+            terminalId: "terminal_01",
+          },
+        ],
+        method: "terminal.events.list",
+        terminalId: "terminal_01",
+      }).headTerminalCursor,
+      "1",
+    );
+    assert.deepEqual(
+      terminalReadResultSchema.parse({
+        headChunkCursor: "0",
+        items: [],
+        method: "terminal.read",
+        terminalId: "terminal_01",
+      }).items,
+      [],
+    );
+    assert.equal(
+      terminalChunkSchema.safeParse({
+        bytesBase64: Buffer.alloc(MAX_TERMINAL_CHUNK_BYTES).toString("base64"),
+        cursor: "1",
+        recordedAt,
+        schemaVersion: 1,
+        terminalId: "terminal_01",
+      }).success,
+      true,
+    );
+    assert.equal(
+      terminalChunkSchema.safeParse({
+        bytesBase64: Buffer.alloc(MAX_TERMINAL_CHUNK_BYTES + 1).toString(
+          "base64",
+        ),
+        cursor: "1",
+        recordedAt,
+        schemaVersion: 1,
+        terminalId: "terminal_01",
+      }).success,
+      false,
+    );
+    assert.equal(
+      terminalChunkSchema.safeParse({
+        bytesBase64: "",
+        cursor: "1",
+        recordedAt,
+        schemaVersion: 1,
+        terminalId: "terminal_01",
+      }).success,
+      false,
+    );
+  });
+});

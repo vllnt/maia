@@ -68,3 +68,11 @@ These rules apply to every change in this repository.
 - Use deterministic clocks, IDs, transports, and worker layers in tests.
 - Verify formatting, types, tests, generated contracts, and documentation before handoff.
 - Keep docs current when changing vocabulary, commands, schemas, protocol support, or roadmap status.
+
+## Component map
+
+Read the component README before changing its scope:
+
+- [CLI](./apps/cli/README.md), [client](./apps/client/README.md), [desktop](./apps/desktop/README.md), and [site](./apps/site/README.md)
+- [agent harness](./packages/agent-harness/README.md), [client core](./packages/client-core/README.md), [local IPC](./packages/local-ipc/README.md), [platform services](./packages/platform-services/README.md), [protocol](./packages/protocol/README.md), [SDK](./packages/sdk/README.md), and [telemetry](./packages/telemetry/README.md)
+- [node service](./services/node/README.md)

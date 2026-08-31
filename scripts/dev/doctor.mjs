@@ -1,0 +1,305 @@
+import console from "node:console";
+import { constants, existsSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import process from "node:process";
+
+import { runCommand } from "../lib/process.mjs";
+
+import {
+  expectedPnpmVersion,
+  installedPnpmVersion,
+  isDirectRun,
+  readDesktopRustToolchain,
+  readManifest,
+  repositoryRoot,
+  supportsNodeVersion,
+} from "./environment.mjs";
+
+/**
+ * @typedef {Readonly<{
+ *   detail: string;
+ *   fix: string;
+ *   name: string;
+ *   passed: boolean;
+ * }>} CheckResult
+ */
+
+/**
+ * @typedef {Readonly<{
+ *   channel: string;
+ *   components: ReadonlyArray<string>;
+ *   profile: string;
+ * }>} DesktopRustToolchain
+ */
+
+/** @param {Readonly<{ detail?: string; fix: string; name: string; passed: boolean }>} value */
+const check = ({ detail = "", fix, name, passed }) => ({
+  detail,
+  fix,
+  name,
+  passed,
+});
+
+/** @param {string} root @param {ReadonlyArray<string>} arguments_ */
+const gitValue = (root, arguments_) =>
+  runCommand({ arguments: arguments_, command: "git", cwd: root });
+
+/** @param {Readonly<{ arguments?: ReadonlyArray<string>; command: string; cwd: string }>} options */
+const optionalCommand = ({
+  arguments: commandArguments = [],
+  command,
+  cwd,
+}) => {
+  try {
+    return runCommand({ arguments: commandArguments, command, cwd });
+  } catch {
+    return { status: 1, stderr: "", stdout: "" };
+  }
+};
+
+/** @param {string} root */
+const checkRepository = (root) => {
+  const result = gitValue(root, ["rev-parse", "--show-toplevel"]);
+  const actual = result.stdout.trim();
+  return check({
+    detail: actual,
+    fix: "Run this command from a Maia OS worktree.",
+    name: "repository root",
+    passed: result.status === 0 && resolve(actual) === resolve(root),
+  });
+};
+
+/** @param {string} root @returns {ReadonlyArray<CheckResult>} */
+const checkToolchain = (root) => {
+  const manifest = readManifest(root);
+  const expected = expectedPnpmVersion(manifest);
+  const actual = installedPnpmVersion(root);
+  return [
+    check({
+      detail: process.versions.node,
+      fix: `Install Node ${manifest.engines.node}; .node-version is the CI reference.`,
+      name: "Node.js",
+      passed: supportsNodeVersion(process.versions.node),
+    }),
+    check({
+      detail: actual,
+      fix: `Install pnpm ${expected} exactly.`,
+      name: "pnpm",
+      passed: actual === expected,
+    }),
+  ];
+};
+
+/** @param {string} output @param {string} channel */
+const hasRustToolchain = (output, channel) =>
+  output
+    .split("\n")
+    .some(
+      (line) =>
+        line === channel ||
+        line.startsWith(`${channel}-`) ||
+        line.startsWith(`${channel} `),
+    );
+
+/** @param {string} output @returns {Set<string>} */
+const rustComponentNames = (output) =>
+  new Set(
+    output
+      .split("\n")
+      .map((line) => line.split("-", 1)[0] ?? "")
+      .filter((value) => value.length > 0),
+  );
+
+/** @param {string} root @param {string} channel @param {boolean} installed */
+const rustComponentResult = (root, channel, installed) =>
+  installed
+    ? optionalCommand({
+        arguments: ["component", "list", "--toolchain", channel, "--installed"],
+        command: "rustup",
+        cwd: root,
+      })
+    : { status: 1, stderr: "", stdout: "" };
+
+/** @param {string} root @param {DesktopRustToolchain} expected */
+const desktopRustupState = (root, expected) => {
+  const rustup = optionalCommand({
+    arguments: ["--version"],
+    command: "rustup",
+    cwd: root,
+  });
+  const toolchains =
+    rustup.status === 0
+      ? optionalCommand({
+          arguments: ["toolchain", "list"],
+          command: "rustup",
+          cwd: root,
+        })
+      : { status: 1, stderr: "", stdout: "" };
+  const installed = hasRustToolchain(toolchains.stdout, expected.channel);
+  const componentResult = rustComponentResult(
+    root,
+    expected.channel,
+    installed,
+  );
+  const installedComponents = rustComponentNames(componentResult.stdout);
+  return { componentResult, installed, installedComponents, rustup };
+};
+
+/** @param {string} root @returns {ReadonlyArray<CheckResult>} */
+const checkDesktopToolchain = (root) => {
+  const expected = readDesktopRustToolchain(root);
+  const { componentResult, installed, installedComponents, rustup } =
+    desktopRustupState(root, expected);
+  return [
+    check({
+      detail: rustup.stdout.trim(),
+      fix: "Install rustup from https://rustup.rs, then run pnpm dev:setup.",
+      name: "rustup",
+      passed: rustup.status === 0,
+    }),
+    check({
+      detail: expected.channel,
+      fix: "Run pnpm dev:setup to install the pinned Desktop Rust toolchain.",
+      name: "Desktop Rust toolchain",
+      passed: installed,
+    }),
+    check({
+      detail: expected.components.join(", "),
+      fix: "Run pnpm dev:setup to install the pinned Rust components.",
+      name: "Desktop Rust components",
+      passed:
+        installed &&
+        componentResult.status === 0 &&
+        expected.components.every((component) =>
+          installedComponents.has(component),
+        ),
+    }),
+  ];
+};
+
+/** @param {string} root @returns {CheckResult} */
+const checkMacDesktopPlatform = (root) => {
+  const result = optionalCommand({
+    arguments: ["-p"],
+    command: "xcode-select",
+    cwd: root,
+  });
+  return check({
+    detail: result.stdout.trim(),
+    fix: "Run xcode-select --install to install the macOS command-line tools.",
+    name: "macOS Desktop build tools",
+    passed: result.status === 0,
+  });
+};
+
+/** @param {string} root @returns {CheckResult} */
+const checkLinuxDesktopPlatform = (root) => {
+  const packages = ["webkit2gtk-4.1", "openssl"];
+  const missing = packages.filter(
+    (packageName) =>
+      optionalCommand({
+        arguments: ["--exists", packageName],
+        command: "pkg-config",
+        cwd: root,
+      }).status !== 0,
+  );
+  return check({
+    detail: missing.join(", "),
+    fix: "Install the Linux packages listed in packages/README.md#development.",
+    name: "Linux Desktop system libraries",
+    passed: missing.length === 0,
+  });
+};
+
+/** @param {string} root @returns {ReadonlyArray<CheckResult>} */
+const checkDesktopPlatform = (root) => {
+  if (process.platform === "darwin") return [checkMacDesktopPlatform(root)];
+  if (process.platform === "linux") {
+    return [checkLinuxDesktopPlatform(root)];
+  }
+  return [];
+};
+
+/** @param {string} root @returns {ReadonlyArray<CheckResult>} */
+const checkHooks = (root) => {
+  const configured = gitValue(root, [
+    "config",
+    "--local",
+    "--get",
+    "core.hooksPath",
+  ]);
+  const hookNames = ["pre-commit", "pre-push"];
+  const executable = hookNames.every((name) => {
+    const path = resolve(root, ".githooks", name);
+    return existsSync(path) && (statSync(path).mode & constants.S_IXUSR) !== 0;
+  });
+  return [
+    check({
+      detail: configured.stdout.trim(),
+      fix: "Run pnpm dev:setup to configure the relative hooks path.",
+      name: "repository-local hooks path",
+      passed:
+        configured.status === 0 && configured.stdout.trim() === ".githooks",
+    }),
+    check({
+      fix: "Restore executable mode on .githooks/pre-commit and .githooks/pre-push.",
+      name: "hook executability",
+      passed: process.platform === "win32" || executable,
+    }),
+  ];
+};
+
+/** @param {string} root */
+const checkGeneratedPaths = (root) => {
+  const paths = [
+    ".artifacts/doctor",
+    ".cache/doctor",
+    ".test-dist/doctor",
+    "apps/desktop/src-tauri/gen/doctor",
+    "apps/desktop/src-tauri/target/doctor",
+  ];
+  const ignored = paths.every(
+    (path) =>
+      gitValue(root, ["check-ignore", "--quiet", "--no-index", path]).status ===
+      0,
+  );
+  return check({
+    fix: "Restore the generated-path entries in .gitignore.",
+    name: "worktree-local generated paths",
+    passed: ignored,
+  });
+};
+
+/** @param {Readonly<{ root?: string }>} [options] @returns {ReadonlyArray<CheckResult>} */
+export const diagnoseRepository = ({ root = repositoryRoot } = {}) => [
+  checkRepository(root),
+  ...checkToolchain(root),
+  ...checkDesktopToolchain(root),
+  ...checkDesktopPlatform(root),
+  check({
+    fix: "Run pnpm dev:setup to perform a frozen install.",
+    name: "installed dependencies",
+    passed: existsSync(resolve(root, "node_modules", ".modules.yaml")),
+  }),
+  ...checkHooks(root),
+  checkGeneratedPaths(root),
+];
+
+/** @param {ReadonlyArray<CheckResult>} results */
+const report = (results) => {
+  results.forEach(({ detail, fix, name, passed }) => {
+    const suffix = detail.length > 0 ? ` (${detail})` : "";
+    console.info(`${passed ? "PASS" : "FAIL"} ${name}${suffix}`);
+    if (!passed) console.error(`  ${fix}`);
+  });
+  return results.every(({ passed }) => passed);
+};
+
+if (isDirectRun(import.meta.url)) {
+  try {
+    if (!report(diagnoseRepository())) process.exitCode = 1;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}

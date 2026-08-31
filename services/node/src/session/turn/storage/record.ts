@@ -1,0 +1,120 @@
+import type { DatabaseSync, StatementSync } from "node:sqlite";
+
+import {
+  type Turn,
+  TURN_SCHEMA_VERSION,
+  turnSchema,
+  turnTokenUsageSchema,
+} from "@maiaos/protocol";
+import { Schema } from "effect";
+
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../../../runtime/errors.js";
+
+const turnRowSchema = Schema.Struct({
+  commandId: Schema.String,
+  createdAt: Schema.String,
+  failureReason: Schema.NullOr(Schema.String),
+  id: Schema.String,
+  inputText: Schema.String,
+  responseText: Schema.NullOr(Schema.String),
+  revision: Schema.BigInt,
+  runtimeTurnId: Schema.NullOr(Schema.String),
+  sequence: Schema.BigInt,
+  sessionId: Schema.String,
+  sessionRevision: Schema.BigInt,
+  state: Schema.String,
+  tokenUsageJson: Schema.NullOr(Schema.String),
+  updatedAt: Schema.String,
+});
+
+export type TurnRow = typeof turnRowSchema.Type;
+
+const decodeTurnRowValue = Schema.decodeUnknownSync(turnRowSchema);
+
+export const statementWithBigInts = (
+  database: DatabaseSync,
+  sql: string,
+): StatementSync => {
+  const statement = database.prepare(sql);
+  statement.setReadBigInts(true);
+  return statement;
+};
+
+export const turnSelect = `SELECT sequence, turn_id AS id,
+  session_id AS sessionId, command_id AS commandId, state, input_text AS inputText,
+  runtime_turn_id AS runtimeTurnId, response_text AS responseText,
+  token_usage_json AS tokenUsageJson, failure_reason AS failureReason,
+  revision, session_revision AS sessionRevision, created_at AS createdAt,
+  updated_at AS updatedAt FROM session_turns`;
+
+export const decodeTurnRow = (row: unknown): TurnRow => decodeTurnRowValue(row);
+
+const parseTokenUsage = (json: null | string) =>
+  json === null ? undefined : turnTokenUsageSchema.parse(JSON.parse(json));
+
+const turnBaseFromRow = (row: TurnRow) =>
+  ({
+    createdAt: row.createdAt,
+    id: row.id,
+    input: { text: row.inputText, type: "text" },
+    revision: row.revision.toString(),
+    schemaVersion: TURN_SCHEMA_VERSION,
+    sessionId: row.sessionId,
+    sessionRevision: row.sessionRevision.toString(),
+    updatedAt: row.updatedAt,
+  }) as const;
+
+const completedTurnFromRow = (row: TurnRow): Turn =>
+  turnSchema.parse({
+    ...turnBaseFromRow(row),
+    responseText: row.responseText,
+    state: row.state,
+    ...(row.tokenUsageJson === null
+      ? {}
+      : { tokenUsage: parseTokenUsage(row.tokenUsageJson) }),
+  });
+
+export const turnFromRow = (row: TurnRow): Turn => {
+  switch (row.state) {
+    case "completed":
+      return completedTurnFromRow(row);
+    case "failed":
+    case "outcome-unknown":
+      return turnSchema.parse({
+        ...turnBaseFromRow(row),
+        failureReason: row.failureReason,
+        state: row.state,
+      });
+    default:
+      return turnSchema.parse({ ...turnBaseFromRow(row), state: row.state });
+  }
+};
+
+export const readTurnRow = (
+  database: DatabaseSync,
+  turnId: string,
+): TurnRow => {
+  const row = statementWithBigInts(
+    database,
+    `${turnSelect} WHERE turn_id = ?`,
+  ).get(turnId);
+  if (row === undefined) {
+    throw makeNodeRuntimeError("resource_not_found", "The turn was not found.");
+  }
+  return decodeTurnRow(row);
+};
+
+export const readTurn = (database: DatabaseSync, turnId: string): Turn => {
+  try {
+    return turnFromRow(readTurnRow(database, turnId));
+  } catch (error) {
+    if (error instanceof NodeRuntimeError) throw error;
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted turn is invalid.",
+    );
+  }
+};

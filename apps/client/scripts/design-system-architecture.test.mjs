@@ -1,0 +1,281 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const scriptsDirectory = path.dirname(fileURLToPath(import.meta.url));
+const clientDirectory = path.dirname(scriptsDirectory);
+const repositoryDirectory = path.resolve(clientDirectory, "../..");
+const sourceDirectory = path.join(clientDirectory, "src");
+const configPath = path.join(sourceDirectory, "ui/tamagui.config.ts");
+
+/**
+ * @param {string} directory
+ * @returns {Promise<string[]>}
+ */
+async function sourceFiles(directory) {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const nested = await Promise.all(
+    entries.map(async (entry) => {
+      const entryPath = path.join(directory, entry.name);
+      if (entry.isDirectory()) return sourceFiles(entryPath);
+      return /\.(?:ts|tsx)$/u.test(entry.name) ? [entryPath] : [];
+    }),
+  );
+  return nested.flat();
+}
+
+/**
+ * @param {unknown} value
+ * @returns {Record<string, unknown>}
+ */
+function requireRecord(value) {
+  assert.ok(
+    typeof value === "object" && value !== null && !Array.isArray(value),
+  );
+  return /** @type {Record<string, unknown>} */ (value);
+}
+
+/**
+ * @param {[string, string]} entry
+ */
+function assertSourceArchitecture([file, source]) {
+  const relative = path.relative(clientDirectory, file);
+  assert.doesNotMatch(
+    source,
+    /from\s+["'](?:tamagui|@tamagui\/(?!core(?:["']))[^"']+)["']/u,
+    `${relative} imports an unadmitted Tamagui surface`,
+  );
+  if (file !== configPath) {
+    assert.doesNotMatch(
+      source,
+      /(?:#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\()/iu,
+      `${relative} defines a raw design color outside tamagui.config.ts`,
+    );
+  }
+  if (
+    /(?:-machine|-model|-registry|terminal-client-|terminal-unavailable-adapter)\.(?:ts|tsx)$/u.test(
+      file,
+    )
+  ) {
+    assert.doesNotMatch(
+      source,
+      /from\s+["']@tamagui\/core["']/u,
+      `${relative} couples lifecycle/domain code to presentation`,
+    );
+  }
+}
+
+/**
+ * @param {Array<[string, string]>} sources
+ * @param {string} primitive
+ */
+function reactNativeValueImportOwners(sources, primitive) {
+  return sources.flatMap(([file, source]) => {
+    const imports = [
+      ...source.matchAll(/import\s+([^;]+?)\s+from "react-native";/gu),
+    ];
+    const ownsPrimitive = imports.some((statement) => {
+      const valueImports = (statement[1] ?? "").replaceAll(
+        /\btype\s+\w+(?:\s+as\s+\w+)?/gu,
+        "",
+      );
+      return new RegExp(`\\b${primitive}\\b`, "u").test(valueImports);
+    });
+    return ownsPrimitive ? [path.relative(clientDirectory, file)] : [];
+  });
+}
+
+/** @param {Array<[string, string]>} sources */
+function assertReactNativeBoundaryOwners(sources) {
+  assert.deepEqual(reactNativeValueImportOwners(sources, "Pressable"), [
+    "src/features/workspace/workspace-pane-drag.tsx",
+    "src/ui/atoms/interactive-frame.tsx",
+  ]);
+  assert.deepEqual(reactNativeValueImportOwners(sources, "ScrollView"), [
+    "src/ui/atoms/scroll-surface.tsx",
+  ]);
+  assert.deepEqual(reactNativeValueImportOwners(sources, "TextInput"), [
+    "src/ui/atoms/text-field.tsx",
+  ]);
+  assert.deepEqual(reactNativeValueImportOwners(sources, "Text"), []);
+  assert.deepEqual(reactNativeValueImportOwners(sources, "View"), []);
+}
+
+/** @param {Array<[string, string]>} sources */
+function assertReactDomBoundaryOwners(sources) {
+  assert.deepEqual(
+    sources.flatMap(([file, source]) =>
+      /from\s+["']react-dom["']/u.test(source)
+        ? [path.relative(clientDirectory, file)]
+        : [],
+    ),
+    ["src/features/workspace/workspace-pane-drag.web.tsx"],
+  );
+}
+
+async function readClientDependencies() {
+  /** @type {unknown} */
+  const parsedManifest = JSON.parse(
+    await readFile(path.join(clientDirectory, "package.json"), "utf8"),
+  );
+  const manifest = requireRecord(parsedManifest);
+  return {
+    ...requireRecord(manifest.dependencies),
+    ...requireRecord(manifest.devDependencies),
+  };
+}
+
+async function readClientSources() {
+  const files = await sourceFiles(sourceDirectory);
+  /** @type {Array<[string, string]>} */
+  const sources = await Promise.all(
+    files.map(async (file) => [file, await readFile(file, "utf8")]),
+  );
+  return sources;
+}
+
+/** @param {string} relative */
+async function readClientSource(relative) {
+  return readFile(path.join(clientDirectory, relative), "utf8");
+}
+
+/** @param {string} source */
+function assertRendererTeardown(source) {
+  [
+    "queue.dispose();",
+    "stopObservingSize();",
+    "title.dispose();",
+    "input.dispose();",
+    "terminal.dispose();",
+    "releaseStyles();",
+  ].forEach((statement) => {
+    assert.ok(source.includes(statement));
+  });
+  assert.match(source, /cancelAnimationFrame\(frame\)/u);
+  assert.match(source, /observer\.disconnect\(\)/u);
+  assert.match(source, /return interrupt;/u);
+}
+
+/** @param {string} source */
+/** @param {Array<[string, string]>} sources */
+function assertTerminalImportOwners(sources) {
+  const xtermOwners = sources.flatMap(([file, source]) =>
+    /(?:from\s+|import\s*\()['"]@xterm\//u.test(source)
+      ? [path.relative(clientDirectory, file)]
+      : [],
+  );
+  assert.deepEqual(xtermOwners, [
+    "src/features/terminal/terminal-xterm-renderer.web.tsx",
+  ]);
+  sources.forEach(([file, source]) => {
+    assert.doesNotMatch(source, /from\s+["']@tauri-apps\//u, file);
+    assert.doesNotMatch(source, /from\s+["']@maiaos\/sdk/u, file);
+  });
+}
+
+void test("the client admits only the pinned Tamagui core surface", async () => {
+  /** @type {unknown} */
+  const parsedManifest = JSON.parse(
+    await readFile(path.join(clientDirectory, "package.json"), "utf8"),
+  );
+  const manifest = requireRecord(parsedManifest);
+  const tamaguiDependencies = Object.entries({
+    ...requireRecord(manifest.dependencies),
+    ...requireRecord(manifest.devDependencies),
+  }).filter(([name]) => name === "tamagui" || name.startsWith("@tamagui/"));
+  assert.deepEqual(tamaguiDependencies, [["@tamagui/core", "catalog:"]]);
+
+  const workspace = await readFile(
+    path.join(repositoryDirectory, "pnpm-workspace.yaml"),
+    "utf8",
+  );
+  assert.match(workspace, /^\s+"@tamagui\/core": 2\.7\.4$/mu);
+  assert.doesNotMatch(
+    workspace,
+    /^\s+(?:tamagui|"@tamagui\/(?:babel-plugin|config)"): /mu,
+  );
+});
+
+void test("the production renderer removes unused ESM without a second compiler", async () => {
+  /** @type {unknown} */
+  const parsedManifest = JSON.parse(
+    await readFile(path.join(clientDirectory, "package.json"), "utf8"),
+  );
+  const manifest = requireRecord(parsedManifest);
+  const scripts = requireRecord(manifest.scripts);
+  assert.equal(
+    scripts.build,
+    "EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1 EXPO_UNSTABLE_TREE_SHAKING=1 expo export --platform web --output-dir dist && node scripts/terminal-export-architecture.test.mjs",
+  );
+});
+
+void test("the dependency-gated shell contains no eager terminal emulator", async () => {
+  const dependencies = await readClientDependencies();
+  assert.equal(dependencies["@xterm/xterm"], "6.0.0");
+  assert.equal(dependencies["@maiaos/client-core"], "workspace:*");
+  assert.equal(dependencies["@maiaos/platform-services"], "workspace:*");
+  assert.equal(dependencies["@tauri-apps/api"], undefined);
+  assert.equal(dependencies["@maiaos/sdk"], undefined);
+
+  const sources = await readClientSources();
+  assertTerminalImportOwners(sources);
+  const lazyBoundary = sources.find(([file]) =>
+    file.endsWith("src/features/terminal/terminal-renderer.web.tsx"),
+  );
+  assert.ok(lazyBoundary !== undefined);
+  assert.match(
+    lazyBoundary[1],
+    /lazy\(async \(\) => \{\s+const module = await import\("\.\/terminal-xterm-renderer\.web"\)/u,
+  );
+});
+
+void test("terminal renderer owns teardown without a redundant client runtime", async () => {
+  const [renderer, provider] = await Promise.all([
+    readClientSource("src/features/terminal/terminal-xterm-renderer.web.tsx"),
+    readClientSource("src/features/terminal/terminal-client-provider.tsx"),
+  ]);
+  assertRendererTeardown(renderer);
+  assert.match(provider, /readonly service: TerminalClientService/u);
+  assert.doesNotMatch(provider, /ManagedRuntime|Layer\./u);
+});
+
+void test("the WebKit renderer keeps the three Effect boundaries on the verified untraced API", async () => {
+  const boundaries = await Promise.all(
+    [
+      "src/features/terminal/use-terminal-session-connection.ts",
+      "src/features/terminal/use-terminal-session-controller.ts",
+      "src/features/terminal/use-terminal-session-mutations.ts",
+    ].map(readClientSource),
+  );
+  boundaries.forEach((source) => {
+    assert.match(source, /Effect\.fnUntraced/u);
+    assert.doesNotMatch(source, /Effect\.fn\(/u);
+  });
+});
+
+void test("one typed config owns design values and feature models stay presentation-free", async () => {
+  const files = await sourceFiles(sourceDirectory);
+  /** @type {Array<[string, string]>} */
+  const sources = await Promise.all(
+    files.map(async (file) => [file, await readFile(file, "utf8")]),
+  );
+  const createTamaguiOwners = sources.filter(([, source]) =>
+    source.includes("createTamagui("),
+  );
+  assert.deepEqual(
+    createTamaguiOwners.map(([file]) => file),
+    [configPath],
+  );
+  sources.forEach(assertSourceArchitecture);
+  assertReactDomBoundaryOwners(sources);
+  assertReactNativeBoundaryOwners(sources);
+
+  const compatibilityFacade = await readFile(
+    path.join(sourceDirectory, "ui/tokens.ts"),
+    "utf8",
+  );
+  assert.match(compatibilityFacade, /from "\.\/tamagui\.config";/u);
+  assert.doesNotMatch(compatibilityFacade, /(?:createTokens|const\s+\w+\s*=)/u);
+});

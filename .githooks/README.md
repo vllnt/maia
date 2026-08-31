@@ -1,0 +1,20 @@
+# Git Hooks
+
+`.githooks/` contains the small executable wrappers installed as this
+repository's local Git hooks. Wrappers resolve the worktree root and delegate
+to repository-owned commands; substantive validation belongs in `scripts/` or
+root package scripts so hooks and CI share the same behavior.
+
+Expected children are executable POSIX hook names such as `pre-commit` and
+`pre-push`, without generated state, credentials, or user-global
+configuration. `pnpm dev:setup` configures the repository-local relative
+`core.hooksPath`, including linked worktrees.
+
+Read a wrapper together with its delegated implementation under
+[`scripts/hooks/`](../scripts/hooks/) or root `package.json`. Verify setup and
+hook behavior with `pnpm dev:doctor` and `pnpm test:tooling`; run
+`pnpm lint:documentation` to check this navigation README.
+
+The [development guide](../packages/README.md#development) owns setup and hook behavior,
+while [AGENTS.md](../AGENTS.md) owns non-bypass rules and
+[documentation index](../AGENTS.md#documentation-map) routes canonical documentation.

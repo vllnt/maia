@@ -1,0 +1,72 @@
+# SDK
+
+`@maiaos/sdk` is the only supported node-facing product-client boundary. Desktop,
+web, mobile, and the `maia` CLI consume it. Clients must not open a parallel
+node transport, read node storage, or supervise runtimes. This page is not an
+SDK reference. The
+[SDK README](https://github.com/vllnt/maia-os/blob/main/packages/sdk/README.md)
+owns exports and limits.
+
+<SiteNotice title="Not a second grammar" tone="note">
+  The SDK validates envelopes, correlates responses, preserves structured
+  errors, and forwards `AbortSignal` cancellation. It does not start or stop the
+  node. Local discovery stays read/probe-only in the current desktop-owned
+  lifecycle.
+</SiteNotice>
+
+## Source-implemented candidate — callable current evidence
+
+The typed local-node client exposes these source-callable operations. They are
+not implemented under the release-gated AGENTS meaning and are not product
+enablement:
+
+- `status` and `shutdown`
+- project register, list, and show
+- workspace list, show, and explicit repository attachment
+- keyed `getReceipt` and bounded `listReceipts` (no payload)
+- `probeRuntime` for the Codex compatibility handshake
+- `createSession`, `listSessions`, `showSession`, and `listSessionEvents`
+
+`@maiaos/sdk/node` is the first real adapter: explicit-endpoint or
+`connectLocalNode` discovery over the private descriptor, with private-file
+checks, one-MiB frames, eight in-flight requests, and a five-second deadline.
+
+## Source-implemented candidate — blocked
+
+Exported and blocked. Not enabled:
+
+- `startSession`
+- `sendTurn` and `showTurn`
+- the 13 macOS live-terminal methods
+- the 12 local-v1 orchestration source-candidate SDK operations
+- `showCurrentContext` (Client-only, release-disabled source candidate)
+
+Observer attach/check/detach/resync, controller renew, restart, delete, and
+mutation reconcile remain unavailable or inert. The SDK never spawns Codex or
+a terminal.
+
+## Planned
+
+Not present as enabled SDK operations:
+
+- remote HTTP/WSS transports
+- live subscriptions and cursor helpers beyond explicit page contracts
+- ADR-015 generated named methods, bounded `operations.list | show | invoke`,
+  Notebook operations, and the SDK-conformant injected Notebook bridge
+- Skill, Teammate, Room, Routine, Runtime Extension, and Activity operations
+- Skill bundle recommendation, install, or sync
+
+## Unsupported
+
+Browser, Expo, and mobile bundles must not import `@maiaos/sdk/node`. Windows
+runtime probing stays `platform_unsupported` until process-tree ownership is
+proven. No SDK method is implemented under the release-gated AGENTS meaning.
+
+## Next action
+
+Read the [SDK README](https://github.com/vllnt/maia-os/blob/main/packages/sdk/README.md),
+then the [CLI notes](/docs/cli). Installed discovery remains the classified
+`maia help --json` index, then `maia help <family> --json`.
+The accepted catalog and Notebook contract is
+[canonical here](https://github.com/vllnt/maia-os/blob/main/services/README.md#execution--portable-notebooks);
+no method or bridge described there is exported today.

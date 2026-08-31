@@ -1,0 +1,151 @@
+import { Effect, Fiber } from "effect";
+import { describe, expect, it, vi } from "vitest";
+
+import { CodexJsonLineTransport } from "./transport.js";
+
+const makeTransport = (
+  offerInput: (bytes: Uint8Array) => boolean = () => true,
+) => new CodexJsonLineTransport(offerInput);
+
+describe("Codex transport", () => {
+  it("typed-fails instead of dropping an over-capacity idle notification backlog", async () => {
+    const transport = makeTransport();
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const failure = yield* Effect.forkChild(
+          Effect.result(transport.failure()),
+        );
+        yield* Effect.yieldNow;
+        const records = Array.from({ length: 1025 }, (_, index) =>
+          JSON.stringify({
+            method: "thread/status/changed",
+            params: { index },
+          }),
+        ).join("\n");
+        transport.acceptStdout(Buffer.from(`${records}\n`, "utf8"));
+        return yield* Fiber.join(failure);
+      }),
+    );
+
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { reason: "output_limit_exceeded" },
+    });
+    transport.release();
+  });
+
+  it("settles the process-lifetime reader once when managed output exits", async () => {
+    const transport = makeTransport();
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const failure = yield* Effect.forkChild(
+          Effect.result(transport.failure()),
+        );
+        yield* Effect.yieldNow;
+        transport.acceptRuntimeExit();
+        transport.acceptRuntimeExit();
+        return yield* Fiber.join(failure);
+      }),
+    );
+
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { reason: "runtime_exited" },
+    });
+    transport.release();
+  });
+
+  it("hands remaining records in one chunk to a reentrantly registered route", () => {
+    const transport = makeTransport();
+    const observations: string[] = [];
+    const firstRegistration = transport.register({
+      maximumBytes: 1024,
+      maximumChunks: 2,
+      maximumRecords: 2,
+      onFailure: vi.fn(),
+      onRecord: () => {
+        observations.push("first");
+        firstRegistration.release();
+        transport.register({
+          maximumBytes: 1024,
+          maximumChunks: 2,
+          maximumRecords: 2,
+          onFailure: vi.fn(),
+          onRecord: () => {
+            observations.push("second");
+            return "consume";
+          },
+          outputFailureReason: "protocol_invalid",
+        });
+        return "consume";
+      },
+      outputFailureReason: "protocol_invalid",
+    });
+
+    transport.acceptStdout(Buffer.from('{"id":1}\n{"id":2}\n', "utf8"));
+    expect(observations).toEqual(["first", "second"]);
+    transport.release();
+  });
+
+  it("removes an interrupted failure waiter without consuming the exit", async () => {
+    const transport = makeTransport();
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const interrupted = yield* Effect.forkChild(transport.failure());
+        yield* Effect.yieldNow;
+        yield* Fiber.interrupt(interrupted);
+        const active = yield* Effect.forkChild(
+          Effect.result(transport.failure()),
+        );
+        yield* Effect.yieldNow;
+        transport.acceptRuntimeExit();
+        return yield* Fiber.join(active);
+      }),
+    );
+
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { reason: "runtime_exited" },
+    });
+    transport.release();
+  });
+
+  it("fails closed when bounded managed input admission rejects a record", async () => {
+    const transport = makeTransport(() => false);
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const failure = yield* Effect.forkChild(
+          Effect.result(transport.failure()),
+        );
+        transport.write('{"method":"initialize"}');
+        return yield* Fiber.join(failure);
+      }),
+    );
+
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { reason: "input_limit_exceeded" },
+    });
+    transport.release();
+  });
+
+  it("rejects an unterminated final record when managed output closes", async () => {
+    const transport = makeTransport();
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const failure = yield* Effect.forkChild(
+          Effect.result(transport.failure()),
+        );
+        transport.acceptStdout(Buffer.from('{"id":1}', "utf8"));
+        transport.acceptRuntimeExit();
+        return yield* Fiber.join(failure);
+      }),
+    );
+
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { reason: "protocol_invalid" },
+    });
+    transport.release();
+  });
+});

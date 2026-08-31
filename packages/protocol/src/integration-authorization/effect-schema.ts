@@ -1,0 +1,731 @@
+import * as Schema from "effect/Schema";
+
+import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { protocolIdentifierEffectSchema } from "../envelope-effect-schema.js";
+import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
+
+import {
+  MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES,
+  MAX_INTEGRATION_AUTHORIZATION_STATUS_RESULT_BYTES,
+  MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS,
+  MAX_PI_RPC_PACKAGE_CLOSURE_ENTRIES,
+} from "./policy.js";
+import { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";
+
+const utf8 = new TextEncoder();
+
+const boundedUtf8Text = (maximumBytes: number, expected: string) =>
+  Schema.String.check(
+    Schema.isLengthBetween(1, maximumBytes),
+    Schema.makeFilter(
+      (value) =>
+        !value.includes("\0") && utf8.encode(value).byteLength <= maximumBytes,
+      { expected },
+    ),
+  );
+
+const revisionEffectSchema = boundedUtf8Text(
+  128,
+  "a non-empty integration revision of at most 128 UTF-8 bytes",
+).check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/u));
+
+const piRpcRevisionEffectSchema = boundedUtf8Text(
+  96,
+  "a non-empty Pi RPC revision of at most 96 UTF-8 bytes",
+).check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/u));
+
+const authorizationRevisionEffectSchema = Schema.String.check(
+  Schema.isLengthBetween(1, 19),
+  Schema.isPattern(/^[1-9]\d*$/u),
+  Schema.makeFilter(
+    (value) =>
+      /^[1-9]\d*$/u.test(value) && BigInt(value) <= 9_223_372_036_854_775_807n,
+    { expected: "a positive signed 64-bit authorization revision" },
+  ),
+);
+
+const filesystemIdentityEffectSchema = Schema.String.check(
+  Schema.isLengthBetween(1, 20),
+  Schema.isPattern(/^[0-9]+$/u),
+);
+
+const piRpcUnsigned64EffectSchema = Schema.String.check(
+  Schema.isLengthBetween(1, 20),
+  Schema.isPattern(/^[0-9]+$/u),
+  Schema.makeFilter(
+    (value) =>
+      /^[0-9]+$/u.test(value) && BigInt(value) <= 18_446_744_073_709_551_615n,
+    { expected: "an unsigned 64-bit decimal value" },
+  ),
+);
+
+const piRpcFileIdentityEffectSchema = Schema.Struct({
+  device: piRpcUnsigned64EffectSchema,
+  inode: piRpcUnsigned64EffectSchema,
+  sizeBytes: piRpcUnsigned64EffectSchema,
+});
+
+const sha256EffectSchema = Schema.String.check(
+  Schema.isLengthBetween(64, 64),
+  Schema.isPattern(/^[0-9a-f]{64}$/u),
+);
+
+const executablePathEffectSchema = boundedUtf8Text(
+  4096,
+  "a non-empty absolute executable path of at most 4096 UTF-8 bytes",
+).check(
+  Schema.isPattern(/^\/[^\0]*$/u),
+  Schema.makeFilter(
+    (value) =>
+      value === "/" ||
+      (!value.endsWith("/") &&
+        value
+          .slice(1)
+          .split("/")
+          .every(
+            (segment) => segment !== "" && segment !== "." && segment !== "..",
+          )),
+    { expected: "a normalized absolute executable path without dot segments" },
+  ),
+);
+
+const piRpcAbsolutePathEffectSchema = executablePathEffectSchema.check(
+  Schema.makeFilter((value) => value !== "/", {
+    expected: "a non-root normalized absolute Pi RPC path",
+  }),
+);
+
+const ownerKindsEffectSchema = Schema.Union([
+  Schema.Tuple([Schema.Literal("codex-probe")]),
+  Schema.Tuple([Schema.Literal("codex-session")]),
+  Schema.Tuple([
+    Schema.Literal("codex-probe"),
+    Schema.Literal("codex-session"),
+  ]),
+]);
+
+const piRpcOwnerKindsEffectSchema = Schema.Union([
+  Schema.Tuple([Schema.Literal("pi-rpc-probe")]),
+  Schema.Tuple([
+    Schema.Literal("pi-rpc-probe"),
+    Schema.Literal("pi-rpc-session"),
+  ]),
+]);
+
+const piRpcArchitectureEffectSchema = Schema.Literals(["arm64", "x64"]);
+
+const piRpcPackageNameEffectSchema = boundedUtf8Text(
+  214,
+  "a Pi package name of at most 214 UTF-8 bytes",
+).check(Schema.isPattern(/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/u));
+
+const piRpcPackageVersionEffectSchema = boundedUtf8Text(
+  128,
+  "a Pi package version of at most 128 UTF-8 bytes",
+).check(
+  Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u),
+);
+
+const piRpcPackageClosureEntriesEffectSchema = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1),
+  Schema.isLessThanOrEqualTo(MAX_PI_RPC_PACKAGE_CLOSURE_ENTRIES),
+);
+
+const unsettledPermitCountEffectSchema = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS),
+);
+
+const resultIdentityFieldsFor = <const TIntegration extends "codex" | "pi-rpc">(
+  integration: TIntegration,
+) =>
+  ({
+    integration: Schema.Literal(integration),
+    releaseQualified: Schema.Literal(false),
+    schemaVersion: Schema.Literal(INTEGRATION_AUTHORIZATION_SCHEMA_VERSION),
+  }) as const;
+
+const resultIdentityFields = resultIdentityFieldsFor("codex");
+const piRpcResultIdentityFields = resultIdentityFieldsFor("pi-rpc");
+
+const authorizationIdentityFields = {
+  adapterVersion: revisionEffectSchema,
+  executableSha256: sha256EffectSchema,
+  ownerKinds: ownerKindsEffectSchema,
+  planDigest: sha256EffectSchema,
+  planId: protocolIdentifierEffectSchema,
+  revision: authorizationRevisionEffectSchema,
+  sandboxPolicyRevision: revisionEffectSchema,
+  vouchPolicyRevision: revisionEffectSchema,
+} as const;
+
+const piRpcAuthorizationIdentityFields = {
+  adapterVersion: piRpcRevisionEffectSchema,
+  conversationPolicyRevision: piRpcRevisionEffectSchema,
+  entryFileIdentity: piRpcFileIdentityEffectSchema,
+  entrySha256: sha256EffectSchema,
+  interpreterArchitecture: piRpcArchitectureEffectSchema,
+  interpreterFileIdentity: piRpcFileIdentityEffectSchema,
+  interpreterSha256: sha256EffectSchema,
+  interpreterVersion: Schema.Literal("24.19.0"),
+  ownerKinds: piRpcOwnerKindsEffectSchema,
+  packageClosureBytes: piRpcUnsigned64EffectSchema,
+  packageClosureEntries: piRpcPackageClosureEntriesEffectSchema,
+  packageClosureSha256: sha256EffectSchema,
+  packageManifestSha256: sha256EffectSchema,
+  packageName: piRpcPackageNameEffectSchema,
+  packageVersion: piRpcPackageVersionEffectSchema,
+  planDigest: sha256EffectSchema,
+  planId: protocolIdentifierEffectSchema,
+  revision: authorizationRevisionEffectSchema,
+  vouchPolicyRevision: piRpcRevisionEffectSchema,
+} as const;
+
+type IntegrationAuthorizationState =
+  "active" | "cleanup_unknown" | "replaced" | "revoked" | "revoking";
+
+type AvailableAuthorizationStatusItem<TAvailable, TAuthorization> =
+  | (TAvailable & {
+      readonly activeUnsettledPermits: 0;
+      readonly authorization: TAuthorization & {
+        readonly state: "cleanup_unknown";
+      };
+      readonly authorizationAvailable: true;
+      readonly nextAction: "inspect_cleanup_unknown";
+      readonly revokingUnsettledPermits: number;
+    })
+  | (TAvailable & {
+      readonly activeUnsettledPermits: 0;
+      readonly authorization: TAuthorization & {
+        readonly state: "replaced" | "revoked";
+      };
+      readonly authorizationAvailable: true;
+      readonly nextAction: "plan_and_apply";
+      readonly revokingUnsettledPermits: 0;
+    })
+  | (TAvailable & {
+      readonly activeUnsettledPermits: 0;
+      readonly authorization: TAuthorization & { readonly state: "revoking" };
+      readonly authorizationAvailable: true;
+      readonly nextAction: "wait_for_revocation";
+      readonly revokingUnsettledPermits: number;
+    })
+  | (TAvailable & {
+      readonly activeUnsettledPermits: number;
+      readonly authorization: TAuthorization & { readonly state: "active" };
+      readonly authorizationAvailable: true;
+      readonly nextAction: "none";
+      readonly revokingUnsettledPermits: 0;
+    });
+
+type AuthorizationStatusCorrelation = {
+  readonly activeUnsettledPermits: number;
+  readonly authorization: { readonly state: IntegrationAuthorizationState };
+  readonly nextAction:
+    | "inspect_cleanup_unknown"
+    | "none"
+    | "plan_and_apply"
+    | "wait_for_revocation";
+  readonly revokingUnsettledPermits: number;
+};
+
+const authorizationStatusIsCorrelated = (
+  value: AuthorizationStatusCorrelation,
+): boolean => {
+  const activeZero = value.activeUnsettledPermits === 0;
+  const revokingZero = value.revokingUnsettledPermits === 0;
+  switch (value.authorization.state) {
+    case "active":
+      return value.nextAction === "none" && revokingZero;
+    case "revoking":
+      return activeZero && value.nextAction === "wait_for_revocation";
+    case "replaced":
+    case "revoked":
+      return (
+        activeZero && value.nextAction === "plan_and_apply" && revokingZero
+      );
+    case "cleanup_unknown":
+      return activeZero && value.nextAction === "inspect_cleanup_unknown";
+  }
+};
+
+type CorrelatedRemoveResult<TRemoveResult, TAuthorization> =
+  | (TRemoveResult & {
+      readonly authorization: TAuthorization & {
+        readonly state: "cleanup_unknown";
+      };
+      readonly outcome: "cleanup_unknown";
+    })
+  | (TRemoveResult & {
+      readonly authorization: TAuthorization & { readonly state: "revoked" };
+      readonly outcome: "revoked";
+    });
+
+type RemoveResultCorrelation = {
+  readonly authorization: { readonly state: IntegrationAuthorizationState };
+  readonly outcome: "cleanup_unknown" | "revoked";
+};
+
+const removeResultIsCorrelated = (value: RemoveResultCorrelation): boolean =>
+  value.authorization.state === value.outcome;
+
+const authorizationEffectSchemaForStateFrom = <
+  const TFields extends Schema.Struct.Fields,
+  const TState extends IntegrationAuthorizationState,
+>(
+  fields: TFields,
+  state: TState,
+) =>
+  Schema.Struct({
+    ...fields,
+    state: Schema.Literal(state),
+  });
+
+const authorizationEffectSchemaForState = <
+  TState extends
+    "active" | "cleanup_unknown" | "replaced" | "revoked" | "revoking",
+>(
+  state: TState,
+) => authorizationEffectSchemaForStateFrom(authorizationIdentityFields, state);
+
+const piRpcAuthorizationEffectSchemaForState = <
+  TState extends
+    "active" | "cleanup_unknown" | "replaced" | "revoked" | "revoking",
+>(
+  state: TState,
+) =>
+  authorizationEffectSchemaForStateFrom(
+    piRpcAuthorizationIdentityFields,
+    state,
+  );
+
+const integrationAuthorizationEffectSchemaFor = <
+  const TFields extends Schema.Struct.Fields,
+>(
+  fields: TFields,
+) => {
+  const authorization = Schema.Struct({
+    ...fields,
+    state: Schema.Literals([
+      "active",
+      "revoking",
+      "revoked",
+      "replaced",
+      "cleanup_unknown",
+    ]),
+  });
+  type Authorization = typeof authorization.Type;
+  type DiscriminatedAuthorization =
+    | (Authorization & { readonly state: "active" })
+    | (Authorization & { readonly state: "cleanup_unknown" })
+    | (Authorization & { readonly state: "replaced" })
+    | (Authorization & { readonly state: "revoked" })
+    | (Authorization & { readonly state: "revoking" });
+  return authorization.pipe(
+    Schema.refine((_value): _value is DiscriminatedAuthorization => true, {
+      expected: "an integration authorization state",
+    }),
+  );
+};
+
+export const integrationAuthorizationEffectSchema =
+  integrationAuthorizationEffectSchemaFor(authorizationIdentityFields);
+
+export const piRpcIntegrationAuthorizationEffectSchema =
+  integrationAuthorizationEffectSchemaFor(piRpcAuthorizationIdentityFields);
+
+const integrationSelectionParametersEffectSchemaFor = <
+  const TIntegration extends "codex" | "pi-rpc",
+>(
+  integration: TIntegration,
+) => Schema.Struct({ integration: Schema.Literal(integration) });
+
+export const integrationPlanCodexParametersEffectSchema =
+  integrationSelectionParametersEffectSchemaFor("codex");
+
+const integrationApplyParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema,
+  planId: protocolIdentifierEffectSchema,
+});
+
+export const integrationApplyCodexParametersEffectSchema =
+  integrationApplyParametersEffectSchema;
+
+export const integrationStatusCodexParametersEffectSchema =
+  integrationSelectionParametersEffectSchemaFor("codex");
+
+const integrationRemoveParametersEffectSchemaFor = <
+  const TIntegration extends "codex" | "pi-rpc",
+>(
+  integration: TIntegration,
+) =>
+  Schema.Struct({
+    commandId: protocolIdentifierEffectSchema,
+    integration: Schema.Literal(integration),
+  });
+
+export const integrationRemoveCodexParametersEffectSchema =
+  integrationRemoveParametersEffectSchemaFor("codex");
+
+export const integrationPlanPiRpcParametersEffectSchema =
+  integrationSelectionParametersEffectSchemaFor("pi-rpc");
+
+export const integrationApplyPiRpcParametersEffectSchema =
+  integrationApplyParametersEffectSchema;
+
+export const integrationStatusPiRpcParametersEffectSchema =
+  integrationSelectionParametersEffectSchemaFor("pi-rpc");
+
+export const integrationRemovePiRpcParametersEffectSchema =
+  integrationRemoveParametersEffectSchemaFor("pi-rpc");
+
+const integrationPlanBytesEffectSchema = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1),
+  Schema.isLessThanOrEqualTo(MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES),
+);
+
+const integrationPlanResultEffectSchemaFor = <
+  const TResultIdentity extends Schema.Struct.Fields,
+  const TMethod extends "integration.plan.codex" | "integration.plan.pi-rpc",
+  const TIntegration extends "codex" | "pi-rpc",
+  const TTarget extends Schema.Constraint,
+>(
+  resultIdentity: TResultIdentity,
+  method: TMethod,
+  plan: { readonly integration: TIntegration; readonly target: TTarget },
+) =>
+  Schema.Struct({
+    ...resultIdentity,
+    method: Schema.Literal(method),
+    plan: Schema.Struct({
+      createdAt: recordedAtEffectSchema,
+      expiresAt: recordedAtEffectSchema,
+      integration: Schema.Literal(plan.integration),
+      planBytes: integrationPlanBytesEffectSchema,
+      planDigest: sha256EffectSchema,
+      planId: protocolIdentifierEffectSchema,
+      target: plan.target,
+    }),
+  });
+
+const integrationPlanCodexTargetEffectSchema = Schema.Struct({
+  adapter: Schema.Literal("codex"),
+  adapterVersion: revisionEffectSchema,
+  executableIdentity: Schema.Struct({
+    device: filesystemIdentityEffectSchema,
+    inode: filesystemIdentityEffectSchema,
+    sizeBytes: filesystemIdentityEffectSchema,
+  }),
+  executablePath: executablePathEffectSchema,
+  executableSha256: sha256EffectSchema,
+  ownerKinds: ownerKindsEffectSchema,
+  sandboxPolicyRevision: revisionEffectSchema,
+  vouchPolicyRevision: revisionEffectSchema,
+});
+
+export const integrationPlanCodexResultEffectSchema =
+  integrationPlanResultEffectSchemaFor(
+    resultIdentityFields,
+    "integration.plan.codex",
+    { integration: "codex", target: integrationPlanCodexTargetEffectSchema },
+  );
+
+const piRpcFilesystemTargetEffectSchema = Schema.Struct({
+  identity: piRpcFileIdentityEffectSchema,
+  path: piRpcAbsolutePathEffectSchema,
+  sha256: sha256EffectSchema,
+});
+
+const integrationPlanPiRpcTargetEffectSchema = Schema.Struct({
+  adapter: Schema.Literal("pi-rpc"),
+  adapterVersion: piRpcRevisionEffectSchema,
+  conversationPolicyRevision: piRpcRevisionEffectSchema,
+  entry: piRpcFilesystemTargetEffectSchema,
+  interpreter: Schema.Struct({
+    architecture: piRpcArchitectureEffectSchema,
+    identity: piRpcFileIdentityEffectSchema,
+    path: piRpcAbsolutePathEffectSchema,
+    sha256: sha256EffectSchema,
+    version: Schema.Literal("24.19.0"),
+  }),
+  ownerKinds: piRpcOwnerKindsEffectSchema,
+  packageClosure: Schema.Struct({
+    closureSha256: sha256EffectSchema,
+    entryCount: piRpcPackageClosureEntriesEffectSchema,
+    manifestFormat: Schema.Literal("maia.pi-package-closure/v1"),
+    manifestSha256: sha256EffectSchema,
+    packageName: piRpcPackageNameEffectSchema,
+    packageRoot: piRpcAbsolutePathEffectSchema,
+    packageVersion: piRpcPackageVersionEffectSchema,
+    totalBytes: piRpcUnsigned64EffectSchema,
+  }),
+  vouchPolicyRevision: piRpcRevisionEffectSchema,
+});
+
+export const integrationPlanPiRpcResultEffectSchema =
+  integrationPlanResultEffectSchemaFor(
+    piRpcResultIdentityFields,
+    "integration.plan.pi-rpc",
+    {
+      integration: "pi-rpc",
+      target: integrationPlanPiRpcTargetEffectSchema,
+    },
+  );
+
+const integrationApplyResultEffectSchemaFor = <
+  const TResultIdentity extends Schema.Struct.Fields,
+  const TAuthorization extends Schema.Constraint,
+  const TMethod extends "integration.apply.codex" | "integration.apply.pi-rpc",
+>(
+  resultIdentity: TResultIdentity,
+  authorization: TAuthorization,
+  method: TMethod,
+) =>
+  Schema.Struct({
+    ...resultIdentity,
+    authorization,
+    delivery: Schema.Literals(["new", "duplicate"]),
+    method: Schema.Literal(method),
+    outcome: Schema.Literal("applied"),
+    receipt: commandReceiptEffectSchema,
+  });
+
+export const integrationApplyCodexResultEffectSchema =
+  integrationApplyResultEffectSchemaFor(
+    resultIdentityFields,
+    authorizationEffectSchemaForState("active"),
+    "integration.apply.codex",
+  );
+
+export const integrationApplyPiRpcResultEffectSchema =
+  integrationApplyResultEffectSchemaFor(
+    piRpcResultIdentityFields,
+    piRpcAuthorizationEffectSchemaForState("active"),
+    "integration.apply.pi-rpc",
+  );
+
+const unavailableStatusItemEffectSchema = Schema.Struct({
+  authorizationAvailable: Schema.Literal(false),
+  nextAction: Schema.Literal("plan_and_apply"),
+  reason: Schema.Literal("no_authorization"),
+});
+
+const availableStatusItemEffectSchemaFor = <
+  const TAuthorization extends Schema.Constraint,
+>(
+  authorization: TAuthorization,
+) =>
+  Schema.Struct({
+    activeUnsettledPermits: unsettledPermitCountEffectSchema,
+    authorization,
+    authorizationAvailable: Schema.Literal(true),
+    nextAction: Schema.Literals([
+      "inspect_cleanup_unknown",
+      "none",
+      "plan_and_apply",
+      "wait_for_revocation",
+    ]),
+    revokingUnsettledPermits: unsettledPermitCountEffectSchema,
+  });
+
+const integrationAuthorizationStatusItemEffectSchemaFor = <
+  const TFields extends Schema.Struct.Fields,
+>(
+  authorizationIdentity: TFields,
+) => {
+  const authorization = integrationAuthorizationEffectSchemaFor(
+    authorizationIdentity,
+  );
+  const available = availableStatusItemEffectSchemaFor(authorization);
+  type Available = typeof available.Type;
+  type AvailableStatusItem = AvailableAuthorizationStatusItem<
+    Available,
+    Available["authorization"]
+  >;
+
+  const correlatedAvailable = available.pipe(
+    Schema.refine(
+      (value): value is AvailableStatusItem =>
+        authorizationStatusIsCorrelated(
+          value as AuthorizationStatusCorrelation,
+        ),
+      { expected: "a status item consistent with its authorization state" },
+    ),
+  );
+
+  return Schema.Union([correlatedAvailable, unavailableStatusItemEffectSchema]);
+};
+
+export const integrationAuthorizationStatusItemEffectSchema =
+  integrationAuthorizationStatusItemEffectSchemaFor(
+    authorizationIdentityFields,
+  );
+
+export const piRpcIntegrationAuthorizationStatusItemEffectSchema =
+  integrationAuthorizationStatusItemEffectSchemaFor(
+    piRpcAuthorizationIdentityFields,
+  );
+
+const integrationStatusResultEffectSchemaFor = <
+  const TResultIdentity extends Schema.Struct.Fields,
+  const TStatusItem extends Schema.Constraint,
+  const TMethod extends
+    "integration.status.codex" | "integration.status.pi-rpc",
+>(
+  resultIdentity: TResultIdentity,
+  statusItem: TStatusItem,
+  status: { readonly expected: string; readonly method: TMethod },
+) =>
+  Schema.Struct({
+    ...resultIdentity,
+    items: Schema.Tuple([statusItem]),
+    method: Schema.Literal(status.method),
+  }).check(
+    Schema.makeFilter(
+      (value) =>
+        utf8.encode(JSON.stringify(value)).byteLength <=
+        MAX_INTEGRATION_AUTHORIZATION_STATUS_RESULT_BYTES,
+      { expected: status.expected },
+    ),
+  );
+
+export const integrationStatusCodexResultEffectSchema =
+  integrationStatusResultEffectSchemaFor(
+    resultIdentityFields,
+    integrationAuthorizationStatusItemEffectSchema,
+    {
+      expected:
+        "an integration authorization status result of at most 2048 UTF-8 bytes",
+      method: "integration.status.codex",
+    },
+  );
+
+export const integrationStatusPiRpcResultEffectSchema =
+  integrationStatusResultEffectSchemaFor(
+    piRpcResultIdentityFields,
+    piRpcIntegrationAuthorizationStatusItemEffectSchema,
+    {
+      expected:
+        "a Pi RPC integration authorization status result of at most 2048 UTF-8 bytes",
+      method: "integration.status.pi-rpc",
+    },
+  );
+
+const integrationRemoveResultStructEffectSchemaFor = <
+  const TResultIdentity extends Schema.Struct.Fields,
+  const TAuthorization extends Schema.Constraint,
+  const TMethod extends
+    "integration.remove.codex" | "integration.remove.pi-rpc",
+>(
+  resultIdentity: TResultIdentity,
+  authorization: TAuthorization,
+  method: TMethod,
+) =>
+  Schema.Struct({
+    ...resultIdentity,
+    authorization,
+    delivery: Schema.Literals(["new", "duplicate"]),
+    invalidatedIssuedPermits: unsettledPermitCountEffectSchema,
+    method: Schema.Literal(method),
+    outcome: Schema.Literals(["cleanup_unknown", "revoked"]),
+    receipt: commandReceiptEffectSchema,
+    remainingUnsettledPermits: unsettledPermitCountEffectSchema,
+  });
+
+const integrationRemoveResultEffectSchemaFor = <
+  const TResultIdentity extends Schema.Struct.Fields,
+  const TAuthorizationIdentity extends Schema.Struct.Fields,
+  const TMethod extends
+    "integration.remove.codex" | "integration.remove.pi-rpc",
+>(
+  resultIdentity: TResultIdentity,
+  authorizationIdentity: TAuthorizationIdentity,
+  method: TMethod,
+) => {
+  const authorization = integrationAuthorizationEffectSchemaFor(
+    authorizationIdentity,
+  );
+  const removeResult = integrationRemoveResultStructEffectSchemaFor(
+    resultIdentity,
+    authorization,
+    method,
+  );
+  type RemoveResult = typeof removeResult.Type;
+  type Authorization = typeof authorization.Type;
+  type CorrelatedResult = CorrelatedRemoveResult<RemoveResult, Authorization>;
+  return removeResult.pipe(
+    Schema.refine(
+      (value): value is CorrelatedResult =>
+        removeResultIsCorrelated(value as RemoveResultCorrelation),
+      { expected: "a remove outcome consistent with its authorization state" },
+    ),
+  );
+};
+
+export const integrationRemoveCodexResultEffectSchema =
+  integrationRemoveResultEffectSchemaFor(
+    resultIdentityFields,
+    authorizationIdentityFields,
+    "integration.remove.codex",
+  );
+
+export const integrationRemovePiRpcResultEffectSchema =
+  integrationRemoveResultEffectSchemaFor(
+    piRpcResultIdentityFields,
+    piRpcAuthorizationIdentityFields,
+    "integration.remove.pi-rpc",
+  );
+
+const integrationAuthorizationRequestEffectSchemaFor = <
+  const TMethod extends string,
+  const TParameters extends Schema.Constraint,
+>(
+  method: TMethod,
+  parameters: TParameters,
+) => Schema.Struct({ method: Schema.Literal(method), parameters });
+
+export const integrationAuthorizationRequestPayloadEffectSchema = Schema.Union([
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.plan.codex",
+    integrationPlanCodexParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.apply.codex",
+    integrationApplyCodexParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.status.codex",
+    integrationStatusCodexParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.remove.codex",
+    integrationRemoveCodexParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.plan.pi-rpc",
+    integrationPlanPiRpcParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.apply.pi-rpc",
+    integrationApplyPiRpcParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.status.pi-rpc",
+    integrationStatusPiRpcParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.remove.pi-rpc",
+    integrationRemovePiRpcParametersEffectSchema,
+  ),
+]);
+
+export const integrationAuthorizationSuccessResultEffectSchema = Schema.Union([
+  integrationPlanCodexResultEffectSchema,
+  integrationApplyCodexResultEffectSchema,
+  integrationStatusCodexResultEffectSchema,
+  integrationRemoveCodexResultEffectSchema,
+  integrationPlanPiRpcResultEffectSchema,
+  integrationApplyPiRpcResultEffectSchema,
+  integrationStatusPiRpcResultEffectSchema,
+  integrationRemovePiRpcResultEffectSchema,
+]);

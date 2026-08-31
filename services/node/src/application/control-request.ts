@@ -1,0 +1,749 @@
+import type {
+  LocalNodeRequestPayload,
+  LocalNodeSuccessResult,
+} from "@maiaos/protocol";
+import type { InvocationSessionAttachment } from "@maiaos/protocol/invocation-context-candidate";
+import { Effect } from "effect";
+
+import type { AdminMonitorService } from "../admin-monitor/service.js";
+import {
+  executeExecutionRequest,
+  type ExecutionRequest,
+} from "../execution/application.js";
+import type { ExecutionCommandRunner } from "../execution/command-runner.js";
+import type { ExecutionFileReader } from "../execution/file-reader.js";
+import {
+  attemptPlacementRequestDigest,
+  sessionPlacementRequestDigest,
+} from "../execution/placement-storage.js";
+import { ExecutionSelection } from "../execution/service.js";
+import type { ExecutionWorktreeGitAdapter } from "../execution/worktree-git-adapter.js";
+import {
+  executeHarnessRequest,
+  type HarnessRequestServices,
+} from "../harness/application/requests.js";
+import type {
+  CodexRuntimeInterruptInput,
+  CodexRuntimeService,
+} from "../harness/codex/service.js";
+import type { InstalledHarnessScannerService } from "../harness/installed/scan.js";
+import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
+import { makePiRpcRuntimeProbeService } from "../harness/pi-rpc/runtime-probe.js";
+import type { PiRpcRuntimeService } from "../harness/pi-rpc/session-launch.js";
+import type { IntegrationAuthorizationApplication } from "../integration-authorization/application.js";
+import { executeIntegrationAuthorizationRequest } from "../integration-authorization/requests.js";
+import {
+  type InvocationAttachmentContextResolver,
+  type InvocationAttachmentResolver,
+  showAuthenticatedClientContext,
+} from "../invocation-context/application.js";
+import { executeOrchestrationRequest } from "../orchestration/application.js";
+import { executeProjectWorkspaceRequest } from "../project-workspace/application/requests.js";
+import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
+import { executeProviderRequest } from "../provider/application.js";
+import type { ProviderPoolService } from "../provider/service.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors.js";
+import type { ProcessResourceManagerService } from "../runtime/process/resource/contract.js";
+import { executeSessionRequest } from "../session/application/requests.js";
+import {
+  sessionInboxAckRequestDigest,
+  sessionMessageRequestDigest,
+} from "../session/storage/mailbox.js";
+import { executeTurnRequest } from "../session/turn/application/requests.js";
+import type { NodeDatabaseResource } from "../storage/node-database.js";
+import {
+  type ActivatedLiveTerminalRequest,
+  executeLiveTerminalRequest,
+} from "../terminal/application/live-requests.js";
+import { executeTerminalRequest } from "../terminal/application/requests.js";
+import type { LiveTerminalRuntimeService } from "../terminal/live-service.js";
+
+type LocalControlRequest = Exclude<
+  LocalNodeRequestPayload,
+  { readonly method: "node.shutdown" | "node.status" }
+>;
+
+type SessionControlRequest = Extract<
+  LocalControlRequest,
+  {
+    readonly method:
+      | "session.create"
+      | "session.events.list"
+      | "session.list"
+      | "session.show"
+      | "session.start";
+  }
+>;
+
+type SessionMailboxControlRequest = Extract<
+  LocalControlRequest,
+  {
+    readonly method:
+      "session.inbox.ack" | "session.inbox.check" | "session.message.send";
+  }
+>;
+
+type TurnControlRequest = Extract<
+  LocalControlRequest,
+  { readonly method: "turn.interrupt" | "turn.send" | "turn.show" }
+>;
+
+type TerminalCreateControlRequest = Extract<
+  LocalControlRequest,
+  { readonly method: "terminal.create" }
+>;
+
+type LegacyTerminalCreateControlRequest = Omit<
+  TerminalCreateControlRequest,
+  "parameters"
+> & {
+  readonly parameters: Exclude<
+    TerminalCreateControlRequest["parameters"],
+    { readonly mode: "interactive" }
+  >;
+};
+
+type LiveTerminalCreateControlRequest = Omit<
+  TerminalCreateControlRequest,
+  "parameters"
+> & {
+  readonly parameters: Extract<
+    TerminalCreateControlRequest["parameters"],
+    { readonly mode: "interactive" }
+  >;
+};
+
+type LegacyTerminalQueryControlRequest = Extract<
+  LocalControlRequest,
+  {
+    readonly method:
+      | "terminal.events.list"
+      | "terminal.list"
+      | "terminal.read"
+      | "terminal.show";
+  }
+>;
+
+type TerminalControlRequest =
+  LegacyTerminalCreateControlRequest | LegacyTerminalQueryControlRequest;
+
+type LiveTerminalControlRequest =
+  | Exclude<
+      Extract<LocalControlRequest, { readonly method: `terminal.${string}` }>,
+      LegacyTerminalQueryControlRequest | TerminalCreateControlRequest
+    >
+  | LiveTerminalCreateControlRequest;
+
+type ControlCodexService = CodexRuntimeService & {
+  readonly interruptRunningTurn: (
+    input: CodexRuntimeInterruptInput,
+  ) => Effect.Effect<{ readonly acknowledged: true }, NodeRuntimeError>;
+};
+
+type ControlServices = {
+  readonly codex: ControlCodexService;
+  readonly database: NodeDatabaseResource;
+  readonly execution: ExecutionSelection["Service"];
+  readonly executionCommand?: ExecutionCommandRunner["Service"];
+  readonly executionFileReader?: ExecutionFileReader["Service"];
+  readonly executionWorktree?: ExecutionWorktreeGitAdapter["Service"];
+  readonly installedHarnesses: InstalledHarnessScannerService;
+  readonly invocationAttachment?: InvocationAttachmentResolver;
+  readonly invocationAttachmentContext?: InvocationAttachmentContextResolver;
+  readonly maiaVersion: string;
+  readonly manager?: ProcessResourceManagerService;
+  readonly monitor: AdminMonitorService;
+  readonly pi?: PiManagedRuntimeService;
+  readonly piRpc?: PiRpcRuntimeService;
+  readonly profile: string;
+  readonly providerPools?: ProviderPoolService;
+  readonly runtimeDirectory: string;
+  readonly stateDirectory?: string;
+  readonly terminal: LiveTerminalRuntimeService;
+  readonly turnSourceCandidateTestAuthority?: unknown;
+};
+
+const isSessionRequest = (
+  request: LocalControlRequest,
+): request is SessionControlRequest =>
+  request.method === "session.create" ||
+  request.method === "session.events.list" ||
+  request.method === "session.list" ||
+  request.method === "session.show" ||
+  request.method === "session.start";
+
+const isSessionMailboxRequest = (
+  request: LocalControlRequest,
+): request is SessionMailboxControlRequest =>
+  request.method === "session.inbox.ack" ||
+  request.method === "session.inbox.check" ||
+  request.method === "session.message.send";
+
+const isTurnRequest = (
+  request: LocalControlRequest,
+): request is TurnControlRequest =>
+  request.method === "turn.interrupt" ||
+  request.method === "turn.send" ||
+  request.method === "turn.show";
+
+const isTerminalRequest = (
+  request: LocalControlRequest,
+): request is TerminalControlRequest =>
+  (request.method === "terminal.create" && !("mode" in request.parameters)) ||
+  request.method === "terminal.events.list" ||
+  request.method === "terminal.list" ||
+  request.method === "terminal.read" ||
+  request.method === "terminal.show";
+
+type UnavailableLiveTerminalRequest = Exclude<
+  LiveTerminalControlRequest,
+  ActivatedLiveTerminalRequest
+>;
+
+const unavailableLiveTerminalMethodList = [
+  "terminal.controller.renew",
+  "terminal.mutation.reconcile",
+  "terminal.observer.attach",
+  "terminal.observer.check",
+  "terminal.observer.detach",
+  "terminal.observer.resync",
+  "terminal.session.delete",
+  "terminal.session.restart",
+] as const satisfies readonly UnavailableLiveTerminalRequest["method"][];
+
+type MissingLiveTerminalMethod = Exclude<
+  UnavailableLiveTerminalRequest["method"],
+  (typeof unavailableLiveTerminalMethodList)[number]
+>;
+type ExhaustiveLiveTerminalMethod = MissingLiveTerminalMethod extends never
+  ? UnavailableLiveTerminalRequest["method"]
+  : never;
+const exactUnavailableLiveTerminalMethodList: readonly ExhaustiveLiveTerminalMethod[] =
+  unavailableLiveTerminalMethodList;
+const unavailableLiveTerminalMethods = new Set<LocalControlRequest["method"]>(
+  exactUnavailableLiveTerminalMethodList,
+);
+
+const isUnavailableLiveTerminalRequest = (
+  request: LocalControlRequest,
+): request is UnavailableLiveTerminalRequest =>
+  unavailableLiveTerminalMethods.has(request.method);
+
+const activatedLiveTerminalMethods = new Set<LocalControlRequest["method"]>([
+  "terminal.controller.acquire",
+  "terminal.controller.release",
+  "terminal.controller.request",
+  "terminal.controller.request.show",
+  "terminal.input.write",
+  "terminal.session.close",
+  "terminal.session.resize",
+  "terminal.session.signal",
+]);
+
+const isActivatedLiveTerminalRequest = (
+  request: LocalControlRequest,
+): request is ActivatedLiveTerminalRequest =>
+  request.method === "terminal.create"
+    ? "mode" in request.parameters
+    : activatedLiveTerminalMethods.has(request.method);
+
+const isInvocationContextRequest = (
+  request: LocalControlRequest,
+): request is Extract<
+  LocalControlRequest,
+  { readonly method: "context.show" }
+> => request.method === "context.show";
+
+const isIntegrationAuthorizationRequest = (
+  request: LocalControlRequest,
+): request is Extract<
+  LocalControlRequest,
+  { readonly method: `integration.${string}` }
+> => request.method.startsWith("integration.");
+
+const isOrchestrationRequest = (
+  request: LocalControlRequest,
+): request is Extract<
+  LocalControlRequest,
+  { readonly method: `run.${string}` }
+> => request.method.startsWith("run.");
+
+const isProviderRequest = (
+  request: LocalControlRequest,
+): request is Extract<
+  LocalControlRequest,
+  { readonly method: "provider.pool.list" }
+> => request.method === "provider.pool.list";
+
+const isExecutionRequest = (
+  request: LocalControlRequest,
+): request is ExecutionRequest =>
+  request.method === "execution.catalog.get" ||
+  request.method === "execution.command.run" ||
+  request.method === "execution.file.read" ||
+  request.method === "execution.checkpoint.create" ||
+  request.method === "execution.checkpoint.show" ||
+  request.method === "execution.placement.create" ||
+  request.method === "execution.placement.show" ||
+  request.method === "execution.relocation.apply" ||
+  request.method === "execution.relocation.plan" ||
+  request.method === "execution.relocation.reconcile" ||
+  request.method === "execution.relocation.show" ||
+  request.method === "execution.worktree.create" ||
+  request.method === "execution.worktree.import" ||
+  request.method === "execution.worktree.reconcile" ||
+  request.method === "execution.worktree.remove.apply" ||
+  request.method === "execution.worktree.remove.plan" ||
+  request.method === "execution.worktree.status" ||
+  request.method === "workspace.execution.configure" ||
+  request.method === "workspace.execution.show";
+
+const executeSessionControlRequest = Effect.fn("LocalControl.executeSession")(
+  function* (
+    services: ControlServices,
+    request: SessionControlRequest,
+  ): Effect.fn.Return<
+    LocalNodeSuccessResult,
+    NodeRuntimeError,
+    RepositoryInspector
+  > {
+    const inspector = yield* RepositoryInspector;
+    return yield* executeSessionRequest(
+      {
+        codex: services.codex,
+        database: services.database,
+        inspector,
+        runtime: {
+          maiaVersion: services.maiaVersion,
+          runtimeDirectory: services.runtimeDirectory,
+          ...(services.stateDirectory === undefined
+            ? {}
+            : { stateDirectory: services.stateDirectory }),
+        },
+        ...(services.pi === undefined && services.piRpc === undefined
+          ? {}
+          : { pi: services.pi ?? services.piRpc }),
+        turnSourceCandidateTestAuthority:
+          services.turnSourceCandidateTestAuthority,
+      },
+      request,
+    );
+  },
+);
+
+const rejectUnavailableLiveTerminalMethod = Effect.fn(
+  "LocalControl.rejectUnavailableLiveTerminalMethod",
+)((method: LiveTerminalControlRequest["method"]) =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "command_not_implemented",
+      `The live Terminal method ${method} is not release-enabled by this node.`,
+    ),
+  ),
+);
+
+const rejectUnavailableLiveTerminalRequest = (
+  request: LiveTerminalControlRequest,
+) => rejectUnavailableLiveTerminalMethod(request.method);
+
+const executeTurnControlRequest = Effect.fn("LocalControl.executeTurn")(
+  function* (
+    services: ControlServices,
+    request: TurnControlRequest,
+  ): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
+    return yield* executeTurnRequest(
+      {
+        codex: services.codex,
+        database: services.database,
+        ...(services.pi === undefined && services.piRpc === undefined
+          ? {}
+          : { pi: services.pi ?? services.piRpc }),
+        ...(services.turnSourceCandidateTestAuthority === undefined
+          ? {}
+          : {
+              turnSourceCandidateTestAuthority:
+                services.turnSourceCandidateTestAuthority,
+            }),
+      },
+      request,
+    );
+  },
+);
+
+type RegistryControlRequest = Exclude<
+  LocalControlRequest,
+  {
+    readonly method:
+      | "context.show"
+      | "harness.installed.list"
+      | "monitor.bootstrap.create"
+      | "runtime.probe"
+      | `integration.${string}`;
+  }
+>;
+
+const placementApplication = (database: NodeDatabaseResource) => ({
+  createExecutionPlacement: (
+    parameters: Extract<
+      ExecutionRequest,
+      { readonly method: "execution.placement.create" }
+    >["parameters"],
+  ) =>
+    database.createExecutionPlacement({
+      actorId: "actor_local_user",
+      parameters,
+      requestDigest:
+        "sessionId" in parameters
+          ? sessionPlacementRequestDigest(parameters)
+          : attemptPlacementRequestDigest(parameters),
+    }),
+  showExecutionPlacement: database.showExecutionPlacement,
+});
+
+const executionCandidates = (services: ControlServices) => ({
+  ...(services.executionCommand === undefined
+    ? {}
+    : { command: services.executionCommand }),
+  ...(services.executionFileReader === undefined
+    ? {}
+    : { fileReader: services.executionFileReader }),
+  ...(services.executionWorktree === undefined
+    ? {}
+    : { worktree: services.executionWorktree }),
+  placement: placementApplication(services.database),
+  relocation: {
+    applyExecutionRelocation: services.database.applyExecutionRelocation,
+    planExecutionRelocation: services.database.planExecutionRelocation,
+    reconcileExecutionRelocation:
+      services.database.reconcileExecutionRelocation,
+    showExecutionRelocation: services.database.showExecutionRelocation,
+  },
+});
+
+const rejectSessionMailboxRequest = (): Effect.Effect<
+  never,
+  NodeRuntimeError
+> =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "command_not_implemented",
+      "Attached Session mailboxes are not source-enabled by this node.",
+    ),
+  );
+
+const attachedMailboxUnavailable = (): Effect.Effect<never, NodeRuntimeError> =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "authentication_failed",
+      "The Invocation attachment is invalid or unavailable.",
+    ),
+  );
+
+type SessionMailboxOwner = Pick<
+  InvocationSessionAttachment,
+  "sessionId" | "workspaceId"
+>;
+
+const mailboxOwner = (
+  attachment: InvocationSessionAttachment,
+): SessionMailboxOwner => ({
+  sessionId: attachment.sessionId,
+  workspaceId: attachment.workspaceId,
+});
+
+const executeSessionMailboxSend = (
+  database: NodeDatabaseResource,
+  owner: SessionMailboxOwner,
+  request: Extract<
+    SessionMailboxControlRequest,
+    { readonly method: "session.message.send" }
+  >,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> =>
+  database.sendSessionMessage({
+    actorId: "actor_local_user",
+    parameters: request.parameters,
+    requestDigest: sessionMessageRequestDigest({
+      parameters: request.parameters,
+      senderSessionId: owner.sessionId,
+      workspaceId: owner.workspaceId,
+    }),
+    senderSessionId: owner.sessionId,
+    workspaceId: owner.workspaceId,
+  });
+
+const executeSessionMailboxAck = (
+  database: NodeDatabaseResource,
+  owner: SessionMailboxOwner,
+  request: Extract<
+    SessionMailboxControlRequest,
+    { readonly method: "session.inbox.ack" }
+  >,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> =>
+  database.acknowledgeSessionDelivery({
+    actorId: "actor_local_user",
+    parameters: request.parameters,
+    requestDigest: sessionInboxAckRequestDigest({
+      parameters: request.parameters,
+      sessionId: owner.sessionId,
+      workspaceId: owner.workspaceId,
+    }),
+    sessionId: owner.sessionId,
+    workspaceId: owner.workspaceId,
+  });
+
+const executeSessionMailboxOperation = (
+  database: NodeDatabaseResource,
+  attachment: InvocationSessionAttachment,
+  request: SessionMailboxControlRequest,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
+  const owner = mailboxOwner(attachment);
+  if (request.method === "session.message.send")
+    return executeSessionMailboxSend(database, owner, request);
+  if (request.method === "session.inbox.check")
+    return database.checkSessionInbox({
+      parameters: request.parameters,
+      ...owner,
+    });
+  return executeSessionMailboxAck(database, owner, request);
+};
+
+const executeAttachedSessionMailboxRequest = Effect.fn(
+  "LocalControl.executeAttachedSessionMailbox",
+)(function* (
+  services: ControlServices,
+  request: SessionMailboxControlRequest,
+  credential: Uint8Array,
+): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
+  const resolver = services.invocationAttachment;
+  if (resolver === undefined) return yield* rejectSessionMailboxRequest();
+  const attachment = yield* resolver(credential);
+  if (!attachment.allowedActions.includes(request.method))
+    return yield* attachedMailboxUnavailable();
+  return yield* executeSessionMailboxOperation(
+    services.database,
+    attachment,
+    request,
+  );
+});
+
+const executeExecutionControlRequest = (
+  services: ControlServices,
+  request: ExecutionRequest,
+) =>
+  executeExecutionRequest(request, executionCandidates(services)).pipe(
+    Effect.provideService(ExecutionSelection, services.execution),
+  );
+
+const executeProviderControlRequest = (
+  services: ControlServices,
+  request: Extract<
+    LocalControlRequest,
+    { readonly method: "provider.pool.list" }
+  >,
+) =>
+  services.providerPools === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "The Maia provider pool service is unavailable.",
+        ),
+      )
+    : executeProviderRequest(services.providerPools, request);
+
+const executeRegistryRequest = Effect.fn("LocalControl.executeRegistry")(
+  function* (
+    services: ControlServices,
+    request: RegistryControlRequest,
+  ): Effect.fn.Return<
+    LocalNodeSuccessResult,
+    NodeRuntimeError,
+    RepositoryInspector
+  > {
+    if (isExecutionRequest(request))
+      return yield* executeExecutionControlRequest(services, request);
+    if (isOrchestrationRequest(request))
+      return yield* executeOrchestrationRequest(services.database, request);
+    if (isProviderRequest(request))
+      return yield* executeProviderControlRequest(services, request);
+    if (isTurnRequest(request))
+      return yield* executeTurnControlRequest(services, request);
+    if (isSessionRequest(request))
+      return yield* executeSessionControlRequest(services, request);
+    if (isSessionMailboxRequest(request))
+      return yield* rejectSessionMailboxRequest();
+    if (isTerminalRequest(request))
+      return yield* executeTerminalRequest(services.database, request);
+    if (isActivatedLiveTerminalRequest(request))
+      return yield* executeLiveTerminalRequest(services.terminal, request);
+    if (isUnavailableLiveTerminalRequest(request))
+      return yield* rejectUnavailableLiveTerminalRequest(request);
+    return yield* executeProjectWorkspaceRequest(services.database, request);
+  },
+);
+
+const integrationAuthorizationApplication = (
+  services: ControlServices,
+): Effect.Effect<IntegrationAuthorizationApplication, NodeRuntimeError> =>
+  services.manager === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "Integration authorization is not source-enabled by this node.",
+        ),
+      )
+    : Effect.succeed({
+        database: services.database,
+        installedHarnesses: services.installedHarnesses,
+        manager: services.manager,
+      });
+
+const harnessRequestServices = (
+  services: ControlServices,
+): HarnessRequestServices => {
+  const manager = services.manager;
+  return {
+    get codex() {
+      return services.codex;
+    },
+    get installed() {
+      return services.installedHarnesses;
+    },
+    ...(manager === undefined
+      ? {}
+      : {
+          piRpc: makePiRpcRuntimeProbeService({
+            database: services.database,
+            installedHarnesses: services.installedHarnesses,
+            manager,
+          }),
+        }),
+  };
+};
+
+const harnessRequestContext = (
+  services: ControlServices,
+  commandId: string,
+) => ({
+  commandId,
+  get maiaVersion() {
+    return services.maiaVersion;
+  },
+  get workingDirectory() {
+    return services.runtimeDirectory;
+  },
+});
+
+const executeIntegrationControlRequest = Effect.fn(
+  "LocalControl.executeIntegration",
+)(function* (
+  services: ControlServices,
+  request: Extract<
+    LocalControlRequest,
+    { readonly method: `integration.${string}` }
+  >,
+  commandId: string,
+): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
+  return yield* executeIntegrationAuthorizationRequest(
+    yield* integrationAuthorizationApplication(services),
+    request,
+    commandId,
+  );
+});
+
+const executeHarnessControlRequest = (
+  services: ControlServices,
+  request: Extract<
+    LocalControlRequest,
+    { readonly method: "harness.installed.list" | "runtime.probe" }
+  >,
+  commandId: string,
+) =>
+  executeHarnessRequest(
+    harnessRequestServices(services),
+    harnessRequestContext(services, commandId),
+    request,
+  );
+
+export type LocalControlCommandContext = {
+  readonly commandId: string;
+  readonly invocationCredential?: Uint8Array;
+};
+
+const attachedContextUnavailable = () =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "authentication_failed",
+      "The Invocation attachment is invalid or unavailable.",
+    ),
+  );
+
+const executeInvocationContextRequest = (
+  services: ControlServices,
+  request: LocalControlRequest,
+  invocationCredential?: Uint8Array,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
+  if (!isInvocationContextRequest(request)) return attachedContextUnavailable();
+  if (invocationCredential === undefined)
+    return showAuthenticatedClientContext(services.profile);
+  return services.invocationAttachmentContext === undefined
+    ? attachedContextUnavailable()
+    : services.invocationAttachmentContext(invocationCredential);
+};
+
+const executeNonContextRequest = (
+  services: ControlServices,
+  request: Exclude<LocalControlRequest, { readonly method: "context.show" }>,
+  context: LocalControlCommandContext,
+) => {
+  const { commandId, invocationCredential } = context;
+  if (isSessionMailboxRequest(request)) {
+    if (invocationCredential === undefined)
+      return services.invocationAttachment === undefined
+        ? rejectSessionMailboxRequest()
+        : attachedMailboxUnavailable();
+    return executeAttachedSessionMailboxRequest(
+      services,
+      request,
+      invocationCredential,
+    );
+  }
+  if (request.method === "monitor.bootstrap.create")
+    return services.monitor.createBootstrap;
+  if (isIntegrationAuthorizationRequest(request))
+    return executeIntegrationControlRequest(services, request, commandId);
+  if (
+    request.method === "harness.installed.list" ||
+    request.method === "runtime.probe"
+  )
+    return executeHarnessControlRequest(services, request, commandId);
+  return executeRegistryRequest(services, request);
+};
+
+const normalizeCommandContext = (
+  context: LocalControlCommandContext | string,
+): LocalControlCommandContext =>
+  typeof context === "string" ? { commandId: context } : context;
+
+export const executeLocalControlRequest = Effect.fn(
+  "LocalControl.executeRequest",
+)(function* (
+  services: ControlServices,
+  request: LocalControlRequest,
+  rawContext: LocalControlCommandContext | string,
+): Effect.fn.Return<
+  LocalNodeSuccessResult,
+  NodeRuntimeError,
+  RepositoryInspector
+> {
+  const context = normalizeCommandContext(rawContext);
+  if (isInvocationContextRequest(request))
+    return yield* executeInvocationContextRequest(
+      services,
+      request,
+      context.invocationCredential,
+    );
+  return yield* executeNonContextRequest(services, request, context);
+});

@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+
+import { fileURLToPath } from "node:url";
+
+import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
+import { Effect } from "effect";
+
+import { runNodeCli } from "../index.js";
+import { readEmbeddedNativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host-release-identity.js";
+
+declare const MAIA_NODE_NODE_VERSION: string;
+declare const MAIA_NODE_VERSION: string;
+
+const readEmbeddedRuntime = () => {
+  if (MAIA_NODE_VERSION === "") {
+    throw new TypeError("The @maiaos/node package version is invalid.");
+  }
+  if (MAIA_NODE_NODE_VERSION === "") {
+    throw new TypeError("The @maiaos/node Node version is invalid.");
+  }
+  return {
+    nodeVersion: MAIA_NODE_NODE_VERSION,
+    version: MAIA_NODE_VERSION,
+  };
+};
+
+const io = {
+  stderr(text: string) {
+    process.stderr.write(text);
+  },
+  stdout(text: string) {
+    process.stdout.write(text);
+  },
+};
+
+const runtimeRootOverride =
+  process.env.MAIA_NODE_TEST_MODE === "1"
+    ? process.env.MAIA_NODE_TEST_RUNTIME_ROOT
+    : undefined;
+
+const runtime = readEmbeddedRuntime();
+if (process.versions.node === runtime.nodeVersion) {
+  const nativeProcessHostIdentity =
+    readEmbeddedNativeProcessHostReleaseIdentity();
+  const main = runNodeCli(process.argv.slice(2), {
+    io,
+    ...(nativeProcessHostIdentity === undefined
+      ? {}
+      : {
+          nativeProcessHostIdentity,
+          nodeExecutablePath: fileURLToPath(import.meta.url),
+        }),
+    ...(runtimeRootOverride === undefined ? {} : { runtimeRootOverride }),
+    version: runtime.version,
+  }).pipe(
+    Effect.tap((exitCode) =>
+      Effect.sync(() => {
+        process.exitCode = exitCode;
+      }),
+    ),
+  );
+
+  NodeRuntime.runMain(main, { disableErrorReporting: true });
+} else {
+  io.stderr(
+    `Maia Node requires Node ${runtime.nodeVersion}; received ${process.versions.node}.\n`,
+  );
+  process.exitCode = 69;
+}

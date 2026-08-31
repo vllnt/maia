@@ -1,0 +1,119 @@
+import type { LocalNodeRequestMethod } from "../local-node/methods.js";
+
+export const DEFAULT_RECEIPT_LIST_PAGE_SIZE = 8;
+export const MAX_RECEIPT_LIST_PAGE_SIZE = 32;
+export const MAX_RECEIPT_LIST_RESULT_BYTES = 64 * 1024;
+
+export const RECEIPT_LIST_FILTER_METHODS = [
+  "execution.command.run",
+  "execution.file.read",
+  "execution.checkpoint.create",
+  "execution.placement.create",
+  "execution.relocation.apply",
+  "execution.relocation.reconcile",
+  "execution.worktree.create",
+  "execution.worktree.import",
+  "execution.worktree.reconcile",
+  "execution.worktree.remove.apply",
+  "integration.apply.codex",
+  "integration.apply.pi-rpc",
+  "integration.remove.codex",
+  "integration.remove.pi-rpc",
+  "project.register",
+  "run.create",
+  "run.dispatch.settle-terminal",
+  "run.inbox.ack",
+  "run.question.cancel",
+  "run.question.open",
+  "run.question.reply",
+  "session.create",
+  "session.inbox.ack",
+  "session.message.send",
+  "session.start",
+  "terminal.controller.acquire",
+  "terminal.controller.release",
+  "terminal.controller.renew",
+  "terminal.controller.request",
+  "terminal.create",
+  "terminal.input.write",
+  "terminal.mutation.reconcile",
+  "terminal.observer.attach",
+  "terminal.observer.detach",
+  "terminal.session.close",
+  "terminal.session.delete",
+  "terminal.session.resize",
+  "terminal.session.restart",
+  "terminal.session.signal",
+  "turn.interrupt",
+  "turn.send",
+  "workspace.execution.configure",
+  "workspace.repository.attach",
+] as const satisfies readonly LocalNodeRequestMethod[];
+
+export const RECEIPT_LIST_NON_FILTER_METHODS = [
+  "context.show",
+  "execution.catalog.get",
+  "execution.checkpoint.show",
+  "execution.placement.show",
+  "execution.relocation.plan",
+  "execution.relocation.show",
+  "execution.worktree.remove.plan",
+  "execution.worktree.status",
+  "harness.installed.list",
+  "integration.plan.codex",
+  "integration.plan.pi-rpc",
+  "integration.status.codex",
+  "integration.status.pi-rpc",
+  "monitor.bootstrap.create",
+  "node.shutdown",
+  "node.status",
+  "project.list",
+  "project.show",
+  "provider.pool.list",
+  "receipt.get",
+  "receipt.list",
+  "run.dispatch.show",
+  "run.inbox.check",
+  "run.list",
+  "run.show",
+  "run.task.list",
+  "run.task.show",
+  "runtime.probe",
+  "session.events.list",
+  "session.inbox.check",
+  "session.list",
+  "session.show",
+  "terminal.controller.request.show",
+  "terminal.events.list",
+  "terminal.list",
+  "terminal.observer.check",
+  "terminal.observer.resync",
+  "terminal.read",
+  "terminal.show",
+  "turn.show",
+  "workspace.list",
+  "workspace.execution.show",
+  "workspace.show",
+] as const satisfies readonly LocalNodeRequestMethod[];
+
+type ReceiptListFilterMethod = (typeof RECEIPT_LIST_FILTER_METHODS)[number];
+type ReceiptListNonFilterMethod =
+  (typeof RECEIPT_LIST_NON_FILTER_METHODS)[number];
+type ReceiptListMethodPartition =
+  ReceiptListFilterMethod | ReceiptListNonFilterMethod;
+
+type AssertExact<TLeft, TRight> = [TLeft] extends [TRight]
+  ? [TRight] extends [TLeft]
+    ? true
+    : never
+  : never;
+
+export const receiptListMethodCatalogIsPartitioned: AssertExact<
+  LocalNodeRequestMethod,
+  ReceiptListMethodPartition
+> = true;
+export const receiptListFilterIsDisjoint: [
+  Extract<ReceiptListFilterMethod, ReceiptListNonFilterMethod>,
+] extends [never]
+  ? true
+  : never = true;

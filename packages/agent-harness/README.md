@@ -1,0 +1,26 @@
+# `@maiaos/agent-harness`
+
+The default first-party Maia harness, built on the official `@mariozechner/pi-coding-agent` SDK foundation.
+
+Pi SDK supplies the agent-loop, model, tool, provider, compaction, steering, and session primitives. Maia composes those primitives into its own durable harness contract: exact Maia identities, explicit resources, task and goal state, process boundaries, authorization, receipts, recovery, telemetry, and control-plane integration. This is not an installed-Pi adapter or a runtime selector. The harness loads state and resources only from explicit Maia-owned paths.
+
+Resource order is deterministic:
+
+1. reviewed Maia built-ins;
+2. digest-pinned project extensions explicitly listed in `.maia/maia.json`.
+
+The lean built-in surface currently includes:
+
+- destructive-command safety;
+- task and goal state keyed by the durable Maia session under the explicit private `.maia` state root;
+- bounded, session-owned background processes that are stopped on session shutdown.
+
+Managed workers bind state to the Maia session ID rather than the disposable in-memory Pi session ID. Durable history is rehydrated from Maia on activation. Session processes remain intentionally ephemeral; fire-and-forget jobs and reboot-durable services require Maia-owned job/daemon operations, idempotency, receipts, and recovery.
+
+Direct parent/child messaging will be a narrow adapter to Maia-owned lineage, mailbox, idempotency, and delivery services. Durable daemon mutations likewise require Maia operation authorization. Factory scheduling, child creation, Codex account pools, provider-capacity allocation, and recursive orchestration belong to the separate `maia swarm` layer, not this package.
+
+Project extension code executes with the agent process's operating-system permissions. Review it before pinning its digest. Pi extensions cannot bypass Maia's server-side operation authorization, confirmation, compare-and-set, idempotency, or receipt requirements.
+
+The package also builds `maia-agent-worker`, a versioned NDJSON boundary for an out-of-process official-Pi session. It uses an in-memory Pi `SessionManager`; Maia durable history is supplied explicitly and Pi session files are not authoritative. A bounded, model-matched OAuth credential may be supplied during initialization and is installed in Pi's in-memory `AuthStorage`; the worker neither creates `auth.json` nor emits the credential. Request fingerprints retain only SHA-256 digests. Inputs, outputs, credentials, prompts, responses, history, and request identities are bounded. Duplicate request IDs replay a terminal result or fail on conflicting input.
+
+The built-in destructive-command guard is a reviewed port from `vllnt/pi-config`'s `pi-safety` extension, adapted from the forked package namespace to the official Pi extension API. The task, goal, and process tools are reduced Maia implementations informed by the reviewed `pi-tasks`, `pi-goal`, and `pi-daemon` contracts; they intentionally exclude Factory, fleet, hub, subagent, cron, terminal, and shared-account behavior.

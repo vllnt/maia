@@ -1,0 +1,28 @@
+# `@maiaos/node`
+
+The Maia node is the local durable authority. It owns SQLite state, local IPC, operation validation, event order, receipts, projections, process ownership, and restart reconciliation.
+
+The server binds to loopback by default. Reachability does not replace Maia authentication or authorization.
+
+## Provider pools
+
+The node implements the public `provider.pool.list` read from private, strict JSON pool files in `~/.maia/provider-pools/`. It prepares owner-only directories, rejects symbolic links, hard-linked or non-`0600` files, validates bounded OAuth records, and returns credential-free summaries with active, unexpired private leases subtracted.
+
+A node-private SQLite authority now selects an exact structurally safe credential deterministically and records only bounded lease metadata. Acquisition is transactional, exclusive, fixed-TTL, and operation-idempotent; private hydration and release require the exact revision and fence, and release is idempotent. A global private operation ledger binds acquire/release replay to internally computed canonical request digests. Startup and pre-selection reconcile expiry, while private hydration resolves only the exact current safe credential. The disabled managed-Pi source candidate now binds one lease to one exact session, supplies its credential through bounded initialization into the worker's in-memory auth store, imposes a lease-bounded process lifetime, and releases after positive process-cleanup proof. Cleanup failure or uncertainty preserves the lease until expiry reconciliation. There is no public protocol, SDK, or CLI lease operation, no renewal, and no production worker delivery or managed-Pi activation. Renewal and production binding remain future work.
+
+## Agent boundary
+
+The source candidate for the future production `pi` boundary is an out-of-process official-Pi managed worker with a curated environment and explicit private Maia-owned state. Its private tests now exercise bounded credential leasing and in-memory delivery, but it remains disabled because the current native process host cannot provide the hard containment required for model-authored tools and no revision-fenced profile migration exists. Existing durable `pi-rpc` session identities continue through the compatibility adapter.
+
+Imported Codex, installed-harness, and `piRpc` remain migration areas. They are not advertised by CLI help. See [`ROADMAP.md`](../../ROADMAP.md).
+
+## Development
+
+```sh
+pnpm --filter @maiaos/node build
+pnpm --filter @maiaos/node lint
+pnpm --filter @maiaos/node typecheck
+pnpm --filter @maiaos/node test
+```
+
+Tests use deterministic clocks, identifiers, transports, and resource layers where practical. Production behavior is claimed only when observed at its real boundary.

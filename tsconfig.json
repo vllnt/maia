@@ -1,0 +1,4 @@
+{
+  "extends": "@vllnt/typescript/base.json",
+  "files": []
+}

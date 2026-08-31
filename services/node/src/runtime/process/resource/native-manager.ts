@@ -1,0 +1,1443 @@
+import { randomUUID } from "node:crypto";
+
+import {
+  Clock,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Option,
+  Ref,
+  type Result,
+  type Scope,
+} from "effect";
+
+import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
+
+import type {
+  CodexLaunchAuthorization,
+  ManagedProcess,
+  ManagedProcessExit,
+  ManagedTerminalControl,
+  PiRpcLaunchAuthorization,
+  ProcessCleanupOutcome,
+  ProcessLaunchAuthorization,
+  ProcessResourceLaunchRequest,
+  ProcessResourceManagerService,
+  ProcessTerminationReason,
+  RegisteredProcessResourceLaunchRequest,
+} from "./contract.js";
+import {
+  macosCooperativeProcessResourceCapability,
+  projectProcessResourceManagerHealth,
+  projectProcessResourceObservations,
+} from "./health.js";
+import { validProcessHostCapabilityForTier } from "./host-launch.js";
+import type { ProcessHostTargetTriple } from "./host-protocol-contract.js";
+import {
+  processResourceManagerAuthorizedSpawn,
+  processResourceManagerRevokeCodexAuthorization,
+  processResourceManagerRevokePiRpcAuthorization,
+  processResourceManagerVerifyInvocationAttachmentOwner,
+} from "./internal-spawn.js";
+import {
+  invocationAttachmentProcessOwnerId,
+  requireInvocationAttachmentLaunchAuthorization,
+} from "./invocation-attachment-launch.js";
+import { verifyProcessLaunchAuthority } from "./launch-authority.js";
+import {
+  nativeHostCapability,
+  nativeHostTargetSource,
+} from "./native-host-capability.js";
+import type {
+  NativeProcessHostAdapterService,
+  NativeProcessHostPrepared,
+  NativeProcessHostProcess,
+} from "./native-host-contract.js";
+import {
+  type NativeManagedLifecycle,
+  projectNativeHostSamplingDiagnostics,
+  projectNativeHostSnapshot,
+} from "./native-host-projection.js";
+import { piRpcAuthorizationForRequest } from "./pi-rpc-launch-authority.js";
+import { normalizeProcessLaunch, processResourcePolicy } from "./policy.js";
+import { recordActiveTrees, recordProcessOutcome } from "./telemetry.js";
+
+type PermitDisposition = "fenced" | "held" | "released";
+
+type NativeEntryLifecycle = NativeManagedLifecycle & {
+  readonly settled: boolean;
+  readonly terminationReason?: ProcessTerminationReason;
+};
+
+type NativeManagerEntry = {
+  readonly authorization?: ProcessLaunchAuthorization;
+  readonly capabilityBitmap: bigint;
+  readonly lifecycle: Ref.Ref<NativeEntryLifecycle>;
+  readonly permit: Ref.Ref<PermitDisposition>;
+  process?: NativeProcessHostProcess;
+  readonly request: RegisteredProcessResourceLaunchRequest;
+  readonly treeId: string;
+  watcher?: Fiber.Fiber<unknown, unknown>;
+};
+
+type NativeManagerState = {
+  readonly accounting: Ref.Ref<NativeManagerAccounting>;
+  readonly adapter: NativeProcessHostAdapterService;
+  readonly attachmentOwners: Map<string, string>;
+  readonly entries: Map<string, NativeManagerEntry>;
+  readonly fibers: FiberSet.FiberSet;
+  readonly targetTriple: ProcessHostTargetTriple;
+};
+
+type NativeManagerAccounting = {
+  readonly activeTrees: number;
+  readonly admissionUsedTrees: number;
+  readonly cleanupUnknownTrees: number;
+  readonly fencedTrees: number;
+  readonly trackedTreeIds: ReadonlySet<string>;
+  readonly watcherTreeIds: ReadonlySet<string>;
+};
+
+type NativeManagerService = ProcessResourceManagerService & {
+  readonly [processResourceManagerAuthorizedSpawn]: (
+    request: ProcessResourceLaunchRequest,
+    authorization?: ProcessLaunchAuthorization,
+  ) => Effect.Effect<ManagedProcess, NodeRuntimeError, Scope.Scope>;
+  readonly [processResourceManagerRevokeCodexAuthorization]: (
+    authorizationRevision: string,
+  ) => Effect.Effect<
+    {
+      readonly matchedTrees: number;
+      readonly state: "clean" | "cleanup_unknown";
+    },
+    NodeRuntimeError
+  >;
+  readonly [processResourceManagerRevokePiRpcAuthorization]: (
+    authorizationRevision: string,
+  ) => Effect.Effect<
+    {
+      readonly matchedTrees: number;
+      readonly state: "clean" | "cleanup_unknown";
+    },
+    NodeRuntimeError
+  >;
+  readonly [processResourceManagerVerifyInvocationAttachmentOwner]: (
+    processOwnerId: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+};
+
+export type NativeManagerRuntimeIdentity = {
+  readonly architecture: string;
+  readonly platform: NodeJS.Platform;
+};
+
+const managerError = (message: string): NodeRuntimeError =>
+  makeNodeRuntimeError("transport_failed", message);
+
+const codexDenied = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "transport_failed",
+    "The process consumer is not source-enabled.",
+  );
+
+const requireAdmission = Effect.fn("ProcessResourceManager.nativeAdmit")(
+  function* (
+    state: NativeManagerState,
+  ): Effect.fn.Return<Ref.Ref<PermitDisposition>, NodeRuntimeError> {
+    const admitted = yield* Ref.modify(state.accounting, (current) => {
+      if (
+        current.admissionUsedTrees >= processResourcePolicy.maximumActiveTrees
+      ) {
+        return [false, current] as const;
+      }
+      return [
+        true,
+        {
+          ...current,
+          admissionUsedTrees: current.admissionUsedTrees + 1,
+        },
+      ] as const;
+    });
+    if (!admitted) {
+      return yield* Effect.fail(
+        managerError("The managed process capacity is exhausted."),
+      );
+    }
+    return yield* Ref.make<PermitDisposition>("held");
+  },
+);
+
+const releasePermitEffect = Effect.fn("ProcessResourceManager.nativeRelease")(
+  function* (state: NativeManagerState, permit: Ref.Ref<PermitDisposition>) {
+    const release = yield* Ref.modify(permit, (current) => [
+      current === "held",
+      current === "held" ? "released" : current,
+    ]);
+    if (release) {
+      yield* Ref.update(state.accounting, (current) => ({
+        ...current,
+        admissionUsedTrees: current.admissionUsedTrees - 1,
+      }));
+    }
+  },
+);
+
+const releasePermit = (
+  state: NativeManagerState,
+  permit: Ref.Ref<PermitDisposition>,
+) => releasePermitEffect(state, permit).pipe(Effect.uninterruptible);
+
+const initialLifecycle = (): NativeEntryLifecycle => ({
+  cleanup: { state: "active" },
+  exit: { state: "running" },
+  settled: false,
+});
+
+const isQualifiedRuntime = (
+  targetTriple: ProcessHostTargetTriple,
+  runtimeIdentity: NativeManagerRuntimeIdentity,
+): boolean =>
+  targetTriple === "darwin-arm64" &&
+  runtimeIdentity.platform === "darwin" &&
+  runtimeIdentity.architecture === "arm64";
+
+const selectedTierFor = (
+  request: ProcessResourceLaunchRequest,
+): RegisteredProcessResourceLaunchRequest["selectedTier"] => {
+  switch (request.owner.kind) {
+    case "execution-command":
+    case "git-inspection":
+      return "vouched_runtime";
+    case "interactive-terminal":
+      return "local_user_interactive_terminal";
+    case "pi-rpc-probe":
+    case "pi-rpc-session":
+      return "cooperative_pi_rpc_conversation";
+    case "codex-probe":
+    case "codex-session":
+      return "cooperative_multi_pgid";
+    case "pi-managed-session":
+      return "hard_containment";
+  }
+};
+
+const isCodexOwner = (
+  owner: ProcessResourceLaunchRequest["owner"],
+): owner is Extract<
+  ProcessResourceLaunchRequest["owner"],
+  { readonly kind: "codex-probe" | "codex-session" }
+> => owner.kind === "codex-probe" || owner.kind === "codex-session";
+
+const validCodexAuthorization = (
+  codex: CodexLaunchAuthorization,
+  request: ProcessResourceLaunchRequest,
+): boolean =>
+  codex.vouchTarget.adapter === "codex" &&
+  codex.vouchTarget.executablePath === request.executable &&
+  codex.vouchTarget.ownerKinds.includes(request.owner.kind) &&
+  codex.policy.adapterVersion === codex.vouchTarget.adapterVersion &&
+  codex.policy.sandboxPolicyRevision ===
+    codex.vouchTarget.sandboxPolicyRevision &&
+  codex.policy.vouchPolicyRevision === codex.vouchTarget.vouchPolicyRevision;
+
+const codexAuthorizationForRequest = (
+  request: ProcessResourceLaunchRequest,
+  launchAuthorization?: ProcessLaunchAuthorization,
+): CodexLaunchAuthorization | undefined => {
+  if (!isCodexOwner(request.owner)) return undefined;
+  const codex = launchAuthorization?.codex;
+  return codex !== undefined && validCodexAuthorization(codex, request)
+    ? codex
+    : undefined;
+};
+
+type SelectRegisteredLaunchInput = {
+  readonly launchAuthorization?: ProcessLaunchAuthorization;
+  readonly request: ProcessResourceLaunchRequest;
+  readonly runtimeIdentity: NativeManagerRuntimeIdentity;
+  readonly targetTriple: ProcessHostTargetTriple;
+};
+
+type SelectedLaunch =
+  | {
+      readonly authorization?: ProcessLaunchAuthorization;
+      readonly request: RegisteredProcessResourceLaunchRequest;
+      readonly state: "valid";
+    }
+  | { readonly error: NodeRuntimeError; readonly state: "invalid" };
+
+const invalidLaunch = (error: NodeRuntimeError): SelectedLaunch => ({
+  error,
+  state: "invalid",
+});
+
+const selectedAuthorization = (
+  codex: CodexLaunchAuthorization | undefined,
+  piRpc: PiRpcLaunchAuthorization | undefined,
+  invocationAttachment: ProcessLaunchAuthorization["invocationAttachment"],
+): ProcessLaunchAuthorization | undefined => {
+  if (
+    codex === undefined &&
+    piRpc === undefined &&
+    invocationAttachment === undefined
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    ...(codex === undefined ? {} : { codex }),
+    ...(invocationAttachment === undefined ? {} : { invocationAttachment }),
+    ...(piRpc === undefined ? {} : { piRpc }),
+  });
+};
+
+type AuthorizationSelection =
+  | { readonly authorization?: ProcessLaunchAuthorization; state: "valid" }
+  | { readonly error?: NodeRuntimeError; readonly state: "invalid" };
+
+const attachmentDenied = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "authentication_failed",
+    "The Invocation attachment launch authorization is invalid.",
+  );
+
+const inheritedHandleUnsupported = (): NodeRuntimeError =>
+  managerError(
+    "The inherited Invocation attachment handle is unsupported on this native process host.",
+  );
+
+const selectInvocationAttachment = (
+  request: ProcessResourceLaunchRequest,
+  targetTriple: ProcessHostTargetTriple,
+  launchAuthorization?: ProcessLaunchAuthorization,
+): AuthorizationSelection => {
+  const invocationAttachment = launchAuthorization?.invocationAttachment;
+  if (invocationAttachment === undefined) return { state: "valid" };
+  if (targetTriple !== "darwin-arm64") {
+    return { error: inheritedHandleUnsupported(), state: "invalid" };
+  }
+  if (
+    invocationAttachment.processOwnerId !==
+    invocationAttachmentProcessOwnerId(request.owner)
+  ) {
+    return { error: attachmentDenied(), state: "invalid" };
+  }
+  return {
+    authorization: { invocationAttachment },
+    state: "valid",
+  };
+};
+
+type LifecycleAuthorizationSelection = {
+  readonly codex: ReturnType<typeof codexAuthorizationForRequest>;
+  readonly launchAuthorization?: ProcessLaunchAuthorization;
+  readonly piRpc: ReturnType<typeof piRpcAuthorizationForRequest>;
+  readonly request: ProcessResourceLaunchRequest;
+};
+
+const invalidLifecycleAuthorization = (
+  input: LifecycleAuthorizationSelection,
+): boolean =>
+  (input.launchAuthorization?.codex !== undefined &&
+    input.launchAuthorization.piRpc !== undefined) ||
+  (input.launchAuthorization?.codex !== undefined &&
+    input.codex === undefined) ||
+  (input.launchAuthorization?.piRpc !== undefined &&
+    input.piRpc === undefined) ||
+  ((input.request.owner.kind === "pi-rpc-probe" ||
+    input.request.owner.kind === "pi-rpc-session") &&
+    input.piRpc === undefined);
+
+const lifecycleSelection = (
+  request: ProcessResourceLaunchRequest,
+  launchAuthorization?: ProcessLaunchAuthorization,
+): LifecycleAuthorizationSelection => ({
+  codex: codexAuthorizationForRequest(request, launchAuthorization),
+  ...(launchAuthorization === undefined ? {} : { launchAuthorization }),
+  piRpc: piRpcAuthorizationForRequest(request, launchAuthorization),
+  request,
+});
+
+const selectAuthorization = (
+  request: ProcessResourceLaunchRequest,
+  targetTriple: ProcessHostTargetTriple,
+  launchAuthorization?: ProcessLaunchAuthorization,
+): AuthorizationSelection => {
+  const attachment = selectInvocationAttachment(
+    request,
+    targetTriple,
+    launchAuthorization,
+  );
+  if (attachment.state === "invalid") return attachment;
+  const lifecycle = lifecycleSelection(request, launchAuthorization);
+  if (invalidLifecycleAuthorization(lifecycle)) return { state: "invalid" };
+  const authorization = selectedAuthorization(
+    lifecycle.codex,
+    lifecycle.piRpc,
+    attachment.authorization?.invocationAttachment,
+  );
+  return {
+    ...(authorization === undefined ? {} : { authorization }),
+    state: "valid",
+  };
+};
+
+const selectNormalizedLaunch = (
+  request: ProcessResourceLaunchRequest,
+  targetTriple: ProcessHostTargetTriple,
+  launchAuthorization?: ProcessLaunchAuthorization,
+): SelectedLaunch => {
+  const selection = selectAuthorization(
+    request,
+    targetTriple,
+    launchAuthorization,
+  );
+  if (selection.state === "invalid") {
+    return invalidLaunch(selection.error ?? codexDenied());
+  }
+  return {
+    ...(selection.authorization === undefined
+      ? {}
+      : { authorization: selection.authorization }),
+    request: {
+      ...request,
+      selectedTier: selectedTierFor(request),
+    },
+    state: "valid",
+  };
+};
+
+const selectRegisteredLaunch = (
+  input: SelectRegisteredLaunchInput,
+): SelectedLaunch => {
+  const normalized = normalizeProcessLaunch(input.request);
+  if (normalized.state === "invalid") return invalidLaunch(normalized.error);
+  if (
+    input.launchAuthorization?.invocationAttachment !== undefined &&
+    input.targetTriple !== "darwin-arm64"
+  ) {
+    return invalidLaunch(inheritedHandleUnsupported());
+  }
+  if (!isQualifiedRuntime(input.targetTriple, input.runtimeIdentity)) {
+    return invalidLaunch(
+      managerError("A qualified Maia native process host is unavailable."),
+    );
+  }
+  return selectNormalizedLaunch(
+    normalized.request,
+    input.targetTriple,
+    input.launchAuthorization,
+  );
+};
+
+const validPrepared = (
+  prepared: NativeProcessHostPrepared,
+  state: NativeManagerState,
+  request: RegisteredProcessResourceLaunchRequest,
+): boolean =>
+  prepared.targetTriple === state.targetTriple &&
+  prepared.selectedTier === request.selectedTier &&
+  validProcessHostCapabilityForTier(
+    prepared.capabilityBitmap,
+    prepared.selectedTier,
+  );
+
+type RegisterPreparedInput = {
+  readonly authorization?: ProcessLaunchAuthorization;
+  readonly permit: Ref.Ref<PermitDisposition>;
+  readonly prepared: NativeProcessHostPrepared;
+  readonly request: RegisteredProcessResourceLaunchRequest;
+  readonly state: NativeManagerState;
+};
+
+const makePreparedEntry = (
+  input: RegisterPreparedInput,
+  lifecycle: Ref.Ref<NativeEntryLifecycle>,
+  treeId: string,
+): NativeManagerEntry => ({
+  ...(input.authorization === undefined
+    ? {}
+    : { authorization: input.authorization }),
+  capabilityBitmap: input.prepared.capabilityBitmap,
+  lifecycle,
+  permit: input.permit,
+  request: input.request,
+  treeId,
+});
+
+const trackRegisteredEntry = Effect.fnUntraced(function* (
+  state: NativeManagerState,
+  treeId: string,
+) {
+  yield* Ref.update(state.accounting, (current) => ({
+    ...current,
+    activeTrees: current.activeTrees + 1,
+    trackedTreeIds: new Set(current.trackedTreeIds).add(treeId),
+  }));
+  yield* recordActiveTrees(
+    (yield* Ref.get(state.accounting)).trackedTreeIds.size,
+  );
+  yield* recordProcessOutcome("registered");
+});
+
+const registerPreparedEntry = Effect.fn(
+  "ProcessResourceManager.registerPrepared",
+)(function* (
+  input: RegisterPreparedInput,
+): Effect.fn.Return<NativeManagerEntry, NodeRuntimeError> {
+  if (!validPrepared(input.prepared, input.state, input.request)) {
+    return yield* Effect.fail(
+      managerError("The native process-host capability is not admitted."),
+    );
+  }
+  const treeId = `process_${randomUUID().replaceAll("-", "")}`;
+  const attachment = input.authorization?.invocationAttachment;
+  if (attachment !== undefined) {
+    const parentOwnerId = attachment.parentProcessOwnerId;
+    if (
+      (parentOwnerId !== undefined &&
+        !input.state.attachmentOwners.has(parentOwnerId)) ||
+      input.state.attachmentOwners.has(attachment.processOwnerId)
+    ) {
+      return yield* Effect.fail(attachmentDenied());
+    }
+    input.state.attachmentOwners.set(attachment.processOwnerId, treeId);
+  }
+  const entry = makePreparedEntry(
+    input,
+    yield* Ref.make(initialLifecycle()),
+    treeId,
+  );
+  input.state.entries.set(treeId, entry);
+  yield* trackRegisteredEntry(input.state, treeId);
+  return entry;
+});
+
+type NativeSettlement = {
+  readonly cleanup?: ProcessCleanupOutcome;
+  readonly exit: ManagedProcessExit;
+};
+
+type SettlementClaim = {
+  readonly clean: boolean;
+  readonly reason: ProcessTerminationReason;
+};
+
+const cleanupReason = (
+  lifecycle: NativeEntryLifecycle,
+  exit: ManagedProcessExit,
+): ProcessTerminationReason =>
+  lifecycle.terminationReason ??
+  (exit.state === "failed" ? "host_failure" : "leader_exited");
+
+const claimSettlement = (
+  entry: NativeManagerEntry,
+  settlement: NativeSettlement,
+) =>
+  Ref.modify<NativeEntryLifecycle, SettlementClaim | undefined>(
+    entry.lifecycle,
+    (current) => {
+      if (current.settled) return [undefined, current];
+      const reason = cleanupReason(current, settlement.exit);
+      const clean = settlement.cleanup?.state === "clean";
+      return [
+        { clean, reason },
+        {
+          ...current,
+          cleanup: clean
+            ? { reason, state: "terminated" as const }
+            : { reason, state: "cleanup_unknown" as const },
+          exit: settlement.exit,
+          settled: true,
+        },
+      ];
+    },
+  );
+
+const authorizationTerminalReason = (
+  claim: SettlementClaim,
+): "cleanup_unknown" | "completed" | "failed" | "revoked_after_start" => {
+  if (!claim.clean) return "cleanup_unknown";
+  if (claim.reason === "authorization_revoked") return "revoked_after_start";
+  return claim.reason === "host_failure" ? "failed" : "completed";
+};
+
+const forgetAttachmentOwner = (
+  state: NativeManagerState,
+  entry: NativeManagerEntry,
+): void => {
+  const processOwnerId =
+    entry.authorization?.invocationAttachment?.processOwnerId;
+  if (processOwnerId !== undefined) {
+    state.attachmentOwners.delete(processOwnerId);
+  }
+};
+
+const lifecycleAuthorization = (authorization?: ProcessLaunchAuthorization) =>
+  authorization?.codex ?? authorization?.piRpc;
+
+const settleLaunchFailure = (authorization?: ProcessLaunchAuthorization) =>
+  lifecycleAuthorization(authorization)?.onLaunchFailed("failed") ??
+  Effect.void;
+
+const settleAuthorizedLifecycle = (
+  entry: NativeManagerEntry,
+  reason: "cleanup_unknown" | "completed" | "failed" | "revoked_after_start",
+) => {
+  const authorization = lifecycleAuthorization(entry.authorization);
+  if (authorization === undefined) return Effect.void;
+  return authorization.onTreeSettled(reason);
+};
+
+const releaseCleanSettlement = Effect.fnUntraced(function* (
+  state: NativeManagerState,
+  entry: NativeManagerEntry,
+  claim: SettlementClaim,
+) {
+  yield* Ref.update(state.accounting, (current) => {
+    const trackedTreeIds = new Set(current.trackedTreeIds);
+    const watcherTreeIds = new Set(current.watcherTreeIds);
+    trackedTreeIds.delete(entry.treeId);
+    watcherTreeIds.delete(entry.treeId);
+    return {
+      ...current,
+      activeTrees: current.activeTrees - 1,
+      admissionUsedTrees: current.admissionUsedTrees - 1,
+      trackedTreeIds,
+      watcherTreeIds,
+    };
+  });
+  forgetAttachmentOwner(state, entry);
+  state.entries.delete(entry.treeId);
+  yield* Ref.set(entry.permit, "released");
+  yield* recordProcessOutcome(`terminated:${claim.reason}`);
+});
+
+const fenceUnknownSettlement = Effect.fnUntraced(function* (
+  state: NativeManagerState,
+  entry: NativeManagerEntry,
+  claim: SettlementClaim,
+) {
+  yield* Ref.update(state.accounting, (current) => {
+    const watcherTreeIds = new Set(current.watcherTreeIds);
+    watcherTreeIds.delete(entry.treeId);
+    return {
+      ...current,
+      activeTrees: current.activeTrees - 1,
+      cleanupUnknownTrees: current.cleanupUnknownTrees + 1,
+      fencedTrees: current.fencedTrees + 1,
+      watcherTreeIds,
+    };
+  });
+  forgetAttachmentOwner(state, entry);
+  yield* Ref.set(entry.permit, "fenced");
+  yield* recordProcessOutcome("cleanup_unknown");
+  yield* Effect.logError(
+    "maia.node.process_resource_cleanup_unknown",
+    new Map<string, unknown>([
+      ["ownerKind", entry.request.owner.kind],
+      ["reason", claim.reason],
+      ["treeId", entry.treeId],
+    ]),
+  );
+});
+
+const logAuthorizationSettlementFailure = (
+  entry: NativeManagerEntry,
+  phase: "tree_settled_clean" | "tree_settled_cleanup_unknown",
+) =>
+  Effect.logError(
+    "maia.node.process_resource_authorization_settlement_failed",
+    new Map<string, unknown>([
+      ["ownerKind", entry.request.owner.kind],
+      ["phase", phase],
+      ["treeId", entry.treeId],
+    ]),
+  );
+
+const settleCleanEntry = Effect.fnUntraced(function* (
+  state: NativeManagerState,
+  entry: NativeManagerEntry,
+  claim: SettlementClaim,
+) {
+  const terminalReason = authorizationTerminalReason(claim);
+  const settled = yield* Effect.result(
+    settleAuthorizedLifecycle(entry, terminalReason),
+  );
+  if (settled._tag === "Success") {
+    yield* releaseCleanSettlement(state, entry, claim);
+    return;
+  }
+  yield* logAuthorizationSettlementFailure(entry, "tree_settled_clean");
+  yield* Effect.result(settleAuthorizedLifecycle(entry, "cleanup_unknown"));
+  yield* Ref.update(entry.lifecycle, (current) => ({
+    ...current,
+    cleanup: { reason: claim.reason, state: "cleanup_unknown" as const },
+  }));
+  yield* fenceUnknownSettlement(state, entry, claim);
+});
+
+const settleUnknownEntry = Effect.fnUntraced(function* (
+  state: NativeManagerState,
+  entry: NativeManagerEntry,
+  claim: SettlementClaim,
+) {
+  const settled = yield* Effect.result(
+    settleAuthorizedLifecycle(entry, "cleanup_unknown"),
+  );
+  if (settled._tag !== "Success") {
+    yield* logAuthorizationSettlementFailure(
+      entry,
+      "tree_settled_cleanup_unknown",
+    );
+  }
+  yield* fenceUnknownSettlement(state, entry, claim);
+});
+
+const settleEntry = Effect.fn("ProcessResourceManager.settleNativeEntry")(
+  function* (
+    state: NativeManagerState,
+    entry: NativeManagerEntry,
+    settlement: NativeSettlement,
+  ) {
+    const claim = yield* claimSettlement(entry, settlement);
+    if (claim === undefined) return;
+    yield* claim.clean
+      ? settleCleanEntry(state, entry, claim)
+      : settleUnknownEntry(state, entry, claim);
+    yield* recordActiveTrees(
+      (yield* Ref.get(state.accounting)).trackedTreeIds.size,
+    );
+  },
+);
+
+const failedExit = (protocol: boolean): ManagedProcessExit => ({
+  reason: protocol ? "host_protocol_failed" : "host_failed",
+  state: "failed",
+});
+
+const settlementFrom = (
+  exit: Result.Result<ManagedProcessExit, NodeRuntimeError>,
+  cleanup: Result.Result<ProcessCleanupOutcome, NodeRuntimeError>,
+): NativeSettlement => ({
+  ...(cleanup._tag === "Success" ? { cleanup: cleanup.success } : {}),
+  exit: exit._tag === "Success" ? exit.success : failedExit(true),
+});
+
+// A watcher lives for the complete child lifetime. The adapter owns one
+// standalone scoped lifecycle span, so this waiter keeps no launch stack.
+const watchEntry = Effect.fnUntraced(function* (
+  state: NativeManagerState,
+  entry: NativeManagerEntry,
+) {
+  yield* Ref.update(state.accounting, (current) => ({
+    ...current,
+    watcherTreeIds: new Set(current.watcherTreeIds).add(entry.treeId),
+  }));
+  return yield* Effect.gen(function* () {
+    const process_ = entry.process;
+    if (process_ === undefined) return;
+    const exit = yield* Effect.result(process_.exit);
+    const cleanup = yield* Effect.result(process_.cleanup);
+    yield* settleEntry(state, entry, settlementFrom(exit, cleanup)).pipe(
+      Effect.uninterruptible,
+    );
+  }).pipe(
+    Effect.ensuring(
+      Ref.update(state.accounting, (current) => {
+        const watcherTreeIds = new Set(current.watcherTreeIds);
+        watcherTreeIds.delete(entry.treeId);
+        return { ...current, watcherTreeIds };
+      }),
+    ),
+  );
+});
+
+const setTerminationReason = (
+  entry: NativeManagerEntry,
+  reason: ProcessTerminationReason,
+) =>
+  Ref.update(entry.lifecycle, (current) => ({
+    ...current,
+    terminationReason: current.terminationReason ?? reason,
+  }));
+
+const terminateRunningProcess = Effect.fn(
+  "ProcessResourceManager.terminateRunningNative",
+)(function* (
+  state: NativeManagerState,
+  entry: NativeManagerEntry,
+  process_: NativeProcessHostProcess,
+): Effect.fn.Return<ProcessCleanupOutcome, NodeRuntimeError> {
+  const cleanup = yield* Effect.result(process_.terminate);
+  const exit = yield* Effect.result(process_.exit);
+  if (entry.watcher !== undefined) {
+    yield* Fiber.interrupt(entry.watcher);
+  }
+  yield* settleEntry(state, entry, settlementFrom(exit, cleanup)).pipe(
+    Effect.uninterruptible,
+  );
+  if (cleanup._tag === "Failure") {
+    return yield* Effect.fail(cleanup.failure);
+  }
+  const lifecycle = yield* Ref.get(entry.lifecycle);
+  if (lifecycle.cleanup.state === "cleanup_unknown") {
+    return { reason: "cleanup_unknown", state: "unknown" };
+  }
+  return cleanup.success;
+});
+
+const terminateEntry = Effect.fn("ProcessResourceManager.terminateNative")(
+  function* (
+    state: NativeManagerState,
+    entry: NativeManagerEntry,
+    reason: ProcessTerminationReason,
+  ): Effect.fn.Return<ProcessCleanupOutcome, NodeRuntimeError> {
+    yield* setTerminationReason(entry, reason);
+    const process_ = entry.process;
+    if (process_ === undefined) {
+      yield* settleEntry(state, entry, {
+        exit: failedExit(true),
+      }).pipe(Effect.uninterruptible);
+      return { reason: "cleanup_unknown", state: "unknown" };
+    }
+    const lifecycle = yield* Ref.get(entry.lifecycle);
+    if (lifecycle.settled) {
+      if (lifecycle.cleanup.state === "cleanup_unknown") {
+        return { reason: "cleanup_unknown", state: "unknown" };
+      }
+      return yield* process_.cleanup;
+    }
+    return yield* terminateRunningProcess(state, entry, process_);
+  },
+);
+
+const revokeCodexAuthorization = Effect.fn(
+  "ProcessResourceManager.revokeCodexAuthorization",
+)(function* (
+  state: NativeManagerState,
+  authorizationRevision: string,
+): Effect.fn.Return<{
+  readonly matchedTrees: number;
+  readonly state: "clean" | "cleanup_unknown";
+}> {
+  const entries = [...state.entries.values()].filter(
+    (entry) =>
+      entry.authorization?.codex?.authorizationRevision ===
+      authorizationRevision,
+  );
+  const results = yield* Effect.forEach(
+    entries,
+    (entry) =>
+      terminateEntry(state, entry, "authorization_revoked").pipe(Effect.result),
+    { concurrency: 1 },
+  );
+  const clean = results.every(
+    (result) => result._tag === "Success" && result.success.state === "clean",
+  );
+  return {
+    matchedTrees: entries.length,
+    state: clean ? "clean" : "cleanup_unknown",
+  };
+});
+
+const revokePiRpcAuthorization = Effect.fn(
+  "ProcessResourceManager.revokePiRpcAuthorization",
+)(function* (
+  state: NativeManagerState,
+  authorizationRevision: string,
+): Effect.fn.Return<{
+  readonly matchedTrees: number;
+  readonly state: "clean" | "cleanup_unknown";
+}> {
+  const entries = [...state.entries.values()].filter(
+    (entry) =>
+      entry.authorization?.piRpc?.authorizationRevision ===
+      authorizationRevision,
+  );
+  const results = yield* Effect.forEach(
+    entries,
+    (entry) =>
+      terminateEntry(state, entry, "authorization_revoked").pipe(Effect.result),
+    { concurrency: 1 },
+  );
+  const clean = results.every(
+    (result) => result._tag === "Success" && result.success.state === "clean",
+  );
+  return {
+    matchedTrees: entries.length,
+    state: clean ? "clean" : "cleanup_unknown",
+  };
+});
+
+const currentSnapshot = Effect.fn("ProcessResourceManager.nativeSnapshot")(
+  function* (
+    state: NativeManagerState,
+    entry: NativeManagerEntry,
+    process_: NativeProcessHostProcess,
+  ) {
+    const snapshot = yield* process_.latestSnapshot;
+    const lifecycle = yield* Ref.get(entry.lifecycle);
+    const observedAt = new Date(yield* Clock.currentTimeMillis).toISOString();
+    return projectNativeHostSnapshot({
+      capability: nativeHostCapability(
+        process_.capabilityBitmap,
+        entry.request.selectedTier,
+        state.targetTriple,
+      ),
+      lifecycle,
+      observedAt,
+      ...(snapshot === undefined ? {} : { snapshot }),
+      targetSource: nativeHostTargetSource(
+        state.targetTriple,
+        entry.request.selectedTier,
+      ),
+      treeId: entry.treeId,
+    });
+  },
+);
+
+const recentSnapshots = Effect.fn(
+  "ProcessResourceManager.nativeRecentSnapshots",
+)(function* (
+  state: NativeManagerState,
+  entry: NativeManagerEntry,
+  process_: NativeProcessHostProcess,
+) {
+  const snapshots = yield* process_.recentSnapshots;
+  const lifecycle = yield* Ref.get(entry.lifecycle);
+  if (snapshots.length === 0) {
+    return [yield* currentSnapshot(state, entry, process_)];
+  }
+  return snapshots.map((snapshot) =>
+    projectNativeHostSnapshot({
+      capability: nativeHostCapability(
+        process_.capabilityBitmap,
+        entry.request.selectedTier,
+        state.targetTriple,
+      ),
+      lifecycle,
+      observedAt: snapshot.observedAt,
+      snapshot,
+      targetSource: nativeHostTargetSource(
+        state.targetTriple,
+        entry.request.selectedTier,
+      ),
+      treeId: entry.treeId,
+    }),
+  );
+});
+
+const terminalClose = Effect.fn("ProcessResourceManager.terminalClose")(
+  function* (
+    entry: NativeManagerEntry,
+    control: ManagedTerminalControl,
+    input: Parameters<ManagedTerminalControl["close"]>[0],
+  ) {
+    yield* setTerminationReason(entry, "manual");
+    return yield* control.close(input);
+  },
+);
+
+const terminalResize = Effect.fn("ProcessResourceManager.terminalResize")(
+  function* (
+    control: ManagedTerminalControl,
+    input: Parameters<ManagedTerminalControl["resize"]>[0],
+  ) {
+    return yield* control.resize(input);
+  },
+);
+
+const terminalSignal = Effect.fn("ProcessResourceManager.terminalSignal")(
+  function* (
+    control: ManagedTerminalControl,
+    input: Parameters<ManagedTerminalControl["signal"]>[0],
+  ) {
+    return yield* control.signal(input);
+  },
+);
+
+const terminalWrite = Effect.fn("ProcessResourceManager.terminalWrite")(
+  function* (
+    control: ManagedTerminalControl,
+    input: Parameters<ManagedTerminalControl["write"]>[0],
+  ) {
+    return yield* control.write(input);
+  },
+);
+
+const managedTerminalControl = (
+  entry: NativeManagerEntry,
+  control: ManagedTerminalControl,
+): ManagedTerminalControl => ({
+  close: (input) => terminalClose(entry, control, input),
+  resize: (input) => terminalResize(control, input),
+  signal: (input) => terminalSignal(control, input),
+  write: (input) => terminalWrite(control, input),
+});
+
+const managedProcessBase = (
+  state: NativeManagerState,
+  entry: NativeManagerEntry,
+  process_: NativeProcessHostProcess,
+): Omit<
+  ManagedProcess,
+  "control" | "standardInput" | "terminalControl" | "terminate"
+> => ({
+  capability: nativeHostCapability(
+    process_.capabilityBitmap,
+    entry.request.selectedTier,
+    state.targetTriple,
+  ),
+  exit: process_.exit,
+  latestSnapshot: currentSnapshot(state, entry, process_),
+  recentSnapshots: recentSnapshots(state, entry, process_),
+  samplingDiagnostics: process_.samplingDiagnostics.pipe(
+    Effect.map(projectNativeHostSamplingDiagnostics),
+  ),
+  standardError: process_.standardError,
+  standardOutput: process_.standardOutput,
+  treeId: entry.treeId,
+});
+
+const managedInteractiveProcess = (
+  base: ReturnType<typeof managedProcessBase>,
+  entry: NativeManagerEntry,
+  process_: NativeProcessHostProcess,
+): ManagedProcess | undefined => {
+  const { standardInput, terminalControl } = process_;
+  if (terminalControl === undefined || standardInput !== undefined) return;
+  return {
+    ...base,
+    control: "interactive-terminal",
+    terminalControl: managedTerminalControl(entry, terminalControl),
+  };
+};
+
+const managedOrdinaryProcess = (input: {
+  readonly base: ReturnType<typeof managedProcessBase>;
+  readonly entry: NativeManagerEntry;
+  readonly process_: NativeProcessHostProcess;
+  readonly state: NativeManagerState;
+}): ManagedProcess | undefined => {
+  const { base, entry, process_, state } = input;
+  if (process_.terminalControl === undefined) {
+    return {
+      ...base,
+      control: "process",
+      ...(process_.standardInput === undefined
+        ? {}
+        : { standardInput: process_.standardInput }),
+      terminate: terminateEntry(state, entry, "manual"),
+    };
+  }
+};
+
+const managedProcess = (
+  state: NativeManagerState,
+  entry: NativeManagerEntry,
+  process_: NativeProcessHostProcess,
+): ManagedProcess | undefined => {
+  const base = managedProcessBase(state, entry, process_);
+  return entry.request.owner.kind === "interactive-terminal"
+    ? managedInteractiveProcess(base, entry, process_)
+    : managedOrdinaryProcess({ base, entry, process_, state });
+};
+
+const failLaunch = Effect.fn("ProcessResourceManager.failNativeLaunch")(
+  function* (input: {
+    readonly authorization?: ProcessLaunchAuthorization;
+    readonly entry?: NativeManagerEntry;
+    readonly permit: Ref.Ref<PermitDisposition>;
+    readonly request: RegisteredProcessResourceLaunchRequest;
+    readonly state: NativeManagerState;
+  }) {
+    if (input.entry === undefined) {
+      const settled = yield* Effect.result(
+        settleLaunchFailure(input.authorization),
+      );
+      if (settled._tag === "Success") {
+        yield* releasePermit(input.state, input.permit);
+      } else {
+        yield* Ref.set(input.permit, "fenced");
+        yield* Ref.update(input.state.accounting, (current) => ({
+          ...current,
+          fencedTrees: current.fencedTrees + 1,
+        }));
+      }
+      return;
+    }
+    yield* settleEntry(input.state, input.entry, {
+      exit: failedExit(true),
+    }).pipe(Effect.uninterruptible);
+  },
+);
+
+type NativeLaunchInput = {
+  readonly authorization?: ProcessLaunchAuthorization;
+  readonly permit: Ref.Ref<PermitDisposition>;
+  readonly registered: Ref.Ref<Option.Option<NativeManagerEntry>>;
+  readonly request: RegisteredProcessResourceLaunchRequest;
+  readonly state: NativeManagerState;
+};
+
+const registerNativePrepared = (
+  input: NativeLaunchInput,
+  prepared: NativeProcessHostPrepared,
+) =>
+  Effect.gen(function* () {
+    if (Option.isSome(yield* Ref.get(input.registered))) {
+      return yield* Effect.fail(
+        managerError("The native process was registered more than once."),
+      );
+    }
+    const entry = yield* registerPreparedEntry({ ...input, prepared });
+    yield* Ref.set(input.registered, Option.some(entry));
+    const authorization = lifecycleAuthorization(entry.authorization);
+    if (authorization === undefined) {
+      return { treeId: entry.treeId };
+    }
+    const started = yield* Effect.result(
+      authorization.onPreparedToStart(entry.treeId),
+    );
+    if (started._tag === "Failure") {
+      return yield* Effect.fail(started.failure);
+    }
+    return { treeId: entry.treeId };
+  }).pipe(Effect.uninterruptible);
+
+const finishFailedLaunch = (input: NativeLaunchInput, failed: boolean) =>
+  failed
+    ? Ref.get(input.registered).pipe(
+        Effect.map(Option.getOrUndefined),
+        Effect.flatMap((entry) => failLaunch({ ...input, entry })),
+      )
+    : Effect.void;
+
+const verifyAttachmentManagerOwnership = (
+  state: NativeManagerState,
+  attachment: NonNullable<ProcessLaunchAuthorization["invocationAttachment"]>,
+): Effect.Effect<void, NodeRuntimeError> => {
+  const parent = attachment.parentProcessOwnerId;
+  return (parent !== undefined && !state.attachmentOwners.has(parent)) ||
+    state.attachmentOwners.has(attachment.processOwnerId)
+    ? Effect.fail(attachmentDenied())
+    : Effect.void;
+};
+
+const launchNativeProcess = Effect.fnUntraced(function* (
+  input: NativeLaunchInput,
+): Effect.fn.Return<NativeProcessHostProcess, NodeRuntimeError, Scope.Scope> {
+  const attachment = input.authorization?.invocationAttachment;
+  if (attachment !== undefined) {
+    yield* requireInvocationAttachmentLaunchAuthorization(
+      attachment,
+      input.request.owner,
+    );
+    yield* verifyAttachmentManagerOwnership(input.state, attachment);
+  }
+  return yield* input.state.adapter
+    .launch({
+      ...(input.authorization === undefined
+        ? {}
+        : { authorization: input.authorization }),
+      registerPrepared: (prepared) => registerNativePrepared(input, prepared),
+      request: input.request,
+      targetTriple: input.state.targetTriple,
+    })
+    .pipe(
+      Effect.onExit((exit) => finishFailedLaunch(input, Exit.isFailure(exit))),
+    );
+});
+
+type RestoreInterruptibility = <TValue, TError, TRequirements>(
+  effect: Effect.Effect<TValue, TError, TRequirements>,
+) => Effect.Effect<TValue, TError, TRequirements>;
+
+const attachNativeProcess = Effect.fnUntraced(function* (
+  state: NativeManagerState,
+  entry: NativeManagerEntry,
+  process_: NativeProcessHostProcess,
+): Effect.fn.Return<ManagedProcess, NodeRuntimeError> {
+  entry.process = process_;
+  if (
+    process_.treeId !== entry.treeId ||
+    process_.capabilityBitmap !== entry.capabilityBitmap
+  ) {
+    yield* Effect.result(terminateEntry(state, entry, "host_failure"));
+    return yield* Effect.fail(
+      managerError("The native process did not match its registration."),
+    );
+  }
+  entry.watcher = yield* FiberSet.run(state.fibers, watchEntry(state, entry));
+  const managed = managedProcess(state, entry, process_);
+  if (managed === undefined) {
+    yield* Effect.result(terminateEntry(state, entry, "host_failure"));
+    return yield* Effect.fail(
+      managerError("The native process exposed an invalid control authority."),
+    );
+  }
+  return managed;
+});
+
+type PerformNativeSpawnInput = {
+  readonly authorization?: ProcessLaunchAuthorization;
+  readonly request: RegisteredProcessResourceLaunchRequest;
+  readonly restore: RestoreInterruptibility;
+  readonly state: NativeManagerState;
+};
+
+const performNativeSpawn = Effect.fnUntraced(function* (
+  input: PerformNativeSpawnInput,
+): Effect.fn.Return<ManagedProcess, NodeRuntimeError, Scope.Scope> {
+  const permit = yield* requireAdmission(input.state);
+  const registered = yield* Ref.make(Option.none<NativeManagerEntry>());
+  yield* verifyProcessLaunchAuthority(input.request).pipe(
+    Effect.onError(() => releasePermit(input.state, permit)),
+  );
+  const process_ = yield* input.restore(
+    launchNativeProcess({
+      authorization: input.authorization,
+      permit,
+      registered,
+      request: input.request,
+      state: input.state,
+    }),
+  );
+  const entry = Option.getOrUndefined(yield* Ref.get(registered));
+  if (entry === undefined) {
+    yield* releasePermit(input.state, permit);
+    return yield* Effect.fail(
+      managerError("The native process was not registered."),
+    );
+  }
+  return yield* attachNativeProcess(input.state, entry, process_);
+});
+
+// The public spawn records one standalone span below. These internal launch
+// phases skip tracing so scoped finalizers and lifetime fibers do not keep a
+// complete per-tree span/stack chain for the process lifetime.
+type SpawnNativeInput = {
+  readonly launchAuthorization?: ProcessLaunchAuthorization;
+  readonly request: ProcessResourceLaunchRequest;
+  readonly runtimeIdentity: NativeManagerRuntimeIdentity;
+  readonly state: NativeManagerState;
+};
+
+const spawnNative = Effect.fnUntraced(function* (
+  input: SpawnNativeInput,
+): Effect.fn.Return<ManagedProcess, NodeRuntimeError, Scope.Scope> {
+  const selected = selectRegisteredLaunch({
+    launchAuthorization: input.launchAuthorization,
+    request: input.request,
+    runtimeIdentity: input.runtimeIdentity,
+    targetTriple: input.state.targetTriple,
+  });
+  if (selected.state === "invalid") return yield* Effect.fail(selected.error);
+  return yield* Effect.uninterruptibleMask((restore) =>
+    performNativeSpawn({
+      authorization: selected.authorization,
+      request: selected.request,
+      restore,
+      state: input.state,
+    }),
+  );
+});
+
+type SpawnNativeWithSpanInput = {
+  readonly authorization?: ProcessLaunchAuthorization;
+  readonly request: ProcessResourceLaunchRequest;
+  readonly runtimeIdentity: NativeManagerRuntimeIdentity;
+  readonly state: NativeManagerState;
+  readonly targetTriple: ProcessHostTargetTriple;
+};
+
+const spawnNativeWithSpan = (input: SpawnNativeWithSpanInput) =>
+  Effect.useSpan(
+    "maia.node.process_resource.spawn",
+    {
+      attributes: Object.fromEntries([
+        [
+          "maia.process.authorized",
+          lifecycleAuthorization(input.authorization) === undefined
+            ? "false"
+            : "true",
+        ],
+        ["maia.process.owner_kind", input.request.owner.kind],
+        ["maia.process.target_triple", input.targetTriple],
+      ]),
+      root: true,
+    },
+    () =>
+      spawnNative({
+        launchAuthorization: input.authorization,
+        request: input.request,
+        runtimeIdentity: input.runtimeIdentity,
+        state: input.state,
+      }),
+  );
+
+const trackedEntries = (
+  state: NativeManagerState,
+  accounting: NativeManagerAccounting,
+): readonly NativeManagerEntry[] =>
+  [...accounting.trackedTreeIds].flatMap((treeId) => {
+    const entry = state.entries.get(treeId);
+    return entry === undefined ? [] : [entry];
+  });
+
+const observeEntry = (state: NativeManagerState, entry: NativeManagerEntry) =>
+  entry.process === undefined
+    ? Effect.succeed({ limits: entry.request.limits })
+    : currentSnapshot(state, entry, entry.process).pipe(
+        Effect.map((snapshot) => ({
+          limits: entry.request.limits,
+          snapshot,
+        })),
+      );
+
+const managerHealth = Effect.fn("ProcessResourceManager.nativeHealth")(
+  function* (state: NativeManagerState) {
+    const accounting = yield* Ref.get(state.accounting);
+    const observations = yield* Effect.forEach(
+      trackedEntries(state, accounting),
+      (entry) => observeEntry(state, entry),
+      { concurrency: 8 },
+    );
+    return projectProcessResourceManagerHealth({
+      activeTrees: accounting.activeTrees,
+      admissionCapacity: processResourcePolicy.maximumActiveTrees,
+      admissionUsedTrees: accounting.admissionUsedTrees,
+      admissionWarningAvailableTrees:
+        processResourcePolicy.admissionWarningAvailableTrees,
+      capability: macosCooperativeProcessResourceCapability,
+      cleanupUnknownTrees: accounting.cleanupUnknownTrees,
+      fencedTrees: accounting.fencedTrees,
+      observations: projectProcessResourceObservations(observations),
+      trackedTrees: accounting.trackedTreeIds.size,
+      watcherFibers: accounting.watcherTreeIds.size,
+    });
+  },
+);
+
+const terminateManager = (state: NativeManagerState) =>
+  Effect.forEach(
+    [...state.entries.values()],
+    (entry) =>
+      Effect.result(terminateEntry(state, entry, "manager_scope_closed")),
+    { concurrency: 4, discard: true },
+  );
+
+const currentRuntimeIdentity = (): NativeManagerRuntimeIdentity => ({
+  architecture: process.arch,
+  platform: process.platform,
+});
+
+const validateManagerAdapter = (
+  adapter: NativeProcessHostAdapterService,
+): Effect.Effect<void, NodeRuntimeError> =>
+  adapter.admissionAuthority === "process_resource_manager"
+    ? Effect.void
+    : Effect.fail(
+        managerError(
+          "The native adapter does not delegate admission to the manager.",
+        ),
+      );
+
+const makeNativeManagerState = Effect.fnUntraced(function* (
+  adapter: NativeProcessHostAdapterService,
+  targetTriple: ProcessHostTargetTriple,
+): Effect.fn.Return<NativeManagerState, never, Scope.Scope> {
+  return {
+    accounting: yield* Ref.make<NativeManagerAccounting>({
+      activeTrees: 0,
+      admissionUsedTrees: 0,
+      cleanupUnknownTrees: 0,
+      fencedTrees: 0,
+      trackedTreeIds: new Set(),
+      watcherTreeIds: new Set(),
+    }),
+    adapter,
+    attachmentOwners: new Map(),
+    entries: new Map(),
+    fibers: yield* FiberSet.make(),
+    targetTriple,
+  };
+});
+
+const spawnManaged = (input: {
+  readonly authorization?: ProcessLaunchAuthorization;
+  readonly request: ProcessResourceLaunchRequest;
+  readonly runtimeIdentity: NativeManagerRuntimeIdentity;
+  readonly state: NativeManagerState;
+}) =>
+  spawnNativeWithSpan({
+    ...(input.authorization === undefined
+      ? {}
+      : { authorization: input.authorization }),
+    request: input.request,
+    runtimeIdentity: input.runtimeIdentity,
+    state: input.state,
+    targetTriple: input.state.targetTriple,
+  });
+
+const authorizedSpawnFor =
+  (state: NativeManagerState, runtimeIdentity: NativeManagerRuntimeIdentity) =>
+  (
+    request: ProcessResourceLaunchRequest,
+    authorization?: ProcessLaunchAuthorization,
+  ) =>
+    spawnManaged({ authorization, request, runtimeIdentity, state });
+
+const verifyManagedAttachmentOwner = (
+  state: NativeManagerState,
+  processOwnerId: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  state.attachmentOwners.has(processOwnerId)
+    ? Effect.void
+    : Effect.fail(attachmentDenied());
+
+const makeNativeManagerService = (
+  state: NativeManagerState,
+  runtimeIdentity: NativeManagerRuntimeIdentity,
+): NativeManagerService => ({
+  activeCount: Ref.get(state.accounting).pipe(
+    Effect.map(({ trackedTreeIds }) => trackedTreeIds.size),
+  ),
+  health: managerHealth(state),
+  [processResourceManagerAuthorizedSpawn]: authorizedSpawnFor(
+    state,
+    runtimeIdentity,
+  ),
+  [processResourceManagerRevokeCodexAuthorization]: (
+    authorizationRevision: string,
+  ) => revokeCodexAuthorization(state, authorizationRevision),
+  [processResourceManagerRevokePiRpcAuthorization]: (
+    authorizationRevision: string,
+  ) => revokePiRpcAuthorization(state, authorizationRevision),
+  [processResourceManagerVerifyInvocationAttachmentOwner]: (processOwnerId) =>
+    verifyManagedAttachmentOwner(state, processOwnerId),
+  refresh: Ref.get(state.accounting).pipe(
+    Effect.map(({ trackedTreeIds }) => trackedTreeIds.size),
+    Effect.flatMap(recordActiveTrees),
+  ),
+  spawn: (request) => spawnManaged({ request, runtimeIdentity, state }),
+});
+
+export const makeNativeProcessResourceManager = Effect.fn(
+  "ProcessResourceManager.makeNative",
+)(function* (
+  adapter: NativeProcessHostAdapterService,
+  targetTriple: ProcessHostTargetTriple,
+  runtimeIdentity: NativeManagerRuntimeIdentity = currentRuntimeIdentity(),
+): Effect.fn.Return<
+  ProcessResourceManagerService,
+  NodeRuntimeError,
+  Scope.Scope
+> {
+  yield* validateManagerAdapter(adapter);
+  const state = yield* makeNativeManagerState(adapter, targetTriple);
+  yield* Effect.addFinalizer(() => terminateManager(state));
+  yield* recordActiveTrees(0);
+  return makeNativeManagerService(state, runtimeIdentity);
+});

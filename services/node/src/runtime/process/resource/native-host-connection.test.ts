@@ -1,0 +1,533 @@
+import { it as effectIt } from "@effect/vitest";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Ref,
+  Scope,
+  Semaphore,
+  Stream,
+} from "effect";
+import { TestClock } from "effect/testing";
+import { describe, expect } from "vitest";
+
+import type { RegisteredProcessResourceLaunchRequest } from "./contract.js";
+import {
+  encodeProcessHostMessage,
+  makeProcessHostPreparedReceipt,
+} from "./host-message.js";
+import {
+  PROCESS_HOST_FRAME_HEADER_BYTES,
+  PROCESS_HOST_NONCE_BYTES,
+  processHostMessageType,
+} from "./host-protocol-contract.js";
+import type { NativeProcessHostTransport } from "./native-host-bootstrap.js";
+import { NativeProcessHostConnection } from "./native-host-connection.js";
+import { makeNativeProcessHostOutput } from "./native-host-output.js";
+import { processResourcePolicy } from "./policy.js";
+
+const terminalId = "terminal_fence_interruption";
+
+const request: RegisteredProcessResourceLaunchRequest = {
+  arguments_: ["-l"],
+  environment: { ["LANG"]: "C" },
+  executable: "/bin/zsh",
+  interactiveTerminal: {
+    columns: 80,
+    generation: 1,
+    nativeOperationSequence: 1,
+    rows: 24,
+    terminalId,
+  },
+  limits: {
+    maximumCpuTimeMilliseconds: 60_000,
+    maximumMemoryBytes: 512 * 1024 * 1024,
+    maximumProcessCount: 16,
+    maximumWallTimeMilliseconds: 120_000,
+  },
+  owner: {
+    kind: "interactive-terminal",
+    terminalId,
+    workspaceId: "workspace_terminal_fence",
+  },
+  selectedTier: "local_user_interactive_terminal",
+  standardInput: "pipe",
+  streamLimits: {
+    maximumDataChunkBytes: 32 * 1024,
+    maximumPendingInputBytes: 64 * 1024,
+    maximumPendingOutputBytes: 256 * 1024,
+  },
+  workingDirectory: "/tmp",
+};
+
+const makeStartedTerminalConnection = Effect.fnUntraced(function* (
+  fibers?: FiberSet.FiberSet,
+) {
+  const aborts = yield* Ref.make(0);
+  const aborted = yield* Deferred.make<true>();
+  const closes = yield* Ref.make(0);
+  const closed = yield* Deferred.make<true>();
+  const terminalDispatched = yield* Deferred.make<true>();
+  const nextTerminalDispatched = yield* Deferred.make<true>();
+  const writes = yield* Ref.make<readonly Buffer[]>([]);
+  const helperExit = yield* Deferred.make<{
+    readonly code: null | number;
+    readonly signal: null | string;
+  }>();
+  const transport: NativeProcessHostTransport = {
+    abortHelper: Ref.update(aborts, (value) => value + 1).pipe(
+      Effect.andThen(Deferred.succeed(aborted, true)),
+      Effect.asVoid,
+    ),
+    closeInput: Ref.update(closes, (value) => value + 1).pipe(
+      Effect.andThen(Deferred.succeed(closed, true)),
+      Effect.asVoid,
+    ),
+    exit: Deferred.await(helperExit),
+    read: Stream.never,
+    write: (bytes) =>
+      Ref.modify(writes, (frames) => {
+        const next = [...frames, Buffer.from(bytes)];
+        return [next.length, next] as const;
+      }).pipe(
+        Effect.flatMap((count) => {
+          if (count === 3) return Deferred.succeed(terminalDispatched, true);
+          if (count === 4)
+            return Deferred.succeed(nextTerminalDispatched, true);
+          return Effect.succeed(false);
+        }),
+        Effect.asVoid,
+      ),
+  };
+  const nonce = Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 90);
+  const inputAdmission = yield* Semaphore.make(
+    request.streamLimits.maximumPendingInputBytes,
+  );
+  const terminalAdmission = yield* Semaphore.make(1);
+  const connection = yield* NativeProcessHostConnection.make({
+    fibers: fibers ?? (yield* FiberSet.make()),
+    inputAdmission,
+    nonce,
+    output: yield* makeNativeProcessHostOutput(
+      request.streamLimits.maximumPendingOutputBytes,
+    ),
+    protocolAdmission: yield* Semaphore.make(1),
+    releaseAdmission: Effect.void,
+    request,
+    serializedInbound: false,
+    terminalAdmission,
+    transport,
+  });
+  yield* connection.launch({
+    body: {
+      ...request,
+      environment: { ["LANG"]: "C" },
+      targetTriple: "darwin-arm64",
+    },
+    type: processHostMessageType.launch,
+  });
+  const [launchFrame] = yield* Ref.get(writes);
+  if (launchFrame === undefined) return yield* Effect.die("missing launch");
+  yield* connection.acceptChunk(
+    encodeProcessHostMessage(nonce, {
+      body: {
+        capabilityBitmap: 1n << 3n,
+        receipt: makeProcessHostPreparedReceipt(
+          nonce,
+          launchFrame.subarray(PROCESS_HOST_FRAME_HEADER_BYTES),
+        ),
+        selectedTier: "local_user_interactive_terminal",
+        targetTriple: "darwin-arm64",
+      },
+      type: processHostMessageType.prepared,
+    }),
+  );
+  yield* connection.sendStart;
+  yield* connection.acceptChunk(
+    encodeProcessHostMessage(nonce, {
+      body: {
+        monotonicTimeNanoseconds: 1n,
+        terminal: {
+          generation: 1,
+          nativeOperationSequence: 1,
+          terminalId,
+        },
+      },
+      type: processHostMessageType.started,
+    }),
+  );
+  const control = connection.terminalControl;
+  if (control === undefined) return yield* Effect.die("missing control");
+  return {
+    aborted,
+    aborts,
+    closed,
+    closes,
+    connection,
+    control,
+    inputAdmission,
+    nextTerminalDispatched,
+    nonce,
+    terminalAdmission,
+    terminalDispatched,
+    writes,
+  };
+});
+
+const resize = (
+  control: NonNullable<NativeProcessHostConnection["terminalControl"]>,
+  nativeOperationSequence = 2,
+) =>
+  control.resize({
+    columns: 100,
+    generation: 1,
+    nativeOperationSequence,
+    rows: 40,
+    terminalId,
+  });
+
+const write = (
+  control: NonNullable<NativeProcessHostConnection["terminalControl"]>,
+  nativeOperationSequence = 2,
+) => {
+  const bytes = Buffer.of(0x61);
+  return control.write({
+    bytes,
+    generation: 1,
+    inputId: `input_${String(nativeOperationSequence)}`,
+    inputSequence: nativeOperationSequence - 1,
+    nativeOperationSequence,
+    sha256: "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+    terminalId,
+  });
+};
+
+describe("native process-host terminal fence", () => {
+  effectIt.effect(
+    "acknowledges without fencing or leaking the operation permit",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeStartedTerminalConnection();
+          const operation = yield* resize(fixture.control).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.terminalDispatched);
+          yield* fixture.connection.acceptChunk(
+            encodeProcessHostMessage(fixture.nonce, {
+              body: {
+                columns: 100,
+                generation: 1,
+                nativeOperationSequence: 2,
+                operation: "resize",
+                rows: 40,
+                terminalId,
+              },
+              type: processHostMessageType.terminalAcknowledged,
+            }),
+          );
+          expect(yield* Fiber.join(operation)).toMatchObject({
+            nativeOperationSequence: 2,
+            operation: "resize",
+          });
+          expect(yield* Ref.get(fixture.aborts)).toBe(0);
+          expect(yield* Ref.get(fixture.closes)).toBe(0);
+          expect(yield* fixture.terminalAdmission.takeIfAvailable(1)).toBe(
+            true,
+          );
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "preserves the next pending operation when acknowledgement resumes it synchronously",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeStartedTerminalConnection();
+          const operations = yield* resize(fixture.control).pipe(
+            Effect.flatMap((first) =>
+              resize(fixture.control, 3).pipe(
+                Effect.map((second) => ({ first, second })),
+              ),
+            ),
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.terminalDispatched);
+          yield* fixture.connection.acceptChunk(
+            encodeProcessHostMessage(fixture.nonce, {
+              body: {
+                columns: 100,
+                generation: 1,
+                nativeOperationSequence: 2,
+                operation: "resize",
+                rows: 40,
+                terminalId,
+              },
+              type: processHostMessageType.terminalAcknowledged,
+            }),
+          );
+          yield* Deferred.await(fixture.nextTerminalDispatched);
+          yield* fixture.connection.acceptChunk(
+            encodeProcessHostMessage(fixture.nonce, {
+              body: {
+                columns: 100,
+                generation: 1,
+                nativeOperationSequence: 3,
+                operation: "resize",
+                rows: 40,
+                terminalId,
+              },
+              type: processHostMessageType.terminalAcknowledged,
+            }),
+          );
+          expect(yield* Fiber.join(operations)).toMatchObject({
+            first: { nativeOperationSequence: 2 },
+            second: { nativeOperationSequence: 3 },
+          });
+          expect(yield* fixture.terminalAdmission.takeIfAvailable(1)).toBe(
+            true,
+          );
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "settles one supervised fence when interruption originates inside onInterrupt",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeStartedTerminalConnection();
+          const operation = yield* resize(fixture.control).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.terminalDispatched);
+          expect(yield* Ref.get(fixture.writes)).toHaveLength(3);
+          expect(yield* fixture.terminalAdmission.takeIfAvailable(1)).toBe(
+            false,
+          );
+          const interruption = yield* Fiber.interrupt(operation).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.closed);
+          expect(yield* Ref.get(fixture.closes)).toBe(1);
+          expect({
+            aborts: yield* Ref.get(fixture.aborts),
+            permitAvailable:
+              yield* fixture.terminalAdmission.takeIfAvailable(1),
+          }).toEqual({ aborts: 0, permitAvailable: false });
+          yield* TestClock.adjust(
+            processResourcePolicy.terminalCloseAcknowledgementDeadline,
+          );
+          yield* Fiber.join(interruption);
+          const later = yield* Effect.result(resize(fixture.control, 3));
+          const permitReleased =
+            yield* fixture.terminalAdmission.takeIfAvailable(1);
+          return {
+            aborts: yield* Ref.get(fixture.aborts),
+            closes: yield* Ref.get(fixture.closes),
+            later,
+            permitReleased,
+          };
+        }),
+      ).pipe(
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            expect(result.aborts).toBe(1);
+            expect(result.closes).toBe(1);
+            expect(result.permitReleased).toBe(true);
+            expect(result.later).toMatchObject({
+              _tag: "Failure",
+              failure: { code: "outcome_unknown", retryable: false },
+            });
+          }),
+        ),
+      ),
+  );
+
+  effectIt.effect(
+    "does not over-credit input admission after repeated denied writes",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeStartedTerminalConnection();
+          const capacity = request.streamLimits.maximumPendingInputBytes;
+          expect(yield* fixture.inputAdmission.take(capacity)).toBe(capacity);
+          expect(yield* Effect.result(write(fixture.control))).toMatchObject({
+            _tag: "Failure",
+            failure: { code: "saturated" },
+          });
+          expect(yield* Effect.result(write(fixture.control))).toMatchObject({
+            _tag: "Failure",
+            failure: { code: "saturated" },
+          });
+          expect(yield* fixture.inputAdmission.takeIfAvailable(1)).toBe(false);
+          expect(yield* fixture.inputAdmission.release(capacity)).toBe(
+            capacity,
+          );
+          expect(yield* fixture.inputAdmission.takeIfAvailable(capacity)).toBe(
+            true,
+          );
+          expect(yield* fixture.inputAdmission.takeIfAvailable(1)).toBe(false);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "releases only admitted input bytes after interrupted settlement",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeStartedTerminalConnection();
+          const capacity = request.streamLimits.maximumPendingInputBytes;
+          const operation = yield* write(fixture.control).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.terminalDispatched);
+          expect(
+            yield* fixture.inputAdmission.takeIfAvailable(capacity - 1),
+          ).toBe(true);
+          const interruption = yield* Fiber.interrupt(operation).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.closed);
+          expect(yield* fixture.inputAdmission.takeIfAvailable(1)).toBe(false);
+          yield* TestClock.adjust(
+            processResourcePolicy.terminalCloseAcknowledgementDeadline,
+          );
+          yield* Fiber.join(interruption);
+          expect(yield* fixture.inputAdmission.takeIfAvailable(1)).toBe(true);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "settles once when the acknowledgement deadline and caller interruption overlap",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeStartedTerminalConnection();
+          const operation = yield* resize(fixture.control).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.terminalDispatched);
+          expect(yield* Ref.get(fixture.writes)).toHaveLength(3);
+          const overlap = yield* Effect.all(
+            [
+              TestClock.adjust(
+                processResourcePolicy.terminalAcknowledgementDeadline,
+              ),
+              Fiber.interrupt(operation),
+            ],
+            { concurrency: "unbounded", discard: true },
+          ).pipe(Effect.forkChild({ startImmediately: true }));
+          yield* Deferred.await(fixture.closed);
+          expect(yield* Ref.get(fixture.closes)).toBe(1);
+          yield* TestClock.adjust(
+            processResourcePolicy.terminalCloseAcknowledgementDeadline,
+          );
+          yield* Fiber.join(overlap);
+          expect(yield* Ref.get(fixture.aborts)).toBe(1);
+          expect(yield* Ref.get(fixture.closes)).toBe(1);
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "settles fail-closed when the supervising FiberSet is already closed",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fiberScope = yield* Scope.make();
+          const fibers = yield* FiberSet.make().pipe(Scope.provide(fiberScope));
+          const fixture = yield* makeStartedTerminalConnection(fibers);
+          const operation = yield* resize(fixture.control).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.terminalDispatched);
+          expect(yield* Ref.get(fixture.writes)).toHaveLength(3);
+          yield* Scope.close(fiberScope, Exit.succeed(true));
+          yield* Fiber.interrupt(operation);
+          expect(yield* Ref.get(fixture.aborts)).toBe(1);
+          expect(yield* Ref.get(fixture.closes)).toBe(0);
+          expect(yield* fixture.terminalAdmission.takeIfAvailable(1)).toBe(
+            true,
+          );
+          expect(
+            yield* Effect.result(resize(fixture.control, 3)),
+          ).toMatchObject({
+            _tag: "Failure",
+            failure: { code: "outcome_unknown", retryable: false },
+          });
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "settles fail-closed when the supervising FiberSet interrupts an active fence",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fibers = yield* FiberSet.make();
+          const fixture = yield* makeStartedTerminalConnection(fibers);
+          const operation = yield* resize(fixture.control).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.terminalDispatched);
+          const interruption = yield* Fiber.interrupt(operation).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.closed);
+          expect(yield* Ref.get(fixture.closes)).toBe(1);
+          expect(yield* Ref.get(fixture.aborts)).toBe(0);
+          yield* FiberSet.clear(fibers);
+          yield* Fiber.join(interruption);
+          expect(yield* Ref.get(fixture.aborts)).toBe(1);
+          expect(yield* fixture.terminalAdmission.takeIfAvailable(1)).toBe(
+            true,
+          );
+          expect(
+            yield* Effect.result(resize(fixture.control, 3)),
+          ).toMatchObject({
+            _tag: "Failure",
+            failure: { code: "outcome_unknown", retryable: false },
+          });
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "settles one fence when connection scope cleanup overlaps an operation",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeStartedTerminalConnection();
+          const operation = yield* resize(fixture.control).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.terminalDispatched);
+          const cleanup = yield* fixture.connection.scopeCleanup.pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(fixture.closed);
+          expect(yield* fixture.terminalAdmission.takeIfAvailable(1)).toBe(
+            false,
+          );
+          yield* TestClock.adjust(
+            processResourcePolicy.terminalCloseAcknowledgementDeadline,
+          );
+          yield* Fiber.join(cleanup);
+          expect(yield* Effect.result(Fiber.join(operation))).toMatchObject({
+            _tag: "Failure",
+          });
+          expect(yield* Ref.get(fixture.aborts)).toBe(1);
+          expect(yield* Ref.get(fixture.closes)).toBe(1);
+          expect(yield* fixture.terminalAdmission.takeIfAvailable(1)).toBe(
+            true,
+          );
+        }),
+      ),
+  );
+});

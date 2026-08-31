@@ -1,0 +1,986 @@
+import { createHash } from "node:crypto";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  decodeProcessHostLaunchPayload,
+  encodeProcessHostLaunchPayload,
+} from "./host-launch.js";
+import {
+  decodeProcessHostFrame,
+  decodeProcessHostMessage,
+  encodeProcessHostFrame,
+  encodeProcessHostMessage,
+  makeProcessHostPreparedReceipt,
+  PROCESS_HOST_FRAME_HEADER_BYTES,
+  PROCESS_HOST_KNOWN_CAPABILITY_BITMAP,
+  PROCESS_HOST_MAX_CONTROL_MESSAGES,
+  PROCESS_HOST_MAX_PAYLOAD_BYTES,
+  PROCESS_HOST_NONCE_BYTES,
+  PROCESS_HOST_PROTOCOL_MAGIC,
+  PROCESS_HOST_PROTOCOL_VERSION,
+  processHostCapabilityBit,
+  type ProcessHostLaunchPayload,
+  type ProcessHostMessage,
+  processHostMessageType,
+  ProcessHostProtocolSequence,
+} from "./host-protocol.js";
+
+const nonce = Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 90);
+const nullExitCode: null = JSON.parse("null");
+const vouchedCapabilityBitmap =
+  PROCESS_HOST_KNOWN_CAPABILITY_BITMAP &
+  ~(
+    processHostCapabilityBit.survivorCleanup |
+    processHostCapabilityBit.targetCpuTimeLimit |
+    processHostCapabilityBit.targetMemoryLimit |
+    processHostCapabilityBit.targetProcessCountLimit
+  );
+
+const launch = (
+  override: Partial<ProcessHostLaunchPayload> = {},
+): ProcessHostLaunchPayload => ({
+  arguments_: ["status", "", "é"],
+  environment: { ["LANG"]: "C.UTF-8", ["MAIA_TEST"]: "yes" },
+  executable: "/usr/bin/git",
+  limits: {
+    maximumCpuTimeMilliseconds: 60_000,
+    maximumMemoryBytes: 512 * 1024 * 1024,
+    maximumProcessCount: 8,
+    maximumWallTimeMilliseconds: 120_000,
+  },
+  selectedTier: "vouched_runtime",
+  standardInput: "pipe",
+  streamLimits: {
+    maximumDataChunkBytes: 16 * 1024,
+    maximumPendingInputBytes: 64 * 1024,
+    maximumPendingOutputBytes: 256 * 1024,
+  },
+  targetTriple: "darwin-arm64",
+  workingDirectory: "/private/tmp/repository",
+  ...override,
+});
+
+const available = (value: bigint) => ({ state: "available", value }) as const;
+const unavailable = (reason: "not_exposed" | "process_churn") =>
+  ({ reason, state: "unavailable" }) as const;
+
+const snapshotMetrics = () => ({
+  cpuTimeMilliseconds: available(12n),
+  fileDescriptorCount: available(4n),
+  ioReadBytes: available(20n),
+  ioWriteBytes: available(30n),
+  memoryBytes: unavailable("not_exposed"),
+  observedPeakRssBytes: available(120n),
+  processCount: unavailable("process_churn"),
+  rssBytes: available(100n),
+  wallTimeMilliseconds: available(50n),
+});
+
+const unavailableSnapshotMetrics = () => ({
+  cpuTimeMilliseconds: unavailable("not_exposed"),
+  fileDescriptorCount: unavailable("not_exposed"),
+  ioReadBytes: unavailable("not_exposed"),
+  ioWriteBytes: unavailable("not_exposed"),
+  memoryBytes: unavailable("not_exposed"),
+  observedPeakRssBytes: unavailable("not_exposed"),
+  processCount: unavailable("not_exposed"),
+  rssBytes: unavailable("not_exposed"),
+  wallTimeMilliseconds: unavailable("not_exposed"),
+});
+
+const messages = (): readonly ProcessHostMessage[] => [
+  { body: launch(), type: processHostMessageType.launch },
+  { type: processHostMessageType.start },
+  { body: Buffer.from("input"), type: processHostMessageType.stdinData },
+  { type: processHostMessageType.stdinClose },
+  { body: "wall_time_limit", type: processHostMessageType.terminate },
+  {
+    body: {
+      capabilityBitmap: vouchedCapabilityBitmap,
+      receipt: Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 0x11),
+      selectedTier: "vouched_runtime",
+      targetTriple: "darwin-arm64",
+    },
+    type: processHostMessageType.prepared,
+  },
+  {
+    body: { monotonicTimeNanoseconds: 123_456_789n },
+    type: processHostMessageType.started,
+  },
+  { body: Buffer.from("out"), type: processHostMessageType.stdoutData },
+  { body: Buffer.from("err"), type: processHostMessageType.stderrData },
+  {
+    body: {
+      capabilityBitmap: vouchedCapabilityBitmap,
+      host: snapshotMetrics(),
+      target: snapshotMetrics(),
+    },
+    type: processHostMessageType.snapshot,
+  },
+  {
+    body: { code: nullExitCode, signal: "sigterm" },
+    type: processHostMessageType.exit,
+  },
+  {
+    body: { code: 4_294_967_295, signal: "none" },
+    type: processHostMessageType.exit,
+  },
+  {
+    body: {
+      code: "resource_exhausted",
+      diagnostic: "output saturated",
+      phase: "run",
+    },
+    type: processHostMessageType.failed,
+  },
+  { body: "cooperative_group_complete", type: processHostMessageType.cleanup },
+  {
+    body: "cooperative_known_descendants_absent",
+    type: processHostMessageType.cleanup,
+  },
+];
+
+const expectProtocolReason = (run: () => unknown, reason: string): void => {
+  expect(run).toThrow(
+    expect.objectContaining({ name: "ProcessHostProtocolError", reason }),
+  );
+};
+
+const encodedFrame = (message: ProcessHostMessage): Buffer =>
+  encodeProcessHostMessage(nonce, message);
+
+const encodeLaunchFrame = (payload: ProcessHostLaunchPayload) => () =>
+  encodedFrame({ body: payload, type: processHostMessageType.launch });
+
+const messageAt = (index: number): ProcessHostMessage => {
+  const message = messages()[index];
+  if (message === undefined) throw new TypeError("Missing protocol fixture.");
+  return message;
+};
+
+const preparedForLaunch = (launchFrame: Buffer) => {
+  const fixture = messageAt(5);
+  if (fixture.type !== processHostMessageType.prepared) {
+    throw new TypeError("Prepared fixture has the wrong type.");
+  }
+  const { payload } = decodeProcessHostFrame(launchFrame);
+  return {
+    ...fixture,
+    body: {
+      ...fixture.body,
+      receipt: makeProcessHostPreparedReceipt(nonce, payload),
+    },
+  };
+};
+
+const startRunningSequence = (): ProcessHostProtocolSequence => {
+  const sequence = new ProcessHostProtocolSequence(nonce);
+  const launchFrame = encodedFrame(messageAt(0));
+  sequence.accept(launchFrame);
+  sequence.accept(encodedFrame(preparedForLaunch(launchFrame)));
+  sequence.accept(encodedFrame(messageAt(1)));
+  sequence.accept(encodedFrame(messageAt(6)));
+  return sequence;
+};
+
+const terminalIdentity = (nativeOperationSequence: number) => ({
+  generation: 1,
+  nativeOperationSequence,
+  terminalId: "terminal_protocol",
+});
+
+const terminalLaunch = (): ProcessHostLaunchPayload =>
+  launch({
+    arguments_: ["-l"],
+    executable: "/bin/zsh",
+    interactiveTerminal: {
+      columns: 80,
+      ...terminalIdentity(1),
+      rows: 24,
+    },
+    selectedTier: "local_user_interactive_terminal",
+    streamLimits: {
+      maximumDataChunkBytes: 32 * 1024,
+      maximumPendingInputBytes: 64 * 1024,
+      maximumPendingOutputBytes: 256 * 1024,
+    },
+  });
+
+const startTerminalSequence = (): ProcessHostProtocolSequence => {
+  const sequence = new ProcessHostProtocolSequence(nonce);
+  const launchFrame = encodedFrame({
+    body: terminalLaunch(),
+    type: processHostMessageType.launch,
+  });
+  sequence.accept(launchFrame);
+  sequence.accept(
+    encodedFrame({
+      body: {
+        capabilityBitmap: vouchedCapabilityBitmap,
+        receipt: makeProcessHostPreparedReceipt(
+          nonce,
+          decodeProcessHostFrame(launchFrame).payload,
+        ),
+        selectedTier: "local_user_interactive_terminal",
+        targetTriple: "darwin-arm64",
+      },
+      type: processHostMessageType.prepared,
+    }),
+  );
+  sequence.accept(encodedFrame({ type: processHostMessageType.start }));
+  sequence.accept(
+    encodedFrame({
+      body: {
+        monotonicTimeNanoseconds: 1n,
+        terminal: terminalIdentity(1),
+      },
+      type: processHostMessageType.started,
+    }),
+  );
+  return sequence;
+};
+
+const resizeRoundTrip = (
+  sequence: ProcessHostProtocolSequence,
+  nativeOperationSequence: number,
+): void => {
+  sequence.accept(
+    encodedFrame({
+      body: {
+        columns: 80,
+        ...terminalIdentity(nativeOperationSequence),
+        rows: 24,
+      },
+      type: processHostMessageType.terminalResize,
+    }),
+  );
+  sequence.accept(
+    encodedFrame({
+      body: {
+        columns: 80,
+        ...terminalIdentity(nativeOperationSequence),
+        operation: "resize",
+        rows: 24,
+      },
+      type: processHostMessageType.terminalAcknowledged,
+    }),
+  );
+};
+
+const terminalResizeMessage = (
+  columns: number,
+  rows: number,
+): ProcessHostMessage => ({
+  body: { columns, ...terminalIdentity(2), rows },
+  type: processHostMessageType.terminalResize,
+});
+
+const terminalResizeAcknowledgement = (
+  columns: number,
+  rows: number,
+): ProcessHostMessage => ({
+  body: {
+    columns,
+    ...terminalIdentity(2),
+    operation: "resize",
+    rows,
+  },
+  type: processHostMessageType.terminalAcknowledged,
+});
+
+const terminalWriteAcknowledgement = (
+  override: Partial<{
+    readonly acceptedBytes: number;
+    readonly byteLength: number;
+    readonly inputSequence: number;
+  }> = {},
+): ProcessHostMessage => ({
+  body: {
+    ...terminalIdentity(2),
+    acceptedBytes: 1,
+    byteLength: 1,
+    inputId: "input_acknowledgement",
+    inputSequence: 1,
+    operation: "write",
+    sha256: "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+    ...override,
+  },
+  type: processHostMessageType.terminalAcknowledged,
+});
+
+const terminalSequenceAtControlLimit = (): {
+  readonly nextOperationSequence: number;
+  readonly sequence: ProcessHostProtocolSequence;
+} => {
+  const sequence = startTerminalSequence();
+  const roundTrips = (PROCESS_HOST_MAX_CONTROL_MESSAGES - 4) / 2;
+  Array.from({ length: roundTrips }, (_, index) => index + 2).forEach(
+    (nativeOperationSequence) => {
+      resizeRoundTrip(sequence, nativeOperationSequence);
+    },
+  );
+  return { nextOperationSequence: roundTrips + 2, sequence };
+};
+
+describe("maia.process-host/v2 fixed binary protocol", () => {
+  it("assigns the Pi RPC conversation tier the fixed native ID 5", () => {
+    const expected = launch({
+      selectedTier: "cooperative_pi_rpc_conversation",
+    });
+    const payload = encodeProcessHostLaunchPayload(expected);
+
+    expect(payload.readUInt16BE(2)).toBe(5);
+    expect(decodeProcessHostLaunchPayload(payload)).toEqual(expected);
+  });
+
+  it.each(messages())("round-trips fixed message type $type", (message) => {
+    const decoded = decodeProcessHostMessage(encodedFrame(message));
+    expect(decoded.nonce).toEqual(nonce);
+    expect(decoded.message).toEqual(message);
+  });
+
+  it("emits the exact frame header and fixed launch-field order", () => {
+    const encoded = encodedFrame({
+      body: launch(),
+      type: processHostMessageType.launch,
+    });
+    expect(encoded.subarray(0, 8)).toEqual(PROCESS_HOST_PROTOCOL_MAGIC);
+    expect(encoded.readUInt16BE(8)).toBe(PROCESS_HOST_PROTOCOL_VERSION);
+    expect(encoded.readUInt16BE(10)).toBe(processHostMessageType.launch);
+    expect(encoded.readUInt32BE(12)).toBe(
+      encoded.byteLength - PROCESS_HOST_FRAME_HEADER_BYTES,
+    );
+    expect(encoded.subarray(16, PROCESS_HOST_FRAME_HEADER_BYTES)).toEqual(
+      nonce,
+    );
+    const payload = encoded.subarray(PROCESS_HOST_FRAME_HEADER_BYTES);
+    expect(payload.readUInt16BE(0)).toBe(1);
+    expect(payload.readUInt16BE(2)).toBe(2);
+    expect(payload.readBigUInt64BE(4)).toBe(60_000n);
+    expect(payload.readBigUInt64BE(12)).toBe(512n * 1024n * 1024n);
+    expect(payload.readUInt32BE(20)).toBe(8);
+    expect(payload.readBigUInt64BE(24)).toBe(120_000n);
+    expect(payload.readUInt16BE(32)).toBe(1);
+    expect(payload.readUInt16BE(34)).toBe(0);
+    expect(payload.subarray(-12).readUInt32BE(0)).toBe(16 * 1024);
+    expect(payload.subarray(-8).readUInt32BE(0)).toBe(64 * 1024);
+    expect(payload.subarray(-4).readUInt32BE(0)).toBe(256 * 1024);
+  });
+
+  it("round-trips a Darwin inherited handle and rejects it on Windows", () => {
+    const expected = launch({ invocationAttachment: "inherited-handle" });
+    const payload = encodeProcessHostLaunchPayload(expected);
+    expect(payload.readUInt16BE(34)).toBe(1);
+    expect(decodeProcessHostLaunchPayload(payload)).toEqual(expected);
+    expectProtocolReason(
+      encodeLaunchFrame(
+        launch({
+          executable: "C:\\Windows\\System32\\cmd.exe",
+          invocationAttachment: "inherited-handle",
+          selectedTier: "hard_containment",
+          targetTriple: "win32-x64",
+          workingDirectory: "C:\\work",
+        }),
+      ),
+      "message_invalid",
+    );
+  });
+
+  it("rejects malformed, oversized, truncated, and trailing frames", () => {
+    const valid = encodedFrame({ type: processHostMessageType.start });
+    const malformedMagic = Buffer.from(valid);
+    malformedMagic[0] = 0;
+    expectProtocolReason(
+      () => decodeProcessHostFrame(malformedMagic),
+      "frame_invalid",
+    );
+    const wrongVersion = Buffer.from(valid);
+    wrongVersion.writeUInt16BE(PROCESS_HOST_PROTOCOL_VERSION + 1, 8);
+    expectProtocolReason(
+      () => decodeProcessHostFrame(wrongVersion),
+      "frame_invalid",
+    );
+    const unknownType = Buffer.from(valid);
+    unknownType.writeUInt16BE(42, 10);
+    expectProtocolReason(
+      () => decodeProcessHostFrame(unknownType),
+      "frame_invalid",
+    );
+    expectProtocolReason(
+      () => decodeProcessHostFrame(valid.subarray(0, -1)),
+      "frame_invalid",
+    );
+    expectProtocolReason(
+      () => decodeProcessHostFrame(Buffer.concat([valid, Buffer.of(0)])),
+      "frame_invalid",
+    );
+    expectProtocolReason(
+      () =>
+        encodeProcessHostFrame({
+          nonce,
+          payload: Buffer.alloc(PROCESS_HOST_MAX_PAYLOAD_BYTES + 1),
+          type: processHostMessageType.stdinData,
+        }),
+      "message_invalid",
+    );
+    expectProtocolReason(
+      () =>
+        decodeProcessHostFrame(
+          Buffer.alloc(
+            PROCESS_HOST_FRAME_HEADER_BYTES +
+              PROCESS_HOST_MAX_PAYLOAD_BYTES +
+              1,
+          ),
+        ),
+      "frame_limit",
+    );
+    expectProtocolReason(
+      () =>
+        encodedFrame({
+          body: Buffer.alloc(0),
+          type: processHostMessageType.stdinData,
+        }),
+      "message_invalid",
+    );
+  });
+
+  it("rejects trailing payloads, invalid UTF-8, and unknown metric enums", () => {
+    const trailing = encodeProcessHostFrame({
+      nonce,
+      payload: Buffer.of(0),
+      type: processHostMessageType.start,
+    });
+    expectProtocolReason(
+      () => decodeProcessHostMessage(trailing),
+      "message_invalid",
+    );
+    const invalidText = encodeProcessHostFrame({
+      nonce,
+      payload: Buffer.from([0, 1, 0, 1, 0, 1, 255]),
+      type: processHostMessageType.failed,
+    });
+    expectProtocolReason(
+      () => decodeProcessHostMessage(invalidText),
+      "text_invalid",
+    );
+    const invalidMetric = Buffer.alloc(80);
+    invalidMetric.writeBigUInt64BE(99n, 16);
+    const invalidSnapshot = encodeProcessHostFrame({
+      nonce,
+      payload: invalidMetric,
+      type: processHostMessageType.snapshot,
+    });
+    expectProtocolReason(
+      () => decodeProcessHostMessage(invalidSnapshot),
+      "message_invalid",
+    );
+  });
+
+  it("rejects a non-boolean STARTED terminal flag", () => {
+    const hostile = encodedFrame({
+      body: { monotonicTimeNanoseconds: 1n },
+      type: processHostMessageType.started,
+    });
+    hostile.writeUInt16BE(2, PROCESS_HOST_FRAME_HEADER_BYTES + 8);
+    expectProtocolReason(
+      () => decodeProcessHostMessage(hostile),
+      "message_invalid",
+    );
+  });
+
+  it("encodes the v2 outcome_unknown failure code without diagnostic inference", () => {
+    const encoded = encodedFrame({
+      body: {
+        code: "outcome_unknown",
+        diagnostic: "target start acknowledgement was lost",
+        phase: "launch",
+      },
+      type: processHostMessageType.failed,
+    });
+    expect(encoded.readUInt16BE(PROCESS_HOST_FRAME_HEADER_BYTES + 2)).toBe(7);
+    expect(decodeProcessHostMessage(encoded).message).toEqual({
+      body: {
+        code: "outcome_unknown",
+        diagnostic: "target start acknowledgement was lost",
+        phase: "launch",
+      },
+      type: processHostMessageType.failed,
+    });
+  });
+
+  it("admits 32 KiB Terminal writes and rejects one byte more", () => {
+    const bytes = Buffer.alloc(32 * 1024, 0x20);
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    expect(() =>
+      encodedFrame({
+        body: {
+          ...terminalIdentity(2),
+          byteLength: bytes.byteLength,
+          bytes,
+          inputId: "input_maximum",
+          inputSequence: 1,
+          sha256,
+        },
+        type: processHostMessageType.terminalWrite,
+      }),
+    ).not.toThrow();
+    const oversized = Buffer.alloc(32 * 1024 + 1, 0x20);
+    expectProtocolReason(
+      () =>
+        encodedFrame({
+          body: {
+            ...terminalIdentity(2),
+            byteLength: oversized.byteLength,
+            bytes: oversized,
+            inputId: "input_oversized",
+            inputSequence: 1,
+            sha256: createHash("sha256").update(oversized).digest("hex"),
+          },
+          type: processHostMessageType.terminalWrite,
+        }),
+      "message_invalid",
+    );
+  });
+
+  it("rejects hostile Terminal resize dimensions in both codec directions", () => {
+    [
+      terminalResizeMessage(1, 24),
+      terminalResizeMessage(501, 24),
+      terminalResizeMessage(80, 1),
+      terminalResizeMessage(80, 301),
+      terminalResizeAcknowledgement(1, 24),
+      terminalResizeAcknowledgement(501, 24),
+      terminalResizeAcknowledgement(80, 1),
+      terminalResizeAcknowledgement(80, 301),
+    ].forEach((message) => {
+      expectProtocolReason(() => encodedFrame(message), "message_invalid");
+    });
+
+    [terminalResizeMessage(2, 2), terminalResizeMessage(500, 300)].forEach(
+      (message) => {
+        expect(decodeProcessHostMessage(encodedFrame(message)).message).toEqual(
+          message,
+        );
+      },
+    );
+
+    [
+      terminalResizeMessage(80, 24),
+      terminalResizeAcknowledgement(80, 24),
+    ].forEach((message) => {
+      const hostileColumns = Buffer.from(encodedFrame(message));
+      hostileColumns.writeUInt16BE(1, hostileColumns.byteLength - 4);
+      expectProtocolReason(
+        () => decodeProcessHostMessage(hostileColumns),
+        "message_invalid",
+      );
+      const hostileRows = Buffer.from(encodedFrame(message));
+      hostileRows.writeUInt16BE(301, hostileRows.byteLength - 2);
+      expectProtocolReason(
+        () => decodeProcessHostMessage(hostileRows),
+        "message_invalid",
+      );
+    });
+  });
+
+  it("validates Terminal identity symmetrically at encode boundaries", () => {
+    [
+      { ...terminalIdentity(2), generation: 0 },
+      { ...terminalIdentity(2), nativeOperationSequence: 0 },
+      { ...terminalIdentity(2), nativeOperationSequence: 2_147_483_648 },
+    ].forEach((identity) => {
+      expectProtocolReason(
+        () =>
+          encodedFrame({
+            body: identity,
+            type: processHostMessageType.terminalClose,
+          }),
+        "message_invalid",
+      );
+    });
+    const boundary: ProcessHostMessage = {
+      body: {
+        generation: 65_535,
+        nativeOperationSequence: 2_147_483_647,
+        terminalId: "terminal_identity_boundary",
+      },
+      type: processHostMessageType.terminalClose,
+    };
+    expect(decodeProcessHostMessage(encodedFrame(boundary)).message).toEqual(
+      boundary,
+    );
+  });
+
+  it("validates write acknowledgements symmetrically at encode boundaries", () => {
+    [
+      terminalWriteAcknowledgement({ inputSequence: 0 }),
+      terminalWriteAcknowledgement({ inputSequence: 2_147_483_648 }),
+      terminalWriteAcknowledgement({ acceptedBytes: 0, byteLength: 0 }),
+      terminalWriteAcknowledgement({
+        acceptedBytes: 32 * 1024 + 1,
+        byteLength: 32 * 1024 + 1,
+      }),
+      terminalWriteAcknowledgement({ acceptedBytes: 0 }),
+    ].forEach((message) => {
+      expectProtocolReason(() => encodedFrame(message), "message_invalid");
+    });
+    expect(() =>
+      encodedFrame(
+        terminalWriteAcknowledgement({
+          acceptedBytes: 32 * 1024,
+          byteLength: 32 * 1024,
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("counts resize, signal, close, and acknowledgement frames against the control cap", () => {
+    const hostileFrames = [
+      (nativeOperationSequence: number): ProcessHostMessage => ({
+        body: {
+          columns: 90,
+          ...terminalIdentity(nativeOperationSequence),
+          rows: 30,
+        },
+        type: processHostMessageType.terminalResize,
+      }),
+      (nativeOperationSequence: number): ProcessHostMessage => ({
+        body: {
+          ...terminalIdentity(nativeOperationSequence),
+          signal: "interrupt",
+        },
+        type: processHostMessageType.terminalSignal,
+      }),
+      (nativeOperationSequence: number): ProcessHostMessage => ({
+        body: terminalIdentity(nativeOperationSequence),
+        type: processHostMessageType.terminalClose,
+      }),
+    ];
+    hostileFrames.forEach((makeFrame) => {
+      const { nextOperationSequence, sequence } =
+        terminalSequenceAtControlLimit();
+      expectProtocolReason(
+        () => sequence.accept(encodedFrame(makeFrame(nextOperationSequence))),
+        "frame_limit",
+      );
+    });
+
+    const { nextOperationSequence, sequence } =
+      terminalSequenceAtControlLimit();
+    const bytes = Buffer.of(0x61);
+    sequence.accept(
+      encodedFrame({
+        body: {
+          ...terminalIdentity(nextOperationSequence),
+          byteLength: 1,
+          bytes,
+          inputId: "input_control_limit",
+          inputSequence: 1,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+        },
+        type: processHostMessageType.terminalWrite,
+      }),
+    );
+    expectProtocolReason(
+      () =>
+        sequence.accept(
+          encodedFrame({
+            body: {
+              ...terminalIdentity(nextOperationSequence),
+              acceptedBytes: 1,
+              byteLength: 1,
+              inputId: "input_control_limit",
+              inputSequence: 1,
+              operation: "write",
+              sha256: createHash("sha256").update(bytes).digest("hex"),
+            },
+            type: processHostMessageType.terminalAcknowledged,
+          }),
+        ),
+      "frame_limit",
+    );
+  });
+
+  it("rejects cleanup_unknown as a Terminal close acknowledgement", () => {
+    const sequence = startTerminalSequence();
+    sequence.accept(
+      encodedFrame({
+        body: terminalIdentity(2),
+        type: processHostMessageType.terminalClose,
+      }),
+    );
+    expectProtocolReason(
+      () =>
+        sequence.accept(
+          encodedFrame({
+            body: {
+              ...terminalIdentity(2),
+              cleanup: "cleanup_unknown",
+              operation: "close",
+            },
+            type: processHostMessageType.terminalAcknowledged,
+          }),
+        ),
+      "receipt_invalid",
+    );
+  });
+
+  it("rejects hostile launch paths, text, counts, and Windows key collisions", () => {
+    expectProtocolReason(
+      encodeLaunchFrame(launch({ executable: "relative/git" })),
+      "message_invalid",
+    );
+    expectProtocolReason(
+      encodeLaunchFrame(launch({ arguments_: ["bad\0argument"] })),
+      "text_invalid",
+    );
+    expectProtocolReason(
+      encodeLaunchFrame(
+        launch({ arguments_: Array.from({ length: 129 }, () => "argument") }),
+      ),
+      "message_invalid",
+    );
+    expectProtocolReason(
+      encodeLaunchFrame(launch({ selectedTier: "hard_containment" })),
+      "message_invalid",
+    );
+    expectProtocolReason(
+      encodeLaunchFrame(
+        launch({
+          environment: { ["Path"]: "one", ["PATH"]: "two" },
+          executable: "C:\\Windows\\System32\\cmd.exe",
+          targetTriple: "win32-x64",
+          workingDirectory: "C:\\work",
+        }),
+      ),
+      "message_invalid",
+    );
+    [
+      ["\\Windows\\System32\\cmd.exe", "\\work"],
+      ["\\\\?\\C:\\Windows\\System32\\cmd.exe", "C:\\work"],
+      ["\\\\.\\C:\\Windows\\System32\\cmd.exe", "C:\\work"],
+      ["\\\\server", "\\\\server"],
+    ].forEach(([executable, workingDirectory]) => {
+      expectProtocolReason(
+        encodeLaunchFrame(
+          launch({
+            executable,
+            targetTriple: "win32-x64",
+            workingDirectory,
+          }),
+        ),
+        "message_invalid",
+      );
+    });
+  });
+
+  it("uses the XState sequence to reject wrong nonce and lifecycle order", () => {
+    const sequence = new ProcessHostProtocolSequence(nonce);
+    expectProtocolReason(
+      () =>
+        sequence.accept(encodedFrame({ type: processHostMessageType.start })),
+      "order_invalid",
+    );
+    const wrongNonce = Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 0x33);
+    expectProtocolReason(
+      () =>
+        sequence.accept(
+          encodeProcessHostMessage(wrongNonce, {
+            body: launch(),
+            type: processHostMessageType.launch,
+          }),
+        ),
+      "nonce_invalid",
+    );
+  });
+
+  it("binds PREPARED to the exact launch bytes and nonce", () => {
+    const sequence = new ProcessHostProtocolSequence(nonce);
+    const launchFrame = encodedFrame(messageAt(0));
+    sequence.accept(launchFrame);
+    expectProtocolReason(
+      () => sequence.accept(encodedFrame(messageAt(5))),
+      "receipt_invalid",
+    );
+    const { payload } = decodeProcessHostFrame(launchFrame);
+    const prepared = preparedForLaunch(launchFrame);
+    sequence.accept(
+      encodedFrame({
+        ...prepared,
+        body: {
+          ...prepared.body,
+          receipt: makeProcessHostPreparedReceipt(nonce, payload),
+        },
+      }),
+    );
+    expect(sequence.state).toBe("prepared");
+  });
+
+  it("rejects unknown or tier-incomplete capability declarations", () => {
+    const launchFrame = encodedFrame(messageAt(0));
+    const prepared = preparedForLaunch(launchFrame);
+    expectProtocolReason(
+      () =>
+        encodedFrame({
+          ...prepared,
+          body: {
+            ...prepared.body,
+            capabilityBitmap:
+              PROCESS_HOST_KNOWN_CAPABILITY_BITMAP | (1n << 63n),
+          },
+        }),
+      "message_invalid",
+    );
+    expectProtocolReason(
+      () =>
+        encodedFrame({
+          ...prepared,
+          body: {
+            ...prepared.body,
+            capabilityBitmap: 15n,
+            selectedTier: "hard_containment",
+            targetTriple: "linux-x64",
+          },
+        }),
+      "message_invalid",
+    );
+    expectProtocolReason(
+      () =>
+        encodedFrame({
+          ...prepared,
+          body: {
+            ...prepared.body,
+            capabilityBitmap: processHostCapabilityBit.survivorCleanup,
+          },
+        }),
+      "message_invalid",
+    );
+  });
+
+  it("rejects capability drift and platform-inconsistent cleanup proofs", () => {
+    const running = startRunningSequence();
+    expectProtocolReason(
+      () =>
+        running.accept(
+          encodedFrame({
+            body: {
+              capabilityBitmap: 15n,
+              host: unavailableSnapshotMetrics(),
+              target: unavailableSnapshotMetrics(),
+            },
+            type: processHostMessageType.snapshot,
+          }),
+        ),
+      "capability_invalid",
+    );
+
+    const failed = new ProcessHostProtocolSequence(nonce);
+    failed.accept(encodedFrame(messageAt(0)));
+    failed.accept(
+      encodedFrame({
+        body: { code: "internal", diagnostic: "host failed", phase: "prepare" },
+        type: processHostMessageType.failed,
+      }),
+    );
+    expectProtocolReason(
+      () =>
+        failed.accept(
+          encodedFrame({
+            body: "windows_job_empty",
+            type: processHostMessageType.cleanup,
+          }),
+        ),
+      "capability_invalid",
+    );
+    failed.accept(
+      encodedFrame({
+        body: "cleanup_unknown",
+        type: processHostMessageType.cleanup,
+      }),
+    );
+    expect(failed.state).toBe("cleaned");
+  });
+
+  it.each([
+    "cooperative_multi_pgid",
+    "cooperative_pi_rpc_conversation",
+  ] as const)("binds known-descendant cleanup proof to %s", (selectedTier) => {
+    const sequence = new ProcessHostProtocolSequence(nonce);
+    const launchFrame = encodedFrame({
+      body: launch({ selectedTier }),
+      type: processHostMessageType.launch,
+    });
+    sequence.accept(launchFrame);
+    sequence.accept(
+      encodedFrame({
+        body: {
+          capabilityBitmap: vouchedCapabilityBitmap,
+          receipt: makeProcessHostPreparedReceipt(
+            nonce,
+            decodeProcessHostFrame(launchFrame).payload,
+          ),
+          selectedTier,
+          targetTriple: "darwin-arm64",
+        },
+        type: processHostMessageType.prepared,
+      }),
+    );
+    sequence.accept(encodedFrame({ type: processHostMessageType.start }));
+    sequence.accept(
+      encodedFrame({
+        body: { monotonicTimeNanoseconds: 1n },
+        type: processHostMessageType.started,
+      }),
+    );
+    sequence.accept(
+      encodedFrame({
+        body: { code: 0, signal: "none" },
+        type: processHostMessageType.exit,
+      }),
+    );
+    expectProtocolReason(
+      () =>
+        sequence.accept(
+          encodedFrame({
+            body: "cooperative_group_complete",
+            type: processHostMessageType.cleanup,
+          }),
+        ),
+      "capability_invalid",
+    );
+    sequence.accept(
+      encodedFrame({
+        body: "cooperative_known_descendants_absent",
+        type: processHostMessageType.cleanup,
+      }),
+    );
+    expect(sequence.state).toBe("cleaned");
+  });
+
+  it("rejects a vouched host without cooperative wall-time enforcement", () => {
+    const launchFrame = encodedFrame(messageAt(0));
+    const prepared = preparedForLaunch(launchFrame);
+    expectProtocolReason(
+      () =>
+        encodedFrame({
+          ...prepared,
+          body: {
+            ...prepared.body,
+            capabilityBitmap: 0n,
+          },
+        }),
+      "message_invalid",
+    );
+  });
+
+  it("accepts bounded streaming snapshots without treating them as control", () => {
+    const sequence = startRunningSequence();
+    const snapshot = encodedFrame(messageAt(9));
+    expect(sequence.acceptOwnedSnapshot(snapshot).capabilityBitmap).toBe(
+      vouchedCapabilityBitmap,
+    );
+    Array.from({ length: 5000 }).forEach(() => sequence.accept(snapshot));
+    expect(sequence.state).toBe("running");
+  });
+});

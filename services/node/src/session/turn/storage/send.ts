@@ -1,0 +1,290 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+
+import {
+  type Session,
+  type Turn,
+  TURN_SCHEMA_VERSION,
+  turnSchema,
+  type TurnSendParameters,
+  turnSendParametersSchema,
+  type TurnSendResult,
+  turnSendResultSchema,
+} from "@maiaos/protocol";
+import { Schema } from "effect";
+
+import { commandReceiptFromPersisted } from "../../../command-receipt/storage/codec.js";
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../../../runtime/errors.js";
+import {
+  commitCommandWithMutation,
+  findPersistedCommand,
+  type PersistedCommand,
+  type PersistedCommandResult,
+} from "../../../storage/journal.js";
+import { advanceSignedSqliteInteger } from "../../../storage/sqlite-integer.js";
+import { sessionRuntimePolicy } from "../../runtime/policy.js";
+import { sessionRuntimeProfile } from "../../storage/runtime-profile.js";
+import {
+  readSession,
+  SESSION_AGGREGATE_TYPE,
+} from "../../storage/session-record.js";
+
+type SendTurnInput = {
+  readonly actorId: string;
+  readonly parameters: TurnSendParameters;
+  readonly requestDigest: string;
+};
+
+const countRowSchema = Schema.Struct({ value: Schema.Number });
+const decodeCountRow = Schema.decodeUnknownSync(countRowSchema);
+
+const newTurnId = (): string => `turn_${randomUUID().replaceAll("-", "")}`;
+
+const requireRunningSession = (
+  database: DatabaseSync,
+  parameters: TurnSendParameters,
+): Session => {
+  const session = readSession(database, parameters.sessionId);
+  if (session.state !== "running") {
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The session is not ready to accept a turn.",
+      true,
+    );
+  }
+  if (session.revision !== parameters.expectedRevision) {
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The session revision changed before the turn was accepted.",
+      true,
+    );
+  }
+  return session;
+};
+
+const requireReadyActivation = (
+  database: DatabaseSync,
+  sessionId: string,
+): void => {
+  const activation = database
+    .prepare(
+      `SELECT 1 AS value FROM session_runtime_activations
+       WHERE session_id = ? AND status = 'ready'`,
+    )
+    .get(sessionId);
+  if (activation !== undefined) return;
+  throw makeNodeRuntimeError(
+    "storage_conflict",
+    "The session runtime is not ready to accept a turn.",
+    true,
+  );
+};
+
+const requireReadySession = (
+  database: DatabaseSync,
+  parameters: TurnSendParameters,
+): Session => {
+  const session = requireRunningSession(database, parameters);
+  requireReadyActivation(database, session.id);
+  return session;
+};
+
+const requirePendingCapacity = (
+  database: DatabaseSync,
+  sessionId: string,
+): void => {
+  const count = decodeCountRow(
+    database
+      .prepare(
+        `SELECT count(*) AS value FROM session_turns
+         WHERE session_id = ? AND state IN ('queued', 'dispatching', 'running')`,
+      )
+      .get(sessionId),
+  ).value;
+  if (count >= sessionRuntimePolicy.maximumPendingTurnsPerSession) {
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The session pending-turn capacity is exhausted.",
+      true,
+    );
+  }
+};
+
+const makeQueuedTurn = (
+  parameters: TurnSendParameters,
+  session: Session,
+  recordedAt: string,
+): Turn =>
+  turnSchema.parse({
+    createdAt: recordedAt,
+    id: newTurnId(),
+    input: parameters.input,
+    revision: "1",
+    schemaVersion: TURN_SCHEMA_VERSION,
+    sessionId: session.id,
+    sessionRevision: advanceSignedSqliteInteger(session.revision).toString(),
+    state: "queued",
+    updatedAt: recordedAt,
+  });
+
+const inputDigest = (turn: Turn): string =>
+  createHash("sha256").update(turn.input.text).digest("hex");
+
+const makeSendCommand = (input: {
+  readonly command: SendTurnInput;
+  readonly session: Session;
+  readonly turn: Turn;
+}): PersistedCommand => ({
+  actorId: input.command.actorId,
+  aggregateId: input.turn.sessionId,
+  aggregateType: SESSION_AGGREGATE_TYPE,
+  commandId: input.command.parameters.commandId,
+  eventPayloadJson: JSON.stringify({
+    inputDigest: inputDigest(input.turn),
+    ...sessionRuntimeProfile(input.session),
+    turnId: input.turn.id,
+  }),
+  eventType: "turn.queued",
+  expectedRevision: BigInt(input.command.parameters.expectedRevision),
+  method: "turn.send",
+  requestDigest: input.command.requestDigest,
+  resultJson: JSON.stringify(input.turn),
+  targetId: input.turn.id,
+  targetType: "turn",
+});
+
+const insertTurn = (
+  database: DatabaseSync,
+  turn: Turn,
+  commandId: string,
+): void => {
+  database
+    .prepare(
+      `INSERT INTO session_turns(
+        turn_id, session_id, command_id, state, input_text, revision,
+        session_revision, created_at, updated_at
+      ) VALUES (?, ?, ?, 'queued', ?, 1, ?, ?, ?)`,
+    )
+    .run(
+      turn.id,
+      turn.sessionId,
+      commandId,
+      turn.input.text,
+      BigInt(turn.sessionRevision),
+      turn.createdAt,
+      turn.updatedAt,
+    );
+};
+
+const advanceSessionRevision = (
+  database: DatabaseSync,
+  session: Session,
+  turn: Turn,
+): void => {
+  const result = database
+    .prepare(
+      `UPDATE sessions SET revision = ?, updated_at = ?
+       WHERE session_id = ? AND state = 'running' AND revision = ?`,
+    )
+    .run(
+      BigInt(turn.sessionRevision),
+      turn.updatedAt,
+      session.id,
+      BigInt(session.revision),
+    );
+  if (result.changes !== 1) {
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The session changed before the turn was accepted.",
+      true,
+    );
+  }
+};
+
+const decodePersistedTurnSend = (
+  commandId: string,
+  result: PersistedCommandResult,
+): TurnSendResult => {
+  try {
+    return turnSendResultSchema.parse({
+      delivery: result.duplicate ? "duplicate" : "new",
+      method: "turn.send",
+      receipt: commandReceiptFromPersisted(commandId, result),
+      turn: turnSchema.parse(JSON.parse(result.resultJson)),
+    });
+  } catch (error) {
+    if (error instanceof NodeRuntimeError) throw error;
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted turn-send result is invalid.",
+    );
+  }
+};
+
+const findExistingTurnSend = (
+  database: DatabaseSync,
+  input: SendTurnInput,
+): TurnSendResult | undefined => {
+  const result = findPersistedCommand(database, {
+    actorId: input.actorId,
+    commandId: input.parameters.commandId,
+    method: "turn.send",
+    requestDigest: input.requestDigest,
+  });
+  return result === undefined
+    ? undefined
+    : decodePersistedTurnSend(input.parameters.commandId, result);
+};
+
+const commitTurnSend = (context: {
+  readonly database: DatabaseSync;
+  readonly input: SendTurnInput;
+  readonly recordedAt: string;
+  readonly session: Session;
+  readonly turn: Turn;
+}): PersistedCommandResult =>
+  commitCommandWithMutation({
+    database: context.database,
+    input: makeSendCommand({
+      command: context.input,
+      session: context.session,
+      turn: context.turn,
+    }),
+    mutate: () => {
+      requireReadySession(context.database, context.input.parameters);
+      requirePendingCapacity(context.database, context.session.id);
+      insertTurn(
+        context.database,
+        context.turn,
+        context.input.parameters.commandId,
+      );
+      advanceSessionRevision(context.database, context.session, context.turn);
+    },
+    recordedAt: context.recordedAt,
+  });
+
+export const sendTurn = (
+  database: DatabaseSync,
+  rawInput: SendTurnInput,
+  recordedAt: string,
+): TurnSendResult => {
+  const parameters = turnSendParametersSchema.parse(rawInput.parameters);
+  const input = { ...rawInput, parameters };
+  const existing = findExistingTurnSend(database, input);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const session = requireReadySession(database, parameters);
+  requirePendingCapacity(database, session.id);
+  const turn = makeQueuedTurn(parameters, session, recordedAt);
+  const result = commitTurnSend({ database, input, recordedAt, session, turn });
+  return decodePersistedTurnSend(parameters.commandId, result);
+};
+
+export const turnSendResultFromCommand = (
+  commandId: string,
+  result: PersistedCommandResult,
+): TurnSendResult => decodePersistedTurnSend(commandId, result);
