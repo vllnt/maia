@@ -207,6 +207,7 @@ export type ProjectWorkspaceResult =
   | ProjectListResult
   | ProjectRegisterResult
   | ProjectShowResult
+  | WorkspaceContextOperationResult
   | WorkspaceListResult
   | WorkspaceRepositoryAttachResult
   | WorkspaceShowResult;

@@ -80,10 +80,13 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "turn.interrupt",
   "turn.send",
   "turn.show",
+  "workspace.context.show",
   "workspace.execution.configure",
   "workspace.execution.show",
   "workspace.list",
+  "workspace.membership.attach",
   "workspace.repository.attach",
+  "workspace.select",
   "workspace.show",
 ] as const;
 

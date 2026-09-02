@@ -9,12 +9,14 @@ import { MaiaClientError } from "@maiaos/sdk";
 import { runNodeOperation } from "../local-node/client.js";
 
 import {
+  attachWorkspaceMembership,
   attachWorkspaceRepository,
   projectWorkspaceClientInternals,
   registerProject,
+  selectWorkspace,
 } from "./client.js";
 
-void test("keeps mutation recovery for remote errors after dispatch", () => {
+void test("keeps mutation recovery only for explicit unknown outcomes", () => {
   const remote = new MaiaClientError("remote_error", "remote failure", {
     remoteError: {
       code: "storage_failed",
@@ -35,7 +37,7 @@ void test("keeps mutation recovery for remote errors after dispatch", () => {
 
   assert.equal(
     projectWorkspaceClientInternals.outcomeCanBeAmbiguous(remote),
-    true,
+    false,
   );
   assert.equal(
     projectWorkspaceClientInternals.outcomeCanBeAmbiguous(invalid),
@@ -90,11 +92,20 @@ void test("rejects invalid mutation input before local-node discovery", async ()
       path: ".",
       workspaceId: "workspace_valid",
     });
+    const membership = await attachWorkspaceMembership({
+      expectedContextRevision: "0",
+      expectedWorkspaceRevision: "1",
+      projectId: "project_valid",
+      repositoryId: "repository_valid",
+      workspaceId: "workspace_valid",
+    });
 
     assert.equal(registration.ok, false);
     assert.equal(registration.error.code, "invalid_argument");
     assert.equal(attachment.ok, false);
     assert.equal(attachment.error.code, "invalid_argument");
+    assert.equal(membership.ok, false);
+    assert.equal(membership.error.code, "invalid_argument");
   } finally {
     if (previousMode === undefined) delete process.env.MAIA_CLI_TEST_MODE;
     else process.env.MAIA_CLI_TEST_MODE = previousMode;
@@ -104,7 +115,7 @@ void test("rejects invalid mutation input before local-node discovery", async ()
   }
 });
 
-void test("surfaces the generated command identifier when the mutation outcome is unknown", async () => {
+void test("omits mutation recovery when node discovery fails", async () => {
   const runtimeRoot = await mkdtemp(join(tmpdir(), "maia-cli-recovery-"));
   const previousMode = process.env.MAIA_CLI_TEST_MODE;
   const previousRoot = process.env.MAIA_CLI_TEST_RUNTIME_ROOT;
@@ -112,10 +123,20 @@ void test("surfaces the generated command identifier when the mutation outcome i
   process.env.MAIA_CLI_TEST_RUNTIME_ROOT = runtimeRoot;
   try {
     const result = await registerProject({ name: "Maia", path: "." });
+    const selection = await selectWorkspace({
+      expectedContextRevision: "1",
+      expectedWorkspaceRevision: "1",
+      projectId: "project_valid",
+      repositoryId: "repository_valid",
+      workspaceId: "workspace_valid",
+    });
 
     assert.equal(result.ok, false);
     assert.equal(result.error.code, "node_unavailable");
-    assert.match(result.recovery?.commandId ?? "", /^command_[a-f0-9]{32}$/u);
+    assert.equal(result.recovery, undefined);
+    assert.equal(selection.ok, false);
+    assert.equal(selection.error.code, "node_unavailable");
+    assert.equal(selection.recovery, undefined);
   } finally {
     if (previousMode === undefined) delete process.env.MAIA_CLI_TEST_MODE;
     else process.env.MAIA_CLI_TEST_MODE = previousMode;

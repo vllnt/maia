@@ -427,8 +427,20 @@ export const projectWorkspaceRequestPayloadEffectSchema = Schema.Union([
     parameters: projectShowParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("workspace.context.show"),
+    parameters: workspaceContextShowParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("workspace.list"),
     parameters: workspaceListParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("workspace.membership.attach"),
+    parameters: workspaceMembershipAttachParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("workspace.select"),
+    parameters: workspaceSelectParametersEffectSchema,
   }),
   Schema.Struct({
     method: Schema.Literal("workspace.show"),
@@ -444,7 +456,10 @@ export const projectWorkspaceSuccessResultEffectSchema = Schema.Union([
   projectRegisterResultEffectSchema,
   projectListResultEffectSchema,
   projectShowResultEffectSchema,
+  workspaceContextShowResultEffectSchema,
   workspaceListResultEffectSchema,
+  workspaceMembershipAttachResultEffectSchema,
+  workspaceSelectResultEffectSchema,
   workspaceShowResultEffectSchema,
   workspaceRepositoryAttachResultEffectSchema,
 ]);

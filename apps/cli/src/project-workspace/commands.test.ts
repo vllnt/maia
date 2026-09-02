@@ -21,6 +21,16 @@ const createIo = () => {
 const unexpected = (): Promise<never> =>
   Promise.reject(new Error("The dependency should not be called."));
 
+const unavailable = () =>
+  Promise.resolve({
+    error: {
+      code: "node_unavailable" as const,
+      message: "The local Maia node is unavailable.",
+      retryable: true,
+    },
+    ok: false as const,
+  });
+
 const makeDependencies = (
   overrides: Partial<CliDependencies> = {},
 ): CliDependencies => ({
@@ -258,6 +268,112 @@ void test("parses compact commands through injected project operations", async (
     limit: 10,
     projectId: project.id,
   });
+});
+
+void test("parses multi-project Workspace control with exact revision fences", async () => {
+  const inputs: unknown[] = [];
+  const cli = makeCli(
+    makeDependencies({
+      attachWorkspaceMembership: (input) => {
+        inputs.push(input);
+        return unavailable();
+      },
+      selectWorkspace: (input) => {
+        inputs.push(input);
+        return unavailable();
+      },
+      showWorkspaceContext: () => {
+        inputs.push({});
+        return unavailable();
+      },
+    }),
+  );
+
+  const exitCodes = await Promise.all(
+    [
+      [
+        "workspace",
+        "membership",
+        "attach",
+        "workspace_01",
+        "project_02",
+        "repository_02",
+        "--expected-workspace-revision",
+        "1",
+        "--expected-context-revision",
+        "3",
+        "--command-id",
+        "command_attach",
+        "--json",
+      ],
+      [
+        "workspace",
+        "select",
+        "workspace_01",
+        "project_02",
+        "repository_02",
+        "--expected-workspace-revision",
+        "2",
+        "--expected-context-revision",
+        "4",
+        "--command-id",
+        "command_select",
+        "--json",
+      ],
+      ["workspace", "context", "show", "--json"],
+    ].map((arguments_) => cli(arguments_, "0.0.0", createIo().io)),
+  );
+  assert.deepEqual(exitCodes, [69, 69, 69]);
+
+  assert.deepEqual(inputs, [
+    {
+      commandId: "command_attach",
+      expectedContextRevision: "3",
+      expectedWorkspaceRevision: "1",
+      projectId: "project_02",
+      repositoryId: "repository_02",
+      workspaceId: "workspace_01",
+    },
+    {
+      commandId: "command_select",
+      expectedContextRevision: "4",
+      expectedWorkspaceRevision: "2",
+      projectId: "project_02",
+      repositoryId: "repository_02",
+      workspaceId: "workspace_01",
+    },
+    {},
+  ]);
+});
+
+void test("rejects incomplete Workspace selection before I/O", async () => {
+  let calls = 0;
+  const cli = makeCli(
+    makeDependencies({
+      selectWorkspace: () => {
+        calls += 1;
+        return unexpected();
+      },
+    }),
+  );
+  assert.equal(
+    await cli(
+      [
+        "workspace",
+        "select",
+        "workspace_01",
+        "project_02",
+        "repository_02",
+        "--expected-workspace-revision",
+        "1",
+        "--json",
+      ],
+      "0.0.0",
+      createIo().io,
+    ),
+    64,
+  );
+  assert.equal(calls, 0);
 });
 
 void test("bounds default list output and neutralizes terminal controls", async () => {

@@ -165,6 +165,9 @@ import {
   type TurnShowParameters,
   type TurnShowResult,
   turnShowResultSchema,
+  type WorkspaceContextShowParameters,
+  type WorkspaceContextShowResult,
+  workspaceContextShowResultSchema,
   type WorkspaceExecutionConfigureParameters,
   type WorkspaceExecutionConfigureResult,
   workspaceExecutionConfigureResultSchema,
@@ -174,9 +177,15 @@ import {
   type WorkspaceListParameters,
   type WorkspaceListResult,
   workspaceListResultSchema,
+  type WorkspaceMembershipAttachParameters,
+  type WorkspaceMembershipAttachResult,
+  workspaceMembershipAttachResultSchema,
   type WorkspaceRepositoryAttachParameters,
   type WorkspaceRepositoryAttachResult,
   workspaceRepositoryAttachResultSchema,
+  type WorkspaceSelectParameters,
+  type WorkspaceSelectResult,
+  workspaceSelectResultSchema,
   type WorkspaceShowParameters,
   type WorkspaceShowResult,
   workspaceShowResultSchema,
@@ -396,6 +405,9 @@ export type {
   TurnTokenUsage,
   Workspace,
   WorkspaceCheckout,
+  WorkspaceContext,
+  WorkspaceContextShowParameters,
+  WorkspaceContextShowResult,
   WorkspaceExecutionBinding,
   WorkspaceExecutionConfigureParameters,
   WorkspaceExecutionConfigureResult,
@@ -405,10 +417,17 @@ export type {
   WorkspaceExecutionShowResult,
   WorkspaceListParameters,
   WorkspaceListResult,
+  WorkspaceMembership,
+  WorkspaceMembershipAttachParameters,
+  WorkspaceMembershipAttachResult,
   WorkspaceRepositoryAttachParameters,
   WorkspaceRepositoryAttachResult,
+  WorkspaceSelectParameters,
+  WorkspaceSelectResult,
   WorkspaceShowParameters,
   WorkspaceShowResult,
+  WorkspaceSystemPromptInput,
+  WorkspaceSystemPromptMember,
 } from "@maiaos/protocol";
 export {
   capabilityDescriptorSchema,
@@ -597,6 +616,9 @@ export {
   turnShowResultSchema,
   turnTokenUsageSchema,
   workspaceCheckoutSchema,
+  workspaceContextSchema,
+  workspaceContextShowParametersSchema,
+  workspaceContextShowResultSchema,
   workspaceExecutionBindingSchema,
   workspaceExecutionConfigureParametersSchema,
   workspaceExecutionConfigureResultSchema,
@@ -606,11 +628,18 @@ export {
   workspaceExecutionShowResultSchema,
   workspaceListParametersSchema,
   workspaceListResultSchema,
+  workspaceMembershipAttachParametersSchema,
+  workspaceMembershipAttachResultSchema,
+  workspaceMembershipSchema,
   workspaceRepositoryAttachParametersSchema,
   workspaceRepositoryAttachResultSchema,
   workspaceSchema,
+  workspaceSelectParametersSchema,
+  workspaceSelectResultSchema,
   workspaceShowParametersSchema,
   workspaceShowResultSchema,
+  workspaceSystemPromptInputSchema,
+  workspaceSystemPromptMemberSchema,
 } from "@maiaos/protocol";
 export type {
   ExecutionCommandOperation,
@@ -769,6 +798,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: IntegrationApplyPiRpcParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<IntegrationApplyPiRpcResult>;
+    readonly attachWorkspaceMembership: (
+      parameters: WorkspaceMembershipAttachParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<WorkspaceMembershipAttachResult>;
     readonly attachWorkspaceRepository: (
       parameters: WorkspaceRepositoryAttachParameters,
       options: LocalNodeRequestOptions,
@@ -940,6 +973,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: ExecutionCommandRunParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<ExecutionCommandRunResult>;
+    readonly selectWorkspace: (
+      parameters: WorkspaceSelectParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<WorkspaceSelectResult>;
     readonly sendTurn: (
       parameters: TurnSendParameters,
       options: LocalNodeRequestOptions,
@@ -1000,6 +1037,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: WorkspaceShowParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<WorkspaceShowResult>;
+    readonly showWorkspaceContext: (
+      parameters: WorkspaceContextShowParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<WorkspaceContextShowResult>;
     readonly showWorkspaceExecution: (
       parameters: WorkspaceExecutionShowParameters,
       options: LocalNodeRequestOptions,
@@ -1552,6 +1593,69 @@ const makeProjectOperations = (
     ),
 });
 
+const invalidWorkspaceResponse = (): never => {
+  throw new MaiaClientError(
+    "invalid_response",
+    "The Workspace response did not match the request.",
+  );
+};
+
+const requestWorkspaceMembershipAttach = async (
+  request: LocalNodeRequester,
+  parameters: WorkspaceMembershipAttachParameters,
+  options: LocalNodeRequestOptions,
+) => {
+  const result = await request(
+    { method: "workspace.membership.attach", parameters },
+    workspaceMembershipAttachResultSchema,
+    options,
+  );
+  return result.receipt.commandId === parameters.commandId &&
+    result.workspace.id === parameters.workspaceId &&
+    result.membership.workspaceId === parameters.workspaceId &&
+    result.membership.projectId === parameters.projectId &&
+    result.membership.repositoryId === parameters.repositoryId
+    ? result
+    : invalidWorkspaceResponse();
+};
+
+const requestWorkspaceSelect = async (
+  request: LocalNodeRequester,
+  parameters: WorkspaceSelectParameters,
+  options: LocalNodeRequestOptions,
+) => {
+  const result = await request(
+    { method: "workspace.select", parameters },
+    workspaceSelectResultSchema,
+    options,
+  );
+  return result.receipt.commandId === parameters.commandId &&
+    result.workspace.id === parameters.workspaceId &&
+    result.context.systemPromptInput.focus.projectId === parameters.projectId &&
+    result.context.systemPromptInput.focus.repositoryId ===
+      parameters.repositoryId
+    ? result
+    : invalidWorkspaceResponse();
+};
+
+const makeWorkspaceContextOperations = (
+  request: LocalNodeRequester,
+): Pick<
+  LocalNodeClient,
+  "attachWorkspaceMembership" | "selectWorkspace" | "showWorkspaceContext"
+> => ({
+  attachWorkspaceMembership: (parameters, options) =>
+    requestWorkspaceMembershipAttach(request, parameters, options),
+  selectWorkspace: (parameters, options) =>
+    requestWorkspaceSelect(request, parameters, options),
+  showWorkspaceContext: (parameters, options) =>
+    request(
+      { method: "workspace.context.show", parameters },
+      workspaceContextShowResultSchema,
+      options,
+    ),
+});
+
 const makeWorkspaceOperations = (
   request: LocalNodeRequester,
 ): Pick<
@@ -2030,6 +2134,7 @@ const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeTerminalReadOperation(request),
   ...makeTerminalWriteOperation(request),
   ...makeTurnOperations(request),
+  ...makeWorkspaceContextOperations(request),
   ...makeWorkspaceOperations(request),
 });
 

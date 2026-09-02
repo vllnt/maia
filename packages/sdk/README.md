@@ -82,6 +82,12 @@ register/list/show, workspace list/show, explicit repository attachment, and
 durable receipt lookup through keyed `getReceipt` and bounded no-payload
 `listReceipts` (`receipt.list`). The CLI may project a compact page; this
 client stays lossless over the list schema, which already omits `result`.
+The release-disabled multi-project candidate adds lossless
+`attachWorkspaceMembership`, `selectWorkspace`, and `showWorkspaceContext`
+methods. Attach and select preserve exact Workspace/context revision fences and
+stable command IDs; context show accepts no caller-selected identity. The
+current Node routes all three but fails closed until it owns durable membership
+and active-context state.
 It also exposes `probeRuntime`, which uses the same authenticated transport to
 request either the node-owned Codex compatibility probe or the release-disabled
 Pi RPC source candidate. A Pi result is explicitly request-scoped and

@@ -27,8 +27,11 @@ type ProjectWorkspaceControlRequest = Extract<
       | "project.show"
       | "receipt.get"
       | "receipt.list"
+      | "workspace.context.show"
       | "workspace.list"
+      | "workspace.membership.attach"
       | "workspace.repository.attach"
+      | "workspace.select"
       | "workspace.show";
   }
 >;
@@ -159,16 +162,29 @@ const attachRepositoryRequest = Effect.fn("ProjectWorkspace.attachRepository")(
   },
 );
 
+const rejectMultiProjectWorkspaceRequest = Effect.fn(
+  "ProjectWorkspace.rejectMultiProjectWorkspaceRequest",
+)(() =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "command_not_implemented",
+      "Multi-project Workspace authority is not source-enabled by this node.",
+    ),
+  ),
+);
+
+type ProjectWorkspaceRequestEffect = Effect.fn.Return<
+  ProjectWorkspaceResult | ReceiptGetResult | ReceiptListResult,
+  NodeRuntimeError,
+  RepositoryInspector
+>;
+
 export const executeProjectWorkspaceRequest = Effect.fn(
   "ProjectWorkspace.executeRequest",
 )(function* (
   database: NodeDatabaseResource,
   request: ProjectWorkspaceControlRequest,
-): Effect.fn.Return<
-  ProjectWorkspaceResult | ReceiptGetResult | ReceiptListResult,
-  NodeRuntimeError,
-  RepositoryInspector
-> {
+): ProjectWorkspaceRequestEffect {
   switch (request.method) {
     case "project.list":
       return yield* database.listProjects(request.parameters);
@@ -180,6 +196,10 @@ export const executeProjectWorkspaceRequest = Effect.fn(
       return yield* database.getReceipt(request.parameters.commandId);
     case "receipt.list":
       return yield* database.listReceipts(request.parameters);
+    case "workspace.context.show":
+    case "workspace.membership.attach":
+    case "workspace.select":
+      return yield* rejectMultiProjectWorkspaceRequest();
     case "workspace.list":
       return yield* database.listWorkspaces(request.parameters);
     case "workspace.repository.attach":

@@ -92,10 +92,7 @@ const operationError = (error: unknown): ProtocolError => {
 };
 
 export const outcomeCanBeAmbiguous = (error: unknown): boolean =>
-  !(error instanceof MaiaClientError) ||
-  (error.code !== "deadline_exceeded" &&
-    error.code !== "invalid_request" &&
-    error.code !== "saturated");
+  error instanceof MaiaClientError && error.code === "outcome_unknown";
 
 export const invalidNodeInput = <TValue>(): Promise<CliNodeResult<TValue>> =>
   Promise.resolve({

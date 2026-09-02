@@ -161,16 +161,23 @@ describe("project and workspace protocol", () => {
   });
 
   it("models bounded multi-project membership and atomic context selection", () => {
+    const attachParameters = {
+      commandId: "command_02",
+      expectedContextRevision: "1",
+      expectedWorkspaceRevision: "1",
+      projectId: "project_02",
+      repositoryId: "repository_02",
+      workspaceId: "workspace_01",
+    } as const;
     expect(
-      workspaceMembershipAttachParametersSchema.parse({
-        commandId: "command_02",
-        expectedContextRevision: "1",
-        expectedWorkspaceRevision: "1",
-        projectId: "project_02",
-        repositoryId: "repository_02",
-        workspaceId: "workspace_01",
-      }),
+      workspaceMembershipAttachParametersSchema.parse(attachParameters),
     ).toMatchObject({ projectId: "project_02" });
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "workspace.membership.attach",
+        parameters: attachParameters,
+      }),
+    ).toMatchObject({ method: "workspace.membership.attach" });
 
     expect(
       workspaceMembershipAttachResultSchema.parse({
@@ -190,16 +197,23 @@ describe("project and workspace protocol", () => {
       membership: { projectId: "project_02" },
     });
 
+    const selectParameters = {
+      commandId: "command_02",
+      expectedContextRevision: "1",
+      expectedWorkspaceRevision: "1",
+      projectId: "project_02",
+      repositoryId: "repository_02",
+      workspaceId: "workspace_01",
+    } as const;
     expect(
-      workspaceSelectParametersSchema.parse({
-        commandId: "command_02",
-        expectedContextRevision: "1",
-        expectedWorkspaceRevision: "1",
-        projectId: "project_02",
-        repositoryId: "repository_02",
-        workspaceId: "workspace_01",
-      }),
+      workspaceSelectParametersSchema.parse(selectParameters),
     ).toMatchObject({ workspaceId: "workspace_01" });
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "workspace.select",
+        parameters: selectParameters,
+      }),
+    ).toMatchObject({ method: "workspace.select" });
 
     expect(
       workspaceSelectResultSchema.parse({
@@ -217,6 +231,12 @@ describe("project and workspace protocol", () => {
       },
     });
 
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "workspace.context.show",
+        parameters: {},
+      }),
+    ).toMatchObject({ method: "workspace.context.show" });
     expect(
       workspaceContextShowResultSchema.parse({
         context,

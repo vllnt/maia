@@ -18,6 +18,13 @@ worker emissions.
 
 The server binds to loopback by default. Reachability does not replace Maia authentication or authorization.
 
+The authenticated local protocol recognizes the release-disabled
+`workspace.membership.attach`, `workspace.select`, and
+`workspace.context.show` client candidates. The current node intentionally
+returns `command_not_implemented` for all three; it does not persist or invent
+Workspace membership, selected context, or system-prompt input until the
+server-owned authority slice is implemented.
+
 ## Provider pools
 
 The node implements the public `provider.pool.list` read from private, strict JSON pool files in `~/.maia/provider-pools/`. It prepares owner-only directories, rejects symbolic links, hard-linked or non-`0600` files, validates bounded OAuth records, and returns credential-free summaries with active, unexpired private leases subtracted.

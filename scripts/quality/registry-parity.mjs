@@ -8,12 +8,12 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v1";
-export const EXPECTED_HELP_USAGE_COUNT = 75;
+export const EXPECTED_HELP_USAGE_COUNT = 78;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 19;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 56;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 59;
 export const EXPECTED_HELP_FAMILY_COUNT = 15;
 export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:ba3331569d6f189246e95333ba9aec293cd561f60d6d422e85cde50721d83359";
+  "sha256:d3c758d6f1cba46d52074bf0cd14ce9a29a9c4908789eeb7505a8948cf05d361";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 export const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
@@ -618,6 +618,10 @@ const classifyKind = (row) => {
  * @param {InventoryRow} row
  * @param {"mutation" | "read"} kind
  */
+const hasRevisionGuard = (usage) =>
+  usageHasFlag(usage, "--expected-revision") ||
+  /(?:^|\s)--expected-[a-z-]+-revision(?:\s|$)/u.test(usage);
+
 const classifyRecovery = (row, kind) => {
   if (row.classification === "unavailable_protocol_only") return "unavailable";
   if (PERSIST_BEFORE_EXTERNAL.has(row.method)) {
@@ -625,7 +629,7 @@ const classifyRecovery = (row, kind) => {
   }
   if (kind === "mutation") {
     if (row.usage === false) return "none";
-    return usageHasFlag(row.usage, "--expected-revision")
+    return hasRevisionGuard(row.usage)
       ? "receipt_replay_and_revision_guard"
       : "receipt_replay";
   }
@@ -933,7 +937,7 @@ const inspectReleaseInvariants = (cases, digest) => {
   return [
     ...(digest === EXPECTED_REGISTRY_DIGEST
       ? []
-      : ["help registry digest drifted from the locked 63-row identity"]),
+      : ["help registry digest drifted from the locked 78-row identity"]),
     ...(implemented.length === labeled.length
       ? []
       : ["help implemented rows must not claim AGENTS Implemented"]),

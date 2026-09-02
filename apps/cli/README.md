@@ -15,6 +15,9 @@ maia agent
 maia project list --json
 maia provider list --json
 maia workspace list --project <project-id> --json
+maia workspace context show --json
+maia workspace membership attach <workspace-id> <project-id> <repository-id> --expected-workspace-revision <revision> --expected-context-revision <revision> --json
+maia workspace select <workspace-id> <project-id> <repository-id> --expected-workspace-revision <revision> --expected-context-revision <revision> --json
 maia session create <workspace-id> --json
 ```
 
@@ -37,6 +40,11 @@ domains. `maia observe session <id> --follow` is its Session-focused causal
 projection. Neither command connects to or backpressures a worker directly.
 
 Consequential node mutations use exact identifiers, revisions, idempotency keys, and receipts. Large prompts and sensitive input belong on bounded stdin where the command contract provides it.
+
+The multi-project Workspace commands are callable source candidates but remain
+release-disabled. They use the SDK and authenticated local-node protocol; the
+current Node fails closed with `command_not_implemented` until durable
+Workspace membership and selected-context authority are implemented.
 
 ## Development
 
