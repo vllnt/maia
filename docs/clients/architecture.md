@@ -1,8 +1,9 @@
 # Desktop and mobile clients
 
 > **Target status:** accepted implementation specification. The current Expo
-> renderer and Tauri shell are source-implemented candidates; they do not yet
-> implement the complete cockpit described here and are not release-qualified.
+> renderer and Tauri shell include a credential-free single-session voice
+> slice, but they do not implement the complete cockpit described here and are
+> not release-qualified.
 
 This document defines Maia Desktop and Maia Mobile as two presentations of one
 voice-first client. Desktop is delivered first. Mobile follows immediately from
@@ -326,6 +327,23 @@ Authoritative loss freezes affected lifecycle presentation until resnapshot.
 The last green frame never remains falsely “live.”
 
 ## Voice-first interaction
+
+### Current interim slice
+
+The current source implementation proves only the renderer/native credential
+boundary and confirmation ceremony. It exposes one in-memory transcript,
+optional text input, user-initiated microphone capture, spoken-feedback mute,
+and a confirmation dialog that displays the exact bounded proposed text.
+Desktop Rust mints a 60-second Vercel AI Gateway client token from a
+native-only environment credential; the renderer lazy-loads GPT Realtime and
+receives no generic tools. Raw audio and transcripts are not persisted.
+
+The authenticated external A2A relay to the selected existing Pi session is a
+separate pending boundary. Until it exists, no relay request or receipt contract
+is defined and the confirmation action remains disabled. This slice therefore
+proves neither delivery nor a durable Administrator Session, and mobile still uses an
+unavailable Realtime adapter. The behavior below remains the full product
+target.
 
 Voice is the primary command input, not a parallel authority system. Desktop
 and mobile attach to the same durable Swarm Administrator Session. The realtime

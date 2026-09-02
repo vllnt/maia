@@ -38,31 +38,6 @@ const expectAccessible = async (page: Page): Promise<void> => {
   expect(accessibility.violations).toEqual([]);
 };
 
-const compactChromeHeight = 32;
-
-const readBackgroundLuminance = async (
-  locator: ReturnType<Page["getByLabel"]>,
-): Promise<number> =>
-  locator.evaluate((element) => {
-    const background = globalThis.getComputedStyle(element).backgroundColor;
-    const match = /rgba?\((\d+),\s*(\d+),\s*(\d+)/u.exec(background);
-    if (match === null)
-      throw new Error(`Unparsed background color: ${background}`);
-    const red = Number(match[1]);
-    const green = Number(match[2]);
-    const blue = Number(match[3]);
-    return (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
-  });
-
-const expectCompactControl = async (
-  locator: ReturnType<Page["getByRole"]>,
-): Promise<void> => {
-  const box = await locator.boundingBox();
-  expect(box).not.toBeNull();
-  expect(box?.height).toBeGreaterThan(0);
-  expect(box?.height).toBeLessThanOrEqual(compactChromeHeight);
-};
-
 const runSequentially = async <TValue>(
   values: readonly TValue[],
   run: (value: TValue) => Promise<void>,
@@ -71,26 +46,6 @@ const runSequentially = async <TValue>(
     await previous;
     await run(value);
   }, Promise.resolve());
-
-const dispatchAppShortcut = async (
-  page: Page,
-  key: string,
-  shiftKey = false,
-): Promise<void> => {
-  await page.evaluate(
-    ({ shortcutKey, withShift }) => {
-      globalThis.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          bubbles: true,
-          key: shortcutKey,
-          metaKey: true,
-          shiftKey: withShift,
-        }),
-      );
-    },
-    { shortcutKey: key, withShift: shiftKey },
-  );
-};
 
 const readLargestContentfulPaint = async (page: Page): Promise<number> =>
   page.evaluate(async () => {
@@ -118,173 +73,96 @@ const readLargestContentfulPaint = async (page: Page): Promise<number> =>
     });
   });
 
-test("@desktop terminal-first window keeps permanent chrome to one compact strip", async ({
+const stageTextMessage = async (page: Page, body: string): Promise<void> => {
+  await page.getByRole("textbox", { name: "Message Pi" }).fill(body);
+  await page.getByRole("button", { name: "Review message" }).click();
+};
+
+test("@desktop opens the voice-first single-session cockpit", async ({
   page,
 }, testInfo) => {
   const signals = observeBrowser(page);
   await page.goto("/");
 
-  await expect(page.getByLabel("Main workbench")).toBeVisible();
-  await expect(page.getByText("UI prototype")).toHaveCount(0);
-  await expect(page.getByRole("note")).toHaveCount(0);
-  await expect(page.getByRole("navigation")).toHaveCount(0);
-  await expect(page.getByLabel("Workspace inspector")).toHaveCount(0);
-  await expect(page.getByRole("tab")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
+  await expect(page.getByText("Single Pi voice session")).toBeVisible();
+  await expect(page.getByText("Pi relay unavailable")).toBeVisible();
+  await expect(page.getByText("Ready when you are")).toBeVisible();
   await expect(
-    page.getByRole("tab", { exact: true, name: "Terminal 1" }),
-  ).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByLabel("Maia workspace ID")).toHaveCount(0);
-  await expect(page.getByLabel("Terminal 1 terminal workspace")).toContainText(
-    "Attach the latest terminal or create one on the running Maia node.",
-  );
-  await expect(page.getByLabel("Terminal 1 terminal workspace")).toContainText(
-    "Live terminal transport is unavailable in this browser preview.",
-  );
+    page.getByText("Every Pi message waits for explicit confirmation."),
+  ).toBeVisible();
   await expect(
-    page.getByText("synthetic fixture", { exact: false }),
-  ).toHaveCount(0);
-
-  const strip = page.getByLabel("Workspace tab strip");
-  const terminal = page.getByLabel("Terminal 1 terminal workspace");
-  const stripBox = await strip.boundingBox();
-  const terminalBox = await terminal.boundingBox();
-  const viewport = page.viewportSize();
-  expect(stripBox).not.toBeNull();
-  expect(terminalBox).not.toBeNull();
-  expect(stripBox?.height).toBeGreaterThan(0);
-  expect(stripBox?.height).toBeLessThanOrEqual(compactChromeHeight);
-  expect(await readBackgroundLuminance(strip)).toBeLessThan(0.2);
-  expect((terminalBox?.height ?? 0) / (viewport?.height ?? 1)).toBeGreaterThan(
-    0.88,
-  );
-  await expectCompactControl(
-    page.getByRole("button", { name: "Attach latest" }),
-  );
-  await expectCompactControl(
-    page.getByRole("button", { name: "Create terminal" }),
-  );
-  await expectCompactControl(page.getByRole("button", { name: "Advanced" }));
+    page.getByRole("button", { name: "Start microphone" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Mute spoken feedback" }),
+  ).toBeVisible();
+  await expect(page.getByText("disconnected", { exact: true })).toBeVisible();
 
   await page.screenshot({
     fullPage: true,
-    path: testInfo.outputPath("desktop-terminal-first.png"),
+    path: testInfo.outputPath("desktop-voice-first.png"),
   });
-
-  await page.getByRole("button", { name: "Advanced" }).click();
-  await expect(page.getByLabel("Maia workspace ID")).toBeVisible();
   await expectAccessible(page);
   expectCleanBrowser(signals);
 });
 
-test("@desktop terminal shortcuts create, navigate, split, close, and toggle overlays", async ({
+test("@desktop text input requires exact confirmation and fails closed", async ({
   page,
 }) => {
   const signals = observeBrowser(page);
   await page.goto("/");
-  await expect(page.getByLabel("Main workbench")).toBeVisible();
+  const body = "Summarize the current task without changing files.";
 
-  await dispatchAppShortcut(page, "t");
-  await expect(
-    page.getByRole("tab", { exact: true, name: "Terminal 2" }),
-  ).toHaveAttribute("aria-selected", "true");
-  await dispatchAppShortcut(page, "[", true);
-  await expect(
-    page.getByRole("tab", { exact: true, name: "Terminal 1" }),
-  ).toHaveAttribute("aria-selected", "true");
-  await dispatchAppShortcut(page, "]", true);
-  await expect(
-    page.getByRole("tab", { exact: true, name: "Terminal 2" }),
-  ).toHaveAttribute("aria-selected", "true");
-
-  await dispatchAppShortcut(page, "\\");
-  await expect(page.getByLabel("Workspace pane-2")).toBeVisible();
-  await dispatchAppShortcut(page, "j");
-  await dispatchAppShortcut(page, "t");
-  await expect(
-    page
-      .getByLabel("Tabs in pane-1")
-      .getByRole("tab", { exact: true, name: "Terminal 4" }),
-  ).toBeVisible();
-  await dispatchAppShortcut(page, "w");
-
-  await dispatchAppShortcut(page, "b");
-  await expect(page.getByLabel("Keyboard shortcuts overlay")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByLabel("Keyboard shortcuts overlay")).toHaveCount(0);
-  await dispatchAppShortcut(page, "i");
-  await expect(page.getByLabel("Terminal inspector overlay")).toContainText(
-    "Transport presence does not verify",
+  await stageTextMessage(page, body);
+  const dialog = page.getByRole("dialog", { name: "Confirm Pi message" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(body);
+  await expect(dialog).toContainText(
+    "The authenticated Pi session relay is not authorized yet.",
+  );
+  await expect(page.getByRole("textbox", { name: "Message Pi" })).toHaveValue(
+    "",
   );
   await expect(
-    page
-      .getByLabel("Terminal inspector overlay")
-      .getByText("synthetic fixture", {
-        exact: false,
-      }),
-  ).toHaveCount(0);
-  await page.keyboard.press("Escape");
-
-  await dispatchAppShortcut(page, "k");
-  await expect(
-    page.getByRole("dialog", { name: "Command launcher" }),
-  ).toBeVisible();
-  await page.getByRole("textbox", { name: "Search commands" }).press("Escape");
-  await expect(
-    page.getByRole("dialog", { name: "Command launcher" }),
-  ).toHaveCount(0);
-
-  await dispatchAppShortcut(page, "j");
-  await dispatchAppShortcut(page, "w");
-  await expect(page.getByLabel("Workspace pane-2")).toHaveCount(0);
+    dialog.getByRole("button", { name: "Confirm send" }),
+  ).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
   expectCleanBrowser(signals);
 });
 
-test("@mobile keeps cross-device navigation and a fail-closed terminal surface", async ({
+test("@mobile preserves voice and no-microphone text operation", async ({
   page,
 }) => {
   const signals = observeBrowser(page);
   await page.goto("/");
-  await expect(page.getByRole("tab", { name: "Work" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await page.getByRole("tab", { name: "Projects" }).click();
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
-  await page.getByRole("tab", { name: "Review" }).click();
-  await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
-  await page.getByRole("tab", { name: "Terminal" }).click();
-  await expect(page.getByText("Terminal not attached")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message Pi" })).toBeVisible();
+  await stageTextMessage(page, "Draft a concise status update.");
   await expect(
-    page.getByText("browser preview", { exact: false }),
+    page.getByRole("dialog", { name: "Confirm Pi message" }),
   ).toBeVisible();
   await expectAccessible(page);
   expectCleanBrowser(signals);
 });
 
-test("@desktop compact tab controls retain keyboard semantics and hard bounds", async ({
+test("@desktop text admission remains bounded before confirmation", async ({
   page,
 }) => {
   const signals = observeBrowser(page);
   await page.goto("/");
-  const create = page.getByRole("button", { name: "New terminal in pane-1" });
-  await create.focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("tab", { name: "Terminal 2" })).toBeVisible();
-  await runSequentially(
-    Array.from({ length: 14 }, (_, index) => index + 3),
-    async () => create.click(),
-  );
-  await expect(create).toBeDisabled();
-  await expect(page.getByRole("tab")).toHaveCount(16);
-  await page.getByRole("tab", { name: "Terminal 16" }).focus();
-  await page.keyboard.press("Delete");
-  await expect(page.getByRole("tab", { name: "Terminal 16" })).toHaveCount(0);
-  await expect(create).toBeEnabled();
-  await expectAccessible(page);
+  const input = page.getByRole("textbox", { name: "Message Pi" });
+  await input.fill("a".repeat(4096 + 32));
+  await expect(input).toHaveValue("a".repeat(4096));
+  await page.getByRole("button", { name: "Review message" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Confirm Pi message" }),
+  ).toBeVisible();
   expectCleanBrowser(signals);
 });
 
-test("@desktop terminal keyboard interactions retain raw headless timing samples", async ({
+test("@desktop text confirmation retains raw headless timing samples", async ({
   page,
 }, testInfo) => {
   const signals = observeBrowser(page);
@@ -293,16 +171,12 @@ test("@desktop terminal keyboard interactions retain raw headless timing samples
   await runSequentially(
     Array.from({ length: 20 }, (_, index) => index),
     async (index) => {
-      const terminalLabel = `Terminal ${String(index + 2)}`;
       const startedAt = await page.evaluate(() => performance.now());
-      await dispatchAppShortcut(page, "t");
-      await expect(
-        page.getByRole("tab", { exact: true, name: terminalLabel }),
-      ).toBeVisible();
-      await dispatchAppShortcut(page, "w");
-      await expect(
-        page.getByRole("tab", { exact: true, name: terminalLabel }),
-      ).toHaveCount(0);
+      await stageTextMessage(page, `Message ${String(index + 1)}`);
+      const dialog = page.getByRole("dialog", { name: "Confirm Pi message" });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toHaveCount(0);
       samples.push((await page.evaluate(() => performance.now())) - startedAt);
     },
   );
@@ -314,7 +188,7 @@ test("@desktop terminal keyboard interactions retain raw headless timing samples
     samples,
   };
   await writeFile(
-    testInfo.outputPath("terminal-interaction-metrics.json"),
+    testInfo.outputPath("voice-confirmation-metrics.json"),
     JSON.stringify(metrics, undefined, 2),
   );
   expect(metrics.maximumMs).toBeLessThan(2500);
@@ -326,7 +200,7 @@ test("@desktop exported client stays within initial browser budgets", async ({
 }, testInfo) => {
   const signals = observeBrowser(page);
   await page.goto("/", { waitUntil: "networkidle" });
-  await expect(page.getByLabel("Main workbench")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
   const largestContentfulPaintMs = await readLargestContentfulPaint(page);
   const metrics = await page.evaluate(() => {
     const navigation = performance.getEntriesByType("navigation")[0] as
@@ -371,6 +245,6 @@ test("@desktop LCP calibration detects delayed exported JavaScript", async ({
     await route.continue();
   });
   await page.goto("/", { waitUntil: "networkidle" });
-  await expect(page.getByLabel("Main workbench")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
   expect(await readLargestContentfulPaint(page)).toBeGreaterThan(2500);
 });

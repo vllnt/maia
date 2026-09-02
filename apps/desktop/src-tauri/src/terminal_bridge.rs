@@ -15,7 +15,9 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{Manager, State, WebviewWindow};
+use tauri::{State, WebviewWindow};
+
+use crate::renderer_origin::is_trusted_renderer_window;
 
 #[cfg(unix)]
 use std::os::unix::{
@@ -475,41 +477,13 @@ pub fn terminal_cancel(
 }
 
 fn validate_window(window: &WebviewWindow) -> Result<(), BridgeError> {
-    let url = window.url().map_err(|_| {
-        BridgeError::new(
-            BridgeErrorReason::RequestDenied,
-            "The terminal bridge could not verify the renderer origin.",
-        )
-    })?;
-    if window.label() != "main"
-        || !is_trusted_renderer_origin(&url, window.config().build.dev_url.as_ref())
-    {
+    if !is_trusted_renderer_window(window) {
         return Err(BridgeError::new(
             BridgeErrorReason::RequestDenied,
             "The terminal bridge denied this window or origin.",
         ));
     }
     Ok(())
-}
-
-fn is_trusted_renderer_origin(actual: &tauri::Url, development: Option<&tauri::Url>) -> bool {
-    let trusted_production = (actual.scheme() == "tauri"
-        && actual.host_str() == Some("localhost")
-        && actual.port().is_none())
-        || (actual.scheme() == "http"
-            && actual.host_str() == Some("tauri.localhost")
-            && actual.port_or_known_default() == Some(80));
-    let trusted_development =
-        cfg!(debug_assertions) && development.is_some_and(|expected| same_origin(actual, expected));
-    trusted_production || trusted_development
-}
-
-fn same_origin(actual: &tauri::Url, expected: &tauri::Url) -> bool {
-    actual.scheme() == expected.scheme()
-        && actual.host_str() == expected.host_str()
-        && actual.port_or_known_default() == expected.port_or_known_default()
-        && actual.username() == expected.username()
-        && actual.password() == expected.password()
 }
 
 fn validate_request_id(request_id: &str) -> Result<(), BridgeError> {
@@ -1179,20 +1153,6 @@ mod tests {
         sync::{Arc, Barrier},
         thread,
     };
-
-    #[test]
-    fn development_origin_must_match_the_exact_configured_origin() {
-        let configured = tauri::Url::parse("http://localhost:1420").expect("configured URL");
-        let exact_route =
-            tauri::Url::parse("http://localhost:1420/workspace").expect("renderer URL");
-        let arbitrary_port =
-            tauri::Url::parse("http://localhost:1421/workspace").expect("renderer URL");
-        assert!(is_trusted_renderer_origin(&exact_route, Some(&configured)));
-        assert!(!is_trusted_renderer_origin(
-            &arbitrary_port,
-            Some(&configured)
-        ));
-    }
 
     #[test]
     fn cancellation_before_dispatch_is_distinct_from_unknown_after_dispatch() {

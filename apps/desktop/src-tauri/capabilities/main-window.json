@@ -1,8 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "The local Maia renderer may use only the bounded node-owned terminal transport.",
+  "description": "The local Maia renderer may use only the bounded node-owned terminal transport and short-lived realtime voice token minting.",
   "windows": ["main"],
   "platforms": ["linux", "macOS"],
-  "permissions": ["allow-terminal-request", "allow-terminal-cancel"]
+  "permissions": [
+    "allow-terminal-request",
+    "allow-terminal-cancel",
+    "allow-voice-realtime-token"
+  ]
 }

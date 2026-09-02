@@ -8,23 +8,25 @@
     "node": "24.19.0"
   },
   "scripts": {
-    "build": "EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1 EXPO_UNSTABLE_TREE_SHAKING=1 expo export --platform web --output-dir dist && node scripts/terminal-export-architecture.test.mjs",
+    "build": "EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1 EXPO_UNSTABLE_TREE_SHAKING=1 expo export --platform web --output-dir dist && node scripts/voice-export-architecture.test.mjs",
     "dev": "expo start --web",
     "lint": "eslint . --max-warnings 0",
-    "test": "node --test --test-concurrency=2 scripts/design-system-architecture.test.mjs scripts/serve-export.test.mjs src/features/terminal/*.test.ts src/features/workspace/*.test.ts src/ui/atoms/*.test.ts src/ui/molecules/*.test.ts",
+    "test": "node --test --test-concurrency=2 scripts/design-system-architecture.test.mjs scripts/serve-export.test.mjs src/features/terminal/*.test.ts src/features/voice/*.test.ts src/features/workspace/*.test.ts src/ui/atoms/*.test.ts src/ui/molecules/*.test.ts",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit && tsc --project scripts/tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@ai-sdk/gateway": "4.0.64",
+    "@ai-sdk/react": "4.0.82",
     "@expo/metro-runtime": "57.0.8",
     "@maiaos/client-core": "workspace:*",
     "@maiaos/platform-services": "workspace:*",
     "@tamagui/core": "catalog:",
     "@xterm/xterm": "6.0.0",
+    "effect": "catalog:",
     "expo": "57.0.11",
     "expo-linking": "57.0.5",
     "expo-router": "57.0.11",
-    "effect": "catalog:",
     "lucide-react-native": "1.30.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
@@ -35,7 +37,8 @@
     "react-native-svg": "15.15.4",
     "react-native-web": "0.21.2",
     "react-native-worklets": "0.10.1",
-    "xstate": "catalog:"
+    "xstate": "catalog:",
+    "zod": "4.4.3"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.12.1",
