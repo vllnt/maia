@@ -11,13 +11,23 @@ import {
   projectShowResultEffectSchema,
   repositoryEffectSchema,
   workspaceCheckoutEffectSchema,
+  workspaceContextEffectSchema,
+  workspaceContextShowParametersEffectSchema,
+  workspaceContextShowResultEffectSchema,
   workspaceEffectSchema,
   workspaceListParametersEffectSchema,
   workspaceListResultEffectSchema,
+  workspaceMembershipAttachParametersEffectSchema,
+  workspaceMembershipAttachResultEffectSchema,
+  workspaceMembershipEffectSchema,
   workspaceRepositoryAttachParametersEffectSchema,
   workspaceRepositoryAttachResultEffectSchema,
+  workspaceSelectParametersEffectSchema,
+  workspaceSelectResultEffectSchema,
   workspaceShowParametersEffectSchema,
   workspaceShowResultEffectSchema,
+  workspaceSystemPromptInputEffectSchema,
+  workspaceSystemPromptMemberEffectSchema,
 } from "./effect-schema.js";
 
 export const projectSchema = makeEffectRuntimeSchema(projectEffectSchema);
@@ -34,6 +44,34 @@ export const workspaceCheckoutSchema = makeEffectRuntimeSchema(
 );
 export type WorkspaceCheckout = InferRuntimeSchema<
   typeof workspaceCheckoutSchema
+>;
+
+export const workspaceMembershipSchema = makeEffectRuntimeSchema(
+  workspaceMembershipEffectSchema,
+);
+export type WorkspaceMembership = InferRuntimeSchema<
+  typeof workspaceMembershipSchema
+>;
+
+export const workspaceSystemPromptMemberSchema = makeEffectRuntimeSchema(
+  workspaceSystemPromptMemberEffectSchema,
+);
+export type WorkspaceSystemPromptMember = InferRuntimeSchema<
+  typeof workspaceSystemPromptMemberSchema
+>;
+
+export const workspaceSystemPromptInputSchema = makeEffectRuntimeSchema(
+  workspaceSystemPromptInputEffectSchema,
+);
+export type WorkspaceSystemPromptInput = InferRuntimeSchema<
+  typeof workspaceSystemPromptInputSchema
+>;
+
+export const workspaceContextSchema = makeEffectRuntimeSchema(
+  workspaceContextEffectSchema,
+);
+export type WorkspaceContext = InferRuntimeSchema<
+  typeof workspaceContextSchema
 >;
 
 export const projectRegisterParametersSchema = makeEffectRuntimeSchema(
@@ -57,6 +95,13 @@ export type ProjectShowParameters = InferRuntimeSchema<
   typeof projectShowParametersSchema
 >;
 
+export const workspaceContextShowParametersSchema = makeEffectRuntimeSchema(
+  workspaceContextShowParametersEffectSchema,
+);
+export type WorkspaceContextShowParameters = InferRuntimeSchema<
+  typeof workspaceContextShowParametersSchema
+>;
+
 export const workspaceListParametersSchema = makeEffectRuntimeSchema(
   workspaceListParametersEffectSchema,
 );
@@ -69,6 +114,19 @@ export const workspaceShowParametersSchema = makeEffectRuntimeSchema(
 );
 export type WorkspaceShowParameters = InferRuntimeSchema<
   typeof workspaceShowParametersSchema
+>;
+
+export const workspaceMembershipAttachParametersSchema =
+  makeEffectRuntimeSchema(workspaceMembershipAttachParametersEffectSchema);
+export type WorkspaceMembershipAttachParameters = InferRuntimeSchema<
+  typeof workspaceMembershipAttachParametersSchema
+>;
+
+export const workspaceSelectParametersSchema = makeEffectRuntimeSchema(
+  workspaceSelectParametersEffectSchema,
+);
+export type WorkspaceSelectParameters = InferRuntimeSchema<
+  typeof workspaceSelectParametersSchema
 >;
 
 export const workspaceRepositoryAttachParametersSchema =
@@ -98,6 +156,13 @@ export type ProjectShowResult = InferRuntimeSchema<
   typeof projectShowResultSchema
 >;
 
+export const workspaceContextShowResultSchema = makeEffectRuntimeSchema(
+  workspaceContextShowResultEffectSchema,
+);
+export type WorkspaceContextShowResult = InferRuntimeSchema<
+  typeof workspaceContextShowResultSchema
+>;
+
 export const workspaceListResultSchema = makeEffectRuntimeSchema(
   workspaceListResultEffectSchema,
 );
@@ -112,12 +177,31 @@ export type WorkspaceShowResult = InferRuntimeSchema<
   typeof workspaceShowResultSchema
 >;
 
+export const workspaceMembershipAttachResultSchema = makeEffectRuntimeSchema(
+  workspaceMembershipAttachResultEffectSchema,
+);
+export type WorkspaceMembershipAttachResult = InferRuntimeSchema<
+  typeof workspaceMembershipAttachResultSchema
+>;
+
+export const workspaceSelectResultSchema = makeEffectRuntimeSchema(
+  workspaceSelectResultEffectSchema,
+);
+export type WorkspaceSelectResult = InferRuntimeSchema<
+  typeof workspaceSelectResultSchema
+>;
+
 export const workspaceRepositoryAttachResultSchema = makeEffectRuntimeSchema(
   workspaceRepositoryAttachResultEffectSchema,
 );
 export type WorkspaceRepositoryAttachResult = InferRuntimeSchema<
   typeof workspaceRepositoryAttachResultSchema
 >;
+
+export type WorkspaceContextOperationResult =
+  | WorkspaceContextShowResult
+  | WorkspaceMembershipAttachResult
+  | WorkspaceSelectResult;
 
 export type ProjectWorkspaceResult =
   | ProjectListResult
@@ -128,9 +212,12 @@ export type ProjectWorkspaceResult =
   | WorkspaceShowResult;
 
 export { type CommandReceipt } from "../command-receipt/contract.js";
+export { MAX_WORKSPACE_MEMBERSHIPS } from "./policy.js";
 export {
   PROJECT_SCHEMA_VERSION,
   REPOSITORY_SCHEMA_VERSION,
   WORKSPACE_CHECKOUT_SCHEMA_VERSION,
+  WORKSPACE_CONTEXT_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
+  WORKSPACE_SYSTEM_PROMPT_INPUT_SCHEMA_VERSION,
 } from "./version.js";

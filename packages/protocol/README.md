@@ -42,6 +42,19 @@ observed-pressure auto-termination, `sourceCandidate: true`, and
 admitted. It also owns the versioned project, repository, workspace,
 check-out, mutation receipt, keyed `receipt.get` recovery, and bounded
 `receipt.list` contracts used by the first durable CLI/node slice.
+The release-disabled multi-project Workspace candidate adds
+`workspace.membership.attach`, `workspace.select`, and
+`workspace.context.show`. A server-owned context carries at most 32 unique
+repositories with exact project ownership, one selected focus, and a versioned
+system-prompt input snapshot bound to the same context and Workspace revisions.
+The existing `Workspace.projectId` remains the immutable primary owner and must
+occur in every context snapshot; selecting another member does not rewrite it.
+Callers may identify an existing membership but cannot submit prompt text,
+paths, membership snapshots, or project/repository revisions. Attach and select
+name both context and Workspace compare-and-set revisions and return the one
+atomically updated context, Workspace, and receipt. The Node must persist that
+state together before this candidate can be advertised as implemented.
+
 `receipt.list` is an ordinary read: default page 8, maximum 32, maximum
 encoded page 64 KiB, optional `actor`, `afterCursor`, `method`, and inclusive
 `since`/`until`. Items project `commandId`, `createdAt`, `method`,

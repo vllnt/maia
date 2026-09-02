@@ -5,11 +5,14 @@ import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js"
 import { protocolIdentifierEffectSchema } from "../envelope-effect-schema.js";
 import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
 
+import { MAX_WORKSPACE_MEMBERSHIPS } from "./policy.js";
 import {
   PROJECT_SCHEMA_VERSION,
   REPOSITORY_SCHEMA_VERSION,
   WORKSPACE_CHECKOUT_SCHEMA_VERSION,
+  WORKSPACE_CONTEXT_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
+  WORKSPACE_SYSTEM_PROMPT_INPUT_SCHEMA_VERSION,
 } from "./version.js";
 
 const MAX_DISPLAY_NAME_CHARACTERS = 128;
@@ -29,6 +32,9 @@ const isSafeDisplayName = (value: string): boolean =>
   }).every(Boolean);
 
 const revisionEffectSchema = aggregateRevisionEffectSchema;
+const persistedRevisionEffectSchema = revisionEffectSchema.check(
+  Schema.isPattern(/^[1-9]\d*$/u),
+);
 
 const displayNameEffectSchema = Schema.Trim.check(
   Schema.isLengthBetween(1, MAX_DISPLAY_NAME_CHARACTERS),
@@ -62,7 +68,7 @@ export const projectEffectSchema = Schema.Struct({
   createdAt: recordedAtEffectSchema,
   id: protocolIdentifierEffectSchema,
   name: displayNameEffectSchema,
-  revision: revisionEffectSchema,
+  revision: persistedRevisionEffectSchema,
   schemaVersion: Schema.Literal(PROJECT_SCHEMA_VERSION),
   updatedAt: recordedAtEffectSchema,
 });
@@ -73,7 +79,7 @@ export const repositoryEffectSchema = Schema.Struct({
   locationId: protocolIdentifierEffectSchema,
   name: displayNameEffectSchema,
   projectId: protocolIdentifierEffectSchema,
-  revision: revisionEffectSchema,
+  revision: persistedRevisionEffectSchema,
   schemaVersion: Schema.Literal(REPOSITORY_SCHEMA_VERSION),
   updatedAt: recordedAtEffectSchema,
   vcs: Schema.Literal("git"),
@@ -85,11 +91,92 @@ export const workspaceEffectSchema = Schema.Struct({
   kind: Schema.Literals(["local-main", "git-worktree"]),
   name: displayNameEffectSchema,
   projectId: protocolIdentifierEffectSchema,
-  revision: revisionEffectSchema,
+  revision: persistedRevisionEffectSchema,
   schemaVersion: Schema.Literal(WORKSPACE_SCHEMA_VERSION),
   state: Schema.Literals(["provisioning", "ready", "removing", "failed"]),
   updatedAt: recordedAtEffectSchema,
 });
+
+const workspaceMembershipIdentityEffectSchema = Schema.Struct({
+  projectId: protocolIdentifierEffectSchema,
+  repositoryId: protocolIdentifierEffectSchema,
+});
+
+export const workspaceMembershipEffectSchema = Schema.Struct({
+  ...workspaceMembershipIdentityEffectSchema.fields,
+  workspaceId: protocolIdentifierEffectSchema,
+});
+
+export const workspaceSystemPromptMemberEffectSchema = Schema.Struct({
+  ...workspaceMembershipIdentityEffectSchema.fields,
+  projectRevision: persistedRevisionEffectSchema,
+  repositoryRevision: persistedRevisionEffectSchema,
+});
+
+const membershipKey = (value: {
+  readonly projectId: string;
+  readonly repositoryId: string;
+}): string => `${value.projectId}\u0000${value.repositoryId}`;
+
+const repositoriesAreUnique = (
+  values: readonly { readonly repositoryId: string }[],
+): boolean =>
+  new Set(values.map((value) => value.repositoryId)).size === values.length;
+
+const workspaceSystemPromptInputStructEffectSchema = Schema.Struct({
+  contextRevision: persistedRevisionEffectSchema,
+  focus: workspaceMembershipIdentityEffectSchema,
+  members: Schema.Array(workspaceSystemPromptMemberEffectSchema).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_WORKSPACE_MEMBERSHIPS),
+  ),
+  schemaVersion: Schema.Literal(WORKSPACE_SYSTEM_PROMPT_INPUT_SCHEMA_VERSION),
+  workspaceId: protocolIdentifierEffectSchema,
+  workspaceRevision: persistedRevisionEffectSchema,
+});
+
+type WorkspaceSystemPromptInputValue =
+  typeof workspaceSystemPromptInputStructEffectSchema.Type;
+
+const workspaceSystemPromptInputIsConsistent = (
+  value: WorkspaceSystemPromptInputValue,
+): boolean =>
+  repositoriesAreUnique(value.members) &&
+  value.members.filter(
+    (member) => membershipKey(member) === membershipKey(value.focus),
+  ).length === 1;
+
+export const workspaceSystemPromptInputEffectSchema =
+  workspaceSystemPromptInputStructEffectSchema.check(
+    Schema.makeFilter(workspaceSystemPromptInputIsConsistent, {
+      expected:
+        "unique Workspace repositories containing the exact selected focus",
+    }),
+  );
+
+const workspaceContextStructEffectSchema = Schema.Struct({
+  contextRevision: persistedRevisionEffectSchema,
+  schemaVersion: Schema.Literal(WORKSPACE_CONTEXT_SCHEMA_VERSION),
+  systemPromptInput: workspaceSystemPromptInputEffectSchema,
+  updatedAt: recordedAtEffectSchema,
+  workspaceId: protocolIdentifierEffectSchema,
+  workspaceRevision: persistedRevisionEffectSchema,
+});
+
+type WorkspaceContextValue = typeof workspaceContextStructEffectSchema.Type;
+
+const workspaceContextIsConsistent = (value: WorkspaceContextValue): boolean =>
+  value.contextRevision === value.systemPromptInput.contextRevision &&
+  value.workspaceId === value.systemPromptInput.workspaceId &&
+  value.workspaceRevision === value.systemPromptInput.workspaceRevision;
+
+export const workspaceContextEffectSchema =
+  workspaceContextStructEffectSchema.check(
+    Schema.makeFilter(workspaceContextIsConsistent, {
+      expected:
+        "a Workspace context matching its versioned system-prompt input",
+    }),
+  );
 
 export const workspaceCheckoutEffectSchema = Schema.Struct({
   baseRevision: gitRevisionEffectSchema,
@@ -116,7 +203,7 @@ export const workspaceCheckoutEffectSchema = Schema.Struct({
     }),
   ]),
   repositoryId: protocolIdentifierEffectSchema,
-  revision: revisionEffectSchema,
+  revision: persistedRevisionEffectSchema,
   role: Schema.Literals(["primary", "attached"]),
   schemaVersion: Schema.Literal(WORKSPACE_CHECKOUT_SCHEMA_VERSION),
   state: Schema.Literals(["provisioning", "ready", "removing", "failed"]),
@@ -154,9 +241,32 @@ export const workspaceShowParametersEffectSchema = Schema.Struct({
   workspaceId: protocolIdentifierEffectSchema,
 });
 
+export const workspaceContextShowParametersEffectSchema = Schema.Record(
+  Schema.String,
+  Schema.Never,
+);
+
+export const workspaceMembershipAttachParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema,
+  expectedContextRevision: persistedRevisionEffectSchema,
+  expectedWorkspaceRevision: persistedRevisionEffectSchema,
+  projectId: protocolIdentifierEffectSchema,
+  repositoryId: protocolIdentifierEffectSchema,
+  workspaceId: protocolIdentifierEffectSchema,
+});
+
+export const workspaceSelectParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema,
+  expectedContextRevision: persistedRevisionEffectSchema,
+  expectedWorkspaceRevision: persistedRevisionEffectSchema,
+  projectId: protocolIdentifierEffectSchema,
+  repositoryId: protocolIdentifierEffectSchema,
+  workspaceId: protocolIdentifierEffectSchema,
+});
+
 export const workspaceRepositoryAttachParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
-  expectedRevision: revisionEffectSchema,
+  expectedRevision: persistedRevisionEffectSchema,
   name: displayNameEffectSchema,
   rootPath: localPathEffectSchema,
   workspaceId: protocolIdentifierEffectSchema,
@@ -203,6 +313,96 @@ export const workspaceShowResultEffectSchema = Schema.Struct({
   method: Schema.Literal("workspace.show"),
   workspace: workspaceEffectSchema,
 });
+
+const workspaceContextMatchesWorkspace = (value: {
+  readonly context: WorkspaceContextValue;
+  readonly workspace: typeof workspaceEffectSchema.Type;
+}): boolean =>
+  value.context.workspaceId === value.workspace.id &&
+  value.context.workspaceRevision === value.workspace.revision &&
+  value.context.systemPromptInput.members.some(
+    (member) => member.projectId === value.workspace.projectId,
+  );
+
+const workspaceMutationReceiptMatches = (
+  value: {
+    readonly receipt: typeof commandReceiptEffectSchema.Type;
+    readonly workspace: typeof workspaceEffectSchema.Type;
+  },
+  method: "workspace.membership.attach" | "workspace.select",
+): boolean =>
+  value.receipt.aggregateRevision === value.workspace.revision &&
+  value.receipt.method === method &&
+  value.receipt.state === "succeeded" &&
+  value.receipt.target.id === value.workspace.id &&
+  value.receipt.target.type === "workspace";
+
+const workspaceMembershipAttachResultStructEffectSchema = Schema.Struct({
+  context: workspaceContextEffectSchema,
+  delivery: Schema.Literals(["new", "duplicate"]),
+  membership: workspaceMembershipEffectSchema,
+  method: Schema.Literal("workspace.membership.attach"),
+  receipt: commandReceiptEffectSchema,
+  workspace: workspaceEffectSchema,
+});
+
+type WorkspaceMembershipAttachResultValue =
+  typeof workspaceMembershipAttachResultStructEffectSchema.Type;
+
+const workspaceMembershipAttachResultIsConsistent = (
+  value: WorkspaceMembershipAttachResultValue,
+): boolean =>
+  workspaceContextMatchesWorkspace(value) &&
+  workspaceMutationReceiptMatches(value, "workspace.membership.attach") &&
+  value.membership.workspaceId === value.workspace.id &&
+  value.context.systemPromptInput.members.some(
+    (member) => membershipKey(member) === membershipKey(value.membership),
+  );
+
+export const workspaceMembershipAttachResultEffectSchema =
+  workspaceMembershipAttachResultStructEffectSchema.check(
+    Schema.makeFilter(workspaceMembershipAttachResultIsConsistent, {
+      expected:
+        "an attached Workspace membership with matching context and receipt",
+    }),
+  );
+
+const workspaceSelectResultStructEffectSchema = Schema.Struct({
+  context: workspaceContextEffectSchema,
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("workspace.select"),
+  receipt: commandReceiptEffectSchema,
+  workspace: workspaceEffectSchema,
+});
+
+type WorkspaceSelectResultValue =
+  typeof workspaceSelectResultStructEffectSchema.Type;
+
+const workspaceSelectResultIsConsistent = (
+  value: WorkspaceSelectResultValue,
+): boolean =>
+  workspaceContextMatchesWorkspace(value) &&
+  workspaceMutationReceiptMatches(value, "workspace.select");
+
+export const workspaceSelectResultEffectSchema =
+  workspaceSelectResultStructEffectSchema.check(
+    Schema.makeFilter(workspaceSelectResultIsConsistent, {
+      expected: "a selected Workspace context with a matching receipt",
+    }),
+  );
+
+const workspaceContextShowResultStructEffectSchema = Schema.Struct({
+  context: workspaceContextEffectSchema,
+  method: Schema.Literal("workspace.context.show"),
+  workspace: workspaceEffectSchema,
+});
+
+export const workspaceContextShowResultEffectSchema =
+  workspaceContextShowResultStructEffectSchema.check(
+    Schema.makeFilter(workspaceContextMatchesWorkspace, {
+      expected: "a Workspace context matching the returned Workspace",
+    }),
+  );
 
 export const workspaceRepositoryAttachResultEffectSchema = Schema.Struct({
   checkout: workspaceCheckoutEffectSchema,
