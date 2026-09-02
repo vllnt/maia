@@ -9,6 +9,22 @@ This file distinguishes observed implementation from candidate and planned work.
 - **Blocked:** a required contract or boundary is unresolved.
 - **Planned:** design direction only.
 
+## Target implementation specifications
+
+The implementation target is split by owner:
+
+- [`docs/maia-agent/architecture.md`](./docs/maia-agent/architecture.md) — native Pi SDK kernel, prompt/context, Skills, and Agent tool policy;
+- [`docs/maia-node/architecture.md`](./docs/maia-node/architecture.md) — durable Session state, workers, effects, recovery, traces, and evaluations;
+- [`docs/maia-swarm/architecture.md`](./docs/maia-swarm/architecture.md) — Projects, Routines, Session trees, queues, placement, scale, and voice routing;
+- [`docs/providers/architecture.md`](./docs/providers/architecture.md) — Login, Connections, provider/executor/realtime adapters;
+- [`docs/clients/architecture.md`](./docs/clients/architecture.md) — desktop-first Expo/Tauri and mobile client boundaries, Swarm Canvas, voice, streaming, and qualification;
+- [`docs/reference/contracts.md`](./docs/reference/contracts.md) — normative cross-domain schema, version, operation, event, receipt, worker, and generation rules;
+- [`docs/reference/cli.md`](./docs/reference/cli.md) — sole exhaustive CLI, interactive Agent command, model/voice tool, JSON, and migration reference.
+- [`docs/operations.md`](./docs/operations.md) — Control Node topology, SQLite, identity, backup/restore, observability, SLOs, retention, and release evidence.
+- [`SECURITY.md`](./SECURITY.md) — reporting, security invariants, and incident response.
+
+These are proposed contracts, not implementation claims. A target section becomes implemented only when its protocol, service, client, migration, tests, and observed evidence agree.
+
 ## Implemented foundation
 
 ### Protocol and local control plane
@@ -44,7 +60,7 @@ These areas have meaningful source and tests but are not complete release claims
 - durable Runs, Tasks, Dispatches, questions, and mailboxes;
 - live terminal controller leases and recovery;
 - node packaging, native process ownership, monitoring, and telemetry;
-- desktop and web projections.
+- shared Expo renderer and Tauri Desktop projections.
 
 Candidate commands remain classified as such in `maia help --json`.
 
@@ -74,6 +90,8 @@ No npm release is qualified until packed artifacts, generated notices/SBOMs, cle
 ### 1. Protocol
 
 - Collapse compatibility runtime/profile variants into one Pi agent contract.
+- Add closed schemas for `~/.maia/config.jsonc`, `~/.maia/projects.jsonc`, and Project-local `.maia/config.jsonc` with explicit user/Project scope resolution.
+- Add `project.inventory.inspect`, `project.inventory.sync`, `session.attachment.open`, and `session.attachment.close` contracts.
 - Retain old database migrations only where required to read existing state.
 - Mechanically check every operation exposure against the registry.
 
@@ -82,18 +100,27 @@ No npm release is qualified until packed artifacts, generated notices/SBOMs, cle
 - Complete the CLI as the first client.
 - Keep JSON bounded and stable; keep diagnostics on stderr.
 - Add preview and confirmation flows for every consequential mutation.
+- Keep local `InteractiveMode` and add the minimal Pi SDK attachment TUI over
+  `session.attachment.*` and `observe.session`; do not build a dashboard or
+  terminal emulator.
 
 ### 3. Node and Pi worker
 
 - Replace imported activation code with the official-Pi worker adapter.
 - Make interruption, retry, idempotency, event ordering, and cleanup observable.
 - Prove restart recovery without replaying completed model work.
+- Implement the mandatory causal timeline, health checks, evidence watermark,
+  backup/restore, and fault runbooks before enabling background autonomy.
+- Implement the Node-wide observation plane: authoritative and diagnostic
+  lanes, logical partitions, batching, shared fan-out, resumable cursors,
+  processor checkpoints, explicit gaps, and aggregate SDK subscriptions.
 
 ### 4. Orchestration and A2A
 
-- Qualify Tasks, Runs, workers, leases, mailboxes, and artifacts.
-- Map each accepted A2A task to one durable Maia task while preserving both identities.
-- Keep MCP limited to tools and context, never task truth or Factory ownership.
+- Migrate existing Task/Run/Dispatch records into explicit internal history or target Session/activation/message projections without creating a public scheduling Task graph.
+- Qualify Agent Session trees, Routine ticks, workers, leases, mailboxes, reservations, and artifacts.
+- Map each accepted A2A task to one durable internal Maia A2A task record and one exact Session activation lineage while preserving all identities.
+- Keep MCP limited to tools and context, never Project, Session, Routine, or scheduling truth.
 
 ### 5. Voice
 
@@ -103,8 +130,24 @@ No npm release is qualified until packed artifacts, generated notices/SBOMs, cle
 
 ### 6. Desktop and mobile
 
-- Build replaceable projections after server and orchestration correctness.
-- Never let cached client state invent authority, health, or lifecycle state.
+- Deliver Desktop first: the existing Tauri macOS shell hosts the local Expo
+  web export as one full-screen, route-free cockpit.
+- Implement the accessible 2D Swarm Canvas, semantic zoom, exact focus,
+  snapshot/event coverage, evidence timeline, and Administrator voice Session.
+- Keep the Expo web export internal to Tauri and tests; do not ship a standalone
+  web control application.
+- Qualify Desktop scale, accessibility, reconnect, policy revocation, renderer
+  crash isolation, packaging, signing, updates, and rollback.
+- Follow immediately with one native Expo mobile application: iOS physical
+  device first, then Android parity from the same `apps/client` source.
+- Use Expo development builds from the first native slice. Expo Go is not
+  evidence for audio, push, deep links, secure storage, WebRTC, or packaging.
+- Keep mobile voice-first with a clustered 2D Canvas, attention, focus,
+  timeline, confirmation, receipts, notifications, and reconnect.
+- Admit an optional 3D renderer only after the 2D scene contract and scale,
+  accessibility, power, fallback, and security gates pass.
+- Never let cached client state, focus, layout, voice, or visualization invent
+  authority, health, target identity, or lifecycle state.
 
 ## Release gates
 
@@ -122,4 +165,21 @@ It must also prove:
 - operation registry, CLI, SDK, and node agreement;
 - deterministic clocks, identifiers, transports, and worker layers in tests;
 - no legacy runtime-selection surface in shipped help or documentation;
+- all target launch flags, interactive Agent commands, model tools, and JSON outputs are generated from or checked against the operation registry;
+- every authoritative transition is correlated through event, activation,
+  attempt/effect, receipt, and evidence watermark or admission fails closed;
+- TUI, CLI, and SDK live views pass the same snapshot/cursor/reset fixture corpus;
+- one aggregate observation feed can follow many Projects/Sessions without
+  increasing worker emissions, and slow clients/processors cannot backpressure
+  workers or provider sockets;
+- Swarm rebuilds its required projections from durable checkpoints and never
+  schedules from diagnostic-only records;
+- Maia Node and Maia Swarm ownership tests reject cross-layer direct writes;
 - rollback and recovery instructions for every consequential migration.
+- one Desktop and one physical mobile client pass the same observation,
+  focus, voice, confirmation, gap, reset, policy-revocation, and
+  outcome-unknown fixtures before their respective qualification;
+- the Swarm Canvas meets the bounded level-of-detail and interaction budgets
+  in the client architecture without opening per-Agent streams;
+- no production route or deployment exposes the Expo web renderer as a
+  standalone control application.

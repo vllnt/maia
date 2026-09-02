@@ -35,7 +35,7 @@ export const documentationPages: readonly DocumentationPage[] = [
     href: "/docs/concepts",
     slug: "concepts",
     summary:
-      "One node, one brain; Build and peer surfaces; the foundation chain; status vocabulary.",
+      "One node, one brain; canonical Maia resources; the foundation chain; status vocabulary.",
     title: "Concepts",
   },
   {
@@ -77,7 +77,7 @@ export const documentationPages: readonly DocumentationPage[] = [
     href: "/docs/surfaces",
     slug: "surfaces",
     summary:
-      "Build and peer surfaces plus approvals and resources, each with an explicit status label.",
+      "Replaceable clients and canonical domain surfaces, each with an explicit status label.",
     title: "Product Surfaces",
   },
 ];
@@ -218,14 +218,14 @@ export const blockedCandidateCommands: readonly CatalogCommand[] = [
 
 export const plannedFamilies: readonly CatalogCommand[] = [
   {
-    name: "Skills, Teammates, Rooms, Routines",
+    name: "Agents, Sessions, Skills, Routines, Swarm",
     status: "planned",
     summary: "Accepted architecture. No public surface is implemented.",
   },
   {
-    name: "Runtime Extensions and Activity",
+    name: "Live observability and external adapters",
     status: "planned",
-    summary: "Client surfaces over one node. Not separate backends.",
+    summary: "Node projections and narrow adapters. Not separate backends.",
   },
   {
     name: "Desktop and mobile ADE parity",
@@ -241,19 +241,15 @@ export const plannedFamilies: readonly CatalogCommand[] = [
 
 export const productSurfaces = [
   {
-    name: "Build",
+    name: "CLI and minimal TUI",
     status: "planned" as const,
-    summary: "The planned complete user-facing ADE. Not a separate backend.",
+    summary: "The first client and a thin Session debugging renderer.",
   },
   {
-    name: "Teammates",
+    name: "Agents and Agent Sessions",
     status: "planned" as const,
-    summary: "Durable Agents over the same node.",
-  },
-  {
-    name: "Rooms",
-    status: "planned" as const,
-    summary: "Human-agent collaboration context. Messages are not grants.",
+    summary:
+      "One native kernel, durable Sessions, messages, and peer relations.",
   },
   {
     name: "Routines",
@@ -261,19 +257,24 @@ export const productSurfaces = [
     summary: "Skill bindings with at most one optional trigger.",
   },
   {
-    name: "Skill Studio",
+    name: "Skills",
     status: "planned" as const,
-    summary: "Author and review user-owned Skill revisions.",
+    summary: "Digest-pinned, progressively loaded procedures and resources.",
   },
   {
-    name: "Activity",
+    name: "Live observability",
     status: "planned" as const,
-    summary: "Durable events, receipts, and audit projections.",
+    summary: "Durable causal evidence and one live snapshot/event projection.",
   },
   {
-    name: "Advanced → Runtime Extensions",
+    name: "Adapters",
     status: "planned" as const,
-    summary: "Higher-trust runtime-specific executable extensions.",
+    summary: "Providers, Cursor Cloud, voice, MCP, web, memory, and A2A.",
+  },
+  {
+    name: "Capacity and execution",
+    status: "planned" as const,
+    summary: "Swarm admission, budgets, placement, and fenced workers.",
   },
 ] as const;
 

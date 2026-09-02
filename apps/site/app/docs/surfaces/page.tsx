@@ -6,7 +6,7 @@ import Surfaces from "../../../content/docs/surfaces.mdx";
 
 export const metadata: Metadata = {
   description:
-    "Maia product surfaces: Build, Teammates, Rooms, Routines, Skill Studio, Activity, Advanced → Runtime Extensions, approvals, and resources. All planned as product behavior.",
+    "Maia product surfaces: CLI and minimal TUI, Agent Sessions, Routines, Skills, observability, adapters, and capacity. All planned as product behavior.",
   title: "Product Surfaces",
 };
 

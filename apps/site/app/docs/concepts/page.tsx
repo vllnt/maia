@@ -6,7 +6,7 @@ import Concepts from "../../../content/docs/concepts.mdx";
 
 export const metadata: Metadata = {
   description:
-    "Maia OS concepts: one node, one brain; Build and peer surfaces; the foundation chain; status vocabulary.",
+    "Maia OS concepts: one node, one brain; canonical resources; the foundation chain; status vocabulary.",
   title: "Concepts",
 };
 

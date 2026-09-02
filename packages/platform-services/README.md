@@ -32,6 +32,6 @@ pnpm --filter @maiaos/platform-services build
 
 The real boundary is additionally checked by `@maiaos/desktop` native tests and
 headless WebKit compatibility evidence. See
-[Architecture](../../services/README.md#architecture),
-[Desktop/mobile ADE](../../apps/README.md#desktop-mobile-ade), and
-[component documentation](../../AGENTS.md#component-catalog).
+[Architecture](../../ARCHITECTURE.md),
+[Desktop and mobile clients](../../docs/clients/architecture.md), and
+[component documentation](../../AGENTS.md#component-map).

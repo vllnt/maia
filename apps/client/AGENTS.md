@@ -75,10 +75,12 @@ src/
 
 ## Universal client logic and hooks
 
-- The Expo client is the single renderer for browser, Tauri, iOS, and Android.
-  Put selection, pane geometry, command registration, bounded cache policy, and
-  other portable client decisions in the owning feature as pure models or
-  reducers so every form factor consumes the same behavior.
+- The Expo client is the single renderer for the Tauri-hosted local web export,
+  native iOS, and native Android. An ordinary browser is a headless development
+  and test surface, not a standalone product client. Put selection, pane
+  geometry, command registration, bounded cache policy, and other portable
+  client decisions in the owning feature as pure models or reducers so every
+  supported form factor consumes the same behavior.
 - A hook stays beside its feature when it coordinates feature state or a feature
   lifecycle. `src/ui/hooks` is reserved for product-agnostic presentation hooks
   with a current consumer and no feature semantics; it must not become a
@@ -171,6 +173,10 @@ src/
 - Keep navigation, tabs, panes, inspector visibility, and other presentation
   transitions deterministic and unit-testable. Bound pane count, tab count,
   input length, retained events, rendered history, and every client queue.
+- Keep one product cockpit route. Deep links, search, notifications, and voice
+  update exact focus in place; detail opens as bounded overlays rather than a
+  page hierarchy. The Swarm Canvas is a rebuildable projection and never a
+  workflow graph or authority source.
 - Use XState for interaction lifecycles with meaningful guarded states, such as
   pointer drag/preview/drop and resize ownership. Keep pure layout-tree
   transformations as synchronous domain logic rather than hiding them in

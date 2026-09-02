@@ -3,8 +3,8 @@
 `@maiaos/node` is the headless authority. One logical node is one brain and
 sovereignty domain. Clients authenticate to it and keep cache-backed views.
 This page is presentation only. The
-[Node README](https://github.com/vllnt/maia-os/blob/main/services/node/README.md)
-and [architecture](https://github.com/vllnt/maia-os/blob/main/services/README.md#architecture)
+[Node README](https://github.com/maiaos/maiaos/blob/main/services/node/README.md)
+and [architecture](https://github.com/maiaos/maiaos/blob/main/services/README.md#architecture)
 remain authoritative.
 
 <SiteNotice title="Not implemented" tone="warning">
@@ -53,6 +53,11 @@ attach/check/detach/resync, controller renew, restart, delete, and reconcile.
 Accepted or proposed, with no public product claim:
 
 - structured Session attachments, approvals, steering, and interruption
+- one minimal Pi SDK attachment TUI with detach/reconnect and causal turn view
+- one Node-owned aggregate observation API for CLI/TUI/desktop/mobile and
+  Swarm, covering Agent, Swarm, Node, provider, voice, A2A, security, and
+  storage domains with partitions, batching, resumable cursors, explicit gaps,
+  processor checkpoints, and evidence watermarks
 - Session/Run/Dispatch Invocation attachments and inbox `--scope current`
 - client NodeDirectory, multi-node switch, NodeBootstrap, and remote pairing
 - ADR-015 Public operation catalog projection and Session-bound Notebook
@@ -69,9 +74,12 @@ Accepted or proposed, with no public product claim:
 
 ## Next action
 
-Read the [Node README](https://github.com/vllnt/maia-os/blob/main/services/node/README.md),
+Read the [Node README](https://github.com/maiaos/maiaos/blob/main/services/node/README.md),
 then the [Protocol](/docs/protocol), [SDK](/docs/sdk), and [CLI](/docs/cli)
 notes. Delivery order lives in the
-[node roadmap](https://github.com/vllnt/maia-os/blob/main/services/README.md#node-roadmap).
-The accepted ownership, limits, and product gates live in
-[Portable notebooks](https://github.com/vllnt/maia-os/blob/main/services/README.md#execution--portable-notebooks).
+[node roadmap](https://github.com/maiaos/maiaos/blob/main/services/README.md#node-roadmap).
+The target ownership and implementation contracts live in
+[Architecture](https://github.com/maiaos/maiaos/blob/main/ARCHITECTURE.md),
+[Node](https://github.com/maiaos/maiaos/blob/main/docs/maia-node/architecture.md),
+[operations](https://github.com/maiaos/maiaos/blob/main/docs/operations.md), and
+the [CLI reference](https://github.com/maiaos/maiaos/blob/main/docs/reference/cli.md).

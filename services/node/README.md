@@ -2,6 +2,20 @@
 
 The Maia node is the local durable authority. It owns SQLite state, local IPC, operation validation, event order, receipts, projections, process ownership, and restart reconciliation.
 
+This README records implemented and source-candidate behavior. The normative
+target is split between the
+[Node architecture](../../docs/maia-node/architecture.md), the
+[shared contracts](../../docs/reference/contracts.md), and the
+[operations, recovery, and observability contract](../../docs/operations.md).
+
+The target Node is the single streaming server for every authorized Agent,
+Swarm, Node, provider, voice, A2A, security, and storage observation. Workers do
+not serve clients. Authoritative events are replayed from the transaction/outbox
+path; bounded diagnostic batches are coalesced with explicit gap evidence.
+Shared logical partitions, processor checkpoints, and broker fan-out let one
+aggregate subscription follow many Projects and Sessions without increasing
+worker emissions.
+
 The server binds to loopback by default. Reachability does not replace Maia authentication or authorization.
 
 ## Provider pools

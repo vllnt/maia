@@ -1,9 +1,10 @@
 # Concepts
 
 Maia OS is a fully open-source personal AI operating system and application
-platform. A person can run a Maia node, connect desktop, mobile, web, and CLI
+platform. A person can run a Maia node, connect Desktop, native mobile, and CLI
 clients, and keep control of data and network. The optional managed control
-plane is not required for a self-hosted node.
+plane is not required for a self-hosted node. There is no standalone web
+control application; the public site is presentation only.
 
 <SiteNotice title="Status" tone="note">
   This page is a public summary. Accepted ADRs and repository specifications
@@ -20,12 +21,18 @@ company. Clustering processes does not create several brains.
 The headless node is the durable authority. Clients authenticate to it and
 keep cache-backed views. They are not a second source of truth.
 
-## Build and peer surfaces
+## Canonical product concepts
 
-**Build** is the complete user-facing ADE. Peer surfaces are **Teammates**,
-**Rooms**, **Routines**, **Skill Studio**, **Activity**, and **Advanced →
-Runtime Extensions**. They are client surfaces over one node. They are not
-separate backends or harnesses.
+The public vocabulary is **Project**, **Agent**, **Agent Session**, **Routine**,
+**message**, **Node**, **Swarm**, **Connection**, and **operation**. CLI, the
+minimal attachment TUI, voice, desktop, mobile, and site are replaceable client
+surfaces over one Node. They are not separate backends, harnesses, or sources of
+truth.
+
+Desktop is the first graphical product: a Tauri macOS shell hosts the shared
+Expo renderer as one voice-first cockpit with a 2D Swarm Canvas. Native Expo
+iOS and Android clients follow from the same source and contracts. Expo Go is
+not release evidence.
 
 ## Foundation chain
 
@@ -58,15 +65,17 @@ That evidence is not product enablement. Deprecated is unused on this host.
 
 ## What is not enabled
 
-Skills, Teammates, Rooms, Routines, Runtime Extensions, Activity, approvals,
-resource admission, offline Skill bundle sync, Desktop/mobile parity, and
-terminal or session candidates are not currently enabled product behavior.
+Skills, Routines, Swarm orchestration, voice, remote Execution Nodes,
+desktop/mobile parity, the target attachment TUI, and the complete live
+observability contract are not currently enabled release behavior.
 
 See [Getting started](/docs/getting-started), [Node](/docs/node),
 [Protocol](/docs/protocol), [SDK](/docs/sdk), the [CLI notes](/docs/cli), and
 [Product Surfaces](/docs/surfaces).
+The target client contract is the
+[Desktop and mobile architecture](https://github.com/maiaos/maiaos/blob/main/docs/clients/architecture.md).
 Canonical repository rules live in
-[AGENTS.md](https://github.com/vllnt/maia-os/blob/main/AGENTS.md).
+[AGENTS.md](https://github.com/maiaos/maiaos/blob/main/AGENTS.md).
 CLI authority lives in the
-[CLI README](https://github.com/vllnt/maia-os/blob/main/apps/cli/README.md)
-and the [apps README](https://github.com/vllnt/maia-os/blob/main/apps/README.md).
+[CLI README](https://github.com/maiaos/maiaos/blob/main/apps/cli/README.md)
+and the [apps README](https://github.com/maiaos/maiaos/blob/main/apps/README.md).

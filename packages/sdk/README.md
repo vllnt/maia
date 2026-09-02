@@ -8,8 +8,16 @@
 
 Transport-neutral client primitives for the Maia protocol.
 
-`@maiaos/sdk` is the only supported node-facing product-client boundary for Maia
-Desktop, web, mobile/tablet, and `@maiaos/cli`:
+This README records the current SDK surface. The complete target operation and
+wire contracts are in
+[`docs/reference/contracts.md`](../../docs/reference/contracts.md), with exact
+CLI projections and JSON examples in
+[`docs/reference/cli.md`](../../docs/reference/cli.md).
+
+`@maiaos/sdk` is the only supported Node-facing product-client boundary for
+Maia Desktop, native mobile/tablet, and `@maiaos/cli`. The Tauri Desktop
+application happens to host an Expo web export, but Maia does not expose a
+standalone web control client:
 
 ```text
 product client ──► @maiaos/sdk ── runtime transport ──► maia-node
@@ -23,9 +31,41 @@ Clients own presentation and select a connection profile. SDK transports own
 local IPC or remote HTTP/WSS mechanics; clients must not open a parallel node
 transport, access node storage, or supervise runtimes directly.
 
-The SDK is also the mandatory middle layer for every planned Build,
-Teammates, Rooms, Routines, Skill Studio, Activity, and Advanced Runtime
-Extensions vertical slice. A node handler or CLI parser without the matching
+## Target observation client
+
+The planned live API is one transport-neutral observation client generated from
+the Protocol contracts:
+
+```ts
+client.observations.snapshot(query, options);
+client.observations.subscribe(query, { after, signal });
+client.observations.session({ agentSessionId, includeContent }, options);
+client.observations.pipeline({ processorId, partitionId }, options);
+```
+
+`subscribe` opens one aggregate authorized feed for any number of Projects,
+Sessions, and domains; it does not open one Node or worker connection per
+Session. It yields `ObservationBatchV1` with a signed resumable cursor and
+watermark. Local IPC and remote WSS implementations must pass the same
+snapshot/replay/gap/policy-revocation fixtures. SSE may project the same frames
+for compatibility but cannot define another schema.
+
+Subscription buffers are client-local and bounded. Slow-consumer termination,
+reconnect, cursor reset, diagnostic coalescing, and coverage gaps are typed
+results. No SDK callback can backpressure a worker or provider stream. Session,
+Swarm, Node, provider, mobile, desktop, TUI, and voice views all consume this
+one Node-owned API. These methods remain target contracts until their complete
+Protocol -> Node -> SDK -> CLI fixture slice is implemented.
+
+The shared Expo client's Swarm Canvas consumes this aggregate API through
+`@maiaos/client-core`. It never opens a stream per Agent Session, and renderer
+selection between 2D and any later qualified 3D implementation does not alter
+the SDK schema or subscription. See the
+[Desktop and mobile client architecture](../../docs/clients/architecture.md).
+
+The SDK is also the mandatory middle layer for every planned Project, Agent,
+Session, Routine, Skill, trace, provider, Swarm, voice, and A2A vertical slice.
+A node handler or CLI parser without the matching
 bounded protocol and transport-neutral SDK operation is not a complete
 headless feature. This includes planned recommendation/install/sync operations
 for the exact-version `maia-cli` and `maia-orchestration` Skill bundles.

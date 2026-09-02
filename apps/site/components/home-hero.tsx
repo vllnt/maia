@@ -12,9 +12,11 @@ export const HomeHero = () => (
     <p className="max-w-2xl text-base leading-relaxed">
       One logical node is one brain and sovereignty domain. The JSON CLI is the
       current public client of the versioned protocol through @maiaos/sdk.
-      Desktop, mobile, and web clients are planned or blocked source candidates
-      and do not ship as product consumers today. Build is the planned complete
-      user-facing ADE. Peer surfaces sit on that same node.
+      Desktop and native mobile clients are planned or blocked source candidates
+      and do not ship as product consumers today. There is no web control
+      application; this site is presentation only. Agent Sessions, Routines,
+      Swarm, voice, and live observability remain resources and projections on
+      that same Node rather than parallel products.
     </p>
     <div className="flex flex-wrap gap-3">
       <Button asChild>

@@ -6,9 +6,13 @@
 
 ## Purpose
 
-`@maiaos/site` is the public presentation lane for Maia OS and Build. It explains
+`@maiaos/site` is the public presentation lane for Maia OS. It explains
 sovereignty, one node / one brain, local-first open source, and the CLI-led ADE
 without becoming a product authority.
+
+It is not the Maia web client. Maia has no standalone web control application
+in v1. The Expo web export belongs only to the local Tauri Desktop renderer and
+headless tests; this site never embeds it or connects to a Node.
 
 ## Ownership and boundaries
 
@@ -16,9 +20,9 @@ This package owns public routes, local MDX, robots/sitemap/llms metadata, and
 the visual presentation. It does not own the node, protocol, SDK, CLI grammar,
 credentials, analytics, or deployment.
 
-It must not present planned Skills, Teammates, Rooms, Routines, Runtime
-Extensions, Activity, approvals, resource admission, Skill bundle sync,
-Desktop/mobile parity, or terminal/session candidates as enabled. Dedicated
+It must not present planned Agent Sessions, Skills, Routines, Swarm,
+observability, external adapters, approvals, resource admission, Skill bundle
+sync, Desktop/mobile parity, or terminal/session candidates as enabled. Dedicated
 Node, Protocol, SDK, and Product Surfaces pages summarize repository
 authority; they do not replace component READMEs.
 
@@ -93,11 +97,16 @@ production `.next` output. Node 24.19.0 and pnpm 11.20.0 are required.
 ## Related specifications and decisions
 
 - [Repository README](../../README.md)
-- [Component catalog](../../AGENTS.md#component-catalog)
+- [Component catalog](../../AGENTS.md#component-map)
 - [CLI README](../cli/README.md)
-- [CLI guide](../README.md#cli-for-agents)
-- [CLI roadmap](../README.md#cli-roadmap)
+- [CLI guide](../cli/README.md)
+- [CLI roadmap](../../ROADMAP.md#2-cli-and-sdk)
 - [SDK README](../../packages/sdk/README.md)
 - [Protocol README](../../packages/protocol/README.md)
 - [Node README](../../services/node/README.md)
+- [Target architecture](../../ARCHITECTURE.md)
+- [Target contracts](../../docs/reference/contracts.md)
+- [Target CLI and tool reference](../../docs/reference/cli.md)
+- [Target operations and observability](../../docs/operations.md)
+- [Target desktop and mobile clients](../../docs/clients/architecture.md)
 - [VLLNT UI design](https://ui.vllnt.com/DESIGN.md)

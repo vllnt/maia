@@ -4,14 +4,14 @@
 
 Maia is the durable control plane and product harness. The official Pi SDK is the foundation for Maia's agent-loop, model, tool, provider, and session primitives.
 
-| Maia harness and control plane own   | Pi SDK provides                        |
-| ------------------------------------ | -------------------------------------- |
-| projects and workspaces              | model/provider integration             |
-| tasks, runs, dispatches, and workers | agent loop and message streaming       |
-| durable session and turn identities  | conversation-session mechanics         |
-| operation schemas and authorization  | tools, skills, prompts, and extensions |
-| event order, receipts, and recovery  | steering, follow-up, and compaction    |
-| A2A mapping and external identity    | model-facing context construction      |
+| Maia harness and control plane own           | Pi SDK provides                        |
+| -------------------------------------------- | -------------------------------------- |
+| projects and workspaces                      | model/provider integration             |
+| Sessions, activations, attempts, and workers | agent loop and model response streams  |
+| durable session and turn identities          | conversation-session mechanics         |
+| operation schemas and authorization          | tools, skills, prompts, and extensions |
+| event order, receipts, and recovery          | steering, follow-up, and compaction    |
+| A2A mapping and external identity            | model-facing context construction      |
 
 The Maia harness worker runs outside `maia-node` and embeds Pi SDK behind a narrow adapter. The node uses only explicit Maia-owned state and does not treat Pi SDK as containment.
 
@@ -22,9 +22,23 @@ The Maia harness worker runs outside `maia-node` and embeds Pi SDK behind a narr
 3. `apps/cli` is the first complete client and the reference JSON surface.
 4. `services/node` owns durable state, IPC, ordering, leases, and projections.
 5. `packages/agent-harness` implements the default Maia harness on official Pi SDK primitives.
-6. Desktop, mobile, site, voice, and remote workers remain replaceable clients or capacity.
+6. Voice, the Tauri-hosted Expo Desktop application, Expo iOS/Android clients,
+   the presentation-only site, and remote workers remain replaceable clients
+   or capacity.
+
+Cross-domain schemas and evolution are normative in
+[`docs/reference/contracts.md`](./docs/reference/contracts.md). Deployment,
+durability, identity, observability, retention, SLOs, and recovery are normative
+in [`docs/operations.md`](./docs/operations.md). Domain architecture documents
+may narrow these contracts but cannot redefine them.
 
 A business mutation never originates directly in React, Tauri, Expo, a voice prompt, an A2A handler, or a Pi extension. Those surfaces submit a protocol operation to Maia.
+
+There is no standalone web control application. `apps/client` is the shared
+Expo product renderer; its web export is embedded as local content by
+`apps/desktop` and exercised as a test artifact. The public `apps/site` owns
+documentation and marketing only. The desktop/mobile client contract is in
+[`docs/clients/architecture.md`](./docs/clients/architecture.md).
 
 ## Mutation contract
 
@@ -37,9 +51,122 @@ Consequential operations follow:
 5. emit ordered events and a receipt;
 6. prefer hold, drain, disable, archive, or revoke over deletion.
 
+## Shared Maia configuration
+
+Maia has two explicit `.maia` scopes. They serve different purposes and neither belongs exclusively to Maia Agent.
+
+| Scope        | Location                | Purpose                                                                                                       | Versioned with a repository |
+| ------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| user/machine | `~/.maia/`              | Swarm inventory, machine-local defaults, reusable user Agents/Skills/Routines, and safe Connection references | no                          |
+| Project      | `<project-root>/.maia/` | portable versioned intent for one Project                                                                     | yes                         |
+
+There are no competing Project configs such as `.maia/agent`, `.maia/node`, or `.maia/swarm`.
+
+### User-level Swarm inventory
+
+```text
+~/.maia/
+  config.jsonc
+  projects.jsonc
+  agents/
+    <agent-id>/agent.jsonc
+  skills/
+    <skill-id>/SKILL.md
+  routines/
+    <routine-id>/routine.jsonc
+```
+
+`~/.maia/config.jsonc` contains machine-local Swarm defaults such as the Administrator Agent reference, capacity ceilings, default timezone, and default safe Connection references. `~/.maia/projects.jsonc` is the desired locator inventory connecting stable Project IDs to exact repository or directory roots on this machine.
+
+```jsonc
+{
+  "schemaVersion": "maia.user-config.v1",
+  "swarm": {
+    "administratorAgentRef": "user:administrator",
+    "defaultTimezone": "Europe/Paris",
+    "capacity": {
+      "maxActiveProjects": 32,
+      "maxLiveSessions": 256,
+      "maxConcurrentActivations": 32,
+    },
+  },
+  "defaults": {
+    "connectionRef": "user:codex-work",
+  },
+}
+```
+
+```jsonc
+{
+  "schemaVersion": "maia.user-project-inventory.v1",
+  "projects": [
+    {
+      "projectId": "project_01J7F9Q2M4N6P8R0",
+      "projectKey": "maiaos",
+      "rootPath": "/Users/example/Github/maiaos",
+      "workspaceKind": "repository",
+    },
+  ],
+}
+```
+
+The inventory accepts absolute canonical paths only—no globs, environment interpolation, implicit home expansion, or duplicate active roots. It contains no credentials, worker leases, health, Session state, or admission result. The file and its parent directory are owner-only by default; locator paths are operator metadata and never enter Agent context, provider payloads, or ordinary trace exports.
+
+Repository entries additionally record normalized Git remote and object format
+when available. Clone, move, worktree, and relocation decisions compare both
+filesystem and Git evidence; no path string alone changes Project identity.
+
+Like the Project inventory, `~/.maia/config.jsonc` is a candidate rather than hot-applied truth. `maia config validate --scope user` produces a resolved snapshot and diagnostics; `maia config admit --scope user` applies one exact digest with revision CAS and a receipt. Capacity, Administrator, authority, Connection, or provider changes use preview and confirmation. Node restart reloads the last admitted snapshot, not unadmitted editor contents.
+
+The file is desired operator configuration, not live Swarm truth. `maia project inventory` validates it and produces an exact digest/diff. `maia project sync` applies an exact inventory digest through preview, explicit confirmation when paths change, registry CAS, idempotency, events, and a receipt. `maia project add` is only an ergonomic single-entry composer for the same inventory-sync operation; it is not a second Project writer. Missing entries do not delete Projects; removal is a separate future archive/hold operation. Relocation is blocked while a Project owns live assignments or unresolved effects; the operator must hold/drain and reconcile it first. Node's Project registry remains authoritative after sync, so an editor save cannot silently relocate running work.
+
+### Project-local versioned contract
+
+The repository-level `.maia/` directory is the single versioned Project contract for Maia as a whole.
+
+```text
+AGENTS.md
+.maia/
+  config.jsonc
+  agents/
+    <agent-id>/
+      agent.jsonc
+      EVAL.md
+  skills/
+    <skill-id>/
+      SKILL.md
+  routines/
+    <routine-id>/
+      routine.jsonc
+      EVAL.md
+```
+
+| Shared input                     | Primary consumer                        | Contract                                                                                                      |
+| -------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `.maia/config.jsonc`             | Protocol, Swarm, Node, Agent, Providers | Project identity, defaults, limits, context, maintenance, allowed Connection references, and admission policy |
+| `.maia/agents/*/agent.jsonc`     | Swarm and Agent                         | versioned Agent definitions, tool grants, Skills, peer policy, limits, and home-Session intent                |
+| `.maia/skills/*/SKILL.md`        | Agent                                   | eligible task procedures loaded progressively by exact ID                                                     |
+| `.maia/routines/*/routine.jsonc` | Swarm                                   | manual/cron start-or-wake intent and target Agent                                                             |
+| Agent/Routine `EVAL.md`          | Node evaluation boundary                | evaluator-only rubric; never operational Agent context                                                        |
+| root `AGENTS.md`                 | Agent context compiler                  | minimal stable repository instructions; never authority or configuration                                      |
+
+`packages/protocol` owns the closed schemas and reference grammar for both scopes. Swarm compiles the user inventory plus each candidate Project tree and decides admission policy. Node atomically persists inventory and Project snapshots, resource digests, revisions, events, and receipts. Agent receives only its resolved activation view. Providers resolves only admitted named Connection/executor references; credential material remains in Node/operator secret storage.
+
+```text
+repository .maia candidate
+  -> protocol parse and deterministic validation
+  -> Swarm admission decision
+  -> Node immutable admitted snapshot
+  -> bounded Agent, Routine, evaluation, and Provider views
+```
+
+No component rereads an ambient “latest” Project file during a managed activation. A source change creates a new candidate snapshot; it does not silently alter running Sessions. Local non-durable Agent mode compiles the same schemas into an in-memory snapshot without claiming Node admission or persistence.
+
+Runtime state, Session/task/goal records, events, receipts, traces, transcripts, provider credentials, Project registration, worker leases, and generated artifacts never belong in the versioned `.maia/` contract. An optional ignored `.maia/state/exports/` contains explicit redacted exports only and is never read as authority.
+
 ## Agent resources
 
-`maia agent` creates Pi services explicitly:
+The currently implemented `maia agent` foundation creates Pi services explicitly:
 
 - auth and model configuration come from `~/.maia/agent`;
 - settings are host-owned and loaded only from explicit Maia paths;
@@ -51,33 +178,70 @@ Consequential operations follow:
 
 Load order is deterministic: Maia built-ins, then configured project resources. Extension loading errors stop startup.
 
+The target migration replaces the implementation-specific `~/.maia/agent` and `.maia/maia.json` ownership model with the shared user and Project scopes above. Agent-specific code consumes a resolved view; it does not own another configuration root.
+
 ### Agent and swarm boundary
 
-The default Maia harness exposed by `maia agent` is one lean, headless-first, durable work executor. Commands enqueue Maia-owned intent and return receipts promptly; workers are disposable capacity that can stop and resume from durable completed history, stable task/goal state, pending work, and mailbox delivery. Its reviewed built-ins are safety, a session work ledger, one session goal, bounded session processes, and a model-facing adapter for direct parent/child messages. Durable jobs, daemon mutations, and message mailboxes remain Maia control-plane services; the Pi tools do not become independent authorities. TUI, terminal projections, and dashboard polish are deferred until these recovery paths pass.
+The implemented `maia agent` foundation embeds the official Pi SDK while durable managed activation remains incomplete. The proposed target is one `MaiaAgentKernel` used by local CLI execution, disposable managed workers, Project coordinators, home team Agent Sessions, and the Swarm Administrator Session.
 
-`maia swarm` is a separate higher-level orchestration surface. It owns session creation and placement, task/run scheduling, retries, leases, and Factory policy. A direct session message coordinates existing relatives; it does not spawn workers, assign authoritative work, or prove completion.
+Maia Swarm is not another harness. It is the higher-level orchestration and admission service over the same native Agent kernel plus explicit external executor adapters. Swarm decides Project, Routine, Session-tree, queue, budget, wakeup, and placement policy; Maia Node owns and enforces their durable rows, revisions, events, leases, and receipts. Factory, Fleet, Workflow, Task-graph, Bot, and Subagent are not separate public runtimes or CLI roots; `task` remains a Session-local planning tool.
 
-**Maia Providers** is the shared control-plane boundary for every harness, including the default agent and future orchestrator. The node implements a strict, credential-free `provider.pool.list` projection over private `~/.maia/provider-pools/` files plus a node-private, metadata-only durable credential lease authority. The private authority performs deterministic exact-pool selection, fixed-TTL exclusivity, expiry reconciliation, fenced release, and exact safe hydration; active leases are subtracted from the public count. The disabled managed-Pi source candidate binds one exact lease to a session, delivers the bounded credential into worker-private in-memory auth, limits worker lifetime to the lease, and releases after positive process-cleanup proof. Uncertain cleanup preserves exclusivity until expiry reconciliation. No public lease protocol/SDK/CLI operation, renewal, production worker binding, or managed-Pi activation exists. Provider health, live quota observations, renewal, and broader `maia provider` operations remain planned.
+The target project prompt contract has no `rules/` tree: one root `AGENTS.md` loads at Session start, nested loading is disabled by default and resolves only the nearest file for an explicitly enabled path scope, and Skill bodies load progressively by exact eligible ID. Existing `.maia/maia.json` resource behavior remains an implementation fact until the documented migration is delivered.
 
-The reviewed `vllnt/pi-config` inventory is classified by responsibility rather than copied wholesale:
+Providers and hosted executors use named secret-backed Connections. Codex and Vercel AI Gateway provide models to the native kernel; Cursor Cloud is a complete external Agent Session executor. Voice is a first-class Swarm client attached to one durable Administrator Session, not another orchestration harness.
 
-| Placement | Source capabilities |
-| --- | --- |
-| `maia agent` built-in | `pi-goal`, `pi-safety`, `pi-tasks`; the session-process portion of `pi-daemon`; a narrow `pi-session-links` adapter |
-| `maia swarm` / orchestrator | `pi-crons`, `pi-factory`, `pi-fleet`, `pi-routines`, `pi-rpc`, `pi-subagents`, `pi-workflows` |
-| Maia control plane | `pi-a2a`, `pi-codex-pool` as Maia Providers, `pi-config`, durable-daemon authority, `pi-events`, `pi-interactions`, `pi-projects`, `pi-telemetry` |
-| Optional digest-pinned agent integration | `pi-custom-compactor`, `pi-exa`, `pi-mcp`, `pi-memory`, `pi-model-policy`, `pi-prompt`, `pi-rlm`, `pi-search`, `pi-vercel-policy` |
-| Omit or replace with Pi/client facilities | `pi-cd`, `pi-context`, `pi-cursor`, `pi-prompt-conformance`, `pi-session-chrome`, `pi-session-scratch`, `pi-session-title`, `pi-terminal-ui` |
+The basic terminal UI is a replaceable debugging client. Local `maia agent`
+uses Pi SDK `InteractiveMode`; durable `maia session attach` uses a minimal Pi
+TUI renderer over the Node Session timeline. It owns no durable state, policy,
+or telemetry truth. Mobile, desktop, and voice consume the same SDK
+snapshot/event projections.
 
-This is an ownership map, not an implementation claim. Optional integrations remain disabled until a concrete vertical slice reviews their dependencies, authority, state root, and official-Pi compatibility.
+The complete target boundaries are in [`docs/maia-agent/architecture.md`](./docs/maia-agent/architecture.md), [`docs/maia-node/architecture.md`](./docs/maia-node/architecture.md), [`docs/maia-swarm/architecture.md`](./docs/maia-swarm/architecture.md), [`docs/providers/architecture.md`](./docs/providers/architecture.md), and [`docs/clients/architecture.md`](./docs/clients/architecture.md). Launch flags, interactive Agent commands, every model tool/input/output example, the target CLI, and the source-capability disposition are documented once in [`docs/reference/cli.md`](./docs/reference/cli.md), not in a compatibility layer. These documents distinguish target contracts from implemented behavior.
+
+## Decision register
+
+These v1 decisions are closed for implementation. Changing one requires a
+reviewed architecture decision that names the evidence, migration, rollback,
+and affected operation contracts.
+
+| Decision               | V1 choice                                                                                         | Reconsider only when                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Agent kernel           | one `MaiaAgentKernel` over official Pi SDK packages; no separate Swarm harness                    | an external executor needs a new adapter, not a second native kernel    |
+| Control plane          | one authoritative Control Node; Swarm services run in-process                                     | measured capacity or a second deployment consumer justifies extraction  |
+| Durable store          | local SQLite plus projected JSONL evidence and encrypted artifacts                                | qualified HA requirements exceed backup/recovery objectives             |
+| Worker state           | disposable fenced workers; no replicated control-plane state                                      | never by convenience; authority semantics must remain identical         |
+| Terminal UI            | thin `PiTuiRenderer` debugging client over Session projections                                    | another renderer implements the same SDK contract better                |
+| Observability          | mandatory unsampled lifecycle edges; no unobservable authoritative transition                     | required evidence classification or privacy policy becomes stricter     |
+| Streaming              | Node-owned partitioned observation plane; clients/processors never subscribe to workers directly  | measured load justifies a contract-compatible extracted broker          |
+| Secrets                | macOS Keychain is the only managed v1 backend                                                     | a platform-specific `SecretStore` passes equivalent conformance         |
+| Process execution      | managed read-only; unsandboxed tools only in explicit local foreground mode                       | a concrete OS containment adapter passes escape and fault qualification |
+| Agent interoperability | A2A v1 at the external boundary; Maia operations internally                                       | a newer standard version has an explicit compatibility migration        |
+| Voice                  | thin administrator client; WebRTC preferred; same preview/confirmation contract                   | transport/model capability evidence changes, never to bypass authority  |
+| Product clients        | Desktop-first: Tauri macOS host plus shared Expo renderer; Expo native mobile; no web control app | a measured platform failure justifies a reviewed replacement boundary   |
+| Visual topology        | accessible 2D Swarm Canvas; optional qualified 3D renderer over the same projection               | 3D passes identical scale, accessibility, power, and recovery gates     |
+| Networking             | loopback by default; authenticated mTLS on tailnet; no Funnel/public ingress                      | an explicit public threat model and ingress slice is approved           |
+| Configuration          | one root `AGENTS.md`, progressive exact-ID Skills, no `rules/` tree                               | measured evidence shows the minimal context contract is insufficient    |
 
 ## Authority and state
 
-All project-local Maia files are under `<repo>/.maia`; reusable user configuration is under `~/.maia`.
+All project-local Maia files are under `<project-root>/.maia`; machine-local Swarm inventory and reusable user configuration are under `~/.maia`.
 
-Versioned project intent and digest-pinned resources live directly under `.maia`. Private non-versioned runtime data lives under the ignored `.maia/state/` subtree, while machine-wide runtime data uses the platform Maia state directory. A durable session directory is keyed by the Maia session ID and may contain task/goal state, append-only transcript segments, event/receipt references, and eval projections. Pi JSONL files and disposable Pi session IDs are never authoritative.
+Versioned project intent and digest-pinned resources live directly under `.maia`. Authoritative runtime data, including Session tasks/goals, events, receipts, traces, and evaluations, lives in the platform Maia state directory under exact Project and Session IDs. An optional ignored `.maia/state/exports/` may receive explicit redacted exports, but Node never reads it as authority. Pi JSONL files and disposable Pi Session IDs are never authoritative.
 
 Transcripts are valuable observability and eval inputs, but "all data possible" means all policy-permitted structured evidence—not secrets or indiscriminate content capture. Schemas, provenance, redaction, consent, access control, retention, deletion, encryption, and bounded storage apply before telemetry or eval reuse. Raw audio and customer/private content remain excluded by default.
+
+The observability invariant is stronger than best-effort logging: every
+authoritative command, transition, activation, attempt, effect, message, tick,
+assignment, provider attempt, confirmation, and recovery decision has durable
+correlation evidence and a live Node projection. A missing required edge blocks
+consequential admission. Secrets, hidden reasoning, raw audio, and forbidden
+content remain intentionally unobservable.
+
+Node automatically exposes authorized observations for every Session and
+system domain. Authoritative records use the operation/event transaction;
+diagnostic logs and deltas use bounded non-blocking batches with explicit
+coalescing/gap evidence. Applications, Swarm, evaluators, and exporters consume
+shared partitioned Node projections and cursors, never worker-owned streams.
 
 The server owns durable identifiers and revisions. Client caches are projections and cannot overwrite newer server state. Unbounded mutation selectors such as `all` are not valid authority.
 

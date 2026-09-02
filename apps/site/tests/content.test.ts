@@ -58,11 +58,10 @@ void test("getting started links repository development notes", () => {
   assert.match(body, /packages\/README\.md#development/u);
 });
 
-void test("CLI notes point at README-owned authority", () => {
+void test("CLI notes point at canonical component and roadmap authority", () => {
   const body = readDocument("cli");
   assert.match(body, /apps\/cli\/README\.md/u);
-  assert.match(body, /apps\/README\.md#cli-roadmap/u);
-  assert.match(body, /apps\/README\.md#cli-for-agents/u);
+  assert.match(body, /ROADMAP\.md#2-cli-and-sdk/u);
   assert.match(body, /maia help --json/u);
 });
 
@@ -70,36 +69,33 @@ void test("foundation pages point at their canonical README owners", () => {
   assert.match(readDocument("node"), /services\/node\/README\.md/u);
   assert.match(readDocument("protocol"), /packages\/protocol\/README\.md/u);
   assert.match(readDocument("sdk"), /packages\/sdk\/README\.md/u);
-  assert.match(
-    readDocument("surfaces"),
-    /services\/README\.md#agents-skills-rooms/u,
-  );
+  assert.match(readDocument("surfaces"), /docs\/maia-agent\/architecture\.md/u);
+  assert.match(readDocument("surfaces"), /docs\/clients\/architecture\.md/u);
 });
 
 void test("product surfaces page states planned status for every surface", () => {
   const body = readDocument("surfaces");
   [
-    "Build",
-    "Teammates",
-    "Rooms",
+    "CLI and minimal TUI",
+    "Agents and Agent Sessions",
     "Routines",
-    "Skill Studio",
-    "Activity",
-    "Advanced → Runtime Extensions",
-    "Approvals",
-    "Resources",
+    "Skills",
+    "Live observability",
+    "Desktop and mobile cockpit",
+    "Adapters",
+    "Capacity and execution",
   ].forEach((name) => {
     assert.match(body, new RegExp(name, "u"));
   });
   assert.match(body, /Status: planned/u);
-  assert.doesNotMatch(body, /Build is implemented/u);
+  assert.doesNotMatch(body, /Agent Sessions are implemented/u);
 });
 
 void test("docs do not claim planned surfaces are enabled", () => {
   const forbidden = [
     "Skills are implemented",
-    "Teammates are implemented",
-    "Rooms are implemented",
+    "Agent Sessions are implemented",
+    "Swarm is implemented",
     "Routines are implemented",
     "Desktop is release-qualified",
   ];

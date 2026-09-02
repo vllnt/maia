@@ -32,7 +32,7 @@ export const llmsText = [
   "- Implemented means shipped through the documented public surface and",
   "  covered by release gates.",
   "- No current public surface on this site is implemented.",
-  "- Skills, Teammates, Rooms, Routines, Runtime Extensions, Activity,",
+  "- Agent Sessions, Skills, Routines, Swarm, external adapters, live observability,",
   "  approvals, resource admission, Skill bundle sync, Desktop/mobile parity,",
   "  and terminal/session candidates are not currently enabled product behavior.",
   "- Use component README files, apps/README.md CLI guide and roadmap, AGENTS.md, and the classified `maia help --json` index plus `maia help <family> --json` as authority.",

@@ -1,35 +1,35 @@
 # Product Surfaces
 
-Build, Teammates, Rooms, Routines, Skill Studio, Activity, and Advanced →
-Runtime Extensions organize client navigation over one node. They are not
-independent backends, harnesses, or sources of truth. Approvals and resources
-are related node concerns, not extra brains.
+CLI/TUI, voice, desktop, and mobile are replaceable clients over one Node.
+Agents, Sessions, Routines, messages, Connections, and Swarm remain domain
+resources rather than branded parallel products. No client is an independent
+backend, harness, or source of truth.
 
 <SiteNotice title="No surface is enabled" tone="warning">
   Every named surface below is planned as product behavior. Source-callable
-  project, workspace, session-ledger, and CLI foundations do not make Build
-  available. Source-implemented process-manager and orchestration candidates do
-  not make Resources or Activity available.
+  project, workspace, session-ledger, and CLI foundations do not make the
+  complete client available. Source-implemented process-manager and
+  orchestration candidates do not make capacity or observability available.
 </SiteNotice>
 
-## Build
+## CLI and minimal TUI
 
-**Status: planned.** The complete user-facing ADE for projects, Workspaces,
-Sessions, terminals, Tasks, diffs, and artifacts. Headless primitives exist
-for project, workspace, receipt, and idle session records. Session start,
-turns, and the macOS live terminal remain source-implemented candidates.
-Desktop and mobile ADE parity is planned.
+**Status: planned.** CLI is the first complete client. A minimal Pi SDK TUI
+starts a local Agent or attaches to one durable Session for messages, turns,
+tools, receipts, health, detach, reconnect, and debugging. It owns no durable
+state and is not a terminal emulator or orchestration dashboard.
 
-## Teammates
+## Agents and Agent Sessions
 
 **Status: planned.** Durable Agents with replaceable harness, model, and
 placement. ADR-013 is accepted. No public Agent surface is implemented.
 
-## Rooms
+## Messages
 
-**Status: planned.** Durable human-Agent collaboration with explicit
-membership. A message is untrusted input. It is never an Approval, grant,
-receipt, or proof of an external effect.
+**Status: planned.** Durable bounded Agent-to-Agent and human-to-Agent messages
+use threads, reply IDs, behavior, delivery state, and Project grants. A message
+is untrusted input. It is never confirmation, a grant, a receipt, or proof of an
+external effect.
 
 ## Routines
 
@@ -37,32 +37,50 @@ receipt, or proof of an external effect.
 policy, target, inputs, budgets, and at most one optional trigger. There is no
 standalone Schedule aggregate.
 
-## Skill Studio
+## Skills
 
 **Status: planned.** Author, review, test, and version user-owned Skill
 revisions. Generated executable code cannot activate itself or run in the
 node. Recommended `maia-cli` and `maia-orchestration` Skill bundle sync is
 planned.
 
-## Activity
+## Live observability
 
-**Status: planned.** Durable events, receipts, outcomes, resource and cost
-observations, and audit projections. The local-v1 orchestration candidate is
-source-implemented and blocked. It is not an Activity product surface.
+**Status: planned.** Every authoritative command, transition, activation,
+attempt, effect, message, Routine tick, provider attempt, assignment, and
+recovery decision has durable correlation evidence and a live Node projection.
+CLI/TUI/mobile and Swarm consume one partitioned snapshot/event API. Shared
+fan-out, bounded non-blocking diagnostic batches, resumable cursors, and
+processor checkpoints keep clients and bulk analytics off worker execution
+paths. There is no separate observability backend.
 
-## Advanced → Runtime Extensions
+## Desktop and mobile cockpit
 
-**Status: planned.** Higher-trust runtime-specific executable extensions,
-initially for Pi. Unsupported as a substitute for Skills. No public Runtime
-Extension surface is implemented.
+**Status: planned.** Desktop is first: one macOS Tauri window hosts the local
+Expo export as a full-screen, voice-first cockpit. The accessible 2D Swarm
+Canvas remains visible while focus, evidence, confirmations, and settings open
+as overlays. Native Expo iOS and Android clients then consume the same SDK,
+client-core projections, scene model, and design system.
 
-## Approvals
+There is no standalone web control application. Expo Go is a prototype
+convenience only and cannot qualify native audio, notifications, deep links,
+secure storage, WebRTC, or packaging. A later 3D renderer must preserve the 2D
+scene and accessibility contract and pass scale, power, fallback, and security
+gates.
+
+## Adapters
+
+**Status: planned.** Pi SDK, model providers, Cursor Cloud, realtime voice, MCP,
+and A2A stay behind narrow versioned adapters. There is no generic public
+runtime-extension system in v1.
+
+## Preview and confirmation
 
 **Status: planned.** Privileged authorization required before a capability or
 effect may proceed. Distinct from a Question/reply or a DecisionGate. Not
 present in the installed command registry.
 
-## Resources
+## Capacity and execution
 
 **Status: planned** as a product surface. Cooperative Skill-level admission
 and a user-facing resource view are not implemented. The macOS
@@ -74,7 +92,9 @@ containment is not claimed.
 ## Next action
 
 Canonical behavior lives in
-[Agents, Skills, Routines, and Rooms](https://github.com/vllnt/maia-os/blob/main/services/README.md#agents-skills-rooms)
-and [orchestration](https://github.com/vllnt/maia-os/blob/main/services/README.md#orchestration).
+[the Agent architecture](https://github.com/maiaos/maiaos/blob/main/docs/maia-agent/architecture.md),
+[the Swarm architecture](https://github.com/maiaos/maiaos/blob/main/docs/maia-swarm/architecture.md),
+[the Desktop and mobile architecture](https://github.com/maiaos/maiaos/blob/main/docs/clients/architecture.md),
+and [the operations contract](https://github.com/maiaos/maiaos/blob/main/docs/operations.md).
 Use [Getting started](/docs/getting-started) and the [CLI notes](/docs/cli)
 for what the built executable actually exposes.

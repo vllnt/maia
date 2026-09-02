@@ -1,10 +1,11 @@
 # SDK
 
-`@maiaos/sdk` is the only supported node-facing product-client boundary. Desktop,
-web, mobile, and the `maia` CLI consume it. Clients must not open a parallel
-node transport, read node storage, or supervise runtimes. This page is not an
-SDK reference. The
-[SDK README](https://github.com/vllnt/maia-os/blob/main/packages/sdk/README.md)
+`@maiaos/sdk` is the only supported node-facing product-client boundary.
+Desktop, native mobile, and the `maia` CLI consume it. The Tauri Desktop host
+embeds an Expo web export, but Maia does not expose a standalone web control
+client. Clients must not open a parallel node transport, read node storage, or
+supervise runtimes. This page is not an SDK reference. The
+[SDK README](https://github.com/maiaos/maiaos/blob/main/packages/sdk/README.md)
 owns exports and limits.
 
 <SiteNotice title="Not a second grammar" tone="note">
@@ -53,7 +54,7 @@ Not present as enabled SDK operations:
 - live subscriptions and cursor helpers beyond explicit page contracts
 - ADR-015 generated named methods, bounded `operations.list | show | invoke`,
   Notebook operations, and the SDK-conformant injected Notebook bridge
-- Skill, Teammate, Room, Routine, Runtime Extension, and Activity operations
+- Agent Session, Skill, Routine, Swarm, adapter, and observability operations
 - Skill bundle recommendation, install, or sync
 
 ## Unsupported
@@ -64,9 +65,11 @@ proven. No SDK method is implemented under the release-gated AGENTS meaning.
 
 ## Next action
 
-Read the [SDK README](https://github.com/vllnt/maia-os/blob/main/packages/sdk/README.md),
+Read the [SDK README](https://github.com/maiaos/maiaos/blob/main/packages/sdk/README.md),
 then the [CLI notes](/docs/cli). Installed discovery remains the classified
 `maia help --json` index, then `maia help <family> --json`.
 The accepted catalog and Notebook contract is
-[canonical here](https://github.com/vllnt/maia-os/blob/main/services/README.md#execution--portable-notebooks);
+[canonical here](https://github.com/maiaos/maiaos/blob/main/services/README.md#execution--portable-notebooks);
 no method or bridge described there is exported today.
+The target graphical-client boundary is the
+[Desktop and mobile architecture](https://github.com/maiaos/maiaos/blob/main/docs/clients/architecture.md).

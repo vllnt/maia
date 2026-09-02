@@ -12,6 +12,14 @@ bridge described below, which connects to an already-running `maia-node`. It
 neither starts nor supervises the node and is not release-qualified or yet a
 usable Maia Desktop product.
 
+The accepted product target is a desktop-first, full-screen, voice-first
+cockpit with one persistent accessible 2D Swarm Canvas, exact focus, live
+observation coverage, evidence, and trusted confirmation overlays. It has no
+page-oriented dashboard and does not make the Expo web export a standalone web
+application. That target is specified in
+[`docs/clients/architecture.md`](../../docs/clients/architecture.md); it does
+not describe current callable behavior.
+
 ## Ownership and runtime boundary
 
 This component owns the desktop process, native window, Tauri configuration,
@@ -190,7 +198,7 @@ decision already described by the technology specification.
 
 ## Related specifications and decisions
 
-- [Desktop and mobile ADE specification](../README.md#desktop-mobile-ade)
+- [Desktop and mobile client architecture](../../docs/clients/architecture.md)
 - [Canonical roadmap](../../ROADMAP.md)
 - [System architecture](../../services/README.md#architecture)
 - [Technology stack](../../packages/README.md#tech-stack)

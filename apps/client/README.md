@@ -4,14 +4,23 @@
 > prototype; not release-qualified
 > **Kind:** Private Expo Router application
 
-`@maiaos/client` is the shared Maia product renderer target for browser, iOS,
-Android, tablet layouts, and the future Tauri desktop shell. The target is the
-complete ADE on Desktop and mobile/tablet, not a notification-only or read-only
-companion. The current package renders a fixture-backed workspace prototype and
-proves the initial Expo/React Native web toolchain, responsive layout,
-accessibility checks, and shared presentation model. It does not connect to
-`maia-node`, authenticate a device, start a Session, or expose
-release-qualified product workflows.
+`@maiaos/client` is the one shared Expo product application for the
+Tauri-hosted Desktop renderer and native iOS/Android builds. Desktop is
+delivered first; mobile follows immediately from the same product features,
+client-core use cases, design system, and protocol. The Expo web export is
+local Tauri content and a headless test artifact, not a standalone web control
+application.
+
+The target is a complete voice-first cockpit on Desktop and mobile/tablet, not
+a notification-only or read-only companion. It keeps one accessible infinite
+2D Swarm Canvas visible and opens focus, timeline, evidence, confirmation, and
+settings as overlays rather than page navigation. An optional 3D renderer must
+consume the same scene contract and pass separate accessibility, power, scale,
+and fallback gates. The current package renders a fixture-backed workspace
+prototype and proves the initial Expo/React Native web toolchain, responsive
+layout, accessibility checks, and shared presentation model. It does not
+connect to `maia-node`, authenticate a device, start a Session, or expose the
+release-qualified cockpit.
 
 The target client later presents one `Create or Pair Node` journey and a live
 switcher across personal and organization nodes. That surface is planned only:
@@ -21,7 +30,8 @@ ports, and each SDK connection will address one explicit existing node. A
 switch never retargets open work, and forgetting a registration never destroys
 the node.
 
-The web/Desktop renderer now has a source-implemented terminal candidate. It
+The Tauri-hosted Desktop renderer now has a source-implemented terminal
+candidate. It
 consumes the Effect terminal use case in `@maiaos/client-core`; the reviewed
 `@maiaos/platform-services` Desktop adapter alone composes the browser-safe SDK
 transport with Tauri. The renderer never receives a node descriptor or bearer
@@ -31,8 +41,9 @@ controls inside the unattached terminal state. Transport availability is
 reported only by the public SDK projection, including a truthful browser-preview
 warning when Desktop transport is absent. The UI supports bounded
 terminal tabs and panes, mounts xterm lazily for only the active pane, and
-detaches hidden panes without closing their node-owned terminal. iOS, Android,
-and an ordinary web browser still use the truthful unavailable adapter.
+detaches hidden panes without closing their node-owned terminal. iOS and
+Android still use the truthful unavailable adapter. An ordinary browser is a
+development/test renderer only and is not a supported product client.
 
 The only callable terminal methods are create, list, show, events list, read,
 controller request/request show/acquire/release, input write, resize, signal,
@@ -96,16 +107,20 @@ pnpm test:e2e:client
 ```
 
 The web build exports to `apps/client/dist`. Generated output is not product
-authority and must not be committed or treated as evidence of a connected Maia
-workflow. End-to-end tests exercise the built browser surface; live node and
-cross-device tests arrive only with their owning protocol/client slices.
+authority, must not be deployed as a control application, and must not be
+committed or treated as evidence of a connected Maia workflow. End-to-end
+tests exercise the built renderer surface; live Node, Tauri, and
+physical-device tests arrive only with their owning protocol/client slices.
+Native mobile work uses an Expo development build from its first real
+capability; Expo Go cannot qualify audio, push, deep links, secure storage,
+WebRTC, or packaging.
 
 ## Related documentation
 
-- [Documentation index](../../AGENTS.md#documentation-map)
-- [Component documentation contract](../../AGENTS.md#component-catalog)
+- [Documentation index](../../README.md#repository-map)
+- [Component documentation contract](../../AGENTS.md#component-map)
 - [Canonical roadmap](../../ROADMAP.md)
-- [ADE parity ledger](../README.md#ade-parity)
+- [Desktop and mobile client architecture](../../docs/clients/architecture.md)
 - [System architecture](../../services/README.md#architecture)
 - [Technology stack](../../packages/README.md#tech-stack)
 - [Device capabilities](../../services/README.md#device-capabilities)

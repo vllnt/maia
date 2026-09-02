@@ -15,6 +15,14 @@ durability, or terminal authority. The SDK remains the public protocol client
 and the node remains the only authoritative terminal backend. Observer attach,
 resync, controller renew, restart, delete, and reconcile are not exported.
 
+The target surface adds the Effect-owned authenticated observation
+subscription, bounded view store, reconnect/reset policy, voice transport use
+cases, and explicit Node profile handling needed by the shared Expo client.
+Pure reducers project Node snapshots and records into the Swarm Canvas scene,
+coverage, focus, and timeline. They remain rebuildable client state and do not
+create durable resources, infer health, or expose Tauri/Expo APIs. See the
+[Desktop and mobile client architecture](../../docs/clients/architecture.md).
+
 Every request receives a bounded unique message ID and a 5.5-second client
 deadline. Query timeouts are retryable; mutating timeouts are projected as
 `outcome_unknown` and must be permanently fenced by the caller. Effect
@@ -39,6 +47,6 @@ pnpm --filter @maiaos/client-core test
 pnpm --filter @maiaos/client-core build
 ```
 
-See [Architecture](../../services/README.md#architecture),
-[Desktop/mobile ADE](../../apps/README.md#desktop-mobile-ade), and
-[component documentation](../../AGENTS.md#component-catalog).
+See [Architecture](../../ARCHITECTURE.md),
+[Desktop and mobile clients](../../docs/clients/architecture.md), and
+[component documentation](../../AGENTS.md#component-map).

@@ -2,6 +2,11 @@
 
 The default first-party Maia harness, built on the official `@mariozechner/pi-coding-agent` SDK foundation.
 
+This README describes the current package boundary. The normative target for
+activation, prompt and Skill injection, model tools, Session attachment, and
+the minimal Pi SDK TUI is
+[`docs/maia-agent/architecture.md`](../../docs/maia-agent/architecture.md).
+
 Pi SDK supplies the agent-loop, model, tool, provider, compaction, steering, and session primitives. Maia composes those primitives into its own durable harness contract: exact Maia identities, explicit resources, task and goal state, process boundaries, authorization, receipts, recovery, telemetry, and control-plane integration. This is not an installed-Pi adapter or a runtime selector. The harness loads state and resources only from explicit Maia-owned paths.
 
 Resource order is deterministic:
@@ -24,3 +29,9 @@ Project extension code executes with the agent process's operating-system permis
 The package also builds `maia-agent-worker`, a versioned NDJSON boundary for an out-of-process official-Pi session. It uses an in-memory Pi `SessionManager`; Maia durable history is supplied explicitly and Pi session files are not authoritative. A bounded, model-matched OAuth credential may be supplied during initialization and is installed in Pi's in-memory `AuthStorage`; the worker neither creates `auth.json` nor emits the credential. Request fingerprints retain only SHA-256 digests. Inputs, outputs, credentials, prompts, responses, history, and request identities are bounded. Duplicate request IDs replay a terminal result or fail on conflicting input.
 
 The built-in destructive-command guard is a reviewed port from `vllnt/pi-config`'s `pi-safety` extension, adapted from the forked package namespace to the official Pi extension API. The task, goal, and process tools are reduced Maia implementations informed by the reviewed `pi-tasks`, `pi-goal`, and `pi-daemon` contracts; they intentionally exclude Factory, fleet, hub, subagent, cron, terminal, and shared-account behavior.
+
+The target terminal surface does not move durable state into this package.
+Local `maia agent` may use Pi SDK `InteractiveMode`; managed
+`maia session attach` renders the Node-owned Session timeline through a narrow
+`PiTuiRenderer` client adapter in `apps/cli`. Renderer failure detaches only the
+client and cannot terminate or mutate the Session.

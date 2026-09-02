@@ -9,9 +9,17 @@
 Runtime-validated foundations for Maia protocol messages.
 
 `@maiaos/protocol` is the framework-neutral schema source of truth, not the
-application client facade. Desktop, web, mobile, and CLI code consume these
-contracts through `@maiaos/sdk`; they do not implement independent node
-transports.
+application client facade. Desktop, native mobile, and CLI code consume these
+contracts through `@maiaos/sdk`; they do not implement independent Node
+transports. The Desktop renderer is an Expo web export hosted as local Tauri
+content, not a standalone web control client.
+
+This README records the currently implemented and source-candidate protocol.
+The complete target registry, identifiers, lifecycles, envelopes, events,
+receipts, cursors, artifacts, generation, and conformance rules are normative
+in [`docs/reference/contracts.md`](../../docs/reference/contracts.md). Target
+operations must not be advertised as implemented until their vertical slice is
+observed at the real boundary.
 
 The implemented surface is intentionally small: the alpha protocol version,
 generic request/response/event envelope metadata, structured response errors,

@@ -63,5 +63,29 @@ services where those contracts retain Maia's security and backpressure
 guarantees, with narrowly documented native code for guarantees the generic
 API cannot express.
 
+## Target Node streaming integration
+
+This package supplies diagnostic emitters; it is not the authoritative event
+store or application streaming server. Domain transitions, receipts, effects,
+final messages, and usage are committed through Maia Node's operation/event
+transaction. `@maiaos/telemetry` cannot downgrade those records into a dropping
+log queue or claim that a log line proves a transition.
+
+The target Node adapter offers redacted diagnostic records to
+`ObservationIngress` in batches. Each process owns one bounded queue, coalesces
+adjacent log/span/text-delta records under pressure, and returns immediately
+after local acceptance. It never awaits a TUI, mobile client, exporter,
+projection processor, or Swarm consumer. Saturation produces counts that Node
+turns into an authoritative `observation.gap`; silent loss is forbidden.
+
+Node performs classification, correlation, partitioning, persistence policy,
+and fan-out once. A hundred subscribers therefore do not produce a hundred
+logger sinks or additional worker writes. Optional exporters consume the same
+checkpointed observation partitions and cannot sit on the product execution
+path.
+
 Remote telemetry is deliberately not implemented. See
-[the observability contract](../../services/README.md#observability).
+[the target live observability contract](../../docs/operations.md#live-observability-contract)
+for the mandatory unsampled evidence edges, live projections, retention,
+health, and qualification gates. This package is the instrumentation and sink
+boundary; Maia Node remains the authority for correlated lifecycle evidence.
