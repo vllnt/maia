@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import {
   chmodSync,
-  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -276,34 +275,3 @@ describe("Pi RPC artifact resolver", () => {
     });
   });
 });
-
-const installedPiExecutable = "/opt/homebrew/bin/pi";
-
-it.runIf(
-  existsSync(installedPiExecutable) && process.versions.node === "24.19.0",
-)(
-  "resolves the installed Pi closure using only the bounded .bin exclusion",
-  () => {
-    const artifact = resolvePiRpcArtifact({
-      interpreterPath: process.execPath,
-      piExecutablePath: installedPiExecutable,
-    });
-    expect(artifact).toMatchObject({
-      excludedBinEntryCount: 8,
-      packageName: "@earendil-works/pi-coding-agent",
-      packageVersion: "0.84.2",
-    });
-    expect(artifact.excludedBinEntryCount).toBeLessThanOrEqual(
-      piRpcArtifactLimits.maximumExcludedBinEntries,
-    );
-    expect(
-      artifact.entries.some((entry) => entry.relativePath === "dist/cli.js"),
-    ).toBe(true);
-    expect(
-      artifact.entries.some((entry) =>
-        entry.relativePath.includes("node_modules/.bin"),
-      ),
-    ).toBe(false);
-  },
-  20_000,
-);

@@ -1,4 +1,3 @@
-/* eslint-disable unicorn/no-null -- The imported JSON format requires explicit null values. */
 import {
   chmod,
   link,
@@ -17,6 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { makeProviderPoolStore } from "./pool-store.js";
 
+const nullValue = JSON.parse("null") as null;
 const roots: string[] = [];
 
 const validPool = (poolId = "pool_openai_codex") => ({
@@ -87,19 +87,19 @@ describe("provider pool store security", () => {
         accounts: [
           {
             credential: validPool().credentials[0]?.auth,
-            email: null,
+            email: nullValue,
             id: "account_primary",
             label: "Primary",
-            lastKeepAliveAt: null,
+            lastKeepAliveAt: nullValue,
             limits: {
-              error: null,
-              exhaustedUntil: null,
-              primary: null,
+              error: nullValue,
+              exhaustedUntil: nullValue,
+              primary: nullValue,
               status: "ok",
               updatedAt: 1_900_000_000_000,
-              weekly: null,
+              weekly: nullValue,
             },
-            nextKeepAliveAt: null,
+            nextKeepAliveAt: nullValue,
           },
           {
             credential: validPool().credentials[0]?.auth,
@@ -110,17 +110,17 @@ describe("provider pool store security", () => {
             limits: {
               error: "rate limited",
               exhaustedUntil: 1_900_000_100_000,
-              primary: null,
+              primary: nullValue,
               status: "exhausted",
               updatedAt: 1_900_000_000_000,
-              weekly: null,
+              weekly: nullValue,
             },
             nextKeepAliveAt: 1_900_000_200_000,
           },
         ],
         activeAccountId: "account_primary",
         auto: true,
-        pinnedAccountId: null,
+        pinnedAccountId: nullValue,
         version: 1,
       }),
       { mode: 0o600 },

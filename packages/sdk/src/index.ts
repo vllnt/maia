@@ -116,9 +116,6 @@ import {
   type ProtocolRequestEnvelope,
   protocolRequestEnvelopeSchema,
   protocolSuccessEnvelopeSchema,
-  type ProviderPoolListParameters,
-  type ProviderPoolListResult,
-  providerPoolListResultSchema,
   type ReceiptGetParameters,
   type ReceiptGetResult,
   receiptGetResultSchema,
@@ -227,6 +224,10 @@ import {
   type ExecutionRelocationClient,
   makeExecutionRelocationClient,
 } from "./execution-relocation.js";
+import {
+  makeProviderPoolClient,
+  type ProviderPoolClient,
+} from "./provider-pool.js";
 import type {
   LocalNodeRequester,
   LocalNodeRequestOptions,
@@ -750,6 +751,7 @@ export type MaiaClient = {
 export type { LocalNodeRequestOptions } from "./request-options.js";
 
 export type LocalNodeClient = ExecutionRelocationClient &
+  ProviderPoolClient &
   SessionMailboxClient & {
     readonly acknowledgeOrchestrationDelivery: (
       parameters: OrchestrationInboxAckParameters,
@@ -842,10 +844,6 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: ProjectListParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<ProjectListResult>;
-    readonly listProviderPools: (
-      parameters: ProviderPoolListParameters,
-      options: LocalNodeRequestOptions,
-    ) => Promise<ProviderPoolListResult>;
     readonly listReceipts: (
       parameters: ReceiptListParameters,
       options: LocalNodeRequestOptions,
@@ -1683,17 +1681,6 @@ const makeIntegrationAuthorizationOperations = (
   ...makeIntegrationAuthorizationStatusOperations(request),
 });
 
-const makeProviderOperations = (
-  request: LocalNodeRequester,
-): Pick<LocalNodeClient, "listProviderPools"> => ({
-  listProviderPools: (parameters, options) =>
-    request(
-      { method: "provider.pool.list", parameters },
-      providerPoolListResultSchema,
-      options,
-    ),
-});
-
 const makeRuntimeOperations = (
   request: LocalNodeRequester,
 ): Pick<LocalNodeClient, "listInstalledHarnesses" | "probeRuntime"> => ({
@@ -2029,7 +2016,7 @@ const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeOrchestrationDispatchShowOperation(request),
   ...makeOrchestrationSettlementOperation(request),
   ...makeProjectOperations(request),
-  ...makeProviderOperations(request),
+  ...makeProviderPoolClient(request),
   ...makeReceiptOperations(request),
   ...makeRuntimeOperations(request),
   ...makeSessionCommandOperations(request),

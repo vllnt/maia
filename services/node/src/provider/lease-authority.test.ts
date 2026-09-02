@@ -83,12 +83,12 @@ describe("private provider credential lease authority", () => {
   const roots: string[] = [];
 
   const makeAuthority = async () =>
-    makeProviderCredentialLeaseAuthority(
+    makeProviderCredentialLeaseAuthority({
       database,
-      await Effect.runPromise(Semaphore.make(1)),
-      { list: Effect.sync(() => pools) },
-      () => `lease_${String(++nextLease)}`,
-    );
+      makeLeaseId: () => `lease_${String(++nextLease)}`,
+      semaphore: await Effect.runPromise(Semaphore.make(1)),
+      store: { list: Effect.sync(() => pools) },
+    });
 
   beforeEach(async () => {
     database = new DatabaseSync(":memory:");

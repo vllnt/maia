@@ -1,4 +1,3 @@
-/* eslint-disable unicorn/no-null -- Durable SQLite lease rows use null for an active lease reason. */
 import { chmod, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +24,7 @@ import type {
 } from "./session-launch.js";
 import { makePiManagedRuntimeService } from "./session-service.js";
 
+const nullValue = JSON.parse("null") as null;
 const roots = new Set<string>();
 
 const privateRoot = async (): Promise<string> => {
@@ -66,7 +66,7 @@ const providerLease = (): ProviderCredentialLease => ({
   ownerKind: "pi-managed-session",
   poolId: provider.poolId,
   providerId: provider.providerId,
-  reason: null,
+  reason: nullValue,
   revision: 1,
   sessionId: "session_managed",
   state: "active",

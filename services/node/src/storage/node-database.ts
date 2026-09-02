@@ -37,11 +37,6 @@ import type {
   OrchestrationTaskListResult,
   OrchestrationTaskShowParameters,
   OrchestrationTaskShowResult,
-  ProjectListParameters,
-  ProjectListResult,
-  ProjectRegisterParameters,
-  ProjectRegisterResult,
-  ProjectShowResult,
   ReceiptGetResult,
   ReceiptListParameters,
   ReceiptListResult,
@@ -68,11 +63,6 @@ import type {
   TurnSendResult,
   TurnShowResult,
   TurnTokenUsage,
-  WorkspaceListParameters,
-  WorkspaceListResult,
-  WorkspaceRepositoryAttachParameters,
-  WorkspaceRepositoryAttachResult,
-  WorkspaceShowResult,
 } from "@maiaos/protocol";
 import { Context, DateTime, Effect, Layer, Semaphore } from "effect";
 
@@ -103,15 +93,10 @@ import {
   showOrchestrationRun,
   showOrchestrationTask,
 } from "../orchestration/storage.js";
-import type { InspectedRepository } from "../project-workspace/repository/inspector.js";
 import {
-  attachWorkspaceRepository,
-  listProjects,
-  listWorkspaces,
-  registerProject,
-  showProject,
-  showWorkspace,
-} from "../project-workspace/storage/store.js";
+  makeProjectWorkspaceDatabaseOperations,
+  type ProjectWorkspaceDatabaseOperations,
+} from "../project-workspace/database-operations.js";
 import {
   makeProviderCredentialLeaseAuthority,
   type ProviderCredentialLeaseAuthority,
@@ -254,7 +239,6 @@ import {
   type PiRpcAuthorizationDatabaseOperations,
 } from "./pi-rpc-authorization-operations.js";
 import { recoverNodeRuntimeStorage } from "./recovery.js";
-import { wrapStoreRead, wrapStoreWrite } from "./store-effect.js";
 export type {
   PersistedCommand,
   PersistedCommandResult,
@@ -272,6 +256,7 @@ export type DatabaseHealth = {
 export type NodeDatabaseResource = ExecutionDatabaseOperations &
   PiRpcAuthorizationDatabaseOperations &
   PlacementDatabaseOperations &
+  ProjectWorkspaceDatabaseOperations &
   SessionMailboxDatabaseOperations & {
     readonly acknowledgeLiveTerminalCreate: (input: {
       readonly commandId: string;
@@ -312,13 +297,6 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
       },
       NodeRuntimeError
     >;
-    readonly attachWorkspaceRepository: (input: {
-      readonly actorId: string;
-      readonly inspected: InspectedRepository;
-      readonly parameters: WorkspaceRepositoryAttachParameters;
-      readonly requestDigest: string;
-      readonly verifyRepositoryIdentity: Effect.Effect<void, NodeRuntimeError>;
-    }) => Effect.Effect<WorkspaceRepositoryAttachResult, NodeRuntimeError>;
     readonly beginCodexIntegrationRevocation: (input: {
       readonly commandId: string;
       readonly requestDigest: string;
@@ -437,9 +415,6 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
     readonly listOrchestrationTasks: (
       input: OrchestrationTaskListParameters,
     ) => Effect.Effect<OrchestrationTaskListResult, NodeRuntimeError>;
-    readonly listProjects: (
-      input: ProjectListParameters,
-    ) => Effect.Effect<ProjectListResult, NodeRuntimeError>;
     readonly listReceipts: (
       input: ReceiptListParameters,
     ) => Effect.Effect<ReceiptListResult, NodeRuntimeError>;
@@ -459,9 +434,6 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
     readonly listTerminals: (
       input: TerminalListParameters,
     ) => Effect.Effect<TerminalListResult, NodeRuntimeError>;
-    readonly listWorkspaces: (
-      input: WorkspaceListParameters,
-    ) => Effect.Effect<WorkspaceListResult, NodeRuntimeError>;
     readonly makeProviderCredentialLeaseAuthority: (
       store: ProviderPoolStore,
     ) => ProviderCredentialLeaseAuthority;
@@ -551,13 +523,6 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
         readonly acknowledgementDigest: string;
       },
     ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
-    readonly registerProject: (input: {
-      readonly actorId: string;
-      readonly inspected: InspectedRepository;
-      readonly parameters: ProjectRegisterParameters;
-      readonly requestDigest: string;
-      readonly verifyRepositoryIdentity: Effect.Effect<void, NodeRuntimeError>;
-    }) => Effect.Effect<ProjectRegisterResult, NodeRuntimeError>;
     readonly release: Effect.Effect<void, NodeRuntimeError>;
     readonly releaseLiveTerminalController: (input: {
       readonly parameters: LiveTerminalControllerReleaseParameters;
@@ -628,9 +593,6 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
     readonly showOrchestrationTask: (
       input: OrchestrationTaskShowParameters,
     ) => Effect.Effect<OrchestrationTaskShowResult, NodeRuntimeError>;
-    readonly showProject: (
-      projectId: string,
-    ) => Effect.Effect<ProjectShowResult, NodeRuntimeError>;
     readonly showSession: (
       sessionId: string,
     ) => Effect.Effect<SessionShowResult, NodeRuntimeError>;
@@ -640,9 +602,6 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
     readonly showTurn: (
       turnId: string,
     ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
-    readonly showWorkspace: (
-      workspaceId: string,
-    ) => Effect.Effect<WorkspaceShowResult, NodeRuntimeError>;
     readonly startSession: (input: {
       readonly actorId: string;
       readonly parameters: SessionStartParameters;
@@ -870,35 +829,6 @@ const makeRelease = (database: DatabaseSync, paths: ResolvedProfilePaths) =>
       }),
     ),
   );
-
-const makeProjectWorkspaceOperations = (
-  database: DatabaseSync,
-  semaphore: Semaphore.Semaphore,
-): Pick<
-  NodeDatabaseResource,
-  | "attachWorkspaceRepository"
-  | "listProjects"
-  | "listWorkspaces"
-  | "registerProject"
-  | "showProject"
-  | "showWorkspace"
-> => ({
-  attachWorkspaceRepository: (input) =>
-    wrapStoreWrite(semaphore, input.verifyRepositoryIdentity, (recordedAt) =>
-      attachWorkspaceRepository(database, input, recordedAt),
-    ),
-  listProjects: (input) => wrapStoreRead(() => listProjects(database, input)),
-  listWorkspaces: (input) =>
-    wrapStoreRead(() => listWorkspaces(database, input)),
-  registerProject: (input) =>
-    wrapStoreWrite(semaphore, input.verifyRepositoryIdentity, (recordedAt) =>
-      registerProject(database, input, recordedAt),
-    ),
-  showProject: (projectId) =>
-    wrapStoreRead(() => showProject(database, projectId)),
-  showWorkspace: (workspaceId) =>
-    wrapStoreRead(() => showWorkspace(database, workspaceId)),
-});
 
 const wrapSessionRead = <TValue>(
   operation: () => TValue,
@@ -1846,12 +1776,12 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
     listEvents: makeEventReader(database),
     listReceipts: makeReceiptLister(database),
     makeProviderCredentialLeaseAuthority: (store) =>
-      makeProviderCredentialLeaseAuthority(database, semaphore, store),
+      makeProviderCredentialLeaseAuthority({ database, semaphore, store }),
     ...makeIntegrationAuthorizationOperations(database, semaphore),
     ...makePiRpcAuthorizationDatabaseOperations(database, semaphore),
     ...makeExecutionDatabaseOperations(database, semaphore),
     ...makePlacementDatabaseOperations(database, semaphore),
-    ...makeProjectWorkspaceOperations(database, semaphore),
+    ...makeProjectWorkspaceDatabaseOperations(database, semaphore),
     ...makeOrchestrationOperations(database, semaphore),
     ...makeSessionOperations(database, semaphore),
     ...makeTerminalOperations(database, semaphore),

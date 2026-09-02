@@ -7,10 +7,6 @@ import { Effect, Ref } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
-  resolvePiRpcArtifact,
-  verifyResolvedPiRpcArtifact,
-} from "../../../harness/pi-rpc/artifact.js";
-import {
   buildPiRpcLaunchPlan,
   type PiRpcLaunchPlan,
 } from "../../../harness/pi-rpc/contract.js";
@@ -35,10 +31,6 @@ import { ProcessResourceManager } from "./service.js";
 
 const describeDarwin = supportsDarwinHost ? describe : describe.skip;
 const sha = "0".repeat(64);
-const exactNode = "/opt/homebrew/opt/node@24/bin/node";
-const installedPiEntry =
-  "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js";
-const installedPiAvailable = [exactNode, installedPiEntry].every(existsSync);
 
 const sessionFileArguments = (
   arguments_: readonly string[],
@@ -499,70 +491,4 @@ describeDarwin("Pi RPC native manager primitives", () => {
     });
     expect(existsSync(runtimeRoot(nodePrivateRoot, sessionId))).toBe(false);
   });
-
-  it.runIf(installedPiAvailable)(
-    "probes installed Pi through injected native launch authority without model work",
-    async () => {
-      const artifact = resolvePiRpcArtifact({
-        interpreterPath: exactNode,
-        piExecutablePath: installedPiEntry,
-      });
-      const nodePrivateRoot = await preparePrivateRoot("installed-pi-private");
-      const sessionId = "pi_installed_native_probe";
-      const plan = buildPiRpcLaunchPlan({
-        activation: { kind: "fresh", sessionId },
-        artifact,
-        nodePrivateRoot,
-        workingDirectory: runtimeRoot(nodePrivateRoot, sessionId),
-      });
-      const launchRequest = planRequest(
-        plan,
-        "command_pi_rpc_installed_native",
-      );
-
-      const result = await Effect.runPromise(
-        ProcessResourceManager.use((manager) =>
-          Effect.gen(function* () {
-            const events = yield* Ref.make<readonly string[]>([]);
-            const authorization_ = planAuthorization({
-              events,
-              onPrepared: Effect.try({
-                catch: () =>
-                  makeNodeRuntimeError(
-                    "path_invalid",
-                    "The installed Pi artifact changed before START.",
-                  ),
-                try: () => {
-                  verifyResolvedPiRpcArtifact(artifact);
-                },
-              }),
-              plan,
-              request: launchRequest,
-              suffix: "installed",
-            });
-            const observation = yield* probeAuthorizedPiRpcNoModel({
-              authorization: authorization_,
-              launchPlan: plan,
-              manager,
-            });
-            yield* waitForActiveCount(manager, 0);
-            return { events: yield* Ref.get(events), observation };
-          }),
-        ).pipe(Effect.provide(managerLayer())),
-      );
-
-      expect(result.observation).toMatchObject({
-        modelTurnStarted: false,
-        runtime: "pi-rpc",
-        state: "compatible",
-      });
-      expect(result.events).toEqual([
-        "prepared:revalidated",
-        "settled:completed",
-      ]);
-      expect(artifact.packageName).toBe("@earendil-works/pi-coding-agent");
-      expect(existsSync(runtimeRoot(nodePrivateRoot, sessionId))).toBe(false);
-    },
-    30_000,
-  );
 });

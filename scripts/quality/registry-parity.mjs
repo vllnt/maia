@@ -48,6 +48,7 @@ const SOURCE_PATHS = {
   inventory: "apps/cli/src/command-line/node-operation-registry.test.ts",
   methods: "packages/protocol/src/local-node/methods.ts",
   sdk: "packages/sdk/src/index.ts",
+  sdkProviderPool: "packages/sdk/src/provider-pool.ts",
   sdkRelocation: "packages/sdk/src/execution-relocation.ts",
   sdkSessionMailbox: "packages/sdk/src/session-mailbox.ts",
 };
@@ -252,6 +253,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   inventory: RequiredSource;
  *   methods: RequiredSource;
  *   sdk: RequiredSource;
+ *   sdkProviderPool: RequiredSource;
  *   sdkRelocation: RequiredSource;
  *   sdkSessionMailbox: RequiredSource;
  * }>} RegistrySources
@@ -1262,6 +1264,7 @@ const loadRegistrySources = (root) => ({
   inventory: readRequiredSource(root, SOURCE_PATHS.inventory),
   methods: readRequiredSource(root, SOURCE_PATHS.methods),
   sdk: readRequiredSource(root, SOURCE_PATHS.sdk),
+  sdkProviderPool: readRequiredSource(root, SOURCE_PATHS.sdkProviderPool),
   sdkRelocation: readRequiredSource(root, SOURCE_PATHS.sdkRelocation),
   sdkSessionMailbox: readRequiredSource(root, SOURCE_PATHS.sdkSessionMailbox),
 });
@@ -1274,6 +1277,7 @@ const requiredSourceFindings = (sources) =>
     sources.inventory,
     sources.methods,
     sources.sdk,
+    sources.sdkProviderPool,
     sources.sdkRelocation,
     sources.sdkSessionMailbox,
   ].flatMap((entry) => (entry.finding === false ? [] : [entry.finding]));
@@ -1285,6 +1289,7 @@ const sourcesAreComplete = (sources) =>
   sources.inventory.content !== false &&
   sources.methods.content !== false &&
   sources.sdk.content !== false &&
+  sources.sdkProviderPool.content !== false &&
   sources.sdkRelocation.content !== false &&
   sources.sdkSessionMailbox.content !== false;
 
@@ -1363,6 +1368,10 @@ const parseLoadedSources = (required) => ({
   protocolMethods: parseProtocolMethods(requiredText(required.methods)),
   sdkOperations: [
     ...parseSdkOperations(requiredText(required.sdk)),
+    ...parseSdkClientOperations(
+      requiredText(required.sdkProviderPool),
+      "ProviderPoolClient",
+    ),
     ...parseSdkClientOperations(
       requiredText(required.sdkRelocation),
       "ExecutionRelocationClient",

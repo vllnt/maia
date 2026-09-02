@@ -1,4 +1,3 @@
-/* eslint-disable functional/no-loop-statements, max-lines-per-function, max-params */
 import { createHash } from "node:crypto";
 
 import type {
@@ -215,55 +214,102 @@ const persistPromptTerminal = Effect.fn("ManagedPi.persistPromptTerminal")(
   },
 );
 
-const executeTurn = Effect.fn("ManagedPi.executeTurn")(function* (
-  state: SchedulerState,
+type TurnExecutionContext = {
+  readonly activation: PiManagedSessionActivationInput;
+  readonly state: SchedulerState;
+  readonly turn: Turn;
+  readonly worker: ManagedPiWorkerSession;
+};
+
+const failTurnOpen = Effect.fn("ManagedPi.failTurnOpen")(function* (
   activation: PiManagedSessionActivationInput,
-  worker: ManagedPiWorkerSession,
   turn: Turn,
+  error: NodeRuntimeErrorType,
 ) {
-  const runtimeTurnId = promptRequestId(turn.id);
+  const rejected = error.code === "frame_too_large";
+  yield* activation.turns.onFailed({
+    reason: rejected ? "turn_rejected" : failureReason(error),
+    state: rejected ? "failed" : "outcome-unknown",
+    turnId: turn.id,
+  });
+  if (!rejected) return yield* Effect.fail(error);
+});
+
+const openTurnRequest = Effect.fn("ManagedPi.openTurn")(function* (
+  context: TurnExecutionContext,
+) {
+  const runtimeTurnId = promptRequestId(context.turn.id);
   const opened = yield* Effect.result(
-    worker.openRequest({
+    context.worker.openRequest({
       requestId: runtimeTurnId,
-      text: turn.input.text,
-      turnId: turn.id,
+      text: context.turn.input.text,
+      turnId: context.turn.id,
       type: "prompt",
     }),
   );
   if (opened._tag === "Failure") {
-    yield* activation.turns.onFailed({
-      reason:
-        opened.failure.code === "frame_too_large"
-          ? "turn_rejected"
-          : failureReason(opened.failure),
-      state:
-        opened.failure.code === "frame_too_large"
-          ? "failed"
-          : "outcome-unknown",
-      turnId: turn.id,
-    });
-    if (opened.failure.code !== "frame_too_large") {
-      return yield* Effect.fail(opened.failure);
-    }
+    yield* failTurnOpen(context.activation, context.turn, opened.failure);
     return;
   }
-  const request = opened.success;
-  const interruptOutcome = yield* Deferred.make<
-    "acknowledged",
-    NodeRuntimeErrorType
-  >();
-  const live: LiveTurn = {
-    activation,
-    interruptOutcome,
+  return { request: opened.success, runtimeTurnId };
+});
+
+const makeLiveTurn = Effect.fn("ManagedPi.makeLiveTurn")(function* (
+  context: TurnExecutionContext,
+  opened: Exclude<
+    Effect.Success<ReturnType<typeof openTurnRequest>>,
+    undefined
+  >,
+) {
+  return {
+    activation: context.activation,
+    interruptOutcome: yield* Deferred.make<
+      "acknowledged",
+      NodeRuntimeErrorType
+    >(),
     interruptPending: false,
-    request,
-    runtimeTurnId,
+    request: opened.request,
+    runtimeTurnId: opened.runtimeTurnId,
     settled: false,
-    turn,
-    worker,
-  };
-  const firstResult = yield* Effect.result(
-    nextExpectedEvent(request, runtimeTurnId).pipe(
+    turn: context.turn,
+    worker: context.worker,
+  } satisfies LiveTurn;
+});
+
+const failUnstartedTurn = Effect.fn("ManagedPi.failUnstartedTurn")(function* (
+  live: LiveTurn,
+  error: NodeRuntimeErrorType,
+) {
+  yield* live.request.close;
+  yield* live.activation.turns.onFailed({
+    reason: failureReason(error),
+    state: "outcome-unknown",
+    turnId: live.turn.id,
+  });
+  return yield* Effect.fail(error);
+});
+
+const startEventFailure = (
+  live: LiveTurn,
+  event: ManagedPiWorkerEvent,
+): NodeRuntimeErrorType | undefined => {
+  if (
+    event.type === "turn.started" &&
+    event.turnId === live.turn.id &&
+    event.requestId === live.runtimeTurnId
+  ) {
+    return;
+  }
+  return event.type === "error"
+    ? eventError(event)
+    : invalidProtocol("The managed Pi turn did not start correctly.");
+};
+
+const awaitTurnStart = Effect.fn("ManagedPi.awaitTurnStart")(function* (
+  live: LiveTurn,
+) {
+  const result = yield* Effect.result(
+    nextExpectedEvent(live.request, live.runtimeTurnId).pipe(
       Effect.timeoutOrElse({
         duration: "10 seconds",
         orElse: () =>
@@ -276,121 +322,136 @@ const executeTurn = Effect.fn("ManagedPi.executeTurn")(function* (
       }),
     ),
   );
-  if (firstResult._tag === "Failure") {
-    yield* request.close;
-    yield* activation.turns.onFailed({
-      reason: failureReason(firstResult.failure),
-      state: "outcome-unknown",
-      turnId: turn.id,
-    });
-    return yield* Effect.fail(firstResult.failure);
+  if (result._tag === "Failure") {
+    return yield* failUnstartedTurn(live, result.failure);
   }
-  const first = firstResult.success;
-  if (
-    first.type !== "turn.started" ||
-    first.turnId !== turn.id ||
-    first.requestId !== runtimeTurnId
-  ) {
-    const failure =
-      first.type === "error"
-        ? eventError(first)
-        : invalidProtocol("The managed Pi turn did not start correctly.");
-    yield* request.close;
-    yield* activation.turns.onFailed({
-      reason: failureReason(failure),
-      state: "outcome-unknown",
-      turnId: turn.id,
-    });
-    return yield* Effect.fail(failure);
-  }
-  state.liveTurns.set(activation.sessionId, live);
+  const failure = startEventFailure(live, result.success);
+  if (failure !== undefined) return yield* failUnstartedTurn(live, failure);
+});
+
+const recordTurnStarted = Effect.fn("ManagedPi.recordTurnStarted")(function* (
+  state: SchedulerState,
+  live: LiveTurn,
+) {
+  state.liveTurns.set(live.activation.sessionId, live);
   const started = yield* Effect.result(
-    activation.turns.onStarted({ runtimeTurnId, turnId: turn.id }),
+    live.activation.turns.onStarted({
+      runtimeTurnId: live.runtimeTurnId,
+      turnId: live.turn.id,
+    }),
   );
   if (started._tag === "Failure") {
-    state.liveTurns.delete(activation.sessionId);
-    yield* request.close;
+    state.liveTurns.delete(live.activation.sessionId);
+    yield* live.request.close;
     return yield* Effect.fail(started.failure);
   }
-  const terminal = yield* Effect.result(
+});
+
+const awaitTurnTerminal = (state: SchedulerState, live: LiveTurn) =>
+  Effect.result(
     Effect.raceFirst(
-      nextExpectedEvent(request, runtimeTurnId),
-      Deferred.await(interruptOutcome),
+      nextExpectedEvent(live.request, live.runtimeTurnId),
+      Deferred.await(live.interruptOutcome),
     ),
   ).pipe(
-    Effect.ensuring(clearLive(state.liveTurns, activation.sessionId, live)),
-    Effect.ensuring(request.close),
-  );
-  if (terminal._tag === "Failure") {
-    yield* settleLiveFailure(live, terminal.failure);
-    return yield* Effect.fail(terminal.failure);
-  }
-  if (terminal.success === "acknowledged") return;
-  const persisted = yield* Effect.result(
-    persistPromptTerminal(live, terminal.success),
-  );
-  if (persisted._tag === "Failure") {
-    yield* settleLiveFailure(live, persisted.failure);
-    return yield* Effect.fail(persisted.failure);
-  }
-});
-
-const drainTurns = Effect.fn("ManagedPi.drainTurns")(function* (
-  state: SchedulerState,
-  activation: PiManagedSessionActivationInput,
-  worker: ManagedPiWorkerSession,
-) {
-  while (true) {
-    yield* activation.turns.beforeDispatch();
-    const turn = yield* activation.turns.claimNext();
-    if (turn === undefined) return;
-    const revalidated = yield* Effect.result(activation.turns.beforeDispatch());
-    if (revalidated._tag === "Failure") {
-      yield* activation.turns.onFailed({
-        reason: "turn_rejected",
-        state: "failed",
-        turnId: turn.id,
-      });
-      return yield* Effect.fail(revalidated.failure);
-    }
-    yield* executeTurn(state, activation, worker, turn);
-  }
-});
-
-const runTurnWorker = Effect.fn("ManagedPi.runTurnWorker")(function* (
-  state: SchedulerState,
-  activation: PiManagedSessionActivationInput,
-  worker: ManagedPiWorkerSession,
-  wake: Queue.Queue<boolean>,
-) {
-  yield* Effect.forever(
-    Queue.take(wake).pipe(
-      Effect.andThen(drainTurns(state, activation, worker)),
+    Effect.ensuring(
+      clearLive(state.liveTurns, live.activation.sessionId, live),
     ),
+    Effect.ensuring(live.request.close),
   );
+
+const persistTurnTerminal = Effect.fn("ManagedPi.persistTurnTerminal")(
+  function* (state: SchedulerState, live: LiveTurn) {
+    const terminal = yield* awaitTurnTerminal(state, live);
+    if (terminal._tag === "Failure") {
+      yield* settleLiveFailure(live, terminal.failure);
+      return yield* Effect.fail(terminal.failure);
+    }
+    if (terminal.success === "acknowledged") return;
+    const persisted = yield* Effect.result(
+      persistPromptTerminal(live, terminal.success),
+    );
+    if (persisted._tag === "Failure") {
+      yield* settleLiveFailure(live, persisted.failure);
+      return yield* Effect.fail(persisted.failure);
+    }
+  },
+);
+
+const executeTurn = Effect.fn("ManagedPi.executeTurn")(function* (
+  context: TurnExecutionContext,
+) {
+  const opened = yield* openTurnRequest(context);
+  if (opened === undefined) return;
+  const live = yield* makeLiveTurn(context, opened);
+  yield* awaitTurnStart(live);
+  yield* recordTurnStarted(context.state, live);
+  yield* persistTurnTerminal(context.state, live);
 });
 
-const initializeWorker = Effect.fn("ManagedPi.initializeWorker")(function* (
-  worker: ManagedPiWorkerSession,
-  activation: PiManagedSessionActivationInput,
-  agentDirectory: string,
-  history: readonly ManagedPiHistoryTurn[],
-  lease: ProviderCredentialLease,
-  auth: PrivateProviderCredential["auth"],
-) {
-  const requestId = initializeRequestId(activation.sessionId);
-  const request = yield* worker.openRequest({
-    agentDirectory,
-    history,
-    model: lease.model,
-    protocolVersion: 1,
-    providerCredential: { auth, providerId: lease.providerId },
-    requestId,
-    sessionId: activation.sessionId,
-    type: "initialize",
-    workingDirectory: activation.workingDirectory,
-  });
-  const event = yield* nextExpectedEvent(request, requestId).pipe(
+type TurnWorkerContext = {
+  readonly activation: PiManagedSessionActivationInput;
+  readonly state: SchedulerState;
+  readonly worker: ManagedPiWorkerSession;
+};
+
+const drainNextTurn = Effect.fn("ManagedPi.drainNextTurn")(function* (
+  context: TurnWorkerContext,
+): Effect.fn.Return<void, NodeRuntimeErrorType> {
+  yield* context.activation.turns.beforeDispatch();
+  const turn = yield* context.activation.turns.claimNext();
+  if (turn === undefined) return;
+  const revalidated = yield* Effect.result(
+    context.activation.turns.beforeDispatch(),
+  );
+  if (revalidated._tag === "Failure") {
+    yield* context.activation.turns.onFailed({
+      reason: "turn_rejected",
+      state: "failed",
+      turnId: turn.id,
+    });
+    return yield* Effect.fail(revalidated.failure);
+  }
+  yield* executeTurn({ ...context, turn });
+  return yield* Effect.suspend(() => drainNextTurn(context));
+});
+
+const drainTurns = (context: TurnWorkerContext) =>
+  Effect.suspend(() => drainNextTurn(context));
+
+const runTurnWorker = (
+  context: TurnWorkerContext,
+  wake: Queue.Queue<boolean>,
+) => Effect.forever(Queue.take(wake).pipe(Effect.andThen(drainTurns(context))));
+
+type WorkerInitialization = {
+  readonly activation: PiManagedSessionActivationInput;
+  readonly agentDirectory: string;
+  readonly auth: PrivateProviderCredential["auth"];
+  readonly history: readonly ManagedPiHistoryTurn[];
+  readonly lease: ProviderCredentialLease;
+  readonly worker: ManagedPiWorkerSession;
+};
+
+const validateInitializationEvent = (
+  event: ManagedPiWorkerEvent,
+  requestId: string,
+): Effect.Effect<void, NodeRuntimeErrorType> =>
+  event.type === "initialized" &&
+  event.requestId === requestId &&
+  event.protocolVersion === 1
+    ? Effect.void
+    : Effect.fail(
+        event.type === "error"
+          ? eventError(event)
+          : invalidProtocol("The managed Pi initialization event is invalid."),
+      );
+
+const awaitInitializationEvent = (
+  request: ManagedPiWorkerRequest,
+  requestId: string,
+) =>
+  nextExpectedEvent(request, requestId).pipe(
     Effect.timeoutOrElse({
       duration: "10 seconds",
       orElse: () =>
@@ -403,17 +464,25 @@ const initializeWorker = Effect.fn("ManagedPi.initializeWorker")(function* (
     }),
     Effect.ensuring(request.close),
   );
-  if (
-    event.type !== "initialized" ||
-    event.requestId !== requestId ||
-    event.protocolVersion !== 1
-  ) {
-    return yield* Effect.fail(
-      event.type === "error"
-        ? eventError(event)
-        : invalidProtocol("The managed Pi initialization event is invalid."),
-    );
-  }
+
+const initializeWorker = Effect.fn("ManagedPi.initializeWorker")(function* (
+  input: WorkerInitialization,
+) {
+  const { activation, agentDirectory, auth, history, lease, worker } = input;
+  const requestId = initializeRequestId(activation.sessionId);
+  const request = yield* worker.openRequest({
+    agentDirectory,
+    history,
+    model: lease.model,
+    protocolVersion: 1,
+    providerCredential: { auth, providerId: lease.providerId },
+    requestId,
+    sessionId: activation.sessionId,
+    type: "initialize",
+    workingDirectory: activation.workingDirectory,
+  });
+  const event = yield* awaitInitializationEvent(request, requestId);
+  yield* validateInitializationEvent(event, requestId);
   // Maia owns durable identity; workerSessionId remains diagnostic metadata.
 });
 
@@ -476,26 +545,33 @@ const releaseAfterCleanWorker = Effect.fn("ManagedPi.releaseProviderLease")(
   },
 );
 
-const runLeasedActivation = Effect.fn("ManagedPi.runLeasedActivation")(
-  function* (
-    state: SchedulerState,
-    activation: PiManagedSessionActivationInput,
-    wake: Queue.Queue<boolean>,
-    identity: ReturnType<typeof managedPiRuntimeIdentity>,
-    lease: ProviderCredentialLease,
-    cleanupGuard: LeaseCleanupGuard,
-  ) {
-    const auth = yield* state.providerLeases.hydrate({
-      credentialId: lease.credentialId,
-      expectedFencingEpoch: lease.fencingEpoch,
-      expectedRevision: lease.revision,
-      leaseId: lease.leaseId,
-      model: lease.model,
-      ownerKind: lease.ownerKind,
-      poolId: lease.poolId,
-      providerId: lease.providerId,
-      sessionId: lease.sessionId,
-    });
+const hydrateProviderAuth = (
+  authority: ProviderCredentialLeaseAuthority,
+  lease: ProviderCredentialLease,
+) =>
+  authority.hydrate({
+    credentialId: lease.credentialId,
+    expectedFencingEpoch: lease.fencingEpoch,
+    expectedRevision: lease.revision,
+    leaseId: lease.leaseId,
+    model: lease.model,
+    ownerKind: lease.ownerKind,
+    poolId: lease.poolId,
+    providerId: lease.providerId,
+    sessionId: lease.sessionId,
+  });
+
+type LeasedWorkerPreparation = {
+  readonly activation: PiManagedSessionActivationInput;
+  readonly cleanupGuard: LeaseCleanupGuard;
+  readonly lease: ProviderCredentialLease;
+  readonly state: SchedulerState;
+};
+
+const prepareLeasedWorker = Effect.fn("ManagedPi.prepareLeasedWorker")(
+  function* (input: LeasedWorkerPreparation) {
+    const { activation, cleanupGuard, lease, state } = input;
+    const auth = yield* hydrateProviderAuth(state.providerLeases, lease);
     // Read history before process launch and any turn claim.
     const history = yield* state.database.listManagedPiHistory(
       activation.sessionId,
@@ -512,53 +588,72 @@ const runLeasedActivation = Effect.fn("ManagedPi.runLeasedActivation")(
       workspaceId: activation.workspaceId,
     });
     cleanupGuard.worker = worker;
-    yield* initializeWorker(
-      worker,
+    yield* initializeWorker({
       activation,
       agentDirectory,
+      auth,
       history,
       lease,
-      auth,
-    );
+      worker,
+    });
+    return worker;
+  },
+);
+
+type LeasedActivation = LeasedWorkerPreparation & {
+  readonly identity: ReturnType<typeof managedPiRuntimeIdentity>;
+  readonly wake: Queue.Queue<boolean>;
+};
+
+const runLeasedActivation = Effect.fn("ManagedPi.runLeasedActivation")(
+  function* (input: LeasedActivation) {
+    const { activation, identity, state, wake } = input;
+    const worker = yield* prepareLeasedWorker(input);
     yield* activation.onStarted({
       executableVersion: MANAGED_PI_EXECUTABLE_VERSION,
       ...identity,
     });
     yield* Queue.offer(wake, true);
     yield* Effect.raceFirst(
-      runTurnWorker(state, activation, worker, wake),
+      runTurnWorker({ activation, state, worker }, wake),
       worker.failure,
     );
   },
 );
 
-const runActivation = Effect.fn("ManagedPi.runActivation")(function* (
-  state: SchedulerState,
+const requireActivationProvider = (
   activation: PiManagedSessionActivationInput,
-  wake: Queue.Queue<boolean>,
+) =>
+  activation.provider !== undefined &&
+  activation.activationAttemptId !== undefined
+    ? Effect.succeed(activation.provider)
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          "The managed Pi provider selection is unavailable.",
+        ),
+      );
+
+const acquireProviderLease = Effect.fn("ManagedPi.acquireProviderLease")(
+  function* (
+    state: SchedulerState,
+    activation: PiManagedSessionActivationInput,
+  ) {
+    const provider = yield* requireActivationProvider(activation);
+    return yield* state.providerLeases.acquire({
+      model: provider.model,
+      operationId: acquireLeaseOperationId(activation),
+      ownerKind: "pi-managed-session",
+      poolId: provider.poolId,
+      providerId: provider.providerId,
+      sessionId: activation.sessionId,
+    });
+  },
+);
+
+const remainingLeaseLifetime = Effect.fn("ManagedPi.leaseLifetime")(function* (
+  lease: ProviderCredentialLease,
 ) {
-  const identity = yield* validateResumeIdentity(activation);
-  const provider = activation.provider;
-  if (provider === undefined || activation.activationAttemptId === undefined) {
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "configuration_invalid",
-        "The managed Pi provider selection is unavailable.",
-      ),
-    );
-  }
-  const lease = yield* state.providerLeases.acquire({
-    model: provider.model,
-    operationId: acquireLeaseOperationId(activation),
-    ownerKind: "pi-managed-session",
-    poolId: provider.poolId,
-    providerId: provider.providerId,
-    sessionId: activation.sessionId,
-  });
-  const cleanupGuard: LeaseCleanupGuard = {};
-  yield* Effect.addFinalizer(() =>
-    releaseAfterCleanWorker(state.providerLeases, lease, cleanupGuard),
-  );
   const now = Date.parse(DateTime.formatIso(yield* DateTime.now));
   const remaining =
     Date.parse(lease.expiresAt) - now - LEASE_EXPIRY_SAFETY_MARGIN_MS;
@@ -570,74 +665,134 @@ const runActivation = Effect.fn("ManagedPi.runActivation")(function* (
       ),
     );
   }
-  yield* runLeasedActivation(
-    state,
+  return remaining;
+});
+
+const leasedActivationDeadline = (remaining: number) => ({
+  duration: Duration.millis(remaining),
+  orElse: () =>
+    Effect.fail(
+      makeNodeRuntimeError(
+        "deadline_exceeded",
+        "The managed Pi provider lease deadline expired.",
+      ),
+    ),
+});
+
+const runActivation = Effect.fn("ManagedPi.runActivation")(function* (
+  state: SchedulerState,
+  activation: PiManagedSessionActivationInput,
+  wake: Queue.Queue<boolean>,
+) {
+  const identity = yield* validateResumeIdentity(activation);
+  const lease = yield* acquireProviderLease(state, activation);
+  const cleanupGuard: LeaseCleanupGuard = {};
+  yield* Effect.addFinalizer(() =>
+    releaseAfterCleanWorker(state.providerLeases, lease, cleanupGuard),
+  );
+  const remaining = yield* remainingLeaseLifetime(lease);
+  yield* runLeasedActivation({
     activation,
-    wake,
+    cleanupGuard,
     identity,
     lease,
-    cleanupGuard,
-  ).pipe(
-    Effect.timeoutOrElse({
-      duration: Duration.millis(remaining),
-      orElse: () =>
-        Effect.fail(
-          makeNodeRuntimeError(
-            "deadline_exceeded",
-            "The managed Pi provider lease deadline expired.",
-          ),
-        ),
-    }),
-  );
+    state,
+    wake,
+  }).pipe(Effect.timeoutOrElse(leasedActivationDeadline(remaining)));
 });
+
+type ActivationProgress = {
+  readonly failed: { value: boolean };
+  readonly started: { value: boolean };
+};
+
+const trackActivationStart = (
+  activation: PiManagedSessionActivationInput,
+  progress: ActivationProgress,
+): PiManagedSessionActivationInput => ({
+  ...activation,
+  onStarted: (binding) =>
+    activation.onStarted(binding).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          progress.started.value = true;
+        }),
+      ),
+    ),
+});
+
+const settleActivationFailure = Effect.fn("ManagedPi.settleActivationFailure")(
+  function* (
+    state: SchedulerState,
+    activation: PiManagedSessionActivationInput,
+    input: {
+      readonly error: NodeRuntimeErrorType;
+      readonly progress: ActivationProgress;
+    },
+  ) {
+    const live = state.liveTurns.get(activation.sessionId);
+    if (live !== undefined) yield* settleLiveFailure(live, input.error);
+    yield* callActivationFailure(
+      activation,
+      input.progress.started.value ? "runtime_exited" : "activation_failed",
+      input.progress.failed,
+    );
+  },
+);
+
+const runManagedActivation = Effect.fn("ManagedPi.runManagedActivation")(
+  function* (
+    state: SchedulerState,
+    activation: PiManagedSessionActivationInput,
+    wake: Queue.Queue<boolean>,
+  ) {
+    const progress: ActivationProgress = {
+      failed: { value: false },
+      started: { value: false },
+    };
+    const outcome = yield* Effect.result(
+      runActivation(state, trackActivationStart(activation, progress), wake),
+    );
+    if (outcome._tag === "Failure") {
+      yield* settleActivationFailure(state, activation, {
+        error: outcome.failure,
+        progress,
+      });
+    }
+  },
+);
+
+const cleanupManagedActivation = Effect.fn("ManagedPi.cleanupActivation")(
+  function* (
+    state: SchedulerState,
+    activation: PiManagedSessionActivationInput,
+  ) {
+    const wake = state.wakeups.get(activation.sessionId);
+    state.wakeups.delete(activation.sessionId);
+    state.liveTurns.delete(activation.sessionId);
+    state.active.delete(activation.sessionId);
+    yield* state.sharedAdmission.release(activation.sessionId);
+    if (wake !== undefined) yield* Queue.shutdown(wake);
+  },
+);
+
+const startManagedActivation = Effect.fn("ManagedPi.startActivation")(
+  function* (
+    state: SchedulerState,
+    activation: PiManagedSessionActivationInput,
+  ) {
+    const wake = yield* Queue.dropping<boolean>(1);
+    state.wakeups.set(activation.sessionId, wake);
+    yield* runManagedActivation(state, activation, wake);
+  },
+);
 
 const managedActivation = (
   state: SchedulerState,
   activation: PiManagedSessionActivationInput,
 ) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const wake = yield* Queue.dropping<boolean>(1);
-      state.wakeups.set(activation.sessionId, wake);
-      const started = { value: false };
-      const failed = { value: false };
-      const outcome = yield* Effect.result(
-        runActivation(
-          state,
-          {
-            ...activation,
-            onStarted: (binding) =>
-              activation.onStarted(binding).pipe(
-                Effect.tap(() =>
-                  Effect.sync(() => {
-                    started.value = true;
-                  }),
-                ),
-              ),
-          },
-          wake,
-        ),
-      );
-      if (outcome._tag === "Success") return;
-      const live = state.liveTurns.get(activation.sessionId);
-      if (live !== undefined) yield* settleLiveFailure(live, outcome.failure);
-      yield* callActivationFailure(
-        activation,
-        started.value ? "runtime_exited" : "activation_failed",
-        failed,
-      );
-    }),
-  ).pipe(
-    Effect.ensuring(
-      Effect.gen(function* () {
-        const wake = state.wakeups.get(activation.sessionId);
-        state.wakeups.delete(activation.sessionId);
-        state.liveTurns.delete(activation.sessionId);
-        state.active.delete(activation.sessionId);
-        yield* state.sharedAdmission.release(activation.sessionId);
-        if (wake !== undefined) yield* Queue.shutdown(wake);
-      }),
-    ),
+  Effect.scoped(startManagedActivation(state, activation)).pipe(
+    Effect.ensuring(cleanupManagedActivation(state, activation)),
   );
 
 const schedule = (
@@ -661,21 +816,18 @@ const wake = Effect.fn("ManagedPi.wake")(function* (
   if (queue !== undefined) yield* Queue.offer(queue, true);
 });
 
-const interrupt = Effect.fn("ManagedPi.interrupt")(function* (
+const requireLiveTurn = (
   liveTurns: Map<string, LiveTurn>,
   input: { readonly runtimeTurnId: string; readonly sessionId: string },
-) {
+): Effect.Effect<LiveTurn, NodeRuntimeErrorType> => {
   const live = liveTurns.get(input.sessionId);
-  if (live?.runtimeTurnId !== input.runtimeTurnId) {
-    return yield* Effect.fail(unavailableTurn());
-  }
-  if (live.interruptPending) {
-    yield* Deferred.await(live.interruptOutcome);
-    return { acknowledged: true as const };
-  }
-  live.interruptPending = true;
-  const requestId = interruptRequestId(input.runtimeTurnId);
-  const event = yield* Effect.result(
+  return live?.runtimeTurnId === input.runtimeTurnId
+    ? Effect.succeed(live)
+    : Effect.fail(unavailableTurn());
+};
+
+const requestTurnInterrupt = (live: LiveTurn, requestId: string) =>
+  Effect.result(
     Effect.acquireUseRelease(
       live.worker.openRequest({
         requestId,
@@ -692,29 +844,59 @@ const interrupt = Effect.fn("ManagedPi.interrupt")(function* (
       (workerRequest) => workerRequest.close,
     ),
   );
-  if (
-    event._tag === "Failure" ||
-    event.success.type !== "turn.interrupted" ||
-    event.success.turnId !== live.turn.id
-  ) {
-    const failure = (() => {
-      if (event._tag === "Failure") return event.failure;
-      if (event.success.type === "error") return eventError(event.success);
-      return interruptFailure();
-    })();
-    yield* Deferred.fail(live.interruptOutcome, failure);
-    return yield* Effect.fail(interruptFailure());
+
+const interruptEventFailure = (
+  live: LiveTurn,
+  event: ManagedPiWorkerEvent,
+): NodeRuntimeErrorType | undefined => {
+  if (event.type === "turn.interrupted" && event.turnId === live.turn.id) {
+    return undefined;
   }
+  return event.type === "error" ? eventError(event) : interruptFailure();
+};
+
+const failInterrupt = Effect.fn("ManagedPi.failInterrupt")(function* (
+  live: LiveTurn,
+  error: NodeRuntimeErrorType,
+) {
+  yield* Deferred.fail(live.interruptOutcome, error);
+  return yield* Effect.fail(interruptFailure());
+});
+
+const persistInterrupt = Effect.fn("ManagedPi.persistInterrupt")(function* (
+  live: LiveTurn,
+) {
   const persisted = yield* Effect.result(
     live.activation.turns.onInterrupted(live.turn.id),
   );
   if (persisted._tag === "Failure") {
-    yield* Deferred.fail(live.interruptOutcome, persisted.failure);
-    return yield* Effect.fail(interruptFailure());
+    return yield* failInterrupt(live, persisted.failure);
   }
   live.settled = true;
   yield* Deferred.succeed(live.interruptOutcome, "acknowledged");
   return { acknowledged: true as const };
+});
+
+const interrupt = Effect.fn("ManagedPi.interrupt")(function* (
+  liveTurns: Map<string, LiveTurn>,
+  input: { readonly runtimeTurnId: string; readonly sessionId: string },
+) {
+  const live = yield* requireLiveTurn(liveTurns, input);
+  if (live.interruptPending) {
+    yield* Deferred.await(live.interruptOutcome);
+    return { acknowledged: true as const };
+  }
+  live.interruptPending = true;
+  const event = yield* requestTurnInterrupt(
+    live,
+    interruptRequestId(input.runtimeTurnId),
+  );
+  if (event._tag === "Failure") {
+    return yield* failInterrupt(live, event.failure);
+  }
+  const failure = interruptEventFailure(live, event.success);
+  if (failure !== undefined) return yield* failInterrupt(live, failure);
+  return yield* persistInterrupt(live);
 });
 
 export type PiManagedRuntimeApplication = {
@@ -723,18 +905,16 @@ export type PiManagedRuntimeApplication = {
   readonly providerLeases: ProviderCredentialLeaseAuthority;
 };
 
-export const makePiManagedRuntimeService = Effect.fn(
-  "ManagedPi.makeRuntimeService",
-)(function* (
-  application: PiManagedRuntimeApplication,
-  options: {
-    readonly admission?: SessionRuntimeAdmission;
-    /** Deterministic process substitute restricted to this module's tests. */
-    readonly openWorkerForTest?: ManagedPiWorkerOpener;
-  } = {},
-): Effect.fn.Return<PiManagedRuntimeService, never, Scope.Scope> {
-  const fibers = yield* FiberSet.make<unknown, NodeRuntimeErrorType>();
-  yield* FiberSet.join(fibers).pipe(
+type PiManagedRuntimeOptions = {
+  readonly admission?: SessionRuntimeAdmission;
+  /** Deterministic process substitute restricted to this module's tests. */
+  readonly openWorkerForTest?: ManagedPiWorkerOpener;
+};
+
+const superviseScheduler = (
+  fibers: FiberSet.FiberSet<unknown, NodeRuntimeErrorType>,
+) =>
+  FiberSet.join(fibers).pipe(
     Effect.catch((error) =>
       Effect.logFatal(
         "maia.node.pi_managed_session_supervision_failed",
@@ -743,19 +923,36 @@ export const makePiManagedRuntimeService = Effect.fn(
     ),
     Effect.forkScoped,
   );
-  const state: SchedulerState = {
-    active: new Set(),
+
+const makeSchedulerState = Effect.fn("ManagedPi.makeSchedulerState")(function* (
+  application: PiManagedRuntimeApplication,
+  options: PiManagedRuntimeOptions,
+  fibers: FiberSet.FiberSet<unknown, NodeRuntimeErrorType>,
+) {
+  return {
+    active: new Set<string>(),
     admission: yield* Semaphore.make(1),
     database: application.database,
     fibers,
-    liveTurns: new Map(),
+    liveTurns: new Map<string, LiveTurn>(),
     manager: application.manager,
     openWorker: options.openWorkerForTest ?? acquireManagedPiWorkerSession,
     providerLeases: application.providerLeases,
     sharedAdmission:
       options.admission ?? (yield* makeSessionRuntimeAdmission()),
-    wakeups: new Map(),
-  };
+    wakeups: new Map<string, Queue.Queue<boolean>>(),
+  } satisfies SchedulerState;
+});
+
+export const makePiManagedRuntimeService = Effect.fn(
+  "ManagedPi.makeRuntimeService",
+)(function* (
+  application: PiManagedRuntimeApplication,
+  options: PiManagedRuntimeOptions = {},
+): Effect.fn.Return<PiManagedRuntimeService, never, Scope.Scope> {
+  const fibers = yield* FiberSet.make<unknown, NodeRuntimeErrorType>();
+  yield* superviseScheduler(fibers);
+  const state = yield* makeSchedulerState(application, options, fibers);
   return {
     activateSession: (activation) => schedule(state, activation),
     interruptRunningTurn: (input) => interrupt(state.liveTurns, input),

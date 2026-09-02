@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs";
-
 import { Deferred, Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -9,7 +7,11 @@ import type { ProcessResourceManagerService } from "../../runtime/process/resour
 import type { NodeDatabaseResource } from "../../storage/node-database.js";
 import type { InstalledHarnessScannerService } from "../installed/scan.js";
 
-import { resolvePiRpcArtifact } from "./artifact.js";
+import type {
+  PiRpcBoundPathIdentity,
+  PiRpcFilesystemIdentity,
+  ResolvedPiRpcArtifact,
+} from "./artifact.js";
 import type { PiRpcAuthorizationProjection } from "./authorization/index.js";
 import { PI_RPC_NO_MODEL_HANDSHAKE_TIMEOUT_MILLISECONDS } from "./probe.js";
 import {
@@ -60,6 +62,72 @@ const authorization: PiRpcAuthorizationProjection = {
   revision: "1",
   state: "active",
   vouchPolicyRevision: piRpcIntegrationRuntimePolicy.vouchPolicyRevision,
+};
+
+const pathIdentity = (input: {
+  readonly inode: bigint;
+  readonly path: string;
+  readonly size: bigint;
+  readonly type: PiRpcFilesystemIdentity["type"];
+}): PiRpcBoundPathIdentity => {
+  const identity: PiRpcFilesystemIdentity = {
+    changedAtNanoseconds: 1n,
+    device: 1n,
+    inode: input.inode,
+    linkCount: 1n,
+    mode: input.type === "directory" ? 0o4_0700 : 0o10_0700,
+    modifiedAtNanoseconds: 1n,
+    size: input.size,
+    type: input.type,
+  };
+  return {
+    nofollow: { identity, path: input.path },
+    realpath: { identity, path: input.path },
+  };
+};
+
+const resolvedArtifact: ResolvedPiRpcArtifact = {
+  closureSha256: sha256,
+  entries: [
+    {
+      byteCount: 256,
+      executable: false,
+      ordinal: 0,
+      relativePath: "package.json",
+      sha256,
+    },
+  ],
+  entryPath: authorization.artifact.entryPath,
+  entryPhysicalIdentity: pathIdentity({
+    inode: 2n,
+    path: authorization.artifact.entryPath,
+    size: 3n,
+    type: "file",
+  }),
+  entrySha256: sha256,
+  excludedBinEntryCount: 0,
+  fileCount: 2,
+  interpreterPath: authorization.artifact.interpreterPath,
+  interpreterPhysicalIdentity: pathIdentity({
+    inode: 3n,
+    path: authorization.artifact.interpreterPath,
+    size: 4n,
+    type: "file",
+  }),
+  interpreterSha256: sha256,
+  interpreterVersion: "24.19.0",
+  manifestBytes: 256,
+  packageClosureSha256: sha256,
+  packageName: "@earendil-works/pi-coding-agent",
+  packageRootPath: authorization.artifact.packageRootPath,
+  packageRootPhysicalIdentity: pathIdentity({
+    inode: 4n,
+    path: authorization.artifact.packageRootPath,
+    size: 1024n,
+    type: "directory",
+  }),
+  packageVersion: "0.84.2",
+  totalBytes: 1024,
 };
 
 const inaccessibleManager = {} as ProcessResourceManagerService;
@@ -228,35 +296,18 @@ describe("Pi RPC public probe permit lifecycle", () => {
   });
 });
 
-const installedPiEntry =
-  "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js";
-const exactNode = "/opt/homebrew/opt/node@24/bin/node";
-
 describe("Pi RPC public probe artifact authorization", () => {
-  it.runIf(existsSync(installedPiEntry) && existsSync(exactNode))(
-    "matches the exact persisted artifact projection without directory size",
-    () => {
-      const artifact = resolvePiRpcArtifact({
-        interpreterPath: exactNode,
-        piExecutablePath: installedPiEntry,
-      });
-      const projected = projectPiRpcArtifactAuthorization(artifact);
-      const active: PiRpcAuthorizationProjection = {
-        ...authorization,
-        artifact: projected as PiRpcAuthorizationProjection["artifact"],
-      };
+  it("matches the exact persisted artifact projection without directory size", () => {
+    const projected = projectPiRpcArtifactAuthorization(resolvedArtifact);
+    const active: PiRpcAuthorizationProjection = {
+      ...authorization,
+      artifact: projected as PiRpcAuthorizationProjection["artifact"],
+    };
 
-      expect(projected.packageRootIdentity).toEqual({
-        device: Number(
-          artifact.packageRootPhysicalIdentity.realpath.identity.device,
-        ),
-        inode: Number(
-          artifact.packageRootPhysicalIdentity.realpath.identity.inode,
-        ),
-      });
-      expect(projected.packageRootIdentity).not.toHaveProperty("sizeBytes");
-      expect(authorizationMatchesPiRpcArtifact(active, artifact)).toBe(true);
-    },
-    20_000,
-  );
+    expect(projected.packageRootIdentity).toEqual({ device: 1, inode: 4 });
+    expect(projected.packageRootIdentity).not.toHaveProperty("sizeBytes");
+    expect(authorizationMatchesPiRpcArtifact(active, resolvedArtifact)).toBe(
+      true,
+    );
+  });
 });

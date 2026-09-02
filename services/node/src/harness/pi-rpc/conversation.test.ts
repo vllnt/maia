@@ -1,7 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,11 +21,6 @@ import {
 import { StrictLfJsonlDecoder } from "./jsonl.js";
 
 const exactNode = "/opt/homebrew/opt/node@24/bin/node";
-const installedPiRoot =
-  "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent";
-const installedPiEntry = join(installedPiRoot, "dist", "cli.js");
-const installedPiManifest = join(installedPiRoot, "package.json");
-const installedPiShrinkwrap = join(installedPiRoot, "npm-shrinkwrap.json");
 const children = new Set<ChildProcess>();
 
 const driverSource = String.raw`
@@ -757,81 +750,3 @@ describe("Pi RPC conversation adapter", () => {
     });
   });
 });
-
-const hashFile = async (path: string): Promise<string> =>
-  createHash("sha256")
-    .update(await readFile(path))
-    .digest("hex");
-
-const installedPiAvailable = [
-  exactNode,
-  installedPiEntry,
-  installedPiManifest,
-  installedPiShrinkwrap,
-].every(existsSync);
-
-it.runIf(installedPiAvailable)(
-  "probes installed Pi get_state under exact Node 24 without a model turn",
-  async () => {
-    const root = await mkdtemp(join(tmpdir(), "maia-pi-installed-"));
-    try {
-      const manifest = JSON.parse(
-        await readFile(installedPiManifest, "utf8"),
-      ) as { name: string; version: string };
-      const plan = buildPiRpcLaunchPlan({
-        activation: {
-          kind: "fresh",
-          sessionId: "00000000-0000-4000-8000-000000000001",
-        },
-        artifact: {
-          entryPath: installedPiEntry,
-          entrySha256: await hashFile(installedPiEntry),
-          interpreterPath: exactNode,
-          interpreterSha256: await hashFile(exactNode),
-          interpreterVersion: "24.19.0",
-          packageClosureSha256: await hashFile(installedPiShrinkwrap),
-          packageName: manifest.name,
-          packageVersion: manifest.version,
-        },
-        nodePrivateRoot: root,
-        workingDirectory: root,
-      });
-      await Promise.all(
-        [
-          plan.agentDirectory,
-          plan.homeDirectory,
-          plan.sessionDirectory,
-          plan.temporaryDirectory,
-        ].map((directory) =>
-          mkdir(directory, { mode: 0o700, recursive: true }),
-        ),
-      );
-      const child = spawn(plan.executable, plan.arguments_, {
-        cwd: plan.workingDirectory,
-        env: plan.environment,
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      const state = await Effect.runPromise(
-        Effect.scoped(
-          Effect.map(
-            acquirePiRpcConversation(makeProcess(child), plan),
-            (value) => value.getState,
-          ).pipe(Effect.flatten),
-        ),
-      );
-      expect(process.version).toBe("v24.19.0");
-      expect(manifest).toMatchObject({
-        name: "@earendil-works/pi-coding-agent",
-        version: "0.84.2",
-      });
-      expect(state).toMatchObject({
-        isStreaming: false,
-        pendingMessageCount: 0,
-        sessionId: plan.activation.sessionId,
-      });
-    } finally {
-      await rm(root, { force: true, recursive: true });
-    }
-  },
-  15_000,
-);

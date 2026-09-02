@@ -1,4 +1,3 @@
-/* eslint-disable max-lines-per-function, max-params */
 import { createHash } from "node:crypto";
 import { lstat, mkdir, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -202,70 +201,81 @@ type EventDecoder = {
   readonly finish: () => void;
 };
 
-const consumeStandardOutput = Effect.fn("ManagedPi.consumeStdout")(function* (
-  process_: ManagedOrdinaryProcess,
-  pending: Map<string, PendingRequest>,
-  failure: Deferred.Deferred<never, NodeRuntimeError>,
-  decoder: EventDecoder,
-) {
-  const outcome = yield* Effect.result(
-    Stream.runForEach(process_.standardOutput, (chunk) =>
-      Effect.try({
-        catch: decoderFailure,
-        try: () => decoder.accept(chunk),
-      }).pipe(
-        Effect.flatMap((events) =>
-          Effect.forEach(
-            events,
-            (event) => {
-              const requestId =
-                "requestId" in event ? event.requestId : undefined;
-              const request =
-                requestId === undefined ? undefined : pending.get(requestId);
-              if (request === undefined) {
-                return Effect.fail(
-                  protocolError(
-                    "The managed Pi worker emitted an event for no live request.",
-                  ),
-                );
-              }
-              request.acceptedEvents += 1;
-              if (request.acceptedEvents > request.maximumEvents) {
-                return Effect.fail(
-                  protocolError(
-                    "The managed Pi worker emitted too many events for one request.",
-                  ),
-                );
-              }
-              return Queue.offer(request.events, event).pipe(
-                Effect.flatMap((accepted) =>
-                  accepted
-                    ? Effect.void
-                    : Effect.fail(
-                        protocolError(
-                          "The managed Pi worker request event queue overflowed.",
-                        ),
-                      ),
-                ),
-              );
-            },
-            { discard: true },
-          ),
+type WorkerTransportState = {
+  readonly cleanup: Deferred.Deferred<ProcessCleanupOutcome, NodeRuntimeError>;
+  readonly decoder: EventDecoder;
+  readonly failure: Deferred.Deferred<never, NodeRuntimeError>;
+  readonly pending: Map<string, PendingRequest>;
+  readonly process: ManagedOrdinaryProcess;
+};
+
+const requirePendingRequest = (
+  state: WorkerTransportState,
+  event: ManagedPiWorkerEvent,
+): Effect.Effect<PendingRequest, NodeRuntimeError> => {
+  const requestId = "requestId" in event ? event.requestId : undefined;
+  const request =
+    requestId === undefined ? undefined : state.pending.get(requestId);
+  return request === undefined
+    ? Effect.fail(
+        protocolError(
+          "The managed Pi worker emitted an event for no live request.",
         ),
+      )
+    : Effect.succeed(request);
+};
+
+const routeWorkerEvent = Effect.fn("ManagedPi.routeEvent")(function* (
+  state: WorkerTransportState,
+  event: ManagedPiWorkerEvent,
+) {
+  const request = yield* requirePendingRequest(state, event);
+  request.acceptedEvents += 1;
+  if (request.acceptedEvents > request.maximumEvents) {
+    return yield* Effect.fail(
+      protocolError(
+        "The managed Pi worker emitted too many events for one request.",
       ),
-    ).pipe(
-      Effect.andThen(
-        Effect.try({
-          catch: decoderFailure,
-          try: () => {
-            decoder.finish();
-          },
-        }),
-      ),
+    );
+  }
+  const accepted = yield* Queue.offer(request.events, event);
+  if (!accepted) {
+    return yield* Effect.fail(
+      protocolError("The managed Pi worker request event queue overflowed."),
+    );
+  }
+});
+
+const decodeWorkerChunk = (state: WorkerTransportState, chunk: Uint8Array) =>
+  Effect.try({
+    catch: decoderFailure,
+    try: () => state.decoder.accept(chunk),
+  }).pipe(
+    Effect.flatMap((events) =>
+      Effect.forEach(events, (event) => routeWorkerEvent(state, event), {
+        discard: true,
+      }),
     ),
   );
+
+const finishDecoder = (state: WorkerTransportState) =>
+  Effect.try({
+    catch: decoderFailure,
+    try: () => {
+      state.decoder.finish();
+    },
+  });
+
+const consumeStandardOutput = Effect.fn("ManagedPi.consumeStdout")(function* (
+  state: WorkerTransportState,
+) {
+  const outcome = yield* Effect.result(
+    Stream.runForEach(state.process.standardOutput, (chunk) =>
+      decodeWorkerChunk(state, chunk),
+    ).pipe(Effect.andThen(finishDecoder(state))),
+  );
   if (outcome._tag === "Failure") {
-    yield* signalFailure(failure, outcome.failure);
+    yield* signalFailure(state.failure, outcome.failure);
   }
 });
 
@@ -275,15 +285,14 @@ const drainStandardError = (process_: ManagedOrdinaryProcess) =>
   );
 
 const watchExit = Effect.fn("ManagedPi.watchExit")(function* (
-  process_: ManagedOrdinaryProcess,
-  failure: Deferred.Deferred<never, NodeRuntimeError>,
+  state: WorkerTransportState,
 ) {
-  const exit = yield* Effect.result(process_.exit);
+  const exit = yield* Effect.result(state.process.exit);
   const message =
     exit._tag === "Success" && exit.success.state === "exited"
       ? "The managed Pi worker exited."
       : "The managed Pi worker process failed.";
-  yield* signalFailure(failure, transportError(message));
+  yield* signalFailure(state.failure, transportError(message));
 });
 
 const closeProcess = (process_: ManagedOrdinaryProcess) =>
@@ -294,6 +303,145 @@ const closeProcess = (process_: ManagedOrdinaryProcess) =>
     return yield* process_.terminate;
   });
 
+const acquireWorkerProcess = Effect.fn("ManagedPi.acquireProcess")(
+  function* (input: {
+    readonly commandId: string;
+    readonly manager: ProcessResourceManagerService;
+    readonly sessionId: string;
+    readonly workingDirectory: string;
+    readonly workspaceId: string;
+  }) {
+    const entryPath = yield* resolveManagedPiWorkerEntry();
+    const spawned = yield* input.manager.spawn(
+      managedPiLaunchRequest({ ...input, entryPath }),
+    );
+    return yield* Effect.try({
+      catch: (error) =>
+        error instanceof Error && "code" in error
+          ? (error as NodeRuntimeError)
+          : transportError("The managed Pi worker launch was invalid."),
+      try: () => requireOrdinaryProcess(spawned),
+    });
+  },
+);
+
+const loadEventDecoder = () =>
+  Effect.tryPromise({
+    catch: () =>
+      protocolError("The managed Pi protocol decoder is unavailable."),
+    try: async () => {
+      const module = await import("./jsonl.js");
+      return new module.ManagedPiWorkerEventDecoder();
+    },
+  });
+
+const makeTransportState = Effect.fn("ManagedPi.makeTransport")(function* (
+  process_: ManagedOrdinaryProcess,
+) {
+  return {
+    cleanup: yield* Deferred.make<ProcessCleanupOutcome, NodeRuntimeError>(),
+    decoder: yield* loadEventDecoder(),
+    failure: yield* Deferred.make<never, NodeRuntimeError>(),
+    pending: new Map<string, PendingRequest>(),
+    process: process_,
+  } satisfies WorkerTransportState;
+});
+
+const settleCleanup = (state: WorkerTransportState) =>
+  closeProcess(state.process).pipe(
+    Effect.matchEffect({
+      onFailure: (error) => Deferred.fail(state.cleanup, error),
+      onSuccess: (outcome) => Deferred.succeed(state.cleanup, outcome),
+    }),
+    Effect.asVoid,
+  );
+
+const superviseTransport = Effect.fn("ManagedPi.supervise")(function* (
+  state: WorkerTransportState,
+) {
+  yield* consumeStandardOutput(state).pipe(Effect.forkScoped);
+  yield* drainStandardError(state.process).pipe(Effect.forkScoped);
+  yield* watchExit(state).pipe(Effect.forkScoped);
+  yield* Effect.addFinalizer(() => settleCleanup(state));
+});
+
+const removeLiveRequest = (
+  state: WorkerTransportState,
+  command: ManagedPiWorkerCommand,
+  events: Queue.Queue<ManagedPiWorkerEvent>,
+) =>
+  Effect.sync(() => {
+    if (state.pending.get(command.requestId)?.events === events) {
+      state.pending.delete(command.requestId);
+    }
+  });
+
+const registerRequest = Effect.fn("ManagedPi.registerRequest")(function* (
+  state: WorkerTransportState,
+  command: ManagedPiWorkerCommand,
+) {
+  if (state.pending.has(command.requestId)) {
+    return yield* Effect.fail(
+      protocolError("The managed Pi request id is already live."),
+    );
+  }
+  const maximumEvents = command.type === "prompt" ? 2 : 1;
+  const events = yield* Queue.dropping<ManagedPiWorkerEvent>(maximumEvents);
+  state.pending.set(command.requestId, {
+    acceptedEvents: 0,
+    events,
+    maximumEvents,
+  });
+  return events;
+});
+
+const encodeWorkerCommand = (command: ManagedPiWorkerCommand) =>
+  Effect.tryPromise({
+    catch: (error) =>
+      makeNodeRuntimeError(
+        "frame_too_large",
+        error instanceof Error
+          ? error.message
+          : "The managed Pi worker command is invalid.",
+      ),
+    try: async () => {
+      const { encodeManagedPiWorkerCommand } =
+        await import("@maiaos/agent-harness/managed-worker/protocol");
+      return Buffer.from(encodeManagedPiWorkerCommand(command), "utf8");
+    },
+  });
+
+const writeWorkerCommand = (
+  state: WorkerTransportState,
+  command: ManagedPiWorkerCommand,
+  events: Queue.Queue<ManagedPiWorkerEvent>,
+) => {
+  const onError = () => removeLiveRequest(state, command, events);
+  return encodeWorkerCommand(command).pipe(
+    Effect.flatMap((encoded) => {
+      const standardInput = state.process.standardInput;
+      return standardInput === undefined
+        ? Effect.fail(transportError("Managed Pi input is closed."))
+        : standardInput.write(encoded);
+    }),
+    Effect.onError(onError),
+  );
+};
+
+const openWorkerRequest = Effect.fn("ManagedPi.openRequest")(function* (
+  state: WorkerTransportState,
+  command: ManagedPiWorkerCommand,
+) {
+  const events = yield* registerRequest(state, command);
+  yield* writeWorkerCommand(state, command, events);
+  return {
+    close: removeLiveRequest(state, command, events).pipe(
+      Effect.andThen(Queue.shutdown(events)),
+    ),
+    next: Effect.raceFirst(Queue.take(events), Deferred.await(state.failure)),
+  } satisfies ManagedPiWorkerRequest;
+});
+
 export const acquireManagedPiWorkerSession = Effect.fn(
   "ManagedPi.acquireWorker",
 )(function* (input: {
@@ -303,107 +451,14 @@ export const acquireManagedPiWorkerSession = Effect.fn(
   readonly workingDirectory: string;
   readonly workspaceId: string;
 }): Effect.fn.Return<ManagedPiWorkerSession, NodeRuntimeError, Scope.Scope> {
-  const entryPath = yield* resolveManagedPiWorkerEntry();
-  const spawned = yield* input.manager.spawn(
-    managedPiLaunchRequest({ ...input, entryPath }),
+  const state = yield* acquireWorkerProcess(input).pipe(
+    Effect.flatMap(makeTransportState),
   );
-  const process_ = yield* Effect.try({
-    catch: (error) =>
-      error instanceof Error && "code" in error
-        ? (error as NodeRuntimeError)
-        : transportError("The managed Pi worker launch was invalid."),
-    try: () => requireOrdinaryProcess(spawned),
-  });
-  const decoderModule = yield* Effect.tryPromise({
-    catch: () =>
-      protocolError("The managed Pi protocol decoder is unavailable."),
-    try: () => import("./jsonl.js"),
-  });
-  const pending = new Map<string, PendingRequest>();
-  const cleanup = yield* Deferred.make<
-    ProcessCleanupOutcome,
-    NodeRuntimeError
-  >();
-  const failure = yield* Deferred.make<never, NodeRuntimeError>();
-  yield* consumeStandardOutput(
-    process_,
-    pending,
-    failure,
-    new decoderModule.ManagedPiWorkerEventDecoder(),
-  ).pipe(Effect.forkScoped);
-  yield* drainStandardError(process_).pipe(Effect.forkScoped);
-  yield* watchExit(process_, failure).pipe(Effect.forkScoped);
-  yield* Effect.addFinalizer(() =>
-    closeProcess(process_).pipe(
-      Effect.matchEffect({
-        onFailure: (error) => Deferred.fail(cleanup, error),
-        onSuccess: (outcome) => Deferred.succeed(cleanup, outcome),
-      }),
-      Effect.asVoid,
-    ),
-  );
-
-  const openRequest = Effect.fn("ManagedPi.openRequest")(function* (
-    command: ManagedPiWorkerCommand,
-  ): Effect.fn.Return<ManagedPiWorkerRequest, NodeRuntimeError> {
-    if (pending.has(command.requestId)) {
-      return yield* Effect.fail(
-        protocolError("The managed Pi request id is already live."),
-      );
-    }
-    const maximumEvents = command.type === "prompt" ? 2 : 1;
-    const events = yield* Queue.dropping<ManagedPiWorkerEvent>(maximumEvents);
-    pending.set(command.requestId, {
-      acceptedEvents: 0,
-      events,
-      maximumEvents,
-    });
-    const encoded = yield* Effect.tryPromise({
-      catch: (error) =>
-        makeNodeRuntimeError(
-          "frame_too_large",
-          error instanceof Error
-            ? error.message
-            : "The managed Pi worker command is invalid.",
-        ),
-      try: async () => {
-        const { encodeManagedPiWorkerCommand } =
-          await import("@maiaos/agent-harness/managed-worker/protocol");
-        return Buffer.from(encodeManagedPiWorkerCommand(command), "utf8");
-      },
-    }).pipe(
-      Effect.onError(() =>
-        Effect.sync(() => {
-          pending.delete(command.requestId);
-        }),
-      ),
-    );
-    const standardInput = process_.standardInput;
-    if (standardInput === undefined) {
-      pending.delete(command.requestId);
-      return yield* Effect.fail(transportError("Managed Pi input is closed."));
-    }
-    yield* standardInput.write(encoded).pipe(
-      Effect.onError(() =>
-        Effect.sync(() => {
-          pending.delete(command.requestId);
-        }),
-      ),
-    );
-    return {
-      close: Effect.sync(() => {
-        if (pending.get(command.requestId)?.events === events) {
-          pending.delete(command.requestId);
-        }
-      }).pipe(Effect.andThen(Queue.shutdown(events))),
-      next: Effect.raceFirst(Queue.take(events), Deferred.await(failure)),
-    };
-  });
-
+  yield* superviseTransport(state);
   return {
-    cleanup: Deferred.await(cleanup),
-    failure: Deferred.await(failure),
-    openRequest,
-    process: process_,
+    cleanup: Deferred.await(state.cleanup),
+    failure: Deferred.await(state.failure),
+    openRequest: (command) => openWorkerRequest(state, command),
+    process: state.process,
   };
 });
