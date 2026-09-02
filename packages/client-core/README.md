@@ -7,8 +7,10 @@ This package owns platform-neutral client use cases and projections that sit
 between product renderers and `@maiaos/sdk`. Its implemented surface includes
 `@maiaos/client-core/terminal`, `terminal-unavailable`, and `single-session`.
 The latter owns the Effect service and strict bounded validation for ephemeral
-Realtime setup plus local voice proposals. Its token service is fail-closed by
-default; it deliberately defines no external Pi relay request or receipt.
+Realtime setup plus local voice proposals. `workspace-scope` owns the one
+immutable active Workspace scope used by voice and orchestration. Its token and
+Workspace services are fail-closed by default; they deliberately define no
+external Pi relay request or receipt.
 
 It does not own a transport, credentials, native APIs, node lifecycle,
 durability, terminal authority, or Pi session authority. The SDK remains the
@@ -19,6 +21,14 @@ non-empty and capped at 4 KiB; they are not protocol operations or evidence of
 delivery. Observer
 attach, resync, controller renew, restart, delete, and reconcile are not
 exported.
+
+Workspace scope is loaded only from the SDK's no-identity
+`showWorkspaceContext` request or replaced after a validated, receipt-bound
+`selectWorkspace` result. A failed, stale, or superseded callback cannot replace
+the prior scope. The deterministic scope key and versioned voice system prompt
+are bounded local derivations of the exact authoritative
+`context.systemPromptInput`; scoped work accepts neither a caller-provided
+prompt nor an independent Workspace ID.
 
 The target surface adds the Effect-owned authenticated observation
 subscription, bounded view store, reconnect/reset policy, voice transport use
@@ -42,6 +52,7 @@ service facade:
 ```ts
 import { makeTerminalClientService } from "@maiaos/client-core/terminal";
 import { validateVoiceProposal } from "@maiaos/client-core/single-session";
+import { makeWorkspaceScopeService } from "@maiaos/client-core/workspace-scope";
 ```
 
 Run focused verification with Node 24.19.0:

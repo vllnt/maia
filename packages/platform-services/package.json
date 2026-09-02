@@ -16,6 +16,10 @@
     "./desktop-voice": {
       "types": "./dist/desktop-voice.d.ts",
       "import": "./dist/desktop-voice.js"
+    },
+    "./desktop-workspace": {
+      "types": "./dist/desktop-workspace.d.ts",
+      "import": "./dist/desktop-workspace.js"
     }
   },
   "files": [

@@ -6,8 +6,11 @@ import {
   unavailableRealtimeTokenService,
   validateRealtimeSetup,
 } from "@maiaos/client-core/single-session";
+import { unavailableWorkspaceScopeService } from "@maiaos/client-core/workspace-scope";
 import { invoke } from "@tauri-apps/api/core";
 import { Effect } from "effect";
+
+import { makeDesktopWorkspaceScopeService } from "./desktop-workspace.js";
 
 export const desktopVoiceBridgePolicy = {
   deadlineMs: 5500,
@@ -111,9 +114,11 @@ export const createDesktopSingleSessionPlatform = (): SingleSessionPlatform =>
         realtimeAvailability: "desktop-local",
         realtimeToken: makeDesktopRealtimeTokenService(invoke),
         sessionAvailability: "unavailable",
+        workspaceContext: makeDesktopWorkspaceScopeService(invoke),
       }
     : {
         realtimeAvailability: "unavailable",
         realtimeToken: unavailableRealtimeTokenService,
         sessionAvailability: "unavailable",
+        workspaceContext: unavailableWorkspaceScopeService,
       };

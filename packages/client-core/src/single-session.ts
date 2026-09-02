@@ -1,5 +1,7 @@
 import { Effect } from "effect";
 
+import type { WorkspaceScopeService } from "./workspace-scope.js";
+
 export const MAX_VOICE_PROPOSAL_BYTES = 4096;
 export const REALTIME_GATEWAY_URL =
   "wss://ai-gateway.vercel.sh/v4/ai/realtime-model?ai-model-id=openai%2Fgpt-realtime-2";
@@ -45,6 +47,11 @@ export type SingleSessionPlatform = {
   readonly realtimeAvailability: "desktop-local" | "unavailable";
   readonly realtimeToken: RealtimeTokenService;
   readonly sessionAvailability: "desktop-local" | "unavailable";
+  /**
+   * Added before UI adoption so current consumers remain source-compatible.
+   * New scoped work must fail closed when this service is absent.
+   */
+  readonly workspaceContext?: WorkspaceScopeService;
 };
 
 const textEncoder = new TextEncoder();

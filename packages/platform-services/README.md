@@ -6,9 +6,12 @@
 This package owns reviewed host/native adapters for platform-neutral Maia
 client ports. `@maiaos/platform-services/desktop-terminal` composes the
 browser-safe public SDK with the Tauri `terminal_request` and `terminal_cancel`
-commands. `@maiaos/platform-services/desktop-voice` invokes only
+commands. `@maiaos/platform-services/desktop-workspace` reuses that exact
+bounded SDK transport for Workspace context show/select; it adds no native
+command. `@maiaos/platform-services/desktop-voice` invokes only
 `voice_realtime_token`, validates the returned bounded short-lived setup
-through client-core, and deliberately defines no Pi relay request or receipt.
+through client-core, and exposes the Workspace context service on
+`SingleSessionPlatform`. It deliberately defines no Pi relay request or receipt.
 
 The adapter does not discover profiles, read connection descriptors, expose
 long-lived credentials to JavaScript, supervise the node, or become another
@@ -23,7 +26,8 @@ content, tokens, or credentials.
 Only the 13 active terminal methods and one token-minting command can traverse
 the native allowlist. Windows, external Pi session relay, observer attach or
 resync, controller renew, restart, delete, reconcile, device capabilities, and
-node supervision are unsupported.
+node supervision are unsupported. Outside the reviewed Desktop host, both
+Realtime token issuance and Workspace scope access fail closed.
 
 Run focused verification with Node 24.19.0:
 
