@@ -16,13 +16,15 @@ These rules apply to every change in this repository.
 - The CLI is the first complete client. UI work must not become a prerequisite for server or orchestration correctness.
 - Keep packages few and cohesive. Extract a package only when at least two real consumers need the boundary.
 
-## Effect-first TypeScript
+## Effect everywhere in TypeScript
 
-- Effect is the default runtime for CLI, server, Pi worker, SDK, configuration, connection supervision, voice orchestration, app business logic, and tests.
-- Prefer official Effect packages over hand-written Promise orchestration, event emitters, retry loops, config loaders, HTTP/RPC layers, schema validators, SQL wrappers, loggers, metrics, or test clocks.
-- Model capabilities as Effect services with explicit `Layer`, `Scope`, typed errors, interruption, and resource ownership.
-- Wrap native/framework APIs such as React, Tauri, Expo, WebRTC, OpenAI, A2A, Tailscale, and Pi at the smallest boundary. Promise bridges belong only at those edges.
-- Do not install an Effect package before a real vertical slice needs it. “Effect-first” means one official implementation per capability, not unused dependency bulk.
+- Effect is mandatory for all TypeScript application and runtime behavior in this repository, including CLI, server, Pi worker, SDK, configuration, connection supervision, voice orchestration, app business logic, and tests. Pure data transformations and framework rendering may remain plain TypeScript.
+- Do not introduce application-owned `Promise` or `async` orchestration, event emitters, retry loops, config loaders, HTTP/RPC layers, schema validators, SQL wrappers, loggers, metrics, test clocks, or lifecycle state machines when an official Effect capability applies.
+- Model every side-effecting capability as an Effect service with explicit `Layer`, `Scope`, typed errors, interruption, and resource ownership. Dependencies must be provided through layers rather than imported ambient singletons.
+- Wrap native and framework APIs such as React, Tauri, Expo, WebRTC, OpenAI, A2A, Tailscale, and Pi at the smallest boundary, then lift them into Effect immediately. Raw `Promise` values may exist only inside those boundary adapters and must not cross into application logic.
+- React components own rendering only. Hooks and event handlers must delegate side effects and business decisions to Effect programs and services rather than implement parallel imperative workflows.
+- Tests for Effect-owned behavior must use deterministic Effect services, layers, clocks, and scoped resources; do not replace them with ad hoc Promise mocks or global state.
+- Use one official Effect implementation per capability. Do not add unused Effect packages before a real vertical slice needs them.
 
 ## One operation contract
 
