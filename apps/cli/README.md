@@ -42,9 +42,9 @@ projection. Neither command connects to or backpressures a worker directly.
 Consequential node mutations use exact identifiers, revisions, idempotency keys, and receipts. Large prompts and sensitive input belong on bounded stdin where the command contract provides it.
 
 The multi-project Workspace commands are callable source candidates but remain
-release-disabled. They use the SDK and authenticated local-node protocol; the
-current Node fails closed with `command_not_implemented` until durable
-Workspace membership and selected-context authority are implemented.
+release-disabled. They use the SDK and authenticated local-node protocol backed
+by durable server-owned membership and active-context state. Orchestrator
+switching and release qualification remain later slices.
 
 ## Development
 

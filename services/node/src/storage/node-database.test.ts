@@ -620,12 +620,35 @@ describe("NodeDatabase", () => {
     seeded.exec(`
       INSERT INTO projects(project_id, name, revision, created_at, updated_at)
       VALUES ('project_v8', 'Project', 1, '2026-08-11T00:00:00.000Z', '2026-08-11T00:00:00.000Z');
+      INSERT INTO repositories(
+        repository_id, project_id, name, location_id, root_path, root_path_key,
+        root_device, root_inode, git_common_directory,
+        git_common_directory_key, git_common_device, git_common_inode,
+        vcs, revision, created_at, updated_at
+      ) VALUES (
+        'repository_v8', 'project_v8', 'Repository', 'location_v8',
+        '/repositories/v8', '/repositories/v8', '8', '1',
+        '/repositories/v8/.git', '/repositories/v8/.git', '8', '2', 'git', 1,
+        '2026-08-11T00:00:00.000Z', '2026-08-11T00:00:00.000Z'
+      );
       INSERT INTO workspaces(
         workspace_id, project_id, name, kind, state, revision,
         created_at, updated_at
       ) VALUES (
         'workspace_v8', 'project_v8', 'main', 'local-main', 'ready', 1,
         '2026-08-11T00:00:00.000Z', '2026-08-11T00:00:00.000Z'
+      );
+      INSERT INTO workspace_checkouts(
+        checkout_id, workspace_id, repository_id, role, location_id, path,
+        path_key, checkout_mode, branch, base_revision, head_revision, dirty,
+        ownership_kind, cleanup_policy, creation_receipt_id, state, revision,
+        created_at, updated_at
+      ) VALUES (
+        'checkout_v8', 'workspace_v8', 'repository_v8', 'primary', 'location_v8',
+        '/repositories/v8', '/repositories/v8', 'canonical', 'main',
+        '${"a".repeat(40)}', '${"a".repeat(40)}', 0, 'canonical', 'never',
+        NULL, 'ready', 1, '2026-08-11T00:00:00.000Z',
+        '2026-08-11T00:00:00.000Z'
       );
       INSERT INTO terminals(
         terminal_id, workspace_id, workspace_revision, platform,
@@ -1276,6 +1299,279 @@ describe("NodeDatabase", () => {
       checkouts: [{ id: first.checkout.id }],
       workspace: { id: first.workspace.id },
     });
+    await release(resource);
+  });
+
+  it("atomically attaches and selects durable multi-project Workspace context", async () => {
+    const paths = await makePaths();
+    const resource = await acquire(paths);
+    const register = async (input: {
+      readonly commandId: string;
+      readonly inode: bigint;
+      readonly name: string;
+    }) => {
+      const rootPath = `/repositories/${input.name.toLowerCase()}`;
+      const parameters = {
+        commandId: input.commandId,
+        expectedRevision: "0" as const,
+        name: input.name,
+        rootPath,
+      };
+      return Effect.runPromise(
+        resource.registerProject({
+          actorId: "actor_local_user",
+          inspected: {
+            branch: "main",
+            dirty: false,
+            gitCommonDirectory: `${rootPath}/.git`,
+            gitCommonDirectoryIdentity: {
+              device: 24n,
+              inode: input.inode + 1n,
+            },
+            headRevision: "a".repeat(40),
+            rootIdentity: { device: 24n, inode: input.inode },
+            rootPath,
+          },
+          parameters,
+          requestDigest: projectWorkspaceRequestDigest({
+            method: "project.register",
+            parameters,
+          }),
+          verifyRepositoryIdentity: Effect.void,
+        }),
+      );
+    };
+    const primary = await register({
+      commandId: "command_workspace_context_primary",
+      inode: 1n,
+      name: "Primary",
+    });
+    const secondary = await register({
+      commandId: "command_workspace_context_secondary",
+      inode: 3n,
+      name: "Secondary",
+    });
+    const initial = await Effect.runPromise(
+      resource.showActiveWorkspaceContext(),
+    );
+    expect(initial).toMatchObject({
+      context: {
+        contextRevision: "1",
+        systemPromptInput: {
+          focus: {
+            projectId: primary.project.id,
+            repositoryId: primary.repository.id,
+          },
+          members: [
+            {
+              projectId: primary.project.id,
+              repositoryId: primary.repository.id,
+            },
+          ],
+        },
+      },
+      workspace: { id: primary.workspace.id, revision: "1" },
+    });
+
+    const attachParameters = {
+      commandId: "command_workspace_membership_attach",
+      expectedContextRevision: "1",
+      expectedWorkspaceRevision: "1",
+      projectId: secondary.project.id,
+      repositoryId: secondary.repository.id,
+      workspaceId: primary.workspace.id,
+    };
+    const attachInput = {
+      actorId: "actor_local_user",
+      parameters: attachParameters,
+      requestDigest: projectWorkspaceRequestDigest({
+        method: "workspace.membership.attach",
+        parameters: attachParameters,
+      }),
+    };
+    const attached = await Effect.runPromise(
+      resource.attachWorkspaceMembership(attachInput),
+    );
+    expect(attached).toMatchObject({
+      context: {
+        contextRevision: "2",
+        systemPromptInput: {
+          focus: {
+            projectId: primary.project.id,
+            repositoryId: primary.repository.id,
+          },
+        },
+      },
+      delivery: "new",
+      membership: {
+        projectId: secondary.project.id,
+        repositoryId: secondary.repository.id,
+        workspaceId: primary.workspace.id,
+      },
+      workspace: { id: primary.workspace.id, revision: "2" },
+    });
+    expect(attached.context.systemPromptInput.members).toHaveLength(2);
+    expect(
+      await Effect.runPromise(resource.attachWorkspaceMembership(attachInput)),
+    ).toEqual({ ...attached, delivery: "duplicate" });
+
+    const selectParameters = {
+      commandId: "command_workspace_select_secondary",
+      expectedContextRevision: "2",
+      expectedWorkspaceRevision: "2",
+      projectId: secondary.project.id,
+      repositoryId: secondary.repository.id,
+      workspaceId: primary.workspace.id,
+    };
+    const selectInput = {
+      actorId: "actor_local_user",
+      parameters: selectParameters,
+      requestDigest: projectWorkspaceRequestDigest({
+        method: "workspace.select",
+        parameters: selectParameters,
+      }),
+    };
+    const selected = await Effect.runPromise(
+      resource.selectWorkspace(selectInput),
+    );
+    expect(selected).toMatchObject({
+      context: {
+        contextRevision: "3",
+        systemPromptInput: {
+          focus: {
+            projectId: secondary.project.id,
+            repositoryId: secondary.repository.id,
+          },
+        },
+      },
+      delivery: "new",
+      workspace: { id: primary.workspace.id, revision: "3" },
+    });
+    expect(
+      await Effect.runPromise(resource.selectWorkspace(selectInput)),
+    ).toEqual({
+      ...selected,
+      delivery: "duplicate",
+    });
+    expect(
+      await Effect.runPromise(resource.showActiveWorkspaceContext()),
+    ).toEqual({
+      context: selected.context,
+      method: "workspace.context.show",
+      workspace: selected.workspace,
+    });
+    expect(
+      await Effect.runPromise(resource.getReceipt(attachParameters.commandId)),
+    ).toMatchObject({
+      result: {
+        context: attached.context,
+        membership: attached.membership,
+        workspace: attached.workspace,
+      },
+    });
+
+    const mismatchedParameters = {
+      commandId: "command_workspace_membership_mismatched_owner",
+      expectedContextRevision: "3",
+      expectedWorkspaceRevision: "3",
+      projectId: primary.project.id,
+      repositoryId: secondary.repository.id,
+      workspaceId: primary.workspace.id,
+    };
+    await expect(
+      Effect.runPromise(
+        resource.attachWorkspaceMembership({
+          actorId: "actor_local_user",
+          parameters: mismatchedParameters,
+          requestDigest: projectWorkspaceRequestDigest({
+            method: "workspace.membership.attach",
+            parameters: mismatchedParameters,
+          }),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    expect(
+      await Effect.runPromise(resource.showActiveWorkspaceContext()),
+    ).toEqual({
+      context: selected.context,
+      method: "workspace.context.show",
+      workspace: selected.workspace,
+    });
+
+    const staleParameters = {
+      ...selectParameters,
+      commandId: "command_workspace_select_stale",
+      expectedContextRevision: "2",
+      expectedWorkspaceRevision: "3",
+      projectId: primary.project.id,
+      repositoryId: primary.repository.id,
+    };
+    await expect(
+      Effect.runPromise(
+        resource.selectWorkspace({
+          actorId: "actor_local_user",
+          parameters: staleParameters,
+          requestDigest: projectWorkspaceRequestDigest({
+            method: "workspace.select",
+            parameters: staleParameters,
+          }),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    await expect(
+      Effect.runPromise(resource.getReceipt(staleParameters.commandId)),
+    ).rejects.toMatchObject({ code: "resource_not_found" });
+
+    const corruption = new DatabaseSync(paths.databasePath);
+    configureDatabase(corruption);
+    corruption.prepare("DELETE FROM active_workspace_context").run();
+    await expect(
+      Effect.runPromise(resource.showActiveWorkspaceContext()),
+    ).rejects.toMatchObject({ code: "storage_corrupt" });
+    const missingActiveParameters = {
+      ...selectParameters,
+      commandId: "command_workspace_select_missing_active",
+      expectedContextRevision: "3",
+      expectedWorkspaceRevision: "3",
+      projectId: primary.project.id,
+      repositoryId: primary.repository.id,
+    };
+    await expect(
+      Effect.runPromise(
+        resource.selectWorkspace({
+          actorId: "actor_local_user",
+          parameters: missingActiveParameters,
+          requestDigest: projectWorkspaceRequestDigest({
+            method: "workspace.select",
+            parameters: missingActiveParameters,
+          }),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_corrupt" });
+    corruption
+      .prepare("DELETE FROM workspace_contexts WHERE workspace_id = ?")
+      .run(primary.workspace.id);
+    corruption.close();
+    const missingContextParameters = {
+      ...selectParameters,
+      commandId: "command_workspace_select_missing_context",
+      expectedContextRevision: "3",
+      expectedWorkspaceRevision: "3",
+      projectId: primary.project.id,
+      repositoryId: primary.repository.id,
+    };
+    await expect(
+      Effect.runPromise(
+        resource.selectWorkspace({
+          actorId: "actor_local_user",
+          parameters: missingContextParameters,
+          requestDigest: projectWorkspaceRequestDigest({
+            method: "workspace.select",
+            parameters: missingContextParameters,
+          }),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_corrupt" });
     await release(resource);
   });
 

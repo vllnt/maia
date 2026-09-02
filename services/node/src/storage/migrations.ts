@@ -26,6 +26,7 @@ import { migrationTenSql } from "./migration-ten.js";
 import { migrationThirteenSql } from "./migration-thirteen.js";
 import { migrationTwelveSql } from "./migration-twelve.js";
 import { migrationTwentySql } from "./migration-twenty.js";
+import { migrationTwentyFourSql } from "./migration-twenty-four.js";
 import { migrationTwentyOneSql } from "./migration-twenty-one.js";
 import { migrationTwentyThreeSql } from "./migration-twenty-three.js";
 import { migrationTwentyTwoSql } from "./migration-twenty-two.js";
@@ -811,6 +812,12 @@ const migrations: readonly Migration[] = [
     name: "provider-credential-lease-authority",
     sql: migrationTwentyThreeSql,
     version: 23,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentyFourSql),
+    name: "multi-project-workspace-context",
+    sql: migrationTwentyFourSql,
+    version: 24,
   },
 ];
 

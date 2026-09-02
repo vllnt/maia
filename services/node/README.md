@@ -18,12 +18,14 @@ worker emissions.
 
 The server binds to loopback by default. Reachability does not replace Maia authentication or authorization.
 
-The authenticated local protocol recognizes the release-disabled
+The authenticated local protocol implements the release-disabled
 `workspace.membership.attach`, `workspace.select`, and
-`workspace.context.show` client candidates. The current node intentionally
-returns `command_not_implemented` for all three; it does not persist or invent
-Workspace membership, selected context, or system-prompt input until the
-server-owned authority slice is implemented.
+`workspace.context.show` client candidates. SQLite owns bounded cross-project
+membership, one durable active Workspace context, exact project/repository
+ownership, independent context and Workspace revision fences, canonical prompt
+input projections, events, and replayable receipts. Attach and select commit
+membership or focus, both revisions, the active pointer, event, and receipt in
+one transaction; cached clients cannot overwrite this authority.
 
 ## Provider pools
 

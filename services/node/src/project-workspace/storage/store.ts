@@ -51,6 +51,8 @@ import { advanceSignedSqliteInteger } from "../../storage/sqlite-integer.js";
 import type { InspectedRepository } from "../repository/inspector.js";
 import { repositoryPathKey } from "../repository/inspector.js";
 
+import { insertInitialWorkspaceContext } from "./context.js";
+
 const MAX_REPOSITORIES_PER_PROJECT = 64;
 const MAX_WORKSPACE_CHECKOUTS = 64;
 
@@ -471,6 +473,12 @@ const insertProjectGraph = (input: {
     checkout: input.graph.checkout,
     database: input.database,
     inspected: input.inspected,
+  });
+  insertInitialWorkspaceContext(input.database, {
+    projectId: input.graph.project.id,
+    recordedAt: input.graph.workspace.createdAt,
+    repositoryId: input.graph.repository.id,
+    workspaceId: input.graph.workspace.id,
   });
   insertWorkspaceRevision(input.database, input.graph.workspace);
 };

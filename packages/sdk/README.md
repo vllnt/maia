@@ -85,9 +85,10 @@ client stays lossless over the list schema, which already omits `result`.
 The release-disabled multi-project candidate adds lossless
 `attachWorkspaceMembership`, `selectWorkspace`, and `showWorkspaceContext`
 methods. Attach and select preserve exact Workspace/context revision fences and
-stable command IDs; context show accepts no caller-selected identity. The
-current Node routes all three but fails closed until it owns durable membership
-and active-context state.
+stable command IDs; context show accepts no caller-selected identity. The Node
+now owns durable bounded membership and active-context state, while all three
+operations remain release-disabled candidates until later orchestration and
+release qualification slices are complete.
 It also exposes `probeRuntime`, which uses the same authenticated transport to
 request either the node-owned Codex compatibility probe or the release-disabled
 Pi RPC source candidate. A Pi result is explicitly request-scoped and

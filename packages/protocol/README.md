@@ -52,8 +52,9 @@ occur in every context snapshot; selecting another member does not rewrite it.
 Callers may identify an existing membership but cannot submit prompt text,
 paths, membership snapshots, or project/repository revisions. Attach and select
 name both context and Workspace compare-and-set revisions and return the one
-atomically updated context, Workspace, and receipt. The Node must persist that
-state together before this candidate can be advertised as implemented.
+atomically updated context, Workspace, and receipt. The Node now persists that
+state together; the operations remain release-disabled candidates until the
+orchestrator consumes context switches atomically.
 
 `receipt.list` is an ordinary read: default page 8, maximum 32, maximum
 encoded page 64 KiB, optional `actor`, `afterCursor`, `method`, and inclusive

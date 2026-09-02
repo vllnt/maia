@@ -12,6 +12,10 @@ import {
 } from "../../runtime/errors.js";
 import type { NodeDatabaseResource } from "../../storage/node-database.js";
 import { RepositoryInspector } from "../repository/inspector.js";
+import {
+  workspaceMembershipResultFromCommand,
+  workspaceSelectResultFromCommand,
+} from "../storage/context.js";
 import { projectWorkspaceRequestDigest } from "../storage/request-digest.js";
 import {
   projectRegisterResultFromCommand,
@@ -44,6 +48,14 @@ type ProjectWorkspaceRequest = Exclude<
 type AttachRepositoryRequest = Extract<
   ProjectWorkspaceRequest,
   { method: "workspace.repository.attach" }
+>;
+type AttachMembershipRequest = Extract<
+  ProjectWorkspaceRequest,
+  { method: "workspace.membership.attach" }
+>;
+type SelectWorkspaceRequest = Extract<
+  ProjectWorkspaceRequest,
+  { method: "workspace.select" }
 >;
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
@@ -79,6 +91,40 @@ const decodePersistedRepositoryAttachment = Effect.fn(
           "The persisted repository attachment result is invalid.",
         ),
       try: () => workspaceAttachResultFromCommand(commandId, persisted),
+    }),
+);
+
+const decodePersistedMembershipAttachment = Effect.fn(
+  "ProjectWorkspace.decodePersistedMembershipAttachment",
+)(
+  (
+    commandId: string,
+    persisted: Parameters<typeof workspaceMembershipResultFromCommand>[1],
+  ) =>
+    Effect.try({
+      catch: () =>
+        makeNodeRuntimeError(
+          "storage_corrupt",
+          "The persisted Workspace membership result is invalid.",
+        ),
+      try: () => workspaceMembershipResultFromCommand(commandId, persisted),
+    }),
+);
+
+const decodePersistedWorkspaceSelection = Effect.fn(
+  "ProjectWorkspace.decodePersistedWorkspaceSelection",
+)(
+  (
+    commandId: string,
+    persisted: Parameters<typeof workspaceSelectResultFromCommand>[1],
+  ) =>
+    Effect.try({
+      catch: () =>
+        makeNodeRuntimeError(
+          "storage_corrupt",
+          "The persisted Workspace selection result is invalid.",
+        ),
+      try: () => workspaceSelectResultFromCommand(commandId, persisted),
     }),
 );
 
@@ -162,15 +208,50 @@ const attachRepositoryRequest = Effect.fn("ProjectWorkspace.attachRepository")(
   },
 );
 
-const rejectMultiProjectWorkspaceRequest = Effect.fn(
-  "ProjectWorkspace.rejectMultiProjectWorkspaceRequest",
-)(() =>
-  Effect.fail(
-    makeNodeRuntimeError(
-      "command_not_implemented",
-      "Multi-project Workspace authority is not source-enabled by this node.",
-    ),
-  ),
+const attachMembershipRequest = Effect.fn("ProjectWorkspace.attachMembership")(
+  function* (database: NodeDatabaseResource, request: AttachMembershipRequest) {
+    const requestDigest = projectWorkspaceRequestDigest(request);
+    const existing = yield* database.findCommand({
+      actorId: LOCAL_USER_ACTOR_ID,
+      commandId: request.parameters.commandId,
+      method: request.method,
+      requestDigest,
+    });
+    if (existing !== undefined) {
+      return yield* decodePersistedMembershipAttachment(
+        request.parameters.commandId,
+        existing,
+      );
+    }
+    return yield* database.attachWorkspaceMembership({
+      actorId: LOCAL_USER_ACTOR_ID,
+      parameters: request.parameters,
+      requestDigest,
+    });
+  },
+);
+
+const selectWorkspaceRequest = Effect.fn("ProjectWorkspace.selectWorkspace")(
+  function* (database: NodeDatabaseResource, request: SelectWorkspaceRequest) {
+    const requestDigest = projectWorkspaceRequestDigest(request);
+    const existing = yield* database.findCommand({
+      actorId: LOCAL_USER_ACTOR_ID,
+      commandId: request.parameters.commandId,
+      method: request.method,
+      requestDigest,
+    });
+    if (existing !== undefined) {
+      return yield* decodePersistedWorkspaceSelection(
+        request.parameters.commandId,
+        existing,
+      );
+    }
+    return yield* database.selectWorkspace({
+      actorId: LOCAL_USER_ACTOR_ID,
+      parameters: request.parameters,
+      requestDigest,
+    });
+  },
 );
 
 type ProjectWorkspaceRequestEffect = Effect.fn.Return<
@@ -197,9 +278,11 @@ export const executeProjectWorkspaceRequest = Effect.fn(
     case "receipt.list":
       return yield* database.listReceipts(request.parameters);
     case "workspace.context.show":
+      return yield* database.showActiveWorkspaceContext();
     case "workspace.membership.attach":
+      return yield* attachMembershipRequest(database, request);
     case "workspace.select":
-      return yield* rejectMultiProjectWorkspaceRequest();
+      return yield* selectWorkspaceRequest(database, request);
     case "workspace.list":
       return yield* database.listWorkspaces(request.parameters);
     case "workspace.repository.attach":
