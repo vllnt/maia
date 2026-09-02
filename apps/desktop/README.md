@@ -7,8 +7,8 @@
 `@maiaos/desktop` hosts the locally exported `@maiaos/client` Expo web renderer in
 a minimal Tauri v2 process. The current foundation proves build composition,
 worktree-safe local development, and a default-deny renderer/native boundary.
-The retained source candidate includes the exact 13-method renderer SDK/native
-bridge and one short-lived Realtime token-minting command. It neither starts
+The retained source candidate includes the exact 15-method reviewed renderer
+local-node bridge and one short-lived Realtime token-minting command. It neither starts
 nor supervises the node. The current route can stream voice through Vercel AI
 Gateway, but its external Pi session relay remains deliberately unavailable;
 this is not a usable or release-qualified Maia Desktop product.
@@ -47,8 +47,9 @@ removed. The optional
 `Object.prototype` freeze produces a blank React Native Web renderer in the
 real macOS WKWebView. This is Tauri's documented default; Maia instead keeps
 the renderer boundary protected by local-only content, the strict content
-security policy, the sole-window capability, an exact native-method allowlist,
-per-request origin validation, native-only long-lived credentials, and hostile-
+security policy, the sole-window capability, an exact reviewed renderer
+local-node method allowlist, per-request origin validation, native-only
+long-lived credentials, and hostile-
 input bounds. Production content security policy permits only the exact Vercel
 AI Gateway WebSocket in addition to local Tauri transports. The shell opens no
 network listener, filesystem scope, credential store, child process, updater,
@@ -85,11 +86,12 @@ before packaging is enabled.
 - `pnpm check:desktop`: run configuration/security tests, Rust formatting,
   Clippy, Rust tests, and the native development build.
 
-The renderer terminal IPC surface is an allowlisted transport for exactly the
-13 active terminal methods documented by `@maiaos/client`. Rust discovers the private
-desktop-owned node descriptor, validates its identity and file permissions,
-reads the credential into native memory, frames the authenticated local Unix
-request, zeros sensitive buffers, and returns only the protocol response. The
+The renderer local-node IPC surface is an allowlisted transport for exactly 15
+reviewed methods: the 13 terminal methods plus `workspace.context.show` and
+`workspace.select`. Rust discovers the private desktop-owned node descriptor,
+validates its identity and file permissions, reads the credential into native
+memory, frames the authenticated local Unix request, zeros sensitive buffers,
+and returns only the protocol response. The
 descriptor path and token are never returned to JavaScript. Admission is
 bounded to four requests, 512 KiB renderer requests, 1 MiB native frames, and a
 five-second deadline. Cancellation before dispatch is retryable cancellation; cancellation, timeout,
@@ -162,9 +164,10 @@ browser result is not evidence for Tauri lifecycle or native capabilities.
   inline React Native Web styles; Tauri CSP rewriting remains enabled for
   scripts.
 - Only `terminal_request`, `terminal_cancel`, and `voice_realtime_token` are
-  callable, only from the main window on its exact trusted origin. Terminal
-  observer/resync/renew/restart/delete/reconcile methods and Pi session relay
-  fail closed.
+  callable, only from the main window on its exact trusted origin. The request
+  transport admits only the 13 reviewed terminal methods,
+  `workspace.context.show`, and `workspace.select`; all other workspace,
+  project, run, session, and turn methods and Pi session relay fail closed.
 - The build is deliberately `--no-bundle`: approved product icons, signing, notarization,
   installer formats, updates, and rollback are not implied.
 - Closing this shell has no node-lifecycle semantics because node supervision

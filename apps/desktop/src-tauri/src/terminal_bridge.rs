@@ -44,7 +44,7 @@ const REQUEST_DISPATCHED: u8 = 1;
 const REQUEST_CANCELLED_BEFORE_DISPATCH: u8 = 2;
 const REQUEST_CANCELLED_AFTER_DISPATCH: u8 = 3;
 
-const ACTIVE_TERMINAL_METHODS: [&str; 13] = [
+const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 15] = [
     "terminal.create",
     "terminal.list",
     "terminal.show",
@@ -58,6 +58,8 @@ const ACTIVE_TERMINAL_METHODS: [&str; 13] = [
     "terminal.session.resize",
     "terminal.session.signal",
     "terminal.session.close",
+    "workspace.context.show",
+    "workspace.select",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -521,11 +523,12 @@ fn validate_envelope(envelope: &Value) -> Result<(), BridgeError> {
         .and_then(Value::as_str);
     if envelope.get("kind").and_then(Value::as_str) != Some("request")
         || envelope.get("messageId").and_then(Value::as_str).is_none()
-        || !method.is_some_and(|candidate| ACTIVE_TERMINAL_METHODS.contains(&candidate))
+        || !method
+            .is_some_and(|candidate| REVIEWED_RENDERER_LOCAL_NODE_METHODS.contains(&candidate))
     {
         return Err(BridgeError::new(
             BridgeErrorReason::RequestDenied,
-            "The terminal bridge permits only active terminal methods.",
+            "The renderer local-node bridge permits only reviewed methods.",
         ));
     }
     Ok(())
@@ -1420,14 +1423,20 @@ mod tests {
     }
 
     #[test]
-    fn bridge_allows_only_the_active_terminal_surface() {
-        let active = json!({
-            "kind": "request",
-            "messageId": "message-1",
-            "payload": { "method": "terminal.read", "parameters": {} },
-            "protocolVersion": "maia.protocol/v1alpha1"
-        });
-        assert!(validate_envelope(&active).is_ok());
+    fn bridge_allows_only_reviewed_renderer_local_node_methods() {
+        for accepted in [
+            "terminal.read",
+            "workspace.context.show",
+            "workspace.select",
+        ] {
+            let envelope = json!({
+                "kind": "request",
+                "messageId": "message-1",
+                "payload": { "method": accepted, "parameters": {} },
+                "protocolVersion": "maia.protocol/v1alpha1"
+            });
+            assert!(validate_envelope(&envelope).is_ok(), "denied {accepted}");
+        }
         for denied in [
             "node.status",
             "terminal.controller.renew",
@@ -1436,6 +1445,24 @@ mod tests {
             "terminal.session.delete",
             "terminal.session.restart",
             "terminal.mutation.reconcile",
+            "workspace.create",
+            "workspace.list",
+            "workspace.show",
+            "workspace.update",
+            "workspace.delete",
+            "workspace.context.update",
+            "project.list",
+            "project.show",
+            "project.create",
+            "run.list",
+            "run.show",
+            "run.create",
+            "session.list",
+            "session.show",
+            "session.create",
+            "turn.list",
+            "turn.show",
+            "turn.create",
         ] {
             let envelope = json!({
                 "kind": "request",
@@ -1443,13 +1470,16 @@ mod tests {
                 "payload": { "method": denied, "parameters": {} },
                 "protocolVersion": "maia.protocol/v1alpha1"
             });
-            assert!(matches!(
-                validate_envelope(&envelope),
-                Err(BridgeError {
-                    reason: BridgeErrorReason::RequestDenied,
-                    ..
-                })
-            ));
+            assert!(
+                matches!(
+                    validate_envelope(&envelope),
+                    Err(BridgeError {
+                        reason: BridgeErrorReason::RequestDenied,
+                        ..
+                    })
+                ),
+                "accepted {denied}"
+            );
         }
     }
 
