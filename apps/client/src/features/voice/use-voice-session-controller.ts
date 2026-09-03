@@ -1,5 +1,6 @@
 import {
   type Dispatch,
+  type RefObject,
   type SetStateAction,
   useCallback,
   useEffect,
@@ -15,7 +16,9 @@ import {
   SingleSessionClientError,
   type SingleSessionPlatform,
   validateVoiceProposal,
+  VoicePiRelayError,
 } from "@maiaos/client-core/single-session";
+import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { Effect } from "effect";
 
 import type { RealtimeTranscriptEntry } from "./gateway-realtime-session.types";
@@ -38,6 +41,7 @@ export type RealtimeStatus =
 
 export type VoiceSessionController = {
   readonly cancelPending: () => void;
+  readonly confirmPending: () => void;
   readonly feedbackMuted: boolean;
   readonly guardRealtimeCallback: <TArguments extends readonly unknown[]>(
     callback: (...arguments_: TArguments) => void,
@@ -81,6 +85,27 @@ const requestMicrophone = async (): Promise<MediaStream> => {
     },
     video: false,
   });
+};
+
+const publicRelayError = (error: unknown): string => {
+  if (error instanceof VoicePiRelayError) {
+    switch (error.reason) {
+      case "cancelled":
+        return "The Pi relay was cancelled before delivery.";
+      case "denied":
+        return "The Pi relay request was denied.";
+      case "outcome_unknown":
+        return "Pi delivery is uncertain. Confirm again only to reconcile this exact message.";
+      case "protocol_rejected":
+        return "The Pi relay response was rejected.";
+      case "stale":
+        return "Workspace authority changed. Review the message again.";
+      case "offline":
+      case "unavailable":
+        return "The authenticated Pi relay is unavailable.";
+    }
+  }
+  return "The confirmed Pi relay request failed.";
 };
 
 const publicVoiceError = (error: unknown): string => {
@@ -363,28 +388,144 @@ const useRealtimeStatusHandler = (
   );
 };
 
-const useVoiceActions = (
-  proposal: ProposalControls,
-  realtime: RealtimeControls,
-  ownedStream: OwnedStream,
-) => ({
+let relayCommandSequence = 0;
+const nextRelayCommandId = (): string => {
+  relayCommandSequence = (relayCommandSequence + 1) % 1_000_000_000;
+  const random = globalThis.crypto?.randomUUID?.().replaceAll("-", "");
+  return `voice_relay_${random ?? `${Date.now().toString(36)}_${String(relayCommandSequence)}`}`;
+};
+
+type ScopeGuard = {
+  readonly capture: () => symbol;
+  readonly isCurrent: (token: symbol) => boolean;
+};
+
+type RelayConfirmationInput = {
+  readonly platform: SingleSessionPlatform;
+  readonly proposal: ProposalControls;
+  readonly scope?: WorkspaceScope;
+  readonly scopeGuard: ScopeGuard;
+};
+
+type RelaySettlementInput = RelayConfirmationInput & {
+  readonly body: string;
+  readonly commandId: string;
+  readonly controller: AbortController;
+  readonly relayAttempt: RefObject<AbortController | undefined>;
+  readonly scope: WorkspaceScope;
+  readonly scopeToken: symbol;
+  readonly sessionId?: string;
+};
+
+const settleRelayFailure = (
+  input: RelaySettlementInput,
+  error: unknown,
+): void => {
+  if (!input.scopeGuard.isCurrent(input.scopeToken)) return;
+  input.proposal.dispatch({
+    message: publicRelayError(error),
+    sessionId:
+      error instanceof VoicePiRelayError ? error.sessionId : input.sessionId,
+    type: "failed",
+  });
+};
+
+const settleRelay = (input: RelaySettlementInput): void => {
+  void Effect.runPromise(
+    input.platform.piRelay.relay({
+      body: input.body,
+      commandId: input.commandId,
+      scope: input.scope,
+      sessionId: input.sessionId,
+    }),
+    { signal: input.controller.signal },
+  )
+    .then(
+      () => {
+        if (input.scopeGuard.isCurrent(input.scopeToken))
+          input.proposal.dispatch({ type: "acknowledged" });
+      },
+      (error: unknown) => {
+        settleRelayFailure(input, error);
+      },
+    )
+    .finally(() => {
+      if (input.relayAttempt.current === input.controller)
+        input.relayAttempt.current = undefined;
+    });
+};
+
+const relayAdmission = (
+  input: RelayConfirmationInput,
+  relayAttempt: RefObject<AbortController | undefined>,
+) => {
+  const pending = input.proposal.state.pending;
+  return pending === undefined ||
+    input.proposal.state.relaying ||
+    relayAttempt.current !== undefined ||
+    input.scope === undefined ||
+    input.platform.sessionAvailability !== "desktop-local"
+    ? undefined
+    : {
+        body: pending.body,
+        commandId: pending.commandId ?? nextRelayCommandId(),
+        scope: input.scope,
+        sessionId: pending.sessionId,
+      };
+};
+
+const useRelayConfirmation = (input: RelayConfirmationInput) => {
+  const relayAttempt = useRef<AbortController | undefined>(undefined);
+  useLayoutEffect(
+    () => () => {
+      relayAttempt.current?.abort();
+      relayAttempt.current = undefined;
+    },
+    [input.scope?.key],
+  );
+  return () => {
+    const admission = relayAdmission(input, relayAttempt);
+    if (admission === undefined) return;
+    const controller = new AbortController();
+    relayAttempt.current = controller;
+    input.proposal.dispatch({
+      commandId: admission.commandId,
+      type: "begin-relay",
+    });
+    settleRelay({
+      ...input,
+      ...admission,
+      controller,
+      relayAttempt,
+      scopeToken: input.scopeGuard.capture(),
+    });
+  };
+};
+
+type VoiceActionInput = RelayConfirmationInput & {
+  readonly ownedStream: OwnedStream;
+  readonly realtime: RealtimeControls;
+};
+
+const useVoiceActions = (input: VoiceActionInput) => ({
   cancelPending: () => {
-    proposal.dispatch({ type: "cancel" });
+    input.proposal.dispatch({ type: "cancel" });
   },
+  confirmPending: useRelayConfirmation(input),
   reportRealtimeError: () => {
-    reportRealtimeError(proposal, realtime, ownedStream);
+    reportRealtimeError(input.proposal, input.realtime, input.ownedStream);
   },
   reviewDraft: () => {
-    proposal.stage(proposal.state.draft, "text");
+    input.proposal.stage(input.proposal.state.draft, "text");
   },
   stageVoiceTranscript: (text: string) => {
-    proposal.stage(text, "voice");
+    input.proposal.stage(text, "voice");
   },
   toggleFeedback: () => {
-    realtime.setFeedbackMuted((muted: boolean) => !muted);
+    input.realtime.setFeedbackMuted((muted: boolean) => !muted);
   },
   toggleMicrophone: () => {
-    toggleMicrophone(realtime, ownedStream);
+    toggleMicrophone(input.realtime, input.ownedStream);
   },
 });
 
@@ -419,11 +560,40 @@ const projectVoiceController = (
   stream: input.ownedStream.stream,
 });
 
-export const useVoiceSessionController = (
+const useScopeGuard = (
   scopeKey: string,
+  dispatch: Dispatch<VoiceCockpitAction>,
+): ScopeGuard => {
+  const currentToken = useRef(Symbol(scopeKey));
+  const previousScopeKey = useRef(scopeKey);
+  useLayoutEffect(() => {
+    currentToken.current = Symbol(scopeKey);
+    if (previousScopeKey.current !== scopeKey) {
+      previousScopeKey.current = scopeKey;
+      dispatch({ type: "reset" });
+    }
+    return () => {
+      currentToken.current = Symbol("unmounted");
+    };
+  }, [dispatch, scopeKey]);
+  return {
+    capture: useCallback(() => currentToken.current, []),
+    isCurrent: useCallback(
+      (expected: symbol) => currentToken.current === expected,
+      [],
+    ),
+  };
+};
+
+// The hook composes the independent proposal, relay, and realtime lifecycles.
+// eslint-disable-next-line max-lines-per-function
+export const useVoiceSessionController = (
+  scope?: WorkspaceScope,
 ): VoiceSessionController => {
+  const scopeKey = scope?.key ?? "workspace-context-unavailable";
   const platform = useSingleSessionClient();
   const proposal = useProposalState();
+  const scopeGuard = useScopeGuard(scopeKey, proposal.dispatch);
   const ownedStream = useOwnedStream();
   const realtime = useRealtimeVoice({
     dispatch: proposal.dispatch,
@@ -431,7 +601,14 @@ export const useVoiceSessionController = (
     platform,
     scopeKey,
   });
-  const actions = useVoiceActions(proposal, realtime, ownedStream);
+  const actions = useVoiceActions({
+    ownedStream,
+    platform,
+    proposal,
+    realtime,
+    scope,
+    scopeGuard,
+  });
   const handleRealtimeStatus = useRealtimeStatusHandler(realtime, ownedStream);
   return projectVoiceController({
     actions,

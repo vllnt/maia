@@ -8,9 +8,10 @@
 a minimal Tauri v2 process. The current foundation proves build composition,
 worktree-safe local development, and a default-deny renderer/native boundary.
 The retained source candidate includes the exact 15-method reviewed renderer
-local-node bridge and one short-lived Realtime token-minting command. It neither starts
-nor supervises the node. The current route can stream voice through Vercel AI
-Gateway, but its external Pi session relay remains deliberately unavailable;
+local-node bridge and one short-lived Realtime token-minting command. It neither
+starts nor supervises the node. The current route can stream voice through
+Vercel AI Gateway, but authenticated Pi relay remains deliberately unavailable
+until server-bound confirmation and recovery are implemented;
 this is not a usable or release-qualified Maia Desktop product.
 
 The accepted product target is a desktop-first, full-screen, voice-first
@@ -88,7 +89,8 @@ before packaging is enabled.
 
 The renderer local-node IPC surface is an allowlisted transport for exactly 15
 reviewed methods: the 13 terminal methods plus `workspace.context.show` and
-`workspace.select`. Rust discovers the private desktop-owned node descriptor,
+`workspace.select`. `session.list` and `voice.pi.relay` remain denied. Rust
+discovers the private desktop-owned node descriptor,
 validates its identity and file permissions, reads the credential into native
 memory, frames the authenticated local Unix request, zeros sensitive buffers,
 and returns only the protocol response. The

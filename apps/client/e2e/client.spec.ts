@@ -120,7 +120,7 @@ test("@desktop text input requires exact confirmation and fails closed", async (
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(body);
   await expect(dialog).toContainText(
-    "The authenticated Pi session relay is not authorized yet.",
+    "The authenticated Pi relay is not release-qualified.",
   );
   await expect(page.getByRole("textbox", { name: "Message Pi" })).toHaveValue(
     "",

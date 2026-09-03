@@ -2150,10 +2150,10 @@ void test("validates a lossless Run-scoped Task list page", async () => {
     { afterCursor: "0", limit: 1, runId: "run_01" },
     { messageId: "request_run_task_list" },
   );
-  assert.equal(observedMethod, "run.task.list");
-  assert.equal(result.items[0]?.id, "task_root");
-  assert.equal(result.runId, "run_01");
-  assert.equal(result.nextCursor, "1");
+  assert.deepEqual(
+    [observedMethod, result.items[0]?.id, result.runId, result.nextCursor],
+    ["run.task.list", "task_root", "run_01", "1"],
+  );
   assert.equal("objective" in (result.items[0] ?? {}), false);
 });
 
@@ -2352,6 +2352,73 @@ void test("re-exports named receipt list types from the public SDK surface", () 
   assert.equal(item.commandId, "command_01");
   assert.equal(result.method, "receipt.list");
   assert.equal(result.nextCursor, cursor);
+});
+
+void test("voice Pi relay forwards the exact contract and rejects mismatched authority", async () => {
+  const parameters = {
+    body: "Inspect the active Workspace.",
+    commandId: "command_voice_sdk",
+    expectedContextRevision: "3",
+    expectedWorkspaceRevision: "7",
+    sessionId: "session_voice_sdk",
+    workspaceId: "workspace_voice_sdk",
+  } as const;
+  const seen: unknown[] = [];
+  const makeClient = (mismatch: boolean) =>
+    createLocalNodeClient({
+      request(envelope) {
+        seen.push(envelope.payload);
+        const workspaceId = mismatch
+          ? "workspace_voice_other"
+          : parameters.workspaceId;
+        return Promise.resolve({
+          correlationId: envelope.messageId,
+          kind: "response" as const,
+          messageId: "response_voice_sdk",
+          payload: {
+            ok: true as const,
+            result: {
+              commandId: parameters.commandId,
+              contextRevision: parameters.expectedContextRevision,
+              delivery: "new" as const,
+              method: "voice.pi.relay" as const,
+              receipt: {
+                actorId: "actor_local_user",
+                aggregateRevision: "1",
+                commandId: parameters.commandId,
+                createdAt: "2026-09-03T00:00:00.000Z",
+                eventCursor: "1",
+                method: "voice.pi.relay",
+                receiptId: "receipt_voice_sdk",
+                schemaVersion: 1 as const,
+                state: "succeeded" as const,
+                target: { id: parameters.sessionId, type: "session" },
+                updatedAt: "2026-09-03T00:00:00.000Z",
+              },
+              releaseQualified: false as const,
+              schemaVersion: 1 as const,
+              sessionId: parameters.sessionId,
+              workspaceId,
+              workspaceRevision: parameters.expectedWorkspaceRevision,
+            },
+          },
+          protocolVersion: MAIA_PROTOCOL_VERSION,
+        });
+      },
+    });
+
+  const result = await makeClient(false).relayVoiceToPi(parameters, {
+    messageId: "request_voice_sdk",
+  });
+  assert.equal(result.sessionId, parameters.sessionId);
+  assert.deepEqual(seen[0], { method: "voice.pi.relay", parameters });
+  await assert.rejects(
+    makeClient(true).relayVoiceToPi(parameters, {
+      messageId: "request_voice_sdk_bad",
+    }),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "invalid_response",
+  );
 });
 
 const isClientError =

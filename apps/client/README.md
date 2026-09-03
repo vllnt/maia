@@ -30,9 +30,12 @@ system prompt is passed to that remounted session; the UI does not author or
 select context. Replacing scope hard-clears all in-memory voice state and media,
 and generation guards reject callbacks from stale scope or Realtime mounts.
 The renderer never receives the long-lived Gateway key. Audio and transcripts
-remain in memory and are not persisted by this slice. The external Pi session
-relay is not implemented or implied: the confirmation action stays disabled
-until its separately authorized exact-session adapter exists.
+remain in memory and are not persisted by this slice. The source candidate can
+resolve exactly one running `pi-rpc` Session, preserve a stable command/target,
+and validate a correlated `voice.pi.relay` acknowledgement. Production keeps
+confirmation disabled and review-only because the native allowlist and Node
+adapter remain closed until server-bound confirmation and durable client
+recovery are implemented and separately qualified.
 
 The target client later presents one `Create or Pair Node` journey and a live
 switcher across personal and organization nodes. That surface is planned only:

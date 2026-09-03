@@ -36,7 +36,7 @@ type DisplayEntry = VoiceSessionController["realtimeTranscript"][number];
 function VoiceHeader({ colors, controller, styles }: ViewProps) {
   const sessionLabel =
     controller.sessionAvailability === "desktop-local"
-      ? "Pi relay configured"
+      ? "Pi relay bridge ready"
       : "Pi relay unavailable";
   return (
     <View style={styles.header}>
@@ -299,14 +299,20 @@ function BottomControls(props: ViewProps) {
           {controller.state.error}
         </Text>
       )}
+      {controller.state.notice === undefined ? null : (
+        <Text role="status" style={styles.noticeText}>
+          {controller.state.notice}
+        </Text>
+      )}
       <TextComposer {...props} />
       <VoiceDock {...props} />
     </View>
   );
 }
 
-function MessageConfirmation({ controller, styles }: ViewProps) {
+function MessageConfirmation({ controller, scope, styles }: ViewProps) {
   const handleCancelPress = controller.cancelPending;
+  const handleConfirmPress = controller.confirmPending;
   const pending = controller.state.pending;
   if (pending === undefined) return null;
   return (
@@ -321,13 +327,26 @@ function MessageConfirmation({ controller, styles }: ViewProps) {
         </Heading>
         <Text style={styles.confirmationBody}>{pending.body}</Text>
         <Text style={styles.confirmationHint}>
-          The authenticated Pi session relay is not authorized yet. Review is
-          available, but this proposal cannot be sent.
+          The authenticated Pi relay is not release-qualified. This proposal
+          remains review-only and cannot be sent.
         </Text>
         <View style={styles.confirmationActions}>
-          <Button onPress={handleCancelPress}>Cancel</Button>
-          <Button disabled variant="primary">
-            Confirm send
+          <Button
+            disabled={controller.state.relaying}
+            onPress={handleCancelPress}
+          >
+            Cancel
+          </Button>
+          <Button
+            disabled={
+              controller.state.relaying ||
+              scope === undefined ||
+              controller.sessionAvailability !== "desktop-local"
+            }
+            onPress={handleConfirmPress}
+            variant="primary"
+          >
+            {controller.state.relaying ? "Sending…" : "Confirm send"}
           </Button>
         </View>
       </View>

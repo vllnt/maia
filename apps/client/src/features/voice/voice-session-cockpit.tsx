@@ -9,8 +9,6 @@ import { useVoiceSessionController } from "./use-voice-session-controller";
 import { createVoiceSessionStyles } from "./voice-session-styles";
 import { VoiceSessionView } from "./voice-session-view";
 
-const unavailableScopeKey = "workspace-context-unavailable";
-
 const GatewayRealtimeSession = lazy(
   async (): Promise<{
     default: ComponentType<GatewayRealtimeSessionProps>;
@@ -68,9 +66,7 @@ export function VoiceSessionCockpit({
   readonly scope?: WorkspaceScope;
 }) {
   const colors = useMaiaThemeColors();
-  const controller = useVoiceSessionController(
-    scope?.key ?? unavailableScopeKey,
-  );
+  const controller = useVoiceSessionController(scope);
   const styles = useMemo(() => createVoiceSessionStyles(colors), [colors]);
   return (
     <>

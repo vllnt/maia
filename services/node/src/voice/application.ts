@@ -47,6 +47,7 @@ const prepareRelay = (
 const dispatchClaimedRelay = (input: {
   readonly database: VoiceRelayDatabase;
   readonly delivery: VoicePiRelayResult["delivery"];
+  readonly piSessionId: string;
   readonly relay: VoicePiRelayEffect["Service"];
   readonly request: VoicePiRelayRequest;
 }) =>
@@ -54,7 +55,7 @@ const dispatchClaimedRelay = (input: {
     yield* input.relay.dispatch({
       body: input.request.parameters.body,
       commandId: input.request.parameters.commandId,
-      sessionId: input.request.parameters.sessionId,
+      sessionId: input.piSessionId,
       workspaceId: input.request.parameters.workspaceId,
     });
     const acknowledged = yield* input.database.acknowledgeVoicePiRelay(
@@ -80,6 +81,7 @@ export const executeVoicePiRelayRequest = Effect.fn("VoicePiRelay.execute")(
     const dispatched = dispatchClaimedRelay({
       database,
       delivery: prepared.delivery,
+      piSessionId: claim.piSessionId,
       relay,
       request,
     });

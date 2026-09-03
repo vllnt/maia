@@ -19,7 +19,6 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors.js";
-import { readSession } from "../session/storage/session-record.js";
 import {
   commitCommandWithMutation,
   getPersistedCommand,
@@ -47,6 +46,7 @@ export type VoicePiRelayClaim =
   | {
       readonly commandId: string;
       readonly kind: "claimed";
+      readonly piSessionId: string;
     }
   | {
       readonly commandId: string;
@@ -62,6 +62,7 @@ type PrepareVoicePiRelayInput = {
 
 type RelaySnapshot = {
   readonly contextRevision: string;
+  readonly piSessionId: string;
   readonly sessionId: string;
   readonly workspaceId: string;
   readonly workspaceRevision: string;
@@ -99,12 +100,20 @@ const relayRecordSchema = Schema.Struct({
   contextRevision: Schema.BigInt,
   inputDigest: Schema.String,
   phase: phaseSchema,
+  piSessionId: Schema.String,
   requestDigest: Schema.String,
   sessionId: Schema.String,
   workspaceId: Schema.String,
   workspaceRevision: Schema.BigInt,
 });
 const relayIdentityRowSchema = Schema.Struct({ commandId: Schema.String });
+const eligiblePiSessionSchema = Schema.Struct({
+  piSessionId: Schema.String,
+  sessionId: Schema.String,
+});
+const decodeEligiblePiSession = Schema.decodeUnknownSync(
+  eligiblePiSessionSchema,
+);
 const decodeRelayRecord = Schema.decodeUnknownSync(relayRecordSchema);
 const decodeRelayIdentityRow = Schema.decodeUnknownSync(relayIdentityRowSchema);
 
@@ -144,24 +153,44 @@ const requireWorkspaceAuthority = (
   return current;
 };
 
+const readOnlyEligiblePiSession = (
+  database: DatabaseSync,
+  workspaceId: string,
+) => {
+  const rows = database
+    .prepare(
+      `SELECT sessions.session_id AS sessionId,
+        activation.runtime_session_id AS piSessionId
+       FROM sessions
+       JOIN session_runtime_activations AS activation
+         ON activation.session_id = sessions.session_id
+       WHERE sessions.workspace_id = ?
+         AND sessions.runtime = 'pi' AND sessions.profile = 'pi-rpc'
+         AND sessions.state = 'running'
+         AND activation.runtime = 'pi' AND activation.profile = 'pi-rpc'
+         AND activation.status = 'ready'
+         AND activation.runtime_session_id IS NOT NULL
+       ORDER BY sessions.sequence LIMIT 2`,
+    )
+    .all(workspaceId)
+    .map((row) => decodeEligiblePiSession(row));
+  return rows.length === 1 ? rows[0] : undefined;
+};
+
 const validateAuthority = (
   database: DatabaseSync,
   parameters: VoicePiRelayParameters,
 ): RelaySnapshot => {
   const current = requireWorkspaceAuthority(database, parameters);
-  const session = readSession(database, parameters.sessionId);
-  if (
-    session.workspaceId !== parameters.workspaceId ||
-    session.runtime !== "pi" ||
-    session.profile !== "pi-rpc" ||
-    session.state !== "running"
-  )
+  const session = readOnlyEligiblePiSession(database, parameters.workspaceId);
+  if (session?.sessionId !== parameters.sessionId)
     throw authorityConflict(
-      "The target is not a running Pi Session in the active Workspace.",
+      "The active Workspace must have one exact running Pi Session.",
     );
   return {
     contextRevision: current.context.contextRevision,
-    sessionId: session.id,
+    piSessionId: session.piSessionId,
+    sessionId: session.sessionId,
     workspaceId: current.workspace.id,
     workspaceRevision: current.workspace.revision,
   };
@@ -175,8 +204,9 @@ const readRelay = (
     database,
     `SELECT actor_id AS actorId, command_id AS commandId,
       context_revision AS contextRevision, input_digest AS inputDigest,
-      phase, request_digest AS requestDigest, session_id AS sessionId,
-      workspace_id AS workspaceId, workspace_revision AS workspaceRevision
+      phase, request_digest AS requestDigest, pi_session_id AS piSessionId,
+      session_id AS sessionId, workspace_id AS workspaceId,
+      workspace_revision AS workspaceRevision
      FROM voice_pi_relays WHERE command_id = ?`,
   ).get(commandId);
   if (row === undefined) return undefined;
@@ -186,6 +216,18 @@ const readRelay = (
     contextRevision: String(decoded.contextRevision),
     workspaceRevision: String(decoded.workspaceRevision),
   };
+};
+
+const requireRelay = (
+  database: DatabaseSync,
+  commandId: string,
+): RelayRecord => {
+  const record = readRelay(database, commandId);
+  if (record !== undefined) return record;
+  throw makeNodeRuntimeError(
+    "resource_not_found",
+    "The voice Pi relay was not found.",
+  );
 };
 
 const resultFromPersisted = (
@@ -267,9 +309,9 @@ const insertPreparedRelay = (input: {
     .prepare(
       `INSERT INTO voice_pi_relays(
         command_id, actor_id, request_digest, input_digest, workspace_id,
-        workspace_revision, context_revision, session_id, phase,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'prepared', ?, ?)`,
+        workspace_revision, context_revision, session_id, pi_session_id,
+        phase, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'prepared', ?, ?)`,
     )
     .run(
       input.command.parameters.commandId,
@@ -280,6 +322,7 @@ const insertPreparedRelay = (input: {
       BigInt(input.snapshot.workspaceRevision),
       BigInt(input.snapshot.contextRevision),
       input.snapshot.sessionId,
+      input.snapshot.piSessionId,
       input.recordedAt,
       input.recordedAt,
     );
@@ -295,7 +338,6 @@ export const prepareVoicePiRelay = (
   const input = { ...command, parameters };
   const replay = idempotentRelay(database, input);
   if (replay !== undefined) return replay;
-  const snapshot = validateAuthority(database, parameters);
   database.exec("BEGIN IMMEDIATE");
   try {
     const concurrent = idempotentRelay(database, input);
@@ -303,7 +345,7 @@ export const prepareVoicePiRelay = (
       database.exec("COMMIT");
       return concurrent;
     }
-    validateAuthority(database, parameters);
+    const snapshot = validateAuthority(database, parameters);
     insertPreparedRelay({ command: input, database, recordedAt, snapshot });
     database.exec("COMMIT");
     return { delivery: "new", phase: "prepared" };
@@ -311,6 +353,16 @@ export const prepareVoicePiRelay = (
     database.exec("ROLLBACK");
     throw error;
   }
+};
+
+const requireCurrentPiSession = (
+  record: RelayRecord,
+  authority: RelaySnapshot,
+): void => {
+  if (authority.piSessionId === record.piSessionId) return;
+  throw authorityConflict(
+    "The Pi runtime Session changed before relay dispatch.",
+  );
 };
 
 const transitionPhase = (input: {
@@ -336,19 +388,15 @@ export const claimPreparedVoicePiRelay = (
   recordedAt: string,
 ): VoicePiRelayClaim => {
   const parameters = voicePiRelayParametersSchema.parse(rawParameters);
-  const record = readRelay(database, parameters.commandId);
-  if (record === undefined)
-    throw makeNodeRuntimeError(
-      "resource_not_found",
-      "The voice Pi relay was not found.",
-    );
+  const record = requireRelay(database, parameters.commandId);
   if (record.phase !== "prepared")
     return {
       commandId: parameters.commandId,
       kind: "not-dispatchable",
       phase: record.phase,
     };
-  validateAuthority(database, parameters);
+  const authority = validateAuthority(database, parameters);
+  requireCurrentPiSession(record, authority);
   requireDispatchCapacity(database);
   transitionPhase({
     commandId: parameters.commandId,
@@ -357,7 +405,11 @@ export const claimPreparedVoicePiRelay = (
     next: "dispatching",
     recordedAt,
   });
-  return { commandId: parameters.commandId, kind: "claimed" };
+  return {
+    commandId: parameters.commandId,
+    kind: "claimed",
+    piSessionId: record.piSessionId,
+  };
 };
 
 const acknowledgedCommand = (record: RelayRecord): PersistedCommand => ({

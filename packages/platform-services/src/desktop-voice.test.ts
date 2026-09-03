@@ -58,12 +58,22 @@ void test("the Desktop voice adapter rejects unbounded native output", async () 
   assert.equal(error.reason, "bounds_exceeded");
 });
 
-void test("the unavailable SingleSessionPlatform exposes a fail-closed Workspace service", async () => {
+void test("the unavailable SingleSessionPlatform fails closed for Workspace and relay services", async () => {
   const platform = createDesktopSingleSessionPlatform();
   assert.equal(platform.realtimeAvailability, "unavailable");
   assert.ok(platform.workspaceContext !== undefined);
-  const error = await Effect.runPromise(
+  const workspaceError = await Effect.runPromise(
     Effect.flip(platform.workspaceContext.refresh()),
   );
-  assert.equal(error.reason, "unavailable");
+  assert.equal(workspaceError.reason, "unavailable");
+  const relayError = await Effect.runPromise(
+    Effect.flip(
+      platform.piRelay.relay({
+        body: "Do not send.",
+        commandId: "command_unavailable",
+        scope: {} as never,
+      }),
+    ),
+  );
+  assert.equal(relayError.reason, "unavailable");
 });

@@ -8,10 +8,12 @@ client ports. `@maiaos/platform-services/desktop-terminal` composes the
 browser-safe public SDK with the Tauri `terminal_request` and `terminal_cancel`
 commands. `@maiaos/platform-services/desktop-workspace` reuses that exact
 bounded SDK transport for Workspace context show/select; it adds no native
-command. `@maiaos/platform-services/desktop-voice` invokes only
+command. `@maiaos/platform-services/desktop-voice` invokes
 `voice_realtime_token`, validates the returned bounded short-lived setup
-through client-core, and exposes the Workspace context service on
-`SingleSessionPlatform`. It deliberately defines no Pi relay request or receipt.
+through client-core and exposes the Workspace context service on
+`SingleSessionPlatform`. A source-candidate Pi relay adapter can reuse
+`terminal_request` and `terminal_cancel` without a renderer bearer credential,
+but production composition keeps that service unavailable.
 
 The adapter does not discover profiles, read connection descriptors, expose
 long-lived credentials to JavaScript, supervise the node, or become another
@@ -23,10 +25,11 @@ The voice adapter maps native errors to a small Maia-owned vocabulary and never
 returns raw native detail. Neither adapter logs request envelopes, terminal
 content, tokens, or credentials.
 
-Only the 13 active terminal methods and one token-minting command can traverse
-the native allowlist. Windows, external Pi session relay, observer attach or
-resync, controller renew, restart, delete, reconcile, device capabilities, and
-node supervision are unsupported. Outside the reviewed Desktop host, both
+Only the 13 active terminal methods, the two Workspace context methods, and one
+token-minting command can traverse the native allowlist. `session.list` and
+`voice.pi.relay` remain denied pending server-bound confirmation and recovery.
+Windows, observer attach or resync, controller renew, restart, delete,
+reconcile, device capabilities, and node supervision are unsupported. Outside the reviewed Desktop host, both
 Realtime token issuance and Workspace scope access fail closed.
 
 Run focused verification with Node 24.19.0:

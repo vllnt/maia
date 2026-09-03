@@ -30,7 +30,9 @@ one transaction; cached clients cannot overwrite this authority.
 The Node also implements the release-disabled `voice.pi.relay` authority. It
 validates the exact active Workspace, context revision, Workspace revision, and
 running `pi-rpc` Session before durably preparing and claiming one bounded
-message. Delivery acknowledgement, duplicate receipts, and uncertain outcomes
+message. Schema v26 snapshots the private Pi runtime Session identity separately
+from the public Maia Session receipt target, so external dispatch cannot confuse
+the two identity domains. Delivery acknowledgement, duplicate receipts, and uncertain outcomes
 are persisted; success receipts are created only with acknowledgement. Restart
 recovery keeps provably pre-I/O preparations retryable and fences dispatching
 records as `outcome-unknown`. The authenticated HTTP adapter accepts only

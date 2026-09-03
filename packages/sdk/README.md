@@ -88,7 +88,10 @@ methods. Attach and select preserve exact Workspace/context revision fences and
 stable command IDs; context show accepts no caller-selected identity. The Node
 now owns durable bounded membership and active-context state, while all three
 operations remain release-disabled candidates until later orchestration and
-release qualification slices are complete.
+release qualification slices are complete. The `relayVoiceToPi` method exposes
+the strict `voice.pi.relay` operation and rejects results whose command,
+Workspace, Session, or authority revisions do not match the request. It carries
+no relay credential and remains `releaseQualified: false`.
 It also exposes `probeRuntime`, which uses the same authenticated transport to
 request either the node-owned Codex compatibility probe or the release-disabled
 Pi RPC source candidate. A Pi result is explicitly request-scoped and

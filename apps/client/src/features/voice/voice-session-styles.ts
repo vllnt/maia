@@ -216,6 +216,14 @@ const createComposerTextStyles = (colors: ColorTokens) =>
       maxWidth: 780,
       textAlign: "center",
     },
+    noticeText: {
+      color: colors.primary,
+      fontFamily: typeTokens.sans,
+      fontSize: typeTokens.bodySmall,
+      lineHeight: 20,
+      maxWidth: 780,
+      textAlign: "center",
+    },
   });
 
 const createDockStyles = (colors: ColorTokens) =>

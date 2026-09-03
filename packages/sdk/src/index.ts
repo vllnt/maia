@@ -165,6 +165,9 @@ import {
   type TurnShowParameters,
   type TurnShowResult,
   turnShowResultSchema,
+  type VoicePiRelayParameters,
+  type VoicePiRelayResult,
+  voicePiRelayResultSchema,
   type WorkspaceContextShowParameters,
   type WorkspaceContextShowResult,
   workspaceContextShowResultSchema,
@@ -403,6 +406,8 @@ export type {
   TurnShowParameters,
   TurnShowResult,
   TurnTokenUsage,
+  VoicePiRelayParameters,
+  VoicePiRelayResult,
   Workspace,
   WorkspaceCheckout,
   WorkspaceContext,
@@ -615,6 +620,8 @@ export {
   turnShowParametersSchema,
   turnShowResultSchema,
   turnTokenUsageSchema,
+  voicePiRelayParametersSchema,
+  voicePiRelayResultSchema,
   workspaceCheckoutSchema,
   workspaceContextSchema,
   workspaceContextShowParametersSchema,
@@ -941,6 +948,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: ProjectRegisterParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<ProjectRegisterResult>;
+    readonly relayVoiceToPi: (
+      parameters: VoicePiRelayParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<VoicePiRelayResult>;
     readonly releaseTerminalController: (
       parameters: LiveTerminalControllerReleaseParameters,
       options: LocalNodeRequestOptions,
@@ -1638,6 +1649,32 @@ const requestWorkspaceSelect = async (
     : invalidWorkspaceResponse();
 };
 
+const invalidVoicePiRelayResponse = (): never => {
+  throw new MaiaClientError(
+    "invalid_response",
+    "The Pi voice relay response did not match the request.",
+  );
+};
+
+const makeVoicePiRelayOperation = (
+  request: LocalNodeRequester,
+): Pick<LocalNodeClient, "relayVoiceToPi"> => ({
+  relayVoiceToPi: async (parameters, options) => {
+    const result = await request(
+      { method: "voice.pi.relay", parameters },
+      voicePiRelayResultSchema,
+      options,
+    );
+    return result.commandId === parameters.commandId &&
+      result.workspaceId === parameters.workspaceId &&
+      result.sessionId === parameters.sessionId &&
+      result.workspaceRevision === parameters.expectedWorkspaceRevision &&
+      result.contextRevision === parameters.expectedContextRevision
+      ? result
+      : invalidVoicePiRelayResponse();
+  },
+});
+
 const makeWorkspaceContextOperations = (
   request: LocalNodeRequester,
 ): Pick<
@@ -2107,6 +2144,8 @@ const makeOrchestrationDispatchShowOperation = (
     ),
 });
 
+// Flat operation composition keeps the public client surface mechanically auditable.
+// eslint-disable-next-line max-lines-per-function
 const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeExecutionOperations(request),
   ...makeExecutionRelocationClient(request),
@@ -2134,6 +2173,7 @@ const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeTerminalReadOperation(request),
   ...makeTerminalWriteOperation(request),
   ...makeTurnOperations(request),
+  ...makeVoicePiRelayOperation(request),
   ...makeWorkspaceContextOperations(request),
   ...makeWorkspaceOperations(request),
 });

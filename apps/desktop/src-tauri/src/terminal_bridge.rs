@@ -1463,6 +1463,7 @@ mod tests {
             "turn.list",
             "turn.show",
             "turn.create",
+            "voice.pi.relay",
         ] {
             let envelope = json!({
                 "kind": "request",

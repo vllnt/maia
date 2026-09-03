@@ -8,17 +8,19 @@ between product renderers and `@maiaos/sdk`. Its implemented surface includes
 `@maiaos/client-core/terminal`, `terminal-unavailable`, and `single-session`.
 The latter owns the Effect service and strict bounded validation for ephemeral
 Realtime setup plus local voice proposals. `workspace-scope` owns the one
-immutable active Workspace scope used by voice and orchestration. Its token and
-Workspace services are fail-closed by default; they deliberately define no
-external Pi relay request or receipt.
+immutable active Workspace scope used by voice and orchestration. Its token,
+Workspace, and Pi relay services are fail-closed by default. The relay service
+resolves exactly one running `pi-rpc` Session in the immutable scope, sends the
+confirmed body with both authority revisions and one stable command ID through
+the SDK, and accepts only a receipt-correlated result.
 
 It does not own a transport, credentials, native APIs, node lifecycle,
 durability, terminal authority, or Pi session authority. The SDK remains the
 public protocol client and the node remains the only authoritative terminal
 backend. Realtime setup admits only the pinned Gateway WSS endpoint, `vcst_`
 tokens, a bounded near-term expiry, and an empty tool list. Local proposals are
-non-empty and capped at 4 KiB; they are not protocol operations or evidence of
-delivery. Observer
+non-empty and capped at 4 KiB; only explicit confirmation invokes the relay,
+and a proposal is not evidence of delivery. Observer
 attach, resync, controller renew, restart, delete, and reconcile are not
 exported.
 

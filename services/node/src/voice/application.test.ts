@@ -105,12 +105,56 @@ const prepareRunningPiSession = async (database: NodeDatabaseResource) => {
   );
   return {
     contextRevision: "1",
+    piSessionId: "runtime_voice_session",
     projectId: registered.project.id,
     repositoryId: registered.repository.id,
     sessionId: created.session.id,
     workspaceId: registered.workspace.id,
     workspaceRevision: registered.workspace.revision,
   };
+};
+
+const addSecondRunningPiSession = async (
+  database: NodeDatabaseResource,
+  workspaceId: string,
+): Promise<void> => {
+  const createParameters = {
+    commandId: "command_voice_session_create_second",
+    expectedRevision: "0" as const,
+    profile: "pi-rpc" as const,
+    runtime: "pi" as const,
+    workspaceId,
+  };
+  const created = await Effect.runPromise(
+    database.createSession({
+      actorId,
+      parameters: createParameters,
+      requestDigest: sessionCreateRequestDigest(createParameters),
+    }),
+  );
+  const startParameters = {
+    commandId: "command_voice_session_start_second",
+    expectedRevision: "1",
+    sessionId: created.session.id,
+  };
+  await Effect.runPromise(
+    database.startSession({
+      actorId,
+      parameters: startParameters,
+      requestDigest: sessionStartRequestDigest(startParameters),
+    }),
+  );
+  await Effect.runPromise(
+    database.claimQueuedSessionActivation(created.session.id),
+  );
+  await Effect.runPromise(
+    database.completeSessionActivation({
+      executableVersion: "0.73.1",
+      runtimeSessionId: "runtime_voice_session_second",
+      runtimeThreadId: "runtime_voice_thread_second",
+      sessionId: created.session.id,
+    }),
+  );
 };
 
 let database: NodeDatabaseResource | undefined;
@@ -173,7 +217,7 @@ describe("voice Pi relay application", () => {
       {
         body: request.parameters.body,
         commandId: request.parameters.commandId,
-        sessionId: authority.sessionId,
+        sessionId: authority.piSessionId,
         workspaceId: authority.workspaceId,
       },
     ]);
@@ -188,6 +232,27 @@ describe("voice Pi relay application", () => {
       database.readVoicePiRelay(request.parameters.commandId),
     );
     expect(stored.phase).toBe("acknowledged");
+  });
+
+  it("fails closed when a second running Pi Session makes routing ambiguous", async () => {
+    if (database === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    await addSecondRunningPiSession(database, authority.workspaceId);
+    let dispatched = false;
+    const relay: VoicePiRelayEffect["Service"] = {
+      dispatch: () =>
+        Effect.sync(() => {
+          dispatched = true;
+          return { acknowledged: true as const };
+        }),
+    };
+
+    await expect(
+      Effect.runPromise(
+        executeVoicePiRelayRequest(database, relay, requestFor(authority)),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    expect(dispatched).toBe(false);
   });
 
   it("fails closed on stale authority before dispatch", async () => {
