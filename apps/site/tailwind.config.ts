@@ -1,8 +1,16 @@
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import vllntPreset from "@vllnt/ui/tailwind-preset";
 import type { Config } from "tailwindcss";
 
+const vllntUiDistribution = dirname(
+  fileURLToPath(import.meta.resolve("@vllnt/ui")),
+);
+
 const config = {
   content: [
+    join(vllntUiDistribution, "**/*.js"),
     "./app/**/*.{mdx,ts,tsx}",
     "./components/**/*.{ts,tsx}",
     "./content/**/*.{md,mdx}",

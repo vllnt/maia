@@ -1,9 +1,12 @@
 import { join } from "node:path";
+import process from "node:process";
 
 import createMdx from "@next/mdx";
 import type { NextConfig } from "next";
 
-import { securityHeaders } from "./lib/security-headers";
+import { securityHeadersForEnvironment } from "./lib/security-headers";
+
+const responseHeaders = securityHeadersForEnvironment(process.env.NODE_ENV);
 
 const nextConfig: NextConfig = {
   compress: true,
@@ -15,7 +18,7 @@ const nextConfig: NextConfig = {
   headers() {
     return [
       {
-        headers: [...securityHeaders],
+        headers: [...responseHeaders],
         source: "/:path*",
       },
     ];

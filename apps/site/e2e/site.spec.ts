@@ -135,7 +135,13 @@ test("home presents a navigable and honest pre-release overview", async ({
   await expect(
     page.getByRole("heading", { name: "Built in public. Not released yet." }),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: "Read the docs" })).toBeVisible();
+  const primaryAction = page.getByRole("link", { name: "Read the docs" });
+  await expect(primaryAction).toBeVisible();
+  await expect(primaryAction).not.toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
+  await expect(primaryAction).not.toHaveCSS("padding-left", "0px");
   await expect(
     page.getByRole("link", { name: "View the source" }),
   ).toBeVisible();
