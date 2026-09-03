@@ -4,12 +4,14 @@ Status: proposed target architecture. Existing behavior is called out explicitly
 
 ## Outcome
 
-Maia Agent is Maia's opinionated, minimal agent harness built directly on the official Pi SDK. It is both:
+`maia agent` is Pi rebranded for Maia. It preserves the standalone Pi interaction and extension model on the official Pi SDK while exposing it through Maia's one public executable. It is both:
 
 - a reusable TypeScript kernel used by managed workers; and
-- a real CLI process for simple local execution.
+- a real CLI process for local Pi-style execution.
 
-It must not invoke the Pi CLI as its product runtime, depend on ambient `~/.pi` state, or reproduce every Pi Config extension. Maia owns its configuration, prompt construction, tools, protocol projections, authentication references, and lifecycle boundaries.
+Pi extensions are the Agent customization boundary. They may register model tools, interactive slash commands, CLI flags, shortcuts, renderers, providers, and lifecycle hooks through the upstream Pi API; Maia must not invent a parallel plugin system or encode each extension as a product command. Maia-owned kernel extensions use that same API.
+
+The rebrand is an ownership boundary, not a dependency on an installed Pi CLI. Maia must not invoke a `pi` executable or read or modify ambient `~/.pi` state. Maia owns its namespaced configuration and state paths, resource admission, protocol projections, authentication references, safety policy, receipts, and lifecycle boundaries.
 
 Durability belongs to [Maia Node](../maia-node/architecture.md). Multi-Project orchestration belongs to [Maia Swarm](../maia-swarm/architecture.md). Authentication and hosted executors are defined in [Providers and Login](../providers/architecture.md). All launch flags, interactive user commands, model tools, parameters, JSON results, and migration inputs are defined in [CLI and tool reference](../reference/cli.md).
 
@@ -37,7 +39,7 @@ terminal
   -> model and typed tools
 ```
 
-Local mode uses the same activation and tool contracts as managed mode. It is explicitly ephemeral: process exit loses live Session state unless the user exports an allowed artifact. It must never claim durable recovery, background execution, ordered persisted events, or Node receipts.
+Local mode uses the same Pi interaction and extension contracts as managed mode. Like standalone Pi, it may persist local session files under Maia-owned state for `--continue` and related local navigation; `--no-session` is ephemeral. Those files are not durable Maia Node Sessions and must never claim Node recovery, background execution, ordered control-plane events, or receipts.
 
 ### Managed mode
 
@@ -626,7 +628,7 @@ The Pi boundary wraps canonical `data` in content blocks for model consumption; 
 
 ## Capability plan
 
-The existing harness work is absorbed into Maia-owned domains rather than exposed as extension packages:
+The existing harness capabilities map to Maia-owned domains, while their Agent-facing tools and commands are implemented through Pi's extension API:
 
 | Capability                                 | Target behavior and owner                                                                         |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
@@ -655,10 +657,10 @@ The existing harness work is absorbed into Maia-owned domains rather than expose
 | plan gates and task ledgers                | Session-local `task`/`goal` records plus protocol previews and approvals; no scheduling graph DSL |
 | telemetry and evaluation                   | Node-owned redacted JSONL traces plus evaluator-only rubrics                                      |
 | provider request policy                    | Model Provider adapter policy, including optional Vercel payload policy                           |
-| terminal UI/dashboard                      | minimal Pi SDK TUI adapter for local and durable attachment; no copied `pi-terminal-ui`           |
+| terminal UI/dashboard                      | native Pi `InteractiveMode` locally; narrow Pi TUI adapter for durable attachment                  |
 | Factory/Fleet/Workflow behaviors           | coordinator Agents, Routines, Session trees, messages, and Swarm-private capacity; no graph DSL   |
 
-This table is the implementation checklist. No compatibility extension loader or public extension command is required for these built-ins. Source behavior that is replaced or rejected is maintained in the [reference migration inventory](../reference/cli.md#agent-codex-and-pi-config-capability-disposition), not in a separate parity document.
+This table is the implementation checklist. Built-ins and third-party additions use Pi's native extension contract for tools, slash commands, flags, and lifecycle hooks. Maia may constrain resource discovery and authority at its configuration boundary, but it does not maintain a second compatibility extension API. Source behavior that is replaced or rejected is maintained in the [reference migration inventory](../reference/cli.md#agent-codex-and-pi-config-capability-disposition), not in a separate parity document.
 
 ### External context and tool adapters
 
@@ -826,11 +828,9 @@ Each vertical slice changes protocol, SDK, CLI, Node, worker/adapters, docs, and
 - The basic TUI owns no durable state, orchestration, authorization, or telemetry truth.
 - No Factory, Fleet, Workflow, Task-graph, or Subagent runtime is required.
 
-## Minimal Pi SDK TUI
+## Pi SDK terminal surfaces
 
-The TUI exists only to run a local Agent and to inspect or interact with one
-durable Session during development. It is not the future product control plane;
-voice and replaceable mobile/desktop projections use the same Node APIs.
+Local `maia agent` keeps standalone Pi's interactive TUI so extension commands, shortcuts, renderers, and UI hooks behave natively. Durable `maia session attach` is a narrower renderer over Node-owned state. Neither terminal surface is the product control plane; voice and replaceable mobile/desktop projections use the same Node APIs.
 
 V1 deliberately uses the pinned official Pi SDK family already used by the
 harness:

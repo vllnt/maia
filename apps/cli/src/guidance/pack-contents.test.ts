@@ -40,19 +40,19 @@ const MAX_SKILL_BYTES = 64 * 1024;
 const MAX_GUIDANCE_BYTES = 256 * 1024;
 const APPROVED_PACKED_BYTES = 230_670;
 const APPROVED_ENTRY_COUNT = 71;
-const SLICE_ENTRY_DELTA = 6;
+const SLICE_ENTRY_DELTA = 8;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 135_615;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 668_315;
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 141_502;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 679_782;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 const STANDALONE_CEILING_BYTES = 317_440;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 313_154;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 317_419;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "32b6b71a9ee2c872c8aeba923f287bdd1e99c2f03ace73296bb4c57348af710a";
+  "b1f8524303de392beec6390da487e4ea9ed2d5a4bdc8bcb2a1181f2b20d7f692";
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
 const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
@@ -255,7 +255,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 75);
+  assert.equal(HELP_USAGE.length, 76);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -271,7 +271,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    75,
+    76,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
+import { runMaiaBootstrap } from "../bootstrap/run.js";
 import { readBoundedStdin } from "../command-line/stdin.js";
-import { runCli } from "../index.js";
 
 declare const MAIA_CLI_NODE_VERSION: string;
 declare const MAIA_CLI_VERSION: string;
@@ -35,15 +35,16 @@ const io = {
 };
 
 const runtime = readEmbeddedRuntime();
-if (process.versions.node === runtime.nodeVersion) {
-  process.exitCode = await runCli(
-    process.argv.slice(2),
-    runtime.packageVersion,
+process.exitCode = await runMaiaBootstrap(
+  {
+    arguments_: process.argv.slice(2),
+    currentNodeVersion: process.versions.node,
+    expectedNodeVersion: runtime.nodeVersion,
     io,
-  );
-} else {
-  io.stderr(
-    `Maia CLI requires Node ${runtime.nodeVersion}; received ${process.versions.node}.\n`,
-  );
-  process.exitCode = 69;
-}
+    version: runtime.packageVersion,
+  },
+  {
+    loadAgentHarness: () => import("@maiaos/agent-harness"),
+    loadProductCli: () => import("../index.js"),
+  },
+);

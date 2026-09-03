@@ -7,6 +7,7 @@ import {
   createAgentSessionServices,
   ModelRegistry,
   type SessionManager,
+  type SessionStartEvent,
   SettingsManager,
 } from "@mariozechner/pi-coding-agent";
 import { Effect } from "effect";
@@ -35,9 +36,13 @@ export type CreateMaiaAgentSessionInput = {
   readonly agentDirectory: string;
   readonly cwd: string;
   readonly durableSessionId?: string;
+  readonly extensionFlagValues?: ReadonlyMap<string, boolean | string>;
+  readonly extensionPaths?: readonly string[];
   readonly model?: string;
+  readonly noExtensions?: boolean;
   readonly providerCredential?: MaiaAgentProviderCredential;
   readonly sessionManager: SessionManager;
+  readonly sessionStartEvent?: SessionStartEvent;
   readonly thinkingLevel?: MaiaAgentThinkingLevel;
   readonly verbose?: boolean;
 };
@@ -56,22 +61,39 @@ const resolveModel = (registry: ModelRegistry, model: string | undefined) => {
   return resolved;
 };
 
-const resourceLoaderOptions = async (
-  cwd: string,
+const kernelExtensionFactories = (
   stateRoot: string,
-  durableSessionId?: string,
+  durableSessionId: string | undefined,
+) => [
+  safetyExtension,
+  makeTasksExtension(stateRoot, durableSessionId),
+  makeGoalExtension(stateRoot, durableSessionId),
+  processExtension,
+];
+
+const resourceLoaderOptions = async (
+  input: Pick<
+    CreateMaiaAgentSessionInput,
+    "cwd" | "durableSessionId" | "extensionPaths" | "noExtensions"
+  >,
+  stateRoot: string,
 ) => {
-  const resources = await Effect.runPromise(resolveAgentResourcePlan(cwd));
+  const resources = await Effect.runPromise(
+    resolveAgentResourcePlan(input.cwd, {
+      extensions: input.noExtensions !== true,
+    }),
+  );
   return {
-    additionalExtensionPaths: [...resources.extensionPaths],
+    additionalExtensionPaths: [
+      ...resources.extensionPaths,
+      ...(input.extensionPaths ?? []),
+    ],
     additionalSkillPaths: [...resources.skillPaths],
     agentsFilesOverride: () => ({ agentsFiles: [...resources.agentsFiles] }),
-    extensionFactories: [
-      safetyExtension,
-      makeTasksExtension(stateRoot, durableSessionId),
-      makeGoalExtension(stateRoot, durableSessionId),
-      processExtension,
-    ],
+    extensionFactories: kernelExtensionFactories(
+      stateRoot,
+      input.durableSessionId,
+    ),
     noContextFiles: true,
     noExtensions: true,
     noPromptTemplates: true,
@@ -100,10 +122,12 @@ const createRuntimeServices = async (input: CreateMaiaAgentSessionInput) => {
     authStorage,
     cwd: input.cwd,
     modelRegistry,
+    ...(input.extensionFlagValues === undefined
+      ? {}
+      : { extensionFlagValues: new Map(input.extensionFlagValues) }),
     resourceLoaderOptions: await resourceLoaderOptions(
-      input.cwd,
+      input,
       join(input.agentDirectory, "state"),
-      input.durableSessionId,
     ),
     settingsManager: SettingsManager.inMemory({
       enableInstallTelemetry: false,
@@ -125,6 +149,9 @@ export const createMaiaAgentSession = async (
       : { model: resolveModel(modelRegistry, input.model) }),
     services,
     sessionManager: input.sessionManager,
+    ...(input.sessionStartEvent === undefined
+      ? {}
+      : { sessionStartEvent: input.sessionStartEvent }),
     ...(input.thinkingLevel === undefined
       ? {}
       : { thinkingLevel: input.thinkingLevel }),
@@ -144,7 +171,7 @@ export const createMaiaAgentRuntimeFactory =
   (
     options: Omit<
       CreateMaiaAgentSessionInput,
-      "agentDirectory" | "cwd" | "sessionManager"
+      "agentDirectory" | "cwd" | "sessionManager" | "sessionStartEvent"
     >,
   ): CreateAgentSessionRuntimeFactory =>
   (input) =>
@@ -153,4 +180,7 @@ export const createMaiaAgentRuntimeFactory =
       agentDirectory: input.agentDir,
       cwd: input.cwd,
       sessionManager: input.sessionManager,
+      ...(input.sessionStartEvent === undefined
+        ? {}
+        : { sessionStartEvent: input.sessionStartEvent }),
     });

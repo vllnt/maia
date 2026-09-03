@@ -3,16 +3,17 @@
 The default first-party Maia harness, built on the official `@mariozechner/pi-coding-agent` SDK foundation.
 
 This README describes the current package boundary. The normative target for
-activation, prompt and Skill injection, model tools, Session attachment, and
-the minimal Pi SDK TUI is
-[`docs/maia-agent/architecture.md`](../../docs/maia-agent/architecture.md).
+activation, resources, extension behavior, Session attachment, and the Pi SDK
+TUI is [`docs/maia-agent/architecture.md`](../../docs/maia-agent/architecture.md).
 
-Pi SDK supplies the agent-loop, model, tool, provider, compaction, steering, and session primitives. Maia composes those primitives into its own durable harness contract: exact Maia identities, explicit resources, task and goal state, process boundaries, authorization, receipts, recovery, telemetry, and control-plane integration. This is not an installed-Pi adapter or a runtime selector. The harness loads state and resources only from explicit Maia-owned paths.
+`maia agent` is Pi rebranded for Maia, not a different agent interface. Pi SDK supplies the agent loop, model, provider, compaction, steering, TUI, session, and extension primitives. Extensions use the upstream Pi API and can register tools, slash commands, CLI flags, shortcuts, renderers, providers, and lifecycle hooks just as they can in standalone Pi. Maia adds its durable harness contract: exact Maia identities, Maia-owned resource paths, task and goal state, process boundaries, authorization, receipts, recovery, telemetry, and control-plane integration. It does not invoke an installed Pi CLI, use `~/.pi`, or introduce a parallel plugin API.
 
-Resource order is deterministic:
+Resource order follows the official Pi loader:
 
-1. reviewed Maia built-ins;
-2. digest-pinned project extensions explicitly listed in `.maia/maia.json`.
+1. digest-pinned project extensions explicitly listed in `.maia/maia.json`;
+2. reviewed Maia built-ins, which remain available even when discovered extensions are disabled.
+
+`maia agent -ne` and `maia agent --no-extensions` preserve standalone Pi semantics: they skip discovered extensions without resolving or digesting configured Project extension paths, while an explicit `-e`/`--extension` path may still load. Reviewed Maia kernel extensions remain available because they are part of the harness contract rather than discovery. The switch intentionally leaves Skills and `AGENTS.md` unchanged.
 
 The lean built-in surface currently includes:
 

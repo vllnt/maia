@@ -18,6 +18,7 @@ export const HELP_FAMILY_NAMES = [
   "turn",
   "agent",
   "provider",
+  "recovery",
 ] as const;
 
 export type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -61,7 +62,8 @@ type HelpUsageSource = readonly [
   usageTail: string,
 ];
 
-type HelpFamily = 0 | 1 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
+type HelpFamily =
+  0 | 1 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -78,27 +80,29 @@ const terminalFencedUsage = (prefix: string): string =>
   `${prefix} --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp>${terminalGenerationOption}${expectedRevisionOption}${commandIdOption}`;
 
 export const AGENT_HELP_USAGE = [
-  "maia [--json] agent [--continue] [--model <provider/model>] [--thinking <level>] [--verbose] [--] [prompt]",
-  "maia [--json] agent --print [--no-session] [--model <provider/model>] [--thinking <level>] [--] <prompt>",
-  "maia [--json] agent --json-events [--no-session] [--model <provider/model>] [--thinking <level>] [--] <prompt>",
-  "maia [--json] agent extension digest <path>",
+  "maia agent [--continue] [-e|--extension <path>] [-ne|--no-extensions] [--model <provider/model>] [--thinking <level>] [extension flags] [--] [prompt]",
+  "maia agent --print [--no-session] [-e|--extension <path>] [-ne|--no-extensions] [--model <provider/model>] [--thinking <level>] [extension flags] [--] <prompt>",
+  "maia agent --json-events [--no-session] [-e|--extension <path>] [-ne|--no-extensions] [--model <provider/model>] [--thinking <level>] [extension flags] [--] <prompt>",
+  "maia agent extension digest <path>",
 ] as const;
+
+export const RECOVERY_HELP_USAGE = ["maia [--json] recovery"] as const;
 
 const HELP_USAGE_ROWS = [
   [
     implemented,
     13,
-    "agent [--continue] [--model <provider/model>] [--thinking <level>] [--verbose] [--] [prompt]",
+    "agent [--continue] [-e|--extension <path>] [-ne|--no-extensions] [--model <provider/model>] [--thinking <level>] [extension flags] [--] [prompt]",
   ],
   [
     implemented,
     13,
-    "agent --print [--no-session] [--model <provider/model>] [--thinking <level>] [--] <prompt>",
+    "agent --print [--no-session] [-e|--extension <path>] [-ne|--no-extensions] [--model <provider/model>] [--thinking <level>] [extension flags] [--] <prompt>",
   ],
   [
     implemented,
     13,
-    "agent --json-events [--no-session] [--model <provider/model>] [--thinking <level>] [--] <prompt>",
+    "agent --json-events [--no-session] [-e|--extension <path>] [-ne|--no-extensions] [--model <provider/model>] [--thinking <level>] [extension flags] [--] <prompt>",
   ],
   [implemented, 13, "agent extension digest <path>"],
   [implemented, 7, "status"],
@@ -342,9 +346,11 @@ const HELP_USAGE_ROWS = [
     `workspace repo add <workspace-id> <repository>${expectedRevisionOption} [--name <name>]${commandIdOption}`,
   ],
   [implemented, 9, "version"],
+  [implemented, 15, "recovery"],
 ] as const satisfies readonly HelpUsageSource[];
 
-const fullUsage = (tail: string): string => `${usagePrefix}${tail}`;
+const fullUsage = (tail: string): string =>
+  tail.startsWith("agent ") ? `maia ${tail}` : `${usagePrefix}${tail}`;
 
 export const HELP_USAGE = HELP_USAGE_ROWS.map((row) => fullUsage(row[2]));
 
@@ -364,6 +370,7 @@ const HELP_SUMMARIES = [
   "Turns.",
   "First-party Pi agent.",
   "Provider pools.",
+  "Check this Maia installation.",
 ] as const;
 
 export const createHelpRegistryDigest = (
