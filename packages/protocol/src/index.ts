@@ -530,3 +530,11 @@ export {
   type TurnTokenUsage,
   turnTokenUsageSchema,
 } from "./turn/contract.js";
+export {
+  MAX_VOICE_PI_RELAY_BODY_BYTES,
+  VOICE_SCHEMA_VERSION,
+  type VoicePiRelayParameters,
+  voicePiRelayParametersSchema,
+  type VoicePiRelayResult,
+  voicePiRelayResultSchema,
+} from "./voice/contract.js";

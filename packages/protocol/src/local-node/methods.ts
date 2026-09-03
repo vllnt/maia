@@ -80,6 +80,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "turn.interrupt",
   "turn.send",
   "turn.show",
+  "voice.pi.relay",
   "workspace.context.show",
   "workspace.execution.configure",
   "workspace.execution.show",

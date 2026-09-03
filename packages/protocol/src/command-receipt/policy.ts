@@ -46,6 +46,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "terminal.session.signal",
   "turn.interrupt",
   "turn.send",
+  "voice.pi.relay",
   "workspace.execution.configure",
   "workspace.membership.attach",
   "workspace.repository.attach",

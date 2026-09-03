@@ -63,6 +63,10 @@ import {
   turnRequestPayloadEffectSchema,
   turnSuccessResultEffectSchema,
 } from "../turn/effect-schema.js";
+import {
+  voiceRequestPayloadEffectSchema,
+  voiceSuccessResultEffectSchema,
+} from "../voice/effect-schema.js";
 
 import {
   LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION,
@@ -119,6 +123,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   sessionRequestPayloadEffectSchema,
   terminalRequestPayloadEffectSchema,
   turnRequestPayloadEffectSchema,
+  voiceRequestPayloadEffectSchema,
 ]);
 
 export const localNodeRequestEnvelopeEffectSchema = Schema.Struct({
@@ -364,6 +369,7 @@ export const localNodeSuccessResultEffectSchema = Schema.Union([
   sessionSuccessResultEffectSchema,
   terminalSuccessResultEffectSchema,
   turnSuccessResultEffectSchema,
+  voiceSuccessResultEffectSchema,
 ]);
 
 export const localNodeSuccessEnvelopeEffectSchema = Schema.Struct({

@@ -220,6 +220,16 @@ these candidate contracts, and the exact eight methods are now registered in
 the local-node request/success unions and typed SDK/JSON CLI. No lease, relocation,
 sandbox, remote effect, product enablement, or release qualification follows.
 
+The source also owns the strict release-disabled `maia.voice/v1` candidate
+`voice.pi.relay`. Its request contains only one confirmed text body bounded to
+4 KiB, an exact Workspace and Pi Session ID, both active Workspace/context
+compare-and-set revisions, and a stable command ID. Its credential-free result
+is receipt-correlated to the Workspace aggregate and remains
+`releaseQualified: false`. The protocol grants no bearer credential, raw audio,
+transcript history, path, actor, provider, or generic tool authority. It is
+protocol-only until the Node, SDK, CLI, native host, and confirmed client
+adapter agree on the operation.
+
 The source also owns the Client-only `context.show` Invocation-context
 candidate: exact empty parameters, a 16 KiB display-safe projection, at most
 32 unique allowed-action codes, `attachmentUsed: false`, and

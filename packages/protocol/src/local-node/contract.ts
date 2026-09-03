@@ -141,6 +141,10 @@ import type {
   TurnSendParameters,
   TurnShowParameters,
 } from "../turn/contract.js";
+import type {
+  VoicePiRelayParameters,
+  VoicePiRelayResult,
+} from "../voice/contract.js";
 
 import {
   localNodeAuthenticatedRequestEffectSchema,
@@ -364,6 +368,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"turn.interrupt", TurnInterruptParameters>
   | LocalNodeRequest<"turn.send", TurnSendParameters>
   | LocalNodeRequest<"turn.show", TurnShowParameters>
+  | LocalNodeRequest<"voice.pi.relay", VoicePiRelayParameters>
   | LocalNodeRequest<"workspace.context.show", WorkspaceContextShowParameters>
   | LocalNodeRequest<
       "workspace.execution.configure",
@@ -508,7 +513,8 @@ export type LocalNodeSuccessResult =
   | RuntimeProbeResult
   | SessionResult
   | TerminalResult
-  | TurnResult;
+  | TurnResult
+  | VoicePiRelayResult;
 
 const localNodeSuccessResultSchemaInferred = makeEffectRuntimeSchema(
   localNodeSuccessResultEffectSchema,
