@@ -53,6 +53,8 @@ names.
 
 This section is intentionally divided by caller. Read [Agent CLI](#agent-cli-shell-and-process-surface), [interactive commands](#interactive-user-commands-human-only), and [internal model tools](#model-tool-catalogue-llm-only) as three independent registries.
 
+`maia agent` is Pi rebranded for Maia. Its interaction and extension semantics follow standalone Pi, while Maia owns the command prefix, configuration/state namespace, safety boundary, and durable services. Pi extensions are the sole Agent plugin model: the same extension can register tools, slash commands, CLI flags, shortcuts, renderers, providers, and lifecycle hooks without a Maia-specific compatibility layer.
+
 Maia Agent exposes three different surfaces:
 
 | Surface             | Caller                        | Syntax                 | Contract owner                                           |
@@ -68,11 +70,17 @@ A launch flag never becomes a model tool. A slash command is never inserted into
 The current repository implements this launch grammar:
 
 ```text
-maia agent [--continue] [--model <provider/model>] [--thinking <level>]
+maia agent [--continue] [-e | --extension <path>]
+           [-ne | --no-extensions]
+           [--model <provider/model>] [--thinking <level>]
            [--print | --json-events] [--no-session] [--verbose]
-           [--] [prompt]
+           [extension-defined flags] [--] [prompt]
 maia agent extension digest <path>
 ```
+
+`-ne` and `--no-extensions` have standalone Pi semantics: discovered executable extensions are skipped without resolving configured Project extension paths, while explicit `-e`/`--extension` inputs may still load. Reviewed Maia kernel extensions remain registered, and Skills plus `AGENTS.md` still load; this is an extension-only recovery switch rather than a second Agent mode.
+
+Loaded extensions use Pi's native runtime. Their registered tools enter the model tool catalogue, their slash commands enter the interactive command registry, and their registered long flags are validated and delivered to the extension. Explicit CLI paths are resolved against the launch directory. Project-discovered extensions remain digest-pinned Maia resources; Maia never falls back to `~/.pi` or an installed `pi` command.
 
 It uses Pi's current interactive command renderer and currently registers these model tools:
 
@@ -86,22 +94,22 @@ The first seven are official Pi built-ins. `task`, `goal`, and `process` are Mai
 
 #### Target Agent launch flags
 
+The target keeps the standalone Pi launch grammar under the `maia agent` prefix, including model/provider selection, session selection, output modes, tool narrowing, `@file` inputs, explicit resources, resource-discovery switches, prompt composition, export, and extension-defined long flags. Maia-specific connection and managed-Session selection may add flags only where Pi has no equivalent; they must not replace native extension behavior with another plugin grammar.
+
+Representative form:
+
 ```text
-maia agent [run]
-  [--agent <agent-ref>]
-  [--connection <connection-id>]
-  [--model <model-id>]
-  [--thinking <off|minimal|low|medium|high|xhigh>]
-  [--workspace <path>]
-  [--tools <comma-separated-narrowing-allowlist>]
-  [--prompt-stdin | -- <prompt>]
-  [--print | --json | --jsonl]
-  [--verbose]
+maia agent
+  [--provider <provider>] [--model <model>] [--thinking <level>]
+  [--continue | --resume | --session <id-or-path>]
+  [--print | --mode <text|json|rpc>] [--no-session]
+  [--tools <names> | --no-tools | --no-builtin-tools]
+  [-e | --extension <path>] [-ne | --no-extensions]
+  [--skill <path>] [--prompt-template <path>] [--theme <path>]
+  [extension-defined flags] [@files...] [messages...]
 ```
 
-`run` is optional and `maia agent` remains the ergonomic local entrypoint. Local mode is an in-process, non-durable Session. Durable/background work uses `maia session start` or `maia session attach`; target local mode does not claim Node recovery. `--tools` may only remove tools from the resolved grant. It cannot add or broaden a capability. Prompt stdin is bounded and mutually exclusive with an argument prompt. `--json` emits one terminal `maia.cli.v1` envelope, `--jsonl` emits Agent events followed by one terminal summary, and `--print` emits final text only.
-
-Current `--continue`, `--no-session`, and `--json-events` receive machine-readable migration diagnostics: durable continuation moves to Node Sessions, all target local Sessions are non-durable, and streaming normalizes to `--jsonl`. `extension digest` moves to deterministic Project validation and is removed after the config migration window.
+Local mode is an in-process Session. Durable/background work uses `maia session start` or `maia session attach`; local Pi-compatible session files are not Node receipts or durable control-plane truth. Resource paths and settings live under Maia-owned locations, never `~/.pi`. `--tools` can narrow active tools but cannot grant a Maia server operation that policy denied. JSON and JSONL output retain Maia's bounded machine-output contracts at the product boundary.
 
 ### Interactive user commands: human only
 
@@ -145,7 +153,7 @@ Commands marked **operation** return the normal `maia.cli.v1` envelope when suff
 | `/new`                                                                    | local UI                | disposes current local Session and creates a fresh local identity         |
 | `/quit`                                                                   | local UI                | disposes the process after bounded cleanup                                |
 
-Commands do not mirror every model action mechanically. For example, the model can call `web_search`, while the user normally asks the Agent in prose; provider/MCP configuration mutations stay in the outer CLI. `/detach` has no model-tool equivalent because model execution does not own client attachments. `/share`, ambient extension `/reload`, arbitrary prompt-template commands, and an inherited Pi terminal UI are not target surfaces.
+Commands do not mirror every model action mechanically. For example, the model can call `web_search`, while the user normally asks the Agent in prose; provider/MCP configuration mutations stay in the outer CLI. `/detach` has no model-tool equivalent because model execution does not own client attachments. Native Pi commands and extension-registered slash commands remain part of local `maia agent`; Maia may restrict operations such as sharing at the authorization boundary rather than by inventing a second command API.
 
 Representative operation-backed command output:
 
@@ -1563,7 +1571,10 @@ maia workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
 maia workspace show <workspace-id>
 maia workspace repo add <workspace-id> <repository> --expected-revision <revision> [--name <name>] [--command-id <id>]
 maia version
+maia recovery
 ```
+
+`maia recovery` is a local, model-free installation check routed by the executable before importing the normal product CLI. It verifies bootstrap execution, the exact Node runtime, the product CLI payload, and the Agent harness payload. It loads no Project configuration or Agent extensions, starts no Node, makes no model call, and performs no repair mutation; failure directs the operator to reinstall a signed release.
 
 ### Current candidate usages
 
