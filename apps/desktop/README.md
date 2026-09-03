@@ -10,9 +10,11 @@ worktree-safe local development, and a default-deny renderer/native boundary.
 The retained source candidate includes the exact 15-method reviewed renderer
 local-node bridge and one short-lived Realtime token-minting command. It neither
 starts nor supervises the node. The current route can stream voice through
-Vercel AI Gateway, but authenticated Pi relay remains deliberately unavailable
-until server-bound confirmation and recovery are implemented;
-this is not a usable or release-qualified Maia Desktop product.
+Vercel AI Gateway. Server-bound relay confirmation and recovery are implemented
+in repository source, but authenticated Pi relay remains deliberately
+unavailable until the external Pi extension and native path are separately
+installed and release-qualified. This is not a usable or release-qualified
+Maia Desktop product.
 
 The accepted product target is a desktop-first, full-screen, voice-first
 cockpit with one persistent accessible 2D Swarm Canvas, exact focus, live
@@ -94,11 +96,15 @@ reviewed methods: the 13 terminal methods plus `workspace.context.show` and
 discovers the private desktop-owned node descriptor,
 validates its identity and file permissions, reads the credential into native
 memory, frames the authenticated local Unix request, zeros sensitive buffers,
-and returns only the protocol response. The
+and returns only the protocol response. Request identifiers are unique across
+pending, active, and recently completed native work so cancellation cannot be
+detached from the operation it admitted. The
 descriptor path and token are never returned to JavaScript. Admission is
-bounded to four requests, 512 KiB renderer requests, 1 MiB native frames, and a
-five-second deadline. Cancellation before dispatch is retryable cancellation; cancellation, timeout,
-or transport failure after the dispatch boundary is an unknown outcome and
+bounded to 16 pre-dispatch requests, of which at most four may cross the
+dispatch boundary, plus 512 KiB renderer requests, 1 MiB native frames, and a
+five-second deadline. Cancellation before dispatch is retryable cancellation;
+cancellation, timeout, or transport failure after the dispatch boundary is an
+unknown outcome and
 must not be replayed.
 
 The voice command reads `AI_GATEWAY_API_KEY` only from the Desktop process,
