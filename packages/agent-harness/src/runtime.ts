@@ -7,6 +7,7 @@ import {
   createAgentSessionServices,
   ModelRegistry,
   type SessionManager,
+  type SessionStartEvent,
   SettingsManager,
 } from "@mariozechner/pi-coding-agent";
 import { Effect } from "effect";
@@ -41,6 +42,7 @@ export type CreateMaiaAgentSessionInput = {
   readonly noExtensions?: boolean;
   readonly providerCredential?: MaiaAgentProviderCredential;
   readonly sessionManager: SessionManager;
+  readonly sessionStartEvent?: SessionStartEvent;
   readonly thinkingLevel?: MaiaAgentThinkingLevel;
   readonly verbose?: boolean;
 };
@@ -147,6 +149,9 @@ export const createMaiaAgentSession = async (
       : { model: resolveModel(modelRegistry, input.model) }),
     services,
     sessionManager: input.sessionManager,
+    ...(input.sessionStartEvent === undefined
+      ? {}
+      : { sessionStartEvent: input.sessionStartEvent }),
     ...(input.thinkingLevel === undefined
       ? {}
       : { thinkingLevel: input.thinkingLevel }),
@@ -166,7 +171,7 @@ export const createMaiaAgentRuntimeFactory =
   (
     options: Omit<
       CreateMaiaAgentSessionInput,
-      "agentDirectory" | "cwd" | "sessionManager"
+      "agentDirectory" | "cwd" | "sessionManager" | "sessionStartEvent"
     >,
   ): CreateAgentSessionRuntimeFactory =>
   (input) =>
@@ -175,4 +180,7 @@ export const createMaiaAgentRuntimeFactory =
       agentDirectory: input.agentDir,
       cwd: input.cwd,
       sessionManager: input.sessionManager,
+      ...(input.sessionStartEvent === undefined
+        ? {}
+        : { sessionStartEvent: input.sessionStartEvent }),
     });

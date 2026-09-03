@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import { SessionManager } from "@mariozechner/pi-coding-agent";
 
-import { createMaiaAgentSession } from "./runtime.js";
+import {
+  createMaiaAgentRuntimeFactory,
+  createMaiaAgentSession,
+} from "./runtime.js";
 
 void test("loads explicit Pi extensions and applies their CLI flags", async () => {
   const root = await mkdtemp(join(tmpdir(), "maia-agent-extension-"));
@@ -50,6 +53,50 @@ void test("loads explicit Pi extensions and applies their CLI flags", async () =
         result.extensionsResult.runtime.flagValues.get("plan"),
         true,
       );
+    } finally {
+      result.session.dispose();
+    }
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+void test("forwards replacement lifecycle events through the runtime factory", async () => {
+  const root = await mkdtemp(join(tmpdir(), "maia-agent-lifecycle-"));
+  const eventPath = join(root, "session-start.json");
+  const extensionPath = join(root, "lifecycle.mjs");
+  await writeFile(
+    extensionPath,
+    `import { writeFile } from "node:fs/promises";
+export default function (pi) {
+  pi.on("session_start", async (event) => {
+    await writeFile(${JSON.stringify(eventPath)}, JSON.stringify(event), "utf8");
+  });
+}\n`,
+    "utf8",
+  );
+  try {
+    const createRuntime = createMaiaAgentRuntimeFactory({
+      extensionPaths: [extensionPath],
+      noExtensions: true,
+    });
+    const result = await createRuntime({
+      agentDir: join(root, "agent"),
+      cwd: root,
+      sessionManager: SessionManager.inMemory(root),
+      sessionStartEvent: {
+        previousSessionFile: "previous.jsonl",
+        reason: "new",
+        type: "session_start",
+      },
+    });
+    try {
+      await result.session.bindExtensions({});
+      assert.deepEqual(JSON.parse(await readFile(eventPath, "utf8")), {
+        previousSessionFile: "previous.jsonl",
+        reason: "new",
+        type: "session_start",
+      });
     } finally {
       result.session.dispose();
     }
