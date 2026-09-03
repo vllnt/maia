@@ -13,11 +13,18 @@ import {
   productSurfaces,
   statusVocabulary,
 } from "../lib/content-catalog.ts";
+import { siteRelease } from "../lib/site-config.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const readDocument = (slug: string): string =>
   readFileSync(resolve(root, "content/docs", `${slug}.mdx`), "utf8");
+
+void test("release posture remains explicitly pre-release", () => {
+  assert.equal(siteRelease.phase, "pre-release");
+  assert.equal(siteRelease.label, "Coming soon");
+  assert.match(siteRelease.availability, /no production release/u);
+});
 
 void test("status vocabulary matches AGENTS labels", () => {
   assert.deepEqual([...statusVocabulary].toSorted(), [

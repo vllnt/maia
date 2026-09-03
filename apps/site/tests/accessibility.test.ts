@@ -32,12 +32,21 @@ void test("each MDX document has exactly one title heading", () => {
   });
 });
 
-void test("interactive copy avoids banned labels", () => {
+void test("homepage exposes an honest pre-release status and clear actions", () => {
   const hero = readFileSync(resolve(root, "components/home-hero.tsx"), "utf8");
+  const configuration = readFileSync(
+    resolve(root, "lib/site-config.ts"),
+    "utf8",
+  );
+  assert.match(configuration, /label: "Coming soon"/u);
+  assert.match(configuration, /phase: "pre-release"/u);
+  assert.match(configuration, /no production release is available yet/u);
+  assert.match(hero, /primaryAction\.label/u);
+  assert.match(hero, /secondaryAction\.label/u);
   assert.doesNotMatch(hero, /Click here|Submit|Sign up to learn more/u);
 });
 
-void test("static architecture notice is not an alert", () => {
+void test("static release notice is an aside rather than an alert", () => {
   const hero = readFileSync(resolve(root, "components/home-hero.tsx"), "utf8");
   assert.match(hero, /<aside/u);
   assert.doesNotMatch(hero, /role="alert"/u);

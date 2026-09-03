@@ -295,22 +295,27 @@ export const adjacentConcerns = [
 
 export const foundationStages = [
   {
+    href: "/docs/node",
     name: "maia-node",
     summary: "Durable local authority.",
   },
   {
+    href: "/docs/protocol",
     name: "protocol",
     summary: "Versioned schemas.",
   },
   {
+    href: "/docs/sdk",
     name: "@maiaos/sdk",
     summary: "Sole product-client facade.",
   },
   {
+    href: "/docs/cli",
     name: "maia CLI",
     summary: "JSON-first built client.",
   },
   {
+    href: "/docs/getting-started",
     name: "scenario",
     summary: "Real qualified evidence.",
   },

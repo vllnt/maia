@@ -3,7 +3,9 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { documentationPages } from "../lib/content-catalog";
 import { llmsText } from "../lib/llms-text";
+import { publicPages } from "../lib/page-catalog";
 import { referrerPolicy, securityHeaders } from "../lib/security-headers";
+import { siteOrigin } from "../lib/site-config";
 
 const routes = [
   "/",
@@ -19,7 +21,7 @@ const routes = [
 
 const titles: Record<(typeof routes)[number], RegExp> = {
   "/": /Maia OS/u,
-  "/docs": /Docs/u,
+  "/docs": /Documentation/u,
   "/docs/cli": /CLI/u,
   "/docs/concepts": /Concepts/u,
   "/docs/getting-started": /Getting started/u,
@@ -51,7 +53,7 @@ const expectNoStaticAlerts = async (page: Page) => {
 };
 
 const staticNotices: Partial<Record<(typeof routes)[number], string>> = {
-  "/": "Architecture-phase software",
+  "/": "Pre-release",
   "/docs/cli": "Not a command grammar",
   "/docs/concepts": "This page is a public summary",
   "/docs/getting-started": "Not a product onboarding flow",
@@ -66,6 +68,7 @@ routes.forEach((route) => {
     const response = await page.goto(route);
     expect(response?.ok()).toBeTruthy();
     await expect(page.locator("h1")).toContainText(titles[route]);
+    await expect(page.locator("h1")).toHaveCount(1);
     await expect(page.locator("main#main")).toBeVisible();
     await expect(
       page.getByRole("link", { name: "Skip to content" }),
@@ -108,24 +111,33 @@ test.describe("dark scheme", () => {
   });
 });
 
-test("home states the foundation chain and complete callable set", async ({
+test("home presents a navigable and honest pre-release overview", async ({
   page,
 }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Maia OS" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { exact: true, name: "Maia OS" }),
+  ).toBeVisible();
+  await expect(page.getByText("Coming soon").first()).toBeVisible();
+  await expect(
+    page.getByText("Your AI, your apps, your network."),
+  ).toBeVisible();
   await expect(page.getByText("maia-node")).toBeVisible();
   await expect(page.getByText("@maiaos/sdk", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Callable source foundation" }),
+    page.getByRole("heading", { name: "Many surfaces. One node." }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Blocked source candidates" }),
-  ).toBeVisible();
-  await expect(page.getByText("maia session events")).toBeVisible();
-  await expect(page.getByText("maia receipt show")).toBeVisible();
-  await expect(page.getByText("maia receipt list")).toBeVisible();
+    page
+      .getByRole("list", { name: "Projected surfaces" })
+      .getByText("planned", { exact: true }),
+  ).toHaveCount(4);
   await expect(
-    page.getByText("planned", { exact: true }).first(),
+    page.getByRole("heading", { name: "Built in public. Not released yet." }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Read the docs" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "View the source" }),
   ).toBeVisible();
 });
 
@@ -158,6 +170,28 @@ test("unknown routes render the 404 page", async ({ page }) => {
   await expectNoAxeViolations(page);
 });
 
+publicPages.forEach((route) => {
+  test(`${route.href} publishes canonical and social metadata`, async ({
+    page,
+  }) => {
+    await page.goto(route.href);
+    const canonical =
+      route.href === "/" ? siteOrigin : `${siteOrigin}${route.href}`;
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      "href",
+      canonical,
+    );
+    await expect(page.locator('meta[property="og:url"]')).toHaveAttribute(
+      "content",
+      canonical,
+    );
+    await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+      "content",
+      "summary_large_image",
+    );
+  });
+});
+
 test("robots, sitemap, and llms routes match the catalog", async ({
   request,
 }) => {
@@ -170,16 +204,41 @@ test("robots, sitemap, and llms routes match the catalog", async ({
   const sitemap = await request.get("/sitemap.xml");
   expect(sitemap.ok()).toBeTruthy();
   const sitemapBody = await sitemap.text();
-  expect(sitemapBody).toContain("https://maia-os.vllnt.com/");
-  expect(sitemapBody).toContain("https://maia-os.vllnt.com/docs");
-  documentationPages.forEach((page) => {
-    expect(sitemapBody).toContain(`https://maia-os.vllnt.com${page.href}`);
+  publicPages.forEach((page) => {
+    expect(sitemapBody).toContain(new URL(page.href, siteOrigin).toString());
   });
+  expect(sitemapBody).not.toContain("<lastmod>");
 
   const llms = await request.get("/llms.txt");
   expect(llms.ok()).toBeTruthy();
   expect(llms.headers()["content-type"] ?? "").toMatch(/text\/plain/u);
   expect(await llms.text()).toBe(llmsText);
+  documentationPages.forEach((page) => {
+    expect(llmsText).toContain(new URL(page.href, siteOrigin).toString());
+  });
+
+  const socialImage = await request.get("/opengraph-image");
+  expect(socialImage.ok()).toBeTruthy();
+  expect(socialImage.headers()["content-type"] ?? "").toMatch(/image\/png/u);
+
+  const icon = await request.get("/icon.svg");
+  expect(icon.ok()).toBeTruthy();
+  expect(icon.headers()["content-type"] ?? "").toMatch(/image\/svg\+xml/u);
+});
+
+test("documentation publishes article and breadcrumb structured data", async ({
+  page,
+}) => {
+  await page.goto("/docs/concepts");
+  const scripts = await page
+    .locator('script[type="application/ld+json"]')
+    .allTextContents();
+  const structuredData = scripts.map((body) => JSON.parse(body) as unknown);
+  const serialized = JSON.stringify(structuredData);
+  expect(serialized).toContain('"@type":"WebSite"');
+  expect(serialized).toContain('"@type":"TechArticle"');
+  expect(serialized).toContain('"@type":"BreadcrumbList"');
+  expect(serialized).not.toContain("SoftwareApplication");
 });
 
 test("runtime security headers match the declared policy", async ({

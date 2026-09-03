@@ -1,60 +1,78 @@
-import { H2, H3, Link, P } from "@vllnt/ui";
+import { Button, H2, H3, Link, P } from "@vllnt/ui";
 
-import {
-  blockedCandidateCommands,
-  callableFoundationCommands,
-} from "@/lib/content-catalog";
+import { siteRelease } from "@/lib/site-config";
 
-import { StatusBadge } from "./status-badge";
+const currentFoundation = [
+  {
+    description:
+      "A loopback-first service boundary for durable state, policy, events, and receipts.",
+    href: "/docs/node",
+    linkLabel: "Read control node notes",
+    title: "Control node",
+  },
+  {
+    description:
+      "Typed operation contracts and schemas shared by clients and the node.",
+    href: "/docs/protocol",
+    linkLabel: "Read protocol notes",
+    title: "Protocol",
+  },
+  {
+    description:
+      "A transport-neutral product-client facade over the versioned protocol.",
+    href: "/docs/sdk",
+    linkLabel: "Read SDK notes",
+    title: "SDK",
+  },
+  {
+    description:
+      "The first inspectable client surface, with classified JSON command discovery.",
+    href: "/docs/cli",
+    linkLabel: "Read CLI notes",
+    title: "CLI",
+  },
+] as const;
 
 export const HomeStatus = () => (
-  <section className="flex flex-col gap-y-6">
-    <H2>What exists today</H2>
-    <P>
-      The headless node, versioned protocol, @maiaos/sdk, and JSON CLI form the
-      source-implemented candidate foundation. The first list is the complete
-      source-callable current evidence. The second list is blocked and is not
-      enabled. Neither list is implemented under the release-gated AGENTS
-      meaning.
-    </P>
-    <div className="flex flex-col gap-y-4">
-      <H3>Callable source foundation</H3>
-      <ul className="flex flex-col gap-y-3">
-        {callableFoundationCommands.map((command) => (
-          <li
-            className="flex flex-wrap items-baseline justify-between gap-3"
-            key={command.name}
-          >
-            <span className="font-mono text-sm">{command.name}</span>
-            <StatusBadge status={command.status} />
+  <section
+    aria-labelledby="status-title"
+    className="home-section scroll-mt-24"
+    id="status"
+  >
+    <div className="status-panel">
+      <div className="flex flex-col gap-y-5">
+        <p className="section-kicker">Current status</p>
+        <H2 id="status-title">Built in public. Not released yet.</H2>
+        <P className="max-w-2xl text-muted-foreground">
+          {siteRelease.availability} Source presence is not a release claim.
+          Installed <code>maia help --json</code> remains the classified command
+          index for callable evidence.
+        </P>
+        <div className="flex flex-wrap gap-x-3 gap-y-3">
+          <Button asChild>
+            <Link href="/docs/getting-started">Explore the repository</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/docs/cli">Review CLI status</Link>
+          </Button>
+        </div>
+      </div>
+      <ul className="status-panel__list">
+        {currentFoundation.map((item) => (
+          <li className="status-panel__item" key={item.title}>
+            <div className="flex items-center justify-between gap-x-3">
+              <H3 className="text-base">{item.title}</H3>
+              <span className="status-panel__indicator">
+                Source-implemented candidate
+              </span>
+            </div>
+            <P className="text-sm text-muted-foreground">{item.description}</P>
+            <Link className="text-sm" href={item.href}>
+              {item.linkLabel}
+            </Link>
           </li>
         ))}
       </ul>
     </div>
-    <div className="flex flex-col gap-y-4">
-      <H3>Blocked source candidates</H3>
-      <P>
-        These families exist in source. They remain blocked and are not enabled
-        product behavior.
-      </P>
-      <ul className="flex flex-col gap-y-3">
-        {blockedCandidateCommands.map((command) => (
-          <li
-            className="flex flex-wrap items-baseline justify-between gap-3"
-            key={command.name}
-          >
-            <span className="font-mono text-sm">{command.name}</span>
-            <StatusBadge status={command.status} />
-          </li>
-        ))}
-      </ul>
-    </div>
-    <P>
-      See the <Link href="/docs/node">Node</Link>,{" "}
-      <Link href="/docs/protocol">Protocol</Link>,{" "}
-      <Link href="/docs/sdk">SDK</Link>, and <Link href="/docs/cli">CLI</Link>{" "}
-      notes for the honest split. Product names live on{" "}
-      <Link href="/docs/surfaces">Product Surfaces</Link>.
-    </P>
   </section>
 );

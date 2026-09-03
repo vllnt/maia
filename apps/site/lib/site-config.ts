@@ -7,7 +7,46 @@ export const siteName = "Maia OS";
 export const siteTagline = "Your AI, your apps, your network.";
 
 export const siteDescription =
-  "Open-source personal AI operating system. One node is one brain. The JSON CLI is the current public client of the versioned protocol through @maiaos/sdk. Desktop and native mobile clients remain planned or blocked source candidates. There is no web control application; this site is presentation only.";
+  "Maia OS is an open-source, local-first control plane for durable AI work. Explore the pre-release architecture, source, and public documentation.";
+
+export const siteKeywords = [
+  "AI agents",
+  "developer tools",
+  "local-first AI",
+  "open-source AI",
+  "personal AI",
+] as const;
+
+export type SiteReleasePhase = "general-availability" | "pre-release";
+
+export type SiteRelease = {
+  readonly availability: string;
+  readonly label: string;
+  readonly phase: SiteReleasePhase;
+  readonly primaryAction: {
+    readonly href: string;
+    readonly label: string;
+  };
+  readonly secondaryAction: {
+    readonly href: string;
+    readonly label: string;
+  };
+};
+
+export const siteRelease: SiteRelease = {
+  availability:
+    "Maia OS is in active development. The public source and architecture are ready to inspect, but no production release is available yet.",
+  label: "Coming soon",
+  phase: "pre-release",
+  primaryAction: {
+    href: "/docs",
+    label: "Read the docs",
+  },
+  secondaryAction: {
+    href: sourceRepositoryUrl,
+    label: "View the source",
+  },
+};
 
 export const supportedNodeVersion = "24.19.0";
 

@@ -42,7 +42,7 @@ void test("referrer policy is aligned in metadata and headers", () => {
   assert.match(layout, /referrer: referrerPolicy/u);
 });
 
-void test("HSTS does not advertise preload before a host exists", () => {
+void test("application HSTS omits deployment-edge preload policy", () => {
   assert.equal(
     headerMap.get("Strict-Transport-Security"),
     "max-age=63072000; includeSubDomains",

@@ -11,6 +11,8 @@ packageExtensions:
 
 overrides:
   handlebars: 4.7.9
+  # Patch transitive PostCSS consumers for GHSA-2v37-7h3g-55p8.
+  nanoid: 3.3.18
 
 peerDependencyRules:
   allowedVersions:
