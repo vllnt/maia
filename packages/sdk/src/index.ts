@@ -938,6 +938,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: IntegrationPlanPiRpcParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<IntegrationPlanPiRpcResult>;
+    readonly previewVoiceToPi: (
+      parameters: VoicePiRelayPreviewParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<VoicePiRelayPreviewResult>;
     readonly probeRuntime: (
       parameters: RuntimeProbeParameters,
       options: LocalNodeRequestOptions,
@@ -958,18 +962,14 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: ExecutionWorktreeReconcileParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<ExecutionWorktreeReconcileResult>;
-    readonly registerProject: (
-      parameters: ProjectRegisterParameters,
-      options: LocalNodeRequestOptions,
-    ) => Promise<ProjectRegisterResult>;
-    readonly previewVoiceToPi: (
-      parameters: VoicePiRelayPreviewParameters,
-      options: LocalNodeRequestOptions,
-    ) => Promise<VoicePiRelayPreviewResult>;
     readonly reconcileVoiceToPi: (
       parameters: VoicePiRelayReconcileParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<VoicePiRelayReconcileResult>;
+    readonly registerProject: (
+      parameters: ProjectRegisterParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<ProjectRegisterResult>;
     readonly relayVoiceToPi: (
       parameters: VoicePiRelayParameters,
       options: LocalNodeRequestOptions,
@@ -1678,49 +1678,74 @@ const invalidVoicePiRelayResponse = (): never => {
   );
 };
 
+type VoiceRelayOperationParameters<
+  TName extends "previewVoiceToPi" | "reconcileVoiceToPi" | "relayVoiceToPi",
+> = Parameters<LocalNodeClient[TName]>;
+
+const requestVoicePiRelayPreview = async (
+  request: LocalNodeRequester,
+  parameters: VoiceRelayOperationParameters<"previewVoiceToPi">[0],
+  options: VoiceRelayOperationParameters<"previewVoiceToPi">[1],
+) => {
+  const result = await request(
+    { method: "voice.pi.relay.preview", parameters },
+    voicePiRelayPreviewResultSchema,
+    options,
+  );
+  return result.commandId === parameters.commandId &&
+    result.workspaceId === parameters.workspaceId &&
+    result.workspaceRevision === parameters.expectedWorkspaceRevision &&
+    result.contextRevision === parameters.expectedContextRevision
+    ? result
+    : invalidVoicePiRelayResponse();
+};
+
+const requestVoicePiRelayReconcile = async (
+  request: LocalNodeRequester,
+  parameters: VoiceRelayOperationParameters<"reconcileVoiceToPi">[0],
+  options: VoiceRelayOperationParameters<"reconcileVoiceToPi">[1],
+) => {
+  const result = await request(
+    { method: "voice.pi.relay.reconcile", parameters },
+    voicePiRelayReconcileResultSchema,
+    options,
+  );
+  return result.commandId === parameters.commandId
+    ? result
+    : invalidVoicePiRelayResponse();
+};
+
+const requestConfirmedVoicePiRelay = async (
+  request: LocalNodeRequester,
+  parameters: VoiceRelayOperationParameters<"relayVoiceToPi">[0],
+  options: VoiceRelayOperationParameters<"relayVoiceToPi">[1],
+) => {
+  const result = await request(
+    { method: "voice.pi.relay", parameters },
+    voicePiRelayResultSchema,
+    options,
+  );
+  return result.commandId === parameters.commandId &&
+    result.workspaceId === parameters.workspaceId &&
+    result.sessionId === parameters.sessionId &&
+    result.workspaceRevision === parameters.expectedWorkspaceRevision &&
+    result.contextRevision === parameters.expectedContextRevision
+    ? result
+    : invalidVoicePiRelayResponse();
+};
+
 const makeVoicePiRelayOperation = (
   request: LocalNodeRequester,
 ): Pick<
   LocalNodeClient,
   "previewVoiceToPi" | "reconcileVoiceToPi" | "relayVoiceToPi"
 > => ({
-  previewVoiceToPi: async (parameters, options) => {
-    const result = await request(
-      { method: "voice.pi.relay.preview", parameters },
-      voicePiRelayPreviewResultSchema,
-      options,
-    );
-    return result.commandId === parameters.commandId &&
-      result.workspaceId === parameters.workspaceId &&
-      result.workspaceRevision === parameters.expectedWorkspaceRevision &&
-      result.contextRevision === parameters.expectedContextRevision
-      ? result
-      : invalidVoicePiRelayResponse();
-  },
-  reconcileVoiceToPi: async (parameters, options) => {
-    const result = await request(
-      { method: "voice.pi.relay.reconcile", parameters },
-      voicePiRelayReconcileResultSchema,
-      options,
-    );
-    return result.commandId === parameters.commandId
-      ? result
-      : invalidVoicePiRelayResponse();
-  },
-  relayVoiceToPi: async (parameters, options) => {
-    const result = await request(
-      { method: "voice.pi.relay", parameters },
-      voicePiRelayResultSchema,
-      options,
-    );
-    return result.commandId === parameters.commandId &&
-      result.workspaceId === parameters.workspaceId &&
-      result.sessionId === parameters.sessionId &&
-      result.workspaceRevision === parameters.expectedWorkspaceRevision &&
-      result.contextRevision === parameters.expectedContextRevision
-      ? result
-      : invalidVoicePiRelayResponse();
-  },
+  previewVoiceToPi: (parameters, options) =>
+    requestVoicePiRelayPreview(request, parameters, options),
+  reconcileVoiceToPi: (parameters, options) =>
+    requestVoicePiRelayReconcile(request, parameters, options),
+  relayVoiceToPi: (parameters, options) =>
+    requestConfirmedVoicePiRelay(request, parameters, options),
 });
 
 const makeWorkspaceContextOperations = (

@@ -126,7 +126,7 @@ test("@desktop text input requires exact confirmation and fails closed", async (
     "",
   );
   await expect(
-    dialog.getByRole("button", { name: "Confirm send" }),
+    dialog.getByRole("button", { name: "Preparing…" }),
   ).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);

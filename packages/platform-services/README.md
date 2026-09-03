@@ -26,8 +26,10 @@ returns raw native detail. Neither adapter logs request envelopes, terminal
 content, tokens, or credentials.
 
 Only the 13 active terminal methods, the two Workspace context methods, and one
-token-minting command can traverse the native allowlist. `session.list` and
-`voice.pi.relay` remain denied pending server-bound confirmation and recovery.
+token-minting command can traverse the native allowlist. `session.list`,
+`voice.pi.relay.preview`, `voice.pi.relay`, and `voice.pi.relay.reconcile`
+remain denied pending release qualification of the bound flow and external
+adapter.
 Windows, observer attach or resync, controller renew, restart, delete,
 reconcile, device capabilities, and node supervision are unsupported. Outside the reviewed Desktop host, both
 Realtime token issuance and Workspace scope access fail closed.

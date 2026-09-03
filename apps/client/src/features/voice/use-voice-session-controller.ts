@@ -12,11 +12,14 @@ import {
 } from "react";
 
 import {
+  makeVoicePiRelayRecoveryRegistry,
   type RealtimeSetup,
   SingleSessionClientError,
   type SingleSessionPlatform,
   validateVoiceProposal,
+  type VoicePiRelayConfirmation,
   VoicePiRelayError,
+  type VoicePiRelayRecoveryRecord,
 } from "@maiaos/client-core/single-session";
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { Effect } from "effect";
@@ -118,32 +121,32 @@ const publicVoiceError = (error: unknown): string => {
   return "Realtime voice is unavailable.";
 };
 
-const useStageProposal = (dispatch: Dispatch<VoiceCockpitAction>) =>
-  useCallback(
-    (body: string, source: ProposalSource) => {
-      const proposal = { body, source } as const;
-      void Effect.runPromise(validateVoiceProposal({ body })).then(
-        () => {
-          dispatch({ proposal, type: "stage" });
-        },
-        () => {
-          dispatch({
-            message: "Enter a non-empty message within the 4 KiB limit.",
-            type: "failed",
-          });
-        },
-      );
-    },
-    [dispatch],
+const useProposalAdmission = () => {
+  const admissionRef = useRef<string | undefined>(undefined);
+  const release = useCallback((commandId: string) => {
+    if (admissionRef.current === commandId) admissionRef.current = undefined;
+  }, []);
+  const reset = useCallback(() => {
+    admissionRef.current = undefined;
+  }, []);
+  const tryAdmit = useCallback((commandId: string): boolean => {
+    if (admissionRef.current !== undefined) return false;
+    admissionRef.current = commandId;
+    return true;
+  }, []);
+  return useMemo(
+    () => ({ release, reset, tryAdmit }),
+    [release, reset, tryAdmit],
   );
+};
 
 const useProposalState = () => {
   const [state, dispatch] = useReducer(
     voiceCockpitReducer,
     initialVoiceCockpitState,
   );
-  const stage = useStageProposal(dispatch);
-  return { dispatch, stage, state };
+  const admission = useProposalAdmission();
+  return { admission, dispatch, state };
 };
 
 const useOwnedStream = () => {
@@ -176,7 +179,9 @@ const useOwnedStream = () => {
   return { clear, replace, stream };
 };
 
-type ProposalControls = ReturnType<typeof useProposalState>;
+type ProposalControls = ReturnType<typeof useProposalState> & {
+  readonly stage: (body: string, source: ProposalSource) => void;
+};
 type OwnedStream = ReturnType<typeof useOwnedStream>;
 
 type StartRealtimeInput = {
@@ -407,98 +412,346 @@ type RelayConfirmationInput = {
   readonly scopeGuard: ScopeGuard;
 };
 
-type RelaySettlementInput = RelayConfirmationInput & {
-  readonly body: string;
-  readonly commandId: string;
-  readonly controller: AbortController;
-  readonly relayAttempt: RefObject<AbortController | undefined>;
-  readonly scope: WorkspaceScope;
-  readonly scopeToken: symbol;
-  readonly sessionId?: string;
+const relayRecoveries = makeVoicePiRelayRecoveryRegistry();
+
+type StageProposalInput = {
+  readonly admission: ReturnType<typeof useProposalAdmission>;
+  readonly dispatch: Dispatch<VoiceCockpitAction>;
+  readonly platform: SingleSessionPlatform;
+  readonly scope?: WorkspaceScope;
+  readonly scopeGuard: ScopeGuard;
 };
 
-const settleRelayFailure = (
+const dispatchCurrentFailure = (
+  input: StageProposalInput,
+  scopeToken: symbol,
+  message: string,
+): void => {
+  if (input.scopeGuard.isCurrent(scopeToken))
+    input.dispatch({ message, type: "failed" });
+};
+
+const requestRelayPreview = (
+  input: StageProposalInput & { readonly scope: WorkspaceScope },
+  proposal: { readonly body: string; readonly commandId: string },
+  scopeToken: symbol,
+): void => {
+  void Effect.runPromise(
+    input.platform.piRelay.preview({ ...proposal, scope: input.scope }),
+  ).then(
+    (confirmation) => {
+      if (input.scopeGuard.isCurrent(scopeToken))
+        input.dispatch({
+          commandId: proposal.commandId,
+          confirmation,
+          type: "previewed",
+        });
+    },
+    (error: unknown) => {
+      if (input.scopeGuard.isCurrent(scopeToken))
+        input.dispatch({
+          commandId: proposal.commandId,
+          message: publicRelayError(error),
+          type: "failed",
+        });
+    },
+  );
+};
+
+const admitProposal = (
+  input: StageProposalInput,
+  commandId: string,
+): boolean => {
+  if (
+    (input.scope !== undefined &&
+      relayRecoveries.get(input.scope).record !== undefined) ||
+    !input.admission.tryAdmit(commandId)
+  ) {
+    input.dispatch({
+      message:
+        "Finish the current Pi relay recovery before proposing another message.",
+      type: "failed",
+    });
+    return false;
+  }
+  return true;
+};
+
+const stageValidProposal = (
+  input: StageProposalInput,
+  proposal: {
+    readonly body: string;
+    readonly commandId: string;
+    readonly source: ProposalSource;
+  },
+  scopeToken: symbol,
+): void => {
+  if (!input.scopeGuard.isCurrent(scopeToken)) return;
+  if (!admitProposal(input, proposal.commandId)) return;
+  input.dispatch({ proposal, type: "stage" });
+  if (input.scope === undefined) {
+    dispatchCurrentFailure(
+      input,
+      scopeToken,
+      "Workspace authority is unavailable.",
+    );
+    return;
+  }
+  requestRelayPreview({ ...input, scope: input.scope }, proposal, scopeToken);
+};
+
+const stageProposal = (
+  input: StageProposalInput,
+  body: string,
+  source: ProposalSource,
+): void => {
+  const proposal = { body, commandId: nextRelayCommandId(), source };
+  const scopeToken = input.scopeGuard.capture();
+  void Effect.runPromise(validateVoiceProposal({ body })).then(
+    () => {
+      stageValidProposal(input, proposal, scopeToken);
+    },
+    () => {
+      dispatchCurrentFailure(
+        input,
+        scopeToken,
+        "Enter a non-empty message within the 4 KiB limit.",
+      );
+    },
+  );
+};
+
+const useStageProposal = (input: StageProposalInput) =>
+  useCallback(
+    (body: string, source: ProposalSource) => {
+      stageProposal(input, body, source);
+    },
+    [input],
+  );
+
+type RelaySettlementInput = RelayConfirmationInput & {
+  readonly confirmation: VoicePiRelayConfirmation;
+  readonly recoveryScope: WorkspaceScope;
+  readonly relayAttempt: RefObject<string | undefined>;
+  readonly scopeToken: symbol;
+};
+
+const handleRelayFailure = (
   input: RelaySettlementInput,
   error: unknown,
 ): void => {
-  if (!input.scopeGuard.isCurrent(input.scopeToken)) return;
-  input.proposal.dispatch({
-    message: publicRelayError(error),
-    sessionId:
-      error instanceof VoicePiRelayError ? error.sessionId : input.sessionId,
-    type: "failed",
-  });
+  if (
+    error instanceof VoicePiRelayError &&
+    (error.reason === "cancelled" || error.reason === "stale")
+  )
+    relayRecoveries.remove(input.recoveryScope, input.confirmation.commandId);
+  if (input.scopeGuard.isCurrent(input.scopeToken))
+    input.proposal.dispatch({
+      commandId: input.confirmation.commandId,
+      message: publicRelayError(error),
+      type: "failed",
+    });
 };
 
 const settleRelay = (input: RelaySettlementInput): void => {
-  void Effect.runPromise(
-    input.platform.piRelay.relay({
-      body: input.body,
-      commandId: input.commandId,
-      scope: input.scope,
-      sessionId: input.sessionId,
-    }),
-    { signal: input.controller.signal },
-  )
+  void Effect.runPromise(input.platform.piRelay.relay(input.confirmation))
     .then(
       () => {
-        if (input.scopeGuard.isCurrent(input.scopeToken))
+        relayRecoveries.remove(
+          input.recoveryScope,
+          input.confirmation.commandId,
+        );
+        if (input.scopeGuard.isCurrent(input.scopeToken)) {
+          input.proposal.admission.release(input.confirmation.commandId);
           input.proposal.dispatch({ type: "acknowledged" });
+        }
       },
       (error: unknown) => {
-        settleRelayFailure(input, error);
+        handleRelayFailure(input, error);
       },
     )
     .finally(() => {
-      if (input.relayAttempt.current === input.controller)
+      if (input.relayAttempt.current === input.confirmation.commandId)
         input.relayAttempt.current = undefined;
     });
 };
 
+type RestoreRecoveryInput = RelayConfirmationInput & {
+  readonly record: VoicePiRelayRecoveryRecord;
+  readonly recoveryScope: WorkspaceScope;
+  readonly relayAttempt: RefObject<string | undefined>;
+  readonly scopeToken: symbol;
+};
+
+type RelayRecoveryState =
+  | "acknowledged"
+  | "dispatching"
+  | "expired"
+  | "outcome-unknown"
+  | "prepared"
+  | "previewed";
+
+const restorePendingRecovery = (input: RestoreRecoveryInput): void => {
+  const { confirmation, source } = input.record;
+  input.proposal.dispatch({
+    proposal: {
+      body: confirmation.body,
+      commandId: confirmation.commandId,
+      source,
+    },
+    type: "stage",
+  });
+  input.proposal.dispatch({
+    commandId: confirmation.commandId,
+    confirmation,
+    type: "previewed",
+  });
+};
+
+const retryRecoveredRelay = (input: RestoreRecoveryInput): void => {
+  const { confirmation } = input.record;
+  input.relayAttempt.current = confirmation.commandId;
+  input.proposal.dispatch({
+    commandId: confirmation.commandId,
+    type: "begin-relay",
+  });
+  settleRelay({ ...input, confirmation });
+};
+
+const recoveredFailureMessage = (state: RelayRecoveryState): string =>
+  state === "outcome-unknown" || state === "dispatching"
+    ? "Pi delivery is uncertain. This exact message will not be replayed."
+    : "The relay preview expired. Review the message again.";
+
+const restoreRecovery = (
+  input: RestoreRecoveryInput,
+  state: RelayRecoveryState,
+): void => {
+  if (!input.scopeGuard.isCurrent(input.scopeToken)) return;
+  if (state === "acknowledged") {
+    input.proposal.admission.release(input.record.confirmation.commandId);
+    relayRecoveries.remove(
+      input.recoveryScope,
+      input.record.confirmation.commandId,
+    );
+    input.proposal.dispatch({ type: "acknowledged" });
+    return;
+  }
+  restorePendingRecovery(input);
+  if (state === "prepared" || state === "previewed") {
+    retryRecoveredRelay(input);
+    return;
+  }
+  if (state === "expired")
+    relayRecoveries.remove(
+      input.recoveryScope,
+      input.record.confirmation.commandId,
+    );
+  input.proposal.dispatch({
+    commandId: input.record.confirmation.commandId,
+    message: recoveredFailureMessage(state),
+    type: "failed",
+  });
+};
+
+const reconcileRecovery = (input: RestoreRecoveryInput): void => {
+  void Effect.runPromise(
+    input.platform.piRelay.reconcile(input.record.confirmation.commandId),
+  ).then(
+    (result) => {
+      restoreRecovery(input, result.state);
+    },
+    (error: unknown) => {
+      if (input.scopeGuard.isCurrent(input.scopeToken)) {
+        restorePendingRecovery(input);
+        input.proposal.dispatch({
+          commandId: input.record.confirmation.commandId,
+          message: publicRelayError(error),
+          type: "failed",
+        });
+      }
+    },
+  );
+};
+
+const useRelayRecovery = (
+  input: RelayConfirmationInput,
+  relayAttempt: RefObject<string | undefined>,
+): void => {
+  const recoveredScopeToken = useRef<symbol | undefined>(undefined);
+  useEffect(() => {
+    if (
+      input.scope === undefined ||
+      input.platform.sessionAvailability !== "desktop-local"
+    )
+      return;
+    const scopeToken = input.scopeGuard.capture();
+    if (recoveredScopeToken.current === scopeToken) return;
+    recoveredScopeToken.current = scopeToken;
+    const { record } = relayRecoveries.get(input.scope);
+    if (
+      record !== undefined &&
+      input.proposal.admission.tryAdmit(record.confirmation.commandId)
+    ) {
+      reconcileRecovery({
+        ...input,
+        record,
+        recoveryScope: input.scope,
+        relayAttempt,
+        scopeToken,
+      });
+    }
+  }, [input, relayAttempt]);
+};
+
 const relayAdmission = (
   input: RelayConfirmationInput,
-  relayAttempt: RefObject<AbortController | undefined>,
-) => {
+  relayAttempt: RefObject<string | undefined>,
+): undefined | VoicePiRelayRecoveryRecord => {
   const pending = input.proposal.state.pending;
-  return pending === undefined ||
+  return pending?.confirmation === undefined ||
     input.proposal.state.relaying ||
     relayAttempt.current !== undefined ||
     input.scope === undefined ||
     input.platform.sessionAvailability !== "desktop-local"
     ? undefined
-    : {
-        body: pending.body,
-        commandId: pending.commandId ?? nextRelayCommandId(),
-        scope: input.scope,
-        sessionId: pending.sessionId,
-      };
+    : { confirmation: pending.confirmation, source: pending.source };
+};
+
+const confirmRelay = (
+  input: RelayConfirmationInput,
+  relayAttempt: RefObject<string | undefined>,
+): void => {
+  const admission = relayAdmission(input, relayAttempt);
+  if (admission === undefined || input.scope === undefined) return;
+  const { confirmation } = admission;
+  if (!relayRecoveries.put(input.scope, admission)) {
+    input.proposal.dispatch({
+      commandId: confirmation.commandId,
+      message: "Pi relay recovery capacity is exhausted.",
+      type: "failed",
+    });
+    return;
+  }
+  relayAttempt.current = confirmation.commandId;
+  input.proposal.dispatch({
+    commandId: confirmation.commandId,
+    type: "begin-relay",
+  });
+  settleRelay({
+    ...input,
+    confirmation,
+    recoveryScope: input.scope,
+    relayAttempt,
+    scopeToken: input.scopeGuard.capture(),
+  });
 };
 
 const useRelayConfirmation = (input: RelayConfirmationInput) => {
-  const relayAttempt = useRef<AbortController | undefined>(undefined);
-  useLayoutEffect(
-    () => () => {
-      relayAttempt.current?.abort();
-      relayAttempt.current = undefined;
-    },
-    [input.scope?.key],
-  );
+  const relayAttempt = useRef<string | undefined>(undefined);
+  useRelayRecovery(input, relayAttempt);
   return () => {
-    const admission = relayAdmission(input, relayAttempt);
-    if (admission === undefined) return;
-    const controller = new AbortController();
-    relayAttempt.current = controller;
-    input.proposal.dispatch({
-      commandId: admission.commandId,
-      type: "begin-relay",
-    });
-    settleRelay({
-      ...input,
-      ...admission,
-      controller,
-      relayAttempt,
-      scopeToken: input.scopeGuard.capture(),
-    });
+    confirmRelay(input, relayAttempt);
   };
 };
 
@@ -507,9 +760,27 @@ type VoiceActionInput = RelayConfirmationInput & {
   readonly realtime: RealtimeControls;
 };
 
+const cancelPendingRelay = (input: RelayConfirmationInput): void => {
+  const commandId = input.proposal.state.pending?.commandId;
+  const recovery =
+    input.scope === undefined
+      ? undefined
+      : relayRecoveries.get(input.scope).record;
+  if (recovery?.confirmation.commandId === commandId) {
+    input.proposal.dispatch({
+      message: "Resolve the admitted Pi relay before dismissing it.",
+      type: "failed",
+    });
+    return;
+  }
+  if (!input.proposal.state.relaying && commandId !== undefined)
+    input.proposal.admission.release(commandId);
+  input.proposal.dispatch({ type: "cancel" });
+};
+
 const useVoiceActions = (input: VoiceActionInput) => ({
   cancelPending: () => {
-    input.proposal.dispatch({ type: "cancel" });
+    cancelPendingRelay(input);
   },
   confirmPending: useRelayConfirmation(input),
   reportRealtimeError: () => {
@@ -562,6 +833,7 @@ const projectVoiceController = (
 
 const useScopeGuard = (
   scopeKey: string,
+  admission: ReturnType<typeof useProposalAdmission>,
   dispatch: Dispatch<VoiceCockpitAction>,
 ): ScopeGuard => {
   const currentToken = useRef(Symbol(scopeKey));
@@ -570,12 +842,13 @@ const useScopeGuard = (
     currentToken.current = Symbol(scopeKey);
     if (previousScopeKey.current !== scopeKey) {
       previousScopeKey.current = scopeKey;
+      admission.reset();
       dispatch({ type: "reset" });
     }
     return () => {
       currentToken.current = Symbol("unmounted");
     };
-  }, [dispatch, scopeKey]);
+  }, [admission, dispatch, scopeKey]);
   return {
     capture: useCallback(() => currentToken.current, []),
     isCurrent: useCallback(
@@ -592,8 +865,20 @@ export const useVoiceSessionController = (
 ): VoiceSessionController => {
   const scopeKey = scope?.key ?? "workspace-context-unavailable";
   const platform = useSingleSessionClient();
-  const proposal = useProposalState();
-  const scopeGuard = useScopeGuard(scopeKey, proposal.dispatch);
+  const proposalState = useProposalState();
+  const scopeGuard = useScopeGuard(
+    scopeKey,
+    proposalState.admission,
+    proposalState.dispatch,
+  );
+  const stage = useStageProposal({
+    admission: proposalState.admission,
+    dispatch: proposalState.dispatch,
+    platform,
+    scope,
+    scopeGuard,
+  });
+  const proposal: ProposalControls = { ...proposalState, stage };
   const ownedStream = useOwnedStream();
   const realtime = useRealtimeVoice({
     dispatch: proposal.dispatch,

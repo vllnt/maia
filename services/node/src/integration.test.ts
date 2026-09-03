@@ -1173,8 +1173,8 @@ describe("maia-node desktop-local process boundary", () => {
         storage: {
           integrity: "ok",
           journalMode: "wal",
-          schemaTag: "maia.node-storage/v25",
-          schemaVersion: 25,
+          schemaTag: "maia.node-storage/v27",
+          schemaVersion: 27,
         },
       },
     });

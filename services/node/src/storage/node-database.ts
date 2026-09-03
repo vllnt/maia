@@ -534,13 +534,13 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
       number,
       NodeRuntimeError
     >;
-    readonly reconcileVoicePiRelay: (
-      commandId: string,
-    ) => Effect.Effect<VoicePiRelayReconcileResult, NodeRuntimeError>;
     readonly reconcileLiveTerminalControllerPolicy: (input: {
       readonly terminalGeneration: number;
       readonly terminalId: string;
     }) => Effect.Effect<void, NodeRuntimeError>;
+    readonly reconcileVoicePiRelay: (
+      commandId: string,
+    ) => Effect.Effect<VoicePiRelayReconcileResult, NodeRuntimeError>;
     readonly recordLiveTerminalNativeOutcomeUnknown: (input: {
       readonly commandId: string;
       readonly reason:
@@ -1277,30 +1277,37 @@ const relayWrite = <TValue>(
   operation: (recordedAt: string) => TValue,
 ) => withSessionWrite(semaphore, message, operation);
 
+const makeVoicePiRelayMutationOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) => ({
+  acknowledgeVoicePiRelay: (commandId: string) =>
+    relayWrite(semaphore, "Voice Pi relay acknowledgement failed.", (at) =>
+      acknowledgeVoicePiRelay(database, commandId, at),
+    ),
+  claimPreparedVoicePiRelay: (parameters: VoicePiRelayParameters) =>
+    relayWrite(semaphore, "Voice Pi relay claim failed.", (at) =>
+      claimPreparedVoicePiRelay(database, parameters, at),
+    ),
+  fenceVoicePiRelayOutcomeUnknown: (commandId: string) =>
+    relayWrite(semaphore, "Voice Pi relay fencing failed.", (at) =>
+      fenceVoicePiRelayOutcomeUnknown(database, commandId, at),
+    ),
+  prepareVoicePiRelay: (input: Parameters<typeof prepareVoicePiRelay>[1]) =>
+    relayWrite(semaphore, "Voice Pi relay preparation failed.", (at) =>
+      prepareVoicePiRelay(database, input, at),
+    ),
+  previewVoicePiRelay: (input: Parameters<typeof previewVoicePiRelay>[1]) =>
+    relayWrite(semaphore, "Voice Pi relay preview failed.", (at) =>
+      previewVoicePiRelay(database, input, at),
+    ),
+});
+
 const makeVoicePiRelayOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): VoicePiRelayOperations => ({
-  acknowledgeVoicePiRelay: (commandId) =>
-    relayWrite(semaphore, "Voice Pi relay acknowledgement failed.", (at) =>
-      acknowledgeVoicePiRelay(database, commandId, at),
-    ),
-  claimPreparedVoicePiRelay: (parameters) =>
-    relayWrite(semaphore, "Voice Pi relay claim failed.", (at) =>
-      claimPreparedVoicePiRelay(database, parameters, at),
-    ),
-  fenceVoicePiRelayOutcomeUnknown: (commandId) =>
-    relayWrite(semaphore, "Voice Pi relay fencing failed.", (at) =>
-      fenceVoicePiRelayOutcomeUnknown(database, commandId, at),
-    ),
-  prepareVoicePiRelay: (input) =>
-    relayWrite(semaphore, "Voice Pi relay preparation failed.", (at) =>
-      prepareVoicePiRelay(database, input, at),
-    ),
-  previewVoicePiRelay: (input) =>
-    relayWrite(semaphore, "Voice Pi relay preview failed.", (at) =>
-      previewVoicePiRelay(database, input, at),
-    ),
+  ...makeVoicePiRelayMutationOperations(database, semaphore),
   readVoicePiRelay: (commandId) =>
     wrapSessionRead(() => readVoicePiRelay(database, commandId)),
   reconcileInFlightVoicePiRelays: () =>

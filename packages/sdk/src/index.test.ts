@@ -2385,43 +2385,42 @@ void test("voice Pi preview, relay, and reconcile forward exact authority", asyn
           workspaceId,
           workspaceRevision: parameters.expectedWorkspaceRevision,
         };
-        const result =
-          request.method === "voice.pi.relay.preview"
-            ? {
-                ...authority,
-                method: "voice.pi.relay.preview" as const,
-                proof,
-              }
-            : request.method === "voice.pi.relay.reconcile"
-              ? {
-                  ...authority,
-                  method: "voice.pi.relay.reconcile" as const,
-                  state: "previewed" as const,
-                }
-              : {
-                  commandId: parameters.commandId,
-                  contextRevision: parameters.expectedContextRevision,
-                  delivery: "new" as const,
-                  method: "voice.pi.relay" as const,
-                  receipt: {
-                    actorId: "actor_local_user",
-                    aggregateRevision: "1",
-                    commandId: parameters.commandId,
-                    createdAt: "2026-09-03T00:00:00.000Z",
-                    eventCursor: "1",
-                    method: "voice.pi.relay",
-                    receiptId: "receipt_voice_sdk",
-                    schemaVersion: 1 as const,
-                    state: "succeeded" as const,
-                    target: { id: parameters.sessionId, type: "session" },
-                    updatedAt: "2026-09-03T00:00:00.000Z",
-                  },
-                  releaseQualified: false as const,
-                  schemaVersion: 2 as const,
-                  sessionId: parameters.sessionId,
-                  workspaceId,
-                  workspaceRevision: parameters.expectedWorkspaceRevision,
-                };
+        let result: unknown = {
+          commandId: parameters.commandId,
+          contextRevision: parameters.expectedContextRevision,
+          delivery: "new" as const,
+          method: "voice.pi.relay" as const,
+          receipt: {
+            actorId: "actor_local_user",
+            aggregateRevision: "1",
+            commandId: parameters.commandId,
+            createdAt: "2026-09-03T00:00:00.000Z",
+            eventCursor: "1",
+            method: "voice.pi.relay",
+            receiptId: "receipt_voice_sdk",
+            schemaVersion: 1 as const,
+            state: "succeeded" as const,
+            target: { id: parameters.sessionId, type: "session" },
+            updatedAt: "2026-09-03T00:00:00.000Z",
+          },
+          releaseQualified: false as const,
+          schemaVersion: 2 as const,
+          sessionId: parameters.sessionId,
+          workspaceId,
+          workspaceRevision: parameters.expectedWorkspaceRevision,
+        };
+        if (request.method === "voice.pi.relay.preview")
+          result = {
+            ...authority,
+            method: "voice.pi.relay.preview" as const,
+            proof,
+          };
+        if (request.method === "voice.pi.relay.reconcile")
+          result = {
+            ...authority,
+            method: "voice.pi.relay.reconcile" as const,
+            state: "previewed" as const,
+          };
         return Promise.resolve({
           correlationId: envelope.messageId,
           kind: "response" as const,
@@ -2448,11 +2447,7 @@ void test("voice Pi preview, relay, and reconcile forward exact authority", asyn
   assert.equal(reconciled.state, "previewed");
   assert.deepEqual(
     seen.map((value) => (value as { readonly method: string }).method),
-    [
-      "voice.pi.relay.preview",
-      "voice.pi.relay",
-      "voice.pi.relay.reconcile",
-    ],
+    ["voice.pi.relay.preview", "voice.pi.relay", "voice.pi.relay.reconcile"],
   );
   await assert.rejects(
     makeClient(true).previewVoiceToPi(previewParameters, {

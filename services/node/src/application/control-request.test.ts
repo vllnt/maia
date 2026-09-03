@@ -962,7 +962,7 @@ describe("local control installed harness routing", () => {
               calls.push(commandId);
               return Effect.succeed(reconcileWithoutProof);
             },
-          } as unknown as NodeDatabaseResource,
+          },
         },
       });
     const preview = await Effect.runPromise(

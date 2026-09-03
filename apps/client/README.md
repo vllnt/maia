@@ -27,15 +27,18 @@ project/repository identifiers, and context revision. Desktop can request a
 60-second `vcst_` Gateway client token from the reviewed native bridge and then
 lazy-load GPT Realtime through Vercel AI Gateway. The exact scope-derived voice
 system prompt is passed to that remounted session; the UI does not author or
-select context. Replacing scope hard-clears all in-memory voice state and media,
-and generation guards reject callbacks from stale scope or Realtime mounts.
-The renderer never receives the long-lived Gateway key. Audio and transcripts
-remain in memory and are not persisted by this slice. The source candidate can
-resolve exactly one running `pi-rpc` Session, preserve a stable command/target,
-and validate a correlated `voice.pi.relay` acknowledgement. Production keeps
-confirmation disabled and review-only because the native allowlist and Node
-adapter remain closed until server-bound confirmation and durable client
-recovery are implemented and separately qualified.
+select context. Replacing scope hard-clears the visible voice projection and media, while a
+bounded in-memory recovery registry retains only already-confirmed exact relay
+identity for reconciliation; generation guards reject callbacks from stale
+scope or Realtime mounts. The renderer never receives the long-lived Gateway
+key. Audio and transcripts remain in memory and are not persisted by this
+slice. The source candidate obtains a Node-owned preview of the sole eligible
+`pi-rpc` Session, enables confirmation only after receiving its short-lived
+bound proof, preserves stable command/target identity across remounts and
+A-to-B-to-A scope changes, and validates a correlated `voice.pi.relay`
+acknowledgement. Production remains review-only because all three native relay
+methods and the external Node adapter stay closed pending separate release
+qualification.
 
 The target client later presents one `Create or Pair Node` journey and a live
 switcher across personal and organization nodes. That surface is planned only:

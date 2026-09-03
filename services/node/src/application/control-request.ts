@@ -555,7 +555,15 @@ const executeExecutionControlRequest = (
 const executeVoiceControlRequest = (
   services: ControlServices,
   request: VoiceControlRequest,
-) => executeVoiceRequest(services.database, services.voicePiRelay, request);
+) =>
+  request.method === "voice.pi.relay" && services.voicePiRelay === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "The Pi voice relay service is unavailable.",
+        ),
+      )
+    : executeVoiceRequest(services.database, services.voicePiRelay, request);
 
 const executeProviderControlRequest = (
   services: ControlServices,

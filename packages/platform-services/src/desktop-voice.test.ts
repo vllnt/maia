@@ -68,7 +68,7 @@ void test("the unavailable SingleSessionPlatform fails closed for Workspace and 
   assert.equal(workspaceError.reason, "unavailable");
   const relayError = await Effect.runPromise(
     Effect.flip(
-      platform.piRelay.relay({
+      platform.piRelay.preview({
         body: "Do not send.",
         commandId: "command_unavailable",
         scope: {} as never,

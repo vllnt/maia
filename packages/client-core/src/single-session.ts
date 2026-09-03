@@ -1,7 +1,8 @@
 import {
   type LocalNodeClient,
   MaiaClientError,
-  type Session,
+  type VoicePiRelayPreviewResult,
+  type VoicePiRelayReconcileResult,
   type VoicePiRelayResult,
 } from "@maiaos/sdk";
 import { Effect } from "effect";
@@ -78,16 +79,87 @@ export class VoicePiRelayError extends Error {
   }
 }
 
-export type VoicePiRelayInput = {
+export type VoicePiRelayPreviewInput = {
   readonly body: string;
   readonly commandId: string;
   readonly scope: WorkspaceScope;
-  readonly sessionId?: string;
 };
 
+export type VoicePiRelayConfirmation = {
+  readonly body: string;
+  readonly commandId: string;
+  readonly expectedContextRevision: string;
+  readonly expectedWorkspaceRevision: string;
+  readonly expiresAt: string;
+  readonly proof: string;
+  readonly sessionId: string;
+  readonly workspaceId: string;
+};
+
+export type VoicePiRelayRecoveryRecord = {
+  readonly confirmation: VoicePiRelayConfirmation;
+  readonly source: "text" | "voice";
+};
+
+export type VoicePiRelayRecoveryRegistry = {
+  readonly get: (scope: WorkspaceScope) => {
+    readonly record?: VoicePiRelayRecoveryRecord;
+  };
+  readonly put: (
+    scope: WorkspaceScope,
+    record: VoicePiRelayRecoveryRecord,
+  ) => boolean;
+  readonly remove: (scope: WorkspaceScope, commandId: string) => void;
+};
+
+const MAX_VOICE_PI_RELAY_RECOVERIES = 32;
+
+const relayRecoveryScopeKey = (scope: WorkspaceScope): string =>
+  [
+    scope.workspace.id,
+    scope.context.systemPromptInput.focus.projectId,
+    scope.context.systemPromptInput.focus.repositoryId,
+  ].join("/");
+
+export const makeVoicePiRelayRecoveryRegistry =
+  (): VoicePiRelayRecoveryRegistry => {
+    const records = new Map<string, VoicePiRelayRecoveryRecord>();
+    return {
+      get: (scope) => {
+        const record = records.get(relayRecoveryScopeKey(scope));
+        return record === undefined ? {} : { record };
+      },
+      put: (scope, record) => {
+        const key = relayRecoveryScopeKey(scope);
+        const existing = records.get(key);
+        if (
+          (existing !== undefined &&
+            existing.confirmation.commandId !==
+              record.confirmation.commandId) ||
+          (existing === undefined &&
+            records.size >= MAX_VOICE_PI_RELAY_RECOVERIES)
+        )
+          return false;
+        records.set(key, record);
+        return true;
+      },
+      remove: (scope, commandId) => {
+        const key = relayRecoveryScopeKey(scope);
+        if (records.get(key)?.confirmation.commandId === commandId)
+          records.delete(key);
+      },
+    };
+  };
+
 export type VoicePiRelayService = {
+  readonly preview: (
+    input: VoicePiRelayPreviewInput,
+  ) => Effect.Effect<VoicePiRelayConfirmation, VoicePiRelayError>;
+  readonly reconcile: (
+    commandId: string,
+  ) => Effect.Effect<VoicePiRelayReconcileResult, VoicePiRelayError>;
   readonly relay: (
-    input: VoicePiRelayInput,
+    confirmation: VoicePiRelayConfirmation,
   ) => Effect.Effect<VoicePiRelayResult, VoicePiRelayError>;
 };
 
@@ -214,112 +286,99 @@ const relayError = (error: unknown, sessionId?: string): VoicePiRelayError =>
       });
 
 let voiceRelaySequence = 0;
-const nextRelayMessageId = (operation: "resolve" | "send"): string => {
+type VoiceRelayOperation = "preview" | "reconcile" | "send";
+const nextRelayMessageId = (operation: VoiceRelayOperation): string => {
   voiceRelaySequence = (voiceRelaySequence + 1) % 1_000_000_000;
   const random = globalThis.crypto?.randomUUID?.().replaceAll("-", "");
   return `voice_pi_relay_${operation}_${random ?? `${Date.now().toString(36)}_${String(voiceRelaySequence)}`}`;
 };
 
-const MAXIMUM_SESSION_RESOLUTION_PAGES = 4;
+const confirmationFromPreview = (
+  input: VoicePiRelayPreviewInput,
+  preview: VoicePiRelayPreviewResult,
+): VoicePiRelayConfirmation => ({
+  body: input.body,
+  commandId: preview.commandId,
+  expectedContextRevision: preview.contextRevision,
+  expectedWorkspaceRevision: preview.workspaceRevision,
+  expiresAt: preview.expiresAt,
+  proof: preview.proof,
+  sessionId: preview.sessionId,
+  workspaceId: preview.workspaceId,
+});
 
-type SessionResolutionInput = {
-  readonly afterCursor: string;
-  readonly candidate?: Session;
-  readonly client: LocalNodeClient;
-  readonly remainingPages: number;
-  readonly scope: WorkspaceScope;
-  readonly signal?: AbortSignal;
-};
-
-const matchesRelayScope = (session: Session, scope: WorkspaceScope): boolean =>
-  session.workspaceId === scope.workspace.id &&
-  session.runtime === "pi" &&
-  session.profile === "pi-rpc" &&
-  session.state === "running";
-
-const unresolvedPiSession = (): never => {
-  throw new VoicePiRelayError({
-    message: "The active Workspace does not have one exact running Pi Session.",
-    reason: "unavailable",
-  });
-};
-
-const resolvePiSessionPage = async (
-  input: SessionResolutionInput,
-): Promise<string> => {
-  const result = await input.client.listSessions(
-    {
-      afterCursor: input.afterCursor,
-      limit: 100,
-      projectId: input.scope.workspace.projectId,
-    },
-    { messageId: nextRelayMessageId("resolve"), signal: input.signal },
-  );
-  const candidates = [
-    ...(input.candidate === undefined ? [] : [input.candidate]),
-    ...result.items.filter((session) =>
-      matchesRelayScope(session, input.scope),
-    ),
-  ];
-  if (candidates.length > 1) return unresolvedPiSession();
-  if (result.nextCursor === undefined)
-    return candidates[0]?.id ?? unresolvedPiSession();
-  if (input.remainingPages <= 1) return unresolvedPiSession();
-  return resolvePiSessionPage({
-    ...input,
-    afterCursor: result.nextCursor,
-    candidate: candidates[0],
-    remainingPages: input.remainingPages - 1,
-  });
-};
-
-const resolvePiSession = (
+const previewVoiceRelay = (
   client: LocalNodeClient,
-  scope: WorkspaceScope,
-  signal?: AbortSignal,
-): Promise<string> =>
-  resolvePiSessionPage({
-    afterCursor: "0",
-    client,
-    remainingPages: MAXIMUM_SESSION_RESOLUTION_PAGES,
-    scope,
-    signal,
+  input: VoicePiRelayPreviewInput,
+) =>
+  Effect.tryPromise({
+    catch: (error) => relayError(error),
+    try: async (signal) => {
+      const preview = await client.previewVoiceToPi(
+        {
+          body: input.body,
+          commandId: input.commandId,
+          expectedContextRevision: input.scope.context.contextRevision,
+          expectedWorkspaceRevision: input.scope.workspace.revision,
+          workspaceId: input.scope.workspace.id,
+        },
+        { messageId: nextRelayMessageId("preview"), signal },
+      );
+      return confirmationFromPreview(input, preview);
+    },
+  });
+
+const reconcileVoiceRelay = (client: LocalNodeClient, commandId: string) =>
+  Effect.tryPromise({
+    catch: (error) => relayError(error),
+    try: (signal) =>
+      client.reconcileVoiceToPi(
+        { commandId },
+        { messageId: nextRelayMessageId("reconcile"), signal },
+      ),
+  });
+
+const sendConfirmedVoiceRelay = (
+  client: LocalNodeClient,
+  confirmation: VoicePiRelayConfirmation,
+) =>
+  Effect.tryPromise({
+    catch: (error) => relayError(error, confirmation.sessionId),
+    try: (signal) =>
+      client.relayVoiceToPi(
+        {
+          body: confirmation.body,
+          commandId: confirmation.commandId,
+          expectedContextRevision: confirmation.expectedContextRevision,
+          expectedWorkspaceRevision: confirmation.expectedWorkspaceRevision,
+          proof: confirmation.proof,
+          sessionId: confirmation.sessionId,
+          workspaceId: confirmation.workspaceId,
+        },
+        { messageId: nextRelayMessageId("send"), signal },
+      ),
   });
 
 export const makeVoicePiRelayService = (
   client: LocalNodeClient,
 ): VoicePiRelayService => ({
-  relay: (input) => {
-    let sessionId = input.sessionId;
-    return Effect.tryPromise({
-      catch: (error) => relayError(error, sessionId),
-      try: async (signal) => {
-        sessionId ??= await resolvePiSession(client, input.scope, signal);
-        return client.relayVoiceToPi(
-          {
-            body: input.body,
-            commandId: input.commandId,
-            expectedContextRevision: input.scope.context.contextRevision,
-            expectedWorkspaceRevision: input.scope.workspace.revision,
-            sessionId,
-            workspaceId: input.scope.workspace.id,
-          },
-          { messageId: nextRelayMessageId("send"), signal },
-        );
-      },
-    });
-  },
+  preview: (input) => previewVoiceRelay(client, input),
+  reconcile: (commandId) => reconcileVoiceRelay(client, commandId),
+  relay: (confirmation) => sendConfirmedVoiceRelay(client, confirmation),
 });
 
+const unavailableRelay = () =>
+  Effect.fail(
+    new VoicePiRelayError({
+      message: "Pi relay is available only in the reviewed Maia Desktop host.",
+      reason: "unavailable",
+    }),
+  );
+
 export const unavailableVoicePiRelayService: VoicePiRelayService = {
-  relay: () =>
-    Effect.fail(
-      new VoicePiRelayError({
-        message:
-          "Pi relay is available only in the reviewed Maia Desktop host.",
-        reason: "unavailable",
-      }),
-    ),
+  preview: unavailableRelay,
+  reconcile: unavailableRelay,
+  relay: unavailableRelay,
 };
 
 export const unavailableRealtimeTokenService: RealtimeTokenService = {

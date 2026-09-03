@@ -340,13 +340,19 @@ function MessageConfirmation({ controller, scope, styles }: ViewProps) {
           <Button
             disabled={
               controller.state.relaying ||
+              controller.state.previewing ||
+              pending.confirmation === undefined ||
               scope === undefined ||
               controller.sessionAvailability !== "desktop-local"
             }
             onPress={handleConfirmPress}
             variant="primary"
           >
-            {controller.state.relaying ? "Sending…" : "Confirm send"}
+            {controller.state.relaying
+              ? "Sending…"
+              : controller.state.previewing
+                ? "Preparing…"
+                : "Confirm send"}
           </Button>
         </View>
       </View>

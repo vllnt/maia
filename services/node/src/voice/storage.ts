@@ -355,21 +355,65 @@ const previewResult = (
     workspaceRevision: preview.workspaceRevision,
   });
 
-const samePreviewIntent = (
-  preview: PreviewRecord,
-  actorId: string,
-  parameters: VoicePiRelayPreviewParameters,
-  snapshot: RelaySnapshot,
-): boolean =>
-  preview.actorId === actorId &&
-  preview.method === VOICE_PI_RELAY_METHOD &&
-  preview.bodyIntentDigest === voicePiRelayBodyIntentDigest(parameters.body) &&
-  preview.workspaceId === parameters.workspaceId &&
-  preview.workspaceRevision === parameters.expectedWorkspaceRevision &&
-  preview.contextRevision === parameters.expectedContextRevision &&
-  preview.sessionId === snapshot.sessionId &&
-  preview.piSessionId === snapshot.piSessionId &&
-  preview.activationCommandId === snapshot.activationCommandId;
+const samePreviewIntent = (input: {
+  readonly actorId: string;
+  readonly parameters: VoicePiRelayPreviewParameters;
+  readonly preview: PreviewRecord;
+  readonly snapshot: RelaySnapshot;
+}): boolean => {
+  const { actorId, parameters, preview, snapshot } = input;
+  return (
+    preview.actorId === actorId &&
+    preview.method === VOICE_PI_RELAY_METHOD &&
+    preview.bodyIntentDigest ===
+      voicePiRelayBodyIntentDigest(parameters.body) &&
+    preview.workspaceId === parameters.workspaceId &&
+    preview.workspaceRevision === parameters.expectedWorkspaceRevision &&
+    preview.contextRevision === parameters.expectedContextRevision &&
+    preview.sessionId === snapshot.sessionId &&
+    preview.piSessionId === snapshot.piSessionId &&
+    preview.activationCommandId === snapshot.activationCommandId
+  );
+};
+
+const UPSERT_PREVIEW_SQL = `INSERT INTO voice_pi_relay_previews(
+  command_id, actor_id, method, body_intent_digest, proof_digest,
+  workspace_id, workspace_revision, context_revision, session_id,
+  pi_session_id, activation_command_id, expires_at, expires_at_ms,
+  consumed_at, consumed_at_ms, created_at, updated_at
+) VALUES (?, ?, 'voice.pi.relay', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+  NULL, NULL, ?, ?)
+ON CONFLICT(command_id) DO UPDATE SET
+  proof_digest = excluded.proof_digest,
+  expires_at = excluded.expires_at,
+  expires_at_ms = excluded.expires_at_ms,
+  updated_at = excluded.updated_at`;
+
+const previewInsertValues = (input: {
+  readonly actorId: string;
+  readonly expiresAt: string;
+  readonly expiresAtMs: number;
+  readonly parameters: VoicePiRelayPreviewParameters;
+  readonly proof: string;
+  readonly recordedAt: string;
+  readonly snapshot: RelaySnapshot;
+}) =>
+  [
+    input.parameters.commandId,
+    input.actorId,
+    voicePiRelayBodyIntentDigest(input.parameters.body),
+    proofDigest(input.proof),
+    input.snapshot.workspaceId,
+    BigInt(input.snapshot.workspaceRevision),
+    BigInt(input.snapshot.contextRevision),
+    input.snapshot.sessionId,
+    input.snapshot.piSessionId,
+    input.snapshot.activationCommandId,
+    input.expiresAt,
+    input.expiresAtMs,
+    input.recordedAt,
+    input.recordedAt,
+  ] as const;
 
 const upsertPreview = (input: {
   readonly actorId: string;
@@ -381,37 +425,61 @@ const upsertPreview = (input: {
   readonly recordedAt: string;
   readonly snapshot: RelaySnapshot;
 }): void => {
-  input.database
-    .prepare(
-      `INSERT INTO voice_pi_relay_previews(
-        command_id, actor_id, method, body_intent_digest, proof_digest,
-        workspace_id, workspace_revision, context_revision, session_id,
-        pi_session_id, activation_command_id, expires_at, expires_at_ms,
-        consumed_at, consumed_at_ms, created_at, updated_at
-      ) VALUES (?, ?, 'voice.pi.relay', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-        NULL, NULL, ?, ?)
-      ON CONFLICT(command_id) DO UPDATE SET
-        proof_digest = excluded.proof_digest,
-        expires_at = excluded.expires_at,
-        expires_at_ms = excluded.expires_at_ms,
-        updated_at = excluded.updated_at`,
-    )
-    .run(
-      input.parameters.commandId,
-      input.actorId,
-      voicePiRelayBodyIntentDigest(input.parameters.body),
-      proofDigest(input.proof),
-      input.snapshot.workspaceId,
-      BigInt(input.snapshot.workspaceRevision),
-      BigInt(input.snapshot.contextRevision),
-      input.snapshot.sessionId,
-      input.snapshot.piSessionId,
-      input.snapshot.activationCommandId,
-      input.expiresAt,
-      input.expiresAtMs,
-      input.recordedAt,
-      input.recordedAt,
+  const { database, ...values } = input;
+  database.prepare(UPSERT_PREVIEW_SQL).run(...previewInsertValues(values));
+};
+
+const requireUnusedPreviewCommand = (
+  database: DatabaseSync,
+  commandId: string,
+): void => {
+  if (
+    readRelay(database, commandId) !== undefined ||
+    getPersistedCommand(database, commandId) !== undefined
+  )
+    throw authorityConflict("The voice Pi relay command id is already in use.");
+};
+
+const requireReplaceablePreview = (input: {
+  readonly actorId: string;
+  readonly existing?: PreviewRecord;
+  readonly parameters: VoicePiRelayPreviewParameters;
+  readonly snapshot: RelaySnapshot;
+}): void => {
+  const { actorId, existing, parameters, snapshot } = input;
+  if (
+    existing?.consumedAt !== undefined ||
+    (existing !== undefined &&
+      !samePreviewIntent({ actorId, parameters, preview: existing, snapshot }))
+  )
+    throw authorityConflict(
+      "The voice Pi relay command id is bound to different input.",
     );
+};
+
+const persistPreview = (input: {
+  readonly actorId: string;
+  readonly database: DatabaseSync;
+  readonly parameters: VoicePiRelayPreviewParameters;
+  readonly proof: string;
+  readonly recordedAt: string;
+}): VoicePiRelayPreviewResult => {
+  const { actorId, database, parameters, proof, recordedAt } = input;
+  const expiresAtMs =
+    requireRecordedAtMilliseconds(recordedAt) + VOICE_PI_RELAY_PROOF_TTL_MS;
+  const expiresAt = new Date(expiresAtMs).toISOString();
+  return inImmediateTransaction(database, () => {
+    requireUnusedPreviewCommand(database, parameters.commandId);
+    const snapshot = validateAuthority(database, parameters);
+    requireReplaceablePreview({
+      actorId,
+      existing: readPreview(database, parameters.commandId),
+      parameters,
+      snapshot,
+    });
+    upsertPreview({ ...input, expiresAt, expiresAtMs, snapshot });
+    return previewResult(requirePreview(database, parameters.commandId), proof);
+  });
 };
 
 export const previewVoicePiRelay = (
@@ -420,48 +488,13 @@ export const previewVoicePiRelay = (
   recordedAt: string,
 ): VoicePiRelayPreviewResult => {
   const parsed = decodePreviewInput(rawInput);
-  const parameters = voicePiRelayPreviewParametersSchema.parse(
-    rawInput.parameters,
-  );
-  const recordedAtMs = requireRecordedAtMilliseconds(recordedAt);
-  const expiresAtMs = recordedAtMs + VOICE_PI_RELAY_PROOF_TTL_MS;
-  const expiresAt = new Date(expiresAtMs).toISOString();
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    if (
-      readRelay(database, parameters.commandId) !== undefined ||
-      getPersistedCommand(database, parameters.commandId) !== undefined
-    )
-      throw authorityConflict(
-        "The voice Pi relay command id is already in use.",
-      );
-    const snapshot = validateAuthority(database, parameters);
-    const existing = readPreview(database, parameters.commandId);
-    if (
-      existing?.consumedAt !== undefined ||
-      (existing !== undefined &&
-        !samePreviewIntent(existing, parsed.actorId, parameters, snapshot))
-    )
-      throw authorityConflict(
-        "The voice Pi relay command id is bound to different input.",
-      );
-    upsertPreview({
-      actorId: parsed.actorId,
-      database,
-      expiresAt,
-      expiresAtMs,
-      parameters,
-      proof: parsed.proof,
-      recordedAt,
-      snapshot,
-    });
-    const preview = requirePreview(database, parameters.commandId);
-    database.exec("COMMIT");
-    return previewResult(preview, parsed.proof);
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
+  return persistPreview({
+    actorId: parsed.actorId,
+    database,
+    parameters: voicePiRelayPreviewParametersSchema.parse(rawInput.parameters),
+    proof: parsed.proof,
+    recordedAt,
+  });
 };
 
 const resultFromPersisted = (
@@ -533,19 +566,35 @@ const requireDispatchCapacity = (database: DatabaseSync): void => {
   throw authorityConflict("The voice Pi relay dispatch capacity is exhausted.");
 };
 
+const inImmediateTransaction = <TValue>(
+  database: DatabaseSync,
+  operation: () => TValue,
+): TValue => {
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const value = operation();
+    database.exec("COMMIT");
+    return value;
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+};
+
 const requireMatchingPreview = (input: {
   readonly actorId: string;
   readonly parameters: VoicePiRelayParameters;
   readonly preview: PreviewRecord;
   readonly recordedAtMs: number;
 }): void => {
-  const { parameters, preview } = input;
+  const { actorId, parameters, preview, recordedAtMs } = input;
   if (
     preview.consumedAt !== undefined ||
-    preview.expiresAtMs <= input.recordedAtMs ||
-    preview.actorId !== input.actorId ||
+    preview.expiresAtMs <= recordedAtMs ||
+    preview.actorId !== actorId ||
     preview.method !== VOICE_PI_RELAY_METHOD ||
-    preview.bodyIntentDigest !== voicePiRelayBodyIntentDigest(parameters.body) ||
+    preview.bodyIntentDigest !==
+      voicePiRelayBodyIntentDigest(parameters.body) ||
     preview.proofDigest !== proofDigest(parameters.proof) ||
     preview.workspaceId !== parameters.workspaceId ||
     preview.workspaceRevision !== parameters.expectedWorkspaceRevision ||
@@ -586,12 +635,13 @@ const insertPreparedRelay = (input: {
     );
 };
 
-const consumePreview = (
-  database: DatabaseSync,
-  commandId: string,
-  recordedAt: string,
-  recordedAtMs: number,
-): void => {
+const consumePreview = (input: {
+  readonly commandId: string;
+  readonly database: DatabaseSync;
+  readonly recordedAt: string;
+  readonly recordedAtMs: number;
+}): void => {
+  const { commandId, database, recordedAt, recordedAtMs } = input;
   const changed = database
     .prepare(
       `UPDATE voice_pi_relay_previews
@@ -605,48 +655,64 @@ const consumePreview = (
     );
 };
 
+const requireSameRuntime = (
+  authority: RelaySnapshot,
+  expected: Pick<
+    PreviewRecord,
+    "activationCommandId" | "piSessionId" | "sessionId"
+  >,
+  message: string,
+): void => {
+  if (
+    authority.sessionId !== expected.sessionId ||
+    authority.piSessionId !== expected.piSessionId ||
+    authority.activationCommandId !== expected.activationCommandId
+  )
+    throw authorityConflict(message);
+};
+
+const prepareNewVoicePiRelay = (input: {
+  readonly command: PrepareVoicePiRelayInput;
+  readonly database: DatabaseSync;
+  readonly recordedAt: string;
+}): VoicePiRelayCommand => {
+  const { command, database, recordedAt } = input;
+  const { actorId, parameters } = command;
+  return inImmediateTransaction(database, () => {
+    const concurrent = idempotentRelay(database, command);
+    if (concurrent !== undefined) return concurrent;
+    const recordedAtMs = requireRecordedAtMilliseconds(recordedAt);
+    const preview = requirePreview(database, parameters.commandId);
+    requireMatchingPreview({ actorId, parameters, preview, recordedAtMs });
+    requireSameRuntime(
+      validateAuthority(database, parameters),
+      preview,
+      "The Pi runtime Session changed after relay preview.",
+    );
+    insertPreparedRelay({ command, database, preview, recordedAt });
+    consumePreview({
+      commandId: parameters.commandId,
+      database,
+      recordedAt,
+      recordedAtMs,
+    });
+    return { delivery: "new", phase: "prepared" };
+  });
+};
+
 export const prepareVoicePiRelay = (
   database: DatabaseSync,
   rawInput: PrepareVoicePiRelayInput,
   recordedAt: string,
 ): VoicePiRelayCommand => {
-  const command = decodePrepareInput(rawInput);
-  const parameters = voicePiRelayParametersSchema.parse(rawInput.parameters);
-  const input = { ...command, parameters };
-  const replay = idempotentRelay(database, input);
-  if (replay !== undefined) return replay;
-  const recordedAtMs = requireRecordedAtMilliseconds(recordedAt);
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const concurrent = idempotentRelay(database, input);
-    if (concurrent !== undefined) {
-      database.exec("COMMIT");
-      return concurrent;
-    }
-    const preview = requirePreview(database, parameters.commandId);
-    requireMatchingPreview({
-      actorId: input.actorId,
-      parameters,
-      preview,
-      recordedAtMs,
-    });
-    const authority = validateAuthority(database, parameters);
-    if (
-      authority.sessionId !== preview.sessionId ||
-      authority.piSessionId !== preview.piSessionId ||
-      authority.activationCommandId !== preview.activationCommandId
-    )
-      throw authorityConflict(
-        "The Pi runtime Session changed after relay preview.",
-      );
-    insertPreparedRelay({ command: input, database, preview, recordedAt });
-    consumePreview(database, parameters.commandId, recordedAt, recordedAtMs);
-    database.exec("COMMIT");
-    return { delivery: "new", phase: "prepared" };
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
+  const input = {
+    ...decodePrepareInput(rawInput),
+    parameters: voicePiRelayParametersSchema.parse(rawInput.parameters),
+  };
+  return (
+    idempotentRelay(database, input) ??
+    prepareNewVoicePiRelay({ command: input, database, recordedAt })
+  );
 };
 
 const transitionPhase = (input: {
@@ -666,29 +732,31 @@ const transitionPhase = (input: {
     throw authorityConflict("The voice Pi relay phase changed concurrently.");
 };
 
-export const claimPreparedVoicePiRelay = (
+const requireClaimRuntime = (
   database: DatabaseSync,
-  rawParameters: VoicePiRelayParameters,
-  recordedAt: string,
-): VoicePiRelayClaim => {
-  const parameters = voicePiRelayParametersSchema.parse(rawParameters);
-  const record = requireRelay(database, parameters.commandId);
-  if (record.phase !== "prepared")
-    return {
-      commandId: parameters.commandId,
-      kind: "not-dispatchable",
-      phase: record.phase,
-    };
+  parameters: VoicePiRelayParameters,
+  record: RelayRecord,
+): void => {
   const preview = requirePreview(database, parameters.commandId);
-  const authority = validateAuthority(database, parameters);
-  if (
-    authority.sessionId !== record.sessionId ||
-    authority.piSessionId !== record.piSessionId ||
-    authority.activationCommandId !== preview.activationCommandId
-  )
-    throw authorityConflict(
-      "The Pi runtime Session changed before relay dispatch.",
-    );
+  requireSameRuntime(
+    validateAuthority(database, parameters),
+    {
+      activationCommandId: preview.activationCommandId,
+      piSessionId: record.piSessionId,
+      sessionId: record.sessionId,
+    },
+    "The Pi runtime Session changed before relay dispatch.",
+  );
+};
+
+const claimRelayRecord = (input: {
+  readonly database: DatabaseSync;
+  readonly parameters: VoicePiRelayParameters;
+  readonly record: RelayRecord;
+  readonly recordedAt: string;
+}): VoicePiRelayClaim => {
+  const { database, parameters, record, recordedAt } = input;
+  requireClaimRuntime(database, parameters, record);
   requireDispatchCapacity(database);
   transitionPhase({
     commandId: parameters.commandId,
@@ -702,6 +770,22 @@ export const claimPreparedVoicePiRelay = (
     kind: "claimed",
     piSessionId: record.piSessionId,
   };
+};
+
+export const claimPreparedVoicePiRelay = (
+  database: DatabaseSync,
+  rawParameters: VoicePiRelayParameters,
+  recordedAt: string,
+): VoicePiRelayClaim => {
+  const parameters = voicePiRelayParametersSchema.parse(rawParameters);
+  const record = requireRelay(database, parameters.commandId);
+  return record.phase === "prepared"
+    ? claimRelayRecord({ database, parameters, record, recordedAt })
+    : {
+        commandId: parameters.commandId,
+        kind: "not-dispatchable",
+        phase: record.phase,
+      };
 };
 
 const acknowledgedCommand = (record: RelayRecord): PersistedCommand => ({
@@ -800,13 +884,11 @@ export const readVoicePiRelay = (
     : { delivery: "duplicate", phase: record.phase };
 };
 
-export const reconcileVoicePiRelay = (
-  database: DatabaseSync,
-  commandId: string,
+const reconciledRelayState = (
+  preview: PreviewRecord,
+  relay: RelayRecord | undefined,
   recordedAt: string,
-): VoicePiRelayReconcileResult => {
-  const preview = requirePreview(database, commandId);
-  const relay = readRelay(database, commandId);
+): VoicePiRelayReconcileResult["state"] => {
   if (
     (relay === undefined && preview.consumedAt !== undefined) ||
     (relay !== undefined && preview.consumedAt === undefined)
@@ -815,11 +897,20 @@ export const reconcileVoicePiRelay = (
       "storage_corrupt",
       "The voice Pi relay preview consumption state is invalid.",
     );
-  const state =
+  return (
     relay?.phase ??
     (preview.expiresAtMs <= requireRecordedAtMilliseconds(recordedAt)
       ? "expired"
-      : "previewed");
+      : "previewed")
+  );
+};
+
+export const reconcileVoicePiRelay = (
+  database: DatabaseSync,
+  commandId: string,
+  recordedAt: string,
+): VoicePiRelayReconcileResult => {
+  const preview = requirePreview(database, commandId);
   return voicePiRelayReconcileResultSchema.parse({
     commandId,
     contextRevision: preview.contextRevision,
@@ -828,7 +919,11 @@ export const reconcileVoicePiRelay = (
     releaseQualified: false,
     schemaVersion: VOICE_SCHEMA_VERSION,
     sessionId: preview.sessionId,
-    state,
+    state: reconciledRelayState(
+      preview,
+      readRelay(database, commandId),
+      recordedAt,
+    ),
     workspaceId: preview.workspaceId,
     workspaceRevision: preview.workspaceRevision,
   });

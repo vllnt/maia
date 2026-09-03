@@ -1,9 +1,11 @@
+import type { VoicePiRelayConfirmation } from "@maiaos/client-core/single-session";
+
 export type ProposalSource = "text" | "voice";
 
 export type PendingPiMessage = {
   readonly body: string;
-  readonly commandId?: string;
-  readonly sessionId?: string;
+  readonly commandId: string;
+  readonly confirmation?: VoicePiRelayConfirmation;
   readonly source: ProposalSource;
 };
 
@@ -12,17 +14,23 @@ export type VoiceCockpitState = {
   readonly error?: string;
   readonly notice?: string;
   readonly pending?: PendingPiMessage;
+  readonly previewing: boolean;
   readonly relaying: boolean;
 };
 
 export type VoiceCockpitAction =
-  | { readonly commandId: string; readonly type: "begin-relay" }
-  | { readonly draft: string; readonly type: "edit-draft" }
   | {
+      readonly commandId: string;
+      readonly confirmation: VoicePiRelayConfirmation;
+      readonly type: "previewed";
+    }
+  | { readonly commandId: string; readonly type: "begin-relay" }
+  | {
+      readonly commandId?: string;
       readonly message: string;
-      readonly sessionId?: string;
       readonly type: "failed";
     }
+  | { readonly draft: string; readonly type: "edit-draft" }
   | { readonly proposal: PendingPiMessage; readonly type: "stage" }
   | { readonly type: "acknowledged" }
   | { readonly type: "cancel" }
@@ -30,6 +38,7 @@ export type VoiceCockpitAction =
 
 export const initialVoiceCockpitState: VoiceCockpitState = {
   draft: "",
+  previewing: false,
   relaying: false,
 };
 
@@ -44,6 +53,7 @@ const stageProposal = (
         error: undefined,
         notice: undefined,
         pending: proposal,
+        previewing: true,
       }
     : {
         ...state,
@@ -56,6 +66,7 @@ const acknowledgeRelay = (state: VoiceCockpitState): VoiceCockpitState => ({
   error: undefined,
   notice: "Pi acknowledged the message.",
   pending: undefined,
+  previewing: false,
   relaying: false,
 });
 
@@ -63,13 +74,16 @@ const beginRelay = (
   state: VoiceCockpitState,
   commandId: string,
 ): VoiceCockpitState =>
-  state.pending === undefined || state.relaying
+  state.pending?.confirmation === undefined ||
+  state.pending.commandId !== commandId ||
+  state.relaying
     ? state
     : {
         ...state,
         error: undefined,
         notice: undefined,
-        pending: { ...state.pending, commandId },
+        pending: state.pending,
+        previewing: false,
         relaying: true,
       };
 
@@ -86,17 +100,35 @@ const editDraft = (
 const failRelay = (
   state: VoiceCockpitState,
   error: string,
-  sessionId?: string,
-): VoiceCockpitState => ({
-  ...state,
-  error,
-  notice: undefined,
-  pending:
-    state.pending === undefined || sessionId === undefined
-      ? state.pending
-      : { ...state.pending, sessionId },
-  relaying: false,
-});
+  commandId?: string,
+): VoiceCockpitState =>
+  commandId !== undefined && state.pending?.commandId !== commandId
+    ? state
+    : {
+        ...state,
+        error,
+        notice: undefined,
+        pending: state.pending,
+        previewing: commandId === undefined ? state.previewing : false,
+        relaying: commandId === undefined ? state.relaying : false,
+      };
+
+const acceptPreview = (
+  state: VoiceCockpitState,
+  commandId: string,
+  confirmation: VoicePiRelayConfirmation,
+): VoiceCockpitState =>
+  state.pending?.commandId === commandId &&
+  confirmation.commandId === commandId &&
+  confirmation.body === state.pending.body &&
+  !state.relaying
+    ? {
+        ...state,
+        error: undefined,
+        pending: { ...state.pending, confirmation },
+        previewing: false,
+      }
+    : state;
 
 export const voiceCockpitReducer = (
   state: VoiceCockpitState,
@@ -110,11 +142,18 @@ export const voiceCockpitReducer = (
     case "cancel":
       return state.relaying
         ? state
-        : { ...state, error: undefined, pending: undefined };
+        : {
+            ...state,
+            error: undefined,
+            pending: undefined,
+            previewing: false,
+          };
     case "edit-draft":
       return editDraft(state, action.draft);
     case "failed":
-      return failRelay(state, action.message, action.sessionId);
+      return failRelay(state, action.message, action.commandId);
+    case "previewed":
+      return acceptPreview(state, action.commandId, action.confirmation);
     case "reset":
       return initialVoiceCockpitState;
     case "stage":

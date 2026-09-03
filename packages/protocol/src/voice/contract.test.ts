@@ -136,12 +136,18 @@ test("voice Pi relay requires the exact preview proof and resolved Session", () 
     { ...parameters, proof: `${proof.slice(1)}+` },
     { ...parameters, sessionId: undefined },
   ].forEach((rejected) => {
-    assert.equal(voicePiRelayParametersSchema.safeParse(rejected).success, false);
+    assert.equal(
+      voicePiRelayParametersSchema.safeParse(rejected).success,
+      false,
+    );
   });
 });
 
 test("voice Pi relay public results omit body, proof, and private identity", () => {
-  assert.deepEqual(voicePiRelayPreviewResultSchema.parse(previewResult), previewResult);
+  assert.deepEqual(
+    voicePiRelayPreviewResultSchema.parse(previewResult),
+    previewResult,
+  );
   assert.deepEqual(voicePiRelayResultSchema.parse(result), result);
   assert.deepEqual(
     voicePiRelayReconcileResultSchema.parse(reconcileResult),
@@ -165,8 +171,10 @@ test("voice Pi relay public results omit body, proof, and private identity", () 
     );
   });
   assert.equal(
-    voicePiRelayResultSchema.safeParse({ ...result, commandId: "command_other" })
-      .success,
+    voicePiRelayResultSchema.safeParse({
+      ...result,
+      commandId: "command_other",
+    }).success,
     false,
   );
 });

@@ -8,30 +8,59 @@ import {
 
 const proposal = {
   body: "Inspect the current diff.",
+  commandId: "command_voice_01",
   source: "text" as const,
 };
 
-void test("text and voice proposals require one explicit pending confirmation", () => {
+const confirmation = {
+  body: proposal.body,
+  commandId: proposal.commandId,
+  expectedContextRevision: "3",
+  expectedWorkspaceRevision: "7",
+  expiresAt: "2026-09-03T00:00:30.000Z",
+  proof: "a".repeat(43),
+  sessionId: "session_voice_01",
+  workspaceId: "workspace_voice_01",
+};
+
+void test("text and voice proposals require one exact server preview", () => {
   const staged = voiceCockpitReducer(initialVoiceCockpitState, {
     proposal,
     type: "stage",
   });
   assert.deepEqual(staged.pending, proposal);
+  assert.equal(staged.previewing, true);
   const refusedReplacement = voiceCockpitReducer(staged, {
-    proposal: { ...proposal, body: "Replace the first proposal." },
+    proposal: {
+      ...proposal,
+      body: "Replace the first proposal.",
+      commandId: "command_voice_02",
+    },
     type: "stage",
   });
   assert.deepEqual(refusedReplacement.pending, proposal);
   assert.match(refusedReplacement.error ?? "", /current confirmation/u);
 });
 
-void test("relay failure preserves the exact proposal and stable command identity", () => {
+void test("relay admission requires and preserves the exact server proof", () => {
   const staged = voiceCockpitReducer(initialVoiceCockpitState, {
     proposal,
     type: "stage",
   });
-  const relaying = voiceCockpitReducer(staged, {
-    commandId: "command_voice_01",
+  assert.equal(
+    voiceCockpitReducer(staged, {
+      commandId: proposal.commandId,
+      type: "begin-relay",
+    }),
+    staged,
+  );
+  const previewed = voiceCockpitReducer(staged, {
+    commandId: proposal.commandId,
+    confirmation,
+    type: "previewed",
+  });
+  const relaying = voiceCockpitReducer(previewed, {
+    commandId: proposal.commandId,
     type: "begin-relay",
   });
   const duplicateAdmission = voiceCockpitReducer(relaying, {
@@ -39,16 +68,23 @@ void test("relay failure preserves the exact proposal and stable command identit
     type: "begin-relay",
   });
   assert.equal(duplicateAdmission, relaying);
-  const failed = voiceCockpitReducer(relaying, {
-    message: "The authenticated Pi session relay is unavailable.",
-    sessionId: "session_voice_01",
+  const staleFailure = voiceCockpitReducer(relaying, {
+    commandId: "command_voice_stale",
+    message: "A stale preview failed.",
     type: "failed",
   });
-  assert.deepEqual(failed.pending, {
-    ...proposal,
-    commandId: "command_voice_01",
-    sessionId: "session_voice_01",
+  assert.equal(staleFailure, relaying);
+  const unrelatedFailure = voiceCockpitReducer(relaying, {
+    message: "Realtime voice disconnected safely.",
+    type: "failed",
   });
+  assert.equal(unrelatedFailure.relaying, true);
+  const failed = voiceCockpitReducer(relaying, {
+    commandId: proposal.commandId,
+    message: "The authenticated Pi session relay is unavailable.",
+    type: "failed",
+  });
+  assert.deepEqual(failed.pending, { ...proposal, confirmation });
   assert.equal(failed.relaying, false);
 });
 
@@ -57,8 +93,13 @@ void test("acknowledgement clears a confirmed relay only after admission", () =>
     proposal,
     type: "stage",
   });
-  const relaying = voiceCockpitReducer(staged, {
-    commandId: "command_voice_01",
+  const previewed = voiceCockpitReducer(staged, {
+    commandId: proposal.commandId,
+    confirmation,
+    type: "previewed",
+  });
+  const relaying = voiceCockpitReducer(previewed, {
+    commandId: proposal.commandId,
     type: "begin-relay",
   });
   assert.equal(voiceCockpitReducer(relaying, { type: "cancel" }), relaying);
@@ -70,13 +111,14 @@ void test("acknowledgement clears a confirmed relay only after admission", () =>
   assert.equal(acknowledged.notice, "Pi acknowledged the message.");
 });
 
-void test("cancellation removes the pending proposal without inventing delivery", () => {
+void test("cancellation removes an unconfirmed preview without delivery", () => {
   const staged = voiceCockpitReducer(initialVoiceCockpitState, {
     proposal,
     type: "stage",
   });
   const cancelled = voiceCockpitReducer(staged, { type: "cancel" });
   assert.equal(cancelled.pending, undefined);
+  assert.equal(cancelled.previewing, false);
 });
 
 void test("scope reset hard-clears draft, pending proposal, and error", () => {
@@ -84,6 +126,7 @@ void test("scope reset hard-clears draft, pending proposal, and error", () => {
     draft: "A draft for the old Workspace.",
     error: "Old failure.",
     pending: proposal,
+    previewing: false,
     relaying: false,
   };
   assert.deepEqual(

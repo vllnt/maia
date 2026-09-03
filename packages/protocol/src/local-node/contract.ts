@@ -373,10 +373,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"turn.send", TurnSendParameters>
   | LocalNodeRequest<"turn.show", TurnShowParameters>
   | LocalNodeRequest<"voice.pi.relay", VoicePiRelayParameters>
-  | LocalNodeRequest<
-      "voice.pi.relay.preview",
-      VoicePiRelayPreviewParameters
-    >
+  | LocalNodeRequest<"voice.pi.relay.preview", VoicePiRelayPreviewParameters>
   | LocalNodeRequest<
       "voice.pi.relay.reconcile",
       VoicePiRelayReconcileParameters

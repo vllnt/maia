@@ -89,7 +89,8 @@ before packaging is enabled.
 
 The renderer local-node IPC surface is an allowlisted transport for exactly 15
 reviewed methods: the 13 terminal methods plus `workspace.context.show` and
-`workspace.select`. `session.list` and `voice.pi.relay` remain denied. Rust
+`workspace.select`. `session.list`, `voice.pi.relay.preview`,
+`voice.pi.relay`, and `voice.pi.relay.reconcile` remain denied. Rust
 discovers the private desktop-owned node descriptor,
 validates its identity and file permissions, reads the credential into native
 memory, frames the authenticated local Unix request, zeros sensitive buffers,

@@ -9,6 +9,7 @@ import {
 import { Effect } from "effect";
 
 import {
+  makeVoicePiRelayRecoveryRegistry,
   makeVoicePiRelayService,
   MAX_VOICE_PROPOSAL_BYTES,
   REALTIME_GATEWAY_URL,
@@ -24,6 +25,25 @@ const validSetup = {
   tools: [],
   url: REALTIME_GATEWAY_URL,
 } as const;
+
+const recoveryScopeFor = (input: {
+  readonly projectId: string;
+  readonly repositoryId: string;
+  readonly revision: string;
+  readonly workspaceId: string;
+}): WorkspaceScope =>
+  ({
+    context: {
+      systemPromptInput: {
+        focus: {
+          projectId: input.projectId,
+          repositoryId: input.repositoryId,
+        },
+      },
+    },
+    key: `${input.workspaceId}/${input.revision}`,
+    workspace: { id: input.workspaceId },
+  }) as WorkspaceScope;
 
 void test("voice proposals preserve their exact bounded text", async () => {
   const input = { body: "  Keep the intentional spacing.  " };
@@ -70,7 +90,7 @@ void test("realtime setup accepts only the exact short-lived Gateway boundary", 
   );
 });
 
-void test("Pi relay resolves one exact Workspace Session and sends one authority snapshot", async () => {
+void test("Pi relay previews server authority before sending the exact confirmed request", async () => {
   const scope = {
     authority: { method: "workspace.context.show" },
     context: {
@@ -112,60 +132,48 @@ void test("Pi relay resolves one exact Workspace Session and sends one authority
     },
   } satisfies WorkspaceScope;
   const requests: unknown[] = [];
-  let sessionPage = 0;
+  const common = {
+    commandId: "command_voice",
+    contextRevision: "3",
+    expiresAt: "2026-09-03T00:00:30.000Z",
+    releaseQualified: false,
+    schemaVersion: 2,
+    sessionId: "session_voice",
+    workspaceId: "workspace_voice",
+    workspaceRevision: "7",
+  } as const;
   const transport: MaiaTransport = {
     request: (envelope) => {
       requests.push(envelope.payload);
       const method = (envelope.payload as { readonly method: string }).method;
-      if (method === "session.list") sessionPage += 1;
-      const result =
-        method === "session.list"
-          ? {
-              items:
-                sessionPage === 1
-                  ? []
-                  : [
-                      {
-                        createdAt: "2026-09-03T00:00:00.000Z",
-                        id: "session_voice",
-                        profile: "pi-rpc",
-                        projectId: "project_voice",
-                        revision: "2",
-                        runtime: "pi",
-                        schemaVersion: 3,
-                        state: "running",
-                        updatedAt: "2026-09-03T00:00:00.000Z",
-                        workspaceId: "workspace_voice",
-                        workspaceRevision: "7",
-                      },
-                    ],
-              method: "session.list",
-              ...(sessionPage === 1 ? { nextCursor: "100" } : {}),
-            }
-          : {
-              commandId: "command_voice",
-              contextRevision: "3",
-              delivery: "new",
-              method: "voice.pi.relay",
-              receipt: {
-                actorId: "actor_local_user",
-                aggregateRevision: "2",
-                commandId: "command_voice",
-                createdAt: "2026-09-03T00:00:01.000Z",
-                eventCursor: "2",
-                method: "voice.pi.relay",
-                receiptId: "receipt_voice",
-                schemaVersion: 1,
-                state: "succeeded",
-                target: { id: "session_voice", type: "session" },
-                updatedAt: "2026-09-03T00:00:01.000Z",
-              },
-              releaseQualified: false,
-              schemaVersion: 1,
-              sessionId: "session_voice",
-              workspaceId: "workspace_voice",
-              workspaceRevision: "7",
-            };
+      let result: unknown = {
+        commandId: common.commandId,
+        contextRevision: common.contextRevision,
+        delivery: "new" as const,
+        method: "voice.pi.relay" as const,
+        receipt: {
+          actorId: "actor_local_user",
+          aggregateRevision: "2",
+          commandId: common.commandId,
+          createdAt: "2026-09-03T00:00:01.000Z",
+          eventCursor: "2",
+          method: "voice.pi.relay" as const,
+          receiptId: "receipt_voice",
+          schemaVersion: 1 as const,
+          state: "succeeded" as const,
+          target: { id: common.sessionId, type: "session" as const },
+          updatedAt: "2026-09-03T00:00:01.000Z",
+        },
+        releaseQualified: false as const,
+        schemaVersion: 2 as const,
+        sessionId: common.sessionId,
+        workspaceId: common.workspaceId,
+        workspaceRevision: common.workspaceRevision,
+      };
+      if (method === "voice.pi.relay.preview")
+        result = { ...common, method, proof: "a".repeat(43) };
+      if (method === "voice.pi.relay.reconcile")
+        result = { ...common, method, state: "acknowledged" as const };
       return Promise.resolve({
         correlationId: envelope.messageId,
         kind: "response",
@@ -176,37 +184,98 @@ void test("Pi relay resolves one exact Workspace Session and sends one authority
     },
   };
 
-  const result = await Effect.runPromise(
-    makeVoicePiRelayService(createLocalNodeClient(transport)).relay({
+  const service = makeVoicePiRelayService(createLocalNodeClient(transport));
+  const confirmation = await Effect.runPromise(
+    service.preview({
       body: "Inspect the exact Workspace.",
-      commandId: "command_voice",
+      commandId: common.commandId,
       scope,
     }),
   );
-  assert.equal(result.sessionId, "session_voice");
+  const result = await Effect.runPromise(service.relay(confirmation));
+  const reconciled = await Effect.runPromise(
+    service.reconcile(common.commandId),
+  );
+
+  assert.equal(result.sessionId, common.sessionId);
+  assert.equal(reconciled.state, "acknowledged");
   assert.deepEqual(requests, [
     {
-      method: "session.list",
-      parameters: { afterCursor: "0", limit: 100, projectId: "project_voice" },
-    },
-    {
-      method: "session.list",
+      method: "voice.pi.relay.preview",
       parameters: {
-        afterCursor: "100",
-        limit: 100,
-        projectId: "project_voice",
+        body: confirmation.body,
+        commandId: common.commandId,
+        expectedContextRevision: "3",
+        expectedWorkspaceRevision: "7",
+        workspaceId: common.workspaceId,
       },
     },
     {
       method: "voice.pi.relay",
       parameters: {
-        body: "Inspect the exact Workspace.",
-        commandId: "command_voice",
+        body: confirmation.body,
+        commandId: common.commandId,
         expectedContextRevision: "3",
         expectedWorkspaceRevision: "7",
-        sessionId: "session_voice",
-        workspaceId: "workspace_voice",
+        proof: confirmation.proof,
+        sessionId: common.sessionId,
+        workspaceId: common.workspaceId,
       },
     },
+    {
+      method: "voice.pi.relay.reconcile",
+      parameters: { commandId: common.commandId },
+    },
   ]);
+});
+
+void test("relay recovery keeps exact A identity across A to B to A scope changes", () => {
+  const firstA = recoveryScopeFor({
+    projectId: "project_a",
+    repositoryId: "repository_a",
+    revision: "1",
+    workspaceId: "workspace_a",
+  });
+  const scopeB = recoveryScopeFor({
+    projectId: "project_b",
+    repositoryId: "repository_b",
+    revision: "1",
+    workspaceId: "workspace_b",
+  });
+  const returnedA = recoveryScopeFor({
+    projectId: "project_a",
+    repositoryId: "repository_a",
+    revision: "9",
+    workspaceId: "workspace_a",
+  });
+  const record = {
+    confirmation: {
+      body: "Preserve exact A.",
+      commandId: "command_scope_a",
+      expectedContextRevision: "2",
+      expectedWorkspaceRevision: "1",
+      expiresAt: "2026-09-03T00:00:30.000Z",
+      proof: "a".repeat(43),
+      sessionId: "session_a",
+      workspaceId: "workspace_a",
+    },
+    source: "voice" as const,
+  };
+  const registry = makeVoicePiRelayRecoveryRegistry();
+
+  assert.equal(registry.put(firstA, record), true);
+  assert.equal(registry.get(scopeB).record, undefined);
+  assert.equal(registry.get(returnedA).record, record);
+  assert.equal(
+    registry.put(returnedA, {
+      ...record,
+      confirmation: { ...record.confirmation, commandId: "command_new" },
+    }),
+    false,
+  );
+  assert.equal(registry.get(firstA).record, record);
+  registry.remove(returnedA, "command_other");
+  assert.equal(registry.get(firstA).record, record);
+  registry.remove(returnedA, record.confirmation.commandId);
+  assert.equal(registry.get(firstA).record, undefined);
 });

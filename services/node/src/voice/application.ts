@@ -144,17 +144,15 @@ const executeVoicePiRelayReconcileRequest = (
   request: VoicePiRelayReconcileRequest,
 ) => database.reconcileVoicePiRelay(request.parameters.commandId);
 
-export const executeVoiceRequest = Effect.fn("Voice.execute")(
-  function* (
-    database: VoiceRelayDatabase,
-    relay: VoicePiRelayEffect["Service"] | undefined,
-    request: VoiceRequest,
-  ): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
-    if (request.method === "voice.pi.relay.preview")
-      return yield* executeVoicePiRelayPreviewRequest(database, request);
-    if (request.method === "voice.pi.relay.reconcile")
-      return yield* executeVoicePiRelayReconcileRequest(database, request);
-    if (relay === undefined) return yield* Effect.fail(relayUnavailable());
-    return yield* executeVoicePiRelayRequest(database, relay, request);
-  },
-);
+export const executeVoiceRequest = Effect.fn("Voice.execute")(function* (
+  database: VoiceRelayDatabase,
+  relay: undefined | VoicePiRelayEffect["Service"],
+  request: VoiceRequest,
+): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
+  if (request.method === "voice.pi.relay.preview")
+    return yield* executeVoicePiRelayPreviewRequest(database, request);
+  if (request.method === "voice.pi.relay.reconcile")
+    return yield* executeVoicePiRelayReconcileRequest(database, request);
+  if (relay === undefined) return yield* Effect.fail(relayUnavailable());
+  return yield* executeVoicePiRelayRequest(database, relay, request);
+});

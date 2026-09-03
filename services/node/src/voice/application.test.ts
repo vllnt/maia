@@ -184,15 +184,18 @@ afterEach(async () => {
 });
 
 const proofFor = (commandId: string): string =>
-  Buffer.from(voicePiRelayRequestDigest({
-    body: commandId,
-    commandId,
-    expectedContextRevision: "1",
-    expectedWorkspaceRevision: "1",
-    proof: "a".repeat(43),
-    sessionId: "session_proof",
-    workspaceId: "workspace_proof",
-  }), "hex").toString("base64url");
+  Buffer.from(
+    voicePiRelayRequestDigest({
+      body: commandId,
+      commandId,
+      expectedContextRevision: "1",
+      expectedWorkspaceRevision: "1",
+      proof: "a".repeat(43),
+      sessionId: "session_proof",
+      workspaceId: "workspace_proof",
+    }),
+    "hex",
+  ).toString("base64url");
 
 const previewParametersFor = (
   authority: Awaited<ReturnType<typeof prepareRunningPiSession>>,
@@ -291,7 +294,9 @@ describe("voice Pi relay application", () => {
     if (preview.method !== "voice.pi.relay.preview") throw new Error("preview");
     expect(preview.proof).toHaveLength(43);
     expect(
-      await Effect.runPromise(database.reconcileVoicePiRelay(preview.commandId)),
+      await Effect.runPromise(
+        database.reconcileVoicePiRelay(preview.commandId),
+      ),
     ).toMatchObject({ state: "previewed" });
 
     const stored = new DatabaseSync(paths.databasePath, { readOnly: true });
@@ -343,7 +348,9 @@ describe("voice Pi relay application", () => {
     );
     expect(prepared).toMatchObject({ delivery: "new", phase: "prepared" });
     expect(
-      await Effect.runPromise(database.reconcileVoicePiRelay(preview.commandId)),
+      await Effect.runPromise(
+        database.reconcileVoicePiRelay(preview.commandId),
+      ),
     ).toMatchObject({ state: "prepared" });
     expect(
       await Effect.runPromise(
@@ -354,6 +361,117 @@ describe("voice Pi relay application", () => {
         }),
       ),
     ).toMatchObject({ delivery: "duplicate", phase: "prepared" });
+  });
+
+  it("rejects every tampered confirmation binding without consuming the proof", async () => {
+    if (database === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const cases = [
+      {
+        actorId,
+        mutate: (parameters: ReturnType<typeof requestFor>["parameters"]) => ({
+          ...parameters,
+          body: "A different body.",
+        }),
+        name: "body",
+      },
+      {
+        actorId: "actor_other",
+        mutate: (parameters: ReturnType<typeof requestFor>["parameters"]) =>
+          parameters,
+        name: "actor",
+      },
+      {
+        actorId,
+        mutate: (parameters: ReturnType<typeof requestFor>["parameters"]) => ({
+          ...parameters,
+          expectedWorkspaceRevision: "2",
+        }),
+        name: "Workspace revision",
+      },
+      {
+        actorId,
+        mutate: (parameters: ReturnType<typeof requestFor>["parameters"]) => ({
+          ...parameters,
+          expectedContextRevision: "2",
+        }),
+        name: "context revision",
+      },
+      {
+        actorId,
+        mutate: (parameters: ReturnType<typeof requestFor>["parameters"]) => ({
+          ...parameters,
+          sessionId: "session_other",
+        }),
+        name: "Session",
+      },
+      {
+        actorId,
+        mutate: (parameters: ReturnType<typeof requestFor>["parameters"]) => ({
+          ...parameters,
+          workspaceId: "workspace_other",
+        }),
+        name: "Workspace",
+      },
+    ] as const;
+
+    await Promise.all(
+      cases.map(async (testCase, index) => {
+        const commandId = `command_voice_tamper_${String(index)}`;
+        const preview = await storePreview(database, authority, commandId);
+        const parameters = testCase.mutate(
+          requestFor(authority, commandId, preview.proof).parameters,
+        );
+        await expect(
+          Effect.runPromise(
+            database.prepareVoicePiRelay({
+              actorId: testCase.actorId,
+              parameters,
+              requestDigest: voicePiRelayRequestDigest(parameters),
+            }),
+          ),
+          testCase.name,
+        ).rejects.toMatchObject({ code: "storage_conflict" });
+        await expect(
+          Effect.runPromise(database.reconcileVoicePiRelay(commandId)),
+        ).resolves.toMatchObject({ state: "previewed" });
+      }),
+    );
+  });
+
+  it("invalidates an older proof when an exact preview is reissued", async () => {
+    if (database === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const commandId = "command_voice_rotated_proof";
+    const first = await storePreview(database, authority, commandId);
+    const secondProof = "z".repeat(43);
+    await Effect.runPromise(
+      database.previewVoicePiRelay({
+        actorId,
+        parameters: previewParametersFor(authority, commandId),
+        proof: secondProof,
+      }),
+    );
+    const stale = requestFor(authority, commandId, first.proof).parameters;
+    await expect(
+      Effect.runPromise(
+        database.prepareVoicePiRelay({
+          actorId,
+          parameters: stale,
+          requestDigest: voicePiRelayRequestDigest(stale),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    const current = requestFor(authority, commandId, secondProof).parameters;
+    await expect(
+      Effect.runPromise(
+        database.prepareVoicePiRelay({
+          actorId,
+          parameters: current,
+          requestDigest: voicePiRelayRequestDigest(current),
+        }),
+      ),
+    ).resolves.toMatchObject({ phase: "prepared" });
   });
 
   it("projects an unconsumed proof as expired without exposing private data", async () => {

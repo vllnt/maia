@@ -60,10 +60,7 @@ describe("schema-v27 voice Pi relay preview proofs", () => {
              'activation_command_id') ORDER BY name`,
         )
         .all(),
-    ).toEqual([
-      { name: "activation_command_id" },
-      { name: "proof_digest" },
-    ]);
+    ).toEqual([{ name: "activation_command_id" }, { name: "proof_digest" }]);
     expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     database.close();
   });
@@ -78,9 +75,7 @@ describe("schema-v27 voice Pi relay preview proofs", () => {
 
       expect(
         database
-          .prepare(
-            "SELECT phase FROM voice_pi_relays WHERE command_id = ?",
-          )
+          .prepare("SELECT phase FROM voice_pi_relays WHERE command_id = ?")
           .get(`command_${phase}`),
       ).toEqual({ phase: "outcome-unknown" });
       database.close();

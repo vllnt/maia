@@ -447,6 +447,8 @@ const inventoryRows = [
     "maia [--json] turn show <turn-id> [--include-content]",
   ],
   [3, "voice.pi.relay", "relayVoiceToPi"],
+  [3, "voice.pi.relay.preview", "previewVoiceToPi"],
+  [3, "voice.pi.relay.reconcile", "reconcileVoiceToPi"],
   [
     1,
     "workspace.context.show",

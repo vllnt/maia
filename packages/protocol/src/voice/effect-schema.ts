@@ -36,9 +36,8 @@ const relayIntentFields = {
   workspaceId: protocolIdentifierEffectSchema,
 };
 
-export const voicePiRelayPreviewParametersEffectSchema = Schema.Struct(
-  relayIntentFields,
-);
+export const voicePiRelayPreviewParametersEffectSchema =
+  Schema.Struct(relayIntentFields);
 
 export const voicePiRelayParametersEffectSchema = Schema.Struct({
   ...relayIntentFields,
