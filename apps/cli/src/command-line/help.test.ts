@@ -16,6 +16,7 @@ import {
   HELP_USAGE,
   helpUsageAvailability,
   parseHelpFamily,
+  RECOVERY_HELP_USAGE,
 } from "./help.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
@@ -35,7 +36,7 @@ const HELP_RUN_FAMILY_BUDGET_BYTES = 2560;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const HELP_ERROR_BUDGET_BYTES = 768;
 const STABLE_REGISTRY_DIGEST =
-  "sha256:ba3331569d6f189246e95333ba9aec293cd561f60d6d422e85cde50721d83359";
+  "sha256:b2c9de62e52c6f5d7302590b3bc7f4c707dc2073ec1298e11d1165b33d73fa20";
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "renew",
@@ -71,11 +72,12 @@ const familyBudget = (family: string): number => {
 };
 
 void test("keeps the canonical usage rows in HELP_USAGE order", () => {
-  assert.equal(HELP_USAGE.length, 75);
+  assert.equal(HELP_USAGE.length, 76);
   assert.deepEqual(HELP_USAGE, [
     ...AGENT_HELP_USAGE,
     ...CLI_NODE_OPERATION_USAGE,
     "maia [--json] version",
+    ...RECOVERY_HELP_USAGE,
   ]);
   assert.equal(new Set(HELP_USAGE).size, HELP_USAGE.length);
 });
@@ -105,6 +107,7 @@ void test("classifies every usage from the executable node-operation registry", 
     HELP_USAGE.map((usage) => {
       if (
         usage === "maia [--json] version" ||
+        (RECOVERY_HELP_USAGE as readonly string[]).includes(usage) ||
         (AGENT_HELP_USAGE as readonly string[]).includes(usage)
       ) {
         return "implemented";
@@ -161,7 +164,7 @@ void test("projects a classified JSON index without a usage dump", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    75,
+    76,
   );
   assert.equal(
     result.commands.find((command) => command.name === "agent")

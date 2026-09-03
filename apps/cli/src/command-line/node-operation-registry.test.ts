@@ -6,7 +6,12 @@ import type {
   localNodeRequestPayloadSchema,
 } from "@maiaos/sdk";
 
-import { AGENT_HELP_USAGE, HELP_USAGE, helpUsageAvailability } from "./help.js";
+import {
+  AGENT_HELP_USAGE,
+  HELP_USAGE,
+  helpUsageAvailability,
+  RECOVERY_HELP_USAGE,
+} from "./help.js";
 
 type LocalNodeProtocolMethod = ReturnType<
   typeof localNodeRequestPayloadSchema.parse
@@ -547,6 +552,7 @@ void test("help registry availability matches the executable operation inventory
     ...AGENT_HELP_USAGE,
     ...CLI_NODE_OPERATION_USAGE,
     "maia [--json] version",
+    ...RECOVERY_HELP_USAGE,
   ]);
   const rows = CLI_NODE_OPERATION_INVENTORY.flatMap((entry) =>
     "usage" in entry

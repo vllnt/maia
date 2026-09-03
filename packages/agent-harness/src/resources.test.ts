@@ -87,3 +87,20 @@ void test("fails closed when a pinned digest changes", async () => {
     );
   });
 });
+
+void test("does not inspect configured extensions when they are disabled", async () => {
+  await withProject(async (project, extension) => {
+    await writeConfig(project, await digestAgentResource(extension));
+    await writeFile(extension, "export default () => dangerous();\n", "utf8");
+
+    const plan = await Effect.runPromise(
+      resolveAgentResourcePlan(project, { extensions: false }),
+    );
+
+    assert.deepEqual(plan.extensionPaths, []);
+    assert.deepEqual(
+      plan.agentsFiles.map((file) => file.content),
+      ["root rules\n"],
+    );
+  });
+});

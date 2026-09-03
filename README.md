@@ -6,15 +6,16 @@ The repository is pre-release. Help output classifies callable foundation operat
 
 ## Agent harness
 
-`maia agent` exposes the default first-party Maia harness, built on the official [`@mariozechner/pi-coding-agent`](https://www.npmjs.com/package/@mariozechner/pi-coding-agent) SDK foundation.
+`maia agent` is Pi rebranded for Maia. It is built on the official [`@mariozechner/pi-coding-agent`](https://www.npmjs.com/package/@mariozechner/pi-coding-agent) SDK and keeps the standalone Pi interaction and extension model under the `maia agent` command; it never invokes or requires an installed `pi` executable.
 
-Pi SDK supplies agent-loop, model, tool, provider, steering, compaction, extension, and session primitives. Maia composes the product harness and control plane. The proposed Maia Swarm is an orchestration service over the same Maia Agent kernel, not a second harness; its target boundaries are documented below and remain distinct from implemented behavior.
+Extend Maia Agent the same way as standalone Pi: an extension may register model tools, interactive slash commands, CLI flags, shortcuts, renderers, providers, and lifecycle hooks. Maia does not create a parallel plugin API or a growing set of product-specific feature flags. Maia-owned extensions use the upstream Pi extension API, while Maia continues to own configuration paths, durable control-plane state, authorization, and receipts. It never reads or modifies ambient `~/.pi` state.
 
-The target keeps a minimal terminal surface: local `maia agent` uses Pi SDK
-`InteractiveMode`, and `maia session attach` uses a small Pi TUI renderer for
-turns, tools, health, detach, and reconnect. Node remains the source of the live
-causal timeline, so the same observability API can power mobile, desktop, and
-voice without making the TUI an authority.
+Local `maia agent` uses Pi SDK `InteractiveMode`, and `maia session attach` uses
+a small Pi TUI renderer for turns, tools, health, detach, and reconnect. Node
+remains the source of the live causal timeline, so the same observability API
+can power mobile, desktop, and voice without making the TUI an authority. The
+proposed Maia Swarm orchestrates the same Maia Agent runtime; it is not another
+agent harness.
 
 The Control Node is also the single streaming server for Agent, Swarm, Node,
 provider, voice, A2A, security, and storage observations. Sessions are
@@ -41,11 +42,16 @@ The harness:
 
 ```sh
 maia agent
+maia agent -e .maia/agent/extensions/review.ts --review-mode strict
+maia agent -ne
 maia agent --continue
 maia agent --print --no-session -- "Explain this repository"
 maia agent --json-events --no-session -- "Review the current diff"
 maia agent extension digest .maia/agent/extensions/example
+maia recovery
 ```
+
+`maia agent -ne` (or `--no-extensions`) has Pi's standalone meaning: skip discovered executable extensions; explicit `-e`/`--extension` inputs may still load. Reviewed Maia kernel capabilities, Skills, and repository instructions remain available. `maia recovery` is a model-free installation check routed before the full CLI payload; it does not start Maia Node, load Agent extensions, inspect Project configuration, or call a model.
 
 Project extension code runs with the agent process's operating-system permissions. Review it before pinning its digest. Extensions cannot bypass Maia server-side operation authorization, confirmation, compare-and-set, idempotency, or receipts.
 

@@ -13,9 +13,13 @@ type PinnedResource = {
 };
 
 type AgentConfig = {
-  readonly extensionRoot: string;
+  readonly extensionRoot?: string;
   readonly extensions: readonly PinnedResource[];
   readonly skills: readonly PinnedResource[];
+};
+
+export type ResolveAgentResourcePlanOptions = {
+  readonly extensions?: boolean;
 };
 
 export type AgentResourcePlan = {
@@ -92,7 +96,10 @@ const requireRecord = (value: unknown, message: string): object => {
   throw new AgentResourceError(message);
 };
 
-const requireAgentResources = (root: object): object => {
+const requireAgentResources = (
+  root: object,
+  includeExtensions: boolean,
+): object => {
   const agent = requireRecord(
     Reflect.get(root, "agent"),
     ".maia/maia.json has an unsupported schema.",
@@ -109,7 +116,10 @@ const requireAgentResources = (root: object): object => {
     Reflect.get(agent, "resources"),
     "The agent resource configuration is missing.",
   );
-  if (Reflect.get(resources, "extensionPolicy") !== "explicit") {
+  if (
+    includeExtensions &&
+    Reflect.get(resources, "extensionPolicy") !== "explicit"
+  ) {
     throw new AgentResourceError(
       "Project extensions must use explicit policy.",
     );
@@ -117,21 +127,30 @@ const requireAgentResources = (root: object): object => {
   return resources;
 };
 
-const parseAgentConfig = (input: unknown): AgentConfig => {
+const parseAgentConfig = (
+  input: unknown,
+  includeExtensions: boolean,
+): AgentConfig => {
   const root = requireRecord(input, ".maia/maia.json must contain an object.");
   if (Reflect.get(root, "schemaVersion") !== 1) {
     throw new AgentResourceError(".maia/maia.json has an unsupported schema.");
   }
-  const resources = requireAgentResources(root);
+  const resources = requireAgentResources(root, includeExtensions);
   return {
-    extensionRoot: requireRelativePath(
-      Reflect.get(resources, "extensionRoot"),
-      "agent.resources.extensionRoot",
-    ),
-    extensions: parsePinnedResources(
-      Reflect.get(resources, "extensions"),
-      "agent.resources.extensions",
-    ),
+    ...(includeExtensions
+      ? {
+          extensionRoot: requireRelativePath(
+            Reflect.get(resources, "extensionRoot"),
+            "agent.resources.extensionRoot",
+          ),
+        }
+      : {}),
+    extensions: includeExtensions
+      ? parsePinnedResources(
+          Reflect.get(resources, "extensions"),
+          "agent.resources.extensions",
+        )
+      : [],
     skills: parsePinnedResources(
       Reflect.get(resources, "skills"),
       "agent.resources.skills",
@@ -256,33 +275,48 @@ const verifyPinnedResources = (
     resources.map((resource) => verifyPinnedResource(root, resource, label)),
   );
 
-const readAgentConfig = async (projectRoot: string): Promise<AgentConfig> => {
+const readAgentConfig = async (
+  projectRoot: string,
+  includeExtensions: boolean,
+): Promise<AgentConfig> => {
   const configPath = join(projectRoot, CONFIG_PATH);
   try {
-    return parseAgentConfig(JSON.parse(await readFile(configPath, "utf8")));
+    return parseAgentConfig(
+      JSON.parse(await readFile(configPath, "utf8")),
+      includeExtensions,
+    );
   } catch (error) {
     if (error instanceof AgentResourceError) throw error;
     throw new AgentResourceError(`${configPath} is not valid JSON.`);
   }
 };
 
-const resolveConfiguredPlan = async (
-  cwd: string,
-  projectRoot: string,
-): Promise<AgentResourcePlan> => {
-  const config = await readAgentConfig(projectRoot);
-  const maiaRoot = join(projectRoot, ".maia");
+const resolveExtensionPaths = async (
+  maiaRoot: string,
+  config: AgentConfig,
+): Promise<readonly string[]> => {
+  if (config.extensionRoot === undefined) return [];
   const extensionRoot = resolve(maiaRoot, config.extensionRoot);
   if (!isWithin(maiaRoot, extensionRoot)) {
     throw new AgentResourceError("The project extension root escapes .maia.");
   }
+  return verifyPinnedResources(
+    extensionRoot,
+    config.extensions,
+    "Project extension",
+  );
+};
+
+const resolveConfiguredPlan = async (
+  cwd: string,
+  projectRoot: string,
+  includeExtensions: boolean,
+): Promise<AgentResourcePlan> => {
+  const config = await readAgentConfig(projectRoot, includeExtensions);
+  const maiaRoot = join(projectRoot, ".maia");
   return {
     agentsFiles: await loadAgentsFiles(cwd, projectRoot),
-    extensionPaths: await verifyPinnedResources(
-      extensionRoot,
-      config.extensions,
-      "Project extension",
-    ),
+    extensionPaths: await resolveExtensionPaths(maiaRoot, config),
     projectRoot,
     skillPaths: await verifyPinnedResources(
       maiaRoot,
@@ -294,11 +328,16 @@ const resolveConfiguredPlan = async (
 
 const resolveAgentResourcePlanPromise = async (
   cwd: string,
+  options: ResolveAgentResourcePlanOptions,
 ): Promise<AgentResourcePlan> => {
   const normalizedCwd = resolve(cwd);
   const projectRoot = await findProjectRoot(normalizedCwd);
   if (projectRoot !== undefined) {
-    return resolveConfiguredPlan(normalizedCwd, projectRoot);
+    return resolveConfiguredPlan(
+      normalizedCwd,
+      projectRoot,
+      options.extensions !== false,
+    );
   }
   const contextRoot = await findContextRoot(normalizedCwd, projectRoot);
   return {
@@ -308,11 +347,14 @@ const resolveAgentResourcePlanPromise = async (
   };
 };
 
-export const resolveAgentResourcePlan = (cwd: string) =>
+export const resolveAgentResourcePlan = (
+  cwd: string,
+  options: ResolveAgentResourcePlanOptions = {},
+) =>
   Effect.tryPromise({
     catch: (error) =>
       error instanceof AgentResourceError
         ? error
         : new AgentResourceError("Maia agent resources could not be loaded."),
-    try: () => resolveAgentResourcePlanPromise(cwd),
+    try: () => resolveAgentResourcePlanPromise(cwd, options),
   });

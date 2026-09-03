@@ -12,6 +12,8 @@ authority rules are in
 maia help --json
 maia status --json
 maia agent
+maia agent -ne                  # Skip project executable extensions
+maia recovery                  # Model-free installation check
 maia project list --json
 maia provider list --json
 maia workspace list --project <project-id> --json
@@ -22,7 +24,9 @@ maia session create <workspace-id> --json
 
 `maia provider list` is a source-candidate, release-disabled view of configured provider pools. It reports identifiers, model selection, availability counts, and the default pool; credential material is never included.
 
-`maia agent` is implemented by [`@maiaos/agent-harness`](../../packages/agent-harness/README.md) with official Pi packages. It is not a runtime selector for Codex, Claude, installed Pi, or `pi-rpc`.
+`maia agent` is Pi rebranded for Maia and is implemented by [`@maiaos/agent-harness`](../../packages/agent-harness/README.md) with official Pi packages. It keeps Pi's extension API for tools, slash commands, CLI flags, shortcuts, renderers, providers, and lifecycle hooks; there is no Maia-specific plugin API. It does not invoke or require an installed `pi` executable and never reads `~/.pi`. `-ne` and `--no-extensions` keep Pi's narrow meaning: skip discovered executable extensions while allowing explicit `-e`/`--extension` paths; reviewed Maia kernel capabilities, Skills, and `AGENTS.md` remain available.
+
+`maia recovery` is a small model-free installation check. The executable routes it before enforcing the normal exact-Node gate or dispatching the product CLI and reports whether its bootstrap is executing and whether the exact Node runtime, product CLI payload, and Agent harness payload are available. It never reads Project configuration, starts Maia Node, loads an Agent extension, or calls a model. A failed check recommends reinstalling the same or newer signed Maia release; it does not mutate the installation.
 
 The target `maia session attach` client is a deliberately small renderer over
 the authoritative Session timeline. It uses a replaceable Pi TUI adapter,

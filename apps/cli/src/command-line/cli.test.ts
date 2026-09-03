@@ -10,7 +10,12 @@ import { createLocalNodeClient } from "@maiaos/sdk";
 
 import { type CliIo, runCli } from "../index.js";
 
-import { AGENT_HELP_USAGE, createHelpIndex, HELP_USAGE } from "./help.js";
+import {
+  AGENT_HELP_USAGE,
+  createHelpIndex,
+  HELP_USAGE,
+  RECOVERY_HELP_USAGE,
+} from "./help.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_OPERATION_USAGE,
@@ -144,6 +149,7 @@ void test("keeps built help exhaustive with the public protocol and SDK registri
     ...AGENT_HELP_USAGE,
     ...CLI_NODE_OPERATION_USAGE,
     "maia [--json] version",
+    ...RECOVERY_HELP_USAGE,
   ]);
   assert.equal(
     output.result.registryDigest,
