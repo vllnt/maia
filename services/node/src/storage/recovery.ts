@@ -15,6 +15,7 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors.js";
 import { recoverLiveTerminalAuthorityAfterNodeRestart } from "../terminal/storage/live-recovery.js";
+import { reconcileInFlightVoicePiRelays } from "../voice/storage.js";
 
 const recoverLiveTerminalStorage = Effect.fn(
   "NodeDatabase.recoverLiveTerminalStorage",
@@ -29,6 +30,21 @@ const recoverLiveTerminalStorage = Effect.fn(
       ),
     try: () =>
       recoverLiveTerminalAuthorityAfterNodeRestart(database, recordedAt),
+  });
+});
+
+const recoverVoicePiRelayStorage = Effect.fn(
+  "NodeDatabase.recoverVoicePiRelays",
+)(function* (database: DatabaseSync): Effect.fn.Return<void, NodeRuntimeError> {
+  const recordedAt = DateTime.formatIso(yield* DateTime.now);
+  yield* Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "Voice Pi relay recovery failed.",
+      ),
+    try: () => reconcileInFlightVoicePiRelays(database, recordedAt),
   });
 });
 
@@ -63,4 +79,5 @@ export const recoverNodeRuntimeStorage = Effect.fn(
   }
   if (schemaVersion >= 22)
     yield* recoverExecutionRelocationOperations(database);
+  if (schemaVersion >= 25) yield* recoverVoicePiRelayStorage(database);
 });

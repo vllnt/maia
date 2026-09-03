@@ -1,0 +1,407 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Effect } from "effect";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { projectWorkspaceRequestDigest } from "../project-workspace/storage/request-digest.js";
+import { makeNodeRuntimeError } from "../runtime/errors.js";
+import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
+import {
+  sessionCreateRequestDigest,
+  sessionStartRequestDigest,
+} from "../session/storage/request-digest.js";
+import {
+  nodeDatabaseInternals,
+  type NodeDatabaseResource,
+} from "../storage/node-database.js";
+
+import { executeVoicePiRelayRequest } from "./application.js";
+import type { VoicePiRelayDispatch, VoicePiRelayEffect } from "./effect.js";
+import { voicePiRelayRequestDigest } from "./request-digest.js";
+
+const actorId = "actor_local_user";
+
+const makePaths = async (): Promise<ResolvedProfilePaths> => {
+  const root = await mkdtemp(join(tmpdir(), "maia-voice-pi-relay-"));
+  return {
+    connectionDescriptorPath: join(root, "connection.json"),
+    credentialPath: join(root, "auth.token"),
+    databasePath: join(root, "maia.sqlite"),
+    endpointAddress: join(root, "node.sock"),
+    lockPath: join(root, "instance.lock"),
+    observabilityPath: join(root, "events.ndjson"),
+    profile: "test",
+    runtimeDirectory: root,
+    stateDirectory: root,
+    transport: "unix",
+  };
+};
+
+const prepareRunningPiSession = async (database: NodeDatabaseResource) => {
+  const projectParameters = {
+    commandId: "command_voice_project",
+    expectedRevision: "0" as const,
+    name: "Voice relay",
+    rootPath: "/repositories/voice-relay",
+  };
+  const registered = await Effect.runPromise(
+    database.registerProject({
+      actorId,
+      inspected: {
+        branch: "main",
+        dirty: false,
+        gitCommonDirectory: "/repositories/voice-relay/.git",
+        gitCommonDirectoryIdentity: { device: 70n, inode: 71n },
+        headRevision: "a".repeat(40),
+        rootIdentity: { device: 70n, inode: 70n },
+        rootPath: projectParameters.rootPath,
+      },
+      parameters: projectParameters,
+      requestDigest: projectWorkspaceRequestDigest({
+        method: "project.register",
+        parameters: projectParameters,
+      }),
+      verifyRepositoryIdentity: Effect.void,
+    }),
+  );
+  const createParameters = {
+    commandId: "command_voice_session_create",
+    expectedRevision: "0" as const,
+    profile: "pi-rpc" as const,
+    runtime: "pi" as const,
+    workspaceId: registered.workspace.id,
+  };
+  const created = await Effect.runPromise(
+    database.createSession({
+      actorId,
+      parameters: createParameters,
+      requestDigest: sessionCreateRequestDigest(createParameters),
+    }),
+  );
+  const startParameters = {
+    commandId: "command_voice_session_start",
+    expectedRevision: "1",
+    sessionId: created.session.id,
+  };
+  await Effect.runPromise(
+    database.startSession({
+      actorId,
+      parameters: startParameters,
+      requestDigest: sessionStartRequestDigest(startParameters),
+    }),
+  );
+  await Effect.runPromise(
+    database.claimQueuedSessionActivation(created.session.id),
+  );
+  await Effect.runPromise(
+    database.completeSessionActivation({
+      executableVersion: "0.73.1",
+      runtimeSessionId: "runtime_voice_session",
+      runtimeThreadId: "runtime_voice_thread",
+      sessionId: created.session.id,
+    }),
+  );
+  return {
+    contextRevision: "1",
+    projectId: registered.project.id,
+    repositoryId: registered.repository.id,
+    sessionId: created.session.id,
+    workspaceId: registered.workspace.id,
+    workspaceRevision: registered.workspace.revision,
+  };
+};
+
+let database: NodeDatabaseResource | undefined;
+let paths: ResolvedProfilePaths | undefined;
+
+beforeEach(async () => {
+  paths = await makePaths();
+  database = await Effect.runPromise(
+    nodeDatabaseInternals.acquireAtVersion(
+      paths,
+      nodeDatabaseInternals.latestSchemaVersion,
+    ),
+  );
+});
+
+afterEach(async () => {
+  if (database !== undefined) await Effect.runPromise(database.release);
+  if (paths !== undefined)
+    await rm(paths.stateDirectory, { force: true, recursive: true });
+  database = undefined;
+  paths = undefined;
+});
+
+const requestFor = (
+  authority: Awaited<ReturnType<typeof prepareRunningPiSession>>,
+  commandId = "command_voice_relay",
+) => ({
+  method: "voice.pi.relay" as const,
+  parameters: {
+    body: "Inspect the active Workspace and report status.",
+    commandId,
+    expectedContextRevision: authority.contextRevision,
+    expectedWorkspaceRevision: authority.workspaceRevision,
+    sessionId: authority.sessionId,
+    workspaceId: authority.workspaceId,
+  },
+});
+
+describe("voice Pi relay application", () => {
+  it("dispatches one exact bounded message and replays its receipt without redispatch", async () => {
+    if (database === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const dispatches: VoicePiRelayDispatch[] = [];
+    const relay: VoicePiRelayEffect["Service"] = {
+      dispatch: (input) =>
+        Effect.sync(() => {
+          dispatches.push(input);
+          return { acknowledged: true as const };
+        }),
+    };
+    const request = requestFor(authority);
+    const first = await Effect.runPromise(
+      executeVoicePiRelayRequest(database, relay, request),
+    );
+    const replay = await Effect.runPromise(
+      executeVoicePiRelayRequest(database, relay, request),
+    );
+
+    expect(dispatches).toEqual([
+      {
+        body: request.parameters.body,
+        commandId: request.parameters.commandId,
+        sessionId: authority.sessionId,
+        workspaceId: authority.workspaceId,
+      },
+    ]);
+    expect(first.delivery).toBe("new");
+    expect(replay).toEqual({ ...first, delivery: "duplicate" });
+    expect(first.receipt.target).toEqual({
+      id: authority.sessionId,
+      type: "session",
+    });
+    expect(first.workspaceRevision).toBe(authority.workspaceRevision);
+    const stored = await Effect.runPromise(
+      database.readVoicePiRelay(request.parameters.commandId),
+    );
+    expect(stored.phase).toBe("acknowledged");
+  });
+
+  it("fails closed on stale authority before dispatch", async () => {
+    if (database === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const request = requestFor(authority, "command_voice_relay_stale");
+    await expect(
+      Effect.runPromise(
+        executeVoicePiRelayRequest(
+          database,
+          { dispatch: () => Effect.succeed({ acknowledged: true as const }) },
+          {
+            ...request,
+            parameters: {
+              ...request.parameters,
+              expectedContextRevision: "2",
+            },
+          },
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    await expect(
+      Effect.runPromise(
+        database.readVoicePiRelay(request.parameters.commandId),
+      ),
+    ).rejects.toMatchObject({ code: "resource_not_found" });
+  });
+
+  it("reserves the command id globally before external dispatch", async () => {
+    if (database === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const request = requestFor(authority, "command_voice_relay_reserved");
+    await Effect.runPromise(
+      database.prepareVoicePiRelay({
+        actorId,
+        parameters: request.parameters,
+        requestDigest: voicePiRelayRequestDigest(request.parameters),
+      }),
+    );
+
+    await expect(
+      Effect.runPromise(
+        database.commit({
+          actorId,
+          aggregateId: request.parameters.commandId,
+          aggregateType: "conflicting-command",
+          commandId: request.parameters.commandId,
+          eventPayloadJson: "{}",
+          eventType: "conflicting.command",
+          expectedRevision: 0n,
+          method: "turn.send",
+          requestDigest: "c".repeat(64),
+          resultJson: "{}",
+          targetId: authority.sessionId,
+          targetType: "session",
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_failed" });
+    const stored = await Effect.runPromise(
+      database.readVoicePiRelay(request.parameters.commandId),
+    );
+    expect(stored.phase).toBe("prepared");
+  });
+
+  it("revalidates Workspace authority atomically before dispatch claim", async () => {
+    if (database === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const request = requestFor(authority, "command_voice_relay_revalidate");
+    await Effect.runPromise(
+      database.prepareVoicePiRelay({
+        actorId,
+        parameters: request.parameters,
+        requestDigest: voicePiRelayRequestDigest(request.parameters),
+      }),
+    );
+    const otherParameters = {
+      commandId: "command_voice_project_other",
+      expectedRevision: "0" as const,
+      name: "Other voice relay",
+      rootPath: "/repositories/voice-relay-other",
+    };
+    const other = await Effect.runPromise(
+      database.registerProject({
+        actorId,
+        inspected: {
+          branch: "main",
+          dirty: false,
+          gitCommonDirectory: "/repositories/voice-relay-other/.git",
+          gitCommonDirectoryIdentity: { device: 80n, inode: 81n },
+          headRevision: "b".repeat(40),
+          rootIdentity: { device: 80n, inode: 80n },
+          rootPath: otherParameters.rootPath,
+        },
+        parameters: otherParameters,
+        requestDigest: projectWorkspaceRequestDigest({
+          method: "project.register",
+          parameters: otherParameters,
+        }),
+        verifyRepositoryIdentity: Effect.void,
+      }),
+    );
+    const attachParameters = {
+      commandId: "command_voice_membership_attach",
+      expectedContextRevision: authority.contextRevision,
+      expectedWorkspaceRevision: authority.workspaceRevision,
+      projectId: other.project.id,
+      repositoryId: other.repository.id,
+      workspaceId: authority.workspaceId,
+    };
+    await Effect.runPromise(
+      database.attachWorkspaceMembership({
+        actorId,
+        parameters: attachParameters,
+        requestDigest: projectWorkspaceRequestDigest({
+          method: "workspace.membership.attach",
+          parameters: attachParameters,
+        }),
+      }),
+    );
+
+    await expect(
+      Effect.runPromise(database.claimPreparedVoicePiRelay(request.parameters)),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    const stored = await Effect.runPromise(
+      database.readVoicePiRelay(request.parameters.commandId),
+    );
+    expect(stored.phase).toBe("prepared");
+  });
+
+  it("keeps a provably undispatched preparation retryable after restart", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const request = requestFor(
+      authority,
+      "command_voice_relay_prepared_restart",
+    );
+    await Effect.runPromise(
+      database.prepareVoicePiRelay({
+        actorId,
+        parameters: request.parameters,
+        requestDigest: voicePiRelayRequestDigest(request.parameters),
+      }),
+    );
+    await Effect.runPromise(database.release);
+    database = undefined;
+    database = await Effect.runPromise(
+      nodeDatabaseInternals.acquireAtVersion(
+        paths,
+        nodeDatabaseInternals.latestSchemaVersion,
+      ),
+    );
+
+    const stored = await Effect.runPromise(
+      database.readVoicePiRelay(request.parameters.commandId),
+    );
+    expect(stored.phase).toBe("prepared");
+    await expect(
+      Effect.runPromise(database.claimPreparedVoicePiRelay(request.parameters)),
+    ).resolves.toMatchObject({ kind: "claimed" });
+  });
+
+  it("fences an in-flight delivery during restart recovery", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const request = requestFor(authority, "command_voice_relay_restart");
+    await Effect.runPromise(
+      database.prepareVoicePiRelay({
+        actorId,
+        parameters: request.parameters,
+        requestDigest: voicePiRelayRequestDigest(request.parameters),
+      }),
+    );
+    await Effect.runPromise(
+      database.claimPreparedVoicePiRelay(request.parameters),
+    );
+    await Effect.runPromise(database.release);
+    database = undefined;
+    database = await Effect.runPromise(
+      nodeDatabaseInternals.acquireAtVersion(
+        paths,
+        nodeDatabaseInternals.latestSchemaVersion,
+      ),
+    );
+
+    const stored = await Effect.runPromise(
+      database.readVoicePiRelay(request.parameters.commandId),
+    );
+    expect(stored.phase).toBe("outcome-unknown");
+  });
+
+  it("fences an attempted delivery as outcome unknown", async () => {
+    if (database === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const request = requestFor(authority, "command_voice_relay_unknown");
+    await expect(
+      Effect.runPromise(
+        executeVoicePiRelayRequest(
+          database,
+          {
+            dispatch: () =>
+              Effect.fail(
+                makeNodeRuntimeError("transport_failed", "Relay failed."),
+              ),
+          },
+          request,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "outcome_unknown" });
+    const stored = await Effect.runPromise(
+      database.readVoicePiRelay(request.parameters.commandId),
+    );
+    expect(stored.phase).toBe("outcome-unknown");
+    await expect(
+      Effect.runPromise(database.getReceipt(request.parameters.commandId)),
+    ).rejects.toMatchObject({ code: "resource_not_found" });
+  });
+});

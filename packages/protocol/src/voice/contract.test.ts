@@ -27,7 +27,7 @@ const parameters = {
 
 const receipt = {
   actorId: "actor_local_user",
-  aggregateRevision: "10",
+  aggregateRevision: "1",
   commandId: parameters.commandId,
   createdAt: "2026-09-03T00:00:00.000Z",
   eventCursor: "25",
@@ -35,7 +35,7 @@ const receipt = {
   receiptId: "receipt_voice_relay_01",
   schemaVersion: 1,
   state: "succeeded",
-  target: { id: parameters.workspaceId, type: "workspace" },
+  target: { id: parameters.sessionId, type: "session" },
   updatedAt: "2026-09-03T00:00:00.000Z",
 } as const;
 
@@ -90,12 +90,17 @@ test("voice Pi relay result is credential-free and receipt-correlated", () => {
   [
     { ...result, releaseQualified: true },
     { ...result, commandId: "command_other" },
-    { ...result, workspaceId: "workspace_other" },
-    { ...result, workspaceRevision: "11" },
     { ...result, receipt: { ...receipt, method: "turn.send" } },
     {
       ...result,
-      receipt: { ...receipt, target: { ...receipt.target, type: "session" } },
+      receipt: {
+        ...receipt,
+        target: { ...receipt.target, id: "session_other" },
+      },
+    },
+    {
+      ...result,
+      receipt: { ...receipt, target: { ...receipt.target, type: "workspace" } },
     },
     { ...result, bearerToken: "secret" },
   ].forEach((rejected) => {

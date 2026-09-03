@@ -63,6 +63,7 @@ import type {
   TurnSendResult,
   TurnShowResult,
   TurnTokenUsage,
+  VoicePiRelayParameters,
 } from "@maiaos/protocol";
 import { Context, DateTime, Effect, Layer, Semaphore } from "effect";
 
@@ -208,6 +209,16 @@ import {
   readTerminalChunks,
   showTerminal,
 } from "../terminal/storage/queries.js";
+import {
+  acknowledgeVoicePiRelay,
+  claimPreparedVoicePiRelay,
+  fenceVoicePiRelayOutcomeUnknown,
+  prepareVoicePiRelay,
+  readVoicePiRelay,
+  reconcileInFlightVoicePiRelays,
+  type VoicePiRelayClaim,
+  type VoicePiRelayCommand,
+} from "../voice/storage.js";
 
 import {
   createMigrationBackup,
@@ -275,6 +286,9 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
     readonly acknowledgeTurnInterrupt: (
       commandId: string,
     ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
+    readonly acknowledgeVoicePiRelay: (
+      commandId: string,
+    ) => Effect.Effect<VoicePiRelayCommand, NodeRuntimeError>;
     readonly acquireLiveTerminalController: (input: {
       readonly parameters: LiveTerminalControllerAcquireParameters;
       readonly requestDigest: string;
@@ -329,6 +343,9 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
     readonly claimPreparedTurnInterrupt: (
       commandId: string,
     ) => Effect.Effect<TurnInterruptClaim, NodeRuntimeError>;
+    readonly claimPreparedVoicePiRelay: (
+      parameters: VoicePiRelayParameters,
+    ) => Effect.Effect<VoicePiRelayClaim, NodeRuntimeError>;
     readonly claimQueuedSessionActivation: (
       sessionId: string,
     ) => Effect.Effect<SessionRuntimeActivation | undefined, NodeRuntimeError>;
@@ -389,6 +406,9 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
     readonly fenceTurnInterruptUnknown: (
       commandId: string,
     ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
+    readonly fenceVoicePiRelayOutcomeUnknown: (
+      commandId: string,
+    ) => Effect.Effect<VoicePiRelayCommand, NodeRuntimeError>;
     readonly findCommand: (input: {
       readonly actorId: string;
       readonly commandId: string;
@@ -467,6 +487,11 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
       readonly parameters: TurnInterruptParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<TurnInterruptResult, NodeRuntimeError>;
+    readonly prepareVoicePiRelay: (input: {
+      readonly actorId: string;
+      readonly parameters: VoicePiRelayParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<VoicePiRelayCommand, NodeRuntimeError>;
     readonly readCodexIntegrationPlan: (
       planId: string,
     ) => Effect.Effect<
@@ -488,7 +513,14 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
     readonly readTurnInterrupt: (
       commandId: string,
     ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
+    readonly readVoicePiRelay: (
+      commandId: string,
+    ) => Effect.Effect<VoicePiRelayCommand, NodeRuntimeError>;
     readonly reconcileInFlightTurns: () => Effect.Effect<
+      number,
+      NodeRuntimeError
+    >;
+    readonly reconcileInFlightVoicePiRelays: () => Effect.Effect<
       number,
       NodeRuntimeError
     >;
@@ -1214,6 +1246,50 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() => showTurn(database, turnId)),
 });
 
+type VoicePiRelayOperations = Pick<
+  NodeDatabaseResource,
+  | "acknowledgeVoicePiRelay"
+  | "claimPreparedVoicePiRelay"
+  | "fenceVoicePiRelayOutcomeUnknown"
+  | "prepareVoicePiRelay"
+  | "readVoicePiRelay"
+  | "reconcileInFlightVoicePiRelays"
+>;
+
+const relayWrite = <TValue>(
+  semaphore: Semaphore.Semaphore,
+  message: string,
+  operation: (recordedAt: string) => TValue,
+) => withSessionWrite(semaphore, message, operation);
+
+const makeVoicePiRelayOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): VoicePiRelayOperations => ({
+  acknowledgeVoicePiRelay: (commandId) =>
+    relayWrite(semaphore, "Voice Pi relay acknowledgement failed.", (at) =>
+      acknowledgeVoicePiRelay(database, commandId, at),
+    ),
+  claimPreparedVoicePiRelay: (parameters) =>
+    relayWrite(semaphore, "Voice Pi relay claim failed.", (at) =>
+      claimPreparedVoicePiRelay(database, parameters, at),
+    ),
+  fenceVoicePiRelayOutcomeUnknown: (commandId) =>
+    relayWrite(semaphore, "Voice Pi relay fencing failed.", (at) =>
+      fenceVoicePiRelayOutcomeUnknown(database, commandId, at),
+    ),
+  prepareVoicePiRelay: (input) =>
+    relayWrite(semaphore, "Voice Pi relay preparation failed.", (at) =>
+      prepareVoicePiRelay(database, input, at),
+    ),
+  readVoicePiRelay: (commandId) =>
+    wrapSessionRead(() => readVoicePiRelay(database, commandId)),
+  reconcileInFlightVoicePiRelays: () =>
+    relayWrite(semaphore, "Voice Pi relay recovery failed.", (at) =>
+      reconcileInFlightVoicePiRelays(database, at),
+    ),
+});
+
 const makeSessionLedgerOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
@@ -1784,6 +1860,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
     ...makeProjectWorkspaceDatabaseOperations(database, semaphore),
     ...makeOrchestrationOperations(database, semaphore),
     ...makeSessionOperations(database, semaphore),
+    ...makeVoicePiRelayOperations(database, semaphore),
     ...makeTerminalOperations(database, semaphore),
     ...makeLiveTerminalStorageOperations(database, semaphore),
     release: makeRelease(database, paths),

@@ -26,6 +26,7 @@ import { migrationTenSql } from "./migration-ten.js";
 import { migrationThirteenSql } from "./migration-thirteen.js";
 import { migrationTwelveSql } from "./migration-twelve.js";
 import { migrationTwentySql } from "./migration-twenty.js";
+import { migrationTwentyFiveSql } from "./migration-twenty-five.js";
 import { migrationTwentyFourSql } from "./migration-twenty-four.js";
 import { migrationTwentyOneSql } from "./migration-twenty-one.js";
 import { migrationTwentyThreeSql } from "./migration-twenty-three.js";
@@ -818,6 +819,12 @@ const migrations: readonly Migration[] = [
     name: "multi-project-workspace-context",
     sql: migrationTwentyFourSql,
     version: 24,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentyFiveSql),
+    name: "voice-pi-relay-lifecycle",
+    sql: migrationTwentyFiveSql,
+    version: 25,
   },
 ];
 

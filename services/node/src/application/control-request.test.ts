@@ -923,4 +923,26 @@ describe("local control installed harness routing", () => {
       schemaVersion: 2,
     });
   });
+
+  it("fails closed when the Pi voice relay is not composed", async () => {
+    await expect(
+      Effect.runPromise(
+        executeLocalControlRequest(
+          services,
+          {
+            method: "voice.pi.relay",
+            parameters: {
+              body: "Report status.",
+              commandId: "command_voice_unavailable",
+              expectedContextRevision: "1",
+              expectedWorkspaceRevision: "1",
+              sessionId: "session_voice_unavailable",
+              workspaceId: "workspace_voice_unavailable",
+            },
+          },
+          "voice_control_correlation",
+        ).pipe(Effect.provideService(RepositoryInspector, inspector)),
+      ),
+    ).rejects.toMatchObject({ code: "command_not_implemented" });
+  });
 });

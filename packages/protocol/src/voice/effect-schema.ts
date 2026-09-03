@@ -46,10 +46,9 @@ export const voicePiRelayResultEffectSchema = Schema.Struct({
     (result) =>
       result.receipt.commandId === result.commandId &&
       result.receipt.method === result.method &&
-      result.receipt.aggregateRevision === result.workspaceRevision &&
-      result.receipt.target.id === result.workspaceId &&
-      result.receipt.target.type === "workspace",
-    { expected: "a voice Pi relay result matching its Workspace receipt" },
+      result.receipt.target.id === result.sessionId &&
+      result.receipt.target.type === "session",
+    { expected: "a voice Pi relay result matching its exact Session receipt" },
   ),
 );
 
