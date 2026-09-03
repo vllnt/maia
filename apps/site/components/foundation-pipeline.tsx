@@ -9,12 +9,10 @@ export const FoundationPipeline = () => (
         <span className="foundation-pipeline__number">
           {String(index + 1).padStart(2, "0")}
         </span>
-        <div className="flex flex-col gap-y-1">
-          <Link className="font-mono text-sm font-semibold" href={stage.href}>
-            {stage.name}
-          </Link>
-          <p className="text-sm text-muted-foreground">{stage.summary}</p>
-        </div>
+        <Link className="font-semibold" href={stage.href}>
+          {stage.name}
+        </Link>
+        <p className="text-sm text-muted-foreground">{stage.summary}</p>
       </li>
     ))}
   </ol>

@@ -42,7 +42,7 @@ export const documentationPages: readonly DocumentationPage[] = [
     href: "/docs/getting-started",
     slug: "getting-started",
     summary:
-      "How to work from this repository today. No product installer and no release claim.",
+      "Pre-release setup notes for repository collaborators. No public access, product installer, or release claim.",
     title: "Getting started",
   },
   {

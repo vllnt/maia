@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { publicPages } from "../lib/page-catalog.ts";
 import { siteOrigin } from "../lib/site-config.ts";
@@ -10,6 +13,8 @@ import {
   serializeStructuredData,
   websiteStructuredData,
 } from "../lib/structured-data.ts";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 void test("every public page has unique self-referencing metadata", () => {
   const canonicals = new Set<string>();
@@ -54,10 +59,16 @@ void test("social metadata uses one local large image", () => {
       images: [socialImage.url],
       title:
         page.href === "/"
-          ? "Maia OS — Your AI, your apps, your network."
+          ? "Maia OS — One local node for durable AI work."
           : `${page.title} — Maia OS`,
     });
   });
+});
+
+void test("social image reflects the private pre-release posture", () => {
+  const image = readFileSync(resolve(root, "app/opengraph-image.tsx"), "utf8");
+  assert.match(image, /Private pre-release · Local first/u);
+  assert.doesNotMatch(image, />Open source/u);
 });
 
 void test("catalog descriptions are suitable for search snippets", () => {

@@ -15,9 +15,9 @@ const principles = [
   },
   {
     description:
-      "Protocol, CLI, SDK, and implementation status live in the repository. Planned work stays visibly labeled as planned.",
+      "Protocol, CLI, SDK, and implementation status are versioned together. Public notes separate current evidence from planned work.",
     number: "03",
-    title: "Open and inspectable",
+    title: "Explicit status",
   },
 ] as const;
 
@@ -28,23 +28,22 @@ export const HomePrinciples = () => (
     id="principles"
   >
     <div className="home-section__intro">
-      <p className="section-kicker">Principles</p>
-      <H2 id="principles-title">Sovereignty starts with clear ownership</H2>
+      <H2 id="principles-title">
+        The node owns state. Clients stay replaceable.
+      </H2>
       <P className="max-w-2xl text-muted-foreground">
-        Maia keeps authority in one place and lets every product surface speak
-        through the same contracts.
+        Authority has one explicit home; interfaces do not become competing
+        sources of truth.
       </P>
     </div>
-    <ol className="grid gap-y-4 md:grid-cols-3 md:gap-x-4">
+    <ol className="principle-list">
       {principles.map((principle) => (
-        <li className="principle-card" key={principle.number}>
-          <span className="font-mono text-xs text-muted-foreground">
-            {principle.number}
-          </span>
-          <H3 className="text-xl">{principle.title}</H3>
-          <P className="text-sm text-muted-foreground">
-            {principle.description}
-          </P>
+        <li className="principle-row" key={principle.number}>
+          <span className="principle-row__number">{principle.number}</span>
+          <div className="principle-row__content">
+            <H3>{principle.title}</H3>
+            <P className="text-muted-foreground">{principle.description}</P>
+          </div>
         </li>
       ))}
     </ol>

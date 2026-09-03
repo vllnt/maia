@@ -34,6 +34,10 @@ void test("each MDX document has exactly one title heading", () => {
 
 void test("homepage exposes an honest pre-release status and clear actions", () => {
   const hero = readFileSync(resolve(root, "components/home-hero.tsx"), "utf8");
+  const repositoryLink = readFileSync(
+    resolve(root, "components/github-repository-link.tsx"),
+    "utf8",
+  );
   const configuration = readFileSync(
     resolve(root, "lib/site-config.ts"),
     "utf8",
@@ -41,8 +45,10 @@ void test("homepage exposes an honest pre-release status and clear actions", () 
   assert.match(configuration, /label: "Coming soon"/u);
   assert.match(configuration, /phase: "pre-release"/u);
   assert.match(configuration, /no production release is available yet/u);
+  assert.match(configuration, /readonly starCount\?: number/u);
   assert.match(hero, /primaryAction\.label/u);
-  assert.match(hero, /secondaryAction\.label/u);
+  assert.match(hero, /GitHubRepositoryLink/u);
+  assert.match(repositoryLink, /Star count unavailable/u);
   assert.doesNotMatch(hero, /Click here|Submit|Sign up to learn more/u);
 });
 

@@ -47,7 +47,7 @@ export const llmsText = generateLlmsText({
       links: [
         {
           notes:
-            "Canonical source repository and current implementation evidence.",
+            "Private pre-release repository; public source access is not available yet.",
           title: "Source repository",
           url: sourceRepositoryUrl,
         },

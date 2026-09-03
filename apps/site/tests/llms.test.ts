@@ -16,7 +16,7 @@ const siteOrigin = "https://maia-os.vllnt.com";
 
 void test("llms text is generated from the typed page catalog", () => {
   assert.match(llmsText, /^# Maia OS$/mu);
-  assert.match(llmsText, /^> Maia OS is an open-source/mu);
+  assert.match(llmsText, /^> Maia OS is a local-first/mu);
   assert.match(llmsText, /Release status: Coming soon \(pre-release\)\./u);
   assert.match(llmsText, /marketing and public-documentation presentation/u);
   assert.match(
@@ -25,6 +25,7 @@ void test("llms text is generated from the typed page catalog", () => {
   );
   assert.match(llmsText, /^## Documentation$/mu);
   assert.match(llmsText, /^## Source$/mu);
+  assert.match(llmsText, /public source access is not available yet/u);
   documentationPages.forEach((page) => {
     const link = `- [${page.title}](${siteOrigin}${page.href}):`;
     assert.equal(llmsText.includes(link), true, link);

@@ -60,8 +60,10 @@ void test("every docs page carries required status language", () => {
   });
 });
 
-void test("getting started links repository development notes", () => {
+void test("getting started qualifies private repository access", () => {
   const body = readDocument("getting-started");
+  assert.match(body, /private during pre-release/u);
+  assert.match(body, /If you have repository access/u);
   assert.match(body, /packages\/README\.md#development/u);
 });
 

@@ -53,7 +53,7 @@ const expectNoStaticAlerts = async (page: Page) => {
 };
 
 const staticNotices: Partial<Record<(typeof routes)[number], string>> = {
-  "/": "Pre-release",
+  "/": "Coming soon",
   "/docs/cli": "Not a command grammar",
   "/docs/concepts": "This page is a public summary",
   "/docs/getting-started": "Not a product onboarding flow",
@@ -93,6 +93,14 @@ test.describe("mobile viewport", () => {
       const response = await page.goto(route);
       expect(response?.ok()).toBeTruthy();
       await expect(page.locator("h1")).toContainText(titles[route]);
+      const repositoryLink = page
+        .getByRole("link", {
+          name: /GitHub\. Star count unavailable while the repository is private\./u,
+        })
+        .first();
+      const repositoryLinkBox = await repositoryLink.boundingBox();
+      expect(repositoryLinkBox?.height).toBeGreaterThanOrEqual(44);
+      expect(repositoryLinkBox?.width).toBeGreaterThanOrEqual(44);
       await expectNoAxeViolations(page);
     });
   });
@@ -120,21 +128,20 @@ test("home presents a navigable and honest pre-release overview", async ({
   ).toBeVisible();
   await expect(page.getByText("Coming soon").first()).toBeVisible();
   await expect(
-    page.getByText("Your AI, your apps, your network."),
+    page.getByText("One local node for durable AI work."),
   ).toBeVisible();
   await expect(page.getByText("maia-node")).toBeVisible();
   await expect(page.getByText("@maiaos/sdk", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Many surfaces. One node." }),
+    page.getByRole("heading", { name: "One operational chain" }),
   ).toBeVisible();
   await expect(
-    page
-      .getByRole("list", { name: "Projected surfaces" })
-      .getByText("planned", { exact: true }),
-  ).toHaveCount(4);
-  await expect(
-    page.getByRole("heading", { name: "Built in public. Not released yet." }),
+    page.getByRole("heading", {
+      name: "Repository private. Production release pending.",
+    }),
   ).toBeVisible();
+  await expect(page.getByText("Product surfaces")).toBeVisible();
+  await expect(page.getByText("Planned", { exact: true })).toBeVisible();
   const primaryAction = page.getByRole("link", { name: "Read the docs" });
   await expect(primaryAction).toBeVisible();
   await expect(primaryAction).not.toHaveCSS(
@@ -143,7 +150,11 @@ test("home presents a navigable and honest pre-release overview", async ({
   );
   await expect(primaryAction).not.toHaveCSS("padding-left", "0px");
   await expect(
-    page.getByRole("link", { name: "View the source" }),
+    page
+      .getByRole("link", {
+        name: /GitHub\. Star count unavailable while the repository is private\./u,
+      })
+      .first(),
   ).toBeVisible();
 });
 

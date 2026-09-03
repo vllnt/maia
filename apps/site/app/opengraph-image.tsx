@@ -11,41 +11,16 @@ const SocialBrand = () => (
     style={{
       alignItems: "center",
       display: "flex",
-      fontSize: 26,
+      fontSize: 24,
       fontWeight: 600,
-      gap: 18,
+      gap: 16,
     }}
   >
-    <div
-      style={{
-        alignItems: "center",
-        background: "#171717",
-        borderRadius: 12,
-        color: "#fafafa",
-        display: "flex",
-        fontSize: 20,
-        height: 52,
-        justifyContent: "center",
-        width: 52,
-      }}
-    >
-      M
-    </div>
-    Maia OS
-    <div
-      style={{
-        border: "1px solid #d4d4d4",
-        borderRadius: 999,
-        color: "#525252",
-        display: "flex",
-        fontSize: 16,
-        fontWeight: 400,
-        marginLeft: 10,
-        padding: "8px 14px",
-      }}
-    >
+    <span>Maia OS</span>
+    <span style={{ color: "#a3a3a3", fontWeight: 400 }}>—</span>
+    <span style={{ color: "#525252", fontSize: 18, fontWeight: 400 }}>
       {siteRelease.label}
-    </div>
+    </span>
   </div>
 );
 
@@ -55,7 +30,7 @@ const SocialMessage = () => (
       style={{
         display: "flex",
         fontSize: 72,
-        fontWeight: 600,
+        fontWeight: 500,
         letterSpacing: -3,
         lineHeight: 1.05,
         maxWidth: 960,
@@ -88,7 +63,7 @@ const SocialFooter = () => (
       paddingTop: 28,
     }}
   >
-    <span>Open source · Local first</span>
+    <span>Private pre-release · Local first</span>
     <span>maia-os.vllnt.com</span>
   </div>
 );
@@ -102,7 +77,7 @@ const OpenGraphImage = () =>
         color: "#171717",
         display: "flex",
         flexDirection: "column",
-        fontFamily: "Arial, sans-serif",
+        fontFamily: "monospace",
         height: "100%",
         justifyContent: "space-between",
         padding: "72px 80px",

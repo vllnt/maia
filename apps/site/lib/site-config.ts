@@ -4,10 +4,10 @@ export const sourceRepositoryUrl = "https://github.com/maiaos/maiaos";
 
 export const siteName = "Maia OS";
 
-export const siteTagline = "Your AI, your apps, your network.";
+export const siteTagline = "One local node for durable AI work.";
 
 export const siteDescription =
-  "Maia OS is an open-source, local-first control plane for durable AI work. Explore the pre-release architecture, source, and public documentation.";
+  "Maia OS is a local-first control plane for durable AI work. Explore its pre-release architecture and public documentation ahead of the planned open-source release.";
 
 export const siteKeywords = [
   "AI agents",
@@ -27,25 +27,24 @@ export type SiteRelease = {
     readonly href: string;
     readonly label: string;
   };
-  readonly secondaryAction: {
-    readonly href: string;
-    readonly label: string;
-  };
 };
 
 export const siteRelease: SiteRelease = {
   availability:
-    "Maia OS is in active development. The public source and architecture are ready to inspect, but no production release is available yet.",
+    "Maia OS is in active development. The repository remains private during pre-release, and no production release is available yet.",
   label: "Coming soon",
   phase: "pre-release",
   primaryAction: {
     href: "/docs",
     label: "Read the docs",
   },
-  secondaryAction: {
-    href: sourceRepositoryUrl,
-    label: "View the source",
-  },
+};
+
+export const githubRepository: {
+  readonly starCount?: number;
+  readonly url: string;
+} = {
+  url: sourceRepositoryUrl,
 };
 
 export const supportedNodeVersion = "24.19.0";

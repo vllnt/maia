@@ -8,16 +8,13 @@ export const HomeFoundation = () => (
     className="home-section scroll-mt-24"
     id="architecture"
   >
-    <div className="home-section__intro md:grid md:grid-cols-[1fr_1fr] md:items-end md:gap-x-12">
-      <div className="flex flex-col gap-y-3">
-        <p className="section-kicker">Architecture</p>
-        <H2 id="architecture-title">One path from intent to evidence</H2>
-      </div>
-      <P className="max-w-2xl text-muted-foreground">
-        Every product path is node, then versioned protocol, then @maiaos/sdk,
-        then the JSON-first CLI, then a qualified scenario. Read the{" "}
-        <Link href="/docs/concepts">core concepts</Link> for the ownership
-        model.
+    <div className="home-section__intro">
+      <H2 id="architecture-title">One operational chain</H2>
+      <P className="max-w-3xl text-muted-foreground">
+        Work moves from the node through the versioned protocol and @maiaos/sdk
+        to the JSON-first CLI, then into a qualified scenario. Each step links
+        to its repository-backed documentation. Read the{" "}
+        <Link href="/docs/concepts">ownership model</Link>.
       </P>
     </div>
     <FoundationPipeline />
