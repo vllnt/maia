@@ -1,16 +1,19 @@
 # `@maiaos/desktop`
 
-> **Status:** Source-implemented macOS-first/Linux-second Desktop terminal
-> candidate; not packaged, signed, or release-qualified
+> **Status:** Source-implemented macOS-first/Linux-second Desktop node-status,
+> terminal, and credential-free voice slices; not packaged, signed, or
+> release-qualified
 > **Kind:** Private Tauri v2 desktop application for macOS and Linux
 
 `@maiaos/desktop` hosts the locally exported `@maiaos/client` Expo web renderer in
 a minimal Tauri v2 process. The current foundation proves build composition,
 worktree-safe local development, and a default-deny renderer/native boundary.
-The retained source candidate includes the exact 13-method renderer SDK/native
-bridge described below, which connects to an already-running `maia-node`. It
-neither starts nor supervises the node and is not release-qualified or yet a
-usable Maia Desktop product.
+The retained source candidate includes one dedicated read-only `node.status`
+bridge, the exact 13-method renderer SDK/native terminal bridge, and one
+short-lived Realtime token-minting command. It neither starts
+nor supervises the node. The current route can stream voice through Vercel AI
+Gateway, but its external Pi session relay remains deliberately unavailable;
+this is not a usable or release-qualified Maia Desktop product.
 
 The accepted product target is a desktop-first, full-screen, voice-first
 cockpit with one persistent accessible 2D Swarm Canvas, exact focus, live
@@ -36,20 +39,22 @@ clone another node. Self-hosted initialization remains an operator handoff and
 managed creation remains an optional provider. None of this exists in the
 current candidate.
 
-The implemented Rust process registers exactly two internal transport commands
-(`terminal_request` and `terminal_cancel`) and no plugins. The only
-window loads repository-built assets from `apps/client/dist`; remote content
-is not configured. Its sole capability has an empty permission list, global
-Tauri injection is disabled and unused commands are removed. The optional
+The implemented Rust process registers exactly four internal commands
+(`node_status`, `terminal_request`, `terminal_cancel`, and
+`voice_realtime_token`) and no plugins. The only window loads repository-built assets from `apps/client/dist`;
+remote document content is not configured. Its sole capability allows only
+those commands, global Tauri injection is disabled, and unused commands are
+removed. The optional
 `freezePrototype` hardening is disabled because Tauri's pre-document
 `Object.prototype` freeze produces a blank React Native Web renderer in the
 real macOS WKWebView. This is Tauri's documented default; Maia instead keeps
 the renderer boundary protected by local-only content, the strict content
 security policy, the sole-window capability, an exact native-method allowlist,
-per-request origin validation, native-only credentials, and hostile-input
-bounds. Production content security policy permits no remote origin. The shell currently opens no network listener,
-filesystem scope, credential store, child process, updater, notification, or
-deep-link authority.
+per-request origin validation, native-only long-lived credentials, and hostile-
+input bounds. Production content security policy permits only the exact Vercel
+AI Gateway WebSocket in addition to local Tauri transports. The shell opens no
+network listener, filesystem scope, credential store, child process, updater,
+notification, or deep-link authority.
 
 React Native Web creates its atomic stylesheet at runtime. Tauri's default CSP
 rewriter adds a per-response nonce to `style-src`; browsers then ignore
@@ -82,16 +87,33 @@ before packaging is enabled.
 - `pnpm check:desktop`: run configuration/security tests, Rust formatting,
   Clippy, Rust tests, and the native development build.
 
-The renderer IPC surface is an allowlisted transport for exactly the 13 active
-terminal methods documented by `@maiaos/client`. Rust discovers the private
+The renderer Node status surface admits only one exact `node.status` envelope,
+routes it to the descriptor's reserved control endpoint, and returns at most 128
+KiB for public SDK validation. It is a read-only point-in-time query with no
+polling or lifecycle authority. Renderer requests are capped at 2 KiB and use
+the same five-second deadline, trusted-origin check, private descriptor,
+credential handling, and shared bounded admission as terminal requests.
+
+The renderer terminal IPC surface is an allowlisted transport for exactly the
+13 active terminal methods documented by `@maiaos/client`. Rust discovers the private
 desktop-owned node descriptor, validates its identity and file permissions,
 reads the credential into native memory, frames the authenticated local Unix
 request, zeros sensitive buffers, and returns only the protocol response. The
 descriptor path and token are never returned to JavaScript. Admission is
 bounded to four requests, 512 KiB renderer requests, 1 MiB native frames, and a
-five-second deadline. Cancellation before dispatch is retryable cancellation;
-cancellation, timeout, or transport failure after the dispatch boundary is an
-unknown outcome and must not be replayed.
+five-second deadline. Cancellation before dispatch is retryable cancellation; cancellation, timeout,
+or transport failure after the dispatch boundary is an unknown outcome and
+must not be replayed.
+
+The voice command reads `AI_GATEWAY_API_KEY` only from the Desktop process,
+validates and bounds it, and mints a single-use 60-second `vcst_` client token
+through the fixed HTTPS Gateway endpoint. HTTPS-only transport, no proxy,
+redirect denial, a five-second deadline, one concurrent request, a one-second
+cooldown, an 8 KiB response cap, exact token/expiry validation, and native
+buffer wiping constrain the boundary. JavaScript receives only the token,
+pinned Gateway WSS URL, validated expiry, and an empty tool list. No shell,
+filesystem, MCP, generic voice tool, Pi credential, or long-lived Gateway key is
+exposed.
 
 The main window and exact configured development origin are independently
 validated on every command. Production remains local custom-protocol content;
@@ -116,8 +138,12 @@ Install the repository prerequisites and verify them once per worktree:
 ```bash
 pnpm dev:setup
 pnpm dev:doctor
-pnpm dev:desktop
+AI_GATEWAY_API_KEY='<private Gateway key>' pnpm dev:desktop
 ```
+
+The environment variable must be supplied to the Desktop process, not embedded
+in the Expo renderer or an `EXPO_PUBLIC_*` variable. Omitting it leaves text
+proposal/confirmation available and makes microphone startup fail closed.
 
 Each worktree owns its `node_modules`, Expo state, Turborepo cache, renderer
 output, Tauri target directory, and deterministic development port. Rustup's
@@ -139,13 +165,16 @@ browser result is not evidence for Tauri lifecycle or native capabilities.
 
 - Development binds the Expo server to loopback only. The worktree-derived
   port is bounded to `20000..49999`; an override must be `1024..65535`.
-- Production assets are local and use a strict CSP. Development adds only the
-  exact selected loopback HTTP and WebSocket origins. `style-src` permits
+- Production assets are local and use a strict CSP. It permits the exact
+  `wss://ai-gateway.vercel.sh` voice transport; development additionally adds
+  only the selected loopback HTTP and WebSocket origins. `style-src` permits
   inline React Native Web styles; Tauri CSP rewriting remains enabled for
   scripts.
-- Only `terminal_request` and `terminal_cancel` are callable, only from the main
-  window on its exact trusted origin, and only for the 13-method terminal
-  allowlist. Observer/resync/renew/restart/delete/reconcile methods fail closed.
+- Only `node_status`, `terminal_request`, `terminal_cancel`, and
+  `voice_realtime_token` are callable, only from the main window on its exact
+  trusted origin. Terminal
+  observer/resync/renew/restart/delete/reconcile methods and Pi session relay
+  fail closed.
 - The build is deliberately `--no-bundle`: approved product icons, signing, notarization,
   installer formats, updates, and rollback are not implied.
 - Closing this shell has no node-lifecycle semantics because node supervision
@@ -162,23 +191,31 @@ meet terminal, editor, accessibility, webview, size, or updater gates. A custom
 webview shell was rejected because it would recreate Tauri's reviewed
 cross-platform windowing, asset protocol, capability, and packaging machinery.
 
-The direct dependencies are pinned to the latest reviewed releases on
+The direct shell dependencies are pinned to the reviewed releases on
 2026-08-11: npm `@tauri-apps/cli@2.11.4`, Rust `tauri@2.11.5`, and
 `tauri-build@2.6.3`, all from the Tauri project's official npm/crates.io
-publishing flow under `Apache-2.0 OR MIT`. The npm package runs no install
-script; it selects a prebuilt platform CLI executable. Rust dependencies may
-execute Cargo build scripts and compile native system-webview bindings during
-an explicit native build. The Maia shell itself has no runtime network access
-or plugin dependency.
+publishing flow under `Apache-2.0 OR MIT`. The voice slice additionally pins
+`reqwest@0.13.4` (`MIT OR Apache-2.0`) and `rustls@0.23.43`
+(`Apache-2.0 OR ISC OR MIT`). They are required because the native process, not
+the renderer, must perform one HTTPS client-token mint; `rustls` selects an
+explicit Ring provider without ambient system proxy use. The npm package runs
+no install script; it selects a prebuilt platform CLI executable. Rust
+dependencies may execute Cargo build scripts and compile native system-webview
+and TLS bindings during an explicit native build. Runtime network access is
+limited to the fixed Gateway mint endpoint and renderer WebSocket; there is no
+plugin dependency.
 
 On arm64 macOS, the selected npm CLI packages report 381,640 unpacked bytes for
 the portable wrapper and 14,527,740 unpacked bytes for the platform executable.
-The 2026-08-11 locked Cargo graph contains 419 packages including the Maia crate
-(418 third-party packages); Cargo metadata reports a license expression for
-every third-party package. The stripped release executable is 3,476,448 bytes,
-and its worktree-local Cargo target used 2.9 GB before cleanup. Notices/SBOM,
-cold startup, RSS, and cross-platform release artifacts remain missing, so this
-dependency admission is not release-qualified. Upstream's 2.11.5 release audit
+The 2026-08-11 locked Cargo graph now contains 441 packages including the Maia
+crate (440 third-party packages); Cargo metadata reports a license expression
+for every third-party package. The prior stripped release executable was
+3,476,448 bytes before Realtime minting was added, so a replacement size
+measurement is required. Its worktree-local Cargo target used 2.9 GB before
+cleanup. Notices/SBOM, cold startup, RSS, and cross-platform release artifacts
+remain missing, so this dependency admission is not release-qualified.
+
+Upstream's 2.11.5 release audit
 reports no ignored vulnerability pass: it explicitly lists unmaintained and
 unsound transitive warnings, so Maia treats the current shell as source-only
 and must run its own locked-closure audit before release.

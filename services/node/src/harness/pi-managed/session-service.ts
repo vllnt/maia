@@ -16,9 +16,10 @@ import {
   Semaphore,
 } from "effect";
 
-import type {
-  ProviderCredentialLease,
-  ProviderCredentialLeaseAuthority,
+import {
+  PROVIDER_CREDENTIAL_LEASE_TTL_MS,
+  type ProviderCredentialLease,
+  type ProviderCredentialLeaseAuthority,
 } from "../../provider/lease-authority.js";
 import type { PrivateProviderCredential } from "../../provider/pool-file.js";
 import {
@@ -26,6 +27,7 @@ import {
   type NodeRuntimeError as NodeRuntimeErrorType,
 } from "../../runtime/errors.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract.js";
+import type { ResolvedManagedPiWorkerArtifact } from "../../runtime/process/resource/managed-pi-artifact.js";
 import {
   makeSessionRuntimeAdmission,
   type SessionRuntimeAdmission,
@@ -56,7 +58,7 @@ const acquireLeaseOperationId = (
   activation: PiManagedSessionActivationInput,
 ): string =>
   `pi.lease.acquire.${hash(
-    `${activation.commandId}:${activation.activationAttemptId ?? "initial"}`,
+    `${activation.commandId}:${activation.activationAttemptId}`,
   )}`;
 const releaseLeaseOperationId = (lease: ProviderCredentialLease): string =>
   `pi.lease.release.${hash(
@@ -145,12 +147,14 @@ type ManagedPiWorkerOpener = typeof acquireManagedPiWorkerSession;
 type SchedulerState = {
   readonly active: Set<string>;
   readonly admission: Semaphore.Semaphore;
+  readonly artifact: ResolvedManagedPiWorkerArtifact;
   readonly database: NodeDatabaseResource;
   readonly fibers: FiberSet.FiberSet<unknown, NodeRuntimeErrorType>;
   readonly liveTurns: Map<string, LiveTurn>;
   readonly manager: ProcessResourceManagerService;
   readonly openWorker: ManagedPiWorkerOpener;
   readonly providerLeases: ProviderCredentialLeaseAuthority;
+  readonly recoveryLeaseRetryMilliseconds: number;
   readonly sharedAdmission: SessionRuntimeAdmission;
   readonly wakeups: Map<string, Queue.Queue<boolean>>;
 };
@@ -581,6 +585,7 @@ const prepareLeasedWorker = Effect.fn("ManagedPi.prepareLeasedWorker")(
       activation.sessionId,
     );
     const worker = yield* state.openWorker({
+      artifact: state.artifact,
       commandId: activation.commandId,
       manager: state.manager,
       sessionId: activation.sessionId,
@@ -621,33 +626,54 @@ const runLeasedActivation = Effect.fn("ManagedPi.runLeasedActivation")(
   },
 );
 
-const requireActivationProvider = (
+const providerLeaseAcquisition = (
   activation: PiManagedSessionActivationInput,
-) =>
-  activation.provider !== undefined &&
-  activation.activationAttemptId !== undefined
-    ? Effect.succeed(activation.provider)
-    : Effect.fail(
-        makeNodeRuntimeError(
-          "configuration_invalid",
-          "The managed Pi provider selection is unavailable.",
-        ),
-      );
+) => ({
+  model: activation.provider.model,
+  operationId: acquireLeaseOperationId(activation),
+  ownerKind: "pi-managed-session" as const,
+  poolId: activation.provider.poolId,
+  providerId: activation.provider.providerId,
+  sessionId: activation.sessionId,
+});
+
+const retryRecoveryLease = Effect.fn("ManagedPi.retryRecoveryLease")(function* (
+  state: SchedulerState,
+  activation: PiManagedSessionActivationInput,
+  deadline: number,
+): Effect.fn.Return<ProviderCredentialLease, NodeRuntimeErrorType> {
+  const acquired = yield* Effect.result(
+    state.providerLeases.acquire(providerLeaseAcquisition(activation)),
+  );
+  if (acquired._tag === "Success") return acquired.success;
+  const now = Date.parse(DateTime.formatIso(yield* DateTime.now));
+  if (acquired.failure.code !== "storage_conflict" || now >= deadline) {
+    return yield* Effect.fail(acquired.failure);
+  }
+  yield* Effect.sleep(
+    Duration.millis(
+      Math.min(state.recoveryLeaseRetryMilliseconds, deadline - now),
+    ),
+  );
+  return yield* retryRecoveryLease(state, activation, deadline);
+});
 
 const acquireProviderLease = Effect.fn("ManagedPi.acquireProviderLease")(
   function* (
     state: SchedulerState,
     activation: PiManagedSessionActivationInput,
   ) {
-    const provider = yield* requireActivationProvider(activation);
-    return yield* state.providerLeases.acquire({
-      model: provider.model,
-      operationId: acquireLeaseOperationId(activation),
-      ownerKind: "pi-managed-session",
-      poolId: provider.poolId,
-      providerId: provider.providerId,
-      sessionId: activation.sessionId,
-    });
+    if (activation.request.kind === "start") {
+      return yield* state.providerLeases.acquire(
+        providerLeaseAcquisition(activation),
+      );
+    }
+    const now = Date.parse(DateTime.formatIso(yield* DateTime.now));
+    return yield* retryRecoveryLease(
+      state,
+      activation,
+      now + PROVIDER_CREDENTIAL_LEASE_TTL_MS,
+    );
   },
 );
 
@@ -900,6 +926,7 @@ const interrupt = Effect.fn("ManagedPi.interrupt")(function* (
 });
 
 export type PiManagedRuntimeApplication = {
+  readonly artifact: ResolvedManagedPiWorkerArtifact;
   readonly database: NodeDatabaseResource;
   readonly manager: ProcessResourceManagerService;
   readonly providerLeases: ProviderCredentialLeaseAuthority;
@@ -909,6 +936,7 @@ type PiManagedRuntimeOptions = {
   readonly admission?: SessionRuntimeAdmission;
   /** Deterministic process substitute restricted to this module's tests. */
   readonly openWorkerForTest?: ManagedPiWorkerOpener;
+  readonly recoveryLeaseRetryMilliseconds?: number;
 };
 
 const superviseScheduler = (
@@ -932,12 +960,17 @@ const makeSchedulerState = Effect.fn("ManagedPi.makeSchedulerState")(function* (
   return {
     active: new Set<string>(),
     admission: yield* Semaphore.make(1),
+    artifact: application.artifact,
     database: application.database,
     fibers,
     liveTurns: new Map<string, LiveTurn>(),
     manager: application.manager,
     openWorker: options.openWorkerForTest ?? acquireManagedPiWorkerSession,
     providerLeases: application.providerLeases,
+    recoveryLeaseRetryMilliseconds: Math.max(
+      1,
+      options.recoveryLeaseRetryMilliseconds ?? 1000,
+    ),
     sharedAdmission:
       options.admission ?? (yield* makeSessionRuntimeAdmission()),
     wakeups: new Map<string, Queue.Queue<boolean>>(),

@@ -48,8 +48,9 @@ import {
   makeCodexRuntimeServiceForManager,
 } from "../harness/codex/service.js";
 import { InstalledHarnessScanner } from "../harness/installed/scan.js";
-import { adaptLegacyPiRpcRuntime } from "../harness/pi-managed/legacy-adapter.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
+import { resolveManagedPiWorkerArtifact } from "../harness/pi-managed/session-launch.js";
+import { makePiManagedRuntimeService } from "../harness/pi-managed/session-service.js";
 import {
   makePiRpcRuntimeService,
   type PiRpcRuntimeService,
@@ -91,9 +92,11 @@ import {
 } from "../runtime/observability.js";
 import { makeDarwinCompatibilitySourceCandidateLayer } from "../runtime/process/resource/darwin-source-candidate-layer.js";
 import { withCodexIntegrationAuthorization } from "../runtime/process/resource/integration-authorization-manager.js";
+import { readEmbeddedManagedPiWorkerReleaseIdentity } from "../runtime/process/resource/managed-pi-artifact.js";
 import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host-release-identity.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import { makeTestRuntimeProcessResourceLayer } from "../runtime/process/resource/test-runtime-layer.js";
+import { makeWindowsSourceCandidateLayer } from "../runtime/process/resource/windows-source-candidate-layer.js";
 import {
   ProfilePaths,
   type ResolvedProfilePaths,
@@ -244,13 +247,19 @@ const productionProcessResourceLayer = (
 ): Layer.Layer<ProcessResourceManager, NodeRuntimeError> => {
   const identity = options.nativeProcessHostIdentity;
   const nodeExecutablePath = options.nodeExecutablePath;
-  return identity?.targetTriple === "darwin-arm64" &&
-    nodeExecutablePath !== undefined
-    ? makeDarwinCompatibilitySourceCandidateLayer({
-        identity,
-        nodeExecutablePath,
-      })
-    : ProcessResourceManager.layer;
+  if (identity === undefined || nodeExecutablePath === undefined) {
+    return ProcessResourceManager.layer;
+  }
+  if (identity.targetTriple === "darwin-arm64") {
+    return makeDarwinCompatibilitySourceCandidateLayer({
+      identity,
+      nodeExecutablePath,
+    });
+  }
+  if (identity.targetTriple === "win32-x64") {
+    return makeWindowsSourceCandidateLayer({ identity, nodeExecutablePath });
+  }
+  return ProcessResourceManager.layer;
 };
 
 const processResourceLayer = (options: InternalRunDesktopNodeOptions) => {
@@ -837,12 +846,15 @@ const acquireProviderPools = Effect.fn("DesktopNode.acquireProviderPools")(
     const leases =
       base.storage.database.makeProviderCredentialLeaseAuthority(store);
     yield* leases.reconcile;
-    return makeProviderPoolService(store, leases);
+    return {
+      leases,
+      service: makeProviderPoolService(store, leases),
+    };
   },
 );
 
-const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
-  function* (input: RuntimeInput, base: LocalPrerequisites) {
+const acquirePiExtensions = Effect.fn("DesktopNode.acquirePiExtensions")(
+  function* (base: LocalPrerequisites) {
     const piRpc = yield* makePiRpcRuntimeService(
       {
         database: base.storage.database,
@@ -851,8 +863,27 @@ const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
       },
       { admission: base.sessionAdmission },
     );
-    const pi = adaptLegacyPiRpcRuntime(piRpc);
     const providerPools = yield* acquireProviderPools(base);
+    const managedPiRelease = readEmbeddedManagedPiWorkerReleaseIdentity();
+    const artifact = yield* managedPiRelease === undefined
+      ? resolveManagedPiWorkerArtifact()
+      : resolveManagedPiWorkerArtifact(managedPiRelease);
+    const pi = yield* makePiManagedRuntimeService(
+      {
+        artifact,
+        database: base.storage.database,
+        manager: base.codexResources.manager,
+        providerLeases: providerPools.leases,
+      },
+      { admission: base.sessionAdmission },
+    );
+    return { pi, piRpc, providerPools };
+  },
+);
+
+const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
+  function* (input: RuntimeInput, base: LocalPrerequisites) {
+    const { pi, piRpc, providerPools } = yield* acquirePiExtensions(base);
     const terminal = yield* acquireLiveTerminal(base);
     const executionCandidates = yield* acquireExecutionCandidates(input, base);
     const monitor = yield* acquireMonitor(input, {
@@ -867,7 +898,7 @@ const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
       monitor,
       pi,
       piRpc,
-      providerPools,
+      providerPools: providerPools.service,
       terminal,
     });
   },

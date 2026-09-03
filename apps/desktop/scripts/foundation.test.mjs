@@ -52,14 +52,54 @@ const tauriDependencies = (dependencies) =>
     name.startsWith("@tauri-apps/"),
   );
 
-const terminalRustSources = () =>
-  ["build.rs", "src/lib.rs", "src/main.rs", "src/terminal_bridge.rs"]
+/** @param {Record<string, unknown>} capability */
+const assertMainCapability = (capability) => {
+  assert.deepEqual(stringArray(capability.windows), ["main"]);
+  assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
+  assert.deepEqual(capability.permissions, [
+    "allow-terminal-request",
+    "allow-terminal-cancel",
+    "allow-node-status",
+    "allow-voice-realtime-token",
+  ]);
+  assert.equal(Object.hasOwn(capability, "remote"), false);
+};
+
+/** @param {readonly string[]} adapters */
+const assertTauriAdapters = (adapters) => {
+  adapters.forEach((adapter) => {
+    assert.match(adapter, /from "@tauri-apps\/api\/core"/u);
+    assert.match(adapter, /"__TAURI_INTERNALS__" in globalThis/u);
+  });
+};
+
+const desktopRustSources = () =>
+  [
+    "build.rs",
+    "src/lib.rs",
+    "src/main.rs",
+    "src/renderer_origin.rs",
+    "src/terminal_bridge.rs",
+    "src/voice_bridge.rs",
+  ]
     .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
     .join("\n");
 
 /** @param {string} relative */
 const readRepositorySource = (relative) =>
   readFileSync(resolve(repositoryRoot, relative), "utf8");
+
+const readPlatformAdapters = () => ({
+  nodeStatus: readRepositorySource(
+    "packages/platform-services/src/desktop-node-status.ts",
+  ),
+  terminal: readRepositorySource(
+    "packages/platform-services/src/desktop-terminal.ts",
+  ),
+  voice: readRepositorySource(
+    "packages/platform-services/src/desktop-voice.ts",
+  ),
+});
 
 /** @param {string} rustSources */
 const assertInactiveTerminalMethods = (rustSources) => {
@@ -80,7 +120,7 @@ const assertInactiveTerminalMethods = (rustSources) => {
   });
 };
 
-void test("binds Tauri to the local Expo export with one scoped terminal bridge", () => {
+void test("binds Tauri to the local Expo export with scoped native bridges", () => {
   const desktopManifest = readJsonObject(resolve(desktopRoot, "package.json"));
   const scripts = objectValue(desktopManifest.scripts);
   const configuration = readJsonObject(resolve(tauriRoot, "tauri.conf.json"));
@@ -103,13 +143,7 @@ void test("binds Tauri to the local Expo export with one scoped terminal bridge"
   assert.deepEqual(stringArray(security.dangerousDisableAssetCspModification), [
     "style-src",
   ]);
-  assert.deepEqual(stringArray(capability.windows), ["main"]);
-  assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
-  assert.deepEqual(capability.permissions, [
-    "allow-terminal-request",
-    "allow-terminal-cancel",
-  ]);
-  assert.equal(Object.hasOwn(capability, "remote"), false);
+  assertMainCapability(capability);
 });
 
 void test("exports the real Expo renderer before every native check", () => {
@@ -135,16 +169,28 @@ void test("keeps production content local and denies executable web content", ()
   assert.equal(csp["script-src"], "'self'");
   assert.equal(csp["object-src"], "'none'");
   assert.equal(csp["frame-src"], "'none'");
-  assert.doesNotMatch(JSON.stringify(csp), /https:|wss:|unsafe-eval/u);
+  assert.equal(
+    csp["connect-src"],
+    "'self' data: ipc: http://ipc.localhost wss://ai-gateway.vercel.sh",
+  );
+  assert.doesNotMatch(JSON.stringify(csp), /https:|ws:\/\/|unsafe-eval/u);
   assert.equal(objectValue(configuration.bundle).active, false);
 });
 
-void test("registers only the bounded terminal transport and no plugin or sidecar", () => {
-  const rustSources = terminalRustSources();
+void test("registers only bounded transports and no plugin or sidecar", () => {
+  const rustSources = desktopRustSources();
+  const buildSource = readFileSync(resolve(tauriRoot, "build.rs"), "utf8");
   assert.doesNotMatch(rustSources, /\.plugin\(|sidecar|Command::new/u);
-  assert.match(
-    rustSources,
-    /commands\(&\["terminal_request", "terminal_cancel"\]\)/u,
+  assert.deepEqual(
+    [...buildSource.matchAll(/"((?:node|terminal|voice)_[a-z_]+)"/gu)].map(
+      (match) => match[1],
+    ),
+    [
+      "terminal_request",
+      "terminal_cancel",
+      "node_status",
+      "voice_realtime_token",
+    ],
   );
   assert.deepEqual(
     [
@@ -152,7 +198,12 @@ void test("registers only the bounded terminal transport and no plugin or sideca
         /#\[tauri::command\]\s+pub (?:async )?fn (\w+)/gu,
       ),
     ].map((match) => match[1]),
-    ["terminal_request", "terminal_cancel"],
+    [
+      "terminal_request",
+      "terminal_cancel",
+      "node_status",
+      "voice_realtime_token",
+    ],
   );
   assertInactiveTerminalMethods(rustSources);
 });
@@ -166,12 +217,10 @@ void test("keeps Tauri imports at the platform edge of the shared Expo renderer"
   assert.deepEqual(tauriDependencies(platformDependencies), [
     ["@tauri-apps/api", "2.11.1"],
   ]);
-  const hostAdapter = readRepositorySource(
-    "packages/platform-services/src/desktop-terminal.ts",
-  );
-  assert.match(hostAdapter, /from "@tauri-apps\/api\/core"/u);
-  assert.match(hostAdapter, /"__TAURI_INTERNALS__" in globalThis/u);
-  assert.match(hostAdapter, /service: unavailableTerminalClient/u);
+  const adapters = readPlatformAdapters();
+  assertTauriAdapters([adapters.nodeStatus, adapters.terminal, adapters.voice]);
+  assert.match(adapters.nodeStatus, /service: unavailableNodeStatusClient/u);
+  assert.match(adapters.terminal, /service: unavailableTerminalClient/u);
   assert.doesNotMatch(
     readRepositorySource(
       "apps/client/src/features/terminal/terminal-client-port.ts",

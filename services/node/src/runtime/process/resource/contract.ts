@@ -3,6 +3,7 @@ import type { Effect, Scope, Stream } from "effect";
 import type { NodeRuntimeError } from "../../errors.js";
 
 import type { InvocationAttachmentLaunchAuthorization } from "./invocation-attachment-launch.js";
+import type { ResolvedManagedPiWorkerArtifact } from "./managed-pi-artifact.js";
 
 export type ProcessOwnerKind =
   | "codex-probe"
@@ -367,9 +368,22 @@ export type PiRpcLaunchAuthorization = {
   };
 };
 
+export type ManagedPiLaunchAuthorization = {
+  readonly artifact: ResolvedManagedPiWorkerArtifact;
+  readonly launchRequest: ProcessResourceLaunchRequest & {
+    readonly owner: ProcessResourceOwner & {
+      readonly commandId: string;
+      readonly kind: "pi-managed-session";
+      readonly sessionId: string;
+      readonly workspaceId: string;
+    };
+  };
+};
+
 export type ProcessLaunchAuthorization = {
   readonly codex?: CodexLaunchAuthorization;
   readonly invocationAttachment?: InvocationAttachmentLaunchAuthorization;
+  readonly managedPi?: ManagedPiLaunchAuthorization;
   readonly piRpc?: PiRpcLaunchAuthorization;
 };
 

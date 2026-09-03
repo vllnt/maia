@@ -8,6 +8,7 @@ const clientDirectory = path.resolve(
   "..",
 );
 const exportDirectory = path.join(clientDirectory, "dist");
+const realtimeMarker = /input-audio-append|ai-gateway-auth\.<token>/u;
 
 /**
  * @param {string} directory
@@ -48,18 +49,25 @@ const allArtifacts = await Promise.all(
     async (file) => /** @type {const} */ ([file, await readFile(file, "utf8")]),
   ),
 );
-const xtermArtifacts = allArtifacts.filter(([, source]) =>
-  /data-maia-xterm-structural-v1|\.xterm-helper-textarea/u.test(source),
+const realtimeArtifacts = allArtifacts.filter(([, source]) =>
+  realtimeMarker.test(source),
 );
 
 assert.ok(
-  xtermArtifacts.length > 0,
-  "the lazy export must contain xterm and its structural CSS",
+  realtimeArtifacts.length > 0,
+  "the lazy export must contain the realtime provider implementation",
 );
 initialArtifacts.forEach(([file, source]) => {
   assert.doesNotMatch(
     source,
-    /data-maia-xterm-structural-v1|\.xterm-helper-textarea/u,
-    `${path.relative(exportDirectory, file)} eagerly contains xterm or its structural CSS`,
+    realtimeMarker,
+    `${path.relative(exportDirectory, file)} eagerly contains the realtime provider`,
+  );
+});
+allArtifacts.forEach(([file, source]) => {
+  assert.doesNotMatch(
+    source,
+    /vck_[A-Za-z0-9_-]{8,}/u,
+    `${path.relative(exportDirectory, file)} contains a long-lived credential value`,
   );
 });

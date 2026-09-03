@@ -7,11 +7,24 @@ import {
   buildStandaloneExecutable,
   npmPackageVersionOverrideFromEnvironment,
 } from "../../../scripts/lib/standalone-executable.mjs";
+import {
+  inspectManagedPiWorkerArtifact,
+  releaseIdentityOf,
+} from "../dist/runtime/process/resource/managed-pi-artifact.js";
 
 import { buildDarwinProcessHost } from "./build-process-host.mjs";
 import { buildWindowsProcessHost } from "./build-windows-process-host.mjs";
 
 const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
+const repositoryRoot = resolve(packageDirectory, "../..");
+const managedWorkerReleaseIdentity = releaseIdentityOf(
+  inspectManagedPiWorkerArtifact({
+    entryPath: resolve(
+      repositoryRoot,
+      "packages/agent-harness/dist/managed-worker/main.js",
+    ),
+  }),
+);
 const localNativeTarget = () => {
   if (platform() === "darwin" && arch() === "arm64") return "darwin-arm64";
   if (platform() === "win32" && arch() === "x64") return "win32-x64";
@@ -88,6 +101,22 @@ await buildStandaloneExecutable({
     ],
     ["MAIA_NODE_PROCESS_HOST_SHA256", nativeBuildMetadata?.artifact.sha256],
     ["MAIA_NODE_PROCESS_HOST_TARGET_TRIPLE", nativeBuildMetadata?.targetTriple],
+    [
+      "MAIA_NODE_MANAGED_PI_WORKER_CLOSURE_SHA256",
+      managedWorkerReleaseIdentity.packageClosureSha256,
+    ],
+    [
+      "MAIA_NODE_MANAGED_PI_WORKER_ENTRY_SHA256",
+      managedWorkerReleaseIdentity.entrySha256,
+    ],
+    [
+      "MAIA_NODE_MANAGED_PI_WORKER_PACKAGE_NAME",
+      managedWorkerReleaseIdentity.packageName,
+    ],
+    [
+      "MAIA_NODE_MANAGED_PI_WORKER_PACKAGE_VERSION",
+      managedWorkerReleaseIdentity.packageVersion,
+    ],
   ]),
   embeddedNodeVersionIdentifier: "MAIA_NODE_NODE_VERSION",
   embeddedVersionIdentifier: "MAIA_NODE_VERSION",
@@ -99,5 +128,5 @@ await buildStandaloneExecutable({
   packageDirectory,
   packageVersionOverride: npmPackageVersionOverrideFromEnvironment(process.env),
   releaseManifestName: "maia-node.release.json",
-  repositoryRoot: resolve(packageDirectory, "../.."),
+  repositoryRoot,
 });

@@ -10,12 +10,19 @@ export type SessionActivationFailureReason =
 export type SessionActivationStatus =
   "failed" | "launching" | "queued" | "ready" | "recovering";
 
+export type SessionPiProviderSelection = {
+  readonly model: string;
+  readonly poolId: string;
+  readonly providerId: string;
+};
+
 export type SessionRuntimeActivation = {
   readonly commandId: string;
   readonly createdAt: string;
   readonly executableVersion?: string;
   readonly failureReason?: SessionActivationFailureReason;
   readonly profile: "codex" | "pi-rpc";
+  readonly provider?: SessionPiProviderSelection;
   readonly repositoryIdentity: {
     readonly gitCommonDevice: bigint;
     readonly gitCommonDirectory: string;
@@ -47,7 +54,10 @@ const activationRowSchema = Schema.Struct({
   gitCommonDevice: Schema.BigIntFromString,
   gitCommonDirectory: Schema.String,
   gitCommonInode: Schema.BigIntFromString,
+  model: Schema.NullOr(Schema.String),
   profile: Schema.Literals(["codex", "pi-rpc"]),
+  providerId: Schema.NullOr(Schema.String),
+  providerPoolId: Schema.NullOr(Schema.String),
   rootDevice: Schema.BigIntFromString,
   rootInode: Schema.BigIntFromString,
   runtime: Schema.Literals(["codex", "pi"]),
@@ -66,9 +76,24 @@ const activationRowSchema = Schema.Struct({
   workspaceId: Schema.String,
 }).check(
   Schema.makeFilter(
-    (value) =>
-      (value.runtime === "codex" && value.profile === "codex") ||
-      (value.runtime === "pi" && value.profile === "pi-rpc"),
+    (value) => {
+      const providerMissing =
+        value.providerPoolId === null &&
+        value.providerId === null &&
+        value.model === null;
+      const providerComplete =
+        value.providerPoolId !== null &&
+        value.providerId !== null &&
+        value.model !== null;
+      return (
+        (value.runtime === "codex" &&
+          value.profile === "codex" &&
+          providerMissing) ||
+        (value.runtime === "pi" &&
+          value.profile === "pi-rpc" &&
+          (providerComplete || (value.status === "failed" && providerMissing)))
+      );
+    },
     { expected: "a correlated session runtime and profile" },
   ),
 );
@@ -97,6 +122,25 @@ const repositoryIdentityFromRow = (
   rootInode: value.rootInode,
 });
 
+const providerFromRow = (
+  value: ReturnType<typeof decodeActivationRow>,
+): Pick<SessionRuntimeActivation, "provider"> => {
+  if (
+    value.providerPoolId === null ||
+    value.providerId === null ||
+    value.model === null
+  ) {
+    return {};
+  }
+  return {
+    provider: {
+      model: value.model,
+      poolId: value.providerPoolId,
+      providerId: value.providerId,
+    },
+  };
+};
+
 const activationFromRow = (row: unknown): SessionRuntimeActivation => {
   const value = decodePersistedActivation(row);
   return {
@@ -109,6 +153,7 @@ const activationFromRow = (row: unknown): SessionRuntimeActivation => {
       ? {}
       : { failureReason: value.failureReason }),
     profile: value.profile,
+    ...providerFromRow(value),
     runtime: value.runtime,
     ...(value.runtimeSessionId === null
       ? {}
@@ -129,6 +174,8 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   activation.command_id AS commandId, activation.runtime, activation.profile,
   sessions.workspace_id AS workspaceId,
   activation.status, activation.working_directory AS workingDirectory,
+  activation.provider_pool_id AS providerPoolId,
+  activation.provider_id AS providerId, activation.model,
   activation.runtime_thread_id AS runtimeThreadId,
   activation.runtime_session_id AS runtimeSessionId,
   activation.executable_version AS executableVersion,

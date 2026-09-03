@@ -1,4 +1,4 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,11 +13,7 @@ import {
   buildWindowsProcessHost,
   buildWindowsProcessHostFixture,
 } from "../../../../scripts/build-windows-process-host.mjs";
-import {
-  asNodeRuntimeError,
-  makeNodeRuntimeError,
-  type NodeRuntimeError,
-} from "../../errors.js";
+import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
 
 import type { RegisteredProcessResourceLaunchRequest } from "./contract.js";
 import { processHostCapabilityBit } from "./host-protocol-contract.js";
@@ -26,12 +22,9 @@ import {
   nativeProcessHostAdapterLayer,
 } from "./native-host-adapter.js";
 import type { NativeProcessHostArtifactExpectation } from "./native-host-artifact.js";
-import type {
-  NativeProcessHostBootstrap,
-  NativeProcessHostHelperExit,
-  NativeProcessHostTransport,
-} from "./native-host-bootstrap.js";
+import type { NativeProcessHostBootstrap } from "./native-host-bootstrap.js";
 import type { NativeProcessHostAdapterService } from "./native-host-contract.js";
+import { makeWindowsNativeProcessHostBootstrap } from "./windows-native-host-bootstrap.js";
 
 const describeWindows =
   process.platform === "win32" && process.arch === "x64"
@@ -61,126 +54,9 @@ const expectedCapabilities =
   processHostCapabilityBit.hostWallTimeMetric;
 const packageRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 
+const windowsBootstrap = makeWindowsNativeProcessHostBootstrap;
 const transportError = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("transport_failed", message);
-
-const observeInputError = (): void => {
-  // The write callback owns the typed EPIPE result during shutdown races.
-};
-
-const helperExit = (
-  child: ChildProcessWithoutNullStreams,
-): Effect.Effect<NativeProcessHostHelperExit, NodeRuntimeError> =>
-  Effect.callback((resume) => {
-    if (child.exitCode !== null || child.signalCode !== null) {
-      resume(
-        Effect.succeed({ code: child.exitCode, signal: child.signalCode }),
-      );
-      return;
-    }
-    const onError = (): void => {
-      child.off("error", onError);
-      child.off("exit", onExit);
-      resume(Effect.fail(transportError("Windows helper failed.")));
-    };
-    const onExit = (code: null | number, signal: null | string): void => {
-      child.off("error", onError);
-      child.off("exit", onExit);
-      resume(Effect.succeed({ code, signal }));
-    };
-    child.once("error", onError);
-    child.once("exit", onExit);
-    return Effect.sync(() => {
-      child.off("error", onError);
-      child.off("exit", onExit);
-    });
-  });
-
-const writeHelper = (
-  child: ChildProcessWithoutNullStreams,
-  bytes: Uint8Array,
-): Effect.Effect<void, NodeRuntimeError> =>
-  Effect.callback((resume) => {
-    child.stdin.write(Buffer.from(bytes), (error) => {
-      resume(
-        error === null || error === undefined
-          ? Effect.void
-          : Effect.fail(transportError("Windows helper write failed.")),
-      );
-    });
-  });
-
-const helperTransport = (
-  child: ChildProcessWithoutNullStreams,
-): NativeProcessHostTransport => ({
-  abortHelper: Effect.sync(() => {
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill("SIGKILL");
-    }
-  }),
-  closeInput: Effect.sync(() => {
-    if (!child.stdin.destroyed && !child.stdin.writableEnded) child.stdin.end();
-  }),
-  exit: helperExit(child),
-  read: Stream.fromAsyncIterable(child.stdout, (error) =>
-    asNodeRuntimeError(
-      error,
-      "transport_failed",
-      "The Windows process-host output failed.",
-    ),
-  ),
-  write: (bytes) => writeHelper(child, bytes),
-});
-
-const spawnHelper = (
-  path: string,
-): Effect.Effect<ChildProcessWithoutNullStreams, NodeRuntimeError> =>
-  Effect.callback((resume) => {
-    const child = spawn(path, [], {
-      env: {},
-      shell: false,
-      stdio: ["pipe", "pipe", "pipe", "pipe"],
-      windowsHide: true,
-    });
-    child.stdin.on("error", observeInputError);
-    const onError = (): void => {
-      child.off("error", onError);
-      child.off("spawn", onSpawn);
-      resume(Effect.fail(transportError("Windows helper failed to spawn.")));
-    };
-    const onSpawn = (): void => {
-      child.off("error", onError);
-      child.off("spawn", onSpawn);
-      resume(Effect.succeed(child));
-    };
-    child.once("error", onError);
-    child.once("spawn", onSpawn);
-    return Effect.sync(() => {
-      child.off("error", onError);
-      child.off("spawn", onSpawn);
-      child.kill("SIGKILL");
-    });
-  });
-
-const windowsBootstrap = (
-  observe?: (child: ChildProcessWithoutNullStreams) => void,
-): NativeProcessHostBootstrap => ({
-  open: (artifact) =>
-    Effect.acquireRelease(
-      spawnHelper(artifact.path).pipe(
-        Effect.tap((child) => Effect.sync(() => observe?.(child))),
-      ),
-      (child) =>
-        Effect.sync(() => {
-          child.stdin.destroy();
-          child.stdout.destroy();
-          child.stderr.destroy();
-          if (child.exitCode === null && child.signalCode === null) {
-            child.kill("SIGKILL");
-          }
-        }),
-    ).pipe(Effect.map(helperTransport)),
-});
 
 const collectText = (stream: Stream.Stream<Uint8Array, NodeRuntimeError>) =>
   Stream.runCollect(stream).pipe(

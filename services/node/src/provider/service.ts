@@ -3,14 +3,17 @@ import {
   PROVIDER_SCHEMA_VERSION,
   providerPoolListResultSchema,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors.js";
 
-import type { ProviderCredentialLeaseAuthority } from "./lease-authority.js";
+import {
+  providerCredentialIsLeaseEligible,
+  type ProviderCredentialLeaseAuthority,
+} from "./lease-authority.js";
 import type { PrivateProviderPoolFile } from "./pool-file.js";
 import type { ProviderPoolStore } from "./pool-store.js";
 
@@ -21,10 +24,12 @@ export type ProviderPoolService = {
 const summarizePool = (
   pool: PrivateProviderPoolFile,
   activeCredentialIds: ReadonlySet<string>,
+  now: number,
 ) => ({
   availableCredentialCount: pool.credentials.filter(
     (credential) =>
-      credential.available && !activeCredentialIds.has(credential.credentialId),
+      providerCredentialIsLeaseEligible(credential, now) &&
+      !activeCredentialIds.has(credential.credentialId),
   ).length,
   credentialCount: pool.credentials.length,
   default: pool.default,
@@ -47,6 +52,25 @@ const attachActiveLeases = (
     ),
   );
 
+const parsePoolSummary = (
+  pools: readonly (readonly [PrivateProviderPoolFile, ReadonlySet<string>])[],
+  now: number,
+) =>
+  Effect.try({
+    catch: () =>
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "The Maia provider pool store is unavailable.",
+      ),
+    try: () =>
+      providerPoolListResultSchema.parse({
+        method: "provider.pool.list",
+        pools: pools.map(([pool, active]) => summarizePool(pool, active, now)),
+        releaseQualified: false,
+        schemaVersion: PROVIDER_SCHEMA_VERSION,
+      }),
+  });
+
 export const makeProviderPoolService = (
   store: ProviderPoolStore,
   leases?: ProviderCredentialLeaseAuthority,
@@ -54,20 +78,11 @@ export const makeProviderPoolService = (
   list: store.list.pipe(
     Effect.flatMap((pools) => attachActiveLeases(pools, leases)),
     Effect.flatMap((pools) =>
-      Effect.try({
-        catch: () =>
-          makeNodeRuntimeError(
-            "configuration_invalid",
-            "The Maia provider pool store is unavailable.",
-          ),
-        try: () =>
-          providerPoolListResultSchema.parse({
-            method: "provider.pool.list",
-            pools: pools.map(([pool, active]) => summarizePool(pool, active)),
-            releaseQualified: false,
-            schemaVersion: PROVIDER_SCHEMA_VERSION,
-          }),
-      }),
+      DateTime.now.pipe(
+        Effect.flatMap((dateTime) =>
+          parsePoolSummary(pools, Date.parse(DateTime.formatIso(dateTime))),
+        ),
+      ),
     ),
   ),
 });

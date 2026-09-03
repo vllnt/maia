@@ -1,15 +1,15 @@
 import type { ErrorBoundaryProps, SuspenseFallbackProps } from "expo-router";
 import { Stack } from "expo-router";
 
-import { ClientPrototype } from "../features/workspace/client-prototype";
+import { VoiceSessionCockpit } from "../features/voice/voice-session-cockpit";
 import { ApplicationShell } from "../ui/molecules/application-shell";
 import { StatusPanel } from "../ui/molecules/status-panel";
 
 export default function IndexRoute() {
   return (
     <ApplicationShell>
-      <Stack.Screen options={{ title: "Maia workspace prototype" }} />
-      <ClientPrototype />
+      <Stack.Screen options={{ title: "Maia voice session" }} />
+      <VoiceSessionCockpit />
     </ApplicationShell>
   );
 }

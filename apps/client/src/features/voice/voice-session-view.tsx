@@ -1,0 +1,277 @@
+import { MAX_VOICE_PROPOSAL_BYTES } from "@maiaos/client-core/single-session";
+import { Text, View } from "@tamagui/core";
+import {
+  Mic,
+  MicOff,
+  Send,
+  Sparkles,
+  Volume2,
+  VolumeX,
+} from "lucide-react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import { Button } from "../../ui/atoms/button";
+import { Heading } from "../../ui/atoms/heading";
+import { IconButton } from "../../ui/atoms/icon-button";
+import { ScrollSurface as ScrollView } from "../../ui/atoms/scroll-surface";
+import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
+import { TextField } from "../../ui/atoms/text-field";
+import type { ColorTokens } from "../../ui/tokens";
+import { icon } from "../../ui/tokens";
+import { nodeStatusIndicatorModel } from "../node-status/node-status-model";
+import { useNodeStatus } from "../node-status/use-node-status";
+
+import type { VoiceSessionController } from "./use-voice-session-controller";
+import type { VoiceSessionStyles } from "./voice-session-styles";
+
+type ViewProps = {
+  readonly colors: ColorTokens;
+  readonly controller: VoiceSessionController;
+  readonly styles: VoiceSessionStyles;
+};
+
+type DisplayEntry = VoiceSessionController["realtimeTranscript"][number];
+
+function VoiceHeader({ colors, controller, styles }: ViewProps) {
+  const sessionLabel =
+    controller.sessionAvailability === "desktop-local"
+      ? "Pi relay configured"
+      : "Pi relay unavailable";
+  const nodeStatus = nodeStatusIndicatorModel(useNodeStatus());
+  return (
+    <View style={styles.header}>
+      <View style={styles.brandMark}>
+        <Sparkles color={colors.primaryForeground} size={icon.default} />
+      </View>
+      <View style={styles.headerCopy}>
+        <Heading level={1} style={styles.title}>
+          Maia
+        </Heading>
+        <Text style={styles.subtitle}>Single Pi voice session</Text>
+      </View>
+      <View style={styles.statusGroup}>
+        <View
+          {...semanticLabelProps(sessionLabel)}
+          role="status"
+          style={styles.statusPill}
+        >
+          <View
+            style={[
+              styles.statusDot,
+              controller.sessionAvailability === "desktop-local"
+                ? styles.statusDotReady
+                : styles.statusDotUnavailable,
+            ]}
+          />
+          <Text style={styles.statusText}>{sessionLabel}</Text>
+        </View>
+        <View
+          {...semanticLabelProps(`${nodeStatus.label}. ${nodeStatus.detail}`)}
+          role="status"
+          style={styles.statusPill}
+        >
+          <View
+            style={[
+              styles.statusDot,
+              nodeStatus.positive
+                ? styles.statusDotReady
+                : styles.statusDotUnavailable,
+            ]}
+          />
+          <Text style={styles.statusText}>{nodeStatus.label}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function VoiceTranscript({ controller, styles }: ViewProps) {
+  const entries: readonly DisplayEntry[] = controller.realtimeTranscript;
+  return (
+    <ScrollView
+      contentContainerStyle={styles.transcriptContent}
+      style={styles.transcript}
+    >
+      {entries.length === 0 ? (
+        <View style={styles.emptyState}>
+          <Heading level={2} style={styles.emptyTitle}>
+            Ready when you are
+          </Heading>
+          <Text style={styles.emptyBody}>
+            Start the microphone or type a message. Every Pi message waits for
+            explicit confirmation.
+          </Text>
+        </View>
+      ) : (
+        entries.map((entry) => (
+          <View
+            key={entry.id}
+            style={[
+              styles.message,
+              entry.role === "user"
+                ? styles.userMessage
+                : styles.assistantMessage,
+            ]}
+          >
+            <TranscriptText entry={entry} styles={styles} />
+          </View>
+        ))
+      )}
+    </ScrollView>
+  );
+}
+
+function TranscriptText({
+  entry,
+  styles,
+}: {
+  readonly entry: DisplayEntry;
+  readonly styles: VoiceSessionStyles;
+}) {
+  const user = entry.role === "user";
+  const label = user ? "You" : "Voice";
+  return (
+    <>
+      <Text style={[styles.messageRole, user && styles.userMessageText]}>
+        {label}
+      </Text>
+      <Text style={[styles.messageText, user && styles.userMessageText]}>
+        {entry.text}
+      </Text>
+    </>
+  );
+}
+
+function TextComposer({ colors, controller, styles }: ViewProps) {
+  const handleDraftChange = controller.setDraft;
+  const handleReviewPress = controller.reviewDraft;
+  return (
+    <View style={styles.composer}>
+      <TextField
+        accessibilityLabel="Message Pi"
+        maxLength={MAX_VOICE_PROPOSAL_BYTES}
+        multiline
+        onChangeText={handleDraftChange}
+        placeholder="Type a message for Pi…"
+        placeholderTextColor={colors.mutedForeground}
+        style={styles.composerInput}
+        value={controller.state.draft}
+      />
+      <Button
+        accessibilityLabel="Review message"
+        disabled={controller.state.draft.trim().length === 0}
+        icon={Send}
+        onPress={handleReviewPress}
+        variant="primary"
+      >
+        Review
+      </Button>
+    </View>
+  );
+}
+
+function VoiceDock({ colors, controller, styles }: ViewProps) {
+  const handleFeedbackPress = controller.toggleFeedback;
+  const handleMicrophonePress = controller.toggleMicrophone;
+  const microphoneLabel = controller.starting
+    ? "Starting microphone"
+    : controller.listening
+      ? "Mute microphone"
+      : "Start microphone";
+  const feedbackLabel = controller.feedbackMuted
+    ? "Unmute spoken feedback"
+    : "Mute spoken feedback";
+  return (
+    <View {...semanticLabelProps("Voice controls")} style={styles.voiceDock}>
+      <IconButton
+        label={feedbackLabel}
+        onPress={handleFeedbackPress}
+        style={styles.dockButton}
+      >
+        {controller.feedbackMuted ? (
+          <VolumeX color={colors.foreground} size={icon.large} />
+        ) : (
+          <Volume2 color={colors.foreground} size={icon.large} />
+        )}
+      </IconButton>
+      <IconButton
+        disabled={controller.starting}
+        label={microphoneLabel}
+        onPress={handleMicrophonePress}
+        style={[
+          styles.microphoneButton,
+          controller.listening && styles.microphoneButtonActive,
+        ]}
+      >
+        {controller.listening ? (
+          <Mic color={colors.primaryForeground} size={24} />
+        ) : (
+          <MicOff color={colors.primaryForeground} size={24} />
+        )}
+      </IconButton>
+      <View role="status" style={styles.realtimeState}>
+        <Text style={styles.realtimeStateText}>
+          {controller.starting ? "starting" : controller.realtimeStatus}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function BottomControls(props: ViewProps) {
+  const { controller, styles } = props;
+  return (
+    <View style={styles.bottomArea}>
+      {controller.state.error === undefined ? null : (
+        <Text role="alert" style={styles.errorText}>
+          {controller.state.error}
+        </Text>
+      )}
+      <TextComposer {...props} />
+      <VoiceDock {...props} />
+    </View>
+  );
+}
+
+function MessageConfirmation({ controller, styles }: ViewProps) {
+  const handleCancelPress = controller.cancelPending;
+  const pending = controller.state.pending;
+  if (pending === undefined) return null;
+  return (
+    <View style={styles.confirmationScrim}>
+      <View
+        {...semanticLabelProps("Confirm Pi message")}
+        role="dialog"
+        style={styles.confirmation}
+      >
+        <Heading level={2} style={styles.confirmationTitle}>
+          Send to Pi?
+        </Heading>
+        <Text style={styles.confirmationBody}>{pending.body}</Text>
+        <Text style={styles.confirmationHint}>
+          The authenticated Pi session relay is not authorized yet. Review is
+          available, but this proposal cannot be sent.
+        </Text>
+        <View style={styles.confirmationActions}>
+          <Button onPress={handleCancelPress}>Cancel</Button>
+          <Button disabled variant="primary">
+            Confirm send
+          </Button>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+export function VoiceSessionView(props: ViewProps) {
+  return (
+    <SafeAreaView style={props.styles.safeArea}>
+      <View style={props.styles.shell}>
+        <VoiceHeader {...props} />
+        <VoiceTranscript {...props} />
+        <BottomControls {...props} />
+        <MessageConfirmation {...props} />
+      </View>
+    </SafeAreaView>
+  );
+}

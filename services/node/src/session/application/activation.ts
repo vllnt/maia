@@ -226,10 +226,9 @@ const failActivationAndRethrow = (
     })
     .pipe(Effect.andThen(Effect.fail(error)));
 
-const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
+const requirePiActivation = Effect.fn("Session.requirePiActivation")(function* (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
-  request: PiActivationRequest,
 ) {
   if (services.pi === undefined) {
     return yield* Effect.fail(
@@ -239,13 +238,31 @@ const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
       ),
     );
   }
-  return yield* services.pi.activateSession({
+  if (activation.provider === undefined) {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "storage_corrupt",
+        "The managed Pi provider selection is missing.",
+      ),
+    );
+  }
+  return { pi: services.pi, provider: activation.provider };
+});
+
+const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  request: PiActivationRequest,
+) {
+  const { pi, provider } = yield* requirePiActivation(services, activation);
+  return yield* pi.activateSession({
     activationAttemptId: `${activation.status}:${activation.updatedAt}`,
     commandId: activation.commandId,
     nodePrivateRoot:
       services.runtime.stateDirectory ?? services.runtime.runtimeDirectory,
     onFailed: makeActivationFailureCallback(services, activation),
     onStarted: makeActivationStartedCallback(services, activation),
+    provider,
     request,
     sessionId: activation.sessionId,
     turns: makePiTurnOperations(services, activation),

@@ -1,7 +1,8 @@
 # `@maiaos/client`
 
-> **Status:** Source-implemented Desktop live-terminal client candidate and UI
-> prototype; not release-qualified
+> **Status:** Source-implemented credential-free single-session voice and
+> read-only Desktop node-status client slices with a retained terminal
+> candidate; not release-qualified
 > **Kind:** Private Expo Router application
 
 `@maiaos/client` is the one shared Expo product application for the
@@ -16,11 +17,19 @@ a notification-only or read-only companion. It keeps one accessible infinite
 2D Swarm Canvas visible and opens focus, timeline, evidence, confirmation, and
 settings as overlays rather than page navigation. An optional 3D renderer must
 consume the same scene contract and pass separate accessibility, power, scale,
-and fallback gates. The current package renders a fixture-backed workspace
-prototype and proves the initial Expo/React Native web toolchain, responsive
-layout, accessibility checks, and shared presentation model. It does not
-connect to `maia-node`, authenticate a device, start a Session, or expose the
-release-qualified cockpit.
+and fallback gates.
+
+The current route is a deliberately smaller interim slice: one visible
+single-session transcript, optional text composer, microphone and spoken-
+feedback controls, an exact confirmation dialog before any proposed Pi message,
+and one point-in-time local Node status indicator. Desktop reads `node.status`
+through the public SDK and a dedicated native bridge; ordinary browsers and
+mobile truthfully report Node status unavailable. Desktop can request a 60-second `vcst_` Gateway client token from the
+reviewed native bridge and then lazy-load GPT Realtime through Vercel AI
+Gateway. The renderer never receives the long-lived Gateway key. Audio and
+transcripts remain in memory and are not persisted by this slice. The external
+Pi session relay is not implemented or implied: the confirmation action stays
+disabled until its separately authorized exact-session adapter exists.
 
 The target client later presents one `Create or Pair Node` journey and a live
 switcher across personal and organization nodes. That surface is planned only:
@@ -30,20 +39,13 @@ ports, and each SDK connection will address one explicit existing node. A
 switch never retargets open work, and forgetting a registration never destroys
 the node.
 
-The Tauri-hosted Desktop renderer now has a source-implemented terminal
-candidate. It
-consumes the Effect terminal use case in `@maiaos/client-core`; the reviewed
-`@maiaos/platform-services` Desktop adapter alone composes the browser-safe SDK
-transport with Tauri. The renderer never receives a node descriptor or bearer
-token. Desktop chrome is terminal-first: one compact dark tab strip, no
-permanent prototype banner, sidebar, or inspector, and compact attach/create
-controls inside the unattached terminal state. Transport availability is
-reported only by the public SDK projection, including a truthful browser-preview
-warning when Desktop transport is absent. The UI supports bounded
-terminal tabs and panes, mounts xterm lazily for only the active pane, and
-detaches hidden panes without closing their node-owned terminal. iOS and
-Android still use the truthful unavailable adapter. An ordinary browser is a
-development/test renderer only and is not a supported product client.
+The source-implemented terminal candidate remains under
+`src/features/terminal` and retains its Effect and Tauri boundaries, but it is
+not mounted by the current voice-slice route. iOS, Android, and ordinary
+browsers use truthful unavailable voice and session adapters; text can exercise
+proposal and confirmation behavior without a microphone, but it cannot claim
+delivery. The browser export remains a development/test renderer only and is
+not a supported product client.
 
 The only callable terminal methods are create, list, show, events list, read,
 controller request/request show/acquire/release, input write, resize, signal,
@@ -81,17 +83,26 @@ does not become client authority. No host surface is implemented here.
 
 - `src/app/_layout.tsx`: Expo Router application layout;
 - `src/app/index.tsx`: current route entry;
-- `src/features/workspace/client-prototype.tsx`: fixture-backed workspace UI;
-- `src/features/terminal/`: Effect-owned terminal port, lifecycle, polling,
-  bounded renderer, and tests;
-- `src/platform/platform-terminal-client.web.tsx`: Tauri-only transport edge;
+- `src/features/node-status/`: one Effect-owned point-in-time status read and
+  truthful ready/pressure/unavailable presentation;
+- `src/features/voice/`: bounded transcript, proposal/confirmation reducer,
+  voice controls, and lazy Gateway Realtime session;
+- `src/features/terminal/`: retained Effect-owned terminal port, lifecycle,
+  polling, bounded renderer, and tests;
+- `src/platform/platform-node-status-client.web.tsx`: Tauri-only read-only Node
+  status adapter with unavailable browser/mobile fallback;
+- `src/platform/platform-single-session-client.web.tsx`: Tauri token-minting
+  adapter plus fail-closed Pi session relay;
+- `src/platform/platform-terminal-client.web.tsx`: retained Tauri-only terminal
+  transport edge;
 - `src/ui/`: shared tokens and primitives;
 - `e2e/client.spec.ts`: browser accessibility and interaction coverage.
 
 Remote content must never gain native bridge authority. Desktop renderer assets
 are bundled locally; development accepts only the exact configured loopback
-origin. Credentials remain in node-owned private files read by Rust and never
-enter browser/async storage, props, logs, or protocol results.
+origin. Long-lived credentials remain native-side and never enter browser or
+async storage, props, logs, or protocol results. Only the bounded ephemeral
+Realtime setup may enter renderer memory.
 
 ## Development
 
@@ -114,6 +125,17 @@ physical-device tests arrive only with their owning protocol/client slices.
 Native mobile work uses an Expo development build from its first real
 capability; Expo Go cannot qualify audio, push, deep links, secure storage,
 WebRTC, or packaging.
+
+## Dependency admission
+
+This slice directly pins `@ai-sdk/react@4.0.82` and
+`@ai-sdk/gateway@4.0.64`. The official Vercel packages are required for the
+reviewed Realtime hook and Gateway transport. Their locked peer graph resolves
+`zod@4.4.3`, but Maia does not use or declare Zod for application contracts;
+those remain Effect-owned. The Realtime implementation is lazy and absent from
+the initial renderer artifacts. The packages are Apache-2.0 (`@ai-sdk/*`) and
+MIT (`zod`); they add no native authority, and removing the voice slice removes
+the direct dependencies.
 
 ## Related documentation
 

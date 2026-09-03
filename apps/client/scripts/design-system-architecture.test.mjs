@@ -207,7 +207,7 @@ void test("the production renderer removes unused ESM without a second compiler"
   const scripts = requireRecord(manifest.scripts);
   assert.equal(
     scripts.build,
-    "EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1 EXPO_UNSTABLE_TREE_SHAKING=1 expo export --platform web --output-dir dist && node scripts/terminal-export-architecture.test.mjs",
+    "EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1 EXPO_UNSTABLE_TREE_SHAKING=1 expo export --platform web --output-dir dist && node scripts/voice-export-architecture.test.mjs",
   );
 });
 

@@ -19,7 +19,6 @@ import type {
   ManagedProcess,
   ManagedProcessExit,
   ManagedTerminalControl,
-  PiRpcLaunchAuthorization,
   ProcessCleanupOutcome,
   ProcessLaunchAuthorization,
   ProcessResourceLaunchRequest,
@@ -45,6 +44,8 @@ import {
   requireInvocationAttachmentLaunchAuthorization,
 } from "./invocation-attachment-launch.js";
 import { verifyProcessLaunchAuthority } from "./launch-authority.js";
+import { verifyResolvedManagedPiWorkerArtifact } from "./managed-pi-artifact.js";
+import { managedPiAuthorizationForRequest } from "./managed-pi-launch-authority.js";
 import {
   nativeHostCapability,
   nativeHostTargetSource,
@@ -198,9 +199,12 @@ const isQualifiedRuntime = (
   targetTriple: ProcessHostTargetTriple,
   runtimeIdentity: NativeManagerRuntimeIdentity,
 ): boolean =>
-  targetTriple === "darwin-arm64" &&
-  runtimeIdentity.platform === "darwin" &&
-  runtimeIdentity.architecture === "arm64";
+  (targetTriple === "darwin-arm64" &&
+    runtimeIdentity.platform === "darwin" &&
+    runtimeIdentity.architecture === "arm64") ||
+  (targetTriple === "win32-x64" &&
+    runtimeIdentity.platform === "win32" &&
+    runtimeIdentity.architecture === "x64");
 
 const selectedTierFor = (
   request: ProcessResourceLaunchRequest,
@@ -272,13 +276,20 @@ const invalidLaunch = (error: NodeRuntimeError): SelectedLaunch => ({
   state: "invalid",
 });
 
-const selectedAuthorization = (
-  codex: CodexLaunchAuthorization | undefined,
-  piRpc: PiRpcLaunchAuthorization | undefined,
-  invocationAttachment: ProcessLaunchAuthorization["invocationAttachment"],
-): ProcessLaunchAuthorization | undefined => {
+type SelectedAuthorizationInput = Pick<
+  ProcessLaunchAuthorization,
+  "codex" | "invocationAttachment" | "managedPi" | "piRpc"
+>;
+
+const selectedAuthorization = ({
+  codex,
+  invocationAttachment,
+  managedPi,
+  piRpc,
+}: SelectedAuthorizationInput): ProcessLaunchAuthorization | undefined => {
   if (
     codex === undefined &&
+    managedPi === undefined &&
     piRpc === undefined &&
     invocationAttachment === undefined
   ) {
@@ -287,6 +298,7 @@ const selectedAuthorization = (
   return Object.freeze({
     ...(codex === undefined ? {} : { codex }),
     ...(invocationAttachment === undefined ? {} : { invocationAttachment }),
+    ...(managedPi === undefined ? {} : { managedPi }),
     ...(piRpc === undefined ? {} : { piRpc }),
   });
 };
@@ -331,22 +343,34 @@ const selectInvocationAttachment = (
 type LifecycleAuthorizationSelection = {
   readonly codex: ReturnType<typeof codexAuthorizationForRequest>;
   readonly launchAuthorization?: ProcessLaunchAuthorization;
+  readonly managedPi: ReturnType<typeof managedPiAuthorizationForRequest>;
   readonly piRpc: ReturnType<typeof piRpcAuthorizationForRequest>;
   readonly request: ProcessResourceLaunchRequest;
 };
 
 const invalidLifecycleAuthorization = (
   input: LifecycleAuthorizationSelection,
-): boolean =>
-  (input.launchAuthorization?.codex !== undefined &&
-    input.launchAuthorization.piRpc !== undefined) ||
-  (input.launchAuthorization?.codex !== undefined &&
-    input.codex === undefined) ||
-  (input.launchAuthorization?.piRpc !== undefined &&
-    input.piRpc === undefined) ||
-  ((input.request.owner.kind === "pi-rpc-probe" ||
-    input.request.owner.kind === "pi-rpc-session") &&
-    input.piRpc === undefined);
+): boolean => {
+  const supplied = [
+    input.launchAuthorization?.codex,
+    input.launchAuthorization?.managedPi,
+    input.launchAuthorization?.piRpc,
+  ].filter((value) => value !== undefined).length;
+  return (
+    supplied > 1 ||
+    (input.launchAuthorization?.codex !== undefined &&
+      input.codex === undefined) ||
+    (input.launchAuthorization?.managedPi !== undefined &&
+      input.managedPi === undefined) ||
+    (input.launchAuthorization?.piRpc !== undefined &&
+      input.piRpc === undefined) ||
+    (input.request.owner.kind === "pi-managed-session" &&
+      input.managedPi === undefined) ||
+    ((input.request.owner.kind === "pi-rpc-probe" ||
+      input.request.owner.kind === "pi-rpc-session") &&
+      input.piRpc === undefined)
+  );
+};
 
 const lifecycleSelection = (
   request: ProcessResourceLaunchRequest,
@@ -354,6 +378,7 @@ const lifecycleSelection = (
 ): LifecycleAuthorizationSelection => ({
   codex: codexAuthorizationForRequest(request, launchAuthorization),
   ...(launchAuthorization === undefined ? {} : { launchAuthorization }),
+  managedPi: managedPiAuthorizationForRequest(request, launchAuthorization),
   piRpc: piRpcAuthorizationForRequest(request, launchAuthorization),
   request,
 });
@@ -371,11 +396,12 @@ const selectAuthorization = (
   if (attachment.state === "invalid") return attachment;
   const lifecycle = lifecycleSelection(request, launchAuthorization);
   if (invalidLifecycleAuthorization(lifecycle)) return { state: "invalid" };
-  const authorization = selectedAuthorization(
-    lifecycle.codex,
-    lifecycle.piRpc,
-    attachment.authorization?.invocationAttachment,
-  );
+  const authorization = selectedAuthorization({
+    codex: lifecycle.codex,
+    invocationAttachment: attachment.authorization?.invocationAttachment,
+    managedPi: lifecycle.managedPi,
+    piRpc: lifecycle.piRpc,
+  });
   return {
     ...(authorization === undefined ? {} : { authorization }),
     state: "valid",
@@ -1081,6 +1107,28 @@ type NativeLaunchInput = {
   readonly state: NativeManagerState;
 };
 
+const authorizePreparedEntry = Effect.fnUntraced(function* (
+  entry: NativeManagerEntry,
+) {
+  const managedPi = entry.authorization?.managedPi;
+  if (managedPi !== undefined) {
+    yield* Effect.try({
+      catch: () =>
+        managerError("The managed Pi artifact changed before process start."),
+      try: () => {
+        verifyResolvedManagedPiWorkerArtifact(managedPi.artifact);
+      },
+    });
+    return;
+  }
+  const authorization = lifecycleAuthorization(entry.authorization);
+  if (authorization === undefined) return;
+  const started = yield* Effect.result(
+    authorization.onPreparedToStart(entry.treeId),
+  );
+  if (started._tag === "Failure") yield* Effect.fail(started.failure);
+});
+
 const registerNativePrepared = (
   input: NativeLaunchInput,
   prepared: NativeProcessHostPrepared,
@@ -1093,16 +1141,7 @@ const registerNativePrepared = (
     }
     const entry = yield* registerPreparedEntry({ ...input, prepared });
     yield* Ref.set(input.registered, Option.some(entry));
-    const authorization = lifecycleAuthorization(entry.authorization);
-    if (authorization === undefined) {
-      return { treeId: entry.treeId };
-    }
-    const started = yield* Effect.result(
-      authorization.onPreparedToStart(entry.treeId),
-    );
-    if (started._tag === "Failure") {
-      return yield* Effect.fail(started.failure);
-    }
+    yield* authorizePreparedEntry(entry);
     return { treeId: entry.treeId };
   }).pipe(Effect.uninterruptible);
 

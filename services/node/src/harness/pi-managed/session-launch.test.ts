@@ -6,12 +6,24 @@ import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { PROVIDER_CREDENTIAL_LEASE_TTL_MS } from "../../provider/lease-authority.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract.js";
+import {
+  hasAuthorizedSpawn,
+  type ProcessResourceManagerAuthorizedSpawn,
+  processResourceManagerAuthorizedSpawn,
+} from "../../runtime/process/resource/internal-spawn.js";
+import {
+  inspectManagedPiWorkerArtifact,
+  releaseIdentityOf,
+} from "../../runtime/process/resource/managed-pi-artifact.js";
 import { validateProcessLaunch } from "../../runtime/process/resource/policy.js";
 
 import {
+  acquireManagedPiWorkerSession,
   managedPiLaunchRequest,
   managedPiRuntimeIdentity,
   prepareManagedPiAgentDirectory,
+  resolveManagedPiWorkerArtifact,
 } from "./session-launch.js";
 
 const roots = new Set<string>();
@@ -61,6 +73,74 @@ describe("managed Pi worker launch", () => {
     expect(Object.keys(request.environment).toSorted()).toEqual([
       "LANG",
       "LC_ALL",
+    ]);
+  });
+
+  it("resolves an exact release-owned package closure", async () => {
+    const entryUrl = import.meta
+      .resolve("@maiaos/agent-harness/managed-worker");
+    const entryPath = new URL(entryUrl).pathname;
+    const observed = inspectManagedPiWorkerArtifact({ entryPath });
+    const resolved = await Effect.runPromise(
+      resolveManagedPiWorkerArtifact(releaseIdentityOf(observed)),
+    );
+
+    expect(resolved).toMatchObject({
+      entryPath: await realpath(entryPath),
+      interpreterVersion: "24.19.0",
+      packageName: "@maiaos/agent-harness",
+    });
+    expect(resolved.entrySha256).toMatch(/^[0-9a-f]{64}$/u);
+    expect(resolved.packageClosureSha256).toMatch(/^[0-9a-f]{64}$/u);
+  });
+
+  it("launches only through private artifact-bound manager authority", async () => {
+    const entryPath = new URL(
+      import.meta.resolve("@maiaos/agent-harness/managed-worker"),
+    ).pathname;
+    const artifact = inspectManagedPiWorkerArtifact({ entryPath });
+    const calls: unknown[] = [];
+    const authorizedSpawn: ProcessResourceManagerAuthorizedSpawn = (
+      request,
+      authorization,
+    ) => {
+      calls.push({ authorization, request });
+      return Effect.fail(
+        new Error("stop after authority observation") as never,
+      );
+    };
+    const manager = {
+      [processResourceManagerAuthorizedSpawn]: authorizedSpawn,
+      spawn: () => Effect.die("public spawn must not be used"),
+    } as unknown as ProcessResourceManagerService;
+
+    expect(hasAuthorizedSpawn(manager)).toBe(true);
+    await expect(
+      Effect.runPromise(
+        Effect.scoped(
+          acquireManagedPiWorkerSession({
+            artifact,
+            commandId: "command_managed_pi",
+            manager,
+            sessionId: "session_managed_pi",
+            workingDirectory: "/private/maia/workspace",
+            workspaceId: "workspace_managed_pi",
+          }),
+        ),
+      ),
+    ).rejects.toBeDefined();
+    expect(calls).toEqual([
+      expect.objectContaining({
+        authorization: {
+          managedPi: {
+            artifact,
+            launchRequest: expect.objectContaining({
+              arguments_: [artifact.entryPath],
+              executable: artifact.interpreterPath,
+            }),
+          },
+        },
+      }),
     ]);
   });
 
