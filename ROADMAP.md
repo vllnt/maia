@@ -60,26 +60,24 @@ These areas have meaningful source and tests but are not complete release claims
 - durable Runs, Tasks, Dispatches, questions, and mailboxes;
 - live terminal controller leases and recovery;
 - node packaging, native process ownership, monitoring, and telemetry;
-- shared Expo renderer and Tauri Desktop projections.
+- shared Expo renderer and Tauri Desktop projections;
+- managed Pi session activation through a self-contained, closure-verified worker bundle, deterministic persisted provider selection, private process-manager authority, durable history, interruption, and restart reconciliation. The packaged Windows Job Object host is the only current production hard-containment path; other hosts fail closed.
 
 Candidate commands remain classified as such in `maia help --json`.
 
 ## Blocked
 
-### Managed Pi worker activation
+### Managed Pi release qualification
 
-The durable node-to-agent path still contains imported compatibility implementation. It must not become a public multi-runtime contract.
+The managed worker is now the active Node session implementation. Existing durable `runtime: "pi"` and `profile: "pi-rpc"` values remain compatibility identities and no longer select the transitional adapter.
 
-The official-Pi worker executable and transport contract now exist, and node session code depends on a neutral managed-Pi service boundary. Production activation still uses a transitional adapter over imported `pi-rpc` code.
+Release qualification still requires:
 
-Completion requires:
-
-1. launch the packaged worker through the managed process layer with exact artifact authority;
-2. map Maia session/turn identity and durable history to worker state without exposing worker leases;
-3. finish interruption and crash reconciliation across the process boundary;
-4. delete Codex, installed-harness, and `pi-rpc` activation implementations after migration tests preserve durable data;
-5. collapse protocol runtime/profile variants into fixed Pi semantics;
-6. prove CLI, SDK, node, events, and receipts agree in contract tests.
+1. qualify a hard-containment host for the desktop-first macOS target;
+2. delete the unused Codex, installed-harness, and `pi-rpc` activation implementations after migration tests preserve durable data;
+3. collapse protocol runtime/profile variants into fixed Pi semantics;
+4. prove CLI, SDK, Node, events, and receipts agree in contract tests;
+5. record clean-host worker, interruption, crash-recovery, and rollback evidence.
 
 ### Release qualification
 
