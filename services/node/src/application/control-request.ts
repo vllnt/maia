@@ -60,7 +60,7 @@ import {
 } from "../terminal/application/live-requests.js";
 import { executeTerminalRequest } from "../terminal/application/requests.js";
 import type { LiveTerminalRuntimeService } from "../terminal/live-service.js";
-import { executeVoicePiRelayRequest } from "../voice/application.js";
+import { executeVoiceRequest } from "../voice/application.js";
 import type { VoicePiRelayEffect } from "../voice/effect.js";
 
 type LocalControlRequest = Exclude<
@@ -93,9 +93,9 @@ type TurnControlRequest = Extract<
   { readonly method: "turn.interrupt" | "turn.send" | "turn.show" }
 >;
 
-type VoicePiRelayControlRequest = Extract<
+type VoiceControlRequest = Extract<
   LocalControlRequest,
-  { readonly method: "voice.pi.relay" }
+  { readonly method: `voice.${string}` }
 >;
 
 type TerminalCreateControlRequest = Extract<
@@ -197,9 +197,12 @@ const isTurnRequest = (
   request.method === "turn.send" ||
   request.method === "turn.show";
 
-const isVoicePiRelayRequest = (
+const isVoiceRequest = (
   request: LocalControlRequest,
-): request is VoicePiRelayControlRequest => request.method === "voice.pi.relay";
+): request is VoiceControlRequest =>
+  request.method === "voice.pi.relay" ||
+  request.method === "voice.pi.relay.preview" ||
+  request.method === "voice.pi.relay.reconcile";
 
 const isTerminalRequest = (
   request: LocalControlRequest,
@@ -549,22 +552,10 @@ const executeExecutionControlRequest = (
     Effect.provideService(ExecutionSelection, services.execution),
   );
 
-const executeVoicePiRelayControlRequest = (
+const executeVoiceControlRequest = (
   services: ControlServices,
-  request: VoicePiRelayControlRequest,
-) =>
-  services.voicePiRelay === undefined
-    ? Effect.fail(
-        makeNodeRuntimeError(
-          "command_not_implemented",
-          "The Pi voice relay service is unavailable.",
-        ),
-      )
-    : executeVoicePiRelayRequest(
-        services.database,
-        services.voicePiRelay,
-        request,
-      );
+  request: VoiceControlRequest,
+) => executeVoiceRequest(services.database, services.voicePiRelay, request);
 
 const executeProviderControlRequest = (
   services: ControlServices,
@@ -599,8 +590,8 @@ const executeRegistryRequest = Effect.fn("LocalControl.executeRegistry")(
       return yield* executeProviderControlRequest(services, request);
     if (isTurnRequest(request))
       return yield* executeTurnControlRequest(services, request);
-    if (isVoicePiRelayRequest(request))
-      return yield* executeVoicePiRelayControlRequest(services, request);
+    if (isVoiceRequest(request))
+      return yield* executeVoiceControlRequest(services, request);
     if (isSessionRequest(request))
       return yield* executeSessionControlRequest(services, request);
     if (isSessionMailboxRequest(request))

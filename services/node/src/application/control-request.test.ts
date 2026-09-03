@@ -924,6 +924,79 @@ describe("local control installed harness routing", () => {
     });
   });
 
+  it("routes voice preview and reconcile through storage without composing the external adapter", async () => {
+    const calls: unknown[] = [];
+    const previewResult = {
+      commandId: "command_voice_preview",
+      contextRevision: "1",
+      expiresAt: "2026-09-03T00:00:30.000Z",
+      method: "voice.pi.relay.preview" as const,
+      proof: "a".repeat(43),
+      releaseQualified: false as const,
+      schemaVersion: 2 as const,
+      sessionId: "session_voice_preview",
+      workspaceId: "workspace_voice_preview",
+      workspaceRevision: "1",
+    };
+    const reconcileWithoutProof = {
+      commandId: previewResult.commandId,
+      contextRevision: previewResult.contextRevision,
+      expiresAt: previewResult.expiresAt,
+      method: "voice.pi.relay.reconcile" as const,
+      releaseQualified: false as const,
+      schemaVersion: 2 as const,
+      sessionId: previewResult.sessionId,
+      state: "previewed" as const,
+      workspaceId: previewResult.workspaceId,
+      workspaceRevision: previewResult.workspaceRevision,
+    };
+    const voiceServices: Parameters<typeof executeLocalControlRequest>[0] =
+      Object.create(makeInaccessibleServices(), {
+        database: {
+          value: {
+            previewVoicePiRelay: (input: unknown) => {
+              calls.push(input);
+              return Effect.succeed(previewResult);
+            },
+            reconcileVoicePiRelay: (commandId: string) => {
+              calls.push(commandId);
+              return Effect.succeed(reconcileWithoutProof);
+            },
+          } as unknown as NodeDatabaseResource,
+        },
+      });
+    const preview = await Effect.runPromise(
+      executeLocalControlRequest(
+        voiceServices,
+        {
+          method: "voice.pi.relay.preview",
+          parameters: {
+            body: "Report status.",
+            commandId: previewResult.commandId,
+            expectedContextRevision: "1",
+            expectedWorkspaceRevision: "1",
+            workspaceId: previewResult.workspaceId,
+          },
+        },
+        "voice_preview_correlation",
+      ).pipe(Effect.provideService(RepositoryInspector, inspector)),
+    );
+    const reconciled = await Effect.runPromise(
+      executeLocalControlRequest(
+        voiceServices,
+        {
+          method: "voice.pi.relay.reconcile",
+          parameters: { commandId: previewResult.commandId },
+        },
+        "voice_reconcile_correlation",
+      ).pipe(Effect.provideService(RepositoryInspector, inspector)),
+    );
+    expect(preview).toEqual(previewResult);
+    expect(reconciled).toEqual(reconcileWithoutProof);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({ actorId: "actor_local_user" });
+  });
+
   it("fails closed when the Pi voice relay is not composed", async () => {
     await expect(
       Effect.runPromise(
@@ -936,6 +1009,7 @@ describe("local control installed harness routing", () => {
               commandId: "command_voice_unavailable",
               expectedContextRevision: "1",
               expectedWorkspaceRevision: "1",
+              proof: "a".repeat(43),
               sessionId: "session_voice_unavailable",
               workspaceId: "workspace_voice_unavailable",
             },

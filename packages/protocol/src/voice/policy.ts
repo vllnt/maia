@@ -1,1 +1,2 @@
 export const MAX_VOICE_PI_RELAY_BODY_BYTES = 4 * 1024;
+export const VOICE_PI_RELAY_PROOF_TTL_MS = 30_000;

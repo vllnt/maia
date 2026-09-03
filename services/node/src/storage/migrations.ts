@@ -30,6 +30,7 @@ import { migrationTwentyFiveSql } from "./migration-twenty-five.js";
 import { migrationTwentyFourSql } from "./migration-twenty-four.js";
 import { migrationTwentyOneSql } from "./migration-twenty-one.js";
 import { migrationTwentySixSql } from "./migration-twenty-six.js";
+import { migrationTwentySevenSql } from "./migration-twenty-seven.js";
 import { migrationTwentyThreeSql } from "./migration-twenty-three.js";
 import { migrationTwentyTwoSql } from "./migration-twenty-two.js";
 import { sqlitePolicy } from "./policy.js";
@@ -832,6 +833,12 @@ const migrations: readonly Migration[] = [
     name: "voice-pi-relay-runtime-session-identity",
     sql: migrationTwentySixSql,
     version: 26,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentySevenSql),
+    name: "voice-pi-relay-preview-proof",
+    sql: migrationTwentySevenSql,
+    version: 27,
   },
 ];
 

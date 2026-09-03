@@ -20,14 +20,51 @@ const relayBodyEffectSchema = Schema.String.check(
     { expected: "non-empty, non-NUL text encoded within 4096 UTF-8 bytes" },
   ),
 );
+const relayProofEffectSchema = Schema.String.check(
+  Schema.isLengthBetween(43, 43),
+  Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u),
+);
+const relayTimestampEffectSchema = Schema.String.check(
+  Schema.isLengthBetween(20, 64),
+);
 
-export const voicePiRelayParametersEffectSchema = Schema.Struct({
+const relayIntentFields = {
   body: relayBodyEffectSchema,
   commandId: protocolIdentifierEffectSchema,
   expectedContextRevision: persistedRevisionEffectSchema,
   expectedWorkspaceRevision: persistedRevisionEffectSchema,
+  workspaceId: protocolIdentifierEffectSchema,
+};
+
+export const voicePiRelayPreviewParametersEffectSchema = Schema.Struct(
+  relayIntentFields,
+);
+
+export const voicePiRelayParametersEffectSchema = Schema.Struct({
+  ...relayIntentFields,
+  proof: relayProofEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+});
+
+export const voicePiRelayReconcileParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema,
+});
+
+const relayAuthorityResultFields = {
+  commandId: protocolIdentifierEffectSchema,
+  contextRevision: persistedRevisionEffectSchema,
+  expiresAt: relayTimestampEffectSchema,
+  releaseQualified: Schema.Literal(false),
+  schemaVersion: Schema.Literal(VOICE_SCHEMA_VERSION),
   sessionId: protocolIdentifierEffectSchema,
   workspaceId: protocolIdentifierEffectSchema,
+  workspaceRevision: persistedRevisionEffectSchema,
+};
+
+export const voicePiRelayPreviewResultEffectSchema = Schema.Struct({
+  ...relayAuthorityResultFields,
+  method: Schema.Literal("voice.pi.relay.preview"),
+  proof: relayProofEffectSchema,
 });
 
 export const voicePiRelayResultEffectSchema = Schema.Struct({
@@ -52,9 +89,36 @@ export const voicePiRelayResultEffectSchema = Schema.Struct({
   ),
 );
 
-export const voiceRequestPayloadEffectSchema = Schema.Struct({
-  method: Schema.Literal("voice.pi.relay"),
-  parameters: voicePiRelayParametersEffectSchema,
+export const voicePiRelayReconcileResultEffectSchema = Schema.Struct({
+  ...relayAuthorityResultFields,
+  method: Schema.Literal("voice.pi.relay.reconcile"),
+  state: Schema.Literals([
+    "previewed",
+    "expired",
+    "prepared",
+    "dispatching",
+    "acknowledged",
+    "outcome-unknown",
+  ]),
 });
 
-export const voiceSuccessResultEffectSchema = voicePiRelayResultEffectSchema;
+export const voiceRequestPayloadEffectSchema = Schema.Union([
+  Schema.Struct({
+    method: Schema.Literal("voice.pi.relay.preview"),
+    parameters: voicePiRelayPreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("voice.pi.relay"),
+    parameters: voicePiRelayParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("voice.pi.relay.reconcile"),
+    parameters: voicePiRelayReconcileParametersEffectSchema,
+  }),
+]);
+
+export const voiceSuccessResultEffectSchema = Schema.Union([
+  voicePiRelayPreviewResultEffectSchema,
+  voicePiRelayResultEffectSchema,
+  voicePiRelayReconcileResultEffectSchema,
+]);

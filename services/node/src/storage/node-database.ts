@@ -64,6 +64,9 @@ import type {
   TurnShowResult,
   TurnTokenUsage,
   VoicePiRelayParameters,
+  VoicePiRelayPreviewParameters,
+  VoicePiRelayPreviewResult,
+  VoicePiRelayReconcileResult,
 } from "@maiaos/protocol";
 import { Context, DateTime, Effect, Layer, Semaphore } from "effect";
 
@@ -214,8 +217,10 @@ import {
   claimPreparedVoicePiRelay,
   fenceVoicePiRelayOutcomeUnknown,
   prepareVoicePiRelay,
+  previewVoicePiRelay,
   readVoicePiRelay,
   reconcileInFlightVoicePiRelays,
+  reconcileVoicePiRelay,
   type VoicePiRelayClaim,
   type VoicePiRelayCommand,
 } from "../voice/storage.js";
@@ -492,6 +497,11 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
       readonly parameters: VoicePiRelayParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<VoicePiRelayCommand, NodeRuntimeError>;
+    readonly previewVoicePiRelay: (input: {
+      readonly actorId: string;
+      readonly parameters: VoicePiRelayPreviewParameters;
+      readonly proof: string;
+    }) => Effect.Effect<VoicePiRelayPreviewResult, NodeRuntimeError>;
     readonly readCodexIntegrationPlan: (
       planId: string,
     ) => Effect.Effect<
@@ -524,6 +534,9 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
       number,
       NodeRuntimeError
     >;
+    readonly reconcileVoicePiRelay: (
+      commandId: string,
+    ) => Effect.Effect<VoicePiRelayReconcileResult, NodeRuntimeError>;
     readonly reconcileLiveTerminalControllerPolicy: (input: {
       readonly terminalGeneration: number;
       readonly terminalId: string;
@@ -1252,8 +1265,10 @@ type VoicePiRelayOperations = Pick<
   | "claimPreparedVoicePiRelay"
   | "fenceVoicePiRelayOutcomeUnknown"
   | "prepareVoicePiRelay"
+  | "previewVoicePiRelay"
   | "readVoicePiRelay"
   | "reconcileInFlightVoicePiRelays"
+  | "reconcileVoicePiRelay"
 >;
 
 const relayWrite = <TValue>(
@@ -1282,11 +1297,19 @@ const makeVoicePiRelayOperations = (
     relayWrite(semaphore, "Voice Pi relay preparation failed.", (at) =>
       prepareVoicePiRelay(database, input, at),
     ),
+  previewVoicePiRelay: (input) =>
+    relayWrite(semaphore, "Voice Pi relay preview failed.", (at) =>
+      previewVoicePiRelay(database, input, at),
+    ),
   readVoicePiRelay: (commandId) =>
     wrapSessionRead(() => readVoicePiRelay(database, commandId)),
   reconcileInFlightVoicePiRelays: () =>
     relayWrite(semaphore, "Voice Pi relay recovery failed.", (at) =>
       reconcileInFlightVoicePiRelays(database, at),
+    ),
+  reconcileVoicePiRelay: (commandId) =>
+    relayWrite(semaphore, "Voice Pi relay reconciliation failed.", (at) =>
+      reconcileVoicePiRelay(database, commandId, at),
     ),
 });
 

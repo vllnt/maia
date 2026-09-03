@@ -220,16 +220,17 @@ these candidate contracts, and the exact eight methods are now registered in
 the local-node request/success unions and typed SDK/JSON CLI. No lease, relocation,
 sandbox, remote effect, product enablement, or release qualification follows.
 
-The source also owns the strict release-disabled `maia.voice/v1` candidate
-`voice.pi.relay`. Its request contains only one confirmed text body bounded to
-4 KiB, an exact Workspace and Pi Session ID, both active Workspace/context
-compare-and-set revisions, and a stable command ID. Its credential-free result
-is receipt-correlated to the exact target Session while projecting the
-unchanged authoritative Workspace/context revisions and remains
-`releaseQualified: false`. The protocol grants no bearer credential, raw audio,
-transcript history, path, actor, provider, or generic tool authority. It is
-protocol-only until the Node, SDK, CLI, native host, and confirmed client
-adapter agree on the operation.
+The source also owns the strict release-disabled `maia.voice/v1` candidates
+`voice.pi.relay.preview`, `voice.pi.relay`, and
+`voice.pi.relay.reconcile`. Preview accepts one confirmed text body bounded to
+4 KiB, the active Workspace/context compare-and-set revisions, and a stable
+command ID; the Node resolves the sole eligible public Maia Pi Session and
+returns a short-lived one-time proof. Relay must present that proof with the
+exact previewed intent and Session. Reconcile projects only
+`previewed`/`expired`/`prepared`/`dispatching`/`acknowledged`/`outcome-unknown`
+and public authority fields. Results remain `releaseQualified: false` and omit
+the body, proof (except at preview issuance), private runtime identity, raw
+audio, transcript history, paths, providers, and generic tool authority.
 
 The source also owns the Client-only `context.show` Invocation-context
 candidate: exact empty parameters, a 16 KiB display-safe projection, at most

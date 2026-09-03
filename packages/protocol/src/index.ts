@@ -532,9 +532,18 @@ export {
 } from "./turn/contract.js";
 export {
   MAX_VOICE_PI_RELAY_BODY_BYTES,
+  VOICE_PI_RELAY_PROOF_TTL_MS,
   VOICE_SCHEMA_VERSION,
   type VoicePiRelayParameters,
   voicePiRelayParametersSchema,
+  type VoicePiRelayPreviewParameters,
+  voicePiRelayPreviewParametersSchema,
+  type VoicePiRelayPreviewResult,
+  voicePiRelayPreviewResultSchema,
+  type VoicePiRelayReconcileParameters,
+  voicePiRelayReconcileParametersSchema,
+  type VoicePiRelayReconcileResult,
+  voicePiRelayReconcileResultSchema,
   type VoicePiRelayResult,
   voicePiRelayResultSchema,
 } from "./voice/contract.js";

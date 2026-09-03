@@ -143,6 +143,10 @@ import type {
 } from "../turn/contract.js";
 import type {
   VoicePiRelayParameters,
+  VoicePiRelayPreviewParameters,
+  VoicePiRelayPreviewResult,
+  VoicePiRelayReconcileParameters,
+  VoicePiRelayReconcileResult,
   VoicePiRelayResult,
 } from "../voice/contract.js";
 
@@ -369,6 +373,14 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"turn.send", TurnSendParameters>
   | LocalNodeRequest<"turn.show", TurnShowParameters>
   | LocalNodeRequest<"voice.pi.relay", VoicePiRelayParameters>
+  | LocalNodeRequest<
+      "voice.pi.relay.preview",
+      VoicePiRelayPreviewParameters
+    >
+  | LocalNodeRequest<
+      "voice.pi.relay.reconcile",
+      VoicePiRelayReconcileParameters
+    >
   | LocalNodeRequest<"workspace.context.show", WorkspaceContextShowParameters>
   | LocalNodeRequest<
       "workspace.execution.configure",
@@ -514,6 +526,8 @@ export type LocalNodeSuccessResult =
   | SessionResult
   | TerminalResult
   | TurnResult
+  | VoicePiRelayPreviewResult
+  | VoicePiRelayReconcileResult
   | VoicePiRelayResult;
 
 const localNodeSuccessResultSchemaInferred = makeEffectRuntimeSchema(

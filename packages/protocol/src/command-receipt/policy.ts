@@ -94,6 +94,8 @@ export const RECEIPT_LIST_NON_FILTER_METHODS = [
   "terminal.read",
   "terminal.show",
   "turn.show",
+  "voice.pi.relay.preview",
+  "voice.pi.relay.reconcile",
   "workspace.context.show",
   "workspace.list",
   "workspace.execution.show",

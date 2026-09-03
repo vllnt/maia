@@ -2354,66 +2354,108 @@ void test("re-exports named receipt list types from the public SDK surface", () 
   assert.equal(result.nextCursor, cursor);
 });
 
-void test("voice Pi relay forwards the exact contract and rejects mismatched authority", async () => {
-  const parameters = {
+void test("voice Pi preview, relay, and reconcile forward exact authority", async () => {
+  const previewParameters = {
     body: "Inspect the active Workspace.",
     commandId: "command_voice_sdk",
     expectedContextRevision: "3",
     expectedWorkspaceRevision: "7",
-    sessionId: "session_voice_sdk",
     workspaceId: "workspace_voice_sdk",
   } as const;
+  const proof = "a".repeat(43);
+  const sessionId = "session_voice_sdk";
+  const parameters = { ...previewParameters, proof, sessionId } as const;
+  const expiresAt = "2026-09-03T00:00:30.000Z";
   const seen: unknown[] = [];
   const makeClient = (mismatch: boolean) =>
     createLocalNodeClient({
       request(envelope) {
-        seen.push(envelope.payload);
+        const request = envelope.payload as { readonly method: string };
+        seen.push(request);
         const workspaceId = mismatch
           ? "workspace_voice_other"
           : parameters.workspaceId;
+        const authority = {
+          commandId: parameters.commandId,
+          contextRevision: parameters.expectedContextRevision,
+          expiresAt,
+          releaseQualified: false as const,
+          schemaVersion: 2 as const,
+          sessionId,
+          workspaceId,
+          workspaceRevision: parameters.expectedWorkspaceRevision,
+        };
+        const result =
+          request.method === "voice.pi.relay.preview"
+            ? {
+                ...authority,
+                method: "voice.pi.relay.preview" as const,
+                proof,
+              }
+            : request.method === "voice.pi.relay.reconcile"
+              ? {
+                  ...authority,
+                  method: "voice.pi.relay.reconcile" as const,
+                  state: "previewed" as const,
+                }
+              : {
+                  commandId: parameters.commandId,
+                  contextRevision: parameters.expectedContextRevision,
+                  delivery: "new" as const,
+                  method: "voice.pi.relay" as const,
+                  receipt: {
+                    actorId: "actor_local_user",
+                    aggregateRevision: "1",
+                    commandId: parameters.commandId,
+                    createdAt: "2026-09-03T00:00:00.000Z",
+                    eventCursor: "1",
+                    method: "voice.pi.relay",
+                    receiptId: "receipt_voice_sdk",
+                    schemaVersion: 1 as const,
+                    state: "succeeded" as const,
+                    target: { id: parameters.sessionId, type: "session" },
+                    updatedAt: "2026-09-03T00:00:00.000Z",
+                  },
+                  releaseQualified: false as const,
+                  schemaVersion: 2 as const,
+                  sessionId: parameters.sessionId,
+                  workspaceId,
+                  workspaceRevision: parameters.expectedWorkspaceRevision,
+                };
         return Promise.resolve({
           correlationId: envelope.messageId,
           kind: "response" as const,
           messageId: "response_voice_sdk",
-          payload: {
-            ok: true as const,
-            result: {
-              commandId: parameters.commandId,
-              contextRevision: parameters.expectedContextRevision,
-              delivery: "new" as const,
-              method: "voice.pi.relay" as const,
-              receipt: {
-                actorId: "actor_local_user",
-                aggregateRevision: "1",
-                commandId: parameters.commandId,
-                createdAt: "2026-09-03T00:00:00.000Z",
-                eventCursor: "1",
-                method: "voice.pi.relay",
-                receiptId: "receipt_voice_sdk",
-                schemaVersion: 1 as const,
-                state: "succeeded" as const,
-                target: { id: parameters.sessionId, type: "session" },
-                updatedAt: "2026-09-03T00:00:00.000Z",
-              },
-              releaseQualified: false as const,
-              schemaVersion: 1 as const,
-              sessionId: parameters.sessionId,
-              workspaceId,
-              workspaceRevision: parameters.expectedWorkspaceRevision,
-            },
-          },
+          payload: { ok: true as const, result },
           protocolVersion: MAIA_PROTOCOL_VERSION,
         });
       },
     });
 
-  const result = await makeClient(false).relayVoiceToPi(parameters, {
-    messageId: "request_voice_sdk",
+  const client = makeClient(false);
+  const preview = await client.previewVoiceToPi(previewParameters, {
+    messageId: "request_voice_sdk_preview",
   });
+  const result = await client.relayVoiceToPi(
+    { ...parameters, proof: preview.proof, sessionId: preview.sessionId },
+    { messageId: "request_voice_sdk" },
+  );
+  const reconciled = await client.reconcileVoiceToPi(
+    { commandId: parameters.commandId },
+    { messageId: "request_voice_sdk_reconcile" },
+  );
   assert.equal(result.sessionId, parameters.sessionId);
-  assert.deepEqual(seen[0], { method: "voice.pi.relay", parameters });
+  assert.equal(reconciled.state, "previewed");
+  assert.deepEqual(
+    seen.map((value) => (value as { readonly method: string }).method),
+    [
+      "voice.pi.relay.preview",
+      "voice.pi.relay",
+      "voice.pi.relay.reconcile",
+    ],
+  );
   await assert.rejects(
-    makeClient(true).relayVoiceToPi(parameters, {
+    makeClient(true).previewVoiceToPi(previewParameters, {
       messageId: "request_voice_sdk_bad",
     }),
     (error: unknown) =>

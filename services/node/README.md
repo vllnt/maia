@@ -27,20 +27,20 @@ input projections, events, and replayable receipts. Attach and select commit
 membership or focus, both revisions, the active pointer, event, and receipt in
 one transaction; cached clients cannot overwrite this authority.
 
-The Node also implements the release-disabled `voice.pi.relay` authority. It
-validates the exact active Workspace, context revision, Workspace revision, and
-running `pi-rpc` Session before durably preparing and claiming one bounded
-message. Schema v26 snapshots the private Pi runtime Session identity separately
-from the public Maia Session receipt target, so external dispatch cannot confuse
-the two identity domains. Delivery acknowledgement, duplicate receipts, and uncertain outcomes
-are persisted; success receipts are created only with acknowledgement. Restart
-recovery keeps provably pre-I/O preparations retryable and fences dispatching
-records as `outcome-unknown`. The authenticated HTTP adapter accepts only
-loopback targets, credential bindings for the exact Workspace and Session,
-matching idempotency
-headers, bounded responses, and positive Pi receipts. Production composition
-intentionally omits this adapter and therefore fails closed until the reviewed
-Pi extension is explicitly installed and the release boundary is qualified.
+The Node also implements the release-disabled `voice.pi.relay.preview`,
+`voice.pi.relay`, and `voice.pi.relay.reconcile` authority. Preview resolves the
+sole eligible public Maia Pi Session and snapshots its private runtime Session
+and activation command generation with exact Workspace/context revisions. Schema
+v27 persists only a digest of the short-lived one-time proof. Relay binds the
+local actor, method, body intent digest, command, Workspace/context revisions,
+public Session, and expiry, then consumes the proof atomically with preparation;
+an exact relay replay bypasses a second consume. Reconcile exposes only
+`previewed`, `expired`, `prepared`, `dispatching`, `acknowledged`, or
+`outcome-unknown` plus public authority fields. Delivery acknowledgement,
+duplicate receipts, and uncertain outcomes remain durable, while raw body,
+proof material, and private runtime identities stay out of public results.
+Production composition intentionally omits the external Pi adapter and therefore
+fails closed until that boundary is explicitly reviewed and wired.
 
 ## Provider pools
 

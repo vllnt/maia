@@ -81,6 +81,8 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "turn.send",
   "turn.show",
   "voice.pi.relay",
+  "voice.pi.relay.preview",
+  "voice.pi.relay.reconcile",
   "workspace.context.show",
   "workspace.execution.configure",
   "workspace.execution.show",

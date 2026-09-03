@@ -1,5 +1,8 @@
+import { randomBytes } from "node:crypto";
+
 import type {
   LocalNodeRequestPayload,
+  LocalNodeSuccessResult,
   VoicePiRelayResult,
 } from "@maiaos/protocol";
 import { Effect, Exit } from "effect";
@@ -15,9 +18,21 @@ import { voicePiRelayRequestDigest } from "./request-digest.js";
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
-type VoicePiRelayRequest = Extract<
+type VoiceRequest = Extract<
   LocalNodeRequestPayload,
+  { readonly method: `voice.${string}` }
+>;
+type VoicePiRelayRequest = Extract<
+  VoiceRequest,
   { readonly method: "voice.pi.relay" }
+>;
+type VoicePiRelayPreviewRequest = Extract<
+  VoiceRequest,
+  { readonly method: "voice.pi.relay.preview" }
+>;
+type VoicePiRelayReconcileRequest = Extract<
+  VoiceRequest,
+  { readonly method: "voice.pi.relay.reconcile" }
 >;
 
 type VoiceRelayDatabase = Pick<
@@ -26,12 +41,20 @@ type VoiceRelayDatabase = Pick<
   | "claimPreparedVoicePiRelay"
   | "fenceVoicePiRelayOutcomeUnknown"
   | "prepareVoicePiRelay"
+  | "previewVoicePiRelay"
+  | "reconcileVoicePiRelay"
 >;
 
 const outcomeUnknown = () =>
   makeNodeRuntimeError(
     "outcome_unknown",
     "The Pi relay delivery outcome is unknown.",
+  );
+
+const relayUnavailable = () =>
+  makeNodeRuntimeError(
+    "command_not_implemented",
+    "The Pi voice relay service is unavailable.",
   );
 
 const prepareRelay = (
@@ -92,5 +115,46 @@ export const executeVoicePiRelayRequest = Effect.fn("VoicePiRelay.execute")(
             .fenceVoicePiRelayOutcomeUnknown(request.parameters.commandId)
             .pipe(Effect.asVoid),
     );
+  },
+);
+
+const executeVoicePiRelayPreviewRequest = Effect.fn("VoicePiRelay.preview")(
+  function* (
+    database: VoiceRelayDatabase,
+    request: VoicePiRelayPreviewRequest,
+  ) {
+    const proof = yield* Effect.try({
+      catch: () =>
+        makeNodeRuntimeError(
+          "storage_failed",
+          "The Pi relay preview proof could not be generated.",
+        ),
+      try: () => randomBytes(32).toString("base64url"),
+    });
+    return yield* database.previewVoicePiRelay({
+      actorId: LOCAL_USER_ACTOR_ID,
+      parameters: request.parameters,
+      proof,
+    });
+  },
+);
+
+const executeVoicePiRelayReconcileRequest = (
+  database: VoiceRelayDatabase,
+  request: VoicePiRelayReconcileRequest,
+) => database.reconcileVoicePiRelay(request.parameters.commandId);
+
+export const executeVoiceRequest = Effect.fn("Voice.execute")(
+  function* (
+    database: VoiceRelayDatabase,
+    relay: VoicePiRelayEffect["Service"] | undefined,
+    request: VoiceRequest,
+  ): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
+    if (request.method === "voice.pi.relay.preview")
+      return yield* executeVoicePiRelayPreviewRequest(database, request);
+    if (request.method === "voice.pi.relay.reconcile")
+      return yield* executeVoicePiRelayReconcileRequest(database, request);
+    if (relay === undefined) return yield* Effect.fail(relayUnavailable());
+    return yield* executeVoicePiRelayRequest(database, relay, request);
   },
 );
