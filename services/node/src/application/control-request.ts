@@ -301,6 +301,14 @@ const isExecutionRequest = (
   request.method === "workspace.execution.configure" ||
   request.method === "workspace.execution.show";
 
+const sessionRuntime = (services: ControlServices) => ({
+  maiaVersion: services.maiaVersion,
+  runtimeDirectory: services.runtimeDirectory,
+  ...(services.stateDirectory === undefined
+    ? {}
+    : { stateDirectory: services.stateDirectory }),
+});
+
 const executeSessionControlRequest = Effect.fn("LocalControl.executeSession")(
   function* (
     services: ControlServices,
@@ -316,16 +324,13 @@ const executeSessionControlRequest = Effect.fn("LocalControl.executeSession")(
         codex: services.codex,
         database: services.database,
         inspector,
-        runtime: {
-          maiaVersion: services.maiaVersion,
-          runtimeDirectory: services.runtimeDirectory,
-          ...(services.stateDirectory === undefined
-            ? {}
-            : { stateDirectory: services.stateDirectory }),
-        },
+        runtime: sessionRuntime(services),
         ...(services.pi === undefined && services.piRpc === undefined
           ? {}
           : { pi: services.pi ?? services.piRpc }),
+        ...(services.providerPools === undefined
+          ? {}
+          : { providerPools: services.providerPools }),
         turnSourceCandidateTestAuthority:
           services.turnSourceCandidateTestAuthority,
       },

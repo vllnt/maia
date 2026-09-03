@@ -23,6 +23,17 @@ describe("provider pool list application", () => {
             },
             {
               auth: {
+                access: "private-short-lived-access",
+                accountId: "private-short-lived-account",
+                expires: Date.now() + 60_000,
+                refresh: "private-short-lived-refresh",
+                type: "oauth",
+              },
+              available: true,
+              credentialId: "credential_short_lived",
+            },
+            {
+              auth: {
                 access: "private-exhausted-access",
                 accountId: "private-exhausted-account",
                 expires: 1_900_000_000_000,
@@ -52,7 +63,7 @@ describe("provider pool list application", () => {
       pools: [
         {
           availableCredentialCount: 1,
-          credentialCount: 2,
+          credentialCount: 3,
           default: true,
           model: "openai-codex/gpt-5.5",
           poolId: "pool_openai_codex",

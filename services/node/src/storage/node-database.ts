@@ -121,6 +121,7 @@ import {
   failSessionActivation,
   listSessionActivations,
   type SessionActivationFailureReason,
+  type SessionPiProviderSelection,
   type SessionRuntimeActivation,
   startSession,
 } from "../session/storage/activation.js";
@@ -605,6 +606,7 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
     readonly startSession: (input: {
       readonly actorId: string;
       readonly parameters: SessionStartParameters;
+      readonly provider?: SessionPiProviderSelection;
       readonly requestDigest: string;
     }) => Effect.Effect<SessionStartResult, NodeRuntimeError>;
   };

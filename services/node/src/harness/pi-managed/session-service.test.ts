@@ -1,6 +1,7 @@
 import { chmod, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type {
   ManagedPiWorkerCommand,
@@ -16,6 +17,7 @@ import type {
 } from "../../provider/lease-authority.js";
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract.js";
+import { inspectManagedPiWorkerArtifact } from "../../runtime/process/resource/managed-pi-artifact.js";
 import type { NodeDatabaseResource } from "../../storage/node-database.js";
 
 import type {
@@ -42,6 +44,11 @@ afterEach(async () => {
 });
 
 const unusedManager = {} as ProcessResourceManagerService;
+const artifact = inspectManagedPiWorkerArtifact({
+  entryPath: fileURLToPath(
+    import.meta.resolve("@maiaos/agent-harness/managed-worker"),
+  ),
+});
 const provider = {
   model: "openai-codex/gpt-5.5",
   poolId: "openai-codex",
@@ -186,6 +193,7 @@ describe("managed Pi session scheduler", () => {
           const completed = yield* Deferred.make<true>();
           const service = yield* makePiManagedRuntimeService(
             {
+              artifact,
               database: {
                 listManagedPiHistory: () =>
                   Effect.succeed([
@@ -301,6 +309,7 @@ describe("managed Pi session scheduler", () => {
           };
           const service = yield* makePiManagedRuntimeService(
             {
+              artifact,
               database: {
                 listManagedPiHistory: () => Effect.succeed([]),
               } as unknown as NodeDatabaseResource,
@@ -396,6 +405,7 @@ describe("managed Pi session scheduler", () => {
           };
           const service = yield* makePiManagedRuntimeService(
             {
+              artifact,
               database: {
                 listManagedPiHistory: () => Effect.succeed([]),
               } as unknown as NodeDatabaseResource,
@@ -460,6 +470,7 @@ describe("managed Pi session scheduler", () => {
           const worker = fakeWorker([]);
           const service = yield* makePiManagedRuntimeService(
             {
+              artifact,
               database: {
                 listManagedPiHistory: () => Effect.succeed([]),
               } as unknown as NodeDatabaseResource,
@@ -514,6 +525,89 @@ describe("managed Pi session scheduler", () => {
     expect(new Set(acquisitionIds).size).toBe(2);
   });
 
+  it("waits for an orphaned lease before resuming recovery", async () => {
+    const root = await privateRoot();
+    const calls: string[] = [];
+    const base = providerLeases(calls);
+    let acquisitions = 0;
+    const authority: ProviderCredentialLeaseAuthority = {
+      ...base,
+      acquire: (input) => {
+        acquisitions += 1;
+        return acquisitions === 1
+          ? Effect.fail(
+              makeNodeRuntimeError(
+                "storage_conflict",
+                "Synthetic orphaned provider lease.",
+              ),
+            )
+          : base.acquire(input);
+      },
+    };
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const failed = yield* Deferred.make<true>();
+          const started = yield* Deferred.make<true>();
+          const worker = fakeWorker([]);
+          const service = yield* makePiManagedRuntimeService(
+            {
+              artifact,
+              database: {
+                listManagedPiHistory: () => Effect.succeed([]),
+              } as unknown as NodeDatabaseResource,
+              manager: unusedManager,
+              providerLeases: authority,
+            },
+            {
+              openWorkerForTest: () =>
+                Effect.succeed({
+                  ...worker,
+                  failure: Effect.fail(
+                    makeNodeRuntimeError(
+                      "transport_failed",
+                      "Synthetic worker exit.",
+                    ),
+                  ),
+                }),
+              recoveryLeaseRetryMilliseconds: 1,
+            },
+          );
+          yield* service.activateSession({
+            activationAttemptId: "recovering:attempt_orphaned_lease",
+            commandId: "command_orphaned_lease",
+            nodePrivateRoot: root,
+            onFailed: () => Deferred.succeed(failed, true).pipe(Effect.asVoid),
+            onStarted: () =>
+              Deferred.succeed(started, true).pipe(Effect.asVoid),
+            provider,
+            request: {
+              kind: "resume",
+              runtimeSessionId: "session_managed",
+              runtimeThreadId: "session_managed",
+            },
+            sessionId: "session_managed",
+            turns: {
+              beforeDispatch: () => Effect.void,
+              claimNext: () => Effect.sync((): Turn | undefined => undefined),
+              onCompleted: () => Effect.void,
+              onFailed: () => Effect.void,
+              onInterrupted: () => Effect.void,
+              onStarted: () => Effect.void,
+            },
+            workingDirectory: root,
+            workspaceId: "workspace_managed",
+          });
+          yield* Deferred.await(failed).pipe(Effect.timeout("2 seconds"));
+          expect(yield* Deferred.isDone(started)).toBe(true);
+        }),
+      ),
+    );
+
+    expect(acquisitions).toBe(2);
+  });
+
   it("preserves the lease when worker cleanup is uncertain", async () => {
     const root = await privateRoot();
     const calls: string[] = [];
@@ -526,6 +620,7 @@ describe("managed Pi session scheduler", () => {
           const worker = fakeWorker([]);
           const service = yield* makePiManagedRuntimeService(
             {
+              artifact,
               database: {
                 listManagedPiHistory: () => Effect.succeed([]),
               } as unknown as NodeDatabaseResource,
@@ -607,6 +702,7 @@ describe("managed Pi session scheduler", () => {
           >();
           const service = yield* makePiManagedRuntimeService(
             {
+              artifact,
               database: {} as NodeDatabaseResource,
               manager: unusedManager,
               providerLeases: authority,
@@ -667,6 +763,7 @@ describe("managed Pi session scheduler", () => {
           >();
           const service = yield* makePiManagedRuntimeService(
             {
+              artifact,
               database: {} as NodeDatabaseResource,
               manager: unusedManager,
               providerLeases: providerLeases(),

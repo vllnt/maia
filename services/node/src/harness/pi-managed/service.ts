@@ -43,7 +43,7 @@ export type PiManagedProviderSelection = {
 
 export type PiManagedSessionActivationInput = {
   /** Stable across one durable launch or recovery claim. */
-  readonly activationAttemptId?: string;
+  readonly activationAttemptId: string;
   readonly commandId: string;
   readonly nodePrivateRoot: string;
   readonly onFailed: (
@@ -52,8 +52,7 @@ export type PiManagedSessionActivationInput = {
   readonly onStarted: (
     binding: PiManagedSessionBinding,
   ) => Effect.Effect<void, NodeRuntimeError>;
-  /** Required by the managed source candidate; absent on the legacy adapter. */
-  readonly provider?: PiManagedProviderSelection;
+  readonly provider: PiManagedProviderSelection;
   readonly request:
     | {
         readonly kind: "resume";

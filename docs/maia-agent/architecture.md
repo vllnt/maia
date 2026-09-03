@@ -758,7 +758,7 @@ Use existing packages; do not create another framework/package until two real co
 | migrations                   | existing Node database migration mechanism                                                                                       | numbered, forward-only, backup/cutover markers                                         |
 | tests                        | colocated `*.test.ts` plus Node integration/performance suites                                                                   | deterministic clock/ID/provider/process/filesystem layers                              |
 
-Existing `services/node/src/harness/pi-managed/` is the successor boundary for the official Pi worker. `services/node/src/harness/pi-rpc/` and legacy adapter paths are migration inputs, not target runtime options.
+Existing `services/node/src/harness/pi-managed/` is the active session boundary for the official Pi worker. Node persists the exact provider tuple before launch, reuses it on recovery, and binds private hard-containment launches to a self-contained worker bundle with a verified packaged closure. The packaged Windows Job Object host is the production hard-containment path; other hosts fail closed. The durable compatibility profile remains `pi-rpc` during cutover and does not select the implementation. `services/node/src/harness/pi-rpc/` remains only for transitional probe/integration control; the legacy adapter is no longer composed for sessions.
 
 Each vertical slice changes protocol, SDK, CLI, Node, worker/adapters, docs, and contract tests together. A slice that cannot identify all affected registry surfaces is not ready to start.
 

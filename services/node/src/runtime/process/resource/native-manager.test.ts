@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import { localNodeStatusResultSchema } from "@maiaos/protocol";
 import { Deferred, Effect, Fiber, Ref, type Scope, Stream } from "effect";
 import { describe, expect, it } from "vitest";
@@ -17,10 +19,12 @@ import type {
 } from "./contract.js";
 import { processHostCapabilityBit } from "./host-protocol-contract.js";
 import {
+  type ProcessResourceManagerAuthorizedSpawn,
   processResourceManagerAuthorizedSpawn,
   processResourceManagerRevokePiRpcAuthorization,
 } from "./internal-spawn.js";
 import { issueInvocationAttachmentLaunchAuthorization } from "./invocation-attachment-launch.js";
+import { inspectManagedPiWorkerArtifact } from "./managed-pi-artifact.js";
 import type {
   NativeProcessHostAdapterService,
   NativeProcessHostObservedSnapshot,
@@ -536,7 +540,7 @@ describe("native ProcessResourceManager integration", () => {
     ]);
   });
 
-  it("requires hard containment for managed Pi workers", async () => {
+  it("requires exact private launch authority for managed Pi workers", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {
         const harness = yield* makeFakeHarness();
@@ -558,6 +562,98 @@ describe("native ProcessResourceManager integration", () => {
       }),
     );
 
+    expect(result.outcome._tag).toBe("Failure");
+    expect(result.selectedTiers).toEqual([]);
+  });
+
+  it("selects only hard containment for an artifact-authorized managed Pi worker", async () => {
+    const artifact = inspectManagedPiWorkerArtifact({
+      entryPath: fileURLToPath(
+        import.meta.resolve("@maiaos/agent-harness/managed-worker"),
+      ),
+    });
+    const launchRequest = {
+      ...request(),
+      arguments_: [artifact.entryPath],
+      environment: { ["LANG"]: "C", ["LC_ALL"]: "C" },
+      executable: artifact.interpreterPath,
+      owner: {
+        commandId: "command_native_managed_pi",
+        kind: "pi-managed-session" as const,
+        sessionId: "session_native_managed_pi",
+        workspaceId: "workspace_native_managed_pi",
+      },
+      standardInput: "pipe" as const,
+    };
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const harness = yield* makeFakeHarness();
+        const outcome = yield* withManager(harness, (manager) => {
+          const authorized = manager as ProcessResourceManagerService & {
+            readonly [processResourceManagerAuthorizedSpawn]: ProcessResourceManagerAuthorizedSpawn;
+          };
+          return Effect.result(
+            authorized[processResourceManagerAuthorizedSpawn](launchRequest, {
+              managedPi: { artifact, launchRequest },
+            }),
+          );
+        });
+        return { outcome, selectedTiers: harness.selectedTiers };
+      }),
+    );
+
+    expect(result.outcome._tag).toBe("Failure");
+    expect(result.selectedTiers).toEqual(["hard_containment"]);
+  });
+
+  it("admits exact Windows hard containment for managed Pi", async () => {
+    const artifact = inspectManagedPiWorkerArtifact({
+      entryPath: fileURLToPath(
+        import.meta.resolve("@maiaos/agent-harness/managed-worker"),
+      ),
+    });
+    const launchRequest = {
+      ...request(),
+      arguments_: [artifact.entryPath],
+      environment: { ["LANG"]: "C", ["LC_ALL"]: "C" },
+      executable: artifact.interpreterPath,
+      owner: {
+        commandId: "command_windows_managed_pi",
+        kind: "pi-managed-session" as const,
+        sessionId: "session_windows_managed_pi",
+        workspaceId: "workspace_windows_managed_pi",
+      },
+      standardInput: "pipe" as const,
+    };
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const harness = yield* makeFakeHarness();
+        const outcome = yield* withManager(
+          harness,
+          (manager) => {
+            const authorized = manager as ProcessResourceManagerService & {
+              readonly [processResourceManagerAuthorizedSpawn]: ProcessResourceManagerAuthorizedSpawn;
+            };
+            return Effect.result(
+              authorized[processResourceManagerAuthorizedSpawn](launchRequest, {
+                managedPi: { artifact, launchRequest },
+              }),
+            );
+          },
+          {
+            runtimeIdentity: { architecture: "x64", platform: "win32" },
+            targetTriple: "win32-x64",
+          },
+        );
+        return {
+          calls: yield* Ref.get(harness.calls),
+          outcome,
+          selectedTiers: harness.selectedTiers,
+        };
+      }),
+    );
+
+    expect(result.calls).toBe(1);
     expect(result.outcome._tag).toBe("Failure");
     expect(result.selectedTiers).toEqual(["hard_containment"]);
   });

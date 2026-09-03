@@ -25,6 +25,7 @@ import {
 import { advanceSignedSqliteInteger } from "../../storage/sqlite-integer.js";
 import { sessionRuntimePolicy } from "../runtime/policy.js";
 
+import type { SessionPiProviderSelection } from "./activation-record.js";
 import { sessionRuntimeProfile } from "./runtime-profile.js";
 import {
   readSession,
@@ -35,6 +36,7 @@ import {
 type StartSessionInput = {
   readonly actorId: string;
   readonly parameters: SessionStartParameters;
+  readonly provider?: SessionPiProviderSelection;
   readonly requestDigest: string;
 };
 
@@ -129,18 +131,48 @@ const requireActivationCapacity = (database: DatabaseSync): void => {
 type ActivationInsert = {
   readonly commandId: string;
   readonly database: DatabaseSync;
+  readonly provider?: SessionPiProviderSelection;
   readonly recordedAt: string;
   readonly session: Session;
   readonly workingDirectory: string;
 };
 
+const identifierPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u;
+const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/u;
+const sqliteNull = JSON.parse("null") as null;
+const validBounded = (value: string, maximumBytes: number): boolean =>
+  value.length > 0 && Buffer.byteLength(value, "utf8") <= maximumBytes;
+
+const requireActivationProvider = (
+  session: Session,
+  provider: SessionPiProviderSelection | undefined,
+): void => {
+  const valid =
+    session.runtime === "codex"
+      ? provider === undefined
+      : provider !== undefined &&
+        validBounded(provider.poolId, 128) &&
+        identifierPattern.test(provider.poolId) &&
+        validBounded(provider.providerId, 128) &&
+        identifierPattern.test(provider.providerId) &&
+        validBounded(provider.model, 256) &&
+        modelPattern.test(provider.model);
+  if (!valid) {
+    throw makeNodeRuntimeError(
+      "configuration_invalid",
+      "The session provider selection is unavailable.",
+    );
+  }
+};
+
 const insertActivationRecord = (input: ActivationInsert): void => {
+  requireActivationProvider(input.session, input.provider);
   input.database
     .prepare(
       `INSERT INTO session_runtime_activations(
         session_id, command_id, runtime, profile, status, working_directory,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)`,
+        provider_pool_id, provider_id, model, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       input.session.id,
@@ -148,6 +180,9 @@ const insertActivationRecord = (input: ActivationInsert): void => {
       input.session.runtime,
       sessionRuntimeProfile(input.session).profile,
       input.workingDirectory,
+      input.provider?.poolId ?? sqliteNull,
+      input.provider?.providerId ?? sqliteNull,
+      input.provider?.model ?? sqliteNull,
       input.recordedAt,
       input.recordedAt,
     );
@@ -214,13 +249,17 @@ const requireStartableSession = (
   return current;
 };
 
-const commitSessionStart = (input: {
+type CommitSessionStartInput = {
   readonly command: StartSessionInput;
   readonly current: Session;
   readonly database: DatabaseSync;
   readonly parameters: SessionStartParameters;
   readonly recordedAt: string;
-}): SessionStartResult => {
+};
+
+const commitSessionStart = (
+  input: CommitSessionStartInput,
+): SessionStartResult => {
   const { command, current, database, parameters, recordedAt } = input;
   const workingDirectory = readPrimaryWorkingDirectory(database, current);
   requireActivationCapacity(database);
@@ -233,6 +272,9 @@ const commitSessionStart = (input: {
       insertActivation({
         commandId: parameters.commandId,
         database,
+        ...(command.provider === undefined
+          ? {}
+          : { provider: command.provider }),
         recordedAt,
         session,
         workingDirectory,

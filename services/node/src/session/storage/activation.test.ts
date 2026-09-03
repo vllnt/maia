@@ -176,6 +176,11 @@ describe("session runtime activation", () => {
       {
         actorId,
         parameters: startParameters,
+        provider: {
+          model: "openai-codex/gpt-5.5",
+          poolId: "pool_default",
+          providerId: "openai-codex",
+        },
         requestDigest: sessionStartRequestDigest(startParameters),
       },
       sessionTestRecordedAt,
@@ -186,7 +191,15 @@ describe("session runtime activation", () => {
         piSessionId,
         "2026-08-10T08:00:01.000Z",
       ),
-    ).toMatchObject({ profile: "pi-rpc", runtime: "pi" });
+    ).toMatchObject({
+      profile: "pi-rpc",
+      provider: {
+        model: "openai-codex/gpt-5.5",
+        poolId: "pool_default",
+        providerId: "openai-codex",
+      },
+      runtime: "pi",
+    });
     completeSessionActivation(
       database,
       {
@@ -200,6 +213,11 @@ describe("session runtime activation", () => {
     expect(listSessionActivations(database, "ready", 8)).toContainEqual(
       expect.objectContaining({
         profile: "pi-rpc",
+        provider: {
+          model: "openai-codex/gpt-5.5",
+          poolId: "pool_default",
+          providerId: "openai-codex",
+        },
         runtime: "pi",
         runtimeSessionId: "native-pi-session",
         runtimeThreadId: "/private/maia/pi/sessions/native-pi-session.jsonl",

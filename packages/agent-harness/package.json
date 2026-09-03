@@ -29,7 +29,7 @@
     "node": "24.19.0"
   },
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json",
+    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node scripts/build-managed-worker.mjs",
     "lint": "eslint src --max-warnings 0",
     "test": "node -e \"require('node:fs').rmSync('.test-dist',{force:true,recursive:true})\" && tsc --project tsconfig.test.json && node --test --test-concurrency=2 --enable-source-maps .test-dist/*.test.js .test-dist/extensions/*.test.js .test-dist/extensions/process/*.test.js .test-dist/extensions/safety/*.test.js .test-dist/managed-worker/*.test.js",
     "typecheck": "tsc --project tsconfig.json --noEmit"
@@ -42,6 +42,7 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "@vllnt/typescript": "catalog:",
+    "esbuild": "0.28.1",
     "eslint": "catalog:",
     "typescript": "catalog:"
   }

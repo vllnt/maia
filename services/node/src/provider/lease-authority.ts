@@ -185,13 +185,16 @@ const releaseDigest = (input: ReleaseInput): string =>
     sessionId: input.sessionId,
   });
 
+export const providerCredentialIsLeaseEligible = (
+  credential: PrivateProviderCredential,
+  now: number,
+): boolean =>
+  credential.available &&
+  credential.auth.expires > now + PROVIDER_CREDENTIAL_LEASE_TTL_MS;
+
 const safeCredentials = (pool: PrivateProviderPoolFile, now: number) =>
   pool.credentials
-    .filter(
-      (credential) =>
-        credential.available &&
-        credential.auth.expires > now + PROVIDER_CREDENTIAL_LEASE_TTL_MS,
-    )
+    .filter((credential) => providerCredentialIsLeaseEligible(credential, now))
     .toSorted((left, right) =>
       left.credentialId.localeCompare(right.credentialId),
     );

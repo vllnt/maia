@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import type { CodexRuntimeService } from "../../harness/codex/service.js";
 import type { PiManagedRuntimeService } from "../../harness/pi-managed/service.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
+import type { ProviderPoolService } from "../../provider/service.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -37,6 +38,7 @@ export type SessionRequestServices = {
   readonly database: NodeDatabaseResource;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
+  readonly providerPools?: ProviderPoolService;
   readonly runtime: {
     readonly maiaVersion: string;
     readonly runtimeDirectory: string;
@@ -86,11 +88,72 @@ const createSessionRequest = Effect.fn("Session.create")(function* (
   });
 });
 
+const requireAvailableProvider = Effect.fn("Session.requireAvailableProvider")(
+  function* <T extends { readonly availableCredentialCount: number }>(
+    provider: T,
+  ) {
+    if (provider.availableCredentialCount < 1) {
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "saturated",
+          "The default Maia provider pool has no available credential.",
+        ),
+      );
+    }
+    return provider;
+  },
+);
+
+const selectPiProvider = Effect.fn("Session.selectPiProvider")(function* (
+  providerPools: ProviderPoolService | undefined,
+) {
+  if (providerPools === undefined) {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "The managed Pi provider selection is unavailable.",
+      ),
+    );
+  }
+  const listed = yield* providerPools.list;
+  const defaults = listed.pools.filter((pool) => pool.default);
+  if (defaults.length !== 1 || defaults[0] === undefined) {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "Exactly one default Maia provider pool is required.",
+      ),
+    );
+  }
+  const selected = yield* requireAvailableProvider(defaults[0]);
+  return {
+    model: selected.model,
+    poolId: selected.poolId,
+    providerId: selected.providerId,
+  };
+});
+
+const decodePersistedSessionStart = Effect.fn("Session.decodePersistedStart")(
+  (
+    commandId: string,
+    persisted: Parameters<typeof sessionStartResultFromCommand>[1],
+  ) =>
+    Effect.try({
+      catch: () =>
+        makeNodeRuntimeError(
+          "storage_corrupt",
+          "The persisted session start result is invalid.",
+        ),
+      try: () => sessionStartResultFromCommand(commandId, persisted),
+    }),
+);
+
 const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
   function* (
-    database: NodeDatabaseResource,
+    services: Pick<SessionRequestServices, "database" | "providerPools">,
     request: Extract<SessionRequest, { readonly method: "session.start" }>,
   ) {
+    const { database, providerPools } = services;
     const requestDigest = sessionStartRequestDigest(request.parameters);
     const existing = yield* database.findCommand({
       actorId: LOCAL_USER_ACTOR_ID,
@@ -99,23 +162,22 @@ const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
       requestDigest,
     });
     if (existing !== undefined) {
-      const result = yield* Effect.try({
-        catch: () =>
-          makeNodeRuntimeError(
-            "storage_corrupt",
-            "The persisted session start result is invalid.",
-          ),
-        try: () =>
-          sessionStartResultFromCommand(request.parameters.commandId, existing),
-      });
-      return result;
+      return yield* decodePersistedSessionStart(
+        request.parameters.commandId,
+        existing,
+      );
     }
-    const result = yield* database.startSession({
+    const shown = yield* database.showSession(request.parameters.sessionId);
+    const provider =
+      shown.session.runtime === "pi"
+        ? yield* selectPiProvider(providerPools)
+        : undefined;
+    return yield* database.startSession({
       actorId: LOCAL_USER_ACTOR_ID,
       parameters: request.parameters,
+      ...(provider === undefined ? {} : { provider }),
       requestDigest,
     });
-    return result;
   },
 );
 
@@ -123,7 +185,7 @@ const startSessionRequest = Effect.fn("Session.start")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.start" }>,
 ) {
-  const result = yield* persistOrReplaySessionStart(services.database, request);
+  const result = yield* persistOrReplaySessionStart(services, request);
   return yield* scheduleNewSessionActivation(
     {
       codex: services.codex,

@@ -19,6 +19,14 @@ import type {
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
 } from "../../runtime/process/resource/contract.js";
+import {
+  hasAuthorizedSpawn,
+  processResourceManagerAuthorizedSpawn,
+} from "../../runtime/process/resource/internal-spawn.js";
+import type {
+  ManagedPiWorkerReleaseIdentity,
+  ResolvedManagedPiWorkerArtifact,
+} from "../../runtime/process/resource/managed-pi-artifact.js";
 
 export const MANAGED_PI_EXECUTABLE_VERSION = "managed-pi-worker/1";
 export const MANAGED_PI_MAXIMUM_WALL_TIME_MS = 4 * 60 * 1000;
@@ -50,34 +58,26 @@ export const managedPiRuntimeIdentity = (sessionId: string) => ({
   runtimeThreadId: sessionId,
 });
 
-export const resolveManagedPiWorkerEntry = Effect.fn(
-  "ManagedPi.resolveWorkerEntry",
-)(function* (): Effect.fn.Return<string, NodeRuntimeError> {
+export const resolveManagedPiWorkerArtifact = Effect.fn(
+  "ManagedPi.resolveWorkerArtifact",
+)(function* (
+  expectedRelease?: ManagedPiWorkerReleaseIdentity,
+): Effect.fn.Return<ResolvedManagedPiWorkerArtifact, NodeRuntimeError> {
   return yield* Effect.tryPromise({
     catch: () =>
       makeNodeRuntimeError(
         "path_invalid",
-        "The packaged managed Pi worker entry is unavailable.",
+        "The packaged managed Pi worker artifact is unavailable.",
       ),
     try: async () => {
-      const resolver: unknown = Reflect.get(import.meta, "resolve");
-      if (typeof resolver !== "function") {
-        throw new TypeError("module resolution unavailable");
-      }
-      const resolved: unknown = Reflect.apply(resolver, import.meta, [
-        "@maiaos/agent-harness/managed-worker",
-      ]);
-      if (typeof resolved !== "string") {
-        throw new TypeError("invalid worker resolution");
-      }
-      const entry = fileURLToPath(resolved);
-      const canonical = await realpath(entry);
-      if (!isAbsolute(canonical)) throw new TypeError("non-absolute worker");
-      const metadata = await lstat(canonical);
-      if (!metadata.isFile() || metadata.isSymbolicLink()) {
-        throw new TypeError("invalid worker entry");
-      }
-      return canonical;
+      const artifactModule =
+        await import("../../runtime/process/resource/managed-pi-artifact.js");
+      return artifactModule.inspectManagedPiWorkerArtifact({
+        entryPath: fileURLToPath(
+          import.meta.resolve("@maiaos/agent-harness/managed-worker"),
+        ),
+        ...(expectedRelease === undefined ? {} : { expectedRelease }),
+      });
     },
   });
 });
@@ -136,13 +136,21 @@ export const prepareManagedPiAgentDirectory = Effect.fn(
 export const managedPiLaunchRequest = (input: {
   readonly commandId: string;
   readonly entryPath: string;
+  readonly interpreterPath?: string;
   readonly sessionId: string;
   readonly workingDirectory: string;
   readonly workspaceId: string;
-}): ProcessResourceLaunchRequest => ({
+}): ProcessResourceLaunchRequest & {
+  readonly owner: {
+    readonly commandId: string;
+    readonly kind: "pi-managed-session";
+    readonly sessionId: string;
+    readonly workspaceId: string;
+  };
+} => ({
   arguments_: [input.entryPath],
   environment: { ["LANG"]: "C", ["LC_ALL"]: "C" },
-  executable: process.execPath,
+  executable: input.interpreterPath ?? process.execPath,
   limits: processPolicy.limits,
   owner: {
     commandId: input.commandId,
@@ -303,27 +311,44 @@ const closeProcess = (process_: ManagedOrdinaryProcess) =>
     return yield* process_.terminate;
   });
 
-const acquireWorkerProcess = Effect.fn("ManagedPi.acquireProcess")(
-  function* (input: {
-    readonly commandId: string;
-    readonly manager: ProcessResourceManagerService;
-    readonly sessionId: string;
-    readonly workingDirectory: string;
-    readonly workspaceId: string;
-  }) {
-    const entryPath = yield* resolveManagedPiWorkerEntry();
-    const spawned = yield* input.manager.spawn(
-      managedPiLaunchRequest({ ...input, entryPath }),
+type AcquireWorkerProcessInput = {
+  readonly artifact: ResolvedManagedPiWorkerArtifact;
+  readonly commandId: string;
+  readonly manager: ProcessResourceManagerService;
+  readonly sessionId: string;
+  readonly workingDirectory: string;
+  readonly workspaceId: string;
+};
+
+const acquireWorkerProcess = Effect.fn("ManagedPi.acquireProcess")(function* (
+  input: AcquireWorkerProcessInput,
+) {
+  if (!hasAuthorizedSpawn(input.manager)) {
+    return yield* Effect.fail(
+      transportError(
+        "The managed Pi process manager does not expose private launch authority.",
+      ),
     );
-    return yield* Effect.try({
-      catch: (error) =>
-        error instanceof Error && "code" in error
-          ? (error as NodeRuntimeError)
-          : transportError("The managed Pi worker launch was invalid."),
-      try: () => requireOrdinaryProcess(spawned),
-    });
-  },
-);
+  }
+  const launchRequest = managedPiLaunchRequest({
+    ...input,
+    entryPath: input.artifact.entryPath,
+    interpreterPath: input.artifact.interpreterPath,
+  });
+  const spawned = yield* input.manager[processResourceManagerAuthorizedSpawn](
+    launchRequest,
+    {
+      managedPi: { artifact: input.artifact, launchRequest },
+    },
+  );
+  return yield* Effect.try({
+    catch: (error) =>
+      error instanceof Error && "code" in error
+        ? (error as NodeRuntimeError)
+        : transportError("The managed Pi worker launch was invalid."),
+    try: () => requireOrdinaryProcess(spawned),
+  });
+});
 
 const loadEventDecoder = () =>
   Effect.tryPromise({
@@ -445,6 +470,7 @@ const openWorkerRequest = Effect.fn("ManagedPi.openRequest")(function* (
 export const acquireManagedPiWorkerSession = Effect.fn(
   "ManagedPi.acquireWorker",
 )(function* (input: {
+  readonly artifact: ResolvedManagedPiWorkerArtifact;
   readonly commandId: string;
   readonly manager: ProcessResourceManagerService;
   readonly sessionId: string;

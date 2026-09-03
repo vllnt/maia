@@ -1,6 +1,13 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { access, copyFile, readdir, readFile } from "node:fs/promises";
+import {
+  access,
+  copyFile,
+  cp,
+  mkdir,
+  readdir,
+  readFile,
+} from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,6 +21,11 @@ import * as Predicate from "effect/Predicate";
 import { build } from "esbuild";
 import { afterAll, afterEach, describe, it } from "vitest";
 
+import {
+  embeddedManagedPiWorkerDefines,
+  inspectManagedPiWorkerArtifact,
+  releaseIdentityOf,
+} from "../../runtime/process/resource/managed-pi-artifact.js";
 import {
   embeddedNativeProcessHostDefines,
   type NativeProcessHostReleaseIdentity,
@@ -48,6 +60,9 @@ import {
 } from "./built-session-temporary-lifecycle.js";
 
 const MAX_ARTIFACT_PATH_BYTES = 4096;
+const AGENT_HARNESS_PACKAGE_PATH = fileURLToPath(
+  new URL("../../../../../packages/agent-harness/", import.meta.url),
+);
 
 const builtArtifactPath = (
   environmentKey: string,
@@ -596,6 +611,41 @@ const removeCreatedTemporaryQuietly = async (path: string): Promise<void> => {
   }
 };
 
+const copyManagedPiWorkerTestPackage = async (
+  binariesRoot: string,
+): Promise<void> => {
+  const packageRoot = join(
+    binariesRoot,
+    "node_modules",
+    "@maiaos",
+    "agent-harness",
+  );
+  await mkdir(packageRoot, { mode: 0o700, recursive: true });
+  await Promise.all([
+    copyFile(
+      join(AGENT_HARNESS_PACKAGE_PATH, "package.json"),
+      join(packageRoot, "package.json"),
+    ),
+    copyFile(
+      join(AGENT_HARNESS_PACKAGE_PATH, "README.md"),
+      join(packageRoot, "README.md"),
+    ),
+    cp(join(AGENT_HARNESS_PACKAGE_PATH, "dist"), join(packageRoot, "dist"), {
+      recursive: true,
+    }),
+  ]);
+};
+
+const managedPiWorkerTestIdentity = () =>
+  releaseIdentityOf(
+    inspectManagedPiWorkerArtifact({
+      entryPath: join(
+        AGENT_HARNESS_PACKAGE_PATH,
+        "dist/managed-worker/main.js",
+      ),
+    }),
+  );
+
 const populateTurnSourceCandidateTestExecutables = async (
   root: string,
 ): Promise<{
@@ -606,13 +656,14 @@ const populateTurnSourceCandidateTestExecutables = async (
   const cliBinPath = join(root, "maia-turn-test.mjs");
   const nodeBinPath = join(root, "maia-node-turn-test.mjs");
   const identity = await nativeProcessHostIdentity();
+  const managedPiIdentity = managedPiWorkerTestIdentity();
   await Promise.all([
     buildTurnSourceCandidateTestCli(cliBinPath),
-    buildTestExecutable(
-      TEST_NODE_ENTRY_PATH,
-      nodeBinPath,
-      embeddedNativeProcessHostDefines(identity),
-    ),
+    copyManagedPiWorkerTestPackage(root),
+    buildTestExecutable(TEST_NODE_ENTRY_PATH, nodeBinPath, {
+      ...embeddedManagedPiWorkerDefines(managedPiIdentity),
+      ...embeddedNativeProcessHostDefines(identity),
+    }),
     ...(identity === undefined
       ? []
       : [
