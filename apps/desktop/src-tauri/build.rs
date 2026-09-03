@@ -3,6 +3,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "terminal_request",
             "terminal_cancel",
+            "node_status",
             "voice_realtime_token",
         ]),
     ))

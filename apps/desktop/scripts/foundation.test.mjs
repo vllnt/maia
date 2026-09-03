@@ -59,6 +59,7 @@ const assertMainCapability = (capability) => {
   assert.deepEqual(capability.permissions, [
     "allow-terminal-request",
     "allow-terminal-cancel",
+    "allow-node-status",
     "allow-voice-realtime-token",
   ]);
   assert.equal(Object.hasOwn(capability, "remote"), false);
@@ -87,6 +88,18 @@ const desktopRustSources = () =>
 /** @param {string} relative */
 const readRepositorySource = (relative) =>
   readFileSync(resolve(repositoryRoot, relative), "utf8");
+
+const readPlatformAdapters = () => ({
+  nodeStatus: readRepositorySource(
+    "packages/platform-services/src/desktop-node-status.ts",
+  ),
+  terminal: readRepositorySource(
+    "packages/platform-services/src/desktop-terminal.ts",
+  ),
+  voice: readRepositorySource(
+    "packages/platform-services/src/desktop-voice.ts",
+  ),
+});
 
 /** @param {string} rustSources */
 const assertInactiveTerminalMethods = (rustSources) => {
@@ -169,10 +182,15 @@ void test("registers only bounded transports and no plugin or sidecar", () => {
   const buildSource = readFileSync(resolve(tauriRoot, "build.rs"), "utf8");
   assert.doesNotMatch(rustSources, /\.plugin\(|sidecar|Command::new/u);
   assert.deepEqual(
-    [...buildSource.matchAll(/"((?:terminal|voice)_[a-z_]+)"/gu)].map(
+    [...buildSource.matchAll(/"((?:node|terminal|voice)_[a-z_]+)"/gu)].map(
       (match) => match[1],
     ),
-    ["terminal_request", "terminal_cancel", "voice_realtime_token"],
+    [
+      "terminal_request",
+      "terminal_cancel",
+      "node_status",
+      "voice_realtime_token",
+    ],
   );
   assert.deepEqual(
     [
@@ -180,7 +198,12 @@ void test("registers only bounded transports and no plugin or sidecar", () => {
         /#\[tauri::command\]\s+pub (?:async )?fn (\w+)/gu,
       ),
     ].map((match) => match[1]),
-    ["terminal_request", "terminal_cancel", "voice_realtime_token"],
+    [
+      "terminal_request",
+      "terminal_cancel",
+      "node_status",
+      "voice_realtime_token",
+    ],
   );
   assertInactiveTerminalMethods(rustSources);
 });
@@ -194,14 +217,10 @@ void test("keeps Tauri imports at the platform edge of the shared Expo renderer"
   assert.deepEqual(tauriDependencies(platformDependencies), [
     ["@tauri-apps/api", "2.11.1"],
   ]);
-  const terminalAdapter = readRepositorySource(
-    "packages/platform-services/src/desktop-terminal.ts",
-  );
-  const voiceAdapter = readRepositorySource(
-    "packages/platform-services/src/desktop-voice.ts",
-  );
-  assertTauriAdapters([terminalAdapter, voiceAdapter]);
-  assert.match(terminalAdapter, /service: unavailableTerminalClient/u);
+  const adapters = readPlatformAdapters();
+  assertTauriAdapters([adapters.nodeStatus, adapters.terminal, adapters.voice]);
+  assert.match(adapters.nodeStatus, /service: unavailableNodeStatusClient/u);
+  assert.match(adapters.terminal, /service: unavailableTerminalClient/u);
   assert.doesNotMatch(
     readRepositorySource(
       "apps/client/src/features/terminal/terminal-client-port.ts",

@@ -54,6 +54,11 @@ const createStatusStyles = (colors: ColorTokens) =>
     statusDot: { borderRadius: radius.full, height: 8, width: 8 },
     statusDotReady: { backgroundColor: colors.statusPositiveForeground },
     statusDotUnavailable: { backgroundColor: colors.mutedForeground },
+    statusGroup: {
+      alignItems: "flex-end",
+      flexShrink: 1,
+      gap: space.space1,
+    },
     statusPill: {
       alignItems: "center",
       backgroundColor: colors.muted,

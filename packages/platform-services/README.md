@@ -1,27 +1,34 @@
 # `@maiaos/platform-services`
 
-> Status: private source-implemented platform-adapter candidate; Desktop
-> terminal and ephemeral Realtime token adapters are not release-qualified.
+> Status: private source-implemented platform-adapter candidate; Desktop node
+> status, terminal, and ephemeral Realtime token adapters are not
+> release-qualified.
 
 This package owns reviewed host/native adapters for platform-neutral Maia
-client ports. `@maiaos/platform-services/desktop-terminal` composes the
-browser-safe public SDK with the Tauri `terminal_request` and `terminal_cancel`
-commands. `@maiaos/platform-services/desktop-voice` invokes only
+client ports. `@maiaos/platform-services/desktop-node-status` composes the
+public SDK with the dedicated Tauri `node_status` command for one authenticated,
+read-only point-in-time projection and reuses the bounded `terminal_cancel`
+request registry for interruption. `desktop-terminal` composes the browser-safe
+public SDK with the Tauri `terminal_request` and `terminal_cancel` commands.
+`@maiaos/platform-services/desktop-voice` invokes only
 `voice_realtime_token`, validates the returned bounded short-lived setup
 through client-core, and deliberately defines no Pi relay request or receipt.
 
-The adapter does not discover profiles, read connection descriptors, expose
+The adapters do not discover profiles, read connection descriptors, expose
 long-lived credentials to JavaScript, supervise the node, or become another
 backend. Rust owns descriptor and Gateway credential discovery and authenticated
-native I/O. The terminal adapter caps each encoded request at 512 KiB, supplies
-a five-second native deadline, forwards cancellation with a per-request opaque
-ID, removes abort listeners in `finally`, and fails closed when Tauri is absent.
+native I/O. The node-status adapter allows only `node.status`, caps renderer requests at 2
+KiB and native responses at 128 KiB, supplies a five-second native deadline, and
+fails closed without Tauri. The terminal adapter caps each encoded request at
+512 KiB, supplies a five-second native deadline, forwards cancellation with a
+per-request opaque ID, removes abort listeners in `finally`, and fails closed
+when Tauri is absent.
 The voice adapter maps native errors to a small Maia-owned vocabulary and never
 returns raw native detail. Neither adapter logs request envelopes, terminal
 content, tokens, or credentials.
 
-Only the 13 active terminal methods and one token-minting command can traverse
-the native allowlist. Windows, external Pi session relay, observer attach or
+Only `node.status`, the 13 active terminal methods, and one token-minting
+command can traverse the native allowlist. Windows, external Pi session relay, observer attach or
 resync, controller renew, restart, delete, reconcile, device capabilities, and
 node supervision are unsupported.
 

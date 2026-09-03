@@ -1,12 +1,15 @@
 # `@maiaos/client-core`
 
-> Status: private source-implemented client-core candidate; its terminal and
-> single-session voice contracts are not release-qualified.
+> Status: private source-implemented client-core candidate; its node-status,
+> terminal, and single-session voice contracts are not release-qualified.
 
 This package owns platform-neutral client use cases and projections that sit
 between product renderers and `@maiaos/sdk`. Its implemented surface includes
-`@maiaos/client-core/terminal`, `terminal-unavailable`, and `single-session`.
-The latter owns the Effect service and strict bounded validation for ephemeral
+`@maiaos/client-core/node-status`, `terminal`, `terminal-unavailable`, and
+`single-session`. Node status owns one read-only Effect request and projects the
+validated protocol result into bounded lifecycle, storage, admission, and
+process-pressure fields without polling or inferring health. `single-session`
+owns the Effect service and strict bounded validation for ephemeral
 Realtime setup plus local voice proposals. Its token service is fail-closed by
 default; it deliberately defines no external Pi relay request or receipt.
 
@@ -40,6 +43,7 @@ The package is composed by `@maiaos/client` through its exported Effect-returnin
 service facade:
 
 ```ts
+import { makeNodeStatusClientService } from "@maiaos/client-core/node-status";
 import { makeTerminalClientService } from "@maiaos/client-core/terminal";
 import { validateVoiceProposal } from "@maiaos/client-core/single-session";
 ```

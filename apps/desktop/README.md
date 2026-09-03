@@ -1,14 +1,16 @@
 # `@maiaos/desktop`
 
-> **Status:** Source-implemented macOS-first/Linux-second Desktop terminal and
-> credential-free voice slice; not packaged, signed, or release-qualified
+> **Status:** Source-implemented macOS-first/Linux-second Desktop node-status,
+> terminal, and credential-free voice slices; not packaged, signed, or
+> release-qualified
 > **Kind:** Private Tauri v2 desktop application for macOS and Linux
 
 `@maiaos/desktop` hosts the locally exported `@maiaos/client` Expo web renderer in
 a minimal Tauri v2 process. The current foundation proves build composition,
 worktree-safe local development, and a default-deny renderer/native boundary.
-The retained source candidate includes the exact 13-method renderer SDK/native
-bridge and one short-lived Realtime token-minting command. It neither starts
+The retained source candidate includes one dedicated read-only `node.status`
+bridge, the exact 13-method renderer SDK/native terminal bridge, and one
+short-lived Realtime token-minting command. It neither starts
 nor supervises the node. The current route can stream voice through Vercel AI
 Gateway, but its external Pi session relay remains deliberately unavailable;
 this is not a usable or release-qualified Maia Desktop product.
@@ -37,9 +39,9 @@ clone another node. Self-hosted initialization remains an operator handoff and
 managed creation remains an optional provider. None of this exists in the
 current candidate.
 
-The implemented Rust process registers exactly three internal commands
-(`terminal_request`, `terminal_cancel`, and `voice_realtime_token`) and no
-plugins. The only window loads repository-built assets from `apps/client/dist`;
+The implemented Rust process registers exactly four internal commands
+(`node_status`, `terminal_request`, `terminal_cancel`, and
+`voice_realtime_token`) and no plugins. The only window loads repository-built assets from `apps/client/dist`;
 remote document content is not configured. Its sole capability allows only
 those commands, global Tauri injection is disabled, and unused commands are
 removed. The optional
@@ -84,6 +86,13 @@ before packaging is enabled.
   executable after exporting the Expo renderer;
 - `pnpm check:desktop`: run configuration/security tests, Rust formatting,
   Clippy, Rust tests, and the native development build.
+
+The renderer Node status surface admits only one exact `node.status` envelope,
+routes it to the descriptor's reserved control endpoint, and returns at most 128
+KiB for public SDK validation. It is a read-only point-in-time query with no
+polling or lifecycle authority. Renderer requests are capped at 2 KiB and use
+the same five-second deadline, trusted-origin check, private descriptor,
+credential handling, and shared bounded admission as terminal requests.
 
 The renderer terminal IPC surface is an allowlisted transport for exactly the
 13 active terminal methods documented by `@maiaos/client`. Rust discovers the private
@@ -161,8 +170,9 @@ browser result is not evidence for Tauri lifecycle or native capabilities.
   only the selected loopback HTTP and WebSocket origins. `style-src` permits
   inline React Native Web styles; Tauri CSP rewriting remains enabled for
   scripts.
-- Only `terminal_request`, `terminal_cancel`, and `voice_realtime_token` are
-  callable, only from the main window on its exact trusted origin. Terminal
+- Only `node_status`, `terminal_request`, `terminal_cancel`, and
+  `voice_realtime_token` are callable, only from the main window on its exact
+  trusted origin. Terminal
   observer/resync/renew/restart/delete/reconcile methods and Pi session relay
   fail closed.
 - The build is deliberately `--no-bundle`: approved product icons, signing, notarization,

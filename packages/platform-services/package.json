@@ -9,6 +9,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./desktop-node-status": {
+      "types": "./dist/desktop-node-status.d.ts",
+      "import": "./dist/desktop-node-status.js"
+    },
     "./desktop-terminal": {
       "types": "./dist/desktop-terminal.d.ts",
       "import": "./dist/desktop-terminal.js"

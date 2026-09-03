@@ -34,6 +34,8 @@ const MAX_COMPLETED_REQUESTS: usize = 32;
 const MAX_DESCRIPTOR_BYTES: u64 = 8_192;
 const MAX_FRAME_BYTES: usize = 1_048_576;
 const MAX_RENDERER_REQUEST_BYTES: usize = 512 * 1_024;
+const MAX_STATUS_REQUEST_BYTES: usize = 2 * 1_024;
+const MAX_STATUS_RESPONSE_BYTES: usize = 128 * 1_024;
 const MAX_REQUEST_ID_BYTES: usize = 128;
 const MAX_SOCKET_PATH_BYTES: usize = 100;
 const MAX_DEADLINE_MS: u64 = 5_000;
@@ -59,6 +61,12 @@ const ACTIVE_TERMINAL_METHODS: [&str; 13] = [
     "terminal.session.signal",
     "terminal.session.close",
 ];
+
+#[derive(Clone, Copy)]
+enum RequestEndpoint {
+    Control,
+    Terminal,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -104,8 +112,45 @@ struct AdmittedRequest {
 }
 
 impl AdmittedRequest {
+    fn begin_dispatch(&self) -> Result<(), BridgeError> {
+        let mut registry = self.requests.lock().map_err(|_| transport_error(false))?;
+        if registry.active.len() >= MAX_ACTIVE_REQUESTS {
+            return Err(BridgeError::new(
+                BridgeErrorReason::Saturated,
+                "The terminal bridge reached its active request bound.",
+            ));
+        }
+        self.active.begin_dispatch()?;
+        registry.pending.remove(&self.request_id);
+        registry
+            .active
+            .insert(self.request_id.clone(), self.active.clone());
+        Ok(())
+    }
+}
+
+trait RequestAdmission {
+    fn active(&self) -> &ActiveRequest;
+    fn begin_dispatch(&self) -> Result<(), BridgeError>;
+}
+
+impl RequestAdmission for ActiveRequest {
+    fn active(&self) -> &ActiveRequest {
+        self
+    }
+
+    fn begin_dispatch(&self) -> Result<(), BridgeError> {
+        ActiveRequest::begin_dispatch(self)
+    }
+}
+
+impl RequestAdmission for AdmittedRequest {
     fn active(&self) -> &ActiveRequest {
         &self.active
+    }
+
+    fn begin_dispatch(&self) -> Result<(), BridgeError> {
+        AdmittedRequest::begin_dispatch(self)
     }
 }
 
@@ -454,7 +499,14 @@ pub async fn terminal_request(
         })?;
     let admission = state.admit(&request_id)?;
     let joined = tauri::async_runtime::spawn_blocking(move || {
-        exchange_request(&descriptor_path, &envelope, admission.active(), deadline)
+        exchange_request(
+            &descriptor_path,
+            &envelope,
+            &admission,
+            deadline,
+            RequestEndpoint::Terminal,
+            MAX_FRAME_BYTES,
+        )
     })
     .await;
     joined.map_err(|_| {
@@ -474,6 +526,57 @@ pub fn terminal_cancel(
     validate_window(&window)?;
     validate_request_id(&request_id)?;
     state.cancel(&request_id)
+}
+
+#[tauri::command]
+pub async fn node_status(
+    window: WebviewWindow,
+    state: State<'_, DesktopNodeContext>,
+    request_id: String,
+    envelope: Value,
+    deadline_ms: u64,
+) -> Result<Value, BridgeError> {
+    validate_window(&window)?;
+    validate_request_id(&request_id)?;
+    validate_status_envelope(&envelope)?;
+    if deadline_ms == 0 || deadline_ms > MAX_DEADLINE_MS {
+        return Err(BridgeError::new(
+            BridgeErrorReason::BoundsExceeded,
+            "The node status bridge deadline is outside its bound.",
+        ));
+    }
+    let descriptor_path = state.descriptor_path.clone().ok_or_else(|| {
+        BridgeError::new(
+            BridgeErrorReason::PlatformUnsupported,
+            "The node status bridge is unsupported on this platform.",
+        )
+    })?;
+    let deadline = Instant::now()
+        .checked_add(Duration::from_millis(deadline_ms))
+        .ok_or_else(|| {
+            BridgeError::new(
+                BridgeErrorReason::BoundsExceeded,
+                "The node status bridge deadline could not be represented.",
+            )
+        })?;
+    let admission = state.admit(&request_id)?;
+    let joined = tauri::async_runtime::spawn_blocking(move || {
+        exchange_request(
+            &descriptor_path,
+            &envelope,
+            &admission,
+            deadline,
+            RequestEndpoint::Control,
+            MAX_STATUS_RESPONSE_BYTES,
+        )
+    })
+    .await;
+    joined.map_err(|_| {
+        BridgeError::new(
+            BridgeErrorReason::TransportFailed,
+            "The node status bridge worker did not complete.",
+        )
+    })?
 }
 
 fn validate_window(window: &WebviewWindow) -> Result<(), BridgeError> {
@@ -500,6 +603,64 @@ fn validate_request_id(request_id: &str) -> Result<(), BridgeError> {
         ));
     }
     Ok(())
+}
+
+fn validate_status_envelope(envelope: &Value) -> Result<(), BridgeError> {
+    let bytes = serde_json::to_vec(envelope).map_err(|_| {
+        BridgeError::new(
+            BridgeErrorReason::RequestDenied,
+            "The node status bridge request could not be encoded.",
+        )
+    })?;
+    if bytes.len() > MAX_STATUS_REQUEST_BYTES {
+        return Err(BridgeError::new(
+            BridgeErrorReason::BoundsExceeded,
+            "The node status bridge request exceeds its byte bound.",
+        ));
+    }
+    let Some(object) = envelope.as_object() else {
+        return Err(BridgeError::new(
+            BridgeErrorReason::RequestDenied,
+            "The node status bridge permits only node.status.",
+        ));
+    };
+    let payload = object.get("payload").and_then(Value::as_object);
+    let message_id = object.get("messageId").and_then(Value::as_str);
+    let exact_payload = payload.is_some_and(|value| {
+        value.len() == 2
+            && value.get("method").and_then(Value::as_str) == Some("node.status")
+            && value
+                .get("parameters")
+                .and_then(Value::as_object)
+                .is_some_and(serde_json::Map::is_empty)
+    });
+    if object.len() != 4
+        || object.get("kind").and_then(Value::as_str) != Some("request")
+        || object.get("protocolVersion").and_then(Value::as_str) != Some("maia.protocol/v1alpha1")
+        || !message_id.is_some_and(valid_protocol_identifier)
+        || !exact_payload
+    {
+        return Err(BridgeError::new(
+            BridgeErrorReason::RequestDenied,
+            "The node status bridge permits only an exact node.status request.",
+        ));
+    }
+    Ok(())
+}
+
+fn valid_protocol_identifier(value: &str) -> bool {
+    value.len() <= MAX_REQUEST_ID_BYTES
+        && value
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric())
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || byte == b'.'
+                || byte == b'_'
+                || byte == b':'
+                || byte == b'-'
+        })
 }
 
 fn validate_envelope(envelope: &Value) -> Result<(), BridgeError> {
@@ -535,9 +696,12 @@ fn validate_envelope(envelope: &Value) -> Result<(), BridgeError> {
 fn exchange_request(
     descriptor_path: &Path,
     envelope: &Value,
-    active: &ActiveRequest,
+    admission: &impl RequestAdmission,
     deadline: Instant,
+    request_endpoint: RequestEndpoint,
+    maximum_response_bytes: usize,
 ) -> Result<Value, BridgeError> {
+    let active = admission.active();
     remaining(deadline, false)?;
     active.ensure_before_dispatch()?;
     let descriptor = read_descriptor(descriptor_path)?;
@@ -568,7 +732,10 @@ fn exchange_request(
             "The authenticated terminal request exceeds the frame bound.",
         ));
     }
-    let endpoint = Path::new(&descriptor.endpoint.address);
+    let endpoint = Path::new(match request_endpoint {
+        RequestEndpoint::Control => &descriptor.control_endpoint.address,
+        RequestEndpoint::Terminal => &descriptor.endpoint.address,
+    });
     validate_endpoint(endpoint)?;
     remaining(deadline, false)?;
     let (stream, _registered_stream) = connect_before_deadline(endpoint, active, deadline)?;
@@ -584,14 +751,14 @@ fn exchange_request(
     frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
     frame.extend_from_slice(payload.as_slice());
     remaining(deadline, false)?;
-    active.begin_dispatch()?;
+    admission.begin_dispatch()?;
     write_all_before_deadline(&mut stream, frame.as_slice(), deadline, active)?;
     // `write_all_before_deadline` already applies the remaining absolute
     // deadline for every write; Unix sockets do not require a flush.
     let mut header = [0_u8; 4];
     read_exact_before_deadline(&mut stream, &mut header, deadline, active)?;
     let response_bytes = u32::from_be_bytes(header) as usize;
-    if response_bytes > MAX_FRAME_BYTES {
+    if response_bytes > maximum_response_bytes {
         return Err(BridgeError::new(
             BridgeErrorReason::ResponseInvalid,
             "The local Maia response exceeds the frame bound.",
@@ -611,8 +778,10 @@ fn exchange_request(
 fn exchange_request(
     _descriptor_path: &Path,
     _envelope: &Value,
-    _active: &ActiveRequest,
+    _admission: &impl RequestAdmission,
     _deadline: Instant,
+    _request_endpoint: RequestEndpoint,
+    _maximum_response_bytes: usize,
 ) -> Result<Value, BridgeError> {
     Err(BridgeError::new(
         BridgeErrorReason::PlatformUnsupported,
@@ -1318,6 +1487,36 @@ mod tests {
     }
 
     #[test]
+    fn dispatch_admission_enforces_the_four_request_bound() {
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let mut admissions = (0..=MAX_ACTIVE_REQUESTS)
+            .map(|index| {
+                context
+                    .admit(&format!("renderer_pending_{index}"))
+                    .expect("pending admission")
+            })
+            .collect::<Vec<_>>();
+        let fifth = admissions.pop().expect("fifth pending request");
+        admissions.iter().for_each(|admission| {
+            admission.begin_dispatch().expect("active admission");
+        });
+        assert_eq!(
+            fifth
+                .begin_dispatch()
+                .expect_err("active saturation")
+                .reason,
+            BridgeErrorReason::Saturated
+        );
+        drop(admissions);
+        fifth
+            .begin_dispatch()
+            .expect("dispatch after active requests complete");
+    }
+
+    #[test]
     #[cfg(unix)]
     fn four_stalled_connects_release_every_admission_after_their_deadline() {
         let context = DesktopNodeContext {
@@ -1454,6 +1653,62 @@ mod tests {
     }
 
     #[test]
+    fn node_status_bridge_allows_only_the_exact_bounded_status_request() {
+        let status = json!({
+            "kind": "request",
+            "messageId": "desktop_node_status_1",
+            "payload": { "method": "node.status", "parameters": {} },
+            "protocolVersion": "maia.protocol/v1alpha1"
+        });
+        assert!(validate_status_envelope(&status).is_ok());
+        for denied in [
+            json!({
+                "kind": "request",
+                "messageId": "desktop_node_status_2",
+                "payload": { "method": "node.shutdown", "parameters": {} },
+                "protocolVersion": "maia.protocol/v1alpha1"
+            }),
+            json!({
+                "kind": "request",
+                "messageId": "desktop_node_status_3",
+                "payload": { "method": "node.status", "parameters": { "all": true } },
+                "protocolVersion": "maia.protocol/v1alpha1"
+            }),
+            json!({
+                "kind": "request",
+                "messageId": "desktop_node_status_4",
+                "payload": { "method": "node.status", "parameters": {} },
+                "protocolVersion": "maia.protocol/v1alpha1",
+                "unexpected": true
+            }),
+        ] {
+            assert!(matches!(
+                validate_status_envelope(&denied),
+                Err(BridgeError {
+                    reason: BridgeErrorReason::RequestDenied,
+                    ..
+                })
+            ));
+        }
+        assert!(matches!(
+            validate_status_envelope(&json!({
+                "kind": "request",
+                "messageId": "desktop_node_status_oversized",
+                "payload": {
+                    "method": "node.status",
+                    "parameters": {},
+                    "padding": "x".repeat(MAX_STATUS_REQUEST_BYTES)
+                },
+                "protocolVersion": "maia.protocol/v1alpha1"
+            })),
+            Err(BridgeError {
+                reason: BridgeErrorReason::BoundsExceeded,
+                ..
+            })
+        ));
+    }
+
+    #[test]
     fn request_identifiers_and_byte_bounds_fail_closed() {
         assert!(validate_request_id("renderer_abc123").is_ok());
         assert!(validate_request_id("other_abc123").is_err());
@@ -1574,6 +1829,8 @@ mod tests {
             }),
             &active,
             Instant::now() + Duration::from_secs(2),
+            RequestEndpoint::Terminal,
+            MAX_FRAME_BYTES,
         );
         server.join().expect("server join");
         let response = response.expect("native exchange");
@@ -1582,6 +1839,98 @@ mod tests {
         fs::remove_file(&descriptor_path).expect("remove descriptor");
         fs::remove_file(&credential_path).expect("remove credential");
         fs::remove_file(&socket_path).expect("remove socket");
+        fs::remove_dir(&root).expect("remove fixture root");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn node_status_exchange_uses_only_the_control_endpoint() {
+        use std::os::unix::{fs::PermissionsExt, net::UnixListener};
+        use std::thread;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .subsec_nanos();
+        let root = Path::new("/var/tmp").join(format!("mdsb-{}-{nonce}", std::process::id()));
+        fs::create_dir(&root).expect("create fixture root");
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("private root");
+        let control_path = root.join("control.sock");
+        let listener = UnixListener::bind(&control_path).expect("bind control socket");
+        fs::set_permissions(&control_path, fs::Permissions::from_mode(0o600))
+            .expect("private control socket");
+        let credential_path = root.join("auth.token");
+        let token = "a".repeat(TOKEN_BYTES);
+        fs::write(&credential_path, format!("{token}\n")).expect("write credential");
+        fs::set_permissions(&credential_path, fs::Permissions::from_mode(0o600))
+            .expect("private credential");
+        let descriptor_path = root.join("connection.json");
+        fs::write(
+            &descriptor_path,
+            serde_json::to_vec(&json!({
+                "controlEndpoint": { "address": control_path, "transport": "unix" },
+                "credentialPath": credential_path,
+                "descriptorVersion": 2,
+                "endpoint": { "address": root.join("node.sock"), "transport": "unix" },
+                "instanceId": "instance_status_bridge_test",
+                "kind": "maia.node.connection",
+                "lifecycle": "ready",
+                "lifecycleOwner": "desktop",
+                "pid": std::process::id(),
+                "profile": "default",
+                "protocolVersion": "maia.protocol/v1alpha1",
+                "startedAt": "2026-08-21T00:00:00.000Z"
+            }))
+            .expect("encode descriptor"),
+        )
+        .expect("write descriptor");
+        fs::set_permissions(&descriptor_path, fs::Permissions::from_mode(0o600))
+            .expect("private descriptor");
+
+        let server_token = token.clone();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept status bridge");
+            let mut header = [0_u8; 4];
+            stream.read_exact(&mut header).expect("request header");
+            let mut body = vec![0_u8; u32::from_be_bytes(header) as usize];
+            stream.read_exact(&mut body).expect("request body");
+            let request: Value = serde_json::from_slice(&body).expect("authenticated request");
+            assert_eq!(request["authentication"]["token"], server_token);
+            assert_eq!(request["request"]["payload"]["method"], "node.status");
+            let response =
+                serde_json::to_vec(&json!({ "controlEndpoint": true })).expect("status response");
+            stream
+                .write_all(&(response.len() as u32).to_be_bytes())
+                .expect("response header");
+            stream.write_all(&response).expect("response body");
+            stream
+                .shutdown(Shutdown::Write)
+                .expect("finish response frame");
+            let mut peer_close = [0_u8; 1];
+            assert_eq!(stream.read(&mut peer_close).expect("peer close"), 0);
+        });
+        let response = exchange_request(
+            &descriptor_path,
+            &json!({
+                "kind": "request",
+                "messageId": "desktop_node_status_control",
+                "payload": { "method": "node.status", "parameters": {} },
+                "protocolVersion": "maia.protocol/v1alpha1"
+            }),
+            &ActiveRequest::new(),
+            Instant::now() + Duration::from_secs(2),
+            RequestEndpoint::Control,
+            MAX_STATUS_RESPONSE_BYTES,
+        );
+        server.join().expect("server join");
+        assert_eq!(
+            response.expect("control exchange"),
+            json!({ "controlEndpoint": true })
+        );
+        fs::remove_file(&descriptor_path).expect("remove descriptor");
+        fs::remove_file(&credential_path).expect("remove credential");
+        fs::remove_file(&control_path).expect("remove control socket");
         fs::remove_dir(&root).expect("remove fixture root");
     }
 }

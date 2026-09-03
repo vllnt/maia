@@ -10,6 +10,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             terminal_bridge::terminal_request,
             terminal_bridge::terminal_cancel,
+            terminal_bridge::node_status,
             voice_bridge::voice_realtime_token
         ])
         .run(tauri::generate_context!())

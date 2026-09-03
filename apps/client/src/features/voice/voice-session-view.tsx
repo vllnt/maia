@@ -18,6 +18,8 @@ import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
 import { TextField } from "../../ui/atoms/text-field";
 import type { ColorTokens } from "../../ui/tokens";
 import { icon } from "../../ui/tokens";
+import { nodeStatusIndicatorModel } from "../node-status/node-status-model";
+import { useNodeStatus } from "../node-status/use-node-status";
 
 import type { VoiceSessionController } from "./use-voice-session-controller";
 import type { VoiceSessionStyles } from "./voice-session-styles";
@@ -35,6 +37,7 @@ function VoiceHeader({ colors, controller, styles }: ViewProps) {
     controller.sessionAvailability === "desktop-local"
       ? "Pi relay configured"
       : "Pi relay unavailable";
+  const nodeStatus = nodeStatusIndicatorModel(useNodeStatus());
   return (
     <View style={styles.header}>
       <View style={styles.brandMark}>
@@ -46,20 +49,37 @@ function VoiceHeader({ colors, controller, styles }: ViewProps) {
         </Heading>
         <Text style={styles.subtitle}>Single Pi voice session</Text>
       </View>
-      <View
-        {...semanticLabelProps(sessionLabel)}
-        role="status"
-        style={styles.statusPill}
-      >
+      <View style={styles.statusGroup}>
         <View
-          style={[
-            styles.statusDot,
-            controller.sessionAvailability === "desktop-local"
-              ? styles.statusDotReady
-              : styles.statusDotUnavailable,
-          ]}
-        />
-        <Text style={styles.statusText}>{sessionLabel}</Text>
+          {...semanticLabelProps(sessionLabel)}
+          role="status"
+          style={styles.statusPill}
+        >
+          <View
+            style={[
+              styles.statusDot,
+              controller.sessionAvailability === "desktop-local"
+                ? styles.statusDotReady
+                : styles.statusDotUnavailable,
+            ]}
+          />
+          <Text style={styles.statusText}>{sessionLabel}</Text>
+        </View>
+        <View
+          {...semanticLabelProps(`${nodeStatus.label}. ${nodeStatus.detail}`)}
+          role="status"
+          style={styles.statusPill}
+        >
+          <View
+            style={[
+              styles.statusDot,
+              nodeStatus.positive
+                ? styles.statusDotReady
+                : styles.statusDotUnavailable,
+            ]}
+          />
+          <Text style={styles.statusText}>{nodeStatus.label}</Text>
+        </View>
       </View>
     </View>
   );

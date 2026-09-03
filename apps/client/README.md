@@ -1,7 +1,8 @@
 # `@maiaos/client`
 
-> **Status:** Source-implemented credential-free single-session voice client
-> slice and retained Desktop terminal candidate; not release-qualified
+> **Status:** Source-implemented credential-free single-session voice and
+> read-only Desktop node-status client slices with a retained terminal
+> candidate; not release-qualified
 > **Kind:** Private Expo Router application
 
 `@maiaos/client` is the one shared Expo product application for the
@@ -20,8 +21,10 @@ and fallback gates.
 
 The current route is a deliberately smaller interim slice: one visible
 single-session transcript, optional text composer, microphone and spoken-
-feedback controls, and an exact confirmation dialog before any proposed Pi
-message. Desktop can request a 60-second `vcst_` Gateway client token from the
+feedback controls, an exact confirmation dialog before any proposed Pi message,
+and one point-in-time local Node status indicator. Desktop reads `node.status`
+through the public SDK and a dedicated native bridge; ordinary browsers and
+mobile truthfully report Node status unavailable. Desktop can request a 60-second `vcst_` Gateway client token from the
 reviewed native bridge and then lazy-load GPT Realtime through Vercel AI
 Gateway. The renderer never receives the long-lived Gateway key. Audio and
 transcripts remain in memory and are not persisted by this slice. The external
@@ -80,10 +83,14 @@ does not become client authority. No host surface is implemented here.
 
 - `src/app/_layout.tsx`: Expo Router application layout;
 - `src/app/index.tsx`: current route entry;
+- `src/features/node-status/`: one Effect-owned point-in-time status read and
+  truthful ready/pressure/unavailable presentation;
 - `src/features/voice/`: bounded transcript, proposal/confirmation reducer,
   voice controls, and lazy Gateway Realtime session;
 - `src/features/terminal/`: retained Effect-owned terminal port, lifecycle,
   polling, bounded renderer, and tests;
+- `src/platform/platform-node-status-client.web.tsx`: Tauri-only read-only Node
+  status adapter with unavailable browser/mobile fallback;
 - `src/platform/platform-single-session-client.web.tsx`: Tauri token-minting
   adapter plus fail-closed Pi session relay;
 - `src/platform/platform-terminal-client.web.tsx`: retained Tauri-only terminal
