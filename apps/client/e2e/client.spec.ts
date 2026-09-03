@@ -87,6 +87,7 @@ test("@desktop opens the voice-first single-session cockpit", async ({
   await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
   await expect(page.getByText("Single Pi voice session")).toBeVisible();
   await expect(page.getByText("Pi relay unavailable")).toBeVisible();
+  await expect(page.getByText("Workspace context unavailable")).toBeVisible();
   await expect(page.getByText("Ready when you are")).toBeVisible();
   await expect(
     page.getByText("Every Pi message waits for explicit confirmation."),

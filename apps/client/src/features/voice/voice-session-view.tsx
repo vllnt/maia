@@ -1,4 +1,5 @@
 import { MAX_VOICE_PROPOSAL_BYTES } from "@maiaos/client-core/single-session";
+import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { Text, View } from "@tamagui/core";
 import {
   Mic,
@@ -25,6 +26,7 @@ import type { VoiceSessionStyles } from "./voice-session-styles";
 type ViewProps = {
   readonly colors: ColorTokens;
   readonly controller: VoiceSessionController;
+  readonly scope?: WorkspaceScope;
   readonly styles: VoiceSessionStyles;
 };
 
@@ -61,6 +63,42 @@ function VoiceHeader({ colors, controller, styles }: ViewProps) {
         />
         <Text style={styles.statusText}>{sessionLabel}</Text>
       </View>
+    </View>
+  );
+}
+
+function WorkspaceContextStatus({ scope, styles }: ViewProps) {
+  if (scope === undefined)
+    return (
+      <View role="status" style={styles.workspaceContextUnavailable}>
+        <Text style={styles.workspaceContextTitle}>
+          Workspace context unavailable
+        </Text>
+        <Text style={styles.workspaceContextDetail}>
+          Voice proposals remain usable, but realtime voice cannot start without
+          authoritative Workspace context.
+        </Text>
+      </View>
+    );
+  const focus = scope.context.systemPromptInput.focus;
+  return (
+    <View
+      {...semanticLabelProps("Authoritative Workspace context")}
+      role="status"
+      style={styles.workspaceContext}
+    >
+      <Text style={styles.workspaceContextTitle}>
+        Workspace: {scope.workspace.name}
+      </Text>
+      <Text style={styles.workspaceContextDetail}>
+        Focus project: {focus.projectId}
+      </Text>
+      <Text style={styles.workspaceContextDetail}>
+        Focus repository: {focus.repositoryId}
+      </Text>
+      <Text style={styles.workspaceContextDetail}>
+        Context revision: {scope.context.contextRevision}
+      </Text>
     </View>
   );
 }
@@ -248,6 +286,7 @@ export function VoiceSessionView(props: ViewProps) {
     <SafeAreaView style={props.styles.safeArea}>
       <View style={props.styles.shell}>
         <VoiceHeader {...props} />
+        <WorkspaceContextStatus {...props} />
         <VoiceTranscript {...props} />
         <BottomControls {...props} />
         <MessageConfirmation {...props} />

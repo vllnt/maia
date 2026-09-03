@@ -45,3 +45,15 @@ void test("cancellation removes the pending proposal without inventing delivery"
   const cancelled = voiceCockpitReducer(staged, { type: "cancel" });
   assert.equal(cancelled.pending, undefined);
 });
+
+void test("scope reset hard-clears draft, pending proposal, and error", () => {
+  const populated = {
+    draft: "A draft for the old Workspace.",
+    error: "Old failure.",
+    pending: proposal,
+  };
+  assert.deepEqual(
+    voiceCockpitReducer(populated, { type: "reset" }),
+    initialVoiceCockpitState,
+  );
+});

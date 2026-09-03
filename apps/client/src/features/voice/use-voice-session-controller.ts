@@ -3,6 +3,8 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -25,6 +27,11 @@ import {
   voiceCockpitReducer,
   type VoiceCockpitState,
 } from "./voice-cockpit-model";
+import {
+  guardVoiceSessionCallback,
+  isCurrentVoiceSessionGeneration,
+  type VoiceSessionGeneration,
+} from "./voice-session-generation";
 
 export type RealtimeStatus =
   "connected" | "connecting" | "disconnected" | "error";
@@ -32,6 +39,9 @@ export type RealtimeStatus =
 export type VoiceSessionController = {
   readonly cancelPending: () => void;
   readonly feedbackMuted: boolean;
+  readonly guardRealtimeCallback: <TArguments extends readonly unknown[]>(
+    callback: (...arguments_: TArguments) => void,
+  ) => (...arguments_: TArguments) => void;
   readonly handleRealtimeStatus: (status: RealtimeStatus) => void;
   readonly listening: boolean;
   readonly realtimeStatus: RealtimeStatus;
@@ -115,7 +125,6 @@ const useOwnedStream = () => {
   const [stream, setStream] = useState<MediaStream>();
   const activeRef = useRef(true);
   const streamRef = useRef<MediaStream | undefined>(undefined);
-  const isActive = useCallback(() => activeRef.current, []);
   const replace = useCallback((next: MediaStream): boolean => {
     if (!activeRef.current) {
       stopStream(next);
@@ -126,17 +135,20 @@ const useOwnedStream = () => {
     setStream(next);
     return true;
   }, []);
-  const stop = useCallback(() => {
+  const clear = useCallback(() => {
     stopStream(streamRef.current);
+    streamRef.current = undefined;
+    setStream(undefined);
   }, []);
   useEffect(() => {
     activeRef.current = true;
     return () => {
       activeRef.current = false;
       stopStream(streamRef.current);
+      streamRef.current = undefined;
     };
   }, []);
-  return { isActive, replace, stop, stream };
+  return { clear, replace, stream };
 };
 
 type ProposalControls = ReturnType<typeof useProposalState>;
@@ -144,7 +156,8 @@ type OwnedStream = ReturnType<typeof useOwnedStream>;
 
 type StartRealtimeInput = {
   readonly dispatch: Dispatch<VoiceCockpitAction>;
-  readonly isActive: OwnedStream["isActive"];
+  readonly generation: VoiceSessionGeneration;
+  readonly isCurrentGeneration: (generation: VoiceSessionGeneration) => boolean;
   readonly platform: SingleSessionPlatform;
   readonly realtimeStatus: RealtimeStatus;
   readonly replaceStream: OwnedStream["replace"];
@@ -166,34 +179,51 @@ const issueSetup = async (
 ): Promise<RealtimeSetup | undefined> => {
   if (!requiresRealtimeSetup(input)) return input.setup;
   const setup = await Effect.runPromise(input.platform.realtimeToken.issue());
-  if (!input.isActive()) return undefined;
+  return input.isCurrentGeneration(input.generation) ? setup : undefined;
+};
+
+const rejectUnavailableRealtime = (input: StartRealtimeInput): boolean => {
+  if (input.platform.realtimeAvailability === "desktop-local") return false;
+  input.dispatch({
+    message: "Realtime voice is available only in Maia Desktop.",
+    type: "failed",
+  });
+  return true;
+};
+
+const applyRealtimeSetup = (
+  input: StartRealtimeInput,
+  setup: RealtimeSetup,
+): void => {
+  if (setup === input.setup) return;
   input.setSetup(setup);
   input.setSessionGeneration((generation) => generation + 1);
   input.setRealtimeStatus("connecting");
-  return setup;
 };
 
 const startRealtimeVoice = async (input: StartRealtimeInput): Promise<void> => {
-  if (input.platform.realtimeAvailability !== "desktop-local") {
-    input.dispatch({
-      message: "Realtime voice is available only in Maia Desktop.",
-      type: "failed",
-    });
-    return;
-  }
+  if (rejectUnavailableRealtime(input)) return;
   input.setStarting(true);
   let stream: MediaStream | undefined;
   try {
     stream = await requestMicrophone();
+    if (!input.isCurrentGeneration(input.generation)) {
+      stopStream(stream);
+      return;
+    }
     if (!input.replaceStream(stream)) return;
-    if ((await issueSetup(input)) === undefined || !input.isActive()) return;
+    const setup = await issueSetup(input);
+    if (setup === undefined || !input.isCurrentGeneration(input.generation))
+      return;
+    applyRealtimeSetup(input, setup);
     input.setListening(true);
+    input.setStarting(false);
   } catch (error) {
     stopStream(stream);
-    if (input.isActive())
+    if (input.isCurrentGeneration(input.generation))
       input.dispatch({ message: publicVoiceError(error), type: "failed" });
   } finally {
-    if (input.isActive()) input.setStarting(false);
+    if (input.isCurrentGeneration(input.generation)) input.setStarting(false);
   }
 };
 
@@ -226,24 +256,59 @@ const useRealtimeState = () => {
   };
 };
 
-const useRealtimeVoice = (
-  platform: SingleSessionPlatform,
-  dispatch: Dispatch<VoiceCockpitAction>,
-  ownedStream: OwnedStream,
-) => {
+const useVoiceGeneration = (scopeKey: string, realtime: number) => {
+  const generation = useMemo<VoiceSessionGeneration>(
+    () => ({ realtime, scopeKey }),
+    [realtime, scopeKey],
+  );
+  const current = useRef<undefined | VoiceSessionGeneration>(generation);
+  useLayoutEffect(() => {
+    current.current = generation;
+    return () => {
+      current.current = undefined;
+    };
+  }, [generation]);
+  const isCurrent = useCallback(
+    (expected: VoiceSessionGeneration) =>
+      isCurrentVoiceSessionGeneration(current.current, expected),
+    [],
+  );
+  const guard = useCallback(
+    <TArguments extends readonly unknown[]>(
+      callback: (...arguments_: TArguments) => void,
+    ) => guardVoiceSessionCallback(() => current.current, generation, callback),
+    [generation],
+  );
+  return { generation, guard, isCurrent };
+};
+
+type RealtimeVoiceInput = {
+  readonly dispatch: Dispatch<VoiceCockpitAction>;
+  readonly ownedStream: OwnedStream;
+  readonly platform: SingleSessionPlatform;
+  readonly scopeKey: string;
+};
+
+const useRealtimeVoice = (input: RealtimeVoiceInput) => {
   const state = useRealtimeState();
+  const lifecycle = useVoiceGeneration(input.scopeKey, state.sessionGeneration);
   const start = useCallback(
     () =>
       startRealtimeVoice({
         ...state,
-        dispatch,
-        isActive: ownedStream.isActive,
-        platform,
-        replaceStream: ownedStream.replace,
+        dispatch: input.dispatch,
+        generation: lifecycle.generation,
+        isCurrentGeneration: lifecycle.isCurrent,
+        platform: input.platform,
+        replaceStream: input.ownedStream.replace,
       }),
-    [dispatch, ownedStream.isActive, ownedStream.replace, platform, state],
+    [input, lifecycle, state],
   );
-  return { ...state, start };
+  return {
+    ...state,
+    guardRealtimeCallback: lifecycle.guard,
+    start,
+  };
 };
 
 type RealtimeControls = ReturnType<typeof useRealtimeVoice>;
@@ -255,7 +320,7 @@ const reportRealtimeError = (
 ): void => {
   realtime.setListening(false);
   realtime.setSetup(undefined);
-  ownedStream.stop();
+  ownedStream.clear();
   realtime.setRealtimeStatus("error");
   proposal.dispatch({
     message: "Realtime voice disconnected safely.",
@@ -270,7 +335,7 @@ const toggleMicrophone = (
   if (realtime.starting) return;
   if (realtime.listening) {
     realtime.setListening(false);
-    ownedStream.stop();
+    ownedStream.clear();
   } else {
     void realtime.start();
   }
@@ -291,7 +356,7 @@ const useRealtimeStatusHandler = (
       if (closedAfterConnection) {
         realtime.setListening(false);
         realtime.setSetup(undefined);
-        ownedStream.stop();
+        ownedStream.clear();
       }
     },
     [ownedStream, realtime],
@@ -323,29 +388,57 @@ const useVoiceActions = (
   },
 });
 
-export const useVoiceSessionController = (): VoiceSessionController => {
+type VoiceControllerProjectionInput = {
+  readonly actions: ReturnType<typeof useVoiceActions>;
+  readonly handleRealtimeStatus: VoiceSessionController["handleRealtimeStatus"];
+  readonly ownedStream: OwnedStream;
+  readonly platform: SingleSessionPlatform;
+  readonly proposal: ProposalControls;
+  readonly realtime: RealtimeControls;
+};
+
+const projectVoiceController = (
+  input: VoiceControllerProjectionInput,
+): VoiceSessionController => ({
+  ...input.actions,
+  feedbackMuted: input.realtime.feedbackMuted,
+  guardRealtimeCallback: input.realtime.guardRealtimeCallback,
+  handleRealtimeStatus: input.handleRealtimeStatus,
+  listening: input.realtime.listening,
+  realtimeStatus: input.realtime.realtimeStatus,
+  realtimeTranscript: input.realtime.realtimeTranscript,
+  sessionAvailability: input.platform.sessionAvailability,
+  sessionGeneration: input.realtime.sessionGeneration,
+  setDraft: (draft) => {
+    input.proposal.dispatch({ draft, type: "edit-draft" });
+  },
+  setRealtimeTranscript: input.realtime.setRealtimeTranscript,
+  setup: input.realtime.setup,
+  starting: input.realtime.starting,
+  state: input.proposal.state,
+  stream: input.ownedStream.stream,
+});
+
+export const useVoiceSessionController = (
+  scopeKey: string,
+): VoiceSessionController => {
   const platform = useSingleSessionClient();
   const proposal = useProposalState();
   const ownedStream = useOwnedStream();
-  const realtime = useRealtimeVoice(platform, proposal.dispatch, ownedStream);
+  const realtime = useRealtimeVoice({
+    dispatch: proposal.dispatch,
+    ownedStream,
+    platform,
+    scopeKey,
+  });
   const actions = useVoiceActions(proposal, realtime, ownedStream);
   const handleRealtimeStatus = useRealtimeStatusHandler(realtime, ownedStream);
-  return {
-    ...actions,
-    feedbackMuted: realtime.feedbackMuted,
+  return projectVoiceController({
+    actions,
     handleRealtimeStatus,
-    listening: realtime.listening,
-    realtimeStatus: realtime.realtimeStatus,
-    realtimeTranscript: realtime.realtimeTranscript,
-    sessionAvailability: platform.sessionAvailability,
-    sessionGeneration: realtime.sessionGeneration,
-    setDraft: (draft) => {
-      proposal.dispatch({ draft, type: "edit-draft" });
-    },
-    setRealtimeTranscript: realtime.setRealtimeTranscript,
-    setup: realtime.setup,
-    starting: realtime.starting,
-    state: proposal.state,
-    stream: ownedStream.stream,
-  };
+    ownedStream,
+    platform,
+    proposal,
+    realtime,
+  });
 };

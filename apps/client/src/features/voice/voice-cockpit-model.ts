@@ -15,7 +15,8 @@ export type VoiceCockpitAction =
   | { readonly draft: string; readonly type: "edit-draft" }
   | { readonly message: string; readonly type: "failed" }
   | { readonly proposal: PendingPiMessage; readonly type: "stage" }
-  | { readonly type: "cancel" };
+  | { readonly type: "cancel" }
+  | { readonly type: "reset" };
 
 export const initialVoiceCockpitState: VoiceCockpitState = { draft: "" };
 
@@ -47,6 +48,8 @@ export const voiceCockpitReducer = (
       return { ...state, draft: action.draft, error: undefined };
     case "failed":
       return { ...state, error: action.message };
+    case "reset":
+      return initialVoiceCockpitState;
     case "stage":
       return stageProposal(state, action.proposal);
   }

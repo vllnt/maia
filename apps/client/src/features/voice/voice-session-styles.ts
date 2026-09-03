@@ -47,6 +47,19 @@ const createHeaderTextStyles = (colors: ColorTokens) =>
       lineHeight: 16,
     },
     title: { color: colors.foreground, fontSize: typeTokens.h6 },
+    workspaceContextDetail: {
+      color: colors.mutedForeground,
+      fontFamily: typeTokens.sans,
+      fontSize: typeTokens.caption,
+      lineHeight: 16,
+    },
+    workspaceContextTitle: {
+      color: colors.foreground,
+      fontFamily: typeTokens.sans,
+      fontSize: typeTokens.caption,
+      fontWeight: "700",
+      lineHeight: 16,
+    },
   });
 
 const createStatusStyles = (colors: ColorTokens) =>
@@ -61,6 +74,29 @@ const createStatusStyles = (colors: ColorTokens) =>
       flexDirection: "row",
       gap: space.space2,
       paddingHorizontal: space.space3,
+      paddingVertical: space.space2,
+    },
+  });
+
+const createWorkspaceContextStyles = (colors: ColorTokens) =>
+  StyleSheet.create({
+    workspaceContext: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceInset,
+      borderBottomColor: colors.border,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: space.space3,
+      paddingHorizontal: space.space4,
+      paddingVertical: space.space2,
+    },
+    workspaceContextUnavailable: {
+      backgroundColor: colors.surfaceInset,
+      borderBottomColor: colors.border,
+      borderBottomWidth: 1,
+      gap: space.space1,
+      paddingHorizontal: space.space4,
       paddingVertical: space.space2,
     },
   });
@@ -288,6 +324,7 @@ const createUncachedStyles = (colors: ColorTokens) => ({
   ...createMessageFrameStyles(colors),
   ...createMessageTextStyles(colors),
   ...createStatusStyles(colors),
+  ...createWorkspaceContextStyles(colors),
 });
 
 const styleCache = new WeakMap<
