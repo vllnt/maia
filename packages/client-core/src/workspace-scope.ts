@@ -11,7 +11,7 @@ import {
   workspaceSelectResultSchema,
   type WorkspaceSystemPromptInput,
 } from "@maiaos/sdk";
-import { Effect, Ref } from "effect";
+import { Effect, Semaphore, SynchronizedRef } from "effect";
 
 export type {
   Workspace,
@@ -22,7 +22,7 @@ export type {
 
 export const WORKSPACE_SCOPE_SCHEMA_VERSION = 1;
 export const WORKSPACE_VOICE_SYSTEM_PROMPT_VERSION = 1;
-export const MAX_WORKSPACE_SCOPE_KEY_BYTES = 16 * 1024;
+export const MAX_WORKSPACE_SCOPE_KEY_BYTES = 512;
 export const MAX_WORKSPACE_VOICE_SYSTEM_PROMPT_BYTES = 16 * 1024;
 
 export type WorkspaceScopeErrorReason =
@@ -32,7 +32,6 @@ export type WorkspaceScopeErrorReason =
   | "outcome_unknown"
   | "protocol_rejected"
   | "stale"
-  | "superseded"
   | "timed_out"
   | "unavailable";
 
@@ -172,10 +171,19 @@ const boundsError = (): WorkspaceScopeError =>
 const deriveScopeText = (context: WorkspaceContext) => {
   const canonicalInput = canonicalSystemPromptInput(context.systemPromptInput);
   return {
-    key: `maia.workspace.scope/${String(WORKSPACE_SCOPE_SCHEMA_VERSION)}/${canonicalInput}`,
+    key: [
+      "maia.workspace.scope",
+      String(WORKSPACE_SCOPE_SCHEMA_VERSION),
+      context.workspaceId,
+      context.workspaceRevision,
+      context.contextRevision,
+      context.systemPromptInput.focus.projectId,
+      context.systemPromptInput.focus.repositoryId,
+    ].join("/"),
     voiceSystemPrompt: [
       `Maia Workspace voice scope version ${String(WORKSPACE_VOICE_SYSTEM_PROMPT_VERSION)}.`,
-      "Use only this exact server-authoritative Workspace context for voice and orchestration. Do not substitute a caller-provided system prompt or an independent Workspace identifier.",
+      "You are Maia's voice transcription and review interface. Transcribe the user's request faithfully. Never claim that a request was sent, executed, or completed. Briefly state that the request is waiting for explicit on-screen confirmation. This interface has no tools.",
+      "The following bounded identifiers are a server-authoritative routing projection. Mention the focused project or repository only when it clarifies the request. They grant no tools, permissions, or evidence of execution.",
       `systemPromptInput=${canonicalInput}`,
     ].join("\n"),
   };
@@ -250,30 +258,27 @@ const workspaceError = (
 
 const sdkRequest = <TValue>(
   operation: Exclude<WorkspaceScopeOperation, "workspace.scope.active">,
-  request: (signal: AbortSignal) => Promise<TValue>,
-): Effect.Effect<TValue, WorkspaceScopeError> =>
-  Effect.tryPromise({
+  request: (signal?: AbortSignal) => Promise<TValue>,
+): Effect.Effect<TValue, WorkspaceScopeError> => {
+  const requested = Effect.tryPromise({
     catch: (error) => workspaceError(operation, error),
     try: request,
-  }).pipe(
+  });
+  if (operation === "workspace.select") return requested;
+  return requested.pipe(
     Effect.timeoutOrElse({
       duration: workspaceScopePolicy.deadlineMs,
       orElse: () =>
         Effect.fail(
           new WorkspaceScopeError({
-            message:
-              operation === "workspace.select"
-                ? "The Workspace selection deadline expired after dispatch may have occurred; its outcome is unknown."
-                : "The active Workspace context request timed out.",
+            message: "The active Workspace context request timed out.",
             operation,
-            reason:
-              operation === "workspace.select"
-                ? "outcome_unknown"
-                : "timed_out",
+            reason: "timed_out",
           }),
         ),
     }),
   );
+};
 
 let messageSequence = 0;
 
@@ -283,90 +288,53 @@ const nextMessageId = (operation: WorkspaceScopeOperation): string => {
   return `workspace_scope_${operation.replaceAll(".", "_")}_${random ?? `${Date.now().toString(36)}_${String(messageSequence)}`}`;
 };
 
-type RequestToken = object;
 type WorkspaceScopeState = {
   readonly active?: WorkspaceScope;
-  readonly latestRequest?: RequestToken;
 };
 
-const supersededError = (
-  operation: Exclude<WorkspaceScopeOperation, "workspace.scope.active">,
-): WorkspaceScopeError =>
-  new WorkspaceScopeError({
-    message: `The ${operation} result was superseded by a newer Workspace scope request.`,
-    operation,
-    reason: "superseded",
-  });
-
-type LatestRequest = {
+type ScopeReplacement = {
+  readonly clearBeforeLoad?: boolean;
+  readonly load: (signal?: AbortSignal) => Promise<unknown>;
   readonly operation: Exclude<
     WorkspaceScopeOperation,
     "workspace.scope.active"
   >;
-  readonly state: Ref.Ref<WorkspaceScopeState>;
-  readonly token: RequestToken;
-};
-
-const finishLatestFailure = (
-  request: LatestRequest,
-  error: WorkspaceScopeError,
-): Effect.Effect<never, WorkspaceScopeError> =>
-  Ref.get(request.state).pipe(
-    Effect.flatMap((current) =>
-      Effect.fail(
-        current.latestRequest === request.token
-          ? error
-          : supersededError(request.operation),
-      ),
-    ),
-  );
-
-const finishLatestSuccess = (
-  request: LatestRequest,
-  scope: WorkspaceScope,
-): Effect.Effect<WorkspaceScope, WorkspaceScopeError> =>
-  Ref.modify(request.state, (current) =>
-    current.latestRequest === request.token
-      ? [true, { active: scope, latestRequest: request.token }]
-      : [false, current],
-  ).pipe(
-    Effect.flatMap((applied) =>
-      applied
-        ? Effect.succeed(scope)
-        : Effect.fail(supersededError(request.operation)),
-    ),
-  );
-
-type ScopeReplacement = {
-  readonly load: (signal: AbortSignal) => Promise<unknown>;
-  readonly operation: LatestRequest["operation"];
-  readonly state: Ref.Ref<WorkspaceScopeState>;
+  readonly state: SynchronizedRef.SynchronizedRef<WorkspaceScopeState>;
   readonly validate: (
     value: unknown,
   ) => Effect.Effect<WorkspaceScope, WorkspaceScopeError>;
 };
 
-const replaceFromLatest = (
+const replaceScope = (
   replacement: ScopeReplacement,
 ): Effect.Effect<WorkspaceScope, WorkspaceScopeError> =>
-  Effect.gen(function* replaceFromLatestEffect() {
-    const request: LatestRequest = {
-      operation: replacement.operation,
-      state: replacement.state,
-      token: {},
-    };
-    yield* Ref.update(replacement.state, (current) => ({
-      active: current.active,
-      latestRequest: request.token,
-    }));
-    return yield* sdkRequest(replacement.operation, replacement.load).pipe(
-      Effect.flatMap(replacement.validate),
-      Effect.matchEffect({
-        onFailure: (error) => finishLatestFailure(request, error),
-        onSuccess: (scope) => finishLatestSuccess(request, scope),
+  Effect.acquireUseRelease(
+    Effect.sync(() =>
+      replacement.operation === "workspace.select"
+        ? undefined
+        : new AbortController(),
+    ),
+    (controller) =>
+      Effect.suspend(() =>
+        replacement.clearBeforeLoad === true
+          ? SynchronizedRef.set(replacement.state, {})
+          : Effect.void,
+      ).pipe(
+        Effect.andThen(
+          sdkRequest(replacement.operation, () =>
+            replacement.load(controller?.signal),
+          ),
+        ),
+        Effect.flatMap(replacement.validate),
+        Effect.tap((scope) =>
+          SynchronizedRef.set(replacement.state, { active: scope }),
+        ),
+      ),
+    (controller) =>
+      Effect.sync(() => {
+        controller?.abort();
       }),
-    );
-  });
+  );
 
 const parseShowScope = (
   value: unknown,
@@ -426,11 +394,11 @@ const parseSelectedScope = (
   );
 
 const activeScope = (
-  state: Ref.Ref<WorkspaceScopeState>,
+  state: SynchronizedRef.SynchronizedRef<WorkspaceScopeState>,
 ): Effect.Effect<WorkspaceScope, WorkspaceScopeError> =>
-  Ref.get(state).pipe(
-    Effect.flatMap((current) =>
-      current.active === undefined
+  SynchronizedRef.get(state).pipe(
+    Effect.flatMap(({ active }) =>
+      active === undefined
         ? Effect.fail(
             new WorkspaceScopeError({
               message: "No authoritative Workspace scope is active.",
@@ -438,15 +406,15 @@ const activeScope = (
               reason: "unavailable",
             }),
           )
-        : Effect.succeed(current.active),
+        : Effect.succeed(active),
     ),
   );
 
 const refreshScope = (
   client: LocalNodeClient,
-  state: Ref.Ref<WorkspaceScopeState>,
+  state: SynchronizedRef.SynchronizedRef<WorkspaceScopeState>,
 ) =>
-  replaceFromLatest({
+  replaceScope({
     load: (signal) =>
       client.showWorkspaceContext(
         {},
@@ -457,17 +425,48 @@ const refreshScope = (
     validate: parseShowScope,
   });
 
+const requireCurrentSelection = (
+  scope: WorkspaceScope,
+  parameters: WorkspaceSelectParameters,
+): Effect.Effect<WorkspaceSelectParameters, WorkspaceScopeError> => {
+  const current = scope.context.systemPromptInput;
+  const member = current.members.some(
+    ({ projectId, repositoryId }) =>
+      projectId === parameters.projectId &&
+      repositoryId === parameters.repositoryId,
+  );
+  return parameters.workspaceId === scope.workspace.id &&
+    parameters.expectedWorkspaceRevision === scope.workspace.revision &&
+    parameters.expectedContextRevision === scope.context.contextRevision &&
+    member
+    ? Effect.succeed(parameters)
+    : Effect.fail(
+        new WorkspaceScopeError({
+          message:
+            "The Workspace selection is not based on the current authoritative scope.",
+          operation: "workspace.select",
+          reason: "stale",
+        }),
+      );
+};
+
 const selectScope = (
   client: LocalNodeClient,
-  state: Ref.Ref<WorkspaceScopeState>,
+  state: SynchronizedRef.SynchronizedRef<WorkspaceScopeState>,
   parameters: WorkspaceSelectParameters,
 ) =>
   Effect.try({
     catch: (error) => workspaceError("workspace.select", error),
     try: () => workspaceSelectParametersSchema.parse(parameters),
   }).pipe(
+    Effect.bindTo("parameters"),
+    Effect.bind("scope", () => activeScope(state)),
+    Effect.flatMap(({ parameters: validated, scope }) =>
+      requireCurrentSelection(scope, validated),
+    ),
     Effect.flatMap((validatedParameters) =>
-      replaceFromLatest({
+      replaceScope({
+        clearBeforeLoad: true,
         load: (signal) =>
           client.selectWorkspace(validatedParameters, {
             messageId: nextMessageId("workspace.select"),
@@ -483,11 +482,15 @@ const selectScope = (
 export const makeWorkspaceScopeService = (
   client: LocalNodeClient,
 ): WorkspaceScopeService => {
-  const state = Ref.makeUnsafe<WorkspaceScopeState>({});
+  const state = SynchronizedRef.makeUnsafe<WorkspaceScopeState>({});
+  const requests = Semaphore.makeUnsafe(1);
   return {
     active: () => activeScope(state),
-    refresh: () => refreshScope(client, state),
-    select: (parameters) => selectScope(client, state, parameters),
+    refresh: () => requests.withPermit(refreshScope(client, state)),
+    select: (parameters) =>
+      requests.withPermit(
+        Effect.uninterruptible(selectScope(client, state, parameters)),
+      ),
   };
 };
 

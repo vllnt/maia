@@ -26,6 +26,7 @@ import type { VoiceSessionStyles } from "./voice-session-styles";
 type ViewProps = {
   readonly colors: ColorTokens;
   readonly controller: VoiceSessionController;
+  readonly onSelectFocus?: (projectId: string, repositoryId: string) => void;
   readonly scope?: WorkspaceScope;
   readonly styles: VoiceSessionStyles;
 };
@@ -67,7 +68,59 @@ function VoiceHeader({ colors, controller, styles }: ViewProps) {
   );
 }
 
-function WorkspaceContextStatus({ scope, styles }: ViewProps) {
+type FocusMember = NonNullable<
+  ViewProps["scope"]
+>["context"]["systemPromptInput"]["members"][number];
+
+function WorkspaceFocusButton({
+  focus,
+  member,
+  onSelectFocus,
+}: {
+  readonly focus: { readonly projectId: string; readonly repositoryId: string };
+  readonly member: FocusMember;
+  readonly onSelectFocus: NonNullable<ViewProps["onSelectFocus"]>;
+}) {
+  const selected =
+    member.projectId === focus.projectId &&
+    member.repositoryId === focus.repositoryId;
+  const handlePress = () => {
+    onSelectFocus(member.projectId, member.repositoryId);
+  };
+  return (
+    <Button
+      accessibilityLabel={`Focus ${member.projectId} ${member.repositoryId}`}
+      disabled={selected}
+      onPress={handlePress}
+      variant={selected ? "primary" : "secondary"}
+    >
+      {selected ? "Focused" : "Focus"}: {member.projectId} /{" "}
+      {member.repositoryId}
+    </Button>
+  );
+}
+
+function WorkspaceFocusActions({ onSelectFocus, scope, styles }: ViewProps) {
+  if (scope === undefined || onSelectFocus === undefined) return null;
+  const focus = scope.context.systemPromptInput.focus;
+  return (
+    <View
+      {...semanticLabelProps("Workspace focus")}
+      style={styles.workspaceFocusActions}
+    >
+      {scope.context.systemPromptInput.members.map((member) => (
+        <WorkspaceFocusButton
+          focus={focus}
+          key={`${member.projectId}/${member.repositoryId}`}
+          member={member}
+          onSelectFocus={onSelectFocus}
+        />
+      ))}
+    </View>
+  );
+}
+
+function WorkspaceContextStatus({ scope, styles, ...focusProps }: ViewProps) {
   if (scope === undefined)
     return (
       <View role="status" style={styles.workspaceContextUnavailable}>
@@ -99,6 +152,7 @@ function WorkspaceContextStatus({ scope, styles }: ViewProps) {
       <Text style={styles.workspaceContextDetail}>
         Context revision: {scope.context.contextRevision}
       </Text>
+      <WorkspaceFocusActions {...focusProps} scope={scope} styles={styles} />
     </View>
   );
 }

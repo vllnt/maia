@@ -48,12 +48,18 @@ void test("Desktop Workspace scope uses only the bounded SDK terminal transport"
     readonly command: string;
     readonly parameters: Record<string, unknown>;
   }[] = [];
-  const invokeNative: DesktopTerminalInvoke = <T>(command, parameters) => {
+  const invokeNative: DesktopTerminalInvoke = <T>(
+    command: "terminal_cancel" | "terminal_request",
+    parameters: Record<string, unknown>,
+  ) => {
     calls.push({ command, parameters });
     assert.equal(command, "terminal_request");
     const envelope = parameters.envelope as {
       readonly messageId: string;
-      readonly payload: { readonly method: string; readonly parameters: unknown };
+      readonly payload: {
+        readonly method: string;
+        readonly parameters: unknown;
+      };
     };
     assert.equal(envelope.payload.method, "workspace.context.show");
     assert.deepEqual(envelope.payload.parameters, {});
@@ -74,6 +80,9 @@ void test("Desktop Workspace scope uses only the bounded SDK terminal transport"
   );
   assert.equal(scope.context.workspaceId, workspace.id);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0]?.parameters.deadlineMs, desktopTerminalBridgePolicy.deadlineMs);
+  assert.equal(
+    calls[0]?.parameters.deadlineMs,
+    desktopTerminalBridgePolicy.deadlineMs,
+  );
   assert.match(String(calls[0]?.parameters.requestId), /^renderer_/u);
 });

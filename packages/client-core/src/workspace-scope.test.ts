@@ -105,8 +105,8 @@ const selectResult = (
 
 const parameters: WorkspaceSelectParameters = {
   commandId: "command_01",
-  expectedContextRevision: "1",
-  expectedWorkspaceRevision: "1",
+  expectedContextRevision: "2",
+  expectedWorkspaceRevision: "2",
   projectId: "project_02",
   repositoryId: "repository_02",
   workspaceId: "workspace_01",
@@ -129,11 +129,26 @@ void test("refresh derives one frozen deterministic voice scope from exact autho
   assert.strictEqual(active, first);
   assert.deepEqual(passedParameters, {});
   assert.match(passedMessageId, /^workspace_scope_workspace_context_show_/u);
-  assert.equal(
+  assert.deepEqual(
     first.context.systemPromptInput,
     result.context.systemPromptInput,
   );
-  assert.match(first.key, /"contextRevision":"2"/u);
+  assert.notStrictEqual(
+    first.context.systemPromptInput,
+    result.context.systemPromptInput,
+  );
+  assert.equal(
+    first.key,
+    "maia.workspace.scope/1/workspace_01/2/2/project_02/repository_02",
+  );
+  assert.match(
+    first.voiceSystemPrompt,
+    /voice transcription and review interface/u,
+  );
+  assert.match(
+    first.voiceSystemPrompt,
+    /waiting for explicit on-screen confirmation/u,
+  );
   assert.match(
     first.voiceSystemPrompt,
     new RegExp(
@@ -159,7 +174,7 @@ void test("refresh derives one frozen deterministic voice scope from exact autho
 void test("selection atomically replaces the prior scope only with its matching authoritative receipt", async () => {
   let selectedParameters: undefined | WorkspaceSelectParameters;
   const service = makeWorkspaceScopeService({
-    selectWorkspace: (input) => {
+    selectWorkspace: (input: WorkspaceSelectParameters) => {
       selectedParameters = input;
       return Promise.resolve(selectResult("3"));
     },
@@ -181,7 +196,7 @@ void test("selection atomically replaces the prior scope only with its matching 
   assert.strictEqual(await Effect.runPromise(service.active()), selected);
 });
 
-void test("failed or mismatched selection preserves the prior immutable scope", async () => {
+void test("failed or mismatched selection fences the prior scope until reconciliation", async () => {
   let mode: "fail" | "mismatch" = "fail";
   const service = makeWorkspaceScopeService({
     selectWorkspace: () =>
@@ -197,39 +212,100 @@ void test("failed or mismatched selection preserves the prior immutable scope", 
   );
   assert.equal(failed.reason, "outcome_unknown");
   assert.doesNotMatch(failed.message, /secret/u);
-  assert.strictEqual(await Effect.runPromise(service.active()), before);
+  const unavailableAfterFailure = await Effect.runPromise(
+    Effect.flip(service.active()),
+  );
+  assert.equal(unavailableAfterFailure.reason, "unavailable");
+  assert.notStrictEqual(await Effect.runPromise(service.refresh()), before);
 
   mode = "mismatch";
   const rejected = await Effect.runPromise(
     Effect.flip(service.select(parameters)),
   );
   assert.equal(rejected.reason, "protocol_rejected");
-  assert.strictEqual(await Effect.runPromise(service.active()), before);
+  const unavailableAfterMismatch = await Effect.runPromise(
+    Effect.flip(service.active()),
+  );
+  assert.equal(unavailableAfterMismatch.reason, "unavailable");
+  const reconciled = await Effect.runPromise(service.refresh());
+  assert.equal(
+    reconciled.context.contextRevision,
+    before.context.contextRevision,
+  );
 });
 
-void test("a later selection supersedes a stale async callback", async () => {
+void test("selection requests serialize without aborting an uncertain mutation", async () => {
   const pending = new Map<string, (result: WorkspaceSelectResult) => void>();
+  const signals = new Map<string, AbortSignal>();
   const service = makeWorkspaceScopeService({
-    selectWorkspace: (input: WorkspaceSelectParameters) =>
+    selectWorkspace: (
+      input: WorkspaceSelectParameters,
+      options: { readonly signal?: AbortSignal },
+    ) =>
       new Promise<WorkspaceSelectResult>((resolve) => {
         pending.set(input.commandId, resolve);
+        if (options.signal !== undefined)
+          signals.set(input.commandId, options.signal);
       }),
-    showWorkspaceContext: () => Promise.resolve(showResult("1")),
+    showWorkspaceContext: () => Promise.resolve(showResult("2")),
   } as unknown as LocalNodeClient);
   await Effect.runPromise(service.refresh());
 
   const older = Effect.runPromise(service.select(parameters));
   const newerParameters = { ...parameters, commandId: "command_02" };
   const newer = Effect.runPromise(service.select(newerParameters));
-  pending.get("command_02")?.(selectResult("3", "command_02"));
-  const selected = await newer;
-  pending.get("command_01")?.(selectResult("2"));
-  const stale = await older.catch((error: unknown) => error);
+  await Promise.resolve();
+  const unavailableDuringSelection = await Effect.runPromise(
+    Effect.flip(service.active()),
+  );
+  assert.equal(unavailableDuringSelection.reason, "unavailable");
+  assert.equal(
+    signals.has("command_01"),
+    false,
+    "a dispatched Workspace mutation must not receive an abort signal",
+  );
+  assert.equal(signals.has("command_02"), false);
+
+  pending.get("command_01")?.(selectResult("3"));
+  const selected = await older;
+  const stale = await newer.catch((error: unknown) => error);
 
   assert.ok(stale instanceof WorkspaceScopeError);
-  assert.equal(stale.reason, "superseded");
+  assert.equal(stale.reason, "stale");
+  assert.equal(signals.has("command_02"), false);
   assert.strictEqual(await Effect.runPromise(service.active()), selected);
   assert.equal(selected.context.contextRevision, "3");
+});
+
+void test("selection cannot supply an independent Workspace, revision, or membership", async () => {
+  let calls = 0;
+  const service = makeWorkspaceScopeService({
+    selectWorkspace: () => {
+      calls += 1;
+      return Promise.resolve(selectResult("3"));
+    },
+    showWorkspaceContext: () => Promise.resolve(showResult("2")),
+  } as unknown as LocalNodeClient);
+  const before = await Effect.runPromise(service.refresh());
+  await Promise.all(
+    [
+      { ...parameters, workspaceId: "workspace_other" },
+      { ...parameters, expectedContextRevision: "1" },
+      { ...parameters, expectedWorkspaceRevision: "1" },
+      {
+        ...parameters,
+        projectId: "project_other",
+        repositoryId: "repository_other",
+      },
+    ].map(async (candidate) => {
+      const error = await Effect.runPromise(
+        Effect.flip(service.select(candidate)),
+      );
+      assert.equal(error.reason, "stale");
+    }),
+  );
+  assert.equal(calls, 0);
+  assert.strictEqual(await Effect.runPromise(service.active()), before);
 });
 
 void test("active scope and unavailable implementation fail closed", async () => {

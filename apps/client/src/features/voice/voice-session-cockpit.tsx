@@ -61,8 +61,10 @@ function RealtimeBoundary({
 }
 
 export function VoiceSessionCockpit({
+  onSelectFocus,
   scope,
 }: {
+  readonly onSelectFocus?: (projectId: string, repositoryId: string) => void;
   readonly scope?: WorkspaceScope;
 }) {
   const colors = useMaiaThemeColors();
@@ -75,6 +77,7 @@ export function VoiceSessionCockpit({
       <VoiceSessionView
         colors={colors}
         controller={controller}
+        onSelectFocus={onSelectFocus}
         scope={scope}
         styles={styles}
       />

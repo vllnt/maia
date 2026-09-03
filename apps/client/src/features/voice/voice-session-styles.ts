@@ -99,6 +99,12 @@ const createWorkspaceContextStyles = (colors: ColorTokens) =>
       paddingHorizontal: space.space4,
       paddingVertical: space.space2,
     },
+    workspaceFocusActions: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: space.space2,
+    },
   });
 
 const createEmptyStyles = (colors: ColorTokens) =>

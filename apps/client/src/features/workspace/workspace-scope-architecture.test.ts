@@ -5,7 +5,7 @@ import test from "node:test";
 const source = async (relativePath: string): Promise<string> =>
   readFile(new URL(relativePath, import.meta.url), "utf8");
 
-void test("route hydrates one authoritative scope boundary without inventing selection", async () => {
+void test("route hydrates and selects only through one authoritative scope boundary", async () => {
   const [route, boundary] = await Promise.all([
     source("../../app/index.tsx"),
     source("./workspace-scope-boundary.tsx"),
@@ -13,11 +13,15 @@ void test("route hydrates one authoritative scope boundary without inventing sel
 
   assert.match(route, /<WorkspaceScopeBoundary\s*\/>/u);
   assert.match(boundary, /service\.refresh\(\)/u);
-  assert.doesNotMatch(boundary, /\.select\(/u);
+  assert.match(boundary, /service\.select\(/u);
   assert.match(
     boundary,
-    /<VoiceSessionCockpit key=\{state\.scope\.key\} scope=\{state\.scope\}/u,
+    /setPendingSelection\([\s\S]*setState\(\{ kind: "loading" \}\)/u,
   );
+  assert.match(boundary, /useEffect\(\(\) => \{[\s\S]*selectWorkspaceFocus/u);
+  assert.match(boundary, /input\.reconcile\(\)/u);
+  assert.match(boundary, /key=\{state\.scope\.key\}/u);
+  assert.match(boundary, /scope=\{state\.scope\}/u);
 });
 
 void test("ready scope key and exact prompt reach the realtime mount and config", async () => {
@@ -32,6 +36,6 @@ void test("ready scope key and exact prompt reach the realtime mount and config"
   assert.doesNotMatch(
     gateway,
     /instructions:\s*["']/u,
-    "the Gateway must not substitute a caller-authored static prompt",
+    "the Gateway must not substitute a renderer-authored static prompt",
   );
 });

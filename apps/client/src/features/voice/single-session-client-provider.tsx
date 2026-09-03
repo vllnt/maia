@@ -4,11 +4,13 @@ import {
   type SingleSessionPlatform,
   unavailableRealtimeTokenService,
 } from "@maiaos/client-core/single-session";
+import { unavailableWorkspaceScopeService } from "@maiaos/client-core/workspace-scope";
 
 const unavailablePlatform: SingleSessionPlatform = {
   realtimeAvailability: "unavailable",
   realtimeToken: unavailableRealtimeTokenService,
   sessionAvailability: "unavailable",
+  workspaceContext: unavailableWorkspaceScopeService,
 };
 
 const SingleSessionContext =

@@ -9,10 +9,7 @@ import {
   makeDesktopTerminalTransport,
 } from "./desktop-terminal.js";
 
-/**
- * Reuses the bounded, cancellable Desktop SDK transport. Workspace authority
- * therefore remains in the node and no second native request path is added.
- */
+/** Keeps Workspace authority in the node through the bounded Desktop SDK transport. */
 export const makeDesktopWorkspaceScopeService = (
   invokeNative: DesktopTerminalInvoke,
 ): WorkspaceScopeService =>

@@ -47,11 +47,7 @@ export type SingleSessionPlatform = {
   readonly realtimeAvailability: "desktop-local" | "unavailable";
   readonly realtimeToken: RealtimeTokenService;
   readonly sessionAvailability: "desktop-local" | "unavailable";
-  /**
-   * Added before UI adoption so current consumers remain source-compatible.
-   * New scoped work must fail closed when this service is absent.
-   */
-  readonly workspaceContext?: WorkspaceScopeService;
+  readonly workspaceContext: WorkspaceScopeService;
 };
 
 const textEncoder = new TextEncoder();

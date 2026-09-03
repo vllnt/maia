@@ -1,4 +1,5 @@
 import { unavailableRealtimeTokenService } from "@maiaos/client-core/single-session";
+import { unavailableWorkspaceScopeService } from "@maiaos/client-core/workspace-scope";
 import type { ReactNode } from "react";
 
 import { SingleSessionClientProvider } from "../features/voice/single-session-client-provider";
@@ -14,6 +15,7 @@ export function PlatformSingleSessionClientProvider({
         realtimeAvailability: "unavailable",
         realtimeToken: unavailableRealtimeTokenService,
         sessionAvailability: "unavailable",
+        workspaceContext: unavailableWorkspaceScopeService,
       }}
     >
       {children}

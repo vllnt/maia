@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
+import type {
+  WorkspaceScope,
+  WorkspaceScopeService,
+} from "@maiaos/client-core/workspace-scope";
 import { Effect } from "effect";
 
 import { StatusPanel } from "../../ui/molecules/status-panel";
@@ -12,19 +22,74 @@ import {
   type WorkspaceScopeBoundaryState,
 } from "./workspace-scope-boundary-model";
 
+let commandSequence = 0;
+
+const nextSelectionCommandId = (): string => {
+  commandSequence = (commandSequence + 1) % 1_000_000_000;
+  const random = globalThis.crypto?.randomUUID?.().replaceAll("-", "");
+  return `workspace_select_${random ?? `${Date.now().toString(36)}_${String(commandSequence)}`}`;
+};
+
+type PendingSelection = {
+  readonly projectId: string;
+  readonly repositoryId: string;
+  readonly scope: WorkspaceScope;
+};
+
+type SelectFocusInput = PendingSelection & {
+  readonly generation: RefObject<number>;
+  readonly reconcile: () => void;
+  readonly service: WorkspaceScopeService;
+  readonly setScope: (scope: WorkspaceScope) => void;
+};
+
+const selectWorkspaceFocus = (input: SelectFocusInput): void => {
+  const expectedGeneration = input.generation.current + 1;
+  input.generation.current = expectedGeneration;
+  void Effect.runPromise(
+    input.service.select({
+      commandId: nextSelectionCommandId(),
+      expectedContextRevision: input.scope.context.contextRevision,
+      expectedWorkspaceRevision: input.scope.workspace.revision,
+      projectId: input.projectId,
+      repositoryId: input.repositoryId,
+      workspaceId: input.scope.workspace.id,
+    }),
+  ).then(
+    (scope) => {
+      if (
+        isCurrentWorkspaceScopeLoad(
+          input.generation.current,
+          expectedGeneration,
+        )
+      )
+        input.setScope(scope);
+    },
+    () => {
+      if (
+        isCurrentWorkspaceScopeLoad(
+          input.generation.current,
+          expectedGeneration,
+        )
+      )
+        input.reconcile();
+    },
+  );
+};
+
 const useWorkspaceScopeBoundary = () => {
   const service = useSingleSessionClient().workspaceContext;
   const generation = useRef(0);
-  const [state, setState] = useState<WorkspaceScopeBoundaryState>(() =>
-    service === undefined ? { kind: "unavailable" } : { kind: "loading" },
-  );
+  const selectionInFlight = useRef(false);
+  const [pendingSelection, setPendingSelection] = useState<PendingSelection>();
+  const [state, setState] = useState<WorkspaceScopeBoundaryState>({
+    kind: "loading",
+  });
   const hydrate = useCallback(() => {
     const expectedGeneration = generation.current + 1;
     generation.current = expectedGeneration;
-    if (service === undefined) {
-      setState({ kind: "unavailable" });
-      return;
-    }
+    selectionInFlight.current = false;
+    setPendingSelection(undefined);
     setState({ kind: "loading" });
     void Effect.runPromise(service.refresh()).then(
       (scope) => {
@@ -50,11 +115,36 @@ const useWorkspaceScopeBoundary = () => {
     };
   }, [hydrate]);
 
-  return { hydrate, state };
+  useEffect(() => {
+    if (pendingSelection === undefined) return;
+    selectWorkspaceFocus({
+      ...pendingSelection,
+      generation,
+      reconcile: hydrate,
+      service,
+      setScope: (scope) => {
+        selectionInFlight.current = false;
+        setPendingSelection(undefined);
+        setState({ kind: "ready", scope });
+      },
+    });
+  }, [hydrate, pendingSelection, service]);
+
+  const select = useCallback(
+    (projectId: string, repositoryId: string) => {
+      if (state.kind !== "ready" || selectionInFlight.current) return;
+      selectionInFlight.current = true;
+      setPendingSelection({ projectId, repositoryId, scope: state.scope });
+      setState({ kind: "loading" });
+    },
+    [state],
+  );
+
+  return { hydrate, select, state };
 };
 
 export function WorkspaceScopeBoundary() {
-  const { hydrate, state } = useWorkspaceScopeBoundary();
+  const { hydrate, select, state } = useWorkspaceScopeBoundary();
   if (state.kind === "loading")
     return (
       <StatusPanel
@@ -75,5 +165,11 @@ export function WorkspaceScopeBoundary() {
     );
   if (state.kind === "unavailable")
     return <VoiceSessionCockpit key="workspace-context-unavailable" />;
-  return <VoiceSessionCockpit key={state.scope.key} scope={state.scope} />;
+  return (
+    <VoiceSessionCockpit
+      key={state.scope.key}
+      onSelectFocus={select}
+      scope={state.scope}
+    />
+  );
 }

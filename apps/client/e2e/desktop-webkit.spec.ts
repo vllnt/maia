@@ -53,8 +53,67 @@ const installNativeBridge = async (
     const commands: string[] = [];
     Reflect.set(window, "__MAIA_BRIDGE_COMMANDS__", commands);
     Reflect.set(window, "__TAURI_INTERNALS__", {
-      invoke: (command: string) => {
+      invoke: (command: string, parameters?: Record<string, unknown>) => {
         commands.push(command);
+        if (command === "terminal_request") {
+          const envelope = parameters?.envelope as {
+            readonly messageId: string;
+            readonly payload: { readonly method: string };
+          };
+          if (envelope.payload.method !== "workspace.context.show")
+            return Promise.reject(new Error("unexpected local-node method"));
+          const recordedAt = "2026-08-09T20:00:00.000Z";
+          const workspace = {
+            createdAt: recordedAt,
+            id: "workspace_01",
+            kind: "local-main",
+            name: "MaiaOS",
+            projectId: "project_01",
+            revision: "1",
+            schemaVersion: 1,
+            state: "ready",
+            updatedAt: recordedAt,
+          };
+          const systemPromptInput = {
+            contextRevision: "1",
+            focus: {
+              projectId: "project_01",
+              repositoryId: "repository_01",
+            },
+            members: [
+              {
+                projectId: "project_01",
+                projectRevision: "1",
+                repositoryId: "repository_01",
+                repositoryRevision: "1",
+              },
+            ],
+            schemaVersion: 1,
+            workspaceId: workspace.id,
+            workspaceRevision: workspace.revision,
+          };
+          return Promise.resolve({
+            correlationId: envelope.messageId,
+            kind: "response",
+            messageId: "response_workspace_context",
+            payload: {
+              ok: true,
+              result: {
+                context: {
+                  contextRevision: "1",
+                  schemaVersion: 1,
+                  systemPromptInput,
+                  updatedAt: recordedAt,
+                  workspaceId: workspace.id,
+                  workspaceRevision: workspace.revision,
+                },
+                method: "workspace.context.show",
+                workspace,
+              },
+            },
+            protocolVersion: "maia.protocol/v1alpha1",
+          });
+        }
         return bridgeMode === "token"
           ? Promise.resolve({
               expiresAt: Math.floor(Date.now() / 1000) + 60,
@@ -98,7 +157,7 @@ test("@desktop-webkit voice token denial stays credential-free and fail closed",
     await page.evaluate(
       () => Reflect.get(window, "__MAIA_BRIDGE_COMMANDS__") as unknown,
     ),
-  ).toEqual(["voice_realtime_token"]);
+  ).toEqual(["terminal_request", "voice_realtime_token"]);
   expect(pageErrors).toEqual([]);
 });
 
