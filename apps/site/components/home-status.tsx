@@ -1,60 +1,49 @@
-import { H2, H3, Link, P } from "@vllnt/ui";
+import { H2, Link, P } from "@vllnt/ui";
 
-import {
-  blockedCandidateCommands,
-  callableFoundationCommands,
-} from "@/lib/content-catalog";
+import { siteRelease } from "@/lib/site-config";
 
-import { StatusBadge } from "./status-badge";
+const releaseFacts = [
+  { label: "Release", value: siteRelease.label },
+  { label: "Repository", value: "Private during pre-release" },
+  { label: "Product surfaces", value: "Planned" },
+] as const;
+
+const statusLinks = [
+  { href: "/docs/getting-started", label: "Read pre-release setup notes" },
+  { href: "/docs/cli", label: "Review CLI evidence" },
+  { href: "/docs/surfaces", label: "Review planned surfaces" },
+] as const;
 
 export const HomeStatus = () => (
-  <section className="flex flex-col gap-y-6">
-    <H2>What exists today</H2>
-    <P>
-      The headless node, versioned protocol, @maiaos/sdk, and JSON CLI form the
-      source-implemented candidate foundation. The first list is the complete
-      source-callable current evidence. The second list is blocked and is not
-      enabled. Neither list is implemented under the release-gated AGENTS
-      meaning.
-    </P>
-    <div className="flex flex-col gap-y-4">
-      <H3>Callable source foundation</H3>
-      <ul className="flex flex-col gap-y-3">
-        {callableFoundationCommands.map((command) => (
-          <li
-            className="flex flex-wrap items-baseline justify-between gap-3"
-            key={command.name}
-          >
-            <span className="font-mono text-sm">{command.name}</span>
-            <StatusBadge status={command.status} />
-          </li>
-        ))}
-      </ul>
-    </div>
-    <div className="flex flex-col gap-y-4">
-      <H3>Blocked source candidates</H3>
-      <P>
-        These families exist in source. They remain blocked and are not enabled
-        product behavior.
+  <section
+    aria-labelledby="status-title"
+    className="home-section scroll-mt-24"
+    id="status"
+  >
+    <div className="home-section__intro">
+      <H2 id="status-title">Repository private. Production release pending.</H2>
+      <P className="max-w-3xl text-muted-foreground">
+        {siteRelease.availability} Repository access is not a release claim.
+        Installed <code>maia help --json</code> remains the classified index for
+        callable evidence.
       </P>
-      <ul className="flex flex-col gap-y-3">
-        {blockedCandidateCommands.map((command) => (
-          <li
-            className="flex flex-wrap items-baseline justify-between gap-3"
-            key={command.name}
-          >
-            <span className="font-mono text-sm">{command.name}</span>
-            <StatusBadge status={command.status} />
+    </div>
+    <dl className="release-facts">
+      {releaseFacts.map((fact) => (
+        <div className="release-fact" key={fact.label}>
+          <dt>{fact.label}</dt>
+          <dd>{fact.value}</dd>
+        </div>
+      ))}
+    </dl>
+    <nav aria-label="Release evidence">
+      <ul className="editorial-links">
+        {statusLinks.map((link) => (
+          <li key={link.href}>
+            <Link href={link.href}>{link.label}</Link>
           </li>
         ))}
       </ul>
-    </div>
-    <P>
-      See the <Link href="/docs/node">Node</Link>,{" "}
-      <Link href="/docs/protocol">Protocol</Link>,{" "}
-      <Link href="/docs/sdk">SDK</Link>, and <Link href="/docs/cli">CLI</Link>{" "}
-      notes for the honest split. Product names live on{" "}
-      <Link href="/docs/surfaces">Product Surfaces</Link>.
-    </P>
+    </nav>
   </section>
 );

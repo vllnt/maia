@@ -7,26 +7,29 @@ import { SiteSkipLink } from "@/components/site-skip-link";
 import { referrerPolicy } from "@/lib/security-headers";
 import {
   siteDescription,
+  siteKeywords,
   siteName,
   siteOrigin,
   siteTagline,
+  sourceRepositoryUrl,
 } from "@/lib/site-config";
+import {
+  serializeStructuredData,
+  websiteStructuredData,
+} from "@/lib/structured-data";
 
 import "./globals.css";
 
 export const metadata: Metadata = {
-  alternates: { canonical: "/" },
+  applicationName: siteName,
+  authors: [{ name: "Maia OS contributors", url: sourceRepositoryUrl }],
+  category: "technology",
+  creator: "Maia OS contributors",
   description: siteDescription,
   formatDetection: { address: false, email: false, telephone: false },
+  keywords: [...siteKeywords],
   metadataBase: new URL(siteOrigin),
-  openGraph: {
-    description: siteDescription,
-    locale: "en_US",
-    siteName,
-    title: siteName,
-    type: "website",
-    url: siteOrigin,
-  },
+  publisher: "Maia OS",
   referrer: referrerPolicy,
   robots: { follow: true, index: true },
   title: {
@@ -44,25 +47,24 @@ export const viewport: Viewport = {
   width: "device-width",
 };
 
-const jsonLd = {
-  "@context": "https://schema.org",
-  "@type": "WebSite",
-  description: siteDescription,
-  name: siteName,
-  url: siteOrigin,
-};
-
 const RootLayout = ({ children }: { readonly children: ReactNode }) => (
   <html lang="en">
     <body className="min-h-screen bg-background text-foreground antialiased">
       <SiteSkipLink />
       <SiteHeader />
-      <main className="mx-auto max-w-5xl px-4 py-10" id="main" tabIndex={-1}>
+      <main
+        className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8"
+        id="main"
+        tabIndex={-1}
+      >
         {children}
       </main>
       <SiteFooter />
       <script
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{
+          __html: serializeStructuredData(websiteStructuredData),
+        }}
+        id="website-structured-data"
         type="application/ld+json"
       />
     </body>

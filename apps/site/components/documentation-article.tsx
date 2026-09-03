@@ -5,6 +5,10 @@ import {
   type DocumentationPage,
   documentationSibling,
 } from "@/lib/content-catalog";
+import {
+  createDocumentationStructuredData,
+  serializeStructuredData,
+} from "@/lib/structured-data";
 
 import { DocumentationNav } from "./documentation-nav";
 
@@ -18,10 +22,19 @@ export const DocumentationArticle = ({
   slug,
 }: DocumentationArticleProperties) => {
   const { next, previous } = documentationSibling(slug);
+  const structuredData = createDocumentationStructuredData(slug);
   return (
-    <div className="flex flex-col gap-y-8">
+    <div className="flex flex-col gap-y-10">
       <DocumentationNav currentHref={`/docs/${slug}`} />
+      <script
+        dangerouslySetInnerHTML={{
+          __html: serializeStructuredData(structuredData),
+        }}
+        id="documentation-structured-data"
+        type="application/ld+json"
+      />
       <article className="docs-prose flex max-w-3xl flex-col gap-y-4">
+        <p className="section-kicker">Maia OS documentation</p>
         {children}
       </article>
       <DocumentSiblingNav

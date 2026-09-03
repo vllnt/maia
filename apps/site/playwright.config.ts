@@ -42,6 +42,14 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
+        launchOptions: { args: ["--headless=new"] },
+        viewport: { height: 900, width: 1280 },
+      },
+    },
+    {
+      name: "webkit",
+      use: {
+        ...devices["Desktop Safari"],
         viewport: { height: 900, width: 1280 },
       },
     },
@@ -52,9 +60,6 @@ export default defineConfig({
     baseURL,
     colorScheme: "light",
     headless: true,
-    launchOptions: {
-      args: ["--headless=new"],
-    },
     trace: "retain-on-failure",
   },
   webServer:

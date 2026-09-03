@@ -1,30 +1,51 @@
 import { Link, Muted } from "@vllnt/ui";
 
-import { canonicalSourceLinks } from "@/lib/site-config";
+import { canonicalSourceLinks, siteRelease } from "@/lib/site-config";
 
-const sourceLinks = [
-  { href: canonicalSourceLinks.readme, title: "Repository README" },
-  { href: canonicalSourceLinks.nodeReadme, title: "Node README" },
-  { href: canonicalSourceLinks.protocolReadme, title: "Protocol README" },
-  { href: canonicalSourceLinks.sdkReadme, title: "SDK README" },
-  { href: canonicalSourceLinks.cliReadme, title: "CLI README" },
-  { href: canonicalSourceLinks.cliGuide, title: "CLI guide" },
-  { href: canonicalSourceLinks.cliRoadmap, title: "CLI roadmap" },
+const authorityLinks = [
+  { href: canonicalSourceLinks.nodeReadme, title: "Node" },
+  { href: canonicalSourceLinks.protocolReadme, title: "Protocol" },
+  { href: canonicalSourceLinks.sdkReadme, title: "SDK" },
+  { href: canonicalSourceLinks.cliReadme, title: "CLI" },
+] as const;
+
+const exploreLinks = [
+  { href: "/docs", title: "Documentation" },
+  { href: "/#status", title: "Release status" },
+  { href: "/llms.txt", title: "llms.txt" },
+  { href: "/sitemap.xml", title: "Sitemap" },
 ] as const;
 
 export const SiteFooter = () => (
-  <footer className="mt-16 border-t border-border">
-    <div className="mx-auto flex max-w-5xl flex-col gap-y-3 px-4 py-8">
-      <Muted>
-        Public presentation only. This site is not a node, SDK, or CLI
-        authority. Maia is not production-qualified. The site package remains a
-        source-implemented candidate.
-      </Muted>
-      <nav aria-label="Canonical sources">
-        <ul className="flex flex-wrap gap-x-4 gap-y-2">
-          {sourceLinks.map((source) => (
+  <footer className="border-t border-border">
+    <div className="mx-auto grid max-w-6xl gap-y-10 px-4 py-12 sm:px-6 md:grid-cols-[1.5fr_1fr_1fr] md:gap-x-12 lg:px-8">
+      <div className="flex max-w-md flex-col gap-y-3">
+        <p className="font-semibold">Maia OS</p>
+        <Muted>{siteRelease.availability}</Muted>
+      </div>
+      <nav aria-label="Explore Maia OS">
+        <p className="mb-3 text-sm font-semibold">Explore</p>
+        <ul className="flex flex-col gap-y-2 text-sm">
+          {exploreLinks.map((item) => (
+            <li key={item.href}>
+              <Link href={item.href} variant="muted">
+                {item.title}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <nav aria-label="Private repository references">
+        <p className="mb-3 text-sm font-semibold">Repository (private)</p>
+        <ul className="flex flex-col gap-y-2 text-sm">
+          {authorityLinks.map((source) => (
             <li key={source.href}>
-              <Link external href={source.href} showExternalIcon={false}>
+              <Link
+                external
+                href={source.href}
+                showExternalIcon={false}
+                variant="muted"
+              >
                 {source.title}
               </Link>
             </li>

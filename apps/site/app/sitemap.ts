@@ -1,19 +1,19 @@
 import type { MetadataRoute } from "next";
 
-import { documentationPages } from "@/lib/content-catalog";
+import { publicPages } from "@/lib/page-catalog";
 import { siteOrigin } from "@/lib/site-config";
 
-const publicPaths = [
-  "/",
-  "/docs",
-  ...documentationPages.map((page) => page.href),
-];
+const priorityForPage = (href: string): number => {
+  if (href === "/") {
+    return 1;
+  }
+  return href === "/docs" ? 0.8 : 0.7;
+};
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return publicPaths.map((path) => ({
-    changeFrequency: "weekly",
-    lastModified: new Date(),
-    priority: path === "/" ? 1 : 0.7,
-    url: `${siteOrigin}${path}`,
+  return publicPages.map((page) => ({
+    changeFrequency: page.href === "/" ? "weekly" : "monthly",
+    priority: priorityForPage(page.href),
+    url: new URL(page.href, siteOrigin).toString(),
   }));
 }

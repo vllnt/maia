@@ -26,8 +26,8 @@ RUN rm -rf /usr/local/lib/node_modules/npm \
 
 COPY --from=build --chown=65532:65532 /app/apps/site/.next/standalone ./
 COPY --from=build --chown=65532:65532 /app/apps/site/.next/static ./apps/site/.next/static
-# No public/ COPY: this site has no tracked static assets. robots, sitemap,
-# and llms.txt are App Router routes, not files under public/.
+# No public/ COPY: icons, social image, robots, sitemap, and llms.txt are App
+# Router metadata or route handlers, not files under public/.
 
 USER 65532:65532
 EXPOSE 3000

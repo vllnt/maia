@@ -16,6 +16,8 @@ const allowedInternal = new Set([
   "/docs/protocol",
   "/docs/sdk",
   "/docs/surfaces",
+  "/llms.txt",
+  "/sitemap.xml",
 ]);
 
 const allowedExternalHosts = new Set(["github.com", "schema.org"]);

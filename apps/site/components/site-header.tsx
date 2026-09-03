@@ -1,28 +1,40 @@
-import { Button, Link } from "@vllnt/ui";
+import { Link } from "@vllnt/ui";
 
-import { sourceRepositoryUrl } from "@/lib/site-config";
+import { GitHubRepositoryLink } from "./github-repository-link";
+
+const overviewLinks = [
+  { href: "/#principles", label: "Principles" },
+  { href: "/#architecture", label: "Architecture" },
+  { href: "/#status", label: "Status" },
+] as const;
 
 export const SiteHeader = () => (
-  <header className="border-b border-border">
-    <div className="mx-auto flex max-w-5xl items-center justify-between gap-x-4 px-4 py-4">
-      <Link className="font-semibold tracking-tight" href="/">
+  <header className="site-header">
+    <div className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-x-4 px-4 sm:px-6 lg:px-8">
+      <Link
+        className="site-brand"
+        href="/"
+        title="Maia OS home"
+        variant="default"
+      >
         Maia OS
       </Link>
       <nav aria-label="Primary">
-        <ul className="flex items-center gap-x-3">
+        <ul className="flex items-center gap-x-1 sm:gap-x-2">
+          {overviewLinks.map((item) => (
+            <li className="hidden lg:block" key={item.href}>
+              <Link className="site-nav-link" href={item.href} variant="muted">
+                {item.label}
+              </Link>
+            </li>
+          ))}
           <li>
-            <Link href="/docs">Docs</Link>
+            <Link className="site-nav-link" href="/docs" variant="muted">
+              Docs
+            </Link>
           </li>
           <li>
-            <Button asChild size="sm" variant="outline">
-              <a
-                href={sourceRepositoryUrl}
-                rel="noreferrer noopener"
-                target="_blank"
-              >
-                Source
-              </a>
-            </Button>
+            <GitHubRepositoryLink />
           </li>
         </ul>
       </nav>

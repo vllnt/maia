@@ -42,7 +42,7 @@ export const documentationPages: readonly DocumentationPage[] = [
     href: "/docs/getting-started",
     slug: "getting-started",
     summary:
-      "How to work from this repository today. No product installer and no release claim.",
+      "Pre-release setup notes for repository collaborators. No public access, product installer, or release claim.",
     title: "Getting started",
   },
   {
@@ -295,22 +295,27 @@ export const adjacentConcerns = [
 
 export const foundationStages = [
   {
+    href: "/docs/node",
     name: "maia-node",
     summary: "Durable local authority.",
   },
   {
+    href: "/docs/protocol",
     name: "protocol",
     summary: "Versioned schemas.",
   },
   {
+    href: "/docs/sdk",
     name: "@maiaos/sdk",
     summary: "Sole product-client facade.",
   },
   {
+    href: "/docs/cli",
     name: "maia CLI",
     summary: "JSON-first built client.",
   },
   {
+    href: "/docs/getting-started",
     name: "scenario",
     summary: "Real qualified evidence.",
   },

@@ -38,11 +38,23 @@ authority; they do not replace component READMEs.
 - `/docs/cli`
 - `/docs/surfaces`
 - `/robots.txt`, `/sitemap.xml`, `/llms.txt`
+- `/icon.svg`, `/opengraph-image`
 
 Content lives in `content/docs/*.mdx`. Status labels are the AGENTS vocabulary:
 implemented, source-implemented candidate, planned, unsupported, and
 deprecated. No public surface on this site is implemented. `/llms.txt` is an
 App Router route derived from `lib/llms-text.ts` and the typed content catalog.
+
+## Design and dependencies
+
+The site follows the canonical [VLLNT UI design guide](https://ui.vllnt.com/DESIGN.md)
+and consumes the published `@vllnt/ui` theme and server-safe primitives. Shared
+ESLint and TypeScript policy come from `@vllnt/eslint-config` and
+`@vllnt/typescript`. `/llms.txt` is generated with the exact-pinned
+`@vllnt/next-llms` package so its shape follows the llms.txt specification while
+the local typed catalog remains the route and content source of truth. The
+generator has no transitive runtime dependencies and does not introduce browser
+JavaScript.
 
 ## Usage
 
@@ -65,10 +77,15 @@ presentation only and is not the Personal AI OS 1.0 release.
 ## Security, limits, and recovery
 
 - No analytics, cookies, remote fonts, third-party scripts, or secrets
+- The production host is live; homepage copy exposes a centralized `Coming soon`
+  pre-release posture until release evidence supports a reviewed status change
 - Security headers are declared in `lib/security-headers.ts`
 - Referrer-Policy is `strict-origin-when-cross-origin` in both metadata and
   response headers
-- HSTS is declared without `preload` on this first public host
+- The production app-level HSTS header omits `preload`; the app CSP leaves HTTPS
+  upgrades to the deployment edge so WebKit can load local HTTP assets.
+  Development also omits HSTS and permits React's development-only `eval`.
+  Effective deployment-edge headers are verified against the live public host
 - Content-Security-Policy includes `'unsafe-inline'` for script and style as a
   current Next.js tradeoff for Flight scripts and JSON-LD. It is not a
   nonce/hash CSP
@@ -76,7 +93,7 @@ presentation only and is not the Personal AI OS 1.0 release.
 - No React client islands. Built App Router client-reference manifests must not
   register `@vllnt/ui` Banner, Separator, or other UI client modules
 - `@vllnt/ui@0.3.0` remains required for server-safe primitives
-- Sitemap `lastModified` is the production-build instant for this artifact
+- Sitemap entries omit `lastModified` until source-backed content dates exist
 - This app cannot recover node, session, or receipt state
 
 ## Development and verification
@@ -90,9 +107,9 @@ pnpm --filter @maiaos/site test:built
 pnpm --filter @maiaos/site test:e2e
 ```
 
-`test:e2e` expects a production build and starts `next start` headlessly,
-unless `NTK_PREVIEW_URL` points at a remote preview. `test:built` inspects the
-production `.next` output. Node 24.19.0 and pnpm 11.20.0 are required.
+`test:e2e` expects a production build and starts `next start` for Chromium and
+WebKit unless `NTK_PREVIEW_URL` points at a remote preview. `test:built` inspects
+the production `.next` output. Node 24.19.0 and pnpm 11.20.0 are required.
 
 ## Related specifications and decisions
 

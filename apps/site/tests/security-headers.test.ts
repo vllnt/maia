@@ -4,7 +4,11 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { referrerPolicy, securityHeaders } from "../lib/security-headers.ts";
+import {
+  referrerPolicy,
+  securityHeaders,
+  securityHeadersForEnvironment,
+} from "../lib/security-headers.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -42,14 +46,41 @@ void test("referrer policy is aligned in metadata and headers", () => {
   assert.match(layout, /referrer: referrerPolicy/u);
 });
 
-void test("HSTS does not advertise preload before a host exists", () => {
+void test("production HSTS omits deployment-edge preload policy", () => {
+  const productionHeaders = new Map(
+    securityHeadersForEnvironment("production").map((header) => [
+      header.key,
+      header.value,
+    ]),
+  );
   assert.equal(
-    headerMap.get("Strict-Transport-Security"),
+    productionHeaders.get("Strict-Transport-Security"),
     "max-age=63072000; includeSubDomains",
   );
   assert.doesNotMatch(
-    headerMap.get("Strict-Transport-Security") ?? "",
+    productionHeaders.get("Strict-Transport-Security") ?? "",
     /preload/u,
+  );
+});
+
+void test("development keeps WebKit localhost usable", () => {
+  const developmentHeaders = new Map(
+    securityHeadersForEnvironment("development").map((header) => [
+      header.key,
+      header.value,
+    ]),
+  );
+  assert.equal(developmentHeaders.has("Strict-Transport-Security"), false);
+  const developmentPolicy =
+    developmentHeaders.get("Content-Security-Policy") ?? "";
+  assert.match(
+    developmentPolicy,
+    /script-src 'self' 'unsafe-inline' 'unsafe-eval'/u,
+  );
+  assert.doesNotMatch(developmentPolicy, /upgrade-insecure-requests/u);
+  assert.doesNotMatch(
+    headerMap.get("Content-Security-Policy") ?? "",
+    /unsafe-eval|upgrade-insecure-requests/u,
   );
 });
 

@@ -1,35 +1,32 @@
 import { Button, H1, Lead, Link } from "@vllnt/ui";
 
-import { siteTagline, sourceRepositoryUrl } from "@/lib/site-config";
+import { siteRelease, siteTagline } from "@/lib/site-config";
+
+import { GitHubRepositoryLink } from "./github-repository-link";
 
 export const HomeHero = () => (
-  <section className="flex flex-col gap-y-6">
-    <p className="font-mono text-sm text-muted-foreground">
-      Open-source personal AI OS
-    </p>
-    <H1>Maia OS</H1>
-    <Lead>{siteTagline}</Lead>
-    <p className="max-w-2xl text-base leading-relaxed">
-      One logical node is one brain and sovereignty domain. The JSON CLI is the
-      current public client of the versioned protocol through @maiaos/sdk.
-      Desktop and native mobile clients are planned or blocked source candidates
-      and do not ship as product consumers today. There is no web control
-      application; this site is presentation only. Agent Sessions, Routines,
-      Swarm, voice, and live observability remain resources and projections on
-      that same Node rather than parallel products.
-    </p>
-    <div className="flex flex-wrap gap-3">
-      <Button asChild>
-        <Link href="/docs">Read the docs</Link>
-      </Button>
-      <Link external href={sourceRepositoryUrl}>
-        View the source
-      </Link>
+  <section aria-labelledby="home-title" className="home-hero">
+    <div className="home-hero__content">
+      <H1 className="font-display" id="home-title">
+        Maia OS
+      </H1>
+      <Lead className="home-hero__lead">{siteTagline}</Lead>
+      <p className="home-hero__summary">
+        The node owns durable state, policy, event order, and receipts. Clients
+        stay replaceable by using the same versioned protocol through
+        @maiaos/sdk.
+      </p>
+      <div className="home-hero__actions">
+        <Button asChild size="lg">
+          <Link href={siteRelease.primaryAction.href}>
+            {siteRelease.primaryAction.label}
+          </Link>
+        </Button>
+        <GitHubRepositoryLink />
+      </div>
+      <aside aria-label="Release status" className="release-note">
+        <strong>{siteRelease.label}.</strong> {siteRelease.availability}
+      </aside>
     </div>
-    <aside className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm leading-relaxed">
-      Architecture-phase software. Installed <code>maia help --json</code> is
-      source-callable current evidence, not the AGENTS implemented label and not
-      product enablement. No public surface on this site is implemented.
-    </aside>
   </section>
 );
