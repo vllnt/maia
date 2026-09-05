@@ -27,7 +27,7 @@ void test("rejects invalid session creation before local-node discovery", async 
   }
 });
 
-void test("preserves a generated session command ID for unknown outcomes", async () => {
+void test("omits session recovery when node discovery fails", async () => {
   const runtimeRoot = await mkdtemp(join(tmpdir(), "maia-session-recovery-"));
   const previousMode = process.env.MAIA_CLI_TEST_MODE;
   const previousRoot = process.env.MAIA_CLI_TEST_RUNTIME_ROOT;
@@ -40,7 +40,7 @@ void test("preserves a generated session command ID for unknown outcomes", async
 
     assert.equal(result.ok, false);
     assert.equal(result.error.code, "node_unavailable");
-    assert.match(result.recovery?.commandId ?? "", /^command_[a-f0-9]{32}$/u);
+    assert.equal(result.recovery, undefined);
   } finally {
     if (previousMode === undefined) delete process.env.MAIA_CLI_TEST_MODE;
     else process.env.MAIA_CLI_TEST_MODE = previousMode;

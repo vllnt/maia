@@ -1,13 +1,23 @@
 import {
+  makeVoicePiRelayService,
   type RealtimeTokenService,
   SingleSessionClientError,
   type SingleSessionClientErrorReason,
   type SingleSessionPlatform,
   unavailableRealtimeTokenService,
+  unavailableVoicePiRelayService,
   validateRealtimeSetup,
 } from "@maiaos/client-core/single-session";
+import { unavailableWorkspaceScopeService } from "@maiaos/client-core/workspace-scope";
+import { createLocalNodeClient } from "@maiaos/sdk";
 import { invoke } from "@tauri-apps/api/core";
 import { Effect } from "effect";
+
+import {
+  type DesktopTerminalInvoke,
+  makeDesktopTerminalTransport,
+} from "./desktop-terminal.js";
+import { makeDesktopWorkspaceScopeService } from "./desktop-workspace.js";
 
 export const desktopVoiceBridgePolicy = {
   deadlineMs: 5500,
@@ -103,17 +113,28 @@ export const makeDesktopRealtimeTokenService = (
   issue: () => issueRealtimeToken(invokeNative),
 });
 
+export const makeDesktopVoicePiRelayService = (
+  invokeNative: DesktopTerminalInvoke,
+) =>
+  makeVoicePiRelayService(
+    createLocalNodeClient(makeDesktopTerminalTransport(invokeNative)),
+  );
+
 const tauriAvailable = (): boolean => "__TAURI_INTERNALS__" in globalThis;
 
 export const createDesktopSingleSessionPlatform = (): SingleSessionPlatform =>
   tauriAvailable()
     ? {
+        piRelay: unavailableVoicePiRelayService,
         realtimeAvailability: "desktop-local",
         realtimeToken: makeDesktopRealtimeTokenService(invoke),
         sessionAvailability: "unavailable",
+        workspaceContext: makeDesktopWorkspaceScopeService(invoke),
       }
     : {
+        piRelay: unavailableVoicePiRelayService,
         realtimeAvailability: "unavailable",
         realtimeToken: unavailableRealtimeTokenService,
         sessionAvailability: "unavailable",
+        workspaceContext: unavailableWorkspaceScopeService,
       };

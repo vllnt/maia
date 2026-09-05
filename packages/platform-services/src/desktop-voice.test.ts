@@ -8,6 +8,7 @@ import {
 import { Effect } from "effect";
 
 import {
+  createDesktopSingleSessionPlatform,
   type DesktopVoiceInvoke,
   makeDesktopRealtimeTokenService,
 } from "./desktop-voice.js";
@@ -55,4 +56,24 @@ void test("the Desktop voice adapter rejects unbounded native output", async () 
   const error = await Effect.runPromise(Effect.flip(service.issue()));
   assert.ok(error instanceof SingleSessionClientError);
   assert.equal(error.reason, "bounds_exceeded");
+});
+
+void test("the unavailable SingleSessionPlatform fails closed for Workspace and relay services", async () => {
+  const platform = createDesktopSingleSessionPlatform();
+  assert.equal(platform.realtimeAvailability, "unavailable");
+  assert.ok(platform.workspaceContext !== undefined);
+  const workspaceError = await Effect.runPromise(
+    Effect.flip(platform.workspaceContext.refresh()),
+  );
+  assert.equal(workspaceError.reason, "unavailable");
+  const relayError = await Effect.runPromise(
+    Effect.flip(
+      platform.piRelay.preview({
+        body: "Do not send.",
+        commandId: "command_unavailable",
+        scope: {} as never,
+      }),
+    ),
+  );
+  assert.equal(relayError.reason, "unavailable");
 });

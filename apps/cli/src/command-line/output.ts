@@ -62,10 +62,13 @@ import type {
   TurnSendResult,
   TurnShowResult,
   TurnTokenUsage,
+  WorkspaceContextShowResult,
   WorkspaceExecutionConfigureResult,
   WorkspaceExecutionShowResult,
   WorkspaceListResult,
+  WorkspaceMembershipAttachResult,
   WorkspaceRepositoryAttachResult,
+  WorkspaceSelectResult,
   WorkspaceShowResult,
 } from "@maiaos/sdk";
 
@@ -196,6 +199,10 @@ type CliProviderResult = {
 
 type CliWorkspaceResult =
   | {
+      readonly command: "workspace.context.show";
+      readonly result: WorkspaceContextShowResult;
+    }
+  | {
       readonly command: "workspace.execution.configure";
       readonly result: {
         readonly binding?: WorkspaceExecutionConfigureResult["binding"];
@@ -215,6 +222,10 @@ type CliWorkspaceResult =
       readonly result: WorkspaceListResult;
     }
   | {
+      readonly command: "workspace.membership.attach";
+      readonly result: WorkspaceMembershipAttachResult;
+    }
+  | {
       readonly command: "workspace.repo.add";
       readonly result: {
         readonly checkoutId: string;
@@ -224,6 +235,10 @@ type CliWorkspaceResult =
         readonly workspaceId: string;
         readonly workspaceRevision: string;
       };
+    }
+  | {
+      readonly command: "workspace.select";
+      readonly result: WorkspaceSelectResult;
     }
   | {
       readonly command: "workspace.show";
@@ -841,14 +856,20 @@ const formatSessionSuccess = (result: CliSessionResult): string => {
 
 const formatWorkspaceSuccess = (result: CliWorkspaceResult): string => {
   switch (result.command) {
+    case "workspace.context.show":
+      return `${result.result.workspace.id}\t${result.result.workspace.revision}\t${result.result.context.contextRevision}\t${result.result.context.systemPromptInput.focus.projectId}\t${result.result.context.systemPromptInput.focus.repositoryId}\n`;
     case "workspace.execution.configure":
       return `${result.result.workspaceId}\t${result.result.workspaceRevision}\t${result.result.resolution.status}\t${result.result.resolution.reason}\n`;
     case "workspace.execution.show":
       return `${result.result.workspace.id}\t${result.result.workspace.revision}\t${result.result.resolution.status}\t${result.result.resolution.reason}\n`;
     case "workspace.list":
       return formatWorkspaceList(result.result);
+    case "workspace.membership.attach":
+      return `${result.result.membership.workspaceId}\t${result.result.workspace.revision}\t${result.result.context.contextRevision}\t${result.result.membership.projectId}\t${result.result.membership.repositoryId}\t${result.result.delivery}\t${result.result.receipt.receiptId}\n`;
     case "workspace.repo.add":
       return `${result.result.repositoryId}\n`;
+    case "workspace.select":
+      return `${result.result.workspace.id}\t${result.result.workspace.revision}\t${result.result.context.contextRevision}\t${result.result.context.systemPromptInput.focus.projectId}\t${result.result.context.systemPromptInput.focus.repositoryId}\t${result.result.delivery}\t${result.result.receipt.receiptId}\n`;
     case "workspace.show":
       return `${result.result.workspace.id}\t${formatTerminalCell(result.result.workspace.name)}\t${result.result.workspace.revision}\n`;
   }

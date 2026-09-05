@@ -327,7 +327,18 @@ const HELP_USAGE_ROWS = [
     `turn send <session-id> --prompt-stdin${expectedRevisionOption}${commandIdOption}`,
   ],
   [candidate, 12, "turn show <turn-id> [--include-content]"],
+  [candidate, 10, "workspace context show"],
   [implemented, 10, `workspace list --project <project-id>${pageOptions}`],
+  [
+    candidate,
+    10,
+    `workspace membership attach <workspace-id> <project-id> <repository-id> --expected-workspace-revision <revision> --expected-context-revision <revision>${commandIdOption}`,
+  ],
+  [
+    candidate,
+    10,
+    `workspace select <workspace-id> <project-id> <repository-id> --expected-active-workspace-id <workspace-id> --expected-active-context-revision <revision> --expected-workspace-revision <revision> --expected-context-revision <revision>${commandIdOption}`,
+  ],
   [candidate, 10, "workspace execution show <workspace-id>"],
   [
     candidate,

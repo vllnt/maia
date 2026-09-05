@@ -42,6 +42,22 @@ observed-pressure auto-termination, `sourceCandidate: true`, and
 admitted. It also owns the versioned project, repository, workspace,
 check-out, mutation receipt, keyed `receipt.get` recovery, and bounded
 `receipt.list` contracts used by the first durable CLI/node slice.
+The release-disabled multi-project Workspace candidate adds
+`workspace.membership.attach`, `workspace.select`, and
+`workspace.context.show`. A server-owned context carries at most 32 unique
+repositories with exact project ownership, one selected focus, and a versioned
+system-prompt input snapshot bound to the same context and Workspace revisions.
+The existing `Workspace.projectId` remains the immutable primary owner and must
+occur in every context snapshot; selecting another member does not rewrite it.
+Callers may identify an existing membership but cannot submit prompt text,
+paths, membership snapshots, or project/repository revisions. Attach names the
+target context and Workspace compare-and-set revisions. Select additionally
+names the expected active Workspace and its context revision, fencing competing
+cross-Workspace selections before returning the one atomically updated context,
+Workspace, and receipt. The Node now persists that state together; the
+operations remain release-disabled candidates until the orchestrator consumes
+context switches atomically.
+
 `receipt.list` is an ordinary read: default page 8, maximum 32, maximum
 encoded page 64 KiB, optional `actor`, `afterCursor`, `method`, and inclusive
 `since`/`until`. Items project `commandId`, `createdAt`, `method`,
@@ -205,6 +221,18 @@ identity, and restart-fencing ledger. The fixed-system-Git adapter consumes
 these candidate contracts, and the exact eight methods are now registered in
 the local-node request/success unions and typed SDK/JSON CLI. No lease, relocation,
 sandbox, remote effect, product enablement, or release qualification follows.
+
+The source also owns the strict release-disabled `maia.voice/v2` candidates
+`voice.pi.relay.preview`, `voice.pi.relay`, and
+`voice.pi.relay.reconcile`. Preview accepts one confirmed text body bounded to
+4 KiB, the active Workspace/context compare-and-set revisions, and a stable
+command ID; the Node resolves the sole eligible public Maia Pi Session and
+returns a short-lived one-time proof. Relay must present that proof with the
+exact previewed intent and Session. Reconcile projects only
+`previewed`/`expired`/`prepared`/`dispatching`/`acknowledged`/`outcome-unknown`
+and public authority fields. Results remain `releaseQualified: false` and omit
+the body, proof (except at preview issuance), private runtime identity, raw
+audio, transcript history, paths, providers, and generic tool authority.
 
 The source also owns the Client-only `context.show` Invocation-context
 candidate: exact empty parameters, a 16 KiB display-safe projection, at most

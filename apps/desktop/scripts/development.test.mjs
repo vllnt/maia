@@ -45,6 +45,10 @@ void test("scopes the development server and CSP to the exact loopback port", ()
     configuration.app.security.devCsp,
     /http:\/\/localhost:24680 ws:\/\/localhost:24680/u,
   );
+  assert.match(
+    configuration.app.security.devCsp,
+    /connect-src 'self' data: ipc: http:\/\/ipc\.localhost http:\/\/localhost:24680 ws:\/\/localhost:24680 wss:\/\/ai-gateway\.vercel\.sh/u,
+  );
   assert.doesNotMatch(configuration.app.security.devCsp, /0\.0\.0\.0|\*/u);
   assert.match(configuration.app.security.devCsp, /frame-src 'none'/u);
 });

@@ -67,7 +67,12 @@ void test("locks the current public inventory from source registries", () => {
   assert.equal(report.helpCandidateCount, EXPECTED_HELP_CANDIDATE_COUNT);
   assert.equal(report.helpFamilyCount, EXPECTED_HELP_FAMILY_COUNT);
   assert.equal(report.registryDigest, EXPECTED_REGISTRY_DIGEST);
-  assert.equal(report.cases.length, 95);
+  assert.equal(report.cases.length, 101);
+  ["workspace.membership.attach", "workspace.select"].forEach((method) => {
+    const entry = report.cases.find((candidate) => candidate.method === method);
+    assert.equal(entry?.presentation.cli, "lossless");
+    assert.equal(entry?.recovery, "receipt_replay_and_revision_guard");
+  });
 });
 
 void test("exposes runtime-discriminated Turn as release-disabled candidates", () => {
@@ -147,12 +152,17 @@ void test("classifies mutation and recovery pairs from the static registries", (
   const workspaceAttach = report.cases.find(
     (entry) => entry.method === "workspace.repository.attach",
   );
+  const voiceRelay = report.cases.find(
+    (entry) => entry.method === "voice.pi.relay",
+  );
   assert.equal(receiptList?.presentation.cli, "compact");
   assert.equal(receiptList?.recovery, "cursor_replay");
   assert.equal(sessionStart?.kind, "mutation");
   assert.equal(sessionStart?.recovery, "outcome_unknown_receipt_replay");
   assert.equal(projectAdd?.recovery, "receipt_replay");
   assert.equal(workspaceAttach?.recovery, "receipt_replay_and_revision_guard");
+  assert.equal(voiceRelay?.kind, "mutation");
+  assert.equal(voiceRelay?.recovery, "outcome_unknown_receipt_replay");
 });
 
 void test("parses protocol and help family contracts without executing a node", () => {

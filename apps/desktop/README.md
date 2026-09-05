@@ -1,19 +1,20 @@
 # `@maiaos/desktop`
 
-> **Status:** Source-implemented macOS-first/Linux-second Desktop node-status,
-> terminal, and credential-free voice slices; not packaged, signed, or
-> release-qualified
+> **Status:** Source-implemented macOS-first/Linux-second Desktop terminal and
+> credential-free voice slice; not packaged, signed, or release-qualified
 > **Kind:** Private Tauri v2 desktop application for macOS and Linux
 
 `@maiaos/desktop` hosts the locally exported `@maiaos/client` Expo web renderer in
 a minimal Tauri v2 process. The current foundation proves build composition,
 worktree-safe local development, and a default-deny renderer/native boundary.
-The retained source candidate includes one dedicated read-only `node.status`
-bridge, the exact 13-method renderer SDK/native terminal bridge, and one
-short-lived Realtime token-minting command. It neither starts
-nor supervises the node. The current route can stream voice through Vercel AI
-Gateway, but its external Pi session relay remains deliberately unavailable;
-this is not a usable or release-qualified Maia Desktop product.
+The retained source candidate includes the exact 15-method reviewed renderer
+local-node bridge and one short-lived Realtime token-minting command. It neither
+starts nor supervises the node. The current route can stream voice through
+Vercel AI Gateway. Server-bound relay confirmation and recovery are implemented
+in repository source, but authenticated Pi relay remains deliberately
+unavailable until the external Pi extension and native path are separately
+installed and release-qualified. This is not a usable or release-qualified
+Maia Desktop product.
 
 The accepted product target is a desktop-first, full-screen, voice-first
 cockpit with one persistent accessible 2D Swarm Canvas, exact focus, live
@@ -41,7 +42,8 @@ current candidate.
 
 The implemented Rust process registers exactly four internal commands
 (`node_status`, `terminal_request`, `terminal_cancel`, and
-`voice_realtime_token`) and no plugins. The only window loads repository-built assets from `apps/client/dist`;
+`voice_realtime_token`) and no plugins. The only window loads repository-built
+assets from `apps/client/dist`;
 remote document content is not configured. Its sole capability allows only
 those commands, global Tauri injection is disabled, and unused commands are
 removed. The optional
@@ -49,8 +51,9 @@ removed. The optional
 `Object.prototype` freeze produces a blank React Native Web renderer in the
 real macOS WKWebView. This is Tauri's documented default; Maia instead keeps
 the renderer boundary protected by local-only content, the strict content
-security policy, the sole-window capability, an exact native-method allowlist,
-per-request origin validation, native-only long-lived credentials, and hostile-
+security policy, the sole-window capability, an exact reviewed renderer
+local-node method allowlist, per-request origin validation, native-only
+long-lived credentials, and hostile-
 input bounds. Production content security policy permits only the exact Vercel
 AI Gateway WebSocket in addition to local Tauri transports. The shell opens no
 network listener, filesystem scope, credential store, child process, updater,
@@ -87,22 +90,23 @@ before packaging is enabled.
 - `pnpm check:desktop`: run configuration/security tests, Rust formatting,
   Clippy, Rust tests, and the native development build.
 
-The renderer Node status surface admits only one exact `node.status` envelope,
-routes it to the descriptor's reserved control endpoint, and returns at most 128
-KiB for public SDK validation. It is a read-only point-in-time query with no
-polling or lifecycle authority. Renderer requests are capped at 2 KiB and use
-the same five-second deadline, trusted-origin check, private descriptor,
-credential handling, and shared bounded admission as terminal requests.
-
-The renderer terminal IPC surface is an allowlisted transport for exactly the
-13 active terminal methods documented by `@maiaos/client`. Rust discovers the private
-desktop-owned node descriptor, validates its identity and file permissions,
-reads the credential into native memory, frames the authenticated local Unix
-request, zeros sensitive buffers, and returns only the protocol response. The
+The renderer local-node IPC surface has one dedicated bounded read-only
+`node_status` command and an allowlisted request transport for exactly 15
+reviewed methods: the 13 terminal methods plus `workspace.context.show` and
+`workspace.select`. `session.list`, `voice.pi.relay.preview`,
+`voice.pi.relay`, and `voice.pi.relay.reconcile` remain denied. Rust
+discovers the private desktop-owned node descriptor,
+validates its identity and file permissions, reads the credential into native
+memory, frames the authenticated local Unix request, zeros sensitive buffers,
+and returns only the protocol response. Request identifiers are unique across
+pending, active, and recently completed native work so cancellation cannot be
+detached from the operation it admitted. The
 descriptor path and token are never returned to JavaScript. Admission is
-bounded to four requests, 512 KiB renderer requests, 1 MiB native frames, and a
-five-second deadline. Cancellation before dispatch is retryable cancellation; cancellation, timeout,
-or transport failure after the dispatch boundary is an unknown outcome and
+bounded to 16 pre-dispatch requests, of which at most four may cross the
+dispatch boundary, plus 512 KiB renderer requests, 1 MiB native frames, and a
+five-second deadline. Cancellation before dispatch is retryable cancellation;
+cancellation, timeout, or transport failure after the dispatch boundary is an
+unknown outcome and
 must not be replayed.
 
 The voice command reads `AI_GATEWAY_API_KEY` only from the Desktop process,
@@ -172,9 +176,11 @@ browser result is not evidence for Tauri lifecycle or native capabilities.
   scripts.
 - Only `node_status`, `terminal_request`, `terminal_cancel`, and
   `voice_realtime_token` are callable, only from the main window on its exact
-  trusted origin. Terminal
-  observer/resync/renew/restart/delete/reconcile methods and Pi session relay
-  fail closed.
+  trusted origin. `node_status` accepts only the exact read operation through
+  the control endpoint. The request
+  transport admits only the 13 reviewed terminal methods,
+  `workspace.context.show`, and `workspace.select`; all other workspace,
+  project, run, session, and turn methods and Pi session relay fail closed.
 - The build is deliberately `--no-bundle`: approved product icons, signing, notarization,
   installer formats, updates, and rollback are not implied.
 - Closing this shell has no node-lifecycle semantics because node supervision

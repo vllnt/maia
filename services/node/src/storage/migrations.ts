@@ -26,8 +26,12 @@ import { migrationTenSql } from "./migration-ten.js";
 import { migrationThirteenSql } from "./migration-thirteen.js";
 import { migrationTwelveSql } from "./migration-twelve.js";
 import { migrationTwentySql } from "./migration-twenty.js";
+import { migrationTwentyEightSql } from "./migration-twenty-eight.js";
+import { migrationTwentyFiveSql } from "./migration-twenty-five.js";
 import { migrationTwentyFourSql } from "./migration-twenty-four.js";
 import { migrationTwentyOneSql } from "./migration-twenty-one.js";
+import { migrationTwentySevenSql } from "./migration-twenty-seven.js";
+import { migrationTwentySixSql } from "./migration-twenty-six.js";
 import { migrationTwentyThreeSql } from "./migration-twenty-three.js";
 import { migrationTwentyTwoSql } from "./migration-twenty-two.js";
 import { sqlitePolicy } from "./policy.js";
@@ -818,6 +822,30 @@ const migrations: readonly Migration[] = [
     name: "managed-pi-provider-selection",
     sql: migrationTwentyFourSql,
     version: 24,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentyFiveSql),
+    name: "multi-project-workspace-context",
+    sql: migrationTwentyFiveSql,
+    version: 25,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentySixSql),
+    name: "voice-pi-relay-lifecycle",
+    sql: migrationTwentySixSql,
+    version: 26,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentySevenSql),
+    name: "voice-pi-relay-runtime-session-identity",
+    sql: migrationTwentySevenSql,
+    version: 27,
+  },
+  {
+    checksum: migrationChecksum(migrationTwentyEightSql),
+    name: "voice-pi-relay-preview-proof",
+    sql: migrationTwentyEightSql,
+    version: 28,
   },
 ];
 

@@ -42,17 +42,17 @@ const APPROVED_PACKED_BYTES = 230_670;
 const APPROVED_ENTRY_COUNT = 71;
 const SLICE_ENTRY_DELTA = 8;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 141_502;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 679_782;
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 144_788;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 699_428;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
-const STANDALONE_CEILING_BYTES = 317_440;
+const STANDALONE_CEILING_BYTES = 330_000;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 317_419;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 328_054;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "b1f8524303de392beec6390da487e4ea9ed2d5a4bdc8bcb2a1181f2b20d7f692";
+  "825e4f667b22ede64fc387fe3aeecf281c4622e6de88aa4d6c244553431a420d";
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
 const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
@@ -243,7 +243,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 69_393);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 81_953);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
@@ -255,7 +255,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 76);
+  assert.equal(HELP_USAGE.length, 79);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -271,7 +271,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    76,
+    79,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

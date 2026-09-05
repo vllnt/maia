@@ -37,7 +37,7 @@ void test("rejects invalid turn input before local-node discovery", async () => 
   });
 });
 
-void test("preserves the generated turn command ID for unknown outcomes", async () => {
+void test("omits turn recovery when node discovery fails", async () => {
   await withTestRuntime(async () => {
     const result = await sendTurn({
       expectedRevision: "1",
@@ -46,7 +46,7 @@ void test("preserves the generated turn command ID for unknown outcomes", async 
     });
     assert.equal(result.ok, false);
     assert.equal(result.error.code, "node_unavailable");
-    assert.match(result.recovery?.commandId ?? "", /^command_[a-f0-9]{32}$/u);
+    assert.equal(result.recovery, undefined);
   });
 });
 
@@ -62,7 +62,7 @@ void test("rejects invalid turn interrupt input before local-node discovery", as
   });
 });
 
-void test("preserves the generated interrupt command ID for unknown outcomes", async () => {
+void test("omits interrupt recovery when node discovery fails", async () => {
   await withTestRuntime(async () => {
     const result = await interruptTurn({
       expectedRevision: "1",
@@ -70,6 +70,6 @@ void test("preserves the generated interrupt command ID for unknown outcomes", a
     });
     assert.equal(result.ok, false);
     assert.equal(result.error.code, "node_unavailable");
-    assert.match(result.recovery?.commandId ?? "", /^command_[a-f0-9]{32}$/u);
+    assert.equal(result.recovery, undefined);
   });
 });

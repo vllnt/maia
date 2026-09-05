@@ -17,4 +17,5 @@ export type GatewayRealtimeSessionProps = {
   readonly onTranscript: (entries: readonly RealtimeTranscriptEntry[]) => void;
   readonly setup: RealtimeSetup;
   readonly stream: MediaStream;
+  readonly systemPrompt: string;
 };

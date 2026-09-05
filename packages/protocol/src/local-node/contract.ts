@@ -81,8 +81,11 @@ import type {
   ProjectRegisterParameters,
   ProjectShowParameters,
   ProjectWorkspaceResult,
+  WorkspaceContextShowParameters,
   WorkspaceListParameters,
+  WorkspaceMembershipAttachParameters,
   WorkspaceRepositoryAttachParameters,
+  WorkspaceSelectParameters,
   WorkspaceShowParameters,
 } from "../project-workspace/contract.js";
 import type {
@@ -138,6 +141,14 @@ import type {
   TurnSendParameters,
   TurnShowParameters,
 } from "../turn/contract.js";
+import type {
+  VoicePiRelayParameters,
+  VoicePiRelayPreviewParameters,
+  VoicePiRelayPreviewResult,
+  VoicePiRelayReconcileParameters,
+  VoicePiRelayReconcileResult,
+  VoicePiRelayResult,
+} from "../voice/contract.js";
 
 import {
   localNodeAuthenticatedRequestEffectSchema,
@@ -361,6 +372,13 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"turn.interrupt", TurnInterruptParameters>
   | LocalNodeRequest<"turn.send", TurnSendParameters>
   | LocalNodeRequest<"turn.show", TurnShowParameters>
+  | LocalNodeRequest<"voice.pi.relay", VoicePiRelayParameters>
+  | LocalNodeRequest<"voice.pi.relay.preview", VoicePiRelayPreviewParameters>
+  | LocalNodeRequest<
+      "voice.pi.relay.reconcile",
+      VoicePiRelayReconcileParameters
+    >
+  | LocalNodeRequest<"workspace.context.show", WorkspaceContextShowParameters>
   | LocalNodeRequest<
       "workspace.execution.configure",
       WorkspaceExecutionConfigureParameters
@@ -371,9 +389,14 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"workspace.list", WorkspaceListParameters>
   | LocalNodeRequest<
+      "workspace.membership.attach",
+      WorkspaceMembershipAttachParameters
+    >
+  | LocalNodeRequest<
       "workspace.repository.attach",
       WorkspaceRepositoryAttachParameters
     >
+  | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
   | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
@@ -499,7 +522,10 @@ export type LocalNodeSuccessResult =
   | RuntimeProbeResult
   | SessionResult
   | TerminalResult
-  | TurnResult;
+  | TurnResult
+  | VoicePiRelayPreviewResult
+  | VoicePiRelayReconcileResult
+  | VoicePiRelayResult;
 
 const localNodeSuccessResultSchemaInferred = makeEffectRuntimeSchema(
   localNodeSuccessResultEffectSchema,

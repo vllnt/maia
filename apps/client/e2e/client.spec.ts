@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 type BrowserSignals = {
   consoleErrors: string[];
@@ -78,6 +78,14 @@ const stageTextMessage = async (page: Page, body: string): Promise<void> => {
   await page.getByRole("button", { name: "Review message" }).click();
 };
 
+const expectFocusInside = async (dialog: Locator): Promise<void> => {
+  await expect
+    .poll(() =>
+      dialog.evaluate((element) => element.contains(document.activeElement)),
+    )
+    .toBe(true);
+};
+
 test("@desktop opens the voice-first single-session cockpit", async ({
   page,
 }, testInfo) => {
@@ -88,6 +96,7 @@ test("@desktop opens the voice-first single-session cockpit", async ({
   await expect(page.getByText("Single Pi voice session")).toBeVisible();
   await expect(page.getByText("Pi relay unavailable")).toBeVisible();
   await expect(page.getByText("Node unavailable")).toBeVisible();
+  await expect(page.getByText("Workspace context unavailable")).toBeVisible();
   await expect(page.getByText("Ready when you are")).toBeVisible();
   await expect(
     page.getByText("Every Pi message waits for explicit confirmation."),
@@ -118,18 +127,26 @@ test("@desktop text input requires exact confirmation and fails closed", async (
   await stageTextMessage(page, body);
   const dialog = page.getByRole("dialog", { name: "Confirm Pi message" });
   await expect(dialog).toBeVisible();
+  await expectFocusInside(dialog);
   await expect(dialog).toContainText(body);
   await expect(dialog).toContainText(
-    "The authenticated Pi session relay is not authorized yet.",
+    "The authenticated Pi relay is not release-qualified.",
   );
-  await expect(page.getByRole("textbox", { name: "Message Pi" })).toHaveValue(
-    "",
+  await expect(page.locator('[aria-label="Message Pi"]')).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: "Message Pi" })).toHaveCount(
+    0,
   );
-  await expect(
-    dialog.getByRole("button", { name: "Confirm send" }),
-  ).toBeDisabled();
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  const confirm = dialog.getByRole("button", {
+    name: /Preparing…|Confirm send/u,
+  });
+  await expect(confirm).toBeDisabled();
+  await page.keyboard.press("Tab");
+  await expectFocusInside(dialog);
+  await page.keyboard.press("Shift+Tab");
+  await expectFocusInside(dialog);
+  await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+  await expect(page.locator('[aria-label="Message Pi"]')).toBeFocused();
   expectCleanBrowser(signals);
 });
 
@@ -140,6 +157,7 @@ test("@mobile preserves voice and no-microphone text operation", async ({
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
   await expect(page.getByText("Node unavailable")).toBeVisible();
+  await expect(page.getByText("Workspace context unavailable")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Message Pi" })).toBeVisible();
   await stageTextMessage(page, "Draft a concise status update.");
   await expect(
@@ -155,12 +173,27 @@ test("@desktop text admission remains bounded before confirmation", async ({
   const signals = observeBrowser(page);
   await page.goto("/");
   const input = page.getByRole("textbox", { name: "Message Pi" });
-  await input.fill("a".repeat(4096 + 32));
-  await expect(input).toHaveValue("a".repeat(4096));
+  const body = "Review this exact message. ".repeat(200).slice(0, 4096);
+  await input.fill(`${body}ignored`);
+  await expect(input).toHaveValue(body);
   await page.getByRole("button", { name: "Review message" }).click();
-  await expect(
-    page.getByRole("dialog", { name: "Confirm Pi message" }),
-  ).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Confirm Pi message" });
+  await expect(dialog).toBeVisible();
+  const message = dialog.getByLabel("Exact Pi message");
+  expect(await message.textContent()).toBe(body);
+  const scroll = await message.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+    return {
+      clientHeight: element.clientHeight,
+      scrollHeight: element.scrollHeight,
+      scrollTop: element.scrollTop,
+    };
+  });
+  expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
+  expect(scroll.scrollTop).toBeGreaterThan(0);
+  expect(scroll.scrollTop + scroll.clientHeight).toBeGreaterThanOrEqual(
+    scroll.scrollHeight - 1,
+  );
   expectCleanBrowser(signals);
 });
 

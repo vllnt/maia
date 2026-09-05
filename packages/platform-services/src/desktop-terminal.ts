@@ -21,8 +21,12 @@ export type DesktopTerminalInvoke = <T>(
   parameters: Record<string, unknown>,
 ) => Promise<T>;
 
-const requestId = (): string =>
-  `renderer_${globalThis.crypto.randomUUID().replaceAll("-", "")}`;
+const requestId = (): string => {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  return `renderer_${Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("")}`;
+};
 
 const encodedRequestSize = (envelope: unknown): number =>
   new TextEncoder().encode(JSON.stringify(envelope)).byteLength;

@@ -1,8 +1,8 @@
 # `@maiaos/client`
 
-> **Status:** Source-implemented credential-free single-session voice and
-> read-only Desktop node-status client slices with a retained terminal
-> candidate; not release-qualified
+> **Status:** Source-implemented credential-free single-session voice,
+> read-only Desktop node-status, Workspace scope, and retained terminal
+> candidates; not release-qualified
 > **Kind:** Private Expo Router application
 
 `@maiaos/client` is the one shared Expo product application for the
@@ -19,17 +19,30 @@ settings as overlays rather than page navigation. An optional 3D renderer must
 consume the same scene contract and pass separate accessibility, power, scale,
 and fallback gates.
 
-The current route is a deliberately smaller interim slice: one visible
-single-session transcript, optional text composer, microphone and spoken-
-feedback controls, an exact confirmation dialog before any proposed Pi message,
-and one point-in-time local Node status indicator. Desktop reads `node.status`
-through the public SDK and a dedicated native bridge; ordinary browsers and
-mobile truthfully report Node status unavailable. Desktop can request a 60-second `vcst_` Gateway client token from the
-reviewed native bridge and then lazy-load GPT Realtime through Vercel AI
-Gateway. The renderer never receives the long-lived Gateway key. Audio and
-transcripts remain in memory and are not persisted by this slice. The external
-Pi session relay is not implemented or implied: the confirmation action stays
-disabled until its separately authorized exact-session adapter exists.
+The current route is a deliberately smaller interim slice: it projects one
+point-in-time read-only `node.status`, hydrates the no-identity,
+server-authoritative active Workspace context, then mounts one
+scope-keyed single-session transcript, optional text composer, microphone and
+spoken-feedback controls, and an exact confirmation dialog before any proposed
+Pi message. The ready boundary visibly reports the Workspace name, exact focus
+project/repository identifiers, and context revision. Desktop can request a
+60-second `vcst_` Gateway client token from the reviewed native bridge and then
+lazy-load GPT Realtime through Vercel AI Gateway. The exact scope-derived voice
+system prompt is passed to that remounted session; the UI does not author or
+select context. Replacing scope hard-clears the visible voice projection and media, while a
+bounded in-memory recovery registry retains only already-confirmed exact relay
+identity for reconciliation; recovery never dispatches automatically, requires
+another explicit review action for an undispatched command, and keeps an
+uncertain outcome visible until explicit dismissal. Generation guards reject
+callbacks from stale scope or Realtime mounts. The renderer never receives the long-lived Gateway
+key. Audio and transcripts remain in memory and are not persisted by this
+slice. The source candidate obtains a Node-owned preview of the sole eligible
+`pi-rpc` Session, enables confirmation only after receiving its short-lived
+bound proof, preserves stable command/target identity across remounts and
+A-to-B-to-A scope changes, and validates a correlated `voice.pi.relay`
+acknowledgement. Production remains review-only because all three native relay
+methods and the external Node adapter stay closed pending separate release
+qualification.
 
 The target client later presents one `Create or Pair Node` journey and a live
 switcher across personal and organization nodes. That surface is planned only:
@@ -42,10 +55,13 @@ the node.
 The source-implemented terminal candidate remains under
 `src/features/terminal` and retains its Effect and Tauri boundaries, but it is
 not mounted by the current voice-slice route. iOS, Android, and ordinary
-browsers use truthful unavailable voice and session adapters; text can exercise
-proposal and confirmation behavior without a microphone, but it cannot claim
-delivery. The browser export remains a development/test renderer only and is
-not a supported product client.
+browsers use truthful unavailable voice, session, and Workspace-context
+adapters. An unavailable Workspace context is visibly reported without hiding
+the bounded text proposal and confirmation surface; it cannot start scoped
+Realtime voice or claim delivery. Loading and unexpected Workspace-context
+failures block voice rather than using stale or invented scope. The browser
+export remains a development/test renderer only and is not a supported product
+client.
 
 The only callable terminal methods are create, list, show, events list, read,
 controller request/request show/acquire/release, input write, resize, signal,
@@ -83,14 +99,17 @@ does not become client authority. No host surface is implemented here.
 
 - `src/app/_layout.tsx`: Expo Router application layout;
 - `src/app/index.tsx`: current route entry;
-- `src/features/node-status/`: one Effect-owned point-in-time status read and
-  truthful ready/pressure/unavailable presentation;
-- `src/features/voice/`: bounded transcript, proposal/confirmation reducer,
-  voice controls, and lazy Gateway Realtime session;
+- `src/features/node-status/`: one truthful point-in-time Desktop node-status
+  projection;
+- `src/features/voice/`: scope-keyed bounded transcript,
+  proposal/confirmation reducer, voice controls, generation guards, and lazy
+  Gateway Realtime session;
+- `src/features/workspace/workspace-scope-boundary.tsx`: authoritative route
+  hydration plus loading, unavailable, error, and ready presentation;
 - `src/features/terminal/`: retained Effect-owned terminal port, lifecycle,
   polling, bounded renderer, and tests;
-- `src/platform/platform-node-status-client.web.tsx`: Tauri-only read-only Node
-  status adapter with unavailable browser/mobile fallback;
+- `src/platform/platform-node-status-client.web.tsx`: dedicated bounded
+  Tauri-only read-only node-status transport;
 - `src/platform/platform-single-session-client.web.tsx`: Tauri token-minting
   adapter plus fail-closed Pi session relay;
 - `src/platform/platform-terminal-client.web.tsx`: retained Tauri-only terminal

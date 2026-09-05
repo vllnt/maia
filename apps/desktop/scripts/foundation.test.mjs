@@ -54,6 +54,10 @@ const tauriDependencies = (dependencies) =>
 
 /** @param {Record<string, unknown>} capability */
 const assertMainCapability = (capability) => {
+  assert.equal(
+    capability.description,
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport and short-lived realtime voice token minting.",
+  );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
   assert.deepEqual(capability.permissions, [
@@ -102,22 +106,31 @@ const readPlatformAdapters = () => ({
 });
 
 /** @param {string} rustSources */
-const assertInactiveTerminalMethods = (rustSources) => {
-  const activeMethods =
-    /const ACTIVE_TERMINAL_METHODS:[\s\S]*?\];/u.exec(rustSources)?.[0] ?? "";
-  [
-    "terminal.observer.attach",
-    "terminal.observer.resync",
-    "terminal.controller.renew",
-    "terminal.session.restart",
-    "terminal.session.delete",
-    "terminal.mutation.reconcile",
-  ].forEach((method) => {
-    assert.doesNotMatch(
-      activeMethods,
-      new RegExp(method.replaceAll(".", "\\."), "u"),
-    );
-  });
+const assertReviewedRendererLocalNodeMethods = (rustSources) => {
+  const reviewedMethods =
+    /const REVIEWED_RENDERER_LOCAL_NODE_METHODS:[\s\S]*?\];/u.exec(
+      rustSources,
+    )?.[0] ?? "";
+  assert.deepEqual(
+    [...reviewedMethods.matchAll(/"([a-z.]+)"/gu)].map((match) => match[1]),
+    [
+      "terminal.create",
+      "terminal.list",
+      "terminal.show",
+      "terminal.events.list",
+      "terminal.read",
+      "terminal.controller.request",
+      "terminal.controller.request.show",
+      "terminal.controller.acquire",
+      "terminal.controller.release",
+      "terminal.input.write",
+      "terminal.session.resize",
+      "terminal.session.signal",
+      "terminal.session.close",
+      "workspace.context.show",
+      "workspace.select",
+    ],
+  );
 };
 
 void test("binds Tauri to the local Expo export with scoped native bridges", () => {
@@ -205,7 +218,7 @@ void test("registers only bounded transports and no plugin or sidecar", () => {
       "voice_realtime_token",
     ],
   );
-  assertInactiveTerminalMethods(rustSources);
+  assertReviewedRendererLocalNodeMethods(rustSources);
 });
 
 void test("keeps Tauri imports at the platform edge of the shared Expo renderer", () => {

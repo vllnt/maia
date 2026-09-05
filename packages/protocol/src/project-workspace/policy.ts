@@ -1,0 +1,1 @@
+export const MAX_WORKSPACE_MEMBERSHIPS = 32;

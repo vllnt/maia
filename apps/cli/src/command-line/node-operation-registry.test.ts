@@ -451,11 +451,32 @@ const inventoryRows = [
     "showTurn",
     "maia [--json] turn show <turn-id> [--include-content]",
   ],
+  [3, "voice.pi.relay", "relayVoiceToPi"],
+  [3, "voice.pi.relay.preview", "previewVoiceToPi"],
+  [3, "voice.pi.relay.reconcile", "reconcileVoiceToPi"],
+  [
+    1,
+    "workspace.context.show",
+    "showWorkspaceContext",
+    "maia [--json] workspace context show",
+  ],
   [
     0,
     "workspace.list",
     "listWorkspaces",
     "maia [--json] workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]",
+  ],
+  [
+    1,
+    "workspace.membership.attach",
+    "attachWorkspaceMembership",
+    "maia [--json] workspace membership attach <workspace-id> <project-id> <repository-id> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]",
+  ],
+  [
+    1,
+    "workspace.select",
+    "selectWorkspace",
+    "maia [--json] workspace select <workspace-id> <project-id> <repository-id> --expected-active-workspace-id <workspace-id> --expected-active-context-revision <revision> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]",
   ],
   [
     1,

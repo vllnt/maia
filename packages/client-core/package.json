@@ -24,6 +24,10 @@
     "./single-session": {
       "types": "./dist/single-session.d.ts",
       "import": "./dist/single-session.js"
+    },
+    "./workspace-scope": {
+      "types": "./dist/workspace-scope.d.ts",
+      "import": "./dist/workspace-scope.js"
     }
   },
   "files": [

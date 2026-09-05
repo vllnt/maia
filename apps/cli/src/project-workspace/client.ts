@@ -29,11 +29,16 @@ import type {
   ReceiptGetResult,
   ReceiptListParameters,
   ReceiptListResult,
+  WorkspaceContextShowResult,
   WorkspaceExecutionConfigureParameters,
   WorkspaceExecutionConfigureResult,
   WorkspaceExecutionShowResult,
   WorkspaceListResult,
+  WorkspaceMembershipAttachParameters,
+  WorkspaceMembershipAttachResult,
   WorkspaceRepositoryAttachResult,
+  WorkspaceSelectParameters,
+  WorkspaceSelectResult,
   WorkspaceShowResult,
 } from "@maiaos/sdk";
 import {
@@ -54,10 +59,13 @@ import {
   projectShowParametersSchema,
   receiptGetParametersSchema,
   receiptListParametersSchema,
+  workspaceContextShowParametersSchema,
   workspaceExecutionConfigureParametersSchema,
   workspaceExecutionShowParametersSchema,
   workspaceListParametersSchema,
+  workspaceMembershipAttachParametersSchema,
   workspaceRepositoryAttachParametersSchema,
+  workspaceSelectParametersSchema,
   workspaceShowParametersSchema,
 } from "@maiaos/sdk";
 
@@ -87,6 +95,9 @@ export type ImportExecutionWorktreeInput =
   OptionalCommand<ExecutionWorktreeImportParameters>;
 export type ReconcileExecutionWorktreeInput =
   OptionalCommand<ExecutionWorktreeReconcileParameters>;
+export type AttachWorkspaceMembershipInput =
+  OptionalCommand<WorkspaceMembershipAttachParameters>;
+export type SelectWorkspaceInput = OptionalCommand<WorkspaceSelectParameters>;
 export type RemoveExecutionWorktreeInput =
   OptionalCommand<ExecutionWorktreeRemoveApplyParameters>;
 
@@ -176,6 +187,42 @@ export const listWorkspaces = (input: {
     (client, parameters, options) => client.listWorkspaces(parameters, options),
   );
 };
+
+export const attachWorkspaceMembership = (
+  input: AttachWorkspaceMembershipInput,
+): Promise<CliNodeResult<WorkspaceMembershipAttachResult>> => {
+  const commandId = input.commandId ?? newCliIdentifier("command");
+  return runValidatedNodeOperation(
+    { ...input, commandId },
+    workspaceMembershipAttachParametersSchema,
+    (client, parameters, options) =>
+      client.attachWorkspaceMembership(parameters, options),
+    { commandId },
+  );
+};
+
+export const selectWorkspace = (
+  input: SelectWorkspaceInput,
+): Promise<CliNodeResult<WorkspaceSelectResult>> => {
+  const commandId = input.commandId ?? newCliIdentifier("command");
+  return runValidatedNodeOperation(
+    { ...input, commandId },
+    workspaceSelectParametersSchema,
+    (client, parameters, options) =>
+      client.selectWorkspace(parameters, options),
+    { commandId },
+  );
+};
+
+export const showWorkspaceContext = (): Promise<
+  CliNodeResult<WorkspaceContextShowResult>
+> =>
+  runValidatedNodeOperation(
+    {},
+    workspaceContextShowParametersSchema,
+    (client, parameters, options) =>
+      client.showWorkspaceContext(parameters, options),
+  );
 
 export const showWorkspace = (
   workspaceId: string,

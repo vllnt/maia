@@ -46,8 +46,11 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "terminal.session.signal",
   "turn.interrupt",
   "turn.send",
+  "voice.pi.relay",
   "workspace.execution.configure",
+  "workspace.membership.attach",
   "workspace.repository.attach",
+  "workspace.select",
 ] as const satisfies readonly LocalNodeRequestMethod[];
 
 export const RECEIPT_LIST_NON_FILTER_METHODS = [
@@ -91,6 +94,9 @@ export const RECEIPT_LIST_NON_FILTER_METHODS = [
   "terminal.read",
   "terminal.show",
   "turn.show",
+  "voice.pi.relay.preview",
+  "voice.pi.relay.reconcile",
+  "workspace.context.show",
   "workspace.list",
   "workspace.execution.show",
   "workspace.show",

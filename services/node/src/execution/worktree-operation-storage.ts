@@ -47,6 +47,7 @@ import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
 import { repositoryPathKey } from "../project-workspace/repository/inspector.js";
+import { insertInitialWorkspaceContext } from "../project-workspace/storage/context.js";
 import { showWorkspace } from "../project-workspace/storage/store.js";
 import { makeNodeRuntimeError } from "../runtime/errors.js";
 import {
@@ -579,6 +580,12 @@ const insertPreparedWorktree = (input: PreparedWorktreeWrite): void => {
   });
   insertWorkspace(input.database, workspace);
   insertCheckout({ checkout, database: input.database, path: input.path });
+  insertInitialWorkspaceContext(input.database, {
+    projectId: input.projectId,
+    recordedAt: input.recordedAt,
+    repositoryId: input.repositoryId,
+    workspaceId: input.workspaceId,
+  });
   insertWorktreeBinding(input.database, input.workspaceId, input.recordedAt);
   insertPreparedOperation(input);
 };

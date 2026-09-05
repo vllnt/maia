@@ -18,6 +18,33 @@ worker emissions.
 
 The server binds to loopback by default. Reachability does not replace Maia authentication or authorization.
 
+The authenticated local protocol implements the release-disabled
+`workspace.membership.attach`, `workspace.select`, and
+`workspace.context.show` client candidates. SQLite owns bounded cross-project
+membership, one durable active Workspace context, exact project/repository
+ownership, independent context and Workspace revision fences, canonical prompt
+input projections, events, and replayable receipts. Attach commits membership,
+target revisions, event, and receipt in one transaction. Select also fences the
+prior active Workspace/context pair before atomically committing the target
+focus, target revisions, active pointer, event, and receipt; cached clients
+cannot overwrite this authority.
+
+The Node also implements the release-disabled `voice.pi.relay.preview`,
+`voice.pi.relay`, and `voice.pi.relay.reconcile` authority. Preview resolves the
+sole eligible public Maia Pi Session and snapshots its private runtime Session
+and activation command generation with exact Workspace/context revisions. Schema
+v28 persists only a digest of the short-lived one-time proof. Relay binds the
+local actor, method, body intent digest, command, Workspace/context revisions,
+public Session, and expiry, then consumes the proof atomically with preparation;
+an exact relay replay bypasses a second consume, but its dispatch claim remains
+bound to the original proof expiry. Reconcile exposes only
+`previewed`, `expired`, `prepared`, `dispatching`, `acknowledged`, or
+`outcome-unknown` plus public authority fields. Delivery acknowledgement,
+duplicate receipts, and uncertain outcomes remain durable, while raw body,
+proof material, and private runtime identities stay out of public results.
+Production composition intentionally omits the external Pi adapter and therefore
+fails closed until that boundary is explicitly reviewed and wired.
+
 ## Provider pools
 
 The node implements the public `provider.pool.list` read from private, strict JSON pool files in `~/.maia/provider-pools/`. It prepares owner-only directories, rejects symbolic links, hard-linked or non-`0600` files, validates bounded OAuth records, and returns credential-free summaries with active, unexpired private leases subtracted.

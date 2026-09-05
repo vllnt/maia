@@ -62,10 +62,13 @@ import type {
   TurnInterruptResult,
   TurnSendResult,
   TurnShowResult,
+  WorkspaceContextShowResult,
   WorkspaceExecutionConfigureResult,
   WorkspaceExecutionShowResult,
   WorkspaceListResult,
+  WorkspaceMembershipAttachResult,
   WorkspaceRepositoryAttachResult,
+  WorkspaceSelectResult,
   WorkspaceShowResult,
 } from "@maiaos/sdk";
 
@@ -80,6 +83,7 @@ import type {
 } from "../orchestration/client.js";
 import type {
   AttachRepositoryInput,
+  AttachWorkspaceMembershipInput,
   CliNodeResult,
   ConfigureWorkspaceExecutionInput,
   CreateExecutionCheckpointInput,
@@ -91,6 +95,7 @@ import type {
   RegisterProjectInput,
   RemoveExecutionWorktreeInput,
   RunExecutionCommandInput,
+  SelectWorkspaceInput,
 } from "../project-workspace/client.js";
 import type {
   acknowledgeAttachedSessionDelivery,
@@ -132,6 +137,9 @@ export type CliDependencies = {
   readonly applyExecutionRelocation?: (
     input: ApplyExecutionRelocationInput,
   ) => Promise<CliNodeResult<ExecutionRelocationApplyResult>>;
+  readonly attachWorkspaceMembership?: (
+    input: AttachWorkspaceMembershipInput,
+  ) => Promise<CliNodeResult<WorkspaceMembershipAttachResult>>;
   readonly attachWorkspaceRepository: (
     input: AttachRepositoryInput,
   ) => Promise<CliNodeResult<WorkspaceRepositoryAttachResult>>;
@@ -277,6 +285,9 @@ export type CliDependencies = {
   readonly runExecutionCommand?: (
     input: RunExecutionCommandInput,
   ) => Promise<CliNodeResult<ExecutionCommandRunResult>>;
+  readonly selectWorkspace?: (
+    input: SelectWorkspaceInput,
+  ) => Promise<CliNodeResult<WorkspaceSelectResult>>;
   readonly sendAttachedSessionMessage?: (
     input: Parameters<typeof sendAttachedSessionMessage>[0],
   ) => Promise<CliNodeResult<SessionMessageSendResult>>;
@@ -331,6 +342,9 @@ export type CliDependencies = {
   readonly showWorkspace: (
     workspaceId: string,
   ) => Promise<CliNodeResult<WorkspaceShowResult>>;
+  readonly showWorkspaceContext?: () => Promise<
+    CliNodeResult<WorkspaceContextShowResult>
+  >;
   readonly showWorkspaceExecution?: (
     workspaceId: string,
   ) => Promise<CliNodeResult<WorkspaceExecutionShowResult>>;

@@ -46,7 +46,7 @@ const REQUEST_DISPATCHED: u8 = 1;
 const REQUEST_CANCELLED_BEFORE_DISPATCH: u8 = 2;
 const REQUEST_CANCELLED_AFTER_DISPATCH: u8 = 3;
 
-const ACTIVE_TERMINAL_METHODS: [&str; 13] = [
+const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 15] = [
     "terminal.create",
     "terminal.list",
     "terminal.show",
@@ -60,6 +60,8 @@ const ACTIVE_TERMINAL_METHODS: [&str; 13] = [
     "terminal.session.resize",
     "terminal.session.signal",
     "terminal.session.close",
+    "workspace.context.show",
+    "workspace.select",
 ];
 
 #[derive(Clone, Copy)]
@@ -112,8 +114,24 @@ struct AdmittedRequest {
 }
 
 impl AdmittedRequest {
+    fn active(&self) -> &ActiveRequest {
+        &self.active
+    }
+
     fn begin_dispatch(&self) -> Result<(), BridgeError> {
-        let mut registry = self.requests.lock().map_err(|_| transport_error(false))?;
+        let mut registry = self.requests.lock().map_err(|_| {
+            BridgeError::new(
+                BridgeErrorReason::TransportFailed,
+                "The terminal bridge dispatch state is unavailable.",
+            )
+        })?;
+        let pending = registry
+            .pending
+            .get(&self.request_id)
+            .filter(|pending| pending.is_same(&self.active))
+            .cloned()
+            .ok_or_else(|| transport_error(false))?;
+        self.active.ensure_before_dispatch()?;
         if registry.active.len() >= MAX_ACTIVE_REQUESTS {
             return Err(BridgeError::new(
                 BridgeErrorReason::Saturated,
@@ -122,35 +140,8 @@ impl AdmittedRequest {
         }
         self.active.begin_dispatch()?;
         registry.pending.remove(&self.request_id);
-        registry
-            .active
-            .insert(self.request_id.clone(), self.active.clone());
+        registry.active.insert(self.request_id.clone(), pending);
         Ok(())
-    }
-}
-
-trait RequestAdmission {
-    fn active(&self) -> &ActiveRequest;
-    fn begin_dispatch(&self) -> Result<(), BridgeError>;
-}
-
-impl RequestAdmission for ActiveRequest {
-    fn active(&self) -> &ActiveRequest {
-        self
-    }
-
-    fn begin_dispatch(&self) -> Result<(), BridgeError> {
-        ActiveRequest::begin_dispatch(self)
-    }
-}
-
-impl RequestAdmission for AdmittedRequest {
-    fn active(&self) -> &ActiveRequest {
-        &self.active
-    }
-
-    fn begin_dispatch(&self) -> Result<(), BridgeError> {
-        AdmittedRequest::begin_dispatch(self)
     }
 }
 
@@ -244,6 +235,10 @@ impl ActiveRequest {
             #[cfg(unix)]
             stream: Arc::new(Mutex::new(None)),
         }
+    }
+
+    fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.phase, &other.phase)
     }
 
     fn cancel(&self) {
@@ -368,7 +363,10 @@ impl DesktopNodeContext {
                 "The terminal bridge reached its concurrency bound.",
             ));
         }
-        if registry.active.contains_key(request_id) || registry.was_completed(request_id) {
+        if registry.active.contains_key(request_id)
+            || registry.pending.contains_key(request_id)
+            || registry.was_completed(request_id)
+        {
             return Err(BridgeError::new(
                 BridgeErrorReason::RequestDenied,
                 "The terminal bridge request identifier was already registered.",
@@ -386,29 +384,24 @@ impl DesktopNodeContext {
     }
 
     fn cancel(&self, request_id: &str) -> Result<bool, BridgeError> {
-        let active = {
-            let mut registry = self.requests.lock().map_err(|_| {
-                BridgeError::new(
-                    BridgeErrorReason::TransportFailed,
-                    "The terminal bridge cancellation state is unavailable.",
-                )
-            })?;
-            if registry.was_completed(request_id) {
-                return Ok(false);
-            }
-            if let Some(active) = registry
-                .active
-                .get(request_id)
-                .or_else(|| registry.pending.get(request_id))
-            {
-                Some(active.clone())
-            } else {
-                register_cancellation(&mut registry, request_id);
-                None
-            }
-        };
-        if let Some(active) = active {
+        let mut registry = self.requests.lock().map_err(|_| {
+            BridgeError::new(
+                BridgeErrorReason::TransportFailed,
+                "The terminal bridge cancellation state is unavailable.",
+            )
+        })?;
+        if registry.was_completed(request_id) {
+            return Ok(false);
+        }
+        if let Some(active) = registry
+            .active
+            .get(request_id)
+            .or_else(|| registry.pending.get(request_id))
+            .cloned()
+        {
             active.cancel();
+        } else {
+            register_cancellation(&mut registry, request_id);
         }
         Ok(true)
     }
@@ -682,11 +675,12 @@ fn validate_envelope(envelope: &Value) -> Result<(), BridgeError> {
         .and_then(Value::as_str);
     if envelope.get("kind").and_then(Value::as_str) != Some("request")
         || envelope.get("messageId").and_then(Value::as_str).is_none()
-        || !method.is_some_and(|candidate| ACTIVE_TERMINAL_METHODS.contains(&candidate))
+        || !method
+            .is_some_and(|candidate| REVIEWED_RENDERER_LOCAL_NODE_METHODS.contains(&candidate))
     {
         return Err(BridgeError::new(
             BridgeErrorReason::RequestDenied,
-            "The terminal bridge permits only active terminal methods.",
+            "The renderer local-node bridge permits only reviewed methods.",
         ));
     }
     Ok(())
@@ -696,12 +690,12 @@ fn validate_envelope(envelope: &Value) -> Result<(), BridgeError> {
 fn exchange_request(
     descriptor_path: &Path,
     envelope: &Value,
-    admission: &impl RequestAdmission,
+    request: &AdmittedRequest,
     deadline: Instant,
     request_endpoint: RequestEndpoint,
     maximum_response_bytes: usize,
 ) -> Result<Value, BridgeError> {
-    let active = admission.active();
+    let active = request.active();
     remaining(deadline, false)?;
     active.ensure_before_dispatch()?;
     let descriptor = read_descriptor(descriptor_path)?;
@@ -751,7 +745,7 @@ fn exchange_request(
     frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
     frame.extend_from_slice(payload.as_slice());
     remaining(deadline, false)?;
-    admission.begin_dispatch()?;
+    request.begin_dispatch()?;
     write_all_before_deadline(&mut stream, frame.as_slice(), deadline, active)?;
     // `write_all_before_deadline` already applies the remaining absolute
     // deadline for every write; Unix sockets do not require a flush.
@@ -778,7 +772,7 @@ fn exchange_request(
 fn exchange_request(
     _descriptor_path: &Path,
     _envelope: &Value,
-    _admission: &impl RequestAdmission,
+    _request: &AdmittedRequest,
     _deadline: Instant,
     _request_endpoint: RequestEndpoint,
     _maximum_response_bytes: usize,
@@ -1345,6 +1339,64 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_pending_request_is_rejected_and_cancellation_stays_bound() {
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let original = context
+            .admit("renderer_duplicate_pending")
+            .expect("original admission");
+        let duplicate = match context.admit("renderer_duplicate_pending") {
+            Ok(_) => panic!("duplicate pending request was admitted"),
+            Err(error) => error,
+        };
+        assert_eq!(duplicate.reason, BridgeErrorReason::RequestDenied);
+        assert!(context
+            .cancel("renderer_duplicate_pending")
+            .expect("cancel original"));
+        assert_eq!(
+            original
+                .begin_dispatch()
+                .expect_err("cancelled original crossed dispatch")
+                .reason,
+            BridgeErrorReason::CancelledBeforeDispatch
+        );
+    }
+
+    #[test]
+    fn active_request_capacity_is_enforced_and_released() {
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let mut admissions = (0..=MAX_ACTIVE_REQUESTS)
+            .map(|index| {
+                context
+                    .admit(&format!("renderer_active_{index}"))
+                    .expect("bounded admission")
+            })
+            .collect::<Vec<_>>();
+        for admission in admissions.iter().take(MAX_ACTIVE_REQUESTS) {
+            admission.begin_dispatch().expect("active request");
+        }
+        assert_eq!(
+            admissions[MAX_ACTIVE_REQUESTS]
+                .begin_dispatch()
+                .expect_err("active capacity exceeded")
+                .reason,
+            BridgeErrorReason::Saturated
+        );
+        drop(admissions.remove(0));
+        admissions[MAX_ACTIVE_REQUESTS - 1]
+            .begin_dispatch()
+            .expect("released active capacity");
+        let registry = context.requests.lock().expect("request registry");
+        assert_eq!(registry.active.len(), MAX_ACTIVE_REQUESTS);
+        assert!(registry.pending.is_empty());
+    }
+
+    #[test]
     fn cancellation_tombstone_fences_a_request_cancelled_before_admission() {
         let context = DesktopNodeContext {
             descriptor_path: None,
@@ -1487,36 +1539,6 @@ mod tests {
     }
 
     #[test]
-    fn dispatch_admission_enforces_the_four_request_bound() {
-        let context = DesktopNodeContext {
-            descriptor_path: None,
-            requests: Arc::new(Mutex::new(RequestRegistry::default())),
-        };
-        let mut admissions = (0..=MAX_ACTIVE_REQUESTS)
-            .map(|index| {
-                context
-                    .admit(&format!("renderer_pending_{index}"))
-                    .expect("pending admission")
-            })
-            .collect::<Vec<_>>();
-        let fifth = admissions.pop().expect("fifth pending request");
-        admissions.iter().for_each(|admission| {
-            admission.begin_dispatch().expect("active admission");
-        });
-        assert_eq!(
-            fifth
-                .begin_dispatch()
-                .expect_err("active saturation")
-                .reason,
-            BridgeErrorReason::Saturated
-        );
-        drop(admissions);
-        fifth
-            .begin_dispatch()
-            .expect("dispatch after active requests complete");
-    }
-
-    #[test]
     #[cfg(unix)]
     fn four_stalled_connects_release_every_admission_after_their_deadline() {
         let context = DesktopNodeContext {
@@ -1619,14 +1641,20 @@ mod tests {
     }
 
     #[test]
-    fn bridge_allows_only_the_active_terminal_surface() {
-        let active = json!({
-            "kind": "request",
-            "messageId": "message-1",
-            "payload": { "method": "terminal.read", "parameters": {} },
-            "protocolVersion": "maia.protocol/v1alpha1"
-        });
-        assert!(validate_envelope(&active).is_ok());
+    fn bridge_allows_only_reviewed_renderer_local_node_methods() {
+        for accepted in [
+            "terminal.read",
+            "workspace.context.show",
+            "workspace.select",
+        ] {
+            let envelope = json!({
+                "kind": "request",
+                "messageId": "message-1",
+                "payload": { "method": accepted, "parameters": {} },
+                "protocolVersion": "maia.protocol/v1alpha1"
+            });
+            assert!(validate_envelope(&envelope).is_ok(), "denied {accepted}");
+        }
         for denied in [
             "node.status",
             "terminal.controller.renew",
@@ -1635,6 +1663,27 @@ mod tests {
             "terminal.session.delete",
             "terminal.session.restart",
             "terminal.mutation.reconcile",
+            "workspace.create",
+            "workspace.list",
+            "workspace.show",
+            "workspace.update",
+            "workspace.delete",
+            "workspace.context.update",
+            "project.list",
+            "project.show",
+            "project.create",
+            "run.list",
+            "run.show",
+            "run.create",
+            "session.list",
+            "session.show",
+            "session.create",
+            "turn.list",
+            "turn.show",
+            "turn.create",
+            "voice.pi.relay",
+            "voice.pi.relay.preview",
+            "voice.pi.relay.reconcile",
         ] {
             let envelope = json!({
                 "kind": "request",
@@ -1642,13 +1691,16 @@ mod tests {
                 "payload": { "method": denied, "parameters": {} },
                 "protocolVersion": "maia.protocol/v1alpha1"
             });
-            assert!(matches!(
-                validate_envelope(&envelope),
-                Err(BridgeError {
-                    reason: BridgeErrorReason::RequestDenied,
-                    ..
-                })
-            ));
+            assert!(
+                matches!(
+                    validate_envelope(&envelope),
+                    Err(BridgeError {
+                        reason: BridgeErrorReason::RequestDenied,
+                        ..
+                    })
+                ),
+                "accepted {denied}"
+            );
         }
     }
 
@@ -1815,7 +1867,13 @@ mod tests {
             let mut peer_close = [0_u8; 1];
             assert_eq!(stream.read(&mut peer_close).expect("peer close"), 0);
         });
-        let active = ActiveRequest::new();
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let admission = context
+            .admit("renderer_native_exchange")
+            .expect("native exchange admission");
         let response = exchange_request(
             &descriptor_path,
             &json!({
@@ -1827,7 +1885,7 @@ mod tests {
                 },
                 "protocolVersion": "maia.protocol/v1alpha1"
             }),
-            &active,
+            &admission,
             Instant::now() + Duration::from_secs(2),
             RequestEndpoint::Terminal,
             MAX_FRAME_BYTES,
@@ -1910,6 +1968,13 @@ mod tests {
             let mut peer_close = [0_u8; 1];
             assert_eq!(stream.read(&mut peer_close).expect("peer close"), 0);
         });
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let admission = context
+            .admit("renderer_status_control")
+            .expect("status exchange admission");
         let response = exchange_request(
             &descriptor_path,
             &json!({
@@ -1918,7 +1983,7 @@ mod tests {
                 "payload": { "method": "node.status", "parameters": {} },
                 "protocolVersion": "maia.protocol/v1alpha1"
             }),
-            &ActiveRequest::new(),
+            &admission,
             Instant::now() + Duration::from_secs(2),
             RequestEndpoint::Control,
             MAX_STATUS_RESPONSE_BYTES,

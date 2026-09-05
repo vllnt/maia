@@ -38,8 +38,8 @@ const status = {
   storage: {
     integrity: "ok",
     journalMode: "wal",
-    schemaTag: "maia.node-storage/v27",
-    schemaVersion: 27,
+    schemaTag: "maia.node-storage/v28",
+    schemaVersion: 28,
   },
 } as unknown as LocalNodeStatusResult;
 

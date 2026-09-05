@@ -41,7 +41,7 @@ void test("rejects malformed execution input before node discovery", async () =>
   assert.equal(invalidConfigure.error.code, "invalid_argument");
 });
 
-void test("preserves the generated command ID for unknown mutation outcome", () =>
+void test("omits mutation recovery when node discovery fails", () =>
   withMissingTestNode(async () => {
     const result = await configureWorkspaceExecution({
       expectedRevision: "1",
@@ -51,5 +51,5 @@ void test("preserves the generated command ID for unknown mutation outcome", () 
 
     assert.equal(result.ok, false);
     assert.equal(result.error.code, "node_unavailable");
-    assert.match(result.recovery?.commandId ?? "", /^command_[a-f0-9]{32}$/u);
+    assert.equal(result.recovery, undefined);
   }));

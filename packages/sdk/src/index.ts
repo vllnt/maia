@@ -102,15 +102,6 @@ import {
   type OrchestrationTaskShowParameters,
   type OrchestrationTaskShowResult,
   orchestrationTaskShowResultSchema,
-  type ProjectListParameters,
-  type ProjectListResult,
-  projectListResultSchema,
-  type ProjectRegisterParameters,
-  type ProjectRegisterResult,
-  projectRegisterResultSchema,
-  type ProjectShowParameters,
-  type ProjectShowResult,
-  projectShowResultSchema,
   type ProtocolError,
   protocolErrorEnvelopeSchema,
   type ProtocolRequestEnvelope,
@@ -171,15 +162,6 @@ import {
   type WorkspaceExecutionShowParameters,
   type WorkspaceExecutionShowResult,
   workspaceExecutionShowResultSchema,
-  type WorkspaceListParameters,
-  type WorkspaceListResult,
-  workspaceListResultSchema,
-  type WorkspaceRepositoryAttachParameters,
-  type WorkspaceRepositoryAttachResult,
-  workspaceRepositoryAttachResultSchema,
-  type WorkspaceShowParameters,
-  type WorkspaceShowResult,
-  workspaceShowResultSchema,
 } from "@maiaos/protocol";
 import {
   type ExecutionCommandRunParameters,
@@ -225,6 +207,10 @@ import {
   makeExecutionRelocationClient,
 } from "./execution-relocation.js";
 import {
+  makeProjectWorkspaceClient,
+  type ProjectWorkspaceClient,
+} from "./project-workspace.js";
+import {
   makeProviderPoolClient,
   type ProviderPoolClient,
 } from "./provider-pool.js";
@@ -236,6 +222,10 @@ import {
   makeSessionMailboxClient,
   type SessionMailboxClient,
 } from "./session-mailbox.js";
+import {
+  makeVoicePiRelayClient,
+  type VoicePiRelayClient,
+} from "./voice-pi-relay.js";
 
 export type {
   CapabilityDescriptor,
@@ -394,8 +384,17 @@ export type {
   TurnShowParameters,
   TurnShowResult,
   TurnTokenUsage,
+  VoicePiRelayParameters,
+  VoicePiRelayPreviewParameters,
+  VoicePiRelayPreviewResult,
+  VoicePiRelayReconcileParameters,
+  VoicePiRelayReconcileResult,
+  VoicePiRelayResult,
   Workspace,
   WorkspaceCheckout,
+  WorkspaceContext,
+  WorkspaceContextShowParameters,
+  WorkspaceContextShowResult,
   WorkspaceExecutionBinding,
   WorkspaceExecutionConfigureParameters,
   WorkspaceExecutionConfigureResult,
@@ -405,10 +404,17 @@ export type {
   WorkspaceExecutionShowResult,
   WorkspaceListParameters,
   WorkspaceListResult,
+  WorkspaceMembership,
+  WorkspaceMembershipAttachParameters,
+  WorkspaceMembershipAttachResult,
   WorkspaceRepositoryAttachParameters,
   WorkspaceRepositoryAttachResult,
+  WorkspaceSelectParameters,
+  WorkspaceSelectResult,
   WorkspaceShowParameters,
   WorkspaceShowResult,
+  WorkspaceSystemPromptInput,
+  WorkspaceSystemPromptMember,
 } from "@maiaos/protocol";
 export {
   capabilityDescriptorSchema,
@@ -596,7 +602,16 @@ export {
   turnShowParametersSchema,
   turnShowResultSchema,
   turnTokenUsageSchema,
+  voicePiRelayParametersSchema,
+  voicePiRelayPreviewParametersSchema,
+  voicePiRelayPreviewResultSchema,
+  voicePiRelayReconcileParametersSchema,
+  voicePiRelayReconcileResultSchema,
+  voicePiRelayResultSchema,
   workspaceCheckoutSchema,
+  workspaceContextSchema,
+  workspaceContextShowParametersSchema,
+  workspaceContextShowResultSchema,
   workspaceExecutionBindingSchema,
   workspaceExecutionConfigureParametersSchema,
   workspaceExecutionConfigureResultSchema,
@@ -606,11 +621,18 @@ export {
   workspaceExecutionShowResultSchema,
   workspaceListParametersSchema,
   workspaceListResultSchema,
+  workspaceMembershipAttachParametersSchema,
+  workspaceMembershipAttachResultSchema,
+  workspaceMembershipSchema,
   workspaceRepositoryAttachParametersSchema,
   workspaceRepositoryAttachResultSchema,
   workspaceSchema,
+  workspaceSelectParametersSchema,
+  workspaceSelectResultSchema,
   workspaceShowParametersSchema,
   workspaceShowResultSchema,
+  workspaceSystemPromptInputSchema,
+  workspaceSystemPromptMemberSchema,
 } from "@maiaos/protocol";
 export type {
   ExecutionCommandOperation,
@@ -751,8 +773,10 @@ export type MaiaClient = {
 export type { LocalNodeRequestOptions } from "./request-options.js";
 
 export type LocalNodeClient = ExecutionRelocationClient &
+  ProjectWorkspaceClient &
   ProviderPoolClient &
-  SessionMailboxClient & {
+  SessionMailboxClient &
+  VoicePiRelayClient & {
     readonly acknowledgeOrchestrationDelivery: (
       parameters: OrchestrationInboxAckParameters,
       options: LocalNodeRequestOptions,
@@ -769,10 +793,6 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: IntegrationApplyPiRpcParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<IntegrationApplyPiRpcResult>;
-    readonly attachWorkspaceRepository: (
-      parameters: WorkspaceRepositoryAttachParameters,
-      options: LocalNodeRequestOptions,
-    ) => Promise<WorkspaceRepositoryAttachResult>;
     readonly cancelOrchestrationQuestion: (
       parameters: OrchestrationQuestionCancelParameters,
       options: LocalNodeRequestOptions,
@@ -840,10 +860,6 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: OrchestrationTaskListParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<OrchestrationTaskListResult>;
-    readonly listProjects: (
-      parameters: ProjectListParameters,
-      options: LocalNodeRequestOptions,
-    ) => Promise<ProjectListResult>;
     readonly listReceipts: (
       parameters: ReceiptListParameters,
       options: LocalNodeRequestOptions,
@@ -864,10 +880,6 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: TerminalListParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<TerminalListResult>;
-    readonly listWorkspaces: (
-      parameters: WorkspaceListParameters,
-      options: LocalNodeRequestOptions,
-    ) => Promise<WorkspaceListResult>;
     readonly openOrchestrationQuestion: (
       parameters: OrchestrationQuestionOpenParameters,
       options: LocalNodeRequestOptions,
@@ -904,10 +916,6 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: ExecutionWorktreeReconcileParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<ExecutionWorktreeReconcileResult>;
-    readonly registerProject: (
-      parameters: ProjectRegisterParameters,
-      options: LocalNodeRequestOptions,
-    ) => Promise<ProjectRegisterResult>;
     readonly releaseTerminalController: (
       parameters: LiveTerminalControllerReleaseParameters,
       options: LocalNodeRequestOptions,
@@ -976,10 +984,6 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: OrchestrationTaskShowParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<OrchestrationTaskShowResult>;
-    readonly showProject: (
-      parameters: ProjectShowParameters,
-      options: LocalNodeRequestOptions,
-    ) => Promise<ProjectShowResult>;
     readonly showSession: (
       parameters: SessionShowParameters,
       options: LocalNodeRequestOptions,
@@ -996,10 +1000,6 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: TurnShowParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<TurnShowResult>;
-    readonly showWorkspace: (
-      parameters: WorkspaceShowParameters,
-      options: LocalNodeRequestOptions,
-    ) => Promise<WorkspaceShowResult>;
     readonly showWorkspaceExecution: (
       parameters: WorkspaceExecutionShowParameters,
       options: LocalNodeRequestOptions,
@@ -1526,58 +1526,6 @@ const makeExecutionOperations = (request: LocalNodeRequester) => ({
   ...makeExecutionWorktreeSettlement(request),
 });
 
-const makeProjectOperations = (
-  request: LocalNodeRequester,
-): Pick<
-  LocalNodeClient,
-  "listProjects" | "registerProject" | "showProject"
-> => ({
-  listProjects: (parameters, options) =>
-    request(
-      { method: "project.list", parameters },
-      projectListResultSchema,
-      options,
-    ),
-  registerProject: (parameters, options) =>
-    request(
-      { method: "project.register", parameters },
-      projectRegisterResultSchema,
-      options,
-    ),
-  showProject: (parameters, options) =>
-    request(
-      { method: "project.show", parameters },
-      projectShowResultSchema,
-      options,
-    ),
-});
-
-const makeWorkspaceOperations = (
-  request: LocalNodeRequester,
-): Pick<
-  LocalNodeClient,
-  "attachWorkspaceRepository" | "listWorkspaces" | "showWorkspace"
-> => ({
-  attachWorkspaceRepository: (parameters, options) =>
-    request(
-      { method: "workspace.repository.attach", parameters },
-      workspaceRepositoryAttachResultSchema,
-      options,
-    ),
-  listWorkspaces: (parameters, options) =>
-    request(
-      { method: "workspace.list", parameters },
-      workspaceListResultSchema,
-      options,
-    ),
-  showWorkspace: (parameters, options) =>
-    request(
-      { method: "workspace.show", parameters },
-      workspaceShowResultSchema,
-      options,
-    ),
-});
-
 const makeReceiptOperations = (
   request: LocalNodeRequester,
 ): Pick<LocalNodeClient, "getReceipt" | "listReceipts"> => ({
@@ -2003,6 +1951,21 @@ const makeOrchestrationDispatchShowOperation = (
     ),
 });
 
+const invalidProjectWorkspaceResponse = (): never => {
+  throw new MaiaClientError(
+    "invalid_response",
+    "The Workspace response did not match the request.",
+  );
+};
+
+const invalidVoicePiRelayResponse = (): never => {
+  throw new MaiaClientError(
+    "invalid_response",
+    "The Pi voice relay response did not match the request.",
+  );
+};
+
+// Flat operation composition keeps the public client surface mechanically auditable.
 const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeExecutionOperations(request),
   ...makeExecutionRelocationClient(request),
@@ -2015,7 +1978,7 @@ const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeOrchestrationTaskOperations(request),
   ...makeOrchestrationDispatchShowOperation(request),
   ...makeOrchestrationSettlementOperation(request),
-  ...makeProjectOperations(request),
+  ...makeProjectWorkspaceClient(request, invalidProjectWorkspaceResponse),
   ...makeProviderPoolClient(request),
   ...makeReceiptOperations(request),
   ...makeRuntimeOperations(request),
@@ -2030,7 +1993,7 @@ const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeTerminalReadOperation(request),
   ...makeTerminalWriteOperation(request),
   ...makeTurnOperations(request),
-  ...makeWorkspaceOperations(request),
+  ...makeVoicePiRelayClient(request, invalidVoicePiRelayResponse),
 });
 
 export const createLocalNodeClient = (

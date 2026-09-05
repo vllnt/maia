@@ -1,4 +1,7 @@
+import { type RefObject, useRef } from "react";
+
 import { MAX_VOICE_PROPOSAL_BYTES } from "@maiaos/client-core/single-session";
+import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { Text, View } from "@tamagui/core";
 import {
   Mic,
@@ -8,6 +11,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react-native";
+import { Modal, type TextInput as NativeTextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Button } from "../../ui/atoms/button";
@@ -26,7 +30,10 @@ import type { VoiceSessionStyles } from "./voice-session-styles";
 
 type ViewProps = {
   readonly colors: ColorTokens;
+  readonly composerInputRef?: RefObject<NativeTextInput | null>;
   readonly controller: VoiceSessionController;
+  readonly onSelectFocus?: (projectId: string, repositoryId: string) => void;
+  readonly scope?: WorkspaceScope;
   readonly styles: VoiceSessionStyles;
 };
 
@@ -35,7 +42,7 @@ type DisplayEntry = VoiceSessionController["realtimeTranscript"][number];
 function VoiceHeader({ colors, controller, styles }: ViewProps) {
   const sessionLabel =
     controller.sessionAvailability === "desktop-local"
-      ? "Pi relay configured"
+      ? "Pi relay bridge ready"
       : "Pi relay unavailable";
   const nodeStatus = nodeStatusIndicatorModel(useNodeStatus());
   return (
@@ -81,6 +88,95 @@ function VoiceHeader({ colors, controller, styles }: ViewProps) {
           <Text style={styles.statusText}>{nodeStatus.label}</Text>
         </View>
       </View>
+    </View>
+  );
+}
+
+type FocusMember = NonNullable<
+  ViewProps["scope"]
+>["context"]["systemPromptInput"]["members"][number];
+
+function WorkspaceFocusButton({
+  focus,
+  member,
+  onSelectFocus,
+}: {
+  readonly focus: { readonly projectId: string; readonly repositoryId: string };
+  readonly member: FocusMember;
+  readonly onSelectFocus: NonNullable<ViewProps["onSelectFocus"]>;
+}) {
+  const selected =
+    member.projectId === focus.projectId &&
+    member.repositoryId === focus.repositoryId;
+  const handlePress = () => {
+    onSelectFocus(member.projectId, member.repositoryId);
+  };
+  return (
+    <Button
+      accessibilityLabel={`Focus ${member.projectId} ${member.repositoryId}`}
+      disabled={selected}
+      onPress={handlePress}
+      variant={selected ? "primary" : "secondary"}
+    >
+      {selected ? "Focused" : "Focus"}: {member.projectId} /{" "}
+      {member.repositoryId}
+    </Button>
+  );
+}
+
+function WorkspaceFocusActions({ onSelectFocus, scope, styles }: ViewProps) {
+  if (scope === undefined || onSelectFocus === undefined) return null;
+  const focus = scope.context.systemPromptInput.focus;
+  return (
+    <View
+      {...semanticLabelProps("Workspace focus")}
+      style={styles.workspaceFocusActions}
+    >
+      {scope.context.systemPromptInput.members.map((member) => (
+        <WorkspaceFocusButton
+          focus={focus}
+          key={`${member.projectId}/${member.repositoryId}`}
+          member={member}
+          onSelectFocus={onSelectFocus}
+        />
+      ))}
+    </View>
+  );
+}
+
+function WorkspaceContextStatus({ scope, styles, ...focusProps }: ViewProps) {
+  if (scope === undefined)
+    return (
+      <View role="status" style={styles.workspaceContextUnavailable}>
+        <Text style={styles.workspaceContextTitle}>
+          Workspace context unavailable
+        </Text>
+        <Text style={styles.workspaceContextDetail}>
+          Voice proposals remain usable, but realtime voice cannot start without
+          authoritative Workspace context.
+        </Text>
+      </View>
+    );
+  const focus = scope.context.systemPromptInput.focus;
+  return (
+    <View
+      {...semanticLabelProps("Authoritative Workspace context")}
+      role="status"
+      style={styles.workspaceContext}
+    >
+      <Text style={styles.workspaceContextTitle}>
+        Workspace: {scope.workspace.name}
+      </Text>
+      <Text style={styles.workspaceContextDetail}>
+        Focus project: {focus.projectId}
+      </Text>
+      <Text style={styles.workspaceContextDetail}>
+        Focus repository: {focus.repositoryId}
+      </Text>
+      <Text style={styles.workspaceContextDetail}>
+        Context revision: {scope.context.contextRevision}
+      </Text>
+      <WorkspaceFocusActions {...focusProps} scope={scope} styles={styles} />
     </View>
   );
 }
@@ -142,7 +238,12 @@ function TranscriptText({
   );
 }
 
-function TextComposer({ colors, controller, styles }: ViewProps) {
+function TextComposer({
+  colors,
+  composerInputRef,
+  controller,
+  styles,
+}: ViewProps) {
   const handleDraftChange = controller.setDraft;
   const handleReviewPress = controller.reviewDraft;
   return (
@@ -154,6 +255,7 @@ function TextComposer({ colors, controller, styles }: ViewProps) {
         onChangeText={handleDraftChange}
         placeholder="Type a message for Pi…"
         placeholderTextColor={colors.mutedForeground}
+        ref={composerInputRef}
         style={styles.composerInput}
         value={controller.state.draft}
       />
@@ -227,51 +329,103 @@ function BottomControls(props: ViewProps) {
           {controller.state.error}
         </Text>
       )}
+      {controller.state.notice === undefined ? null : (
+        <Text role="status" style={styles.noticeText}>
+          {controller.state.notice}
+        </Text>
+      )}
       <TextComposer {...props} />
       <VoiceDock {...props} />
     </View>
   );
 }
 
-function MessageConfirmation({ controller, styles }: ViewProps) {
-  const handleCancelPress = controller.cancelPending;
+function MessageConfirmation({
+  composerInputRef,
+  controller,
+  scope,
+  styles,
+}: ViewProps) {
+  const handleCancelPress = () => {
+    controller.cancelPending();
+    globalThis.setTimeout(() => composerInputRef?.current?.focus(), 0);
+  };
+  const handleConfirmPress = controller.confirmPending;
   const pending = controller.state.pending;
   if (pending === undefined) return null;
   return (
-    <View style={styles.confirmationScrim}>
-      <View
-        {...semanticLabelProps("Confirm Pi message")}
-        role="dialog"
-        style={styles.confirmation}
-      >
-        <Heading level={2} style={styles.confirmationTitle}>
-          Send to Pi?
-        </Heading>
-        <Text style={styles.confirmationBody}>{pending.body}</Text>
-        <Text style={styles.confirmationHint}>
-          The authenticated Pi session relay is not authorized yet. Review is
-          available, but this proposal cannot be sent.
-        </Text>
-        <View style={styles.confirmationActions}>
-          <Button onPress={handleCancelPress}>Cancel</Button>
-          <Button disabled variant="primary">
-            Confirm send
-          </Button>
+    <Modal
+      accessibilityLabel="Confirm Pi message"
+      animationType="fade"
+      onRequestClose={handleCancelPress}
+      transparent
+      visible
+    >
+      <View style={styles.confirmationScrim}>
+        <View accessibilityViewIsModal style={styles.confirmation}>
+          <Heading level={2} style={styles.confirmationTitle}>
+            Send to Pi?
+          </Heading>
+          <ScrollView
+            accessibilityLabel="Exact Pi message"
+            style={styles.confirmationBodyScroll}
+          >
+            <Text style={styles.confirmationBody}>{pending.body}</Text>
+          </ScrollView>
+          <Text style={styles.confirmationHint}>
+            The authenticated Pi relay is not release-qualified. This proposal
+            remains review-only and cannot be sent.
+          </Text>
+          <View style={styles.confirmationActions}>
+            <Button
+              disabled={controller.state.relaying}
+              onPress={handleCancelPress}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={
+                controller.state.relaying ||
+                controller.state.previewing ||
+                pending.confirmation === undefined ||
+                scope === undefined ||
+                controller.sessionAvailability !== "desktop-local"
+              }
+              onPress={handleConfirmPress}
+              variant="primary"
+            >
+              {controller.state.relaying
+                ? "Sending…"
+                : controller.state.previewing
+                  ? "Preparing…"
+                  : "Confirm send"}
+            </Button>
+          </View>
         </View>
       </View>
-    </View>
+    </Modal>
   );
 }
 
 export function VoiceSessionView(props: ViewProps) {
+  const composerInputRef = useRef<NativeTextInput>(null);
+  const confirmationOpen = props.controller.state.pending !== undefined;
   return (
     <SafeAreaView style={props.styles.safeArea}>
-      <View style={props.styles.shell}>
+      <View
+        accessibilityElementsHidden={confirmationOpen}
+        aria-hidden={confirmationOpen}
+        importantForAccessibility={
+          confirmationOpen ? "no-hide-descendants" : "auto"
+        }
+        style={props.styles.shell}
+      >
         <VoiceHeader {...props} />
+        <WorkspaceContextStatus {...props} />
         <VoiceTranscript {...props} />
-        <BottomControls {...props} />
-        <MessageConfirmation {...props} />
+        <BottomControls {...props} composerInputRef={composerInputRef} />
       </View>
+      <MessageConfirmation {...props} composerInputRef={composerInputRef} />
     </SafeAreaView>
   );
 }

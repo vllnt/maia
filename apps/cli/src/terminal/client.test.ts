@@ -25,7 +25,7 @@ void test("rejects invalid terminal creation before local-node discovery", async
   }
 });
 
-void test("preserves a generated terminal command ID for unknown outcomes", async () => {
+void test("omits terminal recovery when node discovery fails", async () => {
   const runtimeRoot = await mkdtemp(join(tmpdir(), "maia-terminal-recovery-"));
   const previousMode = process.env.MAIA_CLI_TEST_MODE;
   const previousRoot = process.env.MAIA_CLI_TEST_RUNTIME_ROOT;
@@ -36,7 +36,7 @@ void test("preserves a generated terminal command ID for unknown outcomes", asyn
 
     assert.equal(result.ok, false);
     assert.equal(result.error.code, "node_unavailable");
-    assert.match(result.recovery?.commandId ?? "", /^command_[a-f0-9]{32}$/u);
+    assert.equal(result.recovery, undefined);
   } finally {
     if (previousMode === undefined) delete process.env.MAIA_CLI_TEST_MODE;
     else process.env.MAIA_CLI_TEST_MODE = previousMode;

@@ -8,12 +8,12 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v1";
-export const EXPECTED_HELP_USAGE_COUNT = 76;
+export const EXPECTED_HELP_USAGE_COUNT = 79;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 20;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 56;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 59;
 export const EXPECTED_HELP_FAMILY_COUNT = 16;
 export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:f226ff62790e98d51d508c47629985d84bb5342c7806504232373a67626125ea";
+  "sha256:c122795e6e5c880dc82bf83e08ab1df298a59d6be412d608fdc353da6b729191";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 export const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
@@ -48,9 +48,11 @@ const SOURCE_PATHS = {
   inventory: "apps/cli/src/command-line/node-operation-registry.test.ts",
   methods: "packages/protocol/src/local-node/methods.ts",
   sdk: "packages/sdk/src/index.ts",
+  sdkProjectWorkspace: "packages/sdk/src/project-workspace.ts",
   sdkProviderPool: "packages/sdk/src/provider-pool.ts",
   sdkRelocation: "packages/sdk/src/execution-relocation.ts",
   sdkSessionMailbox: "packages/sdk/src/session-mailbox.ts",
+  sdkVoicePiRelay: "packages/sdk/src/voice-pi-relay.ts",
 };
 
 const EXPECTED_COMPACT_FILES = [
@@ -103,6 +105,7 @@ const PERSIST_BEFORE_EXTERNAL = new Set([
   "session.start",
   "turn.interrupt",
   "turn.send",
+  "voice.pi.relay",
 ]);
 
 const MUTATION_WITHOUT_COMMAND_ID = new Set([
@@ -253,9 +256,11 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   inventory: RequiredSource;
  *   methods: RequiredSource;
  *   sdk: RequiredSource;
+ *   sdkProjectWorkspace: RequiredSource;
  *   sdkProviderPool: RequiredSource;
  *   sdkRelocation: RequiredSource;
  *   sdkSessionMailbox: RequiredSource;
+ *   sdkVoicePiRelay: RequiredSource;
  * }>} RegistrySources
  */
 
@@ -614,6 +619,11 @@ const classifyKind = (row) => {
   return "read";
 };
 
+/** @param {string} usage */
+const hasRevisionGuard = (usage) =>
+  usageHasFlag(usage, "--expected-revision") ||
+  /(?:^|\s)--expected-[a-z-]+-revision(?:\s|$)/u.test(usage);
+
 /**
  * @param {InventoryRow} row
  * @param {"mutation" | "read"} kind
@@ -625,7 +635,7 @@ const classifyRecovery = (row, kind) => {
   }
   if (kind === "mutation") {
     if (row.usage === false) return "none";
-    return usageHasFlag(row.usage, "--expected-revision")
+    return hasRevisionGuard(row.usage)
       ? "receipt_replay_and_revision_guard"
       : "receipt_replay";
   }
@@ -935,7 +945,7 @@ const inspectReleaseInvariants = (cases, digest) => {
   return [
     ...(digest === EXPECTED_REGISTRY_DIGEST
       ? []
-      : ["help registry digest drifted from the locked 63-row identity"]),
+      : ["help registry digest drifted from the locked 79-row identity"]),
     ...(implemented.length === labeled.length
       ? []
       : ["help implemented rows must not claim AGENTS Implemented"]),
@@ -1266,9 +1276,14 @@ const loadRegistrySources = (root) => ({
   inventory: readRequiredSource(root, SOURCE_PATHS.inventory),
   methods: readRequiredSource(root, SOURCE_PATHS.methods),
   sdk: readRequiredSource(root, SOURCE_PATHS.sdk),
+  sdkProjectWorkspace: readRequiredSource(
+    root,
+    SOURCE_PATHS.sdkProjectWorkspace,
+  ),
   sdkProviderPool: readRequiredSource(root, SOURCE_PATHS.sdkProviderPool),
   sdkRelocation: readRequiredSource(root, SOURCE_PATHS.sdkRelocation),
   sdkSessionMailbox: readRequiredSource(root, SOURCE_PATHS.sdkSessionMailbox),
+  sdkVoicePiRelay: readRequiredSource(root, SOURCE_PATHS.sdkVoicePiRelay),
 });
 
 /** @param {RegistrySources} sources */
@@ -1279,9 +1294,11 @@ const requiredSourceFindings = (sources) =>
     sources.inventory,
     sources.methods,
     sources.sdk,
+    sources.sdkProjectWorkspace,
     sources.sdkProviderPool,
     sources.sdkRelocation,
     sources.sdkSessionMailbox,
+    sources.sdkVoicePiRelay,
   ].flatMap((entry) => (entry.finding === false ? [] : [entry.finding]));
 
 /** @param {RegistrySources} sources */
@@ -1291,9 +1308,11 @@ const sourcesAreComplete = (sources) =>
   sources.inventory.content !== false &&
   sources.methods.content !== false &&
   sources.sdk.content !== false &&
+  sources.sdkProjectWorkspace.content !== false &&
   sources.sdkProviderPool.content !== false &&
   sources.sdkRelocation.content !== false &&
-  sources.sdkSessionMailbox.content !== false;
+  sources.sdkSessionMailbox.content !== false &&
+  sources.sdkVoicePiRelay.content !== false;
 
 /** @param {RequiredSource} source */
 const requiredText = (source) =>
@@ -1371,6 +1390,10 @@ const parseLoadedSources = (required) => ({
   sdkOperations: [
     ...parseSdkOperations(requiredText(required.sdk)),
     ...parseSdkClientOperations(
+      requiredText(required.sdkProjectWorkspace),
+      "ProjectWorkspaceClient",
+    ),
+    ...parseSdkClientOperations(
       requiredText(required.sdkProviderPool),
       "ProviderPoolClient",
     ),
@@ -1381,6 +1404,10 @@ const parseLoadedSources = (required) => ({
     ...parseSdkClientOperations(
       requiredText(required.sdkSessionMailbox),
       "SessionMailboxClient",
+    ),
+    ...parseSdkClientOperations(
+      requiredText(required.sdkVoicePiRelay),
+      "VoicePiRelayClient",
     ),
   ],
 });

@@ -289,55 +289,6 @@ void test("fails cancelled requests before invoking the transport", async () => 
   assert.equal(callCount, 0);
 });
 
-void test("routes typed project and workspace queries through the neutral client", async () => {
-  const methods: string[] = [];
-  const client = createLocalNodeClient({
-    request(envelope) {
-      const payload = envelope.payload as { readonly method: string };
-      methods.push(payload.method);
-      const result =
-        payload.method === "project.list"
-          ? { items: [], method: "project.list" }
-          : {
-              checkouts: [],
-              method: "workspace.show",
-              workspace: {
-                createdAt: "2026-08-09T20:00:00.000Z",
-                id: "workspace_01",
-                kind: "local-main",
-                name: "main",
-                projectId: "project_01",
-                revision: "1",
-                schemaVersion: 1,
-                state: "ready",
-                updatedAt: "2026-08-09T20:00:00.000Z",
-              },
-            };
-      return Promise.resolve({
-        correlationId: envelope.messageId,
-        kind: "response",
-        messageId: `response_${String(methods.length)}`,
-        payload: { ok: true, result },
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-      });
-    },
-  });
-
-  await assert.doesNotReject(
-    client.listProjects(
-      { afterCursor: "0", limit: 20 },
-      { messageId: "request_project_list" },
-    ),
-  );
-  await assert.doesNotReject(
-    client.showWorkspace(
-      { workspaceId: "workspace_01" },
-      { messageId: "request_workspace_show" },
-    ),
-  );
-  assert.deepEqual(methods, ["project.list", "workspace.show"]);
-});
-
 void test("creates one exact-loopback monitor bootstrap through the neutral client", async () => {
   let requestMethod = "";
   const result = {
@@ -1983,10 +1934,10 @@ void test("validates a lossless Run-scoped Task list page", async () => {
     { afterCursor: "0", limit: 1, runId: "run_01" },
     { messageId: "request_run_task_list" },
   );
-  assert.equal(observedMethod, "run.task.list");
-  assert.equal(result.items[0]?.id, "task_root");
-  assert.equal(result.runId, "run_01");
-  assert.equal(result.nextCursor, "1");
+  assert.deepEqual(
+    [observedMethod, result.items[0]?.id, result.runId, result.nextCursor],
+    ["run.task.list", "task_root", "run_01", "1"],
+  );
   assert.equal("objective" in (result.items[0] ?? {}), false);
 });
 

@@ -1,5 +1,7 @@
 import { type ComponentType, lazy, Suspense, useMemo } from "react";
 
+import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
+
 import { useMaiaThemeColors } from "../../ui/design-system-provider";
 
 import type { GatewayRealtimeSessionProps } from "./gateway-realtime-session.types";
@@ -15,20 +17,34 @@ const GatewayRealtimeSession = lazy(
 
 function RealtimeBoundary({
   controller,
+  scope,
 }: {
   readonly controller: ReturnType<typeof useVoiceSessionController>;
+  readonly scope?: WorkspaceScope;
 }) {
-  if (controller.setup === undefined || controller.stream === undefined)
+  if (
+    scope === undefined ||
+    controller.setup === undefined ||
+    controller.stream === undefined
+  )
     return null;
-  const handleError = controller.reportRealtimeError;
-  const handleInputTranscript = controller.stageVoiceTranscript;
-  const handleStatus = controller.handleRealtimeStatus;
-  const handleTranscript = controller.setRealtimeTranscript;
+  const handleError = controller.guardRealtimeCallback(
+    controller.reportRealtimeError,
+  );
+  const handleInputTranscript = controller.guardRealtimeCallback(
+    controller.stageVoiceTranscript,
+  );
+  const handleStatus = controller.guardRealtimeCallback(
+    controller.handleRealtimeStatus,
+  );
+  const handleTranscript = controller.guardRealtimeCallback(
+    controller.setRealtimeTranscript,
+  );
   return (
     <Suspense fallback={null}>
       <GatewayRealtimeSession
         feedbackMuted={controller.feedbackMuted}
-        key={`voice-${String(controller.sessionGeneration)}`}
+        key={`${scope.key}/realtime/${String(controller.sessionGeneration)}`}
         listening={controller.listening}
         onError={handleError}
         onInputTranscript={handleInputTranscript}
@@ -36,23 +52,32 @@ function RealtimeBoundary({
         onTranscript={handleTranscript}
         setup={controller.setup}
         stream={controller.stream}
+        systemPrompt={scope.voiceSystemPrompt}
       />
     </Suspense>
   );
 }
 
-export function VoiceSessionCockpit() {
+export function VoiceSessionCockpit({
+  onSelectFocus,
+  scope,
+}: {
+  readonly onSelectFocus?: (projectId: string, repositoryId: string) => void;
+  readonly scope?: WorkspaceScope;
+}) {
   const colors = useMaiaThemeColors();
-  const controller = useVoiceSessionController();
+  const controller = useVoiceSessionController(scope);
   const styles = useMemo(() => createVoiceSessionStyles(colors), [colors]);
   return (
     <>
       <VoiceSessionView
         colors={colors}
         controller={controller}
+        onSelectFocus={onSelectFocus}
+        scope={scope}
         styles={styles}
       />
-      <RealtimeBoundary controller={controller} />
+      <RealtimeBoundary controller={controller} scope={scope} />
     </>
   );
 }

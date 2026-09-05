@@ -82,6 +82,19 @@ register/list/show, workspace list/show, explicit repository attachment, and
 durable receipt lookup through keyed `getReceipt` and bounded no-payload
 `listReceipts` (`receipt.list`). The CLI may project a compact page; this
 client stays lossless over the list schema, which already omits `result`.
+The release-disabled multi-project candidate adds lossless
+`attachWorkspaceMembership`, `selectWorkspace`, and `showWorkspaceContext`
+methods. Attach and select preserve exact Workspace/context revision fences and
+stable command IDs; context show accepts no caller-selected identity. The Node
+now owns durable bounded membership and active-context state, while all three
+operations remain release-disabled candidates until later orchestration and
+release qualification slices are complete. `previewVoiceToPi`,
+`relayVoiceToPi`, and `reconcileVoiceToPi` expose the strict three-step voice Pi
+relay contract. Preview returns the sole Node-resolved public Session and one
+short-lived proof; relay requires that exact proof and intent; reconcile exposes
+only bounded public lifecycle state. The SDK rejects mismatched commands,
+Workspace/Session identity, or authority revisions and never exposes private
+runtime identity. All three remain `releaseQualified: false`.
 It also exposes `probeRuntime`, which uses the same authenticated transport to
 request either the node-owned Codex compatibility probe or the release-disabled
 Pi RPC source candidate. A Pi result is explicitly request-scoped and

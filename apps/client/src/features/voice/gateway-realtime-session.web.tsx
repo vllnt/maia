@@ -14,15 +14,16 @@ const maximumRealtimeMessages = 64;
 const maximumTranscriptCharacters = 64 * 1024;
 const maximumTranscriptEntryCharacters = 16 * 1024;
 
-const baseSessionConfig = {
+const makeSessionConfig = (systemPrompt: string, feedbackMuted: boolean) => ({
   inputAudioTranscription: {},
-  instructions:
-    "You are Maia's voice interface to one existing Pi coding session. Transcribe the user's request faithfully. Never claim that a request was sent, executed, or completed. Briefly tell the user that the request is waiting for explicit on-screen confirmation. You have no tools.",
+  instructions: systemPrompt,
   outputAudioTranscription: {},
-  outputModalities: ["audio"] as ("audio" | "text")[],
+  outputModalities: (feedbackMuted ? ["text"] : ["audio"]) as (
+    "audio" | "text"
+  )[],
   turnDetection: { type: "server-vad" as const },
   voice: "alloy",
-};
+});
 
 type RealtimeResult = ReturnType<typeof useRealtime>;
 type CallbackRef = RefObject<
@@ -95,12 +96,23 @@ const useCallbackRef = (props: GatewayRealtimeSessionProps): CallbackRef => {
   return callbacks;
 };
 
-const useConnection = (realtime: RealtimeResult): void => {
+const useCurrentRealtime = (realtime: RealtimeResult) => {
   const realtimeRef = useRef(realtime);
-  const connect = useCallback(async () => realtimeRef.current.connect(), []);
+  useEffect(() => {
+    realtimeRef.current = realtime;
+  }, [realtime]);
+  return realtimeRef;
+};
+
+const useConnection = (realtime: RealtimeResult): void => {
+  const realtimeRef = useCurrentRealtime(realtime);
+  const connect = useCallback(
+    async () => realtimeRef.current.connect(),
+    [realtimeRef],
+  );
   const disconnect = useCallback(() => {
     realtimeRef.current.disconnect();
-  }, []);
+  }, [realtimeRef]);
   useEffect(() => {
     void connect();
     return disconnect;
@@ -145,7 +157,7 @@ const useAudioCapture = (
   realtime: RealtimeResult,
   props: Pick<GatewayRealtimeSessionProps, "listening" | "stream">,
 ): void => {
-  const realtimeRef = useRef(realtime);
+  const realtimeRef = useCurrentRealtime(realtime);
   useEffect(() => {
     if (realtime.status !== "connected" || !props.listening) return;
     const session = realtimeRef.current;
@@ -153,25 +165,23 @@ const useAudioCapture = (
     return () => {
       session.stopAudioCapture();
     };
-  }, [props.listening, props.stream, realtime.status]);
+  }, [props.listening, props.stream, realtime.status, realtimeRef]);
 };
 
 const useFeedbackMode = (
   realtime: RealtimeResult,
   feedbackMuted: boolean,
+  systemPrompt: string,
 ): void => {
-  const realtimeRef = useRef(realtime);
+  const realtimeRef = useCurrentRealtime(realtime);
   useEffect(() => {
     if (realtime.status !== "connected") return;
     realtimeRef.current.sendEvent({
-      config: {
-        ...baseSessionConfig,
-        outputModalities: feedbackMuted ? ["text"] : ["audio"],
-      },
+      config: makeSessionConfig(systemPrompt, feedbackMuted),
       type: "session-update",
     });
     if (feedbackMuted) realtimeRef.current.stopPlayback();
-  }, [feedbackMuted, realtime.status]);
+  }, [feedbackMuted, realtime.status, realtimeRef, systemPrompt]);
 };
 
 export default function GatewayRealtimeSession(
@@ -181,6 +191,10 @@ export default function GatewayRealtimeSession(
   const seenInputItems = useRef(new Set<string>());
   const model = useMemo(() => gateway.experimental_realtime(modelId), []);
   const tokenUrl = useMemo(() => setupDataUrl(props.setup), [props.setup]);
+  const sessionConfig = useMemo(
+    () => makeSessionConfig(props.systemPrompt, props.feedbackMuted),
+    [props.feedbackMuted, props.systemPrompt],
+  );
   const realtime = useRealtime({
     api: { token: tokenUrl },
     maxEvents: maximumRealtimeEvents,
@@ -198,12 +212,12 @@ export default function GatewayRealtimeSession(
       }
     },
     sampleRate: 24_000,
-    sessionConfig: baseSessionConfig,
+    sessionConfig,
   });
   useConnection(realtime);
   useProjections(realtime, callbacks);
   useRetentionGuard(realtime, callbacks);
   useAudioCapture(realtime, props);
-  useFeedbackMode(realtime, props.feedbackMuted);
+  useFeedbackMode(realtime, props.feedbackMuted, props.systemPrompt);
   return null;
 }

@@ -240,6 +240,10 @@ import {
   type PiRpcAuthorizationDatabaseOperations,
 } from "./pi-rpc-authorization-operations.js";
 import { recoverNodeRuntimeStorage } from "./recovery.js";
+import {
+  makeVoicePiRelayDatabaseOperations,
+  type VoicePiRelayDatabaseOperations,
+} from "./voice-pi-relay-operations.js";
 export type {
   PersistedCommand,
   PersistedCommandResult,
@@ -258,7 +262,8 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
   PiRpcAuthorizationDatabaseOperations &
   PlacementDatabaseOperations &
   ProjectWorkspaceDatabaseOperations &
-  SessionMailboxDatabaseOperations & {
+  SessionMailboxDatabaseOperations &
+  VoicePiRelayDatabaseOperations & {
     readonly acknowledgeLiveTerminalCreate: (input: {
       readonly commandId: string;
       readonly requestDigest: string;
@@ -1786,6 +1791,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
     ...makeProjectWorkspaceDatabaseOperations(database, semaphore),
     ...makeOrchestrationOperations(database, semaphore),
     ...makeSessionOperations(database, semaphore),
+    ...makeVoicePiRelayDatabaseOperations(database, semaphore),
     ...makeTerminalOperations(database, semaphore),
     ...makeLiveTerminalStorageOperations(database, semaphore),
     release: makeRelease(database, paths),

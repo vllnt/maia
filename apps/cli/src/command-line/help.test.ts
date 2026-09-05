@@ -36,7 +36,7 @@ const HELP_RUN_FAMILY_BUDGET_BYTES = 2560;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const HELP_ERROR_BUDGET_BYTES = 768;
 const STABLE_REGISTRY_DIGEST =
-  "sha256:b2c9de62e52c6f5d7302590b3bc7f4c707dc2073ec1298e11d1165b33d73fa20";
+  "sha256:7a5f0b294887d715d1c27fe30c07e900255b42fe97444f97f96d4a52e16b29b3";
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "renew",
@@ -72,7 +72,7 @@ const familyBudget = (family: string): number => {
 };
 
 void test("keeps the canonical usage rows in HELP_USAGE order", () => {
-  assert.equal(HELP_USAGE.length, 76);
+  assert.equal(HELP_USAGE.length, 79);
   assert.deepEqual(HELP_USAGE, [
     ...AGENT_HELP_USAGE,
     ...CLI_NODE_OPERATION_USAGE,
@@ -101,14 +101,14 @@ void test("classifies every usage from the executable node-operation registry", 
     ),
   );
 
-  assert.equal(inventoryByUsage.size, 70);
+  assert.equal(inventoryByUsage.size, 73);
   assert.deepEqual(
     HELP_USAGE.map((usage) => helpUsageAvailability(usage)),
     HELP_USAGE.map((usage) => {
       if (
         usage === "maia [--json] version" ||
-        (RECOVERY_HELP_USAGE as readonly string[]).includes(usage) ||
-        (AGENT_HELP_USAGE as readonly string[]).includes(usage)
+        (AGENT_HELP_USAGE as readonly string[]).includes(usage) ||
+        (RECOVERY_HELP_USAGE as readonly string[]).includes(usage)
       ) {
         return "implemented";
       }
@@ -164,7 +164,7 @@ void test("projects a classified JSON index without a usage dump", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    76,
+    79,
   );
   assert.equal(
     result.commands.find((command) => command.name === "agent")

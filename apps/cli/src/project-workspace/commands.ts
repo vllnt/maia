@@ -20,8 +20,10 @@ import { writeNodeResult } from "../command-line/output.js";
 
 import type {
   AttachRepositoryInput,
+  AttachWorkspaceMembershipInput,
   ConfigureWorkspaceExecutionInput,
   RunExecutionCommandInput,
+  SelectWorkspaceInput,
 } from "./client.js";
 
 const WORKSPACE_REPOSITORY_ADD_USAGE =
@@ -706,6 +708,135 @@ const runWorkspaceList = async (
   }));
 };
 
+const WORKSPACE_CONTEXT_REVISION_OPTIONS = new Set([
+  "--command-id",
+  "--expected-active-context-revision",
+  "--expected-active-workspace-id",
+  "--expected-context-revision",
+  "--expected-workspace-revision",
+]);
+
+const readRequiredStringOption = (
+  options: ReadonlyMap<string, string>,
+  name: string,
+): string => {
+  const value = options.get(name);
+  if (value === undefined)
+    throw new CliArgumentError(`Option '${name}' is required.`);
+  return value;
+};
+
+const readWorkspaceContextPositionals = (
+  positionals: readonly string[],
+  usage: string,
+) => {
+  requirePositionals(positionals, 3, usage);
+  const [workspaceId, projectId, repositoryId] = positionals;
+  if (
+    workspaceId === undefined ||
+    projectId === undefined ||
+    repositoryId === undefined
+  )
+    throw new CliArgumentError(`Usage: ${usage}`);
+  return { projectId, repositoryId, workspaceId };
+};
+
+const parseWorkspaceContextMutation = (
+  tokens: readonly string[],
+  usage: string,
+): {
+  readonly input: AttachWorkspaceMembershipInput;
+  readonly options: ReadonlyMap<string, string>;
+} => {
+  const parsed = parseOptions(tokens, WORKSPACE_CONTEXT_REVISION_OPTIONS);
+  const identity = readWorkspaceContextPositionals(parsed.positionals, usage);
+  const commandId = parsed.options.get("--command-id");
+  return {
+    input: {
+      ...identity,
+      expectedContextRevision: readRevisionOption(
+        parsed.options.get("--expected-context-revision"),
+        "--expected-context-revision",
+      ),
+      expectedWorkspaceRevision: readRevisionOption(
+        parsed.options.get("--expected-workspace-revision"),
+        "--expected-workspace-revision",
+      ),
+      ...(commandId === undefined ? {} : { commandId }),
+    },
+    options: parsed.options,
+  };
+};
+
+const readWorkspaceSelection = (
+  tokens: readonly string[],
+  usage: string,
+): SelectWorkspaceInput => {
+  const parsed = parseWorkspaceContextMutation(tokens, usage);
+  return {
+    ...parsed.input,
+    expectedActiveContextRevision: readRevisionOption(
+      parsed.options.get("--expected-active-context-revision"),
+      "--expected-active-context-revision",
+    ),
+    expectedActiveWorkspaceId: readRequiredStringOption(
+      parsed.options,
+      "--expected-active-workspace-id",
+    ),
+  };
+};
+
+const runWorkspaceMembershipAttach = async (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  const operation = context.dependencies.attachWorkspaceMembership;
+  if (operation === undefined) throw new Error("Missing Workspace client.");
+  const result = await operation(
+    parseWorkspaceContextMutation(
+      tokens,
+      "maia workspace membership attach <workspace-id> <project-id> <repository-id> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]",
+    ).input,
+  );
+  return writeNodeResult(result, context, (value) => ({
+    command: "workspace.membership.attach",
+    result: value,
+  }));
+};
+
+const runWorkspaceSelect = async (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  const operation = context.dependencies.selectWorkspace;
+  if (operation === undefined) throw new Error("Missing Workspace client.");
+  const result = await operation(
+    readWorkspaceSelection(
+      tokens,
+      "maia workspace select <workspace-id> <project-id> <repository-id> --expected-active-workspace-id <workspace-id> --expected-active-context-revision <revision> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]",
+    ),
+  );
+  return writeNodeResult(result, context, (value) => ({
+    command: "workspace.select",
+    result: value,
+  }));
+};
+
+const runWorkspaceContextShow = async (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  const parsed = parseOptions(tokens, new Set());
+  requirePositionals(parsed.positionals, 0, "maia workspace context show");
+  const operation = context.dependencies.showWorkspaceContext;
+  if (operation === undefined) throw new Error("Missing Workspace client.");
+  const result = await operation();
+  return writeNodeResult(result, context, (value) => ({
+    command: "workspace.context.show",
+    result: value,
+  }));
+};
+
 const runWorkspaceShow = async (
   tokens: readonly string[],
   context: CommandContext,
@@ -885,13 +1016,22 @@ export const runWorkspaceCommand = (
   context: CommandContext,
 ): Promise<number> => {
   const [subcommand, ...rest] = tokens;
+  if (subcommand === "context" && rest[0] === "show") {
+    return runWorkspaceContextShow(rest.slice(1), context);
+  }
   if (subcommand === "list") return runWorkspaceList(rest, context);
   if (subcommand === "execution") {
     return runWorkspaceExecutionCommand(rest, context);
   }
+  if (subcommand === "membership" && rest[0] === "attach") {
+    return runWorkspaceMembershipAttach(rest.slice(1), context);
+  }
+  if (subcommand === "select") return runWorkspaceSelect(rest, context);
   if (subcommand === "show") return runWorkspaceShow(rest, context);
   if (subcommand === "repo" && rest[0] === "add") {
     return runWorkspaceRepositoryAdd(rest.slice(1), context);
   }
-  throw new CliArgumentError("Usage: maia workspace <list|show|repo add>");
+  throw new CliArgumentError(
+    "Usage: maia workspace <context show|list|membership attach|select|show|repo add|execution>",
+  );
 };

@@ -42,7 +42,7 @@ export const desktopDevelopmentConfiguration = (port) => {
       security: {
         devCsp: [
           "default-src 'self'",
-          `connect-src 'self' ipc: http://ipc.localhost ${origin} ${websocketOrigin}`,
+          `connect-src 'self' data: ipc: http://ipc.localhost ${origin} ${websocketOrigin} wss://ai-gateway.vercel.sh`,
           "font-src 'self' data:",
           "img-src 'self' blob: data:",
           "style-src 'self' 'unsafe-inline'",
