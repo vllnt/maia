@@ -14,7 +14,7 @@ import {
   voicePiRelayReconcileResultSchema,
   type VoicePiRelayResult,
   voicePiRelayResultSchema,
-} from "@maiaos/protocol";
+} from "@maiaos/protocol/voice-pi-relay";
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
@@ -26,6 +26,8 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors.js";
+import { turnSendRequestDigest } from "../session/turn/storage/request-digest.js";
+import { sendAuthorizedTurn } from "../session/turn/storage/send.js";
 import {
   commitCommandWithMutation,
   getPersistedCommand,
@@ -104,6 +106,7 @@ type PreviewRecord = RelaySnapshot & {
 };
 
 const MAXIMUM_IN_FLIGHT_RELAYS = 1024;
+const MAXIMUM_PENDING_VOICE_PI_RELAY_PREVIEWS = 1024;
 const privateIdentifierSchema = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(128),
@@ -462,6 +465,67 @@ const requireReplaceablePreview = (input: {
     );
 };
 
+const pendingPreviewCount = (database: DatabaseSync): number => {
+  const row = database
+    .prepare(
+      `SELECT count(*) AS value FROM voice_pi_relay_previews
+       WHERE consumed_at_ms IS NULL`,
+    )
+    .get() as undefined | { readonly value?: bigint | number };
+  const value = row?.value;
+  const count = typeof value === "bigint" ? Number(value) : value;
+  if (count === undefined || !Number.isSafeInteger(count) || count < 0)
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The pending voice Pi relay preview count is invalid.",
+    );
+  return count;
+};
+
+const evictOldestExpiredPreview = (
+  database: DatabaseSync,
+  recordedAtMs: number,
+): void => {
+  database
+    .prepare(
+      `DELETE FROM voice_pi_relay_previews
+       WHERE command_id = (
+         SELECT preview.command_id
+         FROM voice_pi_relay_previews AS preview
+         WHERE preview.consumed_at_ms IS NULL
+           AND preview.expires_at_ms <= ?
+           AND NOT EXISTS (
+             SELECT 1 FROM voice_pi_relays AS relay
+             WHERE relay.command_id = preview.command_id
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM command_receipts AS receipt
+             WHERE receipt.command_id = preview.command_id
+           )
+         ORDER BY preview.expires_at_ms, preview.created_at,
+           preview.command_id
+         LIMIT 1
+       )`,
+    )
+    .run(recordedAtMs);
+};
+
+const requirePendingPreviewCapacity = (
+  database: DatabaseSync,
+  recordedAtMs: number,
+): void => {
+  if (pendingPreviewCount(database) < MAXIMUM_PENDING_VOICE_PI_RELAY_PREVIEWS)
+    return;
+  evictOldestExpiredPreview(database, recordedAtMs);
+  if (pendingPreviewCount(database) < MAXIMUM_PENDING_VOICE_PI_RELAY_PREVIEWS)
+    return;
+  throw makeNodeRuntimeError(
+    "saturated",
+    "The pending voice Pi relay preview capacity is exhausted.",
+    true,
+  );
+};
+
 const persistPreview = (input: {
   readonly actorId: string;
   readonly database: DatabaseSync;
@@ -470,21 +534,419 @@ const persistPreview = (input: {
   readonly recordedAt: string;
 }): VoicePiRelayPreviewResult => {
   const { actorId, database, parameters, proof, recordedAt } = input;
-  const expiresAtMs =
-    requireRecordedAtMilliseconds(recordedAt) + VOICE_PI_RELAY_PROOF_TTL_MS;
+  const recordedAtMs = requireRecordedAtMilliseconds(recordedAt);
+  const expiresAtMs = recordedAtMs + VOICE_PI_RELAY_PROOF_TTL_MS;
   const expiresAt = new Date(expiresAtMs).toISOString();
   return inImmediateTransaction(database, () => {
     requireUnusedPreviewCommand(database, parameters.commandId);
     const snapshot = validateAuthority(database, parameters);
-    requireReplaceablePreview({
-      actorId,
-      existing: readPreview(database, parameters.commandId),
-      parameters,
-      snapshot,
-    });
+    const existing = readPreview(database, parameters.commandId);
+    requireReplaceablePreview({ actorId, existing, parameters, snapshot });
+    if (existing === undefined)
+      requirePendingPreviewCapacity(database, recordedAtMs);
     upsertPreview({ ...input, expiresAt, expiresAtMs, snapshot });
     return previewResult(requirePreview(database, parameters.commandId), proof);
   });
+};
+
+const MANAGED_PREVIEW_PREFIX = "managed_voice_";
+
+const requireExternalRelayCommand = (commandId: string): void => {
+  if (commandId.startsWith(MANAGED_PREVIEW_PREFIX))
+    throw authorityConflict(
+      "Managed voice previews cannot dispatch an external Pi relay.",
+    );
+};
+
+type ManagedVoicePreviewInput = {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly expectedSessionRevision: string;
+  readonly projectId: string;
+  readonly proof: string;
+  readonly sessionId: string;
+  readonly utterance: string;
+  readonly voice: {
+    readonly actorId: string;
+    readonly contextRevision: string;
+    readonly expiresAt: string;
+    readonly id: string;
+    readonly workspaceId: string;
+    readonly workspaceRevision: string;
+  };
+};
+
+const managedPreviewParameters = (
+  input: ManagedVoicePreviewInput,
+  recordedAt: string,
+) => {
+  const parsed = decodePreviewInput(input);
+  const now = requireRecordedAtMilliseconds(recordedAt);
+  const voiceExpiry = requireRecordedAtMilliseconds(input.voice.expiresAt);
+  [input.commandId, input.sessionId, input.projectId, input.voice.id].forEach(
+    (identifier) => {
+      Schema.decodeUnknownSync(privateIdentifierSchema)(identifier);
+    },
+  );
+  if (
+    !/^[1-9][0-9]*$/u.test(input.expectedSessionRevision) ||
+    !input.commandId.startsWith(MANAGED_PREVIEW_PREFIX) ||
+    parsed.actorId !== input.voice.actorId ||
+    voiceExpiry <= now
+  )
+    throw authorityConflict(
+      "The managed voice authority is invalid or expired.",
+    );
+  const turnInput = input.utterance.trim();
+  return voicePiRelayPreviewParametersSchema.parse({
+    body: turnInput,
+    commandId: input.commandId,
+    expectedContextRevision: input.voice.contextRevision,
+    expectedWorkspaceRevision: input.voice.workspaceRevision,
+    workspaceId: input.voice.workspaceId,
+  });
+};
+
+const MANAGED_SESSION_SQL = `SELECT activation.command_id AS activationCommandId,
+      activation.runtime_session_id AS piSessionId, sessions.session_id AS sessionId
+      FROM sessions JOIN session_runtime_activations AS activation
+        ON activation.session_id = sessions.session_id
+      WHERE sessions.session_id = ? AND sessions.revision = ?
+        AND sessions.workspace_id = ? AND sessions.workspace_revision = ?
+        AND sessions.runtime = 'pi' AND sessions.profile = 'pi-rpc'
+        AND sessions.state = 'running' AND activation.runtime = 'pi'
+        AND activation.profile = 'pi-rpc' AND activation.status = 'ready'
+        AND activation.runtime_session_id IS NOT NULL`;
+
+const managedSessionSnapshot = (
+  database: DatabaseSync,
+  input: ManagedVoicePreviewInput,
+): RelaySnapshot => {
+  const row = database
+    .prepare(MANAGED_SESSION_SQL)
+    .get(
+      input.sessionId,
+      BigInt(input.expectedSessionRevision),
+      input.voice.workspaceId,
+      BigInt(input.voice.workspaceRevision),
+    );
+  if (row === undefined)
+    throw authorityConflict(
+      "The exact managed Session is not running at the accepted revision.",
+    );
+  const session = decodeEligiblePiSession(row);
+  return {
+    ...session,
+    contextRevision: input.voice.contextRevision,
+    workspaceId: input.voice.workspaceId,
+    workspaceRevision: input.voice.workspaceRevision,
+  };
+};
+
+const managedBoundParameters = (
+  database: DatabaseSync,
+  input: ManagedVoicePreviewInput,
+  parameters: VoicePiRelayPreviewParameters,
+) => {
+  const current = requireWorkspaceAuthority(database, parameters);
+  if (current.context.systemPromptInput.focus.projectId !== input.projectId)
+    throw authorityConflict(
+      "The managed voice Project is not the active focus.",
+    );
+  return {
+    ...parameters,
+    body: JSON.stringify([
+      "managed-voice-turn/v1",
+      input.actorId,
+      input.voice.id,
+      input.voice.expiresAt,
+      input.sessionId,
+      input.expectedSessionRevision,
+      input.projectId,
+      current.context.systemPromptInput,
+      parameters.body,
+    ]),
+  };
+};
+
+const managedPreviewExpiry = (recordedAt: string, voiceExpiresAt: string) => {
+  const now = requireRecordedAtMilliseconds(recordedAt);
+  const expiresAtMs = Math.min(
+    now + VOICE_PI_RELAY_PROOF_TTL_MS,
+    requireRecordedAtMilliseconds(voiceExpiresAt),
+  );
+  return { expiresAt: new Date(expiresAtMs).toISOString(), expiresAtMs, now };
+};
+
+type ManagedPreviewValues = {
+  readonly database: DatabaseSync;
+  readonly input: ManagedVoicePreviewInput;
+  readonly parameters: VoicePiRelayPreviewParameters;
+  readonly recordedAt: string;
+  readonly snapshot: RelaySnapshot;
+};
+
+const persistManagedPreview = (values: ManagedPreviewValues) => {
+  const { database, input, parameters, recordedAt, snapshot } = values;
+  const { expiresAt, expiresAtMs, now } = managedPreviewExpiry(
+    recordedAt,
+    input.voice.expiresAt,
+  );
+  requireUnusedPreviewCommand(database, input.commandId);
+  const existing = readPreview(database, input.commandId);
+  requireReplaceablePreview({
+    actorId: input.actorId,
+    existing,
+    parameters,
+    snapshot,
+  });
+  if (existing === undefined) requirePendingPreviewCapacity(database, now);
+  upsertPreview({
+    ...values,
+    actorId: input.actorId,
+    expiresAt,
+    expiresAtMs,
+    proof: input.proof,
+  });
+  storeManagedMetadata(database, input, boundDigest(parameters));
+  return expiresAt;
+};
+
+const storeManagedMetadata = (
+  database: DatabaseSync,
+  input: ManagedVoicePreviewInput,
+  digest: string,
+) => {
+  database
+    .prepare(
+      `UPDATE voice_pi_relay_previews
+    SET managed_metadata_json = ? WHERE command_id = ?`,
+    )
+    .run(JSON.stringify(managedMetadata(input, digest)), input.commandId);
+};
+
+const boundDigest = (parameters: VoicePiRelayPreviewParameters) =>
+  voicePiRelayBodyIntentDigest(parameters.body);
+
+const managedTurnParameters = (input: ManagedVoicePreviewInput) => ({
+  commandId: input.commandId,
+  expectedRevision: input.expectedSessionRevision,
+  input: { text: input.utterance.trim(), type: "text" as const },
+  sessionId: input.sessionId,
+});
+
+const managedMetadata = (
+  input: ManagedVoicePreviewInput,
+  inputDigest: string,
+) => ({
+  action: "turn.send",
+  actorId: input.actorId,
+  authorityDigest: voicePiRelayBodyIntentDigest(
+    JSON.stringify([
+      input.actorId,
+      input.commandId,
+      input.expectedSessionRevision,
+      input.projectId,
+      input.sessionId,
+      input.utterance.trim(),
+      input.voice.actorId,
+      input.voice.contextRevision,
+      input.voice.expiresAt,
+      input.voice.id,
+      input.voice.workspaceId,
+      input.voice.workspaceRevision,
+    ]),
+  ),
+  expectedRevision: input.expectedSessionRevision,
+  inputDigest,
+  requestDigest: turnSendRequestDigest(managedTurnParameters(input)),
+  sessionId: input.sessionId,
+  version: 1,
+});
+
+const managedPreviewResult = (
+  input: ManagedVoicePreviewInput,
+  parameters: VoicePiRelayPreviewParameters,
+  expiry: { readonly expiresAt: string; readonly snapshot: RelaySnapshot },
+) => ({
+  commandId: input.commandId,
+  contextRevision: expiry.snapshot.contextRevision,
+  expectedSessionRevision: input.expectedSessionRevision,
+  expiresAt: expiry.expiresAt,
+  inputDigest: voicePiRelayBodyIntentDigest(parameters.body),
+  kind: "confirmation-required" as const,
+  projectId: input.projectId,
+  proof: input.proof,
+  sessionId: input.sessionId,
+  target: "pi-managed" as const,
+  turnInput: input.utterance.trim(),
+  turnSendSupported: false as const,
+  voiceSessionId: input.voice.id,
+  workspaceId: expiry.snapshot.workspaceId,
+  workspaceRevision: expiry.snapshot.workspaceRevision,
+});
+
+/** Internal storage boundary: voice authority must come from Node, never a request. */
+export const previewManagedVoiceTurn = (
+  database: DatabaseSync,
+  input: ManagedVoicePreviewInput,
+  recordedAt: string,
+) => {
+  const parameters = managedPreviewParameters(input, recordedAt);
+  return inImmediateTransaction(database, () => {
+    const bound = managedBoundParameters(database, input, parameters);
+    const snapshot = managedSessionSnapshot(database, input);
+    const expiresAt = persistManagedPreview({
+      database,
+      input,
+      parameters: bound,
+      recordedAt,
+      snapshot,
+    });
+    return managedPreviewResult(input, bound, { expiresAt, snapshot });
+  });
+};
+
+type ManagedVoiceDispatchInput = ManagedVoicePreviewInput & {
+  readonly confirmation: {
+    readonly action: "turn.send";
+    readonly commandId: string;
+    readonly inputDigest: string;
+    readonly proof: string;
+    readonly sessionId: string;
+  };
+};
+
+const requireManagedConfirmation = (
+  database: DatabaseSync,
+  input: ManagedVoiceDispatchInput,
+) => {
+  const preview = requirePreview(database, input.commandId);
+  const confirmation = input.confirmation;
+  if (
+    confirmation.action !== "turn.send" ||
+    confirmation.commandId !== input.commandId ||
+    confirmation.sessionId !== input.sessionId ||
+    confirmation.inputDigest !== preview.bodyIntentDigest ||
+    proofDigest(confirmation.proof) !== preview.proofDigest ||
+    confirmation.proof !== input.proof ||
+    preview.actorId !== input.actorId
+  )
+    throw authorityConflict(
+      "The managed voice confirmation does not match the preview.",
+    );
+  const row = readManagedMetadata(database, input.commandId);
+  if (
+    row.metadata !==
+    JSON.stringify(managedMetadata(input, preview.bodyIntentDigest))
+  )
+    throw authorityConflict(
+      "The managed voice preview metadata does not match.",
+    );
+  return { preview, row };
+};
+
+const readManagedMetadata = (database: DatabaseSync, commandId: string) =>
+  database
+    .prepare(
+      `SELECT managed_metadata_json AS metadata,
+    managed_confirmation_digest AS confirmation, managed_receipt_json AS receipt
+    FROM voice_pi_relay_previews WHERE command_id = ?`,
+    )
+    .get(commandId) as {
+    confirmation: null | string;
+    metadata: null | string;
+    receipt: null | string;
+  };
+
+const consumeManagedConfirmation = (
+  context: {
+    database: DatabaseSync;
+    input: ManagedVoiceDispatchInput;
+    recordedAt: string;
+  },
+  command: PersistedCommand,
+) => {
+  const { database, input, recordedAt } = context;
+  const { preview } = requireManagedConfirmation(database, input);
+  const parameters = managedPreviewParameters(input, recordedAt);
+  const bound = managedBoundParameters(database, input, parameters);
+  if (boundDigest(bound) !== preview.bodyIntentDigest)
+    throw authorityConflict("The managed voice context changed after preview.");
+  requireSameRuntime(
+    managedSessionSnapshot(database, input),
+    preview,
+    "The managed Pi runtime changed after preview.",
+  );
+  consumePreview({
+    commandId: input.commandId,
+    database,
+    recordedAt,
+    recordedAtMs: requireRecordedAtMilliseconds(recordedAt),
+  });
+  storeManagedReceipt(database, input, command);
+};
+
+const storeManagedReceipt = (
+  database: DatabaseSync,
+  input: ManagedVoiceDispatchInput,
+  command: PersistedCommand,
+) => {
+  database
+    .prepare(
+      `UPDATE voice_pi_relay_previews
+    SET managed_confirmation_digest = ?, managed_receipt_json = ?
+    WHERE command_id = ?`,
+    )
+    .run(
+      proofDigest(input.confirmation.proof),
+      command.resultJson,
+      input.commandId,
+    );
+};
+
+const recoverManagedConfirmation = (
+  database: DatabaseSync,
+  input: ManagedVoiceDispatchInput,
+) => {
+  const { preview, row } = requireManagedConfirmation(database, input);
+  const receipt = getPersistedCommand(database, input.commandId);
+  if (
+    preview.consumedAt === undefined ||
+    row.confirmation !== preview.proofDigest ||
+    receipt?.method !== "turn.send" ||
+    receipt.actorId !== input.actorId ||
+    row.receipt !== receipt.resultJson
+  )
+    throw authorityConflict(
+      "The managed voice consumed receipt does not match.",
+    );
+};
+
+/** Internal: returns the ordinary queued turn, never prompts a worker. */
+export const dispatchManagedVoiceTurn = (
+  database: DatabaseSync,
+  input: ManagedVoiceDispatchInput,
+  recordedAt: string,
+) => {
+  const parameters = managedTurnParameters(input);
+  return sendAuthorizedTurn(
+    database,
+    {
+      actorId: input.actorId,
+      parameters,
+      requestDigest: turnSendRequestDigest(parameters),
+    },
+    {
+      consume: (command) => {
+        consumeManagedConfirmation({ database, input, recordedAt }, command);
+      },
+      recordedAt,
+      recover: () => {
+        recoverManagedConfirmation(database, input);
+      },
+    },
+  );
 };
 
 export const previewVoicePiRelay = (
@@ -493,6 +955,7 @@ export const previewVoicePiRelay = (
   recordedAt: string,
 ): VoicePiRelayPreviewResult => {
   const parsed = decodePreviewInput(rawInput);
+  requireExternalRelayCommand(rawInput.parameters.commandId);
   return persistPreview({
     actorId: parsed.actorId,
     database,
@@ -710,6 +1173,7 @@ export const prepareVoicePiRelay = (
   rawInput: PrepareVoicePiRelayInput,
   recordedAt: string,
 ): VoicePiRelayCommand => {
+  requireExternalRelayCommand(rawInput.parameters.commandId);
   const input = {
     ...decodePrepareInput(rawInput),
     parameters: voicePiRelayParametersSchema.parse(rawInput.parameters),
@@ -792,14 +1256,16 @@ export const claimPreparedVoicePiRelay = (
   recordedAt: string,
 ): VoicePiRelayClaim => {
   const parameters = voicePiRelayParametersSchema.parse(rawParameters);
-  const record = requireRelay(database, parameters.commandId);
-  return record.phase === "prepared"
-    ? claimRelayRecord({ database, parameters, record, recordedAt })
-    : {
-        commandId: parameters.commandId,
-        kind: "not-dispatchable",
-        phase: record.phase,
-      };
+  return inImmediateTransaction(database, () => {
+    const record = requireRelay(database, parameters.commandId);
+    return record.phase === "prepared"
+      ? claimRelayRecord({ database, parameters, record, recordedAt })
+      : {
+          commandId: parameters.commandId,
+          kind: "not-dispatchable",
+          phase: record.phase,
+        };
+  });
 };
 
 const acknowledgedCommand = (record: RelayRecord): PersistedCommand => ({

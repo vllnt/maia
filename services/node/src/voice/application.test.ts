@@ -1,18 +1,43 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 
-import { Effect } from "effect";
+import { it as effectIt } from "@effect/vitest";
+import type { ManagedPiWorkerCommand } from "@maiaos/agent/managed-worker/protocol";
+import {
+  localNodeRequestPayloadSchema,
+  type LocalNodeStatusResult,
+  MAIA_PROTOCOL_VERSION,
+} from "@maiaos/protocol";
+import type {
+  VoiceOrchestratorContextShowResult,
+  VoiceOrchestratorToolCallResult,
+} from "@maiaos/protocol/voice-orchestrator";
+import { createLocalNodeClient } from "@maiaos/sdk";
+import { Deferred, Effect, Ref } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { makePiManagedRuntimeService } from "../harness/pi-managed/session-service.js";
 import { projectWorkspaceRequestDigest } from "../project-workspace/storage/request-digest.js";
 import { makeNodeRuntimeError } from "../runtime/errors.js";
+import type { ProcessResourceManagerService } from "../runtime/process/resource/contract.js";
+import { inspectManagedPiWorkerArtifact } from "../runtime/process/resource/managed-pi-artifact.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
 } from "../session/storage/request-digest.js";
+import { executeTurnRequest } from "../session/turn/application/requests.js";
+import { turnSendRequestDigest } from "../session/turn/storage/request-digest.js";
+import { sendTurn } from "../session/turn/storage/send.js";
+import { migrationThirtyOneSql } from "../storage/migration-thirty-one.js";
+import {
+  applyMigrations,
+  LATEST_SCHEMA_VERSION,
+} from "../storage/migrations.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
@@ -23,13 +48,23 @@ import {
   executeVoiceRequest,
 } from "./application.js";
 import type { VoicePiRelayDispatch, VoicePiRelayEffect } from "./effect.js";
+import {
+  makeVoiceOrchestratorService,
+  type VoiceOrchestratorService,
+} from "./orchestrator.js";
 import { voicePiRelayRequestDigest } from "./request-digest.js";
 import {
   claimPreparedVoicePiRelay as claimPreparedVoicePiRelayAt,
+  dispatchManagedVoiceTurn,
+  prepareVoicePiRelay,
+  previewManagedVoiceTurn,
+  previewVoicePiRelay as previewVoicePiRelayAt,
   reconcileVoicePiRelay,
 } from "./storage.js";
+import { voiceTestLeases, voiceTestWorker } from "./testing/managed-worker.js";
 
 const actorId = "actor_local_user";
+const nullValue = JSON.parse("null") as null;
 
 const makePaths = async (): Promise<ResolvedProfilePaths> => {
   const root = await mkdtemp(join(tmpdir(), "maia-voice-pi-relay-"));
@@ -77,8 +112,6 @@ const prepareRunningPiSession = async (database: NodeDatabaseResource) => {
   const createParameters = {
     commandId: "command_voice_session_create",
     expectedRevision: "0" as const,
-    profile: "pi-rpc" as const,
-    runtime: "pi" as const,
     workspaceId: registered.workspace.id,
   };
   const created = await Effect.runPromise(
@@ -188,8 +221,6 @@ const addSecondRunningPiSession = async (
   const createParameters = {
     commandId: "command_voice_session_create_second",
     expectedRevision: "0" as const,
-    profile: "pi-rpc" as const,
-    runtime: "pi" as const,
     workspaceId,
   };
   const created = await Effect.runPromise(
@@ -230,6 +261,7 @@ const addSecondRunningPiSession = async (
 };
 
 let database: NodeDatabaseResource | undefined;
+let orchestrator: undefined | VoiceOrchestratorService;
 let paths: ResolvedProfilePaths | undefined;
 
 beforeEach(async () => {
@@ -240,6 +272,13 @@ beforeEach(async () => {
       nodeDatabaseInternals.latestSchemaVersion,
     ),
   );
+  orchestrator = await Effect.runPromise(
+    makeVoiceOrchestratorService({
+      database,
+      pi: { wakeSession: () => Effect.void },
+      status: Effect.succeed(readyStatus),
+    }),
+  );
 });
 
 afterEach(async () => {
@@ -247,8 +286,297 @@ afterEach(async () => {
   if (paths !== undefined)
     await rm(paths.stateDirectory, { force: true, recursive: true });
   database = undefined;
+  orchestrator = undefined;
   paths = undefined;
 });
+
+effectIt.effect(
+  "confirms managed turns and wakes durable replay after lost wakeup",
+  () =>
+    Effect.gen(function* () {
+      if (database === undefined) throw new Error("Missing database");
+      const db = database;
+      const authority = yield* Effect.promise(() =>
+        prepareRunningPiSession(db),
+      );
+      const wakeups = yield* Ref.make(0);
+      const service = yield* makeVoiceOrchestratorService({
+        database: db,
+        pi: {
+          wakeSession: () =>
+            Effect.gen(function* () {
+              const count = yield* Ref.updateAndGet(
+                wakeups,
+                (value) => value + 1,
+              );
+              if (count === 1)
+                return yield* Effect.fail(
+                  makeNodeRuntimeError(
+                    "outcome_unknown",
+                    "Simulated lost wakeup",
+                  ),
+                );
+            }),
+        },
+        status: Effect.succeed(readyStatus),
+      });
+      const context = yield* service.showContext;
+      const session = yield* db.showSession(authority.sessionId);
+      const parameters = {
+        expectedSessionRevision: session.session.revision,
+        projectId: authority.projectId,
+        scopeId: context.scope.id,
+        sessionId: authority.sessionId,
+        systemPromptSha256: context.systemPromptSha256,
+        toolCallId: "managed_confirm_test",
+        utterance: "Explain the project",
+      };
+      const testContext = yield* Effect.context();
+      const client = createLocalNodeClient({
+        request: (envelope) =>
+          Effect.runPromiseWith(testContext)(
+            Effect.gen(function* () {
+              const payload = localNodeRequestPayloadSchema.parse(
+                envelope.payload,
+              );
+              if (
+                payload.method !== "voice.managed-turn.preview" &&
+                payload.method !== "voice.managed-turn.confirm"
+              )
+                throw new Error("Unexpected operation");
+              const result = yield* executeVoiceRequest(
+                { database: db, orchestrator: service },
+                payload,
+              );
+              return {
+                correlationId: envelope.messageId,
+                kind: "response" as const,
+                messageId: "response_managed",
+                payload: { ok: true as const, result },
+                protocolVersion: MAIA_PROTOCOL_VERSION,
+              };
+            }),
+          ),
+      });
+      const preview = yield* Effect.tryPromise(() =>
+        client.previewVoiceManagedTurn(parameters, {
+          messageId: "request_managed_preview",
+        }),
+      );
+      const confirmed = {
+        ...parameters,
+        confirmation: {
+          action: "turn.send" as const,
+          commandId: preview.commandId,
+          inputDigest: preview.inputDigest,
+          proof: preview.proof,
+          sessionId: preview.sessionId,
+        },
+      };
+      const unavailable = yield* executeVoiceRequest(
+        { database: db },
+        { method: "voice.managed-turn.confirm", parameters: confirmed },
+      ).pipe(Effect.flip);
+      expect(unavailable.code).toBe("command_not_implemented");
+      const invalid = yield* executeVoiceRequest(
+        { database: db, orchestrator: service },
+        {
+          method: "voice.managed-turn.confirm",
+          parameters: {
+            ...confirmed,
+            confirmation: { ...confirmed.confirmation, proof: "x".repeat(43) },
+          },
+        },
+      ).pipe(Effect.flip);
+      expect(invalid.code).toBe("storage_conflict");
+      const first = yield* Effect.tryPromise(() =>
+        client.confirmVoiceManagedTurn(confirmed, {
+          messageId: "request_managed_confirm",
+        }),
+      );
+      const duplicate = yield* Effect.tryPromise(() =>
+        client.confirmVoiceManagedTurn(confirmed, {
+          messageId: "request_managed_replay",
+        }),
+      );
+      expect(first.method).toBe("turn.send");
+      expect(first.receipt.method).toBe("turn.send");
+      expect(first.turn.state).toBe("queued");
+      expect(duplicate.delivery).toBe("duplicate");
+      expect(duplicate.receipt).toEqual(first.receipt);
+      expect(duplicate.turn.id).toBe(first.turn.id);
+      expect(yield* Ref.get(wakeups)).toBe(2);
+      const claimed = yield* db.claimNextQueuedTurn(authority.sessionId);
+      expect(claimed?.id).toBe(first.turn.id);
+      expect(
+        yield* db.claimNextQueuedTurn(authority.sessionId),
+      ).toBeUndefined();
+    }),
+);
+
+effectIt.effect(
+  "executes a confirmed voice turn through the managed scheduler and real journal",
+  () =>
+    Effect.gen(function* () {
+      if (database === undefined || paths === undefined)
+        throw new Error("Missing fixture");
+      const db = database;
+      const stateDirectory = paths.stateDirectory;
+      const root = yield* Effect.promise(() => realpath(stateDirectory));
+      const authority = yield* Effect.promise(() =>
+        prepareRunningPiSession(db),
+      );
+      const commands: ManagedPiWorkerCommand[] = [];
+      const completed = yield* Deferred.make<true, string>();
+      const pi = yield* makePiManagedRuntimeService(
+        {
+          artifact: inspectManagedPiWorkerArtifact({
+            entryPath: fileURLToPath(
+              import.meta.resolve("@maiaos/agent/managed-worker"),
+            ),
+          }),
+          database: db,
+          manager: {} as ProcessResourceManagerService,
+          providerLeases: yield* voiceTestLeases,
+        },
+        { openWorkerForTest: () => Effect.succeed(voiceTestWorker(commands)) },
+      );
+      yield* pi.activateSession({
+        activationAttemptId: "launching:voice_fixture",
+        commandId: "command_voice_session_start",
+        nodePrivateRoot: root,
+        onFailed: (reason) =>
+          Deferred.fail(completed, reason).pipe(Effect.asVoid),
+        onStarted: () => Effect.void,
+        provider: {
+          model: "openai-codex/gpt-5.5",
+          poolId: "pool_default",
+          providerId: "openai-codex",
+        },
+        request: { kind: "start" },
+        sessionId: authority.sessionId,
+        turns: {
+          beforeDispatch: () => Effect.void,
+          claimNext: () => db.claimNextQueuedTurn(authority.sessionId),
+          onCompleted: (input) =>
+            db
+              .completeTurn(input)
+              .pipe(
+                Effect.andThen(Deferred.succeed(completed, true)),
+                Effect.asVoid,
+              ),
+          onFailed: (input) =>
+            db
+              .failTurn(input)
+              .pipe(Effect.andThen(Effect.die(new Error(input.reason)))),
+          onInterrupted: (turnId) =>
+            db.settleRuntimeTurnInterrupt(turnId).pipe(Effect.asVoid),
+          onStarted: (input) => db.markTurnRunning(input).pipe(Effect.asVoid),
+        },
+        workingDirectory: root,
+        workspaceId: authority.workspaceId,
+      });
+      const service = yield* makeVoiceOrchestratorService({
+        database: db,
+        pi,
+        status: Effect.succeed(readyStatus),
+      });
+      const services = { database: db, orchestrator: service };
+      const context = yield* executeVoiceRequest(services, {
+        method: "voice.orchestrator.context.show",
+        parameters: {},
+      });
+      if (context.method !== "voice.orchestrator.context.show")
+        throw new Error("Unexpected context");
+      const parameters = {
+        expectedSessionRevision: (yield* db.showSession(authority.sessionId))
+          .session.revision,
+        projectId: authority.projectId,
+        scopeId: context.scope.id,
+        sessionId: authority.sessionId,
+        systemPromptSha256: context.systemPromptSha256,
+        toolCallId: "voice_scheduler_fixture",
+        utterance: "Explain the project",
+      };
+      yield* TestClock.adjust("31 seconds");
+      const preview = yield* executeVoiceRequest(services, {
+        method: "voice.managed-turn.preview",
+        parameters,
+      });
+      if (preview.method !== "voice.managed-turn.preview")
+        throw new Error("Unexpected preview");
+      const request = {
+        method: "voice.managed-turn.confirm" as const,
+        parameters: {
+          ...parameters,
+          confirmation: {
+            action: "turn.send" as const,
+            commandId: preview.commandId,
+            inputDigest: preview.inputDigest,
+            proof: preview.proof,
+            sessionId: preview.sessionId,
+          },
+        },
+      };
+      yield* TestClock.adjust("5 seconds");
+      // Ignore the first response as a caller with a lost receipt response would.
+      const first = yield* executeVoiceRequest(services, request);
+      const replay = yield* executeVoiceRequest(services, request);
+      if (first.method !== "turn.send" || replay.method !== "turn.send")
+        throw new Error("Unexpected confirmation");
+      expect(replay.delivery).toBe("duplicate");
+      expect(replay.receipt).toEqual(first.receipt);
+      expect(replay.turn.id).toBe(first.turn.id);
+      yield* Deferred.await(completed);
+      const shown = yield* executeTurnRequest(
+        { database: db, pi },
+        { method: "turn.show", parameters: { turnId: first.turn.id } },
+      );
+      expect(shown).toMatchObject({
+        turn: {
+          id: first.turn.id,
+          responseText: "Managed voice completed.",
+          sessionId: authority.sessionId,
+          state: "completed",
+        },
+      });
+      expect(commands.filter((command) => command.type === "prompt")).toEqual([
+        expect.objectContaining({ turnId: first.turn.id }),
+      ]);
+      const events = yield* db.listSessionEvents({
+        afterSessionCursor: "0",
+        limit: 32,
+        sessionId: authority.sessionId,
+      });
+      expect(
+        events.items.every((event) => event.sessionId === authority.sessionId),
+      ).toBe(true);
+      expect(
+        commands.filter((command) => command.type === "initialize"),
+      ).toHaveLength(1);
+      expect(
+        events.items
+          .filter(({ eventType }) => eventType.startsWith("turn."))
+          .map(({ eventType }) => eventType),
+      ).toEqual([
+        "turn.queued",
+        "turn.dispatching",
+        "turn.started",
+        "turn.completed",
+      ]);
+      yield* TestClock.adjust("10 minutes");
+      const expired = yield* executeVoiceRequest(services, request).pipe(
+        Effect.flip,
+      );
+      expect(expired.code).toBe("storage_conflict");
+      expect(expired.message).toContain("preview has expired");
+      const recovered = yield* db.getReceipt(preview.commandId);
+      expect(recovered).toMatchObject({ receipt: first.receipt });
+      expect(
+        commands.filter((command) => command.type === "prompt"),
+      ).toHaveLength(1);
+    }).pipe(Effect.scoped),
+);
 
 const proofFor = (commandId: string): string =>
   Buffer.from(
@@ -302,6 +630,438 @@ const storePreview = (
     }),
   );
 };
+
+type VoiceAuthority = Awaited<ReturnType<typeof prepareRunningPiSession>>;
+const pendingPreviewCommandId = (index: number): string =>
+  `command_voice_pending_${String(index).padStart(4, "0")}`;
+const storeRawPreview = (input: {
+  readonly authority: VoiceAuthority;
+  readonly body?: string;
+  readonly commandId: string;
+  readonly recordedAt: string;
+  readonly target: DatabaseSync;
+}) =>
+  previewVoicePiRelayAt(
+    input.target,
+    {
+      actorId,
+      parameters: {
+        ...previewParametersFor(input.authority, input.commandId),
+        body:
+          input.body ??
+          previewParametersFor(input.authority, input.commandId).body,
+      },
+      proof: proofFor(input.commandId),
+    },
+    input.recordedAt,
+  );
+const pendingPreviewCount = (target: DatabaseSync): number => {
+  const row = target
+    .prepare(
+      `SELECT count(*) AS value FROM voice_pi_relay_previews
+       WHERE consumed_at_ms IS NULL`,
+    )
+    .get() as { readonly value: number };
+  return row.value;
+};
+const fillPendingPreviewCapacity = (
+  target: DatabaseSync,
+  authority: VoiceAuthority,
+  recordedAt: string,
+): void => {
+  Array.from({ length: 1024 }, (_, index) => index).forEach((index) => {
+    storeRawPreview({
+      authority,
+      commandId: pendingPreviewCommandId(index),
+      recordedAt,
+      target,
+    });
+  });
+};
+
+describe("managed voice preview storage", () => {
+  effectIt.effect(
+    "atomically confirms one queued turn and recovers only exact intent",
+    () =>
+      Effect.gen(function* () {
+        if (database === undefined || paths === undefined)
+          throw new Error("Missing database");
+        const db = database;
+        const databasePath = paths.databasePath;
+        const authority = yield* Effect.promise(() =>
+          prepareRunningPiSession(db),
+        );
+        const stored = yield* Effect.acquireRelease(
+          Effect.sync(() => new DatabaseSync(databasePath)),
+          (connection) =>
+            Effect.sync(() => {
+              connection.close();
+            }),
+        );
+        yield* Effect.sync(() => {
+          const now = "2026-09-01T12:00:00.000Z";
+          const revision = stored
+            .prepare("SELECT revision FROM sessions WHERE session_id = ?")
+            .get(authority.sessionId) as { revision: number };
+          const input = {
+            actorId,
+            commandId: "managed_voice_dispatch",
+            expectedSessionRevision: String(revision.revision),
+            projectId: authority.projectId,
+            proof: proofFor("managed_voice_dispatch"),
+            sessionId: authority.sessionId,
+            utterance: "Explain this project",
+            voice: {
+              actorId,
+              contextRevision: authority.contextRevision,
+              expiresAt: "2026-09-01T12:01:00.000Z",
+              id: "voice_dispatch",
+              workspaceId: authority.workspaceId,
+              workspaceRevision: authority.workspaceRevision,
+            },
+          };
+          const preview = previewManagedVoiceTurn(stored, input, now);
+          const confirmed = {
+            ...input,
+            confirmation: {
+              action: "turn.send" as const,
+              commandId: input.commandId,
+              inputDigest: preview.inputDigest,
+              proof: input.proof,
+              sessionId: input.sessionId,
+            },
+          };
+          const pending = () => {
+            expect(
+              stored
+                .prepare(
+                  "SELECT consumed_at IS NULL AS pending FROM voice_pi_relay_previews WHERE command_id = ?",
+                )
+                .get(input.commandId),
+            ).toEqual({ pending: 1 });
+          };
+          [
+            { action: "wrong" },
+            { commandId: "wrong" },
+            { sessionId: "wrong" },
+            { inputDigest: "a".repeat(64) },
+            { proof: proofFor("wrong") },
+          ].forEach((change) => {
+            expect(() =>
+              dispatchManagedVoiceTurn(
+                stored,
+                {
+                  ...confirmed,
+                  confirmation: {
+                    ...confirmed.confirmation,
+                    ...change,
+                  } as typeof confirmed.confirmation,
+                },
+                now,
+              ),
+            ).toThrow();
+            pending();
+          });
+          expect(() =>
+            dispatchManagedVoiceTurn(
+              stored,
+              confirmed,
+              "2026-09-01T12:00:30.000Z",
+            ),
+          ).toThrow();
+          pending();
+          const turnParameters = {
+            commandId: input.commandId,
+            expectedRevision: input.expectedSessionRevision,
+            input: { text: input.utterance, type: "text" as const },
+            sessionId: input.sessionId,
+          };
+          expect(() =>
+            sendTurn(
+              stored,
+              {
+                actorId,
+                parameters: turnParameters,
+                requestDigest: turnSendRequestDigest(turnParameters),
+              },
+              now,
+            ),
+          ).toThrow("reserved");
+          pending();
+          const metadata = stored
+            .prepare(
+              "SELECT managed_metadata_json AS value FROM voice_pi_relay_previews WHERE command_id = ?",
+            )
+            .get(input.commandId) as { value: string };
+          stored
+            .prepare(
+              "UPDATE voice_pi_relay_previews SET managed_metadata_json = ? WHERE command_id = ?",
+            )
+            .run("{", input.commandId);
+          expect(() =>
+            dispatchManagedVoiceTurn(stored, confirmed, now),
+          ).toThrow("metadata");
+          pending();
+          stored
+            .prepare(
+              "UPDATE voice_pi_relay_previews SET managed_metadata_json = ? WHERE command_id = ?",
+            )
+            .run(metadata.value, input.commandId);
+          const runtime = stored
+            .prepare(
+              "SELECT runtime_session_id AS value FROM session_runtime_activations WHERE session_id = ?",
+            )
+            .get(input.sessionId) as { value: string };
+          stored
+            .prepare(
+              "UPDATE session_runtime_activations SET runtime_session_id = ? WHERE session_id = ?",
+            )
+            .run("runtime_changed", input.sessionId);
+          expect(() =>
+            dispatchManagedVoiceTurn(stored, confirmed, now),
+          ).toThrow("runtime changed");
+          pending();
+          stored
+            .prepare(
+              "UPDATE session_runtime_activations SET runtime_session_id = ? WHERE session_id = ?",
+            )
+            .run(runtime.value, input.sessionId);
+          stored.exec(`CREATE TRIGGER reject_managed_turn BEFORE INSERT ON session_turns
+          BEGIN SELECT RAISE(ABORT, 'injected_turn_failure'); END;`);
+          expect(() =>
+            dispatchManagedVoiceTurn(stored, confirmed, now),
+          ).toThrow("injected_turn_failure");
+          pending();
+          stored.exec("DROP TRIGGER reject_managed_turn");
+          const result = dispatchManagedVoiceTurn(stored, confirmed, now);
+          expect(result).toMatchObject({
+            delivery: "new",
+            method: "turn.send",
+            turn: { state: "queued" },
+          });
+          expect(
+            dispatchManagedVoiceTurn(
+              stored,
+              confirmed,
+              "2026-09-01T13:00:00.000Z",
+            ),
+          ).toEqual({ ...result, delivery: "duplicate" });
+          expect(() =>
+            dispatchManagedVoiceTurn(
+              stored,
+              { ...confirmed, actorId: "wrong" },
+              now,
+            ),
+          ).toThrow();
+          expect(() =>
+            dispatchManagedVoiceTurn(
+              stored,
+              { ...confirmed, voice: { ...input.voice, id: "wrong" } },
+              now,
+            ),
+          ).toThrow();
+          expect(() =>
+            dispatchManagedVoiceTurn(
+              stored,
+              { ...confirmed, utterance: "Different" },
+              now,
+            ),
+          ).toThrow();
+          expect(
+            stored
+              .prepare(
+                "SELECT count(*) AS count FROM session_turns WHERE command_id = ?",
+              )
+              .get(input.commandId),
+          ).toEqual({ count: 1 });
+        });
+      }).pipe(Effect.scoped),
+  );
+  effectIt.effect("rejects a preserved ready Codex runtime", () =>
+    Effect.gen(function* () {
+      const fixturePaths = yield* Effect.acquireRelease(
+        Effect.promise(makePaths),
+        (owned) =>
+          Effect.promise(() =>
+            rm(owned.stateDirectory, { force: true, recursive: true }),
+          ),
+      );
+      const fixture = yield* Effect.acquireRelease(
+        nodeDatabaseInternals.acquireAtVersion(fixturePaths, 28),
+        (owned) => owned.release.pipe(Effect.orDie),
+      );
+      const stored = yield* Effect.acquireRelease(
+        Effect.sync(() => new DatabaseSync(fixturePaths.databasePath)),
+        (owned) =>
+          Effect.sync(() => {
+            owned.close();
+          }),
+      );
+      // Current Session readers need this relation while seeding pre-v29 identity.
+      yield* Effect.sync(() => {
+        stored.exec(migrationThirtyOneSql);
+      });
+      const authority = yield* Effect.promise(() =>
+        prepareRunningPiSession(fixture),
+      );
+      yield* Effect.sync(() => {
+        stored.exec(`
+          PRAGMA foreign_keys = ON;
+          BEGIN;
+          PRAGMA defer_foreign_keys = ON;
+          UPDATE sessions SET runtime = 'codex', profile = 'codex';
+          UPDATE session_runtime_activations
+            SET runtime = 'codex', profile = 'codex', provider_pool_id = NULL,
+              provider_id = NULL, model = NULL;
+          COMMIT;
+        `);
+        // Remove the empty seeding relation so its real migration owns the schema.
+        stored.exec("DROP TABLE session_agent_definitions");
+        applyMigrations(
+          stored,
+          LATEST_SCHEMA_VERSION,
+          "2026-09-01T12:00:00.000Z",
+        );
+        expect(stored.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+        const row = stored
+          .prepare("SELECT revision FROM sessions WHERE session_id = ?")
+          .get(authority.sessionId) as { revision: number };
+        expect(() =>
+          previewManagedVoiceTurn(
+            stored,
+            {
+              actorId,
+              commandId: "managed_voice_legacy",
+              expectedSessionRevision: String(row.revision),
+              projectId: authority.projectId,
+              proof: proofFor("managed_voice_legacy"),
+              sessionId: authority.sessionId,
+              utterance: "Explain this project",
+              voice: {
+                actorId,
+                contextRevision: authority.contextRevision,
+                expiresAt: "2026-09-01T12:01:00.000Z",
+                id: "voice_scope_legacy",
+                workspaceId: authority.workspaceId,
+                workspaceRevision: authority.workspaceRevision,
+              },
+            },
+            "2026-09-01T12:00:00.000Z",
+          ),
+        ).toThrow("exact managed Session");
+      });
+    }).pipe(Effect.scoped),
+  );
+  effectIt.effect("binds exact authority without granting relay dispatch", () =>
+    Effect.gen(function* () {
+      if (database === undefined || paths === undefined)
+        throw new Error("Missing database");
+      const db = database;
+      const databasePath = paths.databasePath;
+      const authority = yield* Effect.promise(() =>
+        prepareRunningPiSession(db),
+      );
+      const stored = yield* Effect.acquireRelease(
+        Effect.sync(() => new DatabaseSync(databasePath)),
+        (connection) =>
+          Effect.sync(() => {
+            connection.close();
+          }),
+      );
+      yield* Effect.sync(() => {
+        const now = "2026-09-01T12:00:00.000Z";
+        const revision = stored
+          .prepare("SELECT revision FROM sessions WHERE session_id = ?")
+          .get(authority.sessionId) as { revision: number };
+        const input = {
+          actorId,
+          commandId: "managed_voice_test",
+          expectedSessionRevision: String(revision.revision),
+          projectId: authority.projectId,
+          proof: proofFor("managed_voice_test"),
+          sessionId: authority.sessionId,
+          utterance: "  Explain this project  ",
+          voice: {
+            actorId,
+            contextRevision: authority.contextRevision,
+            expiresAt: "2026-09-01T12:01:00.000Z",
+            id: "voice_scope_managed",
+            workspaceId: authority.workspaceId,
+            workspaceRevision: authority.workspaceRevision,
+          },
+        };
+        const preview = previewManagedVoiceTurn(stored, input, now);
+        expect(preview).toMatchObject({
+          expiresAt: "2026-09-01T12:00:30.000Z",
+          sessionId: authority.sessionId,
+          target: "pi-managed",
+          turnInput: "Explain this project",
+          turnSendSupported: false,
+        });
+        expect(
+          previewManagedVoiceTurn(
+            stored,
+            { ...input, utterance: "Explain this project" },
+            now,
+          ).inputDigest,
+        ).toBe(preview.inputDigest);
+        [
+          { sessionId: "session_wrong" },
+          { expectedSessionRevision: "999" },
+          { projectId: "project_wrong" },
+          { actorId: "actor_wrong" },
+          { voice: { ...input.voice, workspaceRevision: "999" } },
+          { voice: { ...input.voice, contextRevision: "999" } },
+          { voice: { ...input.voice, expiresAt: now } },
+          { voice: { ...input.voice, id: "voice_different" } },
+          { utterance: "Different intent" },
+        ].forEach((change) => {
+          expect(() =>
+            previewManagedVoiceTurn(stored, { ...input, ...change }, now),
+          ).toThrow();
+        });
+        stored
+          .prepare("UPDATE sessions SET state = 'stopped' WHERE session_id = ?")
+          .run(authority.sessionId);
+        expect(() => previewManagedVoiceTurn(stored, input, now)).toThrow();
+        stored
+          .prepare("UPDATE sessions SET state = 'running' WHERE session_id = ?")
+          .run(authority.sessionId);
+        stored
+          .prepare(
+            `UPDATE session_runtime_activations SET status = 'failed',
+              runtime_thread_id = NULL, runtime_session_id = NULL,
+              executable_version = NULL, failure_reason = 'activation_failed'
+              WHERE session_id = ?`,
+          )
+          .run(authority.sessionId);
+        expect(() => previewManagedVoiceTurn(stored, input, now)).toThrow();
+        expect(() =>
+          prepareVoicePiRelay(
+            stored,
+            {
+              actorId,
+              parameters: {
+                body: preview.turnInput,
+                commandId: input.commandId,
+                expectedContextRevision: authority.contextRevision,
+                expectedWorkspaceRevision: authority.workspaceRevision,
+                proof: preview.proof,
+                sessionId: input.sessionId,
+                workspaceId: authority.workspaceId,
+              },
+              requestDigest: "a".repeat(64),
+            },
+            now,
+          ),
+        ).toThrow("cannot dispatch");
+        expect(
+          stored.prepare("SELECT count(*) AS count FROM voice_pi_relays").get(),
+        ).toMatchObject({ count: 0 });
+      });
+    }).pipe(Effect.scoped),
+  );
+});
 
 describe("voice Pi relay application", () => {
   it("dispatches one exact bounded message and replays its receipt without redispatch", async () => {
@@ -366,10 +1126,13 @@ describe("voice Pi relay application", () => {
       "command_voice_relay_preview",
     );
     const preview = await Effect.runPromise(
-      executeVoiceRequest(database, undefined, {
-        method: "voice.pi.relay.preview",
-        parameters: previewParameters,
-      }),
+      executeVoiceRequest(
+        { database },
+        {
+          method: "voice.pi.relay.preview",
+          parameters: previewParameters,
+        },
+      ),
     );
     if (preview.method !== "voice.pi.relay.preview") throw new Error("preview");
     expect(preview.proof).toHaveLength(43);
@@ -559,6 +1322,90 @@ describe("voice Pi relay application", () => {
     ).resolves.toMatchObject({ phase: "prepared" });
   });
 
+  it("bounds pending previews and preserves acknowledged relay history", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const acknowledgedId = "command_voice_capacity_acknowledged";
+    const acknowledgedPreview = await storePreview(
+      database,
+      authority,
+      acknowledgedId,
+    );
+    await Effect.runPromise(
+      executeVoicePiRelayRequest(
+        database,
+        { dispatch: () => Effect.succeed({ acknowledged: true }) },
+        requestFor(authority, acknowledgedId, acknowledgedPreview.proof),
+      ),
+    );
+    await Effect.runPromise(database.release);
+    database = undefined;
+    const stored = new DatabaseSync(paths.databasePath);
+    const issuedAt = "2030-01-01T00:00:00.000Z";
+    try {
+      fillPendingPreviewCapacity(stored, authority, issuedAt);
+      expect(pendingPreviewCount(stored)).toBe(1024);
+      expect(() =>
+        storeRawPreview({
+          authority,
+          commandId: "command_voice_pending_overflow",
+          recordedAt: issuedAt,
+          target: stored,
+        }),
+      ).toThrow(
+        expect.objectContaining({ code: "saturated", retryable: true }),
+      );
+      expect(pendingPreviewCount(stored)).toBe(1024);
+
+      const existingId = pendingPreviewCommandId(1023);
+      expect(
+        storeRawPreview({
+          authority,
+          commandId: existingId,
+          recordedAt: issuedAt,
+          target: stored,
+        }).commandId,
+      ).toBe(existingId);
+      expect(() =>
+        storeRawPreview({
+          authority,
+          body: "A conflicting body.",
+          commandId: pendingPreviewCommandId(0),
+          recordedAt: "2030-01-01T00:01:00.000Z",
+          target: stored,
+        }),
+      ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+      expect(pendingPreviewCount(stored)).toBe(1024);
+
+      const replacementId = "command_voice_pending_replacement";
+      expect(
+        storeRawPreview({
+          authority,
+          commandId: replacementId,
+          recordedAt: "2030-01-01T00:01:00.000Z",
+          target: stored,
+        }).commandId,
+      ).toBe(replacementId);
+      expect(pendingPreviewCount(stored)).toBe(1024);
+      expect(
+        stored
+          .prepare(
+            "SELECT command_id FROM voice_pi_relay_previews WHERE command_id = ?",
+          )
+          .get(pendingPreviewCommandId(0)),
+      ).toBeUndefined();
+      expect(
+        reconcileVoicePiRelay(
+          stored,
+          acknowledgedId,
+          "2030-01-01T00:01:00.000Z",
+        ),
+      ).toMatchObject({ state: "acknowledged" });
+    } finally {
+      stored.close();
+    }
+  });
+
   it("projects an unconsumed proof as expired without exposing private data", async () => {
     if (database === undefined || paths === undefined) throw new Error("setup");
     const authority = await prepareRunningPiSession(database);
@@ -602,10 +1449,13 @@ describe("voice Pi relay application", () => {
 
     await expect(
       Effect.runPromise(
-        executeVoiceRequest(database, relay, {
-          method: "voice.pi.relay.preview",
-          parameters: previewParametersFor(authority),
-        }),
+        executeVoiceRequest(
+          { database, relay },
+          {
+            method: "voice.pi.relay.preview",
+            parameters: previewParametersFor(authority),
+          },
+        ),
       ),
     ).rejects.toMatchObject({ code: "storage_conflict" });
     expect(dispatched).toBe(false);
@@ -617,13 +1467,16 @@ describe("voice Pi relay application", () => {
     const request = requestFor(authority, "command_voice_relay_stale");
     await expect(
       Effect.runPromise(
-        executeVoiceRequest(database, undefined, {
-          method: "voice.pi.relay.preview",
-          parameters: {
-            ...previewParametersFor(authority, request.parameters.commandId),
-            expectedContextRevision: "2",
+        executeVoiceRequest(
+          { database },
+          {
+            method: "voice.pi.relay.preview",
+            parameters: {
+              ...previewParametersFor(authority, request.parameters.commandId),
+              expectedContextRevision: "2",
+            },
           },
-        }),
+        ),
       ),
     ).rejects.toMatchObject({ code: "storage_conflict" });
     await expect(
@@ -856,5 +1709,223 @@ describe("voice Pi relay application", () => {
     await expect(
       Effect.runPromise(database.getReceipt(request.parameters.commandId)),
     ).rejects.toMatchObject({ code: "resource_not_found" });
+  });
+});
+
+const readyStatus = {
+  instanceId: "instance_voice_orchestrator",
+  lifecycle: "ready",
+  method: "node.status",
+  pid: 42,
+  processResources: {
+    activeTrees: 1,
+    admission: {
+      availableTrees: 7,
+      capacity: 8,
+      queuedSpawns: 0,
+      state: "available",
+      usedTrees: 1,
+    },
+    cleanupUnknownTrees: 0,
+    nextStep: "none",
+    pressure: "healthy",
+  },
+  profile: "test",
+  startedAt: "2026-09-03T00:00:00.000Z",
+  storage: {
+    integrity: "ok",
+    journalMode: "wal",
+    schemaTag: "maia.node-storage/v28",
+    schemaVersion: 28,
+  },
+} as unknown as LocalNodeStatusResult;
+
+const showOrchestratorContext = (
+  resource: NodeDatabaseResource,
+): Promise<VoiceOrchestratorContextShowResult> => {
+  if (orchestrator === undefined) throw new Error("setup");
+  return Effect.runPromise(
+    executeVoiceRequest(
+      { database: resource, orchestrator },
+      {
+        method: "voice.orchestrator.context.show",
+        parameters: {},
+      },
+    ),
+  ) as Promise<VoiceOrchestratorContextShowResult>;
+};
+
+const callOrchestrator = (
+  resource: NodeDatabaseResource,
+  scopeId: string,
+  call: unknown,
+): Promise<VoiceOrchestratorToolCallResult> => {
+  if (orchestrator === undefined) throw new Error("setup");
+  return Effect.runPromise(
+    executeVoiceRequest(
+      { database: resource, orchestrator },
+      {
+        method: "voice.orchestrator.tool.call",
+        parameters: { call, scopeId },
+      },
+    ),
+  ) as Promise<VoiceOrchestratorToolCallResult>;
+};
+
+describe("Node-authoritative voice orchestrator", () => {
+  it("projects the active Workspace prompt and canonical tool definition", async () => {
+    if (database === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const result = await showOrchestratorContext(database);
+
+    expect(result).toMatchObject({
+      method: "voice.orchestrator.context.show",
+      releaseQualified: false,
+      scope: {
+        contextRevision: authority.contextRevision,
+        workspaceId: authority.workspaceId,
+        workspaceRevision: authority.workspaceRevision,
+      },
+      systemPromptVersion: 1,
+      tools: [{ name: "maia" }],
+    });
+    expect(result.systemPrompt).toContain(
+      `"workspaceId":"${authority.workspaceId}"`,
+    );
+    expect(result.systemPromptSha256).toMatch(/^sha256:[a-f0-9]{64}$/u);
+    expect(JSON.stringify(result)).not.toContain("runtime_voice_session");
+  });
+
+  it("executes bounded status reads and omits host identifiers", async () => {
+    if (database === undefined) throw new Error("setup");
+    await prepareRunningPiSession(database);
+    const context = await showOrchestratorContext(database);
+    const result = await callOrchestrator(database, context.scope.id, {
+      args: { action: "status" },
+      toolCallId: "call_voice_status_01",
+      toolName: "maia",
+    });
+
+    expect(result).toMatchObject({
+      interaction: nullValue,
+      method: "voice.orchestrator.tool.call",
+      modelResult: {
+        action: "status",
+        data: {
+          lifecycle: "ready",
+          method: "node.status",
+          storageIntegrity: "ok",
+        },
+        status: "ok",
+      },
+      scopeId: context.scope.id,
+    });
+    expect(JSON.stringify(result.modelResult)).not.toContain("instance_voice");
+    expect(JSON.stringify(result.modelResult)).not.toContain('"pid"');
+  });
+
+  it("turns ask into an exact server-owned preview and no execution", async () => {
+    if (database === undefined) throw new Error("setup");
+    await prepareRunningPiSession(database);
+    const context = await showOrchestratorContext(database);
+    const call = {
+      args: { action: "ask", utterance: "Inspect the failing test only." },
+      toolCallId: "call_voice_ask_01",
+      toolName: "maia",
+    } as const;
+    const result = await callOrchestrator(database, context.scope.id, call);
+
+    expect(result).toMatchObject({
+      interaction: {
+        body: call.args.utterance,
+        confirmation: {
+          contextRevision: context.scope.contextRevision,
+          method: "voice.pi.relay.preview",
+          workspaceId: context.scope.workspaceId,
+          workspaceRevision: context.scope.workspaceRevision,
+        },
+        kind: "confirmation-required",
+      },
+      modelResult: {
+        action: "ask",
+        interaction: {
+          applyMethod: "voice.pi.relay",
+          kind: "confirmation-required",
+          requiresTrustedGesture: true,
+        },
+        status: "confirmation-required",
+      },
+    });
+    expect(JSON.stringify(result.modelResult)).not.toContain(
+      call.args.utterance,
+    );
+    expect(JSON.stringify(result.modelResult)).not.toContain(
+      result.interaction?.confirmation.proof,
+    );
+  });
+
+  it("keeps one command identity for retries and rejects conflicting call input", async () => {
+    if (database === undefined) throw new Error("setup");
+    await prepareRunningPiSession(database);
+    const context = await showOrchestratorContext(database);
+    const first = await callOrchestrator(database, context.scope.id, {
+      args: { action: "ask", utterance: "Check status." },
+      toolCallId: "call_voice_replay_01",
+      toolName: "maia",
+    });
+    const replay = await callOrchestrator(database, context.scope.id, {
+      args: { action: "ask", utterance: "Check status." },
+      toolCallId: "call_voice_replay_01",
+      toolName: "maia",
+    });
+    const conflict = await callOrchestrator(database, context.scope.id, {
+      args: { action: "ask", utterance: "Do something else." },
+      toolCallId: "call_voice_replay_01",
+      toolName: "maia",
+    });
+
+    expect(replay).toEqual(first);
+    expect(conflict).toMatchObject({
+      interaction: nullValue,
+      modelResult: {
+        action: "ask",
+        error: { code: "call_conflict" },
+        status: "rejected",
+      },
+    });
+  });
+
+  it("rejects malformed and stale-scope calls without a preview", async () => {
+    if (database === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    const context = await showOrchestratorContext(database);
+    const invalid = await callOrchestrator(database, context.scope.id, {
+      args: { action: "ask", utterance: "" },
+      toolCallId: "call_voice_invalid_01",
+      toolName: "maia",
+    });
+    await advanceVoiceWorkspaceContext(database, authority);
+    const stale = await callOrchestrator(database, context.scope.id, {
+      args: { action: "ask", utterance: "Do not preview this." },
+      toolCallId: "call_voice_stale_01",
+      toolName: "maia",
+    });
+
+    expect(invalid).toMatchObject({
+      interaction: nullValue,
+      modelResult: {
+        action: "ask",
+        error: { code: "invalid_input" },
+        status: "rejected",
+      },
+    });
+    expect(stale).toMatchObject({
+      interaction: nullValue,
+      modelResult: {
+        action: "ask",
+        error: { code: "scope_stale" },
+        status: "rejected",
+      },
+    });
   });
 });

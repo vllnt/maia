@@ -1,3 +1,8 @@
+use reqwest::{
+    header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE},
+    redirect::Policy,
+    Client,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -6,7 +11,6 @@ use std::{
     env,
     fs::{self, Metadata, OpenOptions},
     io::{Read, Write},
-    net::Shutdown,
     path::{Path, PathBuf},
     ptr,
     sync::{
@@ -19,13 +23,12 @@ use tauri::{State, WebviewWindow};
 
 use crate::renderer_origin::is_trusted_renderer_window;
 
+#[cfg(test)]
+#[path = "live_voice_fixture.rs"]
+mod live_voice_fixture;
+
 #[cfg(unix)]
-use std::os::unix::{
-    ffi::OsStrExt,
-    fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
-    io::{AsRawFd, FromRawFd, OwnedFd, RawFd},
-    net::UnixStream,
-};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
 const MAX_ACTIVE_REQUESTS: usize = 4;
 const MAX_CONNECTING_REQUESTS: usize = 16;
@@ -37,16 +40,24 @@ const MAX_RENDERER_REQUEST_BYTES: usize = 512 * 1_024;
 const MAX_STATUS_REQUEST_BYTES: usize = 2 * 1_024;
 const MAX_STATUS_RESPONSE_BYTES: usize = 128 * 1_024;
 const MAX_REQUEST_ID_BYTES: usize = 128;
-const MAX_SOCKET_PATH_BYTES: usize = 100;
 const MAX_DEADLINE_MS: u64 = 5_000;
-const CONNECT_CANCELLATION_POLL_MS: u64 = 10;
 const TOKEN_BYTES: usize = 43;
+const NODE_API_DESCRIPTOR_VERSION: u8 = 1;
+const NODE_API_KIND: &str = "maia.node-api.connection";
+const NODE_API_SCHEMA_VERSION: &str = "maia.node-api/v1";
+const NODE_API_TRANSPORT: &str = "http-websocket";
+const NODE_API_OPERATION_PATH: &str = "/api/v1/operations";
+const NODE_API_OBSERVATION_PATH: &str = "/api/v1/observations";
 const REQUEST_PRE_DISPATCH: u8 = 0;
 const REQUEST_DISPATCHED: u8 = 1;
 const REQUEST_CANCELLED_BEFORE_DISPATCH: u8 = 2;
 const REQUEST_CANCELLED_AFTER_DISPATCH: u8 = 3;
 
-const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 15] = [
+const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 26] = [
+    "receipt.get",
+    "session.list",
+    "session.show",
+    "turn.show",
     "terminal.create",
     "terminal.list",
     "terminal.show",
@@ -60,15 +71,16 @@ const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 15] = [
     "terminal.session.resize",
     "terminal.session.signal",
     "terminal.session.close",
+    "voice.orchestrator.context.show",
+    "voice.orchestrator.tool.call",
+    "voice.pi.relay",
+    "voice.pi.relay.preview",
+    "voice.pi.relay.reconcile",
+    "voice.managed-turn.preview",
+    "voice.managed-turn.confirm",
     "workspace.context.show",
     "workspace.select",
 ];
-
-#[derive(Clone, Copy)]
-enum RequestEndpoint {
-    Control,
-    Terminal,
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -78,7 +90,6 @@ pub enum BridgeErrorReason {
     CredentialInvalid,
     DeadlineBeforeDispatch,
     DiscoveryInvalid,
-    EndpointInvalid,
     OutcomeUnknown,
     PlatformUnsupported,
     RequestDenied,
@@ -100,11 +111,12 @@ impl BridgeError {
     }
 }
 
+type CancelAction = Arc<dyn Fn() + Send + Sync>;
+
 #[derive(Clone)]
 struct ActiveRequest {
     phase: Arc<AtomicU8>,
-    #[cfg(unix)]
-    stream: Arc<Mutex<Option<UnixStream>>>,
+    abort: Arc<Mutex<Option<CancelAction>>>,
 }
 
 struct AdmittedRequest {
@@ -232,8 +244,7 @@ impl ActiveRequest {
     fn new() -> Self {
         Self {
             phase: Arc::new(AtomicU8::new(REQUEST_PRE_DISPATCH)),
-            #[cfg(unix)]
-            stream: Arc::new(Mutex::new(None)),
+            abort: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -249,11 +260,26 @@ impl ActiveRequest {
                 REQUEST_DISPATCHED => Some(REQUEST_CANCELLED_AFTER_DISPATCH),
                 _ => None,
             });
-        #[cfg(unix)]
-        if let Ok(stream) = self.stream.lock() {
-            if let Some(stream) = stream.as_ref() {
-                let _ = stream.shutdown(Shutdown::Both);
+        if let Ok(abort) = self.abort.lock() {
+            if let Some(abort) = abort.as_ref() {
+                abort();
             }
+        }
+    }
+
+    fn register_abort(&self, abort: CancelAction) -> Result<(), BridgeError> {
+        let mut registered = self.abort.lock().map_err(|_| status_transport_error())?;
+        if self.phase.load(Ordering::Acquire) != REQUEST_PRE_DISPATCH {
+            abort();
+            return Err(status_cancellation(self));
+        }
+        *registered = Some(abort);
+        Ok(())
+    }
+
+    fn clear_abort(&self) {
+        if let Ok(mut registered) = self.abort.lock() {
+            *registered = None;
         }
     }
 
@@ -275,31 +301,6 @@ impl ActiveRequest {
             Ok(_) => Ok(()),
             Err(REQUEST_CANCELLED_BEFORE_DISPATCH) => Err(cancelled_before_dispatch()),
             Err(_) => Err(transport_error(true)),
-        }
-    }
-
-    #[cfg(unix)]
-    fn register_stream(&self, stream: &UnixStream) -> Result<RegisteredStream<'_>, BridgeError> {
-        let stream_clone = stream.try_clone().map_err(|_| transport_error(false))?;
-        let mut registered = self.stream.lock().map_err(|_| transport_error(false))?;
-        if self.phase.load(Ordering::Acquire) != REQUEST_PRE_DISPATCH {
-            return Err(cancelled_before_dispatch());
-        }
-        *registered = Some(stream_clone);
-        Ok(RegisteredStream { active: self })
-    }
-}
-
-#[cfg(unix)]
-struct RegisteredStream<'a> {
-    active: &'a ActiveRequest,
-}
-
-#[cfg(unix)]
-impl Drop for RegisteredStream<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut registered) = self.active.stream.lock() {
-            *registered = None;
         }
     }
 }
@@ -423,20 +424,21 @@ fn register_cancellation(registry: &mut RequestRegistry, request_id: &str) {
         .insert(request_id.to_owned());
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Endpoint {
-    address: String,
+struct NodeApiEndpoint {
+    observation_path: String,
+    operation_path: String,
+    origin: String,
     transport: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ConnectionDescriptor {
-    control_endpoint: Endpoint,
+struct NodeApiConnectionDescriptor {
     credential_path: String,
     descriptor_version: u8,
-    endpoint: Endpoint,
+    endpoint: NodeApiEndpoint,
     instance_id: String,
     kind: String,
     lifecycle: String,
@@ -444,19 +446,13 @@ struct ConnectionDescriptor {
     pid: u32,
     profile: String,
     protocol_version: String,
+    schema_version: String,
     started_at: String,
 }
 
-#[derive(Serialize)]
-struct Authentication<'a> {
-    scheme: &'static str,
-    token: &'a str,
-}
-
-#[derive(Serialize)]
-struct AuthenticatedRequest<'a> {
-    authentication: Authentication<'a>,
-    request: &'a Value,
+struct NodeApiSnapshot {
+    credential: SensitiveBytes,
+    descriptor: NodeApiConnectionDescriptor,
 }
 
 #[tauri::command]
@@ -490,24 +486,13 @@ pub async fn terminal_request(
                 "The terminal bridge deadline could not be represented.",
             )
         })?;
-    let admission = state.admit(&request_id)?;
-    let joined = tauri::async_runtime::spawn_blocking(move || {
-        exchange_request(
-            &descriptor_path,
-            &envelope,
-            &admission,
-            deadline,
-            RequestEndpoint::Terminal,
-            MAX_FRAME_BYTES,
-        )
-    })
-    .await;
-    joined.map_err(|_| {
-        BridgeError::new(
-            BridgeErrorReason::TransportFailed,
-            "The terminal bridge worker did not complete.",
-        )
-    })?
+    dispatch_terminal_request(
+        descriptor_path,
+        envelope,
+        state.admit(&request_id)?,
+        deadline,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -552,24 +537,36 @@ pub async fn node_status(
                 "The node status bridge deadline could not be represented.",
             )
         })?;
-    let admission = state.admit(&request_id)?;
-    let joined = tauri::async_runtime::spawn_blocking(move || {
-        exchange_request(
-            &descriptor_path,
-            &envelope,
-            &admission,
-            deadline,
-            RequestEndpoint::Control,
-            MAX_STATUS_RESPONSE_BYTES,
-        )
-    })
-    .await;
-    joined.map_err(|_| {
-        BridgeError::new(
-            BridgeErrorReason::TransportFailed,
-            "The node status bridge worker did not complete.",
-        )
-    })?
+    dispatch_node_status(
+        descriptor_path,
+        envelope,
+        state.admit(&request_id)?,
+        deadline,
+    )
+    .await
+}
+
+async fn dispatch_node_status(
+    descriptor_path: PathBuf,
+    envelope: Value,
+    admission: AdmittedRequest,
+    deadline: Instant,
+) -> Result<Value, BridgeError> {
+    let active = admission.active().clone();
+    let (start, mut started) = tauri::async_runtime::channel(1);
+    let worker = tauri::async_runtime::spawn(async move {
+        started.recv().await.ok_or_else(status_transport_error)?;
+        exchange_node_status(&descriptor_path, &envelope, &admission, deadline).await
+    });
+    let abort_handle = worker.inner().abort_handle();
+    active.register_abort(Arc::new(move || abort_handle.abort()))?;
+    if start.send(()).await.is_err() {
+        active.clear_abort();
+        return Err(status_transport_error());
+    }
+    let joined = worker.await;
+    active.clear_abort();
+    joined.map_err(|_| status_cancellation(&active))?
 }
 
 fn validate_window(window: &WebviewWindow) -> Result<(), BridgeError> {
@@ -641,6 +638,495 @@ fn validate_status_envelope(envelope: &Value) -> Result<(), BridgeError> {
     Ok(())
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum HttpRequestPhase {
+    Preflight,
+    Status,
+    Operation,
+}
+
+fn build_node_api_client() -> Result<Client, BridgeError> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    Client::builder()
+        .http1_only()
+        .no_proxy()
+        .redirect(Policy::none())
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_millis(MAX_DEADLINE_MS))
+        .build()
+        .map_err(|_| status_transport_error())
+}
+
+async fn dispatch_terminal_request(
+    descriptor_path: PathBuf,
+    envelope: Value,
+    admission: AdmittedRequest,
+    deadline: Instant,
+) -> Result<Value, BridgeError> {
+    let active = admission.active().clone();
+    let (start, mut started) = tauri::async_runtime::channel(1);
+    let worker = tauri::async_runtime::spawn(async move {
+        started.recv().await.ok_or_else(status_transport_error)?;
+        exchange_terminal_request(&descriptor_path, &envelope, &admission, deadline).await
+    });
+    let abort_handle = worker.inner().abort_handle();
+    active.register_abort(Arc::new(move || abort_handle.abort()))?;
+    if start.send(()).await.is_err() {
+        active.clear_abort();
+        return Err(status_transport_error());
+    }
+    let joined = worker.await;
+    active.clear_abort();
+    joined.map_err(|_| terminal_worker_failure(&active))?
+}
+
+async fn exchange_terminal_request(
+    descriptor_path: &Path,
+    envelope: &Value,
+    request: &AdmittedRequest,
+    deadline: Instant,
+) -> Result<Value, BridgeError> {
+    remaining(deadline, false)?;
+    request.active().ensure_before_dispatch()?;
+    let snapshot = read_node_api_snapshot(descriptor_path)?;
+    let client = build_node_api_client()?;
+    let probe = status_preflight_envelope(envelope)?;
+    let status = send_node_api_http_request(
+        &client,
+        &snapshot,
+        &probe,
+        request.active(),
+        deadline,
+        HttpRequestPhase::Preflight,
+        MAX_STATUS_RESPONSE_BYTES,
+    )
+    .await?;
+    validate_status_result(&status, &probe, &snapshot.descriptor)?;
+
+    remaining(deadline, false)?;
+    request.active().ensure_before_dispatch()?;
+    let current = read_node_api_snapshot(descriptor_path)?;
+    if current.descriptor != snapshot.descriptor {
+        return Err(discovery_invalid());
+    }
+    if current.credential.as_slice() != snapshot.credential.as_slice() {
+        return Err(BridgeError::new(
+            BridgeErrorReason::CredentialInvalid,
+            "The local Maia credential changed before dispatch.",
+        ));
+    }
+    remaining(deadline, false)?;
+    request.begin_dispatch()?;
+    send_node_api_http_request(
+        &client,
+        &snapshot,
+        envelope,
+        request.active(),
+        deadline,
+        HttpRequestPhase::Operation,
+        MAX_FRAME_BYTES,
+    )
+    .await
+}
+
+async fn exchange_node_status(
+    descriptor_path: &Path,
+    envelope: &Value,
+    request: &AdmittedRequest,
+    deadline: Instant,
+) -> Result<Value, BridgeError> {
+    remaining(deadline, false)?;
+    request.active().ensure_before_dispatch()?;
+    let snapshot = read_node_api_snapshot(descriptor_path)?;
+    let client = build_node_api_client()?;
+    remaining(deadline, false)?;
+    request.begin_dispatch()?;
+    let response = send_node_api_http_request(
+        &client,
+        &snapshot,
+        envelope,
+        request.active(),
+        deadline,
+        HttpRequestPhase::Status,
+        MAX_STATUS_RESPONSE_BYTES,
+    )
+    .await?;
+    validate_status_result(&response, envelope, &snapshot.descriptor)?;
+    Ok(response)
+}
+
+fn status_preflight_envelope(envelope: &Value) -> Result<Value, BridgeError> {
+    let actual_id = envelope
+        .get("messageId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            BridgeError::new(
+                BridgeErrorReason::RequestDenied,
+                "The terminal bridge request identifier is invalid.",
+            )
+        })?;
+    let message_id = if actual_id == "desktop_terminal_preflight" {
+        "desktop_terminal_preflight_2"
+    } else {
+        "desktop_terminal_preflight"
+    };
+    Ok(serde_json::json!({
+        "kind": "request",
+        "messageId": message_id,
+        "payload": { "method": "node.status", "parameters": {} },
+        "protocolVersion": "maia.protocol/v1alpha1"
+    }))
+}
+
+fn read_node_api_snapshot(path: &Path) -> Result<NodeApiSnapshot, BridgeError> {
+    let descriptor = read_node_api_descriptor(path)?;
+    let credential = read_credential(Path::new(&descriptor.credential_path))?;
+    Ok(NodeApiSnapshot {
+        credential,
+        descriptor,
+    })
+}
+
+fn authorization_headers(snapshot: &NodeApiSnapshot) -> Result<HeaderMap, BridgeError> {
+    let token =
+        std::str::from_utf8(&snapshot.credential.as_slice()[..TOKEN_BYTES]).map_err(|_| {
+            BridgeError::new(
+                BridgeErrorReason::CredentialInvalid,
+                "The local Maia credential is invalid.",
+            )
+        })?;
+    let mut authorization = SensitiveBytes::with_capacity(7 + TOKEN_BYTES);
+    authorization.extend_from_slice(b"Bearer ");
+    authorization.extend_from_slice(token.as_bytes());
+    let mut authorization_header =
+        HeaderValue::from_bytes(authorization.as_slice()).map_err(|_| {
+            BridgeError::new(
+                BridgeErrorReason::CredentialInvalid,
+                "The local Maia credential is invalid.",
+            )
+        })?;
+    authorization_header.set_sensitive(true);
+    let mut headers = HeaderMap::new();
+    headers.insert(AUTHORIZATION, authorization_header);
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    Ok(headers)
+}
+
+async fn send_node_api_http_request(
+    client: &Client,
+    snapshot: &NodeApiSnapshot,
+    envelope: &Value,
+    active: &ActiveRequest,
+    deadline: Instant,
+    phase: HttpRequestPhase,
+    maximum_response_bytes: usize,
+) -> Result<Value, BridgeError> {
+    let body = serde_json::to_vec(envelope).map_err(|_| {
+        BridgeError::new(
+            BridgeErrorReason::RequestDenied,
+            "The local Maia request could not be encoded.",
+        )
+    })?;
+    let request_url = format!(
+        "{}{}",
+        snapshot.descriptor.endpoint.origin, snapshot.descriptor.endpoint.operation_path
+    );
+    let timeout = remaining(deadline, phase == HttpRequestPhase::Operation)?;
+    let mut response = client
+        .post(&request_url)
+        .headers(authorization_headers(snapshot)?)
+        .timeout(timeout)
+        .body(body)
+        .send()
+        .await
+        .map_err(|error| http_request_failure(&error, phase, active))?;
+    if response.url().as_str() != request_url
+        || response.headers().get(CONTENT_TYPE)
+            != Some(&HeaderValue::from_static("application/json"))
+    {
+        return Err(http_response_invalid(phase));
+    }
+    let expected_length = exact_content_length(response.headers(), phase)?;
+    if expected_length.is_some_and(|length| length > maximum_response_bytes) {
+        return Err(http_response_too_large(phase));
+    }
+    let status = response.status().as_u16();
+    let mut bytes = SensitiveBytes::with_capacity(expected_length.unwrap_or(512));
+    while let Some(chunk) = response.chunk().await.map_err(|error| {
+        if phase == HttpRequestPhase::Status
+            && active.phase.load(Ordering::Acquire) == REQUEST_DISPATCHED
+        {
+            status_response_invalid()
+        } else {
+            http_request_failure(&error, phase, active)
+        }
+    })? {
+        if bytes.len().saturating_add(chunk.len()) > maximum_response_bytes {
+            return Err(http_response_too_large(phase));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if bytes.len() == 0 || expected_length.is_some_and(|length| length != bytes.len()) {
+        return Err(http_response_invalid(phase));
+    }
+    let value: Value =
+        serde_json::from_slice(bytes.as_slice()).map_err(|_| http_response_invalid(phase))?;
+    validate_protocol_http_response(status, &value, envelope, phase)?;
+    Ok(value)
+}
+
+fn exact_content_length(
+    headers: &HeaderMap,
+    phase: HttpRequestPhase,
+) -> Result<Option<usize>, BridgeError> {
+    let mut values = headers.get_all(CONTENT_LENGTH).iter();
+    let first = values.next();
+    if values.next().is_some() {
+        return Err(http_response_invalid(phase));
+    }
+    first
+        .map(|value| {
+            value
+                .to_str()
+                .ok()
+                .filter(|value| {
+                    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
+                })
+                .and_then(|value| value.parse::<usize>().ok())
+                .ok_or_else(|| http_response_invalid(phase))
+        })
+        .transpose()
+}
+
+fn validate_protocol_http_response(
+    status: u16,
+    response: &Value,
+    request: &Value,
+    phase: HttpRequestPhase,
+) -> Result<(), BridgeError> {
+    if is_uncorrelated_authentication_rejection(status, response) {
+        return Err(BridgeError::new(
+            BridgeErrorReason::CredentialInvalid,
+            "The local Maia credential was rejected.",
+        ));
+    }
+    let object = response
+        .as_object()
+        .ok_or_else(|| http_response_invalid(phase))?;
+    let payload = object
+        .get("payload")
+        .and_then(Value::as_object)
+        .ok_or_else(|| http_response_invalid(phase))?;
+    let expected_correlation = request
+        .get("messageId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| http_response_invalid(phase))?;
+    let common_valid = object.len() == 5
+        && object.get("kind").and_then(Value::as_str) == Some("response")
+        && object.get("protocolVersion").and_then(Value::as_str) == Some("maia.protocol/v1alpha1")
+        && object
+            .get("messageId")
+            .and_then(Value::as_str)
+            .is_some_and(valid_protocol_identifier)
+        && object.get("correlationId").and_then(Value::as_str) == Some(expected_correlation);
+    let success = status == 200
+        && payload.len() == 2
+        && payload.get("ok").and_then(Value::as_bool) == Some(true)
+        && payload.contains_key("result");
+    let rejection = (400..=599).contains(&status)
+        && payload.len() == 2
+        && payload.get("ok").and_then(Value::as_bool) == Some(false)
+        && payload
+            .get("error")
+            .and_then(Value::as_object)
+            .is_some_and(valid_protocol_error);
+    if !common_valid || (!success && !rejection) {
+        return Err(http_response_invalid(phase));
+    }
+    Ok(())
+}
+
+fn valid_protocol_error(error: &serde_json::Map<String, Value>) -> bool {
+    error.len() == 3
+        && error
+            .get("code")
+            .and_then(Value::as_str)
+            .is_some_and(valid_protocol_identifier)
+        && error.get("message").and_then(Value::as_str).is_some()
+        && error.get("retryable").and_then(Value::as_bool).is_some()
+}
+
+fn is_uncorrelated_authentication_rejection(status: u16, response: &Value) -> bool {
+    let Some(object) = response.as_object() else {
+        return false;
+    };
+    let Some(payload) = object.get("payload").and_then(Value::as_object) else {
+        return false;
+    };
+    status == 401
+        && object.len() == 4
+        && !object.contains_key("correlationId")
+        && object.get("kind").and_then(Value::as_str) == Some("response")
+        && object.get("protocolVersion").and_then(Value::as_str) == Some("maia.protocol/v1alpha1")
+        && object
+            .get("messageId")
+            .and_then(Value::as_str)
+            .is_some_and(valid_protocol_identifier)
+        && payload.len() == 2
+        && payload.get("ok").and_then(Value::as_bool) == Some(false)
+        && payload
+            .get("error")
+            .and_then(Value::as_object)
+            .is_some_and(|error| {
+                valid_protocol_error(error)
+                    && error.get("code").and_then(Value::as_str) == Some("authentication_failed")
+            })
+}
+
+fn validate_status_result(
+    response: &Value,
+    request: &Value,
+    descriptor: &NodeApiConnectionDescriptor,
+) -> Result<(), BridgeError> {
+    let expected_correlation = request.get("messageId").and_then(Value::as_str);
+    let result = response
+        .as_object()
+        .filter(|object| {
+            object.get("correlationId").and_then(Value::as_str) == expected_correlation
+        })
+        .and_then(|object| object.get("payload"))
+        .and_then(Value::as_object)
+        .filter(|payload| payload.get("ok").and_then(Value::as_bool) == Some(true))
+        .and_then(|payload| payload.get("result"))
+        .and_then(Value::as_object)
+        .ok_or_else(status_response_invalid)?;
+    let matches_identity = result.get("method").and_then(Value::as_str) == Some("node.status")
+        && result.get("instanceId").and_then(Value::as_str)
+            == Some(descriptor.instance_id.as_str())
+        && result.get("pid").and_then(Value::as_u64) == Some(u64::from(descriptor.pid))
+        && result.get("profile").and_then(Value::as_str) == Some(descriptor.profile.as_str())
+        && result.get("startedAt").and_then(Value::as_str) == Some(descriptor.started_at.as_str())
+        && result.get("lifecycle").and_then(Value::as_str) == Some("ready");
+    if !matches_identity {
+        return Err(BridgeError::new(
+            BridgeErrorReason::ResponseInvalid,
+            "The node status response identity does not match discovery.",
+        ));
+    }
+    Ok(())
+}
+
+fn terminal_worker_failure(active: &ActiveRequest) -> BridgeError {
+    match active.phase.load(Ordering::Acquire) {
+        REQUEST_CANCELLED_BEFORE_DISPATCH => cancelled_before_dispatch(),
+        REQUEST_DISPATCHED | REQUEST_CANCELLED_AFTER_DISPATCH => outcome_unknown(),
+        _ => status_transport_error(),
+    }
+}
+
+fn status_cancellation(active: &ActiveRequest) -> BridgeError {
+    match active.phase.load(Ordering::Acquire) {
+        REQUEST_CANCELLED_BEFORE_DISPATCH => cancelled_before_dispatch(),
+        REQUEST_CANCELLED_AFTER_DISPATCH => BridgeError::new(
+            BridgeErrorReason::TransportFailed,
+            "The read-only node status request was cancelled after dispatch and may be retried.",
+        ),
+        _ => status_transport_error(),
+    }
+}
+
+fn http_request_failure(
+    error: &reqwest::Error,
+    phase: HttpRequestPhase,
+    active: &ActiveRequest,
+) -> BridgeError {
+    if error.is_timeout()
+        && phase == HttpRequestPhase::Preflight
+        && active.phase.load(Ordering::Acquire) != REQUEST_CANCELLED_BEFORE_DISPATCH
+    {
+        return BridgeError::new(
+            BridgeErrorReason::DeadlineBeforeDispatch,
+            "The terminal bridge deadline expired before dispatch.",
+        );
+    }
+    http_transport_failure(phase, active)
+}
+
+fn http_transport_failure(phase: HttpRequestPhase, active: &ActiveRequest) -> BridgeError {
+    match phase {
+        HttpRequestPhase::Operation => outcome_unknown(),
+        HttpRequestPhase::Status => status_cancellation(active),
+        HttpRequestPhase::Preflight => {
+            if active.phase.load(Ordering::Acquire) == REQUEST_CANCELLED_BEFORE_DISPATCH {
+                cancelled_before_dispatch()
+            } else {
+                status_transport_error()
+            }
+        }
+    }
+}
+
+fn http_response_invalid(phase: HttpRequestPhase) -> BridgeError {
+    if phase == HttpRequestPhase::Operation {
+        outcome_unknown()
+    } else {
+        status_response_invalid()
+    }
+}
+
+fn http_response_too_large(phase: HttpRequestPhase) -> BridgeError {
+    if phase == HttpRequestPhase::Operation {
+        outcome_unknown()
+    } else {
+        status_response_too_large()
+    }
+}
+
+fn cancelled_before_dispatch() -> BridgeError {
+    BridgeError::new(
+        BridgeErrorReason::CancelledBeforeDispatch,
+        "The terminal bridge request was cancelled before dispatch.",
+    )
+}
+
+fn transport_error(dispatched: bool) -> BridgeError {
+    if dispatched {
+        outcome_unknown()
+    } else {
+        BridgeError::new(
+            BridgeErrorReason::TransportFailed,
+            "The local Maia terminal transport failed.",
+        )
+    }
+}
+
+fn outcome_unknown() -> BridgeError {
+    BridgeError::new(
+        BridgeErrorReason::OutcomeUnknown,
+        "The terminal request outcome is unknown.",
+    )
+}
+
+fn status_transport_error() -> BridgeError {
+    BridgeError::new(
+        BridgeErrorReason::TransportFailed,
+        "The authenticated local node status transport failed.",
+    )
+}
+
+fn status_response_invalid() -> BridgeError {
+    BridgeError::new(
+        BridgeErrorReason::ResponseInvalid,
+        "The local node status response is invalid.",
+    )
+}
+
+fn status_response_too_large() -> BridgeError {
+    BridgeError::new(
+        BridgeErrorReason::BoundsExceeded,
+        "The local node status response exceeds its byte bound.",
+    )
+}
 fn valid_protocol_identifier(value: &str) -> bool {
     value.len() <= MAX_REQUEST_ID_BYTES
         && value
@@ -654,6 +1140,168 @@ fn valid_protocol_identifier(value: &str) -> bool {
                 || byte == b':'
                 || byte == b'-'
         })
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "method", content = "parameters", deny_unknown_fields)]
+enum SessionReadRequest {
+    #[serde(rename = "receipt.get")]
+    Receipt(ReceiptGetParameters),
+    #[serde(rename = "session.list")]
+    List(SessionListParameters),
+    #[serde(rename = "session.show")]
+    Show(SessionShowParameters),
+    #[serde(rename = "turn.show")]
+    Turn(TurnShowParameters),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionListParameters {
+    after_cursor: String,
+    limit: u8,
+    project_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionShowParameters {
+    session_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TurnShowParameters {
+    turn_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReceiptGetParameters {
+    command_id: String,
+}
+
+fn valid_session_read(payload: &Value) -> bool {
+    match serde_json::from_value::<SessionReadRequest>(payload.clone()) {
+        Ok(SessionReadRequest::List(parameters)) => {
+            valid_protocol_identifier(&parameters.project_id)
+                && (1..=100).contains(&parameters.limit)
+                && parameters.after_cursor.parse::<i64>().is_ok_and(|cursor| {
+                    cursor >= 0 && cursor.to_string() == parameters.after_cursor
+                })
+        }
+        Ok(SessionReadRequest::Show(parameters)) => {
+            valid_protocol_identifier(&parameters.session_id)
+        }
+        Ok(SessionReadRequest::Turn(parameters)) => valid_protocol_identifier(&parameters.turn_id),
+        Ok(SessionReadRequest::Receipt(parameters)) => {
+            valid_protocol_identifier(&parameters.command_id)
+        }
+        Err(_) => false,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "method", content = "parameters", deny_unknown_fields)]
+enum ManagedTurnRequest {
+    #[serde(rename = "voice.managed-turn.preview")]
+    Preview(ManagedTurnParameters),
+    #[serde(rename = "voice.managed-turn.confirm")]
+    Confirm(ManagedTurnConfirmParameters),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ManagedTurnParameters {
+    expected_session_revision: String,
+    project_id: String,
+    scope_id: String,
+    session_id: String,
+    system_prompt_sha256: String,
+    tool_call_id: String,
+    utterance: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ManagedTurnConfirmParameters {
+    expected_session_revision: String,
+    project_id: String,
+    scope_id: String,
+    session_id: String,
+    system_prompt_sha256: String,
+    tool_call_id: String,
+    utterance: String,
+    confirmation: ManagedTurnConfirmation,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ManagedTurnConfirmation {
+    action: String,
+    command_id: String,
+    input_digest: String,
+    proof: String,
+    session_id: String,
+}
+
+fn valid_hex_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn valid_managed_turn(parameters: &ManagedTurnParameters) -> bool {
+    [
+        &parameters.project_id,
+        &parameters.scope_id,
+        &parameters.session_id,
+        &parameters.tool_call_id,
+    ]
+    .iter()
+    .all(|value| valid_protocol_identifier(value))
+        && parameters
+            .expected_session_revision
+            .parse::<i64>()
+            .is_ok_and(|revision| {
+                revision > 0 && revision.to_string() == parameters.expected_session_revision
+            })
+        && parameters
+            .system_prompt_sha256
+            .strip_prefix("sha256:")
+            .is_some_and(valid_hex_digest)
+        && !parameters.utterance.trim().is_empty()
+        && parameters.utterance.len() <= 4096
+        && !parameters.utterance.contains('\0')
+}
+
+fn valid_managed_turn_request(payload: &Value) -> bool {
+    match serde_json::from_value::<ManagedTurnRequest>(payload.clone()) {
+        Ok(ManagedTurnRequest::Preview(parameters)) => valid_managed_turn(&parameters),
+        Ok(ManagedTurnRequest::Confirm(parameters)) => {
+            let confirmation = parameters.confirmation;
+            confirmation.action == "turn.send"
+                && valid_protocol_identifier(&confirmation.command_id)
+                && confirmation.session_id == parameters.session_id
+                && valid_hex_digest(&confirmation.input_digest)
+                && confirmation.proof.len() == 43
+                && confirmation
+                    .proof
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+                && valid_managed_turn(&ManagedTurnParameters {
+                    expected_session_revision: parameters.expected_session_revision,
+                    project_id: parameters.project_id,
+                    scope_id: parameters.scope_id,
+                    session_id: parameters.session_id,
+                    system_prompt_sha256: parameters.system_prompt_sha256,
+                    tool_call_id: parameters.tool_call_id,
+                    utterance: parameters.utterance,
+                })
+        }
+        Err(_) => false,
+    }
 }
 
 fn validate_envelope(envelope: &Value) -> Result<(), BridgeError> {
@@ -683,104 +1331,27 @@ fn validate_envelope(envelope: &Value) -> Result<(), BridgeError> {
             "The renderer local-node bridge permits only reviewed methods.",
         ));
     }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn exchange_request(
-    descriptor_path: &Path,
-    envelope: &Value,
-    request: &AdmittedRequest,
-    deadline: Instant,
-    request_endpoint: RequestEndpoint,
-    maximum_response_bytes: usize,
-) -> Result<Value, BridgeError> {
-    let active = request.active();
-    remaining(deadline, false)?;
-    active.ensure_before_dispatch()?;
-    let descriptor = read_descriptor(descriptor_path)?;
-    let credential = read_credential(Path::new(&descriptor.credential_path))?;
-    let token = std::str::from_utf8(&credential.as_slice()[..TOKEN_BYTES]).map_err(|_| {
-        BridgeError::new(
-            BridgeErrorReason::CredentialInvalid,
-            "The local Maia credential is invalid.",
-        )
-    })?;
-    let body = AuthenticatedRequest {
-        authentication: Authentication {
-            scheme: "maia.local.bearer/v1",
-            token,
-        },
-        request: envelope,
-    };
-    let mut payload = SensitiveBytes::with_capacity(MAX_RENDERER_REQUEST_BYTES + TOKEN_BYTES + 128);
-    serde_json::to_writer(&mut payload, &body).map_err(|_| {
-        BridgeError::new(
+    if matches!(
+        method,
+        Some("voice.managed-turn.preview" | "voice.managed-turn.confirm")
+    ) && !valid_managed_turn_request(&envelope["payload"])
+    {
+        return Err(BridgeError::new(
             BridgeErrorReason::RequestDenied,
-            "The authenticated terminal request could not be encoded.",
-        )
-    })?;
-    if payload.len() > MAX_FRAME_BYTES {
-        return Err(BridgeError::new(
-            BridgeErrorReason::BoundsExceeded,
-            "The authenticated terminal request exceeds the frame bound.",
+            "The managed turn parameters are invalid.",
         ));
     }
-    let endpoint = Path::new(match request_endpoint {
-        RequestEndpoint::Control => &descriptor.control_endpoint.address,
-        RequestEndpoint::Terminal => &descriptor.endpoint.address,
-    });
-    validate_endpoint(endpoint)?;
-    remaining(deadline, false)?;
-    let (stream, _registered_stream) = connect_before_deadline(endpoint, active, deadline)?;
-    remaining(deadline, false)?;
-    stream
-        .set_read_timeout(Some(remaining(deadline, false)?))
-        .map_err(|_| transport_error(false))?;
-    stream
-        .set_write_timeout(Some(remaining(deadline, false)?))
-        .map_err(|_| transport_error(false))?;
-    let mut stream = stream;
-    let mut frame = SensitiveBytes::with_capacity(payload.len() + 4);
-    frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
-    frame.extend_from_slice(payload.as_slice());
-    remaining(deadline, false)?;
-    request.begin_dispatch()?;
-    write_all_before_deadline(&mut stream, frame.as_slice(), deadline, active)?;
-    // `write_all_before_deadline` already applies the remaining absolute
-    // deadline for every write; Unix sockets do not require a flush.
-    let mut header = [0_u8; 4];
-    read_exact_before_deadline(&mut stream, &mut header, deadline, active)?;
-    let response_bytes = u32::from_be_bytes(header) as usize;
-    if response_bytes > maximum_response_bytes {
+    if matches!(
+        method,
+        Some("session.list" | "session.show" | "turn.show" | "receipt.get")
+    ) && !valid_session_read(&envelope["payload"])
+    {
         return Err(BridgeError::new(
-            BridgeErrorReason::ResponseInvalid,
-            "The local Maia response exceeds the frame bound.",
+            BridgeErrorReason::RequestDenied,
+            "The managed Session read parameters are invalid.",
         ));
     }
-    let mut response = SensitiveBytes::new(vec![0_u8; response_bytes]);
-    read_exact_before_deadline(&mut stream, response.as_mut_slice(), deadline, active)?;
-    serde_json::from_slice(response.as_slice()).map_err(|_| {
-        BridgeError::new(
-            BridgeErrorReason::ResponseInvalid,
-            "The local Maia response is not valid JSON.",
-        )
-    })
-}
-
-#[cfg(not(unix))]
-fn exchange_request(
-    _descriptor_path: &Path,
-    _envelope: &Value,
-    _request: &AdmittedRequest,
-    _deadline: Instant,
-    _request_endpoint: RequestEndpoint,
-    _maximum_response_bytes: usize,
-) -> Result<Value, BridgeError> {
-    Err(BridgeError::new(
-        BridgeErrorReason::PlatformUnsupported,
-        "The terminal bridge is unsupported on this platform.",
-    ))
+    Ok(())
 }
 
 fn remaining(deadline: Instant, dispatched: bool) -> Result<Duration, BridgeError> {
@@ -801,272 +1372,6 @@ fn remaining(deadline: Instant, dispatched: bool) -> Result<Duration, BridgeErro
                 },
             )
         })
-}
-
-#[cfg(unix)]
-fn connect_before_deadline<'a>(
-    endpoint: &Path,
-    active: &'a ActiveRequest,
-    deadline: Instant,
-) -> Result<(UnixStream, RegisteredStream<'a>), BridgeError> {
-    let stream = create_nonblocking_unix_stream()?;
-    // Registration and phase inspection share the same mutex used by cancel.
-    // A cancellation can therefore happen before registration or observe the
-    // registered socket, but cannot fall into a gap between those states.
-    let registered = active.register_stream(&stream)?;
-    active.ensure_before_dispatch()?;
-    remaining(deadline, false)?;
-    let (address, address_length) = unix_socket_address(endpoint)?;
-    let connected = unsafe {
-        libc::connect(
-            stream.as_raw_fd(),
-            (&raw const address).cast::<libc::sockaddr>(),
-            address_length,
-        )
-    };
-    if connected != 0 {
-        let error = std::io::Error::last_os_error();
-        let retryable = error.raw_os_error().is_some_and(|code| {
-            [
-                libc::EINPROGRESS,
-                libc::EALREADY,
-                libc::EWOULDBLOCK,
-                libc::EAGAIN,
-                libc::EINTR,
-            ]
-            .contains(&code)
-        });
-        if !retryable {
-            return Err(endpoint_unavailable());
-        }
-        wait_for_connect(stream.as_raw_fd(), active, deadline, poll_connect_once)?;
-    }
-    active.ensure_before_dispatch()?;
-    remaining(deadline, false)?;
-    stream
-        .set_nonblocking(false)
-        .map_err(|_| transport_error(false))?;
-    Ok((stream, registered))
-}
-
-#[cfg(unix)]
-fn create_nonblocking_unix_stream() -> Result<UnixStream, BridgeError> {
-    let raw_fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
-    if raw_fd < 0 {
-        return Err(transport_error(false));
-    }
-    let owned_fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
-    let descriptor_flags = unsafe { libc::fcntl(owned_fd.as_raw_fd(), libc::F_GETFD) };
-    if descriptor_flags < 0
-        || unsafe {
-            libc::fcntl(
-                owned_fd.as_raw_fd(),
-                libc::F_SETFD,
-                descriptor_flags | libc::FD_CLOEXEC,
-            )
-        } < 0
-    {
-        return Err(transport_error(false));
-    }
-    let status_flags = unsafe { libc::fcntl(owned_fd.as_raw_fd(), libc::F_GETFL) };
-    if status_flags < 0
-        || unsafe {
-            libc::fcntl(
-                owned_fd.as_raw_fd(),
-                libc::F_SETFL,
-                status_flags | libc::O_NONBLOCK,
-            )
-        } < 0
-    {
-        return Err(transport_error(false));
-    }
-    Ok(UnixStream::from(owned_fd))
-}
-
-#[cfg(unix)]
-fn unix_socket_address(
-    endpoint: &Path,
-) -> Result<(libc::sockaddr_un, libc::socklen_t), BridgeError> {
-    let path = endpoint.as_os_str().as_bytes();
-    let address_length = std::mem::offset_of!(libc::sockaddr_un, sun_path)
-        .checked_add(path.len())
-        .and_then(|length| length.checked_add(1))
-        .filter(|length| *length <= std::mem::size_of::<libc::sockaddr_un>())
-        .ok_or_else(endpoint_invalid)?;
-    if path.contains(&0) {
-        return Err(endpoint_invalid());
-    }
-    let mut address = unsafe { std::mem::zeroed::<libc::sockaddr_un>() };
-    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
-    #[cfg(target_os = "macos")]
-    {
-        address.sun_len = u8::try_from(address_length).map_err(|_| endpoint_invalid())?;
-    }
-    unsafe {
-        ptr::copy_nonoverlapping(
-            path.as_ptr(),
-            address.sun_path.as_mut_ptr().cast::<u8>(),
-            path.len(),
-        );
-    }
-    let address_length =
-        libc::socklen_t::try_from(address_length).map_err(|_| endpoint_invalid())?;
-    Ok((address, address_length))
-}
-
-#[cfg(unix)]
-fn wait_for_connect<P>(
-    raw_fd: RawFd,
-    active: &ActiveRequest,
-    deadline: Instant,
-    mut poll_once: P,
-) -> Result<(), BridgeError>
-where
-    P: FnMut(RawFd, Duration) -> std::io::Result<bool>,
-{
-    loop {
-        active.ensure_before_dispatch()?;
-        let wait =
-            remaining(deadline, false)?.min(Duration::from_millis(CONNECT_CANCELLATION_POLL_MS));
-        match poll_once(raw_fd, wait) {
-            Ok(false) => continue,
-            Ok(true) => {
-                active.ensure_before_dispatch()?;
-                remaining(deadline, false)?;
-                return socket_connect_result(raw_fd);
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => {
-                active.ensure_before_dispatch()?;
-                return Err(endpoint_unavailable());
-            }
-        }
-    }
-}
-
-#[cfg(unix)]
-fn poll_connect_once(raw_fd: RawFd, wait: Duration) -> std::io::Result<bool> {
-    let mut descriptor = libc::pollfd {
-        fd: raw_fd,
-        events: libc::POLLOUT,
-        revents: 0,
-    };
-    let timeout_ms = wait.as_millis().clamp(1, libc::c_int::MAX as u128) as libc::c_int;
-    let result = unsafe { libc::poll(&mut descriptor, 1, timeout_ms) };
-    if result < 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Ok(result > 0)
-    }
-}
-
-#[cfg(unix)]
-fn socket_connect_result(raw_fd: RawFd) -> Result<(), BridgeError> {
-    let mut socket_error: libc::c_int = 0;
-    let mut option_length = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
-    let result = unsafe {
-        libc::getsockopt(
-            raw_fd,
-            libc::SOL_SOCKET,
-            libc::SO_ERROR,
-            (&raw mut socket_error).cast(),
-            &raw mut option_length,
-        )
-    };
-    if result == 0 && socket_error == 0 {
-        Ok(())
-    } else {
-        Err(endpoint_unavailable())
-    }
-}
-
-fn endpoint_invalid() -> BridgeError {
-    BridgeError::new(
-        BridgeErrorReason::EndpointInvalid,
-        "The local Maia terminal endpoint path is invalid.",
-    )
-}
-
-fn endpoint_unavailable() -> BridgeError {
-    BridgeError::new(
-        BridgeErrorReason::TransportFailed,
-        "The local Maia terminal endpoint is unavailable.",
-    )
-}
-
-#[cfg(unix)]
-fn write_all_before_deadline(
-    stream: &mut UnixStream,
-    mut bytes: &[u8],
-    deadline: Instant,
-    active: &ActiveRequest,
-) -> Result<(), BridgeError> {
-    while !bytes.is_empty() {
-        stream
-            .set_write_timeout(Some(remaining(deadline, true)?))
-            .map_err(|_| transport_error(true))?;
-        let written = stream
-            .write(bytes)
-            .map_err(|_| transport_or_cancelled(active, true))?;
-        if written == 0 {
-            return Err(transport_or_cancelled(active, true));
-        }
-        bytes = &bytes[written..];
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn read_exact_before_deadline(
-    stream: &mut UnixStream,
-    bytes: &mut [u8],
-    deadline: Instant,
-    active: &ActiveRequest,
-) -> Result<(), BridgeError> {
-    let mut offset = 0;
-    while offset < bytes.len() {
-        stream
-            .set_read_timeout(Some(remaining(deadline, true)?))
-            .map_err(|_| transport_error(true))?;
-        let read = stream
-            .read(&mut bytes[offset..])
-            .map_err(|_| transport_or_cancelled(active, true))?;
-        if read == 0 {
-            return Err(transport_or_cancelled(active, true));
-        }
-        offset += read;
-    }
-    Ok(())
-}
-
-fn cancelled_before_dispatch() -> BridgeError {
-    BridgeError::new(
-        BridgeErrorReason::CancelledBeforeDispatch,
-        "The terminal bridge request was cancelled before dispatch.",
-    )
-}
-
-fn transport_error(dispatched: bool) -> BridgeError {
-    BridgeError::new(
-        if dispatched {
-            BridgeErrorReason::OutcomeUnknown
-        } else {
-            BridgeErrorReason::TransportFailed
-        },
-        if dispatched {
-            "The terminal request outcome is unknown."
-        } else {
-            "The local Maia terminal transport failed."
-        },
-    )
-}
-
-fn transport_or_cancelled(active: &ActiveRequest, dispatched: bool) -> BridgeError {
-    if active.phase.load(Ordering::Acquire) == REQUEST_CANCELLED_BEFORE_DISPATCH && !dispatched {
-        cancelled_before_dispatch()
-    } else {
-        transport_error(dispatched)
-    }
 }
 
 #[cfg(unix)]
@@ -1099,57 +1404,86 @@ fn default_descriptor_path() -> Option<PathBuf> {
 }
 
 #[cfg(unix)]
-fn read_descriptor(path: &Path) -> Result<ConnectionDescriptor, BridgeError> {
+fn read_node_api_descriptor(path: &Path) -> Result<NodeApiConnectionDescriptor, BridgeError> {
     validate_private_parent(path, BridgeErrorReason::DiscoveryInvalid)?;
     let bytes = read_private_file(
         path,
         MAX_DESCRIPTOR_BYTES,
         BridgeErrorReason::DiscoveryInvalid,
     )?;
-    let descriptor: ConnectionDescriptor =
-        serde_json::from_slice(bytes.as_slice()).map_err(|_| {
+    let descriptor: NodeApiConnectionDescriptor = serde_json::from_slice(bytes.as_slice())
+        .map_err(|_| {
             BridgeError::new(
                 BridgeErrorReason::DiscoveryInvalid,
-                "The local Maia connection descriptor is invalid.",
+                "The local Maia Node API connection descriptor is invalid.",
             )
         })?;
-    validate_descriptor(path, &descriptor)?;
+    validate_node_api_descriptor(path, &descriptor)?;
     Ok(descriptor)
 }
 
+#[cfg(not(unix))]
+fn read_node_api_descriptor(_path: &Path) -> Result<NodeApiConnectionDescriptor, BridgeError> {
+    Err(BridgeError::new(
+        BridgeErrorReason::PlatformUnsupported,
+        "The node status bridge is unsupported on this platform.",
+    ))
+}
+
 #[cfg(unix)]
-fn validate_descriptor(path: &Path, descriptor: &ConnectionDescriptor) -> Result<(), BridgeError> {
-    let parent = path.parent().ok_or_else(|| {
-        BridgeError::new(
-            BridgeErrorReason::DiscoveryInvalid,
-            "The local Maia connection descriptor path is invalid.",
-        )
-    })?;
-    let endpoint = Path::new(&descriptor.endpoint.address);
+fn validate_node_api_descriptor(
+    path: &Path,
+    descriptor: &NodeApiConnectionDescriptor,
+) -> Result<(), BridgeError> {
+    let parent = path.parent().ok_or_else(discovery_invalid)?;
     let credential = Path::new(&descriptor.credential_path);
-    let valid = descriptor.descriptor_version == 2
-        && descriptor.kind == "maia.node.connection"
+    let valid = descriptor.descriptor_version == NODE_API_DESCRIPTOR_VERSION
+        && descriptor.kind == NODE_API_KIND
         && descriptor.lifecycle == "ready"
         && descriptor.lifecycle_owner == "desktop"
         && descriptor.profile == "default"
         && descriptor.protocol_version == "maia.protocol/v1alpha1"
+        && descriptor.schema_version == NODE_API_SCHEMA_VERSION
         && descriptor.pid > 0
-        && !descriptor.instance_id.is_empty()
-        && descriptor.instance_id.len() <= 128
+        && valid_protocol_identifier(&descriptor.instance_id)
         && descriptor.started_at.len() >= 20
         && descriptor.started_at.len() <= 64
-        && descriptor.endpoint.transport == "unix"
-        && descriptor.control_endpoint.transport == "unix"
-        && endpoint == parent.join("node.sock")
-        && credential == parent.join("auth.token")
-        && descriptor.control_endpoint.address == parent.join("control.sock").to_string_lossy();
+        && descriptor.endpoint.transport == NODE_API_TRANSPORT
+        && descriptor.endpoint.operation_path == NODE_API_OPERATION_PATH
+        && descriptor.endpoint.observation_path == NODE_API_OBSERVATION_PATH
+        && validate_loopback_origin(&descriptor.endpoint.origin).is_some()
+        && credential == parent.join("auth.token");
     if !valid {
-        return Err(BridgeError::new(
-            BridgeErrorReason::DiscoveryInvalid,
-            "The local Maia connection descriptor does not match the default profile.",
-        ));
+        return Err(discovery_invalid());
     }
     Ok(())
+}
+
+fn validate_loopback_origin(origin: &str) -> Option<u16> {
+    let port = origin.strip_prefix("http://127.0.0.1:")?;
+    if port.is_empty()
+        || port.len() > 5
+        || port.starts_with('0')
+        || !port.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    port.parse::<u16>().ok().filter(|port| *port > 0)
+}
+
+fn discovery_invalid() -> BridgeError {
+    BridgeError::new(
+        BridgeErrorReason::DiscoveryInvalid,
+        "The local Maia connection descriptor does not match the default profile.",
+    )
+}
+
+#[cfg(not(unix))]
+fn read_credential(_path: &Path) -> Result<SensitiveBytes, BridgeError> {
+    Err(BridgeError::new(
+        BridgeErrorReason::PlatformUnsupported,
+        "The node status bridge is unsupported on this platform.",
+    ))
 }
 
 #[cfg(unix)]
@@ -1279,43 +1613,1062 @@ fn same_metadata(left: &Metadata, right: &Metadata) -> bool {
         && left.mtime_nsec() == right.mtime_nsec()
 }
 
-#[cfg(unix)]
-fn validate_endpoint(path: &Path) -> Result<(), BridgeError> {
-    if !path.is_absolute() || path.as_os_str().as_encoded_bytes().len() > MAX_SOCKET_PATH_BYTES {
-        return Err(BridgeError::new(
-            BridgeErrorReason::EndpointInvalid,
-            "The local Maia terminal endpoint path is invalid.",
-        ));
-    }
-    validate_private_parent(path, BridgeErrorReason::EndpointInvalid)?;
-    let metadata = fs::symlink_metadata(path).map_err(|_| {
-        BridgeError::new(
-            BridgeErrorReason::EndpointInvalid,
-            "The local Maia terminal endpoint is unavailable.",
-        )
-    })?;
-    if !metadata.file_type().is_socket()
-        || metadata.file_type().is_symlink()
-        || metadata.nlink() != 1
-        || metadata.uid() != unsafe { libc::geteuid() }
-        || metadata.mode() & 0o077 != 0
-    {
-        return Err(BridgeError::new(
-            BridgeErrorReason::EndpointInvalid,
-            "The local Maia terminal endpoint is unsafe.",
-        ));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
     use std::{
-        sync::{Arc, Barrier},
+        io::{Read, Write},
+        sync::{
+            atomic::{AtomicU64, Ordering},
+            mpsc, Arc,
+        },
         thread,
     };
+
+    #[cfg(unix)]
+    struct NodeApiFixture {
+        descriptor_path: PathBuf,
+        root: PathBuf,
+        token: String,
+    }
+
+    #[cfg(unix)]
+    fn node_api_fixture(port: u16) -> NodeApiFixture {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        static NEXT_FIXTURE_ID: AtomicU64 = AtomicU64::new(0);
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let fixture_id = NEXT_FIXTURE_ID.fetch_add(1, Ordering::Relaxed);
+        let root =
+            Path::new("/var/tmp").join(format!("mdns-{}-{nonce}-{fixture_id}", std::process::id()));
+        fs::create_dir(&root).expect("create node status fixture root");
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
+            .expect("private fixture root");
+        let token = "a".repeat(TOKEN_BYTES);
+        let credential_path = root.join("auth.token");
+        fs::write(&credential_path, format!("{token}\n")).expect("write credential");
+        fs::set_permissions(&credential_path, fs::Permissions::from_mode(0o600))
+            .expect("private credential");
+        let descriptor_path = root.join("connection.json");
+        write_node_api_descriptor(&descriptor_path, &root, port);
+        NodeApiFixture {
+            descriptor_path,
+            root,
+            token,
+        }
+    }
+
+    #[cfg(unix)]
+    fn write_node_api_descriptor(path: &Path, root: &Path, port: u16) {
+        use std::os::unix::fs::PermissionsExt;
+
+        fs::write(
+            path,
+            serde_json::to_vec(&json!({
+                "credentialPath": root.join("auth.token"),
+                "descriptorVersion": NODE_API_DESCRIPTOR_VERSION,
+                "endpoint": {
+                    "observationPath": NODE_API_OBSERVATION_PATH,
+                    "operationPath": NODE_API_OPERATION_PATH,
+                    "origin": format!("http://127.0.0.1:{port}"),
+                    "transport": NODE_API_TRANSPORT
+                },
+                "instanceId": "instance_node_status_test",
+                "kind": NODE_API_KIND,
+                "lifecycle": "ready",
+                "lifecycleOwner": "desktop",
+                "pid": 123,
+                "profile": "default",
+                "protocolVersion": "maia.protocol/v1alpha1",
+                "schemaVersion": NODE_API_SCHEMA_VERSION,
+                "startedAt": "2026-09-04T00:00:00.000Z"
+            }))
+            .expect("encode descriptor"),
+        )
+        .expect("write descriptor");
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).expect("private descriptor");
+    }
+
+    #[cfg(unix)]
+    fn remove_node_api_fixture(fixture: &NodeApiFixture) {
+        fs::remove_file(&fixture.descriptor_path).expect("remove descriptor");
+        fs::remove_file(fixture.root.join("auth.token")).expect("remove credential");
+        fs::remove_dir(&fixture.root).expect("remove fixture root");
+    }
+
+    fn status_envelope() -> Value {
+        json!({
+            "kind": "request",
+            "messageId": "desktop_node_status_http",
+            "payload": { "method": "node.status", "parameters": {} },
+            "protocolVersion": "maia.protocol/v1alpha1"
+        })
+    }
+
+    fn status_success_for(message_id: &str, instance_id: &str) -> Value {
+        json!({
+            "correlationId": message_id,
+            "kind": "response",
+            "messageId": "response_node_status_http",
+            "payload": {
+                "ok": true,
+                "result": {
+                    "instanceId": instance_id,
+                    "lifecycle": "ready",
+                    "method": "node.status",
+                    "pid": 123,
+                    "profile": "default",
+                    "startedAt": "2026-09-04T00:00:00.000Z"
+                }
+            },
+            "protocolVersion": "maia.protocol/v1alpha1"
+        })
+    }
+
+    fn status_success(instance_id: &str) -> Value {
+        status_success_for("desktop_node_status_http", instance_id)
+    }
+
+    fn terminal_envelope() -> Value {
+        json!({
+            "kind": "request",
+            "messageId": "terminal_operation_http",
+            "payload": {
+                "method": "workspace.context.show",
+                "parameters": {}
+            },
+            "protocolVersion": "maia.protocol/v1alpha1"
+        })
+    }
+
+    #[test]
+    #[ignore = "requires an externally started disposable built Maia Node and MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR"]
+    #[cfg(unix)]
+    fn built_node_status_production_adapter_matches_sdk_wire() {
+        let descriptor_path = PathBuf::from(
+            std::env::var_os("MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR").expect(
+                "MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR must name the disposable Node descriptor",
+            ),
+        );
+        assert!(
+            descriptor_path.is_absolute(),
+            "MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR must be absolute"
+        );
+        let descriptor =
+            read_node_api_descriptor(&descriptor_path).expect("private disposable Node descriptor");
+        let context = DesktopNodeContext {
+            descriptor_path: Some(descriptor_path.clone()),
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let envelope = status_envelope();
+        validate_status_envelope(&envelope).expect("valid SDK node.status request wire");
+        let admission = context
+            .admit("renderer_built_node_status")
+            .expect("status admission");
+        let response = tauri::async_runtime::block_on(dispatch_node_status(
+            context
+                .descriptor_path
+                .clone()
+                .expect("explicit disposable descriptor path"),
+            envelope.clone(),
+            admission,
+            Instant::now() + Duration::from_millis(MAX_DEADLINE_MS),
+        ))
+        .expect("built Node status through the production Desktop adapter");
+
+        assert_eq!(response["kind"], "response");
+        assert_eq!(response["protocolVersion"], envelope["protocolVersion"]);
+        assert_eq!(response["correlationId"], envelope["messageId"]);
+        assert_eq!(response["payload"]["ok"], true);
+        let result = response["payload"]["result"]
+            .as_object()
+            .expect("SDK node.status result wire");
+        assert_eq!(
+            result.get("method").and_then(Value::as_str),
+            Some("node.status")
+        );
+        assert_eq!(
+            result.get("instanceId").and_then(Value::as_str),
+            Some(descriptor.instance_id.as_str())
+        );
+        assert_eq!(
+            result.get("pid").and_then(Value::as_u64),
+            Some(u64::from(descriptor.pid))
+        );
+        assert_eq!(
+            result.get("profile").and_then(Value::as_str),
+            Some(descriptor.profile.as_str())
+        );
+        assert_eq!(
+            result.get("startedAt").and_then(Value::as_str),
+            Some(descriptor.started_at.as_str())
+        );
+        assert_eq!(
+            result.get("lifecycle").and_then(Value::as_str),
+            Some("ready")
+        );
+    }
+
+    #[test]
+    #[ignore = "requires an externally started disposable built Maia Node and MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR"]
+    #[cfg(unix)]
+    fn built_node_terminal_production_adapter_matches_sdk_wire() {
+        let descriptor_path = PathBuf::from(
+            std::env::var_os("MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR").expect(
+                "MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR must name the disposable Node descriptor",
+            ),
+        );
+        assert!(descriptor_path.is_absolute());
+        let context = DesktopNodeContext {
+            descriptor_path: Some(descriptor_path.clone()),
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let envelope = terminal_envelope();
+        validate_envelope(&envelope).expect("allowed workspace.context.show request");
+        let admission = context
+            .admit("renderer_built_node_terminal")
+            .expect("terminal admission");
+        let response = tauri::async_runtime::block_on(dispatch_terminal_request(
+            descriptor_path,
+            envelope.clone(),
+            admission,
+            Instant::now() + Duration::from_millis(MAX_DEADLINE_MS),
+        ))
+        .expect("built Node operation through the production Desktop adapter");
+        assert_eq!(response["kind"], "response");
+        assert_eq!(response["protocolVersion"], envelope["protocolVersion"]);
+        assert_eq!(response["correlationId"], envelope["messageId"]);
+        assert!(
+            response["payload"]["ok"] == json!(true)
+                || (response["payload"]["ok"] == json!(false)
+                    && response["payload"]["error"]["code"] == json!("resource_not_found"))
+        );
+    }
+
+    #[test]
+    #[ignore = "requires an empty externally started disposable built Maia Node and MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR"]
+    #[cfg(unix)]
+    fn built_node_managed_reads_and_denials_use_production_adapter() {
+        let descriptor_path = PathBuf::from(
+            std::env::var_os("MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR")
+                .expect("explicit disposable Node descriptor"),
+        );
+        assert!(descriptor_path.is_absolute());
+        let context = DesktopNodeContext {
+            descriptor_path: Some(descriptor_path.clone()),
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let base = json!({
+            "expectedSessionRevision":"1", "projectId":"project_task220",
+            "scopeId":"scope_task220", "sessionId":"session_task220",
+            "systemPromptSha256":format!("sha256:{}", "a".repeat(64)),
+            "toolCallId":"call_task220", "utterance":"qualification only"
+        });
+        let mut confirm = base.clone();
+        confirm["confirmation"] = json!({"action":"turn.send", "commandId":"command_task220",
+            "inputDigest":"a".repeat(64), "proof":"a".repeat(43), "sessionId":"session_task220"});
+        // These are deliberately fabricated, syntactically valid inputs, never authority.
+        // Missing context must deny both operations before any provider dispatch.
+        let cases = [
+            (
+                "session.list",
+                json!({"afterCursor":"0", "limit":10, "projectId":"project_task220"}),
+                None,
+            ),
+            (
+                "session.show",
+                json!({"sessionId":"session_task220"}),
+                Some("resource_not_found"),
+            ),
+            (
+                "turn.show",
+                json!({"turnId":"turn_task220"}),
+                Some("resource_not_found"),
+            ),
+            ("voice.managed-turn.preview", base, Some("storage_conflict")),
+            (
+                "voice.managed-turn.confirm",
+                confirm,
+                Some("storage_conflict"),
+            ),
+            (
+                "session.list",
+                json!({"afterCursor":"0", "limit":10, "projectId":"project_task220"}),
+                None,
+            ),
+        ];
+        for (index, (method, parameters, error)) in cases.into_iter().enumerate() {
+            let id = format!("task220_managed_{index}");
+            let envelope = json!({"kind":"request", "messageId":id,
+                "protocolVersion":"maia.protocol/v1alpha1",
+                "payload":{"method":method, "parameters":parameters}});
+            validate_envelope(&envelope).expect("strict native typed admission");
+            let admission = context.admit(&id).expect("unique native admission");
+            let response = tauri::async_runtime::block_on(dispatch_terminal_request(
+                descriptor_path.clone(),
+                envelope.clone(),
+                admission,
+                Instant::now() + Duration::from_millis(MAX_DEADLINE_MS),
+            ))
+            .expect("correlated Node wire response through production HTTP adapter");
+            assert_eq!(response["kind"], "response");
+            assert_eq!(response["protocolVersion"], envelope["protocolVersion"]);
+            assert_eq!(response["correlationId"], envelope["messageId"]);
+            if let Some(code) = error {
+                assert_eq!(response["payload"]["ok"], false, "{method}: {response}");
+                assert_eq!(
+                    response["payload"]["error"]["code"], code,
+                    "{method}: {response}"
+                );
+                assert!(response["payload"].get("result").is_none());
+            } else {
+                assert_eq!(response["payload"]["ok"], true, "{method}: {response}");
+                assert_eq!(response["payload"]["result"]["method"], method);
+                assert_eq!(response["payload"]["result"]["items"], json!([]));
+                assert!(response["payload"]["result"].get("nextCursor").is_none());
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    fn read_http_request(stream: &mut std::net::TcpStream) -> (String, Vec<u8>) {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .expect("request read timeout");
+        let mut bytes = Vec::new();
+        let header_end = loop {
+            assert!(
+                bytes.len() < 16 * 1024,
+                "request headers exceeded fixture cap"
+            );
+            let mut chunk = [0_u8; 512];
+            let read = stream.read(&mut chunk).expect("read request headers");
+            assert!(read > 0, "request ended before headers");
+            bytes.extend_from_slice(&chunk[..read]);
+            if let Some(index) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
+                break index + 4;
+            }
+        };
+        let headers = String::from_utf8(bytes[..header_end].to_vec()).expect("UTF-8 headers");
+        let content_length = headers
+            .lines()
+            .find_map(|line| {
+                line.to_ascii_lowercase()
+                    .strip_prefix("content-length: ")
+                    .and_then(|value| value.parse::<usize>().ok())
+            })
+            .expect("content length");
+        while bytes.len() - header_end < content_length {
+            let mut chunk = [0_u8; 512];
+            let read = stream.read(&mut chunk).expect("read request body");
+            assert!(read > 0, "request ended before body");
+            bytes.extend_from_slice(&chunk[..read]);
+        }
+        (
+            headers,
+            bytes[header_end..header_end + content_length].to_vec(),
+        )
+    }
+
+    #[cfg(unix)]
+    fn run_http_status_case<F>(
+        status: u16,
+        content_type: &str,
+        declared_length: Option<usize>,
+        body: Vec<u8>,
+        inspect: F,
+    ) -> Result<Value, BridgeError>
+    where
+        F: FnOnce(String, Vec<u8>, String) + Send + 'static,
+    {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind HTTP fixture");
+        let port = listener.local_addr().expect("fixture address").port();
+        let fixture = node_api_fixture(port);
+        let token = fixture.token.clone();
+        let response_length = declared_length.unwrap_or(body.len());
+        let content_type = content_type.to_owned();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept HTTP request");
+            let (headers, request_body) = read_http_request(&mut stream);
+            inspect(headers, request_body, token);
+            write!(
+                stream,
+                "HTTP/1.1 {status} Test\r\nConnection: close\r\nContent-Type: {content_type}\r\nContent-Length: {response_length}\r\n\r\n"
+            )
+            .expect("write response headers");
+            stream.write_all(&body).expect("write response body");
+        });
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let admission = context.admit("renderer_http_status").expect("admission");
+        let result = tauri::async_runtime::block_on(exchange_node_status(
+            &fixture.descriptor_path,
+            &status_envelope(),
+            &admission,
+            Instant::now() + Duration::from_secs(2),
+        ));
+        server.join().expect("HTTP fixture join");
+        remove_node_api_fixture(&fixture);
+        result
+    }
+
+    #[cfg(unix)]
+    fn write_http_response(
+        stream: &mut std::net::TcpStream,
+        status: u16,
+        declared_length: usize,
+        body: &[u8],
+    ) {
+        write!(
+            stream,
+            "HTTP/1.1 {status} Test\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {declared_length}\r\n\r\n"
+        )
+        .expect("write response headers");
+        let _ = stream.write_all(body);
+    }
+
+    #[derive(Clone, Copy)]
+    #[cfg(unix)]
+    enum OperationReply {
+        AuthenticationRejected,
+        Drop,
+        InvalidCorrelation,
+        InvalidJson,
+        Oversized,
+        Stall,
+        Truncated,
+        ValidRejection,
+        ValidSuccess,
+    }
+
+    #[cfg(unix)]
+    fn run_terminal_http_case(
+        reply: OperationReply,
+        deadline: Duration,
+    ) -> Result<Value, BridgeError> {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind terminal HTTP fixture");
+        let port = listener.local_addr().expect("fixture address").port();
+        let fixture = node_api_fixture(port);
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let admission = context
+            .admit("renderer_http_terminal")
+            .expect("terminal admission");
+        let active = admission.active().clone();
+        let server_active = active.clone();
+        let server = thread::spawn(move || {
+            let (mut probe_stream, _) = listener.accept().expect("accept status preflight");
+            let (headers, probe_body) = read_http_request(&mut probe_stream);
+            assert_eq!(
+                server_active.phase.load(Ordering::Acquire),
+                REQUEST_PRE_DISPATCH
+            );
+            let probe: Value = serde_json::from_slice(&probe_body).expect("preflight JSON");
+            assert_eq!(probe["payload"]["method"], "node.status");
+            assert_ne!(probe["messageId"], terminal_envelope()["messageId"]);
+            let lower = headers.to_ascii_lowercase();
+            assert!(!lower.contains("origin:"));
+            assert!(!lower.contains("cookie:"));
+            assert!(!lower.contains("sec-fetch-"));
+            let probe_id = probe["messageId"].as_str().expect("preflight message id");
+            let probe_response =
+                serde_json::to_vec(&status_success_for(probe_id, "instance_node_status_test"))
+                    .expect("preflight response");
+            write_http_response(
+                &mut probe_stream,
+                200,
+                probe_response.len(),
+                &probe_response,
+            );
+
+            let (mut operation_stream, _) = listener.accept().expect("accept operation");
+            let (_, operation_body) = read_http_request(&mut operation_stream);
+            assert_eq!(
+                server_active.phase.load(Ordering::Acquire),
+                REQUEST_DISPATCHED
+            );
+            assert_eq!(
+                serde_json::from_slice::<Value>(&operation_body).expect("operation JSON"),
+                terminal_envelope()
+            );
+            let success = serde_json::to_vec(&json!({
+                "correlationId": "terminal_operation_http",
+                "kind": "response",
+                "messageId": "response_terminal_operation_http",
+                "payload": { "ok": true, "result": { "bounded": true } },
+                "protocolVersion": "maia.protocol/v1alpha1"
+            }))
+            .expect("operation success");
+            let rejection = serde_json::to_vec(&json!({
+                "correlationId": "terminal_operation_http",
+                "kind": "response",
+                "messageId": "response_terminal_rejection_http",
+                "payload": {
+                    "error": {
+                        "code": "resource_not_found",
+                        "message": "The resource was not found.",
+                        "retryable": false
+                    },
+                    "ok": false
+                },
+                "protocolVersion": "maia.protocol/v1alpha1"
+            }))
+            .expect("operation rejection");
+            match reply {
+                OperationReply::AuthenticationRejected => {
+                    let body = serde_json::to_vec(&json!({
+                        "kind": "response",
+                        "messageId": "response_terminal_auth_http",
+                        "payload": {
+                            "error": {
+                                "code": "authentication_failed",
+                                "message": "Authentication failed.",
+                                "retryable": false
+                            },
+                            "ok": false
+                        },
+                        "protocolVersion": "maia.protocol/v1alpha1"
+                    }))
+                    .expect("authentication rejection");
+                    write_http_response(&mut operation_stream, 401, body.len(), &body);
+                }
+                OperationReply::Drop => {}
+                OperationReply::InvalidCorrelation => {
+                    let mut value: Value = serde_json::from_slice(&success).expect("success JSON");
+                    value["correlationId"] = json!("another_request");
+                    let body = serde_json::to_vec(&value).expect("wrong correlation");
+                    write_http_response(&mut operation_stream, 200, body.len(), &body);
+                }
+                OperationReply::InvalidJson => {
+                    write_http_response(&mut operation_stream, 200, 1, b"{");
+                }
+                OperationReply::Oversized => {
+                    write_http_response(&mut operation_stream, 200, MAX_FRAME_BYTES + 1, &[]);
+                }
+                OperationReply::Stall => {
+                    thread::sleep(Duration::from_millis(250));
+                }
+                OperationReply::Truncated => {
+                    write_http_response(&mut operation_stream, 200, 100, b"{}");
+                }
+                OperationReply::ValidRejection => {
+                    write_http_response(&mut operation_stream, 404, rejection.len(), &rejection)
+                }
+                OperationReply::ValidSuccess => {
+                    write_http_response(&mut operation_stream, 200, success.len(), &success);
+                }
+            }
+        });
+        let result = tauri::async_runtime::block_on(exchange_terminal_request(
+            &fixture.descriptor_path,
+            &terminal_envelope(),
+            &admission,
+            Instant::now() + deadline,
+        ));
+        server.join().expect("terminal HTTP fixture join");
+        remove_node_api_fixture(&fixture);
+        result
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn terminal_preflights_before_dispatch_and_accepts_only_correlated_protocol_outcomes() {
+        for reply in [OperationReply::ValidSuccess, OperationReply::ValidRejection] {
+            let response = run_terminal_http_case(reply, Duration::from_secs(2))
+                .expect("valid correlated terminal outcome");
+            assert_eq!(response["correlationId"], "terminal_operation_http");
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn exact_uncorrelated_authentication_rejection_is_safe_and_typed() {
+        assert_eq!(
+            run_terminal_http_case(
+                OperationReply::AuthenticationRejected,
+                Duration::from_secs(2),
+            )
+            .expect_err("authentication rejection became a response")
+            .reason,
+            BridgeErrorReason::CredentialInvalid
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn every_ambiguous_post_dispatch_terminal_failure_is_outcome_unknown() {
+        for reply in [
+            OperationReply::Drop,
+            OperationReply::InvalidCorrelation,
+            OperationReply::InvalidJson,
+            OperationReply::Oversized,
+            OperationReply::Stall,
+            OperationReply::Truncated,
+        ] {
+            assert_eq!(
+                run_terminal_http_case(reply, Duration::from_millis(150))
+                    .expect_err("ambiguous outcome accepted")
+                    .reason,
+                BridgeErrorReason::OutcomeUnknown
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn descriptor_or_credential_rotation_after_preflight_prevents_dispatch() {
+        use std::net::TcpListener;
+        use std::os::unix::fs::PermissionsExt;
+
+        for rotate_credential in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind rotation fixture");
+            let port = listener.local_addr().expect("fixture address").port();
+            let fixture = node_api_fixture(port);
+            let descriptor_path = fixture.descriptor_path.clone();
+            let root = fixture.root.clone();
+            let server = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().expect("accept preflight");
+                let (_, request_body) = read_http_request(&mut stream);
+                let request: Value = serde_json::from_slice(&request_body).expect("preflight JSON");
+                if rotate_credential {
+                    fs::write(
+                        root.join("auth.token"),
+                        format!("{}\n", "b".repeat(TOKEN_BYTES)),
+                    )
+                    .expect("rotate credential");
+                    fs::set_permissions(root.join("auth.token"), fs::Permissions::from_mode(0o600))
+                        .expect("private rotated credential");
+                } else {
+                    let mut descriptor: Value = serde_json::from_slice(
+                        &fs::read(&descriptor_path).expect("read descriptor"),
+                    )
+                    .expect("descriptor JSON");
+                    descriptor["instanceId"] = json!("instance_restarted");
+                    fs::write(
+                        &descriptor_path,
+                        serde_json::to_vec(&descriptor).expect("encode rotated descriptor"),
+                    )
+                    .expect("rotate descriptor");
+                    fs::set_permissions(&descriptor_path, fs::Permissions::from_mode(0o600))
+                        .expect("private rotated descriptor");
+                }
+                let response = serde_json::to_vec(&status_success_for(
+                    request["messageId"].as_str().expect("preflight id"),
+                    "instance_node_status_test",
+                ))
+                .expect("status response");
+                write_http_response(&mut stream, 200, response.len(), &response);
+            });
+            let context = DesktopNodeContext {
+                descriptor_path: None,
+                requests: Arc::new(Mutex::new(RequestRegistry::default())),
+            };
+            let admission = context.admit("renderer_rotation").expect("admission");
+            let error = tauri::async_runtime::block_on(exchange_terminal_request(
+                &fixture.descriptor_path,
+                &terminal_envelope(),
+                &admission,
+                Instant::now() + Duration::from_secs(2),
+            ))
+            .expect_err("rotation reached operation dispatch");
+            assert_eq!(
+                error.reason,
+                if rotate_credential {
+                    BridgeErrorReason::CredentialInvalid
+                } else {
+                    BridgeErrorReason::DiscoveryInvalid
+                }
+            );
+            assert_eq!(
+                admission.active().phase.load(Ordering::Acquire),
+                REQUEST_PRE_DISPATCH
+            );
+            server.join().expect("rotation fixture join");
+            remove_node_api_fixture(&fixture);
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn node_api_descriptor_accepts_only_the_exact_default_loopback_contract() {
+        let fixture = node_api_fixture(43_123);
+        let descriptor = read_node_api_descriptor(&fixture.descriptor_path).expect("descriptor");
+        assert_eq!(descriptor.endpoint.origin, "http://127.0.0.1:43123");
+        fs::write(
+            &fixture.descriptor_path,
+            serde_json::to_vec(&json!({
+                "controlEndpoint": { "address": "/tmp/control.sock", "transport": "unix" },
+                "credentialPath": fixture.root.join("auth.token"),
+                "descriptorVersion": 2,
+                "endpoint": { "address": "/tmp/node.sock", "transport": "unix" },
+                "instanceId": "instance_old_descriptor",
+                "kind": "maia.node.connection",
+                "lifecycle": "ready",
+                "lifecycleOwner": "desktop",
+                "pid": 123,
+                "profile": "default",
+                "protocolVersion": "maia.protocol/v1alpha1",
+                "startedAt": "2026-09-04T00:00:00.000Z"
+            }))
+            .expect("encode old descriptor"),
+        )
+        .expect("write old descriptor");
+        assert_eq!(
+            read_node_api_descriptor(&fixture.descriptor_path)
+                .expect_err("old descriptor accepted")
+                .reason,
+            BridgeErrorReason::DiscoveryInvalid
+        );
+        write_node_api_descriptor(&fixture.descriptor_path, &fixture.root, 43_123);
+        for origin in [
+            "http://localhost:43123",
+            "http://0.0.0.0:43123",
+            "http://[::1]:43123",
+            "http://127.0.0.1:0",
+            "http://127.0.0.1:65536",
+            "http://127.0.0.1:43123/operations",
+            "http://user@127.0.0.1:43123",
+            "http://127.0.0.1:43123?profile=default",
+            "http://127.0.0.1:43123#fragment",
+            "https://127.0.0.1:43123",
+        ] {
+            let mut value: Value = serde_json::from_slice(
+                &fs::read(&fixture.descriptor_path).expect("read descriptor fixture"),
+            )
+            .expect("parse descriptor fixture");
+            value["endpoint"]["origin"] = Value::String(origin.to_owned());
+            fs::write(
+                &fixture.descriptor_path,
+                serde_json::to_vec(&value).expect("encode invalid descriptor"),
+            )
+            .expect("replace descriptor fixture");
+            assert_eq!(
+                read_node_api_descriptor(&fixture.descriptor_path)
+                    .expect_err("unsafe origin accepted")
+                    .reason,
+                BridgeErrorReason::DiscoveryInvalid,
+                "accepted {origin}"
+            );
+            write_node_api_descriptor(&fixture.descriptor_path, &fixture.root, 43_123);
+        }
+        for (field, value) in [
+            ("descriptorVersion", json!(2)),
+            ("kind", json!("maia.node.connection")),
+            ("lifecycle", json!("starting")),
+            ("lifecycleOwner", json!("operator")),
+            ("profile", json!("other")),
+            ("protocolVersion", json!("maia.protocol/v2")),
+            ("schemaVersion", json!("maia.node-api/v2")),
+        ] {
+            let mut descriptor: Value = serde_json::from_slice(
+                &fs::read(&fixture.descriptor_path).expect("read descriptor fixture"),
+            )
+            .expect("parse descriptor fixture");
+            descriptor[field] = value;
+            fs::write(
+                &fixture.descriptor_path,
+                serde_json::to_vec(&descriptor).expect("encode invalid descriptor"),
+            )
+            .expect("replace descriptor fixture");
+            assert_eq!(
+                read_node_api_descriptor(&fixture.descriptor_path)
+                    .expect_err("invalid descriptor accepted")
+                    .reason,
+                BridgeErrorReason::DiscoveryInvalid,
+                "accepted {field}"
+            );
+            write_node_api_descriptor(&fixture.descriptor_path, &fixture.root, 43_123);
+        }
+        remove_node_api_fixture(&fixture);
+    }
+
+    #[test]
+    fn node_status_errors_are_static_and_do_not_disclose_native_material() {
+        let secret = "secret_bearer_material";
+        let path = "/private/maia/connection.json";
+        for error in [
+            discovery_invalid(),
+            status_transport_error(),
+            status_response_invalid(),
+            status_response_too_large(),
+        ] {
+            let serialized = serde_json::to_string(&error).expect("serialize bridge error");
+            assert!(!serialized.contains(secret));
+            assert!(!serialized.contains(path));
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn node_status_posts_the_sdk_envelope_with_only_native_bearer_authority() {
+        let records = Arc::new(Mutex::new(Vec::new()));
+        SENSITIVE_WIPE_AUDIT.with(|audit| {
+            *audit.borrow_mut() = Some(Arc::clone(&records));
+        });
+        let body = serde_json::to_vec(&status_success("instance_node_status_test"))
+            .expect("encode status success");
+        let response = run_http_status_case(
+            200,
+            "application/json",
+            None,
+            body,
+            |headers, body, token| {
+                assert!(headers.starts_with("POST /api/v1/operations HTTP/1.1\r\n"));
+                let lower = headers.to_ascii_lowercase();
+                assert!(lower.contains(&format!("authorization: bearer {}\r\n", token)));
+                assert!(lower.contains("content-type: application/json\r\n"));
+                assert!(!lower.contains("origin:"));
+                assert!(!lower.contains("cookie:"));
+                assert!(!lower.contains("sec-fetch-"));
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&body).expect("request JSON"),
+                    status_envelope()
+                );
+            },
+        )
+        .expect("node status HTTP response");
+        SENSITIVE_WIPE_AUDIT.with(|audit| {
+            *audit.borrow_mut() = None;
+        });
+        assert_eq!(response, status_success("instance_node_status_test"));
+        let records = records.lock().expect("wipe audit");
+        assert!(records.len() >= 3);
+        assert!(records
+            .iter()
+            .all(|bytes| !bytes.is_empty() && bytes.iter().all(|byte| *byte == 0)));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn node_status_rejects_identity_mismatch_and_negative_http_responses() {
+        for (field, value) in [
+            ("instanceId", json!("instance_other")),
+            ("pid", json!(124)),
+            ("profile", json!("other")),
+            ("startedAt", json!("2026-09-04T00:00:01.000Z")),
+            ("lifecycle", json!("draining")),
+        ] {
+            let mut mismatch = status_success("instance_node_status_test");
+            mismatch["payload"]["result"][field] = value;
+            assert_eq!(
+                run_http_status_case(
+                    200,
+                    "application/json",
+                    None,
+                    serde_json::to_vec(&mismatch).expect("encode mismatched status"),
+                    |_, _, _| {}
+                )
+                .expect_err("identity mismatch accepted")
+                .reason,
+                BridgeErrorReason::ResponseInvalid,
+                "accepted {field}"
+            );
+        }
+        let rejection = serde_json::to_vec(&json!({
+            "kind": "response",
+            "messageId": "response_node_status_rejected",
+            "payload": {
+                "error": {
+                    "code": "authentication_failed",
+                    "message": "Authentication failed.",
+                    "retryable": false
+                },
+                "ok": false
+            },
+            "protocolVersion": "maia.protocol/v1alpha1"
+        }))
+        .expect("encode rejection");
+        assert_eq!(
+            run_http_status_case(401, "application/json", None, rejection, |_, _, _| {})
+                .expect_err("authentication rejection became a status response")
+                .reason,
+            BridgeErrorReason::CredentialInvalid
+        );
+        for (status, content_type, length, body, reason) in [
+            (
+                401,
+                "text/plain",
+                None,
+                b"denied".to_vec(),
+                BridgeErrorReason::ResponseInvalid,
+            ),
+            (
+                200,
+                "application/json",
+                None,
+                b"{".to_vec(),
+                BridgeErrorReason::ResponseInvalid,
+            ),
+            (
+                200,
+                "application/json",
+                Some(MAX_STATUS_RESPONSE_BYTES + 1),
+                b"x".to_vec(),
+                BridgeErrorReason::BoundsExceeded,
+            ),
+            (
+                200,
+                "application/json",
+                Some(128),
+                b"{}".to_vec(),
+                BridgeErrorReason::ResponseInvalid,
+            ),
+        ] {
+            assert_eq!(
+                run_http_status_case(status, content_type, length, body, |_, _, _| {})
+                    .expect_err("invalid HTTP response accepted")
+                    .reason,
+                reason
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn node_status_cancellation_aborts_pre_dispatch_and_inflight_http() {
+        use std::net::TcpListener;
+
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let before = context.admit("renderer_status_before").expect("admission");
+        before.active().cancel();
+        assert_eq!(
+            tauri::async_runtime::block_on(dispatch_node_status(
+                PathBuf::from("/not/read"),
+                status_envelope(),
+                before,
+                Instant::now() + Duration::from_secs(1),
+            ))
+            .expect_err("cancelled dispatch ran")
+            .reason,
+            BridgeErrorReason::CancelledBeforeDispatch
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind cancellation fixture");
+        let port = listener.local_addr().expect("fixture address").port();
+        let fixture = node_api_fixture(port);
+        let (accepted, accepted_rx) = mpsc::sync_channel(1);
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept cancelled HTTP request");
+            let _ = read_http_request(&mut stream);
+            accepted.send(()).expect("signal accepted request");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .expect("peer close timeout");
+            let mut closed = [0_u8; 1];
+            assert_eq!(stream.read(&mut closed).expect("observe cancellation"), 0);
+        });
+        let admission = context
+            .admit("renderer_status_inflight")
+            .expect("admission");
+        let active = admission.active().clone();
+        let descriptor_path = fixture.descriptor_path.clone();
+        let worker = thread::spawn(move || {
+            tauri::async_runtime::block_on(dispatch_node_status(
+                descriptor_path,
+                status_envelope(),
+                admission,
+                Instant::now() + Duration::from_secs(2),
+            ))
+        });
+        accepted_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("HTTP request accepted");
+        active.cancel();
+        assert_eq!(
+            worker
+                .join()
+                .expect("cancelled worker join")
+                .expect_err("cancelled request completed")
+                .reason,
+            BridgeErrorReason::TransportFailed
+        );
+        server.join().expect("cancel HTTP server join");
+        remove_node_api_fixture(&fixture);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn terminal_cancellation_after_operation_dispatch_is_outcome_unknown() {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind cancellation fixture");
+        let port = listener.local_addr().expect("fixture address").port();
+        let fixture = node_api_fixture(port);
+        let (dispatched, dispatched_rx) = mpsc::sync_channel(1);
+        let server = thread::spawn(move || {
+            let (mut probe_stream, _) = listener.accept().expect("accept preflight");
+            let (_, probe_body) = read_http_request(&mut probe_stream);
+            let probe: Value = serde_json::from_slice(&probe_body).expect("preflight JSON");
+            let response = serde_json::to_vec(&status_success_for(
+                probe["messageId"].as_str().expect("preflight id"),
+                "instance_node_status_test",
+            ))
+            .expect("preflight response");
+            write_http_response(&mut probe_stream, 200, response.len(), &response);
+
+            let (mut operation_stream, _) = listener.accept().expect("accept operation");
+            let _ = read_http_request(&mut operation_stream);
+            dispatched.send(()).expect("signal operation dispatch");
+            operation_stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .expect("peer close timeout");
+            let mut closed = [0_u8; 1];
+            assert_eq!(
+                operation_stream
+                    .read(&mut closed)
+                    .expect("observe cancellation"),
+                0
+            );
+        });
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let admission = context
+            .admit("renderer_terminal_cancel")
+            .expect("terminal admission");
+        let active = admission.active().clone();
+        let descriptor_path = fixture.descriptor_path.clone();
+        let worker = thread::spawn(move || {
+            tauri::async_runtime::block_on(dispatch_terminal_request(
+                descriptor_path,
+                terminal_envelope(),
+                admission,
+                Instant::now() + Duration::from_secs(2),
+            ))
+        });
+        dispatched_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("operation dispatched");
+        active.cancel();
+        assert_eq!(
+            worker
+                .join()
+                .expect("cancelled worker join")
+                .expect_err("cancelled terminal request completed")
+                .reason,
+            BridgeErrorReason::OutcomeUnknown
+        );
+        server.join().expect("terminal cancellation server join");
+        remove_node_api_fixture(&fixture);
+    }
 
     #[test]
     fn cancellation_before_dispatch_is_distinct_from_unknown_after_dispatch() {
@@ -1333,7 +2686,7 @@ mod tests {
         after.begin_dispatch().expect("dispatch boundary");
         after.cancel();
         assert_eq!(
-            transport_or_cancelled(&after, true).reason,
+            terminal_worker_failure(&after).reason,
             BridgeErrorReason::OutcomeUnknown
         );
     }
@@ -1456,162 +2809,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
-    fn stalled_connect_obeys_one_absolute_wall_time_deadline() {
-        let active = ActiveRequest::new();
-        let started = Instant::now();
-        let result = wait_for_connect(
-            -1,
-            &active,
-            started + Duration::from_millis(40),
-            |_raw_fd, wait| {
-                thread::sleep(wait);
-                Ok(false)
-            },
-        );
-        let elapsed = started.elapsed();
-        assert_eq!(
-            result.expect_err("stalled connect deadline").reason,
-            BridgeErrorReason::DeadlineBeforeDispatch
-        );
-        assert!(elapsed >= Duration::from_millis(35), "elapsed: {elapsed:?}");
-        assert!(elapsed < Duration::from_millis(250), "elapsed: {elapsed:?}");
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn cancellation_interrupts_the_bounded_connect_wait() {
-        let active = ActiveRequest::new();
-        let cancel_active = active.clone();
-        let canceller = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(25));
-            cancel_active.cancel();
-        });
-        let started = Instant::now();
-        let result = wait_for_connect(
-            -1,
-            &active,
-            started + Duration::from_secs(1),
-            |_raw_fd, wait| {
-                thread::sleep(wait);
-                Ok(false)
-            },
-        );
-        canceller.join().expect("canceller join");
-        assert_eq!(
-            result.expect_err("cancelled connect").reason,
-            BridgeErrorReason::CancelledBeforeDispatch
-        );
-        assert!(started.elapsed() < Duration::from_millis(250));
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn cancellation_and_stream_registration_have_no_race_gap() {
-        for _ in 0..64 {
-            let active = ActiveRequest::new();
-            let cancel_active = active.clone();
-            let (stream, _peer) = UnixStream::pair().expect("socket pair");
-            let barrier = Arc::new(Barrier::new(2));
-            let cancel_barrier = Arc::clone(&barrier);
-            let canceller = thread::spawn(move || {
-                cancel_barrier.wait();
-                cancel_active.cancel();
-            });
-            barrier.wait();
-            let registration = active.register_stream(&stream);
-            canceller.join().expect("canceller join");
-            assert_eq!(
-                active.phase.load(Ordering::Acquire),
-                REQUEST_CANCELLED_BEFORE_DISPATCH
-            );
-            match registration {
-                Ok(registered) => {
-                    assert!(active.stream.lock().expect("registered stream").is_some());
-                    drop(registered);
-                }
-                Err(error) => {
-                    assert_eq!(error.reason, BridgeErrorReason::CancelledBeforeDispatch);
-                    assert!(active.stream.lock().expect("empty stream").is_none());
-                }
-            }
-        }
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn four_stalled_connects_release_every_admission_after_their_deadline() {
-        let context = DesktopNodeContext {
-            descriptor_path: None,
-            requests: Arc::new(Mutex::new(RequestRegistry::default())),
-        };
-        let mut workers = Vec::new();
-        for index in 0..MAX_ACTIVE_REQUESTS {
-            let admission = context
-                .admit(&format!("renderer_stalled_{index}"))
-                .expect("bounded admission");
-            workers.push(thread::spawn(move || {
-                let deadline = Instant::now() + Duration::from_millis(40);
-                let result = wait_for_connect(-1, admission.active(), deadline, |_raw_fd, wait| {
-                    thread::sleep(wait);
-                    Ok(false)
-                });
-                assert_eq!(
-                    result.expect_err("stalled connect deadline").reason,
-                    BridgeErrorReason::DeadlineBeforeDispatch
-                );
-            }));
-        }
-        let fifth = context
-            .admit("renderer_while_saturated")
-            .expect("connect stalls do not consume active admission");
-        drop(fifth);
-        for worker in workers {
-            worker.join().expect("stalled worker join");
-        }
-        assert!(context.admit("renderer_after_deadlines").is_ok());
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn unavailable_native_socket_fails_within_the_absolute_deadline() {
-        use std::os::unix::{fs::PermissionsExt, net::UnixListener};
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock")
-            .subsec_nanos();
-        let root =
-            Path::new("/var/tmp").join(format!("mdtb-unavailable-{}-{nonce}", std::process::id()));
-        fs::create_dir(&root).expect("create fixture root");
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("private root");
-        let socket_path = root.join("node.sock");
-        let listener = UnixListener::bind(&socket_path).expect("bind fixture socket");
-        fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600))
-            .expect("private socket");
-        drop(listener);
-        validate_endpoint(&socket_path).expect("stale socket remains structurally valid");
-
-        let active = ActiveRequest::new();
-        let started = Instant::now();
-        let error = match connect_before_deadline(
-            &socket_path,
-            &active,
-            started + Duration::from_millis(250),
-        ) {
-            Ok(_) => panic!("unavailable endpoint connected"),
-            Err(error) => error,
-        };
-        assert_eq!(error.reason, BridgeErrorReason::TransportFailed);
-        assert!(started.elapsed() < Duration::from_millis(250));
-        assert!(active.stream.lock().expect("stream registry").is_none());
-
-        fs::remove_file(&socket_path).expect("remove socket");
-        fs::remove_dir(&root).expect("remove fixture root");
-    }
-
-    #[test]
     fn sensitive_allocations_are_wiped_on_success_and_question_mark_errors() {
         fn early_error() -> Result<(), BridgeError> {
             let _sensitive = SensitiveBytes::new(b"secret-on-error".to_vec());
@@ -1644,6 +2841,11 @@ mod tests {
     fn bridge_allows_only_reviewed_renderer_local_node_methods() {
         for accepted in [
             "terminal.read",
+            "voice.orchestrator.context.show",
+            "voice.orchestrator.tool.call",
+            "voice.pi.relay",
+            "voice.pi.relay.preview",
+            "voice.pi.relay.reconcile",
             "workspace.context.show",
             "workspace.select",
         ] {
@@ -1675,15 +2877,13 @@ mod tests {
             "run.list",
             "run.show",
             "run.create",
-            "session.list",
-            "session.show",
             "session.create",
+            "session.start",
+            "session.events.list",
+            "turn.send",
+            "turn.interrupt",
             "turn.list",
-            "turn.show",
             "turn.create",
-            "voice.pi.relay",
-            "voice.pi.relay.preview",
-            "voice.pi.relay.reconcile",
         ] {
             let envelope = json!({
                 "kind": "request",
@@ -1701,6 +2901,150 @@ mod tests {
                 ),
                 "accepted {denied}"
             );
+        }
+    }
+
+    #[test]
+    fn managed_turns_require_exact_typed_payloads() {
+        let base = json!({
+            "expectedSessionRevision":"1", "projectId":"project_1", "scopeId":"scope_1",
+            "sessionId":"session_1", "systemPromptSha256":format!("sha256:{}", "a".repeat(64)),
+            "toolCallId":"call_1", "utterance":"hello"
+        });
+        for method in ["voice.managed-turn.preview", "voice.managed-turn.confirm"] {
+            let mut parameters = base.clone();
+            if method.ends_with("confirm") {
+                parameters["confirmation"] = json!({"action":"turn.send", "commandId":"command_1",
+                    "inputDigest":"a".repeat(64), "proof":"a".repeat(43), "sessionId":"session_1"});
+            }
+            let envelope = json!({"kind":"request", "messageId":"message_1",
+                "payload":{"method":method, "parameters":parameters}});
+            assert!(validate_envelope(&envelope).is_ok());
+            for key in parameters.as_object().unwrap().keys() {
+                let mut missing = envelope.clone();
+                missing["payload"]["parameters"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(key);
+                assert!(validate_envelope(&missing).is_err(), "missing {key}");
+            }
+            for key in ["actor", "actorId", "credential", "workspaceId", "unknown"] {
+                let mut extra = envelope.clone();
+                extra["payload"]["parameters"][key] = json!("forbidden");
+                assert!(validate_envelope(&extra).is_err(), "extra {key}");
+            }
+            for (key, value) in [
+                ("expectedSessionRevision", "0"),
+                ("expectedSessionRevision", "01"),
+                ("expectedSessionRevision", "9223372036854775808"),
+                ("utterance", "\0"),
+                ("utterance", " "),
+                ("systemPromptSha256", "wrong"),
+                ("sessionId", "../secret"),
+            ] {
+                let mut invalid = envelope.clone();
+                invalid["payload"]["parameters"][key] = json!(value);
+                assert!(validate_envelope(&invalid).is_err(), "invalid {key}");
+            }
+            if method.ends_with("confirm") {
+                let confirmation = parameters["confirmation"].as_object().unwrap();
+                for key in confirmation.keys() {
+                    let mut missing = envelope.clone();
+                    missing["payload"]["parameters"]["confirmation"]
+                        .as_object_mut()
+                        .unwrap()
+                        .remove(key);
+                    assert!(validate_envelope(&missing).is_err());
+                }
+                let mut extra = envelope.clone();
+                extra["payload"]["parameters"]["confirmation"]["actor"] = json!("forbidden");
+                assert!(validate_envelope(&extra).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn session_reads_admit_only_exact_bounded_parameters() {
+        for (method, parameters, accepted) in [
+            (
+                "session.list",
+                json!({"projectId":"project_1","afterCursor":"0","limit":100}),
+                true,
+            ),
+            ("session.show", json!({"sessionId":"session_1"}), true),
+            ("receipt.get", json!({"commandId":"command_1"}), true),
+            ("receipt.get", json!({}), false),
+            ("receipt.get", json!({"commandId":null}), false),
+            ("receipt.get", json!({"commandId":"../secret"}), false),
+            (
+                "receipt.get",
+                json!({"commandId":"command_1", "extra":true}),
+                false,
+            ),
+            ("turn.show", json!({"turnId":"turn_1"}), true),
+            ("turn.show", json!({}), false),
+            ("turn.show", json!({"turnId":null}), false),
+            ("turn.show", json!({"turnId":12}), false),
+            ("turn.show", json!({"turnId":""}), false),
+            ("turn.show", json!({"turnId":"../secret"}), false),
+            (
+                "turn.show",
+                json!({"turnId":"x".repeat(MAX_REQUEST_ID_BYTES + 1)}),
+                false,
+            ),
+            (
+                "turn.show",
+                json!({"turnId":"turn_1","sessionId":"session_1"}),
+                false,
+            ),
+            (
+                "turn.show",
+                json!({"turnId":"turn_1","confirmation":{}}),
+                false,
+            ),
+            (
+                "turn.show",
+                json!({"turnId":"turn_1","credential":"secret"}),
+                false,
+            ),
+            (
+                "session.show",
+                json!({"sessionId":"session_1","workspaceId":"workspace_1"}),
+                false,
+            ),
+            ("session.show", json!({"sessionId":"../secret"}), false),
+            (
+                "session.list",
+                json!({"projectId":"project_1","afterCursor":"01","limit":1}),
+                false,
+            ),
+            (
+                "session.list",
+                json!({"projectId":"project_1","afterCursor":"9223372036854775808","limit":1}),
+                false,
+            ),
+            (
+                "session.list",
+                json!({"projectId":"project_1","afterCursor":"0","limit":101}),
+                false,
+            ),
+            (
+                "session.list",
+                json!({"projectId":"project_1","afterCursor":"0","limit":0}),
+                false,
+            ),
+            (
+                "session.list",
+                json!({"projectId":"project_1","afterCursor":"0","limit":1,"credential":"forbidden"}),
+                false,
+            ),
+        ] {
+            let envelope = json!({
+                "kind":"request", "messageId":"session_read_1",
+                "protocolVersion":"maia.protocol/v1alpha1",
+                "payload":{"method":method,"parameters":parameters}
+            });
+            assert_eq!(validate_envelope(&envelope).is_ok(), accepted);
         }
     }
 
@@ -1796,206 +3140,5 @@ mod tests {
                 .map(str::len),
             Some(16)
         );
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn native_exchange_keeps_credentials_out_of_the_renderer_response() {
-        use std::os::unix::{fs::PermissionsExt, net::UnixListener};
-        use std::thread;
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock")
-            .subsec_nanos();
-        let root = Path::new("/var/tmp").join(format!("mdtb-{}-{nonce}", std::process::id()));
-        fs::create_dir(&root).expect("create fixture root");
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("private root");
-        let socket_path = root.join("node.sock");
-        let listener = UnixListener::bind(&socket_path).expect("bind fixture socket");
-        fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600))
-            .expect("private socket");
-        let credential_path = root.join("auth.token");
-        let token = "a".repeat(TOKEN_BYTES);
-        fs::write(&credential_path, format!("{token}\n")).expect("write credential");
-        fs::set_permissions(&credential_path, fs::Permissions::from_mode(0o600))
-            .expect("private credential");
-        let descriptor_path = root.join("connection.json");
-        fs::write(
-            &descriptor_path,
-            serde_json::to_vec(&json!({
-                "controlEndpoint": {
-                    "address": root.join("control.sock"),
-                    "transport": "unix"
-                },
-                "credentialPath": credential_path,
-                "descriptorVersion": 2,
-                "endpoint": { "address": socket_path, "transport": "unix" },
-                "instanceId": "instance_bridge_test",
-                "kind": "maia.node.connection",
-                "lifecycle": "ready",
-                "lifecycleOwner": "desktop",
-                "pid": std::process::id(),
-                "profile": "default",
-                "protocolVersion": "maia.protocol/v1alpha1",
-                "startedAt": "2026-08-12T00:00:00.000Z"
-            }))
-            .expect("encode descriptor"),
-        )
-        .expect("write descriptor");
-        fs::set_permissions(&descriptor_path, fs::Permissions::from_mode(0o600))
-            .expect("private descriptor");
-
-        let server_token = token.clone();
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept bridge");
-            let mut header = [0_u8; 4];
-            stream.read_exact(&mut header).expect("request header");
-            let mut body = vec![0_u8; u32::from_be_bytes(header) as usize];
-            stream.read_exact(&mut body).expect("request body");
-            let request: Value = serde_json::from_slice(&body).expect("authenticated request");
-            assert_eq!(request["authentication"]["token"], server_token);
-            let response = serde_json::to_vec(&json!({ "rendererSafe": true })).expect("response");
-            stream
-                .write_all(&(response.len() as u32).to_be_bytes())
-                .expect("response header");
-            stream.write_all(&response).expect("response body");
-            stream
-                .shutdown(Shutdown::Write)
-                .expect("finish response frame");
-            let mut peer_close = [0_u8; 1];
-            assert_eq!(stream.read(&mut peer_close).expect("peer close"), 0);
-        });
-        let context = DesktopNodeContext {
-            descriptor_path: None,
-            requests: Arc::new(Mutex::new(RequestRegistry::default())),
-        };
-        let admission = context
-            .admit("renderer_native_exchange")
-            .expect("native exchange admission");
-        let response = exchange_request(
-            &descriptor_path,
-            &json!({
-                "kind": "request",
-                "messageId": "message-1",
-                "payload": {
-                    "method": "terminal.show",
-                    "parameters": { "terminalId": "terminal-1" }
-                },
-                "protocolVersion": "maia.protocol/v1alpha1"
-            }),
-            &admission,
-            Instant::now() + Duration::from_secs(2),
-            RequestEndpoint::Terminal,
-            MAX_FRAME_BYTES,
-        );
-        server.join().expect("server join");
-        let response = response.expect("native exchange");
-        assert_eq!(response, json!({ "rendererSafe": true }));
-        assert!(!response.to_string().contains(&token));
-        fs::remove_file(&descriptor_path).expect("remove descriptor");
-        fs::remove_file(&credential_path).expect("remove credential");
-        fs::remove_file(&socket_path).expect("remove socket");
-        fs::remove_dir(&root).expect("remove fixture root");
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn node_status_exchange_uses_only_the_control_endpoint() {
-        use std::os::unix::{fs::PermissionsExt, net::UnixListener};
-        use std::thread;
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock")
-            .subsec_nanos();
-        let root = Path::new("/var/tmp").join(format!("mdsb-{}-{nonce}", std::process::id()));
-        fs::create_dir(&root).expect("create fixture root");
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("private root");
-        let control_path = root.join("control.sock");
-        let listener = UnixListener::bind(&control_path).expect("bind control socket");
-        fs::set_permissions(&control_path, fs::Permissions::from_mode(0o600))
-            .expect("private control socket");
-        let credential_path = root.join("auth.token");
-        let token = "a".repeat(TOKEN_BYTES);
-        fs::write(&credential_path, format!("{token}\n")).expect("write credential");
-        fs::set_permissions(&credential_path, fs::Permissions::from_mode(0o600))
-            .expect("private credential");
-        let descriptor_path = root.join("connection.json");
-        fs::write(
-            &descriptor_path,
-            serde_json::to_vec(&json!({
-                "controlEndpoint": { "address": control_path, "transport": "unix" },
-                "credentialPath": credential_path,
-                "descriptorVersion": 2,
-                "endpoint": { "address": root.join("node.sock"), "transport": "unix" },
-                "instanceId": "instance_status_bridge_test",
-                "kind": "maia.node.connection",
-                "lifecycle": "ready",
-                "lifecycleOwner": "desktop",
-                "pid": std::process::id(),
-                "profile": "default",
-                "protocolVersion": "maia.protocol/v1alpha1",
-                "startedAt": "2026-08-21T00:00:00.000Z"
-            }))
-            .expect("encode descriptor"),
-        )
-        .expect("write descriptor");
-        fs::set_permissions(&descriptor_path, fs::Permissions::from_mode(0o600))
-            .expect("private descriptor");
-
-        let server_token = token.clone();
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept status bridge");
-            let mut header = [0_u8; 4];
-            stream.read_exact(&mut header).expect("request header");
-            let mut body = vec![0_u8; u32::from_be_bytes(header) as usize];
-            stream.read_exact(&mut body).expect("request body");
-            let request: Value = serde_json::from_slice(&body).expect("authenticated request");
-            assert_eq!(request["authentication"]["token"], server_token);
-            assert_eq!(request["request"]["payload"]["method"], "node.status");
-            let response =
-                serde_json::to_vec(&json!({ "controlEndpoint": true })).expect("status response");
-            stream
-                .write_all(&(response.len() as u32).to_be_bytes())
-                .expect("response header");
-            stream.write_all(&response).expect("response body");
-            stream
-                .shutdown(Shutdown::Write)
-                .expect("finish response frame");
-            let mut peer_close = [0_u8; 1];
-            assert_eq!(stream.read(&mut peer_close).expect("peer close"), 0);
-        });
-        let context = DesktopNodeContext {
-            descriptor_path: None,
-            requests: Arc::new(Mutex::new(RequestRegistry::default())),
-        };
-        let admission = context
-            .admit("renderer_status_control")
-            .expect("status exchange admission");
-        let response = exchange_request(
-            &descriptor_path,
-            &json!({
-                "kind": "request",
-                "messageId": "desktop_node_status_control",
-                "payload": { "method": "node.status", "parameters": {} },
-                "protocolVersion": "maia.protocol/v1alpha1"
-            }),
-            &admission,
-            Instant::now() + Duration::from_secs(2),
-            RequestEndpoint::Control,
-            MAX_STATUS_RESPONSE_BYTES,
-        );
-        server.join().expect("server join");
-        assert_eq!(
-            response.expect("control exchange"),
-            json!({ "controlEndpoint": true })
-        );
-        fs::remove_file(&descriptor_path).expect("remove descriptor");
-        fs::remove_file(&credential_path).expect("remove credential");
-        fs::remove_file(&control_path).expect("remove control socket");
-        fs::remove_dir(&root).expect("remove fixture root");
     }
 }

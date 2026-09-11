@@ -93,21 +93,25 @@ test("@desktop opens the voice-first single-session cockpit", async ({
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
-  await expect(page.getByText("Single Pi voice session")).toBeVisible();
-  await expect(page.getByText("Pi relay unavailable")).toBeVisible();
+  await expect(
+    page.getByText("Turn on the microphone to talk with Maia."),
+  ).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message Pi" })).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   await expect(page.getByText("Node unavailable")).toBeVisible();
   await expect(page.getByText("Workspace context unavailable")).toBeVisible();
-  await expect(page.getByText("Ready when you are")).toBeVisible();
-  await expect(
-    page.getByText("Every Pi message waits for explicit confirmation."),
-  ).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message Pi" })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Start microphone" }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Mute spoken feedback" }),
   ).toBeVisible();
-  await expect(page.getByText("disconnected", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Voice unavailable", { exact: true }),
+  ).toBeVisible();
 
   await page.screenshot({
     fullPage: true,
@@ -122,6 +126,7 @@ test("@desktop text input requires exact confirmation and fails closed", async (
 }) => {
   const signals = observeBrowser(page);
   await page.goto("/");
+  await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   const body = "Summarize the current task without changing files.";
 
   await stageTextMessage(page, body);
@@ -156,9 +161,36 @@ test("@mobile preserves voice and no-microphone text operation", async ({
   const signals = observeBrowser(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
+  await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   await expect(page.getByText("Node unavailable")).toBeVisible();
   await expect(page.getByText("Workspace context unavailable")).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Message Pi" })).toBeVisible();
+  const composer = page.getByRole("textbox", { name: "Message Pi" });
+  const dock = page.getByLabel("Voice controls");
+  await expect(composer).toBeVisible();
+  await expect(dock).toBeVisible();
+  const [composerBox, dockBox, viewport] = await Promise.all([
+    composer.boundingBox(),
+    dock.boundingBox(),
+    page.evaluate(() => ({
+      innerWidth: globalThis.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    })),
+  ]);
+  expect(composerBox).not.toBeNull();
+  expect(dockBox).not.toBeNull();
+  expect(viewport.scrollWidth).toBeLessThanOrEqual(viewport.innerWidth);
+  expect(
+    Math.abs(
+      (dockBox?.x ?? 0) + (dockBox?.width ?? 0) / 2 - viewport.innerWidth / 2,
+    ),
+  ).toBeLessThanOrEqual(1);
+  expect(composerBox?.y ?? 0).toBeGreaterThan(
+    (dockBox?.y ?? 0) + (dockBox?.height ?? 0),
+  );
+  await page.getByRole("button", { name: "Start microphone" }).click();
+  await expect(
+    page.getByText("Realtime voice is available only in Maia Desktop."),
+  ).toBeVisible();
   await stageTextMessage(page, "Draft a concise status update.");
   await expect(
     page.getByRole("dialog", { name: "Confirm Pi message" }),
@@ -167,11 +199,69 @@ test("@mobile preserves voice and no-microphone text operation", async ({
   expectCleanBrowser(signals);
 });
 
+test("@mobile landscape keeps the hands-free dock visible", async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 390, width: 844 });
+  const signals = observeBrowser(page);
+  await page.goto("/");
+  await page.getByRole("button", { exact: true, name: "Advanced" }).click();
+  const heading = page.getByRole("heading", { name: "Maia" });
+  const composer = page.getByRole("textbox", { name: "Message Pi" });
+  const dock = page.getByLabel("Voice controls");
+  await expect(heading).toBeVisible();
+  await expect(composer).toBeVisible();
+  await expect(dock).toBeVisible();
+  const metrics = await page.evaluate(() => {
+    const voiceDock = document.querySelector('[aria-label="Voice controls"]');
+    if (!(voiceDock instanceof HTMLElement))
+      throw new Error("Voice controls are unavailable.");
+    const bounds = voiceDock.getBoundingClientRect();
+    return {
+      bottom: bounds.bottom,
+      innerHeight: globalThis.innerHeight,
+      innerWidth: globalThis.innerWidth,
+      scrollHeight: document.documentElement.scrollHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+    };
+  });
+  expect(metrics.bottom).toBeLessThanOrEqual(metrics.innerHeight);
+  expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.innerHeight);
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.innerWidth);
+
+  await stageTextMessage(page, "x".repeat(4096));
+  const dialog = page.getByRole("dialog", { name: "Confirm Pi message" });
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  await expect(dialog).toBeVisible();
+  await expect(cancel).toBeVisible();
+  const [confirmationTitleBounds, cancelBounds] = await Promise.all([
+    dialog.getByRole("heading", { name: "Send to Pi?" }).boundingBox(),
+    cancel.boundingBox(),
+  ]);
+  expect(confirmationTitleBounds).not.toBeNull();
+  expect(cancelBounds).not.toBeNull();
+  expect(confirmationTitleBounds?.y ?? -1).toBeGreaterThanOrEqual(0);
+  expect(
+    (cancelBounds?.y ?? 0) + (cancelBounds?.height ?? metrics.innerHeight + 1),
+  ).toBeLessThanOrEqual(metrics.innerHeight);
+  const exactMessage = dialog.getByLabel("Exact Pi message");
+  const bodyScroll = await exactMessage.evaluate((element) => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+  }));
+  expect(bodyScroll.scrollHeight).toBeGreaterThan(bodyScroll.clientHeight);
+  await expectAccessible(page);
+  await cancel.click();
+  await expect(dialog).toHaveCount(0);
+  expectCleanBrowser(signals);
+});
+
 test("@desktop text admission remains bounded before confirmation", async ({
   page,
 }) => {
   const signals = observeBrowser(page);
   await page.goto("/");
+  await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   const input = page.getByRole("textbox", { name: "Message Pi" });
   const body = "Review this exact message. ".repeat(200).slice(0, 4096);
   await input.fill(`${body}ignored`);
@@ -202,6 +292,7 @@ test("@desktop text confirmation retains raw headless timing samples", async ({
 }, testInfo) => {
   const signals = observeBrowser(page);
   await page.goto("/");
+  await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   const samples: number[] = [];
   await runSequentially(
     Array.from({ length: 20 }, (_, index) => index),

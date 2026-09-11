@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type { VoicePiRelayParameters } from "@maiaos/protocol";
+import type { VoicePiRelayParameters } from "@maiaos/protocol/voice-pi-relay";
 
 const digest = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");

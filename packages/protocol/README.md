@@ -21,14 +21,44 @@ in [`docs/reference/contracts.md`](../../docs/reference/contracts.md). Target
 operations must not be advertised as implemented until their vertical slice is
 observed at the real boundary.
 
+The source now defines the transport contract for the unified Node API. The
+explicit Node-only `@maiaos/protocol/node-profile` subpath owns deterministic
+profile validation, hashing, and host-path resolution without exporting Node
+built-ins from the package root. Its legacy socket and control-endpoint fields
+remain compatibility values while product traffic uses the Node API. Every
+existing bounded Node request method projects mechanically to
+`POST /api/v1/operations`; `observe.events` alone projects to
+`/api/v1/observations` over the `maia.node.observations.v1` WebSocket
+subprotocol. The HTTP body reuses the existing request/response envelopes while
+bearer and optional Invocation attachment authentication stay in headers. The
+strict discovery descriptor admits only an exact dynamic
+`http://127.0.0.1:<port>` origin and fixed operation/observation paths. The
+observation handshake requires exact bounded scopes and defines snapshot,
+event, heartbeat, gap, reset, error, and summary frames. Its opaque signed
+cursor binds Node instance epoch, principal, policy revision, scope digest, and
+event cursor; mismatches require reauthentication and a new snapshot rather
+than client inference. These are protocol candidates only until the Node, SDK,
+and product clients are migrated and proven at the real HTTP/WebSocket
+boundary.
+
 The implemented surface is intentionally small: the alpha protocol version,
 generic request/response/event envelope metadata, structured response errors,
 a bounded list of versioned capability descriptors, the versioned file-first
-configuration document schema, and the private desktop-local lifecycle
-messages. It exports validated configuration identifiers, includes, runtime
-preferences, capability requests, opaque secret references, readiness,
-authentication, `node.status`, `node.shutdown`, lifecycle, response, and
-framing limits. `node.status` includes a compact bounded process-resource
+configuration document schema, and the strict desktop-local Node API discovery
+descriptor. A module-local Task 42 prototype additionally validates one exact,
+versioned active User, Device, client registration, team Workspace, User
+membership, Device membership, and active-context scope. The prototype uses
+`teamWorkspaceId` and a `team-workspace` kind so it cannot decode or reinterpret
+the legacy execution `Workspace` or its Project/repository membership. It is
+not exported from the package root, registers no operation, models no
+membership collection or authorization decision, and has no SDK, Node, CLI,
+Desktop, mobile, storage, credential, invitation, or remote-transport runtime.
+The wider team Workspace proposal remains unimplemented.
+
+The package exports validated configuration identifiers, includes, runtime
+preferences, capability requests, opaque secret references,
+Node API readiness and authentication, `node.status`, `node.shutdown`,
+lifecycle, request/response envelopes, and their active transport limits. `node.status` includes a compact bounded process-resource
 projection: active/tracked/watcher counts, immediate non-queued admission,
 fenced/cleanup-unknown counts, capability and pressure enums, and one bounded
 next-step code. It also carries one bounded latest-target observation summary
@@ -78,10 +108,10 @@ recovery-request outcomes; native runtime identifiers stay private to the node.
 The source also owns schema-v6 `turn.send`/`turn.show`/`turn.interrupt`, bounded
 turn lifecycle, content projection, token-usage, and session-turn event
 contracts. They are source-implemented public contract candidates, not
-release-qualified or enabled product behavior. `turn.interrupt` is a
-runtime-discriminated release-disabled wire candidate: ordinary node/SDK/CLI
-routing is callable for an exact active Pi conversation authorization, while
-Codex remains limited to its internal test authority. Steer,
+release-qualified or enabled product behavior. `turn.interrupt` is a fixed-Pi
+release-disabled wire candidate: ordinary node/SDK/CLI routing requires exact
+active Pi conversation authorization. Preserved Codex state remains readable
+but receives no current public mutation route. Steer,
 `session.interrupt`, approvals, and structured Session attachments remain
 unimplemented. Schema v7 introduced the terminal availability aggregate; schema v9
 extends it with the macOS live-terminal source candidate. Schema v10 is the
@@ -132,14 +162,17 @@ owner set `pi-rpc-probe`, `pi-rpc-session` and
 request-scoped probe, exact disable-automatic-work/`get_state` operations,
 `modelTurn: false`, and `releaseQualified: false`.
 
-Session protocol v3 adds exact correlated `runtime`/`profile` fields for
-`codex`/`codex` and `pi`/`pi-rpc`; legacy Codex v2 events remain decodable.
-The shared Session and Turn methods cover Pi create/start/list/show/events and
-send/show/interrupt without a parallel Pi command family. Turn content remains
-bounded and assistant completion is represented durably, but the protocol
-grants no executable, native-file, workspace path, tool, approval, credential,
-provider, or release authority. These are release-disabled wire candidates;
-node policy and authorization remain the enforcement boundary.
+Session protocol v4 exposes one fixed Pi contract. Session create, projections,
+events, turn send, and turn interrupt no longer accept or reveal runtime/profile
+selection. The Node stores `pi` / `pi-rpc` privately for new rows, while
+migration-compatible projection still decodes durable schema-v2 Codex and
+schema-v3 Codex/Pi Sessions, events, and receipts into the neutral v4 public
+shape. Preserved legacy rows remain readable but cannot be started through the
+current API. Turn content remains bounded and assistant completion is
+represented durably, but the protocol grants no executable, native-file,
+workspace path, tool, approval, credential, provider, or release authority.
+These are release-disabled wire candidates; node policy and authorization remain
+the enforcement boundary.
 
 The source now also owns `maia.integration-authorization/v1` and the four
 strict local-node methods `integration.plan.codex`, `integration.apply.codex`,
@@ -222,15 +255,63 @@ these candidate contracts, and the exact eight methods are now registered in
 the local-node request/success unions and typed SDK/JSON CLI. No lease, relocation,
 sandbox, remote effect, product enablement, or release qualification follows.
 
-The source also owns the strict release-disabled `maia.voice/v2` candidates
+The source also owns the release-disabled Node-authoritative voice
+orchestrator contract. `voice.orchestrator.context.show` accepts no identity
+input and returns one fresh ephemeral scope bound to the active
+Workspace/context revisions, the versioned prompt plus digest, and exactly one
+protocol-generated `maia` tool. Its provider-facing declaration is an object
+with an action enum and optional utterance: OpenAI Realtime rejects top-level
+union schemas. Node independently retains the strict action union, requiring
+utterance for `ask` and rejecting it for `status`. Tool declaration validation
+ignores JSON object-key order (including native transport reserialization), while
+requiring the exact generated keys, values, and array order; the wire version is
+unchanged.
+`voice.orchestrator.tool.call` validates a
+bounded raw Realtime tool event and admits only `ask` or `status`. `ask` creates
+a relay preview but exposes the proof and exact body only to the trusted client
+result; the model receives a proof-free confirmation-required result. `status`
+receives only a bounded safe Node projection. Calls are idempotent per scope and
+tool-call ID, capped at 16 per scope, and retained across at most four active
+contexts. Neither action confirms, relays, executes generic operations, or
+grants shell, filesystem, process, network, credential, or terminal authority.
+
+The release-disabled `maia.voice-managed-turn/v1` operations
+`voice.managed-turn.preview` and `voice.managed-turn.confirm` use the exact
+Node-issued scope/prompt digest, Project, Session/revision, tool-call ID and
+bounded utterance. Node derives actor, command identity and expiry. Preview
+returns a proof-bound intent without executing; trusted confirmation atomically
+queues the existing managed turn and returns the original `TurnSendResult`
+(`method` and receipt method `turn.send`). Receipt recovery uses `turn.send`,
+not a synthetic voice receipt. Both operations have typed SDK and live Node
+handlers; CLI, Desktop, mobile, Agent and model-tool projections are explicitly
+absent. The Node model `ask` action retains the separate external relay path. A trusted
+Desktop projection may explicitly route `ask` through the public managed preview
+operation instead. Its proof-free model result uses the distinct
+`maia.voice-managed-preview-result/v1` variant, `managed-maia-agent` authority,
+and `awaiting-confirmation` status, with exact Session/revision, command and
+expiry. Existing external-relay result versions and shapes are unchanged. The
+new result variant grants no model confirmation or execution authority.
+The additive `maia.voice-managed-status-result/v1` model-result variant projects
+only a captured managed activation's retained submitted turn: exact Node phase,
+Session/turn identity, optional bounded reason and up to 2,048 UTF-8 bytes of
+agent text with an explicit truncation flag. No submission and unknown read
+outcome are distinct from Node completion. Status arguments still accept no turn
+ID. Proof, receipt and interaction authority are absent; external-relay versions
+remain unchanged. Agent output remains untrusted data under the existing prompt.
+
+The strict release-disabled `maia.voice/v2` candidates
 `voice.pi.relay.preview`, `voice.pi.relay`, and
-`voice.pi.relay.reconcile`. Preview accepts one confirmed text body bounded to
+`voice.pi.relay.reconcile` remain the separate mutation authority. Preview
+accepts one confirmed text body bounded to
 4 KiB, the active Workspace/context compare-and-set revisions, and a stable
 command ID; the Node resolves the sole eligible public Maia Pi Session and
 returns a short-lived one-time proof. Relay must present that proof with the
 exact previewed intent and Session. Reconcile projects only
 `previewed`/`expired`/`prepared`/`dispatching`/`acknowledged`/`outcome-unknown`
-and public authority fields. Results remain `releaseQualified: false` and omit
+and public authority fields. The public `voice-pi-relay` subpath now reuses the
+same Effect parser facades as the operation contract, removing the duplicate
+handwritten wire parser. UTF-8 body limits, timestamps, strict fields, and receipt
+identity are checked by that one canonical implementation. Results remain `releaseQualified: false` and omit
 the body, proof (except at preview issuance), private runtime identity, raw
 audio, transcript history, paths, providers, and generic tool authority.
 
@@ -264,6 +345,84 @@ Maia-owned synchronous `RuntimeParser<T>`/`RuntimeSchema<T>` facade rather than
 Effect AST or service types. Service-only filesystem, SQLite, Effect runtime,
 and XState models are intentionally excluded.
 
+`@maiaos/protocol/agent-definition` defines the data-only
+`maia.agent-definition/v1` ordinary Agent candidate. Maia and other definitions
+use the same strict schema: logical `key`, exact `version`, descriptive `name`,
+bounded `prompt`, pinned `provenance.source`, pinned `skillRefs`, and unique
+`requestedOperationIds` from the current local-node method registry. Keys and
+versions are 1–128 ASCII identifier characters; names are 1–128 UTF-8 bytes,
+prompts 1–16,384 UTF-8 bytes, and each list has at most 32 entries. Empty lists
+are valid; duplicate Skill keys and operation IDs are not. Provenance identifies
+a distribution or user source artifact by logical key/version/content digest,
+not a filesystem locator. Skill references likewise require explicit later
+resolution, never ambient paths. Prompt text has no independent digest: the
+whole definition digest covers it.
+
+`AgentDefinitionReference` pins `key`, `version`, and `contentDigest`
+(`sha256:` plus 64 lowercase hexadecimal digits). `AgentDefinitionSnapshot`
+pairs that reference with the definition and validates equal keys and versions.
+`encodeAgentDefinition` validates and produces compact JSON with recursively
+sorted object keys, preserving array order and string bytes without Unicode or
+whitespace normalization. Node must compute SHA-256 over that encoding's UTF-8
+bytes and compare the reference digest before accepting a snapshot. This schema
+validates digest syntax, not hash equality, source availability, review, or
+provenance authenticity. It does not resolve versions or substitute latest.
+
+Canonical local-node method metadata now explicitly classifies every current
+operation as `eligible`, `human-only`, or `unsupported` for Agent definition
+requests. `LOCAL_NODE_METHOD_EXPOSURE` and its derived
+`AGENT_REQUEST_OPERATION_IDS` are exported through `agent-definition` for shared
+authoring projections. New methods require a classification at typecheck; no
+name/prefix inference or per-Agent allowlist exists. The reviewed request catalog
+is `node.status`, `session.list`, `session.show`, `turn.show`, and
+`voice.managed-turn.preview`. `node.status` retains the ordinary generic-read
+consumer used by definitions. Confirmation and raw turn dispatch are human-only;
+unreviewed operations remain unsupported. Authored schemas still admit registered
+IDs, while Node rejects ineligible requests after strict snapshot verification.
+This is request eligibility, not SDK/CLI execution availability or Agent tools:
+feature `projections.agent` remains false and bound activation remains unsupported.
+
+The `agent-definition` subpath also exports the private staged
+`maia.agent-worker-operation/v1` receiver contract. Its sole request is
+`session.show` with a bounded request ID; it accepts no target, actor, parameters,
+or grant. The response correlates that ID with the existing public Session show
+projection and has a 64 KiB encoded ceiling. Node's receiver limits request frames
+to 1 KiB. This additive candidate does not change the managed worker NDJSON
+protocol, register a public operation, or enable bound activation. The worker
+connection and ambient-tool-free factory remain incomplete.
+
+The same `agent-definition` subpath exports the strict, denial-only
+`maia.agent-permission-preflight/v1` contract. It pins exact Session/Workspace
+IDs and revisions plus the definition reference. `status` is always `denied`,
+`reason` is `explicit_agent_grant_unavailable`, and `grantedOperationIds` must be
+empty. Node activation/recovery consumes this record; it is not a public request,
+a grant, an authorization issuer, or a worker operation channel. Positive status,
+nonempty permissions, and excess authority fields are rejected. An eventual
+positive contract requires explicit Node-owned issuance and reviewed adapters;
+this additive candidate does not change existing Session wire shapes.
+
+The release-disabled `session.agent-permission.preview` and
+`session.agent-permission.confirm` contracts add explicit Node-owned grant review.
+Both are classified human-only, never Agent-request-eligible or model tools.
+Inputs bind exact Session/Workspace IDs and revisions, a pinned `definitionRef`,
+1–32 eligible operation IDs, and a stable `commandId`. Node normalizes request
+operation IDs as a sorted unique set; preview and grant outputs require that
+canonical order. Preview carries Node-issued actor, digest, proof, and a forward
+issue/expiry interval. Confirmation requires the exact binding, digest and proof;
+its successful receipt must match the grant actor, command, Session target,
+method and revision. Excess authority fields are rejected at every boundary;
+confirmation results contain no proof. These additive wire candidates do not
+replace denial-only activation preflight or enable bound workers, dispatch,
+model authorization, or a release.
+
+Session creation now accepts optional `definitionRef`; public Session and created
+event projections expose optional `agentDefinitionRef`, never the full snapshot.
+Unbound v4 shapes are unchanged. Node storage binds immutable verified snapshots;
+bound activation remains unsupported pending runtime policy. No definition ships
+here, and no new operation, default provisioning, prompt loader, or tool grant is
+added. Requests are not admissions. Actor, Workspace, paths, raw snapshots, and
+admitted-tool authority remain excluded from definition input.
+
 The package has no direct Zod dependency. This is an accepted pre-1 API
 migration: named exports, parsed values, strict wire behavior, `parse`,
 `safeParse`, and parse-only factory inputs are preserved, while Zod-specific
@@ -291,19 +450,27 @@ owns them and are shared by that concept's private Effect schema and public
 facade; `index.ts` only curates the package API. Equal primitive values are not
 merged unless they represent one compatibility rule that must change atomically.
 
-The N1 process framing is four-byte big-endian length plus strict UTF-8 JSON,
-one request and response per connection, a 1 MiB payload cap, at most 4096 data
-events per frame, an 8 KiB startup record cap, eight concurrent connections,
-and a five-second incomplete-frame deadline. The bearer credential is never
-part of readiness or a response.
-
 The planned worker/sandbox protocol and CloudEvents export are generated from
 this registry when a real local consumer exists. MCP, ACP, and A2A remain
 separate compatibility boundaries rather than aliases for Maia commands. See
 [the execution specification](../../services/README.md#execution).
 
-ADR-015 accepts a later generated Public operation catalog owned by this
-package. It will enumerate every operation in one exact built public node
+`@maiaos/protocol/feature-registry` now exposes a small static compile-time
+registry for the proven voice slice. Its seven descriptors bind existing
+protocol methods to risk and exposure policy, SDK operation names, the Node
+handler family, reviewed Desktop transport, and the only two model-callable
+voice actions. It also identifies the reviewed versioned rule and Skill inputs;
+it registers no handler implementation or dynamically loaded code. Every entry
+remains release-disabled, CLI/Agent exposure is absent, and mobile is explicitly
+unavailable. Registry metadata is
+not authorization or runtime availability: Maia Node still validates and owns
+every effect, confirmation, receipt, and result. Further feature descriptors
+are added only with their complete vertical slice; there is no directory scan
+or dynamic module loading.
+
+This bounded source-conformance registry is not the reflective catalog accepted
+by ADR-015. ADR-015 accepts a later generated Public operation catalog owned by
+this package. It will enumerate every operation in one exact built public node
 protocol with a stable ID, lifecycle/status metadata, bounded input/output
 schema references, idempotency/revision requirements, Capability/Approval
 metadata, cursor/stream behavior, and documentation route. `@maiaos/sdk`, `maia

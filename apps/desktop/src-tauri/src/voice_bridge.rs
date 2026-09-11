@@ -23,7 +23,8 @@ const GATEWAY_REALTIME_URL: &str =
     "wss://ai-gateway.vercel.sh/v4/ai/realtime-model?ai-model-id=openai%2Fgpt-realtime-2";
 const MAX_CREDENTIAL_BYTES: usize = 512;
 const MAX_RESPONSE_BYTES: usize = 8 * 1_024;
-const MAX_TOKEN_BYTES: usize = 512;
+// Live Gateway client tokens exceed 512 bytes; retain a bounded 2 KiB envelope.
+const MAX_TOKEN_BYTES: usize = 2 * 1_024;
 const MINT_TIMEOUT: Duration = Duration::from_secs(5);
 const MINT_COOLDOWN: Duration = Duration::from_secs(1);
 const TOKEN_TTL_SECONDS: u64 = 60;
@@ -333,8 +334,35 @@ fn response_too_large() -> VoiceBridgeError {
 }
 
 #[cfg(test)]
+pub(crate) async fn mint_live_test_token() -> RealtimeSetup {
+    let context = DesktopVoiceContext::discover();
+    let _admission = context.admit().expect("single live mint admission");
+    mint_realtime_token(
+        context.client.as_ref().expect("HTTPS client"),
+        read_gateway_credential().expect("authorized native credential"),
+    )
+    .await
+    .expect("live Gateway token mint")
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires explicitly authorized live Gateway credentials and network access"]
+    fn live_gateway_mints_bounded_ephemeral_token() {
+        let context = DesktopVoiceContext::discover();
+        let credential = read_gateway_credential().expect("authorized native credential");
+        let setup = tauri::async_runtime::block_on(mint_realtime_token(
+            context.client.as_ref().expect("HTTPS client"),
+            credential,
+        ))
+        .expect("live Gateway token mint");
+        assert!(setup.token.starts_with("vcst_"));
+        assert_eq!(setup.url, GATEWAY_REALTIME_URL);
+        assert!(setup.tools.is_empty());
+    }
 
     #[test]
     fn gateway_credentials_are_bounded_and_header_safe() {
@@ -370,6 +398,20 @@ mod tests {
         assert_eq!(setup.url, GATEWAY_REALTIME_URL);
         assert_eq!(setup.expires_at, Some(1_060));
         assert!(setup.tools.is_empty());
+    }
+
+    #[test]
+    fn gateway_token_length_accepts_live_shape_and_enforces_bound() {
+        for length in [732, MAX_TOKEN_BYTES, MAX_TOKEN_BYTES + 1] {
+            let response = serde_json::json!({
+                "token": format!("vcst_{}", "a".repeat(length - 5)),
+                "expiresAt": 1060
+            });
+            assert_eq!(
+                parse_gateway_response(&serde_json::to_vec(&response).unwrap(), 1000).is_ok(),
+                length <= MAX_TOKEN_BYTES
+            );
+        }
     }
 
     #[test]
