@@ -1,7 +1,8 @@
-import { createDesktopSingleSessionPlatform } from "@maiaos/platform-services/desktop-voice";
 import type { ReactNode } from "react";
 
 import { SingleSessionClientProvider } from "../features/voice/single-session-client-provider";
+
+import { createDesktopSingleSessionPlatform } from "./desktop/desktop-voice";
 
 const platform = createDesktopSingleSessionPlatform();
 

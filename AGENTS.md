@@ -1,4 +1,6 @@
-# Repository rules
+# Maia OS repository
+
+Maia is a primitive-first, extensible AI operating system. Its main product goal is to let people compose trustworthy personalized assistants and focused applications while Maia Node remains the single source of runtime truth.
 
 These rules apply to every change in this repository.
 
@@ -12,9 +14,22 @@ These rules apply to every change in this repository.
 
 ## Delivery order
 
-- Build vertical slices in this order: protocol -> CLI -> server -> Pi worker -> voice -> desktop/mobile.
-- The CLI is the first complete client. UI work must not become a prerequisite for server or orchestration correctness.
+- Build each vertical slice in this order: protocol registry -> `@maiaos/sdk` -> Maia Node -> CLI-first client -> agent/voice -> desktop/mobile projections.
+- CLI, the Expo web renderer, native mobile, and Desktop must reach Maia Node through public `@maiaos/sdk` operations and explicit platform transports; no product client may create a parallel backend or authority path.
+- The CLI is the first complete client. UI work must not become a prerequisite for Node or orchestration correctness.
 - Keep packages few and cohesive. Extract a package only when at least two real consumers need the boundary.
+
+## Simplicity and primitive-first extensibility
+
+- Implement the smallest complete vertical slice that solves a demonstrated need. Do not build speculative abstractions, unused configuration, generic frameworks, or compatibility layers without a current consumer.
+- Prefer deletion, consolidation, and existing official capabilities over new wrappers, packages, services, or parallel implementations. Keep one authoritative implementation per behavior.
+- Extend through the existing primitives and operation registry; add a new extension point only when a concrete feature cannot compose the existing ones. Extensibility does not require dynamic plugins or a framework in advance.
+- Keep safety guarantees and supported behavior explicit. Simplify internals, not authentication, confirmation, resource ownership, or verification; avoid qualification work that repeats unchanged evidence without a decision it can change.
+- Prefer a small set of composable primitives: versioned rules, Skills, routines/schedules, tasks, messages, reads, previews, trusted confirmations, and receipts.
+- Compose primitives through explicit operations instead of adding hidden planning, intent inference, heavyweight workflow engines, or application-specific orchestration frameworks.
+- A cross-surface feature declares versioned protocol operations, risk and exposure policy, SDK bindings, Node handlers, and only the CLI, agent, voice, Desktop, or mobile projections it actually needs.
+- Maia Node alone registers capabilities and owns validation, authorization, durable state, execution, event order, projections, and receipts. Extensions may contribute bounded capabilities but cannot become another authority.
+- Establish static registries and mechanical parity checks during foundation work. Defer runtime extension loading until provenance, compatibility, capability scoping, confirmation, isolation, rollback, and audit contracts exist; never grant ambient shell, filesystem, process, network, or credential authority.
 
 ## Effect everywhere in TypeScript
 
@@ -28,14 +43,15 @@ These rules apply to every change in this repository.
 
 ## One operation contract
 
-- `packages/protocol` is the sole source of truth for operation IDs, schemas, risk class, authorization scope, errors, events, and receipts.
-- CLI commands, SDK methods, HTTP routes, Realtime voice tools, and app actions must be generated from or mechanically checked against that registry.
-- Do not implement business mutations directly in a voice prompt, React component, Tauri command, Expo module, or A2A handler.
-- A new operation is incomplete until CLI, API schema, voice exposure policy, receipt, and contract tests agree.
+- `packages/protocol` is the sole source of truth for operation IDs, schemas, risk class, authorization scope, errors, events, receipts, and surface-exposure metadata.
+- SDK methods, CLI commands, Node handlers, HTTP routes, Realtime voice tools, agent tools, and app actions must be generated from or mechanically checked against that registry.
+- `@maiaos/sdk` is the sole product-client request boundary; it transports typed operations but never owns business authority.
+- Do not implement business operations directly in a voice prompt, React component, Tauri command, Expo module, mobile adapter, or A2A handler.
+- A new operation is incomplete until its protocol, SDK method, Node handler, applicable CLI/agent/voice/client exposure, receipt policy, and contract tests agree.
 
 ## Authority and state
 
-- The Maia server owns durable tasks, runs, sessions, leases, receipts, event order, and projections.
+- Maia Node owns runtime identity, prompts and tool projections, durable tasks, runs, sessions, leases, receipts, event order, and authoritative projections.
 - Clients are replaceable projections. Cached client state must never overwrite newer server state or invent health, permissions, or lifecycle state.
 - Versioned intent belongs in `.maia`; runtime state and secrets do not.
 - Use exact Factory, task, run, session, worker, and revision identifiers. Do not introduce an unbounded mutation target such as `all`.
@@ -53,7 +69,7 @@ These rules apply to every change in this repository.
 - A2A v1 is the external agent interoperability boundary for discovery, messages, tasks, artifacts, and task updates.
 - A2A peers do not receive internal worker leases or mutation authority. Map every accepted A2A task to one durable Maia task and preserve both identities.
 - MCP is for tools and context, not Factory ownership or task truth.
-- Pi SDK runs out of process behind a narrow Effect adapter. Production dependencies must use official `@mariozechner/pi-*` packages from `badlogic/pi-mono`; do not use a forked Pi package. Do not depend on ambient `~/.pi` state or assume Pi provides a sandbox.
+- Pi SDK runs out of process behind a narrow Effect adapter. Production dependencies must use official `@earendil-works/pi-*` packages; do not use a forked Pi package. Do not depend on ambient `~/.pi` state or assume Pi provides a sandbox.
 - Agent definitions, prompts, rules, skills, and routines are versioned inputs. Running workers are disposable capacity.
 
 ## Security and networking
@@ -76,5 +92,5 @@ These rules apply to every change in this repository.
 Read the component README before changing its scope:
 
 - [CLI](./apps/cli/README.md), [client](./apps/client/README.md), [desktop](./apps/desktop/README.md), and [site](./apps/site/README.md)
-- [agent harness](./packages/agent-harness/README.md), [client core](./packages/client-core/README.md), [local IPC](./packages/local-ipc/README.md), [platform services](./packages/platform-services/README.md), [protocol](./packages/protocol/README.md), [SDK](./packages/sdk/README.md), and [telemetry](./packages/telemetry/README.md)
+- [agent](./packages/agent/README.md), [client core](./packages/client-core/README.md), [protocol](./packages/protocol/README.md), [SDK](./packages/sdk/README.md), and [telemetry](./packages/telemetry/README.md)
 - [node service](./services/node/README.md)

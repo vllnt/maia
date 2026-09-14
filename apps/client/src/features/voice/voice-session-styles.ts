@@ -7,7 +7,9 @@ import {
   type as typeTokens,
 } from "../../ui/tokens";
 
-const createFrameStyles = (colors: ColorTokens) =>
+import type { VoiceCockpitLayout } from "./voice-cockpit-layout";
+
+const createFrameStyles = (colors: ColorTokens, layout: VoiceCockpitLayout) =>
   StyleSheet.create({
     brandMark: {
       alignItems: "center",
@@ -18,15 +20,20 @@ const createFrameStyles = (colors: ColorTokens) =>
       width: 32,
     },
     header: {
-      alignItems: "center",
+      alignItems: layout === "compact" ? "stretch" : "center",
       borderBottomColor: colors.border,
       borderBottomWidth: 1,
-      flexDirection: "row",
-      gap: space.space3,
+      flexDirection: layout === "compact" ? "column" : "row",
+      gap: layout === "compact" ? space.space2 : space.space3,
       minHeight: 64,
-      paddingHorizontal: space.space4,
+      paddingHorizontal: layout === "compact" ? space.space3 : space.space4,
+      paddingVertical: layout === "compact" ? space.space3 : 0,
     },
-    headerCopy: { flex: 1, minWidth: 0 },
+    headerCopy: {
+      flex: layout === "compact" ? 0 : 1,
+      minWidth: 0,
+      width: layout === "compact" ? "100%" : undefined,
+    },
     safeArea: { backgroundColor: colors.background, flex: 1 },
     shell: { backgroundColor: colors.background, flex: 1, minHeight: 0 },
   });
@@ -62,14 +69,16 @@ const createHeaderTextStyles = (colors: ColorTokens) =>
     },
   });
 
-const createStatusStyles = (colors: ColorTokens) =>
+const createStatusStyles = (colors: ColorTokens, layout: VoiceCockpitLayout) =>
   StyleSheet.create({
     statusDot: { borderRadius: radius.full, height: 8, width: 8 },
     statusDotReady: { backgroundColor: colors.statusPositiveForeground },
     statusDotUnavailable: { backgroundColor: colors.mutedForeground },
     statusGroup: {
-      alignItems: "flex-end",
+      alignItems: layout === "compact" ? "center" : "flex-end",
+      flexDirection: layout === "compact" ? "row" : "column",
       flexShrink: 1,
+      flexWrap: "wrap",
       gap: space.space1,
     },
     statusPill: {
@@ -83,17 +92,20 @@ const createStatusStyles = (colors: ColorTokens) =>
     },
   });
 
-const createWorkspaceContextStyles = (colors: ColorTokens) =>
+const createWorkspaceContextStyles = (
+  colors: ColorTokens,
+  layout: VoiceCockpitLayout,
+) =>
   StyleSheet.create({
     workspaceContext: {
-      alignItems: "center",
+      alignItems: layout === "compact" ? "stretch" : "center",
       backgroundColor: colors.surfaceInset,
       borderBottomColor: colors.border,
       borderBottomWidth: 1,
-      flexDirection: "row",
+      flexDirection: layout === "compact" ? "column" : "row",
       flexWrap: "wrap",
-      gap: space.space3,
-      paddingHorizontal: space.space4,
+      gap: layout === "compact" ? space.space2 : space.space3,
+      paddingHorizontal: layout === "compact" ? space.space3 : space.space4,
       paddingVertical: space.space2,
     },
     workspaceContextUnavailable: {
@@ -101,18 +113,12 @@ const createWorkspaceContextStyles = (colors: ColorTokens) =>
       borderBottomColor: colors.border,
       borderBottomWidth: 1,
       gap: space.space1,
-      paddingHorizontal: space.space4,
+      paddingHorizontal: layout === "compact" ? space.space3 : space.space4,
       paddingVertical: space.space2,
-    },
-    workspaceFocusActions: {
-      alignItems: "center",
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: space.space2,
     },
   });
 
-const createEmptyStyles = (colors: ColorTokens) =>
+const createEmptyStyles = (colors: ColorTokens, layout: VoiceCockpitLayout) =>
   StyleSheet.create({
     emptyBody: {
       color: colors.mutedForeground,
@@ -127,12 +133,15 @@ const createEmptyStyles = (colors: ColorTokens) =>
       flex: 1,
       gap: space.space2,
       justifyContent: "center",
-      minHeight: 320,
+      minHeight: layout === "compact" ? 160 : 320,
     },
     emptyTitle: { color: colors.foreground },
   });
 
-const createMessageFrameStyles = (colors: ColorTokens) =>
+const createMessageFrameStyles = (
+  colors: ColorTokens,
+  layout: VoiceCockpitLayout,
+) =>
   StyleSheet.create({
     assistantMessage: { alignSelf: "flex-start" },
     message: {
@@ -141,7 +150,7 @@ const createMessageFrameStyles = (colors: ColorTokens) =>
       borderRadius: radius.lg,
       borderWidth: 1,
       gap: space.space1,
-      maxWidth: 720,
+      maxWidth: layout === "compact" ? "94%" : 720,
       padding: space.space3,
     },
     statusMessage: { backgroundColor: colors.surfaceInset },
@@ -153,7 +162,10 @@ const createMessageFrameStyles = (colors: ColorTokens) =>
     userMessageText: { color: colors.primaryForeground },
   });
 
-const createMessageTextStyles = (colors: ColorTokens) =>
+const createMessageTextStyles = (
+  colors: ColorTokens,
+  layout: VoiceCockpitLayout,
+) =>
   StyleSheet.create({
     messageRole: {
       color: colors.mutedForeground,
@@ -173,34 +185,43 @@ const createMessageTextStyles = (colors: ColorTokens) =>
     transcriptContent: {
       flexGrow: 1,
       gap: space.space3,
-      paddingHorizontal: space.space4,
-      paddingVertical: space.space6,
+      paddingHorizontal: layout === "compact" ? space.space3 : space.space4,
+      paddingVertical: layout === "compact" ? space.space4 : space.space6,
     },
   });
 
-const createComposerStyles = (colors: ColorTokens) =>
+const createComposerStyles = (
+  colors: ColorTokens,
+  layout: VoiceCockpitLayout,
+) =>
   StyleSheet.create({
     bottomArea: {
       alignItems: "center",
-      gap: space.space3,
-      paddingBottom: space.space4,
-      paddingHorizontal: space.space4,
+      gap: layout === "compact" ? space.space2 : space.space3,
+      paddingBottom: layout === "compact" ? space.space3 : space.space4,
+      paddingHorizontal: layout === "compact" ? space.space3 : space.space4,
     },
     composer: {
-      alignItems: "flex-end",
+      alignItems: layout === "compact" ? "stretch" : "flex-end",
       backgroundColor: colors.surfaceRaised,
       borderColor: colors.border,
       borderRadius: radius.lg,
       borderWidth: 1,
-      flexDirection: "row",
+      flexDirection: layout === "compact" ? "column" : "row",
       gap: space.space2,
       maxWidth: 780,
       padding: space.space2,
       width: "100%",
     },
+    composerAction: {
+      width: layout === "compact" ? "100%" : undefined,
+    },
   });
 
-const createComposerTextStyles = (colors: ColorTokens) =>
+const createComposerInputStyles = (
+  colors: ColorTokens,
+  layout: VoiceCockpitLayout,
+) =>
   StyleSheet.create({
     composerInput: {
       color: colors.foreground,
@@ -212,7 +233,12 @@ const createComposerTextStyles = (colors: ColorTokens) =>
       minHeight: 44,
       paddingHorizontal: space.space2,
       paddingVertical: space.space2,
+      width: layout === "compact" ? "100%" : undefined,
     },
+  });
+
+const createComposerFeedbackStyles = (colors: ColorTokens) =>
+  StyleSheet.create({
     errorText: {
       color: colors.destructive,
       fontFamily: typeTokens.sans,
@@ -245,12 +271,12 @@ const createDockStyles = (colors: ColorTokens) =>
       alignItems: "center",
       backgroundColor: colors.primary,
       borderRadius: radius.full,
-      height: 56,
+      height: 80,
       justifyContent: "center",
-      width: 56,
+      width: 80,
     },
     microphoneButtonActive: { opacity: 0.82 },
-    realtimeState: { minWidth: 72 },
+    realtimeState: { maxWidth: 120, minWidth: 96 },
   });
 
 const createDockTextStyles = (colors: ColorTokens) =>
@@ -260,22 +286,21 @@ const createDockTextStyles = (colors: ColorTokens) =>
       fontFamily: typeTokens.sans,
       fontSize: typeTokens.caption,
       lineHeight: 16,
-      textTransform: "capitalize",
+      textAlign: "center",
     },
     voiceDock: {
       alignItems: "center",
-      backgroundColor: colors.surfaceRaised,
-      borderColor: colors.border,
-      borderRadius: radius.full,
-      borderWidth: 1,
-      flexDirection: "row",
+      flexDirection: "column",
       gap: space.space3,
       paddingHorizontal: space.space3,
       paddingVertical: space.space2,
     },
   });
 
-const createConfirmationFrameStyles = (colors: ColorTokens) =>
+const createConfirmationFrameStyles = (
+  colors: ColorTokens,
+  layout: VoiceCockpitLayout,
+) =>
   StyleSheet.create({
     confirmation: {
       backgroundColor: colors.surfaceRaised,
@@ -283,12 +308,13 @@ const createConfirmationFrameStyles = (colors: ColorTokens) =>
       borderRadius: radius.lg,
       borderWidth: 1,
       gap: space.space3,
+      maxHeight: "90%",
       maxWidth: 560,
-      padding: space.space6,
+      padding: layout === "compact" ? space.space4 : space.space6,
       width: "90%",
     },
     confirmationActions: {
-      flexDirection: "row",
+      flexDirection: layout === "compact" ? "column" : "row",
       gap: space.space2,
       justifyContent: "flex-end",
     },
@@ -307,6 +333,7 @@ const createConfirmationTextStyles = (colors: ColorTokens) =>
     confirmationBodyScroll: {
       backgroundColor: colors.surfaceInset,
       borderRadius: radius.md,
+      flexShrink: 1,
       maxHeight: 240,
     },
     confirmationHint: {
@@ -331,33 +358,46 @@ const createConfirmationOverlayStyles = (colors: ColorTokens) =>
     },
   });
 
-const createUncachedStyles = (colors: ColorTokens) => ({
-  ...createComposerStyles(colors),
-  ...createComposerTextStyles(colors),
-  ...createConfirmationFrameStyles(colors),
+const createUncachedStyles = (
+  colors: ColorTokens,
+  layout: VoiceCockpitLayout,
+) => ({
+  ...createComposerFeedbackStyles(colors),
+  ...createComposerInputStyles(colors, layout),
+  ...createComposerStyles(colors, layout),
+  ...createConfirmationFrameStyles(colors, layout),
   ...createConfirmationOverlayStyles(colors),
   ...createConfirmationTextStyles(colors),
   ...createDockStyles(colors),
   ...createDockTextStyles(colors),
-  ...createEmptyStyles(colors),
-  ...createFrameStyles(colors),
+  ...createEmptyStyles(colors, layout),
+  ...createFrameStyles(colors, layout),
   ...createHeaderTextStyles(colors),
-  ...createMessageFrameStyles(colors),
-  ...createMessageTextStyles(colors),
-  ...createStatusStyles(colors),
-  ...createWorkspaceContextStyles(colors),
+  ...createMessageFrameStyles(colors, layout),
+  ...createMessageTextStyles(colors, layout),
+  ...createStatusStyles(colors, layout),
+  ...createWorkspaceContextStyles(colors, layout),
 });
+
+type UncachedVoiceSessionStyles = ReturnType<typeof createUncachedStyles>;
 
 const styleCache = new WeakMap<
   ColorTokens,
-  ReturnType<typeof createUncachedStyles>
+  Map<VoiceCockpitLayout, UncachedVoiceSessionStyles>
 >();
 
-export const createVoiceSessionStyles = (colors: ColorTokens) => {
-  const cached = styleCache.get(colors);
+export const createVoiceSessionStyles = (
+  colors: ColorTokens,
+  layout: VoiceCockpitLayout,
+): UncachedVoiceSessionStyles => {
+  const colorsCache =
+    styleCache.get(colors) ??
+    new Map<VoiceCockpitLayout, UncachedVoiceSessionStyles>();
+  styleCache.set(colors, colorsCache);
+  const cached = colorsCache.get(layout);
   if (cached !== undefined) return cached;
-  const styles = createUncachedStyles(colors);
-  styleCache.set(colors, styles);
+  const styles = createUncachedStyles(colors, layout);
+  colorsCache.set(layout, styles);
   return styles;
 };
 

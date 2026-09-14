@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { ManagedPiHistoryTurn } from "@maiaos/agent-harness/managed-worker/protocol";
+import { makeAgentPermissionDatabaseOperations, type AgentPermissionDatabaseOperations } from "../agent/permission-database-operations.js";
+
+import type { ManagedPiHistoryTurn } from "@maiaos/agent/managed-worker/protocol";
 import type {
   CommandReceipt,
   LiveTerminalControllerAcquireParameters,
@@ -14,6 +16,7 @@ import type {
   LiveTerminalCreateParameters,
   LiveTerminalCreateResult,
   LiveTerminalMutationOutcomeUnknown,
+  NodeApiObservationRecord,
   OrchestrationDispatchSettleTerminalParameters,
   OrchestrationDispatchSettleTerminalResult,
   OrchestrationDispatchShowParameters,
@@ -40,8 +43,8 @@ import type {
   ReceiptGetResult,
   ReceiptListParameters,
   ReceiptListResult,
-  SessionCreateParameters,
   SessionCreateResult,
+  SessionSpawnResult,
   SessionEventsListParameters,
   SessionEventsListResult,
   SessionListParameters,
@@ -125,13 +128,23 @@ import {
   type SessionRuntimeActivation,
   startSession,
 } from "../session/storage/activation.js";
-import { createSession } from "../session/storage/create.js";
+import {
+  createSession,
+  type CreateSessionInput,
+} from "../session/storage/create.js";
+import {
+  spawnSession,
+  type SpawnSessionInput,
+} from "../session/storage/spawn.js";
 import { listSessionEvents } from "../session/storage/events.js";
 import {
   makeSessionMailboxDatabaseOperations,
   type SessionMailboxDatabaseOperations,
 } from "../session/storage/mailbox-operations.js";
+import type { PersistedSessionIdentity } from "../session/storage/persisted-session.js";
 import { listSessions, showSession } from "../session/storage/queries.js";
+import { sessionRuntimeProfile } from "../session/storage/runtime-profile.js";
+import { readSession } from "../session/storage/session-record.js";
 import {
   acknowledgeTurnInterrupt,
   claimPreparedTurnInterrupt,
@@ -212,18 +225,21 @@ import {
 
 import {
   createMigrationBackup,
-  ensureOwnedRegularFile,
   prepareDatabaseFile,
 } from "./database-files.js";
+import { releaseDatabase } from "./database-release.js";
 import { makeIntegrationAuthorizationOperations } from "./integration-authorization-operations.js";
 import {
   commitCommand,
+  type EventJournalSnapshot,
   findPersistedCommand,
   getPersistedCommand,
   listEvents,
+  listObservationRecords,
   type PersistedCommand,
   type PersistedCommandResult,
   type PersistedEvent,
+  readEventJournalSnapshot,
 } from "./journal.js";
 import {
   applyMigrations,
@@ -262,6 +278,7 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
   PiRpcAuthorizationDatabaseOperations &
   PlacementDatabaseOperations &
   ProjectWorkspaceDatabaseOperations &
+  AgentPermissionDatabaseOperations &
   SessionMailboxDatabaseOperations &
   VoicePiRelayDatabaseOperations & {
     readonly acknowledgeLiveTerminalCreate: (input: {
@@ -366,11 +383,12 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
       readonly parameters: OrchestrationRunCreateParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<OrchestrationRunCreateResult, NodeRuntimeError>;
-    readonly createSession: (input: {
-      readonly actorId: string;
-      readonly parameters: SessionCreateParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<SessionCreateResult, NodeRuntimeError>;
+    readonly createSession: (
+      input: CreateSessionInput,
+    ) => Effect.Effect<SessionCreateResult, NodeRuntimeError>;
+    readonly spawnSession: (
+      input: SpawnSessionInput,
+    ) => Effect.Effect<SessionSpawnResult, NodeRuntimeError>;
     readonly createTerminal: (input: {
       readonly actorId: string;
       readonly parameters: TerminalCreateParameters;
@@ -415,6 +433,10 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
     readonly listManagedPiHistory: (
       sessionId: string,
     ) => Effect.Effect<readonly ManagedPiHistoryTurn[], NodeRuntimeError>;
+    readonly listObservationRecords: (input: {
+      readonly afterCursor: string;
+      readonly limit: number;
+    }) => Effect.Effect<readonly NodeApiObservationRecord[], NodeRuntimeError>;
     readonly listOrchestrationRuns: (
       input: OrchestrationRunListParameters,
     ) => Effect.Effect<OrchestrationRunListResult, NodeRuntimeError>;
@@ -479,6 +501,12 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
       CodexIntegrationPlanRecord | undefined,
       NodeRuntimeError
     >;
+    readonly readEventJournalSnapshot: (
+      identities: readonly {
+        readonly aggregateId: string;
+        readonly aggregateType: string;
+      }[],
+    ) => Effect.Effect<EventJournalSnapshot, NodeRuntimeError>;
     readonly readLiveTerminalLaunchContext: (
       workspaceId: string,
     ) => Effect.Effect<LiveTerminalLaunchContext, NodeRuntimeError>;
@@ -488,6 +516,9 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
       ReturnType<typeof readLiveTerminalSession>,
       NodeRuntimeError
     >;
+    readonly readSessionIdentity: (
+      sessionId: string,
+    ) => Effect.Effect<PersistedSessionIdentity, NodeRuntimeError>;
     readonly readTerminal: (
       input: TerminalReadParameters,
     ) => Effect.Effect<TerminalReadResult, NodeRuntimeError>;
@@ -750,6 +781,44 @@ const makeEventReader = (database: DatabaseSync) =>
       }),
   );
 
+const makeObservationRecordReader = (database: DatabaseSync) =>
+  Effect.fn("NodeDatabase.listObservationRecords")(
+    (input: { readonly afterCursor: string; readonly limit: number }) =>
+      Effect.try({
+        catch: (error) =>
+          asNodeRuntimeError(
+            error,
+            "storage_failed",
+            "The Maia observation page could not be read.",
+          ),
+        try: () => listObservationRecords(database, input),
+      }),
+  );
+
+const makeEventJournalSnapshotReader = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) =>
+  Effect.fn("NodeDatabase.readEventJournalSnapshot")(
+    (
+      identities: readonly {
+        readonly aggregateId: string;
+        readonly aggregateType: string;
+      }[],
+    ) =>
+      semaphore.withPermit(
+        Effect.try({
+          catch: (error) =>
+            asNodeRuntimeError(
+              error,
+              "storage_failed",
+              "The Maia event-journal snapshot could not be read.",
+            ),
+          try: () => readEventJournalSnapshot(database, identities),
+        }),
+      ),
+  );
+
 const makeCommandReader = (database: DatabaseSync) =>
   Effect.fn("NodeDatabase.findCommand")(
     (input: {
@@ -810,32 +879,6 @@ const makeReceiptReader = (database: DatabaseSync) =>
       try: () => receiptResultFromCommand(commandId, result),
     });
   });
-
-const makeRelease = (database: DatabaseSync, paths: ResolvedProfilePaths) =>
-  Effect.try({
-    catch: (error) =>
-      asNodeRuntimeError(
-        error,
-        "resource_cleanup_failed",
-        "The Maia database could not be closed safely.",
-      ),
-    try: () => {
-      database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-      database.close();
-    },
-  }).pipe(
-    Effect.andThen(
-      Effect.tryPromise({
-        catch: (error) =>
-          asNodeRuntimeError(
-            error,
-            "resource_cleanup_failed",
-            "The Maia database permissions could not be finalized.",
-          ),
-        try: () => ensureOwnedRegularFile(paths.databasePath),
-      }),
-    ),
-  );
 
 const wrapSessionRead = <TValue>(
   operation: () => TValue,
@@ -1201,10 +1244,12 @@ type SessionLedgerOperations = Pick<
   | "listManagedPiHistory"
   | "listSessionEvents"
   | "listSessions"
+  | "readSessionIdentity"
   | "sendSessionMessage"
   | "sendTurn"
   | "showSession"
   | "showTurn"
+  | "spawnSession"
   | "startSession"
 >;
 
@@ -1215,6 +1260,10 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() => listSessionEvents(database, input)),
   listSessions: (input: SessionListParameters) =>
     wrapSessionRead(() => listSessions(database, input)),
+  readSessionIdentity: (sessionId: string) =>
+    wrapSessionRead(() =>
+      sessionRuntimeProfile(readSession(database, sessionId)),
+    ),
   showSession: (sessionId: string) =>
     wrapSessionRead(() => showSession(database, sessionId)),
   showTurn: (turnId: string) =>
@@ -1232,6 +1281,12 @@ const makeSessionLedgerOperations = (
       semaphore,
       "The Maia session could not be persisted.",
       (recordedAt) => createSession(database, input, recordedAt),
+    ),
+  spawnSession: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The Maia session spawn could not be persisted.",
+      (recordedAt) => spawnSession(database, input, recordedAt),
     ),
   sendTurn: (input) =>
     withSessionWrite(
@@ -1768,6 +1823,34 @@ const databaseHealth = (schemaVersion: number): DatabaseHealth => ({
   schemaVersion,
 });
 
+type ResourceCoreInput = {
+  readonly database: DatabaseSync;
+  readonly paths: ResolvedProfilePaths;
+  readonly schemaVersion: number;
+  readonly semaphore: Semaphore.Semaphore;
+};
+
+const resourceCore = (input: ResourceCoreInput) => ({
+  commit: makeCommit(input.database, input.semaphore),
+  findCommand: makeCommandReader(input.database),
+  getReceipt: makeReceiptReader(input.database),
+  health: databaseHealth(input.schemaVersion),
+  listEvents: makeEventReader(input.database),
+  listObservationRecords: makeObservationRecordReader(input.database),
+  listReceipts: makeReceiptLister(input.database),
+  makeProviderCredentialLeaseAuthority: (store: ProviderPoolStore) =>
+    makeProviderCredentialLeaseAuthority({
+      database: input.database,
+      semaphore: input.semaphore,
+      store,
+    }),
+  readEventJournalSnapshot: makeEventJournalSnapshotReader(
+    input.database,
+    input.semaphore,
+  ),
+  release: releaseDatabase(input.database, input.paths.databasePath),
+});
+
 const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
@@ -1776,14 +1859,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   const semaphore = yield* Semaphore.make(1);
   yield* recoverNodeRuntimeStorage(database, schemaVersion);
   return {
-    commit: makeCommit(database, semaphore),
-    findCommand: makeCommandReader(database),
-    getReceipt: makeReceiptReader(database),
-    health: databaseHealth(schemaVersion),
-    listEvents: makeEventReader(database),
-    listReceipts: makeReceiptLister(database),
-    makeProviderCredentialLeaseAuthority: (store) =>
-      makeProviderCredentialLeaseAuthority({ database, semaphore, store }),
+    ...resourceCore({ database, paths, schemaVersion, semaphore }),
     ...makeIntegrationAuthorizationOperations(database, semaphore),
     ...makePiRpcAuthorizationDatabaseOperations(database, semaphore),
     ...makeExecutionDatabaseOperations(database, semaphore),
@@ -1791,10 +1867,10 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
     ...makeProjectWorkspaceDatabaseOperations(database, semaphore),
     ...makeOrchestrationOperations(database, semaphore),
     ...makeSessionOperations(database, semaphore),
+    ...makeAgentPermissionDatabaseOperations(database, semaphore),
     ...makeVoicePiRelayDatabaseOperations(database, semaphore),
     ...makeTerminalOperations(database, semaphore),
     ...makeLiveTerminalStorageOperations(database, semaphore),
-    release: makeRelease(database, paths),
   } satisfies NodeDatabaseResource;
 });
 

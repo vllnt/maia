@@ -105,8 +105,6 @@ describeStrongBuiltSession("built durable session ledger", () => {
         "session",
         "create",
         workspaceId,
-        "--runtime",
-        "codex",
         "--command-id",
         commandId,
         "--json",

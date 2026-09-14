@@ -11,6 +11,31 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./agent-definition": {
+      "types": "./dist/agent/definition.d.ts",
+      "import": "./dist/agent/definition.js",
+      "default": "./dist/agent/definition.js"
+    },
+    "./feature-registry": {
+      "types": "./dist/feature-registry.d.ts",
+      "import": "./dist/feature-registry.js",
+      "default": "./dist/feature-registry.js"
+    },
+    "./node-profile": {
+      "types": "./dist/node-profile.d.ts",
+      "import": "./dist/node-profile.js",
+      "default": "./dist/node-profile.js"
+    },
+    "./voice-orchestrator": {
+      "types": "./dist/voice-orchestrator.d.ts",
+      "import": "./dist/voice-orchestrator.js",
+      "default": "./dist/voice-orchestrator.js"
+    },
+    "./voice-pi-relay": {
+      "types": "./dist/voice-pi-relay.d.ts",
+      "import": "./dist/voice-pi-relay.js",
+      "default": "./dist/voice-pi-relay.js"
+    },
     "./execution-candidate": {
       "types": "./dist/execution-candidate.d.ts",
       "import": "./dist/execution-candidate.js",
@@ -33,7 +58,7 @@
     "node": "24.19.0"
   },
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node ../../scripts/quality/verify-protocol-public-declarations.mjs packages/protocol/dist/index.d.ts",
+    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node ../../scripts/quality/verify-protocol-public-declarations.mjs packages/protocol/dist/index.d.ts && node ../../scripts/quality/verify-protocol-public-declarations.mjs packages/protocol/dist/feature-registry.d.ts",
     "lint": "eslint src --max-warnings 0",
     "test": "vitest run --maxWorkers=2 src",
     "typecheck": "tsc --project tsconfig.json --noEmit"

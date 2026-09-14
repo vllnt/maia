@@ -67,7 +67,8 @@ type HelpFamily =
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
-const usagePrefix = "maia [--json] ";
+const usagePrefix = "maia [--json] [--profile <name>] ";
+const dependencyFreeUsagePrefix = "maia [--json] ";
 const commandIdOption = " [--command-id <id>]";
 const expectedRevisionOption = " --expected-revision <revision>";
 const pageOptions = " [--limit <1..100>] [--after <cursor>]";
@@ -166,6 +167,13 @@ const HELP_USAGE_ROWS = [
   ],
   [implemented, 3, `project list${pageOptions}`],
   [implemented, 3, "project show <project-id>"],
+  [
+    implemented,
+    3,
+    `project context record <project-id> --body-stdin${commandIdOption}`,
+  ],
+  [implemented, 3, `project context list <project-id>${pageOptions}`],
+  [implemented, 3, "project context show <note-id>"],
   [candidate, 14, "provider list"],
   [
     implemented,
@@ -217,7 +225,11 @@ const HELP_USAGE_ROWS = [
     5,
     `run dispatch settle-terminal <run-id> <dispatch-id>${orchestrationRevisionOptions}${coordinatorOption}${commandIdOption}`,
   ],
-  [implemented, 6, `session create <workspace-id>${commandIdOption}`],
+  [
+    implemented,
+    6,
+    `session create <workspace-id>${commandIdOption} [--agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]`,
+  ],
   [
     implemented,
     6,
@@ -228,6 +240,8 @@ const HELP_USAGE_ROWS = [
     6,
     `session inbox ack <delivery-id> --attached --expected-mailbox-revision <revision>${commandIdOption}`,
   ],
+  [candidate, 6, "session agent-permission preview --input-stdin"],
+  [candidate, 6, "session agent-permission confirm --input-stdin"],
   [candidate, 6, "session inbox check --attached [--limit <1..16>]"],
   [implemented, 6, `session list --project <project-id>${pageOptions}`],
   [
@@ -360,8 +374,14 @@ const HELP_USAGE_ROWS = [
   [implemented, 15, "recovery"],
 ] as const satisfies readonly HelpUsageSource[];
 
-const fullUsage = (tail: string): string =>
-  tail.startsWith("agent ") ? `maia ${tail}` : `${usagePrefix}${tail}`;
+const fullUsage = (tail: string): string => {
+  if (tail.startsWith("agent ")) return `maia ${tail}`;
+  return `${
+    tail === "recovery" || tail === "version"
+      ? dependencyFreeUsagePrefix
+      : usagePrefix
+  }${tail}`;
+};
 
 export const HELP_USAGE = HELP_USAGE_ROWS.map((row) => fullUsage(row[2]));
 

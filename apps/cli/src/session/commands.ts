@@ -8,7 +8,9 @@ import type {
 import {
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_MESSAGE_BODY_BYTES,
+  sessionCreateParametersSchema,
 } from "@maiaos/sdk";
+import { Effect } from "effect";
 
 import {
   CliArgumentError,
@@ -21,12 +23,22 @@ import {
 import type { CommandContext } from "../command-line/context.js";
 import { writeNodeResult } from "../command-line/output.js";
 
+import { runAgentPermissionCommand } from "./agent-permission.js";
+import type { CreateSessionInput } from "./client.js";
 import { runSessionRelocateCommand } from "./relocate-commands.js";
 
 const SESSION_CREATE_USAGE = "maia session create <workspace-id>";
-const SESSION_CREATE_OPTIONS = new Set(["--command-id"]);
+const SESSION_CREATE_OPTIONS = new Set([
+  "--command-id",
+  "--agent-definition",
+  "--agent-definition-version",
+  "--agent-definition-digest",
+]);
 
 const summarizeSessionCreation = (result: SessionCreateResult) => ({
+  ...(result.session.agentDefinitionRef === undefined
+    ? {}
+    : { agentDefinitionRef: result.session.agentDefinitionRef }),
   delivery: result.delivery,
   receipt: result.receipt,
   sessionId: result.session.id,
@@ -53,14 +65,9 @@ const readSessionEventPageSize = (value: string | undefined): number => {
   return Number(value);
 };
 
-type SessionCreateOptions = {
-  readonly commandId?: string;
-  readonly workspaceId: string;
-};
-
 const readSessionCreateOptions = (
   tokens: readonly string[],
-): SessionCreateOptions => {
+): CreateSessionInput => {
   const parsed = parseOptions(tokens, SESSION_CREATE_OPTIONS);
   requirePositionals(parsed.positionals, 1, SESSION_CREATE_USAGE);
   const workspaceId = parsed.positionals[0];
@@ -68,23 +75,59 @@ const readSessionCreateOptions = (
     throw new CliArgumentError("The workspace identifier is missing.");
   }
   const commandId = parsed.options.get("--command-id");
-  return {
+  const input = {
     ...(commandId === undefined ? {} : { commandId }),
     workspaceId,
   };
+  return { ...input, ...readDefinitionSelection(parsed.options, input) };
 };
 
-const runSessionCreate = async (
+const readDefinitionSelection = (
+  options: ReadonlyMap<string, string>,
+  input: CreateSessionInput,
+): Pick<CreateSessionInput, "definitionRef"> => {
+  const key = options.get("--agent-definition");
+  const version = options.get("--agent-definition-version");
+  const contentDigest = options.get("--agent-definition-digest");
+  if (
+    key === undefined &&
+    version === undefined &&
+    contentDigest === undefined
+  ) {
+    return {};
+  }
+  const validated = sessionCreateParametersSchema.safeParse({
+    ...input,
+    commandId: input.commandId ?? "command_validate",
+    definitionRef: { contentDigest, key, version },
+    expectedRevision: "0",
+  });
+  if (!validated.success) {
+    throw new CliArgumentError(
+      "Agent definition selection requires valid '--agent-definition', '--agent-definition-version', and '--agent-definition-digest' together.",
+    );
+  }
+  return { definitionRef: validated.data.definitionRef };
+};
+
+const runSessionCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): Promise<number> => {
-  const result = await context.dependencies.createSession(
-    readSessionCreateOptions(tokens),
+  const input = readSessionCreateOptions(tokens);
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const result = yield* Effect.promise(() =>
+        context.dependencies.createSession(input),
+      );
+      return yield* Effect.sync(() =>
+        writeNodeResult(result, context, (value) => ({
+          command: "session.create",
+          result: summarizeSessionCreation(value),
+        })),
+      );
+    }),
   );
-  return writeNodeResult(result, context, (value) => ({
-    command: "session.create",
-    result: summarizeSessionCreation(value),
-  }));
 };
 
 const runSessionList = async (
@@ -402,6 +445,8 @@ export const runSessionCommand = (
   context: CommandContext,
 ): Promise<number> => {
   const [subcommand, ...rest] = tokens;
+  if (subcommand === "agent-permission")
+    return runAgentPermissionCommand(rest, context);
   if (subcommand === "create") return runSessionCreate(rest, context);
   if (subcommand === "relocate")
     return runSessionRelocateCommand(rest, context);
@@ -410,6 +455,11 @@ export const runSessionCommand = (
   if (subcommand === "list") return runSessionList(rest, context);
   if (subcommand === "message") return runSessionMessage(rest, context);
   if (subcommand === "show") return runSessionShow(rest, context);
+  if (subcommand === "spawn") {
+    throw new CliArgumentError(
+      "Session spawn is unavailable in the CLI; runtime qualification is incomplete.",
+    );
+  }
   if (subcommand === "start") return runSessionStart(rest, context);
   throw new CliArgumentError(
     "Usage: maia session <create|events|inbox|list|message|show|start>",

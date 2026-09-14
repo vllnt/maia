@@ -95,14 +95,62 @@ const readRepositorySource = (relative) =>
 
 const readPlatformAdapters = () => ({
   nodeStatus: readRepositorySource(
-    "packages/platform-services/src/desktop-node-status.ts",
+    "apps/client/src/platform/desktop/desktop-node-status.ts",
   ),
   terminal: readRepositorySource(
-    "packages/platform-services/src/desktop-terminal.ts",
+    "apps/client/src/platform/desktop/desktop-terminal.ts",
   ),
   voice: readRepositorySource(
-    "packages/platform-services/src/desktop-voice.ts",
+    "apps/client/src/platform/desktop/desktop-voice.ts",
   ),
+});
+
+const REVIEWED_RENDERER_LOCAL_NODE_METHODS = [
+  "receipt.get",
+  "session.list",
+  "session.show",
+  "turn.show",
+  "terminal.create",
+  "terminal.list",
+  "terminal.show",
+  "terminal.events.list",
+  "terminal.read",
+  "terminal.controller.request",
+  "terminal.controller.request.show",
+  "terminal.controller.acquire",
+  "terminal.controller.release",
+  "terminal.input.write",
+  "terminal.session.resize",
+  "terminal.session.signal",
+  "terminal.session.close",
+  "voice.orchestrator.context.show",
+  "voice.orchestrator.tool.call",
+  "voice.pi.relay",
+  "voice.pi.relay.preview",
+  "voice.pi.relay.reconcile",
+  "voice.managed-turn.preview",
+  "voice.managed-turn.confirm",
+  "workspace.context.show",
+  "workspace.select",
+];
+
+void test("managed result read reuses registered read-only SDK operation and bounded Node output", () => {
+  const methods = readRepositorySource(
+    "packages/protocol/src/local-node/methods.ts",
+  );
+  const policy = readRepositorySource(
+    "packages/protocol/src/command-receipt/policy.ts",
+  );
+  const schema = readRepositorySource(
+    "packages/protocol/src/turn/effect-schema.ts",
+  );
+  const sdk = readRepositorySource("packages/sdk/src/index.ts");
+  assert.match(methods, /"turn.show"/u);
+  assert.match(policy, /"turn.show"/u);
+  assert.match(schema, /method: Schema.Literal\("turn.show"\)/u);
+  assert.match(schema, /responseText: turnResponseTextEffectSchema/u);
+  assert.match(sdk, /showTurn:/u);
+  assert.ok(REVIEWED_RENDERER_LOCAL_NODE_METHODS.includes("turn.show"));
 });
 
 /** @param {string} rustSources */
@@ -112,24 +160,8 @@ const assertReviewedRendererLocalNodeMethods = (rustSources) => {
       rustSources,
     )?.[0] ?? "";
   assert.deepEqual(
-    [...reviewedMethods.matchAll(/"([a-z.]+)"/gu)].map((match) => match[1]),
-    [
-      "terminal.create",
-      "terminal.list",
-      "terminal.show",
-      "terminal.events.list",
-      "terminal.read",
-      "terminal.controller.request",
-      "terminal.controller.request.show",
-      "terminal.controller.acquire",
-      "terminal.controller.release",
-      "terminal.input.write",
-      "terminal.session.resize",
-      "terminal.session.signal",
-      "terminal.session.close",
-      "workspace.context.show",
-      "workspace.select",
-    ],
+    [...reviewedMethods.matchAll(/"([a-z.-]+)"/gu)].map((match) => match[1]),
+    REVIEWED_RENDERER_LOCAL_NODE_METHODS,
   );
 };
 
@@ -157,6 +189,32 @@ void test("binds Tauri to the local Expo export with scoped native bridges", () 
     "style-src",
   ]);
   assertMainCapability(capability);
+});
+
+void test("declares microphone purpose for Tauri macOS development and future bundles", () => {
+  // Tauri reads this conventional path for both dev embedding and bundle merging.
+  const plist = readFileSync(resolve(tauriRoot, "Info.plist"), "utf8");
+  assert.deepEqual(
+    [...plist.matchAll(/<key>([^<]+)<\/key>/gu)].map((match) => match[1]),
+    ["NSMicrophoneUsageDescription"],
+  );
+  assert.match(
+    plist,
+    /<string>Maia uses your microphone for voice conversations when you start the microphone\.<\/string>/u,
+  );
+  const cargo = readFileSync(resolve(tauriRoot, "Cargo.toml"), "utf8");
+  assert.match(
+    cargo,
+    /\[features\][\s\S]*?custom-protocol = \["tauri\/custom-protocol"\]/u,
+  );
+  assert.doesNotMatch(
+    cargo.split("[dependencies]")[1] ?? "",
+    /"custom-protocol"/u,
+  );
+  assert.match(
+    readFileSync(resolve(tauriRoot, "build.rs"), "utf8"),
+    /cargo:rerun-if-changed=Info\.plist/u,
+  );
 });
 
 void test("exports the real Expo renderer before every native check", () => {
@@ -221,13 +279,27 @@ void test("registers only bounded transports and no plugin or sidecar", () => {
   assertReviewedRendererLocalNodeMethods(rustSources);
 });
 
+void test("routes every reviewed renderer operation through authenticated Node API HTTP", () => {
+  const bridge = readRepositorySource(
+    "apps/desktop/src-tauri/src/terminal_bridge.rs",
+  );
+  assert.match(bridge, /fn exchange_terminal_request/u);
+  assert.match(bridge, /status_preflight_envelope/u);
+  assert.match(bridge, /request\.begin_dispatch\(\)\?;/u);
+  assert.match(bridge, /\.http1_only\(\)/u);
+  assert.match(bridge, /\.no_proxy\(\)/u);
+  assert.match(bridge, /\.redirect\(Policy::none\(\)\)/u);
+  assert.doesNotMatch(
+    bridge,
+    /UnixConnectionDescriptor|UnixStream|maia\.local\.bearer/u,
+  );
+  assertReviewedRendererLocalNodeMethods(bridge);
+});
+
 void test("keeps Tauri imports at the platform edge of the shared Expo renderer", () => {
   const clientDependencies = dependenciesFor("apps/client/package.json");
-  const platformDependencies = dependenciesFor(
-    "packages/platform-services/package.json",
-  );
-  assert.deepEqual(tauriDependencies(clientDependencies), []);
-  assert.deepEqual(tauriDependencies(platformDependencies), [
+  assert.equal(clientDependencies["@maiaos/platform-services"], undefined);
+  assert.deepEqual(tauriDependencies(clientDependencies), [
     ["@tauri-apps/api", "2.11.1"],
   ]);
   const adapters = readPlatformAdapters();

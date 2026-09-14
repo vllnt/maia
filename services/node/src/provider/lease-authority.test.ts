@@ -134,6 +134,7 @@ describe("private provider credential lease authority", () => {
   });
 
   it("requires an exact durable pi session for acquire, hydrate, and release", async () => {
+    database.exec("DROP TRIGGER sessions_fixed_pi_insert");
     insertSession(database, "session_codex", "codex");
     await expect(
       Effect.runPromise(
@@ -148,6 +149,7 @@ describe("private provider credential lease authority", () => {
     const lease = await Effect.runPromise(
       authority.acquire(acquireInput("operation_3")),
     );
+    database.exec("DROP TRIGGER sessions_runtime_profile_immutable");
     database
       .prepare(
         "UPDATE sessions SET runtime = 'codex', profile = 'codex' WHERE session_id = 'session_a'",

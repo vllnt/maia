@@ -9,6 +9,7 @@ const DEFAULT_PAGE_SIZE = 2;
 export type ParsedArguments = {
   readonly json: boolean;
   readonly jsonFlagCount: number;
+  readonly profile?: string;
   readonly tokens: readonly string[];
 };
 
@@ -30,16 +31,66 @@ export const argumentsAreBounded = (arguments_: readonly string[]): boolean =>
     0,
   ) <= MAX_ARGUMENT_BYTES;
 
+const PROFILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
+
+const readLeadingProfile = (prefix: readonly string[]): string | undefined => {
+  const indexes = prefix.flatMap((token, index) =>
+    token === "--profile" ? [index] : [],
+  );
+  if (indexes.length > 1) {
+    throw new CliArgumentError("Option '--profile' may be used only once.");
+  }
+  const index = indexes[0];
+  if (index === undefined) return undefined;
+  const value = prefix[index + 1];
+  if (value === undefined || value.startsWith("--")) {
+    throw new CliArgumentError("Option '--profile' requires a value.");
+  }
+  if (!PROFILE_PATTERN.test(value)) {
+    throw new CliArgumentError("Option '--profile' is invalid.");
+  }
+  return value;
+};
+
+const extractLeadingProfile = (
+  arguments_: readonly string[],
+): { readonly profile?: string; readonly tokens: readonly string[] } => {
+  const commandIndex = arguments_.findIndex(
+    (token, index) =>
+      token !== "--json" &&
+      token !== "--profile" &&
+      arguments_[index - 1] !== "--profile",
+  );
+  const prefixEnd = commandIndex === -1 ? arguments_.length : commandIndex;
+  const prefix = arguments_.slice(0, prefixEnd);
+  const profile = readLeadingProfile(prefix);
+  return {
+    ...(profile === undefined ? {} : { profile }),
+    tokens: [
+      ...prefix.filter(
+        (token, index) =>
+          token !== "--profile" && prefix[index - 1] !== "--profile",
+      ),
+      ...arguments_.slice(prefixEnd),
+    ],
+  };
+};
+
 export const parseArguments = (
   arguments_: readonly string[],
 ): ParsedArguments => {
-  const jsonFlagCount = arguments_.filter(
+  if (arguments_[0] === "agent") {
+    return { json: false, jsonFlagCount: 0, tokens: arguments_ };
+  }
+  const extracted = extractLeadingProfile(arguments_);
+  const jsonFlagCount = extracted.tokens.filter(
     (argument) => argument === "--json",
   ).length;
   return {
     json: jsonFlagCount > 0,
     jsonFlagCount,
-    tokens: arguments_.filter((argument) => argument !== "--json"),
+    ...(extracted.profile === undefined ? {} : { profile: extracted.profile }),
+    tokens: extracted.tokens.filter((argument) => argument !== "--json"),
   };
 };
 

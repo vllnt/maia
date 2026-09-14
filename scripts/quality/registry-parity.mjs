@@ -7,13 +7,13 @@ import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
-export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v1";
-export const EXPECTED_HELP_USAGE_COUNT = 79;
+export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
+export const EXPECTED_HELP_USAGE_COUNT = 81;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 20;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 59;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 61;
 export const EXPECTED_HELP_FAMILY_COUNT = 16;
 export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:c122795e6e5c880dc82bf83e08ab1df298a59d6be412d608fdc353da6b729191";
+  "sha256:1b12d569ef6416513f2789deb29088e64bd1cb699514cf1c0c1b850d1c1a8632";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 export const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
@@ -44,15 +44,23 @@ const SOURCE_PATHS = {
   compactStatus: "apps/cli/src/status/compact.ts",
   compactTerminal: "apps/cli/src/terminal/compact-list.ts",
   contract: "packages/protocol/src/local-node/contract.ts",
+  desktopBridge: "apps/desktop/src-tauri/src/terminal_bridge.rs",
+  feature: "packages/protocol/src/voice/feature.ts",
   help: "apps/cli/src/command-line/help.ts",
   inventory: "apps/cli/src/command-line/node-operation-registry.test.ts",
   methods: "packages/protocol/src/local-node/methods.ts",
+  nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
   sdk: "packages/sdk/src/index.ts",
+  sdkAgentPermission: "packages/sdk/src/agent-permission.ts",
+  sdkFeatureBindings: "packages/sdk/src/feature-bindings.ts",
   sdkProjectWorkspace: "packages/sdk/src/project-workspace.ts",
   sdkProviderPool: "packages/sdk/src/provider-pool.ts",
   sdkRelocation: "packages/sdk/src/execution-relocation.ts",
   sdkSessionMailbox: "packages/sdk/src/session-mailbox.ts",
+  sdkVoiceManagedTurn: "packages/sdk/src/voice-managed-turn.ts",
+  sdkVoiceOrchestrator: "packages/sdk/src/voice-orchestrator.ts",
   sdkVoicePiRelay: "packages/sdk/src/voice-pi-relay.ts",
+  voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
 
 const EXPECTED_COMPACT_FILES = [
@@ -185,6 +193,38 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 
 /**
  * @typedef {Readonly<{
+ *   action: string;
+ *   method: string;
+ *   releaseQualified: boolean;
+ *   sdkOperation: string;
+ * }>} VoiceToolBinding
+ */
+
+/**
+ * @typedef {Readonly<{
+ *   agent: string | false;
+ *   cli: string | false;
+ *   desktop: string | false;
+ *   method: string;
+ *   mobile: string | false;
+ *   nodeHandler: string;
+ *   releaseQualified: boolean;
+ *   sdkClient: string;
+ *   sdkOperation: string;
+ *   voice: boolean;
+ * }>} FeatureOperation
+ */
+
+/**
+ * @typedef {Readonly<{
+ *   client: string;
+ *   method: string;
+ *   operation: string;
+ * }>} SdkFeatureBinding
+ */
+
+/**
+ * @typedef {Readonly<{
  *   classification: string;
  *   helpAvailability: "implemented" | "omitted" | "source_implemented_candidate";
  *   helpFamily: string | false;
@@ -228,6 +268,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   schemaVersion: string;
  *   turnInterruptPublic: boolean;
  *   turnOmittedFromHelp: boolean;
+ *   voiceToolActions: ReadonlyArray<string>;
  *   winClaim: false;
  * }>} RegistryParityReport
  */
@@ -252,15 +293,23 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 /**
  * @typedef {Readonly<{
  *   contract: RequiredSource;
+ *   desktopBridge: RequiredSource;
+ *   feature: RequiredSource;
  *   help: RequiredSource;
  *   inventory: RequiredSource;
  *   methods: RequiredSource;
+ *   nodeFeatureHandlers: RequiredSource;
  *   sdk: RequiredSource;
+ *   sdkAgentPermission: RequiredSource;
+ *   sdkFeatureBindings: RequiredSource;
  *   sdkProjectWorkspace: RequiredSource;
  *   sdkProviderPool: RequiredSource;
  *   sdkRelocation: RequiredSource;
  *   sdkSessionMailbox: RequiredSource;
+ *   sdkVoiceManagedTurn: RequiredSource;
+ *   sdkVoiceOrchestrator: RequiredSource;
  *   sdkVoicePiRelay: RequiredSource;
+ *   voicePolicy: RequiredSource;
  * }>} RegistrySources
  */
 
@@ -277,10 +326,15 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   compactFiles: ReadonlyArray<string>;
  *   compactSources: Readonly<Record<string, string>>;
  *   contractMethods: ReadonlyArray<string>;
+ *   desktopMethods: ReadonlyArray<string>;
+ *   featureOperations: ReadonlyArray<FeatureOperation>;
  *   helpRows: ReadonlyArray<HelpUsageRow>;
  *   inventory: ReadonlyArray<InventoryRow>;
+ *   nodeFeatureHandlers: ReadonlyArray<string>;
  *   protocolMethods: ReadonlyArray<string>;
+ *   sdkFeatureBindings: ReadonlyArray<SdkFeatureBinding>;
  *   sdkOperations: ReadonlyArray<string>;
+ *   voiceToolBindings: ReadonlyArray<VoiceToolBinding>;
  * }>} CatalogSources
  */
 
@@ -291,17 +345,23 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   families: ReadonlyArray<string>;
  *   findings: ReadonlyArray<string>;
  *   helpRows: ReadonlyArray<HelpUsageRow>;
+ *   voiceToolBindings: ReadonlyArray<VoiceToolBinding>;
  * }>} InspectionInput
  */
 
 /**
  * @typedef {Readonly<{
  *   contractMethods: ReadonlyArray<string>;
+ *   desktopMethods: ReadonlyArray<string>;
  *   families: ReadonlyArray<string>;
+ *   featureOperations: ReadonlyArray<FeatureOperation>;
  *   helpRows: ReadonlyArray<HelpUsageRow>;
  *   inventory: ReadonlyArray<InventoryRow>;
+ *   nodeFeatureHandlers: ReadonlyArray<string>;
  *   protocolMethods: ReadonlyArray<string>;
+ *   sdkFeatureBindings: ReadonlyArray<SdkFeatureBinding>;
  *   sdkOperations: ReadonlyArray<string>;
+ *   voiceToolBindings: ReadonlyArray<VoiceToolBinding>;
  * }>} ParsedSources
  */
 
@@ -406,9 +466,19 @@ const quotedMatches = (source, pattern) =>
     match[1] === undefined ? [] : [match[1]],
   );
 
+/**
+ * @param {string} match
+ * @param {string | undefined} literal
+ */
+const replaceSourceComment = (match, literal) =>
+  literal === undefined ? match.replaceAll(/[^\n]/gu, " ") : literal;
+
 /** @param {string} source */
 const stripSourceComments = (source) =>
-  source.replaceAll(/\/\*[\s\S]*?\*\//gu, "").replaceAll(/\/\/[^\n]*/gu, "");
+  source.replaceAll(
+    /("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/gu,
+    replaceSourceComment,
+  );
 
 /**
  * @param {string} source
@@ -423,7 +493,7 @@ export const parseProtocolMethods = (source) => {
     ? []
     : quotedMatches(
         stripSourceComments(block[1] ?? ""),
-        /"([a-z][a-z0-9.-]*)"/gu,
+        /"([a-z][a-z0-9.-]*(?:\.[a-z0-9-]+)*)"/gu,
       );
 };
 
@@ -475,6 +545,20 @@ const parseTupleUsage = (match, constants, suffix) => {
 };
 
 /**
+ * @param {string} tail
+ * @param {string} nodePrefix
+ * @param {string} dependencyFreePrefix
+ */
+const formatTupleHelpUsage = (tail, nodePrefix, dependencyFreePrefix) => {
+  if (tail.startsWith("agent ")) return `maia ${tail}`;
+  return `${
+    tail === "recovery" || tail === "version"
+      ? dependencyFreePrefix
+      : nodePrefix
+  }${tail}`;
+};
+
+/**
  * @param {string} source
  * @param {string | false} suffix
  * @returns {ReadonlyArray<HelpUsageRow>}
@@ -482,8 +566,10 @@ const parseTupleUsage = (match, constants, suffix) => {
 const parseTupleHelpUsageRows = (source, suffix) => {
   const families = parseHelpFamilyNames(source);
   const constants = parseStringConstants(source);
-  const prefix = /const usagePrefix = "([^"]+)";/u.exec(source)?.[1] ?? false;
-  if (prefix === false) return [];
+  const nodePrefix = constants.get("usagePrefix");
+  if (nodePrefix === undefined) return [];
+  const dependencyFreePrefix =
+    constants.get("dependencyFreeUsagePrefix") ?? nodePrefix;
   const pattern =
     /\[\s*(implemented|candidate),\s*(\d+),\s*(?:terminalFencedUsage\(\s*"([^"]+)"\s*,?\s*\)|"([^"]+)"|`([^`]+)`)\s*,?\s*\]/gu;
   return [...source.matchAll(pattern)].flatMap((match) => {
@@ -499,7 +585,7 @@ const parseTupleHelpUsageRows = (source, suffix) => {
       {
         availability,
         family,
-        usage: `${prefix}${tail}`,
+        usage: formatTupleHelpUsage(tail, nodePrefix, dependencyFreePrefix),
       },
     ];
   });
@@ -598,6 +684,183 @@ const parseSdkClientOperations = (source, typeName) => {
  */
 export const parseSdkOperations = (source) =>
   parseSdkClientOperations(source, "LocalNodeClient");
+
+/** @param {string} source @returns {ReadonlyArray<VoiceToolBinding>} */
+export const parseVoiceToolBindings = (source) =>
+  [
+    ...stripSourceComments(source).matchAll(
+      /\[\s*"([a-z][a-z0-9.-]*)"\s*,\s*"([a-z][a-z0-9.-]*)"\s*,\s*"([A-Za-z][A-Za-z0-9]*)"\s*,\s*(true|false)\s*,?\s*\]/gu,
+    ),
+  ].flatMap((match) => {
+    const action = match[1];
+    const method = match[2];
+    const sdkOperation = match[3];
+    if (
+      action === undefined ||
+      method === undefined ||
+      sdkOperation === undefined
+    )
+      return [];
+    return [
+      {
+        action,
+        method,
+        releaseQualified: match[4] === "true",
+        sdkOperation,
+      },
+    ];
+  });
+
+/** @param {string} source @param {string} name */
+const parseFeatureProjection = (source, name) => {
+  const match = new RegExp(
+    `\\b${name}:\\s*(?:false|"([a-z][a-z0-9-]*)")`,
+    "u",
+  ).exec(source);
+  if (match === null) return;
+  return match[1] ?? false;
+};
+
+/** @param {string} source */
+const parseFeatureVoiceProjection = (source) => {
+  if (/\bvoice:\s*\{/u.test(source)) return true;
+  if (/\bvoice:\s*false/u.test(source)) return false;
+  return;
+};
+
+/**
+ * @param {string} source
+ * @returns {false | Pick<FeatureOperation, "agent" | "cli" | "desktop" | "mobile" | "voice">}
+ */
+const parseFeatureProjections = (source) => {
+  const agent = parseFeatureProjection(source, "agent");
+  const cli = parseFeatureProjection(source, "cli");
+  const desktop = parseFeatureProjection(source, "desktop");
+  const mobile = parseFeatureProjection(source, "mobile");
+  const voice = parseFeatureVoiceProjection(source);
+  if (
+    agent === undefined ||
+    cli === undefined ||
+    desktop === undefined ||
+    mobile === undefined ||
+    voice === undefined
+  )
+    return false;
+  return { agent, cli, desktop, mobile, voice };
+};
+
+/** @param {string} source */
+const parseFeatureOperationFields = (source) => {
+  const nodeHandler = /\bnodeHandler:\s*"([a-z][a-z0-9-]*)"/u.exec(source)?.[1];
+  const releaseQualified = /\breleaseQualified:\s*(true|false)/u.exec(
+    source,
+  )?.[1];
+  const projectionSource =
+    /\bprojections:\s*\{([\s\S]*?)\n\s*\},\s*\n\s*sdk:/u.exec(source)?.[1];
+  const sdk =
+    /\bsdk:\s*\{\s*client:\s*"([a-z][a-z0-9-]*)",\s*operation:\s*"([A-Za-z][A-Za-z0-9]*)",?\s*\}/u.exec(
+      source,
+    );
+  const sdkClient = sdk?.[1];
+  const sdkOperation = sdk?.[2];
+  if (
+    nodeHandler === undefined ||
+    releaseQualified === undefined ||
+    projectionSource === undefined ||
+    sdkClient === undefined ||
+    sdkOperation === undefined
+  )
+    return false;
+  return {
+    nodeHandler,
+    projectionSource,
+    releaseQualified,
+    sdkClient,
+    sdkOperation,
+  };
+};
+
+/** @param {string} method @param {string} source */
+const parseFeatureOperation = (method, source) => {
+  const fields = parseFeatureOperationFields(source);
+  if (fields === false) return [];
+  const projections = parseFeatureProjections(fields.projectionSource);
+  if (projections === false) return [];
+  return [
+    {
+      ...projections,
+      method,
+      nodeHandler: fields.nodeHandler,
+      releaseQualified: fields.releaseQualified === "true",
+      sdkClient: fields.sdkClient,
+      sdkOperation: fields.sdkOperation,
+    },
+  ];
+};
+
+/**
+ * @param {string} source
+ * @returns {ReadonlyArray<FeatureOperation>}
+ */
+export const parseFeatureOperations = (source) => {
+  const block =
+    /export const VOICE_FEATURE_OPERATIONS = \[([\s\S]*?)\] as const satisfies readonly MaiaFeatureOperationDescriptor\[\];/u.exec(
+      stripSourceComments(source),
+    );
+  if (block === null) return [];
+  const body = block[1] ?? "";
+  const starts = [...body.matchAll(/\{\s*method:\s*"([a-z][a-z0-9.-]*)",/gu)];
+  return starts.flatMap((match, index) => {
+    const method = match[1];
+    const start = match.index;
+    if (method === undefined || start === undefined) return [];
+    const end = starts[index + 1]?.index ?? body.length;
+    return parseFeatureOperation(method, body.slice(start, end));
+  });
+};
+
+/**
+ * @param {string} source
+ * @returns {ReadonlyArray<SdkFeatureBinding>}
+ */
+export const parseSdkFeatureBindings = (source) => {
+  const block =
+    /export const SDK_FEATURE_BINDINGS = \[([\s\S]*?)\] as const satisfies readonly RegisteredFeatureSdkBinding\[\];/u.exec(
+      stripSourceComments(source),
+    );
+  if (block === null) return [];
+  return [
+    ...(block[1] ?? "").matchAll(
+      /\{\s*client:\s*"([a-z][a-z0-9-]*)",\s*method:\s*"([a-z][a-z0-9.-]*)",\s*operation:\s*"([A-Za-z][A-Za-z0-9]*)",?\s*\}/gu,
+    ),
+  ].flatMap((match) =>
+    match[1] === undefined || match[2] === undefined || match[3] === undefined
+      ? []
+      : [{ client: match[1], method: match[2], operation: match[3] }],
+  );
+};
+
+/** @param {string} source @returns {ReadonlyArray<string>} */
+export const parseNodeFeatureHandlers = (source) => {
+  const block =
+    /export const NODE_FEATURE_HANDLERS = \{([\s\S]*?)\} as const satisfies Record<MaiaFeatureNodeHandler, unknown>;/u.exec(
+      stripSourceComments(source),
+    );
+  return block === null
+    ? []
+    : quotedMatches(block[1] ?? "", /\b([a-z][a-z0-9-]*):\s*[A-Za-z]/gu);
+};
+
+/** @param {string} source @returns {ReadonlyArray<string>} */
+export const parseDesktopReviewedMethods = (source) => {
+  const block =
+    /const REVIEWED_RENDERER_LOCAL_NODE_METHODS:[\s\S]*?=\s*\[([\s\S]*?)\];/u.exec(
+      stripSourceComments(source),
+    );
+  return block === null
+    ? []
+    : quotedMatches(block[1] ?? "", /"([a-z][a-z0-9.-]*)"/gu);
+};
 
 /** @param {string} usage @param {string} flag */
 const usageHasFlag = (usage, flag) => usage.includes(flag);
@@ -730,7 +993,7 @@ const buildHelpOnlyCase = (help) => ({
 const isHelpOnlyUsage = (usage) =>
   usage === "maia [--json] version" ||
   usage === "maia [--json] recovery" ||
-  usage.startsWith("maia [--json] agent");
+  usage.startsWith("maia agent");
 
 /** @param {ReadonlyArray<string>} left @param {ReadonlyArray<string>} right */
 const missingFrom = (left, right) => {
@@ -829,9 +1092,168 @@ const inspectUsagePairs = (sources) => {
 };
 
 /** @param {CatalogSources} sources */
+const inspectVoiceToolBindings = (sources) => {
+  const actions = sources.voiceToolBindings.map((binding) => binding.action);
+  return [
+    ...(new Set(actions).size === actions.length
+      ? []
+      : ["voice tool action bindings are not unique"]),
+    ...sources.voiceToolBindings.flatMap((binding) => {
+      const inventory = sources.inventory.find(
+        (row) => row.method === binding.method,
+      );
+      return [
+        ...(sources.protocolMethods.includes(binding.method)
+          ? []
+          : [`voice tool protocol method is missing ${binding.method}`]),
+        ...(sources.sdkOperations.includes(binding.sdkOperation)
+          ? []
+          : [`voice tool SDK operation is missing ${binding.sdkOperation}`]),
+        ...(inventory?.sdkOperation === binding.sdkOperation
+          ? []
+          : [`voice tool CLI inventory binding is missing ${binding.action}`]),
+        ...(binding.releaseQualified
+          ? [
+              `voice tool action is unexpectedly release-qualified ${binding.action}`,
+            ]
+          : []),
+      ];
+    }),
+  ];
+};
+
+/** @param {FeatureOperation} operation @param {InventoryRow | undefined} inventory */
+const featureCliProjectionMatches = (operation, inventory) =>
+  operation.cli === false
+    ? inventory?.usage === false
+    : inventory?.usage === operation.cli;
+
+/**
+ * @param {Readonly<{
+ *   hasVoiceBinding: boolean;
+ *   inventory: InventoryRow | undefined;
+ *   operation: FeatureOperation;
+ *   sdk: SdkFeatureBinding | undefined;
+ *   sources: CatalogSources;
+ * }>} input
+ * @returns {ReadonlyArray<readonly [boolean, string]>}
+ */
+const featureOperationChecks = ({
+  hasVoiceBinding,
+  inventory,
+  operation,
+  sdk,
+  sources,
+}) => [
+  [sources.protocolMethods.includes(operation.method), "protocol method"],
+  [sources.sdkOperations.includes(operation.sdkOperation), "SDK operation"],
+  [sdk?.client === operation.sdkClient, "SDK client binding"],
+  [sdk?.operation === operation.sdkOperation, "SDK operation binding"],
+  [inventory?.sdkOperation === operation.sdkOperation, "CLI inventory"],
+  [
+    inventory?.classification ===
+      "internal_test_only_source_candidate_release_disabled",
+    "CLI classification",
+  ],
+  [featureCliProjectionMatches(operation, inventory), "CLI projection"],
+  [operation.voice === hasVoiceBinding, "voice projection"],
+  [operation.agent === false, "Agent denial"],
+  [operation.mobile === false, "mobile denial"],
+  [!operation.releaseQualified, "release qualification denial"],
+];
+
+/** @param {CatalogSources} sources @param {FeatureOperation} operation */
+const inspectFeatureOperation = (sources, operation) => {
+  const inventory = sources.inventory.find(
+    ({ method }) => method === operation.method,
+  );
+  const sdk = sources.sdkFeatureBindings.find(
+    ({ method }) => method === operation.method,
+  );
+  const hasVoice = sources.voiceToolBindings.some(
+    ({ method }) => method === operation.method,
+  );
+  return featureOperationChecks({
+    hasVoiceBinding: hasVoice,
+    inventory,
+    operation,
+    sdk,
+    sources,
+  }).flatMap(([matches, label]) =>
+    matches
+      ? []
+      : [`feature registry ${label} drifted for ${operation.method}`],
+  );
+};
+
+/** @param {CatalogSources} sources */
+const inspectFeatureSdkCatalog = (sources) => {
+  const registered = sources.featureOperations.map(({ method }) => method);
+  const bound = sources.sdkFeatureBindings.map(({ method }) => method);
+  return [
+    ...inspectPair("feature registry SDK binding catalog", registered, bound),
+    ...inspectPair("SDK feature binding catalog", bound, registered),
+  ];
+};
+
+/** @param {CatalogSources} sources */
+const inspectFeatureNodeCatalog = (sources) => {
+  const registered = [
+    ...new Set(sources.featureOperations.map(({ nodeHandler }) => nodeHandler)),
+  ];
+  return [
+    ...inspectPair(
+      "Node feature handler catalog",
+      registered,
+      sources.nodeFeatureHandlers,
+    ),
+    ...inspectPair(
+      "feature registry Node handlers",
+      sources.nodeFeatureHandlers,
+      registered,
+    ),
+  ];
+};
+
+/** @param {CatalogSources} sources */
+const inspectFeatureDesktopCatalog = (sources) => {
+  const methods = new Set(
+    sources.featureOperations.map(({ method }) => method),
+  );
+  const registered = sources.featureOperations.flatMap(({ desktop, method }) =>
+    desktop === false ? [] : [method],
+  );
+  const reviewed = sources.desktopMethods.filter((method) =>
+    methods.has(method),
+  );
+  return [
+    ...inspectPair("Desktop reviewed renderer methods", registered, reviewed),
+    ...inspectPair("feature registry Desktop projection", reviewed, registered),
+  ];
+};
+
+/** @param {CatalogSources} sources */
+const inspectFeatureRegistry = (sources) => {
+  const methods = sources.featureOperations.map(({ method }) => method);
+  return [
+    ...(new Set(methods).size === methods.length
+      ? []
+      : ["feature registry operation methods are not unique"]),
+    ...inspectFeatureSdkCatalog(sources),
+    ...inspectFeatureNodeCatalog(sources),
+    ...inspectFeatureDesktopCatalog(sources),
+    ...sources.featureOperations.flatMap((operation) =>
+      inspectFeatureOperation(sources, operation),
+    ),
+  ];
+};
+
+/** @param {CatalogSources} sources */
 const inspectCatalogPairs = (sources) => [
   ...inspectMethodPairs(sources),
   ...inspectUsagePairs(sources),
+  ...inspectVoiceToolBindings(sources),
+  ...inspectFeatureRegistry(sources),
 ];
 
 /** @param {CatalogSources} sources */
@@ -945,7 +1367,7 @@ const inspectReleaseInvariants = (cases, digest) => {
   return [
     ...(digest === EXPECTED_REGISTRY_DIGEST
       ? []
-      : ["help registry digest drifted from the locked 79-row identity"]),
+      : ["help registry digest drifted from the locked 81-row identity"]),
     ...(implemented.length === labeled.length
       ? []
       : ["help implemented rows must not claim AGENTS Implemented"]),
@@ -1270,49 +1692,73 @@ const readRequiredSource = (root, path) => {
 };
 
 /** @param {string} root @returns {RegistrySources} */
-const loadRegistrySources = (root) => ({
-  contract: readRequiredSource(root, SOURCE_PATHS.contract),
-  help: readRequiredSource(root, SOURCE_PATHS.help),
-  inventory: readRequiredSource(root, SOURCE_PATHS.inventory),
-  methods: readRequiredSource(root, SOURCE_PATHS.methods),
-  sdk: readRequiredSource(root, SOURCE_PATHS.sdk),
-  sdkProjectWorkspace: readRequiredSource(
-    root,
-    SOURCE_PATHS.sdkProjectWorkspace,
-  ),
-  sdkProviderPool: readRequiredSource(root, SOURCE_PATHS.sdkProviderPool),
-  sdkRelocation: readRequiredSource(root, SOURCE_PATHS.sdkRelocation),
-  sdkSessionMailbox: readRequiredSource(root, SOURCE_PATHS.sdkSessionMailbox),
-  sdkVoicePiRelay: readRequiredSource(root, SOURCE_PATHS.sdkVoicePiRelay),
-});
+const loadRegistrySources = (root) => {
+  const read = (/** @type {string} */ path) => readRequiredSource(root, path);
+  return {
+    contract: readRequiredSource(root, SOURCE_PATHS.contract),
+    desktopBridge: readRequiredSource(root, SOURCE_PATHS.desktopBridge),
+    feature: readRequiredSource(root, SOURCE_PATHS.feature),
+    help: readRequiredSource(root, SOURCE_PATHS.help),
+    inventory: readRequiredSource(root, SOURCE_PATHS.inventory),
+    methods: readRequiredSource(root, SOURCE_PATHS.methods),
+    nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
+    sdk: read(SOURCE_PATHS.sdk),
+    sdkAgentPermission: read(SOURCE_PATHS.sdkAgentPermission),
+    sdkFeatureBindings: read(SOURCE_PATHS.sdkFeatureBindings),
+    sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),
+    sdkProviderPool: readRequiredSource(root, SOURCE_PATHS.sdkProviderPool),
+    sdkRelocation: readRequiredSource(root, SOURCE_PATHS.sdkRelocation),
+    sdkSessionMailbox: readRequiredSource(root, SOURCE_PATHS.sdkSessionMailbox),
+    sdkVoiceManagedTurn: read(SOURCE_PATHS.sdkVoiceManagedTurn),
+    sdkVoiceOrchestrator: read(SOURCE_PATHS.sdkVoiceOrchestrator),
+    sdkVoicePiRelay: readRequiredSource(root, SOURCE_PATHS.sdkVoicePiRelay),
+    voicePolicy: readRequiredSource(root, SOURCE_PATHS.voicePolicy),
+  };
+};
 
 /** @param {RegistrySources} sources */
 const requiredSourceFindings = (sources) =>
   [
     sources.contract,
+    sources.desktopBridge,
+    sources.feature,
     sources.help,
     sources.inventory,
     sources.methods,
+    sources.nodeFeatureHandlers,
     sources.sdk,
+    sources.sdkAgentPermission,
+    sources.sdkFeatureBindings,
     sources.sdkProjectWorkspace,
     sources.sdkProviderPool,
     sources.sdkRelocation,
     sources.sdkSessionMailbox,
+    sources.sdkVoiceManagedTurn,
+    sources.sdkVoiceOrchestrator,
     sources.sdkVoicePiRelay,
+    sources.voicePolicy,
   ].flatMap((entry) => (entry.finding === false ? [] : [entry.finding]));
 
 /** @param {RegistrySources} sources */
 const sourcesAreComplete = (sources) =>
   sources.contract.content !== false &&
+  sources.desktopBridge.content !== false &&
+  sources.feature.content !== false &&
   sources.help.content !== false &&
   sources.inventory.content !== false &&
   sources.methods.content !== false &&
+  sources.nodeFeatureHandlers.content !== false &&
   sources.sdk.content !== false &&
+  sources.sdkAgentPermission.content !== false &&
+  sources.sdkFeatureBindings.content !== false &&
   sources.sdkProjectWorkspace.content !== false &&
   sources.sdkProviderPool.content !== false &&
   sources.sdkRelocation.content !== false &&
   sources.sdkSessionMailbox.content !== false &&
-  sources.sdkVoicePiRelay.content !== false;
+  sources.sdkVoiceManagedTurn.content !== false &&
+  sources.sdkVoiceOrchestrator.content !== false &&
+  sources.sdkVoicePiRelay.content !== false &&
+  sources.voicePolicy.content !== false;
 
 /** @param {RequiredSource} source */
 const requiredText = (source) =>
@@ -1348,6 +1794,13 @@ const parseFailureFindings = (parsed) => [
   ...emptyParseFinding("help family names", parsed.families.length),
 ];
 
+/** @param {ReadonlyArray<RegistryParityCase>} cases */
+const hasPublicTurn = (cases) =>
+  cases.some(
+    (entry) =>
+      entry.method === "turn.interrupt" && entry.helpAvailability !== "omitted",
+  );
+
 /** @param {InspectionInput} input */
 const finishInspection = (input) => {
   const uniqueFindings = [...new Set(input.findings)].toSorted();
@@ -1367,49 +1820,54 @@ const finishInspection = (input) => {
     ok: uniqueFindings.length === 0,
     registryDigest: input.digest,
     schemaVersion: REGISTRY_PARITY_SCHEMA_VERSION,
-    turnInterruptPublic: input.cases.some(
-      (entry) =>
-        entry.method === "turn.interrupt" &&
-        entry.helpAvailability !== "omitted",
-    ),
+    turnInterruptPublic: hasPublicTurn(input.cases),
     turnOmittedFromHelp: !input.helpRows.some(
       (row) => row.family === "turn" || /\bturn\b/u.test(row.usage),
     ),
+    voiceToolActions: input.voiceToolBindings.map((binding) => binding.action),
     winClaim: /** @type {const} */ (false),
   };
   return { findings: uniqueFindings, report };
 };
 
+/** @param {RegistrySources} required */
+const parseAllSdkOperations = (required) => {
+  /** @type {ReadonlyArray<readonly [RequiredSource, string]>} */
+  const clients = [
+    [required.sdk, "LocalNodeClient"],
+    [required.sdkAgentPermission, "AgentPermissionClient"],
+    [required.sdkProjectWorkspace, "ProjectWorkspaceClient"],
+    [required.sdkProviderPool, "ProviderPoolClient"],
+    [required.sdkRelocation, "ExecutionRelocationClient"],
+    [required.sdkSessionMailbox, "SessionMailboxClient"],
+    [required.sdkVoiceManagedTurn, "VoiceManagedTurnClient"],
+    [required.sdkVoiceOrchestrator, "VoiceOrchestratorClient"],
+    [required.sdkVoicePiRelay, "VoicePiRelayClient"],
+  ];
+  return clients.flatMap(([source, name]) =>
+    parseSdkClientOperations(requiredText(source), name),
+  );
+};
+
 /** @param {RegistrySources} required @returns {ParsedSources} */
 const parseLoadedSources = (required) => ({
   contractMethods: parseContractMethods(requiredText(required.contract)),
+  desktopMethods: parseDesktopReviewedMethods(
+    requiredText(required.desktopBridge),
+  ),
   families: parseHelpFamilyNames(requiredText(required.help)),
+  featureOperations: parseFeatureOperations(requiredText(required.feature)),
   helpRows: parseHelpUsageRows(requiredText(required.help)),
   inventory: parseCliInventory(requiredText(required.inventory)),
+  nodeFeatureHandlers: parseNodeFeatureHandlers(
+    requiredText(required.nodeFeatureHandlers),
+  ),
   protocolMethods: parseProtocolMethods(requiredText(required.methods)),
-  sdkOperations: [
-    ...parseSdkOperations(requiredText(required.sdk)),
-    ...parseSdkClientOperations(
-      requiredText(required.sdkProjectWorkspace),
-      "ProjectWorkspaceClient",
-    ),
-    ...parseSdkClientOperations(
-      requiredText(required.sdkProviderPool),
-      "ProviderPoolClient",
-    ),
-    ...parseSdkClientOperations(
-      requiredText(required.sdkRelocation),
-      "ExecutionRelocationClient",
-    ),
-    ...parseSdkClientOperations(
-      requiredText(required.sdkSessionMailbox),
-      "SessionMailboxClient",
-    ),
-    ...parseSdkClientOperations(
-      requiredText(required.sdkVoicePiRelay),
-      "VoicePiRelayClient",
-    ),
-  ],
+  sdkFeatureBindings: parseSdkFeatureBindings(
+    requiredText(required.sdkFeatureBindings),
+  ),
+  sdkOperations: parseAllSdkOperations(required),
+  voiceToolBindings: parseVoiceToolBindings(requiredText(required.voicePolicy)),
 });
 
 /** @param {ParsedSources} parsed @param {SnapshotDrift} snapshot */
@@ -1417,11 +1875,41 @@ const catalogFromParsed = (parsed, snapshot) => ({
   compactFiles: snapshot.compactFiles,
   compactSources: {},
   contractMethods: parsed.contractMethods,
+  desktopMethods: parsed.desktopMethods,
+  featureOperations: parsed.featureOperations,
   helpRows: parsed.helpRows,
   inventory: parsed.inventory,
+  nodeFeatureHandlers: parsed.nodeFeatureHandlers,
   protocolMethods: parsed.protocolMethods,
+  sdkFeatureBindings: parsed.sdkFeatureBindings,
   sdkOperations: parsed.sdkOperations,
+  voiceToolBindings: parsed.voiceToolBindings,
 });
+
+/** @param {ParsedSources} parsed */
+const loadedParseFindings = (parsed) => [
+  ...parseFailureFindings({
+    families: parsed.families,
+    help: parsed.helpRows,
+    inventory: parsed.inventory,
+    protocol: parsed.protocolMethods,
+    sdk: parsed.sdkOperations,
+  }),
+  ...emptyParseFinding(
+    "Desktop reviewed methods",
+    parsed.desktopMethods.length,
+  ),
+  ...emptyParseFinding("feature operations", parsed.featureOperations.length),
+  ...emptyParseFinding(
+    "Node feature handlers",
+    parsed.nodeFeatureHandlers.length,
+  ),
+  ...emptyParseFinding(
+    "SDK feature bindings",
+    parsed.sdkFeatureBindings.length,
+  ),
+  ...emptyParseFinding("voice tool bindings", parsed.voiceToolBindings.length),
+];
 
 /** @param {ParsedSources} parsed @param {SnapshotDrift} snapshot @param {string} root */
 const loadedFindings = (parsed, snapshot, root) => {
@@ -1437,13 +1925,7 @@ const loadedFindings = (parsed, snapshot, root) => {
     cases,
     digest,
     findings: [
-      ...parseFailureFindings({
-        families: parsed.families,
-        help: parsed.helpRows,
-        inventory: parsed.inventory,
-        protocol: parsed.protocolMethods,
-        sdk: parsed.sdkOperations,
-      }),
+      ...loadedParseFindings(parsed),
       ...inspectSourceAgreement(catalog),
       ...inspectLockedInvariants(cases, parsed.families, digest),
       ...snapshot.findings,
@@ -1472,6 +1954,7 @@ const inspectLoadedRegistry = (root, required, snapshot) => {
       ...loaded.findings,
     ],
     helpRows: parsed.helpRows,
+    voiceToolBindings: parsed.voiceToolBindings,
   });
 };
 
@@ -1494,6 +1977,7 @@ export const inspectRegistryParity = ({ root = repositoryRoot } = {}) => {
         ...snapshot.snapshotFindings,
       ],
       helpRows: [],
+      voiceToolBindings: [],
     });
   }
   return inspectLoadedRegistry(root, required, snapshot);
@@ -1520,6 +2004,7 @@ export const serializeRegistryParityReport = (report, includeCases) => {
         schemaVersion: report.schemaVersion,
         turnInterruptPublic: report.turnInterruptPublic,
         turnOmittedFromHelp: report.turnOmittedFromHelp,
+        voiceToolActions: report.voiceToolActions,
         winClaim: report.winClaim,
       };
   return `${JSON.stringify(payload)}\n`;

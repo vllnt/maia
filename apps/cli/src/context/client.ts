@@ -3,13 +3,11 @@ import {
   INVOCATION_CONTEXT_ERROR_NODE_UNAVAILABLE,
   invocationContextShowParametersSchema,
 } from "@maiaos/sdk";
-import { showAttachedCurrentContext as showAttachedSdkContext } from "@maiaos/sdk/node";
 
 import {
+  type CliNodeOperations,
   type CliNodeResult,
-  resolveCliDiscoveryOptions,
-  runNodeOperation,
-  runValidatedNodeOperation,
+  makeCliNodeOperations,
 } from "../local-node/client.js";
 
 const mapUnavailableContext = <TValue>(
@@ -26,22 +24,26 @@ const mapUnavailableContext = <TValue>(
       }
     : result;
 
-export const showAttachedCurrentContext = (): Promise<
-  CliNodeResult<InvocationContextShowResult>
-> =>
-  runNodeOperation((signal) =>
-    showAttachedSdkContext({
-      ...resolveCliDiscoveryOptions(),
-      signal,
-    }),
-  ).then(mapUnavailableContext);
+export const makeContextClient = (node: CliNodeOperations) => ({
+  showAttachedCurrentContext: (): Promise<
+    CliNodeResult<InvocationContextShowResult>
+  > =>
+    node
+      .runDiscoveryOperation(async (options) => {
+        const { showAttachedCurrentContext } = await import("@maiaos/sdk/node");
+        return showAttachedCurrentContext(options);
+      })
+      .then(mapUnavailableContext),
+  showCurrentContext: (): Promise<CliNodeResult<InvocationContextShowResult>> =>
+    node
+      .runValidatedNodeOperation(
+        {},
+        invocationContextShowParametersSchema,
+        (client, parameters, options) =>
+          client.showCurrentContext(parameters, options),
+      )
+      .then(mapUnavailableContext),
+});
 
-export const showCurrentContext = (): Promise<
-  CliNodeResult<InvocationContextShowResult>
-> =>
-  runValidatedNodeOperation(
-    {},
-    invocationContextShowParametersSchema,
-    (client, parameters, options) =>
-      client.showCurrentContext(parameters, options),
-  ).then(mapUnavailableContext);
+export const { showAttachedCurrentContext, showCurrentContext } =
+  makeContextClient(makeCliNodeOperations());

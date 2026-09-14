@@ -1,4 +1,4 @@
-import { MANAGED_PI_WORKER_MAX_OUTPUT_BYTES } from "@maiaos/agent-harness/managed-worker/protocol";
+import { MANAGED_PI_WORKER_MAX_OUTPUT_BYTES } from "@maiaos/agent/managed-worker/protocol";
 import { describe, expect, it } from "vitest";
 
 import { ManagedPiWorkerEventDecoder } from "./jsonl.js";
@@ -56,6 +56,31 @@ describe("managed Pi strict event framing", () => {
     expectFailureCode(() => {
       decoder.finish();
     }, "frame_invalid");
+  });
+
+  it("decodes private reads through the same framing and enforces their 1 KiB bound", () => {
+    const request = {
+      method: "session.show",
+      requestId: "read_1",
+      schemaVersion: "maia.agent-worker-operation/v1",
+    };
+    const record = JSON.stringify(request).padEnd(1024, " ");
+    const decoder = new ManagedPiWorkerEventDecoder();
+    expect(decoder.accept(bytes(record.slice(0, 19)))).toEqual([]);
+    expect(
+      decoder.accept(bytes(`${record.slice(19)}\n${encodeEvent()}`)),
+    ).toEqual([request, initialized]);
+    expectFailureCode(
+      () => new ManagedPiWorkerEventDecoder().accept(bytes(`${record} \n`)),
+      "frame_invalid",
+    );
+    expectFailureCode(
+      () =>
+        new ManagedPiWorkerEventDecoder().accept(
+          bytes(`${JSON.stringify({ ...request, actorId: "forged" })}\n`),
+        ),
+      "frame_invalid",
+    );
   });
 
   it("rejects records beyond the output bound", () => {

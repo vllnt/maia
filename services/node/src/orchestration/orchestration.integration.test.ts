@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { connectLocalNode } from "@maiaos/sdk/node";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, expect, it } from "vitest";
 
 import {
@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 const connectClient = async (root: string) => {
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: root,
   });

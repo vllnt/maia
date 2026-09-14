@@ -38,7 +38,16 @@ export const PUBLIC_NPM_PACKAGES = Object.freeze([
   Object.freeze({ directory: "services/node", id: "@maiaos/node" }),
   Object.freeze({ directory: "apps/cli", id: "@maiaos/cli" }),
 ]);
-export const CANARY_PACKAGES = PUBLIC_NPM_PACKAGES;
+const agentNpmPackage = Object.freeze({
+  directory: "packages/agent",
+  id: "@maiaos/agent",
+});
+export const CANARY_PACKAGES = Object.freeze(
+  PUBLIC_NPM_PACKAGES.flatMap((entry) => {
+    if (entry.id === "@maiaos/local-ipc") return [];
+    return entry.id === "@maiaos/node" ? [agentNpmPackage, entry] : [entry];
+  }),
+);
 
 const dependencyFields = Object.freeze([
   "dependencies",
@@ -64,7 +73,7 @@ const lifecycleScripts = new Set([
   "publish",
 ]);
 const canaryVersionPattern =
-  /^0\.1\.0-canary\.[0-9a-f]{7}\.(?:manual|[1-9][0-9]*)\.[1-9][0-9]*$/u;
+  /^0\.1\.0-canary\.(?:[1-9][0-9]*|[0-9a-f]{7}\.(?:manual|[1-9][0-9]*)\.[1-9][0-9]*)$/u;
 const sourceVersionPattern = /^0\.0\.0$/u;
 const unsafeDependencyPattern = /^(?:file|link|workspace):/u;
 const maximumManifestBytes = 64 * 1024;
@@ -72,7 +81,9 @@ const maximumMarkdownBytes = 256 * 1024;
 const maximumTarballBytes = 256 * 1024 * 1024;
 const maximumTarEntries = 4096;
 const maximumUncompressedTarBytes = 256 * 1024 * 1024;
-const packageIds = new Set(PUBLIC_NPM_PACKAGES.map(({ id }) => id));
+const packageIds = new Set(
+  [...PUBLIC_NPM_PACKAGES, ...CANARY_PACKAGES].map(({ id }) => id),
+);
 const sensitiveMarkdownPatterns = Object.freeze([
   Object.freeze({
     label: "an absolute user-home path",
@@ -288,11 +299,11 @@ const planNpmPackage = ({ entry, root, version }) => {
   return { ...entry, manifest, manifestPath, sourceVersion, version };
 };
 
-/** @param {{ root: string; version: string }} input */
-const prepareExactNpmPackages = ({ root, version }) => {
+/** @param {{ packages: ReadonlyArray<PublicNpmPackage>; root: string; version: string }} input */
+const prepareExactNpmPackages = ({ packages, root, version }) => {
   const absoluteRoot = resolve(root);
   assertRootManifest(readJsonObject(join(absoluteRoot, "package.json")));
-  const planned = PUBLIC_NPM_PACKAGES.map((entry) =>
+  const planned = packages.map((entry) =>
     planNpmPackage({ entry, root: absoluteRoot, version }),
   );
   if (new Set(planned.map(({ sourceVersion }) => sourceVersion)).size !== 1) {
@@ -313,7 +324,11 @@ export const prepareNpmPackages = ({ root, version }) => {
   if (!canaryVersionPattern.test(version)) {
     throw new TypeError(`Invalid Maia npm canary version: ${version}`);
   }
-  return prepareExactNpmPackages({ root, version });
+  return prepareExactNpmPackages({
+    packages: CANARY_PACKAGES,
+    root,
+    version,
+  });
 };
 
 /** @param {{ root: string; version?: string }} input */
@@ -324,7 +339,11 @@ export const prepareStableNpmPackages = ({
   if (version !== STABLE_NPM_VERSION) {
     throw new TypeError(`Invalid Maia stable npm version: ${version}`);
   }
-  return prepareExactNpmPackages({ root, version });
+  return prepareExactNpmPackages({
+    packages: PUBLIC_NPM_PACKAGES,
+    root,
+    version,
+  });
 };
 
 /** @param {{ root: string; version: string }} input */
@@ -721,6 +740,27 @@ const mainEntryPoint = Object.freeze({
   import: "./dist/index.js",
   types: "./dist/index.d.ts",
 });
+/** @param {string} name */
+const protocolEntryPoint = (name) =>
+  Object.freeze({
+    default: `./dist/${name}.js`,
+    import: `./dist/${name}.js`,
+    types: `./dist/${name}.d.ts`,
+  });
+const protocolEntryPoints = Object.freeze(
+  Object.fromEntries([
+    [".", mainEntryPoint],
+    ["./feature-registry", protocolEntryPoint("feature-registry")],
+    ["./node-profile", protocolEntryPoint("node-profile")],
+    ["./voice-orchestrator", protocolEntryPoint("voice-orchestrator")],
+    ["./voice-pi-relay", protocolEntryPoint("voice-pi-relay")],
+    ["./execution-candidate", protocolEntryPoint("execution-candidate")],
+    [
+      "./invocation-context-candidate",
+      protocolEntryPoint("invocation-context-candidate"),
+    ],
+  ]),
+);
 const telemetryEntryPoints = Object.freeze(
   Object.fromEntries([
     [".", { import: "./dist/index.js", types: "./dist/index.d.ts" }],
@@ -730,12 +770,26 @@ const telemetryEntryPoints = Object.freeze(
 const sdkEntryPoints = Object.freeze(
   Object.fromEntries([
     [".", mainEntryPoint],
+    ["./node", protocolEntryPoint("node")],
+    ["./voice-orchestrator", protocolEntryPoint("voice-orchestrator-contract")],
+    ["./voice-pi-relay", protocolEntryPoint("voice-pi-relay-contract")],
+  ]),
+);
+const agentEntryPoints = Object.freeze(
+  Object.fromEntries([
     [
-      "./node",
+      ".",
       {
-        default: "./dist/node.js",
-        import: "./dist/node.js",
-        types: "./dist/node.d.ts",
+        import: "./dist/index.js",
+        types: "./dist/index.d.ts",
+      },
+    ],
+    ["./managed-worker", "./dist/managed-worker/main.js"],
+    [
+      "./managed-worker/protocol",
+      {
+        import: "./dist/managed-worker/protocol.js",
+        types: "./dist/managed-worker/protocol.d.ts",
       },
     ],
   ]),
@@ -743,8 +797,17 @@ const sdkEntryPoints = Object.freeze(
 
 /** @param {string} id @returns {{ bin?: Record<string, string>; exports: Record<string, unknown> }} */
 const expectedPackedEntryPoints = (id) => {
+  if (id === "@maiaos/protocol") return { exports: protocolEntryPoints };
   if (id === "@maiaos/telemetry") return { exports: telemetryEntryPoints };
   if (id === "@maiaos/sdk") return { exports: sdkEntryPoints };
+  if (id === "@maiaos/agent") {
+    return {
+      bin: Object.fromEntries([
+        ["maia-agent-worker", "./dist/managed-worker/main.js"],
+      ]),
+      exports: agentEntryPoints,
+    };
+  }
   let bin;
   if (id === "@maiaos/node") {
     bin = Object.fromEntries([["maia-node", "./dist/bin/maia-node.mjs"]]);
@@ -923,19 +986,17 @@ const assertPackedTarget = ({ binTargets, byPath, tarballName, target }) => {
   }
 };
 
-/** @param {{ directory: string; version: string }} input */
-const verifyExactNpmTarballs = ({ directory, version }) => {
+/** @param {{ directory: string; packages: ReadonlyArray<PublicNpmPackage>; version: string }} input */
+const verifyExactNpmTarballs = ({ directory, packages, version }) => {
   const absoluteDirectory = resolve(directory);
   const observed = readdirSync(absoluteDirectory)
     .filter((name) => name.endsWith(".tgz"))
     .toSorted();
-  if (observed.length !== PUBLIC_NPM_PACKAGES.length) {
-    throw new Error(
-      `Expected ${String(PUBLIC_NPM_PACKAGES.length)} npm tarballs.`,
-    );
+  if (observed.length !== packages.length) {
+    throw new Error(`Expected ${String(packages.length)} npm tarballs.`);
   }
   return Object.freeze(
-    PUBLIC_NPM_PACKAGES.map(({ id }) =>
+    packages.map(({ id }) =>
       verifyExactNpmTarball({
         absoluteDirectory,
         id,
@@ -972,7 +1033,11 @@ export const verifyNpmTarballs = ({ directory, version }) => {
   if (!canaryVersionPattern.test(version)) {
     throw new TypeError(`Invalid Maia npm canary version: ${version}`);
   }
-  return verifyExactNpmTarballs({ directory, version });
+  return verifyExactNpmTarballs({
+    directory,
+    packages: CANARY_PACKAGES,
+    version,
+  });
 };
 
 /** @param {{ directory: string; version?: string }} input */
@@ -983,7 +1048,11 @@ export const verifyStableNpmTarballs = ({
   if (version !== STABLE_NPM_VERSION) {
     throw new TypeError(`Invalid Maia stable npm version: ${version}`);
   }
-  return verifyExactNpmTarballs({ directory, version });
+  return verifyExactNpmTarballs({
+    directory,
+    packages: PUBLIC_NPM_PACKAGES,
+    version,
+  });
 };
 
 /** @param {{ directory: string; version: string }} input */

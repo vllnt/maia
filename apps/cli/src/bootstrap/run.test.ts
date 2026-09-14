@@ -37,7 +37,7 @@ void test("starts Agent without importing the product CLI", async () => {
   const capture = createIo();
   let productLoads = 0;
   const dependencies: MaiaBootstrapDependencies = {
-    loadAgentHarness: () =>
+    loadAgent: () =>
       Promise.resolve({
         runMaiaAgent: (arguments_) => {
           assert.deepEqual(arguments_, ["-ne"]);
@@ -57,11 +57,11 @@ void test("starts Agent without importing the product CLI", async () => {
   assert.equal(productLoads, 0);
 });
 
-void test("routes normal Agent invocations directly to the harness", async () => {
+void test("routes normal Agent invocations directly to the agent", async () => {
   const capture = createIo();
   let productLoads = 0;
   const dependencies: MaiaBootstrapDependencies = {
-    loadAgentHarness: () =>
+    loadAgent: () =>
       Promise.resolve({
         runMaiaAgent: (arguments_) => {
           assert.deepEqual(arguments_, ["-e", "review.ts", "--plan"]);
@@ -84,10 +84,42 @@ void test("routes normal Agent invocations directly to the harness", async () =>
   assert.equal(productLoads, 0);
 });
 
+void test("routes a profile-prefixed Agent invocation to product validation", async () => {
+  const capture = createIo();
+  let agentLoads = 0;
+  const dependencies: MaiaBootstrapDependencies = {
+    loadAgent: () => {
+      agentLoads += 1;
+      return Promise.resolve({ runMaiaAgent: () => Promise.resolve(0) });
+    },
+    loadProductCli: () =>
+      Promise.resolve({
+        runCli: (arguments_) => {
+          assert.deepEqual(arguments_, [
+            "--profile",
+            "runtime-a",
+            "agent",
+            "prompt",
+          ]);
+          return Promise.resolve(64);
+        },
+      }),
+  };
+
+  assert.equal(
+    await runMaiaBootstrap(
+      input(["--profile", "runtime-a", "agent", "prompt"], capture.io),
+      dependencies,
+    ),
+    64,
+  );
+  assert.equal(agentLoads, 0);
+});
+
 void test("runs recovery before enforcing the Node version", async () => {
   const capture = createIo();
   const dependencies: MaiaBootstrapDependencies = {
-    loadAgentHarness: () =>
+    loadAgent: () =>
       Promise.resolve({ runMaiaAgent: () => Promise.resolve(0) }),
     loadProductCli: () => Promise.resolve({ runCli: () => Promise.resolve(0) }),
   };
@@ -109,13 +141,17 @@ void test("runs recovery before enforcing the Node version", async () => {
     output.result.checks.find(({ code }) => code === "node_runtime")?.ok,
     false,
   );
+  assert.deepEqual(
+    output.result.checks.map(({ code }) => code),
+    ["bootstrap", "node_runtime", "cli_payload", "agent"],
+  );
 });
 
 void test("routes ordinary commands through the product CLI", async () => {
   const capture = createIo();
   let agentLoads = 0;
   const dependencies: MaiaBootstrapDependencies = {
-    loadAgentHarness: () => {
+    loadAgent: () => {
       agentLoads += 1;
       return Promise.resolve({});
     },

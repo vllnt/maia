@@ -44,7 +44,6 @@ const createPlacedSession = (database: DatabaseSync) => {
   const parameters = {
     commandId: "command_session_placement_owner",
     expectedRevision: "0",
-    runtime: "codex",
     workspaceId: "workspace_01",
   } as const;
   return createSession(
@@ -212,7 +211,6 @@ describe("initial execution placement storage", () => {
     const secondParameters = {
       commandId: "command_session_second",
       expectedRevision: "0",
-      runtime: "codex",
       workspaceId: "workspace_01",
     } as const;
     const second = createSession(

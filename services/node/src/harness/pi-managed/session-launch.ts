@@ -6,9 +6,20 @@ import { fileURLToPath } from "node:url";
 import type {
   ManagedPiWorkerCommand,
   ManagedPiWorkerEvent,
-} from "@maiaos/agent-harness/managed-worker/protocol";
-import { Deferred, Effect, Queue, type Scope, Stream } from "effect";
+} from "@maiaos/agent/managed-worker/protocol";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Queue,
+  Scope,
+  Semaphore,
+  Stream,
+} from "effect";
 
+import type { AgentPermissionDatabaseOperations } from "../../agent/permission-database-operations.js";
+import type { AgentWorkerReadBinding } from "../../agent/permission-storage.js";
+import { makeAgentWorkerOperationReceiver } from "../../agent/worker-operation-receiver.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -27,6 +38,8 @@ import type {
   ManagedPiWorkerReleaseIdentity,
   ResolvedManagedPiWorkerArtifact,
 } from "../../runtime/process/resource/managed-pi-artifact.js";
+
+import type { ManagedPiWorkerOutput } from "./jsonl.js";
 
 export const MANAGED_PI_EXECUTABLE_VERSION = "managed-pi-worker/1";
 export const MANAGED_PI_MAXIMUM_WALL_TIME_MS = 4 * 60 * 1000;
@@ -74,7 +87,7 @@ export const resolveManagedPiWorkerArtifact = Effect.fn(
         await import("../../runtime/process/resource/managed-pi-artifact.js");
       return artifactModule.inspectManagedPiWorkerArtifact({
         entryPath: fileURLToPath(
-          import.meta.resolve("@maiaos/agent-harness/managed-worker"),
+          import.meta.resolve("@maiaos/agent/managed-worker"),
         ),
         ...(expectedRelease === undefined ? {} : { expectedRelease }),
       });
@@ -205,17 +218,71 @@ const decoderFailure = (error: unknown): NodeRuntimeError =>
     : protocolError("The managed Pi worker output is invalid.");
 
 type EventDecoder = {
-  readonly accept: (chunk: Uint8Array) => readonly ManagedPiWorkerEvent[];
+  readonly accept: (chunk: Uint8Array) => readonly ManagedPiWorkerOutput[];
   readonly finish: () => void;
+};
+
+export type ManagedPiWorkerReadAuthority = {
+  readonly binding: AgentWorkerReadBinding;
+  readonly database: Pick<
+    AgentPermissionDatabaseOperations,
+    "dispatchAgentSessionShow"
+  >;
 };
 
 type WorkerTransportState = {
   readonly cleanup: Deferred.Deferred<ProcessCleanupOutcome, NodeRuntimeError>;
   readonly decoder: EventDecoder;
   readonly failure: Deferred.Deferred<never, NodeRuntimeError>;
+  readonly inputPermit: Semaphore.Semaphore;
+  readonly operations?: AwaitedReceiver;
+  readonly operationScope: Scope.Closeable;
   readonly pending: Map<string, PendingRequest>;
   readonly process: ManagedOrdinaryProcess;
 };
+
+type AwaitedReceiver = Effect.Success<
+  ReturnType<typeof makeAgentWorkerOperationReceiver>
+>;
+
+const dispatchWorkerOperation = Effect.fn("ManagedPi.dispatchOperation")(
+  function* (
+    state: WorkerTransportState,
+    event: Exclude<ManagedPiWorkerOutput, ManagedPiWorkerEvent>,
+  ) {
+    if (yield* Deferred.isDone(state.failure))
+      return yield* Deferred.await(state.failure);
+    if (state.operations === undefined) {
+      return yield* Effect.fail(
+        protocolError("The managed Pi worker has no read authority."),
+      );
+    }
+    const response = yield* state.operations.dispatch(JSON.stringify(event));
+    const bytes = Buffer.from(`${JSON.stringify(response)}\n`, "utf8");
+    const input = state.process.standardInput;
+    if (input === undefined)
+      return yield* Effect.fail(transportError("Managed Pi input is closed."));
+    // One frame owns stdin across all chunks; ordinary commands cannot interleave.
+    yield* Effect.forEach(
+      Array.from(
+        { length: Math.ceil(bytes.byteLength / (16 * 1024)) },
+        (_, index) => index * 16 * 1024,
+      ),
+      (offset) => input.write(bytes.subarray(offset, offset + 16 * 1024)),
+      { discard: true },
+    ).pipe(state.inputPermit.withPermit);
+  },
+  (effect, state) =>
+    Effect.raceFirst(effect, Deferred.await(state.failure)).pipe(
+      Effect.timeoutOrElse({
+        duration: "5 seconds",
+        orElse: () =>
+          Effect.fail(
+            transportError("The managed Pi worker read deadline expired."),
+          ),
+      }),
+    ),
+);
 
 const requirePendingRequest = (
   state: WorkerTransportState,
@@ -235,8 +302,10 @@ const requirePendingRequest = (
 
 const routeWorkerEvent = Effect.fn("ManagedPi.routeEvent")(function* (
   state: WorkerTransportState,
-  event: ManagedPiWorkerEvent,
+  event: ManagedPiWorkerOutput,
 ) {
+  if ("schemaVersion" in event)
+    return yield* dispatchWorkerOperation(state, event);
   const request = yield* requirePendingRequest(state, event);
   request.acceptedEvents += 1;
   if (request.acceptedEvents > request.maximumEvents) {
@@ -282,9 +351,12 @@ const consumeStandardOutput = Effect.fn("ManagedPi.consumeStdout")(function* (
       decodeWorkerChunk(state, chunk),
     ).pipe(Effect.andThen(finishDecoder(state))),
   );
-  if (outcome._tag === "Failure") {
-    yield* signalFailure(state.failure, outcome.failure);
-  }
+  yield* signalFailure(
+    state.failure,
+    outcome._tag === "Failure"
+      ? outcome.failure
+      : transportError("The managed Pi worker stdout closed."),
+  );
 });
 
 const drainStandardError = (process_: ManagedOrdinaryProcess) =>
@@ -362,18 +434,35 @@ const loadEventDecoder = () =>
 
 const makeTransportState = Effect.fn("ManagedPi.makeTransport")(function* (
   process_: ManagedOrdinaryProcess,
+  authority?: ManagedPiWorkerReadAuthority,
 ) {
+  const operationScope = yield* Scope.make();
+  const operations =
+    authority === undefined
+      ? undefined
+      : yield* makeAgentWorkerOperationReceiver(
+          authority.database,
+          authority.binding,
+        ).pipe(Scope.provide(operationScope));
   return {
+    ...(operations === undefined ? {} : { operations }),
     cleanup: yield* Deferred.make<ProcessCleanupOutcome, NodeRuntimeError>(),
     decoder: yield* loadEventDecoder(),
     failure: yield* Deferred.make<never, NodeRuntimeError>(),
+    inputPermit: yield* Semaphore.make(1),
+    operationScope,
     pending: new Map<string, PendingRequest>(),
     process: process_,
   } satisfies WorkerTransportState;
 });
 
 const settleCleanup = (state: WorkerTransportState) =>
-  closeProcess(state.process).pipe(
+  signalFailure(
+    state.failure,
+    transportError("The managed Pi worker owner closed."),
+  ).pipe(
+    Effect.andThen(Scope.close(state.operationScope, Exit.void)),
+    Effect.andThen(closeProcess(state.process)),
     Effect.matchEffect({
       onFailure: (error) => Deferred.fail(state.cleanup, error),
       onSuccess: (outcome) => Deferred.succeed(state.cleanup, outcome),
@@ -431,7 +520,7 @@ const encodeWorkerCommand = (command: ManagedPiWorkerCommand) =>
       ),
     try: async () => {
       const { encodeManagedPiWorkerCommand } =
-        await import("@maiaos/agent-harness/managed-worker/protocol");
+        await import("@maiaos/agent/managed-worker/protocol");
       return Buffer.from(encodeManagedPiWorkerCommand(command), "utf8");
     },
   });
@@ -450,6 +539,7 @@ const writeWorkerCommand = (
         : standardInput.write(encoded);
     }),
     Effect.onError(onError),
+    state.inputPermit.withPermit,
   );
 };
 
@@ -457,8 +547,13 @@ const openWorkerRequest = Effect.fn("ManagedPi.openRequest")(function* (
   state: WorkerTransportState,
   command: ManagedPiWorkerCommand,
 ) {
+  if (yield* Deferred.isDone(state.failure))
+    return yield* Deferred.await(state.failure);
   const events = yield* registerRequest(state, command);
-  yield* writeWorkerCommand(state, command, events);
+  yield* Effect.raceFirst(
+    writeWorkerCommand(state, command, events),
+    Deferred.await(state.failure),
+  ).pipe(Effect.onError(() => removeLiveRequest(state, command, events)));
   return {
     close: removeLiveRequest(state, command, events).pipe(
       Effect.andThen(Queue.shutdown(events)),
@@ -467,18 +562,37 @@ const openWorkerRequest = Effect.fn("ManagedPi.openRequest")(function* (
   } satisfies ManagedPiWorkerRequest;
 });
 
+const detachReadAuthority = (authority?: ManagedPiWorkerReadAuthority) =>
+  authority === undefined
+    ? undefined
+    : {
+        binding: {
+          ...authority.binding,
+          definitionRef: { ...authority.binding.definitionRef },
+        },
+        database: authority.database,
+      };
+
 export const acquireManagedPiWorkerSession = Effect.fn(
   "ManagedPi.acquireWorker",
-)(function* (input: {
-  readonly artifact: ResolvedManagedPiWorkerArtifact;
-  readonly commandId: string;
-  readonly manager: ProcessResourceManagerService;
-  readonly sessionId: string;
-  readonly workingDirectory: string;
-  readonly workspaceId: string;
-}): Effect.fn.Return<ManagedPiWorkerSession, NodeRuntimeError, Scope.Scope> {
+)(function* (
+  input: AcquireWorkerProcessInput & {
+    readonly readAuthority?: ManagedPiWorkerReadAuthority;
+  },
+): Effect.fn.Return<ManagedPiWorkerSession, NodeRuntimeError, Scope.Scope> {
+  const authority = detachReadAuthority(input.readAuthority);
+  if (
+    authority !== undefined &&
+    (authority.binding.sessionId !== input.sessionId ||
+      authority.binding.workspaceId !== input.workspaceId)
+  )
+    return yield* Effect.fail(
+      protocolError(
+        "The managed Pi read owner does not match the process owner.",
+      ),
+    );
   const state = yield* acquireWorkerProcess(input).pipe(
-    Effect.flatMap(makeTransportState),
+    Effect.flatMap((process_) => makeTransportState(process_, authority)),
   );
   yield* superviseTransport(state);
   return {

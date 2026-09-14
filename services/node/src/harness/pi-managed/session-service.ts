@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type {
   ManagedPiHistoryTurn,
   ManagedPiWorkerEvent,
-} from "@maiaos/agent-harness/managed-worker/protocol";
+} from "@maiaos/agent/managed-worker/protocol";
 import type { Turn } from "@maiaos/protocol";
 import {
   DateTime,

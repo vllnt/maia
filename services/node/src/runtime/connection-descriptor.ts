@@ -2,9 +2,9 @@ import { type BigIntStats, constants } from "node:fs";
 import { lstat, open, rename, unlink } from "node:fs/promises";
 
 import {
-  type LocalNodeConnectionDescriptor,
-  localNodeConnectionDescriptorSchema,
-  MAX_LOCAL_NODE_CONNECTION_DESCRIPTOR_BYTES,
+  MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES,
+  type NodeApiConnectionDescriptor,
+  nodeApiConnectionDescriptorSchema,
 } from "@maiaos/protocol";
 import { Context, Effect, Layer } from "effect";
 
@@ -31,7 +31,7 @@ export type LocalConnectionDescriptorResource = {
 };
 
 export type LocalConnectionDescriptorInput = {
-  readonly descriptor: LocalNodeConnectionDescriptor;
+  readonly descriptor: NodeApiConnectionDescriptor;
   readonly path: string;
 };
 
@@ -47,7 +47,7 @@ const validateDescriptorMetadata = (metadata: BigIntStats): void => {
     !metadata.isFile() ||
     metadata.isSymbolicLink() ||
     metadata.nlink !== 1n ||
-    metadata.size > BigInt(MAX_LOCAL_NODE_CONNECTION_DESCRIPTOR_BYTES) ||
+    metadata.size > BigInt(MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES) ||
     !ownedByCurrentUser(metadata) ||
     (process.platform !== "win32" &&
       (Number(metadata.mode) & PRIVATE_MODE_MASK) !== 0)
@@ -139,13 +139,11 @@ const writeTemporaryDescriptorWithStaleRecovery = async (
 };
 
 const encodeDescriptor = (input: LocalConnectionDescriptorInput): string => {
-  const descriptor = localNodeConnectionDescriptorSchema.parse(
-    input.descriptor,
-  );
+  const descriptor = nodeApiConnectionDescriptorSchema.parse(input.descriptor);
   const content = `${JSON.stringify(descriptor)}\n`;
   if (
     Buffer.byteLength(content, "utf8") >
-    MAX_LOCAL_NODE_CONNECTION_DESCRIPTOR_BYTES
+    MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES
   ) {
     throw makeNodeRuntimeError(
       "internal_error",

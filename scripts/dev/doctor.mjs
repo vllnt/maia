@@ -5,6 +5,7 @@ import process from "node:process";
 
 import { runCommand } from "../lib/process.mjs";
 
+import { isDevelopmentShim } from "./cli-launcher.mjs";
 import {
   expectedPnpmVersion,
   installedPnpmVersion,
@@ -178,6 +179,23 @@ const checkDesktopToolchain = (root) => {
 };
 
 /** @param {string} root @returns {CheckResult} */
+const checkMaiaCliPath = (root) => {
+  const result = optionalCommand({
+    arguments: ["-c", "command -v maia"],
+    command: "sh",
+    cwd: root,
+  });
+  const path = result.stdout.trim();
+  const ours = path.length > 0 && isDevelopmentShim(path);
+  return check({
+    detail: path,
+    fix: "Run pnpm dev:cli to install ~/.local/bin/maia for this repository.",
+    name: "Maia CLI on PATH",
+    passed: ours,
+  });
+};
+
+/** @param {string} root @returns {CheckResult} */
 const checkMacDesktopPlatform = (root) => {
   const result = optionalCommand({
     arguments: ["-p"],
@@ -283,6 +301,7 @@ export const diagnoseRepository = ({ root = repositoryRoot } = {}) => [
   }),
   ...checkHooks(root),
   checkGeneratedPaths(root),
+  checkMaiaCliPath(root),
 ];
 
 /** @param {ReadonlyArray<CheckResult>} results */

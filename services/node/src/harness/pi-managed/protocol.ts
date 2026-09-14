@@ -2,7 +2,7 @@ import {
   type ManagedPiWorkerEvent,
   ManagedPiWorkerProtocolError,
   parseManagedPiWorkerEvent,
-} from "@maiaos/agent-harness/managed-worker/protocol";
+} from "@maiaos/agent/managed-worker/protocol";
 import { Effect } from "effect";
 
 import {

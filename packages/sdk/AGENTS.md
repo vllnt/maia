@@ -12,10 +12,10 @@ These rules apply to `@maiaos/sdk` in addition to the repository root rules.
 - The SDK is the only product-client transport boundary. It never reads node
   storage, supervises a runtime, starts a node implicitly, or becomes a second
   source of authority.
-- Node discovery reads only the deterministic private descriptor located by
-  `@maiaos/local-ipc`, verifies bounded no-follow metadata and expected paths,
-  then authenticates the exact process identity before returning a client. It
-  never adopts a lifecycle owner implicitly.
+- Node discovery reads only the deterministic private descriptor at the path
+  derived by `@maiaos/protocol/node-profile`, verifies bounded no-follow
+  metadata and expected paths, then authenticates the exact process identity
+  before returning a client. It never adopts a lifecycle owner implicitly.
 - Public wire and persisted contracts remain schema-first in
   `@maiaos/protocol`. SDK-only request, cancellation, transport, and connection
   abstractions stay here and must not expose Effect implementation types.

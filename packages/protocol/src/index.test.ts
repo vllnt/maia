@@ -29,21 +29,24 @@ import {
   integrationStatusCodexResultSchema,
   integrationStatusPiRpcParametersSchema,
   integrationStatusPiRpcResultSchema,
-  LOCAL_NODE_FRAME_HEADER_BYTES,
-  LOCAL_NODE_MAX_FRAME_CHUNKS,
   LOCAL_NODE_MAX_UNIX_SOCKET_PATH_BYTES,
   LOCAL_NODE_TOKEN_LENGTH,
-  localNodeAuthenticatedRequestSchema,
-  localNodeConnectionDescriptorSchema,
-  localNodeReadyRecordSchema,
   localNodeResponseEnvelopeSchema,
   localNodeTokenSchema,
   MAIA_CONFIG_SCHEMA_ID,
   MAIA_PROTOCOL_VERSION,
   maiaConfigDocumentSchema,
-  MAX_LOCAL_NODE_CONNECTION_DESCRIPTOR_BYTES,
   MAX_LOCAL_NODE_FRAME_BYTES,
+  MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES,
   MAX_RECEIPT_LIST_PAGE_SIZE,
+  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+  NODE_API_OBSERVATION_PATH,
+  NODE_API_OPERATION_PATH,
+  NODE_API_SCHEMA_VERSION,
+  nodeApiAuthenticationSchema,
+  nodeApiConnectionDescriptorSchema,
+  nodeApiHttpRequestSchema,
+  nodeApiReadyRecordSchema,
   protocolErrorEnvelopeSchema,
   receiptGetResultSchema,
   receiptListParametersSchema,
@@ -68,6 +71,14 @@ const requestEnvelope = {
   payload: { action: "ping" },
   protocolVersion: MAIA_PROTOCOL_VERSION,
 } as const;
+
+const parseNodeApiRequestPayload = (payload: unknown, messageId: string) =>
+  nodeApiHttpRequestSchema.parse({
+    kind: "request",
+    messageId,
+    payload,
+    protocolVersion: MAIA_PROTOCOL_VERSION,
+  }).payload;
 
 test("validates versioned envelopes and rejects unknown metadata", () => {
   const requestSchema = createRequestEnvelopeSchema(
@@ -261,59 +272,73 @@ test("rejects malformed and conflicting capability descriptors", () => {
   );
 });
 
-test("validates the bounded desktop-local lifecycle contract", () => {
-  const authenticatedRequest = {
-    authentication: {
-      scheme: "maia.local.bearer/v1",
-      token: "A".repeat(LOCAL_NODE_TOKEN_LENGTH),
-    },
-    request: {
-      kind: "request",
-      messageId: "status_01",
-      payload: { method: "node.status", parameters: {} },
-      protocolVersion: MAIA_PROTOCOL_VERSION,
-    },
+test("validates the Node API lifecycle and discovery descriptor", () => {
+  const authentication = {
+    scheme: "maia.node.bearer/v1",
+    token: "A".repeat(LOCAL_NODE_TOKEN_LENGTH),
+  } as const;
+  const request = {
+    kind: "request",
+    messageId: "status_01",
+    payload: { method: "node.status", parameters: {} },
+    protocolVersion: MAIA_PROTOCOL_VERSION,
   } as const;
   const ready = {
-    endpoint: { address: "/tmp/maia/node.sock", transport: "unix" },
+    endpoint: {
+      observationPath: NODE_API_OBSERVATION_PATH,
+      operationPath: NODE_API_OPERATION_PATH,
+      origin: "http://127.0.0.1:43123",
+      transport: "http-websocket",
+    },
     instanceId: "instance_01",
-    kind: "maia.node.ready",
+    kind: "maia.node-api.ready",
     lifecycle: "ready",
     pid: 42,
     profile: "default",
     protocolVersion: MAIA_PROTOCOL_VERSION,
+    schemaVersion: NODE_API_SCHEMA_VERSION,
     startedAt: "2026-08-08T00:00:00.000Z",
   } as const;
 
   assert.deepEqual(
-    localNodeAuthenticatedRequestSchema.parse(authenticatedRequest),
-    authenticatedRequest,
+    nodeApiAuthenticationSchema.parse(authentication),
+    authentication,
   );
+  assert.throws(() =>
+    nodeApiAuthenticationSchema.parse({
+      ...authentication,
+      scheme: "maia.local.bearer/v1",
+    }),
+  );
+  assert.deepEqual(nodeApiHttpRequestSchema.parse(request), request);
   assert.equal(
-    localNodeAuthenticatedRequestSchema.parse({
-      ...authenticatedRequest,
-      request: {
-        ...authenticatedRequest.request,
-        payload: { method: "node.shutdown", parameters: {} },
-      },
-    }).request.payload.method,
+    parseNodeApiRequestPayload(
+      { method: "node.shutdown", parameters: {} },
+      "shutdown_01",
+    ).method,
     "node.shutdown",
   );
-  assert.deepEqual(localNodeReadyRecordSchema.parse(ready), ready);
+  assert.deepEqual(nodeApiReadyRecordSchema.parse(ready), ready);
   const descriptor = {
-    ...ready,
     credentialPath: "/tmp/maia/auth.token",
-    kind: "maia.node.connection",
+    descriptorVersion: NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+    endpoint: ready.endpoint,
+    instanceId: "instance_01",
+    kind: "maia.node-api.connection",
+    lifecycle: "ready",
     lifecycleOwner: "desktop",
+    pid: 42,
+    profile: "default",
+    protocolVersion: MAIA_PROTOCOL_VERSION,
+    schemaVersion: NODE_API_SCHEMA_VERSION,
+    startedAt: "2026-08-08T00:00:00.000Z",
   } as const;
   assert.deepEqual(
-    localNodeConnectionDescriptorSchema.parse(descriptor),
+    nodeApiConnectionDescriptorSchema.parse(descriptor),
     descriptor,
   );
-  assert.equal(MAX_LOCAL_NODE_CONNECTION_DESCRIPTOR_BYTES, 8192);
+  assert.equal(MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES, 8192);
   assert.equal(MAX_LOCAL_NODE_FRAME_BYTES, 1_048_576);
-  assert.equal(LOCAL_NODE_FRAME_HEADER_BYTES, 4);
-  assert.equal(LOCAL_NODE_MAX_FRAME_CHUNKS, 4096);
   assert.equal(LOCAL_NODE_TOKEN_LENGTH, 43);
   assert.equal(LOCAL_NODE_MAX_UNIX_SOCKET_PATH_BYTES, 100);
   assert.equal(
@@ -321,21 +346,15 @@ test("validates the bounded desktop-local lifecycle contract", () => {
     LOCAL_NODE_TOKEN_LENGTH,
   );
   assert.throws(() =>
-    localNodeAuthenticatedRequestSchema.parse({
-      ...authenticatedRequest,
-      authentication: {
-        ...authenticatedRequest.authentication,
-        token: "too-short",
-      },
+    nodeApiAuthenticationSchema.parse({
+      ...authentication,
+      token: "too-short",
     }),
   );
   const secret = "must-not-appear-in-validation-output";
-  const secretFailure = localNodeAuthenticatedRequestSchema.safeParse({
-    ...authenticatedRequest,
-    authentication: {
-      ...authenticatedRequest.authentication,
-      token: secret,
-    },
+  const secretFailure = nodeApiAuthenticationSchema.safeParse({
+    ...authentication,
+    token: secret,
   });
   assert.equal(secretFailure.success, false);
   if (!secretFailure.success) {
@@ -350,40 +369,43 @@ test("validates the bounded desktop-local lifecycle contract", () => {
     )
     .forEach(({ method, parameters }) => {
       assert.throws(() =>
-        localNodeAuthenticatedRequestSchema.parse({
-          ...authenticatedRequest,
-          request: {
-            ...authenticatedRequest.request,
-            payload: {
-              method,
-              parameters,
-            },
-          },
-        }),
+        parseNodeApiRequestPayload({ method, parameters }, "invalid_01"),
       );
     });
   assert.throws(() =>
-    localNodeReadyRecordSchema.parse({
+    nodeApiReadyRecordSchema.parse({
       ...ready,
       bearerToken: "must-not-pass",
     }),
   );
   assert.throws(() =>
-    localNodeReadyRecordSchema.parse({
+    nodeApiReadyRecordSchema.parse({
       ...ready,
       lifecycle: "failed",
     }),
   );
   assert.throws(() =>
-    localNodeConnectionDescriptorSchema.parse({
+    nodeApiConnectionDescriptorSchema.parse({
       ...descriptor,
       credentialPath: "",
     }),
   );
   assert.throws(() =>
-    localNodeConnectionDescriptorSchema.parse({
+    nodeApiConnectionDescriptorSchema.parse({
       ...descriptor,
       lifecycleOwner: "cli",
+    }),
+  );
+  assert.throws(() =>
+    nodeApiConnectionDescriptorSchema.parse({
+      ...descriptor,
+      controlEndpoint: {
+        address: "/tmp/maia/control.sock",
+        transport: "unix",
+      },
+      descriptorVersion: 2,
+      endpoint: { address: "/tmp/maia/node.sock", transport: "unix" },
+      kind: "maia.node.connection",
     }),
   );
 });
@@ -448,21 +470,7 @@ test("exports the installed harness ordinary-read contract", () => {
     installedHarnessListParametersSchema.parse({}),
     request.parameters,
   );
-  assert.deepEqual(
-    localNodeAuthenticatedRequestSchema.parse({
-      authentication: {
-        scheme: "maia.local.bearer/v1",
-        token: "A".repeat(LOCAL_NODE_TOKEN_LENGTH),
-      },
-      request: {
-        kind: "request",
-        messageId: "harness_01",
-        payload: request,
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-      },
-    }).request.payload,
-    request,
-  );
+  assert.deepEqual(parseNodeApiRequestPayload(request, "harness_01"), request);
   assert.deepEqual(installedHarnessListResultSchema.parse(result), result);
   assert.equal(INSTALLED_HARNESS_LIST_SCHEMA_VERSION, 2);
   assert.equal(
@@ -515,18 +523,7 @@ test("exports the Codex integration authorization contracts", () => {
 
   requests.forEach((request) => {
     assert.deepEqual(
-      localNodeAuthenticatedRequestSchema.parse({
-        authentication: {
-          scheme: "maia.local.bearer/v1",
-          token: "A".repeat(LOCAL_NODE_TOKEN_LENGTH),
-        },
-        request: {
-          kind: "request",
-          messageId: "integration_01",
-          payload: request,
-          protocolVersion: MAIA_PROTOCOL_VERSION,
-        },
-      }).request.payload,
+      parseNodeApiRequestPayload(request, "integration_01"),
       request,
     );
   });
@@ -593,18 +590,7 @@ test("exports the probe-only Pi RPC public contract candidates", () => {
 
   requests.forEach((request) => {
     assert.deepEqual(
-      localNodeAuthenticatedRequestSchema.parse({
-        authentication: {
-          scheme: "maia.local.bearer/v1",
-          token: "A".repeat(LOCAL_NODE_TOKEN_LENGTH),
-        },
-        request: {
-          kind: "request",
-          messageId: "integration_pi_rpc_01",
-          payload: request,
-          protocolVersion: MAIA_PROTOCOL_VERSION,
-        },
-      }).request.payload,
+      parseNodeApiRequestPayload(request, "integration_pi_rpc_01"),
       request,
     );
   });
@@ -694,18 +680,7 @@ test("exports the receipt list ordinary-read contract", () => {
     method: "run.inbox.ack",
   });
   assert.deepEqual(
-    localNodeAuthenticatedRequestSchema.parse({
-      authentication: {
-        scheme: "maia.local.bearer/v1",
-        token: "A".repeat(LOCAL_NODE_TOKEN_LENGTH),
-      },
-      request: {
-        kind: "request",
-        messageId: "receipt_list_01",
-        payload: request,
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-      },
-    }).request.payload,
+    parseNodeApiRequestPayload(request, "receipt_list_01"),
     request,
   );
   assert.deepEqual(receiptListResultSchema.parse(result), result);

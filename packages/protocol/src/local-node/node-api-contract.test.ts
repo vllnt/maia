@@ -1,0 +1,443 @@
+import { describe, expect, it } from "vitest";
+
+import { MAIA_PROTOCOL_VERSION } from "../envelope.js";
+
+import {
+  MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
+  MAX_NODE_API_OBSERVATION_SCOPES,
+  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+  NODE_API_HTTP_METHOD,
+  NODE_API_OBSERVATION_PATH,
+  NODE_API_OPERATION_PATH,
+  NODE_API_OPERATION_REGISTRY,
+  NODE_API_SCHEMA_VERSION,
+  NODE_API_SIGNED_CURSOR_BINDINGS,
+  NODE_API_STREAM_OPERATION_IDS,
+  nodeApiConnectionDescriptorSchema,
+  nodeApiEndpointSchema,
+  nodeApiHttpRequestSchema,
+  nodeApiHttpResponseSchema,
+  nodeApiObservationFrameSchema,
+  nodeApiObservationSubscribeSchema,
+  nodeApiOperationExposure,
+} from "./contract.js";
+import {
+  LOCAL_NODE_CONTROL_REQUEST_METHODS,
+  LOCAL_NODE_REQUEST_METHODS,
+} from "./methods.js";
+
+const token = "a".repeat(43);
+const cursor = `scur_${"b".repeat(43)}`;
+const scopeDigest = `sha256:${"c".repeat(64)}`;
+const endpoint = {
+  observationPath: NODE_API_OBSERVATION_PATH,
+  operationPath: NODE_API_OPERATION_PATH,
+  origin: "http://127.0.0.1:43123",
+  transport: "http-websocket",
+} as const;
+const checkpoint = {
+  coverage: "filtered",
+  cursor,
+  eventCursor: "8",
+  instanceId: "instance_node_api",
+  policyRevision: "3",
+  principalId: "actor_local_user",
+  scopeDigest,
+} as const;
+const streamFields = {
+  correlationId: "request_observe",
+  operationId: "observe.events",
+  protocolVersion: MAIA_PROTOCOL_VERSION,
+  schemaVersion: NODE_API_SCHEMA_VERSION,
+  streamId: "stream_node_api",
+} as const;
+
+const subscribe = {
+  authentication: { scheme: "maia.node.bearer/v1", token },
+  kind: "subscribe",
+  messageId: "request_observe",
+  operationId: "observe.events",
+  parameters: {
+    maxBatchRecords: 16,
+    scopes: [
+      { instanceId: "instance_node_api", kind: "node" },
+      {
+        aggregateId: "session_node_api",
+        aggregateType: "session",
+        kind: "aggregate",
+      },
+    ],
+  },
+  protocolVersion: MAIA_PROTOCOL_VERSION,
+  schemaVersion: NODE_API_SCHEMA_VERSION,
+} as const;
+
+describe("Node API operation exposure", () => {
+  it("projects every unary operation to one HTTP route and one stream operation to WebSocket", () => {
+    expect(NODE_API_STREAM_OPERATION_IDS).toEqual(["observe.events"]);
+    expect(NODE_API_OPERATION_REGISTRY).toHaveLength(
+      LOCAL_NODE_REQUEST_METHODS.length + 1,
+    );
+    expect(
+      NODE_API_OPERATION_REGISTRY.map(({ operationId }) => operationId),
+    ).toEqual([...LOCAL_NODE_REQUEST_METHODS, "observe.events"]);
+    expect(
+      new Set(NODE_API_OPERATION_REGISTRY.map(({ operationId }) => operationId))
+        .size,
+    ).toBe(NODE_API_OPERATION_REGISTRY.length);
+    expect(
+      NODE_API_OPERATION_REGISTRY.filter(
+        (exposure) => exposure.transport === "http",
+      ).every(
+        (exposure) =>
+          exposure.httpMethod === NODE_API_HTTP_METHOD &&
+          exposure.path === NODE_API_OPERATION_PATH,
+      ),
+    ).toBe(true);
+    expect(nodeApiOperationExposure("observe.events")).toEqual({
+      operationId: "observe.events",
+      path: NODE_API_OBSERVATION_PATH,
+      transport: "websocket",
+    });
+  });
+
+  it("preserves lifecycle-control admission without a second route catalog", () => {
+    expect(
+      LOCAL_NODE_CONTROL_REQUEST_METHODS.map((operationId) =>
+        nodeApiOperationExposure(operationId),
+      ),
+    ).toEqual(
+      LOCAL_NODE_CONTROL_REQUEST_METHODS.map((operationId) => ({
+        channel: "control",
+        httpMethod: "POST",
+        operationId,
+        path: NODE_API_OPERATION_PATH,
+        transport: "http",
+      })),
+    );
+    expect(nodeApiOperationExposure("project.list")).toMatchObject({
+      channel: "ordinary",
+      transport: "http",
+    });
+  });
+});
+
+describe("Node API loopback discovery", () => {
+  it("accepts one exact dynamic IPv4-loopback endpoint and descriptor", () => {
+    expect(nodeApiEndpointSchema.parse(endpoint)).toEqual(endpoint);
+    const descriptor = {
+      credentialPath: "/tmp/maia/auth.token",
+      descriptorVersion: NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+      endpoint,
+      instanceId: "instance_node_api",
+      kind: "maia.node-api.connection",
+      lifecycle: "ready",
+      lifecycleOwner: "desktop",
+      pid: 123,
+      profile: "default",
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+      schemaVersion: NODE_API_SCHEMA_VERSION,
+      startedAt: "2026-09-04T00:00:00.000Z",
+    } as const;
+    expect(nodeApiConnectionDescriptorSchema.parse(descriptor)).toEqual(
+      descriptor,
+    );
+  });
+
+  it.each([
+    "http://localhost:43123",
+    "http://0.0.0.0:43123",
+    "http://[::1]:43123",
+    "http://127.0.0.1:0",
+    "http://127.0.0.1:65536",
+    "http://127.0.0.1:43123/operations",
+    "http://127.0.0.1:43123?profile=default",
+    "https://127.0.0.1:43123",
+  ])("rejects unsafe or non-canonical discovery origin %s", (origin) => {
+    expect(
+      nodeApiEndpointSchema.safeParse({ ...endpoint, origin }).success,
+    ).toBe(false);
+  });
+
+  it("rejects descriptor and endpoint extensions", () => {
+    expect(
+      nodeApiEndpointSchema.safeParse({ ...endpoint, credential: token })
+        .success,
+    ).toBe(false);
+    expect(
+      nodeApiConnectionDescriptorSchema.safeParse({
+        credentialPath: "/tmp/maia/auth.token",
+        descriptorVersion: NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+        endpoint,
+        instanceId: "instance_node_api",
+        kind: "maia.node-api.connection",
+        lifecycle: "ready",
+        lifecycleOwner: "desktop",
+        nodeId: "node_forged",
+        pid: 123,
+        profile: "default",
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+        schemaVersion: NODE_API_SCHEMA_VERSION,
+        startedAt: "2026-09-04T00:00:00.000Z",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("Node API HTTP wire contract", () => {
+  it("uses the existing operation envelope without embedding transport authentication", () => {
+    const request = {
+      kind: "request",
+      messageId: "request_status",
+      payload: { method: "node.status", parameters: {} },
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+    } as const;
+    expect(nodeApiHttpRequestSchema.parse(request)).toEqual(request);
+    expect(
+      nodeApiHttpRequestSchema.safeParse({
+        ...request,
+        authentication: { scheme: "maia.node.bearer/v1", token },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("retains the protocol error envelope across HTTP", () => {
+    const response = {
+      correlationId: "request_status",
+      kind: "response",
+      messageId: "response_status",
+      payload: {
+        error: {
+          code: "authentication_failed",
+          message: "Authentication failed.",
+          retryable: false,
+        },
+        ok: false,
+      },
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+    } as const;
+    expect(nodeApiHttpResponseSchema.parse(response)).toEqual(response);
+  });
+});
+
+describe("Node API observation stream contract", () => {
+  it("accepts an authenticated bounded exact-scope subscription", () => {
+    expect(nodeApiObservationSubscribeSchema.parse(subscribe)).toEqual(
+      subscribe,
+    );
+    expect(NODE_API_SIGNED_CURSOR_BINDINGS).toEqual([
+      "instanceId",
+      "principalId",
+      "policyRevision",
+      "scopeDigest",
+      "eventCursor",
+    ]);
+  });
+
+  it("rejects empty, duplicate, wildcard, and over-limit scopes", () => {
+    expect(
+      nodeApiObservationSubscribeSchema.safeParse({
+        ...subscribe,
+        parameters: { ...subscribe.parameters, scopes: [] },
+      }).success,
+    ).toBe(false);
+    expect(
+      nodeApiObservationSubscribeSchema.safeParse({
+        ...subscribe,
+        parameters: {
+          ...subscribe.parameters,
+          scopes: [
+            subscribe.parameters.scopes[0],
+            subscribe.parameters.scopes[0],
+          ],
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      nodeApiObservationSubscribeSchema.safeParse({
+        ...subscribe,
+        parameters: {
+          ...subscribe.parameters,
+          scopes: [
+            { aggregateId: "*", aggregateType: "session", kind: "aggregate" },
+          ],
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      nodeApiObservationSubscribeSchema.safeParse({
+        ...subscribe,
+        parameters: {
+          ...subscribe.parameters,
+          scopes: Array.from(
+            { length: MAX_NODE_API_OBSERVATION_SCOPES + 1 },
+            (_, index) => ({
+              aggregateId: `session_${String(index)}`,
+              aggregateType: "session",
+              kind: "aggregate",
+            }),
+          ),
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects malformed cursors, oversized batches, and extra authentication fields", () => {
+    expect(
+      nodeApiObservationSubscribeSchema.safeParse({
+        ...subscribe,
+        parameters: { ...subscribe.parameters, afterCursor: "8" },
+      }).success,
+    ).toBe(false);
+    expect(
+      nodeApiObservationSubscribeSchema.safeParse({
+        ...subscribe,
+        parameters: {
+          ...subscribe.parameters,
+          maxBatchRecords: MAX_NODE_API_OBSERVATION_BATCH_RECORDS + 1,
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      nodeApiObservationSubscribeSchema.safeParse({
+        ...subscribe,
+        authentication: {
+          ...subscribe.authentication,
+          principalId: "actor_forged",
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts snapshot, event, heartbeat, gap, reset, error, and summary frames", () => {
+    const record = {
+      aggregateId: "session_node_api",
+      aggregateRevision: "4",
+      aggregateType: "session",
+      eventCursor: "8",
+      eventType: "session.updated",
+      recordedAt: "2026-09-04T00:00:00.000Z",
+      schemaVersion: "maia.node-observation/v1",
+    } as const;
+    const frames = [
+      {
+        ...streamFields,
+        checkpoint,
+        data: {
+          aggregates: [
+            {
+              aggregateId: "session_node_api",
+              aggregateType: "session",
+              revision: "4",
+            },
+          ],
+        },
+        kind: "snapshot",
+        sequence: "0",
+        terminal: false,
+      },
+      {
+        ...streamFields,
+        checkpoint,
+        data: { records: [record] },
+        kind: "event",
+        sequence: "1",
+        terminal: false,
+      },
+      {
+        ...streamFields,
+        checkpoint,
+        data: {},
+        kind: "heartbeat",
+        sequence: "2",
+        terminal: false,
+      },
+      {
+        ...streamFields,
+        checkpoint,
+        data: {
+          headEventCursor: "12",
+          oldestAvailableEventCursor: "9",
+          reason: "backpressure",
+          recovery: "resubscribe-without-cursor",
+        },
+        kind: "gap",
+        sequence: "3",
+        terminal: true,
+      },
+      {
+        ...streamFields,
+        data: {
+          current: {
+            instanceId: checkpoint.instanceId,
+            policyRevision: checkpoint.policyRevision,
+            principalId: checkpoint.principalId,
+            scopeDigest,
+          },
+          reason: "policy_revoked",
+          recovery: "reauthenticate-and-resnapshot",
+        },
+        kind: "reset",
+        sequence: "4",
+        terminal: true,
+      },
+      {
+        ...streamFields,
+        data: {
+          error: {
+            code: "saturated",
+            message: "Observation capacity is exhausted.",
+            retryable: true,
+          },
+        },
+        kind: "error",
+        sequence: "5",
+        terminal: true,
+      },
+      {
+        ...streamFields,
+        checkpoint,
+        data: { reason: "server_shutdown" },
+        kind: "summary",
+        sequence: "6",
+        terminal: true,
+      },
+    ] as const;
+    expect(
+      frames.map((frame) => nodeApiObservationFrameSchema.parse(frame)),
+    ).toEqual(frames);
+  });
+
+  it("fails closed when terminality or frame data does not match its kind", () => {
+    expect(
+      nodeApiObservationFrameSchema.safeParse({
+        ...streamFields,
+        checkpoint,
+        data: {},
+        kind: "heartbeat",
+        sequence: "1",
+        terminal: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      nodeApiObservationFrameSchema.safeParse({
+        ...streamFields,
+        checkpoint,
+        data: { records: [] },
+        kind: "event",
+        sequence: "1",
+        terminal: false,
+      }).success,
+    ).toBe(false);
+    expect(
+      nodeApiObservationFrameSchema.safeParse({
+        ...streamFields,
+        checkpoint: { ...checkpoint, scopeDigest: "sha256:forged" },
+        data: {},
+        kind: "heartbeat",
+        sequence: "1",
+        terminal: false,
+      }).success,
+    ).toBe(false);
+  });
+});

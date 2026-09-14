@@ -1205,6 +1205,38 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     expect(events).toMatchObject([
       { aggregateSequence: "1", commandId: command.commandId, cursor: "1" },
     ]);
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const records = yield* resource.listObservationRecords({
+          afterCursor: "0",
+          limit: 1,
+        });
+        expect(records).toHaveLength(1);
+        expect(records[0]).toEqual({
+          aggregateId: command.aggregateId,
+          aggregateRevision: "1",
+          aggregateType: command.aggregateType,
+          eventCursor: "1",
+          eventType: command.eventType,
+          recordedAt: events[0]?.recordedAt,
+          schemaVersion: "maia.node-observation/v1",
+        });
+        const invalid = yield* resource
+          .listObservationRecords({ afterCursor: "0", limit: 65 })
+          .pipe(
+            Effect.match({
+              onFailure: (error) => error.code,
+              onSuccess: () => "unexpected_success",
+            }),
+          );
+        expect(invalid).toBe("storage_failed");
+        expect(yield* resource.readEventJournalSnapshot([])).toEqual({
+          aggregates: [],
+          eventCursor: "1",
+          oldestAvailableEventCursor: "1",
+        });
+      }),
+    );
     expect(resource.health).toEqual({
       integrity: "ok",
       journalMode: "wal",

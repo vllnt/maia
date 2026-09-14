@@ -42,7 +42,6 @@ const seedPlacedIdleSession = (database: DatabaseSync) => {
   const sessionParameters = {
     commandId: "command_relocation_session",
     expectedRevision: "0" as const,
-    runtime: "codex" as const,
     workspaceId: "workspace_01",
   };
   const session = createSession(

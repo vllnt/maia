@@ -1,10 +1,16 @@
+import { MaiaClientError } from "@maiaos/sdk";
 import {
-  type LocalNodeClient,
-  MaiaClientError,
-  type VoicePiRelayPreviewResult,
-  type VoicePiRelayReconcileResult,
-  type VoicePiRelayResult,
-} from "@maiaos/sdk";
+  type VoiceOrchestratorClient,
+  VoiceOrchestratorClientError,
+  type VoiceOrchestratorContextShowResult,
+  type VoiceOrchestratorToolCallResult,
+} from "@maiaos/sdk/voice-orchestrator";
+import type {
+  VoicePiRelayClient,
+  VoicePiRelayPreviewResult,
+  VoicePiRelayReconcileResult,
+  VoicePiRelayResult,
+} from "@maiaos/sdk/voice-pi-relay";
 import { Effect } from "effect";
 
 import type {
@@ -23,15 +29,18 @@ export type SingleSessionClientErrorReason =
   | "offline"
   | "protocol_rejected"
   | "saturated"
+  | "stale"
   | "timed_out";
 
 export class SingleSessionClientError extends Error {
   readonly _tag = "SingleSessionClientError";
-  readonly capability: "voice.proposal" | "voice.realtime.token";
+  readonly capability:
+    "voice.orchestrator" | "voice.proposal" | "voice.realtime.token";
   readonly reason: SingleSessionClientErrorReason;
 
   constructor(input: {
-    readonly capability: "voice.proposal" | "voice.realtime.token";
+    readonly capability:
+      "voice.orchestrator" | "voice.proposal" | "voice.realtime.token";
     readonly message: string;
     readonly reason: SingleSessionClientErrorReason;
   }) {
@@ -42,11 +51,33 @@ export class SingleSessionClientError extends Error {
   }
 }
 
+export type { VoiceOrchestratorToolResult } from "@maiaos/sdk/voice-orchestrator";
+export {
+  voiceOrchestratorToolCallSchema,
+  voiceOrchestratorToolResultSchema,
+} from "@maiaos/sdk/voice-orchestrator";
+
+export type VoiceOrchestratorCallResult = VoiceOrchestratorToolCallResult;
+export type VoiceOrchestratorContext = VoiceOrchestratorContextShowResult;
+
 export type RealtimeSetup = {
   readonly expiresAt: number;
   readonly token: string;
   readonly tools: readonly [];
   readonly url: string;
+};
+
+export type VoiceOrchestratorService = {
+  readonly call: (
+    scopeId: string,
+    call: unknown,
+  ) => Effect.Effect<VoiceOrchestratorToolCallResult, SingleSessionClientError>;
+  readonly context: (
+    scope: WorkspaceScope,
+  ) => Effect.Effect<
+    VoiceOrchestratorContextShowResult,
+    SingleSessionClientError
+  >;
 };
 
 export type RealtimeTokenService = {
@@ -164,6 +195,7 @@ export type VoicePiRelayService = {
 };
 
 export type SingleSessionPlatform = {
+  readonly orchestrator: VoiceOrchestratorService;
   readonly piRelay: VoicePiRelayService;
   readonly realtimeAvailability: "desktop-local" | "unavailable";
   readonly realtimeToken: RealtimeTokenService;
@@ -172,6 +204,91 @@ export type SingleSessionPlatform = {
 };
 
 const textEncoder = new TextEncoder();
+
+let voiceOrchestratorSequence = 0;
+const nextVoiceOrchestratorMessageId = (operation: "call" | "context") => {
+  voiceOrchestratorSequence = (voiceOrchestratorSequence + 1) % 1_000_000_000;
+  const random = globalThis.crypto?.randomUUID?.().replaceAll("-", "");
+  return `voice_orchestrator_${operation}_${random ?? `${Date.now().toString(36)}_${String(voiceOrchestratorSequence)}`}`;
+};
+
+const orchestratorError = (error: unknown): SingleSessionClientError =>
+  error instanceof SingleSessionClientError
+    ? error
+    : new SingleSessionClientError({
+        capability: "voice.orchestrator",
+        message: "The Maia Node voice orchestrator request failed.",
+        reason:
+          (error instanceof MaiaClientError ||
+            error instanceof VoiceOrchestratorClientError) &&
+          (error.code === "invalid_request" ||
+            error.code === "invalid_response")
+            ? "protocol_rejected"
+            : "offline",
+      });
+
+const orchestratorContextMatchesScope = (
+  context: VoiceOrchestratorContextShowResult,
+  scope: WorkspaceScope,
+): boolean =>
+  context.scope.workspaceId === scope.workspace.id &&
+  context.scope.workspaceRevision === scope.workspace.revision &&
+  context.scope.contextRevision === scope.context.contextRevision;
+
+const staleOrchestratorContext = (): SingleSessionClientError =>
+  new SingleSessionClientError({
+    capability: "voice.orchestrator",
+    message: "The Maia Node voice orchestrator scope changed.",
+    reason: "stale",
+  });
+
+export const makeVoiceOrchestratorService = (
+  client: VoiceOrchestratorClient,
+): VoiceOrchestratorService => ({
+  call: (scopeId, call) =>
+    Effect.tryPromise({
+      catch: orchestratorError,
+      try: (signal) =>
+        client.callVoiceOrchestratorTool(
+          { call, scopeId },
+          { messageId: nextVoiceOrchestratorMessageId("call"), signal },
+        ),
+    }),
+  context: (scope) =>
+    Effect.tryPromise({
+      catch: orchestratorError,
+      try: (signal) =>
+        client.showVoiceOrchestratorContext(
+          {},
+          { messageId: nextVoiceOrchestratorMessageId("context"), signal },
+        ),
+    }).pipe(
+      Effect.flatMap((context) =>
+        orchestratorContextMatchesScope(context, scope)
+          ? Effect.succeed(context)
+          : Effect.fail(staleOrchestratorContext()),
+      ),
+    ),
+});
+
+export const unavailableVoiceOrchestratorService: VoiceOrchestratorService = {
+  call: () =>
+    Effect.fail(
+      new SingleSessionClientError({
+        capability: "voice.orchestrator",
+        message: "The Maia Node voice orchestrator is unavailable.",
+        reason: "offline",
+      }),
+    ),
+  context: () =>
+    Effect.fail(
+      new SingleSessionClientError({
+        capability: "voice.orchestrator",
+        message: "The Maia Node voice orchestrator is unavailable.",
+        reason: "offline",
+      }),
+    ),
+};
 
 export const validateVoiceProposal = (input: {
   readonly body: string;
@@ -203,7 +320,7 @@ const parseGatewayUrl = (value: unknown): string | undefined =>
 const validRealtimeToken = (value: unknown): value is string =>
   typeof value === "string" &&
   value.length >= 16 &&
-  value.length <= 512 &&
+  value.length <= 2 * 1024 &&
   /^vcst_[A-Za-z0-9_-]+$/u.test(value);
 
 const validRealtimeExpiry = (
@@ -308,7 +425,7 @@ const confirmationFromPreview = (
 });
 
 const previewVoiceRelay = (
-  client: LocalNodeClient,
+  client: VoicePiRelayClient,
   input: VoicePiRelayPreviewInput,
 ) =>
   Effect.tryPromise({
@@ -328,7 +445,7 @@ const previewVoiceRelay = (
     },
   });
 
-const reconcileVoiceRelay = (client: LocalNodeClient, commandId: string) =>
+const reconcileVoiceRelay = (client: VoicePiRelayClient, commandId: string) =>
   Effect.tryPromise({
     catch: (error) => relayError(error),
     try: (signal) =>
@@ -339,7 +456,7 @@ const reconcileVoiceRelay = (client: LocalNodeClient, commandId: string) =>
   });
 
 const sendConfirmedVoiceRelay = (
-  client: LocalNodeClient,
+  client: VoicePiRelayClient,
   confirmation: VoicePiRelayConfirmation,
 ) =>
   Effect.tryPromise({
@@ -360,7 +477,7 @@ const sendConfirmedVoiceRelay = (
   });
 
 export const makeVoicePiRelayService = (
-  client: LocalNodeClient,
+  client: VoicePiRelayClient,
 ): VoicePiRelayService => ({
   preview: (input) => previewVoiceRelay(client, input),
   reconcile: (commandId) => reconcileVoiceRelay(client, commandId),

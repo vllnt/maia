@@ -3,17 +3,36 @@ import {
   MAX_TURN_RESPONSE_BYTES,
 } from "@maiaos/protocol";
 
-export const migrationFourteenSql = `
-CREATE TABLE migration_fourteen_sequences (
-  name TEXT PRIMARY KEY NOT NULL,
-  sequence INTEGER NOT NULL CHECK (sequence >= 0)
-) STRICT, WITHOUT ROWID;
+type MigrationFourteenTableNames = {
+  readonly activations: string;
+  readonly permits: string;
+  readonly sessions: string;
+  readonly turns: string;
+};
 
-INSERT INTO migration_fourteen_sequences(name, sequence)
-SELECT name, seq FROM sqlite_sequence
-WHERE name IN ('sessions', 'session_turns', 'pi_rpc_authorization_permits');
+const historicalTableNames: MigrationFourteenTableNames = {
+  activations: "session_runtime_activations_v14",
+  permits: "pi_rpc_authorization_permits_v14",
+  sessions: "sessions_v14",
+  turns: "session_turns_v14",
+};
 
-CREATE TABLE sessions_v14 (
+const freshTableNames: MigrationFourteenTableNames = {
+  activations: '"session_runtime_activations"',
+  permits: '"pi_rpc_authorization_permits"',
+  sessions: '"sessions"',
+  turns: '"session_turns"',
+};
+
+const finalIndexTableNames: MigrationFourteenTableNames = {
+  activations: "session_runtime_activations",
+  permits: "pi_rpc_authorization_permits",
+  sessions: "sessions",
+  turns: "session_turns",
+};
+
+const sessionsTableSql = (names: MigrationFourteenTableNames): string =>
+  `CREATE TABLE ${names.sessions} (
   sequence INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT UNIQUE NOT NULL,
   workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE RESTRICT,
@@ -34,9 +53,10 @@ CREATE TABLE sessions_v14 (
     (runtime = 'pi' AND profile = 'pi-rpc')
   ),
   UNIQUE (session_id, runtime, profile)
-) STRICT;
+) STRICT;`;
 
-CREATE TABLE session_runtime_activations_v14 (
+const activationsTableSql = (names: MigrationFourteenTableNames): string =>
+  `CREATE TABLE ${names.activations} (
   session_id TEXT PRIMARY KEY,
   command_id TEXT UNIQUE NOT NULL REFERENCES command_receipts(command_id)
     ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
@@ -72,13 +92,14 @@ CREATE TABLE session_runtime_activations_v14 (
       failure_reason IS NOT NULL)
   ),
   FOREIGN KEY (session_id, runtime, profile)
-    REFERENCES sessions_v14(session_id, runtime, profile) ON DELETE RESTRICT
-) STRICT;
+    REFERENCES ${names.sessions}(session_id, runtime, profile) ON DELETE RESTRICT
+) STRICT;`;
 
-CREATE TABLE session_turns_v14 (
+const turnsTableSql = (names: MigrationFourteenTableNames): string =>
+  `CREATE TABLE ${names.turns} (
   sequence INTEGER PRIMARY KEY AUTOINCREMENT,
   turn_id TEXT UNIQUE NOT NULL,
-  session_id TEXT NOT NULL REFERENCES sessions_v14(session_id) ON DELETE RESTRICT,
+  session_id TEXT NOT NULL REFERENCES ${names.sessions}(session_id) ON DELETE RESTRICT,
   command_id TEXT UNIQUE NOT NULL REFERENCES command_receipts(command_id)
     ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
   state TEXT NOT NULL CHECK (
@@ -133,60 +154,10 @@ CREATE TABLE session_turns_v14 (
       response_text IS NULL AND token_usage_json IS NULL AND
       failure_reason IS NULL)
   )
-) STRICT;
+) STRICT;`;
 
-INSERT INTO sessions_v14(
-  sequence, session_id, workspace_id, workspace_revision, runtime, profile,
-  state, revision, created_at, updated_at
-)
-SELECT sequence, session_id, workspace_id, workspace_revision, runtime, 'codex',
-  state, revision, created_at, updated_at
-FROM sessions;
-
-INSERT INTO session_runtime_activations_v14(
-  session_id, command_id, runtime, profile, status, working_directory,
-  runtime_thread_id, runtime_session_id, executable_version, failure_reason,
-  created_at, updated_at
-)
-SELECT session_id, command_id, runtime, 'codex', status, working_directory,
-  runtime_thread_id, runtime_session_id, executable_version, failure_reason,
-  created_at, updated_at
-FROM session_runtime_activations;
-
-INSERT INTO session_turns_v14(
-  sequence, turn_id, session_id, command_id, state, input_text,
-  runtime_turn_id, response_text, token_usage_json, failure_reason, revision,
-  session_revision, created_at, updated_at
-)
-SELECT sequence, turn_id, session_id, command_id, state, input_text,
-  runtime_turn_id, response_text, token_usage_json, failure_reason, revision,
-  session_revision, created_at, updated_at
-FROM session_turns;
-
-DROP TABLE session_runtime_activations;
-DROP TABLE session_turns;
-DROP TABLE sessions;
-
-ALTER TABLE sessions_v14 RENAME TO sessions;
-ALTER TABLE session_runtime_activations_v14 RENAME TO session_runtime_activations;
-ALTER TABLE session_turns_v14 RENAME TO session_turns;
-
-CREATE INDEX sessions_workspace_sequence
-ON sessions (workspace_id, sequence);
-
-CREATE INDEX session_runtime_activations_status
-ON session_runtime_activations (status, created_at);
-
-CREATE INDEX session_turns_session_sequence
-ON session_turns (session_id, sequence);
-
-CREATE INDEX session_turns_state_sequence
-ON session_turns (state, sequence);
-
-CREATE UNIQUE INDEX session_turns_one_active_per_session
-ON session_turns (session_id) WHERE state IN ('dispatching', 'running');
-
-CREATE TABLE pi_rpc_authorization_permits_v14 (
+const permitsTableSql = (names: MigrationFourteenTableNames): string =>
+  `CREATE TABLE ${names.permits} (
   sequence INTEGER PRIMARY KEY AUTOINCREMENT,
   permit_id TEXT UNIQUE NOT NULL CHECK (
     length(permit_id) BETWEEN 1 AND 128 AND
@@ -282,7 +253,85 @@ CREATE TABLE pi_rpc_authorization_permits_v14 (
         (started_at IS NOT NULL AND started_at_ms IS NOT NULL AND
           process_tree_id IS NOT NULL)))
   )
-) STRICT;
+) STRICT;`;
+
+const sessionIndexesSql = (names: MigrationFourteenTableNames): string =>
+  `CREATE INDEX sessions_workspace_sequence
+ON ${names.sessions} (workspace_id, sequence);
+
+CREATE INDEX session_runtime_activations_status
+ON ${names.activations} (status, created_at);
+
+CREATE INDEX session_turns_session_sequence
+ON ${names.turns} (session_id, sequence);
+
+CREATE INDEX session_turns_state_sequence
+ON ${names.turns} (state, sequence);
+
+CREATE UNIQUE INDEX session_turns_one_active_per_session
+ON ${names.turns} (session_id) WHERE state IN ('dispatching', 'running');`;
+
+const permitsIndexSql = (names: MigrationFourteenTableNames): string =>
+  `CREATE INDEX pi_rpc_authorization_permits_unsettled
+ON ${names.permits} (
+  authorization_revision, state, expires_at_ms, sequence
+);`;
+
+export const migrationFourteenSql = `
+CREATE TABLE migration_fourteen_sequences (
+  name TEXT PRIMARY KEY NOT NULL,
+  sequence INTEGER NOT NULL CHECK (sequence >= 0)
+) STRICT, WITHOUT ROWID;
+
+INSERT INTO migration_fourteen_sequences(name, sequence)
+SELECT name, seq FROM sqlite_sequence
+WHERE name IN ('sessions', 'session_turns', 'pi_rpc_authorization_permits');
+
+${sessionsTableSql(historicalTableNames)}
+
+${activationsTableSql(historicalTableNames)}
+
+${turnsTableSql(historicalTableNames)}
+
+INSERT INTO sessions_v14(
+  sequence, session_id, workspace_id, workspace_revision, runtime, profile,
+  state, revision, created_at, updated_at
+)
+SELECT sequence, session_id, workspace_id, workspace_revision, runtime, 'codex',
+  state, revision, created_at, updated_at
+FROM sessions;
+
+INSERT INTO session_runtime_activations_v14(
+  session_id, command_id, runtime, profile, status, working_directory,
+  runtime_thread_id, runtime_session_id, executable_version, failure_reason,
+  created_at, updated_at
+)
+SELECT session_id, command_id, runtime, 'codex', status, working_directory,
+  runtime_thread_id, runtime_session_id, executable_version, failure_reason,
+  created_at, updated_at
+FROM session_runtime_activations;
+
+INSERT INTO session_turns_v14(
+  sequence, turn_id, session_id, command_id, state, input_text,
+  runtime_turn_id, response_text, token_usage_json, failure_reason, revision,
+  session_revision, created_at, updated_at
+)
+SELECT sequence, turn_id, session_id, command_id, state, input_text,
+  runtime_turn_id, response_text, token_usage_json, failure_reason, revision,
+  session_revision, created_at, updated_at
+FROM session_turns;
+
+DROP TABLE session_runtime_activations;
+DROP TABLE session_turns;
+DROP TABLE sessions;
+
+ALTER TABLE sessions_v14 RENAME TO sessions;
+ALTER TABLE session_runtime_activations_v14 RENAME TO session_runtime_activations;
+ALTER TABLE session_turns_v14 RENAME TO session_turns;
+
+${sessionIndexesSql(finalIndexTableNames)}
+
+${permitsTableSql(historicalTableNames)}
 
 INSERT INTO pi_rpc_authorization_permits_v14(
   sequence, permit_id, integration, authorization_revision, owner_kind,
@@ -304,10 +353,7 @@ DROP TABLE pi_rpc_authorization_permits;
 ALTER TABLE pi_rpc_authorization_permits_v14
 RENAME TO pi_rpc_authorization_permits;
 
-CREATE INDEX pi_rpc_authorization_permits_unsettled
-ON pi_rpc_authorization_permits (
-  authorization_revision, state, expires_at_ms, sequence
-);
+${permitsIndexSql(finalIndexTableNames)}
 
 DELETE FROM sqlite_sequence
 WHERE name IN ('sessions', 'session_turns', 'pi_rpc_authorization_permits');
@@ -316,4 +362,23 @@ INSERT INTO sqlite_sequence(name, seq)
 SELECT name, sequence FROM migration_fourteen_sequences;
 
 DROP TABLE migration_fourteen_sequences;
+`;
+
+export const migrationFourteenFreshSql = `
+DROP TABLE session_runtime_activations;
+DROP TABLE session_turns;
+DROP TABLE sessions;
+DROP TABLE pi_rpc_authorization_permits;
+
+${sessionsTableSql(freshTableNames)}
+
+${activationsTableSql(freshTableNames)}
+
+${turnsTableSql(freshTableNames)}
+
+${sessionIndexesSql(finalIndexTableNames)}
+
+${permitsTableSql(freshTableNames)}
+
+${permitsIndexSql(finalIndexTableNames)}
 `;

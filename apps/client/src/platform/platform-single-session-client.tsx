@@ -1,5 +1,6 @@
 import {
   unavailableRealtimeTokenService,
+  unavailableVoiceOrchestratorService,
   unavailableVoicePiRelayService,
 } from "@maiaos/client-core/single-session";
 import { unavailableWorkspaceScopeService } from "@maiaos/client-core/workspace-scope";
@@ -15,6 +16,7 @@ export function PlatformSingleSessionClientProvider({
   return (
     <SingleSessionClientProvider
       platform={{
+        orchestrator: unavailableVoiceOrchestratorService,
         piRelay: unavailableVoicePiRelayService,
         realtimeAvailability: "unavailable",
         realtimeToken: unavailableRealtimeTokenService,

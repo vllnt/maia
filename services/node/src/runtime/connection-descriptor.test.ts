@@ -11,10 +11,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION,
-  type LocalNodeConnectionDescriptor,
-  localNodeConnectionDescriptorSchema,
   MAIA_PROTOCOL_VERSION,
+  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+  NODE_API_OBSERVATION_PATH,
+  NODE_API_OPERATION_PATH,
+  NODE_API_SCHEMA_VERSION,
+  type NodeApiConnectionDescriptor,
+  nodeApiConnectionDescriptorSchema,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { afterEach, expect, it } from "vitest";
@@ -36,25 +39,24 @@ const makeRoot = async (): Promise<string> => {
   return root;
 };
 
-const makeDescriptor = (root: string): LocalNodeConnectionDescriptor =>
-  localNodeConnectionDescriptorSchema.parse({
-    controlEndpoint: {
-      address: join(root, "control.sock"),
-      transport: "unix",
-    },
+const makeDescriptor = (root: string): NodeApiConnectionDescriptor =>
+  nodeApiConnectionDescriptorSchema.parse({
     credentialPath: join(root, "auth.token"),
-    descriptorVersion: LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION,
+    descriptorVersion: NODE_API_CONNECTION_DESCRIPTOR_VERSION,
     endpoint: {
-      address: join(root, "node.sock"),
-      transport: "unix",
+      observationPath: NODE_API_OBSERVATION_PATH,
+      operationPath: NODE_API_OPERATION_PATH,
+      origin: "http://127.0.0.1:43123",
+      transport: "http-websocket",
     },
     instanceId: "instance_descriptor_test",
-    kind: "maia.node.connection",
+    kind: "maia.node-api.connection",
     lifecycle: "ready",
     lifecycleOwner: "desktop",
     pid: process.pid,
     profile: "default",
     protocolVersion: MAIA_PROTOCOL_VERSION,
+    schemaVersion: NODE_API_SCHEMA_VERSION,
     startedAt: new Date().toISOString(),
   });
 
@@ -83,6 +85,36 @@ it("publishes a private descriptor and removes its exact generation", async () =
   expect(JSON.parse(await readFile(path, "utf8"))).toEqual(descriptor);
 
   await Effect.runPromise(resource.release);
+  await expect(lstat(path)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("rejects the retired local IPC descriptor shape", async () => {
+  const root = await makeRoot();
+  const path = join(root, "connection.json");
+  const retiredDescriptor = {
+    controlEndpoint: {
+      address: join(root, "control.sock"),
+      transport: "unix",
+    },
+    credentialPath: join(root, "auth.token"),
+    descriptorVersion: 2,
+    endpoint: {
+      address: join(root, "node.sock"),
+      transport: "unix",
+    },
+    instanceId: "instance_retired_descriptor_test",
+    kind: "maia.node.connection",
+    lifecycle: "ready",
+    lifecycleOwner: "desktop",
+    pid: process.pid,
+    profile: "default",
+    protocolVersion: MAIA_PROTOCOL_VERSION,
+    startedAt: new Date().toISOString(),
+  } as unknown as NodeApiConnectionDescriptor;
+
+  await expect(
+    acquireDescriptor(path, root, retiredDescriptor),
+  ).rejects.toMatchObject({ code: "internal_error" });
   await expect(lstat(path)).rejects.toMatchObject({ code: "ENOENT" });
 });
 

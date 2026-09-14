@@ -60,17 +60,10 @@ export type CodexCommand = {
   readonly workingDirectory: string;
 };
 
-export type CodexProcessOwner =
-  | (ProcessResourceOwner & {
-      readonly commandId: string;
-      readonly kind: "codex-probe";
-    })
-  | (ProcessResourceOwner & {
-      readonly commandId: string;
-      readonly kind: "codex-session";
-      readonly sessionId: string;
-      readonly workspaceId: string;
-    });
+export type CodexProcessOwner = ProcessResourceOwner & {
+  readonly commandId: string;
+  readonly kind: "codex-probe";
+};
 
 export type CleanupFailureHandler = (
   failure: NodeRuntimeError,
@@ -297,9 +290,9 @@ type ActiveCodexJsonRoute = {
 };
 
 const idleRouteOptions: CodexJsonRouteOptions = {
-  maximumBytes: codexProbePolicy.maximumTurnOutputBytes,
-  maximumChunks: codexProbePolicy.maximumTurnOutputChunks,
-  maximumRecords: codexProbePolicy.maximumTurnOutputRecords,
+  maximumBytes: codexProbePolicy.maximumIdleOutputBytes,
+  maximumChunks: codexProbePolicy.maximumIdleOutputChunks,
+  maximumRecords: codexProbePolicy.maximumIdleOutputRecords,
   onFailure: noOperation,
   onRecord: () => "defer",
   outputFailureReason: "output_limit_exceeded",
@@ -816,7 +809,7 @@ const codexLaunchRequest = (
   workingDirectory: command.workingDirectory,
 });
 
-export const acquireCodexAppServerProcess = Effect.fn(
+const acquireCodexAppServerProcess = Effect.fn(
   "CodexTransport.acquireAppServer",
 )(function* (
   manager: ProcessResourceManagerService,
@@ -994,10 +987,7 @@ export const runCodexHandshake = (
   command: CodexCommand,
   input: {
     readonly maiaVersion: string;
-    readonly owner: Extract<
-      CodexProcessOwner,
-      { readonly kind: "codex-probe" }
-    >;
+    readonly owner: CodexProcessOwner;
   },
 ) =>
   withOwnedProcess({ command, manager, owner: input.owner }, (owned) =>

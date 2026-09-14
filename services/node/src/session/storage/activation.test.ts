@@ -11,7 +11,7 @@ import {
   completeSessionActivation,
   failSessionActivation,
   listSessionActivations,
-  startSession,
+  startSession as startStoredSession,
 } from "./activation.js";
 import { createSession } from "./create.js";
 import { listSessionEvents } from "./events.js";
@@ -26,6 +26,19 @@ import {
 } from "./testing/database.js";
 
 const actorId = "actor_local_user";
+const testProvider = {
+  model: "openai-codex/gpt-5.5",
+  poolId: "pool_default",
+  providerId: "openai-codex",
+} as const;
+const startSession = (
+  ...parameters: Parameters<typeof startStoredSession>
+): ReturnType<typeof startStoredSession> =>
+  startStoredSession(
+    parameters[0],
+    { provider: testProvider, ...parameters[1] },
+    parameters[2],
+  );
 
 const seedSessionRevision = (
   database: DatabaseSync,
@@ -88,7 +101,6 @@ describe("session runtime activation", () => {
     const parameters = {
       commandId: "command_session_create",
       expectedRevision: "0",
-      runtime: "codex",
       workspaceId: "workspace_01",
     } as const;
     sessionId = createSession(
@@ -153,8 +165,6 @@ describe("session runtime activation", () => {
     const createParameters = {
       commandId: "command_session_create_pi_rpc",
       expectedRevision: "0",
-      profile: "pi-rpc",
-      runtime: "pi",
       workspaceId: "workspace_01",
     } as const;
     const piSessionId = createSession(
@@ -233,24 +243,18 @@ describe("session runtime activation", () => {
       {
         eventType: "session.created",
         payload: {
-          profile: "pi-rpc",
           projectId: "project_01",
-          runtime: "pi",
           workspaceId: "workspace_01",
           workspaceRevision: "2",
         },
       },
       {
         eventType: "session.start.requested",
-        payload: { profile: "pi-rpc", runtime: "pi" },
+        payload: {},
       },
       {
         eventType: "session.runtime.started",
-        payload: {
-          executableVersion: "0.84.2",
-          profile: "pi-rpc",
-          runtime: "pi",
-        },
+        payload: { executableVersion: "0.84.2" },
       },
     ]);
   });
@@ -355,11 +359,7 @@ describe("session runtime activation", () => {
     ).toEqual([
       expect.objectContaining({
         eventType: "session.runtime.started",
-        payload: {
-          executableVersion: "0.147.0",
-          profile: "codex",
-          runtime: "codex",
-        },
+        payload: { executableVersion: "0.147.0" },
         sessionCursor: "3",
       }),
     ]);

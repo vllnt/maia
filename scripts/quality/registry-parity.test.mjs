@@ -29,12 +29,17 @@ import {
   MAXIMUM_SOURCE_BYTES,
   parseCliInventory,
   parseContractMethods,
+  parseDesktopReviewedMethods,
+  parseFeatureOperations,
   parseHelpFamilyNames,
   parseHelpUsageRows,
+  parseNodeFeatureHandlers,
   parseProtocolMethods,
   parseRegistryParityArgv,
+  parseSdkFeatureBindings,
   parseSdkOperations,
   parseTerminalFenceSuffix,
+  parseVoiceToolBindings,
   REGISTRY_PARITY_SCHEMA_VERSION,
   serializeRegistryParityReport,
 } from "./registry-parity.mjs";
@@ -67,12 +72,69 @@ void test("locks the current public inventory from source registries", () => {
   assert.equal(report.helpCandidateCount, EXPECTED_HELP_CANDIDATE_COUNT);
   assert.equal(report.helpFamilyCount, EXPECTED_HELP_FAMILY_COUNT);
   assert.equal(report.registryDigest, EXPECTED_REGISTRY_DIGEST);
-  assert.equal(report.cases.length, 101);
+  assert.equal(report.cases.length, 107);
+});
+
+void test("preserves workspace and voice inventory policies", () => {
+  const { report } = currentReport();
   ["workspace.membership.attach", "workspace.select"].forEach((method) => {
     const entry = report.cases.find((candidate) => candidate.method === method);
     assert.equal(entry?.presentation.cli, "lossless");
     assert.equal(entry?.recovery, "receipt_replay_and_revision_guard");
   });
+  [
+    ["voice.managed-turn.confirm", "confirmVoiceManagedTurn"],
+    ["voice.managed-turn.preview", "previewVoiceManagedTurn"],
+    ["voice.orchestrator.context.show", "showVoiceOrchestratorContext"],
+    ["voice.orchestrator.tool.call", "callVoiceOrchestratorTool"],
+  ].forEach(([method, sdkOperation]) => {
+    const entry = report.cases.find((candidate) => candidate.method === method);
+    assert.equal(
+      entry?.classification,
+      "internal_test_only_source_candidate_release_disabled",
+    );
+    assert.equal(entry?.presentation.cli, "not_in_cli");
+    assert.equal(entry?.sdkOperation, sdkOperation);
+  });
+});
+
+void test("includes both human grant SDK bindings as release-disabled candidates", () => {
+  const { findings, report } = currentReport();
+  [
+    ["session.agent-permission.confirm", "confirmAgentPermission"],
+    ["session.agent-permission.preview", "previewAgentPermission"],
+  ].forEach(([method, sdkOperation]) => {
+    const entry = report.cases.find((candidate) => candidate.method === method);
+    assert.equal(entry?.sdkOperation, sdkOperation);
+    assert.equal(
+      entry?.classification,
+      "callable_source_candidate_release_disabled",
+    );
+    assert.equal(
+      findings.some((finding) =>
+        finding.includes(
+          `SDK LocalNodeClient is missing ${sdkOperation ?? ""}`,
+        ),
+      ),
+      false,
+    );
+  });
+});
+
+void test("requires the dedicated human grant SDK source", () => {
+  withTemporary((root) => {
+    const { findings, report } = inspectRegistryParity({ root });
+    assert.equal(report.ok, false);
+    assert.ok(
+      findings.includes(
+        "packages/sdk/src/agent-permission.ts: required registry source is missing or oversized",
+      ),
+    );
+  });
+});
+
+void test("exposes only registered voice tool actions", () => {
+  assert.deepEqual(currentReport().report.voiceToolActions, ["ask", "status"]);
 });
 
 void test("exposes runtime-discriminated Turn as release-disabled candidates", () => {
@@ -209,22 +271,87 @@ void test("parses fenced help rows and classified inventory rows", () => {
   );
 });
 
-void test("parses compact tuple help rows", () => {
-  const tupleHelp = parseHelpUsageRows(
-    'export const HELP_FAMILY_NAMES = ["status", "monitor"] as const;\nconst implemented = "implemented";\nconst candidate = "source_implemented_candidate";\nconst usagePrefix = "maia [--json] ";\nconst option = " [--option <value>]";\nconst HELP_USAGE_ROWS = [\n  [implemented, 0, "status"],\n  [candidate, 1, `monitor${option}`],\n] as const;\n',
-  );
+const TUPLE_HELP_PREFIX_FIXTURE =
+  'export const HELP_FAMILY_NAMES = ["status", "monitor", "agent", "version", "recovery"] as const;\nconst implemented = "implemented";\nconst candidate = "source_implemented_candidate";\nconst usagePrefix = "maia [--json] [--profile <name>] ";\nconst dependencyFreeUsagePrefix = "maia [--json] ";\nconst option = " [--option <value>]";\nconst HELP_USAGE_ROWS = [\n  [implemented, 0, "status"],\n  [candidate, 1, `monitor${option}`],\n  [implemented, 2, "agent [prompt]"],\n  [implemented, 3, "version"],\n  [implemented, 4, "recovery"],\n] as const;\n';
+
+void test("parses tuple help rows with their deliberate surface prefixes", () => {
+  const tupleHelp = parseHelpUsageRows(TUPLE_HELP_PREFIX_FIXTURE);
   assert.deepEqual(tupleHelp, [
     {
       availability: "implemented",
       family: "status",
-      usage: "maia [--json] status",
+      usage: "maia [--json] [--profile <name>] status",
     },
     {
       availability: "source_implemented_candidate",
       family: "monitor",
-      usage: "maia [--json] monitor [--option <value>]",
+      usage: "maia [--json] [--profile <name>] monitor [--option <value>]",
+    },
+    {
+      availability: "implemented",
+      family: "agent",
+      usage: "maia agent [prompt]",
+    },
+    {
+      availability: "implemented",
+      family: "version",
+      usage: "maia [--json] version",
+    },
+    {
+      availability: "implemented",
+      family: "recovery",
+      usage: "maia [--json] recovery",
     },
   ]);
+});
+
+const currentHelpRows = () =>
+  currentReport().report.cases.filter(
+    (entry) => entry.helpAvailability !== "omitted",
+  );
+
+void test("keeps Agent and dependency-free help free of runtime profiles", () => {
+  const helpRows = currentHelpRows();
+  const agentRows = helpRows.filter((entry) => entry.helpFamily === "agent");
+  const dependencyFreeRows = helpRows.filter((entry) =>
+    ["recovery", "version"].includes(String(entry.helpFamily)),
+  );
+  assert.equal(agentRows.length, 4);
+  assert.equal(
+    agentRows.every(
+      (entry) =>
+        entry.helpUsage !== false &&
+        entry.helpUsage.startsWith("maia agent") &&
+        !entry.helpUsage.includes("--profile <name>"),
+    ),
+    true,
+  );
+  assert.deepEqual(
+    dependencyFreeRows.map((entry) => entry.helpUsage).toSorted(),
+    ["maia [--json] recovery", "maia [--json] version"],
+  );
+});
+
+void test("advertises the runtime profile on every Node-backed help row", () => {
+  const helpRows = currentHelpRows();
+  const nodeRows = helpRows.filter(
+    (entry) =>
+      !["agent", "help", "recovery", "version"].includes(
+        String(entry.helpFamily),
+      ),
+  );
+  assert.equal(
+    nodeRows.every(
+      (entry) =>
+        entry.helpUsage !== false &&
+        entry.helpUsage.startsWith("maia [--json] [--profile <name>] "),
+    ),
+    true,
+  );
+  assert.equal(
+    helpRows.some((entry) => entry.helpFamily === "help"),
+    false,
+  );
 });
 
 void test("parses SDK LocalNodeClient operation names", () => {
@@ -233,6 +360,138 @@ void test("parses SDK LocalNodeClient operation names", () => {
       "export type LocalNodeClient = {\n  readonly status: (\n    options: LocalNodeRequestOptions,\n  ) => Promise<LocalNodeStatusResult>;\n  readonly interruptTurn: (\n    parameters: TurnInterruptParameters,\n    options: LocalNodeRequestOptions,\n  ) => Promise<TurnInterruptResult>;\n};\n",
     ),
     ["status", "interruptTurn"],
+  );
+});
+
+void test("parses versioned voice tool action bindings", () => {
+  assert.deepEqual(
+    parseVoiceToolBindings(`
+      export const voiceOrchestratorOperationBindings = [
+        ["ask", "voice.orchestrator.tool.call", "callVoiceOrchestratorTool", false],
+        ["status", "voice.orchestrator.tool.call", "callVoiceOrchestratorTool", false],
+      ] as const;
+    `),
+    [
+      {
+        action: "ask",
+        method: "voice.orchestrator.tool.call",
+        releaseQualified: false,
+        sdkOperation: "callVoiceOrchestratorTool",
+      },
+      {
+        action: "status",
+        method: "voice.orchestrator.tool.call",
+        releaseQualified: false,
+        sdkOperation: "callVoiceOrchestratorTool",
+      },
+    ],
+  );
+});
+
+const featureOperationFixture = `
+  export const VOICE_FEATURE_OPERATIONS = [
+    {
+      method: "voice.orchestrator.tool.call",
+      nodeHandler: "voice",
+      policy: { releaseQualified: false },
+      projections: {
+        agent: false,
+        cli: false,
+        desktop: "reviewed-renderer-local-node",
+        mobile: false,
+        voice: { bindings: ACTIONS, tool: "maia" },
+      },
+      sdk: {
+        client: "voice-orchestrator",
+        operation: "callVoiceOrchestratorTool",
+      },
+    },
+  ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
+`;
+
+void test("parses compile-time feature operations", () => {
+  assert.deepEqual(parseFeatureOperations(featureOperationFixture), [
+    {
+      agent: false,
+      cli: false,
+      desktop: "reviewed-renderer-local-node",
+      method: "voice.orchestrator.tool.call",
+      mobile: false,
+      nodeHandler: "voice",
+      releaseQualified: false,
+      sdkClient: "voice-orchestrator",
+      sdkOperation: "callVoiceOrchestratorTool",
+      voice: true,
+    },
+  ]);
+});
+
+void test("parses compile-time SDK and Node feature bindings", () => {
+  assert.deepEqual(
+    parseSdkFeatureBindings(`
+      export const SDK_FEATURE_BINDINGS = [{
+        client: "voice-orchestrator",
+        method: "voice.orchestrator.tool.call",
+        operation: "callVoiceOrchestratorTool",
+      }] as const satisfies readonly RegisteredFeatureSdkBinding[];
+    `),
+    [
+      {
+        client: "voice-orchestrator",
+        method: "voice.orchestrator.tool.call",
+        operation: "callVoiceOrchestratorTool",
+      },
+    ],
+  );
+  assert.deepEqual(
+    parseNodeFeatureHandlers(`
+      export const NODE_FEATURE_HANDLERS = {
+        voice: executeVoiceRequest,
+      } as const satisfies Record<MaiaFeatureNodeHandler, unknown>;
+    `),
+    ["voice"],
+  );
+});
+
+void test("parses the Desktop reviewed method projection", () => {
+  assert.deepEqual(
+    parseDesktopReviewedMethods(`
+      const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 1] = [
+        "voice.orchestrator.tool.call",
+      ];
+    `),
+    ["voice.orchestrator.tool.call"],
+  );
+});
+
+void test("ignores commented-out cross-surface feature wiring", () => {
+  assert.deepEqual(
+    parseVoiceToolBindings(
+      '/* ["ask", "voice.orchestrator.tool.call", "callVoiceOrchestratorTool", false] */',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    parseFeatureOperations(`/* ${featureOperationFixture} */`),
+    [],
+  );
+  assert.deepEqual(
+    parseSdkFeatureBindings(
+      '/* export const SDK_FEATURE_BINDINGS = [{ client: "voice-orchestrator", method: "voice.orchestrator.tool.call", operation: "callVoiceOrchestratorTool" }] as const satisfies readonly RegisteredFeatureSdkBinding[]; */',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    parseNodeFeatureHandlers(
+      "// export const NODE_FEATURE_HANDLERS = { voice: executeVoiceRequest } as const satisfies Record<MaiaFeatureNodeHandler, unknown>;",
+    ),
+    [],
+  );
+  assert.deepEqual(
+    parseDesktopReviewedMethods(
+      '/* const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 1] = ["voice.orchestrator.tool.call"]; */',
+    ),
+    [],
   );
 });
 

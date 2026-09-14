@@ -384,7 +384,7 @@ const assertSpawnFailures = (root) => {
     runNpmPack: packForDirectory("packages/sdk", spawnErrorResult),
   });
   const malformed = collectIsolated(root, {
-    runNpmPack: packForDirectory("packages/local-ipc", () => ({
+    runNpmPack: packForDirectory("packages/telemetry", () => ({
       status: 0,
       stderr: "",
       stdout: "{not-json",
@@ -392,7 +392,7 @@ const assertSpawnFailures = (root) => {
   });
   assert.equal(packReason(timeout, "@maiaos/protocol"), "timeout");
   assert.equal(packReason(spawnError, "@maiaos/sdk"), "spawn_error");
-  assert.equal(packReason(malformed, "@maiaos/local-ipc"), "malformed_json");
+  assert.equal(packReason(malformed, "@maiaos/telemetry"), "malformed_json");
 };
 
 /** @param {string} root */
@@ -487,7 +487,7 @@ const assertUnexpectedPiPresence = (root) => {
   const inventory = collectIsolated(root);
   assert.equal(inventory.intendedUncreated.status, "present");
   assert.ok(inventory.outcome.reasons.includes("intended_identity_present"));
-  assert.equal(inventory.packages.length, 6);
+  assert.equal(inventory.packages.length, PUBLIC_PACKAGE_IDS.length);
 };
 
 /** @param {string} root */
@@ -709,13 +709,13 @@ const assertShortOrDuplicatePackagesRejected = (root) => {
   assert.throws(() => {
     decodePackageInventory({
       ...inventory,
-      packages: inventory.packages.slice(0, 5),
+      packages: inventory.packages.slice(0, -1),
     });
   });
   assert.throws(() => {
     decodePackageInventory({
       ...inventory,
-      packages: [...inventory.packages.slice(0, 5), first],
+      packages: [...inventory.packages.slice(0, -1), first],
     });
   });
   assert.throws(() => {
@@ -814,7 +814,6 @@ const assertIntermediateSymlinkRejected = (root) => {
   rmSync(outside, { force: true, recursive: true });
   assert.equal(packReason(inventory, "@maiaos/protocol"), "manifest_invalid");
   assert.equal(packReason(inventory, "@maiaos/sdk"), "manifest_invalid");
-  assert.equal(packReason(inventory, "@maiaos/local-ipc"), "manifest_invalid");
   assert.equal(packReason(inventory, "@maiaos/telemetry"), "manifest_invalid");
   assert.notEqual(packReason(inventory, "@maiaos/cli"), "manifest_invalid");
 };
@@ -1257,7 +1256,7 @@ void test("ignores project and cwd npmrc lifecycle and script-shell", () => {
   withTemporary(assertProjectAndCwdNpmrcLifecycleIgnored);
 });
 
-void test("rejects a distinct six-row package reorder", () => {
+void test("rejects a distinct package reorder", () => {
   withTemporary(assertDistinctRowReorderRejected);
 });
 

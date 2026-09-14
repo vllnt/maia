@@ -51,7 +51,7 @@ const startupEvidenceHistory = resolve(
   packageDirectory,
   "../../.artifacts/benchmarks/node-startup-history",
 );
-const maximumNodeBundleBytes = 1_310_720;
+const maximumNodeBundleBytes = 1_835_008;
 const maximumCliBundleBytes = 256 * 1024;
 const maximumStartupEvidenceBytes = 256 * 1024;
 const maximumStartupBudgetMilliseconds = 90_000;

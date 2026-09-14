@@ -17,6 +17,7 @@ import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../runtime/errors.js";
+import { projectPersistedSession } from "../../session/storage/persisted-session.js";
 import type { PersistedCommandResult } from "../../storage/journal.js";
 
 export type PersistedReceiptListRow = {
@@ -47,6 +48,15 @@ export const commandReceiptFromPersisted = (
     updatedAt: result.createdAt,
   });
 
+const projectPersistedCommandResult = (
+  result: PersistedCommandResult,
+): unknown => {
+  const decoded: unknown = JSON.parse(result.resultJson);
+  return result.method === "session.create" || result.method === "session.start"
+    ? projectPersistedSession(decoded)
+    : decoded;
+};
+
 export const receiptResultFromCommand = (
   commandId: string,
   result: PersistedCommandResult,
@@ -54,7 +64,7 @@ export const receiptResultFromCommand = (
   receiptGetResultSchema.parse({
     method: "receipt.get",
     receipt: commandReceiptFromPersisted(commandId, result),
-    result: JSON.parse(result.resultJson),
+    result: projectPersistedCommandResult(result),
   });
 
 export const receiptListItemFromPersisted = (

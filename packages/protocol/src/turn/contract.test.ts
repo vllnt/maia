@@ -145,12 +145,10 @@ describe("turn protocol", () => {
       globalCursor: "8",
       payload: {
         inputDigest: "a".repeat(64),
-        profile: "codex",
-        runtime: "codex",
         turnId: "turn_01",
       },
       recordedAt: "2026-08-10T08:00:00.000Z",
-      schemaVersion: 3,
+      schemaVersion: 4,
       sessionCursor: "4",
       sessionId: "session_01",
     } as const;
@@ -159,11 +157,7 @@ describe("turn protocol", () => {
       sessionEventSchema.parse({
         ...event,
         eventType: "turn.interrupted",
-        payload: {
-          profile: "codex",
-          runtime: "codex",
-          turnId: "turn_01",
-        },
+        payload: { turnId: "turn_01" },
       }),
     ).toMatchObject({ eventType: "turn.interrupted" });
     expect(

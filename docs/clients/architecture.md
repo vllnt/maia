@@ -85,7 +85,10 @@ operations and Agent-to-Agent messages.
 
 The Control Node remains the only authority for identity, health, lifecycle,
 policy, Sessions, Swarm scheduling, operation results, confirmations, events,
-and receipts. The clients own only rebuildable presentation state:
+and receipts. The ownership and compatibility proposal for team Workspaces,
+independently authorized Control Nodes, and pinned open work is
+[Team Workspaces and multiple Control Nodes](../team-workspaces-and-control-nodes.md).
+The clients own only rebuildable presentation state:
 
 - selected and focused resources;
 - camera position, zoom, local scene layout, open overlays, and inspector size;
@@ -330,23 +333,33 @@ The last green frame never remains falsely “live.”
 
 ### Current interim slice
 
-The current source implementation proves only the renderer/native credential
-boundary and confirmation ceremony. It exposes one in-memory transcript,
-optional text input, user-initiated microphone capture, spoken-feedback mute,
-and a confirmation dialog that displays the exact bounded proposed text.
-Desktop Rust mints a 60-second Vercel AI Gateway client token from a
-native-only environment credential; the renderer lazy-loads GPT Realtime and
-receives no generic tools. Raw audio and transcripts are not persisted. The header also reads one bounded
-`node.status` snapshot through the public SDK and a dedicated Tauri command on
-the reserved control endpoint. It does not poll, supervise, or infer health;
-browser and mobile adapters report the capability unavailable.
+The current source implementation provides one shared responsive Expo voice
+cockpit rather than a second Desktop renderer. It exposes one bounded in-memory
+transcript, a secondary text composer, a bottom-centered microphone and
+spoken-feedback dock, explicit voice status, and a trusted confirmation dialog
+that displays the exact bounded proposed text. Compact portrait layouts stack
+controls without horizontal overflow; phone landscape and Desktop reuse the
+same rendering with wider composition. The authoritative Workspace strip also
+opens an accessible modal switcher over the exact server-reported Project and
+repository members.
 
-The authenticated external A2A relay to the selected existing Pi session is a
-separate pending boundary. Until it exists, no relay request or receipt contract
-is defined and the confirmation action remains disabled. This slice therefore
-proves neither delivery nor a durable Administrator Session, and mobile still uses an
-unavailable Realtime adapter. The behavior below remains the full product
-target.
+Desktop Rust mints a 60-second Vercel AI Gateway client token from a native-only
+environment credential; the renderer lazy-loads GPT Realtime and receives only
+the protocol-generated `maia` tool. Audio capture is owned by a narrow Effect
+platform adapter and both audio and transcripts remain non-durable. The header
+reads one bounded `node.status` snapshot through the public SDK and a dedicated
+Tauri command on the reserved control endpoint. It does not poll, supervise, or
+infer health; ordinary browsers and native mobile currently report realtime,
+Node, and Workspace capabilities unavailable.
+
+Maia Node now owns bounded voice tool execution plus the preview, proof,
+reconciliation, and receipt contracts for the selected existing Pi session.
+The client transports model calls and stages exact Node results but gains no
+mutation authority. Final external Pi dispatch remains intentionally
+release-disabled, so confirmation truthfully stays review-only and cannot prove
+delivery or a durable Administrator Session. Mobile still uses unavailable
+audio and transport adapters pending its separate pairing and native
+qualification slice. The behavior below remains the full product target.
 
 Voice is the primary command input, not a parallel authority system. Desktop
 and mobile attach to the same durable Swarm Administrator Session. The realtime

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
 import { Effect } from "effect";
 
-import { runDesktopNodeWithTurnSourceCandidateTestAuthority } from "../../src/application/run-desktop-node.js";
+import { runDesktopNode } from "../../src/application/run-desktop-node.js";
 import { runNodeCli } from "../../src/index.js";
 import { readEmbeddedNativeProcessHostReleaseIdentity } from "../../src/runtime/process/resource/native-host-release-identity.js";
 
@@ -30,7 +30,7 @@ const nativeProcessHostIdentity =
 
 const main = runNodeCli(process.argv.slice(2), {
   dependencies: {
-    startDesktop: runDesktopNodeWithTurnSourceCandidateTestAuthority,
+    startDesktop: runDesktopNode,
   },
   io,
   ...(nativeProcessHostIdentity === undefined

@@ -234,7 +234,7 @@ const makePlan = (
       interpreterVersion: "24.19.0",
       packageClosureSha256: sha,
       packageName: "@earendil-works/pi-coding-agent",
-      packageVersion: "0.84.2",
+      packageVersion: "0.85.1",
     },
     nodePrivateRoot: root,
     workingDirectory: root,
@@ -369,7 +369,7 @@ describe("Pi RPC conversation adapter", () => {
           nodePrivateRoot: root,
           workingDirectory: root,
         }),
-      ).toThrow(/exact 0\.84\.2 package format/u);
+      ).toThrow(/exact 0\.85\.1 package format/u);
     });
   });
 

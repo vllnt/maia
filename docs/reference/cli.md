@@ -26,10 +26,18 @@ Deployment and live observability behavior are defined in
 ## Global grammar
 
 ```text
-maia [--json | --jsonl] [--node <endpoint>] [--timeout-ms <ms>] <command>
+maia [--json | --jsonl] [--profile <name>] [--node <endpoint>] [--timeout-ms <ms>] <command>
 ```
 
 `--json` returns one snapshot/result envelope. `--jsonl` is valid only for streaming commands and emits one event envelope per line followed by a terminal summary. Human interactive mode uses neither flag. All `list` operations accept `[--limit <1..100>] [--after <cursor>]`; narrower maxima shown below win.
+
+The implemented local runtime selector uses the leading form
+`maia --profile <name> <node-backed-command>`. It selects an existing Maia Node
+profile for that invocation only; it is not a configuration profile or a
+Session/workspace execution profile. Omitting it selects `default`. A
+command-owned `--profile` after the command retains that command's meaning.
+Help, version, recovery, and Agent reject the runtime selector. An unprefixed
+`maia agent ...` forwards every following token unchanged.
 
 Mutation options use the same spelling everywhere:
 
@@ -365,8 +373,14 @@ There is no `rules` command. `AGENTS.md` appears through context inspection and 
 
 ### Login, Connections, and models
 
+Implemented today, Node-free: `maia login vercel-ai-gateway --api-key-stdin`
+writes the Pi provider id `vercel-ai-gateway` into `~/.maia/auth.json` and does
+not print the key. OAuth providers still use `maia agent` `/login`. The
+connection/model commands below remain target grammar.
+
 ```text
-maia login <openai-codex|openai-api|vercel-ai-gateway|cursor-cloud> --name <connection-name> [--api-key-stdin]
+maia login vercel-ai-gateway --api-key-stdin
+maia login <openai-codex|openai-api|cursor-cloud> --name <connection-name> [--api-key-stdin]
 maia logout <connection-id> --expected-revision <n> [--command-id <id>]
 
 maia connection list [--capability <model-inference|agent-execution|realtime-voice>] [--limit <1..100>] [--after <cursor>]
@@ -1563,7 +1577,7 @@ maia project list [--limit <1..100>] [--after <cursor>]
 maia project show <project-id>
 maia receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]
 maia receipt show <command-id>
-maia session create <workspace-id> [--command-id <id>]
+maia session create <workspace-id> [--command-id <id>] [--agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]
 maia session events <session-id> [--limit <1..32>] [--after <session-cursor>]
 maia session list --project <project-id> [--limit <1..100>] [--after <cursor>]
 maia session show <session-id>
@@ -1576,7 +1590,31 @@ maia recovery
 
 `maia recovery` is a local, model-free installation check routed by the executable before importing the normal product CLI. It verifies bootstrap execution, the exact Node runtime, the product CLI payload, and the Agent harness payload. It loads no Project configuration or Agent extensions, starts no Node, makes no model call, and performs no repair mutation; failure directs the operator to reinstall a signed release.
 
+Session creation's three Agent definition flags are all-or-none. Key and version
+are exact protocol string tokens (not numeric versions); digest must be `sha256:`
+plus 64 lowercase hexadecimal characters. Invalid selections fail before transport.
+Creation sends `definitionRef` and includes Node-returned `agentDefinitionRef`
+when present in its compact result. This binds metadata only, never activation
+or provider authority. Ordinary Node composition rejects unknown references until
+a shipping definition catalog exists; no default definition is provisioned.
+Omitting all three flags preserves unbound creation.
+
 ### Current candidate usages
+
+Agent grant review is a release-disabled, human-only candidate. Both commands
+require strict JSON on bounded stdin (8 KiB, 32 chunks), never argv proof flags.
+Preview input is `{ commandId, definitionRef, expectedSessionRevision,
+expectedWorkspaceRevision, operationIds, sessionId, workspaceId }` with exact
+string revisions and a pinned definition reference. Confirmation adds only the
+Node-issued `inputDigest` and `proof` to the same binding. `--json` preview output
+includes that proof for trusted human review; text preview and all confirmation
+output omit it. Node owns authorization and receipt-backed idempotency; models
+cannot authorize grants. Neither command enables bound workers or dispatch.
+
+```text
+maia session agent-permission preview --input-stdin
+maia session agent-permission confirm --input-stdin
+```
 
 ```text
 maia context show [--attached]

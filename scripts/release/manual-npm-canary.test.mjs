@@ -17,15 +17,16 @@ import {
 } from "./manual-npm-canary.mjs";
 
 const expectedPackageNames = Object.freeze([
-  "@maiaos/local-ipc",
   "@maiaos/protocol",
   "@maiaos/telemetry",
   "@maiaos/sdk",
+  "@maiaos/agent",
   "@maiaos/node",
   "@maiaos/cli",
 ]);
 
-void test("freezes the exact six-package publication order", () => {
+void test("freezes the exact six-package canary publication order", () => {
+  assert.equal(MANUAL_CANARY_PACKAGE_NAMES.length, 6);
   assert.deepEqual(MANUAL_CANARY_PACKAGE_NAMES, expectedPackageNames);
 });
 
@@ -116,7 +117,7 @@ void test("waits for exact registry integrity propagation", async () => {
       attempts: 3,
       delayMilliseconds: 0,
       expected,
-      id: "@maiaos/local-ipc",
+      id: "@maiaos/protocol",
       readIntegrity: () => {
         const observation = observations.next();
         if (observation.done) throw new Error("missing test observation");
@@ -155,7 +156,7 @@ void test("fails closed on different or unavailable registry bytes", async () =>
       attempts: 2,
       delayMilliseconds: 0,
       expected: "sha512-exact",
-      id: "@maiaos/local-ipc",
+      id: "@maiaos/protocol",
       readIntegrity: () => "sha512-different",
       wait: () => Promise.resolve(),
     }),
@@ -166,7 +167,7 @@ void test("fails closed on different or unavailable registry bytes", async () =>
       attempts: 2,
       delayMilliseconds: 0,
       expected: "sha512-exact",
-      id: "@maiaos/local-ipc",
+      id: "@maiaos/protocol",
       readIntegrity: () => {
         const observation = noObservations.next();
         return observation.done ? undefined : observation.value;
@@ -186,7 +187,7 @@ void test("retries transient registry reads without delaying a missing version",
     await readRegistryIntegrityWithRetry({
       attempts: 2,
       delayMilliseconds: 0,
-      id: "@maiaos/local-ipc",
+      id: "@maiaos/protocol",
       readIntegrity: () => {
         const observation = observations.next();
         if (observation.done) throw new Error("missing test observation");
@@ -202,7 +203,7 @@ void test("retries transient registry reads without delaying a missing version",
 void test("recovers exact bytes after an immutable publish race", async () => {
   assert.equal(
     await publishWithIntegrityRecovery({
-      id: "@maiaos/local-ipc",
+      id: "@maiaos/protocol",
       publish: () => {
         throw new Error("immutable version");
       },
@@ -212,7 +213,7 @@ void test("recovers exact bytes after an immutable publish race", async () => {
   );
   await assert.rejects(
     publishWithIntegrityRecovery({
-      id: "@maiaos/local-ipc",
+      id: "@maiaos/protocol",
       publish: () => {
         throw new Error("publish failed");
       },
@@ -233,13 +234,13 @@ void test("plans canary publication and exact-byte resume", () => {
     version,
   }));
   const existing = Object.fromEntries([
-    ["@maiaos/local-ipc", undefined],
-    ["@maiaos/protocol", "sha512-@maiaos/protocol"],
+    ["@maiaos/protocol", undefined],
+    ["@maiaos/telemetry", "sha512-@maiaos/telemetry"],
   ]);
   assert.deepEqual(makePublicationPlan(tarballs, existing), [
-    { id: "@maiaos/local-ipc", state: "publish", version },
+    { id: "@maiaos/protocol", state: "publish", version },
     {
-      id: "@maiaos/protocol",
+      id: "@maiaos/telemetry",
       state: "already-published-exact",
       version,
     },
@@ -250,15 +251,15 @@ void test("rejects an immutable version with different registry bytes", () => {
   const tarballs = [
     {
       bytes: 1,
-      file: "local-ipc.tgz",
-      id: "@maiaos/local-ipc",
-      integrity: "sha512-local",
-      sha256: "local",
+      file: "protocol.tgz",
+      id: "@maiaos/protocol",
+      integrity: "sha512-protocol",
+      sha256: "protocol",
       version: "0.1.0-canary.61321b2.manual.1",
     },
   ];
   const existing = Object.fromEntries([
-    ["@maiaos/local-ipc", "sha512-different"],
+    ["@maiaos/protocol", "sha512-different"],
   ]);
   assert.throws(
     () => makePublicationPlan(tarballs, existing),

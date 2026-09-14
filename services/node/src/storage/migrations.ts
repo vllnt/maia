@@ -17,18 +17,27 @@ import { makeNodeRuntimeError } from "../runtime/errors.js";
 import { migrationEighteenSql } from "./migration-eighteen.js";
 import { migrationElevenSql } from "./migration-eleven.js";
 import { migrationFifteenSql } from "./migration-fifteen.js";
-import { migrationFourteenSql } from "./migration-fourteen.js";
+import {
+  migrationFourteenFreshSql,
+  migrationFourteenSql,
+} from "./migration-fourteen.js";
 import { migrationNineSql } from "./migration-nine.js";
 import { migrationNineteenSql } from "./migration-nineteen.js";
 import { migrationSeventeenSql } from "./migration-seventeen.js";
 import { migrationSixteenSql } from "./migration-sixteen.js";
 import { migrationTenSql } from "./migration-ten.js";
 import { migrationThirteenSql } from "./migration-thirteen.js";
+import { migrationThirtySql } from "./migration-thirty.js";
+import { migrationThirtyOneSql } from "./migration-thirty-one.js";
+import { migrationThirtyFourSql } from "./migration-thirty-four.js";
+import { migrationThirtyThreeSql } from "./migration-thirty-three.js";
+import { migrationThirtyTwoSql } from "./migration-thirty-two.js";
 import { migrationTwelveSql } from "./migration-twelve.js";
 import { migrationTwentySql } from "./migration-twenty.js";
 import { migrationTwentyEightSql } from "./migration-twenty-eight.js";
 import { migrationTwentyFiveSql } from "./migration-twenty-five.js";
 import { migrationTwentyFourSql } from "./migration-twenty-four.js";
+import { migrationTwentyNineSql } from "./migration-twenty-nine.js";
 import { migrationTwentyOneSql } from "./migration-twenty-one.js";
 import { migrationTwentySevenSql } from "./migration-twenty-seven.js";
 import { migrationTwentySixSql } from "./migration-twenty-six.js";
@@ -847,6 +856,42 @@ const migrations: readonly Migration[] = [
     sql: migrationTwentyEightSql,
     version: 28,
   },
+  {
+    checksum: migrationChecksum(migrationTwentyNineSql),
+    name: "fixed-pi-session-writes",
+    sql: migrationTwentyNineSql,
+    version: 29,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtySql),
+    name: "managed-voice-turn-preview-binding",
+    sql: migrationThirtySql,
+    version: 30,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyOneSql),
+    name: "immutable-session-agent-definitions",
+    sql: migrationThirtyOneSql,
+    version: 31,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyTwoSql),
+    name: "session-agent-permission-grants",
+    sql: migrationThirtyTwoSql,
+    version: 32,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyThreeSql),
+    name: "project-context-notes",
+    sql: migrationThirtyThreeSql,
+    version: 33,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyFourSql),
+    name: "session-spawns",
+    sql: migrationThirtyFourSql,
+    version: 34,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = migrations.length;
@@ -1006,15 +1051,37 @@ type MigrationWrite = {
   readonly afterMigration?: (version: number) => void;
   readonly appliedAt: string;
   readonly database: DatabaseSync;
+  readonly freshFourteenEligible: boolean;
   readonly insert: ReturnType<DatabaseSync["prepare"]>;
   readonly writeSchemaTag: ReturnType<DatabaseSync["prepare"]>;
 };
+
+const migrationFourteenSourceTablesAreEmpty = (
+  database: DatabaseSync,
+): boolean =>
+  [
+    'SELECT 1 FROM "sessions" LIMIT 1',
+    'SELECT 1 FROM "session_runtime_activations" LIMIT 1',
+    'SELECT 1 FROM "session_turns" LIMIT 1',
+    'SELECT 1 FROM "pi_rpc_authorization_permits" LIMIT 1',
+  ].every((sql) => database.prepare(sql).get() === undefined);
+
+const migrationSqlForWrite = (
+  write: MigrationWrite,
+  migration: Migration,
+): string =>
+  migration.version === 14 &&
+  write.freshFourteenEligible &&
+  write.database.isTransaction &&
+  migrationFourteenSourceTablesAreEmpty(write.database)
+    ? migrationFourteenFreshSql
+    : migration.sql;
 
 const applyOneMigration = (
   write: MigrationWrite,
   migration: Migration,
 ): void => {
-  write.database.exec(migration.sql);
+  write.database.exec(migrationSqlForWrite(write, migration));
   write.insert.run(
     migration.version,
     migration.name,
@@ -1077,17 +1144,19 @@ const requireSupportedVersion = (
 };
 
 const makeMigrationWrite = (
-  database: DatabaseSync,
-  appliedAt: string,
-  afterMigration?: (version: number) => void,
+  input: MigrationBatchInput,
+  freshFourteenEligible: boolean,
 ): MigrationWrite => ({
-  ...(afterMigration === undefined ? {} : { afterMigration }),
-  appliedAt,
-  database,
-  insert: database.prepare(
+  ...(input.afterMigration === undefined
+    ? {}
+    : { afterMigration: input.afterMigration }),
+  appliedAt: input.appliedAt,
+  database: input.database,
+  freshFourteenEligible,
+  insert: input.database.prepare(
     "INSERT INTO schema_migrations(version, name, checksum, applied_at) VALUES (?, ?, ?, ?)",
   ),
-  writeSchemaTag: database.prepare(
+  writeSchemaTag: input.database.prepare(
     "INSERT INTO storage_metadata(key, value) VALUES ('schema_tag', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   ),
 });
@@ -1109,12 +1178,13 @@ const applyPendingMigrations = (
 const applyPendingMigrationState = (
   input: MigrationBatchInput,
   currentVersion: number,
+  freshFourteenEligible: boolean,
 ): void => {
   ensureMigrationInfrastructure(input.database);
   verifyAppliedMigrations(input.database, currentVersion);
   verifySchemaTag(input.database, currentVersion);
   applyPendingMigrations(
-    makeMigrationWrite(input.database, input.appliedAt, input.afterMigration),
+    makeMigrationWrite(input, freshFourteenEligible),
     currentVersion,
     input.targetVersion,
   );
@@ -1127,10 +1197,26 @@ type MigrationBatchInput = {
   readonly targetVersion: number;
 };
 
+const isFreshV14Eligible = (input: {
+  readonly applicationId: number;
+  readonly currentVersion: number;
+  readonly database: DatabaseSync;
+}): boolean =>
+  input.currentVersion === 0 &&
+  input.applicationId === 0 &&
+  !input.database.isTransaction &&
+  input.database
+    .prepare(
+      "SELECT 1 FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' LIMIT 1",
+    )
+    .get() === undefined;
+
 const applyMigrationBatch = (input: MigrationBatchInput): void => {
   const { database, targetVersion } = input;
   const currentVersion = requireSupportedVersion(database, targetVersion);
   const applicationId = requireCompatibleApplicationId(database);
+  const eligibility = { applicationId, currentVersion, database };
+  const freshFourteenEligible = isFreshV14Eligible(eligibility);
   if (
     currentVersion === targetVersion &&
     applicationId === sqlitePolicy.applicationId
@@ -1143,7 +1229,7 @@ const applyMigrationBatch = (input: MigrationBatchInput): void => {
   try {
     initializeApplicationId(database, applicationId);
     if (currentVersion !== targetVersion) {
-      applyPendingMigrationState(input, currentVersion);
+      applyPendingMigrationState(input, currentVersion, freshFourteenEligible);
     }
     verifyAppliedMigrations(database, targetVersion);
     verifySchemaTag(database, targetVersion);

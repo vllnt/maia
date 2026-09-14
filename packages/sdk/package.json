@@ -15,6 +15,16 @@
       "types": "./dist/node.d.ts",
       "import": "./dist/node.js",
       "default": "./dist/node.js"
+    },
+    "./voice-orchestrator": {
+      "types": "./dist/voice-orchestrator-contract.d.ts",
+      "import": "./dist/voice-orchestrator-contract.js",
+      "default": "./dist/voice-orchestrator-contract.js"
+    },
+    "./voice-pi-relay": {
+      "types": "./dist/voice-pi-relay-contract.d.ts",
+      "import": "./dist/voice-pi-relay-contract.js",
+      "default": "./dist/voice-pi-relay-contract.js"
     }
   },
   "files": [
@@ -32,7 +42,7 @@
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json",
     "lint": "eslint src --max-warnings 0",
-    "test": "node -e \"require('node:fs').rmSync('.test-dist',{force:true,recursive:true})\" && tsc --project tsconfig.test.json && node --test --test-concurrency=2 --enable-source-maps .test-dist/execution-placement.test.js .test-dist/execution-worktree.test.js .test-dist/index.test.js .test-dist/node.test.js .test-dist/pi-rpc.test.js .test-dist/project-workspace-voice.test.js .test-dist/session-mailbox.test.js",
+    "test": "node -e \"require('node:fs').rmSync('.test-dist',{force:true,recursive:true})\" && tsc --project tsconfig.test.json && node --test --test-concurrency=2 --enable-source-maps .test-dist/agent-permission.test.js .test-dist/execution-placement.test.js .test-dist/execution-worktree.test.js .test-dist/feature-bindings.test.js .test-dist/index.test.js .test-dist/node-api-rejection.test.js .test-dist/node-api.test.js .test-dist/pi-rpc.test.js .test-dist/project-workspace-voice.test.js .test-dist/session-mailbox.test.js .test-dist/voice-orchestrator.test.js",
     "typecheck": "tsc --project tsconfig.json --noEmit"
   },
   "devDependencies": {
@@ -42,7 +52,6 @@
     "typescript": "catalog:"
   },
   "dependencies": {
-    "@maiaos/local-ipc": "workspace:*",
     "@maiaos/protocol": "workspace:*",
     "effect": "catalog:"
   }

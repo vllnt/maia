@@ -16,26 +16,73 @@ const session = {
   id: "session_01",
   projectId: "project_01",
   revision: "1",
-  runtime: "codex",
-  schemaVersion: 2,
+  schemaVersion: 4,
   state: "idle",
   updatedAt: "2026-08-10T08:00:00.000Z",
   workspaceId: "workspace_01",
   workspaceRevision: "2",
 } as const;
 
-const currentCodexSession = {
+const legacyCodexSession = {
+  ...session,
+  runtime: "codex",
+  schemaVersion: 2,
+} as const;
+
+const previousCodexSession = {
   ...session,
   profile: "codex",
+  runtime: "codex",
   schemaVersion: 3,
 } as const;
 
-const piRpcSession = {
+const previousPiRpcSession = {
   ...session,
   profile: "pi-rpc",
   runtime: "pi",
   schemaVersion: 3,
 } as const;
+
+describe("Session Agent definition pins", () => {
+  const definitionRef = {
+    contentDigest: `sha256:${"a".repeat(64)}`,
+    key: "research",
+    version: "1",
+  };
+  it("accepts only exact optional pins and exposes no caller snapshot authority", () => {
+    const parameters = {
+      commandId: "create_bound",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    };
+    expect(sessionCreateParametersSchema.parse(parameters)).toEqual(parameters);
+    expect(
+      sessionCreateParametersSchema.parse({ ...parameters, definitionRef }),
+    ).toEqual({ ...parameters, definitionRef });
+    expect(
+      sessionSchema.parse({ ...session, agentDefinitionRef: definitionRef }),
+    ).toEqual({ ...session, agentDefinitionRef: definitionRef });
+    expect(
+      [
+        { key: "research", version: "1" },
+        { ...definitionRef, prompt: "override" },
+        { ...definitionRef, contentDigest: "latest" },
+      ].map(
+        (invalid) =>
+          sessionCreateParametersSchema.safeParse({
+            ...parameters,
+            definitionRef: invalid,
+          }).success,
+      ),
+    ).toEqual([false, false, false]);
+    expect(
+      sessionCreateParametersSchema.safeParse({
+        ...parameters,
+        definitionSnapshot: {},
+      }).success,
+    ).toBe(false);
+  });
+});
 
 describe("Session mailbox protocol", () => {
   const message = {
@@ -174,36 +221,18 @@ describe("Session mailbox protocol", () => {
 describe("session protocol", () => {
   it("accepts strict durable session creation and activation contracts", () => {
     expect(sessionSchema.parse(session)).toEqual(session);
-    expect(sessionSchema.parse(currentCodexSession)).toEqual(
-      currentCodexSession,
-    );
-    expect(sessionSchema.parse(piRpcSession)).toEqual(piRpcSession);
+    expect(sessionSchema.safeParse(legacyCodexSession).success).toBe(false);
+    expect(sessionSchema.safeParse(previousCodexSession).success).toBe(false);
+    expect(sessionSchema.safeParse(previousPiRpcSession).success).toBe(false);
     expect(
       sessionCreateParametersSchema.parse({
         commandId: "command_01",
         expectedRevision: "0",
-        runtime: "codex",
         workspaceId: "workspace_01",
       }),
     ).toEqual({
       commandId: "command_01",
       expectedRevision: "0",
-      runtime: "codex",
-      workspaceId: "workspace_01",
-    });
-    expect(
-      sessionCreateParametersSchema.parse({
-        commandId: "command_pi_01",
-        expectedRevision: "0",
-        profile: "pi-rpc",
-        runtime: "pi",
-        workspaceId: "workspace_01",
-      }),
-    ).toEqual({
-      commandId: "command_pi_01",
-      expectedRevision: "0",
-      profile: "pi-rpc",
-      runtime: "pi",
       workspaceId: "workspace_01",
     });
     expect(
@@ -244,7 +273,6 @@ describe("session protocol", () => {
       sessionCreateParametersSchema.safeParse({
         commandId: "command_01",
         expectedRevision: "1",
-        runtime: "codex",
         workspaceId: "workspace_01",
       }).success,
     ).toBe(false);
@@ -252,15 +280,24 @@ describe("session protocol", () => {
       sessionCreateParametersSchema.safeParse({
         commandId: "command_pi_01",
         expectedRevision: "0",
-        profile: "codex",
         runtime: "pi",
         workspaceId: "workspace_01",
       }).success,
     ).toBe(false);
     expect(
-      sessionSchema.safeParse({
-        ...piRpcSession,
+      sessionCreateParametersSchema.safeParse({
+        commandId: "command_codex_01",
+        expectedRevision: "0",
         profile: "codex",
+        runtime: "codex",
+        workspaceId: "workspace_01",
+      }).success,
+    ).toBe(false);
+    expect(
+      sessionSchema.safeParse({
+        ...session,
+        profile: "pi-rpc",
+        runtime: "pi",
       }).success,
     ).toBe(false);
   });
@@ -271,14 +308,12 @@ describe("session protocol", () => {
       eventType: "session.created",
       globalCursor: "44",
       payload: {
-        profile: "codex",
         projectId: "project_01",
-        runtime: "codex",
         workspaceId: "workspace_01",
         workspaceRevision: "2",
       },
       recordedAt: "2026-08-10T08:00:00.000Z",
-      schemaVersion: 3,
+      schemaVersion: 4,
       sessionCursor: "1",
       sessionId: "session_01",
     } as const;
@@ -286,14 +321,24 @@ describe("session protocol", () => {
       ...event,
       commandId: "command_start_01",
       eventType: "session.start.requested",
-      payload: { profile: "codex", runtime: "codex" },
-      schemaVersion: 3,
+      payload: {},
+      schemaVersion: 4,
       sessionCursor: "2",
     } as const;
     expect(sessionEventSchema.parse(event)).toEqual(event);
     expect(sessionEventSchema.parse(startRequestedEvent)).toEqual(
       startRequestedEvent,
     );
+    expect(
+      sessionEventSchema.safeParse({
+        ...startRequestedEvent,
+        payload: { runtime: "codex" },
+      }).success,
+    ).toBe(false);
+    expect(
+      sessionEventSchema.safeParse({ ...startRequestedEvent, payload: [] })
+        .success,
+    ).toBe(false);
     expect(
       sessionEventsListParametersSchema.parse({
         afterSessionCursor: "0",

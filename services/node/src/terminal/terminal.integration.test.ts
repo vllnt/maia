@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { connectLocalNode } from "@maiaos/sdk/node";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 
 const connectClient = async (root: string) => {
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: root,
   });

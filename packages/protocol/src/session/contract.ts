@@ -2,6 +2,13 @@ import type { InferRuntimeSchema } from "../runtime-schema.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema-effect.js";
 
 import {
+  agentPermissionConfirmParametersEffectSchema,
+  agentPermissionConfirmResultEffectSchema,
+  agentPermissionGrantEffectSchema,
+  agentPermissionPreviewParametersEffectSchema,
+  agentPermissionPreviewResultEffectSchema,
+} from "./agent-permission-effect-schema.js";
+import {
   sessionCreateParametersEffectSchema,
   sessionCreateResultEffectSchema,
   sessionDeliveryEffectSchema,
@@ -21,9 +28,42 @@ import {
   sessionMessageSendResultEffectSchema,
   sessionShowParametersEffectSchema,
   sessionShowResultEffectSchema,
+  sessionSpawnParametersEffectSchema,
+  sessionSpawnResultEffectSchema,
   sessionStartParametersEffectSchema,
   sessionStartResultEffectSchema,
 } from "./effect-schema.js";
+
+export const agentPermissionPreviewParametersSchema = makeEffectRuntimeSchema(
+  agentPermissionPreviewParametersEffectSchema,
+);
+export const agentPermissionConfirmParametersSchema = makeEffectRuntimeSchema(
+  agentPermissionConfirmParametersEffectSchema,
+);
+export const agentPermissionPreviewResultSchema = makeEffectRuntimeSchema(
+  agentPermissionPreviewResultEffectSchema,
+);
+export const agentPermissionConfirmResultSchema = makeEffectRuntimeSchema(
+  agentPermissionConfirmResultEffectSchema,
+);
+export const agentPermissionGrantSchema = makeEffectRuntimeSchema(
+  agentPermissionGrantEffectSchema,
+);
+export type AgentPermissionPreviewParameters = InferRuntimeSchema<
+  typeof agentPermissionPreviewParametersSchema
+>;
+export type AgentPermissionConfirmParameters = InferRuntimeSchema<
+  typeof agentPermissionConfirmParametersSchema
+>;
+export type AgentPermissionPreviewResult = InferRuntimeSchema<
+  typeof agentPermissionPreviewResultSchema
+>;
+export type AgentPermissionConfirmResult = InferRuntimeSchema<
+  typeof agentPermissionConfirmResultSchema
+>;
+export type AgentPermissionGrant = InferRuntimeSchema<
+  typeof agentPermissionGrantSchema
+>;
 
 export const sessionSchema = makeEffectRuntimeSchema(sessionEffectSchema);
 export type Session = InferRuntimeSchema<typeof sessionSchema>;
@@ -88,6 +128,20 @@ export const sessionShowParametersSchema = makeEffectRuntimeSchema(
 );
 export type SessionShowParameters = InferRuntimeSchema<
   typeof sessionShowParametersSchema
+>;
+
+export const sessionSpawnParametersSchema = makeEffectRuntimeSchema(
+  sessionSpawnParametersEffectSchema,
+);
+export type SessionSpawnParameters = InferRuntimeSchema<
+  typeof sessionSpawnParametersSchema
+>;
+
+export const sessionSpawnResultSchema = makeEffectRuntimeSchema(
+  sessionSpawnResultEffectSchema,
+);
+export type SessionSpawnResult = InferRuntimeSchema<
+  typeof sessionSpawnResultSchema
 >;
 
 export const sessionEventsListParametersSchema = makeEffectRuntimeSchema(
@@ -168,6 +222,7 @@ export type SessionResult =
   | SessionListResult
   | SessionMessageSendResult
   | SessionShowResult
+  | SessionSpawnResult
   | SessionStartResult;
 
 export {

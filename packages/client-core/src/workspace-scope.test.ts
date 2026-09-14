@@ -12,7 +12,6 @@ import { Effect } from "effect";
 
 import {
   makeWorkspaceScopeService,
-  MAX_WORKSPACE_VOICE_SYSTEM_PROMPT_BYTES,
   unavailableWorkspaceScopeService,
   WorkspaceScopeError,
 } from "./workspace-scope.js";
@@ -128,7 +127,7 @@ const parameters: WorkspaceSelectParameters = {
   workspaceId: "workspace_01",
 };
 
-void test("refresh derives one frozen deterministic voice scope from exact authoritative prompt input", async () => {
+void test("refresh derives one frozen deterministic scope from exact authoritative input", async () => {
   let passedParameters: unknown;
   let passedMessageId = "";
   const result = showResult("2");
@@ -157,25 +156,7 @@ void test("refresh derives one frozen deterministic voice scope from exact autho
     first.key,
     "maia.workspace.scope/1/workspace_01/2/2/project_02/repository_02",
   );
-  assert.match(
-    first.voiceSystemPrompt,
-    /voice transcription and review interface/u,
-  );
-  assert.match(
-    first.voiceSystemPrompt,
-    /waiting for explicit on-screen confirmation/u,
-  );
-  assert.match(
-    first.voiceSystemPrompt,
-    new RegExp(
-      `systemPromptInput=${JSON.stringify(result.context.systemPromptInput).replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`,
-      "u",
-    ),
-  );
-  assert.ok(
-    new TextEncoder().encode(first.voiceSystemPrompt).byteLength <=
-      MAX_WORKSPACE_VOICE_SYSTEM_PROMPT_BYTES,
-  );
+  assert.equal("voiceSystemPrompt" in first, false);
   assert.ok(Object.isFrozen(first));
   assert.ok(Object.isFrozen(first.context));
   assert.ok(Object.isFrozen(first.context.systemPromptInput));
@@ -184,7 +165,6 @@ void test("refresh derives one frozen deterministic voice scope from exact autho
 
   const same = await Effect.runPromise(service.refresh());
   assert.equal(same.key, first.key);
-  assert.equal(same.voiceSystemPrompt, first.voiceSystemPrompt);
 });
 
 void test("selection atomically replaces the prior scope only with its matching authoritative receipt", async () => {

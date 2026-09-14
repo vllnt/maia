@@ -21,7 +21,7 @@ const managedWorkerReleaseIdentity = releaseIdentityOf(
   inspectManagedPiWorkerArtifact({
     entryPath: resolve(
       repositoryRoot,
-      "packages/agent-harness/dist/managed-worker/main.js",
+      "packages/agent/dist/managed-worker/main.js",
     ),
   }),
 );
@@ -89,6 +89,7 @@ const nativeArtifacts =
 
 await buildStandaloneExecutable({
   artifactName: "maia-node",
+  commonJsRequireCompatibility: true,
   displayName: "Maia Node",
   embeddedDefineValues: Object.fromEntries([
     [

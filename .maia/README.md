@@ -10,4 +10,4 @@ Versioned intent:
 
 Private runtime state uses the ignored `.maia/state/` subtree. Its planned session layout is `state/sessions/<maia-session-id>/` with durable task and goal state, receipt/event references, and an append-only `transcript.jsonl`. Maia session IDs, not disposable Pi session IDs, name these records.
 
-Do not commit `.maia/state/`, runtime databases, receipts, credentials, raw audio, transcripts, caches, customer data, or secrets. User-level configuration and reusable harness resources live under `~/.maia`. The planned Maia Providers capability will store private credential pools under owner-only `~/.maia/provider-pools/` and grant harness workers only selected, bounded credentials; provider pools never become project resources or agent extensions.
+Do not commit `.maia/state/`, runtime databases, receipts, credentials, raw audio, transcripts, caches, customer data, or secrets. User-level configuration lives under `~/.maia`: `config.toml` for preferences and `auth.json` for provider credentials. Node projects OAuth pools from that auth file; provider credentials never become project resources or agent extensions.

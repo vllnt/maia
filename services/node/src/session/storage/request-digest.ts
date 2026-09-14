@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import type {
   SessionCreateParameters,
+  SessionSpawnParameters,
   SessionStartParameters,
 } from "@maiaos/protocol";
 
@@ -14,8 +15,42 @@ export const sessionCreateRequestDigest = (
         "session.create",
         parameters.commandId,
         parameters.expectedRevision,
-        parameters.runtime,
+        "pi",
         parameters.workspaceId,
+        ...(parameters.definitionRef === undefined
+          ? []
+          : [
+              [
+                parameters.definitionRef.key,
+                parameters.definitionRef.version,
+                parameters.definitionRef.contentDigest,
+              ],
+            ]),
+      ]),
+    )
+    .digest("hex");
+
+export const sessionSpawnRequestDigest = (
+  parameters: SessionSpawnParameters,
+): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        "session.spawn",
+        parameters.commandId,
+        parameters.expectedRevision,
+        parameters.harness,
+        parameters.parentSessionId,
+        parameters.workspaceId,
+        ...(parameters.definitionRef === undefined
+          ? []
+          : [
+              [
+                parameters.definitionRef.key,
+                parameters.definitionRef.version,
+                parameters.definitionRef.contentDigest,
+              ],
+            ]),
       ]),
     )
     .digest("hex");

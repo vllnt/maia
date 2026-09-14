@@ -46,7 +46,6 @@ const makeReadySession = (database: DatabaseSync): string => {
   const createParameters = {
     commandId: "command_session_create_for_turn",
     expectedRevision: "0",
-    runtime: "codex",
     workspaceId: "workspace_01",
   } as const;
   const sessionId = createSession(
@@ -68,6 +67,11 @@ const makeReadySession = (database: DatabaseSync): string => {
     {
       actorId,
       parameters: startParameters,
+      provider: {
+        model: "openai-codex/gpt-5.5",
+        poolId: "pool_default",
+        providerId: "openai-codex",
+      },
       requestDigest: sessionStartRequestDigest(startParameters),
     },
     "2026-08-10T08:00:01.000Z",
@@ -593,7 +597,7 @@ describe("durable session turns", () => {
     ).toEqual([
       expect.objectContaining({
         eventType: "turn.interrupted",
-        payload: { profile: "codex", runtime: "codex", turnId: turn.id },
+        payload: { turnId: turn.id },
       }),
     ]);
   });
@@ -697,9 +701,7 @@ describe("durable session turns", () => {
       {
         eventType: "turn.failed",
         payload: {
-          profile: "codex",
           reason: "runtime_exited",
-          runtime: "codex",
           state: "outcome-unknown",
           turnId: dispatching.id,
         },
@@ -707,9 +709,7 @@ describe("durable session turns", () => {
       {
         eventType: "turn.failed",
         payload: {
-          profile: "codex",
           reason: "repository_changed",
-          runtime: "codex",
           state: "failed",
           turnId: queued.id,
         },

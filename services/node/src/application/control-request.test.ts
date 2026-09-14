@@ -3,14 +3,13 @@ import type {
   SessionShowResult,
   TurnShowResult,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { InstalledHarnessInventoryObservation } from "../harness/installed/scan.js";
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { makeNodeRuntimeError } from "../runtime/errors.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract.js";
-import { withTurnSourceCandidateTestAuthority } from "../session/turn/application/source-candidate-authority.js";
 import type { NodeDatabaseResource } from "../storage/node-database.js";
 import type { LiveTerminalRuntimeService } from "../terminal/live-service.js";
 
@@ -20,9 +19,9 @@ const inaccessible = (): never => {
   throw new Error("Unavailable live Terminal routing touched a service.");
 };
 
-const makeInaccessibleServices = (
-  turnSourceCandidateTestAuthority?: unknown,
-): Parameters<typeof executeLocalControlRequest>[0] => ({
+const makeInaccessibleServices = (): Parameters<
+  typeof executeLocalControlRequest
+>[0] => ({
   get codex(): never {
     return inaccessible();
   },
@@ -48,9 +47,6 @@ const makeInaccessibleServices = (
   get terminal(): never {
     return inaccessible();
   },
-  ...(turnSourceCandidateTestAuthority === undefined
-    ? {}
-    : { turnSourceCandidateTestAuthority }),
 });
 
 const services = makeInaccessibleServices();
@@ -295,55 +291,46 @@ const turnShowResult: TurnShowResult = {
   },
 };
 
-const sessionShowResult = (runtime: "codex" | "pi"): SessionShowResult => ({
+const sessionShowResult: SessionShowResult = {
   method: "session.show",
   session: {
     createdAt,
     id: "session_blocked",
-    ...(runtime === "codex"
-      ? { profile: "codex" as const, runtime: "codex" as const }
-      : { profile: "pi-rpc" as const, runtime: "pi" as const }),
     projectId: "project_blocked",
     revision: "1",
-    schemaVersion: 3,
+    schemaVersion: 4,
     state: "running",
     updatedAt: createdAt,
     workspaceId: "workspace_blocked",
     workspaceRevision: "1",
   },
-});
+};
+
+const noPersistedCommand: NodeDatabaseResource["findCommand"] = () =>
+  Effect.succeed(Option.getOrUndefined(Option.none()));
 
 const makeTurnServices = (
   runtime: "codex" | "pi",
-  turnSourceCandidateTestAuthority?: unknown,
-  piAuthorizationState: "active" | "cleanup_unknown" = "active",
+  managedPiAvailable = true,
 ): Parameters<typeof executeLocalControlRequest>[0] => {
   const runtimeService = {
+    activateSession: () => candidateFailure("session.start"),
     interruptRunningTurn: () => candidateFailure("turn.interrupt"),
     wakeSession: () => candidateFailure("turn.send"),
   };
   return {
-    codex: runtimeService as unknown as Parameters<
-      typeof executeLocalControlRequest
-    >[0]["codex"],
+    codex: { probe: () => inaccessible() },
     database: {
-      findCommand: () => candidateFailure("turn.send"),
+      findCommand: noPersistedCommand,
       prepareTurnInterrupt: () => candidateFailure("turn.interrupt"),
+      readSessionIdentity: () =>
+        Effect.succeed(
+          runtime === "pi"
+            ? ({ profile: "pi-rpc", runtime: "pi" } as const)
+            : ({ profile: "codex", runtime: "codex" } as const),
+        ),
       sendTurn: () => candidateFailure("turn.send"),
-      showPiRpcIntegrationAuthorization: () =>
-        Effect.succeed({
-          activeUnsettledPermits: 1,
-          authorization: {
-            adapterVersion: "pi-rpc-v1",
-            artifact: { packageVersion: "0.84.2" },
-            conversationPolicyRevision: "adr-009-pi-rpc-conversation-v2",
-            ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
-            state: piAuthorizationState,
-            vouchPolicyRevision: "adr-009-pi-rpc-vouch-v1",
-          },
-          revokingUnsettledPermits: 0,
-        }),
-      showSession: () => Effect.succeed(sessionShowResult(runtime)),
+      showSession: () => Effect.succeed(sessionShowResult),
       showTurn: () => Effect.succeed(turnShowResult),
     } as unknown as NodeDatabaseResource,
     get execution(): never {
@@ -356,50 +343,13 @@ const makeTurnServices = (
     get monitor(): never {
       return inaccessible();
     },
-    ...(runtime === "pi"
-      ? {
-          piRpc: runtimeService as unknown as Parameters<
-            typeof executeLocalControlRequest
-          >[0]["piRpc"],
-        }
-      : {}),
+    ...(runtime === "pi" && managedPiAvailable ? { pi: runtimeService } : {}),
     profile: "default",
     runtimeDirectory: "/test-only",
     get terminal(): never {
       return inaccessible();
     },
-    ...(turnSourceCandidateTestAuthority === undefined
-      ? {}
-      : { turnSourceCandidateTestAuthority }),
   };
-};
-
-const candidateServices = withTurnSourceCandidateTestAuthority((authority) =>
-  makeTurnServices("codex", authority),
-);
-
-const withActiveCodexAuthorization = () => {
-  const services = makeTurnServices("codex");
-  Object.assign(services.database, {
-    showCodexIntegrationAuthorization: () =>
-      Effect.succeed({
-        activeUnsettledPermits: 1,
-        authorization: {
-          adapterVersion: "codex-app-server-v1",
-          executablePath: "/usr/bin/codex",
-          executableSha256: "a".repeat(64),
-          ownerKinds: ["codex-probe", "codex-session"],
-          planDigest: "b".repeat(64),
-          planId: "plan_codex_turn",
-          revision: "1",
-          sandboxPolicyRevision: "adr-009-codex-sandbox-v1",
-          state: "active",
-          vouchPolicyRevision: "adr-009-codex-vouch-v1",
-        },
-        revokingUnsettledPermits: 0,
-      }),
-  });
-  return services;
 };
 
 const executeRejectedRequest = (
@@ -422,15 +372,6 @@ const executeActivatedRequest = (
       "correlation_test",
     ).pipe(Effect.provideService(RepositoryInspector, inspector), Effect.flip),
   );
-
-const executeCandidateRequest = (
-  request: Parameters<typeof executeLocalControlRequest>[1],
-) =>
-  executeLocalControlRequest(
-    candidateServices,
-    request,
-    "correlation_test",
-  ).pipe(Effect.provideService(RepositoryInspector, inspector));
 
 describe("local control Terminal routing", () => {
   it.each(unavailableRequests)(
@@ -618,8 +559,8 @@ describe("local control Turn routing", () => {
     },
   ] as const satisfies readonly LocalNodeRequestPayload[];
 
-  it.each(requests)(
-    "denies ordinary Codex $method after runtime discrimination",
+  it.each(requests.filter((request) => request.method !== "turn.show"))(
+    "denies legacy Codex $method before persistence",
     async (request) => {
       const failure = await Effect.runPromise(
         executeLocalControlRequest(
@@ -635,71 +576,14 @@ describe("local control Turn routing", () => {
         code: "command_not_implemented",
         retryable: false,
       });
-      expect(failure.message).toContain("not release-enabled");
+      expect(failure.message).toContain("Legacy Session turns");
     },
   );
 
-  it("rejects a forged test authority by exact identity", async () => {
-    const failure = await Effect.runPromise(
-      executeLocalControlRequest(
-        makeTurnServices(
-          "codex",
-          Symbol("maia.node.turn-source-candidate.test-authority"),
-        ),
-        requests[0],
-        "correlation_test",
-      ).pipe(
-        Effect.provideService(RepositoryInspector, inspector),
-        Effect.flip,
-      ),
-    );
-    expect(failure).toMatchObject({ code: "command_not_implemented" });
-  });
-
-  it.each(requests.filter((request) => request.method !== "turn.show"))(
-    "routes Codex $method only with the exact internal test authority",
-    async (request) => {
-      const failure = await Effect.runPromise(
-        executeCandidateRequest(request).pipe(Effect.flip),
-      );
-      expect(failure).toMatchObject({
-        code: "storage_conflict",
-        message: request.method,
-      });
-    },
-  );
-
-  it("allows Codex turn.show only with the exact internal test authority", async () => {
-    const result = await Effect.runPromise(
-      executeCandidateRequest(requests[2]),
-    );
-    expect(result).toEqual(turnShowResult);
-  });
-
-  it.each(requests.filter((request) => request.method !== "turn.show"))(
-    "routes Codex $method with exact active integration authorization",
-    async (request) => {
-      const failure = await Effect.runPromise(
-        executeLocalControlRequest(
-          withActiveCodexAuthorization(),
-          request,
-          "correlation_test",
-        ).pipe(
-          Effect.provideService(RepositoryInspector, inspector),
-          Effect.flip,
-        ),
-      );
-      expect(failure).toMatchObject({
-        code: "storage_conflict",
-        message: request.method,
-      });
-    },
-  );
-
-  it("allows Codex turn.show with exact active integration authorization", async () => {
+  it("keeps legacy Codex turn.show readable without runtime authorization", async () => {
     const result = await Effect.runPromise(
       executeLocalControlRequest(
-        withActiveCodexAuthorization(),
+        makeTurnServices("codex"),
         requests[2],
         "correlation_test",
       ).pipe(Effect.provideService(RepositoryInspector, inspector)),
@@ -730,12 +614,60 @@ describe("local control Turn routing", () => {
   it("routes ordinary Pi turn.show after runtime discrimination", async () => {
     const result = await Effect.runPromise(
       executeLocalControlRequest(
-        makeTurnServices("pi", undefined, "cleanup_unknown"),
+        makeTurnServices("pi"),
         requests[2],
         "correlation_test",
       ).pipe(Effect.provideService(RepositoryInspector, inspector)),
     );
     expect(result).toEqual(turnShowResult);
+  });
+
+  it.each(requests.filter((request) => request.method !== "turn.show"))(
+    "fails closed for ordinary Pi $method when managed Pi is unavailable",
+    async (request) => {
+      const failure = await Effect.runPromise(
+        executeLocalControlRequest(
+          makeTurnServices("pi", false),
+          request,
+          "correlation_test",
+        ).pipe(
+          Effect.provideService(RepositoryInspector, inspector),
+          Effect.flip,
+        ),
+      );
+      expect(failure).toMatchObject({
+        code: "command_not_implemented",
+        message: "Managed Pi turns are not enabled by this node.",
+      });
+    },
+  );
+});
+
+describe("local control Session runtime routing", () => {
+  it("does not inspect the Codex probe boundary for Session start", async () => {
+    const services = makeTurnServices("pi", false);
+    Object.defineProperty(services, "codex", { get: inaccessible });
+    const failure = await Effect.runPromise(
+      executeLocalControlRequest(
+        services,
+        {
+          method: "session.start",
+          parameters: {
+            commandId: "command_fixed_pi_start",
+            expectedRevision: "1",
+            sessionId: "session_blocked",
+          },
+        },
+        "correlation_test",
+      ).pipe(
+        Effect.provideService(RepositoryInspector, inspector),
+        Effect.flip,
+      ),
+    );
+    expect(failure).toMatchObject({
+      code: "configuration_invalid",
+      message: "The managed Pi provider selection is unavailable.",
+    });
   });
 });
 

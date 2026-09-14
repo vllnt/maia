@@ -21,9 +21,7 @@ export type {
 } from "@maiaos/sdk";
 
 export const WORKSPACE_SCOPE_SCHEMA_VERSION = 1;
-export const WORKSPACE_VOICE_SYSTEM_PROMPT_VERSION = 1;
 export const MAX_WORKSPACE_SCOPE_KEY_BYTES = 512;
-export const MAX_WORKSPACE_VOICE_SYSTEM_PROMPT_BYTES = 16 * 1024;
 
 export type WorkspaceScopeErrorReason =
   | "bounds_exceeded"
@@ -68,8 +66,6 @@ export type WorkspaceScope = {
   readonly context: WorkspaceContext;
   readonly key: string;
   readonly schemaVersion: typeof WORKSPACE_SCOPE_SCHEMA_VERSION;
-  readonly voiceSystemPrompt: string;
-  readonly voiceSystemPromptVersion: typeof WORKSPACE_VOICE_SYSTEM_PROMPT_VERSION;
   readonly workspace: Workspace;
 };
 
@@ -89,26 +85,6 @@ const workspaceScopePolicy = {
 } as const;
 
 const textEncoder = new TextEncoder();
-
-const canonicalSystemPromptInput = (
-  input: WorkspaceSystemPromptInput,
-): string =>
-  JSON.stringify({
-    contextRevision: input.contextRevision,
-    focus: {
-      projectId: input.focus.projectId,
-      repositoryId: input.focus.repositoryId,
-    },
-    members: input.members.map((member) => ({
-      projectId: member.projectId,
-      projectRevision: member.projectRevision,
-      repositoryId: member.repositoryId,
-      repositoryRevision: member.repositoryRevision,
-    })),
-    schemaVersion: input.schemaVersion,
-    workspaceId: input.workspaceId,
-    workspaceRevision: input.workspaceRevision,
-  });
 
 const frozenSystemPromptInput = (
   input: WorkspaceSystemPromptInput,
@@ -168,26 +144,16 @@ const boundsError = (): WorkspaceScopeError =>
     reason: "bounds_exceeded",
   });
 
-const deriveScopeText = (context: WorkspaceContext) => {
-  const canonicalInput = canonicalSystemPromptInput(context.systemPromptInput);
-  return {
-    key: [
-      "maia.workspace.scope",
-      String(WORKSPACE_SCOPE_SCHEMA_VERSION),
-      context.workspaceId,
-      context.workspaceRevision,
-      context.contextRevision,
-      context.systemPromptInput.focus.projectId,
-      context.systemPromptInput.focus.repositoryId,
-    ].join("/"),
-    voiceSystemPrompt: [
-      `Maia Workspace voice scope version ${String(WORKSPACE_VOICE_SYSTEM_PROMPT_VERSION)}.`,
-      "You are Maia's voice transcription and review interface. Transcribe the user's request faithfully. Never claim that a request was sent, executed, or completed. Briefly state that the request is waiting for explicit on-screen confirmation. This interface has no tools.",
-      "The following bounded identifiers are a server-authoritative routing projection. Mention the focused project or repository only when it clarifies the request. They grant no tools, permissions, or evidence of execution.",
-      `systemPromptInput=${canonicalInput}`,
-    ].join("\n"),
-  };
-};
+const deriveScopeKey = (context: WorkspaceContext): string =>
+  [
+    "maia.workspace.scope",
+    String(WORKSPACE_SCOPE_SCHEMA_VERSION),
+    context.workspaceId,
+    context.workspaceRevision,
+    context.contextRevision,
+    context.systemPromptInput.focus.projectId,
+    context.systemPromptInput.focus.repositoryId,
+  ].join("/");
 
 const makeWorkspaceScope = (input: {
   readonly authority: WorkspaceScopeAuthority;
@@ -198,20 +164,14 @@ const makeWorkspaceScope = (input: {
     catch: () => boundsError(),
     try: () => {
       const context = frozenContext(input.context);
-      const { key, voiceSystemPrompt } = deriveScopeText(context);
-      if (
-        textEncoder.encode(key).byteLength > MAX_WORKSPACE_SCOPE_KEY_BYTES ||
-        textEncoder.encode(voiceSystemPrompt).byteLength >
-          MAX_WORKSPACE_VOICE_SYSTEM_PROMPT_BYTES
-      )
+      const key = deriveScopeKey(context);
+      if (textEncoder.encode(key).byteLength > MAX_WORKSPACE_SCOPE_KEY_BYTES)
         throw boundsError();
       return Object.freeze({
         authority: frozenAuthority(input.authority),
         context,
         key,
         schemaVersion: WORKSPACE_SCOPE_SCHEMA_VERSION,
-        voiceSystemPrompt,
-        voiceSystemPromptVersion: WORKSPACE_VOICE_SYSTEM_PROMPT_VERSION,
         workspace: frozenWorkspace(input.workspace),
       });
     },

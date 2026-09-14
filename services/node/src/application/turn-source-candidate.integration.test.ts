@@ -2,7 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { connectLocalNode } from "@maiaos/sdk/node";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import { expect, it } from "vitest";
 
 import {
@@ -29,7 +29,7 @@ describeStrongBuiltSession("Turn source-candidate product gate", () => {
         join(process.platform === "win32" ? tmpdir() : "/tmp", "mt-"),
       );
       const node = await startBuiltSessionNode({ root });
-      const connection = await connectLocalNode({
+      const connection = await connectNodeApi({
         profile: "default",
         runtimeRootOverride: node.root,
       });

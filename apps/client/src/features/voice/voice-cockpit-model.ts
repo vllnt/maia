@@ -18,6 +18,32 @@ export type VoiceCockpitState = {
   readonly relaying: boolean;
 };
 
+export type VoiceDockStatusInput = {
+  readonly confirmationRequired: boolean;
+  readonly listening: boolean;
+  readonly realtimeAvailable: boolean;
+  readonly realtimeStatus:
+    "connected" | "connecting" | "disconnected" | "error";
+  readonly starting: boolean;
+};
+
+export const projectVoiceDockStatus = (
+  input: VoiceDockStatusInput,
+):
+  | "Confirmation required"
+  | "Listening"
+  | "Microphone off"
+  | "Starting"
+  | "Voice unavailable" => {
+  if (input.confirmationRequired) return "Confirmation required";
+  if (input.starting || input.realtimeStatus === "connecting")
+    return "Starting";
+  if (input.listening) return "Listening";
+  if (!input.realtimeAvailable || input.realtimeStatus === "error")
+    return "Voice unavailable";
+  return "Microphone off";
+};
+
 export type VoiceCockpitAction =
   | {
       readonly commandId: string;

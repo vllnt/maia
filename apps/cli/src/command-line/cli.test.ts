@@ -8,8 +8,9 @@ import { fileURLToPath } from "node:url";
 
 import { createLocalNodeClient } from "@maiaos/sdk";
 
-import { type CliIo, runCli } from "../index.js";
+import { type CliDependencies, type CliIo, makeCli, runCli } from "../index.js";
 
+import { parseArguments } from "./arguments.js";
 import {
   AGENT_HELP_USAGE,
   createHelpIndex,
@@ -125,10 +126,17 @@ void test("keeps built help exhaustive with the public protocol and SDK registri
       request: () => Promise.reject(new Error("inventory transport is inert")),
     }),
   );
+  const orchestratorSdkOperations = [
+    "callVoiceOrchestratorTool",
+    "showVoiceOrchestratorContext",
+  ] as const;
 
   assert.equal(new Set(protocolMethods).size, protocolMethods.length);
   assert.equal(new Set(sdkOperations).size, sdkOperations.length);
-  assert.deepEqual(runtimeSdkOperations.toSorted(), sdkOperations.toSorted());
+  assert.deepEqual(
+    [...runtimeSdkOperations, ...orchestratorSdkOperations].toSorted(),
+    sdkOperations.toSorted(),
+  );
 
   const help = spawnSync(process.execPath, [CLI_BIN_PATH, "help", "--json"], {
     encoding: "utf8",
@@ -185,6 +193,104 @@ void test("rejects unknown options, duplicate flags, and extra arguments", async
   );
   assert.ok(Buffer.byteLength(oversizedCapture.stderr.join(""), "utf8") < 2048);
   assert.doesNotMatch(oversizedCapture.stderr.join(""), /x{128}/u);
+});
+
+void test("validates a leading Node profile without consuming command or Agent tokens", async () => {
+  const invalid = createIo();
+  const missing = createIo();
+  const duplicate = createIo();
+  const help = createIo();
+  const version = createIo();
+
+  assert.equal(
+    await runCli(
+      ["--json", "--profile", "bad/name", "status"],
+      "0.0.0",
+      invalid.io,
+    ),
+    64,
+  );
+  assert.equal(
+    JSON.parse(invalid.stderr.join("")).error.code,
+    "invalid_argument",
+  );
+  assert.equal(
+    await runCli(["--profile", "--json", "status"], "0.0.0", missing.io),
+    64,
+  );
+  assert.equal(
+    await runCli(
+      ["--profile", "one", "--profile", "two", "status"],
+      "0.0.0",
+      duplicate.io,
+    ),
+    64,
+  );
+  assert.equal(
+    await runCli(["--profile", "one", "help"], "0.0.0", help.io),
+    64,
+  );
+  assert.equal(
+    await runCli(["--profile", "one", "version"], "0.0.0", version.io),
+    64,
+  );
+
+  assert.deepEqual(
+    parseArguments([
+      "--profile",
+      "runtime-a",
+      "workspace",
+      "execution",
+      "set",
+      "workspace_01",
+      "--profile",
+      "execution_profile_01",
+    ]),
+    {
+      json: false,
+      jsonFlagCount: 0,
+      profile: "runtime-a",
+      tokens: [
+        "workspace",
+        "execution",
+        "set",
+        "workspace_01",
+        "--profile",
+        "execution_profile_01",
+      ],
+    },
+  );
+
+  const agentArguments: (readonly string[])[] = [];
+  const agentCli = makeCli({
+    runAgent: (arguments_: readonly string[]) => {
+      agentArguments.push(arguments_);
+      return Promise.resolve(23);
+    },
+  } as unknown as CliDependencies);
+  const directAgent = createIo();
+  const prefixedAgent = createIo();
+  assert.equal(
+    await agentCli(
+      ["agent", "--profile", "agent-extension-value", "prompt"],
+      "0.0.0",
+      directAgent.io,
+    ),
+    23,
+  );
+  assert.deepEqual(agentArguments, [
+    ["--profile", "agent-extension-value", "prompt"],
+  ]);
+  assert.equal(
+    await agentCli(
+      ["--profile", "runtime-a", "agent", "prompt"],
+      "0.0.0",
+      prefixedAgent.io,
+    ),
+    64,
+  );
+  assert.equal(agentArguments.length, 1);
+  assert.match(prefixedAgent.stderr.join(""), /Node-backed commands/u);
 });
 
 void test("executes the built maia binary for version and errors", () => {

@@ -16,6 +16,7 @@ import {
   workspaceMembershipResultFromCommand,
   workspaceSelectResultFromCommand,
 } from "../storage/context.js";
+import { projectContextRecordResultFromCommand } from "../storage/project-context.js";
 import { projectWorkspaceRequestDigest } from "../storage/request-digest.js";
 import {
   projectRegisterResultFromCommand,
@@ -26,6 +27,9 @@ type ProjectWorkspaceControlRequest = Extract<
   LocalNodeRequestPayload,
   {
     readonly method:
+      | "project.context.list"
+      | "project.context.record"
+      | "project.context.show"
       | "project.list"
       | "project.register"
       | "project.show"
@@ -147,6 +151,52 @@ const attachmentInspectionRequest = (request: AttachRepositoryRequest) => ({
   rootPath: request.parameters.rootPath,
 });
 
+const decodePersistedProjectContextRecord = Effect.fn(
+  "ProjectWorkspace.decodePersistedProjectContextRecord",
+)(
+  (
+    commandId: string,
+    persisted: Parameters<typeof projectContextRecordResultFromCommand>[1],
+  ) =>
+    Effect.try({
+      catch: () =>
+        makeNodeRuntimeError(
+          "storage_corrupt",
+          "The persisted project context record is invalid.",
+        ),
+      try: () => projectContextRecordResultFromCommand(commandId, persisted),
+    }),
+);
+
+const recordProjectContextRequest = Effect.fn(
+  "ProjectWorkspace.recordProjectContext",
+)(function* (
+  database: NodeDatabaseResource,
+  request: Extract<
+    ProjectWorkspaceRequest,
+    { method: "project.context.record" }
+  >,
+) {
+  const requestDigest = projectWorkspaceRequestDigest(request);
+  const existing = yield* database.findCommand({
+    actorId: LOCAL_USER_ACTOR_ID,
+    commandId: request.parameters.commandId,
+    method: request.method,
+    requestDigest,
+  });
+  if (existing !== undefined) {
+    return yield* decodePersistedProjectContextRecord(
+      request.parameters.commandId,
+      existing,
+    );
+  }
+  return yield* database.recordProjectContext({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    requestDigest,
+  });
+});
+
 const registerProjectRequest = Effect.fn("ProjectWorkspace.registerProject")(
   function* (
     database: NodeDatabaseResource,
@@ -260,11 +310,57 @@ type ProjectWorkspaceRequestEffect = Effect.fn.Return<
   RepositoryInspector
 >;
 
-export const executeProjectWorkspaceRequest = Effect.fn(
-  "ProjectWorkspace.executeRequest",
+const executeProjectContextRequest = Effect.fn(
+  "ProjectWorkspace.executeProjectContextRequest",
 )(function* (
   database: NodeDatabaseResource,
+  request: Extract<
+    ProjectWorkspaceControlRequest,
+    {
+      readonly method:
+        | "project.context.list"
+        | "project.context.record"
+        | "project.context.show";
+    }
+  >,
+): ProjectWorkspaceRequestEffect {
+  switch (request.method) {
+    case "project.context.list":
+      return yield* database.listProjectContext(request.parameters);
+    case "project.context.record":
+      return yield* recordProjectContextRequest(database, request);
+    case "project.context.show":
+      return yield* database.showProjectContext(request.parameters);
+  }
+});
+
+const isProjectContextRequest = (
   request: ProjectWorkspaceControlRequest,
+): request is Extract<
+  ProjectWorkspaceControlRequest,
+  {
+    readonly method:
+      | "project.context.list"
+      | "project.context.record"
+      | "project.context.show";
+  }
+> => request.method.startsWith("project.context.");
+
+type LegacyProjectWorkspaceRequest = Exclude<
+  ProjectWorkspaceControlRequest,
+  {
+    readonly method:
+      | "project.context.list"
+      | "project.context.record"
+      | "project.context.show";
+  }
+>;
+
+const executeLegacyProjectWorkspaceRequest = Effect.fn(
+  "ProjectWorkspace.executeLegacyRequest",
+)(function* (
+  database: NodeDatabaseResource,
+  request: LegacyProjectWorkspaceRequest,
 ): ProjectWorkspaceRequestEffect {
   switch (request.method) {
     case "project.list":
@@ -290,4 +386,15 @@ export const executeProjectWorkspaceRequest = Effect.fn(
     case "workspace.show":
       return yield* database.showWorkspace(request.parameters.workspaceId);
   }
+});
+
+export const executeProjectWorkspaceRequest = Effect.fn(
+  "ProjectWorkspace.executeRequest",
+)(function* (
+  database: NodeDatabaseResource,
+  request: ProjectWorkspaceControlRequest,
+): ProjectWorkspaceRequestEffect {
+  return isProjectContextRequest(request)
+    ? yield* executeProjectContextRequest(database, request)
+    : yield* executeLegacyProjectWorkspaceRequest(database, request);
 });

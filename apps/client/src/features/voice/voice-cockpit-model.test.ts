@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   initialVoiceCockpitState,
+  projectVoiceDockStatus,
   voiceCockpitReducer,
 } from "./voice-cockpit-model.ts";
 
@@ -122,6 +123,30 @@ void test("cancellation removes an unconfirmed preview without delivery", () => 
   const cancelled = voiceCockpitReducer(staged, { type: "cancel" });
   assert.equal(cancelled.pending, undefined);
   assert.equal(cancelled.previewing, false);
+});
+
+void test("voice dock status stays explicit across unavailable and active states", () => {
+  const idle = {
+    confirmationRequired: false,
+    listening: false,
+    realtimeAvailable: true,
+    realtimeStatus: "disconnected" as const,
+    starting: false,
+  };
+  assert.equal(projectVoiceDockStatus(idle), "Microphone off");
+  assert.equal(
+    projectVoiceDockStatus({ ...idle, realtimeAvailable: false }),
+    "Voice unavailable",
+  );
+  assert.equal(projectVoiceDockStatus({ ...idle, starting: true }), "Starting");
+  assert.equal(
+    projectVoiceDockStatus({ ...idle, listening: true }),
+    "Listening",
+  );
+  assert.equal(
+    projectVoiceDockStatus({ ...idle, confirmationRequired: true }),
+    "Confirmation required",
+  );
 });
 
 void test("scope reset hard-clears draft, pending proposal, and error", () => {

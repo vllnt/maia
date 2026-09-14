@@ -16,7 +16,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { makeNodeRuntimeError, NodeRuntimeError } from "../../errors.js";
 
-const MANAGED_PI_WORKER_PACKAGE = "@maiaos/agent-harness";
+const MANAGED_PI_WORKER_PACKAGE = "@maiaos/agent";
 const MANAGED_PI_WORKER_ENTRY = "dist/managed-worker/main.js";
 const MANAGED_PI_WORKER_BIN = "maia-agent-worker";
 const MANAGED_PI_WORKER_FILES = ["README.md", "dist"] as const;

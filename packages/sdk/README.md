@@ -27,9 +27,9 @@ product client ──► @maiaos/sdk ── runtime transport ──► maia-nod
                            @maiaos/protocol
 ```
 
-Clients own presentation and select a connection profile. SDK transports own
-local IPC or remote HTTP/WSS mechanics; clients must not open a parallel node
-transport, access node storage, or supervise runtimes directly.
+Clients own presentation and select a connection profile. The Node adapter owns
+authenticated loopback HTTP/WebSocket mechanics; clients must not open a
+parallel node transport, access node storage, or supervise runtimes directly.
 
 ## Target observation client
 
@@ -46,8 +46,8 @@ client.observations.pipeline({ processorId, partitionId }, options);
 `subscribe` opens one aggregate authorized feed for any number of Projects,
 Sessions, and domains; it does not open one Node or worker connection per
 Session. It yields `ObservationBatchV1` with a signed resumable cursor and
-watermark. Local IPC and remote WSS implementations must pass the same
-snapshot/replay/gap/policy-revocation fixtures. SSE may project the same frames
+watermark. Loopback and future remote WebSocket implementations must pass the
+same snapshot/replay/gap/policy-revocation fixtures. SSE may project the same frames
 for compatibility but cannot define another schema.
 
 Subscription buffers are client-local and bounded. Slow-consumer termination,
@@ -75,7 +75,16 @@ responses, preserves structured protocol errors, and forwards standard
 `AbortSignal` cancellation. Its main export remains transport- and
 platform-neutral. Protocol validation is implemented by Effect Schema behind
 the Maia-owned facade; custom request/output validators still need only a
-synchronous `parse(unknown)` method and do not expose Effect types.
+synchronous `parse(unknown)` method and do not expose Effect types. Voice clients
+reuse the public Protocol Effect parsers rather than duplicate wire schemas in
+the SDK. This preserves canonical UTF-8 bounds, strict object boundaries, tool
+definitions, and receipt/confirmation consistency checks; no TypeBox validator
+is retained by the SDK.
+
+The root entry exposes the typed local-node client. The
+`@maiaos/sdk/voice-orchestrator` subpath re-exports the protocol-owned voice
+prompt/tool schemas, limits, and constants for clients that need to configure a
+Realtime transport without expanding the already bounded root implementation.
 
 The typed local-node client currently exposes status/shutdown, project
 register/list/show, workspace list/show, explicit repository attachment, and
@@ -88,9 +97,28 @@ methods. Attach and select preserve exact Workspace/context revision fences and
 stable command IDs; context show accepts no caller-selected identity. The Node
 now owns durable bounded membership and active-context state, while all three
 operations remain release-disabled candidates until later orchestration and
-release qualification slices are complete. `previewVoiceToPi`,
-`relayVoiceToPi`, and `reconcileVoiceToPi` expose the strict three-step voice Pi
-relay contract. Preview returns the sole Node-resolved public Session and one
+release qualification slices are complete. `showVoiceOrchestratorContext`
+retrieves the Node-owned versioned prompt, exact Realtime tool definition, and
+ephemeral active-Workspace scope. `callVoiceOrchestratorTool` forwards one
+bounded raw tool call under that scope and rejects a response for another
+scope. The SDK does not derive prompts, interpret actions, prepare previews, or
+own confirmation authority.
+
+`previewVoiceManagedTurn` and `confirmVoiceManagedTurn` are typed local-node
+operations for the separate managed-Pi turn path. Input schemas reject caller
+actor/expiry/command authority. Preview correlates the exact scope, Project,
+Session/revision and utterance; confirmation preserves the original `turn.send`
+result and receipt. Node owns proof validation, durable enqueue and scheduler
+wakeup. CLI exposure remains pending. Desktop now composes the reviewed native
+transport and managed preview controller for explicitly selected text and voice
+targets. The voice-orchestrator subpath also validates the distinct proof-free
+`maia.voice-managed-preview-result/v1` model result without changing the external
+relay variant. These methods do not expose confirmation to model tools or enable
+a release; the complete managed voice renderer journey remains unqualified.
+
+`previewVoiceToPi`, `relayVoiceToPi`, and `reconcileVoiceToPi` expose the strict
+three-step voice Pi relay contract. Preview returns the sole Node-resolved
+public Session and one
 short-lived proof; relay requires that exact proof and intent; reconcile exposes
 only bounded public lifecycle state. The SDK rejects mismatched commands,
 Workspace/Session identity, or authority revisions and never exposes private
@@ -155,7 +183,7 @@ release-disabled candidates and do not enable a Codex consumer.
 The client also implements the lossless release-disabled
 `planPiRpcIntegration`, `applyPiRpcIntegration`, `statusPiRpcIntegration`, and
 `removePiRpcIntegration` source-candidate methods. Their separate schema-v14
-Pi authorization carries exact Node 24.19.0/Pi 0.84.2 interpreter, entry,
+Pi authorization carries exact Node 24.19.0/Pi 0.85.1 interpreter, entry,
 package-closure, session-format, owner-set, and conversation-policy identity
 while accepting no caller path, native file, tool, workspace path, credential,
 or provider field. These transport methods do not grant authority, start a
@@ -163,16 +191,35 @@ runtime, or establish execution-provider availability.
 
 The durable session ledger foundation is source-callable through
 `createSession`, `listSessions`, `showSession`, and `listSessionEvents`.
-`startSession` persists asynchronous activation intent. Runtime `pi` with
-profile `pi-rpc` routes through the active conversation authorization and exact
-native Session binding; Codex still requires its private source authority.
-`sendTurn`, `showTurn`, and `interruptTurn` use the same runtime-discriminated
-family. Pi send/interrupt require active authorization, while durable Pi
-history remains readable after authorization loss. Callers can observe running,
-recovering, failed, interrupted, or completed state through bounded unary
-queries and event cursors. Live attachment remains a later streaming contract.
-These methods grant no tools, credentials/provider, workspace mutation, or
-release enablement.
+`createSession` accepts optional `definitionRef: { key, version, contentDigest }`;
+key and version are exact string tokens, and contentDigest is `sha256:` plus
+64 lowercase hexadecimal characters. The neutral transport preserves the exact
+reference and returned `session.agentDefinitionRef`; Session reads remain lossless.
+This is pinned metadata, not activation authority. No default definition is
+provisioned by the SDK. Ordinary Node composition includes the shipped Maia
+definition catalog and rejects unknown bound references. Binding requires explicit
+selection; the SDK does not automatically provision or bind Sessions. Bound
+activation remains denied. Omitting the reference preserves unbound creation.
+
+`previewAgentPermission` and `confirmAgentPermission` transport the explicit
+release-disabled human-only grant review. The SDK correlates the exact command,
+Session/Workspace IDs and revisions, definition key/version/digest and normalized
+operation set; confirmation also correlates the input digest. Preview JSON
+contains the Node-issued proof for trusted review; confirmation returns only the
+grant and its bound successful receipt. The SDK neither issues authorization nor
+confirms on behalf of a model. Grants do not enable bound activation or worker
+dispatch.
+
+Session schema v4 is fixed to Pi: callers cannot select or observe a
+runtime/profile variant. `startSession` persists asynchronous managed-Pi
+activation intent, while preserved legacy rows remain readable but cannot be
+started through the current API. `sendTurn`, `showTurn`, and `interruptTurn`
+use the same neutral Session family. Pi send/interrupt require active
+authorization, while durable history remains readable after authorization loss.
+Callers can observe running, recovering, failed, interrupted, or completed state
+through bounded unary queries and event cursors. Live attachment remains a later
+streaming contract. These methods grant no tools, credentials/provider,
+workspace mutation, or release enablement.
 
 `status` carries the node-owned compact process-resource health projection
 without giving the SDK process authority. Clients can distinguish healthy,
@@ -229,72 +276,90 @@ and all surfaces are release-disabled source candidates.
 
 The source also exposes `sendTurn`, `showTurn`, and `interruptTurn` for the
 schema-v6 turn candidate. Those methods are source-implemented SDK candidates,
-not release-qualified or enabled product behavior. `interruptTurn` is a
-runtime-discriminated release-disabled client candidate: the ordinary
-node/SDK/CLI path is callable for an exact active Pi conversation
-authorization, while Codex remains limited to its internal test authority. H2
+not release-qualified or enabled product behavior. `interruptTurn` is a fixed-Pi
+release-disabled client candidate: the ordinary node/SDK/CLI path requires exact
+active Pi conversation authorization. Preserved Codex state remains readable
+but receives no current public mutation route. H2
 and the current G2 record are source-qualified only for revision
 `e7f784b4aa567d19311235d729b047f96c9dfc7c` and its exact bound artifact;
 prior records remain exact-artifact historical evidence. Ordinary Darwin-arm64
 composition verifies the embedded sibling helper but rejects every process
-consumer before native preparation. The exact Codex/Git migrations,
-current-source real-Codex lifecycle, and bounded coding-task proofs now pass
-only for their named revisions. The methods remain blocked with the owning
-node/CLI consumer. A1 still lacks exact npm tarball closure,
+consumer before native preparation. The retained Codex/Git process-manager evidence and bounded coding-task proofs
+apply only to their named revisions. The former real-Codex Session lifecycle
+was historical qualification evidence and its inactive implementation has been
+removed. The methods remain blocked with the owning node/CLI consumer. A1 still lacks exact npm tarball closure,
 integrity/provenance, carried-helper identity, clean installation, and an
 explicit release decision. The retained macOS F1/H2 manifest remains
 historical exact-artifact evidence; app/DMG qualification belongs to the later
 Desktop/native channel.
 
-`@maiaos/sdk/node` implements the first real adapter. Callers may provide an exact
-ready endpoint and credential path, or call `connectLocalNode` to resolve the
-current profile's private connection descriptor. The adapter then:
+`@maiaos/sdk/node` implements the loopback Node API adapter. Callers may create
+an HTTP transport from an exact endpoint and credential, or call
+`connectNodeApi` to resolve the current profile's private
+`maia.node-api.connection` descriptor. Deterministic host profile locations
+come from the explicit Node-only `@maiaos/protocol/node-profile` subpath; the
+SDK root remains platform-neutral. The adapter:
 
-- validates transport options and the local-node request/response schemas;
-- requires the credential and Unix socket to be owned by the current user,
-  private, regular/single-linked where applicable, and inside private
-  directories;
-- uses `O_NOFOLLOW | O_NONBLOCK` on Unix, rejects non-regular credentials after
-  opening, and verifies the descriptor against its current path before sending
-  it;
-- applies the protocol's one-MiB frame and 4,096-chunk compatibility limits;
-- independently bounds each transport instance to eight in-flight requests and
-  each complete filesystem/connect/response operation to five seconds;
-- fails fast when saturated and destroys the socket on interruption;
-- returns generic client-facing transport failures without putting paths or
-  credentials in messages.
-- validates a bounded, private, no-follow descriptor against its deterministic
-  profile location and proves its process identity with an authenticated
-  `node.status` call before returning a discovered client.
+- validates the descriptor, endpoint, request, response, and observation frame
+  against the versioned protocol schemas;
+- accepts only the exact `127.0.0.1` HTTP origin and fixed operation and
+  observation paths;
+- reads the owner-private credential and descriptor through bounded,
+  no-follow filesystem operations during discovery;
+- omits ambient browser credentials, redirects, referrers, cookies, and Origin;
+- bounds request and streamed response bodies to one MiB before further
+  allocation, admits at most eight requests per transport, and applies a
+  five-second request deadline;
+- interrupts the underlying HTTP request, preserves `outcome_unknown` after
+  dispatch, and returns client-facing failures without paths or credentials;
+- proves the descriptor's process identity with authenticated `node.status`
+  before returning a discovered client; and
+- exposes bounded WebSocket observations with the
+  `maia.node.observations.v1` subprotocol, validated frames, cancellation, and
+  terminal reset handling.
 
-`connectLocalNode` accepts a standard `AbortSignal`; interruption propagates to
-the authenticated identity probe and closes its real socket.
+A schema-valid HTTP 401 `authentication_failed` response from the exact requested
+URL may omit correlation because Node rejects authentication before reading the
+body. The HTTP adapter reports that narrow case as `remote_error` and preserves
+the protocol error in `remoteError`, without inventing a correlation ID or an
+operation receipt. Explicitly mismatched IDs, success responses, and other
+uncorrelated errors retain normal correlation checks. Malformed, truncated,
+oversized, redirected, or non-JSON post-dispatch responses still report
+`outcome_unknown`. This changes error reporting, not authentication order,
+authority, retry policy, or receipt reconciliation.
 
-The Node adapter is deliberately a separate export so browser, Expo, and mobile
-bundles do not import Node filesystem or socket modules:
+`connectNodeApi` accepts an `AbortSignal`; interruption propagates through
+filesystem discovery and the authenticated HTTP identity probe. The deprecated
+framed Unix-socket/Windows-pipe transport and `connectLocalNode` compatibility
+alias are no longer exported.
+
+The Node adapter is a separate export so browser, Expo, and mobile bundles do
+not import Node filesystem modules or receive the profile credential:
 
 ```ts
-import { createLocalNodeClient } from "@maiaos/sdk";
-import { connectLocalNode, createLocalNodeTransport } from "@maiaos/sdk/node";
+import { connectNodeApi, createNodeApiClient } from "@maiaos/sdk/node";
 
-const client = createLocalNodeClient(
-  createLocalNodeTransport({
-    credentialPath,
-    endpoint: readyRecord.endpoint,
-  }),
-);
+const direct = createNodeApiClient({ credential, endpoint });
+const status = await direct.status({ messageId: "request_status_01" });
 
-const discovered = await connectLocalNode({ profile: "default" });
-console.log(discovered.status.lifecycle);
+const discovered = await connectNodeApi({ profile: "default" });
+console.log(status.lifecycle, discovered.status.lifecycle);
 ```
 
 The SDK does not start or stop a daemon implicitly, read node storage, or
 supervise runtimes. Runtime probing, session persistence, and terminal
 ownership remain node operations; the SDK never spawns Codex or a terminal
-itself. OS-service discovery, remote HTTP/WSS, live subscriptions, cursor
-helpers beyond the explicit page contracts, and higher-level generated
-commands remain later slices. Local discovery is intentionally read/probe-only: desktop remains
-the lifecycle owner in the current mode.
+itself. OS-service discovery, remote HTTPS/WSS, automatic reconnect, cursor helpers
+beyond the signed observation contract, and higher-level generated commands
+remain later slices. Local discovery is intentionally read/probe-only: desktop
+remains the lifecycle owner in the current mode.
+
+The proven voice slice has one compile-time binding table checked against
+`@maiaos/protocol/feature-registry`, the named local-node and voice-orchestrator
+client types, Node handler coverage, classified CLI inventory, and reviewed
+Desktop methods. It changes no client constructor, grants no capability, and
+performs no runtime registration or dynamic loading. Native mobile remains
+explicitly unexposed by that registry.
 
 ADR-015 accepts a later generated Public operation catalog as the complete
 programmatic view of the exact built public node protocol. Named typed methods
@@ -323,21 +388,19 @@ hard containment and the [Notebook product gates](../../services/README.md#execu
 pass.
 
 The adapter uses Effect v4 for named effects, typed failures, bracketed file
-handles, interruption, the five-second deadline, and fail-fast semaphore
-admission. Native Node filesystem and socket calls remain the narrow boundary
-because the generic platform filesystem does not expose the numeric
-`O_NOFOLLOW` open needed here, and its socket abstraction does not own Windows
-named pipes. XState is intentionally absent from one request/response exchange:
-there is no durable or user-visible lifecycle topology yet. Connection
-supervision, reconnect, and subscription state will introduce the machine when
-those states become real.
+handles, interruption, the five-second deadline, stream ownership, and
+fail-fast semaphore admission. Native Fetch, WebSocket, and filesystem calls
+remain narrow adapters. The filesystem boundary is
+retained because the generic platform API does not expose the numeric
+`O_NOFOLLOW` open required for profile discovery. XState is intentionally
+absent: one request/response exchange and one scoped observation stream do not
+yet form a durable or user-visible connection lifecycle. Automatic reconnect
+and supervision may introduce that machine when those states become real.
 
-Tests cover the transport through real Unix sockets or Windows named pipes and
-also start the exact built `maia-node` and `maia status` executables from the
-node integration suite. The real-filesystem cases include private descriptor
-discovery, descriptor mismatch/symlink/size rejection, a no-writer FIFO,
-deadline-triggered socket cleanup, cancellation, saturation, and
-same-transport permit recovery.
+Tests cover loopback HTTP discovery and requests, WebSocket terminal and
+failure behavior, post-dispatch outcome preservation, private credential and
+descriptor validation, cancellation, deadline and admission recovery, and the
+exact built `maia-node` and `maia status` executables.
 
 The product sequence and full client expectations are owned by
 [canonical roadmap](../../ROADMAP.md). Internal Maia services use

@@ -569,7 +569,7 @@ describe("native ProcessResourceManager integration", () => {
   it("selects only hard containment for an artifact-authorized managed Pi worker", async () => {
     const artifact = inspectManagedPiWorkerArtifact({
       entryPath: fileURLToPath(
-        import.meta.resolve("@maiaos/agent-harness/managed-worker"),
+        import.meta.resolve("@maiaos/agent/managed-worker"),
       ),
     });
     const launchRequest = {
@@ -609,7 +609,7 @@ describe("native ProcessResourceManager integration", () => {
   it("admits exact Windows hard containment for managed Pi", async () => {
     const artifact = inspectManagedPiWorkerArtifact({
       entryPath: fileURLToPath(
-        import.meta.resolve("@maiaos/agent-harness/managed-worker"),
+        import.meta.resolve("@maiaos/agent/managed-worker"),
       ),
     });
     const launchRequest = {

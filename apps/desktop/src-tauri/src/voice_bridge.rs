@@ -250,12 +250,34 @@ async fn mint_realtime_token(
     parse_gateway_response(&bytes, unix_time_seconds())
 }
 
+fn read_gateway_credential_from_auth_file() -> Result<Vec<u8>, VoiceBridgeError> {
+    let mut path = env::var_os("MAIA_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            let mut home = std::path::PathBuf::from(env::var_os("HOME")?);
+            home.push(".maia");
+            Some(home)
+        })
+        .ok_or_else(credential_unavailable)?;
+    path.push("auth.json");
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).map_err(|_| credential_unavailable())?)
+            .map_err(|_| credential_unavailable())?;
+    parsed
+        .get("vercel-ai-gateway")
+        .and_then(|value| value.get("key"))
+        .and_then(|value| value.as_str())
+        .map(|key| key.as_bytes().to_vec())
+        .ok_or_else(credential_unavailable)
+}
+
 fn read_gateway_credential() -> Result<SecretBytes, VoiceBridgeError> {
     #[cfg(unix)]
     {
         let bytes = env::var_os(GATEWAY_CREDENTIAL_ENV)
-            .ok_or_else(credential_unavailable)?
-            .into_vec();
+            .map(|value| value.into_vec())
+            .or_else(|| read_gateway_credential_from_auth_file().ok())
+            .ok_or_else(credential_unavailable)?;
         validate_gateway_credential(&bytes)?;
         Ok(SecretBytes(bytes))
     }

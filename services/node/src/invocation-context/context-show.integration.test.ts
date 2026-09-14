@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url";
 
 import {
   invocationContextShowResultSchema,
-  localNodeReadyRecordSchema,
+  nodeApiReadyRecordSchema,
 } from "@maiaos/protocol";
-import { connectLocalNode } from "@maiaos/sdk/node";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, expect, it } from "vitest";
 
 const roots = new Set<string>();
@@ -111,7 +111,7 @@ const startBuiltNode = async (root: string) => {
   child.stderr?.on("data", (chunk: Buffer) => {
     stderr += chunk.toString("utf8");
   });
-  localNodeReadyRecordSchema.parse(
+  nodeApiReadyRecordSchema.parse(
     await waitForBuiltNodeReadiness(child, () => stderr),
   );
   return child;
@@ -155,7 +155,7 @@ it.skipIf(process.platform === "win32")(
     const root = await mkdtemp(join(tmpdir(), "m-ctx-"));
     roots.add(root);
     const child = await startBuiltNode(root);
-    const connection = await connectLocalNode({
+    const connection = await connectNodeApi({
       profile: "default",
       runtimeRootOverride: root,
     });
@@ -228,7 +228,7 @@ it.skipIf(process.platform === "win32")(
     });
     expect(extra.status).toBe(64);
     expect(JSON.parse(extra.stderr).error.code).toBe("invalid_argument");
-    const connection = await connectLocalNode({
+    const connection = await connectNodeApi({
       profile: "default",
       runtimeRootOverride: root,
     });

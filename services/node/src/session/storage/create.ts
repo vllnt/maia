@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
-  type Session,
   SESSION_SCHEMA_VERSION,
   type SessionCreateParameters,
   sessionCreateParametersSchema,
@@ -10,6 +9,10 @@ import {
   sessionCreateResultSchema,
   sessionSchema,
 } from "@maiaos/protocol";
+import {
+  type AgentDefinitionSnapshot,
+  agentDefinitionSnapshotSchema,
+} from "@maiaos/protocol/agent-definition";
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/codec.js";
@@ -25,14 +28,20 @@ import {
 } from "../../storage/journal.js";
 
 import { createSessionMailbox } from "./mailbox.js";
+import {
+  projectPersistedSession,
+  projectStoredSession,
+  type StoredSession,
+} from "./persisted-session.js";
 import { sessionRuntimeProfile } from "./runtime-profile.js";
 import {
   SESSION_AGGREGATE_TYPE,
   statementWithBigInts,
 } from "./session-record.js";
 
-type CreateSessionInput = {
+export type CreateSessionInput = {
   readonly actorId: string;
+  readonly definitionSnapshot?: AgentDefinitionSnapshot;
   readonly parameters: SessionCreateParameters;
   readonly requestDigest: string;
 };
@@ -79,30 +88,37 @@ const makeSession = (
   parameters: SessionCreateParameters,
   workspace: typeof workspaceSnapshotRowSchema.Type,
   recordedAt: string,
-): Session =>
-  sessionSchema.parse({
+): StoredSession => ({
+  ...sessionSchema.parse({
     createdAt: recordedAt,
+    ...(parameters.definitionRef === undefined
+      ? {}
+      : { agentDefinitionRef: parameters.definitionRef }),
     id: newSessionId(),
-    profile: parameters.runtime === "pi" ? "pi-rpc" : "codex",
     projectId: workspace.projectId,
     revision: "1",
-    runtime: parameters.runtime,
     schemaVersion: SESSION_SCHEMA_VERSION,
     state: "idle",
     updatedAt: recordedAt,
     workspaceId: parameters.workspaceId,
     workspaceRevision: workspace.revision.toString(),
-  });
+  }),
+  profile: "pi-rpc",
+  runtime: "pi",
+});
 
 const makeSessionCreateCommand = (input: {
   readonly command: CreateSessionInput;
-  readonly session: Session;
+  readonly session: StoredSession;
 }): PersistedCommand => ({
   actorId: input.command.actorId,
   aggregateId: input.session.id,
   aggregateType: SESSION_AGGREGATE_TYPE,
   commandId: input.command.parameters.commandId,
   eventPayloadJson: JSON.stringify({
+    ...(input.session.agentDefinitionRef === undefined
+      ? {}
+      : { agentDefinitionRef: input.session.agentDefinitionRef }),
     projectId: input.session.projectId,
     ...sessionRuntimeProfile(input.session),
     workspaceId: input.session.workspaceId,
@@ -112,14 +128,14 @@ const makeSessionCreateCommand = (input: {
   expectedRevision: 0n,
   method: "session.create",
   requestDigest: input.command.requestDigest,
-  resultJson: JSON.stringify(input.session),
+  resultJson: JSON.stringify(projectStoredSession(input.session)),
   targetId: input.session.id,
   targetType: SESSION_AGGREGATE_TYPE,
 });
 
 const requireUnchangedWorkspace = (
   database: DatabaseSync,
-  session: Session,
+  session: StoredSession,
 ): void => {
   const workspace = readWorkspaceSnapshot(database, session.workspaceId);
   if (
@@ -134,7 +150,10 @@ const requireUnchangedWorkspace = (
   }
 };
 
-const insertSession = (database: DatabaseSync, session: Session): void => {
+const insertSession = (
+  database: DatabaseSync,
+  session: StoredSession,
+): void => {
   database
     .prepare(
       `INSERT INTO sessions(
@@ -164,7 +183,7 @@ const decodePersistedSessionCreate = (
       delivery: result.duplicate ? "duplicate" : "new",
       method: "session.create",
       receipt: commandReceiptFromPersisted(commandId, result),
-      session: sessionSchema.parse(JSON.parse(result.resultJson)),
+      session: projectPersistedSession(JSON.parse(result.resultJson)),
     });
   } catch (error) {
     if (error instanceof NodeRuntimeError) throw error;
@@ -177,7 +196,7 @@ const decodePersistedSessionCreate = (
 
 const persistSessionAndMailbox = (
   database: DatabaseSync,
-  session: Session,
+  session: StoredSession,
   recordedAt: string,
 ): void => {
   requireUnchangedWorkspace(database, session);
@@ -187,6 +206,43 @@ const persistSessionAndMailbox = (
     sessionId: session.id,
     workspaceId: session.workspaceId,
   });
+};
+
+export const requireDefinitionSnapshot = (
+  input: Pick<CreateSessionInput, "definitionSnapshot">,
+  parameters: Pick<SessionCreateParameters, "definitionRef">,
+) => {
+  const snapshot =
+    input.definitionSnapshot === undefined
+      ? undefined
+      : agentDefinitionSnapshotSchema.parse(input.definitionSnapshot);
+  if (
+    (snapshot === undefined) !== (parameters.definitionRef === undefined) ||
+    (snapshot !== undefined &&
+      (snapshot.reference.key !== parameters.definitionRef?.key ||
+        snapshot.reference.version !== parameters.definitionRef?.version ||
+        snapshot.reference.contentDigest !==
+          parameters.definitionRef?.contentDigest))
+  ) {
+    throw makeNodeRuntimeError(
+      "configuration_invalid",
+      "A Node-verified Agent definition snapshot is required.",
+    );
+  }
+  return snapshot;
+};
+
+export const persistSessionDefinition = (
+  database: DatabaseSync,
+  sessionId: string,
+  snapshot: AgentDefinitionSnapshot | undefined,
+): void => {
+  if (snapshot === undefined) return;
+  database
+    .prepare(
+      "INSERT INTO session_agent_definitions(session_id, snapshot_json) VALUES (?, ?)",
+    )
+    .run(sessionId, JSON.stringify(snapshot));
 };
 
 export const createSession = (
@@ -204,6 +260,7 @@ export const createSession = (
   if (existing !== undefined) {
     return decodePersistedSessionCreate(parameters.commandId, existing);
   }
+  const snapshot = requireDefinitionSnapshot(input, parameters);
   const workspace = readWorkspaceSnapshot(database, parameters.workspaceId);
   const session = makeSession(parameters, workspace, recordedAt);
   const result = commitCommandWithMutation({
@@ -211,6 +268,7 @@ export const createSession = (
     input: makeSessionCreateCommand({ command: input, session }),
     mutate: () => {
       persistSessionAndMailbox(database, session, recordedAt);
+      persistSessionDefinition(database, session.id, snapshot);
     },
     recordedAt,
   });

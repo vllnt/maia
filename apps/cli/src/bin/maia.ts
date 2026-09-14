@@ -44,7 +44,7 @@ process.exitCode = await runMaiaBootstrap(
     version: runtime.packageVersion,
   },
   {
-    loadAgentHarness: () => import("@maiaos/agent-harness"),
+    loadAgent: () => import("@maiaos/agent"),
     loadProductCli: () => import("../index.js"),
   },
 );

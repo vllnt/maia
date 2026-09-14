@@ -1,12 +1,18 @@
-import { constants, type Dirent, type Stats } from "node:fs";
-import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { constants, type Stats } from "node:fs";
+import { lstat, open, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 
+import {
+  isMaiaOAuthCredential,
+  type MaiaAuthFile,
+  type MaiaOAuthCredential,
+  parseMaiaAuthFile,
+  parseMaiaUserToml,
+} from "@maiaos/agent";
 import { Effect } from "effect";
 
 import {
-  preparePrivateConfigurationDirectory,
   prepareUserConfigurationRoot,
   readConfigurationFileHandle,
   sameConfigurationFileSnapshot,
@@ -19,7 +25,6 @@ import {
 import {
   isOwnedPrivatePoolFile,
   MAX_PRIVATE_PROVIDER_POOL_FILE_BYTES,
-  parsePrivateProviderPoolFile,
   type PrivateProviderPoolFile,
 } from "./pool-file.js";
 
@@ -39,6 +44,9 @@ export type ProviderPoolStore = {
 const decodeUtf8 = (contents: Buffer): string =>
   new TextDecoder("utf-8", { fatal: true }).decode(contents);
 
+const isMissing = (error: unknown): boolean =>
+  error instanceof Error && "code" in error && error.code === "ENOENT";
+
 const verifyFileSnapshot = async (
   handle: Awaited<ReturnType<typeof open>>,
   path: string,
@@ -55,14 +63,17 @@ const verifyFileSnapshot = async (
     !sameConfigurationFileSnapshot(before, current) ||
     !isOwnedPrivatePoolFile(current)
   )
-    throw new Error("unstable provider pool file");
+    throw new Error("unstable provider auth file");
 };
 
-const readPoolFile = async (
-  directory: string,
-  fileName: string,
-): Promise<PrivateProviderPoolFile> => {
-  const path = join(directory, fileName);
+const readAuthFile = async (directory: string): Promise<string | undefined> => {
+  const path = join(directory, "auth.json");
+  try {
+    await lstat(path);
+  } catch (error) {
+    if (isMissing(error)) return;
+    throw error;
+  }
   const handle = await open(path, readFlags);
   try {
     const before = await handle.stat();
@@ -70,47 +81,104 @@ const readPoolFile = async (
       !isOwnedPrivatePoolFile(before) ||
       before.size > MAX_PRIVATE_PROVIDER_POOL_FILE_BYTES
     )
-      throw new Error("unsafe provider pool file");
+      throw new Error("unsafe provider auth file");
     const contents = await readConfigurationFileHandle(
       handle,
       MAX_PRIVATE_PROVIDER_POOL_FILE_BYTES,
     );
     await verifyFileSnapshot(handle, path, before);
-    return parsePrivateProviderPoolFile(decodeUtf8(contents));
+    return decodeUtf8(contents);
   } finally {
     await handle.close();
   }
 };
 
-const validPoolEntry = (entry: Dirent): boolean =>
-  entry.isFile() &&
-  !entry.isSymbolicLink() &&
-  entry.name.endsWith(".json") &&
-  basename(entry.name) === entry.name;
+const readConfiguredModel = async (
+  directory: string,
+): Promise<string | undefined> => {
+  try {
+    return parseMaiaUserToml(
+      await readFile(join(directory, "config.toml"), "utf8"),
+    ).agent.model;
+  } catch (error) {
+    if (isMissing(error)) return;
+    throw error;
+  }
+};
 
-const listPoolFiles = async (userRootPath: string) => {
-  const userRoot = await prepareUserConfigurationRoot(userRootPath);
-  const poolsRoot = await preparePrivateConfigurationDirectory(
-    userRoot,
-    join(userRoot.path, "provider-pools"),
-  );
-  const entries = await readdir(poolsRoot.path, { withFileTypes: true });
-  if (
-    entries.length > MAX_PRIVATE_PROVIDER_POOL_FILES ||
-    entries.some((entry) => !validPoolEntry(entry))
-  )
-    throw new Error("invalid provider pool directory");
-  const names = entries.map(({ name }) => name).sort();
-  const pools = await Promise.all(
-    names.map((name) => readPoolFile(poolsRoot.path, name)),
-  );
-  const ids = pools.map(({ poolId }) => poolId);
-  if (
-    new Set(ids).size !== ids.length ||
-    pools.filter((pool) => pool.default).length > 1
-  )
+const credentialIdFor = (providerId: string): string =>
+  `credential_${providerId}`;
+
+const projectOauthPool = (input: {
+  readonly configuredModel?: string;
+  readonly credential: MaiaOAuthCredential;
+  readonly defaultProviderId: string;
+  readonly providerId: string;
+}): PrivateProviderPoolFile => ({
+  credentials: [
+    {
+      auth: {
+        access: input.credential.access,
+        accountId: input.credential.accountId ?? input.providerId,
+        expires: input.credential.expires,
+        refresh: input.credential.refresh,
+        type: "oauth",
+      },
+      available: true,
+      credentialId: credentialIdFor(input.providerId),
+    },
+  ],
+  default: input.providerId === input.defaultProviderId,
+  model: input.configuredModel?.startsWith(`${input.providerId}/`)
+    ? input.configuredModel
+    : input.providerId,
+  poolId: input.providerId,
+  providerId: input.providerId,
+  schemaVersion: 1,
+});
+
+const projectPools = (
+  auth: MaiaAuthFile,
+  configuredModel: string | undefined,
+): readonly PrivateProviderPoolFile[] => {
+  const oauth = Object.entries(auth)
+    .filter((entry): entry is [string, MaiaOAuthCredential] =>
+      isMaiaOAuthCredential(entry[1]),
+    )
+    .sort(([left], [right]) => left.localeCompare(right));
+  if (oauth.length > MAX_PRIVATE_PROVIDER_POOL_FILES)
     throw new Error("invalid provider pool set");
-  return pools;
+  const configuredProvider = configuredModel?.split("/")[0];
+  const defaultProviderId =
+    configuredProvider !== undefined &&
+    oauth.some(([providerId]) => providerId === configuredProvider)
+      ? configuredProvider
+      : oauth[0]?.[0];
+  if (defaultProviderId === undefined) return [];
+  return oauth.map(([providerId, credential]) =>
+    projectOauthPool({
+      ...(configuredModel === undefined ? {} : { configuredModel }),
+      credential,
+      defaultProviderId,
+      providerId,
+    }),
+  );
+};
+
+const listAuthPools = async (userRootPath: string) => {
+  try {
+    await lstat(join(userRootPath, "auth.json"));
+  } catch (error) {
+    if (isMissing(error)) return [];
+    throw error;
+  }
+  const userRoot = await prepareUserConfigurationRoot(userRootPath);
+  const text = await readAuthFile(userRoot.path);
+  if (text === undefined) return [];
+  return projectPools(
+    parseMaiaAuthFile(text),
+    await readConfiguredModel(userRoot.path),
+  );
 };
 
 export const defaultProviderPoolUserRoot = (): string =>
@@ -122,6 +190,6 @@ export const makeProviderPoolStore = (
   list: Effect.tryPromise({
     catch: () =>
       makeNodeRuntimeError("configuration_invalid", genericFailureMessage),
-    try: () => listPoolFiles(userRootPath),
+    try: () => listAuthPools(userRootPath),
   }),
 });

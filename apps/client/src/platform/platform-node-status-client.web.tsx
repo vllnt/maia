@@ -1,7 +1,8 @@
-import { createDesktopNodeStatusPlatform } from "@maiaos/platform-services/desktop-node-status";
 import type { ReactNode } from "react";
 
 import { NodeStatusClientProvider } from "../features/node-status/node-status-client-provider";
+
+import { createDesktopNodeStatusPlatform } from "./desktop/desktop-node-status";
 
 const platform = createDesktopNodeStatusPlatform();
 

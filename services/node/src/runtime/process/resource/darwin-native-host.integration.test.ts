@@ -23,12 +23,7 @@ import type { Readable, Writable } from "node:stream";
 import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { activateCodexSession } from "../../../harness/codex/session-transport.js";
-import {
-  acquireCodexAppServerProcess,
-  runCodexHandshake,
-} from "../../../harness/codex/transport.js";
-import { startCodexTurn } from "../../../harness/codex/turn/transport.js";
+import { runCodexHandshake } from "../../../harness/codex/transport.js";
 import { RepositoryInspector } from "../../../project-workspace/repository/inspector.js";
 import {
   applyMigrations,
@@ -218,7 +213,7 @@ describeDarwin("darwin-arm64 native process host", () => {
     expect(result.stderr).toBe("");
   });
 
-  it("runs the Git fixture and durably authorized Codex consumers through the native manager", async () => {
+  it("runs the Git fixture and a durably authorized Codex probe through the native manager", async () => {
     const root = await realpath(
       await mkdtemp(join(fixture.root, "consumer-repository-")),
     );
@@ -255,11 +250,6 @@ describeDarwin("darwin-arm64 native process host", () => {
     const git = await exactTarget("git", "/usr/bin/git");
     const codex = await exactTarget("codex", process.execPath);
     const authorizationDatabasePath = join(root, "maia.sqlite");
-    const descendantPidPath = join(root, "codex-native-descendant.pid");
-    const syntheticTurnMarkerPath = join(
-      root,
-      "codex-native-synthetic-turn.marker",
-    );
     await seedDurableCodexAuthorization(authorizationDatabasePath, codex);
     const consumerLayer = Layer.mergeAll(
       ProcessResourceManager.configuredNativeLayer({
@@ -313,113 +303,12 @@ describeDarwin("darwin-arm64 native process host", () => {
         ),
       ).pipe(Effect.provide(consumerLayer)),
     );
-    const session = await Effect.runPromise(
-      ProcessResourceManager.use((manager) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const authorizedManager = yield* withCodexIntegrationAuthorization({
-              databasePath: authorizationDatabasePath,
-              enabled: true,
-              manager,
-            });
-            const owned = yield* acquireCodexAppServerProcess(
-              authorizedManager,
-              {
-                executable: process.execPath,
-                prefixArguments: [driverPath],
-                workingDirectory: root,
-              },
-              {
-                commandId: "command_native_consumer_session",
-                kind: "codex-session",
-                sessionId: "session_native_consumer",
-                workspaceId: "workspace_native_consumer",
-              },
-            );
-            const binding = yield* activateCodexSession(owned, {
-              maiaVersion: "0.0.0-test",
-              request: { kind: "start" },
-              sessionId: "session_native_consumer",
-              workingDirectory: root,
-            });
-            yield* waitFor(() => fileExists(descendantPidPath));
-            const [descendantPid] = yield* readPids(descendantPidPath);
-            if (descendantPid === undefined) {
-              return yield* Effect.die("The Codex descendant PID is missing.");
-            }
-            const snapshot = yield* waitForTargetProcessCount(owned.process, 2);
-            const turn = yield* startCodexTurn(owned, binding, {
-              text: "interrupt without a model",
-              type: "text",
-            });
-            const interrupt = yield* turn.interrupt;
-            const completion = yield* turn.completion;
-            const syntheticTurnMarker = yield* Effect.promise(() =>
-              readFile(syntheticTurnMarkerPath, "utf8"),
-            );
-            const cleanup = yield* owned.process.terminate;
-            yield* waitForActiveCount(manager, 0);
-            yield* waitFor(() => !pidExists(descendantPid));
-            return {
-              activeAfter: yield* manager.activeCount,
-              binding,
-              cleanup,
-              completion,
-              descendantPid,
-              interrupt,
-              snapshot,
-              syntheticTurnMarker,
-            };
-          }),
-        ),
-      ).pipe(
-        Effect.timeoutOrElse({
-          duration: "15 seconds",
-          orElse: () =>
-            Effect.fail(
-              makeNodeRuntimeError(
-                "deadline_exceeded",
-                "The durable Codex consumer lifecycle missed its deadline.",
-              ),
-            ),
-        }),
-        Effect.provide(consumerLayer),
-      ),
-    );
-
     expect(inspected).toMatchObject({ dirty: true, rootPath: root });
     expect(handshake).toMatchObject({
       executableVersion: "0.147.0",
       platformFamily: "unix",
       platformOs: "macos",
     });
-    expect(session.activeAfter).toBe(0);
-    expect(session.binding).toEqual({
-      executableVersion: "0.147.0",
-      runtimeSessionId: "runtime_session_native_consumer",
-      runtimeThreadId: "runtime_thread_native_consumer",
-    });
-    expect(session.interrupt).toEqual({ acknowledged: true });
-    expect(session.completion).toMatchObject({ state: "interrupted" });
-    expect(session.syntheticTurnMarker).toBe("synthetic-no-model\n");
-    expect(session.cleanup).toEqual({
-      proof: "cooperative_known_descendants_absent",
-      state: "clean",
-    });
-    expect(session.snapshot).toMatchObject({
-      capability: {
-        survivorCleanup: { state: "unavailable" },
-        tier: "cooperative_multi_pgid",
-      },
-      target: {
-        processCount: {
-          source: "darwin_descendant_snapshot",
-          state: "available",
-          value: 2,
-        },
-      },
-    });
-    expect(pidExists(session.descendantPid)).toBe(false);
     expect(readCodexAuthorization(authorizationDatabasePath)).toMatchObject({
       activeUnsettledPermits: 0,
       authorization: { state: "active" },

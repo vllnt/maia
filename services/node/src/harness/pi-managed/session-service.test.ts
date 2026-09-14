@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import type {
   ManagedPiWorkerCommand,
   ManagedPiWorkerEvent,
-} from "@maiaos/agent-harness/managed-worker/protocol";
+} from "@maiaos/agent/managed-worker/protocol";
 import type { Turn } from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
@@ -45,9 +45,7 @@ afterEach(async () => {
 
 const unusedManager = {} as ProcessResourceManagerService;
 const artifact = inspectManagedPiWorkerArtifact({
-  entryPath: fileURLToPath(
-    import.meta.resolve("@maiaos/agent-harness/managed-worker"),
-  ),
+  entryPath: fileURLToPath(import.meta.resolve("@maiaos/agent/managed-worker")),
 });
 const provider = {
   model: "openai-codex/gpt-5.5",

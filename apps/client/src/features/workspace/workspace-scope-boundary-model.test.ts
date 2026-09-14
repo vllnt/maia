@@ -2,11 +2,56 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { WorkspaceScopeError } from "@maiaos/client-core/workspace-scope";
+import { Effect, Layer } from "effect";
+
+import {
+  ClipboardUnavailable,
+  copyDisplayedError,
+  ErrorClipboard,
+} from "../../platform/error-clipboard.ts";
 
 import {
   isCurrentWorkspaceScopeLoad,
   projectWorkspaceScopeFailure,
 } from "./workspace-scope-boundary-model.ts";
+
+void test("copy uses exactly the displayed safe text and reports failure honestly", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const message =
+        "Couldn’t load Workspace context\n\nSafe displayed detail";
+      const copied = yield* copyDisplayedError(message).pipe(
+        Effect.provide(
+          Layer.succeed(ErrorClipboard, {
+            writeText: (text) =>
+              Effect.sync(() => {
+                assert.equal(text, message);
+              }),
+          }),
+        ),
+      );
+      assert.equal(copied, "Copied");
+      const failed = yield* copyDisplayedError(message).pipe(
+        Effect.provide(
+          Layer.succeed(ErrorClipboard, {
+            writeText: () => Effect.fail(new ClipboardUnavailable()),
+          }),
+        ),
+      );
+      assert.equal(
+        failed,
+        "Could not copy. Select the error text and copy it manually.",
+      );
+      const projected = projectWorkspaceScopeFailure(
+        new WorkspaceScopeError({
+          message: "secret /private/path token",
+          operation: "workspace.context.show",
+          reason: "offline",
+        }),
+      );
+      assert.doesNotMatch(JSON.stringify(projected), /secret|private|token/u);
+    }),
+  ));
 
 void test("workspace hydration generation rejects stale completions", () => {
   assert.equal(isCurrentWorkspaceScopeLoad(3, 3), true);
@@ -32,7 +77,11 @@ void test("only an explicit unavailable authority degrades to proposal mode", ()
         reason: "timed_out",
       }),
     ),
-    { kind: "error" },
+    {
+      detail:
+        "The Workspace context request timed out. Check Node availability, then try again. (timed_out; workspace.context.show)",
+      kind: "error",
+    },
   );
   assert.deepEqual(projectWorkspaceScopeFailure(new Error("unknown")), {
     kind: "error",

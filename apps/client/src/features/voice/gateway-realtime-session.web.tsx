@@ -1,12 +1,23 @@
-import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 
 import { gateway } from "@ai-sdk/gateway";
-import { experimental_useRealtime as useRealtime } from "@ai-sdk/react";
+import { Effect } from "effect";
 
 import type {
   GatewayRealtimeSessionProps,
   RealtimeTranscriptEntry,
 } from "./gateway-realtime-session.types";
+import { makeRealtimeConnectionSupervisor } from "./realtime-connection-supervisor";
+import {
+  type RealtimeSdkSession,
+  RealtimeSdkSessionFactory,
+} from "./realtime-sdk-session";
 
 const modelId = "openai/gpt-realtime-2";
 const maximumRealtimeEvents = 32;
@@ -14,22 +25,35 @@ const maximumRealtimeMessages = 64;
 const maximumTranscriptCharacters = 64 * 1024;
 const maximumTranscriptEntryCharacters = 16 * 1024;
 
-const makeSessionConfig = (systemPrompt: string, feedbackMuted: boolean) => ({
+const makeSessionConfig = (
+  props: Pick<
+    GatewayRealtimeSessionProps,
+    "feedbackMuted" | "orchestratorContext"
+  >,
+) => ({
   inputAudioTranscription: {},
-  instructions: systemPrompt,
+  instructions: props.orchestratorContext.systemPrompt,
   outputAudioTranscription: {},
-  outputModalities: (feedbackMuted ? ["text"] : ["audio"]) as (
+  outputModalities: (props.feedbackMuted ? ["text"] : ["audio"]) as (
     "audio" | "text"
   )[],
+  tools: props.orchestratorContext.tools.map((tool) => ({
+    description: tool.description,
+    name: tool.name,
+    parameters: tool.parameters,
+    type: tool.type,
+  })),
   turnDetection: { type: "server-vad" as const },
   voice: "alloy",
 });
 
-type RealtimeResult = ReturnType<typeof useRealtime>;
+type RealtimeConnectionSupervisor = ReturnType<
+  typeof makeRealtimeConnectionSupervisor<RealtimeSdkSession>
+>;
 type CallbackRef = RefObject<
   Pick<
     GatewayRealtimeSessionProps,
-    "onError" | "onInputTranscript" | "onStatus" | "onTranscript"
+    "onError" | "onStatus" | "onToolResult" | "onTranscript"
   >
 >;
 
@@ -55,7 +79,7 @@ const messageText = (message: {
     .join("");
 
 const transcriptEntries = (
-  messages: RealtimeResult["messages"],
+  messages: ReturnType<RealtimeSdkSession["getSnapshot"]>["messages"],
 ): readonly RealtimeTranscriptEntry[] =>
   messages
     .flatMap<RealtimeTranscriptEntry>((message) => {
@@ -76,148 +100,329 @@ const transcriptEntries = (
 const useCallbackRef = (props: GatewayRealtimeSessionProps): CallbackRef => {
   const callbacks = useRef({
     onError: props.onError,
-    onInputTranscript: props.onInputTranscript,
     onStatus: props.onStatus,
+    onToolResult: props.onToolResult,
     onTranscript: props.onTranscript,
   });
   useEffect(() => {
     callbacks.current = {
       onError: props.onError,
-      onInputTranscript: props.onInputTranscript,
       onStatus: props.onStatus,
+      onToolResult: props.onToolResult,
       onTranscript: props.onTranscript,
     };
-  }, [
-    props.onError,
-    props.onInputTranscript,
-    props.onStatus,
-    props.onTranscript,
-  ]);
+  }, [props.onError, props.onStatus, props.onToolResult, props.onTranscript]);
   return callbacks;
 };
 
-const useCurrentRealtime = (realtime: RealtimeResult) => {
-  const realtimeRef = useRef(realtime);
-  useEffect(() => {
-    realtimeRef.current = realtime;
-  }, [realtime]);
-  return realtimeRef;
+const useCurrentSession = (
+  supervisor: RealtimeConnectionSupervisor,
+): RealtimeSdkSession | undefined =>
+  useSyncExternalStore(
+    supervisor.subscribe,
+    supervisor.getCurrent,
+    supervisor.getCurrent,
+  );
+
+const activateConnection = (
+  props: Pick<
+    GatewayRealtimeSessionProps,
+    "captureManagedVoice" | "orchestrator" | "orchestratorContext"
+  >,
+  callbacks: CallbackRef,
+  connection: {
+    readonly model: ReturnType<typeof gateway.experimental_realtime>;
+    readonly sessionConfig: ReturnType<typeof makeSessionConfig>;
+    readonly supervisor: RealtimeConnectionSupervisor;
+    readonly tokenUrl: string;
+  },
+) => {
+  const { model, sessionConfig, supervisor, tokenUrl } = connection;
+  const { captureManagedVoice, orchestrator, orchestratorContext } = props;
+  const managedVoice = captureManagedVoice?.(orchestratorContext);
+  const makeSession = ({ onSdkError }: { readonly onSdkError: () => void }) =>
+    makeActivationSession({
+      callbacks,
+      managedVoice,
+      model,
+      onSdkError,
+      orchestrator,
+      scopeId: orchestratorContext.scope.id,
+      sessionConfig,
+      supervisor,
+      tokenUrl,
+    });
+  return admitConnection({ callbacks, makeSession, managedVoice, supervisor });
 };
 
-const useConnection = (realtime: RealtimeResult): void => {
-  const realtimeRef = useCurrentRealtime(realtime);
-  const connect = useCallback(
-    async () => realtimeRef.current.connect(),
-    [realtimeRef],
+type ActivationSessionInput = {
+  readonly callbacks: CallbackRef;
+  readonly managedVoice?: ReturnType<
+    NonNullable<GatewayRealtimeSessionProps["captureManagedVoice"]>
+  >;
+  readonly model: ReturnType<typeof gateway.experimental_realtime>;
+  readonly onSdkError: () => void;
+  readonly orchestrator: GatewayRealtimeSessionProps["orchestrator"];
+  readonly scopeId: string;
+  readonly sessionConfig: ReturnType<typeof makeSessionConfig>;
+  readonly supervisor: RealtimeConnectionSupervisor;
+  readonly tokenUrl: string;
+};
+
+const makeActivationSession = (input: ActivationSessionInput) => {
+  const {
+    callbacks,
+    managedVoice,
+    model,
+    onSdkError,
+    orchestrator,
+    scopeId,
+    sessionConfig,
+    supervisor,
+    tokenUrl,
+  } = input;
+  return Effect.gen(function* () {
+    const factory = yield* RealtimeSdkSessionFactory;
+    const session: RealtimeSdkSession = yield* factory.make({
+      api: { token: tokenUrl },
+      maxEvents: maximumRealtimeEvents,
+      model,
+      onError: onSdkError,
+      onToolCall: (toolCall) => {
+        if (managedVoice !== undefined) return managedVoice(toolCall);
+        return orchestrator.call(scopeId, toolCall).pipe(
+          Effect.tap((result) =>
+            Effect.sync(() => {
+              if (supervisor.getCurrent() === session)
+                callbacks.current.onToolResult(result);
+            }),
+          ),
+          Effect.map((result) => result.modelResult),
+        );
+      },
+      sampleRate: 24_000,
+      sessionConfig,
+    });
+    return session;
+  }).pipe(Effect.provide(RealtimeSdkSessionFactory.layer));
+};
+
+const admitConnection = (input: {
+  readonly callbacks: CallbackRef;
+  readonly makeSession: Parameters<
+    RealtimeConnectionSupervisor["activate"]
+  >[0]["makeSession"];
+  readonly managedVoice?: { readonly revoke: () => void };
+  readonly supervisor: RealtimeConnectionSupervisor;
+}) => {
+  const deactivate = input.supervisor.activate({
+    makeSession: input.makeSession,
+    onError: () => {
+      input.callbacks.current.onError(
+        input.supervisor.getCurrent()?.getErrorDiagnostic(),
+      );
+    },
+    onTerminalError: () => {
+      input.callbacks.current.onStatus("error");
+    },
+  });
+  return () => {
+    input.managedVoice?.revoke();
+    deactivate();
+  };
+};
+
+const useInitialSessionConfig = (
+  orchestratorContext: GatewayRealtimeSessionProps["orchestratorContext"],
+) =>
+  useMemo(
+    () => makeSessionConfig({ feedbackMuted: true, orchestratorContext }),
+    [orchestratorContext],
   );
-  const disconnect = useCallback(() => {
-    realtimeRef.current.disconnect();
-  }, [realtimeRef]);
-  useEffect(() => {
-    void connect();
-    return disconnect;
-  }, [connect, disconnect]);
+
+const useConnection = (
+  props: GatewayRealtimeSessionProps,
+  callbacks: CallbackRef,
+  supervisor: RealtimeConnectionSupervisor,
+): void => {
+  const model = useMemo(() => gateway.experimental_realtime(modelId), []);
+  const tokenUrl = useMemo(() => setupDataUrl(props.setup), [props.setup]);
+  const sessionConfig = useInitialSessionConfig(props.orchestratorContext);
+
+  const { captureManagedVoice, orchestrator, orchestratorContext } = props;
+  useEffect(
+    () =>
+      activateConnection(
+        { captureManagedVoice, orchestrator, orchestratorContext },
+        callbacks,
+        { model, sessionConfig, supervisor, tokenUrl },
+      ),
+    [
+      callbacks,
+      model,
+      captureManagedVoice,
+      orchestrator,
+      orchestratorContext,
+      sessionConfig,
+      supervisor,
+      tokenUrl,
+    ],
+  );
+};
+
+const emptySnapshot = (): undefined => undefined;
+const emptyCleanup = (): void => {
+  // No subscription exists before activation admission.
+};
+const emptySubscribe = () => emptyCleanup;
+
+type SessionView = {
+  readonly callbacks: CallbackRef;
+  readonly session?: RealtimeSdkSession;
+  readonly snapshot?: ReturnType<RealtimeSdkSession["getSnapshot"]>;
+  readonly supervisor: RealtimeConnectionSupervisor;
 };
 
 const useProjections = (
-  realtime: RealtimeResult,
+  session: RealtimeSdkSession | undefined,
   callbacks: CallbackRef,
-): void => {
+  supervisor: RealtimeConnectionSupervisor,
+): ReturnType<RealtimeSdkSession["getSnapshot"]> | undefined => {
+  const snapshot = useSyncExternalStore(
+    session?.subscribe ?? emptySubscribe,
+    session?.getSnapshot ?? emptySnapshot,
+    session?.getSnapshot ?? emptySnapshot,
+  );
+  const status = snapshot?.status;
+  const messages = snapshot?.messages;
   useEffect(() => {
-    callbacks.current.onStatus(realtime.status);
-  }, [callbacks, realtime.status]);
-  useEffect(() => {
-    callbacks.current.onTranscript(transcriptEntries(realtime.messages));
-  }, [callbacks, realtime.messages]);
+    if (
+      session === undefined ||
+      supervisor.getCurrent() !== session ||
+      status === undefined ||
+      status === "error"
+    )
+      return;
+    callbacks.current.onStatus(status);
+  }, [callbacks, session, status, supervisor]);
+  useTranscriptProjection({ callbacks, session, supervisor }, messages);
+  return snapshot;
 };
 
-const useRetentionGuard = (
-  realtime: RealtimeResult,
-  callbacks: CallbackRef,
+const useTranscriptProjection = (
+  { callbacks, session, supervisor }: SessionView,
+  messages:
+    ReturnType<RealtimeSdkSession["getSnapshot"]>["messages"] | undefined,
 ): void => {
-  const tripped = useRef(false);
   useEffect(() => {
-    const characters = realtime.messages.reduce(
+    if (
+      session !== undefined &&
+      supervisor.getCurrent() === session &&
+      messages !== undefined
+    )
+      callbacks.current.onTranscript(transcriptEntries(messages));
+  }, [callbacks, session, messages, supervisor]);
+};
+
+const useRetentionGuard = ({
+  callbacks,
+  session,
+  snapshot,
+  supervisor,
+}: SessionView): void => {
+  const trippedSession = useRef<RealtimeSdkSession | undefined>(undefined);
+  useEffect(() => {
+    if (
+      session === undefined ||
+      supervisor.getCurrent() !== session ||
+      snapshot === undefined
+    )
+      return;
+    const characters = snapshot.messages.reduce(
       (total, message) => total + messageText(message).length,
       0,
     );
     if (
-      tripped.current ||
-      (realtime.messages.length <= maximumRealtimeMessages &&
+      trippedSession.current === session ||
+      (snapshot.messages.length <= maximumRealtimeMessages &&
         characters <= maximumTranscriptCharacters)
     )
       return;
-    tripped.current = true;
-    realtime.disconnect();
+    trippedSession.current = session;
+    session.disconnect();
     callbacks.current.onError();
-  }, [callbacks, realtime]);
+  }, [callbacks, session, snapshot, supervisor]);
 };
 
+const mediaStreamFrom = (value: unknown): MediaStream | undefined =>
+  value !== null &&
+  typeof value === "object" &&
+  typeof Reflect.get(value, "getTracks") === "function"
+    ? (value as MediaStream)
+    : undefined;
+
 const useAudioCapture = (
-  realtime: RealtimeResult,
+  { callbacks, session, snapshot, supervisor }: SessionView,
   props: Pick<GatewayRealtimeSessionProps, "listening" | "stream">,
 ): void => {
-  const realtimeRef = useCurrentRealtime(realtime);
+  const status = snapshot?.status;
   useEffect(() => {
-    if (realtime.status !== "connected" || !props.listening) return;
-    const session = realtimeRef.current;
-    session.startAudioCapture(props.stream);
+    if (
+      session === undefined ||
+      supervisor.getCurrent() !== session ||
+      status !== "connected" ||
+      !props.listening
+    )
+      return;
+    const stream = mediaStreamFrom(props.stream);
+    if (stream === undefined) {
+      callbacks.current.onError();
+      return;
+    }
+    session.startAudioCapture(stream);
     return () => {
       session.stopAudioCapture();
     };
-  }, [props.listening, props.stream, realtime.status, realtimeRef]);
+  }, [callbacks, props.listening, props.stream, session, status, supervisor]);
 };
 
 const useFeedbackMode = (
-  realtime: RealtimeResult,
-  feedbackMuted: boolean,
-  systemPrompt: string,
+  { session, snapshot, supervisor }: SessionView,
+  props: Pick<
+    GatewayRealtimeSessionProps,
+    "feedbackMuted" | "orchestratorContext"
+  >,
 ): void => {
-  const realtimeRef = useCurrentRealtime(realtime);
+  const status = snapshot?.status;
   useEffect(() => {
-    if (realtime.status !== "connected") return;
-    realtimeRef.current.sendEvent({
-      config: makeSessionConfig(systemPrompt, feedbackMuted),
+    if (
+      session === undefined ||
+      supervisor.getCurrent() !== session ||
+      status !== "connected"
+    )
+      return;
+    session.sendSessionUpdate({
+      config: makeSessionConfig(props),
       type: "session-update",
     });
-    if (feedbackMuted) realtimeRef.current.stopPlayback();
-  }, [feedbackMuted, realtime.status, realtimeRef, systemPrompt]);
+    if (props.feedbackMuted) session.stopPlayback();
+  }, [props, session, status, supervisor]);
 };
 
 export default function GatewayRealtimeSession(
   props: GatewayRealtimeSessionProps,
 ) {
   const callbacks = useCallbackRef(props);
-  const seenInputItems = useRef(new Set<string>());
-  const model = useMemo(() => gateway.experimental_realtime(modelId), []);
-  const tokenUrl = useMemo(() => setupDataUrl(props.setup), [props.setup]);
-  const sessionConfig = useMemo(
-    () => makeSessionConfig(props.systemPrompt, props.feedbackMuted),
-    [props.feedbackMuted, props.systemPrompt],
+  const supervisor = useMemo(
+    () => makeRealtimeConnectionSupervisor<RealtimeSdkSession>(),
+    [],
   );
-  const realtime = useRealtime({
-    api: { token: tokenUrl },
-    maxEvents: maximumRealtimeEvents,
-    model,
-    onError: () => {
-      callbacks.current.onError();
-    },
-    onEvent: (event) => {
-      if (
-        event.type === "input-transcription-completed" &&
-        !seenInputItems.current.has(event.itemId)
-      ) {
-        seenInputItems.current.add(event.itemId);
-        callbacks.current.onInputTranscript(event.transcript);
-      }
-    },
-    sampleRate: 24_000,
-    sessionConfig,
-  });
-  useConnection(realtime);
-  useProjections(realtime, callbacks);
-  useRetentionGuard(realtime, callbacks);
-  useAudioCapture(realtime, props);
-  useFeedbackMode(realtime, props.feedbackMuted, props.systemPrompt);
-  return null;
+  useConnection(props, callbacks, supervisor);
+  const session = useCurrentSession(supervisor);
+  const snapshot = useProjections(session, callbacks, supervisor);
+  const view = { callbacks, session, snapshot, supervisor };
+  useRetentionGuard(view);
+  useAudioCapture(view, props);
+  useFeedbackMode(view, props);
+  return;
 }

@@ -99,7 +99,6 @@ describe("session NodeDatabase operations", () => {
     const parameters = {
       commandId: "command_session_create",
       expectedRevision: "0",
-      runtime: "codex",
       workspaceId: workspace.workspaceId,
     } as const;
     const input = {
@@ -212,13 +211,11 @@ describe("session NodeDatabase operations", () => {
         parameters: {
           commandId: "command_session_create_interrupt",
           expectedRevision: "0",
-          runtime: "codex",
           workspaceId: workspace.workspaceId,
         },
         requestDigest: sessionCreateRequestDigest({
           commandId: "command_session_create_interrupt",
           expectedRevision: "0",
-          runtime: "codex",
           workspaceId: workspace.workspaceId,
         }),
       }),
@@ -232,6 +229,11 @@ describe("session NodeDatabase operations", () => {
       database.startSession({
         actorId: "actor_local_user",
         parameters: startParameters,
+        provider: {
+          model: "gpt-5.5",
+          poolId: "pool_default",
+          providerId: "provider_default",
+        },
         requestDigest: sessionStartRequestDigest(startParameters),
       }),
     );

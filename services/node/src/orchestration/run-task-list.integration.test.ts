@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { MAX_ORCHESTRATION_TASK_LIST_RESULT_BYTES } from "@maiaos/protocol";
-import { connectLocalNode } from "@maiaos/sdk/node";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, expect, it } from "vitest";
 
 import {
@@ -84,7 +84,7 @@ const reconstructedRunShowFat = (value: unknown): string =>
   `${JSON.stringify({ ok: true, result: { command: "run.show", result: value } })}\n`;
 
 const connectClient = async (root: string) => {
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: root,
   });

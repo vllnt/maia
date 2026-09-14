@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Effect, Ref } from "effect";
@@ -11,6 +11,10 @@ import {
   type PiRpcLaunchPlan,
 } from "../../../harness/pi-rpc/contract.js";
 import { probeAuthorizedPiRpcNoModel } from "../../../harness/pi-rpc/probe.js";
+import {
+  makeAuthorizedPiRpcSessionOpener,
+  resolveBundledPiRpcArtifact,
+} from "../../../harness/pi-rpc/session-open.js";
 import { makeNodeRuntimeError } from "../../errors.js";
 
 import type {
@@ -365,7 +369,7 @@ describeDarwin("Pi RPC native manager primitives", () => {
               ),
               artifact: {
                 ...authorization(probeRequest, events).artifact,
-                packageVersion: "0.84.2",
+                packageVersion: "0.85.1",
               },
               launchRequest: sessionRequest,
               nativeSession: {
@@ -490,5 +494,106 @@ describeDarwin("Pi RPC native manager primitives", () => {
       },
     });
     expect(existsSync(runtimeRoot(nodePrivateRoot, sessionId))).toBe(false);
+  });
+
+  it("probes official Pi --mode rpc through the native helper", async () => {
+    const artifact = resolveBundledPiRpcArtifact();
+    const nodePrivateRoot = await preparePrivateRoot("pi-rpc-official-probe");
+    await chmod(nodePrivateRoot, 0o700);
+    const sessionId = "pi_native_official_probe";
+    const plan = buildPiRpcLaunchPlan({
+      activation: { kind: "fresh", sessionId },
+      artifact,
+      nodePrivateRoot,
+      workingDirectory: runtimeRoot(nodePrivateRoot, sessionId),
+    });
+    const launchRequest = planRequest(plan, "command_pi_rpc_official_native");
+    const result = await Effect.runPromise(
+      ProcessResourceManager.use((manager) =>
+        Effect.gen(function* () {
+          const events = yield* Ref.make<readonly string[]>([]);
+          const observation = yield* probeAuthorizedPiRpcNoModel({
+            authorization: planAuthorization({
+              events,
+              onPrepared: Effect.void,
+              plan,
+              request: launchRequest,
+              suffix: "official",
+            }),
+            launchPlan: plan,
+            manager,
+          });
+          yield* waitForActiveCount(manager, 0);
+          return { events: yield* Ref.get(events), observation };
+        }),
+      ).pipe(Effect.provide(managerLayer())),
+    );
+    expect(result).toEqual({
+      events: ["prepared:revalidated", "settled:completed"],
+      observation: {
+        autoCompactionEnabled: false,
+        autoRetryEnabled: false,
+        modelTurnStarted: false,
+        runtime: "pi-rpc",
+        state: "compatible",
+      },
+    });
+  });
+
+  it("opens an official Pi session through the native helper", async () => {
+    const nodePrivateRoot = await preparePrivateRoot("pi-rpc-official-session");
+    await chmod(nodePrivateRoot, 0o700);
+    const sessionId = "session_native_official";
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        ProcessResourceManager.use((manager) =>
+          Effect.gen(function* () {
+            const conversation = yield* makeAuthorizedPiRpcSessionOpener({
+              manager,
+            })({
+              activation: {
+                activationAttemptId: "launching:native-official",
+                commandId: "command_pi_rpc_official_session",
+                nodePrivateRoot,
+                onFailed: () => Effect.void,
+                onStarted: () => Effect.void,
+                provider: {
+                  model: "openai-codex/gpt-5.4",
+                  poolId: "openai-codex",
+                  providerId: "openai-codex",
+                },
+                request: { kind: "start" },
+                sessionId,
+                turns: {
+                  beforeDispatch: () => Effect.void,
+                  claimNext: () => Effect.succeed(),
+                  onCompleted: () => Effect.void,
+                  onFailed: () => Effect.void,
+                  onInterrupted: () => Effect.void,
+                  onStarted: () => Effect.void,
+                },
+                workingDirectory: nodePrivateRoot,
+                workspaceId: "workspace_pi_rpc_official",
+              },
+            });
+            const state = yield* conversation.getState;
+            return {
+              autoCompactionEnabled: state.autoCompactionEnabled,
+              isStreaming: state.isStreaming,
+              privateSessionFile:
+                conversation.activation.sessionFile.startsWith(
+                  join(nodePrivateRoot, "harness", "pi-rpc", sessionId),
+                ),
+              sessionId,
+              stateSessionId: state.sessionId,
+            };
+          }),
+        ),
+      ).pipe(Effect.provide(managerLayer())),
+    );
+    expect(result.autoCompactionEnabled).toBe(false);
+    expect(result.isStreaming).toBe(false);
+    expect(result.privateSessionFile).toBe(true);
+    expect(result.stateSessionId).toBe(sessionId);
   });
 });

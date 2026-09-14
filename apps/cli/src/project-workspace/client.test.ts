@@ -5,8 +5,13 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { MaiaClientError } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
-import { runNodeOperation } from "../local-node/client.js";
+import {
+  makeCliNodeOperations,
+  runLazyNodeDependency,
+  runNodeOperation,
+} from "../local-node/client.js";
 
 import {
   attachWorkspaceMembership,
@@ -75,6 +80,53 @@ void test("keeps mutation recovery only for explicit unknown outcomes", () => {
     assert.equal(result.error.retryable, retryable);
     assert.equal(result.recovery?.commandId !== undefined, recoveryExpected);
   });
+});
+
+void test("keeps profile selection inside immutable operation runners", async () => {
+  const first = makeCliNodeOperations({
+    discoveryOptions: { profile: "profile-one" },
+  });
+  const second = makeCliNodeOperations({
+    discoveryOptions: { profile: "profile-two" },
+  });
+
+  const [firstResult, secondResult] = await Effect.runPromise(
+    Effect.all(
+      [
+        Effect.promise(() =>
+          first.runDiscoveryOperation((options) =>
+            Effect.runPromise(Effect.succeed(options.profile)),
+          ),
+        ),
+        Effect.promise(() =>
+          second.runDiscoveryOperation((options) =>
+            Effect.runPromise(Effect.succeed(options.profile)),
+          ),
+        ),
+      ],
+      { concurrency: "unbounded" },
+    ),
+  );
+
+  assert.deepEqual(firstResult, { ok: true, value: "profile-one" });
+  assert.deepEqual(secondResult, { ok: true, value: "profile-two" });
+});
+
+void test("lifts lazy client loading and invocation into Effect", async () => {
+  const result = await runLazyNodeDependency({
+    arguments_: [],
+    loadClient: () => Effect.runPromise(Effect.succeed({ loaded: true })),
+    makeClient: (_module, node) => ({
+      inspectProfile: () =>
+        node.runDiscoveryOperation((options) =>
+          Effect.runPromise(Effect.succeed(options.profile)),
+        ),
+    }),
+    name: "inspectProfile",
+    profile: "lazy-profile",
+  });
+
+  assert.deepEqual(result, { ok: true, value: "lazy-profile" });
 });
 
 void test("rejects invalid mutation input before local-node discovery", async () => {

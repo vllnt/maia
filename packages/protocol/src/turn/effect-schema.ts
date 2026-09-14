@@ -124,43 +124,33 @@ const sessionTurnEventBaseFields = {
   sessionCursor: aggregateRevisionEffectSchema,
   sessionId: protocolIdentifierEffectSchema,
 } as const;
-const turnRuntimePayload = (fields: Readonly<Record<string, Schema.Top>>) =>
-  Schema.Union([
-    Schema.Struct({
-      ...fields,
-      profile: Schema.Literal("codex"),
-      runtime: Schema.Literal("codex"),
-      turnId: protocolIdentifierEffectSchema,
-    }),
-    Schema.Struct({
-      ...fields,
-      profile: Schema.Literal("pi-rpc"),
-      runtime: Schema.Literal("pi"),
-      turnId: protocolIdentifierEffectSchema,
-    }),
-  ]);
+const turnEventPayload = (fields: Readonly<Record<string, Schema.Top>>) =>
+  Schema.Struct({
+    ...fields,
+    turnId: protocolIdentifierEffectSchema,
+  });
 
 export const turnQueuedEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.queued"),
-  payload: turnRuntimePayload({
+  payload: turnEventPayload({
     inputDigest: digestEffectSchema,
   }),
 });
 export const turnDispatchingEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.dispatching"),
-  payload: turnRuntimePayload({}),
+  payload: turnEventPayload({}),
 });
 export const turnStartedEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.started"),
-  payload: turnRuntimePayload({}),
+  payload: turnEventPayload({}),
 });
 export const turnCompletedEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.completed"),
-  payload: turnRuntimePayload({
+  payload: turnEventPayload({
     outputDigest: digestEffectSchema,
     tokenUsage: Schema.optional(turnTokenUsageEffectSchema),
   }),
@@ -168,12 +158,12 @@ export const turnCompletedEventEffectSchema = Schema.Struct({
 export const turnInterruptedEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.interrupted"),
-  payload: turnRuntimePayload({}),
+  payload: turnEventPayload({}),
 });
 export const turnFailedEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.failed"),
-  payload: turnRuntimePayload({
+  payload: turnEventPayload({
     reason: Schema.Literals([
       "approval_required",
       "output_limit_exceeded",

@@ -1,7 +1,7 @@
 import type { LocalNodeRequestPayload, SessionResult } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import type { CodexRuntimeService } from "../../harness/codex/service.js";
+import { AgentDefinitionResolver } from "../../agent/definition-resolver.js";
 import type { PiManagedRuntimeService } from "../../harness/pi-managed/service.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
 import type { ProviderPoolService } from "../../provider/service.js";
@@ -14,8 +14,10 @@ import { sessionStartResultFromCommand } from "../storage/activation.js";
 import { sessionCreateResultFromCommand } from "../storage/create.js";
 import {
   sessionCreateRequestDigest,
+  sessionSpawnRequestDigest,
   sessionStartRequestDigest,
 } from "../storage/request-digest.js";
+import { sessionSpawnResultFromCommand } from "../storage/spawn.js";
 
 import { scheduleNewSessionActivation } from "./activation.js";
 
@@ -27,6 +29,7 @@ type SessionRequest = Extract<
       | "session.events.list"
       | "session.list"
       | "session.show"
+      | "session.spawn"
       | "session.start";
   }
 >;
@@ -34,8 +37,8 @@ type SessionRequest = Extract<
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
 export type SessionRequestServices = {
-  readonly codex: CodexRuntimeService;
   readonly database: NodeDatabaseResource;
+  readonly definitions?: AgentDefinitionResolver["Service"];
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
   readonly providerPools?: ProviderPoolService;
@@ -44,7 +47,6 @@ export type SessionRequestServices = {
     readonly runtimeDirectory: string;
     readonly stateDirectory?: string;
   };
-  readonly turnSourceCandidateTestAuthority?: unknown;
 };
 
 const decodePersistedSessionCreation = Effect.fn(
@@ -64,10 +66,73 @@ const decodePersistedSessionCreation = Effect.fn(
     }),
 );
 
+const resolveDefinitionSnapshot = (
+  services: SessionRequestServices,
+  reference: Extract<
+    SessionRequest,
+    { readonly method: "session.create" }
+  >["parameters"]["definitionRef"],
+) => {
+  if (reference === undefined) return Effect.void;
+  if (services.definitions !== undefined) {
+    return services.definitions.resolve(reference);
+  }
+  return Effect.flatMap(AgentDefinitionResolver, (resolver) =>
+    resolver.resolve(reference),
+  ).pipe(Effect.provide(AgentDefinitionResolver.layer([])));
+};
+
+const decodePersistedSessionSpawn = Effect.fn("Session.decodePersistedSpawn")(
+  (
+    commandId: string,
+    persisted: Parameters<typeof sessionSpawnResultFromCommand>[1],
+  ) =>
+    Effect.try({
+      catch: () =>
+        makeNodeRuntimeError(
+          "storage_corrupt",
+          "The persisted session spawn result is invalid.",
+        ),
+      try: () => sessionSpawnResultFromCommand(commandId, persisted),
+    }),
+);
+
+const spawnSessionRequest = Effect.fn("Session.spawn")(function* (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.spawn" }>,
+) {
+  const { database } = services;
+  const requestDigest = sessionSpawnRequestDigest(request.parameters);
+  const existing = yield* database.findCommand({
+    actorId: LOCAL_USER_ACTOR_ID,
+    commandId: request.parameters.commandId,
+    method: request.method,
+    requestDigest,
+  });
+  if (existing !== undefined) {
+    return yield* decodePersistedSessionSpawn(
+      request.parameters.commandId,
+      existing,
+    );
+  }
+  const definitionSnapshot = yield* resolveDefinitionSnapshot(
+    services,
+    request.parameters.definitionRef,
+  );
+  return yield* database.spawnSession({
+    ...(definitionSnapshot === undefined ? {} : { definitionSnapshot }),
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    piDetected: false,
+    requestDigest,
+  });
+});
+
 const createSessionRequest = Effect.fn("Session.create")(function* (
-  database: NodeDatabaseResource,
+  services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
 ) {
+  const { database } = services;
   const requestDigest = sessionCreateRequestDigest(request.parameters);
   const existing = yield* database.findCommand({
     actorId: LOCAL_USER_ACTOR_ID,
@@ -81,7 +146,12 @@ const createSessionRequest = Effect.fn("Session.create")(function* (
       existing,
     );
   }
+  const definitionSnapshot = yield* resolveDefinitionSnapshot(
+    services,
+    request.parameters.definitionRef,
+  );
   return yield* database.createSession({
+    ...(definitionSnapshot === undefined ? {} : { definitionSnapshot }),
     actorId: LOCAL_USER_ACTOR_ID,
     parameters: request.parameters,
     requestDigest,
@@ -148,6 +218,34 @@ const decodePersistedSessionStart = Effect.fn("Session.decodePersistedStart")(
     }),
 );
 
+const requireCurrentSessionIdentity = Effect.fn(
+  "Session.requireCurrentIdentity",
+)(function* (database: SessionRequestServices["database"], sessionId: string) {
+  const identity = yield* database.readSessionIdentity(sessionId);
+  if (identity.runtime === "pi" && identity.profile === "pi-rpc") return;
+  return yield* Effect.fail(
+    makeNodeRuntimeError(
+      "command_not_implemented",
+      "Legacy Session runtimes cannot be started by this node.",
+    ),
+  );
+});
+
+const requireUnboundSessionStart = Effect.fn("Session.requireUnboundStart")(
+  function* (database: NodeDatabaseResource, sessionId: string) {
+    yield* requireCurrentSessionIdentity(database, sessionId);
+    const { session } = yield* database.showSession(sessionId);
+    if (session.agentDefinitionRef !== undefined) {
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "Bound Agent definition runtime policy is not implemented.",
+        ),
+      );
+    }
+  },
+);
+
 const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
   function* (
     services: Pick<SessionRequestServices, "database" | "providerPools">,
@@ -167,15 +265,12 @@ const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
         existing,
       );
     }
-    const shown = yield* database.showSession(request.parameters.sessionId);
-    const provider =
-      shown.session.runtime === "pi"
-        ? yield* selectPiProvider(providerPools)
-        : undefined;
+    yield* requireUnboundSessionStart(database, request.parameters.sessionId);
+    const provider = yield* selectPiProvider(providerPools);
     return yield* database.startSession({
       actorId: LOCAL_USER_ACTOR_ID,
       parameters: request.parameters,
-      ...(provider === undefined ? {} : { provider }),
+      provider,
       requestDigest,
     });
   },
@@ -188,13 +283,10 @@ const startSessionRequest = Effect.fn("Session.start")(function* (
   const result = yield* persistOrReplaySessionStart(services, request);
   return yield* scheduleNewSessionActivation(
     {
-      codex: services.codex,
       database: services.database,
       inspector: services.inspector,
       ...(services.pi === undefined ? {} : { pi: services.pi }),
       runtime: services.runtime,
-      turnSourceCandidateTestAuthority:
-        services.turnSourceCandidateTestAuthority,
     },
     request.parameters.sessionId,
   ).pipe(Effect.as(result));
@@ -207,7 +299,7 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
   ): Effect.fn.Return<SessionResult, NodeRuntimeError> {
     switch (request.method) {
       case "session.create":
-        return yield* createSessionRequest(services.database, request);
+        return yield* createSessionRequest(services, request);
       case "session.events.list":
         return yield* services.database.listSessionEvents(request.parameters);
       case "session.list":
@@ -216,6 +308,8 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* services.database.showSession(
           request.parameters.sessionId,
         );
+      case "session.spawn":
+        return yield* spawnSessionRequest(services, request);
       case "session.start":
         return yield* startSessionRequest(services, request);
     }

@@ -6,7 +6,7 @@ The repository is pre-release. Help output classifies callable foundation operat
 
 ## Agent harness
 
-`maia agent` is Pi rebranded for Maia. It is built on the official [`@mariozechner/pi-coding-agent`](https://www.npmjs.com/package/@mariozechner/pi-coding-agent) SDK and keeps the standalone Pi interaction and extension model under the `maia agent` command; it never invokes or requires an installed `pi` executable.
+`maia agent` is Pi rebranded for Maia. It is built on the official [`@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) SDK and keeps the standalone Pi interaction and extension model under the `maia agent` command; it never invokes or requires an installed `pi` executable.
 
 Extend Maia Agent the same way as standalone Pi: an extension may register model tools, interactive slash commands, CLI flags, shortcuts, renderers, providers, and lifecycle hooks. Maia does not create a parallel plugin API or a growing set of product-specific feature flags. Maia-owned extensions use the upstream Pi extension API, while Maia continues to own configuration paths, durable control-plane state, authorization, and receipts. It never reads or modifies ambient `~/.pi` state.
 
@@ -90,9 +90,13 @@ Use the repository-pinned Node and pnpm versions.
 
 ```sh
 pnpm install
+pnpm dev:cli
+maia agent login
 pnpm check:quality
 pnpm test
 ```
+
+`pnpm dev:cli` installs `~/.local/bin/maia` for this worktree and rebuilds the CLI when source is newer. `pnpm maia -- help` runs the same launcher without installing. A previous `maia` binary is renamed to `maia.pre-maiaos`.
 
 The shared TypeScript baseline is `@vllnt/typescript`; ESLint extends `@vllnt/eslint-config` and allows zero warnings. Effect is the default runtime for application and service logic.
 

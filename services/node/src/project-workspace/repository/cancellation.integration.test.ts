@@ -13,9 +13,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { localNodeReadyRecordSchema } from "@maiaos/protocol";
+import { nodeApiReadyRecordSchema } from "@maiaos/protocol";
 import { MaiaClientError } from "@maiaos/sdk";
-import { connectLocalNode } from "@maiaos/sdk/node";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, describe, expect, it } from "vitest";
 
 const NODE_BIN_PATH = fileURLToPath(
@@ -138,7 +138,7 @@ const waitForMatchingFiles = async (
 
 const waitForReadiness = (child: ChildProcess, readStderr: () => string) =>
   withDeadline(
-    new Promise<ReturnType<typeof localNodeReadyRecordSchema.parse>>(
+    new Promise<ReturnType<typeof nodeApiReadyRecordSchema.parse>>(
       (resolve, reject) => {
         let output = "";
         const onData = (chunk: Buffer): void => {
@@ -148,7 +148,7 @@ const waitForReadiness = (child: ChildProcess, readStderr: () => string) =>
           child.stdout?.off("data", onData);
           try {
             resolve(
-              localNodeReadyRecordSchema.parse(
+              nodeApiReadyRecordSchema.parse(
                 JSON.parse(output.slice(0, newline)) as unknown,
               ),
             );
@@ -276,7 +276,7 @@ describe("project workspace IPC cancellation", () => {
       const second = await makeRepository(repositories, "second", realGit);
       const control = await makeControllableGit(gitDirectory, realGit);
       const child = await startNode(root, control.driverPath);
-      const connection = await connectLocalNode({
+      const connection = await connectNodeApi({
         profile: "default",
         runtimeRootOverride: root,
       });

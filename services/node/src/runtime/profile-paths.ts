@@ -2,11 +2,11 @@ import { chmod, lstat, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
+import { LOCAL_NODE_MAX_UNIX_SOCKET_PATH_BYTES } from "@maiaos/protocol";
 import {
   type LocalNodeProfileLocation,
   resolveCurrentLocalNodeProfileLocation,
-} from "@maiaos/local-ipc";
-import { LOCAL_NODE_MAX_UNIX_SOCKET_PATH_BYTES } from "@maiaos/protocol";
+} from "@maiaos/protocol/node-profile";
 import { Context, Effect, Layer } from "effect";
 
 import {

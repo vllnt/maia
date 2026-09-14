@@ -193,5 +193,5 @@ export type MaiaConfigDocument = InferRuntimeSchema<
 
 export const DEFAULT_MAIA_CONFIG: MaiaConfigDocument = {
   $schema: MAIA_CONFIG_SCHEMA_ID,
-  runtimes: { default: "codex-app-server" },
+  runtimes: { default: "pi" },
 };

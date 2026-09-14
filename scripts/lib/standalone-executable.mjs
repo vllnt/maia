@@ -7,6 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, parse, relative, resolve, sep } from "node:path";
+import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 
 import * as Predicate from "effect/Predicate";
 import { build } from "esbuild";
@@ -26,7 +27,7 @@ const maximumNoticesBytes = 8 * 1024 * 1024;
 const defineIdentifierPattern = /^[A-Z][A-Z0-9_]*$/u;
 const exactNodeVersionPattern = /^\d+\.\d+\.\d+$/u;
 const packageVersionOverridePattern =
-  /^0\.1\.0-canary\.[0-9a-f]{7}\.(?:manual|[1-9][0-9]*)\.[1-9][0-9]*$/u;
+  /^0\.1\.0-canary\.(?:[1-9][0-9]*|[0-9a-f]{7}\.(?:manual|[1-9][0-9]*)\.[1-9][0-9]*)$/u;
 
 /**
  * @typedef {{
@@ -34,6 +35,8 @@ const packageVersionOverridePattern =
  *   readonly displayName: string,
  *   readonly embeddedNodeVersionIdentifier?: string,
  *   readonly embeddedVersionIdentifier: string,
+ *   readonly compressPayload?: boolean,
+ *   readonly commonJsRequireCompatibility?: boolean,
  *   readonly entryPoint: string,
  *   readonly external?: ReadonlyArray<string>,
  *   readonly generatorPath: string,
@@ -198,6 +201,37 @@ const embeddedNodeVersionDefine = (input, manifest) => {
   return { [identifier]: JSON.stringify(manifest.enginesNode) };
 };
 
+/** @param {string} path */
+const compressBundlePayload = (path) => {
+  const source = readFileSync(path);
+  const newline = source.indexOf(10);
+  const payload =
+    source.subarray(0, 2).toString() === "#!" && newline >= 0
+      ? source.subarray(newline + 1)
+      : source;
+  const compressed = brotliCompressSync(payload, {
+    params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 },
+  }).toString("base64");
+  writeFileSync(
+    path,
+    `#!/usr/bin/env node\nimport{brotliDecompressSync as d}from"node:zlib";import{Buffer as B}from"node:buffer";let s=d(B.from("${compressed}","base64"));await import("data:text/javascript;base64,"+s.toString("base64"));\n`,
+  );
+};
+
+/** @param {StandaloneExecutableInput} input @param {PackageManifest} manifest */
+const bundleDefines = (input, manifest) => ({
+  ...embeddedNodeVersionDefine(input, manifest),
+  [input.embeddedVersionIdentifier]: JSON.stringify(manifest.version),
+  ...embeddedDefines(input),
+});
+
+/** @param {StandaloneExecutableInput} input @param {ArtifactPaths} paths @param {import("esbuild").Metafile} metafile */
+const finalizeBundle = (input, paths, metafile) => {
+  if (input.compressPayload === true) compressBundlePayload(paths.executable);
+  writeFileSync(paths.metafile, `${JSON.stringify(metafile)}\n`);
+  return metafile;
+};
+
 /**
  * @param {StandaloneExecutableInput} input
  * @param {PackageManifest} manifest
@@ -205,15 +239,16 @@ const embeddedNodeVersionDefine = (input, manifest) => {
  * @returns {Promise<import("esbuild").Metafile>}
  */
 const buildBundle = async (input, manifest, paths) => {
-  const embeddedNodeVersion = embeddedNodeVersionDefine(input, manifest);
   const result = await build({
     absWorkingDir: input.packageDirectory,
+    banner:
+      input.commonJsRequireCompatibility === true
+        ? {
+            js: 'import { createRequire as __maiaCreateRequire } from "node:module"; const require = __maiaCreateRequire(import.meta.url);',
+          }
+        : undefined,
     bundle: true,
-    define: {
-      ...embeddedNodeVersion,
-      [input.embeddedVersionIdentifier]: JSON.stringify(manifest.version),
-      ...embeddedDefines(input),
-    },
+    define: bundleDefines(input, manifest),
     entryPoints: [input.entryPoint],
     external: [...(input.external ?? [])],
     format: "esm",
@@ -231,8 +266,7 @@ const buildBundle = async (input, manifest, paths) => {
   if (result.metafile === undefined) {
     throw new Error("esbuild did not return bundle metadata.");
   }
-  writeFileSync(paths.metafile, `${JSON.stringify(result.metafile)}\n`);
-  return result.metafile;
+  return finalizeBundle(input, paths, result.metafile);
 };
 
 /** @param {Readonly<Record<string, string | undefined>>} environment */

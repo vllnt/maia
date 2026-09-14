@@ -1,0 +1,109 @@
+import {
+  type Session,
+  SESSION_SCHEMA_VERSION,
+  sessionSchema,
+} from "@maiaos/protocol";
+import { Schema } from "effect";
+
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
+
+const persistedSessionBaseFields = {
+  createdAt: Schema.String,
+  id: Schema.String,
+  projectId: Schema.String,
+  revision: Schema.String,
+  state: Schema.String,
+  updatedAt: Schema.String,
+  workspaceId: Schema.String,
+  workspaceRevision: Schema.String,
+} as const;
+
+const legacyCodexSessionSchema = Schema.Struct({
+  ...persistedSessionBaseFields,
+  runtime: Schema.Literal("codex"),
+  schemaVersion: Schema.Literal(2),
+});
+
+const persistedCodexSessionSchema = Schema.Struct({
+  ...persistedSessionBaseFields,
+  profile: Schema.Literal("codex"),
+  runtime: Schema.Literal("codex"),
+  schemaVersion: Schema.Literal(3),
+});
+
+const persistedPiSessionSchema = Schema.Struct({
+  ...persistedSessionBaseFields,
+  profile: Schema.Literal("pi-rpc"),
+  runtime: Schema.Literal("pi"),
+  schemaVersion: Schema.Literal(3),
+});
+
+const decodePersistedSession = Schema.decodeUnknownSync(
+  Schema.Union([
+    legacyCodexSessionSchema,
+    persistedCodexSessionSchema,
+    persistedPiSessionSchema,
+  ]),
+);
+
+export type PersistedSessionIdentity =
+  | { readonly profile: "codex"; readonly runtime: "codex" }
+  | { readonly profile: "pi-rpc"; readonly runtime: "pi" };
+
+export type StoredSession = Session & PersistedSessionIdentity;
+
+export const projectPersistedSession = (value: unknown): Session => {
+  const current = sessionSchema.safeParse(value);
+  if (current.success) return current.data;
+  try {
+    const persisted = decodePersistedSession(value);
+    return sessionSchema.parse({
+      createdAt: persisted.createdAt,
+      id: persisted.id,
+      projectId: persisted.projectId,
+      revision: persisted.revision,
+      schemaVersion: SESSION_SCHEMA_VERSION,
+      state: persisted.state,
+      updatedAt: persisted.updatedAt,
+      workspaceId: persisted.workspaceId,
+      workspaceRevision: persisted.workspaceRevision,
+    });
+  } catch {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted session is invalid.",
+    );
+  }
+};
+
+export const projectStoredSession = (session: StoredSession): Session =>
+  sessionSchema.parse({
+    ...(session.agentDefinitionRef === undefined
+      ? {}
+      : { agentDefinitionRef: session.agentDefinitionRef }),
+    createdAt: session.createdAt,
+    id: session.id,
+    projectId: session.projectId,
+    revision: session.revision,
+    schemaVersion: SESSION_SCHEMA_VERSION,
+    state: session.state,
+    updatedAt: session.updatedAt,
+    workspaceId: session.workspaceId,
+    workspaceRevision: session.workspaceRevision,
+  });
+
+export const requirePersistedSessionIdentity = (input: {
+  readonly profile: string;
+  readonly runtime: string;
+}): PersistedSessionIdentity => {
+  if (input.runtime === "codex" && input.profile === "codex") {
+    return { profile: "codex", runtime: "codex" };
+  }
+  if (input.runtime === "pi" && input.profile === "pi-rpc") {
+    return { profile: "pi-rpc", runtime: "pi" };
+  }
+  throw makeNodeRuntimeError(
+    "storage_corrupt",
+    "The persisted session runtime identity is invalid.",
+  );
+};

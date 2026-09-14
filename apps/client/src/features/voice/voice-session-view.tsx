@@ -1,37 +1,38 @@
-import { type RefObject, useRef } from "react";
+import { type RefObject, useRef, useState } from "react";
 
 import { MAX_VOICE_PROPOSAL_BYTES } from "@maiaos/client-core/single-session";
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { Text, View } from "@tamagui/core";
-import {
-  Mic,
-  MicOff,
-  Send,
-  Sparkles,
-  Volume2,
-  VolumeX,
-} from "lucide-react-native";
+import { Mic, MicOff, Send } from "lucide-react-native";
 import { Modal, type TextInput as NativeTextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { browserErrorClipboardLayer } from "../../platform/error-clipboard";
 import { Button } from "../../ui/atoms/button";
 import { Heading } from "../../ui/atoms/heading";
 import { IconButton } from "../../ui/atoms/icon-button";
 import { ScrollSurface as ScrollView } from "../../ui/atoms/scroll-surface";
 import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
 import { TextField } from "../../ui/atoms/text-field";
+import { useErrorCopy } from "../../ui/molecules/status-panel";
 import type { ColorTokens } from "../../ui/tokens";
-import { icon } from "../../ui/tokens";
 import { nodeStatusIndicatorModel } from "../node-status/node-status-model";
 import { useNodeStatus } from "../node-status/use-node-status";
+import { WorkspaceFocusSwitcher } from "../workspace/workspace-focus-switcher";
 
+import {
+  ManagedSessionSelector,
+  type useManagedSessionSelection,
+} from "./managed-session-selector";
 import type { VoiceSessionController } from "./use-voice-session-controller";
+import { projectVoiceDockStatus } from "./voice-cockpit-model";
 import type { VoiceSessionStyles } from "./voice-session-styles";
 
 type ViewProps = {
   readonly colors: ColorTokens;
   readonly composerInputRef?: RefObject<NativeTextInput | null>;
   readonly controller: VoiceSessionController;
+  readonly managed: ReturnType<typeof useManagedSessionSelection>;
   readonly onSelectFocus?: (projectId: string, repositoryId: string) => void;
   readonly scope?: WorkspaceScope;
   readonly styles: VoiceSessionStyles;
@@ -39,107 +40,13 @@ type ViewProps = {
 
 type DisplayEntry = VoiceSessionController["realtimeTranscript"][number];
 
-function VoiceHeader({ colors, controller, styles }: ViewProps) {
-  const sessionLabel =
-    controller.sessionAvailability === "desktop-local"
-      ? "Pi relay bridge ready"
-      : "Pi relay unavailable";
+function VoiceHeader({ styles }: ViewProps) {
   const nodeStatus = nodeStatusIndicatorModel(useNodeStatus());
   return (
     <View style={styles.header}>
-      <View style={styles.brandMark}>
-        <Sparkles color={colors.primaryForeground} size={icon.default} />
-      </View>
-      <View style={styles.headerCopy}>
-        <Heading level={1} style={styles.title}>
-          Maia
-        </Heading>
-        <Text style={styles.subtitle}>Single Pi voice session</Text>
-      </View>
-      <View style={styles.statusGroup}>
-        <View
-          {...semanticLabelProps(sessionLabel)}
-          role="status"
-          style={styles.statusPill}
-        >
-          <View
-            style={[
-              styles.statusDot,
-              controller.sessionAvailability === "desktop-local"
-                ? styles.statusDotReady
-                : styles.statusDotUnavailable,
-            ]}
-          />
-          <Text style={styles.statusText}>{sessionLabel}</Text>
-        </View>
-        <View
-          {...semanticLabelProps(`${nodeStatus.label}. ${nodeStatus.detail}`)}
-          role="status"
-          style={styles.statusPill}
-        >
-          <View
-            style={[
-              styles.statusDot,
-              nodeStatus.positive
-                ? styles.statusDotReady
-                : styles.statusDotUnavailable,
-            ]}
-          />
-          <Text style={styles.statusText}>{nodeStatus.label}</Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
-type FocusMember = NonNullable<
-  ViewProps["scope"]
->["context"]["systemPromptInput"]["members"][number];
-
-function WorkspaceFocusButton({
-  focus,
-  member,
-  onSelectFocus,
-}: {
-  readonly focus: { readonly projectId: string; readonly repositoryId: string };
-  readonly member: FocusMember;
-  readonly onSelectFocus: NonNullable<ViewProps["onSelectFocus"]>;
-}) {
-  const selected =
-    member.projectId === focus.projectId &&
-    member.repositoryId === focus.repositoryId;
-  const handlePress = () => {
-    onSelectFocus(member.projectId, member.repositoryId);
-  };
-  return (
-    <Button
-      accessibilityLabel={`Focus ${member.projectId} ${member.repositoryId}`}
-      disabled={selected}
-      onPress={handlePress}
-      variant={selected ? "primary" : "secondary"}
-    >
-      {selected ? "Focused" : "Focus"}: {member.projectId} /{" "}
-      {member.repositoryId}
-    </Button>
-  );
-}
-
-function WorkspaceFocusActions({ onSelectFocus, scope, styles }: ViewProps) {
-  if (scope === undefined || onSelectFocus === undefined) return null;
-  const focus = scope.context.systemPromptInput.focus;
-  return (
-    <View
-      {...semanticLabelProps("Workspace focus")}
-      style={styles.workspaceFocusActions}
-    >
-      {scope.context.systemPromptInput.members.map((member) => (
-        <WorkspaceFocusButton
-          focus={focus}
-          key={`${member.projectId}/${member.repositoryId}`}
-          member={member}
-          onSelectFocus={onSelectFocus}
-        />
-      ))}
+      <Text role="status" style={styles.statusText}>
+        {nodeStatus.label}. {nodeStatus.detail}
+      </Text>
     </View>
   );
 }
@@ -158,6 +65,7 @@ function WorkspaceContextStatus({ scope, styles, ...focusProps }: ViewProps) {
       </View>
     );
   const focus = scope.context.systemPromptInput.focus;
+  const handleSelectFocus = focusProps.onSelectFocus;
   return (
     <View
       {...semanticLabelProps("Authoritative Workspace context")}
@@ -176,7 +84,12 @@ function WorkspaceContextStatus({ scope, styles, ...focusProps }: ViewProps) {
       <Text style={styles.workspaceContextDetail}>
         Context revision: {scope.context.contextRevision}
       </Text>
-      <WorkspaceFocusActions {...focusProps} scope={scope} styles={styles} />
+      {handleSelectFocus === undefined ? null : (
+        <WorkspaceFocusSwitcher
+          onSelectFocus={handleSelectFocus}
+          scope={scope}
+        />
+      )}
     </View>
   );
 }
@@ -185,17 +98,20 @@ function VoiceTranscript({ controller, styles }: ViewProps) {
   const entries: readonly DisplayEntry[] = controller.realtimeTranscript;
   return (
     <ScrollView
+      accessibilityLabel="Conversation transcript"
+      accessibilityLiveRegion="polite"
       contentContainerStyle={styles.transcriptContent}
+      role="log"
       style={styles.transcript}
+      tabIndex={0}
     >
       {entries.length === 0 ? (
         <View style={styles.emptyState}>
           <Heading level={2} style={styles.emptyTitle}>
-            Ready when you are
+            Maia
           </Heading>
           <Text style={styles.emptyBody}>
-            Start the microphone or type a message. Every Pi message waits for
-            explicit confirmation.
+            Turn on the microphone to talk with Maia.
           </Text>
         </View>
       ) : (
@@ -225,7 +141,7 @@ function TranscriptText({
   readonly styles: VoiceSessionStyles;
 }) {
   const user = entry.role === "user";
-  const label = user ? "You" : "Voice";
+  const label = user ? "You" : "Maia";
   return (
     <>
       <Text style={[styles.messageRole, user && styles.userMessageText]}>
@@ -264,6 +180,7 @@ function TextComposer({
         disabled={controller.state.draft.trim().length === 0}
         icon={Send}
         onPress={handleReviewPress}
+        style={styles.composerAction}
         variant="primary"
       >
         Review
@@ -273,29 +190,22 @@ function TextComposer({
 }
 
 function VoiceDock({ colors, controller, styles }: ViewProps) {
-  const handleFeedbackPress = controller.toggleFeedback;
   const handleMicrophonePress = controller.toggleMicrophone;
   const microphoneLabel = controller.starting
     ? "Starting microphone"
     : controller.listening
       ? "Mute microphone"
       : "Start microphone";
-  const feedbackLabel = controller.feedbackMuted
-    ? "Unmute spoken feedback"
-    : "Mute spoken feedback";
+  const status = projectVoiceDockStatus({
+    confirmationRequired: controller.state.pending !== undefined,
+    listening: controller.listening,
+    realtimeAvailable:
+      controller.platform.realtimeAvailability === "desktop-local",
+    realtimeStatus: controller.realtimeStatus,
+    starting: controller.starting,
+  });
   return (
     <View {...semanticLabelProps("Voice controls")} style={styles.voiceDock}>
-      <IconButton
-        label={feedbackLabel}
-        onPress={handleFeedbackPress}
-        style={styles.dockButton}
-      >
-        {controller.feedbackMuted ? (
-          <VolumeX color={colors.foreground} size={icon.large} />
-        ) : (
-          <Volume2 color={colors.foreground} size={icon.large} />
-        )}
-      </IconButton>
       <IconButton
         disabled={controller.starting}
         label={microphoneLabel}
@@ -311,10 +221,12 @@ function VoiceDock({ colors, controller, styles }: ViewProps) {
           <MicOff color={colors.primaryForeground} size={24} />
         )}
       </IconButton>
-      <View role="status" style={styles.realtimeState}>
-        <Text style={styles.realtimeStateText}>
-          {controller.starting ? "starting" : controller.realtimeStatus}
-        </Text>
+      <View
+        {...semanticLabelProps(`Voice state: ${status}`)}
+        role="status"
+        style={styles.realtimeState}
+      >
+        <Text style={styles.realtimeStateText}>{status}</Text>
       </View>
     </View>
   );
@@ -322,19 +234,28 @@ function VoiceDock({ colors, controller, styles }: ViewProps) {
 
 function BottomControls(props: ViewProps) {
   const { controller, styles } = props;
+  const { copy, copyFeedback, copying } = useErrorCopy(
+    controller.state.error ?? "",
+    browserErrorClipboardLayer,
+  );
   return (
     <View style={styles.bottomArea}>
       {controller.state.error === undefined ? null : (
-        <Text role="alert" style={styles.errorText}>
-          {controller.state.error}
-        </Text>
+        <View>
+          <Text role="alert" selectable style={styles.errorText}>
+            {controller.state.error}
+          </Text>
+          <Button disabled={copying} onPress={copy}>
+            Copy error
+          </Button>
+          <Text accessibilityLiveRegion="polite">{copyFeedback}</Text>
+        </View>
       )}
       {controller.state.notice === undefined ? null : (
         <Text role="status" style={styles.noticeText}>
           {controller.state.notice}
         </Text>
       )}
-      <TextComposer {...props} />
       <VoiceDock {...props} />
     </View>
   );
@@ -369,6 +290,7 @@ function MessageConfirmation({
           <ScrollView
             accessibilityLabel="Exact Pi message"
             style={styles.confirmationBodyScroll}
+            tabIndex={0}
           >
             <Text style={styles.confirmationBody}>{pending.body}</Text>
           </ScrollView>
@@ -409,6 +331,11 @@ function MessageConfirmation({
 
 export function VoiceSessionView(props: ViewProps) {
   const composerInputRef = useRef<NativeTextInput>(null);
+  const [advanced, setAdvanced] = useState(false);
+  const handleAdvancedPress = () => {
+    setAdvanced(!advanced);
+  };
+  const handleFeedbackPress = props.controller.toggleFeedback;
   const confirmationOpen = props.controller.state.pending !== undefined;
   return (
     <SafeAreaView style={props.styles.safeArea}>
@@ -420,10 +347,40 @@ export function VoiceSessionView(props: ViewProps) {
         }
         style={props.styles.shell}
       >
-        <VoiceHeader {...props} />
-        <WorkspaceContextStatus {...props} />
         <VoiceTranscript {...props} />
         <BottomControls {...props} composerInputRef={composerInputRef} />
+        <Button onPress={handleAdvancedPress} variant="ghost">
+          {advanced ? "Hide advanced" : "Advanced"}
+        </Button>
+        <View display={advanced ? "flex" : "none"}>
+          <VoiceHeader {...props} />
+        </View>
+        {advanced || props.managed.turn.status !== "idle" ? (
+          <ScrollView style={{ maxHeight: "45%" }}>
+            {advanced ? (
+              <>
+                <WorkspaceContextStatus {...props} />
+                <Button onPress={handleFeedbackPress}>
+                  {props.controller.feedbackMuted
+                    ? "Unmute spoken feedback"
+                    : "Mute spoken feedback"}
+                </Button>
+                <TextComposer {...props} composerInputRef={composerInputRef} />
+              </>
+            ) : null}
+            {props.scope !== undefined &&
+            (advanced || props.managed.turn.status !== "idle") ? (
+              <ManagedSessionSelector
+                managed={props.managed}
+                styles={props.styles}
+                voiceActive={
+                  props.controller.setup !== undefined ||
+                  props.controller.starting
+                }
+              />
+            ) : null}
+          </ScrollView>
+        ) : null}
       </View>
       <MessageConfirmation {...props} composerInputRef={composerInputRef} />
     </SafeAreaView>

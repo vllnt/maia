@@ -1,67 +1,28 @@
 import { isAbsolute } from "node:path";
 
 import type { RuntimeProbeResult } from "@maiaos/protocol";
-import { Context, Layer } from "effect";
-import type * as EffectTypes from "effect/Effect";
 import * as Effect from "effect/Effect";
 
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../runtime/errors.js";
-import { ProcessResourceManager } from "../../runtime/process/resource/service.js";
-import type { SessionRuntimeAdmission } from "../../session/runtime/admission.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract.js";
 
-import { isCodexProbePlatformSupported } from "./policy.js";
 import { makeCodexProbe } from "./probe.js";
-import type { CodexSessionSandboxMode } from "./session-protocol.js";
-import {
-  type CodexRunningTurnInterruptInput,
-  type CodexSessionActivationInput,
-  type CodexSessionScheduler,
-  makeCodexSessionScheduler,
-} from "./session-service.js";
 import type { CodexCommand } from "./transport.js";
 
-type ActivateSessionInput = Omit<
-  CodexSessionActivationInput,
-  "command" | "sandboxMode"
-> & {
-  readonly processWorkingDirectory: string;
-};
-
-type CodexRuntimePrivateOptions = {
-  readonly admission?: SessionRuntimeAdmission;
-  readonly sandboxMode?: CodexSessionSandboxMode;
-};
-
-export type CodexRuntimeInterruptInput = CodexRunningTurnInterruptInput;
-
-export type CodexRuntimeService = {
-  readonly activateSession: (
-    input: ActivateSessionInput,
-  ) => EffectTypes.Effect<void, NodeRuntimeError>;
+export type CodexRuntimeProbeService = {
   readonly probe: (
     commandId: string,
     maiaVersion: string,
     workingDirectory: string,
   ) => Effect.Effect<RuntimeProbeResult, NodeRuntimeError>;
-  readonly wakeSession: (
-    sessionId: string,
-  ) => EffectTypes.Effect<void, NodeRuntimeError>;
-};
-
-type CodexRuntimeLiveService = CodexRuntimeService & {
-  readonly interruptRunningTurn: (
-    input: CodexRuntimeInterruptInput,
-  ) => EffectTypes.Effect<{ readonly acknowledged: true }, NodeRuntimeError>;
 };
 
 const MAX_TEST_DRIVER_PATH_BYTES = 4096;
 const MAX_TEST_MCP_SERVERS = 16;
 const TEST_MCP_SERVER_NAME_PATTERN = /^[0-9A-Za-z_-]{1,64}$/u;
-// Exercise the exact runtime with its avoidable setsid-based snapshot disabled;
-// remaining process-group escapes must still fail the native-host gate.
 const TEST_CODEX_CONTAINMENT_PREFIX_ARGUMENTS = [
   "--disable",
   "shell_snapshot",
@@ -175,7 +136,7 @@ const codexProbeOptions = (
 });
 
 const probe = (
-  manager: ProcessResourceManager["Service"],
+  manager: ProcessResourceManagerService,
   input: RuntimeProbeInput,
 ): Effect.Effect<RuntimeProbeResult, NodeRuntimeError> =>
   Effect.try({
@@ -193,89 +154,9 @@ const probe = (
     ),
   );
 
-const sessionPlatformSupported = (): boolean =>
-  isCodexProbePlatformSupported(process.platform) ||
-  (process.env.MAIA_NODE_TEST_MODE === "1" &&
-    (process.env.MAIA_NODE_TEST_CODEX_DRIVER !== undefined ||
-      testCodexExecutable() !== undefined));
-
-const resolveSessionCommand = (input: ActivateSessionInput) =>
-  Effect.try({
-    catch: (error) =>
-      error instanceof NodeRuntimeError
-        ? error
-        : makeNodeRuntimeError(
-            "internal_error",
-            "The Codex runtime command is invalid.",
-          ),
-    try: () => resolveCodexCommand(input.processWorkingDirectory),
-  });
-
-const activateSession = (
-  scheduler: CodexSessionScheduler,
-  input: ActivateSessionInput,
-  options: CodexRuntimePrivateOptions,
-): EffectTypes.Effect<void, NodeRuntimeError> => {
-  if (!sessionPlatformSupported()) {
-    return Effect.fail(
-      makeNodeRuntimeError(
-        "transport_failed",
-        "Codex sessions are not supported on this platform.",
-      ),
-    );
-  }
-  return resolveSessionCommand(input).pipe(
-    Effect.flatMap((command) =>
-      scheduler.schedule({
-        ...input,
-        command,
-        ...(options.sandboxMode === undefined
-          ? {}
-          : { sandboxMode: options.sandboxMode }),
-      }),
-    ),
-  );
-};
-
-const interruptRunningTurn = Effect.fn("CodexRuntime.interruptRunningTurn")(
-  function* (
-    scheduler: CodexSessionScheduler,
-    input: CodexRuntimeInterruptInput,
-  ): Effect.fn.Return<{ readonly acknowledged: true }, NodeRuntimeError> {
-    return yield* scheduler.interruptRunningTurn(input);
-  },
-);
-
-export const makeCodexRuntimeServiceForManager = Effect.fnUntraced(function* (
-  manager: ProcessResourceManager["Service"],
-  options: CodexRuntimePrivateOptions = {},
-) {
-  const scheduler = yield* makeCodexSessionScheduler({
-    manager,
-    ...(options.admission === undefined
-      ? {}
-      : { admission: options.admission }),
-  });
-  return {
-    activateSession: (input: ActivateSessionInput) =>
-      activateSession(scheduler, input, options),
-    interruptRunningTurn: (input: CodexRuntimeInterruptInput) =>
-      interruptRunningTurn(scheduler, input),
-    probe: (commandId: string, maiaVersion: string, workingDirectory: string) =>
-      probe(manager, { commandId, maiaVersion, workingDirectory }),
-    wakeSession: scheduler.wake,
-  };
+export const makeCodexRuntimeProbeServiceForManager = (
+  manager: ProcessResourceManagerService,
+): CodexRuntimeProbeService => ({
+  probe: (commandId, maiaVersion, workingDirectory) =>
+    probe(manager, { commandId, maiaVersion, workingDirectory }),
 });
-
-const makeCodexRuntimeService = Effect.gen(function* () {
-  const manager = yield* ProcessResourceManager;
-  const service = yield* makeCodexRuntimeServiceForManager(manager);
-  return CodexRuntime.of(service);
-});
-
-export class CodexRuntime extends Context.Service<
-  CodexRuntime,
-  CodexRuntimeLiveService
->()("@maiaos/node/harness/CodexRuntime") {
-  static readonly layer = Layer.effect(CodexRuntime, makeCodexRuntimeService);
-}

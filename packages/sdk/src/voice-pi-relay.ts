@@ -1,19 +1,22 @@
-import {
-  type VoicePiRelayParameters,
-  type VoicePiRelayPreviewParameters,
-  type VoicePiRelayPreviewResult,
-  voicePiRelayPreviewResultSchema,
-  type VoicePiRelayReconcileParameters,
-  type VoicePiRelayReconcileResult,
-  voicePiRelayReconcileResultSchema,
-  type VoicePiRelayResult,
-  voicePiRelayResultSchema,
-} from "@maiaos/protocol";
+import type {
+  VoicePiRelayParameters,
+  VoicePiRelayPreviewParameters,
+  VoicePiRelayPreviewResult,
+  VoicePiRelayReconcileParameters,
+  VoicePiRelayReconcileResult,
+  VoicePiRelayResult,
+} from "@maiaos/protocol/voice-pi-relay";
 
+import {
+  createMaiaClient,
+  MaiaClientError,
+  type MaiaTransport,
+} from "./index.js";
 import type {
   LocalNodeRequester,
   LocalNodeRequestOptions,
 } from "./request-options.js";
+import { voiceWire } from "./voice-wire-schema.js";
 
 export type VoicePiRelayClient = {
   readonly previewVoiceToPi: (
@@ -42,9 +45,12 @@ const requestVoicePiRelayPreview = async (
   parameters: VoicePiRelayPreviewParameters,
   options: LocalNodeRequestOptions,
 ): Promise<VoicePiRelayPreviewResult> => {
+  const validated = voiceWire.previewParameters(parameters);
   const result = await context.request(
-    { method: "voice.pi.relay.preview", parameters },
-    voicePiRelayPreviewResultSchema,
+    { method: "voice.pi.relay.preview", parameters: validated },
+    {
+      parse: (value) => voiceWire.previewResult(value),
+    },
     options,
   );
   return result.commandId === parameters.commandId &&
@@ -60,9 +66,12 @@ const requestVoicePiRelayReconcile = async (
   parameters: VoicePiRelayReconcileParameters,
   options: LocalNodeRequestOptions,
 ): Promise<VoicePiRelayReconcileResult> => {
+  const validated = voiceWire.reconcileParameters(parameters);
   const result = await context.request(
-    { method: "voice.pi.relay.reconcile", parameters },
-    voicePiRelayReconcileResultSchema,
+    { method: "voice.pi.relay.reconcile", parameters: validated },
+    {
+      parse: (value) => voiceWire.reconcileResult(value),
+    },
     options,
   );
   return result.commandId === parameters.commandId
@@ -75,9 +84,10 @@ const requestConfirmedVoicePiRelay = async (
   parameters: VoicePiRelayParameters,
   options: LocalNodeRequestOptions,
 ): Promise<VoicePiRelayResult> => {
+  const validated = voiceWire.relayParameters(parameters);
   const result = await context.request(
-    { method: "voice.pi.relay", parameters },
-    voicePiRelayResultSchema,
+    { method: "voice.pi.relay", parameters: validated },
+    { parse: (value) => voiceWire.relayResult(value) },
     options,
   );
   return result.commandId === parameters.commandId &&
@@ -102,4 +112,26 @@ export const makeVoicePiRelayClient = (
     relayVoiceToPi: (parameters, options) =>
       requestConfirmedVoicePiRelay(context, parameters, options),
   };
+};
+
+const invalidVoicePiRelayResponse = (): never => {
+  throw new MaiaClientError(
+    "invalid_response",
+    "The Pi voice relay response did not match the request.",
+  );
+};
+
+export const createVoicePiRelayClient = (
+  transport: MaiaTransport,
+): VoicePiRelayClient => {
+  const client = createMaiaClient(transport);
+  const request: LocalNodeRequester = (payload, outputSchema, options) =>
+    client.request({
+      inputSchema: { parse: () => payload },
+      messageId: options.messageId,
+      outputSchema,
+      payload,
+      signal: options.signal,
+    });
+  return makeVoicePiRelayClient(request, invalidVoicePiRelayResponse);
 };

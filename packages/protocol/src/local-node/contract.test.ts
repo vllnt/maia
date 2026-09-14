@@ -4,18 +4,15 @@ import {
   RECEIPT_LIST_FILTER_METHODS,
   RECEIPT_LIST_NON_FILTER_METHODS,
 } from "../command-receipt/policy.js";
-import { MAIA_PROTOCOL_VERSION } from "../envelope.js";
 
 import {
-  LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION,
-  localNodeAuthenticatedRequestSchema,
-  localNodeConnectionDescriptorSchema,
   localNodeOperationErrorCodeSchema,
   localNodeRequestChannel,
   localNodeRequestPayloadSchema,
   localNodeStatusResultSchema,
   localNodeSuccessResultSchema,
   monitorBootstrapCreateResultSchema,
+  nodeApiInvocationAuthenticationSchema,
 } from "./contract.js";
 import { LOCAL_NODE_REQUEST_METHODS } from "./methods.js";
 
@@ -257,55 +254,6 @@ describe("local-node process-resource status", () => {
             sourceCandidate: false,
           },
         },
-      }).success,
-    ).toBe(false);
-  });
-});
-
-describe("local-node connection descriptor versions", () => {
-  const legacy = {
-    credentialPath: "/tmp/maia/auth.token",
-    endpoint: { address: "/tmp/maia/node.sock", transport: "unix" },
-    instanceId: "instance_descriptor_contract",
-    kind: "maia.node.connection",
-    lifecycle: "ready",
-    lifecycleOwner: "desktop",
-    pid: 123,
-    profile: "default",
-    protocolVersion: MAIA_PROTOCOL_VERSION,
-    startedAt: "2026-08-10T00:00:00.000Z",
-  } as const;
-
-  it("accepts legacy descriptors and the explicit dual-endpoint version", () => {
-    expect(localNodeConnectionDescriptorSchema.parse(legacy)).toEqual(legacy);
-    const versioned = {
-      ...legacy,
-      controlEndpoint: {
-        address: "/tmp/maia/control.sock",
-        transport: "unix",
-      },
-      descriptorVersion: LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION,
-    } as const;
-    expect(localNodeConnectionDescriptorSchema.parse(versioned)).toEqual(
-      versioned,
-    );
-  });
-
-  it("rejects partial or unknown descriptor versions", () => {
-    expect(
-      localNodeConnectionDescriptorSchema.safeParse({
-        ...legacy,
-        descriptorVersion: LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION,
-      }).success,
-    ).toBe(false);
-    expect(
-      localNodeConnectionDescriptorSchema.safeParse({
-        ...legacy,
-        controlEndpoint: {
-          address: "/tmp/maia/control.sock",
-          transport: "unix",
-        },
-        descriptorVersion: 3,
       }).success,
     ).toBe(false);
   });
@@ -818,26 +766,16 @@ describe("receipt list ordinary channel", () => {
   });
 });
 
-describe("local-node auxiliary Invocation authentication", () => {
-  const request = {
-    authentication: {
-      scheme: "maia.local.bearer/v1",
-      token: "a".repeat(43),
-    },
-    invocationAuthentication: {
-      credential: "b".repeat(43),
-      scheme: "maia.invocation-attachment/v1",
-    },
-    request: {
-      kind: "request",
-      messageId: "request_context_attached",
-      payload: { method: "context.show", parameters: {} },
-      protocolVersion: MAIA_PROTOCOL_VERSION,
-    },
+describe("Node API auxiliary Invocation authentication", () => {
+  const authentication = {
+    credential: "b".repeat(43),
+    scheme: "maia.invocation-attachment/v1",
   } as const;
 
-  it("accepts an exact base64url credential beside the request payload", () => {
-    expect(localNodeAuthenticatedRequestSchema.parse(request)).toEqual(request);
+  it("accepts an exact base64url credential for the request header", () => {
+    expect(nodeApiInvocationAuthenticationSchema.parse(authentication)).toEqual(
+      authentication,
+    );
   });
 
   it.each([
@@ -847,12 +785,9 @@ describe("local-node auxiliary Invocation authentication", () => {
     `${"b".repeat(42)}+`,
   ])("rejects malformed auxiliary credential %s", (credential) => {
     expect(
-      localNodeAuthenticatedRequestSchema.safeParse({
-        ...request,
-        invocationAuthentication: {
-          ...request.invocationAuthentication,
-          credential,
-        },
+      nodeApiInvocationAuthenticationSchema.safeParse({
+        ...authentication,
+        credential,
       }).success,
     ).toBe(false);
   });

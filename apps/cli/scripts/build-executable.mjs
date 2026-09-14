@@ -11,11 +11,12 @@ const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
 
 await buildStandaloneExecutable({
   artifactName: "maia",
+  compressPayload: true,
   displayName: "Maia CLI",
   embeddedNodeVersionIdentifier: "MAIA_CLI_NODE_VERSION",
   embeddedVersionIdentifier: "MAIA_CLI_VERSION",
   entryPoint: "src/bin/maia.ts",
-  external: ["@maiaos/agent-harness"],
+  external: ["@maiaos/agent"],
   generatorPath: "apps/cli/scripts/build-executable.mjs",
   legacyArtifacts: ["maia.js", "maia.js.map"],
   packageDirectory,

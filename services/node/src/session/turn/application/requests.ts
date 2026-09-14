@@ -5,7 +5,6 @@ import type {
 } from "@maiaos/protocol";
 import { Effect, Exit } from "effect";
 
-import type { CodexRuntimeService } from "../../../harness/codex/service.js";
 import type { PiManagedRuntimeService } from "../../../harness/pi-managed/service.js";
 import {
   makeNodeRuntimeError,
@@ -18,8 +17,6 @@ import {
   turnSendRequestDigest,
 } from "../storage/request-digest.js";
 import { turnSendResultFromCommand } from "../storage/send.js";
-
-import { hasDurableCodexTurnAuthorization } from "./codex-turn-authority.js";
 
 type TurnRequest = Extract<
   LocalNodeRequestPayload,
@@ -40,14 +37,7 @@ type TurnRequestDatabase = Pick<
   | "settleTurnInterrupt"
   | "showTurn"
 > &
-  Partial<
-    Pick<
-      NodeDatabaseResource,
-      | "showCodexIntegrationAuthorization"
-      | "showPiRpcIntegrationAuthorization"
-      | "showSession"
-    >
-  >;
+  Partial<Pick<NodeDatabaseResource, "readSessionIdentity">>;
 
 type TurnInterruptRuntime = {
   readonly interruptRunningTurn: (input: {
@@ -57,20 +47,11 @@ type TurnInterruptRuntime = {
 };
 
 export type TurnRequestServices = {
-  /** Transitional test compatibility; production routing ignores this runtime. */
-  readonly codex?: Pick<CodexRuntimeService, "wakeSession"> &
-    TurnInterruptRuntime;
   readonly database: TurnRequestDatabase;
   readonly pi?: Pick<
     PiManagedRuntimeService,
     "interruptRunningTurn" | "wakeSession"
   >;
-  /** Transitional test compatibility; production routing ignores this alias. */
-  readonly piRpc?: Pick<
-    PiManagedRuntimeService,
-    "interruptRunningTurn" | "wakeSession"
-  >;
-  readonly turnSourceCandidateTestAuthority?: unknown;
 };
 
 type SelectedTurnRuntime = {
@@ -91,53 +72,30 @@ const selectTurnRuntime = Effect.fn("Turn.selectRuntime")(function* (
   services: TurnRequestServices,
   sessionId: string,
 ): Effect.fn.Return<SelectedTurnRuntime, NodeRuntimeError> {
-  const showSession = services.database.showSession;
-  if (showSession === undefined)
+  const readSessionIdentity = services.database.readSessionIdentity;
+  if (readSessionIdentity === undefined)
     return yield* Effect.fail(runtimeSelectionUnavailable());
-  const session = yield* showSession(sessionId);
-  if (
-    session.session.runtime === "pi" &&
-    session.session.profile === "pi-rpc"
-  ) {
-    const pi = services.pi ?? services.piRpc;
+  const identity = yield* readSessionIdentity(sessionId);
+  if (identity.runtime === "pi" && identity.profile === "pi-rpc") {
+    const pi = services.pi;
     if (pi !== undefined) return pi;
     return yield* Effect.fail(managedPiUnavailable());
   }
-  if (
-    services.codex !== undefined &&
-    (yield* hasDurableCodexTurnAuthorization(services))
-  ) {
-    return services.codex;
-  }
   return yield* Effect.fail(
-    turnUnavailable("Codex turns are not release-enabled by this node."),
+    turnUnavailable("Legacy Session turns cannot be mutated by this node."),
   );
 });
 
-const requireTurnReadAuthority = Effect.fn("Turn.requireReadAuthority")(
+const requireReadableSession = Effect.fn("Turn.requireReadableSession")(
   function* (
     services: TurnRequestServices,
     sessionId: string,
   ): Effect.fn.Return<void, NodeRuntimeError> {
-    const showSession = services.database.showSession;
-    if (showSession === undefined)
+    const readSessionIdentity = services.database.readSessionIdentity;
+    if (readSessionIdentity === undefined) {
       return yield* Effect.fail(runtimeSelectionUnavailable());
-    const session = yield* showSession(sessionId);
-    if (
-      session.session.runtime === "pi" &&
-      session.session.profile === "pi-rpc"
-    ) {
-      return;
     }
-    if (
-      session.session.runtime === "codex" &&
-      (yield* hasDurableCodexTurnAuthorization(services))
-    ) {
-      return;
-    }
-    return yield* Effect.fail(
-      turnUnavailable("Codex turns are not release-enabled by this node."),
-    );
+    yield* readSessionIdentity(sessionId);
   },
 );
 
@@ -156,49 +114,59 @@ const decodePersistedTurnSend = Effect.fn("Turn.decodePersistedSend")(
     }),
 );
 
-const persistOrReplayTurn = Effect.fn("Turn.persistOrReplay")(function* (
+const findPersistedTurnSend = Effect.fn("Turn.findPersistedSend")(function* (
   database: TurnRequestDatabase,
   request: Extract<TurnRequest, { readonly method: "turn.send" }>,
 ) {
-  const requestDigest = turnSendRequestDigest(request.parameters);
   const existing = yield* database.findCommand({
     actorId: LOCAL_USER_ACTOR_ID,
     commandId: request.parameters.commandId,
     method: request.method,
-    requestDigest,
+    requestDigest: turnSendRequestDigest(request.parameters),
   });
-  if (existing !== undefined) {
-    return yield* decodePersistedTurnSend(
-      request.parameters.commandId,
-      existing,
-    );
-  }
+  if (existing === undefined) return;
+  return yield* decodePersistedTurnSend(request.parameters.commandId, existing);
+});
+
+const persistOrReplayTurn = Effect.fn("Turn.persistOrReplay")(function* (
+  database: TurnRequestDatabase,
+  request: Extract<TurnRequest, { readonly method: "turn.send" }>,
+) {
+  const existing = yield* findPersistedTurnSend(database, request);
+  if (existing !== undefined) return existing;
   return yield* database.sendTurn({
     actorId: LOCAL_USER_ACTOR_ID,
     parameters: request.parameters,
-    requestDigest,
+    requestDigest: turnSendRequestDigest(request.parameters),
   });
 });
+
+export const wakeQueuedTurn = Effect.fn("Turn.wakeQueued")(
+  (runtime: Pick<SelectedTurnRuntime, "wakeSession">, sessionId: string) =>
+    runtime
+      .wakeSession(sessionId)
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(
+            "maia.node.turn_wakeup_unavailable",
+            new Map<string, unknown>([["code", error.code]]),
+          ),
+        ),
+      ),
+);
 
 const sendTurnRequest = Effect.fn("Turn.send")(function* (
   services: TurnRequestServices,
   request: Extract<TurnRequest, { readonly method: "turn.send" }>,
 ) {
+  const replayed = yield* findPersistedTurnSend(services.database, request);
+  if (replayed !== undefined) return replayed;
   const runtime = yield* selectTurnRuntime(
     services,
     request.parameters.sessionId,
   );
   const result = yield* persistOrReplayTurn(services.database, request);
-  yield* runtime
-    .wakeSession(request.parameters.sessionId)
-    .pipe(
-      Effect.catch((error) =>
-        Effect.logWarning(
-          "maia.node.turn_wakeup_unavailable",
-          new Map<string, unknown>([["code", error.code]]),
-        ),
-      ),
-    );
+  yield* wakeQueuedTurn(runtime, request.parameters.sessionId);
   return result;
 });
 
@@ -300,6 +268,21 @@ const dispatchClaimedTurnInterrupt = Effect.fn("Turn.interrupt.dispatch")(
   },
 );
 
+const hasPersistedTurnInterrupt = Effect.fn("Turn.interrupt.hasPersisted")(
+  function* (
+    database: TurnRequestDatabase,
+    request: Extract<TurnRequest, { readonly method: "turn.interrupt" }>,
+  ) {
+    const existing = yield* database.findCommand({
+      actorId: LOCAL_USER_ACTOR_ID,
+      commandId: request.parameters.commandId,
+      method: request.method,
+      requestDigest: turnInterruptRequestDigest(request.parameters),
+    });
+    return existing !== undefined;
+  },
+);
+
 const selectInterruptRuntime = (
   services: TurnRequestServices,
   turnId: string,
@@ -312,33 +295,90 @@ const selectInterruptRuntime = (
       ),
     );
 
-const interruptTurnRequest = Effect.fn("Turn.interrupt")(function* (
+const selectPersistedInterruptRuntime = Effect.fn(
+  "Turn.interrupt.selectPersistedRuntime",
+)(function* (
   services: TurnRequestServices,
+  commandId: string,
+): Effect.fn.Return<SelectedTurnRuntime | undefined, NodeRuntimeError> {
+  const command = yield* services.database.readTurnInterrupt(commandId);
+  if (command.phase !== "prepared" || !command.nativeRequired) return;
+  return yield* selectTurnRuntime(services, command.turn.sessionId);
+});
+
+const prepareAndClaimTurnInterrupt = Effect.fn(
+  "Turn.interrupt.prepareAndClaim",
+)(function* (
+  database: TurnRequestDatabase,
   request: Extract<TurnRequest, { readonly method: "turn.interrupt" }>,
-): Effect.fn.Return<TurnInterruptResult, NodeRuntimeError> {
-  const runtime = yield* selectInterruptRuntime(
-    services,
-    request.parameters.turnId,
-  );
-  const prepared = yield* services.database.prepareTurnInterrupt({
+) {
+  const prepared = yield* database.prepareTurnInterrupt({
     actorId: LOCAL_USER_ACTOR_ID,
     parameters: request.parameters,
     requestDigest: turnInterruptRequestDigest(request.parameters),
   });
-  const claim = yield* services.database.claimPreparedTurnInterrupt(
+  const claim = yield* database.claimPreparedTurnInterrupt(
     request.parameters.commandId,
   );
-  if (claim.kind !== "claimed") {
-    return yield* resolveNotDispatchableInterrupt(
-      services.database,
-      claim,
-      prepared.delivery,
-    );
-  }
-  return yield* dispatchClaimedTurnInterrupt({
+  return { claim, delivery: prepared.delivery } as const;
+});
+
+type ResolveInterruptClaimInput = {
+  readonly claim: TurnInterruptClaim;
+  readonly delivery: "duplicate" | "new";
+  readonly runtime?: SelectedTurnRuntime;
+  readonly services: TurnRequestServices;
+};
+
+const resolveInterruptClaim = Effect.fn("Turn.interrupt.resolveClaim")(
+  function* ({
     claim,
-    delivery: prepared.delivery,
+    delivery,
     runtime,
+    services,
+  }: ResolveInterruptClaimInput): Effect.fn.Return<
+    TurnInterruptResult,
+    NodeRuntimeError
+  > {
+    if (claim.kind !== "claimed") {
+      return yield* resolveNotDispatchableInterrupt(
+        services.database,
+        claim,
+        delivery,
+      );
+    }
+    if (runtime === undefined) {
+      yield* services.database.fenceTurnInterruptUnknown(claim.commandId);
+      return yield* Effect.fail(unknownInterruptFailure());
+    }
+    return yield* dispatchClaimedTurnInterrupt({
+      claim,
+      delivery,
+      runtime,
+      services,
+    });
+  },
+);
+
+const interruptTurnRequest = Effect.fn("Turn.interrupt")(function* (
+  services: TurnRequestServices,
+  request: Extract<TurnRequest, { readonly method: "turn.interrupt" }>,
+): Effect.fn.Return<TurnInterruptResult, NodeRuntimeError> {
+  const replayed = yield* hasPersistedTurnInterrupt(services.database, request);
+  const runtime = replayed
+    ? yield* selectPersistedInterruptRuntime(
+        services,
+        request.parameters.commandId,
+      )
+    : yield* selectInterruptRuntime(services, request.parameters.turnId);
+  const { claim, delivery } = yield* prepareAndClaimTurnInterrupt(
+    services.database,
+    request,
+  );
+  return yield* resolveInterruptClaim({
+    claim,
+    delivery,
+    ...(runtime === undefined ? {} : { runtime }),
     services,
   });
 });
@@ -356,7 +396,7 @@ export const executeTurnRequest = Effect.fn("Turn.executeRequest")(function* (
       const result = yield* services.database.showTurn(
         request.parameters.turnId,
       );
-      yield* requireTurnReadAuthority(services, result.turn.sessionId);
+      yield* requireReadableSession(services, result.turn.sessionId);
       return result;
     }
   }

@@ -30,7 +30,6 @@ describe("session event pagination", () => {
       const parameters = {
         commandId,
         expectedRevision: "0",
-        runtime: "codex",
         workspaceId: "workspace_01",
       } as const;
       return createSession(
@@ -95,8 +94,9 @@ describe("session event pagination", () => {
     {
       label: "mismatched workspace",
       payload: {
+        profile: "pi-rpc",
         projectId: "project_01",
-        runtime: "codex",
+        runtime: "pi",
         workspaceId: "workspace_other",
         workspaceRevision: "2",
       },
@@ -104,9 +104,9 @@ describe("session event pagination", () => {
     {
       label: "mismatched present profile",
       payload: {
-        profile: "pi-rpc",
+        profile: "codex",
         projectId: "project_01",
-        runtime: "codex",
+        runtime: "pi",
         workspaceId: "workspace_01",
         workspaceRevision: "2",
       },
@@ -115,8 +115,9 @@ describe("session event pagination", () => {
       label: "excess payload field",
       payload: {
         extra: true,
+        profile: "pi-rpc",
         projectId: "project_01",
-        runtime: "codex",
+        runtime: "pi",
         workspaceId: "workspace_01",
         workspaceRevision: "2",
       },
@@ -125,7 +126,6 @@ describe("session event pagination", () => {
     const parameters = {
       commandId: "command_session_corrupt",
       expectedRevision: "0",
-      runtime: "codex",
       workspaceId: "workspace_01",
     } as const;
     const created = createSession(

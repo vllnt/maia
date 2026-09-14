@@ -77,8 +77,7 @@ describe("managed Pi worker launch", () => {
   });
 
   it("resolves an exact release-owned package closure", async () => {
-    const entryUrl = import.meta
-      .resolve("@maiaos/agent-harness/managed-worker");
+    const entryUrl = import.meta.resolve("@maiaos/agent/managed-worker");
     const entryPath = new URL(entryUrl).pathname;
     const observed = inspectManagedPiWorkerArtifact({ entryPath });
     const resolved = await Effect.runPromise(
@@ -88,7 +87,7 @@ describe("managed Pi worker launch", () => {
     expect(resolved).toMatchObject({
       entryPath: await realpath(entryPath),
       interpreterVersion: "24.19.0",
-      packageName: "@maiaos/agent-harness",
+      packageName: "@maiaos/agent",
     });
     expect(resolved.entrySha256).toMatch(/^[0-9a-f]{64}$/u);
     expect(resolved.packageClosureSha256).toMatch(/^[0-9a-f]{64}$/u);
@@ -96,7 +95,7 @@ describe("managed Pi worker launch", () => {
 
   it("launches only through private artifact-bound manager authority", async () => {
     const entryPath = new URL(
-      import.meta.resolve("@maiaos/agent-harness/managed-worker"),
+      import.meta.resolve("@maiaos/agent/managed-worker"),
     ).pathname;
     const artifact = inspectManagedPiWorkerArtifact({ entryPath });
     const calls: unknown[] = [];

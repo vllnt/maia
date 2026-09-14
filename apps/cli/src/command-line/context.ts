@@ -1,4 +1,8 @@
 import type {
+  AgentPermissionConfirmParameters,
+  AgentPermissionConfirmResult,
+  AgentPermissionPreviewParameters,
+  AgentPermissionPreviewResult,
   ExecutionCatalogGetResult,
   ExecutionCommandRunResult,
   ExecutionFileReadResult,
@@ -39,6 +43,9 @@ import type {
   OrchestrationRunShowResult,
   OrchestrationTaskListResult,
   OrchestrationTaskShowResult,
+  ProjectContextListResult,
+  ProjectContextRecordResult,
+  ProjectContextShowResult,
   ProjectListResult,
   ProjectRegisterResult,
   ProjectShowResult,
@@ -92,6 +99,7 @@ import type {
   ImportExecutionWorktreeInput,
   ReadExecutionFileInput,
   ReconcileExecutionWorktreeInput,
+  RecordProjectContextInput,
   RegisterProjectInput,
   RemoveExecutionWorktreeInput,
   RunExecutionCommandInput,
@@ -158,6 +166,9 @@ export type CliDependencies = {
   readonly configureWorkspaceExecution?: (
     input: ConfigureWorkspaceExecutionInput,
   ) => Promise<CliNodeResult<WorkspaceExecutionConfigureResult>>;
+  readonly confirmAgentPermission?: (
+    input: AgentPermissionConfirmParameters,
+  ) => Promise<CliNodeResult<AgentPermissionConfirmResult>>;
   readonly createExecutionCheckpoint?: (
     input: CreateExecutionCheckpointInput,
   ) => Promise<CliNodeResult<ExecutionWorktreeCheckpointCreateResult>>;
@@ -188,6 +199,11 @@ export type CliDependencies = {
   readonly interruptTurn: (
     input: InterruptTurnInput,
   ) => Promise<CliNodeResult<TurnInterruptResult>>;
+  readonly listProjectContext: (input: {
+    readonly afterCursor: string;
+    readonly limit: number;
+    readonly projectId: string;
+  }) => Promise<CliNodeResult<ProjectContextListResult>>;
   readonly listProjects: (input: {
     readonly afterCursor: string;
     readonly limit: number;
@@ -242,6 +258,9 @@ export type CliDependencies = {
   readonly planExecutionWorktreeRemove?: (
     workspaceId: string,
   ) => Promise<CliNodeResult<ExecutionWorktreeRemovePlanResult>>;
+  readonly previewAgentPermission?: (
+    input: AgentPermissionPreviewParameters,
+  ) => Promise<CliNodeResult<AgentPermissionPreviewResult>>;
   readonly readExecutionCatalog?: () => Promise<
     CliNodeResult<ExecutionCatalogGetResult>
   >;
@@ -260,6 +279,9 @@ export type CliDependencies = {
   readonly reconcileExecutionWorktree?: (
     input: ReconcileExecutionWorktreeInput,
   ) => Promise<CliNodeResult<ExecutionWorktreeReconcileResult>>;
+  readonly recordProjectContext: (
+    input: RecordProjectContextInput,
+  ) => Promise<CliNodeResult<ProjectContextRecordResult>>;
   readonly registerProject: (
     input: RegisterProjectInput,
   ) => Promise<CliNodeResult<ProjectRegisterResult>>;
@@ -322,6 +344,9 @@ export type CliDependencies = {
   readonly showProject: (
     projectId: string,
   ) => Promise<CliNodeResult<ProjectShowResult>>;
+  readonly showProjectContext: (
+    noteId: string,
+  ) => Promise<CliNodeResult<ProjectContextShowResult>>;
   readonly showRun: (
     runId: string,
   ) => Promise<CliNodeResult<OrchestrationRunShowResult>>;

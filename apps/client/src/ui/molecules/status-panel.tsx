@@ -1,6 +1,13 @@
+import { useState } from "react";
+
 import { getVariable, styled, Text, useTheme, View } from "@tamagui/core";
+import { Effect, type Layer } from "effect";
 import { CircleSlash2, LoaderCircle, TriangleAlert } from "lucide-react-native";
 
+import {
+  copyDisplayedError,
+  type ErrorClipboard,
+} from "../../platform/error-clipboard";
 import { Button } from "../atoms/button";
 import { Heading } from "../atoms/heading";
 import {
@@ -64,19 +71,58 @@ const PanelBody = styled(Text, {
 export type StatusPanelProps = {
   actionLabel?: string;
   body: string;
+  copyError?: Layer.Layer<ErrorClipboard>;
   kind: PresentationStateKind;
   onAction?: () => void;
   title: string;
 };
 
+export function useErrorCopy(
+  text: string,
+  copyError: StatusPanelProps["copyError"],
+) {
+  const [result, setResult] = useState({ feedback: "", text: "" });
+  const [copying, setCopying] = useState(false);
+  const copy = () => {
+    if (copyError === undefined || copying) return;
+    setCopying(true);
+    setResult({ feedback: "", text });
+    void Effect.runPromise(
+      copyDisplayedError(text).pipe(
+        Effect.provide(copyError),
+        Effect.tap((feedback) =>
+          Effect.sync(() => {
+            setResult({ feedback, text });
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            setCopying(false);
+          }),
+        ),
+      ),
+    );
+  };
+  return {
+    copy,
+    copyFeedback: result.text === text ? result.feedback : "",
+    copying,
+  };
+}
+
 export function StatusPanel({
   actionLabel,
   body,
+  copyError,
   kind,
   onAction,
   title,
 }: StatusPanelProps) {
   const theme = useTheme();
+  const { copy, copyFeedback, copying } = useErrorCopy(
+    `${title}\n\n${body}`,
+    copyError,
+  );
   const Icon =
     kind === "error"
       ? TriangleAlert
@@ -97,9 +143,23 @@ export function StatusPanel({
             size={icon.large}
             strokeWidth={icon.strokeWidth}
           />
-          <PanelHeading level={1}>{title}</PanelHeading>
+          <PanelHeading level={1} selectable>
+            {title}
+          </PanelHeading>
         </PanelHeadingRow>
-        <PanelBody>{body}</PanelBody>
+        <PanelBody selectable>{body}</PanelBody>
+        {copyError === undefined ? null : (
+          <Button
+            accessibilityLabel="Copy error"
+            disabled={copying}
+            onPress={copy}
+          >
+            Copy error
+          </Button>
+        )}
+        {copyFeedback === "" ? null : (
+          <PanelBody accessibilityLiveRegion="polite">{copyFeedback}</PanelBody>
+        )}
         {actionLabel === undefined || onAction === undefined ? null : (
           <Button onPress={onAction} variant="primary">
             {actionLabel}

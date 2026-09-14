@@ -1,11 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { watch } from "node:fs";
 import {
   access,
   chmod,
   mkdir,
   mkdtemp,
-  realpath,
+  readFile,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -13,15 +12,23 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/local-ipc";
-import { Effect, Fiber } from "effect";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import {
+  nodeApiConnectionDescriptorSchema,
+  nodeApiReadyRecordSchema,
+} from "@maiaos/protocol";
+import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
+import { connectNodeApi } from "@maiaos/sdk/node";
+import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 15_000 });
 
+import type { NodeRuntimeError } from "../runtime/errors.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/host-protocol-contract.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
+import { waitForStartupPath } from "./testing/startup-path.js";
 
 const roots = new Set<string>();
 const noOperation = (): void => {
@@ -52,58 +59,27 @@ const withDeadline = async <T>(
   }
 };
 
+const waitForReadiness = (
+  readyWritten: Deferred.Deferred<true>,
+  fiber: Fiber.Fiber<void, NodeRuntimeError>,
+) =>
+  Deferred.await(readyWritten).pipe(
+    Effect.raceFirst(
+      Fiber.join(fiber).pipe(
+        Effect.andThen(
+          Effect.fail(
+            new Error("The Node exited before publishing readiness."),
+          ),
+        ),
+      ),
+    ),
+    Effect.timeout("8 seconds"),
+    Effect.runPromise,
+  );
+
 const expectMissing = async (path: string): Promise<void> => {
   await expect(access(path)).rejects.toMatchObject({ code: "ENOENT" });
 };
-
-const isMissing = (error: unknown): boolean =>
-  error instanceof Error && "code" in error && error.code === "ENOENT";
-
-const waitForPathCreation = async (
-  directory: string,
-  path: string,
-  label: string,
-): Promise<string> => {
-  const watchedDirectory = await realpath(directory);
-  let closeWatcher = noOperation;
-  try {
-    return await withDeadline(
-      new Promise((resolve, reject) => {
-        const inspect = (): void => {
-          void access(path)
-            .then(() => {
-              resolve(path);
-            })
-            .catch((error: unknown) => {
-              if (!isMissing(error)) {
-                reject(
-                  error instanceof Error ? error : new Error(String(error)),
-                );
-              }
-            });
-        };
-        const watcher = watch(watchedDirectory, { persistent: false }, inspect);
-        closeWatcher = () => {
-          watcher.close();
-        };
-        inspect();
-      }),
-      label,
-    );
-  } finally {
-    closeWatcher();
-  }
-};
-
-const waitForRuntimeDirectory = (root: string, runtimeDirectory: string) =>
-  waitForPathCreation(root, runtimeDirectory, "runtime directory creation");
-
-const waitForFileCreation = (directory: string, name: string) =>
-  waitForPathCreation(
-    directory,
-    join(directory, name),
-    "reconciliation admission barrier creation",
-  );
 
 const expectNoListener = (address: string): Promise<void> =>
   new Promise((resolve, reject) => {
@@ -146,6 +122,78 @@ const restoreEnvironment = (
 const skipWindows = it.skipIf(process.platform === "win32");
 
 skipWindows(
+  "publishes one discoverable Node API and releases it after shutdown",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "m-na-"));
+    roots.add(root);
+    const location = resolveCurrentLocalNodeProfileLocation({
+      profile: "default",
+      runtimeRootOverride: root,
+    });
+    const previousMode = process.env.MAIA_NODE_TEST_MODE;
+    const previousFixture =
+      process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE;
+    process.env.MAIA_NODE_TEST_MODE = "1";
+    process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
+    const readyWritten = Deferred.makeUnsafe<true>();
+    let stdout = "";
+    const fiber = Effect.runFork(
+      runDesktopNode({
+        io: {
+          stderr: noOperation,
+          stdout: (text) => {
+            stdout += text;
+            Deferred.doneUnsafe(readyWritten, Effect.succeed(true));
+          },
+        },
+        profile: "default",
+        runtimeRootOverride: root,
+        version: "0.0.0-test",
+      }),
+    );
+    try {
+      await waitForReadiness(readyWritten, fiber);
+      const line = stdout
+        .trim()
+        .split("\n")
+        .find((candidate) => candidate.includes('"maia.node-api.ready"'));
+      expect(line).toBeDefined();
+      const ready = nodeApiReadyRecordSchema.parse(JSON.parse(line ?? ""));
+      const descriptor = nodeApiConnectionDescriptorSchema.parse(
+        JSON.parse(await readFile(location.connectionDescriptorPath, "utf8")),
+      );
+      expect(descriptor.endpoint).toEqual(ready.endpoint);
+      expect(descriptor.instanceId).toBe(ready.instanceId);
+      const connection = await connectNodeApi({ runtimeRootOverride: root });
+      expect(connection.status).toMatchObject({
+        instanceId: ready.instanceId,
+        lifecycle: "ready",
+        method: "node.status",
+      });
+      await expectMissing(location.endpointAddress);
+      await expectMissing(location.controlEndpointAddress);
+      await expectNoListener(location.endpointAddress);
+      await expectNoListener(location.controlEndpointAddress);
+      await expect(
+        connection.client.shutdown({ messageId: "node_api_runtime_shutdown" }),
+      ).resolves.toMatchObject({ accepted: true, method: "node.shutdown" });
+      await withDeadline(Effect.runPromise(Fiber.join(fiber)), "Node shutdown");
+      await expectMissing(location.connectionDescriptorPath);
+      await expect(
+        fetch(`${ready.endpoint.origin}${ready.endpoint.operationPath}`),
+      ).rejects.toBeDefined();
+    } finally {
+      await Effect.runPromise(Fiber.interrupt(fiber));
+      restoreEnvironment("MAIA_NODE_TEST_MODE", previousMode);
+      restoreEnvironment(
+        "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
+        previousFixture,
+      );
+    }
+  },
+);
+
+skipWindows(
   "does not listen, publish readiness, or accept a request before reconciliation",
   async () => {
     const root = await mkdtemp(join(tmpdir(), "m-ra-"));
@@ -176,10 +224,19 @@ skipWindows(
     const fiber = Effect.runFork(program);
 
     try {
-      await waitForRuntimeDirectory(root, location.runtimeDirectory);
-      await waitForFileCreation(
-        location.runtimeDirectory,
-        "reconciliation-admission.barrier",
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          yield* waitForStartupPath(
+            location.runtimeDirectory,
+            "runtime directory creation",
+            fiber,
+          );
+          yield* waitForStartupPath(
+            join(location.runtimeDirectory, "reconciliation-admission.barrier"),
+            "reconciliation admission barrier creation",
+            fiber,
+          );
+        }).pipe(Effect.provide(NodeFileSystem.layer)),
       );
       await expect(access(location.credentialPath)).resolves.toBeUndefined();
       await expect(access(location.lockPath)).resolves.toBeUndefined();
@@ -228,6 +285,7 @@ darwinArm64(
     await chmod(helperPath, 0o700);
     const previousHome = process.env.HOME;
     process.env.HOME = home;
+    const readyWritten = Deferred.makeUnsafe<true>();
     let stdout = "";
     const fiber = Effect.runFork(
       runDesktopNode({
@@ -235,6 +293,7 @@ darwinArm64(
           stderr: noOperation,
           stdout: (text) => {
             stdout += text;
+            Deferred.doneUnsafe(readyWritten, Effect.succeed(true));
           },
         },
         nativeProcessHostIdentity: {
@@ -250,16 +309,8 @@ darwinArm64(
     );
 
     try {
-      await waitForRuntimeDirectory(
-        location.runtimeRoot,
-        location.runtimeDirectory,
-      );
-      await waitForPathCreation(
-        location.runtimeDirectory,
-        location.connectionDescriptorPath,
-        "H2 ordinary-node readiness",
-      );
-      expect(stdout).toContain('"kind":"maia.node.ready"');
+      await waitForReadiness(readyWritten, fiber);
+      expect(stdout).toContain('"kind":"maia.node-api.ready"');
       await expectMissing(helperMarker);
     } finally {
       await Effect.runPromise(Fiber.interrupt(fiber));

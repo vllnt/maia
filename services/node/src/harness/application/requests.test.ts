@@ -2,7 +2,7 @@ import type { RuntimeProbeResult } from "@maiaos/protocol";
 import { Deferred, Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { CodexRuntimeService } from "../codex/service.js";
+import type { CodexRuntimeProbeService } from "../codex/service.js";
 import type {
   InstalledHarnessInventoryObservation,
   InstalledHarnessScannerService,
@@ -68,10 +68,8 @@ const inaccessible = (): never => {
   throw new Error("Installed inventory touched an unrelated harness service.");
 };
 
-const inaccessibleCodex: CodexRuntimeService = {
-  activateSession: () => inaccessible(),
+const inaccessibleCodex: CodexRuntimeProbeService = {
   probe: () => inaccessible(),
-  wakeSession: () => inaccessible(),
 };
 
 const inventoryRequest = {
@@ -201,13 +199,11 @@ describe("installed harness application request", () => {
       status: "ready",
       transport: "stdio-jsonl",
     };
-    const codex: CodexRuntimeService = {
-      activateSession: () => inaccessible(),
+    const codex: CodexRuntimeProbeService = {
       probe: (commandId, maiaVersion, workingDirectory) => {
         expect({ commandId, maiaVersion, workingDirectory }).toEqual(context);
         return Effect.succeed(probeResult);
       },
-      wakeSession: () => inaccessible(),
     };
     const installed: InstalledHarnessScannerService = {
       scan: () => inaccessible(),

@@ -1,4 +1,13 @@
 import {
+  type ProjectContextListParameters,
+  type ProjectContextListResult,
+  projectContextListResultSchema,
+  type ProjectContextRecordParameters,
+  type ProjectContextRecordResult,
+  projectContextRecordResultSchema,
+  type ProjectContextShowParameters,
+  type ProjectContextShowResult,
+  projectContextShowResultSchema,
   type ProjectListParameters,
   type ProjectListResult,
   projectListResultSchema,
@@ -42,6 +51,10 @@ export type ProjectWorkspaceClient = {
     parameters: WorkspaceRepositoryAttachParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<WorkspaceRepositoryAttachResult>;
+  readonly listProjectContext: (
+    parameters: ProjectContextListParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectContextListResult>;
   readonly listProjects: (
     parameters: ProjectListParameters,
     options: LocalNodeRequestOptions,
@@ -50,6 +63,10 @@ export type ProjectWorkspaceClient = {
     parameters: WorkspaceListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<WorkspaceListResult>;
+  readonly recordProjectContext: (
+    parameters: ProjectContextRecordParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectContextRecordResult>;
   readonly registerProject: (
     parameters: ProjectRegisterParameters,
     options: LocalNodeRequestOptions,
@@ -62,6 +79,10 @@ export type ProjectWorkspaceClient = {
     parameters: ProjectShowParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ProjectShowResult>;
+  readonly showProjectContext: (
+    parameters: ProjectContextShowParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectContextShowResult>;
   readonly showWorkspace: (
     parameters: WorkspaceShowParameters,
     options: LocalNodeRequestOptions,
@@ -117,21 +138,54 @@ const requestWorkspaceSelect = async (
     : context.invalidResponse();
 };
 
-const makeProjectOperations = (request: LocalNodeRequester) => ({
+const requestProjectContextRecord = async (
+  context: ProjectWorkspaceRequestContext,
+  parameters: ProjectContextRecordParameters,
+  options: LocalNodeRequestOptions,
+): Promise<ProjectContextRecordResult> => {
+  const result = await context.request(
+    { method: "project.context.record", parameters },
+    projectContextRecordResultSchema,
+    options,
+  );
+  return result.receipt.commandId === parameters.commandId &&
+    result.note.body === parameters.body &&
+    result.note.projectId === parameters.projectId &&
+    result.note.attribution === parameters.attribution
+    ? result
+    : context.invalidResponse();
+};
+
+const makeProjectOperations = (
+  context: ProjectWorkspaceRequestContext,
+) => ({
+  listProjectContext: (
+    parameters: ProjectContextListParameters,
+    options: LocalNodeRequestOptions,
+  ) =>
+    context.request(
+      { method: "project.context.list", parameters },
+      projectContextListResultSchema,
+      options,
+    ),
   listProjects: (
     parameters: ProjectListParameters,
     options: LocalNodeRequestOptions,
   ) =>
-    request(
+    context.request(
       { method: "project.list", parameters },
       projectListResultSchema,
       options,
     ),
+  recordProjectContext: (
+    parameters: ProjectContextRecordParameters,
+    options: LocalNodeRequestOptions,
+  ) => requestProjectContextRecord(context, parameters, options),
   registerProject: (
     parameters: ProjectRegisterParameters,
     options: LocalNodeRequestOptions,
   ) =>
-    request(
+    context.request(
       { method: "project.register", parameters },
       projectRegisterResultSchema,
       options,
@@ -140,9 +194,18 @@ const makeProjectOperations = (request: LocalNodeRequester) => ({
     parameters: ProjectShowParameters,
     options: LocalNodeRequestOptions,
   ) =>
-    request(
+    context.request(
       { method: "project.show", parameters },
       projectShowResultSchema,
+      options,
+    ),
+  showProjectContext: (
+    parameters: ProjectContextShowParameters,
+    options: LocalNodeRequestOptions,
+  ) =>
+    context.request(
+      { method: "project.context.show", parameters },
+      projectContextShowResultSchema,
       options,
     ),
 });
@@ -205,7 +268,7 @@ export const makeProjectWorkspaceClient = (
 ): ProjectWorkspaceClient => {
   const context = { invalidResponse, request };
   return {
-    ...makeProjectOperations(request),
+    ...makeProjectOperations(context),
     ...makeWorkspaceReadOperations(request),
     ...makeWorkspaceMutationOperations(context),
   };

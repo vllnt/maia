@@ -24,15 +24,23 @@ void test("route hydrates and selects only through one authoritative scope bound
   assert.match(boundary, /scope=\{state\.scope\}/u);
 });
 
-void test("ready scope key and exact prompt reach the realtime mount and config", async () => {
+void test("ready scope key and exact Node prompt reach the realtime mount and config", async () => {
   const [cockpit, gateway] = await Promise.all([
     source("../voice/voice-session-cockpit.tsx"),
     source("../voice/gateway-realtime-session.web.tsx"),
   ]);
 
   assert.match(cockpit, /key=\{`\$\{scope\.key\}\/realtime\//u);
-  assert.match(cockpit, /systemPrompt=\{scope\.voiceSystemPrompt\}/u);
-  assert.match(gateway, /instructions: systemPrompt/u);
+  assert.match(
+    cockpit,
+    /orchestratorContext=\{controller\.orchestratorContext\}/u,
+  );
+  assert.doesNotMatch(cockpit, /scope\.voiceSystemPrompt/u);
+  assert.match(
+    gateway,
+    /instructions: props\.orchestratorContext\.systemPrompt/u,
+  );
+  assert.match(gateway, /props\.orchestrator[\s\S]*\.call\(/u);
   assert.doesNotMatch(
     gateway,
     /instructions:\s*["']/u,

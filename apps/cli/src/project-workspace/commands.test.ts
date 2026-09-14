@@ -3,13 +3,14 @@ import test from "node:test";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 
-const createIo = () => {
+const createIo = (stdin?: CliIo["stdin"]) => {
   const stderr: string[] = [];
   const stdout: string[] = [];
   const io: CliIo = {
     stderr(text) {
       stderr.push(text);
     },
+    ...(stdin === undefined ? {} : { stdin }),
     stdout(text) {
       stdout.push(text);
     },
@@ -45,6 +46,7 @@ const makeDependencies = (
   createTerminal: unexpected,
   getReceipt: unexpected,
   interruptTurn: unexpected,
+  listProjectContext: unexpected,
   listProjects: unexpected,
   listReceipts: unexpected,
   listRuns: unexpected,
@@ -57,6 +59,7 @@ const makeDependencies = (
   openRunQuestion: unexpected,
   readStatus: unexpected,
   readTerminal: unexpected,
+  recordProjectContext: unexpected,
   registerProject: unexpected,
   releaseTerminalController: unexpected,
   replyRunQuestion: unexpected,
@@ -67,6 +70,7 @@ const makeDependencies = (
   showCurrentContext: unexpected,
   showDispatch: unexpected,
   showProject: unexpected,
+  showProjectContext: unexpected,
   showRun: unexpected,
   showSession: unexpected,
   showTask: unexpected,
@@ -615,4 +619,116 @@ void test("parses the exact W2 worktree and checkpoint command surface", async (
     },
     { input: "checkpoint_01", name: "checkpoint.show" },
   ]);
+});
+
+void test("records lists and shows project context notes without a second confirmation", async () => {
+  const recordedAt = "2026-09-14T12:00:00.000Z";
+  const note = {
+    attribution: "user" as const,
+    body: "Prefer receipts over chat memory.",
+    createdAt: recordedAt,
+    id: "note_01",
+    projectId: "project_01",
+    schemaVersion: 1 as const,
+    sequence: "1",
+  };
+  const receipt = {
+    actorId: "actor_local_user",
+    aggregateRevision: "1",
+    commandId: "command_context_01",
+    createdAt: recordedAt,
+    eventCursor: "1",
+    method: "project.context.record" as const,
+    receiptId: "receipt_context_01",
+    schemaVersion: 1 as const,
+    state: "succeeded" as const,
+    target: { id: "project_01", type: "project" as const },
+    updatedAt: recordedAt,
+  };
+  let recordInput: unknown;
+  let listInput: unknown;
+  let showInput: unknown;
+  const cli = makeCli(
+    makeDependencies({
+      listProjectContext: (input) => {
+        listInput = input;
+        return Promise.resolve({
+          ok: true,
+          value: { items: [note], method: "project.context.list" },
+        });
+      },
+      recordProjectContext: (input) => {
+        recordInput = input;
+        return Promise.resolve({
+          ok: true,
+          value: {
+            delivery: "new",
+            method: "project.context.record",
+            note,
+            receipt,
+          },
+        });
+      },
+      showProjectContext: (noteId) => {
+        showInput = noteId;
+        return Promise.resolve({
+          ok: true,
+          value: { method: "project.context.show", note },
+        });
+      },
+    }),
+  );
+  const recordCapture = createIo(() =>
+    Promise.resolve("Prefer receipts over chat memory."),
+  );
+  assert.equal(
+    await cli(
+      [
+        "project",
+        "context",
+        "record",
+        "project_01",
+        "--body-stdin",
+        "--command-id",
+        "command_context_01",
+        "--json",
+      ],
+      "0.0.0",
+      recordCapture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(recordInput, {
+    body: "Prefer receipts over chat memory.",
+    commandId: "command_context_01",
+    projectId: "project_01",
+  });
+  assert.equal(
+    JSON.parse(recordCapture.stdout.join("")).result.command,
+    "project.context.record",
+  );
+  const listCapture = createIo();
+  assert.equal(
+    await cli(
+      ["project", "context", "list", "project_01", "--json"],
+      "0.0.0",
+      listCapture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(listInput, {
+    afterCursor: "0",
+    limit: 2,
+    projectId: "project_01",
+  });
+  const showCapture = createIo();
+  assert.equal(
+    await cli(
+      ["project", "context", "show", "note_01", "--json"],
+      "0.0.0",
+      showCapture.io,
+    ),
+    0,
+  );
+  assert.equal(showInput, "note_01");
 });

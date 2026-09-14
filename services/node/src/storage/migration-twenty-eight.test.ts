@@ -63,6 +63,18 @@ describe("schema-v28 voice Pi relay preview proofs", () => {
         )
         .all(),
     ).toEqual([{ name: "activation_command_id" }, { name: "proof_digest" }]);
+    expect(
+      database
+        .prepare(
+          `SELECT name, sql FROM sqlite_schema
+           WHERE type = 'index'
+             AND name = 'voice_pi_relay_previews_pending_expiry'`,
+        )
+        .get(),
+    ).toEqual({
+      name: "voice_pi_relay_previews_pending_expiry",
+      sql: expect.stringContaining("WHERE consumed_at_ms IS NULL"),
+    });
     expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     database.close();
   });

@@ -5,8 +5,12 @@ import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js"
 import { protocolIdentifierEffectSchema } from "../envelope-effect-schema.js";
 import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
 
-import { MAX_WORKSPACE_MEMBERSHIPS } from "./policy.js";
 import {
+  MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
+  MAX_WORKSPACE_MEMBERSHIPS,
+} from "./policy.js";
+import {
+  PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,
   PROJECT_SCHEMA_VERSION,
   REPOSITORY_SCHEMA_VERSION,
   WORKSPACE_CHECKOUT_SCHEMA_VERSION,
@@ -18,6 +22,7 @@ import {
 const MAX_DISPLAY_NAME_CHARACTERS = 128;
 const MAX_PATH_CHARACTERS = 4096;
 const MAX_PAGE_SIZE = 100;
+const utf8 = new TextEncoder();
 
 const isSafeDisplayName = (value: string): boolean =>
   Array.from(value, (character) => {
@@ -232,6 +237,45 @@ export const projectShowParametersEffectSchema = Schema.Struct({
   projectId: protocolIdentifierEffectSchema,
 });
 
+const projectContextNoteBodyEffectSchema = Schema.String.check(
+  Schema.makeFilter(
+    (value) =>
+      !value.includes("\0") &&
+      utf8.encode(value).byteLength >= 1 &&
+      utf8.encode(value).byteLength <= MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
+    {
+      expected:
+        "a non-NUL project context note encoded as 1 to 4096 UTF-8 bytes",
+    },
+  ),
+);
+
+export const projectContextNoteEffectSchema = Schema.Struct({
+  attribution: Schema.Literal("user"),
+  body: projectContextNoteBodyEffectSchema,
+  createdAt: recordedAtEffectSchema,
+  id: protocolIdentifierEffectSchema,
+  projectId: protocolIdentifierEffectSchema,
+  schemaVersion: Schema.Literal(PROJECT_CONTEXT_NOTE_SCHEMA_VERSION),
+  sequence: persistedRevisionEffectSchema,
+});
+
+export const projectContextRecordParametersEffectSchema = Schema.Struct({
+  attribution: Schema.Literal("user"),
+  body: projectContextNoteBodyEffectSchema,
+  commandId: protocolIdentifierEffectSchema,
+  projectId: protocolIdentifierEffectSchema,
+});
+
+export const projectContextListParametersEffectSchema = Schema.Struct({
+  ...pageParametersEffectSchema.fields,
+  projectId: protocolIdentifierEffectSchema,
+});
+
+export const projectContextShowParametersEffectSchema = Schema.Struct({
+  noteId: protocolIdentifierEffectSchema,
+});
+
 export const workspaceListParametersEffectSchema = Schema.Struct({
   ...pageParametersEffectSchema.fields,
   projectId: protocolIdentifierEffectSchema,
@@ -298,6 +342,40 @@ export const projectShowResultEffectSchema = Schema.Struct({
   repositories: Schema.Array(repositoryEffectSchema).check(
     Schema.isMaxLength(MAX_PAGE_SIZE),
   ),
+});
+
+const projectContextRecordResultStructEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("project.context.record"),
+  note: projectContextNoteEffectSchema,
+  receipt: commandReceiptEffectSchema,
+});
+
+export const projectContextRecordResultEffectSchema =
+  projectContextRecordResultStructEffectSchema.check(
+    Schema.makeFilter(
+      (value) =>
+        value.receipt.method === "project.context.record" &&
+        value.receipt.state === "succeeded" &&
+        value.receipt.target.id === value.note.projectId &&
+        value.receipt.target.type === "project",
+      {
+        expected: "a project context record receipt matching its project note",
+      },
+    ),
+  );
+
+export const projectContextListResultEffectSchema = Schema.Struct({
+  items: Schema.Array(projectContextNoteEffectSchema).check(
+    Schema.isMaxLength(MAX_PAGE_SIZE),
+  ),
+  method: Schema.Literal("project.context.list"),
+  nextCursor: Schema.optional(revisionEffectSchema),
+});
+
+export const projectContextShowResultEffectSchema = Schema.Struct({
+  method: Schema.Literal("project.context.show"),
+  note: projectContextNoteEffectSchema,
 });
 
 export const workspaceListResultEffectSchema = Schema.Struct({
@@ -417,6 +495,18 @@ export const workspaceRepositoryAttachResultEffectSchema = Schema.Struct({
 
 export const projectWorkspaceRequestPayloadEffectSchema = Schema.Union([
   Schema.Struct({
+    method: Schema.Literal("project.context.list"),
+    parameters: projectContextListParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("project.context.record"),
+    parameters: projectContextRecordParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("project.context.show"),
+    parameters: projectContextShowParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("project.register"),
     parameters: projectRegisterParametersEffectSchema,
   }),
@@ -455,6 +545,9 @@ export const projectWorkspaceRequestPayloadEffectSchema = Schema.Union([
 ]);
 
 export const projectWorkspaceSuccessResultEffectSchema = Schema.Union([
+  projectContextListResultEffectSchema,
+  projectContextRecordResultEffectSchema,
+  projectContextShowResultEffectSchema,
   projectRegisterResultEffectSchema,
   projectListResultEffectSchema,
   projectShowResultEffectSchema,

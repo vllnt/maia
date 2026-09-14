@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type {
+  ProjectContextRecordParameters,
   ProjectRegisterParameters,
   WorkspaceMembershipAttachParameters,
   WorkspaceRepositoryAttachParameters,
@@ -8,6 +9,10 @@ import type {
 } from "@maiaos/protocol";
 
 type MutatingProjectWorkspaceRequest =
+  | {
+      readonly method: "project.context.record";
+      readonly parameters: ProjectContextRecordParameters;
+    }
   | {
       readonly method: "project.register";
       readonly parameters: ProjectRegisterParameters;
@@ -62,13 +67,37 @@ const canonicalContextMutation = (
   request.parameters.workspaceId,
 ];
 
-export const projectWorkspaceRequestDigest = (
+const canonicalProjectContextMutation = (
+  request: Extract<
+    MutatingProjectWorkspaceRequest,
+    { method: "project.context.record" }
+  >,
+): readonly string[] => [
+  request.method,
+  request.parameters.attribution,
+  request.parameters.body,
+  request.parameters.commandId,
+  request.parameters.projectId,
+];
+
+const canonicalMutation = (
   request: MutatingProjectWorkspaceRequest,
-): string => {
-  const canonical =
+): readonly string[] => {
+  if (request.method === "project.context.record") {
+    return canonicalProjectContextMutation(request);
+  }
+  if (
     request.method === "project.register" ||
     request.method === "workspace.repository.attach"
-      ? canonicalProjectMutation(request)
-      : canonicalContextMutation(request);
-  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+  ) {
+    return canonicalProjectMutation(request);
+  }
+  return canonicalContextMutation(request);
 };
+
+export const projectWorkspaceRequestDigest = (
+  request: MutatingProjectWorkspaceRequest,
+): string =>
+  createHash("sha256")
+    .update(JSON.stringify(canonicalMutation(request)))
+    .digest("hex");

@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
-import { connectLocalNode } from "@maiaos/sdk/node";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, expect, it } from "vitest";
 
 import {
@@ -105,7 +105,7 @@ describeStrongBuiltSession("built local-v1 orchestration performance", () => {
         await initializeSessionGitRepository(repositoryParent);
       const root = await mkdtemp(join(tmpdir(), "m-op-"));
       const node = await startBuiltSessionNode({ root });
-      const connection = await connectLocalNode({
+      const connection = await connectNodeApi({
         profile: "default",
         runtimeRootOverride: node.root,
       });

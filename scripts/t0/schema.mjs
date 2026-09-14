@@ -29,7 +29,6 @@ export const REFERENCE_CLASSES = /** @type {const} */ ([
 
 export const ARTIFACT_IDS = /** @type {const} */ ([
   "@maiaos/cli",
-  "@maiaos/local-ipc",
   "@maiaos/node",
   "@maiaos/protocol",
   "@maiaos/sdk",
@@ -61,11 +60,6 @@ export const PACKED_PACKAGES = /** @type {const} */ ([
     directory: "apps/cli",
     id: "@maiaos/cli",
     tarball: "maiaos-cli-0.1.0.tgz",
-  },
-  {
-    directory: "packages/local-ipc",
-    id: "@maiaos/local-ipc",
-    tarball: "maiaos-local-ipc-0.1.0.tgz",
   },
   {
     directory: "services/node",
@@ -111,7 +105,6 @@ export const MAXIMUM_NPM_VERSION_BYTES = 256;
 
 export const PUBLIC_PACKAGE_IDS = /** @type {const} */ ([
   "@maiaos/cli",
-  "@maiaos/local-ipc",
   "@maiaos/node",
   "@maiaos/protocol",
   "@maiaos/sdk",
@@ -407,7 +400,6 @@ export const packageInventoryRowSchemaFor = (id) =>
 
 export const packageInventoryPackagesSchema = Schema.Tuple([
   packageInventoryRowSchemaFor("@maiaos/cli"),
-  packageInventoryRowSchemaFor("@maiaos/local-ipc"),
   packageInventoryRowSchemaFor("@maiaos/node"),
   packageInventoryRowSchemaFor("@maiaos/protocol"),
   packageInventoryRowSchemaFor("@maiaos/sdk"),

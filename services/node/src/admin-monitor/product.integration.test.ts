@@ -5,8 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { LocalNodeReadyRecord } from "@maiaos/protocol";
-import { connectLocalNode } from "@maiaos/sdk/node";
+import {
+  type NodeApiReadyRecord,
+  nodeApiReadyRecordSchema,
+} from "@maiaos/protocol";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, expect, it, vi } from "vitest";
 
 const NODE_BIN = fileURLToPath(
@@ -41,7 +44,7 @@ afterEach(async () => {
   roots.clear();
 });
 
-const waitForReady = (child: ChildProcess): Promise<LocalNodeReadyRecord> =>
+const waitForReady = (child: ChildProcess): Promise<NodeApiReadyRecord> =>
   new Promise((resolve, reject) => {
     let output = "";
     const timer = setTimeout(() => {
@@ -51,10 +54,18 @@ const waitForReady = (child: ChildProcess): Promise<LocalNodeReadyRecord> =>
       output += chunk.toString("utf8");
       const line = output
         .split("\n")
-        .find((candidate) => candidate.includes('"maia.node.ready"'));
+        .find((candidate) => candidate.includes('"maia.node-api.ready"'));
       if (line === undefined) return;
       clearTimeout(timer);
-      resolve(JSON.parse(line) as LocalNodeReadyRecord);
+      try {
+        resolve(nodeApiReadyRecordSchema.parse(JSON.parse(line) as unknown));
+      } catch (error) {
+        reject(
+          error instanceof Error
+            ? error
+            : new Error("Node readiness was invalid."),
+        );
+      }
     });
     child.once("exit", () => {
       clearTimeout(timer);
@@ -192,7 +203,7 @@ it("runs built CLI through SDK, IPC, loopback snapshot/SSE, and shutdown", async
   );
   streamAbort.abort();
 
-  const connection = await connectLocalNode({ runtimeRootOverride: root });
+  const connection = await connectNodeApi({ runtimeRootOverride: root });
   await connection.client.shutdown({
     messageId: `request_${randomUUID().replaceAll("-", "")}`,
   });

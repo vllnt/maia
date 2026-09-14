@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_MAIA_CONFIG,
   MAIA_CONFIG_SCHEMA_ID,
   MAIA_CONFIG_VERSION,
   maiaConfigDocumentSchema,
@@ -12,6 +13,13 @@ describe("Maia configuration protocol", () => {
     expect(maiaConfigVersionSchema.parse(MAIA_CONFIG_VERSION)).toBe(
       "maia.config/v1alpha1",
     );
+  });
+
+  it("defaults to the supported Pi runtime identifier", () => {
+    expect(maiaConfigDocumentSchema.parse(DEFAULT_MAIA_CONFIG)).toEqual(
+      DEFAULT_MAIA_CONFIG,
+    );
+    expect(DEFAULT_MAIA_CONFIG.runtimes?.default).toBe("pi");
   });
 
   it("accepts bounded runtime requests and opaque secret references", () => {

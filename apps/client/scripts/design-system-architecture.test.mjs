@@ -169,9 +169,24 @@ function assertTerminalImportOwners(sources) {
   assert.deepEqual(xtermOwners, [
     "src/features/terminal/terminal-xterm-renderer.web.tsx",
   ]);
+  const desktopBoundary = `${path.join(sourceDirectory, "platform/desktop")}${path.sep}`;
+  const desktopProjections = new Set([
+    path.join(sourceDirectory, "platform/platform-node-status-client.web.tsx"),
+    path.join(
+      sourceDirectory,
+      "platform/platform-single-session-client.web.tsx",
+    ),
+    path.join(sourceDirectory, "platform/platform-terminal-client.web.tsx"),
+    path.join(sourceDirectory, "platform/platform-managed-session.web.ts"),
+  ]);
   sources.forEach(([file, source]) => {
+    assert.doesNotMatch(source, /@maiaos\/sdk\/node/u, file);
+    if (file.startsWith(desktopBoundary)) return;
     assert.doesNotMatch(source, /from\s+["']@tauri-apps\//u, file);
     assert.doesNotMatch(source, /from\s+["']@maiaos\/sdk/u, file);
+    if (!desktopProjections.has(file)) {
+      assert.doesNotMatch(source, /from\s+["'][^"']*\/desktop\//u, file);
+    }
   });
 }
 
@@ -215,9 +230,9 @@ void test("the dependency-gated shell contains no eager terminal emulator", asyn
   const dependencies = await readClientDependencies();
   assert.equal(dependencies["@xterm/xterm"], "6.0.0");
   assert.equal(dependencies["@maiaos/client-core"], "workspace:*");
-  assert.equal(dependencies["@maiaos/platform-services"], "workspace:*");
-  assert.equal(dependencies["@tauri-apps/api"], undefined);
-  assert.equal(dependencies["@maiaos/sdk"], undefined);
+  assert.equal(dependencies["@maiaos/platform-services"], undefined);
+  assert.equal(dependencies["@tauri-apps/api"], "2.11.1");
+  assert.equal(dependencies["@maiaos/sdk"], "workspace:*");
 
   const sources = await readClientSources();
   assertTerminalImportOwners(sources);

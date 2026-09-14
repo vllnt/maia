@@ -62,8 +62,9 @@ SELECT command_id, actor_id, 'voice.pi.relay', input_digest, request_digest,
   created_at, updated_at
 FROM voice_pi_relays;
 
-CREATE INDEX voice_pi_relay_previews_expiry
-ON voice_pi_relay_previews(consumed_at_ms, expires_at_ms);
+CREATE INDEX voice_pi_relay_previews_pending_expiry
+ON voice_pi_relay_previews(expires_at_ms, created_at, command_id)
+WHERE consumed_at_ms IS NULL;
 
 CREATE TRIGGER command_receipts_voice_pi_relay_preview_reservation
 BEFORE INSERT ON command_receipts

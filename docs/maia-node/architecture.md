@@ -80,16 +80,28 @@ interface RequestContextV1 {
 
 The caller cannot supply `actorId`, operator state, or Project grants as command input.
 
-Initial local authentication:
+Current local source candidate:
 
-1. Node creates an owner-only endpoint descriptor and short-lived bootstrap challenge in its state directory.
-2. The CLI connects over an owner-only Unix socket and Node verifies OS peer
-   credentials. Loopback TCP is disabled in the local profile.
-3. Node mints a short-lived Maia client credential scoped to actor, device,
-   client Session, endpoint audience, and capabilities and stores it in the OS
-   Keychain.
-4. Every request carries that credential and a unique request ID.
-5. Revocation, client exit, Node restart policy, or expiry invalidates it.
+1. Node binds an ephemeral listener only to `127.0.0.1` and writes an
+   owner-private, versioned connection descriptor and bearer credential in its
+   profile runtime directory.
+2. CLI and Node SDK discovery read those files through bounded no-follow
+   operations, then authenticate a `node.status` identity probe.
+3. Ordinary operations use the fixed `/api/v1/operations` HTTP endpoint.
+   Observations use `/api/v1/observations` with the
+   `maia.node.observations.v1` WebSocket subprotocol.
+4. Node validates exact Host authority, rejects browser Origin and ambient
+   credential headers, authenticates before reading a bounded body, and applies
+   operation authorization through the same registry-backed executor.
+5. Node restart replaces the credential and invalidates prior requests and
+   signed observation cursors. Compatibility local IPC remains only during
+   transport qualification.
+
+The later managed-client target replaces the profile bearer with a short-lived
+credential scoped to actor, device, client Session, endpoint audience, and
+capabilities and stores it in the OS Keychain. Revocation, client exit, Node
+restart policy, or expiry must invalidate that credential. This managed-client
+credential lifecycle is not implemented by the source candidate above.
 
 Loopback is a network boundary, not an authorization grant. Remote transport is
 disabled by default. The qualified tailnet profile uses one-time local-admin
@@ -605,7 +617,7 @@ Foreign keys preserve Project/Session/activation ownership. Normal domain operat
 4. Enable bounded dual-read validation only and compare aggregate/event/receipt projections.
 5. Cut over one protocol -> SDK -> CLI -> Node -> Pi worker vertical slice with a rollback reader marker.
 6. Emit machine-readable replacement diagnostics for legacy commands/config during a bounded compatibility window.
-7. Remove `pi-rpc`, Codex, installed-harness, and runtime-profile activation paths only after packed-release, restart, effect-equivalence, backup, and restore tests pass.
+7. Preserve legacy runtime-profile data and readers through packed-release, restart, backup, and restore tests; dormant Codex and Pi RPC activation implementations are already removed.
 
 No migration rewrites user source config, deletes durable state, or adds a dependency without an explicit operation, preview, exact diff, backup marker, CAS, and receipt.
 
@@ -643,7 +655,7 @@ Every capability is an Effect service with explicit `Layer`, typed errors, inter
 
 | Slice                | Protocol                               | Node                                        | Worker/Agent               | SDK/CLI                                  | Tests/migration                                 |
 | -------------------- | -------------------------------------- | ------------------------------------------- | -------------------------- | ---------------------------------------- | ----------------------------------------------- |
-| authenticated status | request context/errors                 | local IPC auth layer                        | none                       | status client                            | wrong user, expiry, restart                     |
+| authenticated status | request context/errors                 | loopback API auth layer                     | none                       | status client                            | wrong credential, authority, restart            |
 | one durable Session  | Session/activation/events/receipt      | repositories + supervisor                   | NDJSON worker              | session start/show/events                | migration, worker/Node crash                    |
 | consequential tool   | workspace/process operation            | effect ledger + authorization               | wrapped tool               | model result envelope                    | duplicate/replay/unknown outcome                |
 | observation plane    | observation/query/batch/cursor schemas | ingress + partitions + checkpoints + broker | bounded diagnostic batches | observe feed/pipeline + SDK subscription | burst, slow client, replay, gaps, policy revoke |

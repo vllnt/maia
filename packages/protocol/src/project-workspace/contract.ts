@@ -2,6 +2,13 @@ import type { InferRuntimeSchema } from "../runtime-schema.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema-effect.js";
 
 import {
+  projectContextListParametersEffectSchema,
+  projectContextListResultEffectSchema,
+  projectContextNoteEffectSchema,
+  projectContextRecordParametersEffectSchema,
+  projectContextRecordResultEffectSchema,
+  projectContextShowParametersEffectSchema,
+  projectContextShowResultEffectSchema,
   projectEffectSchema,
   projectListParametersEffectSchema,
   projectListResultEffectSchema,
@@ -95,6 +102,34 @@ export type ProjectShowParameters = InferRuntimeSchema<
   typeof projectShowParametersSchema
 >;
 
+export const projectContextNoteSchema = makeEffectRuntimeSchema(
+  projectContextNoteEffectSchema,
+);
+export type ProjectContextNote = InferRuntimeSchema<
+  typeof projectContextNoteSchema
+>;
+
+export const projectContextRecordParametersSchema = makeEffectRuntimeSchema(
+  projectContextRecordParametersEffectSchema,
+);
+export type ProjectContextRecordParameters = InferRuntimeSchema<
+  typeof projectContextRecordParametersSchema
+>;
+
+export const projectContextListParametersSchema = makeEffectRuntimeSchema(
+  projectContextListParametersEffectSchema,
+);
+export type ProjectContextListParameters = InferRuntimeSchema<
+  typeof projectContextListParametersSchema
+>;
+
+export const projectContextShowParametersSchema = makeEffectRuntimeSchema(
+  projectContextShowParametersEffectSchema,
+);
+export type ProjectContextShowParameters = InferRuntimeSchema<
+  typeof projectContextShowParametersSchema
+>;
+
 export const workspaceContextShowParametersSchema = makeEffectRuntimeSchema(
   workspaceContextShowParametersEffectSchema,
 );
@@ -156,6 +191,27 @@ export type ProjectShowResult = InferRuntimeSchema<
   typeof projectShowResultSchema
 >;
 
+export const projectContextRecordResultSchema = makeEffectRuntimeSchema(
+  projectContextRecordResultEffectSchema,
+);
+export type ProjectContextRecordResult = InferRuntimeSchema<
+  typeof projectContextRecordResultSchema
+>;
+
+export const projectContextListResultSchema = makeEffectRuntimeSchema(
+  projectContextListResultEffectSchema,
+);
+export type ProjectContextListResult = InferRuntimeSchema<
+  typeof projectContextListResultSchema
+>;
+
+export const projectContextShowResultSchema = makeEffectRuntimeSchema(
+  projectContextShowResultEffectSchema,
+);
+export type ProjectContextShowResult = InferRuntimeSchema<
+  typeof projectContextShowResultSchema
+>;
+
 export const workspaceContextShowResultSchema = makeEffectRuntimeSchema(
   workspaceContextShowResultEffectSchema,
 );
@@ -204,6 +260,9 @@ export type WorkspaceContextOperationResult =
   | WorkspaceSelectResult;
 
 export type ProjectWorkspaceResult =
+  | ProjectContextListResult
+  | ProjectContextRecordResult
+  | ProjectContextShowResult
   | ProjectListResult
   | ProjectRegisterResult
   | ProjectShowResult
@@ -213,8 +272,13 @@ export type ProjectWorkspaceResult =
   | WorkspaceShowResult;
 
 export { type CommandReceipt } from "../command-receipt/contract.js";
-export { MAX_WORKSPACE_MEMBERSHIPS } from "./policy.js";
 export {
+  MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
+  MAX_PROJECT_CONTEXT_NOTES_PER_PROJECT,
+  MAX_WORKSPACE_MEMBERSHIPS,
+} from "./policy.js";
+export {
+  PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,
   PROJECT_SCHEMA_VERSION,
   REPOSITORY_SCHEMA_VERSION,
   WORKSPACE_CHECKOUT_SCHEMA_VERSION,

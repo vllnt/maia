@@ -23,8 +23,8 @@ import { parseArgs } from "node:util";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 import {
+  CANARY_PACKAGES,
   prepareNpmPackages,
-  PUBLIC_NPM_PACKAGES,
   REQUIRED_NODE_VERSION,
   REQUIRED_PNPM_VERSION,
   verifyNpmTarballs,
@@ -51,7 +51,7 @@ const sensitiveEnvironmentName =
  */
 
 export const MANUAL_CANARY_PACKAGE_NAMES = Object.freeze(
-  PUBLIC_NPM_PACKAGES.map(({ id }) => id),
+  CANARY_PACKAGES.map(({ id }) => id),
 );
 
 /** @param {string} revision */
@@ -324,7 +324,7 @@ const packCanary = ({
   version,
 }) => {
   prepareNpmPackages({ root: sourceRoot, version });
-  PUBLIC_NPM_PACKAGES.forEach(({ directory }) => {
+  CANARY_PACKAGES.forEach(({ directory }) => {
     runInteractive(
       "pnpm",
       ["--dir", directory, "pack", "--pack-destination", artifactDirectory],

@@ -1,6 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type {
+  ProjectContextListParameters,
+  ProjectContextListResult,
+  ProjectContextRecordParameters,
+  ProjectContextRecordResult,
+  ProjectContextShowParameters,
+  ProjectContextShowResult,
   ProjectListParameters,
   ProjectListResult,
   ProjectRegisterParameters,
@@ -29,6 +35,11 @@ import {
   showActiveWorkspaceContext,
 } from "./storage/context.js";
 import {
+  listProjectContext,
+  recordProjectContext,
+  showProjectContext,
+} from "./storage/project-context.js";
+import {
   attachWorkspaceRepository,
   listProjects,
   listWorkspaces,
@@ -50,12 +61,20 @@ export type ProjectWorkspaceDatabaseOperations = {
     readonly requestDigest: string;
     readonly verifyRepositoryIdentity: Effect.Effect<void, NodeRuntimeError>;
   }) => Effect.Effect<WorkspaceRepositoryAttachResult, NodeRuntimeError>;
+  readonly listProjectContext: (
+    input: ProjectContextListParameters,
+  ) => Effect.Effect<ProjectContextListResult, NodeRuntimeError>;
   readonly listProjects: (
     input: ProjectListParameters,
   ) => Effect.Effect<ProjectListResult, NodeRuntimeError>;
   readonly listWorkspaces: (
     input: WorkspaceListParameters,
   ) => Effect.Effect<WorkspaceListResult, NodeRuntimeError>;
+  readonly recordProjectContext: (input: {
+    readonly actorId: string;
+    readonly parameters: ProjectContextRecordParameters;
+    readonly requestDigest: string;
+  }) => Effect.Effect<ProjectContextRecordResult, NodeRuntimeError>;
   readonly registerProject: (input: {
     readonly actorId: string;
     readonly inspected: InspectedRepository;
@@ -75,15 +94,62 @@ export type ProjectWorkspaceDatabaseOperations = {
   readonly showProject: (
     projectId: string,
   ) => Effect.Effect<ProjectShowResult, NodeRuntimeError>;
+  readonly showProjectContext: (
+    input: ProjectContextShowParameters,
+  ) => Effect.Effect<ProjectContextShowResult, NodeRuntimeError>;
   readonly showWorkspace: (
     workspaceId: string,
   ) => Effect.Effect<WorkspaceShowResult, NodeRuntimeError>;
 };
 
-export const makeProjectWorkspaceDatabaseOperations = (
+const makeProjectContextDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-): ProjectWorkspaceDatabaseOperations => ({
+): Pick<
+  ProjectWorkspaceDatabaseOperations,
+  "listProjectContext" | "recordProjectContext" | "showProjectContext"
+> => ({
+  listProjectContext: (input) =>
+    wrapStoreRead(() => listProjectContext(database, input)),
+  recordProjectContext: (input) =>
+    wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
+      recordProjectContext(database, input, recordedAt),
+    ),
+  showProjectContext: (input) =>
+    wrapStoreRead(() => showProjectContext(database, input)),
+});
+
+const makeProjectReadDatabaseOperations = (
+  database: DatabaseSync,
+): Pick<
+  ProjectWorkspaceDatabaseOperations,
+  | "listProjects"
+  | "listWorkspaces"
+  | "showActiveWorkspaceContext"
+  | "showProject"
+  | "showWorkspace"
+> => ({
+  listProjects: (input) => wrapStoreRead(() => listProjects(database, input)),
+  listWorkspaces: (input) =>
+    wrapStoreRead(() => listWorkspaces(database, input)),
+  showActiveWorkspaceContext: () =>
+    wrapStoreRead(() => showActiveWorkspaceContext(database)),
+  showProject: (projectId) =>
+    wrapStoreRead(() => showProject(database, projectId)),
+  showWorkspace: (workspaceId) =>
+    wrapStoreRead(() => showWorkspace(database, workspaceId)),
+});
+
+const makeProjectMutationDatabaseOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<
+  ProjectWorkspaceDatabaseOperations,
+  | "attachWorkspaceMembership"
+  | "attachWorkspaceRepository"
+  | "registerProject"
+  | "selectWorkspace"
+> => ({
   attachWorkspaceMembership: (input) =>
     wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
       attachWorkspaceMembership(database, input, recordedAt),
@@ -92,9 +158,6 @@ export const makeProjectWorkspaceDatabaseOperations = (
     wrapStoreWrite(semaphore, input.verifyRepositoryIdentity, (recordedAt) =>
       attachWorkspaceRepository(database, input, recordedAt),
     ),
-  listProjects: (input) => wrapStoreRead(() => listProjects(database, input)),
-  listWorkspaces: (input) =>
-    wrapStoreRead(() => listWorkspaces(database, input)),
   registerProject: (input) =>
     wrapStoreWrite(semaphore, input.verifyRepositoryIdentity, (recordedAt) =>
       registerProject(database, input, recordedAt),
@@ -103,10 +166,13 @@ export const makeProjectWorkspaceDatabaseOperations = (
     wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
       selectWorkspace(database, input, recordedAt),
     ),
-  showActiveWorkspaceContext: () =>
-    wrapStoreRead(() => showActiveWorkspaceContext(database)),
-  showProject: (projectId) =>
-    wrapStoreRead(() => showProject(database, projectId)),
-  showWorkspace: (workspaceId) =>
-    wrapStoreRead(() => showWorkspace(database, workspaceId)),
+});
+
+export const makeProjectWorkspaceDatabaseOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): ProjectWorkspaceDatabaseOperations => ({
+  ...makeProjectContextDatabaseOperations(database, semaphore),
+  ...makeProjectMutationDatabaseOperations(database, semaphore),
+  ...makeProjectReadDatabaseOperations(database),
 });

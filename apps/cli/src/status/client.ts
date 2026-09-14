@@ -2,35 +2,24 @@ import type {
   LocalNodeStatusResult,
   MonitorBootstrapCreateResult,
 } from "@maiaos/sdk";
-import * as Effect from "effect/Effect";
 
 import {
+  type CliNodeOperations,
   type CliNodeResult,
-  connectCliLocalNode,
-  runNodeClientOperation,
+  makeCliNodeOperations,
 } from "../local-node/client.js";
 
-class CliStatusError extends Error {
-  public readonly _tag = "CliStatusError";
-}
-
-const statusEffect = Effect.fn("Cli.status")(function* (): Effect.fn.Return<
-  LocalNodeStatusResult,
-  CliStatusError
-> {
-  const connection = yield* Effect.tryPromise({
-    catch: () => new CliStatusError("Local Maia node unavailable."),
-    try: (signal) => connectCliLocalNode(signal),
-  });
-  return connection.status;
+export const makeStatusClient = (node: CliNodeOperations) => ({
+  createMonitorBootstrap: (): Promise<
+    CliNodeResult<MonitorBootstrapCreateResult>
+  > =>
+    node.runNodeClientOperation((client, options) =>
+      client.createMonitorBootstrap(options),
+    ),
+  readStatus: (): Promise<LocalNodeStatusResult> => node.readStatus(),
 });
 
-export const readLocalNodeStatus = (): Promise<LocalNodeStatusResult> =>
-  Effect.runPromise(statusEffect());
-
-export const createMonitorBootstrap = (): Promise<
-  CliNodeResult<MonitorBootstrapCreateResult>
-> =>
-  runNodeClientOperation((client, options) =>
-    client.createMonitorBootstrap(options),
-  );
+const defaultStatusClient = makeStatusClient(makeCliNodeOperations());
+export const createMonitorBootstrap =
+  defaultStatusClient.createMonitorBootstrap;
+export const readLocalNodeStatus = defaultStatusClient.readStatus;

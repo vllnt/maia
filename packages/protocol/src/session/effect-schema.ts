@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { agentDefinitionReferenceEffectSchema } from "../agent/reference-effect-schema.js";
 import { aggregateRevisionEffectSchema } from "../aggregate/revision-effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { protocolIdentifierEffectSchema } from "../envelope-effect-schema.js";
@@ -12,7 +13,6 @@ import {
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
 } from "./policy.js";
 import {
-  LEGACY_SESSION_SCHEMA_VERSION,
   SESSION_EVENT_SCHEMA_VERSION,
   SESSION_SCHEMA_VERSION,
 } from "./version.js";
@@ -40,22 +40,6 @@ const mailboxBodyEffectSchema = mailboxTextEffectSchema(
 );
 
 const revisionEffectSchema = aggregateRevisionEffectSchema;
-const codexRuntimeFields = {
-  profile: Schema.Literal("codex"),
-  runtime: Schema.Literal("codex"),
-} as const;
-const piRpcRuntimeFields = {
-  profile: Schema.Literal("pi-rpc"),
-  runtime: Schema.Literal("pi"),
-} as const;
-
-const runtimePayloadEffectSchema = (
-  fields: Readonly<Record<string, Schema.Top>>,
-) =>
-  Schema.Union([
-    Schema.Struct({ ...fields, ...codexRuntimeFields }),
-    Schema.Struct({ ...fields, ...piRpcRuntimeFields }),
-  ]);
 
 const pageSizeEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1),
@@ -83,39 +67,22 @@ const sessionBaseFields = {
   workspaceRevision: revisionEffectSchema,
 } as const;
 
-const legacyCodexSessionEffectSchema = Schema.Struct({
+export const sessionEffectSchema = Schema.Struct({
   ...sessionBaseFields,
-  runtime: codexRuntimeFields.runtime,
-  schemaVersion: Schema.Literal(LEGACY_SESSION_SCHEMA_VERSION),
-});
-
-const currentCodexSessionEffectSchema = Schema.Struct({
-  ...sessionBaseFields,
-  ...codexRuntimeFields,
+  agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
 });
 
-const piRpcSessionEffectSchema = Schema.Struct({
-  ...sessionBaseFields,
-  ...piRpcRuntimeFields,
-  schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
-});
+const emptyPayloadEffectSchema = Schema.Record(Schema.String, Schema.Never);
 
-export const sessionEffectSchema = Schema.Union([
-  legacyCodexSessionEffectSchema,
-  currentCodexSessionEffectSchema,
-  piRpcSessionEffectSchema,
-]);
-
-const runtimeProfileEffectSchema = runtimePayloadEffectSchema({});
-
-const createdPayloadEffectSchema = runtimePayloadEffectSchema({
+const createdPayloadEffectSchema = Schema.Struct({
+  agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   projectId: protocolIdentifierEffectSchema,
   workspaceId: protocolIdentifierEffectSchema,
   workspaceRevision: revisionEffectSchema,
 });
 
-const runtimeReadyPayloadEffectSchema = runtimePayloadEffectSchema({
+const runtimeReadyPayloadEffectSchema = Schema.Struct({
   executableVersion: Schema.String.check(Schema.isLengthBetween(1, 64)),
 });
 
@@ -146,7 +113,7 @@ export const sessionCreatedEventEffectSchema =
 export const sessionStartRequestedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.start.requested",
-    runtimeProfileEffectSchema,
+    emptyPayloadEffectSchema,
   );
 
 export const sessionRuntimeStartedEventEffectSchema =
@@ -158,7 +125,7 @@ export const sessionRuntimeStartedEventEffectSchema =
 export const sessionRuntimeRecoveryRequestedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.runtime.recovery.requested",
-    runtimeProfileEffectSchema,
+    emptyPayloadEffectSchema,
   );
 
 export const sessionRuntimeResumedEventEffectSchema =
@@ -170,7 +137,7 @@ export const sessionRuntimeResumedEventEffectSchema =
 export const sessionRuntimeFailedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.runtime.failed",
-    runtimePayloadEffectSchema({
+    Schema.Struct({
       reason: Schema.Literals([
         "activation_failed",
         "activation_outcome_unknown",
@@ -195,17 +162,22 @@ const sessionCreateBaseFields = {
   workspaceId: protocolIdentifierEffectSchema,
 } as const;
 
-export const sessionCreateParametersEffectSchema = Schema.Union([
-  Schema.Struct({
-    ...sessionCreateBaseFields,
-    profile: Schema.optional(codexRuntimeFields.profile),
-    runtime: codexRuntimeFields.runtime,
-  }),
-  Schema.Struct({
-    ...sessionCreateBaseFields,
-    ...piRpcRuntimeFields,
-  }),
+export const sessionCreateParametersEffectSchema = Schema.Struct({
+  ...sessionCreateBaseFields,
+  definitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
+});
+
+export const sessionSpawnHarnessEffectSchema = Schema.Literals([
+  "maia-agent",
+  "pi",
 ]);
+
+export const sessionSpawnParametersEffectSchema = Schema.Struct({
+  ...sessionCreateBaseFields,
+  definitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
+  harness: sessionSpawnHarnessEffectSchema,
+  parentSessionId: protocolIdentifierEffectSchema,
+});
 
 export const sessionListParametersEffectSchema = Schema.Struct({
   afterCursor: revisionEffectSchema,
@@ -403,6 +375,32 @@ export const sessionCreateResultEffectSchema = Schema.Struct({
   session: sessionEffectSchema,
 });
 
+const sessionSpawnResultStructEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  harness: sessionSpawnHarnessEffectSchema,
+  method: Schema.Literal("session.spawn"),
+  parentSessionId: protocolIdentifierEffectSchema,
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema,
+});
+
+export const sessionSpawnResultEffectSchema =
+  sessionSpawnResultStructEffectSchema.check(
+    Schema.makeFilter(
+      (value) =>
+        value.receipt.method === "session.spawn" &&
+        value.receipt.state === "succeeded" &&
+        value.receipt.target.id === value.session.id &&
+        value.receipt.target.type === "session" &&
+        value.session.id !== value.parentSessionId &&
+        value.session.workspaceId.length > 0,
+      {
+        expected:
+          "a spawned child Session receipt matching its parent and harness",
+      },
+    ),
+  );
+
 export const sessionListResultEffectSchema = Schema.Struct({
   items: Schema.Array(sessionEffectSchema).check(
     Schema.isMaxLength(MAX_PAGE_SIZE),
@@ -447,6 +445,10 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionShowParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.spawn"),
+    parameters: sessionSpawnParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.events.list"),
     parameters: sessionEventsListParametersEffectSchema,
   }),
@@ -475,6 +477,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionListResultEffectSchema,
   sessionMessageSendResultEffectSchema,
   sessionShowResultEffectSchema,
+  sessionSpawnResultEffectSchema,
   sessionEventsListResultEffectSchema,
   sessionStartResultEffectSchema,
 ]);

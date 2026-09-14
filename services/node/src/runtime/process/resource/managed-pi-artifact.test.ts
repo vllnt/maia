@@ -31,7 +31,7 @@ afterEach(async () => {
 
 const packageRoot = (): string => {
   const entry = fileURLToPath(
-    import.meta.resolve("@maiaos/agent-harness/managed-worker"),
+    import.meta.resolve("@maiaos/agent/managed-worker"),
   );
   return dirname(dirname(dirname(entry)));
 };
@@ -41,7 +41,7 @@ const copiedPackage = async (): Promise<string> => {
     await mkdtemp(join(tmpdir(), "maia-managed-artifact-")),
   );
   roots.add(root);
-  const target = join(root, "agent-harness");
+  const target = join(root, "agent");
   await cp(packageRoot(), target, { recursive: true });
   return target;
 };
@@ -49,14 +49,14 @@ const copiedPackage = async (): Promise<string> => {
 describe("managed Pi worker artifact authority", () => {
   it("binds the interpreter, entry, package identity, and exact closure", async () => {
     const entryPath = fileURLToPath(
-      import.meta.resolve("@maiaos/agent-harness/managed-worker"),
+      import.meta.resolve("@maiaos/agent/managed-worker"),
     );
     const artifact = inspectManagedPiWorkerArtifact({ entryPath });
 
     expect(artifact).toMatchObject({
       entryPath: await realpath(entryPath),
       interpreterVersion: "24.19.0",
-      packageName: "@maiaos/agent-harness",
+      packageName: "@maiaos/agent",
     });
     expect(artifact.closurePhysicalIdentities.length).toBeGreaterThan(
       artifact.entries.length,
@@ -116,7 +116,7 @@ describe("managed Pi worker artifact authority", () => {
 
   it("rejects an embedded release identity from a different closure", () => {
     const entryPath = fileURLToPath(
-      import.meta.resolve("@maiaos/agent-harness/managed-worker"),
+      import.meta.resolve("@maiaos/agent/managed-worker"),
     );
     const artifact = inspectManagedPiWorkerArtifact({ entryPath });
 

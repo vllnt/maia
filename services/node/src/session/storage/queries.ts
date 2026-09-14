@@ -9,6 +9,7 @@ import {
   sessionShowResultSchema,
 } from "@maiaos/protocol";
 
+import { projectStoredSession } from "./persisted-session.js";
 import {
   decodeSessionRow,
   readSession,
@@ -37,7 +38,7 @@ export const listSessions = (
   const visible = rows.slice(0, parameters.limit);
   const last = visible.at(-1);
   return sessionListResultSchema.parse({
-    items: visible.map(sessionFromRow),
+    items: visible.map((row) => projectStoredSession(sessionFromRow(row))),
     method: "session.list",
     ...(rows.length > parameters.limit && last !== undefined
       ? { nextCursor: last.sequence.toString() }
@@ -51,5 +52,5 @@ export const showSession = (
 ): SessionShowResult =>
   sessionShowResultSchema.parse({
     method: "session.show",
-    session: readSession(database, sessionId),
+    session: projectStoredSession(readSession(database, sessionId)),
   });

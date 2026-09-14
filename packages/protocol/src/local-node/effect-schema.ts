@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { aggregateRevisionEffectSchema } from "../aggregate/revision-effect-schema.js";
 import {
   receiptGetParametersEffectSchema,
   receiptGetResultEffectSchema,
@@ -7,6 +8,7 @@ import {
   receiptListResultEffectSchema,
 } from "../command-receipt/effect-schema.js";
 import {
+  protocolErrorEffectSchema,
   protocolErrorEnvelopeEffectSchema,
   protocolIdentifierEffectSchema,
   protocolVersionEffectSchema,
@@ -52,6 +54,10 @@ import {
   runtimeRequestPayloadEffectSchema,
 } from "../runtime/effect-schema.js";
 import {
+  agentPermissionRequestEffectSchema,
+  agentPermissionResultEffectSchema,
+} from "../session/agent-permission-effect-schema.js";
+import {
   sessionRequestPayloadEffectSchema,
   sessionSuccessResultEffectSchema,
 } from "../session/effect-schema.js";
@@ -69,8 +75,15 @@ import {
 } from "../voice/effect-schema.js";
 
 import {
-  LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION,
   LOCAL_NODE_TOKEN_LENGTH,
+  MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
+  MAX_NODE_API_OBSERVATION_SCOPES,
+  MAX_NODE_API_OBSERVED_AGGREGATES,
+  MAX_NODE_API_SIGNED_CURSOR_LENGTH,
+  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+  NODE_API_OBSERVATION_PATH,
+  NODE_API_OPERATION_PATH,
+  NODE_API_SCHEMA_VERSION,
 } from "./policy.js";
 
 export const localNodeLifecycleEffectSchema = Schema.Literals([
@@ -121,6 +134,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   providerRequestPayloadEffectSchema,
   runtimeRequestPayloadEffectSchema,
   sessionRequestPayloadEffectSchema,
+  agentPermissionRequestEffectSchema,
   terminalRequestPayloadEffectSchema,
   turnRequestPayloadEffectSchema,
   voiceRequestPayloadEffectSchema,
@@ -139,25 +153,12 @@ export const localNodeTokenEffectSchema = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+$/u),
 );
 
-export const localNodeAuthenticationEffectSchema = Schema.Struct({
-  scheme: Schema.Literal("maia.local.bearer/v1"),
-  token: localNodeTokenEffectSchema,
-});
-
 export const localNodeInvocationAuthenticationEffectSchema = Schema.Struct({
   credential: Schema.String.check(
     Schema.isLengthBetween(43, 43),
     Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u),
   ),
   scheme: Schema.Literal("maia.invocation-attachment/v1"),
-});
-
-export const localNodeAuthenticatedRequestEffectSchema = Schema.Struct({
-  authentication: localNodeAuthenticationEffectSchema,
-  invocationAuthentication: Schema.optional(
-    localNodeInvocationAuthenticationEffectSchema,
-  ),
-  request: localNodeRequestEnvelopeEffectSchema,
 });
 
 const localNodeTimestampEffectSchema = Schema.String.check(
@@ -367,6 +368,7 @@ export const localNodeSuccessResultEffectSchema = Schema.Union([
   providerPoolListResultEffectSchema,
   runtimeProbeResultEffectSchema,
   sessionSuccessResultEffectSchema,
+  agentPermissionResultEffectSchema,
   terminalSuccessResultEffectSchema,
   turnSuccessResultEffectSchema,
   voiceSuccessResultEffectSchema,
@@ -388,40 +390,231 @@ export const localNodeResponseEnvelopeEffectSchema = Schema.Union([
   protocolErrorEnvelopeEffectSchema,
 ]);
 
-export const localNodeEndpointEffectSchema = Schema.Struct({
-  address: Schema.String.check(Schema.isLengthBetween(1, 256)),
-  transport: Schema.Literals(["unix", "windows-pipe"]),
+const emptyObjectEffectSchema = Schema.Record(Schema.String, Schema.Never);
+const timestampEffectSchema = Schema.String.check(
+  Schema.isLengthBetween(20, 64),
+);
+const sha256DigestEffectSchema = Schema.String.check(
+  Schema.isLengthBetween(71, 71),
+  Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),
+);
+const signedCursorEffectSchema = Schema.String.check(
+  Schema.isLengthBetween(48, MAX_NODE_API_SIGNED_CURSOR_LENGTH),
+  Schema.isPattern(/^scur_[A-Za-z0-9_-]+$/u),
+);
+const loopbackOriginEffectSchema = Schema.String.check(
+  Schema.isLengthBetween(18, 32),
+  Schema.isPattern(/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/u),
+  Schema.makeFilter(
+    (origin) => {
+      const port = Number(origin.slice(origin.lastIndexOf(":") + 1));
+      return Number.isSafeInteger(port) && port >= 1 && port <= 65_535;
+    },
+    { expected: "an exact IPv4-loopback HTTP origin with a valid port" },
+  ),
+);
+
+export const nodeApiAuthenticationEffectSchema = Schema.Struct({
+  scheme: Schema.Literal("maia.node.bearer/v1"),
+  token: localNodeTokenEffectSchema,
 });
 
-export const localNodeReadyRecordEffectSchema = Schema.Struct({
+export const nodeApiEndpointEffectSchema = Schema.Struct({
+  observationPath: Schema.Literal(NODE_API_OBSERVATION_PATH),
+  operationPath: Schema.Literal(NODE_API_OPERATION_PATH),
+  origin: loopbackOriginEffectSchema,
+  transport: Schema.Literal("http-websocket"),
+});
+
+export const nodeApiReadyRecordEffectSchema = Schema.Struct({
   ...localNodeInstanceEffectSchema.fields,
-  endpoint: localNodeEndpointEffectSchema,
-  kind: Schema.Literal("maia.node.ready"),
+  endpoint: nodeApiEndpointEffectSchema,
+  kind: Schema.Literal("maia.node-api.ready"),
   lifecycle: Schema.Literal("ready"),
   protocolVersion: protocolVersionEffectSchema,
+  schemaVersion: Schema.Literal(NODE_API_SCHEMA_VERSION),
 });
 
-const localNodeConnectionDescriptorFields = {
+export const nodeApiConnectionDescriptorEffectSchema = Schema.Struct({
   ...localNodeInstanceEffectSchema.fields,
   credentialPath: Schema.String.check(Schema.isLengthBetween(1, 4096)),
-  endpoint: localNodeEndpointEffectSchema,
-  kind: Schema.Literal("maia.node.connection"),
+  descriptorVersion: Schema.Literal(NODE_API_CONNECTION_DESCRIPTOR_VERSION),
+  endpoint: nodeApiEndpointEffectSchema,
+  kind: Schema.Literal("maia.node-api.connection"),
   lifecycle: Schema.Literal("ready"),
   lifecycleOwner: Schema.Literal("desktop"),
   protocolVersion: protocolVersionEffectSchema,
-};
-
-const legacyLocalNodeConnectionDescriptorEffectSchema = Schema.Struct(
-  localNodeConnectionDescriptorFields,
-);
-
-const versionedLocalNodeConnectionDescriptorEffectSchema = Schema.Struct({
-  ...localNodeConnectionDescriptorFields,
-  controlEndpoint: localNodeEndpointEffectSchema,
-  descriptorVersion: Schema.Literal(LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION),
+  schemaVersion: Schema.Literal(NODE_API_SCHEMA_VERSION),
 });
 
-export const localNodeConnectionDescriptorEffectSchema = Schema.Union([
-  legacyLocalNodeConnectionDescriptorEffectSchema,
-  versionedLocalNodeConnectionDescriptorEffectSchema,
+export const nodeApiObservationScopeEffectSchema = Schema.Union([
+  Schema.Struct({
+    instanceId: protocolIdentifierEffectSchema,
+    kind: Schema.Literal("node"),
+  }),
+  Schema.Struct({
+    aggregateId: protocolIdentifierEffectSchema,
+    aggregateType: protocolIdentifierEffectSchema,
+    kind: Schema.Literal("aggregate"),
+  }),
+]);
+
+const observationScopesEffectSchema = Schema.Array(
+  nodeApiObservationScopeEffectSchema,
+).check(
+  Schema.isLengthBetween(1, MAX_NODE_API_OBSERVATION_SCOPES),
+  Schema.makeFilter(
+    (scopes) =>
+      new Set(scopes.map((scope) => JSON.stringify(scope))).size ===
+      scopes.length,
+    { expected: "unique exact observation scopes" },
+  ),
+);
+
+export const nodeApiObservationSubscribeEffectSchema = Schema.Struct({
+  authentication: nodeApiAuthenticationEffectSchema,
+  kind: Schema.Literal("subscribe"),
+  messageId: protocolIdentifierEffectSchema,
+  operationId: Schema.Literal("observe.events"),
+  parameters: Schema.Struct({
+    afterCursor: Schema.optional(signedCursorEffectSchema),
+    maxBatchRecords: Schema.Int.check(
+      Schema.isGreaterThan(0),
+      Schema.isLessThanOrEqualTo(MAX_NODE_API_OBSERVATION_BATCH_RECORDS),
+    ),
+    scopes: observationScopesEffectSchema,
+  }),
+  protocolVersion: protocolVersionEffectSchema,
+  schemaVersion: Schema.Literal(NODE_API_SCHEMA_VERSION),
+});
+
+export const nodeApiObservedAggregateEffectSchema = Schema.Struct({
+  aggregateId: protocolIdentifierEffectSchema,
+  aggregateType: protocolIdentifierEffectSchema,
+  revision: aggregateRevisionEffectSchema,
+});
+
+export const nodeApiObservationRecordEffectSchema = Schema.Struct({
+  aggregateId: protocolIdentifierEffectSchema,
+  aggregateRevision: aggregateRevisionEffectSchema,
+  aggregateType: protocolIdentifierEffectSchema,
+  eventCursor: aggregateRevisionEffectSchema,
+  eventType: protocolIdentifierEffectSchema,
+  recordedAt: timestampEffectSchema,
+  schemaVersion: Schema.Literal("maia.node-observation/v1"),
+});
+
+export const nodeApiObservationCheckpointEffectSchema = Schema.Struct({
+  coverage: Schema.Literals(["complete", "filtered"]),
+  cursor: signedCursorEffectSchema,
+  eventCursor: aggregateRevisionEffectSchema,
+  instanceId: protocolIdentifierEffectSchema,
+  policyRevision: aggregateRevisionEffectSchema,
+  principalId: protocolIdentifierEffectSchema,
+  scopeDigest: sha256DigestEffectSchema,
+});
+
+const streamFrameFields = {
+  correlationId: protocolIdentifierEffectSchema,
+  operationId: Schema.Literal("observe.events"),
+  protocolVersion: protocolVersionEffectSchema,
+  schemaVersion: Schema.Literal(NODE_API_SCHEMA_VERSION),
+  sequence: aggregateRevisionEffectSchema,
+  streamId: protocolIdentifierEffectSchema,
+};
+
+const snapshotFrameEffectSchema = Schema.Struct({
+  ...streamFrameFields,
+  checkpoint: nodeApiObservationCheckpointEffectSchema,
+  data: Schema.Struct({
+    aggregates: Schema.Array(nodeApiObservedAggregateEffectSchema).check(
+      Schema.isMaxLength(MAX_NODE_API_OBSERVED_AGGREGATES),
+    ),
+  }),
+  kind: Schema.Literal("snapshot"),
+  sequence: Schema.Literal("0"),
+  terminal: Schema.Literal(false),
+});
+
+const eventFrameEffectSchema = Schema.Struct({
+  ...streamFrameFields,
+  checkpoint: nodeApiObservationCheckpointEffectSchema,
+  data: Schema.Struct({
+    records: Schema.Array(nodeApiObservationRecordEffectSchema).check(
+      Schema.isLengthBetween(1, MAX_NODE_API_OBSERVATION_BATCH_RECORDS),
+    ),
+  }),
+  kind: Schema.Literal("event"),
+  terminal: Schema.Literal(false),
+});
+
+const heartbeatFrameEffectSchema = Schema.Struct({
+  ...streamFrameFields,
+  checkpoint: nodeApiObservationCheckpointEffectSchema,
+  data: emptyObjectEffectSchema,
+  kind: Schema.Literal("heartbeat"),
+  terminal: Schema.Literal(false),
+});
+
+const gapFrameEffectSchema = Schema.Struct({
+  ...streamFrameFields,
+  checkpoint: nodeApiObservationCheckpointEffectSchema,
+  data: Schema.Struct({
+    headEventCursor: aggregateRevisionEffectSchema,
+    oldestAvailableEventCursor: aggregateRevisionEffectSchema,
+    reason: Schema.Literals(["backpressure", "cursor_expired"]),
+    recovery: Schema.Literal("resubscribe-without-cursor"),
+  }),
+  kind: Schema.Literal("gap"),
+  terminal: Schema.Literal(true),
+});
+
+const resetFrameEffectSchema = Schema.Struct({
+  ...streamFrameFields,
+  data: Schema.Struct({
+    current: Schema.Struct({
+      instanceId: protocolIdentifierEffectSchema,
+      policyRevision: aggregateRevisionEffectSchema,
+      principalId: protocolIdentifierEffectSchema,
+      scopeDigest: sha256DigestEffectSchema,
+    }),
+    reason: Schema.Literals([
+      "cursor_invalid",
+      "epoch_changed",
+      "policy_changed",
+      "policy_revoked",
+      "principal_changed",
+      "scope_changed",
+    ]),
+    recovery: Schema.Literal("reauthenticate-and-resnapshot"),
+  }),
+  kind: Schema.Literal("reset"),
+  terminal: Schema.Literal(true),
+});
+
+const errorFrameEffectSchema = Schema.Struct({
+  ...streamFrameFields,
+  data: Schema.Struct({ error: protocolErrorEffectSchema }),
+  kind: Schema.Literal("error"),
+  terminal: Schema.Literal(true),
+});
+
+const summaryFrameEffectSchema = Schema.Struct({
+  ...streamFrameFields,
+  checkpoint: nodeApiObservationCheckpointEffectSchema,
+  data: Schema.Struct({
+    reason: Schema.Literals(["client_closed", "completed", "server_shutdown"]),
+  }),
+  kind: Schema.Literal("summary"),
+  terminal: Schema.Literal(true),
+});
+
+export const nodeApiObservationFrameEffectSchema = Schema.Union([
+  snapshotFrameEffectSchema,
+  eventFrameEffectSchema,
+  heartbeatFrameEffectSchema,
+  gapFrameEffectSchema,
+  resetFrameEffectSchema,
+  errorFrameEffectSchema,
+  summaryFrameEffectSchema,
 ]);

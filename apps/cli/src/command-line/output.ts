@@ -1,4 +1,6 @@
 import type {
+  AgentPermissionConfirmResult,
+  AgentPermissionPreviewResult,
   ExecutionCatalogGetResult,
   ExecutionCommandRunResult,
   ExecutionFileReadResult,
@@ -41,6 +43,9 @@ import type {
   OrchestrationRunListResult,
   OrchestrationTaskListResult,
   OrchestrationTaskShowResult,
+  ProjectContextListResult,
+  ProjectContextRecordResult,
+  ProjectContextShowResult,
   ProjectListResult,
   ProjectRegisterResult,
   ProjectShowResult,
@@ -181,6 +186,24 @@ type CliProjectResult =
         readonly workspaceId: string;
       };
     }
+  | {
+      readonly command: "project.context.list";
+      readonly result: ProjectContextListResult;
+    }
+  | {
+      readonly command: "project.context.record";
+      readonly result: {
+        readonly delivery: ProjectContextRecordResult["delivery"];
+        readonly noteId: string;
+        readonly projectId: string;
+        readonly receipt: ProjectContextRecordResult["receipt"];
+        readonly sequence: string;
+      };
+    }
+  | {
+      readonly command: "project.context.show";
+      readonly result: ProjectContextShowResult;
+    }
   | { readonly command: "project.list"; readonly result: ProjectListResult }
   | { readonly command: "project.show"; readonly result: ProjectShowResult };
 
@@ -319,6 +342,14 @@ type CliSessionInboxCheckDelivery = {
 };
 
 type CliSessionResult =
+  | {
+      readonly command: "session.agent-permission.confirm";
+      readonly result: AgentPermissionConfirmResult;
+    }
+  | {
+      readonly command: "session.agent-permission.preview";
+      readonly result: AgentPermissionPreviewResult;
+    }
   | {
       readonly command: "session.create";
       readonly result: {
@@ -567,11 +598,17 @@ type CliOrchestrationResult =
   | CliTaskListResult
   | CliTaskShowResult;
 
+export type CliLoginResult = {
+  readonly command: "login";
+  readonly providerId: string;
+};
+
 export type CliSuccessResult =
   | CliCompactStatusResult
   | CliContextResult
   | CliHelpResult
   | CliIntegrationResult
+  | CliLoginResult
   | CliMonitorResult
   | CliOrchestrationResult
   | CliProjectResult
@@ -811,6 +848,13 @@ const formatProjectList = (result: ProjectListResult): string =>
       `${project.id}\t${formatTerminalCell(project.name)}\t${project.revision}`,
   );
 
+const formatProjectContextList = (result: ProjectContextListResult): string =>
+  formatRows(
+    result.items,
+    (note: ProjectContextListResult["items"][number]) =>
+      `${note.id}\t${note.sequence}\t${formatTerminalCell(note.body)}`,
+  );
+
 const formatWorkspaceList = (result: WorkspaceListResult): string =>
   formatRows(
     result.items,
@@ -822,19 +866,26 @@ const formatSessionList = (result: SessionListResult): string =>
   formatRows(
     result.items,
     (session: SessionListResult["items"][number]) =>
-      `${session.id}\t${session.runtime}\t${session.state}\t${session.workspaceId}`,
+      `${session.id}\t${session.state}\t${session.workspaceId}`,
+  );
+
+const formatSessionEvents = (items: SessionEventsListResult["items"]): string =>
+  formatRows(
+    items,
+    (event: SessionEventsListResult["items"][number]) =>
+      `${event.sessionCursor}\t${event.eventType}\t${event.globalCursor}`,
   );
 
 const formatSessionSuccess = (result: CliSessionResult): string => {
   switch (result.command) {
+    case "session.agent-permission.preview":
+      return `${result.result.sessionId}\t${result.result.expiresAt}\n`;
+    case "session.agent-permission.confirm":
+      return `${result.result.receipt.receiptId}\t${result.result.delivery}\n`;
     case "session.create":
       return `${result.result.sessionId}\n`;
     case "session.events":
-      return formatRows(
-        result.result.items,
-        (event: SessionEventsListResult["items"][number]) =>
-          `${event.sessionCursor}\t${event.eventType}\t${event.globalCursor}`,
-      );
+      return formatSessionEvents(result.result.items);
     case "session.inbox.ack":
       return `${result.result.deliveryRecord.deliveryId}\t${result.result.delivery}\t${result.result.mailboxRevision}\n`;
     case "session.inbox.check":
@@ -848,7 +899,7 @@ const formatSessionSuccess = (result: CliSessionResult): string => {
     case "session.message.send":
       return `${result.result.deliveryId}\t${result.result.delivery}\t${result.result.sequence}\n`;
     case "session.show":
-      return `${result.result.session.id}\t${result.result.session.runtime}\t${result.result.session.state}\t${result.result.session.workspaceId}\n`;
+      return `${result.result.session.id}\t${result.result.session.state}\t${result.result.session.workspaceId}\n`;
     case "session.start":
       return `${result.result.sessionId}\t${result.result.state}\t${result.result.revision}\n`;
   }
@@ -979,12 +1030,22 @@ const formatProjectSuccess = (result: CliProjectResult): string => {
       return formatProjectList(result.result);
     case "project.show":
       return `${result.result.project.id}\t${formatTerminalCell(result.result.project.name)}\t${result.result.project.revision}\n`;
+    case "project.context.record":
+      return `${result.result.noteId}\n`;
+    case "project.context.list":
+      return formatProjectContextList(result.result);
+    case "project.context.show":
+      return `${result.result.note.id}\t${result.result.note.sequence}\t${formatTerminalCell(result.result.note.body)}\n`;
   }
 };
 
 type CliNodeSuccessResult = Exclude<
   CliSuccessResult,
-  CliCompactStatusResult | CliHelpResult | CliStatusResult | CliVersionResult
+  | CliCompactStatusResult
+  | CliHelpResult
+  | CliLoginResult
+  | CliStatusResult
+  | CliVersionResult
 >;
 
 const isProjectResult = (
@@ -1416,6 +1477,9 @@ const formatHumanSuccess = (result: CliSuccessResult): string => {
     return formatHumanStatus(result);
   }
   if (result.command === "version") return `${result.version}\n`;
+  if (result.command === "login") {
+    return `${result.providerId} stored in Maia auth.json\n`;
+  }
   return formatNodeSuccess(result);
 };
 

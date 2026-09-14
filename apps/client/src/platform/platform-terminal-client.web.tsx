@@ -1,7 +1,8 @@
-import { createDesktopTerminalPlatform } from "@maiaos/platform-services/desktop-terminal";
 import type { ReactNode } from "react";
 
 import { TerminalClientProvider } from "../features/terminal/terminal-client-provider";
+
+import { createDesktopTerminalPlatform } from "./desktop/desktop-terminal";
 
 const platform = createDesktopTerminalPlatform();
 

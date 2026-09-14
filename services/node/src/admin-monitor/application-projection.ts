@@ -475,7 +475,6 @@ const projection = (data: Data) => ({
   sessions: data.sessions.map((item) => ({
     id: item.id,
     revision: item.revision,
-    runtime: item.runtime,
     state: item.state,
   })),
   summary: summary(data),

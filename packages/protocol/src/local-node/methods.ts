@@ -1,3 +1,9 @@
+import {
+  NODE_API_HTTP_METHOD,
+  NODE_API_OBSERVATION_PATH,
+  NODE_API_OPERATION_PATH,
+} from "./policy.js";
+
 export const LOCAL_NODE_REQUEST_METHODS = [
   "context.show",
   "execution.catalog.get",
@@ -29,6 +35,9 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "monitor.bootstrap.create",
   "node.shutdown",
   "node.status",
+  "project.context.list",
+  "project.context.record",
+  "project.context.show",
   "project.list",
   "project.register",
   "project.show",
@@ -48,6 +57,8 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "run.task.list",
   "run.task.show",
   "runtime.probe",
+  "session.agent-permission.confirm",
+  "session.agent-permission.preview",
   "session.create",
   "session.events.list",
   "session.inbox.ack",
@@ -55,6 +66,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "session.list",
   "session.message.send",
   "session.show",
+  "session.spawn",
   "session.start",
   "terminal.controller.acquire",
   "terminal.controller.release",
@@ -80,6 +92,10 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "turn.interrupt",
   "turn.send",
   "turn.show",
+  "voice.managed-turn.confirm",
+  "voice.managed-turn.preview",
+  "voice.orchestrator.context.show",
+  "voice.orchestrator.tool.call",
   "voice.pi.relay",
   "voice.pi.relay.preview",
   "voice.pi.relay.reconcile",
@@ -96,7 +112,183 @@ export const LOCAL_NODE_REQUEST_METHODS = [
 export type LocalNodeRequestMethod =
   (typeof LOCAL_NODE_REQUEST_METHODS)[number];
 
+/** Definition request eligibility, not implemented tools or execution grants.
+ * Each new canonical method requires an explicit review here. */
+/* eslint-disable @typescript-eslint/naming-convention -- Canonical wire operation IDs are exact registry keys. */
+export const LOCAL_NODE_METHOD_EXPOSURE = /* @__PURE__ */ Object.freeze({
+  "context.show": "unsupported",
+  "execution.catalog.get": "unsupported",
+  "execution.checkpoint.create": "unsupported",
+  "execution.checkpoint.show": "unsupported",
+  "execution.command.run": "unsupported",
+  "execution.file.read": "unsupported",
+  "execution.placement.create": "unsupported",
+  "execution.placement.show": "unsupported",
+  "execution.relocation.apply": "human-only",
+  "execution.relocation.plan": "unsupported",
+  "execution.relocation.reconcile": "unsupported",
+  "execution.relocation.show": "unsupported",
+  "execution.worktree.create": "unsupported",
+  "execution.worktree.import": "unsupported",
+  "execution.worktree.reconcile": "unsupported",
+  "execution.worktree.remove.apply": "human-only",
+  "execution.worktree.remove.plan": "unsupported",
+  "execution.worktree.status": "unsupported",
+  "harness.installed.list": "unsupported",
+  "integration.apply.codex": "human-only",
+  "integration.apply.pi-rpc": "human-only",
+  "integration.plan.codex": "unsupported",
+  "integration.plan.pi-rpc": "unsupported",
+  "integration.remove.codex": "human-only",
+  "integration.remove.pi-rpc": "human-only",
+  "integration.status.codex": "unsupported",
+  "integration.status.pi-rpc": "unsupported",
+  "monitor.bootstrap.create": "unsupported",
+  "node.shutdown": "human-only",
+  "node.status": "eligible",
+  "project.context.list": "unsupported",
+  "project.context.record": "unsupported",
+  "project.context.show": "unsupported",
+  "project.list": "unsupported",
+  "project.register": "unsupported",
+  "project.show": "unsupported",
+  "provider.pool.list": "unsupported",
+  "receipt.get": "unsupported",
+  "receipt.list": "unsupported",
+  "run.create": "unsupported",
+  "run.dispatch.settle-terminal": "unsupported",
+  "run.dispatch.show": "unsupported",
+  "run.inbox.ack": "unsupported",
+  "run.inbox.check": "unsupported",
+  "run.list": "unsupported",
+  "run.question.cancel": "unsupported",
+  "run.question.open": "unsupported",
+  "run.question.reply": "unsupported",
+  "run.show": "unsupported",
+  "run.task.list": "unsupported",
+  "run.task.show": "unsupported",
+  "runtime.probe": "unsupported",
+  "session.agent-permission.confirm": "human-only",
+  "session.agent-permission.preview": "human-only",
+  "session.create": "unsupported",
+  "session.events.list": "unsupported",
+  "session.inbox.ack": "unsupported",
+  "session.inbox.check": "unsupported",
+  "session.list": "eligible",
+  "session.message.send": "unsupported",
+  "session.show": "eligible",
+  "session.spawn": "unsupported",
+  "session.start": "unsupported",
+  "terminal.controller.acquire": "unsupported",
+  "terminal.controller.release": "unsupported",
+  "terminal.controller.renew": "unsupported",
+  "terminal.controller.request": "unsupported",
+  "terminal.controller.request.show": "unsupported",
+  "terminal.create": "unsupported",
+  "terminal.events.list": "unsupported",
+  "terminal.input.write": "unsupported",
+  "terminal.list": "unsupported",
+  "terminal.mutation.reconcile": "unsupported",
+  "terminal.observer.attach": "unsupported",
+  "terminal.observer.check": "unsupported",
+  "terminal.observer.detach": "unsupported",
+  "terminal.observer.resync": "unsupported",
+  "terminal.read": "unsupported",
+  "terminal.session.close": "unsupported",
+  "terminal.session.delete": "unsupported",
+  "terminal.session.resize": "unsupported",
+  "terminal.session.restart": "unsupported",
+  "terminal.session.signal": "unsupported",
+  "terminal.show": "unsupported",
+  "turn.interrupt": "unsupported",
+  "turn.send": "human-only",
+  "turn.show": "eligible",
+  "voice.managed-turn.confirm": "human-only",
+  "voice.managed-turn.preview": "eligible",
+  "voice.orchestrator.context.show": "unsupported",
+  "voice.orchestrator.tool.call": "unsupported",
+  "voice.pi.relay": "human-only",
+  "voice.pi.relay.preview": "unsupported",
+  "voice.pi.relay.reconcile": "unsupported",
+  "workspace.context.show": "unsupported",
+  "workspace.execution.configure": "unsupported",
+  "workspace.execution.show": "unsupported",
+  "workspace.list": "unsupported",
+  "workspace.membership.attach": "unsupported",
+  "workspace.repository.attach": "unsupported",
+  "workspace.select": "unsupported",
+  "workspace.show": "unsupported",
+} as const satisfies Record<
+  LocalNodeRequestMethod,
+  "eligible" | "human-only" | "unsupported"
+>);
+
+/* eslint-enable @typescript-eslint/naming-convention */
+
+/** Shared metadata projection for any definition authoring surface. */
+export const AGENT_REQUEST_OPERATION_IDS = /* @__PURE__ */ (() =>
+  Object.freeze(
+    LOCAL_NODE_REQUEST_METHODS.filter(
+      (method) => LOCAL_NODE_METHOD_EXPOSURE[method] === "eligible",
+    ),
+  ))();
+
 export const LOCAL_NODE_CONTROL_REQUEST_METHODS = [
   "node.shutdown",
   "node.status",
 ] as const satisfies readonly LocalNodeRequestMethod[];
+
+export const NODE_API_HTTP_OPERATION_IDS = LOCAL_NODE_REQUEST_METHODS;
+export const NODE_API_STREAM_OPERATION_IDS = ["observe.events"] as const;
+
+export type NodeApiStreamOperationId =
+  (typeof NODE_API_STREAM_OPERATION_IDS)[number];
+export type NodeApiOperationId =
+  LocalNodeRequestMethod | NodeApiStreamOperationId;
+
+export type NodeApiOperationExposure =
+  | {
+      readonly channel: "control" | "ordinary";
+      readonly httpMethod: typeof NODE_API_HTTP_METHOD;
+      readonly operationId: LocalNodeRequestMethod;
+      readonly path: typeof NODE_API_OPERATION_PATH;
+      readonly transport: "http";
+    }
+  | {
+      readonly operationId: NodeApiStreamOperationId;
+      readonly path: typeof NODE_API_OBSERVATION_PATH;
+      readonly transport: "websocket";
+    };
+
+const controlMethods = new Set<LocalNodeRequestMethod>(
+  LOCAL_NODE_CONTROL_REQUEST_METHODS,
+);
+
+const httpOperationExposures = NODE_API_HTTP_OPERATION_IDS.map(
+  (operationId): NodeApiOperationExposure => ({
+    channel: controlMethods.has(operationId) ? "control" : "ordinary",
+    httpMethod: NODE_API_HTTP_METHOD,
+    operationId,
+    path: NODE_API_OPERATION_PATH,
+    transport: "http",
+  }),
+);
+
+const streamOperationExposures = NODE_API_STREAM_OPERATION_IDS.map(
+  (operationId): NodeApiOperationExposure => ({
+    operationId,
+    path: NODE_API_OBSERVATION_PATH,
+    transport: "websocket",
+  }),
+);
+
+/** Transport projection of the protocol-owned operation IDs. */
+export const NODE_API_OPERATION_REGISTRY: readonly NodeApiOperationExposure[] =
+  Object.freeze([...httpOperationExposures, ...streamOperationExposures]);
+
+export const nodeApiOperationExposure = (
+  operationId: NodeApiOperationId,
+): NodeApiOperationExposure | undefined =>
+  NODE_API_OPERATION_REGISTRY.find(
+    (exposure) => exposure.operationId === operationId,
+  );

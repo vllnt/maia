@@ -44,27 +44,11 @@ is known, so a partial completion that then exceeds the deadline emits only
 version runner or resource manager, inspect credentials, persist state, cache,
 select, authorize, or launch a process.
 
-The existing version-probe detector remains internal, default-disabled, and
-behaviorally compatible. Implemented probe bounds are 64 absolute PATH entries
-and 16 KiB of PATH input; two concurrent probes; four processes and 4 KiB of
-combined output per injected probe (eight processes and 8 KiB aggregate); two
-seconds per probe; and seven seconds for the batch. Probe requests use `/` as
-their working directory, no shell, ignored standard input, and exactly `CI`,
-`LANG`, `LC_ALL`, `NO_COLOR`, and the controlled `PATH`. Cursor also receives
-`NODE_COMPILE_CACHE=/dev/null` so its wrapper does not require `HOME`. Codex,
-Cursor, Mistral Vibe, and Pi use `--version`; Grok uses `version --json`.
-Output is reduced to a bounded version token, while results and observability
-omit executable paths and raw output.
-
 Resolution and deterministic catalog transforms remain plain TypeScript where
 they are synchronous. Filesystem work, concurrency, admission, deadlines,
-interruption, supervision, and cleanup truth are Effect-owned; an injected
-runner is the only process seam and is unused by the inventory scan. That
-runner must revalidate the resolved path, device, and inode at its registered
-launch boundary before any probe can run.
-The production probe layer currently launches no harness and truthfully reports
-a detected executable with unavailable process authority. Tests use injected
-executors to prove the generic workflow without broadening accepted authority.
+interruption, supervision, and cleanup truth are Effect-owned. The obsolete
+installed-harness version-process detector has been removed; registered runtime
+probes own their own exact executable validation and process authority.
 
 No file here is exported from `@maiaos/node`, registered as a node handler, or a
 public/release-qualified surface. See [the parent boundary](../README.md),

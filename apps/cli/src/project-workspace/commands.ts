@@ -1,8 +1,10 @@
-import type {
-  ProjectRegisterResult,
-  WorkspaceExecutionConfigureResult,
-  WorkspaceExecutionSelection,
-  WorkspaceRepositoryAttachResult,
+import {
+  MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
+  type ProjectContextRecordResult,
+  type ProjectRegisterResult,
+  type WorkspaceExecutionConfigureResult,
+  type WorkspaceExecutionSelection,
+  type WorkspaceRepositoryAttachResult,
 } from "@maiaos/sdk";
 
 import {
@@ -105,15 +107,132 @@ const runProjectShow = async (
   }));
 };
 
+const summarizeProjectContextRecord = (result: ProjectContextRecordResult) => ({
+  delivery: result.delivery,
+  noteId: result.note.id,
+  projectId: result.note.projectId,
+  receipt: result.receipt,
+  sequence: result.note.sequence,
+});
+
+const readProjectContextBody = async (context: CommandContext) => {
+  if (context.io.stdin === undefined)
+    throw new CliArgumentError("Project context notes require standard input.");
+  return context.io.stdin({
+    label: "project context note",
+    maxBytes: MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
+    maxChunks: 256,
+  });
+};
+
+const parseProjectContextRecord = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id"]),
+    new Set(["--body-stdin"]),
+  );
+  requirePositionals(
+    parsed.positionals,
+    1,
+    "maia project context record <project-id> --body-stdin",
+  );
+  if (!parsed.flags.has("--body-stdin"))
+    throw new CliArgumentError("Option '--body-stdin' is required.");
+  const projectId = parsed.positionals[0];
+  if (projectId === undefined) {
+    throw new CliArgumentError("The project identifier is missing.");
+  }
+  const commandId = parsed.options.get("--command-id");
+  return {
+    projectId,
+    ...(commandId === undefined ? {} : { commandId }),
+  };
+};
+
+const runProjectContextRecord = async (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  const parsed = parseProjectContextRecord(tokens);
+  const result = await context.dependencies.recordProjectContext({
+    ...parsed,
+    body: await readProjectContextBody(context),
+  });
+  return writeNodeResult(result, context, (value) => ({
+    command: "project.context.record",
+    result: summarizeProjectContextRecord(value),
+  }));
+};
+
+const runProjectContextList = async (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
+  requirePositionals(
+    parsed.positionals,
+    1,
+    "maia project context list <project-id>",
+  );
+  const projectId = parsed.positionals[0];
+  if (projectId === undefined) {
+    throw new CliArgumentError("The project identifier is missing.");
+  }
+  const result = await context.dependencies.listProjectContext({
+    afterCursor: readCursor(parsed.options.get("--after")),
+    limit: readPageSize(parsed.options.get("--limit")),
+    projectId,
+  });
+  return writeNodeResult(result, context, (value) => ({
+    command: "project.context.list",
+    result: value,
+  }));
+};
+
+const runProjectContextShow = async (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  const parsed = parseOptions(tokens, new Set());
+  requirePositionals(
+    parsed.positionals,
+    1,
+    "maia project context show <note-id>",
+  );
+  const noteId = parsed.positionals[0];
+  if (noteId === undefined) {
+    throw new CliArgumentError(
+      "The project context note identifier is missing.",
+    );
+  }
+  const result = await context.dependencies.showProjectContext(noteId);
+  return writeNodeResult(result, context, (value) => ({
+    command: "project.context.show",
+    result: value,
+  }));
+};
+
+const runProjectContextCommand = (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  const [action, ...rest] = tokens;
+  if (action === "record") return runProjectContextRecord(rest, context);
+  if (action === "list") return runProjectContextList(rest, context);
+  if (action === "show") return runProjectContextShow(rest, context);
+  throw new CliArgumentError("Usage: maia project context <record|list|show>");
+};
+
 export const runProjectCommand = (
   tokens: readonly string[],
   context: CommandContext,
 ): Promise<number> => {
   const [subcommand, ...rest] = tokens;
   if (subcommand === "add") return runProjectAdd(rest, context);
+  if (subcommand === "context") return runProjectContextCommand(rest, context);
   if (subcommand === "list") return runProjectList(rest, context);
   if (subcommand === "show") return runProjectShow(rest, context);
-  throw new CliArgumentError("Usage: maia project <add|list|show>");
+  throw new CliArgumentError("Usage: maia project <add|context|list|show>");
 };
 
 const runExecutionCatalog = async (

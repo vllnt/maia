@@ -1,4 +1,10 @@
 import {
+  type AgentPermissionClient,
+  makeAgentPermissionClient,
+} from "./agent-permission.js";
+export * from "./agent-permission.js";
+
+import {
   type ExecutionCatalogGetParameters,
   type ExecutionCatalogGetResult,
   executionCatalogGetResultSchema,
@@ -56,14 +62,10 @@ import {
   type LiveTerminalWriteParameters,
   type LiveTerminalWriteResult,
   liveTerminalWriteResultSchema,
-  type LocalNodeOperationErrorCode,
-  localNodeOperationErrorCodeSchema,
-  localNodeRequestPayloadSchema,
   type LocalNodeShutdownResult,
   localNodeShutdownResultSchema,
   type LocalNodeStatusResult,
   localNodeStatusResultSchema,
-  MAIA_PROTOCOL_VERSION,
   type MonitorBootstrapCreateResult,
   monitorBootstrapCreateResultSchema,
   type OrchestrationDispatchSettleTerminalParameters,
@@ -102,18 +104,12 @@ import {
   type OrchestrationTaskShowParameters,
   type OrchestrationTaskShowResult,
   orchestrationTaskShowResultSchema,
-  type ProtocolError,
-  protocolErrorEnvelopeSchema,
-  type ProtocolRequestEnvelope,
-  protocolRequestEnvelopeSchema,
-  protocolSuccessEnvelopeSchema,
   type ReceiptGetParameters,
   type ReceiptGetResult,
   receiptGetResultSchema,
   type ReceiptListParameters,
   type ReceiptListResult,
   receiptListResultSchema,
-  type RuntimeParser,
   type RuntimeProbeParameters,
   type RuntimeProbeResult,
   runtimeProbeResultSchema,
@@ -129,6 +125,9 @@ import {
   type SessionShowParameters,
   type SessionShowResult,
   sessionShowResultSchema,
+  type SessionSpawnParameters,
+  type SessionSpawnResult,
+  sessionSpawnResultSchema,
   type SessionStartParameters,
   type SessionStartResult,
   sessionStartResultSchema,
@@ -207,6 +206,12 @@ import {
   makeExecutionRelocationClient,
 } from "./execution-relocation.js";
 import {
+  createMaiaClient,
+  MaiaClientError,
+  type MaiaTransport,
+  makeLocalNodeRequester,
+} from "./maia-client.js";
+import {
   makeProjectWorkspaceClient,
   type ProjectWorkspaceClient,
 } from "./project-workspace.js";
@@ -223,10 +228,13 @@ import {
   type SessionMailboxClient,
 } from "./session-mailbox.js";
 import {
+  makeVoiceManagedTurnClient,
+  type VoiceManagedTurnClient,
+} from "./voice-managed-turn.js";
+import {
   makeVoicePiRelayClient,
   type VoicePiRelayClient,
 } from "./voice-pi-relay.js";
-
 export type {
   CapabilityDescriptor,
   ExecutionCatalogGetParameters,
@@ -278,8 +286,8 @@ export type {
   LiveTerminalSignalResult,
   LiveTerminalWriteParameters,
   LiveTerminalWriteResult,
-  LocalNodeEndpoint,
   LocalNodeOperationErrorCode,
+  LocalNodeRequestMethod,
   LocalNodeShutdownResult,
   LocalNodeStatusResult,
   MonitorBootstrapCreateResult,
@@ -320,6 +328,13 @@ export type {
   OrchestrationTaskShowResult,
   OrchestrationTaskSummary,
   Project,
+  ProjectContextListParameters,
+  ProjectContextListResult,
+  ProjectContextNote,
+  ProjectContextRecordParameters,
+  ProjectContextRecordResult,
+  ProjectContextShowParameters,
+  ProjectContextShowResult,
   ProjectListParameters,
   ProjectListResult,
   ProjectRegisterParameters,
@@ -360,6 +375,8 @@ export type {
   SessionMessageSendResult,
   SessionShowParameters,
   SessionShowResult,
+  SessionSpawnParameters,
+  SessionSpawnResult,
   SessionStartParameters,
   SessionStartResult,
   Terminal,
@@ -483,7 +500,6 @@ export {
   LOCAL_DEFAULT_POLICY_ID,
   LOCAL_HOST_PROFILE_ID,
   LOCAL_HOST_PROVIDER_ID,
-  localNodeEndpointSchema,
   localNodeOperationErrorCodeSchema,
   localNodeRequestPayloadSchema,
   localNodeShutdownResultSchema,
@@ -492,6 +508,8 @@ export {
   MAX_ORCHESTRATION_CHECK_PAGE_SIZE,
   MAX_ORCHESTRATION_LIST_PAGE_SIZE,
   MAX_ORCHESTRATION_TASK_LIST_PAGE_SIZE,
+  MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
+  MAX_PROJECT_CONTEXT_NOTES_PER_PROJECT,
   MAX_RECEIPT_LIST_PAGE_SIZE,
   MAX_RECEIPT_LIST_RESULT_BYTES,
   MAX_SESSION_INBOX_CHECK_LIMIT,
@@ -535,6 +553,13 @@ export {
   orchestrationTaskShowResultSchema,
   orchestrationTaskSummarySchema,
   placementPolicySchema,
+  projectContextListParametersSchema,
+  projectContextListResultSchema,
+  projectContextNoteSchema,
+  projectContextRecordParametersSchema,
+  projectContextRecordResultSchema,
+  projectContextShowParametersSchema,
+  projectContextShowResultSchema,
   projectListParametersSchema,
   projectListResultSchema,
   projectRegisterParametersSchema,
@@ -578,6 +603,8 @@ export {
   sessionSchema,
   sessionShowParametersSchema,
   sessionShowResultSchema,
+  sessionSpawnParametersSchema,
+  sessionSpawnResultSchema,
   sessionStartParametersSchema,
   sessionStartResultSchema,
   terminalChunkSchema,
@@ -717,66 +744,25 @@ export {
 
 export type CancellationSignal = AbortSignal;
 
-export type TransportRequestOptions = {
-  readonly signal?: CancellationSignal;
-};
-
-export type MaiaTransport = {
-  readonly request: (
-    envelope: ProtocolRequestEnvelope<unknown>,
-    options?: TransportRequestOptions,
-  ) => Promise<unknown>;
-};
-
-export type RuntimeSchema<TValue> = RuntimeParser<TValue>;
-
-export type MaiaRequest<TInput, TOutput> = {
-  readonly inputSchema: RuntimeSchema<TInput>;
-  readonly messageId: string;
-  readonly outputSchema: RuntimeSchema<TOutput>;
-  readonly payload: TInput;
-  readonly signal?: CancellationSignal;
-};
-
-export type MaiaClientErrorCode =
-  | "cancelled"
-  | "correlation_mismatch"
-  | "invalid_request"
-  | "invalid_response"
-  | "remote_error"
-  | "transport_failure"
-  | LocalNodeOperationErrorCode;
-
-export class MaiaClientError extends Error {
-  public readonly code: MaiaClientErrorCode;
-
-  public readonly remoteError?: ProtocolError;
-
-  public constructor(
-    code: MaiaClientErrorCode,
-    message: string,
-    options?: ErrorOptions & { readonly remoteError?: ProtocolError },
-  ) {
-    super(message, options);
-    this.name = "MaiaClientError";
-    this.code = code;
-    this.remoteError = options?.remoteError;
-  }
-}
-
-export type MaiaClient = {
-  readonly request: <TInput, TOutput>(
-    request: MaiaRequest<TInput, TOutput>,
-  ) => Promise<TOutput>;
-};
-
+export {
+  createMaiaClient,
+  type MaiaClient,
+  MaiaClientError,
+  type MaiaClientErrorCode,
+  type MaiaRequest,
+  type MaiaTransport,
+  type RuntimeSchema,
+  type TransportRequestOptions,
+} from "./maia-client.js";
 export type { LocalNodeRequestOptions } from "./request-options.js";
 
 export type LocalNodeClient = ExecutionRelocationClient &
   ProjectWorkspaceClient &
   ProviderPoolClient &
+  AgentPermissionClient &
   SessionMailboxClient &
-  VoicePiRelayClient & {
+  VoicePiRelayClient &
+  VoiceManagedTurnClient & {
     readonly acknowledgeOrchestrationDelivery: (
       parameters: OrchestrationInboxAckParameters,
       options: LocalNodeRequestOptions,
@@ -1011,6 +997,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: LiveTerminalSignalParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<LiveTerminalSignalResult>;
+    readonly spawnSession: (
+      parameters: SessionSpawnParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<SessionSpawnResult>;
     readonly startSession: (
       parameters: SessionStartParameters,
       options: LocalNodeRequestOptions,
@@ -1031,165 +1021,6 @@ export type LocalNodeClient = ExecutionRelocationClient &
       options: LocalNodeRequestOptions,
     ) => Promise<LiveTerminalWriteResult>;
   };
-
-const requireMatchingCorrelation = (
-  response: { readonly correlationId?: string },
-  requestMessageId: string,
-): void => {
-  if (response.correlationId !== requestMessageId) {
-    throw new MaiaClientError(
-      "correlation_mismatch",
-      "The Maia response did not match the request message.",
-    );
-  }
-};
-
-const createRequestEnvelope = <TInput, TOutput>(
-  request: MaiaRequest<TInput, TOutput>,
-): ProtocolRequestEnvelope<TInput> => {
-  try {
-    const envelope = {
-      kind: "request",
-      messageId: request.messageId,
-      payload: request.inputSchema.parse(request.payload),
-      protocolVersion: MAIA_PROTOCOL_VERSION,
-    } as const;
-
-    protocolRequestEnvelopeSchema.parse(envelope);
-    return envelope;
-  } catch (error) {
-    throw new MaiaClientError(
-      "invalid_request",
-      "The Maia request failed runtime validation.",
-      { cause: error },
-    );
-  }
-};
-
-const parseSuccessResult = (
-  rawResponse: unknown,
-  requestMessageId: string,
-): unknown => {
-  try {
-    const response = protocolSuccessEnvelopeSchema.parse(rawResponse);
-
-    requireMatchingCorrelation(response, requestMessageId);
-    return response.payload.result;
-  } catch (error) {
-    if (error instanceof MaiaClientError) {
-      throw error;
-    }
-
-    throw new MaiaClientError(
-      "invalid_response",
-      "The Maia response envelope failed runtime validation.",
-      { cause: error },
-    );
-  }
-};
-
-const parseOutput = <TOutput>(
-  outputSchema: RuntimeSchema<TOutput>,
-  output: unknown,
-): TOutput => {
-  try {
-    return outputSchema.parse(output);
-  } catch (error) {
-    throw new MaiaClientError(
-      "invalid_response",
-      "The Maia response payload failed runtime validation.",
-      { cause: error },
-    );
-  }
-};
-
-const rejectRemoteError = (
-  rawResponse: unknown,
-  requestMessageId: string,
-): void => {
-  const response = protocolErrorEnvelopeSchema.safeParse(rawResponse);
-
-  if (response.success) {
-    requireMatchingCorrelation(response.data, requestMessageId);
-    const localCode = localNodeOperationErrorCodeSchema.safeParse(
-      response.data.payload.error.code,
-    );
-    throw new MaiaClientError(
-      localCode.success ? localCode.data : "remote_error",
-      response.data.payload.error.message,
-      { remoteError: response.data.payload.error },
-    );
-  }
-};
-
-const requestTransport = async (
-  transport: MaiaTransport,
-  envelope: ProtocolRequestEnvelope<unknown>,
-  signal?: CancellationSignal,
-): Promise<unknown> => {
-  if (cancellationRequested(signal)) {
-    throw new MaiaClientError("cancelled", "The Maia request was cancelled.");
-  }
-
-  try {
-    const options = signal === undefined ? undefined : { signal };
-
-    return await transport.request(envelope, options);
-  } catch (error) {
-    if (error instanceof MaiaClientError) throw error;
-    if (cancellationRequested(signal)) {
-      throw new MaiaClientError(
-        "cancelled",
-        "The Maia request was cancelled.",
-        {
-          cause: error,
-        },
-      );
-    }
-
-    throw new MaiaClientError(
-      "transport_failure",
-      "The Maia transport request failed.",
-      { cause: error },
-    );
-  }
-};
-
-const cancellationRequested = (signal?: CancellationSignal): boolean =>
-  signal?.aborted ?? false;
-
-const executeRequest = async <TInput, TOutput>(
-  transport: MaiaTransport,
-  request: MaiaRequest<TInput, TOutput>,
-): Promise<TOutput> => {
-  const requestEnvelope = createRequestEnvelope(request);
-  const rawResponse = await requestTransport(
-    transport,
-    requestEnvelope,
-    request.signal,
-  );
-
-  rejectRemoteError(rawResponse, request.messageId);
-  return parseOutput(
-    request.outputSchema,
-    parseSuccessResult(rawResponse, request.messageId),
-  );
-};
-
-export const createMaiaClient = (transport: MaiaTransport): MaiaClient => ({
-  request: (request) => executeRequest(transport, request),
-});
-
-const makeLocalNodeRequester =
-  (client: MaiaClient): LocalNodeRequester =>
-  (payload, outputSchema, { messageId, signal }) =>
-    client.request({
-      inputSchema: localNodeRequestPayloadSchema,
-      messageId,
-      outputSchema,
-      payload,
-      signal,
-    });
 
 const makeInvocationContextOperations = (
   request: LocalNodeRequester,
@@ -1648,7 +1479,7 @@ const makeRuntimeOperations = (
 
 type SessionCommandOperations = Pick<
   LocalNodeClient,
-  "createSession" | "startSession"
+  "createSession" | "spawnSession" | "startSession"
 >;
 
 const makeSessionCommandOperations = (
@@ -1658,6 +1489,12 @@ const makeSessionCommandOperations = (
     request(
       { method: "session.create", parameters },
       sessionCreateResultSchema,
+      options,
+    ),
+  spawnSession: (parameters, options) =>
+    request(
+      { method: "session.spawn", parameters },
+      sessionSpawnResultSchema,
       options,
     ),
   startSession: (parameters, options) =>
@@ -1965,6 +1802,11 @@ const invalidVoicePiRelayResponse = (): never => {
   );
 };
 
+const makeSessionOperations = (request: LocalNodeRequester) => ({
+  ...makeSessionCommandOperations(request),
+  ...makeSessionQueryOperations(request),
+});
+
 // Flat operation composition keeps the public client surface mechanically auditable.
 const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeExecutionOperations(request),
@@ -1982,9 +1824,9 @@ const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeProviderPoolClient(request),
   ...makeReceiptOperations(request),
   ...makeRuntimeOperations(request),
-  ...makeSessionCommandOperations(request),
+  ...makeSessionOperations(request),
   ...makeSessionMailboxClient(request),
-  ...makeSessionQueryOperations(request),
+  ...makeAgentPermissionClient(request),
   ...makeTerminalControllerOperations(request),
   ...makeTerminalControllerQueryOperation(request),
   ...makeTerminalCreateOperation(request),
@@ -1994,6 +1836,7 @@ const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeTerminalWriteOperation(request),
   ...makeTurnOperations(request),
   ...makeVoicePiRelayClient(request, invalidVoicePiRelayResponse),
+  ...makeVoiceManagedTurnClient(request),
 });
 
 export const createLocalNodeClient = (

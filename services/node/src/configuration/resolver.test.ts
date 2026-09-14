@@ -68,6 +68,13 @@ afterEach(async () => {
 });
 
 describe("NodeConfiguration", () => {
+  it("resolves the supported Pi schema default without configuration files", async () => {
+    const fixture = await makeFixture();
+    const resolved = await resolveFixture(fixture);
+    expect(resolved.value.runtimes?.default).toBe("pi");
+    expect(resolved.sources).toEqual([]);
+  });
+
   it("resolves includes and profiles in deterministic precedence with provenance", async () => {
     const fixture = await makeFixture();
     await writeConfig(

@@ -16,38 +16,33 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { makeProviderPoolStore } from "./pool-store.js";
 
-const nullValue = JSON.parse("null") as null;
 const roots: string[] = [];
 
-const validPool = (poolId = "pool_openai_codex") => ({
-  credentials: [
-    {
-      auth: {
-        access: "private-access",
-        accountId: "private-account",
-        expires: 1_900_000_000_000,
-        refresh: "private-refresh",
-        type: "oauth",
-      },
-      credentialId: "credential_primary",
-    },
-  ],
-  default: true,
-  model: "openai-codex/gpt-5.5",
-  poolId,
-  providerId: "openai-codex",
-  schemaVersion: 1,
-});
+const oauth = {
+  access: "private-access",
+  accountId: "private-account",
+  expires: 1_900_000_000_000,
+  refresh: "private-refresh",
+  type: "oauth" as const,
+};
 
 const fixture = async () => {
-  const root = await mkdtemp(join(tmpdir(), "maia-provider-pools-"));
+  const root = await mkdtemp(join(tmpdir(), "maia-provider-auth-"));
   roots.push(root);
   const userRoot = join(root, ".maia");
-  const pools = join(userRoot, "provider-pools");
-  await mkdir(pools, { mode: 0o755, recursive: true });
-  const path = join(pools, "pool_openai_codex.json");
-  await writeFile(path, JSON.stringify(validPool()), { mode: 0o600 });
-  return { path, pools, root, userRoot };
+  await mkdir(userRoot, { mode: 0o700, recursive: true });
+  const path = join(userRoot, "auth.json");
+  await writeFile(
+    path,
+    `${JSON.stringify(
+      Object.fromEntries([
+        ["openai-codex", oauth],
+        ["vercel-ai-gateway", { key: "vck_test", type: "api_key" }],
+      ]),
+    )}\n`,
+    { mode: 0o600 },
+  );
+  return { path, root, userRoot };
 };
 
 afterEach(async () => {
@@ -56,94 +51,75 @@ afterEach(async () => {
   );
 });
 
-describe("provider pool store security", () => {
-  it("prepares private directories and reads strict owned pool files", async () => {
+describe("provider pool store from Maia auth.json", () => {
+  it("projects OAuth providers and ignores API keys", async () => {
     const target = await fixture();
+    await writeFile(
+      join(target.userRoot, "config.toml"),
+      'schema_version = 1\n[agent]\nmodel = "openai-codex/gpt-5.6-luna"\n',
+      { mode: 0o644 },
+    );
     const pools = await Effect.runPromise(
       makeProviderPoolStore(target.userRoot).list,
     );
     expect(pools).toEqual([
       {
-        ...validPool(),
-        credentials: validPool().credentials.map((credential) => ({
-          ...credential,
-          available: true,
-        })),
+        credentials: [
+          {
+            auth: oauth,
+            available: true,
+            credentialId: "credential_openai-codex",
+          },
+        ],
+        default: true,
+        model: "openai-codex/gpt-5.6-luna",
+        poolId: "openai-codex",
+        providerId: "openai-codex",
+        schemaVersion: 1,
       },
     ]);
     if (process.platform !== "win32") {
       const userRootMetadata = await lstat(target.userRoot);
-      const poolsMetadata = await lstat(target.pools);
       expect(userRootMetadata.mode & 0o777).toBe(0o700);
-      expect(poolsMetadata.mode & 0o777).toBe(0o700);
     }
   });
 
-  it("reads the provisioned Codex pool format and derives structural availability", async () => {
+  it("returns no pools when auth.json is absent", async () => {
+    const root = await mkdtemp(join(tmpdir(), "maia-provider-auth-missing-"));
+    roots.push(root);
+    const userRoot = join(root, ".maia");
+    await mkdir(userRoot, { mode: 0o700, recursive: true });
+    await expect(
+      Effect.runPromise(makeProviderPoolStore(userRoot).list),
+    ).resolves.toEqual([]);
+  });
+
+  it("ignores leftover provider-pools files", async () => {
     const target = await fixture();
+    const leftover = join(target.userRoot, "provider-pools");
+    await mkdir(leftover, { mode: 0o700 });
     await writeFile(
-      target.path,
+      join(leftover, "openai-codex.json"),
       JSON.stringify({
-        accounts: [
+        credentials: [
           {
-            credential: validPool().credentials[0]?.auth,
-            email: nullValue,
-            id: "account_primary",
-            label: "Primary",
-            lastKeepAliveAt: nullValue,
-            limits: {
-              error: nullValue,
-              exhaustedUntil: nullValue,
-              primary: nullValue,
-              status: "ok",
-              updatedAt: 1_900_000_000_000,
-              weekly: nullValue,
-            },
-            nextKeepAliveAt: nullValue,
-          },
-          {
-            credential: validPool().credentials[0]?.auth,
-            email: "exhausted@example.invalid",
-            id: "account_exhausted",
-            label: "Exhausted",
-            lastKeepAliveAt: 1_900_000_000_000,
-            limits: {
-              error: "rate limited",
-              exhaustedUntil: 1_900_000_100_000,
-              primary: nullValue,
-              status: "exhausted",
-              updatedAt: 1_900_000_000_000,
-              weekly: nullValue,
-            },
-            nextKeepAliveAt: 1_900_000_200_000,
+            auth: { ...oauth, access: "leftover-access" },
+            credentialId: "credential_leftover",
           },
         ],
-        activeAccountId: "account_primary",
-        auto: true,
-        pinnedAccountId: nullValue,
-        version: 1,
+        default: true,
+        model: "openai-codex/gpt-5.5",
+        poolId: "openai-codex",
+        providerId: "openai-codex",
+        schemaVersion: 1,
       }),
       { mode: 0o600 },
     );
-
     const [pool] = await Effect.runPromise(
       makeProviderPoolStore(target.userRoot).list,
     );
-    expect(pool).toMatchObject({
-      default: true,
-      model: "openai-codex/gpt-5.5",
-      poolId: "openai-codex",
-      providerId: "openai-codex",
-    });
-    expect(
-      pool?.credentials.map(({ available, credentialId }) => ({
-        available,
-        credentialId,
-      })),
-    ).toEqual([
-      { available: true, credentialId: "account_primary" },
-      { available: false, credentialId: "account_exhausted" },
-    ]);
+    expect(pool?.credentials[0]?.auth.access).toBe("private-access");
+    expect(pool?.model).toBe("openai-codex");
   });
 
   it("fails generically without paths or private content for unsafe files", async () => {
@@ -163,17 +139,26 @@ describe("provider pool store security", () => {
   it("rejects symlinks and multiply-linked regular files", async () => {
     const target = await fixture();
     const outside = join(target.root, "outside.json");
-    await writeFile(outside, JSON.stringify(validPool("pool_linked")), {
-      mode: 0o600,
-    });
-    await symlink(outside, join(target.pools, "pool_linked.json"));
+    await writeFile(
+      outside,
+      JSON.stringify(Object.fromEntries([["openai-codex", oauth]])),
+      { mode: 0o600 },
+    );
+    await rm(target.path);
+    await symlink(outside, target.path);
     await expect(
       Effect.runPromise(makeProviderPoolStore(target.userRoot).list),
     ).rejects.toMatchObject({
       code: "configuration_invalid",
     });
-    await rm(join(target.pools, "pool_linked.json"));
-    await link(target.path, join(target.pools, "pool_duplicate.json"));
+    await rm(target.path);
+    await writeFile(
+      target.path,
+      `${JSON.stringify(Object.fromEntries([["openai-codex", oauth]]))}\n`,
+      { mode: 0o600 },
+    );
+    const linked = join(target.userRoot, "auth.link.json");
+    await link(target.path, linked);
     await expect(
       Effect.runPromise(makeProviderPoolStore(target.userRoot).list),
     ).rejects.toMatchObject({
@@ -181,50 +166,31 @@ describe("provider pool store security", () => {
     });
   });
 
-  it("rejects unknown fields, more than 32 credentials, and more than 16 files", async () => {
+  it("rejects unknown credential types and more than 16 providers", async () => {
     const target = await fixture();
-    const invalid = validPool();
-    await writeFile(target.path, JSON.stringify({ ...invalid, extra: true }), {
-      mode: 0o600,
-    });
-    await expect(
-      Effect.runPromise(makeProviderPoolStore(target.userRoot).list),
-    ).rejects.toMatchObject({
-      code: "configuration_invalid",
-    });
     await writeFile(
       target.path,
-      JSON.stringify({
-        ...invalid,
-        credentials: Array.from({ length: 33 }, (_, index) => ({
-          ...invalid.credentials[0],
-          credentialId: `credential_${String(index)}`,
-        })),
-      }),
+      JSON.stringify(
+        Object.fromEntries([
+          ["openai-codex", { ...oauth, extra: true, type: "other" }],
+        ]),
+      ),
       { mode: 0o600 },
     );
     await expect(
       Effect.runPromise(makeProviderPoolStore(target.userRoot).list),
-    ).rejects.toMatchObject({ code: "configuration_invalid" });
-    await rm(target.root, { force: true, recursive: true });
-    roots.pop();
-    const fresh = await fixture();
-    await Promise.all(
-      Array.from({ length: 16 }, (_, index) =>
-        writeFile(
-          join(fresh.pools, `pool_${String(index)}.json`),
-          JSON.stringify({
-            ...validPool(`pool_${String(index)}`),
-            default: false,
-          }),
-          { mode: 0o600 },
-        ),
-      ),
-    );
-    await expect(
-      Effect.runPromise(makeProviderPoolStore(fresh.userRoot).list),
     ).rejects.toMatchObject({
       code: "configuration_invalid",
     });
+    const providers = Object.fromEntries(
+      Array.from({ length: 17 }, (_, index) => [
+        `provider${String(index)}`,
+        oauth,
+      ]),
+    );
+    await writeFile(target.path, JSON.stringify(providers), { mode: 0o600 });
+    await expect(
+      Effect.runPromise(makeProviderPoolStore(target.userRoot).list),
+    ).rejects.toMatchObject({ code: "configuration_invalid" });
   });
 });

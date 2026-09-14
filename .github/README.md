@@ -9,10 +9,19 @@ logic. They use least-privilege permissions, immutable third-party action and
 container references, bounded timeouts, and explicit artifact retention. CI is
 evidence for the exact commit and runner it executes, not a release claim.
 
+The CI quality job seeds one exact-revision Turborepo cache. Package tests and
+client renderer E2E retain their separate status checks, wait for that exact
+same-workflow build, and restore its outputs before rerunning their own test
+gates. This avoids racing duplicate builds without treating CI cache entries as
+release artifacts. Obsolete runs for the same pull request or main ref are
+cancelled; the separate publish workflow is never included in that cancellation
+scope and never consumes CI build outputs.
+
 Navigate from a workflow to the root script it invokes, then to the owning
 tooling test or component README. From the repository root, run
 `pnpm lint:policy`, `pnpm lint:documentation`, and `pnpm format:check`; the main
-workflow runs the authoritative `pnpm check` sequence.
+workflow runs the authoritative quality and package-test commands plus the
+client renderer E2E gate.
 
 Canonical CI, dependency, and local-command details live in the
 [development guide](../packages/README.md#development), with security and evidence rules

@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { MAIA_PROTOCOL_VERSION, type MaiaTransport } from "@maiaos/sdk";
 import {
-  createLocalNodeClient,
-  MAIA_PROTOCOL_VERSION,
-  type MaiaTransport,
-} from "@maiaos/sdk";
+  VOICE_ORCHESTRATOR_TOOL_DEFINITIONS,
+  type VoiceOrchestratorClient,
+  type VoiceOrchestratorContextShowResult,
+} from "@maiaos/sdk/voice-orchestrator";
+import { createVoicePiRelayClient } from "@maiaos/sdk/voice-pi-relay";
 import { Effect } from "effect";
 
 import {
+  makeVoiceOrchestratorService,
   makeVoicePiRelayRecoveryRegistry,
   makeVoicePiRelayService,
   MAX_VOICE_PROPOSAL_BYTES,
@@ -34,6 +37,7 @@ const recoveryScopeFor = (input: {
 }): WorkspaceScope =>
   ({
     context: {
+      contextRevision: input.revision,
       systemPromptInput: {
         focus: {
           projectId: input.projectId,
@@ -42,7 +46,7 @@ const recoveryScopeFor = (input: {
       },
     },
     key: `${input.workspaceId}/${input.revision}`,
-    workspace: { id: input.workspaceId },
+    workspace: { id: input.workspaceId, revision: input.revision },
   }) as WorkspaceScope;
 
 void test("voice proposals preserve their exact bounded text", async () => {
@@ -90,6 +94,74 @@ void test("realtime setup accepts only the exact short-lived Gateway boundary", 
   );
 });
 
+void test("realtime tokens accept live Gateway lengths within the 2 KiB bound", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      yield* Effect.forEach([732, 2048], (length) => {
+        const setup = {
+          ...validSetup,
+          token: `vcst_${"a".repeat(length - 5)}`,
+        };
+        return validateRealtimeSetup(setup, 1000).pipe(
+          Effect.tap((result) =>
+            Effect.sync(() => {
+              assert.deepEqual(result, setup);
+            }),
+          ),
+        );
+      });
+      const error = yield* Effect.flip(
+        validateRealtimeSetup(
+          { ...validSetup, token: `vcst_${"a".repeat(2044)}` },
+          1000,
+        ),
+      );
+      assert.equal(error.reason, "protocol_rejected");
+    }),
+  ));
+
+void test("voice orchestrator context must match the current Workspace fence", async () => {
+  const context: VoiceOrchestratorContextShowResult = {
+    method: "voice.orchestrator.context.show",
+    releaseQualified: false,
+    schemaVersion: "maia.voice-orchestrator-context/v1",
+    scope: {
+      contextRevision: "1",
+      id: "voice_scope_client_core_01",
+      workspaceId: "workspace_a",
+      workspaceRevision: "1",
+    },
+    systemPrompt: "Maia Node authoritative prompt.",
+    systemPromptSha256:
+      "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    systemPromptVersion: 1,
+    tools: VOICE_ORCHESTRATOR_TOOL_DEFINITIONS,
+  };
+  const client: VoiceOrchestratorClient = {
+    callVoiceOrchestratorTool: () => Promise.reject(new Error("unused")),
+    showVoiceOrchestratorContext: () => Promise.resolve(context),
+  };
+  const service = makeVoiceOrchestratorService(client);
+  const scope = recoveryScopeFor({
+    projectId: "project_a",
+    repositoryId: "repository_a",
+    revision: "1",
+    workspaceId: "workspace_a",
+  });
+
+  assert.deepEqual(await Effect.runPromise(service.context(scope)), context);
+  const stale = await Effect.runPromise(
+    Effect.flip(
+      service.context({
+        ...scope,
+        workspace: { ...scope.workspace, revision: "2" },
+      }),
+    ),
+  );
+  assert.equal(stale.capability, "voice.orchestrator");
+  assert.equal(stale.reason, "stale");
+});
+
 void test("Pi relay previews server authority before sending the exact confirmed request", async () => {
   const scope = {
     authority: { method: "workspace.context.show" },
@@ -117,8 +189,6 @@ void test("Pi relay previews server authority before sending the exact confirmed
     },
     key: "workspace_voice/7/3",
     schemaVersion: 1,
-    voiceSystemPrompt: "Workspace context.",
-    voiceSystemPromptVersion: 1,
     workspace: {
       createdAt: "2026-09-03T00:00:00.000Z",
       id: "workspace_voice",
@@ -184,7 +254,7 @@ void test("Pi relay previews server authority before sending the exact confirmed
     },
   };
 
-  const service = makeVoicePiRelayService(createLocalNodeClient(transport));
+  const service = makeVoicePiRelayService(createVoicePiRelayClient(transport));
   const confirmation = await Effect.runPromise(
     service.preview({
       body: "Inspect the exact Workspace.",

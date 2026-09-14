@@ -13,7 +13,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
-import type { CodexRuntimeService } from "../codex/service.js";
+import type { CodexRuntimeProbeService } from "../codex/service.js";
 import type {
   InstalledHarnessInventoryObservation,
   InstalledHarnessScannerService,
@@ -26,7 +26,7 @@ type HarnessRequest = Extract<
 >;
 
 export type HarnessRequestServices = {
-  readonly codex: CodexRuntimeService;
+  readonly codex: CodexRuntimeProbeService;
   readonly installed: InstalledHarnessScannerService;
   readonly piRpc?: PiRpcRuntimeProbeService;
 };

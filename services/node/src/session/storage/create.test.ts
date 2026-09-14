@@ -30,7 +30,6 @@ describe("session creation", () => {
     const parameters = {
       commandId: "command_session_01",
       expectedRevision: "0",
-      runtime: "codex",
       workspaceId: "workspace_01",
     } as const;
     const input = {
@@ -82,12 +81,10 @@ describe("session creation", () => {
     });
   });
 
-  it("persists the correlated Pi RPC runtime profile", () => {
+  it("persists the fixed Pi compatibility identity", () => {
     const parameters = {
       commandId: "command_session_pi_rpc",
       expectedRevision: "0",
-      profile: "pi-rpc",
-      runtime: "pi",
       workspaceId: "workspace_01",
     } as const;
     const created = createSession(
@@ -100,11 +97,12 @@ describe("session creation", () => {
       sessionTestRecordedAt,
     );
 
-    expect(created.session).toMatchObject({
-      profile: "pi-rpc",
-      runtime: "pi",
-      state: "idle",
-    });
+    expect(created.session).toMatchObject({ state: "idle" });
+    expect(
+      database
+        .prepare("SELECT runtime, profile FROM sessions WHERE session_id = ?")
+        .get(created.session.id),
+    ).toEqual({ profile: "pi-rpc", runtime: "pi" });
     expect(showSession(database, created.session.id).session).toEqual(
       created.session,
     );
@@ -120,7 +118,6 @@ describe("session creation", () => {
     const first = {
       commandId,
       expectedRevision: "0",
-      runtime: "codex",
       workspaceId: "workspace_01",
     } as const;
     const second = { ...first, workspaceId: "workspace_02" };
@@ -154,7 +151,6 @@ describe("session creation", () => {
     const parameters = {
       commandId: "command_session_rollback",
       expectedRevision: "0",
-      runtime: "codex",
       workspaceId: "workspace_01",
     } as const;
     const input = {

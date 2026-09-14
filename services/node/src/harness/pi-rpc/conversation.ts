@@ -1153,17 +1153,24 @@ const superviseExit = Effect.fn("PiRpcConversation.superviseExit")(function* (
   );
 });
 
-const hasValidSessionState = (
+const hasPinnedSessionFile = (
   state: PiRpcSessionState,
   plan: PiRpcLaunchPlan,
 ): state is PiRpcSessionState & { readonly sessionFile: string } =>
-  state.sessionId === plan.activation.sessionId &&
   state.sessionFile !== undefined &&
   isAbsolute(state.sessionFile) &&
   normalize(state.sessionFile) === state.sessionFile &&
   dirname(state.sessionFile) === plan.sessionDirectory &&
   state.sessionFile.endsWith(".jsonl") &&
   !state.autoCompactionEnabled;
+
+const hasValidSessionState = (
+  state: PiRpcSessionState,
+  plan: PiRpcLaunchPlan,
+): state is PiRpcSessionState & { readonly sessionFile: string } =>
+  hasPinnedSessionFile(state, plan) &&
+  (plan.activation.sessionFile !== undefined ||
+    state.sessionId === plan.activation.sessionId);
 
 const isIdleSessionState = (state: PiRpcSessionState): boolean =>
   !state.isStreaming && !state.isCompacting && state.pendingMessageCount === 0;

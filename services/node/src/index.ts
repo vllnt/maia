@@ -1,4 +1,5 @@
 import type { ProtocolError } from "@maiaos/protocol";
+import { LOCAL_NODE_MAX_PROFILE_LENGTH } from "@maiaos/protocol/node-profile";
 import { Effect } from "effect";
 
 import {
@@ -63,11 +64,18 @@ export type RunNodeCliOptions = {
   readonly version: string;
 };
 
+type DesktopArguments = {
+  readonly command: "desktop";
+  readonly json: boolean;
+  readonly profile?: string;
+};
+
 type ParsedArguments =
-  | { readonly command: "desktop"; readonly json: boolean }
+  | DesktopArguments
   | { readonly command: "help" | "version"; readonly json: boolean };
 
 const HELP_ALIASES = new Set(["help", "--help", "-h"]);
+const PROFILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 const VERSION_ALIASES = new Set(["version", "--version", "-v"]);
 
 const HELP_USAGE = [
@@ -75,13 +83,14 @@ const HELP_USAGE = [
   "maia-node [--json] help",
   "maia-node [--json] --version",
   "maia-node [--json] version",
-  "maia-node [--json] --desktop",
+  "maia-node [--json] --desktop [--profile <name>]",
 ] as const;
 
 const HELP_COMMANDS = [
   {
     name: "desktop",
-    summary: "Run the authenticated desktop-local node sidecar.",
+    summary:
+      "Run the authenticated desktop-local node sidecar with an optional runtime profile (not configuration).",
   },
   { name: "help", summary: "Show the implemented command surface." },
   { name: "version", summary: "Show the installed node package version." },
@@ -173,6 +182,38 @@ const validateArguments = (
   return undefined;
 };
 
+const invalidProfileError = (): ProtocolError =>
+  argumentError(
+    `Profile names must be 1-${String(LOCAL_NODE_MAX_PROFILE_LENGTH)} ASCII characters, start with an alphanumeric character, and contain only alphanumeric characters, '.', '_', or '-'.`,
+  );
+
+const parseDesktopProfile = (
+  arguments_: readonly string[],
+  json: boolean,
+): DesktopArguments | ProtocolError | undefined => {
+  const profileCount = arguments_.filter(
+    (value) => value === "--profile",
+  ).length;
+  if (profileCount === 0) return undefined;
+  if (profileCount > 1)
+    return argumentError("Option '--profile' may be used only once.");
+  const profileIndex = arguments_.indexOf("--profile");
+  const profile = arguments_[profileIndex + 1];
+  if (profile === undefined)
+    return argumentError("Option '--profile' requires a profile name.");
+  if (
+    profile.length > LOCAL_NODE_MAX_PROFILE_LENGTH ||
+    !PROFILE_PATTERN.test(profile)
+  )
+    return invalidProfileError();
+  const commands = arguments_.filter(
+    (_, index) => index !== profileIndex && index !== profileIndex + 1,
+  );
+  return commands.length === 1 && commands[0] === "--desktop"
+    ? { command: "desktop", json, profile }
+    : argumentError("Option '--profile' may be used only with '--desktop'.");
+};
+
 const parseArguments = (
   arguments_: readonly string[],
 ): ParsedArguments | ProtocolError => {
@@ -180,6 +221,8 @@ const parseArguments = (
   if (jsonCount > 1)
     return argumentError("Option '--json' may be used only once.");
   const commands = arguments_.filter((value) => value !== "--json");
+  const desktopProfile = parseDesktopProfile(commands, jsonCount === 1);
+  if (desktopProfile !== undefined) return desktopProfile;
   if (commands.length > 1) {
     return argumentError(
       "Desktop, help, and version do not accept additional arguments.",
@@ -222,35 +265,39 @@ const runtimeProtocolError = (error: NodeRuntimeError): ProtocolError => ({
   retryable: error.retryable,
 });
 
-const runDesktop = (parsed: ParsedArguments, options: RunNodeCliOptions) => {
+const desktopRuntimeOptions = (
+  parsed: DesktopArguments,
+  options: RunNodeCliOptions,
+): RunDesktopNodeOptions => ({
+  io: options.io,
+  ...(options.nativeProcessHostIdentity === undefined
+    ? {}
+    : { nativeProcessHostIdentity: options.nativeProcessHostIdentity }),
+  ...(options.nodeExecutablePath === undefined
+    ? {}
+    : { nodeExecutablePath: options.nodeExecutablePath }),
+  ...(parsed.profile === undefined ? {} : { profile: parsed.profile }),
+  version: options.version,
+  ...(options.runtimeRootOverride === undefined
+    ? {}
+    : { runtimeRootOverride: options.runtimeRootOverride }),
+});
+
+const runDesktop = (parsed: DesktopArguments, options: RunNodeCliOptions) => {
   const dependencies = options.dependencies ?? { startDesktop: runDesktopNode };
-  return dependencies
-    .startDesktop({
-      io: options.io,
-      ...(options.nativeProcessHostIdentity === undefined
-        ? {}
-        : { nativeProcessHostIdentity: options.nativeProcessHostIdentity }),
-      ...(options.nodeExecutablePath === undefined
-        ? {}
-        : { nodeExecutablePath: options.nodeExecutablePath }),
-      version: options.version,
-      ...(options.runtimeRootOverride === undefined
-        ? {}
-        : { runtimeRootOverride: options.runtimeRootOverride }),
-    })
-    .pipe(
-      Effect.as(0),
-      Effect.catch((error) =>
-        Effect.sync(() =>
-          reportError({
-            error: runtimeProtocolError(error),
-            exitCode: error.retryable ? EXIT_TEMPORARY_FAILURE : EXIT_SOFTWARE,
-            io: options.io,
-            json: parsed.json,
-          }),
-        ),
+  return dependencies.startDesktop(desktopRuntimeOptions(parsed, options)).pipe(
+    Effect.as(0),
+    Effect.catch((error) =>
+      Effect.sync(() =>
+        reportError({
+          error: runtimeProtocolError(error),
+          exitCode: error.retryable ? EXIT_TEMPORARY_FAILURE : EXIT_SOFTWARE,
+          io: options.io,
+          json: parsed.json,
+        }),
       ),
-    );
+    ),
+  );
 };
 
 const runParsedCommand = (

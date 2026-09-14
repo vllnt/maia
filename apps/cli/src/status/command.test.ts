@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import test from "node:test";
 
 import type { LocalNodeStatusResult } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
 import type { CliDependencies } from "../command-line/context.js";
 import type { CliIo } from "../command-line/output.js";
@@ -118,6 +119,7 @@ const makeDependencies = (
   createTerminal: unexpected,
   getReceipt: unexpected,
   interruptTurn: unexpected,
+  listProjectContext: unexpected,
   listProjects: unexpected,
   listReceipts: unexpected,
   listRuns: unexpected,
@@ -130,6 +132,7 @@ const makeDependencies = (
   openRunQuestion: unexpected,
   readStatus,
   readTerminal: unexpected,
+  recordProjectContext: unexpected,
   registerProject: unexpected,
   releaseTerminalController: unexpected,
   replyRunQuestion: unexpected,
@@ -140,6 +143,7 @@ const makeDependencies = (
   showCurrentContext: unexpected,
   showDispatch: unexpected,
   showProject: unexpected,
+  showProjectContext: unexpected,
   showRun: unexpected,
   showSession: unexpected,
   showTask: unexpected,
@@ -333,6 +337,50 @@ void test("aggregates observation warningTrees without inventing samples", () =>
   assert.equal(
     projectStatusResult(nodeWithWarnings).processResources.warningTrees,
     3,
+  );
+});
+
+void test("isolates simultaneous profile-selected CLI invocations", async () => {
+  const selected: (string | undefined)[] = [];
+  const cli = makeCli((profile) => {
+    selected.push(profile);
+    return makeDependencies(() =>
+      Effect.runPromise(
+        Effect.succeed({ ...NODE_STATUS, profile: profile ?? "default" }),
+      ),
+    );
+  });
+  const first = createIo();
+  const second = createIo();
+  const defaultCapture = createIo();
+
+  const [firstExit, secondExit, defaultExit] = await Effect.runPromise(
+    Effect.all(
+      [
+        Effect.promise(() =>
+          cli(["--profile", "alpha", "status", "--json"], "0.0.0", first.io),
+        ),
+        Effect.promise(() =>
+          cli(["--json", "--profile", "beta", "status"], "0.0.0", second.io),
+        ),
+        Effect.promise(() =>
+          cli(["status", "--json"], "0.0.0", defaultCapture.io),
+        ),
+      ],
+      { concurrency: "unbounded" },
+    ),
+  );
+
+  assert.deepEqual([firstExit, secondExit, defaultExit], [0, 0, 0]);
+  assert.deepEqual(
+    selected.toSorted(),
+    ["alpha", "beta", undefined].toSorted(),
+  );
+  assert.equal(JSON.parse(first.stdout.join("")).result.profile, "alpha");
+  assert.equal(JSON.parse(second.stdout.join("")).result.profile, "beta");
+  assert.equal(
+    JSON.parse(defaultCapture.stdout.join("")).result.profile,
+    "default",
   );
 });
 

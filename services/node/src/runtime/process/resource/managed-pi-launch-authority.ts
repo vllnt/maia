@@ -74,7 +74,7 @@ const validArtifact = (
   artifact: ManagedPiLaunchAuthorization["artifact"],
 ): boolean =>
   artifact.interpreterVersion === "24.19.0" &&
-  artifact.packageName === "@maiaos/agent-harness" &&
+  artifact.packageName === "@maiaos/agent" &&
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u.test(
     artifact.packageVersion,
   ) &&

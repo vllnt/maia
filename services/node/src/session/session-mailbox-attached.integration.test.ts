@@ -5,8 +5,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/local-ipc";
-import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
+import {
+  MAIA_PROTOCOL_VERSION,
+  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+  NODE_API_OBSERVATION_PATH,
+  NODE_API_OPERATION_PATH,
+  NODE_API_SCHEMA_VERSION,
+  nodeApiConnectionDescriptorSchema,
+} from "@maiaos/protocol";
+import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { Effect, Fiber, type Scope, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -15,7 +22,8 @@ import { makeInvocationAttachmentResolver } from "../invocation-context/applicat
 import { revokeActiveInvocationSessionAttachments } from "../invocation-context/attachment-storage.js";
 import { makeInvocationAttachmentStore } from "../invocation-context/attachment-store.js";
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
-import { LocalServer } from "../runtime/local-server.js";
+import { NodeApiServer } from "../runtime/node-api-server.js";
+import { makeLocalNodeRequestExecutor } from "../runtime/node-request-executor.js";
 import type { CodexLaunchAuthorization } from "../runtime/process/resource/contract.js";
 import {
   codexFixtureTarget,
@@ -115,25 +123,34 @@ const nodeStatus = () => ({
 const publishDiscovery = async (
   paths: ResolvedProfilePaths,
   token: string,
+  origin: string,
 ): Promise<void> => {
   await writeFile(paths.credentialPath, `${token}\n`, {
     flag: "wx",
     mode: 0o600,
   });
+  const descriptor = nodeApiConnectionDescriptorSchema.parse({
+    credentialPath: paths.credentialPath,
+    descriptorVersion: NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+    endpoint: {
+      observationPath: NODE_API_OBSERVATION_PATH,
+      operationPath: NODE_API_OPERATION_PATH,
+      origin,
+      transport: "http-websocket",
+    },
+    instanceId: "instance_s1_built",
+    kind: "maia.node-api.connection",
+    lifecycle: "ready",
+    lifecycleOwner: "desktop",
+    pid: process.pid,
+    profile: "default",
+    protocolVersion: MAIA_PROTOCOL_VERSION,
+    schemaVersion: NODE_API_SCHEMA_VERSION,
+    startedAt: recordedAt,
+  });
   await writeFile(
     paths.connectionDescriptorPath,
-    `${JSON.stringify({
-      credentialPath: paths.credentialPath,
-      endpoint: { address: paths.endpointAddress, transport: paths.transport },
-      instanceId: "instance_s1_built",
-      kind: "maia.node.connection",
-      lifecycle: "ready",
-      lifecycleOwner: "desktop",
-      pid: process.pid,
-      profile: "default",
-      protocolVersion: MAIA_PROTOCOL_VERSION,
-      startedAt: recordedAt,
-    })}\n`,
+    `${JSON.stringify(descriptor)}\n`,
     { flag: "wx", mode: 0o600 },
   );
 };
@@ -305,7 +322,7 @@ const runAttachedCommand = async (input: {
       Effect.scoped(
         Effect.gen(function* () {
           const manager = yield* ProcessResourceManager;
-          const server = yield* LocalServer;
+          const server = yield* NodeApiServer;
           if (!hasInvocationAttachmentOwnerVerification(manager))
             return yield* Effect.die(
               "Expected native attachment owner verification.",
@@ -333,26 +350,39 @@ const runAttachedCommand = async (input: {
             makeInvocationAttachmentResolver(resolverStore),
           );
           const token = randomBytes(32).toString("base64url");
-          yield* server.listen({
-            executeControlRequest: (request_, commandId, credential) =>
-              executeLocalControlRequest(services, request_, {
-                commandId,
-                ...(credential === undefined
-                  ? {}
-                  : { invocationCredential: credential }),
-              }).pipe(
-                Effect.provideService(
-                  RepositoryInspector,
-                  {} as RepositoryInspector["Service"],
+          const status = () => Effect.succeed(nodeStatus());
+          const nodeApi = yield* server.acquire({
+            cursorSigningKey: Buffer.alloc(32, 72),
+            database: {
+              listObservationRecords: () =>
+                Effect.die(new Error("Unexpected observation read.")),
+              readEventJournalSnapshot: () =>
+                Effect.die(new Error("Unexpected observation snapshot.")),
+            },
+            executeRequest: makeLocalNodeRequestExecutor({
+              executeControlRequest: (request_, commandId, credential) =>
+                executeLocalControlRequest(services, request_, {
+                  commandId,
+                  ...(credential === undefined
+                    ? {}
+                    : { invocationCredential: credential }),
+                }).pipe(
+                  Effect.provideService(
+                    RepositoryInspector,
+                    {} as RepositoryInspector["Service"],
+                  ),
                 ),
-              ),
+              localCredential: token,
+              status,
+            }),
+            instanceId: "instance_s1_built",
             localCredential: token,
-            paths: input.paths,
             requestForce: Effect.void,
             requestStop: Effect.void,
-            status: () => Effect.succeed(nodeStatus()),
           });
-          yield* Effect.promise(() => publishDiscovery(input.paths, token));
+          yield* Effect.promise(() =>
+            publishDiscovery(input.paths, token, nodeApi.origin),
+          );
           return yield* launchAttachedCli({
             command: input.command,
             database,
@@ -361,7 +391,10 @@ const runAttachedCommand = async (input: {
             store: issuanceStore,
           });
         }),
-      ).pipe(Effect.provide(LocalServer.layer), Effect.provide(managerLayer())),
+      ).pipe(
+        Effect.provide(NodeApiServer.layer),
+        Effect.provide(managerLayer()),
+      ),
     );
   } finally {
     database.close();

@@ -77,6 +77,9 @@ import type {
   OrchestrationTaskShowParameters,
 } from "../orchestration/contract.js";
 import type {
+  ProjectContextListParameters,
+  ProjectContextRecordParameters,
+  ProjectContextShowParameters,
   ProjectListParameters,
   ProjectRegisterParameters,
   ProjectShowParameters,
@@ -99,6 +102,10 @@ import type {
 import type { InferRuntimeSchema, RuntimeSchema } from "../runtime-schema.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema-effect.js";
 import type {
+  AgentPermissionConfirmParameters,
+  AgentPermissionConfirmResult,
+  AgentPermissionPreviewParameters,
+  AgentPermissionPreviewResult,
   SessionCreateParameters,
   SessionEventsListParameters,
   SessionInboxAckParameters,
@@ -107,6 +114,7 @@ import type {
   SessionMessageSendParameters,
   SessionResult,
   SessionShowParameters,
+  SessionSpawnParameters,
   SessionStartParameters,
 } from "../session/contract.js";
 import type {
@@ -142,6 +150,13 @@ import type {
   TurnShowParameters,
 } from "../turn/contract.js";
 import type {
+  VoiceManagedTurnConfirmParameters,
+  VoiceManagedTurnPreviewParameters,
+  VoiceManagedTurnPreviewResult,
+  VoiceOrchestratorContextShowParameters,
+  VoiceOrchestratorContextShowResult,
+  VoiceOrchestratorToolCallParameters,
+  VoiceOrchestratorToolCallResult,
   VoicePiRelayParameters,
   VoicePiRelayPreviewParameters,
   VoicePiRelayPreviewResult,
@@ -151,14 +166,9 @@ import type {
 } from "../voice/contract.js";
 
 import {
-  localNodeAuthenticatedRequestEffectSchema,
-  localNodeAuthenticationEffectSchema,
-  localNodeConnectionDescriptorEffectSchema,
-  localNodeEndpointEffectSchema,
   localNodeInvocationAuthenticationEffectSchema,
   localNodeLifecycleEffectSchema,
   localNodeOperationErrorCodeEffectSchema,
-  localNodeReadyRecordEffectSchema,
   localNodeRequestEnvelopeEffectSchema,
   localNodeRequestPayloadEffectSchema,
   localNodeResponseEnvelopeEffectSchema,
@@ -168,6 +178,16 @@ import {
   localNodeSuccessResultEffectSchema,
   localNodeTokenEffectSchema,
   monitorBootstrapCreateResultEffectSchema,
+  nodeApiAuthenticationEffectSchema,
+  nodeApiConnectionDescriptorEffectSchema,
+  nodeApiEndpointEffectSchema,
+  nodeApiObservationCheckpointEffectSchema,
+  nodeApiObservationFrameEffectSchema,
+  nodeApiObservationRecordEffectSchema,
+  nodeApiObservationScopeEffectSchema,
+  nodeApiObservationSubscribeEffectSchema,
+  nodeApiObservedAggregateEffectSchema,
+  nodeApiReadyRecordEffectSchema,
 } from "./effect-schema.js";
 import {
   LOCAL_NODE_CONTROL_REQUEST_METHODS,
@@ -285,6 +305,9 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"node.shutdown", Readonly<Record<string, never>>>
   | LocalNodeRequest<"node.status", Readonly<Record<string, never>>>
+  | LocalNodeRequest<"project.context.list", ProjectContextListParameters>
+  | LocalNodeRequest<"project.context.record", ProjectContextRecordParameters>
+  | LocalNodeRequest<"project.context.show", ProjectContextShowParameters>
   | LocalNodeRequest<"project.list", ProjectListParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>
   | LocalNodeRequest<"project.show", ProjectShowParameters>
@@ -310,6 +333,14 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"run.task.list", OrchestrationTaskListParameters>
   | LocalNodeRequest<"run.task.show", OrchestrationTaskShowParameters>
   | LocalNodeRequest<"runtime.probe", RuntimeProbeParameters>
+  | LocalNodeRequest<
+      "session.agent-permission.confirm",
+      AgentPermissionConfirmParameters
+    >
+  | LocalNodeRequest<
+      "session.agent-permission.preview",
+      AgentPermissionPreviewParameters
+    >
   | LocalNodeRequest<"session.create", SessionCreateParameters>
   | LocalNodeRequest<"session.events.list", SessionEventsListParameters>
   | LocalNodeRequest<"session.inbox.ack", SessionInboxAckParameters>
@@ -317,6 +348,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.list", SessionListParameters>
   | LocalNodeRequest<"session.message.send", SessionMessageSendParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
+  | LocalNodeRequest<"session.spawn", SessionSpawnParameters>
   | LocalNodeRequest<"session.start", SessionStartParameters>
   | LocalNodeRequest<
       "terminal.controller.acquire",
@@ -372,6 +404,22 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"turn.interrupt", TurnInterruptParameters>
   | LocalNodeRequest<"turn.send", TurnSendParameters>
   | LocalNodeRequest<"turn.show", TurnShowParameters>
+  | LocalNodeRequest<
+      "voice.managed-turn.confirm",
+      VoiceManagedTurnConfirmParameters
+    >
+  | LocalNodeRequest<
+      "voice.managed-turn.preview",
+      VoiceManagedTurnPreviewParameters
+    >
+  | LocalNodeRequest<
+      "voice.orchestrator.context.show",
+      VoiceOrchestratorContextShowParameters
+    >
+  | LocalNodeRequest<
+      "voice.orchestrator.tool.call",
+      VoiceOrchestratorToolCallParameters
+    >
   | LocalNodeRequest<"voice.pi.relay", VoicePiRelayParameters>
   | LocalNodeRequest<"voice.pi.relay.preview", VoicePiRelayPreviewParameters>
   | LocalNodeRequest<
@@ -448,10 +496,6 @@ const localNodeRequestEnvelopeSchemaExact: typeof localNodeRequestEnvelopeSchema
   localNodeRequestEnvelopeSchemaFacade;
 export const localNodeRequestEnvelopeSchema: RuntimeSchema<LocalNodeRequestEnvelope> =
   localNodeRequestEnvelopeSchemaExact;
-
-export const localNodeAuthenticationSchema = makeEffectRuntimeSchema(
-  localNodeAuthenticationEffectSchema,
-);
 export const localNodeTokenSchema = makeEffectRuntimeSchema(
   localNodeTokenEffectSchema,
 );
@@ -461,24 +505,6 @@ export const localNodeInvocationAuthenticationSchema = makeEffectRuntimeSchema(
 export type LocalNodeInvocationAuthentication = InferRuntimeSchema<
   typeof localNodeInvocationAuthenticationSchema
 >;
-
-export type LocalNodeAuthenticatedRequest = {
-  readonly authentication: InferRuntimeSchema<
-    typeof localNodeAuthenticationSchema
-  >;
-  readonly invocationAuthentication?: LocalNodeInvocationAuthentication;
-  readonly request: LocalNodeRequestEnvelope;
-};
-
-const localNodeAuthenticatedRequestSchemaInferred = makeEffectRuntimeSchema(
-  localNodeAuthenticatedRequestEffectSchema,
-);
-const localNodeAuthenticatedRequestSchemaFacade: RuntimeSchema<LocalNodeAuthenticatedRequest> =
-  localNodeAuthenticatedRequestSchemaInferred;
-const localNodeAuthenticatedRequestSchemaExact: typeof localNodeAuthenticatedRequestSchemaInferred =
-  localNodeAuthenticatedRequestSchemaFacade;
-export const localNodeAuthenticatedRequestSchema: RuntimeSchema<LocalNodeAuthenticatedRequest> =
-  localNodeAuthenticatedRequestSchemaExact;
 
 export const localNodeStatusResultSchema = makeEffectRuntimeSchema(
   localNodeStatusResultEffectSchema,
@@ -502,6 +528,8 @@ export type MonitorBootstrapCreateResult = InferRuntimeSchema<
 >;
 
 export type LocalNodeSuccessResult =
+  | AgentPermissionConfirmResult
+  | AgentPermissionPreviewResult
   | ExecutionRelocationApplyResult
   | ExecutionRelocationPlanResult
   | ExecutionRelocationReconcileResult
@@ -523,6 +551,9 @@ export type LocalNodeSuccessResult =
   | SessionResult
   | TerminalResult
   | TurnResult
+  | VoiceManagedTurnPreviewResult
+  | VoiceOrchestratorContextShowResult
+  | VoiceOrchestratorToolCallResult
   | VoicePiRelayPreviewResult
   | VoicePiRelayReconcileResult
   | VoicePiRelayResult;
@@ -575,36 +606,122 @@ const localNodeResponseEnvelopeSchemaExact: typeof localNodeResponseEnvelopeSche
 export const localNodeResponseEnvelopeSchema: RuntimeSchema<LocalNodeResponseEnvelope> =
   localNodeResponseEnvelopeSchemaExact;
 
-export const localNodeEndpointSchema = makeEffectRuntimeSchema(
-  localNodeEndpointEffectSchema,
+export const nodeApiAuthenticationSchema = makeEffectRuntimeSchema(
+  nodeApiAuthenticationEffectSchema,
 );
-export type LocalNodeEndpoint = InferRuntimeSchema<
-  typeof localNodeEndpointSchema
+export type NodeApiAuthentication = InferRuntimeSchema<
+  typeof nodeApiAuthenticationSchema
 >;
 
-export const localNodeReadyRecordSchema = makeEffectRuntimeSchema(
-  localNodeReadyRecordEffectSchema,
+export const nodeApiEndpointSchema = makeEffectRuntimeSchema(
+  nodeApiEndpointEffectSchema,
 );
-export type LocalNodeReadyRecord = InferRuntimeSchema<
-  typeof localNodeReadyRecordSchema
+export type NodeApiEndpoint = InferRuntimeSchema<typeof nodeApiEndpointSchema>;
+
+export const nodeApiReadyRecordSchema = makeEffectRuntimeSchema(
+  nodeApiReadyRecordEffectSchema,
+);
+export type NodeApiReadyRecord = InferRuntimeSchema<
+  typeof nodeApiReadyRecordSchema
 >;
 
-export const localNodeConnectionDescriptorSchema = makeEffectRuntimeSchema(
-  localNodeConnectionDescriptorEffectSchema,
+export const nodeApiConnectionDescriptorSchema = makeEffectRuntimeSchema(
+  nodeApiConnectionDescriptorEffectSchema,
 );
-export type LocalNodeConnectionDescriptor = InferRuntimeSchema<
-  typeof localNodeConnectionDescriptorSchema
+export type NodeApiConnectionDescriptor = InferRuntimeSchema<
+  typeof nodeApiConnectionDescriptorSchema
+>;
+
+export type NodeApiHttpRequest = LocalNodeRequestEnvelope;
+export const nodeApiHttpRequestSchema: RuntimeSchema<NodeApiHttpRequest> =
+  localNodeRequestEnvelopeSchema;
+
+export type NodeApiHttpResponse = LocalNodeResponseEnvelope;
+export const nodeApiHttpResponseSchema: RuntimeSchema<NodeApiHttpResponse> =
+  localNodeResponseEnvelopeSchema;
+
+export type NodeApiInvocationAuthentication = LocalNodeInvocationAuthentication;
+export const nodeApiInvocationAuthenticationSchema: RuntimeSchema<NodeApiInvocationAuthentication> =
+  localNodeInvocationAuthenticationSchema;
+
+export const nodeApiObservationScopeSchema = makeEffectRuntimeSchema(
+  nodeApiObservationScopeEffectSchema,
+);
+export type NodeApiObservationScope = InferRuntimeSchema<
+  typeof nodeApiObservationScopeSchema
+>;
+
+export const nodeApiObservationSubscribeSchema = makeEffectRuntimeSchema(
+  nodeApiObservationSubscribeEffectSchema,
+);
+export type NodeApiObservationSubscribe = InferRuntimeSchema<
+  typeof nodeApiObservationSubscribeSchema
+>;
+
+export const nodeApiObservedAggregateSchema = makeEffectRuntimeSchema(
+  nodeApiObservedAggregateEffectSchema,
+);
+export type NodeApiObservedAggregate = InferRuntimeSchema<
+  typeof nodeApiObservedAggregateSchema
+>;
+
+export const nodeApiObservationRecordSchema = makeEffectRuntimeSchema(
+  nodeApiObservationRecordEffectSchema,
+);
+export type NodeApiObservationRecord = InferRuntimeSchema<
+  typeof nodeApiObservationRecordSchema
+>;
+
+export const nodeApiObservationCheckpointSchema = makeEffectRuntimeSchema(
+  nodeApiObservationCheckpointEffectSchema,
+);
+export type NodeApiObservationCheckpoint = InferRuntimeSchema<
+  typeof nodeApiObservationCheckpointSchema
+>;
+
+export const nodeApiObservationFrameSchema = makeEffectRuntimeSchema(
+  nodeApiObservationFrameEffectSchema,
+);
+export type NodeApiObservationFrame = InferRuntimeSchema<
+  typeof nodeApiObservationFrameSchema
 >;
 
 export {
-  LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION,
-  LOCAL_NODE_FRAME_HEADER_BYTES,
-  LOCAL_NODE_INCOMPLETE_FRAME_TIMEOUT_MS,
-  LOCAL_NODE_MAX_CONNECTIONS,
-  LOCAL_NODE_MAX_FRAME_CHUNKS,
+  NODE_API_HTTP_OPERATION_IDS,
+  NODE_API_OPERATION_REGISTRY,
+  NODE_API_STREAM_OPERATION_IDS,
+  type NodeApiOperationExposure,
+  nodeApiOperationExposure,
+  type NodeApiOperationId,
+  type NodeApiStreamOperationId,
+} from "./methods.js";
+export {
   LOCAL_NODE_MAX_UNIX_SOCKET_PATH_BYTES,
   LOCAL_NODE_TOKEN_LENGTH,
-  MAX_LOCAL_NODE_CONNECTION_DESCRIPTOR_BYTES,
   MAX_LOCAL_NODE_FRAME_BYTES,
-  MAX_LOCAL_NODE_STARTUP_RECORD_BYTES,
+  MAX_NODE_API_BODY_BYTES,
+  MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES,
+  MAX_NODE_API_HEADER_BYTES,
+  MAX_NODE_API_HEADER_COUNT,
+  MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
+  MAX_NODE_API_OBSERVATION_FRAME_BYTES,
+  MAX_NODE_API_OBSERVATION_SCOPES,
+  MAX_NODE_API_OBSERVED_AGGREGATES,
+  MAX_NODE_API_SIGNED_CURSOR_LENGTH,
+  NODE_API_AUTHORIZATION_HEADER,
+  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+  NODE_API_HTTP_METHOD,
+  NODE_API_INVOCATION_CREDENTIAL_HEADER,
+  NODE_API_JSON_CONTENT_TYPE,
+  NODE_API_LOOPBACK_HOST,
+  NODE_API_OBSERVATION_HEARTBEAT_MS,
+  NODE_API_OBSERVATION_MAX_MISSED_HEARTBEATS,
+  NODE_API_OBSERVATION_PATH,
+  NODE_API_OBSERVATION_QUEUE_BYTES,
+  NODE_API_OBSERVATION_QUEUE_RECORDS,
+  NODE_API_OPERATION_PATH,
+  NODE_API_SCHEMA_VERSION,
+  NODE_API_SIGNED_CURSOR_BINDINGS,
+  NODE_API_WEBSOCKET_CLOSE_CODES,
+  NODE_API_WEBSOCKET_PROTOCOL,
 } from "./policy.js";

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { Effect } from "effect";
+
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 
 const unexpected = (): Promise<never> =>
@@ -20,6 +22,7 @@ const makeDependencies = (
   createTerminal: unexpected,
   getReceipt: unexpected,
   interruptTurn: unexpected,
+  listProjectContext: unexpected,
   listProjects: unexpected,
   listReceipts: unexpected,
   listRuns: unexpected,
@@ -32,6 +35,7 @@ const makeDependencies = (
   openRunQuestion: unexpected,
   readStatus: unexpected,
   readTerminal: unexpected,
+  recordProjectContext: unexpected,
   registerProject: unexpected,
   releaseTerminalController: unexpected,
   replyRunQuestion: unexpected,
@@ -42,6 +46,7 @@ const makeDependencies = (
   showCurrentContext: unexpected,
   showDispatch: unexpected,
   showProject: unexpected,
+  showProjectContext: unexpected,
   showRun: unexpected,
   showSession: unexpected,
   showTask: unexpected,
@@ -72,8 +77,7 @@ const session = {
   id: "session_01",
   projectId: "project_01",
   revision: "1",
-  runtime: "codex",
-  schemaVersion: 2,
+  schemaVersion: 4,
   state: "idle",
   updatedAt: createdAt,
   workspaceId: "workspace_01",
@@ -92,6 +96,340 @@ const receipt = {
   target: { id: session.id, type: "session" },
   updatedAt: createdAt,
 } as const;
+
+const definitionRef = {
+  contentDigest: `sha256:${"a".repeat(64)}`,
+  key: "ordinary-assistant",
+  version: "v1.2",
+};
+
+const grantInput = {
+  commandId: "grant_01",
+  definitionRef,
+  expectedSessionRevision: "2",
+  expectedWorkspaceRevision: "1",
+  operationIds: ["session.list", "session.show"],
+  sessionId: "session_01",
+  workspaceId: "workspace_01",
+} as const;
+const grantConfirmation = {
+  ...grantInput,
+  inputDigest: `sha256:${"b".repeat(64)}`,
+  proof: "p".repeat(43),
+};
+const grantPreview = {
+  ...grantConfirmation,
+  actorId: receipt.actorId,
+  expiresAt: "2026-08-10T08:02:00.000Z",
+  issuedAt: createdAt,
+  method: "session.agent-permission.preview",
+} as const;
+const grantResult = {
+  delivery: "new",
+  grant: {
+    ...grantInput,
+    actorId: receipt.actorId,
+    grantedAt: createdAt,
+    inputDigest: grantConfirmation.inputDigest,
+    revision: "1",
+  },
+  method: "session.agent-permission.confirm",
+  receipt: {
+    ...receipt,
+    commandId: grantInput.commandId,
+    method: "session.agent-permission.confirm",
+    target: { id: grantInput.sessionId, type: "session-agent-permission" },
+  },
+} as const;
+
+void test("grant CLI preserves bounded stdin and exact preview/confirm JSON; human output omits proof", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      let calls = 0;
+      const cli = makeCli(
+        makeDependencies({
+          confirmAgentPermission: (input) =>
+            Effect.runPromise(
+              Effect.sync(() => {
+                calls += 1;
+                assert.deepEqual(input, grantConfirmation);
+                return { ok: true as const, value: grantResult };
+              }),
+            ),
+          previewAgentPermission: (input) =>
+            Effect.runPromise(
+              Effect.sync(() => {
+                calls += 1;
+                assert.deepEqual(input, grantInput);
+                return { ok: true as const, value: grantPreview };
+              }),
+            ),
+        }),
+      );
+      yield* Effect.forEach(["preview", "confirm"] as const, (action) =>
+        Effect.forEach([false, true], (json) =>
+          Effect.gen(function* () {
+            const capture = createIo((options) =>
+              Effect.runPromise(
+                Effect.sync(() => {
+                  assert.deepEqual(options, {
+                    label: "Agent permission input",
+                    maxBytes: 8192,
+                    maxChunks: 32,
+                  });
+                  return JSON.stringify(
+                    action === "preview" ? grantInput : grantConfirmation,
+                  );
+                }),
+              ),
+            );
+            const code = yield* Effect.promise(() =>
+              cli(
+                [
+                  "session",
+                  "agent-permission",
+                  action,
+                  "--input-stdin",
+                  ...(json ? ["--json"] : []),
+                ],
+                "0.0.0",
+                capture.io,
+              ),
+            );
+            assert.equal(code, 0);
+            assert.deepEqual(capture.stderr, []);
+            const output = capture.stdout.join("");
+            if (json)
+              assert.deepEqual(
+                JSON.parse(output).result.result,
+                action === "preview" ? grantPreview : grantResult,
+              );
+            if (!json || action === "confirm")
+              assert.equal(output.includes(grantConfirmation.proof), false);
+          }),
+        ),
+      );
+      assert.equal(calls, 4);
+    }),
+  ));
+
+void test("grant CLI rejects malformed stdin and authority before calling the SDK without leaking proof", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      let calls = 0;
+      const cli = makeCli(
+        makeDependencies({
+          confirmAgentPermission: () =>
+            Effect.runPromise(
+              Effect.sync(() => {
+                calls += 1;
+                return { ok: true as const, value: grantResult };
+              }),
+            ),
+          previewAgentPermission: () =>
+            Effect.runPromise(
+              Effect.sync(() => {
+                calls += 1;
+                return { ok: true as const, value: grantPreview };
+              }),
+            ),
+        }),
+      );
+      yield* Effect.forEach(
+        [
+          ["preview", "{", ["--input-stdin"]],
+          [
+            "preview",
+            JSON.stringify({
+              ...grantInput,
+              actorId: "caller",
+              proof: grantConfirmation.proof,
+            }),
+            ["--input-stdin"],
+          ],
+          [
+            "preview",
+            JSON.stringify({
+              ...grantInput,
+              operationIds: ["session.agent-permission.confirm"],
+            }),
+            ["--input-stdin"],
+          ],
+          ["confirm", JSON.stringify(grantInput), ["--input-stdin"]],
+          [
+            "confirm",
+            JSON.stringify({ ...grantConfirmation, proof: "invalid" }),
+            ["--input-stdin"],
+          ],
+          ["confirm", JSON.stringify(grantConfirmation), []],
+          [
+            "confirm",
+            JSON.stringify(grantConfirmation),
+            ["--input-stdin", "--yes"],
+          ],
+          [
+            "confirm",
+            JSON.stringify(grantConfirmation),
+            ["--input-stdin", "--input-stdin"],
+          ],
+        ] as const,
+        ([action, text, flags]) =>
+          Effect.gen(function* () {
+            const capture = createIo(() =>
+              Effect.runPromise(Effect.succeed(text)),
+            );
+            const code = yield* Effect.promise(() =>
+              cli(
+                ["session", "agent-permission", action, ...flags, "--json"],
+                "0.0.0",
+                capture.io,
+              ),
+            );
+            assert.equal(code, 64);
+            assert.deepEqual(capture.stdout, []);
+            assert.equal(
+              capture.stderr.join("").includes(grantConfirmation.proof),
+              false,
+            );
+          }),
+      );
+      assert.equal(calls, 0);
+    }),
+  ));
+
+void test("preserves pinned selection and returned definition metadata", async () => {
+  const capture = createIo();
+  const cli = makeCli(
+    makeDependencies({
+      createSession: (input) => {
+        assert.deepEqual(input, {
+          commandId: receipt.commandId,
+          definitionRef,
+          workspaceId: session.workspaceId,
+        });
+        return Promise.resolve({
+          ok: true,
+          value: {
+            delivery: "new",
+            method: "session.create",
+            receipt,
+            session: { ...session, agentDefinitionRef: definitionRef },
+          },
+        });
+      },
+    }),
+  );
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "create",
+        session.workspaceId,
+        "--command-id",
+        receipt.commandId,
+        "--agent-definition",
+        definitionRef.key,
+        "--agent-definition-version",
+        definitionRef.version,
+        "--agent-definition-digest",
+        definitionRef.contentDigest,
+        "--json",
+      ],
+      "0.0.0",
+      capture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(
+    JSON.parse(capture.stdout.join("")).result.result.agentDefinitionRef,
+    definitionRef,
+  );
+  assert.deepEqual(capture.stderr, []);
+});
+
+void test("rejects partial, malformed, duplicate, and unknown selection flags before transport", async () => {
+  const flags = [
+    ["--agent-definition", definitionRef.key],
+    ["--agent-definition-version", definitionRef.version],
+    ["--agent-definition-digest", definitionRef.contentDigest],
+  ];
+  const partials = [1, 2, 3, 4, 5, 6].map((mask) =>
+    flags.flatMap((flag, index) => ((mask & (1 << index)) === 0 ? [] : flag)),
+  );
+  const invalidValues = [
+    ["--agent-definition", "../assistant"],
+    ["--agent-definition-version", "1/2"],
+    ["--agent-definition-digest", "latest"],
+    ["--agent-definition-digest", `sha256:${"A".repeat(64)}`],
+    ["--agent-definition-digest", "a".repeat(64)],
+  ].map(([option, value]) =>
+    flags.flatMap(
+      ([name, original]) =>
+        [name, name === option ? value : original] as string[],
+    ),
+  );
+  await Effect.runPromise(
+    Effect.forEach(
+      [
+        ...partials,
+        ...invalidValues,
+        [...flags.flat(), "--agent-definition", "other"],
+        [...flags.flat(), "--agent-definition-unknown", "value"],
+        ["--agent-definition"],
+      ],
+      (options) =>
+        Effect.gen(function* () {
+          const capture = createIo();
+          const exitCode = yield* Effect.promise(() =>
+            makeCli(makeDependencies())(
+              ["session", "create", session.workspaceId, ...options, "--json"],
+              "0.0.0",
+              capture.io,
+            ),
+          );
+          assert.equal(exitCode, 64);
+          assert.deepEqual(capture.stdout, []);
+          assert.equal(
+            JSON.parse(capture.stderr.join("")).error.code,
+            "invalid_argument",
+          );
+        }),
+    ),
+  );
+});
+
+void test("session spawn fails closed for every harness without dispatch", () =>
+  Effect.runPromise(
+    Effect.forEach(["maia-agent", "pi", "codex"], (harness) =>
+      Effect.gen(function* () {
+        const capture = createIo();
+        const exitCode = yield* Effect.promise(() =>
+          makeCli(makeDependencies())(
+            [
+              "session",
+              "spawn",
+              "session_parent",
+              "--workspace",
+              "workspace_01",
+              "--harness",
+              harness,
+              "--json",
+            ],
+            "0.0.0",
+            capture.io,
+          ),
+        );
+        assert.equal(exitCode, 64);
+        assert.deepEqual(capture.stdout, []);
+        const error = JSON.parse(capture.stderr.join("")).error as {
+          code: string;
+          message: string;
+        };
+        assert.equal(error.code, "invalid_argument");
+        assert.match(error.message, /runtime qualification is incomplete/u);
+      }),
+    ).pipe(Effect.asVoid),
+  ));
 
 void test("parses compact durable session commands", async () => {
   let createInput: unknown;

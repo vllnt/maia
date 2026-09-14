@@ -1,11 +1,17 @@
 import type {
   LocalNodeRequestPayload,
+  LocalNodeStatusResult,
   LocalNodeSuccessResult,
 } from "@maiaos/protocol";
+import {
+  isMaiaFeatureNodeHandlerMethod,
+  type MaiaFeatureNodeHandlerMethod,
+} from "@maiaos/protocol/feature-registry";
 import type { InvocationSessionAttachment } from "@maiaos/protocol/invocation-context-candidate";
 import { Effect } from "effect";
 
 import type { AdminMonitorService } from "../admin-monitor/service.js";
+import type { AgentDefinitionResolver } from "../agent/definition-resolver.js";
 import {
   executeExecutionRequest,
   type ExecutionRequest,
@@ -22,14 +28,10 @@ import {
   executeHarnessRequest,
   type HarnessRequestServices,
 } from "../harness/application/requests.js";
-import type {
-  CodexRuntimeInterruptInput,
-  CodexRuntimeService,
-} from "../harness/codex/service.js";
+import type { CodexRuntimeProbeService } from "../harness/codex/service.js";
 import type { InstalledHarnessScannerService } from "../harness/installed/scan.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
 import { makePiRpcRuntimeProbeService } from "../harness/pi-rpc/runtime-probe.js";
-import type { PiRpcRuntimeService } from "../harness/pi-rpc/session-launch.js";
 import type { IntegrationAuthorizationApplication } from "../integration-authorization/application.js";
 import { executeIntegrationAuthorizationRequest } from "../integration-authorization/requests.js";
 import {
@@ -60,8 +62,10 @@ import {
 } from "../terminal/application/live-requests.js";
 import { executeTerminalRequest } from "../terminal/application/requests.js";
 import type { LiveTerminalRuntimeService } from "../terminal/live-service.js";
-import { executeVoiceRequest } from "../voice/application.js";
 import type { VoicePiRelayEffect } from "../voice/effect.js";
+import type { VoiceOrchestratorService } from "../voice/orchestrator.js";
+
+import { NODE_FEATURE_HANDLERS } from "./feature-handlers.js";
 
 type LocalControlRequest = Exclude<
   LocalNodeRequestPayload,
@@ -76,6 +80,7 @@ type SessionControlRequest = Extract<
       | "session.events.list"
       | "session.list"
       | "session.show"
+      | "session.spawn"
       | "session.start";
   }
 >;
@@ -95,7 +100,7 @@ type TurnControlRequest = Extract<
 
 type VoiceControlRequest = Extract<
   LocalControlRequest,
-  { readonly method: `voice.${string}` }
+  { readonly method: MaiaFeatureNodeHandlerMethod<"voice"> }
 >;
 
 type TerminalCreateControlRequest = Extract<
@@ -144,15 +149,10 @@ type LiveTerminalControlRequest =
     >
   | LiveTerminalCreateControlRequest;
 
-type ControlCodexService = CodexRuntimeService & {
-  readonly interruptRunningTurn: (
-    input: CodexRuntimeInterruptInput,
-  ) => Effect.Effect<{ readonly acknowledged: true }, NodeRuntimeError>;
-};
-
 type ControlServices = {
-  readonly codex: ControlCodexService;
+  readonly codex: CodexRuntimeProbeService;
   readonly database: NodeDatabaseResource;
+  readonly definitions?: AgentDefinitionResolver["Service"];
   readonly execution: ExecutionSelection["Service"];
   readonly executionCommand?: ExecutionCommandRunner["Service"];
   readonly executionFileReader?: ExecutionFileReader["Service"];
@@ -164,13 +164,13 @@ type ControlServices = {
   readonly manager?: ProcessResourceManagerService;
   readonly monitor: AdminMonitorService;
   readonly pi?: PiManagedRuntimeService;
-  readonly piRpc?: PiRpcRuntimeService;
   readonly profile: string;
   readonly providerPools?: ProviderPoolService;
   readonly runtimeDirectory: string;
   readonly stateDirectory?: string;
+  readonly status?: Effect.Effect<LocalNodeStatusResult, NodeRuntimeError>;
   readonly terminal: LiveTerminalRuntimeService;
-  readonly turnSourceCandidateTestAuthority?: unknown;
+  readonly voiceOrchestrator?: VoiceOrchestratorService;
   readonly voicePiRelay?: VoicePiRelayEffect["Service"];
 };
 
@@ -181,6 +181,7 @@ const isSessionRequest = (
   request.method === "session.events.list" ||
   request.method === "session.list" ||
   request.method === "session.show" ||
+  request.method === "session.spawn" ||
   request.method === "session.start";
 
 const isSessionMailboxRequest = (
@@ -200,9 +201,7 @@ const isTurnRequest = (
 const isVoiceRequest = (
   request: LocalControlRequest,
 ): request is VoiceControlRequest =>
-  request.method === "voice.pi.relay" ||
-  request.method === "voice.pi.relay.preview" ||
-  request.method === "voice.pi.relay.reconcile";
+  isMaiaFeatureNodeHandlerMethod("voice", request.method);
 
 const isTerminalRequest = (
   request: LocalControlRequest,
@@ -336,18 +335,16 @@ const executeSessionControlRequest = Effect.fn("LocalControl.executeSession")(
     const inspector = yield* RepositoryInspector;
     return yield* executeSessionRequest(
       {
-        codex: services.codex,
         database: services.database,
         inspector,
         runtime: sessionRuntime(services),
-        ...(services.pi === undefined && services.piRpc === undefined
+        ...(services.definitions === undefined
           ? {}
-          : { pi: services.pi ?? services.piRpc }),
+          : { definitions: services.definitions }),
+        ...(services.pi === undefined ? {} : { pi: services.pi }),
         ...(services.providerPools === undefined
           ? {}
           : { providerPools: services.providerPools }),
-        turnSourceCandidateTestAuthority:
-          services.turnSourceCandidateTestAuthority,
       },
       request,
     );
@@ -376,17 +373,8 @@ const executeTurnControlRequest = Effect.fn("LocalControl.executeTurn")(
   ): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
     return yield* executeTurnRequest(
       {
-        codex: services.codex,
         database: services.database,
-        ...(services.pi === undefined && services.piRpc === undefined
-          ? {}
-          : { pi: services.pi ?? services.piRpc }),
-        ...(services.turnSourceCandidateTestAuthority === undefined
-          ? {}
-          : {
-              turnSourceCandidateTestAuthority:
-                services.turnSourceCandidateTestAuthority,
-            }),
+        ...(services.pi === undefined ? {} : { pi: services.pi }),
       },
       request,
     );
@@ -568,7 +556,18 @@ const executeVoiceControlRequest = (
           "The Pi voice relay service is unavailable.",
         ),
       )
-    : executeVoiceRequest(services.database, services.voicePiRelay, request);
+    : NODE_FEATURE_HANDLERS.voice(
+        {
+          database: services.database,
+          ...(services.voiceOrchestrator === undefined
+            ? {}
+            : { orchestrator: services.voiceOrchestrator }),
+          ...(services.voicePiRelay === undefined
+            ? {}
+            : { relay: services.voicePiRelay }),
+        },
+        request,
+      );
 
 const executeProviderControlRequest = (
   services: ControlServices,
@@ -605,6 +604,10 @@ const executeRegistryRequest = Effect.fn("LocalControl.executeRegistry")(
       return yield* executeTurnControlRequest(services, request);
     if (isVoiceRequest(request))
       return yield* executeVoiceControlRequest(services, request);
+    if (request.method === "session.agent-permission.preview")
+      return yield* services.database.previewAgentPermission({ actorId: "actor_local_user", parameters: request.parameters });
+    if (request.method === "session.agent-permission.confirm")
+      return yield* services.database.confirmAgentPermission({ actorId: "actor_local_user", parameters: request.parameters });
     if (isSessionRequest(request))
       return yield* executeSessionControlRequest(services, request);
     if (isSessionMailboxRequest(request))

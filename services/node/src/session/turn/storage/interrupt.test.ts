@@ -67,7 +67,6 @@ const makeReadySession = (database: DatabaseSync): string => {
   const createParameters = {
     commandId: "command_session_create_for_interrupt",
     expectedRevision: "0",
-    runtime: "codex",
     workspaceId: "workspace_01",
   } as const;
   const sessionId = createSession(
@@ -89,6 +88,11 @@ const makeReadySession = (database: DatabaseSync): string => {
     {
       actorId,
       parameters: startParameters,
+      provider: {
+        model: "openai-codex/gpt-5.5",
+        poolId: "pool_default",
+        providerId: "openai-codex",
+      },
       requestDigest: sessionStartRequestDigest(startParameters),
     },
     "2026-08-10T08:00:01.000Z",

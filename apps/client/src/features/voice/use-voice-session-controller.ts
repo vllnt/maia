@@ -16,11 +16,26 @@ import {
   SingleSessionClientError,
   type SingleSessionPlatform,
   validateVoiceProposal,
+  type VoiceOrchestratorCallResult,
+  type VoiceOrchestratorContext,
 } from "@maiaos/client-core/single-session";
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 
-import type { RealtimeTranscriptEntry } from "./gateway-realtime-session.types";
+import { runVoiceInputEffect } from "../../platform/platform-voice-input";
+
+import type {
+  RealtimeStatus,
+  RealtimeTranscriptEntry,
+} from "./gateway-realtime-session.types";
+import {
+  type RealtimePublicDiagnostic,
+  realtimeRecoveryAction,
+} from "./realtime-public-diagnostic";
+import {
+  advanceRealtimeStatus,
+  type RealtimeStatusSnapshot,
+} from "./realtime-status-history";
 import { useSingleSessionClient } from "./single-session-client-provider";
 import {
   initialVoiceCockpitState,
@@ -29,6 +44,8 @@ import {
   voiceCockpitReducer,
   type VoiceCockpitState,
 } from "./voice-cockpit-model";
+import { VoiceInput, type VoiceInputCapture } from "./voice-input-capture";
+import { stageVoiceOrchestratorResult } from "./voice-orchestrator-result";
 import {
   confirmVoiceRelay,
   dismissPendingVoiceRelay,
@@ -43,9 +60,7 @@ import {
   isCurrentVoiceSessionGeneration,
   type VoiceSessionGeneration,
 } from "./voice-session-generation";
-
-export type RealtimeStatus =
-  "connected" | "connecting" | "disconnected" | "error";
+import { withVoiceStartupDiagnostic } from "./voice-startup-error";
 
 export type VoiceSessionController = {
   readonly cancelPending: () => void;
@@ -56,9 +71,11 @@ export type VoiceSessionController = {
   ) => (...arguments_: TArguments) => void;
   readonly handleRealtimeStatus: (status: RealtimeStatus) => void;
   readonly listening: boolean;
+  readonly orchestratorContext?: VoiceOrchestratorContext;
+  readonly platform: SingleSessionPlatform;
   readonly realtimeStatus: RealtimeStatus;
   readonly realtimeTranscript: readonly RealtimeTranscriptEntry[];
-  readonly reportRealtimeError: () => void;
+  readonly reportRealtimeError: (diagnostic?: RealtimePublicDiagnostic) => void;
   readonly reviewDraft: () => void;
   readonly sessionAvailability: SingleSessionPlatform["sessionAvailability"];
   readonly sessionGeneration: number;
@@ -67,42 +84,16 @@ export type VoiceSessionController = {
     entries: readonly RealtimeTranscriptEntry[],
   ) => void;
   readonly setup?: RealtimeSetup;
-  readonly stageVoiceTranscript: (text: string) => void;
+  readonly stageToolResult: (result: VoiceOrchestratorCallResult) => void;
   readonly starting: boolean;
   readonly state: VoiceCockpitState;
-  readonly stream?: MediaStream;
+  readonly stream?: unknown;
   readonly toggleFeedback: () => void;
   readonly toggleMicrophone: () => void;
 };
 
-const stopStream = (stream: MediaStream | undefined): void => {
-  stream?.getTracks().forEach((track) => {
-    track.stop();
-  });
-};
-
-const requestMicrophone = async (): Promise<MediaStream> => {
-  const mediaDevices = globalThis.navigator?.mediaDevices;
-  if (mediaDevices === undefined)
-    throw new Error("Microphone capture is unavailable.");
-  return mediaDevices.getUserMedia({
-    audio: {
-      autoGainControl: true,
-      echoCancellation: true,
-      noiseSuppression: true,
-    },
-    video: false,
-  });
-};
-
-const publicVoiceError = (error: unknown): string => {
-  if (error instanceof SingleSessionClientError) {
-    if (error.reason === "credential_unavailable")
-      return "AI Gateway is not configured in the Desktop process.";
-    if (error.reason === "saturated")
-      return "Realtime voice is busy. Try again in a moment.";
-  }
-  return "Realtime voice is unavailable.";
+const releaseVoiceInput = (capture: undefined | VoiceInputCapture): void => {
+  if (capture !== undefined) Effect.runSync(capture.release);
 };
 
 const useProposalAdmission = () => {
@@ -134,30 +125,30 @@ const useProposalState = () => {
 };
 
 const useOwnedStream = () => {
-  const [stream, setStream] = useState<MediaStream>();
+  const [stream, setStream] = useState<unknown>();
   const activeRef = useRef(true);
-  const streamRef = useRef<MediaStream | undefined>(undefined);
-  const replace = useCallback((next: MediaStream): boolean => {
+  const captureRef = useRef<undefined | VoiceInputCapture>(undefined);
+  const replace = useCallback((next: VoiceInputCapture): boolean => {
     if (!activeRef.current) {
-      stopStream(next);
+      releaseVoiceInput(next);
       return false;
     }
-    stopStream(streamRef.current);
-    streamRef.current = next;
-    setStream(next);
+    releaseVoiceInput(captureRef.current);
+    captureRef.current = next;
+    setStream(next.stream);
     return true;
   }, []);
   const clear = useCallback(() => {
-    stopStream(streamRef.current);
-    streamRef.current = undefined;
+    releaseVoiceInput(captureRef.current);
+    captureRef.current = undefined;
     setStream(undefined);
   }, []);
   useEffect(() => {
     activeRef.current = true;
     return () => {
       activeRef.current = false;
-      stopStream(streamRef.current);
-      streamRef.current = undefined;
+      releaseVoiceInput(captureRef.current);
+      captureRef.current = undefined;
     };
   }, []);
   return { clear, replace, stream };
@@ -169,13 +160,18 @@ type ProposalControls = ReturnType<typeof useProposalState> & {
 type OwnedStream = ReturnType<typeof useOwnedStream>;
 
 type StartRealtimeInput = {
+  readonly clearStream: OwnedStream["clear"];
   readonly dispatch: Dispatch<VoiceCockpitAction>;
   readonly generation: VoiceSessionGeneration;
   readonly isCurrentGeneration: (generation: VoiceSessionGeneration) => boolean;
   readonly platform: SingleSessionPlatform;
   readonly realtimeStatus: RealtimeStatus;
   readonly replaceStream: OwnedStream["replace"];
+  readonly scope?: WorkspaceScope;
   readonly setListening: Dispatch<SetStateAction<boolean>>;
+  readonly setOrchestratorContext: Dispatch<
+    SetStateAction<undefined | VoiceOrchestratorContext>
+  >;
   readonly setRealtimeStatus: Dispatch<SetStateAction<RealtimeStatus>>;
   readonly setSessionGeneration: Dispatch<SetStateAction<number>>;
   readonly setSetup: Dispatch<SetStateAction<RealtimeSetup | undefined>>;
@@ -188,21 +184,40 @@ const requiresRealtimeSetup = (input: StartRealtimeInput): boolean =>
   input.realtimeStatus === "disconnected" ||
   input.realtimeStatus === "error";
 
-const issueSetup = async (
-  input: StartRealtimeInput,
-): Promise<RealtimeSetup | undefined> => {
-  if (!requiresRealtimeSetup(input)) return input.setup;
-  const setup = await Effect.runPromise(input.platform.realtimeToken.issue());
-  return input.isCurrentGeneration(input.generation) ? setup : undefined;
-};
+const missingVoiceScope = () =>
+  withVoiceStartupDiagnostic(
+    "node-context",
+    Effect.fail(
+      new SingleSessionClientError({
+        capability: "voice.orchestrator",
+        message: "The Maia Node voice orchestrator scope is unavailable.",
+        reason: "stale",
+      }),
+    ),
+  );
 
-const rejectUnavailableRealtime = (input: StartRealtimeInput): boolean => {
-  if (input.platform.realtimeAvailability === "desktop-local") return false;
-  input.dispatch({
-    message: "Realtime voice is available only in Maia Desktop.",
-    type: "failed",
-  });
-  return true;
+const issueSetup = (
+  input: StartRealtimeInput,
+): Effect.Effect<RealtimeSetup | undefined, string> => {
+  if (!requiresRealtimeSetup(input)) return Effect.succeed(input.setup);
+  const scope = input.scope;
+  if (scope === undefined) return missingVoiceScope();
+  return Effect.all([
+    withVoiceStartupDiagnostic(
+      "gateway-token",
+      input.platform.realtimeToken.issue(),
+    ),
+    withVoiceStartupDiagnostic(
+      "node-context",
+      input.platform.orchestrator.context(scope),
+    ),
+  ]).pipe(
+    Effect.map(([setup, orchestratorContext]) => {
+      if (!input.isCurrentGeneration(input.generation)) return;
+      input.setOrchestratorContext(orchestratorContext);
+      return setup;
+    }),
+  );
 };
 
 const applyRealtimeSetup = (
@@ -215,60 +230,145 @@ const applyRealtimeSetup = (
   input.setRealtimeStatus("connecting");
 };
 
-const startRealtimeVoice = async (input: StartRealtimeInput): Promise<void> => {
-  if (rejectUnavailableRealtime(input)) return;
-  input.setStarting(true);
-  let stream: MediaStream | undefined;
-  try {
-    stream = await requestMicrophone();
+const realtimeStartProgram = (input: StartRealtimeInput) =>
+  Effect.gen(function* () {
+    yield* Effect.sync(() => {
+      input.setStarting(true);
+    });
+    const voiceInput = yield* VoiceInput;
+    const capture = yield* withVoiceStartupDiagnostic(
+      "microphone",
+      voiceInput.acquire(),
+    );
     if (!input.isCurrentGeneration(input.generation)) {
-      stopStream(stream);
+      yield* capture.release;
       return;
     }
-    if (!input.replaceStream(stream)) return;
-    const setup = await issueSetup(input);
+    if (!input.replaceStream(capture)) return;
+    const setup = yield* issueSetup(input);
     if (setup === undefined || !input.isCurrentGeneration(input.generation))
       return;
-    applyRealtimeSetup(input, setup);
-    input.setListening(true);
-    input.setStarting(false);
-  } catch (error) {
-    stopStream(stream);
+    yield* Effect.sync(() => {
+      applyRealtimeSetup(input, setup);
+      input.setListening(true);
+    });
+  });
+
+const rejectUnavailableRealtime = (input: StartRealtimeInput) =>
+  Effect.sync(() => {
+    input.dispatch({
+      message: "Realtime voice is available only in Maia Desktop.",
+      type: "failed",
+    });
+  });
+
+const recoverRealtimeStart = (input: StartRealtimeInput, message: string) =>
+  Effect.sync(() => {
+    input.clearStream();
     if (input.isCurrentGeneration(input.generation))
-      input.dispatch({ message: publicVoiceError(error), type: "failed" });
-  } finally {
+      input.dispatch({ message, type: "failed" });
+  });
+
+const finalizeRealtimeStart = (input: StartRealtimeInput) =>
+  Effect.sync(() => {
     if (input.isCurrentGeneration(input.generation)) input.setStarting(false);
-  }
+  });
+
+const startRealtimeVoice = (
+  input: StartRealtimeInput,
+): Effect.Effect<void, never, VoiceInput> => {
+  if (input.platform.realtimeAvailability !== "desktop-local")
+    return rejectUnavailableRealtime(input);
+  return realtimeStartProgram(input).pipe(
+    Effect.matchEffect({
+      onFailure: (error) => recoverRealtimeStart(input, error),
+      onSuccess: () => Effect.void,
+    }),
+    Effect.onInterrupt(() =>
+      Effect.sync(() => {
+        input.clearStream();
+      }),
+    ),
+    Effect.ensuring(finalizeRealtimeStart(input)),
+  );
 };
 
-const useRealtimeState = () => {
+const useRealtimeConnectionState = () => {
   const [feedbackMuted, setFeedbackMuted] = useState(false);
   const [listening, setListening] = useState(false);
+  const [orchestratorContext, setOrchestratorContext] =
+    useState<VoiceOrchestratorContext>();
   const [realtimeStatus, setRealtimeStatus] =
     useState<RealtimeStatus>("disconnected");
-  const [realtimeTranscript, setRealtimeTranscript] = useState<
-    readonly RealtimeTranscriptEntry[]
-  >([]);
-  const [sessionGeneration, setSessionGeneration] = useState(0);
   const [setup, setSetup] = useState<RealtimeSetup>();
   const [starting, setStarting] = useState(false);
   return {
     feedbackMuted,
     listening,
+    orchestratorContext,
     realtimeStatus,
-    realtimeTranscript,
-    sessionGeneration,
     setFeedbackMuted,
     setListening,
+    setOrchestratorContext,
     setRealtimeStatus,
-    setRealtimeTranscript,
-    setSessionGeneration,
     setSetup,
     setStarting,
     setup,
     starting,
   };
 };
+
+const useRealtimeState = (scopeKey: string) => {
+  const connection = useRealtimeConnectionState();
+  const [authorityScopeKey, setAuthorityScopeKey] = useState(scopeKey);
+  const [realtimeTranscript, setRealtimeTranscript] = useState<
+    readonly RealtimeTranscriptEntry[]
+  >([]);
+  const [sessionGeneration, setSessionGeneration] = useState(0);
+  return {
+    ...connection,
+    authorityScopeKey,
+    realtimeTranscript,
+    sessionGeneration,
+    setAuthorityScopeKey,
+    setRealtimeTranscript,
+    setSessionGeneration,
+  };
+};
+
+type RealtimeState = ReturnType<typeof useRealtimeState>;
+
+type RealtimeScopeResetInput = {
+  readonly interruptStart: () => void;
+  readonly invalidateCallbacks: () => void;
+  readonly ownedStream: OwnedStream;
+  readonly scopeKey: string;
+  readonly state: RealtimeState;
+};
+
+const resetRealtimeScope = (input: RealtimeScopeResetInput): void => {
+  input.invalidateCallbacks();
+  input.interruptStart();
+  input.ownedStream.clear();
+  input.state.setListening(false);
+  input.state.setOrchestratorContext(undefined);
+  input.state.setRealtimeStatus("disconnected");
+  input.state.setRealtimeTranscript([]);
+  input.state.setSessionGeneration((generation) => generation + 1);
+  input.state.setSetup(undefined);
+  input.state.setStarting(false);
+  input.state.setAuthorityScopeKey(input.scopeKey);
+};
+
+const maskStaleRealtimeScope = (state: RealtimeState): RealtimeState => ({
+  ...state,
+  listening: false,
+  orchestratorContext: undefined,
+  realtimeStatus: "disconnected",
+  realtimeTranscript: [],
+  setup: undefined,
+  starting: false,
+});
 
 const useVoiceGeneration = (scopeKey: string, realtime: number) => {
   const generation = useMemo<VoiceSessionGeneration>(
@@ -293,53 +393,135 @@ const useVoiceGeneration = (scopeKey: string, realtime: number) => {
     ) => guardVoiceSessionCallback(() => current.current, generation, callback),
     [generation],
   );
-  return { generation, guard, isCurrent };
+  const invalidate = useCallback(() => {
+    current.current = undefined;
+  }, []);
+  return { generation, guard, invalidate, isCurrent };
 };
 
 type RealtimeVoiceInput = {
   readonly dispatch: Dispatch<VoiceCockpitAction>;
   readonly ownedStream: OwnedStream;
   readonly platform: SingleSessionPlatform;
+  readonly scope?: WorkspaceScope;
   readonly scopeKey: string;
 };
 
-const useRealtimeVoice = (input: RealtimeVoiceInput) => {
-  const state = useRealtimeState();
-  const lifecycle = useVoiceGeneration(input.scopeKey, state.sessionGeneration);
-  const start = useCallback(
-    () =>
+type StartFiberRef = {
+  current?: Fiber.Fiber<void>;
+};
+
+const launchRealtimeStart = (
+  fiberRef: StartFiberRef,
+  program: Effect.Effect<void, never, VoiceInput>,
+): void => {
+  if (fiberRef.current !== undefined) return;
+  const fiber = runVoiceInputEffect(program);
+  fiberRef.current = fiber;
+  fiber.addObserver(() => {
+    if (fiberRef.current === fiber) fiberRef.current = undefined;
+  });
+};
+
+const useRealtimeScopeReset = (input: RealtimeScopeResetInput): void => {
+  const scopeOwner = useRef(input.scopeKey);
+  useLayoutEffect(() => {
+    if (scopeOwner.current === input.scopeKey) return;
+    scopeOwner.current = input.scopeKey;
+    resetRealtimeScope(input);
+  }, [input]);
+};
+
+const useRealtimeStartFiber = () => {
+  const startFiber = useRef<Fiber.Fiber<void> | undefined>(undefined);
+  const interruptStart = useCallback(() => {
+    const fiber = startFiber.current;
+    startFiber.current = undefined;
+    if (fiber !== undefined) Effect.runFork(Fiber.interrupt(fiber));
+  }, []);
+  useEffect(() => interruptStart, [interruptStart]);
+  return { interruptStart, startFiber };
+};
+
+type RealtimeStarterInput = {
+  readonly input: RealtimeVoiceInput;
+  readonly lifecycle: ReturnType<typeof useVoiceGeneration>;
+  readonly startFiber: StartFiberRef;
+  readonly state: RealtimeState;
+};
+
+const useRealtimeStarter = (options: RealtimeStarterInput) =>
+  useCallback(() => {
+    launchRealtimeStart(
+      options.startFiber,
       startRealtimeVoice({
-        ...state,
-        dispatch: input.dispatch,
-        generation: lifecycle.generation,
-        isCurrentGeneration: lifecycle.isCurrent,
-        platform: input.platform,
-        replaceStream: input.ownedStream.replace,
+        ...options.state,
+        clearStream: options.input.ownedStream.clear,
+        dispatch: options.input.dispatch,
+        generation: options.lifecycle.generation,
+        isCurrentGeneration: options.lifecycle.isCurrent,
+        platform: options.input.platform,
+        replaceStream: options.input.ownedStream.replace,
+        scope: options.input.scope,
       }),
-    [input, lifecycle, state],
-  );
+    );
+  }, [options.input, options.lifecycle, options.startFiber, options.state]);
+
+const useRealtimeVoice = (input: RealtimeVoiceInput) => {
+  const state = useRealtimeState(input.scopeKey);
+  const lifecycle = useVoiceGeneration(input.scopeKey, state.sessionGeneration);
+  const { interruptStart, startFiber } = useRealtimeStartFiber();
+  useRealtimeScopeReset({
+    interruptStart,
+    invalidateCallbacks: lifecycle.invalidate,
+    ownedStream: input.ownedStream,
+    scopeKey: input.scopeKey,
+    state,
+  });
+  const start = useRealtimeStarter({ input, lifecycle, startFiber, state });
+  const scopeCurrent = state.authorityScopeKey === input.scopeKey;
   return {
-    ...state,
+    ...(scopeCurrent ? state : maskStaleRealtimeScope(state)),
     guardRealtimeCallback: lifecycle.guard,
+    invalidateRealtimeCallbacks: lifecycle.invalidate,
     start,
   };
 };
 
 type RealtimeControls = ReturnType<typeof useRealtimeVoice>;
 
-const reportRealtimeError = (
-  proposal: ProposalControls,
+const clearRealtimeSession = (
   realtime: RealtimeControls,
   ownedStream: OwnedStream,
+  status: RealtimeStatus,
 ): void => {
+  realtime.invalidateRealtimeCallbacks();
   realtime.setListening(false);
   realtime.setSetup(undefined);
+  realtime.setOrchestratorContext(undefined);
+  realtime.setRealtimeStatus(status);
+  realtime.setSessionGeneration((generation) => generation + 1);
   ownedStream.clear();
-  realtime.setRealtimeStatus("error");
-  proposal.dispatch({
-    message: "Realtime voice disconnected safely.",
-    type: "failed",
-  });
+};
+
+const reportRealtimeError = (input: {
+  readonly diagnostic?: RealtimePublicDiagnostic;
+  readonly ownedStream: OwnedStream;
+  readonly proposal: ProposalControls;
+  readonly realtime: RealtimeControls;
+}): void => {
+  Effect.runSync(
+    Effect.sync(() => {
+      clearRealtimeSession(input.realtime, input.ownedStream, "error");
+      const reason = input.diagnostic ?? { code: "provider_error" };
+      const parameter =
+        reason.parameter === undefined ? "" : `:${reason.parameter}`;
+      input.proposal.dispatch({
+        message: `Realtime voice disconnected safely. [realtime:${reason.code}${parameter}] ${realtimeRecoveryAction(reason.code)}`,
+        type: "failed",
+      });
+    }),
+  );
 };
 
 const toggleMicrophone = (
@@ -347,35 +529,30 @@ const toggleMicrophone = (
   ownedStream: OwnedStream,
 ): void => {
   if (realtime.starting) return;
-  if (realtime.listening) {
-    realtime.setListening(false);
-    ownedStream.clear();
-  } else {
-    void realtime.start();
-  }
+  if (realtime.listening)
+    clearRealtimeSession(realtime, ownedStream, "disconnected");
+  else realtime.start();
 };
 
 const useRealtimeStatusHandler = (
   realtime: RealtimeControls,
   ownedStream: OwnedStream,
 ) => {
-  const previousStatus = useRef<RealtimeStatus>("disconnected");
+  const previous = useRef<RealtimeStatusSnapshot>({
+    generation: realtime.sessionGeneration,
+    status: "disconnected",
+  });
   return useCallback(
     (status: RealtimeStatus) => {
-      const terminalStatus = status === "disconnected" || status === "error";
-      const closedAfterAttempt =
-        terminalStatus &&
-        (previousStatus.current === "connecting" ||
-          previousStatus.current === "connected" ||
-          realtime.realtimeStatus === "connecting" ||
-          realtime.realtimeStatus === "connected");
-      previousStatus.current = status;
-      realtime.setRealtimeStatus(status);
-      if (closedAfterAttempt) {
-        realtime.setListening(false);
-        realtime.setSetup(undefined);
-        ownedStream.clear();
-      }
+      const transition = advanceRealtimeStatus(
+        previous.current,
+        realtime.sessionGeneration,
+        status,
+      );
+      previous.current = transition.snapshot;
+      if (transition.closesAttempt)
+        clearRealtimeSession(realtime, ownedStream, status);
+      else realtime.setRealtimeStatus(status);
     },
     [ownedStream, realtime],
   );
@@ -560,14 +737,20 @@ const useVoiceActions = (input: VoiceActionInput) => {
   return {
     cancelPending: relay.cancel,
     confirmPending: relay.confirm,
-    reportRealtimeError: () => {
-      reportRealtimeError(input.proposal, input.realtime, input.ownedStream);
+    reportRealtimeError: (diagnostic?: RealtimePublicDiagnostic) => {
+      reportRealtimeError({ ...input, diagnostic });
     },
     reviewDraft: () => {
       input.proposal.stage(input.proposal.state.draft, "text");
     },
-    stageVoiceTranscript: (text: string) => {
-      input.proposal.stage(text, "voice");
+    stageToolResult: (result: VoiceOrchestratorCallResult) => {
+      stageVoiceOrchestratorResult({
+        admission: input.proposal.admission,
+        dispatch: input.proposal.dispatch,
+        recoveries: input.recoveries,
+        result,
+        scope: input.scope,
+      });
     },
     toggleFeedback: () => {
       input.realtime.setFeedbackMuted((muted: boolean) => !muted);
@@ -595,6 +778,8 @@ const projectVoiceController = (
   guardRealtimeCallback: input.realtime.guardRealtimeCallback,
   handleRealtimeStatus: input.handleRealtimeStatus,
   listening: input.realtime.listening,
+  orchestratorContext: input.realtime.orchestratorContext,
+  platform: input.platform,
   realtimeStatus: input.realtime.realtimeStatus,
   realtimeTranscript: input.realtime.realtimeTranscript,
   sessionAvailability: input.platform.sessionAvailability,
@@ -657,6 +842,20 @@ const useScopedProposal = (
   };
 };
 
+const useScopedRealtime = (input: {
+  readonly ownedStream: OwnedStream;
+  readonly platform: SingleSessionPlatform;
+  readonly scope?: WorkspaceScope;
+  readonly scoped: ReturnType<typeof useScopedProposal>;
+}) =>
+  useRealtimeVoice({
+    dispatch: input.scoped.proposal.dispatch,
+    ownedStream: input.ownedStream,
+    platform: input.platform,
+    scope: input.scope,
+    scopeKey: input.scoped.scopeKey,
+  });
+
 // The hook composes the independent proposal, relay, and realtime lifecycles.
 export const useVoiceSessionController = (
   scope?: WorkspaceScope,
@@ -664,12 +863,7 @@ export const useVoiceSessionController = (
   const platform = useSingleSessionClient();
   const scoped = useScopedProposal(platform, scope);
   const ownedStream = useOwnedStream();
-  const realtime = useRealtimeVoice({
-    dispatch: scoped.proposal.dispatch,
-    ownedStream,
-    platform,
-    scopeKey: scoped.scopeKey,
-  });
+  const realtime = useScopedRealtime({ ownedStream, platform, scope, scoped });
   const actions = useVoiceActions({
     ownedStream,
     platform,

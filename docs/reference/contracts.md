@@ -684,4 +684,6 @@ Observation fixtures additionally cover snapshot-then-events, aggregate
 filters, 32-partition watermark vectors, owner causality, duplicate batches,
 processor checkpoint atomicity, restart replay, diagnostic coalescing and gap,
 slow-consumer disconnect, cursor expiry/reset, authorization-policy revision,
-content-grant denial, Node epoch change, and local IPC/WSS frame equivalence.
+content-grant denial, Node epoch change, loopback WebSocket/remote WSS schema
+equivalence, and compatibility-IPC parity while the older local transport is
+retained.

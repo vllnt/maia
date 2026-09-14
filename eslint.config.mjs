@@ -14,4 +14,17 @@ export default [
   },
   ...nodejs,
   ...turbo,
+  {
+    files: ["services/node/src/storage/migration-fourteen.ts"],
+    rules: {
+      // Keep shared historical DDL readable without splitting SQL definitions.
+      "max-lines-per-function": "off",
+    },
+  },
+  {
+    rules: {
+      // This syntax-only rule mistakes Effect.forEach's callback for Array's thisArg.
+      "unicorn/no-array-method-this-argument": "off",
+    },
+  },
 ];

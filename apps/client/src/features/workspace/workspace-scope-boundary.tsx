@@ -12,6 +12,7 @@ import type {
 } from "@maiaos/client-core/workspace-scope";
 import { Effect } from "effect";
 
+import { browserErrorClipboardLayer } from "../../platform/error-clipboard";
 import { StatusPanel } from "../../ui/molecules/status-panel";
 import { useSingleSessionClient } from "../voice/single-session-client-provider";
 import { VoiceSessionCockpit } from "../voice/voice-session-cockpit";
@@ -20,6 +21,7 @@ import {
   isCurrentWorkspaceScopeLoad,
   projectWorkspaceScopeFailure,
   type WorkspaceScopeBoundaryState,
+  workspaceScopeErrorBody,
 } from "./workspace-scope-boundary-model";
 
 let commandSequence = 0;
@@ -93,15 +95,21 @@ const useWorkspaceScopeBoundary = () => {
     selectionInFlight.current = false;
     setPendingSelection(undefined);
     setState({ kind: "loading" });
-    void Effect.runPromise(service.refresh()).then(
-      (scope) => {
-        if (isCurrentWorkspaceScopeLoad(generation.current, expectedGeneration))
-          setState({ kind: "ready", scope });
-      },
-      (error: unknown) => {
-        if (isCurrentWorkspaceScopeLoad(generation.current, expectedGeneration))
-          setState(projectWorkspaceScopeFailure(error));
-      },
+    void Effect.runPromise(
+      service.refresh().pipe(
+        Effect.match({
+          onFailure: projectWorkspaceScopeFailure,
+          onSuccess: (scope): WorkspaceScopeBoundaryState => ({
+            kind: "ready",
+            scope,
+          }),
+        }),
+        Effect.tap((next) =>
+          Effect.sync(() => {
+            if (generation.current === expectedGeneration) setState(next);
+          }),
+        ),
+      ),
     );
   }, [service]);
 
@@ -159,7 +167,10 @@ export function WorkspaceScopeBoundary() {
     return (
       <StatusPanel
         actionLabel="Try again"
-        body="The authoritative Workspace context could not be loaded. Voice remains stopped so it cannot use stale or invented scope."
+        body={[state.detail, workspaceScopeErrorBody]
+          .filter(Boolean)
+          .join("\n\n")}
+        copyError={browserErrorClipboardLayer}
         kind="error"
         onAction={hydrate}
         title="Couldn’t load Workspace context"

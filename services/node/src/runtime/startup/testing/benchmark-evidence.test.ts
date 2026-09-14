@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   AUTHENTICATED_READINESS_P95_BUDGET_MS,
+  NODE_BUNDLE_MAX_BYTES,
   startupBudgetVerdict,
   summarizeSamples,
 } from "./benchmark-evidence.js";
@@ -14,6 +15,10 @@ const samples = (p95: number) => {
 };
 
 describe("startup budget verdict", () => {
+  it("records the approved Node executable hard limit", () => {
+    expect(NODE_BUNDLE_MAX_BYTES).toBe(1_835_008);
+  });
+
   it("retains a fail verdict when authenticated readiness exceeds its ceiling", () => {
     const verdict = startupBudgetVerdict({
       authenticatedReadiness: samples(219.303_875),

@@ -26,6 +26,7 @@ import {
 } from "../../../storage/journal.js";
 import { advanceSignedSqliteInteger } from "../../../storage/sqlite-integer.js";
 import { sessionRuntimePolicy } from "../../runtime/policy.js";
+import type { StoredSession } from "../../storage/persisted-session.js";
 import { sessionRuntimeProfile } from "../../storage/runtime-profile.js";
 import {
   readSession,
@@ -46,7 +47,7 @@ const newTurnId = (): string => `turn_${randomUUID().replaceAll("-", "")}`;
 const requireRunningSession = (
   database: DatabaseSync,
   parameters: TurnSendParameters,
-): Session => {
+): StoredSession => {
   const session = readSession(database, parameters.sessionId);
   if (session.state !== "running") {
     throw makeNodeRuntimeError(
@@ -86,7 +87,7 @@ const requireReadyActivation = (
 const requireReadySession = (
   database: DatabaseSync,
   parameters: TurnSendParameters,
-): Session => {
+): StoredSession => {
   const session = requireRunningSession(database, parameters);
   requireReadyActivation(database, session.id);
   return session;
@@ -135,7 +136,7 @@ const inputDigest = (turn: Turn): string =>
 
 const makeSendCommand = (input: {
   readonly command: SendTurnInput;
-  readonly session: Session;
+  readonly session: StoredSession;
   readonly turn: Turn;
 }): PersistedCommand => ({
   actorId: input.command.actorId,
@@ -240,20 +241,23 @@ const findExistingTurnSend = (
 };
 
 const commitTurnSend = (context: {
+  readonly authorize?: (command: PersistedCommand) => void;
   readonly database: DatabaseSync;
   readonly input: SendTurnInput;
   readonly recordedAt: string;
-  readonly session: Session;
+  readonly session: StoredSession;
   readonly turn: Turn;
-}): PersistedCommandResult =>
-  commitCommandWithMutation({
+}): PersistedCommandResult => {
+  const command = makeSendCommand({
+    command: context.input,
+    session: context.session,
+    turn: context.turn,
+  });
+  return commitCommandWithMutation({
     database: context.database,
-    input: makeSendCommand({
-      command: context.input,
-      session: context.session,
-      turn: context.turn,
-    }),
+    input: command,
     mutate: () => {
+      context.authorize?.(command);
       requireReadySession(context.database, context.input.parameters);
       requirePendingCapacity(context.database, context.session.id);
       insertTurn(
@@ -265,24 +269,60 @@ const commitTurnSend = (context: {
     },
     recordedAt: context.recordedAt,
   });
+};
 
-export const sendTurn = (
+/** Node-private authorization runs inside the ordinary turn commit transaction.
+ * Recovery checks confirmation before returning an existing receipt.
+ */
+export const sendAuthorizedTurn = (
   database: DatabaseSync,
   rawInput: SendTurnInput,
-  recordedAt: string,
+  authorization: {
+    readonly consume: (command: PersistedCommand) => void;
+    readonly recordedAt: string;
+    readonly recover: () => void;
+  },
+): TurnSendResult => sendTurnStored(database, rawInput, authorization);
+
+type TurnStorageAuthorization = {
+  readonly consume?: (command: PersistedCommand) => void;
+  readonly recordedAt: string;
+  readonly recover?: () => void;
+};
+
+const sendTurnStored = (
+  database: DatabaseSync,
+  rawInput: SendTurnInput,
+  authorization: TurnStorageAuthorization,
 ): TurnSendResult => {
+  const { consume, recordedAt, recover } = authorization;
   const parameters = turnSendParametersSchema.parse(rawInput.parameters);
   const input = { ...rawInput, parameters };
   const existing = findExistingTurnSend(database, input);
   if (existing !== undefined) {
+    recover?.();
     return existing;
   }
   const session = requireReadySession(database, parameters);
   requirePendingCapacity(database, session.id);
   const turn = makeQueuedTurn(parameters, session, recordedAt);
-  const result = commitTurnSend({ database, input, recordedAt, session, turn });
+  const result = commitTurnSend({
+    authorize: consume,
+    database,
+    input,
+    recordedAt,
+    session,
+    turn,
+  });
+  if (result.duplicate) recover?.();
   return decodePersistedTurnSend(parameters.commandId, result);
 };
+
+export const sendTurn = (
+  database: DatabaseSync,
+  rawInput: SendTurnInput,
+  recordedAt: string,
+): TurnSendResult => sendTurnStored(database, rawInput, { recordedAt });
 
 export const turnSendResultFromCommand = (
   commandId: string,

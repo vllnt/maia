@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import * as Protocol from "@maiaos/protocol";
 import * as Schema from "effect/Schema";
 
+import {
+  type SessionSpawnParameters,
+  sessionSpawnParametersSchema,
+  type SessionSpawnResult,
+  sessionSpawnResultSchema,
+} from "./index.js";
 import {
   type CancellationSignal,
   createLocalNodeClient,
@@ -17,6 +24,23 @@ import {
   type ReceiptListParameters,
   type ReceiptListResult,
 } from "./index.js";
+
+void test("root exports the protocol-owned spawn contracts", () => {
+  const parameters: typeof Protocol.sessionSpawnParametersSchema =
+    sessionSpawnParametersSchema;
+  const result: typeof Protocol.sessionSpawnResultSchema =
+    sessionSpawnResultSchema;
+  const parameterTypeParity: SessionSpawnParameters extends Protocol.SessionSpawnParameters
+    ? true
+    : false = true;
+  const resultTypeParity: SessionSpawnResult extends Protocol.SessionSpawnResult
+    ? true
+    : false = true;
+  assert.equal(parameters, Protocol.sessionSpawnParametersSchema);
+  assert.equal(result, Protocol.sessionSpawnResultSchema);
+  assert.equal(parameterTypeParity, true);
+  assert.equal(resultTypeParity, true);
+});
 
 const runtimeSchema = <TSchema extends Schema.ConstraintDecoder<unknown>>(
   schema: TSchema,
@@ -568,11 +592,9 @@ void test("routes typed session ledger queries through the neutral client", asyn
         session: {
           createdAt: "2026-08-10T08:00:00.000Z",
           id: "session_pi_01",
-          profile: "pi-rpc",
           projectId: "project_01",
           revision: "1",
-          runtime: "pi",
-          schemaVersion: 3,
+          schemaVersion: 4,
           state: "idle",
           updatedAt: "2026-08-10T08:00:00.000Z",
           workspaceId: "workspace_01",
@@ -611,11 +633,9 @@ void test("routes typed session ledger queries through the neutral client", asyn
         session: {
           createdAt: "2026-08-10T08:00:00.000Z",
           id: "session_01",
-          profile: "codex",
           projectId: "project_01",
           revision: "2",
-          runtime: "codex",
-          schemaVersion: 3,
+          schemaVersion: 4,
           state: "starting",
           updatedAt: "2026-08-10T08:00:00.000Z",
           workspaceId: "workspace_01",
@@ -644,13 +664,45 @@ void test("routes typed session ledger queries through the neutral client", asyn
       {
         commandId: "command_create_pi_01",
         expectedRevision: "0",
-        profile: "pi-rpc",
-        runtime: "pi",
         workspaceId: "workspace_01",
       },
       { messageId: "request_session_create_pi" },
     ),
   );
+  const definitionRef = {
+    contentDigest: `sha256:${"a".repeat(64)}`,
+    key: "ordinary-assistant",
+    version: "v1.2",
+  };
+  const createResult = resultByMethod.get("session.create") as {
+    session: Record<string, unknown>;
+  };
+  createResult.session.agentDefinitionRef = definitionRef;
+  const boundParameters = {
+    commandId: "command_bound_01",
+    definitionRef,
+    expectedRevision: "0" as const,
+    workspaceId: "workspace_01",
+  };
+  const captureClient = createLocalNodeClient({
+    request(envelope) {
+      assert.deepEqual(envelope.payload, {
+        method: "session.create",
+        parameters: boundParameters,
+      });
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_bound_01",
+        payload: { ok: true, result: createResult },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+  const boundResult = await captureClient.createSession(boundParameters, {
+    messageId: "request_bound_01",
+  });
+  assert.deepEqual(boundResult.session.agentDefinitionRef, definitionRef);
   await assert.doesNotReject(
     client.listSessions(
       { afterCursor: "0", limit: 20, projectId: "project_01" },

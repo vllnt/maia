@@ -1,16 +1,17 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { Cause, Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { CodexRuntimeService } from "../../harness/codex/service.js";
 import type { PiManagedRuntimeService } from "../../harness/pi-managed/service.js";
 import { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
 import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
+import { migrationThirtyOneSql } from "../../storage/migration-thirty-one.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
@@ -19,7 +20,6 @@ import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
 } from "../storage/request-digest.js";
-import { withTurnSourceCandidateTestAuthority } from "../turn/application/source-candidate-authority.js";
 import {
   turnInterruptRequestDigest,
   turnSendRequestDigest,
@@ -93,7 +93,6 @@ const createReadySession = async (
   const createParameters = {
     commandId: `command_activation_create_${suffix}`,
     expectedRevision: "0" as const,
-    runtime: "codex" as const,
     workspaceId,
   };
   const created = await Effect.runPromise(
@@ -112,6 +111,11 @@ const createReadySession = async (
     database.startSession({
       actorId,
       parameters: startParameters,
+      provider: {
+        model: "openai-codex/gpt-5.5",
+        poolId: "pool_default",
+        providerId: "openai-codex",
+      },
       requestDigest: sessionStartRequestDigest(startParameters),
     }),
   );
@@ -137,8 +141,6 @@ const createIdlePiSession = async (
   const parameters = {
     commandId: `command_activation_create_pi_${suffix}`,
     expectedRevision: "0" as const,
-    profile: "pi-rpc" as const,
-    runtime: "pi" as const,
     workspaceId,
   };
   return Effect.runPromise(
@@ -222,17 +224,11 @@ describe("session start provider selection", () => {
       interruptRunningTurn: () => Effect.die("No turn is live."),
       wakeSession: () => Effect.void,
     };
-    const codex: CodexRuntimeService = {
-      activateSession: () => Effect.die("Codex received Pi activation."),
-      probe: () => Effect.die("Runtime probing is not used."),
-      wakeSession: () => Effect.void,
-    };
 
     await expect(
       Effect.runPromise(
         executeSessionRequest(
           {
-            codex,
             database: activeDatabase,
             inspector: healthyInspector,
             pi,
@@ -266,6 +262,55 @@ describe("session start provider selection", () => {
     });
   });
 
+  it("refuses to start preserved legacy Codex rows through the fixed-Pi API", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const activeDatabase = database;
+    const workspaceId = await registerWorkspace(activeDatabase);
+    const created = await createIdlePiSession(
+      activeDatabase,
+      workspaceId,
+      "legacy_codex",
+    );
+    const guardedDatabase: NodeDatabaseResource = {
+      ...activeDatabase,
+      readSessionIdentity: () =>
+        Effect.succeed({ profile: "codex", runtime: "codex" }),
+      startSession: () => Effect.die("Legacy Codex start was persisted."),
+    };
+    const parameters = {
+      commandId: "command_request_start_legacy_codex",
+      expectedRevision: "1" as const,
+      sessionId: created.session.id,
+    };
+
+    await expect(
+      Effect.runPromise(
+        executeSessionRequest(
+          {
+            database: guardedDatabase,
+            inspector: healthyInspector,
+            pi: {
+              activateSession: () =>
+                Effect.die("Legacy Codex row reached managed Pi."),
+              interruptRunningTurn: () => Effect.die("No turn is live."),
+              wakeSession: () => Effect.void,
+            },
+            providerPools: {
+              list: Effect.die("Legacy Codex row reached provider selection."),
+            },
+            runtime: runtime(paths),
+          },
+          { method: "session.start", parameters },
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "command_not_implemented" });
+    await expect(
+      Effect.runPromise(activeDatabase.showSession(created.session.id)),
+    ).resolves.toMatchObject({
+      session: { revision: "1", state: "idle" },
+    });
+  });
+
   it("selects and persists exactly one default provider before Pi launch", async () => {
     if (database === undefined || paths === undefined) throw new Error("setup");
     const activeDatabase = database;
@@ -273,8 +318,6 @@ describe("session start provider selection", () => {
     const createParameters = {
       commandId: "command_request_create_pi_managed",
       expectedRevision: "0" as const,
-      profile: "pi-rpc" as const,
-      runtime: "pi" as const,
       workspaceId,
     };
     const created = await Effect.runPromise(
@@ -299,12 +342,6 @@ describe("session start provider selection", () => {
       interruptRunningTurn: () => Effect.die("No turn is live."),
       wakeSession: () => Effect.void,
     };
-    const codex: CodexRuntimeService = {
-      activateSession: () =>
-        Effect.die("Codex must not receive Pi activation."),
-      probe: () => Effect.die("Runtime probing is not used."),
-      wakeSession: () => Effect.void,
-    };
     const parameters = {
       commandId: "command_request_start_pi_managed",
       expectedRevision: "1" as const,
@@ -314,7 +351,6 @@ describe("session start provider selection", () => {
     await Effect.runPromise(
       executeSessionRequest(
         {
-          codex,
           database: activeDatabase,
           inspector: healthyInspector,
           pi,
@@ -364,6 +400,92 @@ describe("session start provider selection", () => {
 });
 
 describe("session activation application recovery", () => {
+  it("terminalizes preserved legacy Codex activation rows without dispatch", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    await Effect.runPromise(database.release);
+    database = undefined;
+    await rm(paths.stateDirectory, { force: true, recursive: true });
+    paths = await makePaths();
+    database = await Effect.runPromise(
+      nodeDatabaseInternals.acquireAtVersion(paths, 28),
+    );
+    // Current readers require this relation while seeding pre-v29 identities.
+    const fixtureSchema = new DatabaseSync(paths.databasePath);
+    fixtureSchema.exec(migrationThirtyOneSql);
+    fixtureSchema.close();
+    const activeDatabase = database;
+    const workspaceId = await registerWorkspace(activeDatabase);
+    const created = await createIdlePiSession(
+      activeDatabase,
+      workspaceId,
+      "legacy_recovery",
+    );
+    const startParameters = {
+      commandId: "command_activation_start_legacy_recovery",
+      expectedRevision: "1" as const,
+      sessionId: created.session.id,
+    };
+    await Effect.runPromise(
+      activeDatabase.startSession({
+        actorId,
+        parameters: startParameters,
+        provider: {
+          model: "openai-codex/gpt-5.5",
+          poolId: "pool_default",
+          providerId: "openai-codex",
+        },
+        requestDigest: sessionStartRequestDigest(startParameters),
+      }),
+    );
+    await Effect.runPromise(activeDatabase.release);
+    database = undefined;
+    const raw = new DatabaseSync(paths.databasePath);
+    raw.exec(`
+      DROP TABLE session_agent_definitions;
+      PRAGMA foreign_keys = OFF;
+      UPDATE sessions SET runtime = 'codex', profile = 'codex'
+      WHERE session_id = '${created.session.id}';
+      UPDATE session_runtime_activations
+      SET runtime = 'codex', profile = 'codex', provider_pool_id = NULL,
+        provider_id = NULL, model = NULL
+      WHERE session_id = '${created.session.id}';
+      PRAGMA foreign_keys = ON;
+    `);
+    raw.close();
+    database = await Effect.runPromise(
+      nodeDatabaseInternals.acquireAtVersion(
+        paths,
+        nodeDatabaseInternals.latestSchemaVersion,
+      ),
+    );
+    await Effect.runPromise(
+      reconcileSessionActivations({
+        database,
+        inspector: healthyInspector,
+        runtime: runtime(paths),
+      }),
+    );
+
+    await expect(
+      Effect.runPromise(database.showSession(created.session.id)),
+    ).resolves.toMatchObject({
+      session: { revision: "3", state: "failed" },
+    });
+    const persistedDatabase = new DatabaseSync(paths.databasePath);
+    const persisted = persistedDatabase
+      .prepare(
+        `SELECT runtime, profile, status FROM session_runtime_activations
+         WHERE session_id = ?`,
+      )
+      .get(created.session.id);
+    persistedDatabase.close();
+    expect(persisted).toEqual({
+      profile: "codex",
+      runtime: "codex",
+      status: "failed",
+    });
+  });
+
   it("forwards the durable Pi provider selection across restart recovery", async () => {
     if (database === undefined || paths === undefined) throw new Error("setup");
     const activeDatabase = database;
@@ -371,8 +493,6 @@ describe("session activation application recovery", () => {
     const createParameters = {
       commandId: "command_activation_create_pi_managed",
       expectedRevision: "0" as const,
-      profile: "pi-rpc" as const,
-      runtime: "pi" as const,
       workspaceId,
     };
     const created = await Effect.runPromise(
@@ -415,14 +535,7 @@ describe("session activation application recovery", () => {
       interruptRunningTurn: () => Effect.die("No turn is live."),
       wakeSession: () => Effect.void,
     };
-    const codex: CodexRuntimeService = {
-      activateSession: () =>
-        Effect.die("Codex must not receive Pi activation."),
-      probe: () => Effect.die("Runtime probing is not used in recovery."),
-      wakeSession: () => Effect.void,
-    };
     const services = {
-      codex,
       database: activeDatabase,
       inspector: healthyInspector,
       pi,
@@ -449,7 +562,7 @@ describe("session activation application recovery", () => {
     ]);
   });
 
-  it("blocks queued-turn restart and session-start dispatch in ordinary composition", async () => {
+  it("keeps managed Pi turn dispatch independent of legacy authority", async () => {
     if (database === undefined || paths === undefined) throw new Error("setup");
     const activeDatabase = database;
     const activePaths = paths;
@@ -457,7 +570,6 @@ describe("session activation application recovery", () => {
     const createParameters = {
       commandId: "command_activation_create_gated",
       expectedRevision: "0" as const,
-      runtime: "codex" as const,
       workspaceId,
     };
     const created = await Effect.runPromise(
@@ -476,6 +588,11 @@ describe("session activation application recovery", () => {
       activeDatabase.startSession({
         actorId,
         parameters: startParameters,
+        provider: {
+          model: "openai-codex/gpt-5.5",
+          poolId: "pool_default",
+          providerId: "openai-codex",
+        },
         requestDigest: sessionStartRequestDigest(startParameters),
       }),
     );
@@ -490,25 +607,25 @@ describe("session activation application recovery", () => {
         return activeDatabase.claimNextQueuedTurn(sessionId);
       },
     };
-    const codex: CodexRuntimeService = {
+    const pi: PiManagedRuntimeService = {
       activateSession: (input) =>
         Effect.gen(function* () {
           activationKinds.push(input.request.kind);
           yield* input.onStarted({
-            executableVersion: "0.147.0",
+            executableVersion: "managed-pi-worker/1",
             runtimeSessionId: `runtime_session_${input.sessionId}`,
             runtimeThreadId: `runtime_thread_${input.sessionId}`,
           });
           const turn = yield* input.turns.claimNext();
           if (turn !== undefined) candidateTurnClaims += 1;
         }),
-      probe: () => Effect.die("Runtime probing is not used in recovery."),
+      interruptRunningTurn: () => Effect.die("No turn is live."),
       wakeSession: () => Effect.void,
     };
     const ordinaryServices = {
-      codex,
       database: guardedDatabase,
       inspector: healthyInspector,
+      pi,
       runtime: runtime(activePaths),
     };
 
@@ -517,32 +634,14 @@ describe("session activation application recovery", () => {
     );
     const queuedTurnId = await queueTurn(activeDatabase, created.session.id);
     await Effect.runPromise(reconcileSessionActivations(ordinaryServices));
-    await Effect.runPromise(
-      reconcileSessionActivations({
-        ...ordinaryServices,
-        turnSourceCandidateTestAuthority: Symbol(
-          "maia.node.turn-source-candidate.test-authority",
-        ),
-      }),
-    );
+    await Effect.runPromise(reconcileSessionActivations(ordinaryServices));
 
     expect(activationKinds).toEqual(["start", "resume", "resume"]);
-    expect(databaseClaimCalls).toBe(0);
-    expect(candidateTurnClaims).toBe(0);
+    expect(databaseClaimCalls).toBe(3);
+    expect(candidateTurnClaims).toBe(1);
     await expect(
       Effect.runPromise(activeDatabase.showTurn(queuedTurnId)),
-    ).resolves.toMatchObject({ turn: { state: "queued" } });
-
-    await withTurnSourceCandidateTestAuthority((authority) =>
-      Effect.runPromise(
-        reconcileSessionActivations({
-          ...ordinaryServices,
-          turnSourceCandidateTestAuthority: authority,
-        }),
-      ),
-    );
-    expect(databaseClaimCalls).toBe(1);
-    expect(candidateTurnClaims).toBe(1);
+    ).resolves.toMatchObject({ turn: { state: "outcome-unknown" } });
   });
 
   it("isolates an expected runtime scheduling failure and resumes the next session", async () => {
@@ -552,7 +651,7 @@ describe("session activation application recovery", () => {
     const healthy = await createReadySession(database, workspaceId, "healthy");
     const queuedTurnId = await queueTurn(database, failing.sessionId);
     const scheduled: string[] = [];
-    const codex: CodexRuntimeService = {
+    const pi: PiManagedRuntimeService = {
       activateSession: (input) => {
         scheduled.push(input.sessionId);
         if (input.sessionId === failing.sessionId) {
@@ -564,20 +663,20 @@ describe("session activation application recovery", () => {
           );
         }
         return input.onStarted({
-          executableVersion: "0.147.0",
+          executableVersion: "managed-pi-worker/1",
           runtimeSessionId: "runtime_session_healthy",
           runtimeThreadId: "runtime_thread_healthy",
         });
       },
-      probe: () => Effect.die("Runtime probing is not used in recovery."),
+      interruptRunningTurn: () => Effect.die("No turn is live."),
       wakeSession: () => Effect.void,
     };
 
     await Effect.runPromise(
       reconcileSessionActivations({
-        codex,
         database,
         inspector: healthyInspector,
+        pi,
         runtime: runtime(paths),
       }),
     );
@@ -610,12 +709,12 @@ describe("session activation application recovery", () => {
     const workspaceId = await registerWorkspace(activeDatabase);
     await createReadySession(activeDatabase, workspaceId, "corrupt");
     let scheduleResumeSessionCalls = 0;
-    const codex: CodexRuntimeService = {
+    const pi: PiManagedRuntimeService = {
       activateSession: () => {
         scheduleResumeSessionCalls += 1;
         return Effect.void;
       },
-      probe: () => Effect.die("Runtime probing is not used in recovery."),
+      interruptRunningTurn: () => Effect.die("No turn is live."),
       wakeSession: () => Effect.void,
     };
     const corruptDatabase: NodeDatabaseResource = {
@@ -637,9 +736,9 @@ describe("session activation application recovery", () => {
     const result = await Effect.runPromise(
       Effect.result(
         reconcileSessionActivations({
-          codex,
           database: corruptDatabase,
           inspector: healthyInspector,
+          pi,
           runtime: runtime(paths),
         }),
       ),
@@ -658,27 +757,22 @@ describe("session activation application recovery", () => {
     await createReadySession(database, workspaceId, "defective");
     await createReadySession(database, workspaceId, "later");
     const scheduled: string[] = [];
-    const defect = new Error("The repository inspector crashed.");
-    const codex: CodexRuntimeService = {
+    const defect = new Error("The managed Pi runtime crashed.");
+    const pi: PiManagedRuntimeService = {
       activateSession: (input) => {
         scheduled.push(input.sessionId);
-        return Effect.void;
+        return Effect.die(defect);
       },
-      probe: () => Effect.die("Runtime probing is not used in recovery."),
+      interruptRunningTurn: () => Effect.die("No turn is live."),
       wakeSession: () => Effect.void,
     };
-    const defectiveInspector = RepositoryInspector.of({
-      inspect: () =>
-        Effect.die("Repository inspection is not used in recovery."),
-      revalidate: () => Effect.die(defect),
-    });
 
     const exit = await Effect.runPromise(
       Effect.exit(
         reconcileSessionActivations({
-          codex,
           database,
-          inspector: defectiveInspector,
+          inspector: healthyInspector,
+          pi,
           runtime: runtime(paths),
         }),
       ),
@@ -692,7 +786,7 @@ describe("session activation application recovery", () => {
         success: defect,
       });
     }
-    expect(scheduled).toEqual([]);
+    expect(scheduled).toEqual([expect.any(String)]);
   });
 });
 
@@ -705,7 +799,6 @@ describe("session activation runtime interrupt routing", () => {
     const createParameters = {
       commandId: "command_activation_create_interrupt",
       expectedRevision: "0" as const,
-      runtime: "codex" as const,
       workspaceId,
     };
     const created = await Effect.runPromise(
@@ -724,6 +817,11 @@ describe("session activation runtime interrupt routing", () => {
       activeDatabase.startSession({
         actorId,
         parameters: startParameters,
+        provider: {
+          model: "openai-codex/gpt-5.5",
+          poolId: "pool_default",
+          providerId: "openai-codex",
+        },
         requestDigest: sessionStartRequestDigest(startParameters),
       }),
     );
@@ -742,11 +840,11 @@ describe("session activation runtime interrupt routing", () => {
       },
     };
     let interruptCommandId: string | undefined;
-    const codex: CodexRuntimeService = {
+    const pi: PiManagedRuntimeService = {
       activateSession: (input) =>
         Effect.gen(function* () {
           yield* input.onStarted({
-            executableVersion: "0.147.0",
+            executableVersion: "managed-pi-worker/1",
             runtimeSessionId: "runtime_session_interrupt",
             runtimeThreadId: "runtime_thread_interrupt",
           });
@@ -789,16 +887,16 @@ describe("session activation runtime interrupt routing", () => {
           );
           yield* input.turns.onInterrupted(sent.turn.id);
         }),
-      probe: () => Effect.die("Runtime probing is not used in routing."),
+      interruptRunningTurn: () => Effect.die("No native interrupt is used."),
       wakeSession: () => Effect.void,
     };
 
     await Effect.runPromise(
       scheduleNewSessionActivation(
         {
-          codex,
           database: guardedDatabase,
           inspector: healthyInspector,
+          pi,
           runtime: runtime(activePaths),
         },
         created.session.id,

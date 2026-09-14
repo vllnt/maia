@@ -1,6 +1,6 @@
 import type { CliIo } from "../command-line/output.js";
 
-type AgentHarnessModule = {
+type AgentModule = {
   readonly runMaiaAgent?: (
     arguments_: readonly string[],
     options: {
@@ -18,7 +18,7 @@ type ProductCliModule = {
 };
 
 export type MaiaBootstrapDependencies = {
-  readonly loadAgentHarness: () => Promise<AgentHarnessModule>;
+  readonly loadAgent: () => Promise<AgentModule>;
   readonly loadProductCli: () => Promise<ProductCliModule>;
 };
 
@@ -70,11 +70,11 @@ const probePayloads = async (dependencies: MaiaBootstrapDependencies) => {
     const module = await dependencies.loadProductCli();
     return typeof module.runCli === "function";
   });
-  const agentHarness = await safeProbe(async () => {
-    const module = await dependencies.loadAgentHarness();
+  const agent = await safeProbe(async () => {
+    const module = await dependencies.loadAgent();
     return typeof module.runMaiaAgent === "function";
   });
-  return { agentHarness, cliPayload };
+  return { agent, cliPayload };
 };
 
 const formatRecovery = (
@@ -129,7 +129,7 @@ const runRecovery = async (
       ok: input.currentNodeVersion === input.expectedNodeVersion,
     },
     { code: "cli_payload", ok: payloads.cliPayload },
-    { code: "agent_harness", ok: payloads.agentHarness },
+    { code: "agent", ok: payloads.agent },
   ];
   return writeRecoveryResult({ arguments_, checks, input }) ? 0 : EXIT_SOFTWARE;
 };
@@ -149,7 +149,7 @@ const runAgent = async (
   dependencies: MaiaBootstrapDependencies,
 ): Promise<number> => {
   try {
-    const module = await dependencies.loadAgentHarness();
+    const module = await dependencies.loadAgent();
     if (typeof module.runMaiaAgent !== "function") {
       return reportBootstrapFailure("Agent", input.io);
     }

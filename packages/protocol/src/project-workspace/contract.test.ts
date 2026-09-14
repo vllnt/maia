@@ -4,6 +4,9 @@ import { localNodeRequestPayloadSchema } from "../local-node.js";
 
 import {
   MAX_WORKSPACE_MEMBERSHIPS,
+  projectContextListResultSchema,
+  projectContextRecordResultSchema,
+  projectContextShowResultSchema,
   projectRegisterResultSchema,
   workspaceContextSchema,
   workspaceContextShowParametersSchema,
@@ -116,7 +119,96 @@ const context = {
   workspaceRevision: "2",
 } as const;
 
+const contextNote = {
+  attribution: "user" as const,
+  body: "Prefer receipts over chat memory.",
+  createdAt: recordedAt,
+  id: "note_01",
+  projectId: "project_01",
+  schemaVersion: 1 as const,
+  sequence: "1",
+};
+
 describe("project and workspace protocol", () => {
+  it("parses user-authored project context notes without extra confirmation fields", () => {
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "project.context.record",
+        parameters: {
+          attribution: "user",
+          body: "Prefer receipts over chat memory.",
+          commandId: "command_context_01",
+          projectId: "project_01",
+        },
+      }),
+    ).toEqual({
+      method: "project.context.record",
+      parameters: {
+        attribution: "user",
+        body: "Prefer receipts over chat memory.",
+        commandId: "command_context_01",
+        projectId: "project_01",
+      },
+    });
+    expect(
+      projectContextRecordResultSchema.parse({
+        delivery: "new",
+        method: "project.context.record",
+        note: contextNote,
+        receipt: {
+          actorId: "actor_local_user",
+          aggregateRevision: "1",
+          commandId: "command_context_01",
+          createdAt: recordedAt,
+          eventCursor: "1",
+          method: "project.context.record",
+          receiptId: "receipt_context_01",
+          schemaVersion: 1,
+          state: "succeeded",
+          target: { id: "project_01", type: "project" },
+          updatedAt: recordedAt,
+        },
+      }).note.body,
+    ).toBe("Prefer receipts over chat memory.");
+    expect(
+      projectContextListResultSchema.parse({
+        items: [contextNote],
+        method: "project.context.list",
+      }),
+    ).toEqual({
+      items: [contextNote],
+      method: "project.context.list",
+    });
+    expect(
+      projectContextShowResultSchema.parse({
+        method: "project.context.show",
+        note: contextNote,
+      }).note.id,
+    ).toBe("note_01");
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "project.context.record",
+        parameters: {
+          attribution: "agent",
+          body: "secret",
+          commandId: "command_context_01",
+          projectId: "project_01",
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "project.context.record",
+        parameters: {
+          attribution: "user",
+          body: "",
+          commandId: "command_context_01",
+          projectId: "project_01",
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it("parses strict registration input and its bounded graph result", () => {
     expect(
       localNodeRequestPayloadSchema.parse({

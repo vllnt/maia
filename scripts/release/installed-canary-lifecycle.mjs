@@ -180,11 +180,11 @@ const connectInstalledSdk = async (sdkPath) => {
     /** @type {unknown} */ (await import(pathToFileURL(sdkPath).href)),
     "installed SDK module",
   );
-  if (typeof sdk.connectLocalNode !== "function") {
+  if (typeof sdk.connectNodeApi !== "function") {
     throw new TypeError("The installed SDK has no local-node connector.");
   }
   const connect = /** @type {() => Promise<InstalledConnection>} */ (
-    sdk.connectLocalNode
+    sdk.connectNodeApi
   );
   return connect();
 };

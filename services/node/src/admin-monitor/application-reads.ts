@@ -13,7 +13,6 @@ import {
   type ExecutionRequestResult,
 } from "../execution/application.js";
 import { ExecutionSelection } from "../execution/service.js";
-import type { CodexRuntimeService } from "../harness/codex/service.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
 import { executeOrchestrationRequest } from "../orchestration/application.js";
 import { executeProjectWorkspaceRequest } from "../project-workspace/application/requests.js";
@@ -61,7 +60,6 @@ const expectMethod = <
       );
 
 type AdminMonitorReadServices = {
-  readonly codex: CodexRuntimeService;
   readonly database: NodeDatabaseResource;
   readonly execution: ExecutionSelection["Service"];
   readonly inspector: RepositoryInspector["Service"];
@@ -84,7 +82,6 @@ const sessionRead = (
 ) =>
   executeSessionRequest(
     {
-      codex: services.codex,
       database: services.database,
       inspector: services.inspector,
       ...(services.pi === undefined ? {} : { pi: services.pi }),

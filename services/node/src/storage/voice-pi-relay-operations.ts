@@ -11,8 +11,10 @@ import type { NodeRuntimeError } from "../runtime/errors.js";
 import {
   acknowledgeVoicePiRelay,
   claimPreparedVoicePiRelay,
+  dispatchManagedVoiceTurn,
   fenceVoicePiRelayOutcomeUnknown,
   prepareVoicePiRelay,
+  previewManagedVoiceTurn,
   previewVoicePiRelay,
   readVoicePiRelay,
   reconcileInFlightVoicePiRelays,
@@ -30,12 +32,24 @@ export type VoicePiRelayDatabaseOperations = {
   readonly claimPreparedVoicePiRelay: (
     parameters: VoicePiRelayParameters,
   ) => Effect.Effect<VoicePiRelayClaim, NodeRuntimeError>;
+  readonly dispatchManagedVoiceTurn: (
+    input: Parameters<typeof dispatchManagedVoiceTurn>[1],
+  ) => Effect.Effect<
+    ReturnType<typeof dispatchManagedVoiceTurn>,
+    NodeRuntimeError
+  >;
   readonly fenceVoicePiRelayOutcomeUnknown: (
     commandId: string,
   ) => Effect.Effect<VoicePiRelayCommand, NodeRuntimeError>;
   readonly prepareVoicePiRelay: (
     input: Parameters<typeof prepareVoicePiRelay>[1],
   ) => Effect.Effect<VoicePiRelayCommand, NodeRuntimeError>;
+  readonly previewManagedVoiceTurn: (
+    input: Parameters<typeof previewManagedVoiceTurn>[1],
+  ) => Effect.Effect<
+    ReturnType<typeof previewManagedVoiceTurn>,
+    NodeRuntimeError
+  >;
   readonly previewVoicePiRelay: (
     input: Parameters<typeof previewVoicePiRelay>[1],
   ) => Effect.Effect<VoicePiRelayPreviewResult, NodeRuntimeError>;
@@ -68,6 +82,12 @@ const makeVoicePiRelayLifecycleWrites = (
     relayWrite(semaphore, (recordedAt) =>
       claimPreparedVoicePiRelay(database, parameters, recordedAt),
     ),
+  dispatchManagedVoiceTurn: (
+    input: Parameters<typeof dispatchManagedVoiceTurn>[1],
+  ) =>
+    relayWrite(semaphore, (recordedAt) =>
+      dispatchManagedVoiceTurn(database, input, recordedAt),
+    ),
   fenceVoicePiRelayOutcomeUnknown: (commandId: string) =>
     relayWrite(semaphore, (recordedAt) =>
       fenceVoicePiRelayOutcomeUnknown(database, commandId, recordedAt),
@@ -82,6 +102,12 @@ const makeVoicePiRelayAuthorityOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ) => ({
+  previewManagedVoiceTurn: (
+    input: Parameters<typeof previewManagedVoiceTurn>[1],
+  ) =>
+    relayWrite(semaphore, (recordedAt) =>
+      previewManagedVoiceTurn(database, input, recordedAt),
+    ),
   previewVoicePiRelay: (input: Parameters<typeof previewVoicePiRelay>[1]) =>
     relayWrite(semaphore, (recordedAt) =>
       previewVoicePiRelay(database, input, recordedAt),

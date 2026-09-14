@@ -12,10 +12,10 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  type LocalNodeReadyRecord,
-  localNodeReadyRecordSchema,
+  type NodeApiReadyRecord,
+  nodeApiReadyRecordSchema,
 } from "@maiaos/protocol";
-import { connectLocalNode } from "@maiaos/sdk/node";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import { Effect } from "effect";
 import * as Predicate from "effect/Predicate";
 import { build } from "esbuild";
@@ -60,8 +60,8 @@ import {
 } from "./built-session-temporary-lifecycle.js";
 
 const MAX_ARTIFACT_PATH_BYTES = 4096;
-const AGENT_HARNESS_PACKAGE_PATH = fileURLToPath(
-  new URL("../../../../../packages/agent-harness/", import.meta.url),
+const AGENT_PACKAGE_PATH = fileURLToPath(
+  new URL("../../../../../packages/agent/", import.meta.url),
 );
 
 const builtArtifactPath = (
@@ -196,8 +196,8 @@ export const mapSequentially = async <TItem, TResult>(
   return [await mapper(head), ...(await mapSequentially(tail, mapper))];
 };
 
-const parseReadinessRecord = (line: string): LocalNodeReadyRecord =>
-  localNodeReadyRecordSchema.parse(JSON.parse(line) as unknown);
+const parseReadinessRecord = (line: string): NodeApiReadyRecord =>
+  nodeApiReadyRecordSchema.parse(JSON.parse(line) as unknown);
 
 const normalizeReadinessError = (error: unknown): Error =>
   error instanceof Error
@@ -344,13 +344,13 @@ type ReadinessWaitState = {
   onError: (error: Error) => void;
   onExit: (code: null | number) => void;
   readonly reject: (error: Error) => void;
-  readonly resolve: (record: LocalNodeReadyRecord) => void;
+  readonly resolve: (record: NodeApiReadyRecord) => void;
   settled: boolean;
 };
 
 const parseReadyLine = (
   readStdout: () => string,
-): LocalNodeReadyRecord | undefined => {
+): NodeApiReadyRecord | undefined => {
   const line = firstReadyLine(readStdout);
   return line === undefined ? undefined : parseReadinessRecord(line);
 };
@@ -358,7 +358,7 @@ const parseReadyLine = (
 const finishReadiness = (
   wait: ReadinessWaitState,
   error?: Error,
-  record?: LocalNodeReadyRecord,
+  record?: NodeApiReadyRecord,
 ): void => {
   if (wait.settled) return;
   wait.settled = true;
@@ -430,7 +430,7 @@ const bindReadiness = (
 
 const createReadinessWait = (
   source: ReadinessSource,
-  resolve: (record: LocalNodeReadyRecord) => void,
+  resolve: (record: NodeApiReadyRecord) => void,
   reject: (error: Error) => void,
 ): ReadinessWaitState => ({
   child: source.child,
@@ -452,11 +452,11 @@ const observeReadiness = (
   source: ReadinessSource,
 ): {
   readonly cancel: (reason: Error) => void;
-  readonly promise: Promise<LocalNodeReadyRecord>;
+  readonly promise: Promise<NodeApiReadyRecord>;
 } => {
-  let resolveRecord!: (record: LocalNodeReadyRecord) => void;
+  let resolveRecord!: (record: NodeApiReadyRecord) => void;
   let rejectError!: (error: Error) => void;
-  const promise = new Promise<LocalNodeReadyRecord>((resolve, reject) => {
+  const promise = new Promise<NodeApiReadyRecord>((resolve, reject) => {
     resolveRecord = resolve;
     rejectError = reject;
   });
@@ -472,7 +472,7 @@ const observeReadiness = (
 
 export const waitForBuiltSessionReadiness = async (
   source: ReadinessSource,
-): Promise<LocalNodeReadyRecord> => {
+): Promise<NodeApiReadyRecord> => {
   const observed = observeReadiness(source);
   try {
     return await withSessionTestDeadline(
@@ -492,13 +492,7 @@ export const waitForBuiltSessionReadiness = async (
 
 type StartBuiltSessionNodeOptions = {
   readonly activationBarrier?: boolean;
-  readonly codexCleanupBarrier?: boolean;
-  readonly codexDisabledMcpServers?: readonly string[];
   readonly codexDriver?: string;
-  readonly codexExecutable?: string;
-  readonly codexExecutableSha256?: string;
-  readonly codexExecutableVersion?: string;
-  readonly codexWorkspaceWrite?: boolean;
   readonly dropMutationResponse?: boolean;
   readonly integrationAuthorization?: boolean;
   readonly reconcileAdmissionBarrier?: boolean;
@@ -507,15 +501,6 @@ type StartBuiltSessionNodeOptions = {
   readonly startupDelayMilliseconds?: number;
   readonly turnBarrier?: boolean;
   readonly turnSourceCandidateTestEntries?: boolean;
-};
-
-export type StartParkedBuiltSessionNodeOptions = {
-  readonly activationBarrier?: boolean;
-  readonly codexDriver?: string;
-  readonly root: string;
-  readonly runtimeDirectory: string;
-  readonly turnBarrier?: boolean;
-  readonly turnSourceCandidateTestEntries: true;
 };
 
 const TEST_CLI_ENTRY_PATH = fileURLToPath(
@@ -549,17 +534,20 @@ const buildTestExecutable = async (
 ): Promise<void> => {
   await build({
     alias: {
-      ["@maiaos/agent-harness/managed-worker/protocol"]: fileURLToPath(
+      ["@maiaos/agent/managed-worker/protocol"]: fileURLToPath(
         new URL(
-          "../../../../../packages/agent-harness/dist/managed-worker/protocol.js",
+          "../../../../../packages/agent/dist/managed-worker/protocol.js",
           import.meta.url,
         ),
       ),
     },
+    banner: {
+      js: 'import { createRequire as __maiaCreateRequire } from "node:module"; const require = __maiaCreateRequire(import.meta.url);',
+    },
     bundle: true,
     ...(define === undefined ? {} : { define }),
     entryPoints: [entryPoint],
-    external: ["@maiaos/agent-harness"],
+    external: ["@maiaos/agent"],
     format: "esm",
     logLevel: "silent",
     outfile,
@@ -614,23 +602,18 @@ const removeCreatedTemporaryQuietly = async (path: string): Promise<void> => {
 const copyManagedPiWorkerTestPackage = async (
   binariesRoot: string,
 ): Promise<void> => {
-  const packageRoot = join(
-    binariesRoot,
-    "node_modules",
-    "@maiaos",
-    "agent-harness",
-  );
+  const packageRoot = join(binariesRoot, "node_modules", "@maiaos", "agent");
   await mkdir(packageRoot, { mode: 0o700, recursive: true });
   await Promise.all([
     copyFile(
-      join(AGENT_HARNESS_PACKAGE_PATH, "package.json"),
+      join(AGENT_PACKAGE_PATH, "package.json"),
       join(packageRoot, "package.json"),
     ),
     copyFile(
-      join(AGENT_HARNESS_PACKAGE_PATH, "README.md"),
+      join(AGENT_PACKAGE_PATH, "README.md"),
       join(packageRoot, "README.md"),
     ),
-    cp(join(AGENT_HARNESS_PACKAGE_PATH, "dist"), join(packageRoot, "dist"), {
+    cp(join(AGENT_PACKAGE_PATH, "dist"), join(packageRoot, "dist"), {
       recursive: true,
     }),
   ]);
@@ -639,10 +622,7 @@ const copyManagedPiWorkerTestPackage = async (
 const managedPiWorkerTestIdentity = () =>
   releaseIdentityOf(
     inspectManagedPiWorkerArtifact({
-      entryPath: join(
-        AGENT_HARNESS_PACKAGE_PATH,
-        "dist/managed-worker/main.js",
-      ),
+      entryPath: join(AGENT_PACKAGE_PATH, "dist/managed-worker/main.js"),
     }),
   );
 
@@ -719,50 +699,12 @@ const rejectUnqualifiedBuiltSessionStart = (): Promise<BuiltSessionNode> => {
   );
 };
 
-const disabledMcpEnvironment = (
-  names: readonly string[] | undefined,
-): NodeJS.ProcessEnv =>
-  names === undefined
-    ? {}
-    : { ["MAIA_NODE_TEST_CODEX_DISABLED_MCP_SERVERS"]: names.join(",") };
-
-const codexExecutableEnvironment = (
-  executable: string | undefined,
-): NodeJS.ProcessEnv =>
-  executable === undefined
-    ? {}
-    : {
-        ["MAIA_NODE_TEST_CODEX_EXECUTABLE"]: executable,
-        ["PATH"]: `${dirname(executable)}:/usr/bin:/bin:/usr/sbin:/sbin`,
-      };
-
-const makeCodexTestEnvironment = (
+const makeCodexProbeTestEnvironment = (
   options: StartBuiltSessionNodeOptions,
-): NodeJS.ProcessEnv => ({
-  ...(options.codexDriver === undefined
+): NodeJS.ProcessEnv =>
+  options.codexDriver === undefined
     ? {}
-    : { ["MAIA_NODE_TEST_CODEX_DRIVER"]: options.codexDriver }),
-  ...codexExecutableEnvironment(options.codexExecutable),
-  ...(options.codexExecutableSha256 === undefined
-    ? {}
-    : {
-        ["MAIA_NODE_TEST_CODEX_EXECUTABLE_SHA256"]:
-          options.codexExecutableSha256,
-      }),
-  ...(options.codexExecutableVersion === undefined
-    ? {}
-    : {
-        ["MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION"]:
-          options.codexExecutableVersion,
-      }),
-  ...(options.codexCleanupBarrier
-    ? { ["MAIA_NODE_TEST_CODEX_CLEANUP_BARRIER"]: "1" }
-    : {}),
-  ...(options.codexWorkspaceWrite
-    ? { ["MAIA_NODE_TEST_CODEX_WORKSPACE_WRITE"]: "1" }
-    : {}),
-  ...disabledMcpEnvironment(options.codexDisabledMcpServers),
-});
+    : { ["MAIA_NODE_TEST_CODEX_DRIVER"]: options.codexDriver };
 
 const makeSessionTestEnvironment = (
   options: StartBuiltSessionNodeOptions,
@@ -795,7 +737,7 @@ const makeNodeEnvironment = (
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
   ["MAIA_NODE_TEST_MODE"]: "1",
   ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
-  ...makeCodexTestEnvironment(options),
+  ...makeCodexProbeTestEnvironment(options),
   ...makeSessionTestEnvironment(options),
 });
 
@@ -965,34 +907,6 @@ export const startBuiltSessionNode = (
   options.turnSourceCandidateTestEntries === true
     ? startTurnSourceCandidateBuiltSession(options)
     : rejectUnqualifiedBuiltSessionStart();
-
-const parkedTurnSourceCandidateNode = async (
-  options: StartParkedBuiltSessionNodeOptions,
-): Promise<BuiltSessionNode> => {
-  const testExecutables = await turnSourceCandidateTestExecutables();
-  const { child, readStderr } = spawnTurnSourceCandidateNode(
-    options.root,
-    {
-      ...options,
-      reconcileAdmissionBarrier: true,
-    },
-    testExecutables.nodeBinPath,
-  );
-  return {
-    child,
-    cliBinPath: testExecutables.cliBinPath,
-    nodeBinPath: testExecutables.nodeBinPath,
-    readStderr,
-    root: options.root,
-    runtimeDirectory: options.runtimeDirectory,
-    sessionAuthorityId: TURN_SOURCE_CANDIDATE_STARTED_SESSION_AUTHORITY_ID,
-    turnSourceCandidateStarted: true,
-  };
-};
-
-export const startParkedBuiltSessionNode = (
-  options: StartParkedBuiltSessionNodeOptions,
-): Promise<BuiltSessionNode> => parkedTurnSourceCandidateNode(options);
 
 export const crashBuiltSessionNode = (
   node: BuiltSessionNode,
@@ -1189,7 +1103,7 @@ const requestBuiltSessionShutdown = async (
   node: BuiltSessionNode,
 ): Promise<void> => {
   try {
-    const connection = await connectLocalNode({
+    const connection = await connectNodeApi({
       profile: "default",
       runtimeRootOverride: node.root,
     });
@@ -1244,13 +1158,11 @@ export const describeStrongBuiltSession = (
   );
 };
 
-// Identity-validated test-entry suites. Does not consult
-// linux-delegated-cgroup-v2 or unskip ordinary-binary suites.
-export const describeTurnSourceCandidateBuiltSession = (
+export const describeFixedPiLegacyBoundaryBuiltSession = (
   name: string,
   suite: () => void,
 ): void => {
-  describe(`${name} [identity-validated turn-source-candidate test entries]`, () => {
+  describe(`${name} [identity-validated negative boundary]`, () => {
     afterEach(async () => {
       await reapOwnedBuiltSessionRoots();
       await disposeFinishedOwnedBuiltSessionRoots();

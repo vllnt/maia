@@ -28,7 +28,8 @@ catalog:
   "@types/node": 24.13.3
   "@effect/platform-node-shared": 4.0.0-beta.106
   "@effect/vitest": 4.0.0-beta.106
-  "@mariozechner/pi-coding-agent": 0.73.1
+  "@earendil-works/pi-ai": 0.85.1
+  "@earendil-works/pi-coding-agent": 0.85.1
   "@vllnt/eslint-config": 1.0.1
   "@vllnt/typescript": 1.0.0
   eslint: 9.39.5
@@ -51,6 +52,7 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - "@effect/platform-node-shared@4.0.0-beta.106"
-  - "@mariozechner/pi-coding-agent@0.73.1"
+  - "@earendil-works/pi-ai@0.85.1"
+  - "@earendil-works/pi-coding-agent@0.85.1"
   - effect@4.0.0-beta.106
   - "@effect/vitest@4.0.0-beta.106"

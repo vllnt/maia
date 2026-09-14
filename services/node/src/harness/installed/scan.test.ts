@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
 import { it as effectIt } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, Logger, Ref } from "effect";
+import { Deferred, Effect, Fiber, Logger, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -18,7 +18,6 @@ import {
   InstalledHarnessScanner,
   scanInstalledHarnesses,
 } from "./scan.js";
-import { HarnessVersionProbeRunner } from "./service.js";
 
 const catalogIds = ["codex", "cursor", "grok", "mistral-vibe", "pi"] as const;
 const allExecutableNames = [
@@ -189,32 +188,6 @@ describe("scanInstalledHarnesses", () => {
         expect(
           observations.map((observation) => observation.displayName),
         ).toEqual(["Codex", "Cursor", "Grok", "Mistral Vibe", "Pi"]);
-      }),
-    ),
-  );
-
-  effectIt.effect("never invokes the version runner or a process manager", () =>
-    withTemporaryDirectory((directory) =>
-      Effect.gen(function* () {
-        yield* writeExecutableCatalog(directory);
-        const runnerCalls = yield* Ref.make(0);
-        const observations = yield* scanWith(directory).pipe(
-          Effect.provide(
-            Layer.succeed(
-              HarnessVersionProbeRunner,
-              HarnessVersionProbeRunner.of({
-                run: () =>
-                  Ref.update(runnerCalls, (count) => count + 1).pipe(
-                    Effect.flatMap(() =>
-                      Effect.die("version runner must not be called"),
-                    ),
-                  ),
-              }),
-            ),
-          ),
-        );
-        expectAllDetected(observations);
-        expect(yield* Ref.get(runnerCalls)).toBe(0);
       }),
     ),
   );

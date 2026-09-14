@@ -1,18 +1,24 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
-  type Session,
-  SESSION_SCHEMA_VERSION,
-  sessionSchema,
-} from "@maiaos/protocol";
+  agentDefinitionReferenceSchema,
+  agentDefinitionSnapshotSchema,
+} from "@maiaos/protocol/agent-definition";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
+
+import {
+  projectPersistedSession,
+  requirePersistedSessionIdentity,
+  type StoredSession,
+} from "./persisted-session.js";
 
 export const SESSION_AGGREGATE_TYPE = "session";
 
 const sessionRowSchema = Schema.Struct({
   createdAt: Schema.String,
+  definitionRefJson: Schema.NullOr(Schema.String),
   id: Schema.String,
   profile: Schema.String,
   projectId: Schema.String,
@@ -42,6 +48,8 @@ export const sessionSelect = `SELECT sessions.sequence,
   sessions.session_id AS id, sessions.workspace_id AS workspaceId,
   sessions.workspace_revision AS workspaceRevision, sessions.runtime,
   sessions.profile,
+  (SELECT json_extract(snapshot_json, '$.reference') FROM session_agent_definitions
+    WHERE session_id = sessions.session_id) AS definitionRefJson,
   sessions.state, sessions.revision, sessions.created_at AS createdAt,
   sessions.updated_at AS updatedAt, workspaces.project_id AS projectId
   FROM sessions
@@ -50,25 +58,62 @@ export const sessionSelect = `SELECT sessions.sequence,
 export const decodeSessionRow = (row: unknown): SessionRow =>
   decodeSessionRowValue(row);
 
-export const sessionFromRow = (row: SessionRow): Session =>
-  sessionSchema.parse({
-    createdAt: row.createdAt,
-    id: row.id,
-    profile: row.profile,
-    projectId: row.projectId,
-    revision: row.revision.toString(),
-    runtime: row.runtime,
-    schemaVersion: SESSION_SCHEMA_VERSION,
-    state: row.state,
-    updatedAt: row.updatedAt,
-    workspaceId: row.workspaceId,
-    workspaceRevision: row.workspaceRevision.toString(),
-  });
+export const sessionFromRow = (row: SessionRow): StoredSession => {
+  const identity = requirePersistedSessionIdentity(row);
+  return {
+    ...projectPersistedSession({
+      createdAt: row.createdAt,
+      id: row.id,
+      ...identity,
+      projectId: row.projectId,
+      revision: row.revision.toString(),
+      schemaVersion: 3,
+      state: row.state,
+      updatedAt: row.updatedAt,
+      workspaceId: row.workspaceId,
+      workspaceRevision: row.workspaceRevision.toString(),
+    }),
+    ...identity,
+    ...(row.definitionRefJson === null
+      ? {}
+      : {
+          agentDefinitionRef: agentDefinitionReferenceSchema.parse(
+            JSON.parse(row.definitionRefJson),
+          ),
+        }),
+  };
+};
+
+// Node-private access; public Session projections contain the exact pin, not the snapshot.
+export const readDefinitionSnapshot = (
+  database: DatabaseSync,
+  sessionId: string,
+) => {
+  const row = database
+    .prepare(
+      "SELECT snapshot_json AS snapshotJson FROM session_agent_definitions WHERE session_id = ?",
+    )
+    .get(sessionId);
+  if (row === undefined) return;
+  try {
+    const decoded = Schema.decodeUnknownSync(
+      Schema.Struct({ snapshotJson: Schema.String }),
+    )(row);
+    return agentDefinitionSnapshotSchema.parse(
+      JSON.parse(decoded.snapshotJson),
+    );
+  } catch {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted Agent definition snapshot is invalid.",
+    );
+  }
+};
 
 export const readSession = (
   database: DatabaseSync,
   sessionId: string,
-): Session => {
+): StoredSession => {
   const row = statementWithBigInts(
     database,
     `${sessionSelect} WHERE sessions.session_id = ?`,

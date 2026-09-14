@@ -3,7 +3,11 @@ import {
   type ManagedPiWorkerEvent,
   ManagedPiWorkerProtocolError,
   parseManagedPiWorkerEvent,
-} from "@maiaos/agent-harness/managed-worker/protocol";
+} from "@maiaos/agent/managed-worker/protocol";
+import {
+  type AgentWorkerOperationRequest,
+  agentWorkerOperationRequestSchema,
+} from "@maiaos/protocol/agent-definition";
 
 import {
   makeNodeRuntimeError,
@@ -23,7 +27,10 @@ const limitFailure = (): NodeRuntimeError =>
     "A managed Pi worker event exceeds its byte limit.",
   );
 
-const decodeRecord = (record: Buffer): ManagedPiWorkerEvent => {
+export type ManagedPiWorkerOutput =
+  AgentWorkerOperationRequest | ManagedPiWorkerEvent;
+
+const decodeRecord = (record: Buffer): ManagedPiWorkerOutput => {
   if (record.byteLength === 0 || record.includes(CARRIAGE_RETURN)) {
     throw protocolFailure(
       "Managed Pi worker stdout requires non-empty LF-only records.",
@@ -35,7 +42,23 @@ const decodeRecord = (record: Buffer): ManagedPiWorkerEvent => {
   } catch {
     throw protocolFailure("A managed Pi worker event is not valid UTF-8.");
   }
+  return parseOutput(text, record.byteLength);
+};
+
+const parseOutput = (
+  text: string,
+  byteLength: number,
+): ManagedPiWorkerOutput => {
   try {
+    const value: unknown = JSON.parse(text);
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      "schemaVersion" in value
+    ) {
+      if (byteLength > 1024) throw limitFailure();
+      return agentWorkerOperationRequestSchema.parse(value);
+    }
     return parseManagedPiWorkerEvent(text);
   } catch (error) {
     throw protocolFailure(
@@ -51,7 +74,7 @@ export class ManagedPiWorkerEventDecoder {
   #failed = false;
   #pending = Buffer.alloc(0);
 
-  accept(chunk: Uint8Array): readonly ManagedPiWorkerEvent[] {
+  accept(chunk: Uint8Array): readonly ManagedPiWorkerOutput[] {
     if (this.#failed) return [];
     try {
       return this.#accept(Buffer.from(chunk));
@@ -71,8 +94,8 @@ export class ManagedPiWorkerEventDecoder {
     );
   }
 
-  #accept(chunk: Buffer): readonly ManagedPiWorkerEvent[] {
-    const records: ManagedPiWorkerEvent[] = [];
+  #accept(chunk: Buffer): readonly ManagedPiWorkerOutput[] {
+    const records: ManagedPiWorkerOutput[] = [];
     let cursor = 0;
     chunk.forEach((byte, index) => {
       if (byte !== LINE_FEED) return;

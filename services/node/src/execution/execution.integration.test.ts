@@ -14,13 +14,13 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/local-ipc";
 import {
   LOCAL_DEFAULT_POLICY_ID,
   LOCAL_HOST_PROFILE_ID,
-  localNodeReadyRecordSchema,
+  nodeApiReadyRecordSchema,
 } from "@maiaos/protocol";
-import { connectLocalNode } from "@maiaos/sdk/node";
+import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import * as Predicate from "effect/Predicate";
 import { afterEach, expect, it } from "vitest";
 
@@ -134,9 +134,7 @@ const startNode = async (
         if (newline < 0) return;
         child.stdout?.off("data", onData);
         try {
-          localNodeReadyRecordSchema.parse(
-            JSON.parse(output.slice(0, newline)),
-          );
+          nodeApiReadyRecordSchema.parse(JSON.parse(output.slice(0, newline)));
           resolve();
         } catch (error) {
           reject(
@@ -318,7 +316,7 @@ it("runs the release-disabled W2 worktree surface through built CLI, SDK, IPC, n
     throw new TypeError("The built worktree creation result is invalid.");
   }
   const workspaceId = createdOutput.result.result.workspace.id;
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: node.root,
   });
@@ -421,7 +419,7 @@ it("persists unavailable execution selection across built CLI, SDK, and restart"
     },
   });
 
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: node.root,
   });
@@ -483,7 +481,6 @@ it("persists unavailable execution selection across built CLI, SDK, and restart"
     {
       commandId: "command_execution_placement_session",
       expectedRevision: "0",
-      runtime: "codex",
       workspaceId,
     },
     { messageId: "request_execution_placement_session" },
@@ -563,7 +560,6 @@ it("persists unavailable execution selection across built CLI, SDK, and restart"
     {
       commandId: "command_execution_placement_competing_session",
       expectedRevision: "0",
-      runtime: "codex",
       workspaceId,
     },
     { messageId: "request_execution_placement_competing_session" },
@@ -595,7 +591,7 @@ it("persists unavailable execution selection across built CLI, SDK, and restart"
   await client.shutdown({ messageId: "request_execution_shutdown" });
   expect(await waitForExit(node.child)).toBe(0);
   const restarted = await startNode(node.root);
-  const restartedConnection = await connectLocalNode({
+  const restartedConnection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: restarted.root,
   });
@@ -673,7 +669,7 @@ it("places one built Attempt with replay, restart, and no process effect", async
   ]);
   expect(registered.code, registered.stderr).toBe(0);
   const workspaceId = workspaceIdFromRegistration(parseJson(registered.stdout));
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: node.root,
   });
@@ -789,7 +785,7 @@ it("places one built Attempt with replay, restart, and no process effect", async
   });
   expect(runCli(restarted, placementArguments).stdout).toContain('"duplicate"');
   expect(nodeDescendants(restarted)).toEqual(descendantsBeforePlacement);
-  const restartedConnection = await connectLocalNode({
+  const restartedConnection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: restarted.root,
   });
@@ -810,7 +806,7 @@ it("places one built Attempt with replay, restart, and no process effect", async
   expect(await waitForExit(restarted.child)).toBe(0);
 
   const finalNode = await startNode(restarted.root);
-  const finalConnection = await connectLocalNode({
+  const finalConnection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: finalNode.root,
   });
@@ -877,7 +873,7 @@ it("rejects a symlink-replaced registered folder before bind mutation", async ()
   });
   expect(parseJson(shown.stdout)).not.toHaveProperty("result.result.instance");
 
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: node.root,
   });
@@ -1050,7 +1046,7 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
     expect(nodeDescendants(node)).toEqual(descendantsBefore);
     expect(sentinel.exitCode).toBeNull();
 
-    const connection = await connectLocalNode({
+    const connection = await connectNodeApi({
       profile: "default",
       runtimeRootOverride: root,
     });
@@ -1084,7 +1080,7 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
     });
     expect(nodeDescendants(restarted)).toEqual([]);
     expect(sentinel.exitCode).toBeNull();
-    const restartedConnection = await connectLocalNode({
+    const restartedConnection = await connectNodeApi({
       profile: "default",
       runtimeRootOverride: root,
     });
@@ -1159,7 +1155,7 @@ it("reads one bounded registered file with denial and restart replay", async () 
     "command_file_read_01",
     "--json",
   ];
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: node.root,
   });
@@ -1245,7 +1241,7 @@ it("reads one bounded registered file with denial and restart replay", async () 
       result: { delivery: "duplicate", operation: { state: "failed" } },
     },
   });
-  const restartedConnection = await connectLocalNode({
+  const restartedConnection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: node.root,
   });
@@ -1328,7 +1324,7 @@ it("projects one folder-bound instance after execution selection", async () => {
       : undefined;
   expect(instanceId).toEqual(expect.stringMatching(/^exec_/u));
 
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: node.root,
   });
@@ -1359,7 +1355,7 @@ it("projects one folder-bound instance after execution selection", async () => {
       result: { instance: { id: instanceId, state: "folder-bound" } },
     },
   });
-  const restartedConnection = await connectLocalNode({
+  const restartedConnection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: restarted.root,
   });

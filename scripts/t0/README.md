@@ -87,7 +87,7 @@ sealed dist, never creates `~/.maia` or repositories, and never executes a
 benchmark, publish, deploy, plugin, or Pi path. `--execute`, `--out`, and
 `--fixture` are rejected.
 
-The package-inventory diagnostic inventories the exact six current public T0
+The package-inventory diagnostic inventories the exact five current public T0
 package identities from the accepted evidence manifest. It distinguishes the
 intended uncreated `@maiaos/pi-managed-sdk` identity and does not treat that
 name as a seventh current artifact. It reads manifests through the same

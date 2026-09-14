@@ -16,6 +16,7 @@ import {
   type SessionActivationFailureReason,
   type SessionRuntimeActivation,
 } from "./activation-record.js";
+import type { StoredSession } from "./persisted-session.js";
 import { sessionRuntimeProfile } from "./runtime-profile.js";
 import { readSession, SESSION_AGGREGATE_TYPE } from "./session-record.js";
 
@@ -60,7 +61,7 @@ type ActivationEvent = {
   readonly eventType: string;
   readonly mutate: () => void;
   readonly recordedAt: string;
-  readonly session: Session;
+  readonly session: StoredSession;
 };
 
 const appendActivationEvent = (input: ActivationEvent): void => {
@@ -99,7 +100,7 @@ const requireActiveActivation = (
 
 const validateCompletionSession = (
   activation: SessionRuntimeActivation,
-  session: Session,
+  session: StoredSession,
 ): void => {
   const valid =
     (activation.status === "launching" && session.state === "starting") ||
@@ -131,7 +132,7 @@ const validateRecoveryIdentity = (
 const requireCompletionState = (
   database: DatabaseSync,
   input: ActivationCompletion,
-): readonly [SessionRuntimeActivation, Session] => {
+): readonly [SessionRuntimeActivation, StoredSession] => {
   const activation = requireActiveActivation(database, input.sessionId);
   const session = readSession(database, input.sessionId);
   validateCompletionSession(activation, session);
@@ -144,7 +145,7 @@ type CompletionEventInput = {
   readonly completion: ActivationCompletion;
   readonly database: DatabaseSync;
   readonly recordedAt: string;
-  readonly session: Session;
+  readonly session: StoredSession;
 };
 
 const appendCompletionEvent = (input: CompletionEventInput): void => {
@@ -196,7 +197,7 @@ const appendRecoveryEvent = (input: {
   readonly activation: SessionRuntimeActivation;
   readonly database: DatabaseSync;
   readonly recordedAt: string;
-  readonly session: Session;
+  readonly session: StoredSession;
 }): void => {
   const revision = advanceSignedSqliteInteger(input.session.revision);
   appendActivationEvent({
@@ -237,7 +238,7 @@ const appendFailureEvent = (input: {
   readonly database: DatabaseSync;
   readonly reason: SessionActivationFailureReason;
   readonly recordedAt: string;
-  readonly session: Session;
+  readonly session: StoredSession;
 }): void => {
   const revision = advanceSignedSqliteInteger(input.session.revision);
   appendActivationEvent({

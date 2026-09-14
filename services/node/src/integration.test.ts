@@ -13,32 +13,23 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { createConnection, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION,
-  LOCAL_NODE_FRAME_HEADER_BYTES,
-  LOCAL_NODE_TOKEN_LENGTH,
-  localNodeConnectionDescriptorSchema,
-  type LocalNodeEndpoint,
-  type LocalNodeReadyRecord,
-  localNodeReadyRecordSchema,
-  type LocalNodeResponseEnvelope,
-  localNodeResponseEnvelopeSchema,
-  MAIA_PROTOCOL_VERSION,
-  MAX_LOCAL_NODE_FRAME_BYTES,
+  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+  nodeApiConnectionDescriptorSchema,
+  type NodeApiReadyRecord,
+  nodeApiReadyRecordSchema,
   projectRegisterResultSchema,
   receiptGetResultSchema,
 } from "@maiaos/protocol";
-import { createLocalNodeClient } from "@maiaos/sdk";
-import { connectLocalNode, createLocalNodeTransport } from "@maiaos/sdk/node";
+import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import * as Predicate from "effect/Predicate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { encodeFrame } from "./runtime/framing.js";
 import {
   AUTHENTICATED_READINESS_P95_BUDGET_MS,
   BOOTSTRAP_P95_BUDGET_MS,
@@ -53,6 +44,7 @@ import {
   summarizeSamples,
   writeStartupBenchmarkEvidence,
 } from "./runtime/startup/testing/benchmark-evidence.js";
+import { LATEST_SCHEMA_VERSION } from "./storage/migrations.js";
 
 const NODE_BIN_PATH = fileURLToPath(
   new URL("../dist/bin/maia-node.mjs", import.meta.url),
@@ -68,9 +60,10 @@ vi.setConfig({ testTimeout: REAL_PROCESS_TEST_TIMEOUT_MS });
 
 type RunningNode = {
   readonly child: ChildProcess;
+  readonly connection: Awaited<ReturnType<typeof connectNodeApi>>;
   readonly credential: string;
   readonly observabilityPath: string;
-  readonly ready: LocalNodeReadyRecord;
+  readonly ready: NodeApiReadyRecord;
   readonly root: string;
   readonly runtimeDirectory: string;
   readonly stderr: () => string;
@@ -83,11 +76,7 @@ type ProcessOutput = {
 };
 
 type SpawnNodeOptions = {
-  readonly connectionCapacityBarrier?: boolean;
-  readonly connectionDropBarrier?: boolean;
   readonly databaseAcquisitionBarrier?: boolean;
-  readonly dropMutationResponse?: boolean;
-  readonly extendedFrameDeadline?: boolean;
   readonly preparedClaimBarrier?: boolean;
   readonly startupBarrier?: boolean;
   readonly telemetryWriteBarrier?: boolean;
@@ -153,20 +142,8 @@ const spawnNode = (
     ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
     ["MAIA_NODE_TEST_MODE"]: "1",
     ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
-    ...(options.connectionCapacityBarrier === true
-      ? { ["MAIA_NODE_TEST_CONNECTION_CAPACITY_BARRIER"]: "1" }
-      : {}),
-    ...(options.connectionDropBarrier === true
-      ? { ["MAIA_NODE_TEST_CONNECTION_DROP_BARRIER"]: "1" }
-      : {}),
     ...(options.databaseAcquisitionBarrier === true
       ? { ["MAIA_NODE_TEST_DATABASE_ACQUISITION_BARRIER"]: "1" }
-      : {}),
-    ...(options.dropMutationResponse === true
-      ? { ["MAIA_NODE_TEST_DROP_MUTATION_RESPONSE"]: "1" }
-      : {}),
-    ...(options.extendedFrameDeadline === true
-      ? { ["MAIA_NODE_TEST_EXTENDED_FRAME_DEADLINE"]: "1" }
       : {}),
     ...(options.preparedClaimBarrier === true
       ? { ["MAIA_NODE_TEST_PREPARED_CLAIM_BARRIER"]: "1" }
@@ -254,7 +231,7 @@ const waitForStreamText = (input: WaitForStreamTextInput): Promise<void> =>
 const waitForReadiness = (
   child: ChildProcess,
   stderr: () => string,
-): Promise<LocalNodeReadyRecord> =>
+): Promise<NodeApiReadyRecord> =>
   withDeadline(
     new Promise((resolve, reject) => {
       let output = "";
@@ -265,7 +242,7 @@ const waitForReadiness = (
         child.stdout?.off("data", onData);
         try {
           const value = JSON.parse(output.slice(0, newline)) as unknown;
-          resolve(localNodeReadyRecordSchema.parse(value));
+          resolve(nodeApiReadyRecordSchema.parse(value));
         } catch (error) {
           reject(
             error instanceof Error ? error : new Error("Invalid readiness."),
@@ -292,7 +269,7 @@ const resolveRuntimeDirectory = async (root: string): Promise<string> => {
 
 type CompleteRunningNodeInput = {
   readonly child: ChildProcess;
-  readonly ready: LocalNodeReadyRecord;
+  readonly ready: NodeApiReadyRecord;
   readonly root: string;
   readonly stderr: () => string;
 };
@@ -302,12 +279,19 @@ const completeRunningNode = async (
 ): Promise<RunningNode> => {
   const { child, ready, root, stderr } = input;
   const runtimeDirectory = await resolveRuntimeDirectory(root);
-  const credentialFile = await readFile(
-    join(runtimeDirectory, "auth.token"),
-    "utf8",
-  );
+  const location = resolveCurrentLocalNodeProfileLocation({
+    profile: "default",
+    runtimeRootOverride: root,
+  });
+  expect(location.runtimeDirectory).toBe(runtimeDirectory);
+  const credentialFile = await readFile(location.credentialPath, "utf8");
+  const connection = await connectNodeApi({
+    profile: "default",
+    runtimeRootOverride: root,
+  });
   return {
     child,
+    connection,
     credential: credentialFile.trim(),
     observabilityPath: join(runtimeDirectory, "events.ndjson"),
     ready,
@@ -407,96 +391,7 @@ const waitForFileCreation = async (
   }
 };
 
-const authenticatedRequest = (
-  credential: string,
-  method: "node.shutdown" | "node.status",
-) => ({
-  authentication: {
-    scheme: "maia.local.bearer/v1",
-    token: credential,
-  },
-  request: {
-    kind: "request",
-    messageId: `integration_${method.replaceAll(".", "_")}`,
-    payload: { method, parameters: {} },
-    protocolVersion: MAIA_PROTOCOL_VERSION,
-  },
-});
-
-const writeChunks = (
-  socket: Socket,
-  chunks: readonly Buffer[],
-  index = 0,
-): void => {
-  const chunk = chunks[index];
-  if (chunk === undefined) return;
-  socket.write(chunk, () => {
-    setImmediate(() => {
-      writeChunks(socket, chunks, index + 1);
-    });
-  });
-};
-
-const decodeResponse = (
-  chunks: readonly Buffer[],
-): LocalNodeResponseEnvelope => {
-  const frame = Buffer.concat(chunks);
-  if (frame.byteLength < LOCAL_NODE_FRAME_HEADER_BYTES) {
-    throw new Error("The IPC response is incomplete.");
-  }
-  const length = frame.readUInt32BE(0);
-  const value = JSON.parse(
-    frame
-      .subarray(
-        LOCAL_NODE_FRAME_HEADER_BYTES,
-        LOCAL_NODE_FRAME_HEADER_BYTES + length,
-      )
-      .toString("utf8"),
-  ) as unknown;
-  return localNodeResponseEnvelopeSchema.parse(value);
-};
-
-const exchange = (
-  address: string,
-  chunks: readonly Buffer[],
-): Promise<LocalNodeResponseEnvelope> =>
-  withDeadline(
-    new Promise((resolve, reject) => {
-      const socket = createConnection(address);
-      const response: Buffer[] = [];
-      socket.on("connect", () => {
-        writeChunks(socket, chunks);
-      });
-      socket.on("data", (chunk: Buffer) => response.push(chunk));
-      socket.on("end", () => {
-        try {
-          resolve(decodeResponse(response));
-        } catch (error) {
-          reject(
-            error instanceof Error ? error : new Error("Invalid response."),
-          );
-        }
-      });
-      socket.on("error", (error: Error) => {
-        reject(error);
-      });
-    }),
-    PROCESS_DEADLINE_MS,
-    "IPC exchange",
-  );
-
-const call = (node: RunningNode, method: "node.shutdown" | "node.status") =>
-  exchange(node.ready.endpoint.address, [
-    encodeFrame(authenticatedRequest(node.credential, method)),
-  ]);
-
-const createSdkNodeClient = (node: RunningNode) =>
-  createLocalNodeClient(
-    createLocalNodeTransport({
-      credentialPath: join(node.runtimeDirectory, "auth.token"),
-      endpoint: node.ready.endpoint,
-    }),
-  );
+const createSdkNodeClient = (node: RunningNode) => node.connection.client;
 
 const callStatusThroughSdk = (node: RunningNode) =>
   createSdkNodeClient(node).status({ messageId: "node_sdk_status_01" });
@@ -504,116 +399,21 @@ const callStatusThroughSdk = (node: RunningNode) =>
 const callShutdownThroughSdk = (node: RunningNode) =>
   createSdkNodeClient(node).shutdown({ messageId: "node_sdk_shutdown_01" });
 
-const holdPartialConnection = (
-  address: string,
-  initialChunk: Uint8Array = Buffer.from([0]),
-): Promise<Socket> =>
-  withDeadline(
-    new Promise((resolve, reject) => {
-      const socket = createConnection(address);
-      const onError = (error: Error): void => {
-        reject(error);
-      };
-      socket.once("connect", () => {
-        socket.off("error", onError);
-        socket.write(initialChunk);
-        socket.resume();
-        resolve(socket);
-      });
-      socket.once("error", onError);
-    }),
-    PROCESS_DEADLINE_MS,
-    "partial IPC connection",
-  );
-
-const completePartialExchange = (
-  socket: Socket,
-  remainder: Uint8Array,
-): Promise<LocalNodeResponseEnvelope> =>
-  withDeadline(
-    new Promise((resolve, reject) => {
-      const response: Buffer[] = [];
-      socket.on("data", (chunk: Buffer) => response.push(chunk));
-      socket.once("end", () => {
-        try {
-          resolve(decodeResponse(response));
-        } catch (error) {
-          reject(
-            error instanceof Error ? error : new Error("Invalid response."),
-          );
-        }
-      });
-      socket.once("error", reject);
-      socket.write(remainder);
-    }),
-    PROCESS_DEADLINE_MS,
-    "partial IPC connection completion",
-  );
-
-const attemptExcessConnection = (
-  address: string,
-): { readonly rejected: Promise<void>; readonly socket: Socket } => {
-  const socket = createConnection(address);
-  const rejected = withDeadline(
-    new Promise<void>((resolve, reject) => {
-      socket.once("close", () => {
-        resolve();
-      });
-      socket.once("error", (error) => {
-        if ("code" in error && error.code === "ECONNRESET") resolve();
-        else reject(error);
-      });
-    }),
-    2000,
-    "excess IPC connection rejection",
-  );
-  socket.resume();
-  return { rejected, socket };
-};
-
-const waitForSocketClose = (socket: Socket): Promise<void> => {
-  if (socket.destroyed) return Promise.resolve();
-  return withDeadline(
-    new Promise((resolve) => {
-      socket.once("close", () => {
-        resolve();
-      });
-    }),
-    1000,
-    "forced socket close",
-  );
-};
+const call = async (
+  node: RunningNode,
+  method: "node.shutdown" | "node.status",
+) => ({
+  payload: {
+    ok: true as const,
+    result:
+      method === "node.status"
+        ? await callStatusThroughSdk(node)
+        : await callShutdownThroughSdk(node),
+  },
+});
 
 const expectMissing = async (path: string): Promise<void> => {
   await expect(access(path)).rejects.toMatchObject({ code: "ENOENT" });
-};
-
-const controlEndpointForNode = (node: RunningNode): LocalNodeEndpoint => ({
-  address:
-    node.ready.endpoint.transport === "windows-pipe"
-      ? `${node.ready.endpoint.address}-control`
-      : join(node.runtimeDirectory, "control.sock"),
-  transport: node.ready.endpoint.transport,
-});
-
-const expectEndpointUnavailable = async (
-  endpoint: LocalNodeEndpoint,
-): Promise<void> => {
-  if (endpoint.transport === "unix") await expectMissing(endpoint.address);
-  const connection = new Promise<Socket>((resolve, reject) => {
-    const socket = createConnection(endpoint.address);
-    socket.once("connect", () => {
-      socket.destroy();
-      resolve(socket);
-    });
-    socket.once("error", (error) => {
-      socket.destroy();
-      reject(error);
-    });
-  });
-  await expect(
-    withDeadline(connection, 1000, "closed IPC endpoint rejection"),
-  ).rejects.toBeDefined();
 };
 
 const waitForProcessOutput = async (
@@ -750,16 +550,16 @@ const startStaleLockContenders = async (
   });
 };
 
-describe("maia-node desktop-local process boundary", () => {
+describe("maia-node desktop HTTP/WebSocket process boundary", () => {
   it("publishes secure discovery and authenticates the exact live node", async () => {
     const node = await startNode();
-    const connection = await connectLocalNode({
+    const connection = await connectNodeApi({
       profile: "default",
       runtimeRootOverride: node.root,
     });
     expect(connection.descriptor).toMatchObject({
       instanceId: node.ready.instanceId,
-      kind: "maia.node.connection",
+      kind: "maia.node-api.connection",
       lifecycle: "ready",
       lifecycleOwner: "desktop",
       pid: node.ready.pid,
@@ -810,21 +610,18 @@ describe("maia-node desktop-local process boundary", () => {
     const descriptorPath = join(node.runtimeDirectory, "connection.json");
     const descriptorContent = await readFile(descriptorPath, "utf8");
     expect(descriptorContent).not.toContain(node.credential);
-    const descriptor = localNodeConnectionDescriptorSchema.parse(
+    const descriptor = nodeApiConnectionDescriptorSchema.parse(
       JSON.parse(descriptorContent) as unknown,
     );
-    const controlEndpoint = controlEndpointForNode(node);
     expect(descriptor).toMatchObject({
-      controlEndpoint,
-      descriptorVersion: LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION,
+      descriptorVersion: NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+      endpoint: node.ready.endpoint,
     });
     if (process.platform !== "win32") {
       const descriptorMetadata = await stat(descriptorPath);
       expect(descriptorMetadata.mode & 0o777).toBe(0o600);
-      const controlEndpointMetadata = await stat(
-        join(node.runtimeDirectory, "control.sock"),
-      );
-      expect(controlEndpointMetadata.mode & 0o777).toBe(0o600);
+      await expectMissing(join(node.runtimeDirectory, "node.sock"));
+      await expectMissing(join(node.runtimeDirectory, "control.sock"));
     }
     const shutdown = await connection.client.shutdown({
       messageId: "node_discovered_shutdown_01",
@@ -832,7 +629,6 @@ describe("maia-node desktop-local process boundary", () => {
     expect(shutdown).toMatchObject({ accepted: true, method: "node.shutdown" });
     expect(await waitForExit(node.child)).toBe(0);
     await expectMissing(descriptorPath);
-    await expectEndpointUnavailable(controlEndpoint);
   });
 
   it("serves the exact built node through the public SDK transport", async () => {
@@ -1034,8 +830,8 @@ describe("maia-node desktop-local process boundary", () => {
     expect(await waitForExit(node.child)).toBe(0);
   });
 
-  it("recovers a committed mutation after its response is lost and survives restart", async () => {
-    const node = await startNode(undefined, { dropMutationResponse: true });
+  it("recovers a committed HTTP mutation receipt and data after restart", async () => {
+    const node = await startNode();
     const repositoryParent = await mkdtemp(
       join(tmpdir(), "maia-unknown-outcome-repository-"),
     );
@@ -1044,26 +840,18 @@ describe("maia-node desktop-local process boundary", () => {
       repositoryParent,
       "repository",
     );
-    const lost = runBuiltCli(node, [
-      "project",
-      "add",
-      repositoryRoot,
-      "--name",
-      "Unknown outcome",
-      "--json",
-    ]);
-    expect(lost.code, lost.stderr).toBe(76);
-    expect(lost.stdout).toBe("");
-    const lostOutput = parseLastJsonLine(lost.stderr);
-    if (
-      !Predicate.isObject(lostOutput) ||
-      !Predicate.isObject(lostOutput.recovery) ||
-      typeof lostOutput.recovery.commandId !== "string"
-    ) {
-      throw new TypeError("The mutation recovery output is invalid.");
-    }
-    const commandId = lostOutput.recovery.commandId;
-    expect(commandId).toMatch(/^command_[a-f0-9]{32}$/u);
+    const commandId = "command_integration_lost_response";
+    await expect(
+      createSdkNodeClient(node).registerProject(
+        {
+          commandId,
+          expectedRevision: "0",
+          name: "Restart recovery",
+          rootPath: repositoryRoot,
+        },
+        { messageId: "request_integration_restart_recovery" },
+      ),
+    ).resolves.toMatchObject({ delivery: "new", method: "project.register" });
 
     const recoveredReceipt = runBuiltCli(node, [
       "receipt",
@@ -1095,7 +883,7 @@ describe("maia-node desktop-local process boundary", () => {
       "add",
       repositoryRoot,
       "--name",
-      "Unknown outcome",
+      "Restart recovery",
       "--command-id",
       commandId,
       "--json",
@@ -1173,8 +961,8 @@ describe("maia-node desktop-local process boundary", () => {
         storage: {
           integrity: "ok",
           journalMode: "wal",
-          schemaTag: "maia.node-storage/v28",
-          schemaVersion: 28,
+          schemaTag: `maia.node-storage/v${LATEST_SCHEMA_VERSION.toString()}`,
+          schemaVersion: LATEST_SCHEMA_VERSION,
         },
       },
     });
@@ -1187,7 +975,6 @@ describe("maia-node desktop-local process boundary", () => {
     await expectMissing(join(node.runtimeDirectory, "auth.token"));
     await expectMissing(join(node.runtimeDirectory, "instance.lock"));
     if (process.platform !== "win32") {
-      await expectMissing(node.ready.endpoint.address);
       const metadata = await stat(node.observabilityPath);
       const mode = metadata.mode & 0o777;
       expect(mode).toBe(0o600);
@@ -1260,7 +1047,7 @@ describe("maia-node desktop-local process boundary", () => {
       expect.objectContaining({ parentSpanId: expect.any(String) }),
     );
     const requestTraces = traces.filter(
-      (record) => record.name === "maia.node.ipc.request",
+      (record) => record.name === "maia.node.http.request",
     );
     expect(requestTraces.length).toBeGreaterThan(0);
     expect(
@@ -1274,175 +1061,9 @@ describe("maia-node desktop-local process boundary", () => {
     expect(orphanedTraces, JSON.stringify(orphanedTraces)).toEqual([]);
   });
 
-  it("rejects bad authentication, malformed and oversized frames, and accepts chunks", async () => {
-    const node = await startNode();
-    const badAuthentication = encodeFrame(
-      authenticatedRequest("B".repeat(LOCAL_NODE_TOKEN_LENGTH), "node.status"),
-    );
-    const authResponse = await exchange(node.ready.endpoint.address, [
-      badAuthentication,
-    ]);
-    expect(authResponse.payload).toMatchObject({
-      error: { code: "authentication_failed" },
-      ok: false,
-    });
-    const malformed = await exchange(node.ready.endpoint.address, [
-      encodeFrame({}),
-    ]);
-    expect(malformed.payload).toMatchObject({
-      error: { code: "frame_invalid" },
-      ok: false,
-    });
-    const oversized = Buffer.alloc(LOCAL_NODE_FRAME_HEADER_BYTES);
-    oversized.writeUInt32BE(MAX_LOCAL_NODE_FRAME_BYTES + 1);
-    const oversizedResponse = await exchange(node.ready.endpoint.address, [
-      oversized,
-    ]);
-    expect(oversizedResponse.payload).toMatchObject({
-      error: { code: "frame_too_large" },
-      ok: false,
-    });
-    const statusFrame = encodeFrame(
-      authenticatedRequest(node.credential, "node.status"),
-    );
-    const chunked = [
-      statusFrame.subarray(0, 2),
-      statusFrame.subarray(2, 9),
-      statusFrame.subarray(9),
-    ];
-    const statusResponse = await exchange(node.ready.endpoint.address, chunked);
-    expect(statusResponse.payload).toMatchObject({
-      ok: true,
-      result: { method: "node.status" },
-    });
-    const byteChunks = [...statusFrame].map((byte) => Buffer.from([byte]));
-    const byteResponse = await exchange(
-      node.ready.endpoint.address,
-      byteChunks,
-    );
-    expect(byteResponse.payload).toMatchObject({
-      ok: true,
-      result: { method: "node.status" },
-    });
-    await call(node, "node.shutdown");
-    expect(await waitForExit(node.child)).toBe(0);
-  });
-
-  it("enforces the incomplete-frame deadline without hanging", async () => {
-    const node = await startNode();
-    const partialFrame = Buffer.from([0, 0, 0, 20, 123]);
-    const response = await exchange(node.ready.endpoint.address, [
-      partialFrame,
-    ]);
-    expect(response.payload).toMatchObject({
-      error: { code: "frame_invalid" },
-      ok: false,
-    });
-    await call(node, "node.shutdown");
-    expect(await waitForExit(node.child)).toBe(0);
-  }, 12_000);
-
-  it("keeps discovered control available behind eight partial ordinary connections", async () => {
-    const node = await startNode(undefined, {
-      connectionCapacityBarrier: true,
-      connectionDropBarrier: true,
-    });
-    const statusFrame = encodeFrame(
-      authenticatedRequest(node.credential, "node.status"),
-    );
-    const held = await Promise.all(
-      Array.from({ length: 8 }, () =>
-        holdPartialConnection(
-          node.ready.endpoint.address,
-          statusFrame.subarray(0, 1),
-        ),
-      ),
-    );
-    try {
-      await waitForFileCreation(
-        node.runtimeDirectory,
-        "connection-capacity.barrier",
-      );
-      const excess = attemptExcessConnection(node.ready.endpoint.address);
-      try {
-        await Promise.all([
-          excess.rejected,
-          waitForFileCreation(node.runtimeDirectory, "connection-drop.barrier"),
-        ]);
-      } finally {
-        excess.socket.destroy();
-      }
-      const connection = await connectLocalNode({
-        profile: "default",
-        runtimeRootOverride: node.root,
-      });
-      expect(connection.descriptor).toMatchObject({
-        controlEndpoint: controlEndpointForNode(node),
-      });
-      expect(connection.status).toMatchObject({
-        instanceId: node.ready.instanceId,
-        method: "node.status",
-      });
-
-      const released = await Promise.all(
-        held.map((socket) =>
-          completePartialExchange(socket, statusFrame.subarray(1)),
-        ),
-      );
-      expect(released).toHaveLength(8);
-      released.forEach((response) => {
-        expect(response.payload).toMatchObject({
-          ok: true,
-          result: { method: "node.status" },
-        });
-      });
-      await Promise.all(held.map(waitForSocketClose));
-      expect(held.every((socket) => socket.destroyed)).toBe(true);
-
-      const shutdown = await connection.client.shutdown({
-        messageId: "node_saturated_control_shutdown_01",
-      });
-      expect(shutdown).toEqual({ accepted: true, method: "node.shutdown" });
-      expect(await waitForExit(node.child)).toBe(0);
-      await expectEndpointUnavailable(controlEndpointForNode(node));
-    } finally {
-      held.forEach((socket) => socket.destroy());
-    }
-    const telemetry = await readFile(node.observabilityPath, "utf8");
-    const records = telemetry
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
-    expect(records).toContainEqual(
-      expect.objectContaining({
-        metrics: expect.arrayContaining([
-          expect.objectContaining({
-            id: "maia_node_rejected_requests_total",
-            state: expect.objectContaining({
-              occurrences: expect.objectContaining({ ["connection_limit"]: 1 }),
-            }),
-            type: "Frequency",
-          }),
-        ]),
-        recordType: "metric-snapshot",
-      }),
-    );
-  });
-
-  it("forces a stuck connection after the graceful drain deadline", async () => {
-    const node = await startNode();
-    const held = await holdPartialConnection(node.ready.endpoint.address);
-    const startedAt = performance.now();
-    const shutdown = await call(node, "node.shutdown");
-    expect(shutdown.payload).toMatchObject({ ok: true });
-    expect(await waitForExit(node.child)).toBe(0);
-    const elapsed = performance.now() - startedAt;
-    expect(elapsed).toBeGreaterThanOrEqual(4500);
-    expect(elapsed).toBeLessThanOrEqual(PROCESS_DEADLINE_MS);
-    await waitForSocketClose(held);
-    expect(held.destroyed).toBe(true);
-    await expectEndpointUnavailable(controlEndpointForNode(node));
-  }, 10_000);
+  // Raw local-IPC framing, partial-connection, and dual-socket saturation
+  // cases retired with the production listener. Node API tests exercise
+  // HTTP/WebSocket security and pressure behavior.
 
   it("enforces one owner per profile while the owner remains healthy", async () => {
     const owner = await startNode();
@@ -1555,7 +1176,7 @@ describe("maia-node desktop-local process boundary", () => {
     },
   );
 
-  it("recovers stale lock, credential, and endpoint state after a hard crash", async () => {
+  it("recovers stale lock, credential, and discovery state after a hard crash", async () => {
     const crashed = await startNode();
     crashed.child.kill("SIGKILL");
     await waitForExit(crashed.child);
@@ -1748,11 +1369,8 @@ describe("maia-node desktop-local process boundary", () => {
       await expect(
         access(join(runtimeDirectory, "instance.lock")),
       ).resolves.toBeUndefined();
-      if (process.platform !== "win32") {
-        await expect(
-          access(join(runtimeDirectory, "node.sock")),
-        ).resolves.toBeUndefined();
-      }
+      await expectMissing(join(runtimeDirectory, "node.sock"));
+      await expectMissing(join(runtimeDirectory, "control.sock"));
 
       child.kill("SIGTERM");
       expect(await waitForExit(child)).toBe(130);
@@ -1770,28 +1388,21 @@ describe("maia-node desktop-local process boundary", () => {
   );
 
   it.runIf(process.platform !== "win32")(
-    "forces a held socket after SIGTERM and records the actual transition",
+    "cleans HTTP authority after SIGTERM and records the actual transition",
     async () => {
-      const node = await startNode(undefined, {
-        extendedFrameDeadline: true,
-      });
-      const held = await holdPartialConnection(node.ready.endpoint.address);
-      const startedAt = performance.now();
+      const node = await startNode();
       node.child.kill("SIGTERM");
       expect(await waitForExit(node.child)).toBe(130);
-      const elapsed = performance.now() - startedAt;
-      expect(elapsed).toBeGreaterThanOrEqual(4500);
-      expect(elapsed).toBeLessThanOrEqual(PROCESS_DEADLINE_MS);
-      await waitForSocketClose(held);
-      expect(held.destroyed).toBe(true);
       await expectMissing(join(node.runtimeDirectory, "auth.token"));
+      await expectMissing(join(node.runtimeDirectory, "connection.json"));
       await expectMissing(join(node.runtimeDirectory, "instance.lock"));
-      await expectMissing(node.ready.endpoint.address);
+      await expectMissing(join(node.runtimeDirectory, "node.sock"));
+      await expectMissing(join(node.runtimeDirectory, "control.sock"));
       await expect(access(node.observabilityPath)).resolves.toBeUndefined();
       const telemetry = await readFile(node.observabilityPath, "utf8");
-      expect(telemetry).toContain("draining.forced");
+      expect(telemetry).toContain("ready->draining");
+      expect(telemetry).not.toContain("draining.forced");
     },
-    10_000,
   );
 
   it.runIf(process.env.MAIA_NODE_PERFORMANCE_TEST === "1")(

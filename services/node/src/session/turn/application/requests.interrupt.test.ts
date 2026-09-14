@@ -23,7 +23,6 @@ import {
 } from "../storage/request-digest.js";
 
 import { executeTurnRequest, type TurnRequestServices } from "./requests.js";
-import { withTurnSourceCandidateTestAuthority } from "./source-candidate-authority.js";
 
 const actorId = "actor_local_user";
 const roots: string[] = [];
@@ -106,7 +105,6 @@ const makeReadySession = async (
   const createParameters = {
     commandId: "command_interrupt_app_session_create",
     expectedRevision: "0",
-    runtime: "codex",
     workspaceId,
   } as const;
   const created = await Effect.runPromise(
@@ -125,6 +123,11 @@ const makeReadySession = async (
     database.startSession({
       actorId,
       parameters: startParameters,
+      provider: {
+        model: "openai-codex/gpt-5.5",
+        poolId: "pool_default",
+        providerId: "openai-codex",
+      },
       requestDigest: sessionStartRequestDigest(startParameters),
     }),
   );
@@ -211,16 +214,7 @@ const interruptRequest = (
 const publicKeys = (value: object): readonly string[] =>
   Object.keys(value).toSorted();
 
-const executeAuthorizedTurnRequest = (
-  services: TurnRequestServices,
-  request: ReturnType<typeof interruptRequest>,
-) =>
-  withTurnSourceCandidateTestAuthority((authority) =>
-    executeTurnRequest(
-      { ...services, turnSourceCandidateTestAuthority: authority },
-      request,
-    ),
-  );
+const executeAuthorizedTurnRequest = executeTurnRequest;
 
 const runInterrupt = async (
   services: TurnRequestServices,
@@ -261,7 +255,8 @@ describe("turn interrupt application", () => {
     let wakeCalls = 0;
     const result = await runInterrupt(
       {
-        codex: {
+        database,
+        pi: {
           interruptRunningTurn: () =>
             Effect.sync(() => {
               nativeCalls += 1;
@@ -272,7 +267,6 @@ describe("turn interrupt application", () => {
               wakeCalls += 1;
             }),
         },
-        database,
       },
       interruptRequest(
         "command_turn_interrupt_queued",
@@ -317,7 +311,8 @@ describe("turn interrupt application", () => {
     }[] = [];
     const result = await runInterrupt(
       {
-        codex: {
+        database,
+        pi: {
           interruptRunningTurn: (input) =>
             Effect.sync(() => {
               nativeCalls.push(input);
@@ -325,7 +320,6 @@ describe("turn interrupt application", () => {
             }),
           wakeSession: unexpectedWake,
         },
-        database,
       },
       interruptRequest(
         "command_turn_interrupt_running",
@@ -374,7 +368,8 @@ describe("turn interrupt application", () => {
     });
     let nativeCalls = 0;
     const services: TurnRequestServices = {
-      codex: {
+      database,
+      pi: {
         interruptRunningTurn: () =>
           Effect.sync(() => {
             nativeCalls += 1;
@@ -382,7 +377,6 @@ describe("turn interrupt application", () => {
           }),
         wakeSession: unexpectedWake,
       },
-      database,
     };
     const request = interruptRequest(
       "command_turn_interrupt_duplicate",
@@ -410,6 +404,53 @@ describe("turn interrupt application", () => {
     await release(database);
   });
 
+  it("leaves a replayed prepared command unclaimed for a legacy Session", async () => {
+    const database = await acquire(await makePaths());
+    const session = await makeReadySession(database);
+    const running = await startRunningTurn(database, {
+      commandId: "command_turn_send_unavailable_replay",
+      expectedRevision: session.expectedRevision,
+      sessionId: session.sessionId,
+    });
+    const request = interruptRequest(
+      "command_turn_interrupt_unavailable_replay",
+      running.expectedRevision,
+      running.turnId,
+    );
+    await Effect.runPromise(
+      database.prepareTurnInterrupt({
+        actorId,
+        parameters: request.parameters,
+        requestDigest: turnInterruptRequestDigest(request.parameters),
+      }),
+    );
+
+    const failure = await Effect.runPromise(
+      executeAuthorizedTurnRequest(
+        {
+          database: {
+            ...database,
+            readSessionIdentity: () =>
+              Effect.succeed({ profile: "codex", runtime: "codex" } as const),
+          },
+        },
+        request,
+      ).pipe(Effect.flip),
+    );
+
+    expect(failure).toMatchObject({
+      code: "command_not_implemented",
+      message: "Legacy Session turns cannot be mutated by this node.",
+      retryable: false,
+    });
+    expect(
+      await Effect.runPromise(
+        database.readTurnInterrupt(request.parameters.commandId),
+      ),
+    ).toMatchObject({ phase: "prepared", turn: { state: "running" } });
+    await release(database);
+  });
+
   it("rejects a digest mismatch before native emission", async () => {
     const database = await acquire(await makePaths());
     const session = await makeReadySession(database);
@@ -420,7 +461,8 @@ describe("turn interrupt application", () => {
     });
     let nativeCalls = 0;
     const services: TurnRequestServices = {
-      codex: {
+      database,
+      pi: {
         interruptRunningTurn: () =>
           Effect.sync(() => {
             nativeCalls += 1;
@@ -428,7 +470,6 @@ describe("turn interrupt application", () => {
           }),
         wakeSession: unexpectedWake,
       },
-      database,
     };
     await runInterrupt(
       services,
@@ -464,14 +505,6 @@ describe("turn interrupt application", () => {
     let nativeCalls = 0;
     const result = await runInterrupt(
       {
-        codex: {
-          interruptRunningTurn: () =>
-            Effect.sync(() => {
-              nativeCalls += 1;
-              return { acknowledged: true as const };
-            }),
-          wakeSession: unexpectedWake,
-        },
         database: {
           ...database,
           prepareTurnInterrupt: (input) =>
@@ -483,6 +516,14 @@ describe("turn interrupt application", () => {
                 }),
               ),
             ),
+        },
+        pi: {
+          interruptRunningTurn: () =>
+            Effect.sync(() => {
+              nativeCalls += 1;
+              return { acknowledged: true as const };
+            }),
+          wakeSession: unexpectedWake,
         },
       },
       interruptRequest(
@@ -532,7 +573,8 @@ describe("turn interrupt application", () => {
     let nativeCalls = 0;
     const result = await runInterrupt(
       {
-        codex: {
+        database,
+        pi: {
           interruptRunningTurn: () =>
             database
               .completeTurn({
@@ -549,7 +591,6 @@ describe("turn interrupt application", () => {
               ),
           wakeSession: unexpectedWake,
         },
-        database,
       },
       interruptRequest(
         "command_turn_interrupt_settle_before_ack",
@@ -593,7 +634,8 @@ describe("turn interrupt application", () => {
     let nativeCalls = 0;
     const result = await runInterrupt(
       {
-        codex: {
+        database,
+        pi: {
           interruptRunningTurn: () =>
             database.settleRuntimeTurnInterrupt(running.turnId).pipe(
               Effect.tap(() =>
@@ -605,7 +647,6 @@ describe("turn interrupt application", () => {
             ),
           wakeSession: unexpectedWake,
         },
-        database,
       },
       interruptRequest(
         "command_turn_interrupt_runtime_settle_before_ack",
@@ -641,7 +682,8 @@ describe("turn interrupt application", () => {
     const failure = await Effect.runPromise(
       executeAuthorizedTurnRequest(
         {
-          codex: {
+          database,
+          pi: {
             interruptRunningTurn: () =>
               Effect.fail(
                 makeNodeRuntimeError(
@@ -651,7 +693,6 @@ describe("turn interrupt application", () => {
               ),
             wakeSession: unexpectedWake,
           },
-          database,
         },
         interruptRequest(
           "command_turn_interrupt_native_fail",
@@ -697,7 +738,8 @@ describe("turn interrupt application", () => {
     const hold = await Effect.runPromise(Deferred.make<true>());
     let nativeCalls = 0;
     const services: TurnRequestServices = {
-      codex: {
+      database,
+      pi: {
         interruptRunningTurn: () =>
           Effect.gen(function* () {
             nativeCalls += 1;
@@ -707,7 +749,6 @@ describe("turn interrupt application", () => {
           }),
         wakeSession: unexpectedWake,
       },
-      database,
     };
     const exit = await Effect.runPromise(
       Effect.gen(function* () {
@@ -764,7 +805,8 @@ describe("turn interrupt application", () => {
     const hold = await Effect.runPromise(Deferred.make<true>());
     let nativeCalls = 0;
     const services: TurnRequestServices = {
-      codex: {
+      database,
+      pi: {
         interruptRunningTurn: () =>
           Effect.gen(function* () {
             nativeCalls += 1;
@@ -774,7 +816,6 @@ describe("turn interrupt application", () => {
           }),
         wakeSession: unexpectedWake,
       },
-      database,
     };
     const request = interruptRequest(
       "command_turn_interrupt_dispatching",
@@ -827,16 +868,6 @@ describe("turn interrupt application", () => {
     const failure = await Effect.runPromise(
       executeAuthorizedTurnRequest(
         {
-          codex: {
-            interruptRunningTurn: () =>
-              Effect.fail(
-                makeNodeRuntimeError(
-                  "outcome_unknown",
-                  "hostile native /Users/secret",
-                ),
-              ),
-            wakeSession: unexpectedWake,
-          },
           database: {
             ...database,
             fenceTurnInterruptUnknown: () =>
@@ -846,6 +877,16 @@ describe("turn interrupt application", () => {
                   "The turn interrupt could not be fenced.",
                 ),
               ),
+          },
+          pi: {
+            interruptRunningTurn: () =>
+              Effect.fail(
+                makeNodeRuntimeError(
+                  "outcome_unknown",
+                  "hostile native /Users/secret",
+                ),
+              ),
+            wakeSession: unexpectedWake,
           },
         },
         interruptRequest(
@@ -897,16 +938,6 @@ describe("turn interrupt application", () => {
     };
     const result = await runInterrupt(
       {
-        codex: {
-          interruptRunningTurn: () =>
-            Effect.fail(
-              makeNodeRuntimeError(
-                "internal_error",
-                "The unexpected native interrupt was attempted.",
-              ),
-            ),
-          wakeSession: unexpectedWake,
-        },
         database: {
           acknowledgeTurnInterrupt: () =>
             Effect.fail(makeNodeRuntimeError("internal_error", "ack")),
@@ -931,6 +962,8 @@ describe("turn interrupt application", () => {
               runtimeTurnId: "runtime_hidden",
               turn,
             }),
+          readSessionIdentity: () =>
+            Effect.succeed({ profile: "pi-rpc", runtime: "pi" } as const),
           readTurnInterrupt: () =>
             Effect.succeed({
               commandId: receipt.commandId,
@@ -944,25 +977,18 @@ describe("turn interrupt application", () => {
             Effect.fail(makeNodeRuntimeError("internal_error", "send")),
           settleTurnInterrupt: () =>
             Effect.fail(makeNodeRuntimeError("internal_error", "settle")),
-          showSession: () =>
-            Effect.succeed({
-              method: "session.show" as const,
-              session: {
-                createdAt: receipt.createdAt,
-                id: turn.sessionId,
-                profile: "codex" as const,
-                projectId: "project_mapper",
-                revision: "4",
-                runtime: "codex" as const,
-                schemaVersion: 3 as const,
-                state: "running" as const,
-                updatedAt: receipt.createdAt,
-                workspaceId: "workspace_mapper",
-                workspaceRevision: "1",
-              },
-            }),
           showTurn: () =>
             Effect.succeed({ method: "turn.show" as const, turn }),
+        },
+        pi: {
+          interruptRunningTurn: () =>
+            Effect.fail(
+              makeNodeRuntimeError(
+                "internal_error",
+                "The unexpected native interrupt was attempted.",
+              ),
+            ),
+          wakeSession: unexpectedWake,
         },
       },
       interruptRequest(receipt.commandId, "4", turn.id),

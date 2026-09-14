@@ -1,4 +1,4 @@
-import { connectLocalNode } from "@maiaos/sdk/node";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import * as Predicate from "effect/Predicate";
 
 import {
@@ -54,7 +54,7 @@ const createSession = async (
   commandPrefix: string,
   workspaceId: string,
 ): Promise<string> => {
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: node.root,
   });
@@ -62,8 +62,6 @@ const createSession = async (
     {
       commandId: `${commandPrefix}_create`,
       expectedRevision: "0",
-      profile: "codex",
-      runtime: "codex",
       workspaceId,
     },
     { messageId: `${commandPrefix}_create_request` },

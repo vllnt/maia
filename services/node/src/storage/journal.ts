@@ -2,6 +2,11 @@ import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
+import {
+  MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
+  type NodeApiObservationRecord,
+  nodeApiObservationRecordSchema,
+} from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors.js";
@@ -71,6 +76,16 @@ export type PersistedFollowUpEvent = {
   readonly expectedRevision: bigint;
 };
 
+export type EventJournalSnapshot = {
+  readonly aggregates: readonly {
+    readonly aggregateId: string;
+    readonly aggregateType: string;
+    readonly revision: string;
+  }[];
+  readonly eventCursor: string;
+  readonly oldestAvailableEventCursor: string;
+};
+
 type AggregateEventPageInput = {
   readonly afterAggregateSequence: string;
   readonly aggregateId: string;
@@ -106,6 +121,11 @@ const receiptRowSchema = Schema.Struct({
 const decodeReceiptRow = Schema.decodeUnknownSync(receiptRowSchema);
 const revisionRowSchema = Schema.Struct({ revision: Schema.BigInt });
 const decodeRevisionRow = Schema.decodeUnknownSync(revisionRowSchema);
+const eventHeadRowSchema = Schema.Struct({
+  eventCursor: Schema.NullOr(Schema.BigInt),
+  oldestAvailableEventCursor: Schema.NullOr(Schema.BigInt),
+});
+const decodeEventHeadRow = Schema.decodeUnknownSync(eventHeadRowSchema);
 const eventRowSchema = Schema.Struct({
   aggregateId: Schema.String,
   aggregateSequence: Schema.BigInt,
@@ -270,22 +290,22 @@ const insertEvent = (
   write: JournalWrite,
   aggregateRevision: bigint,
 ): bigint => {
-  const result = write.database
-    .prepare(
-      `INSERT INTO domain_events(
+  // Native row IDs must be bigint before conversion; Number loses cursor bits.
+  const result = statementWithBigInts(
+    write.database,
+    `INSERT INTO domain_events(
         aggregate_type, aggregate_id, aggregate_sequence, event_type,
         payload_json, recorded_at, command_id
       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      write.input.aggregateType,
-      write.input.aggregateId,
-      aggregateRevision,
-      write.input.eventType,
-      write.input.eventPayloadJson,
-      write.recordedAt,
-      write.input.commandId,
-    );
+  ).run(
+    write.input.aggregateType,
+    write.input.aggregateId,
+    aggregateRevision,
+    write.input.eventType,
+    write.input.eventPayloadJson,
+    write.recordedAt,
+    write.input.commandId,
+  );
   return BigInt(result.lastInsertRowid);
 };
 
@@ -635,22 +655,21 @@ const insertFollowUpEvent = (input: {
   readonly identity: AggregateIdentity;
   readonly write: FollowUpWrite;
 }) =>
-  input.write.database
-    .prepare(
-      `INSERT INTO domain_events(
+  statementWithBigInts(
+    input.write.database,
+    `INSERT INTO domain_events(
         aggregate_type, aggregate_id, aggregate_sequence, event_type,
         payload_json, recorded_at, command_id
       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      input.identity.aggregateType,
-      input.identity.aggregateId,
-      input.aggregateRevision,
-      input.eventType,
-      input.write.event.eventPayloadJson,
-      input.write.recordedAt,
-      input.commandId,
-    );
+  ).run(
+    input.identity.aggregateType,
+    input.identity.aggregateId,
+    input.aggregateRevision,
+    input.eventType,
+    input.write.event.eventPayloadJson,
+    input.write.recordedAt,
+    input.commandId,
+  );
 
 const commitFollowUpEvent = (
   write: FollowUpWrite,
@@ -747,6 +766,75 @@ export const listEvents = (
     .map((row) => toPersistedEvent(decodeEventRow(row)));
 };
 
+const observationPageStatement = (database: DatabaseSync): StatementSync =>
+  statementWithBigInts(
+    database,
+    `SELECT page.*,
+       (SELECT MAX(global_sequence) FROM domain_events) AS headEventCursor,
+       (SELECT MIN(global_sequence) FROM domain_events) AS oldestAvailableEventCursor
+     FROM (SELECT 1) AS anchor LEFT JOIN (
+       SELECT CAST(global_sequence AS TEXT) AS eventCursor,
+         aggregate_type AS aggregateType, aggregate_id AS aggregateId,
+         CAST(aggregate_sequence AS TEXT) AS aggregateRevision,
+         event_type AS eventType, recorded_at AS recordedAt,
+         'maia.node-observation/v1' AS schemaVersion
+       FROM domain_events WHERE global_sequence > ?
+       ORDER BY global_sequence LIMIT ?
+     ) AS page ON 1
+     ORDER BY CAST(page.eventCursor AS INTEGER)`,
+  );
+
+const validateObservationPageBounds = (
+  afterCursor: string,
+  row: Record<string, unknown> | undefined,
+): void => {
+  const bounds = decodeEventHeadRow({
+    eventCursor: row?.headEventCursor,
+    oldestAvailableEventCursor: row?.oldestAvailableEventCursor,
+  });
+  const cursor = BigInt(afterCursor);
+  if (
+    cursor > (bounds.eventCursor ?? 0n) ||
+    cursor + 1n < (bounds.oldestAvailableEventCursor ?? 0n)
+  ) {
+    throw makeNodeRuntimeError(
+      "storage_failed",
+      "The retained observation journal no longer covers the cursor; resubscribe without a cursor.",
+      true,
+    );
+  }
+};
+
+export const listObservationRecords = (
+  database: DatabaseSync,
+  input: { readonly afterCursor: string; readonly limit: number },
+): readonly NodeApiObservationRecord[] => {
+  validateEventPage(input);
+  if (input.limit > MAX_NODE_API_OBSERVATION_BATCH_RECORDS) {
+    throw makeNodeRuntimeError(
+      "storage_failed",
+      "The observation page limit is invalid.",
+    );
+  }
+  // One statement fences the bounded page and its extrema at the same SQLite view.
+  // The left join retains bounds even when there are no later records.
+  const rows = observationPageStatement(database).all(
+    BigInt(input.afterCursor),
+    input.limit,
+  );
+  validateObservationPageBounds(input.afterCursor, rows[0]);
+  return rows.flatMap(
+    ({
+      headEventCursor: _head,
+      oldestAvailableEventCursor: _oldest,
+      ...row
+    }) =>
+      row.eventCursor === null
+        ? []
+        : [nodeApiObservationRecordSchema.parse(row)],
+  );
+};
+
 const aggregateEventStatement = (database: DatabaseSync): StatementSync =>
   statementWithBigInts(
     database,
@@ -794,4 +882,55 @@ export const getAggregateRevision = (
   return row === undefined
     ? undefined
     : decodeRevisionRow(row).revision.toString();
+};
+
+// Revisions and bounds must share one SQLite view, including across external
+// writer commits. The anchor retains bounds for an empty identity list without
+// opening or closing a caller-owned transaction.
+const eventJournalSnapshotStatement = (database: DatabaseSync): StatementSync =>
+  statementWithBigInts(
+    database,
+    `WITH requested AS (
+       SELECT json_extract(value, '$.aggregateType') AS aggregateType,
+         json_extract(value, '$.aggregateId') AS aggregateId, key AS ordinal
+       FROM json_each(?)
+     )
+     SELECT requested.aggregateType, requested.aggregateId,
+       COALESCE(revisions.revision, 0) AS revision,
+       (SELECT MAX(global_sequence) FROM domain_events) AS eventCursor,
+       (SELECT MIN(global_sequence) FROM domain_events) AS oldestAvailableEventCursor
+     FROM (SELECT 1) AS anchor LEFT JOIN requested ON 1
+     LEFT JOIN aggregate_revisions AS revisions
+       ON revisions.aggregate_type = requested.aggregateType
+       AND revisions.aggregate_id = requested.aggregateId
+     ORDER BY requested.ordinal`,
+  );
+
+export const readEventJournalSnapshot = (
+  database: DatabaseSync,
+  identities: readonly AggregateIdentity[],
+): EventJournalSnapshot => {
+  const requested = identities.map((identity) =>
+    decodeAggregateIdentity(identity),
+  );
+  const rows = eventJournalSnapshotStatement(database).all(
+    JSON.stringify(requested),
+  );
+  const row = decodeEventHeadRow(rows[0]);
+  return {
+    aggregates: rows.flatMap((aggregate) =>
+      aggregate.aggregateId === null
+        ? []
+        : [
+            {
+              ...decodeAggregateIdentity(aggregate),
+              revision: decodeRevisionRow(aggregate).revision.toString(),
+            },
+          ],
+    ),
+    eventCursor: (row.eventCursor ?? 0n).toString(),
+    oldestAvailableEventCursor: (
+      row.oldestAvailableEventCursor ?? 0n
+    ).toString(),
+  };
 };

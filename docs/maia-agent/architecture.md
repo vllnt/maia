@@ -657,7 +657,7 @@ The existing harness capabilities map to Maia-owned domains, while their Agent-f
 | plan gates and task ledgers                | Session-local `task`/`goal` records plus protocol previews and approvals; no scheduling graph DSL |
 | telemetry and evaluation                   | Node-owned redacted JSONL traces plus evaluator-only rubrics                                      |
 | provider request policy                    | Model Provider adapter policy, including optional Vercel payload policy                           |
-| terminal UI/dashboard                      | native Pi `InteractiveMode` locally; narrow Pi TUI adapter for durable attachment                  |
+| terminal UI/dashboard                      | native Pi `InteractiveMode` locally; narrow Pi TUI adapter for durable attachment                 |
 | Factory/Fleet/Workflow behaviors           | coordinator Agents, Routines, Session trees, messages, and Swarm-private capacity; no graph DSL   |
 
 This table is the implementation checklist. Built-ins and third-party additions use Pi's native extension contract for tools, slash commands, flags, and lifecycle hooks. Maia may constrain resource discovery and authority at its configuration boundary, but it does not maintain a second compatibility extension API. Source behavior that is replaced or rejected is maintained in the [reference migration inventory](../reference/cli.md#agent-codex-and-pi-config-capability-disposition), not in a separate parity document.
@@ -750,10 +750,10 @@ Use existing packages; do not create another framework/package until two real co
 | Concern                      | Target location                                                                                                                  | Notes                                                                                  |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | operation schemas and policy | `packages/protocol/src/agent/`, existing `session/`, new `routine/`, `doctor/`, `trace/`, `evaluation/`, `connection/`, `swarm/` | one registry exported from `index.ts`; migrate existing candidate contracts explicitly |
-| Agent kernel                 | `packages/agent-harness/src/kernel/`                                                                                             | Effect services and Layer composition only                                             |
-| prompt/context               | `packages/agent-harness/src/context/`                                                                                            | resolver/compiler/auditor; no Node persistence                                         |
-| native tools                 | `packages/agent-harness/src/tools/`                                                                                              | projections generated/checked against protocol operation registry                      |
-| managed worker               | existing `packages/agent-harness/src/managed-worker/`                                                                            | version the NDJSON protocol; remove legacy adapter only after cutover proof            |
+| Agent kernel                 | `packages/agent/src/kernel/`                                                                                                     | Effect services and Layer composition only                                             |
+| prompt/context               | `packages/agent/src/context/`                                                                                                    | resolver/compiler/auditor; no Node persistence                                         |
+| native tools                 | `packages/agent/src/tools/`                                                                                                      | projections generated/checked against protocol operation registry                      |
+| managed worker               | existing `packages/agent/src/managed-worker/`                                                                                    | version the NDJSON protocol; remove legacy adapter only after cutover proof            |
 | durable services             | `services/node/src/agent-session/`, `routine/`, `swarm/`, `doctor/`, `trace/`, `evaluation/`, `connection/`                      | application, repository, projector, and adapter layers                                 |
 | SDK                          | `packages/sdk/src/agent.ts`, `session.ts`, `routine.ts`, `swarm.ts`, `connection.ts`, `trace.ts`                                 | generated or schema-checked request/result types                                       |
 | CLI                          | `apps/cli/src/<family>/` and `command-line/help.ts`                                                                              | reference client; JSON from canonical envelope                                         |
@@ -814,7 +814,7 @@ Each vertical slice changes protocol, SDK, CLI, Node, worker/adapters, docs, and
 ### Slice 7: release qualification
 
 - Verify formatting, types, unit/contract/integration tests, generated contracts, packed artifacts, clean-host startup, restart recovery, prompt/token budgets, and security failure paths.
-- Remove transitional Pi CLI/`pi-rpc` activation only after exact replacement evidence exists.
+- Keep managed Pi as the only Session activation path; retained Pi RPC code is limited to separately registered probe and authorization boundaries.
 
 ## Acceptance gates
 
@@ -836,9 +836,9 @@ V1 deliberately uses the pinned official Pi SDK family already used by the
 harness:
 
 - local `maia agent` uses `InteractiveMode` from
-  `@mariozechner/pi-coding-agent`;
+  `@earendil-works/pi-coding-agent`;
 - durable `maia session attach` uses a `PiTuiRenderer` adapter over
-  [`@mariozechner/pi-tui`](https://github.com/badlogic/pi-mono/blob/main/packages/tui/README.md),
+  [`@earendil-works/pi-tui`](https://github.com/earendil-works/pi/blob/main/packages/tui/README.md),
   pinned to the exact Pi SDK version;
 - the direct TUI dependency is isolated to `apps/cli`; Agent, Node, SDK, and
   Protocol never import it;

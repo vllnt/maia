@@ -14,9 +14,9 @@ import { dirname, isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/local-ipc";
-import { localNodeReadyRecordSchema } from "@maiaos/protocol";
-import { connectLocalNode } from "@maiaos/sdk/node";
+import { nodeApiReadyRecordSchema } from "@maiaos/protocol";
+import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
+import { connectNodeApi } from "@maiaos/sdk/node";
 import * as Predicate from "effect/Predicate";
 import { afterEach, expect, it } from "vitest";
 
@@ -124,9 +124,7 @@ const startNode = async (existingRoot?: string): Promise<RunningNode> => {
         if (newline < 0) return;
         child.stdout?.off("data", onData);
         try {
-          localNodeReadyRecordSchema.parse(
-            JSON.parse(output.slice(0, newline)),
-          );
+          nodeApiReadyRecordSchema.parse(JSON.parse(output.slice(0, newline)));
           resolve();
         } catch (error) {
           reject(
@@ -411,7 +409,7 @@ it("proves owned create identity, hook denial, dirty/active refusal, checkpoint 
   );
   await expect(lstat(hookSentinel)).rejects.toMatchObject({ code: "ENOENT" });
 
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: node.root,
   });
@@ -618,7 +616,7 @@ it("keeps imported worktrees unregister-only and isolates moved/missing observat
   expect(importedMetadata.isDirectory()).toBe(true);
   expect(await listedManagedWorktreePath(first.repository)).toBe(createdPath);
 
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: node.root,
   });
@@ -636,7 +634,7 @@ it("fences a crash after Git mutation as outcome_unknown and reconciles from exa
     fixture.repository,
     "command_w2_crash_project",
   );
-  const connection = await connectLocalNode({
+  const connection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: node.root,
   });
@@ -745,7 +743,7 @@ it("fences a crash after Git mutation as outcome_unknown and reconciles from exa
     workspace: { state: "ready" },
   });
   expect(nodeDescendants(restarted)).toEqual([]);
-  const restartedConnection = await connectLocalNode({
+  const restartedConnection = await connectNodeApi({
     profile: "default",
     runtimeRootOverride: restarted.root,
   });

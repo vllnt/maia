@@ -6,7 +6,7 @@ import {
   MANAGED_PI_WORKER_MAX_HISTORY_TURNS,
   MANAGED_PI_WORKER_MAX_RESPONSE_BYTES,
   type ManagedPiHistoryTurn,
-} from "@maiaos/agent-harness/managed-worker/protocol";
+} from "@maiaos/agent/managed-worker/protocol";
 import { type TurnShowResult, turnShowResultSchema } from "@maiaos/protocol";
 
 import {

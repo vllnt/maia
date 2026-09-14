@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
-  type Session,
   SESSION_SCHEMA_VERSION,
   sessionSchema,
   type SessionStartParameters,
@@ -26,6 +25,11 @@ import { advanceSignedSqliteInteger } from "../../storage/sqlite-integer.js";
 import { sessionRuntimePolicy } from "../runtime/policy.js";
 
 import type { SessionPiProviderSelection } from "./activation-record.js";
+import {
+  projectPersistedSession,
+  projectStoredSession,
+  type StoredSession,
+} from "./persisted-session.js";
 import { sessionRuntimeProfile } from "./runtime-profile.js";
 import {
   readSession,
@@ -67,7 +71,7 @@ const decodePrimaryCheckout = (
 
 const readPrimaryWorkingDirectory = (
   database: DatabaseSync,
-  session: Session,
+  session: StoredSession,
 ): string =>
   decodePrimaryCheckout(
     statementWithBigInts(
@@ -82,18 +86,23 @@ const readPrimaryWorkingDirectory = (
     session.workspaceRevision,
   );
 
-const startingSession = (session: Session, recordedAt: string): Session =>
-  sessionSchema.parse({
-    ...session,
+const startingSession = (
+  session: StoredSession,
+  recordedAt: string,
+): StoredSession => ({
+  ...sessionSchema.parse({
+    ...projectStoredSession(session),
     revision: advanceSignedSqliteInteger(session.revision).toString(),
     schemaVersion: SESSION_SCHEMA_VERSION,
     state: "starting",
     updatedAt: recordedAt,
-  });
+  }),
+  ...sessionRuntimeProfile(session),
+});
 
 const makeStartCommand = (input: {
   readonly command: StartSessionInput;
-  readonly session: Session;
+  readonly session: StoredSession;
 }): PersistedCommand => ({
   actorId: input.command.actorId,
   aggregateId: input.session.id,
@@ -104,7 +113,7 @@ const makeStartCommand = (input: {
   expectedRevision: BigInt(input.command.parameters.expectedRevision),
   method: "session.start",
   requestDigest: input.command.requestDigest,
-  resultJson: JSON.stringify(input.session),
+  resultJson: JSON.stringify(projectStoredSession(input.session)),
   targetId: input.session.id,
   targetType: SESSION_AGGREGATE_TYPE,
 });
@@ -133,7 +142,7 @@ type ActivationInsert = {
   readonly database: DatabaseSync;
   readonly provider?: SessionPiProviderSelection;
   readonly recordedAt: string;
-  readonly session: Session;
+  readonly session: StoredSession;
   readonly workingDirectory: string;
 };
 
@@ -144,7 +153,7 @@ const validBounded = (value: string, maximumBytes: number): boolean =>
   value.length > 0 && Buffer.byteLength(value, "utf8") <= maximumBytes;
 
 const requireActivationProvider = (
-  session: Session,
+  session: StoredSession,
   provider: SessionPiProviderSelection | undefined,
 ): void => {
   const valid =
@@ -216,7 +225,7 @@ const startResultFromCommand = (
       delivery: result.duplicate ? "duplicate" : "new",
       method: "session.start",
       receipt: commandReceiptFromPersisted(commandId, result),
-      session: sessionSchema.parse(JSON.parse(result.resultJson)),
+      session: projectPersistedSession(JSON.parse(result.resultJson)),
     });
   } catch (error) {
     if (error instanceof NodeRuntimeError) throw error;
@@ -230,8 +239,14 @@ const startResultFromCommand = (
 const requireStartableSession = (
   database: DatabaseSync,
   parameters: SessionStartParameters,
-): Session => {
+): StoredSession => {
   const current = readSession(database, parameters.sessionId);
+  if (current.agentDefinitionRef !== undefined) {
+    throw makeNodeRuntimeError(
+      "command_not_implemented",
+      "Bound Agent definition runtime policy is not implemented.",
+    );
+  }
   if (current.state !== "idle") {
     throw makeNodeRuntimeError(
       "storage_conflict",
@@ -251,7 +266,7 @@ const requireStartableSession = (
 
 type CommitSessionStartInput = {
   readonly command: StartSessionInput;
-  readonly current: Session;
+  readonly current: StoredSession;
   readonly database: DatabaseSync;
   readonly parameters: SessionStartParameters;
   readonly recordedAt: string;

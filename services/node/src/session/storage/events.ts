@@ -2,7 +2,6 @@ import { Buffer } from "node:buffer";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
-  type Session,
   SESSION_EVENT_SCHEMA_VERSION,
   type SessionEvent,
   sessionEventSchema,
@@ -22,6 +21,10 @@ import {
   type PersistedEvent,
 } from "../../storage/journal.js";
 
+import {
+  requirePersistedSessionIdentity,
+  type StoredSession,
+} from "./persisted-session.js";
 import { readSession, SESSION_AGGREGATE_TYPE } from "./session-record.js";
 
 const MAX_EVENT_PAGE_BYTES = 256 * 1024;
@@ -40,54 +43,89 @@ const SESSION_EVENT_TYPES = new Set([
   "turn.started",
 ]);
 
-const decodeSessionEvent = (event: PersistedEvent): SessionEvent => {
-  const persistedPayload: unknown = JSON.parse(event.payloadJson);
-  const payload =
-    typeof persistedPayload === "object" &&
-    persistedPayload !== null &&
-    !Array.isArray(persistedPayload) &&
-    !("profile" in persistedPayload)
-      ? { ...persistedPayload, profile: "codex" }
-      : persistedPayload;
-  return sessionEventSchema.parse({
+const parsePersistedEventPayload = (
+  event: PersistedEvent,
+): Readonly<Record<string, unknown>> => {
+  const payload: unknown = JSON.parse(event.payloadJson);
+  if (
+    typeof payload === "object" &&
+    payload !== null &&
+    !Array.isArray(payload)
+  ) {
+    return payload as Readonly<Record<string, unknown>>;
+  }
+  throw makeNodeRuntimeError(
+    "storage_corrupt",
+    "The persisted session event payload is invalid.",
+  );
+};
+
+const publicEventPayload = (
+  event: PersistedEvent,
+  session: StoredSession,
+): Readonly<Record<string, unknown>> => {
+  const record = parsePersistedEventPayload(event);
+  const runtime = record.runtime;
+  const profile = record.profile ?? (runtime === "codex" ? "codex" : undefined);
+  if (typeof runtime !== "string" || typeof profile !== "string") {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The persisted session event runtime identity is missing.",
+    );
+  }
+  const identity = requirePersistedSessionIdentity({ profile, runtime });
+  if (
+    identity.runtime === session.runtime &&
+    identity.profile === session.profile
+  ) {
+    const { profile: _profile, runtime: _runtime, ...payload } = record;
+    return payload;
+  }
+  throw makeNodeRuntimeError(
+    "storage_corrupt",
+    "The persisted session event does not match its session.",
+  );
+};
+
+const requireMatchingCreatedEvent = (
+  event: SessionEvent,
+  session: StoredSession,
+): void => {
+  if (event.eventType !== "session.created") return;
+  if (
+    event.payload.projectId === session.projectId &&
+    event.payload.workspaceId === session.workspaceId &&
+    event.payload.workspaceRevision === session.workspaceRevision
+  ) {
+    return;
+  }
+  throw makeNodeRuntimeError(
+    "storage_corrupt",
+    "The persisted session event does not match its session.",
+  );
+};
+
+const decodeSessionEvent = (
+  event: PersistedEvent,
+  session: StoredSession,
+): SessionEvent => {
+  const decoded = sessionEventSchema.parse({
     commandId: event.commandId,
     eventType: event.eventType,
     globalCursor: event.cursor,
-    payload,
+    payload: publicEventPayload(event, session),
     recordedAt: event.recordedAt,
     schemaVersion: SESSION_EVENT_SCHEMA_VERSION,
     sessionCursor: event.aggregateSequence,
     sessionId: event.aggregateId,
   });
-};
-
-const requireEventMatchesSession = (
-  event: SessionEvent,
-  session: Session,
-): void => {
-  const matches =
-    event.eventType === "session.created"
-      ? "projectId" in event.payload &&
-        "workspaceId" in event.payload &&
-        "workspaceRevision" in event.payload &&
-        event.payload.projectId === session.projectId &&
-        event.payload.runtime === session.runtime &&
-        event.payload.workspaceId === session.workspaceId &&
-        event.payload.workspaceRevision === session.workspaceRevision
-      : event.payload.runtime === session.runtime;
-  const profileMatches =
-    !("profile" in session) || event.payload.profile === session.profile;
-  if (!matches || !profileMatches) {
-    throw makeNodeRuntimeError(
-      "storage_corrupt",
-      "The persisted session event does not match its session.",
-    );
-  }
+  requireMatchingCreatedEvent(decoded, session);
+  return decoded;
 };
 
 const sessionEventFromPersisted = (
   event: PersistedEvent,
-  session: Session,
+  session: StoredSession,
 ): SessionEvent => {
   try {
     if (!SESSION_EVENT_TYPES.has(event.eventType)) {
@@ -96,9 +134,7 @@ const sessionEventFromPersisted = (
         "The persisted session event type is unsupported.",
       );
     }
-    const decoded = decodeSessionEvent(event);
-    requireEventMatchesSession(decoded, session);
-    return decoded;
+    return decodeSessionEvent(event, session);
   } catch (error) {
     if (error instanceof NodeRuntimeError) throw error;
     throw makeNodeRuntimeError(
@@ -127,7 +163,7 @@ const makeEventPage = (input: {
   readonly headSessionCursor: string;
   readonly limit: number;
   readonly rows: readonly PersistedEvent[];
-  readonly session: Session;
+  readonly session: StoredSession;
   readonly sessionId: string;
 }): SessionEventsListResult => {
   const visible = input.rows.slice(0, input.limit);

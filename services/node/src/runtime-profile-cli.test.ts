@@ -1,0 +1,128 @@
+import { LOCAL_NODE_MAX_PROFILE_LENGTH } from "@maiaos/protocol/node-profile";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+
+import {
+  type NodeCliIo,
+  type RunDesktopNodeOptions,
+  runNodeCli,
+} from "./index.js";
+
+const VERSION = "0.0.0";
+
+const createHarness = () => {
+  const stderr: string[] = [];
+  const stdout: string[] = [];
+  const starts: RunDesktopNodeOptions[] = [];
+  const io: NodeCliIo = {
+    stderr: (text) => {
+      stderr.push(text);
+    },
+    stdout: (text) => {
+      stdout.push(text);
+    },
+  };
+  const execute = (arguments_: readonly string[]) =>
+    Effect.runSync(
+      runNodeCli(arguments_, {
+        dependencies: {
+          startDesktop: (options) =>
+            Effect.sync(() => {
+              starts.push(options);
+            }),
+        },
+        io,
+        version: VERSION,
+      }),
+    );
+
+  return { execute, io, starts, stderr, stdout };
+};
+
+const expectInvalidWithoutStartup = (arguments_: readonly string[]) => {
+  const harness = createHarness();
+
+  expect(harness.execute(arguments_)).toBe(64);
+  expect(harness.starts).toEqual([]);
+  expect(harness.stdout).toEqual([]);
+  expect(JSON.parse(harness.stderr.join(""))).toMatchObject({
+    error: { code: "invalid_argument" },
+    ok: false,
+  });
+};
+
+describe("maia-node desktop runtime profiles", () => {
+  it("preserves the default desktop options when no profile is supplied", () => {
+    const harness = createHarness();
+
+    expect(harness.execute(["--desktop"])).toBe(0);
+    expect(harness.starts).toEqual([{ io: harness.io, version: VERSION }]);
+    expect(harness.starts[0]).not.toHaveProperty("profile");
+    expect(harness.stderr).toEqual([]);
+    expect(harness.stdout).toEqual([]);
+  });
+
+  it("forwards an explicit profile in either argument order with JSON anywhere", () => {
+    const afterDesktop = createHarness();
+    const beforeDesktop = createHarness();
+
+    expect(
+      afterDesktop.execute(["--desktop", "--json", "--profile", "work"]),
+    ).toBe(0);
+    expect(afterDesktop.starts).toEqual([
+      { io: afterDesktop.io, profile: "work", version: VERSION },
+    ]);
+
+    expect(
+      beforeDesktop.execute(["--profile", "--json", "work", "--desktop"]),
+    ).toBe(0);
+    expect(beforeDesktop.starts).toEqual([
+      { io: beforeDesktop.io, profile: "work", version: VERSION },
+    ]);
+  });
+
+  it("accepts the public maximum profile length", () => {
+    const harness = createHarness();
+    const profile = `a${"b".repeat(LOCAL_NODE_MAX_PROFILE_LENGTH - 1)}`;
+
+    expect(harness.execute(["--desktop", "--profile", profile])).toBe(0);
+    expect(harness.starts).toEqual([
+      { io: harness.io, profile, version: VERSION },
+    ]);
+  });
+
+  it("rejects duplicate, missing, and out-of-context profile options before startup", () => {
+    const invalidArguments = [
+      ["--desktop", "--profile", "one", "--profile", "two"],
+      ["--desktop", "--profile"],
+      ["--profile", "work"],
+      ["help", "--profile", "work"],
+      ["--version", "--profile", "work"],
+    ] as const;
+
+    invalidArguments.forEach((arguments_) => {
+      expectInvalidWithoutStartup(["--json", ...arguments_]);
+    });
+  });
+
+  it("rejects malformed profiles before startup", () => {
+    const malformedProfiles = [
+      "",
+      `a${"b".repeat(LOCAL_NODE_MAX_PROFILE_LENGTH)}`,
+      "../other",
+      "nested/profile",
+      ".hidden",
+      "a\nb",
+      "a\u001Bb",
+    ];
+
+    malformedProfiles.forEach((profile) => {
+      expectInvalidWithoutStartup([
+        "--desktop",
+        "--profile",
+        profile,
+        "--json",
+      ]);
+    });
+  });
+});

@@ -13,4 +13,10 @@ export default [
     ],
   },
   ...react,
+  {
+    rules: {
+      // This syntax-only rule mistakes Effect.forEach's callback for Array's thisArg.
+      "unicorn/no-array-method-this-argument": "off",
+    },
+  },
 ];

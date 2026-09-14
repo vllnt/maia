@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -12,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 import { test } from "node:test";
 
 import {
@@ -448,6 +450,23 @@ const replaceSbomRootDigest = (root, digest) => {
   refreshManifestArtifact(root, "dist/bin/tool-test.cdx.json");
 };
 
+void test("compressed payload remains a standalone executable", async () => {
+  const root = makeProject("1.0.0");
+  try {
+    await buildProject(root, { compressPayload: true });
+    const executable = join(root, "dist", "bin", "tool-test.mjs");
+    const result = spawnSync(process.execPath, [executable], {
+      cwd: tmpdir(),
+      encoding: "utf8",
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, "42");
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 void test("retains an aliased component that shares the root package name", async () => {
   const root = makeProject("1.0.0");
   try {
@@ -532,6 +551,26 @@ void test("rejects an unbounded package-version override", async () => {
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+void test("accepts numbered canary versions and rejects other tag forms", () => {
+  assert.equal(
+    npmPackageVersionOverrideFromEnvironment({
+      ["MAIA_NPM_CANARY_VERSION"]: "0.1.0-canary.192",
+    }),
+    "0.1.0-canary.192",
+  );
+  ["0.1.0", "0.1.0-canary.0", "0.1.0-canary.01", "0.2.0-canary.1"].forEach(
+    (version) => {
+      assert.throws(
+        () =>
+          npmPackageVersionOverrideFromEnvironment({
+            ["MAIA_NPM_CANARY_VERSION"]: version,
+          }),
+        /canary package version override is invalid/u,
+      );
+    },
+  );
 });
 
 void test("selects only a canary package-version environment", () => {

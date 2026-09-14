@@ -5,13 +5,21 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/local-ipc";
-import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
+import {
+  MAIA_PROTOCOL_VERSION,
+  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+  NODE_API_OBSERVATION_PATH,
+  NODE_API_OPERATION_PATH,
+  NODE_API_SCHEMA_VERSION,
+  nodeApiConnectionDescriptorSchema,
+} from "@maiaos/protocol";
+import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { Effect, Fiber, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../runtime/errors.js";
-import { LocalServer } from "../runtime/local-server.js";
+import { NodeApiServer } from "../runtime/node-api-server.js";
+import { makeLocalNodeRequestExecutor } from "../runtime/node-request-executor.js";
 import type { CodexLaunchAuthorization } from "../runtime/process/resource/contract.js";
 import {
   codexFixtureTarget,
@@ -104,29 +112,39 @@ const status = (startedAt: string) => ({
   },
 });
 
-const publishDiscovery = async (
-  paths: ResolvedProfilePaths,
-  token: string,
-  startedAt: string,
-): Promise<void> => {
+const publishDiscovery = async (input: {
+  readonly origin: string;
+  readonly paths: ResolvedProfilePaths;
+  readonly startedAt: string;
+  readonly token: string;
+}): Promise<void> => {
+  const { origin, paths, startedAt, token } = input;
   await writeFile(paths.credentialPath, `${token}\n`, {
     flag: "wx",
     mode: 0o600,
   });
+  const descriptor = nodeApiConnectionDescriptorSchema.parse({
+    credentialPath: paths.credentialPath,
+    descriptorVersion: NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+    endpoint: {
+      observationPath: NODE_API_OBSERVATION_PATH,
+      operationPath: NODE_API_OPERATION_PATH,
+      origin,
+      transport: "http-websocket",
+    },
+    instanceId: "instance_attached_built",
+    kind: "maia.node-api.connection",
+    lifecycle: "ready",
+    lifecycleOwner: "desktop",
+    pid: process.pid,
+    profile: "default",
+    protocolVersion: MAIA_PROTOCOL_VERSION,
+    schemaVersion: NODE_API_SCHEMA_VERSION,
+    startedAt,
+  });
   await writeFile(
     paths.connectionDescriptorPath,
-    `${JSON.stringify({
-      credentialPath: paths.credentialPath,
-      endpoint: { address: paths.endpointAddress, transport: paths.transport },
-      instanceId: "instance_attached_built",
-      kind: "maia.node.connection",
-      lifecycle: "ready",
-      lifecycleOwner: "desktop",
-      pid: process.pid,
-      profile: "default",
-      protocolVersion: MAIA_PROTOCOL_VERSION,
-      startedAt,
-    })}\n`,
+    `${JSON.stringify(descriptor)}\n`,
     { flag: "wx", mode: 0o600 },
   );
 };
@@ -168,7 +186,7 @@ describeDarwin("built SDK/CLI attached Session context", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const manager = yield* ProcessResourceManager;
-          const server = yield* LocalServer;
+          const server = yield* NodeApiServer;
           if (
             !hasAuthorizedSpawn(manager) ||
             !hasInvocationAttachmentOwnerVerification(manager)
@@ -240,24 +258,40 @@ describeDarwin("built SDK/CLI attached Session context", () => {
           const lease = yield* openInvocationAttachmentNativeLease(credential);
           const resolver =
             makeInvocationAttachmentContextResolver(resolverStore);
-          yield* server.listen({
-            executeControlRequest: (request_, _commandId, authority) =>
-              request_.method === "context.show" && authority !== undefined
-                ? resolver(authority)
-                : Effect.fail(
-                    makeNodeRuntimeError(
-                      "authentication_failed",
-                      "The Invocation attachment is invalid or unavailable.",
+          const statusEffect = () => Effect.succeed(status(startedAt));
+          const nodeApi = yield* server.acquire({
+            cursorSigningKey: Buffer.alloc(32, 71),
+            database: {
+              listObservationRecords: () =>
+                Effect.die(new Error("Unexpected observation read.")),
+              readEventJournalSnapshot: () =>
+                Effect.die(new Error("Unexpected observation snapshot.")),
+            },
+            executeRequest: makeLocalNodeRequestExecutor({
+              executeControlRequest: (request_, _commandId, authority) =>
+                request_.method === "context.show" && authority !== undefined
+                  ? resolver(authority)
+                  : Effect.fail(
+                      makeNodeRuntimeError(
+                        "authentication_failed",
+                        "The Invocation attachment is invalid or unavailable.",
+                      ),
                     ),
-                  ),
+              localCredential: token,
+              status: statusEffect,
+            }),
+            instanceId: "instance_attached_built",
             localCredential: token,
-            paths,
             requestForce: Effect.void,
             requestStop: Effect.void,
-            status: () => Effect.succeed(status(startedAt)),
           });
           yield* Effect.promise(() =>
-            publishDiscovery(paths, token, startedAt),
+            publishDiscovery({
+              origin: nodeApi.origin,
+              paths,
+              startedAt,
+              token,
+            }),
           );
           const process_ = yield* manager[
             processResourceManagerAuthorizedSpawn
@@ -290,7 +324,10 @@ describeDarwin("built SDK/CLI attached Session context", () => {
             stdout: yield* Fiber.join(stdout),
           };
         }),
-      ).pipe(Effect.provide(LocalServer.layer), Effect.provide(managerLayer())),
+      ).pipe(
+        Effect.provide(NodeApiServer.layer),
+        Effect.provide(managerLayer()),
+      ),
     );
     try {
       expect(result.exit).toEqual({

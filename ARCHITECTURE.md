@@ -21,7 +21,7 @@ The Maia harness worker runs outside `maia-node` and embeds Pi SDK behind a narr
 2. `packages/sdk` provides typed clients for the same registry.
 3. `apps/cli` is the first complete client and the reference JSON surface.
 4. `services/node` owns durable state, IPC, ordering, leases, and projections.
-5. `packages/agent-harness` implements the default Maia harness on official Pi SDK primitives.
+5. `packages/agent` implements the default Maia agent on official Pi SDK primitives.
 6. Voice, the Tauri-hosted Expo Desktop application, Expo iOS/Android clients,
    the presentation-only site, and remote workers remain replaceable clients
    or capacity.
@@ -249,7 +249,7 @@ The server owns durable identifiers and revisions. Client caches are projections
 
 The node binds to loopback by default. Tailnet reachability does not replace authentication or authorization, and Funnel is not enabled by default.
 
-`@maiaos/agent-harness` builds one official-Pi worker process with a bounded, versioned NDJSON protocol, explicit resource loading, in-memory Pi state, idempotent request handling, and interruption acknowledgment. Node session code targets a neutral managed-Pi service. Production process authority and lifecycle wiring still use a transitional compatibility adapter; imported Codex, installed-harness, and `pi-rpc` implementations are not advertised runtime choices and must be deleted after cutover tests preserve durable state.
+`@maiaos/agent` builds one official-Pi worker process with a bounded, versioned NDJSON protocol, explicit resource loading, in-memory Pi state, idempotent request handling, and interruption acknowledgment. Node session code targets that managed-Pi service exclusively. Dormant Codex and Pi RPC Session runtimes and the unused installed-harness version detector have been removed. Separately registered probes, integration authorization, filesystem inventory, process-authority compatibility, and durable legacy readers remain outside the Session lifecycle.
 
 ## Verification
 

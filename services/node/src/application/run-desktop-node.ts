@@ -1,17 +1,19 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { resolveLocalNodeControlEndpointAddress } from "@maiaos/local-ipc";
 import {
-  LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION,
-  type LocalNodeConnectionDescriptor,
-  localNodeConnectionDescriptorSchema,
-  type LocalNodeReadyRecord,
-  localNodeReadyRecordSchema,
   type LocalNodeStatusResult,
   MAIA_PROTOCOL_VERSION,
-  MAX_LOCAL_NODE_STARTUP_RECORD_BYTES,
+  MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES,
+  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+  NODE_API_OBSERVATION_PATH,
+  NODE_API_OPERATION_PATH,
+  NODE_API_SCHEMA_VERSION,
+  type NodeApiConnectionDescriptor,
+  nodeApiConnectionDescriptorSchema,
+  type NodeApiReadyRecord,
+  nodeApiReadyRecordSchema,
 } from "@maiaos/protocol";
 import {
   Clock,
@@ -32,6 +34,8 @@ import {
   type AdminMonitorService,
   makeAdminMonitorService,
 } from "../admin-monitor/service.js";
+import { AgentDefinitionResolver } from "../agent/definition-resolver.js";
+import { SHIPPED_AGENT_DEFINITIONS } from "../agent/shipped-definitions.js";
 import { ExecutionCommandRunner } from "../execution/command-runner.js";
 import { ExecutionFileReader } from "../execution/file-reader.js";
 import { ExecutionSelection } from "../execution/service.js";
@@ -44,17 +48,16 @@ import {
   makeExecutionWorktreeGitAdapter,
 } from "../execution/worktree-git-adapter.js";
 import {
-  type CodexRuntime,
-  makeCodexRuntimeServiceForManager,
+  type CodexRuntimeProbeService,
+  makeCodexRuntimeProbeServiceForManager,
 } from "../harness/codex/service.js";
 import { InstalledHarnessScanner } from "../harness/installed/scan.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
 import { resolveManagedPiWorkerArtifact } from "../harness/pi-managed/session-launch.js";
 import { makePiManagedRuntimeService } from "../harness/pi-managed/session-service.js";
-import {
-  makePiRpcRuntimeService,
-  type PiRpcRuntimeService,
-} from "../harness/pi-rpc/session-launch.js";
+import { PI_RPC_SESSION_PACKAGE_VERSION } from "../harness/pi-rpc/contract.js";
+import { makeAuthorizedPiRpcSessionOpener } from "../harness/pi-rpc/session-open.js";
+import { makePiRpcRuntimeService } from "../harness/pi-rpc/session-service.js";
 import {
   describeNodeLifecycle,
   type NodeLifecycleEvent,
@@ -80,7 +83,14 @@ import {
   LocalCredential,
   type LocalCredentialResource,
 } from "../runtime/local-credential.js";
-import { LocalServer, type LocalServerInput } from "../runtime/local-server.js";
+import {
+  NodeApiServer,
+  type NodeApiServerResource,
+} from "../runtime/node-api-server.js";
+import {
+  makeLocalNodeRequestExecutor,
+  type NodeRequestExecutorInput,
+} from "../runtime/node-request-executor.js";
 import {
   type LifecycleMetricState,
   makeNodeObservability,
@@ -106,11 +116,7 @@ import {
   type SessionActivationServices,
 } from "../session/application/activation.js";
 import { writeSessionReconciliationBarrier } from "../session/application/testing/activation-barrier.js";
-import {
-  makeSessionRuntimeAdmission,
-  type SessionRuntimeAdmission,
-} from "../session/runtime/admission.js";
-import { withTurnSourceCandidateTestAuthority } from "../session/turn/application/source-candidate-authority.js";
+import { makeSessionRuntimeAdmission } from "../session/runtime/admission.js";
 import {
   type DatabaseHealth,
   NodeDatabase,
@@ -120,6 +126,10 @@ import {
   type LiveTerminalRuntimeService,
   makeLiveTerminalRuntime,
 } from "../terminal/live-service.js";
+import {
+  makeVoiceOrchestratorService,
+  type VoiceOrchestratorService,
+} from "../voice/orchestrator.js";
 
 import {
   executeLocalControlRequest,
@@ -132,6 +142,7 @@ export type DesktopNodeIo = {
 };
 
 export type RunDesktopNodeOptions = {
+  readonly definitions?: AgentDefinitionResolver["Service"];
   readonly io: DesktopNodeIo;
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
   readonly nodeExecutablePath?: string;
@@ -146,7 +157,6 @@ type InternalRunDesktopNodeOptions = RunDesktopNodeOptions & {
     readonly pathValue: string;
     readonly platform: NodeJS.Platform;
   };
-  readonly turnSourceCandidateTestAuthority?: unknown;
 };
 
 type LifecycleActor = ActorRefFrom<typeof nodeLifecycleMachine>;
@@ -176,23 +186,32 @@ type ProfileLockReleaseGate = {
 };
 
 type LocalRuntimeResources = {
-  readonly codex: CodexRuntime["Service"];
+  readonly codex: CodexRuntimeProbeService;
   readonly database: NodeDatabaseResource;
   readonly execution: ExecutionSelection["Service"];
   readonly inspector: RepositoryInspector["Service"];
   readonly installedHarnesses: InstalledHarnessScanner["Service"];
   readonly manager: ProcessResourceManager["Service"];
   readonly monitor: AdminMonitorService;
+  readonly nodeApi: NodeApiServerResource;
   readonly pi: PiManagedRuntimeService;
-  readonly piRpc: PiRpcRuntimeService;
   readonly providerPools: ProviderPoolService;
   readonly secret: LocalCredentialResource;
-  readonly server: LocalServer["Service"];
   readonly terminal: LiveTerminalRuntimeService;
+  readonly voiceOrchestrator: VoiceOrchestratorService;
 };
+type LocalRuntimePrerequisites = Omit<LocalRuntimeResources, "nodeApi"> & {
+  readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
+  readonly nodeApiServer: NodeApiServer["Service"];
+};
+
+type NodeApiRuntimeInput = RuntimeInput & {
+  readonly nodeApi: NodeApiServerResource;
+};
+
 type MonitorResourceInput = Pick<
   LocalRuntimeResources,
-  "codex" | "database" | "execution" | "inspector" | "manager" | "pi"
+  "database" | "execution" | "inspector" | "manager" | "pi"
 >;
 
 type NodeRuntimeServices =
@@ -200,7 +219,7 @@ type NodeRuntimeServices =
   | InstanceLock
   | LocalConnectionDescriptor
   | LocalCredential
-  | LocalServer
+  | NodeApiServer
   | NodeDatabase
   | ProcessResourceManager
   | RepositoryInspector
@@ -237,7 +256,7 @@ const runtimeLayer = (
     InstanceLock.layer,
     LocalConnectionDescriptor.layer,
     LocalCredential.layer,
-    LocalServer.layer,
+    NodeApiServer.layer,
     NodeDatabase.layer,
     RepositoryInspector.layer,
   ).pipe(Layer.provideMerge(processResources));
@@ -446,50 +465,45 @@ const createStatus = (
     } satisfies LocalNodeStatusResult;
   });
 
-const createReadyRecord = (input: RuntimeInput): LocalNodeReadyRecord =>
-  localNodeReadyRecordSchema.parse({
-    endpoint: {
-      address: input.paths.endpointAddress,
-      transport: input.paths.transport,
-    },
+const nodeApiEndpoint = (origin: string) => ({
+  observationPath: NODE_API_OBSERVATION_PATH,
+  operationPath: NODE_API_OPERATION_PATH,
+  origin,
+  transport: "http-websocket" as const,
+});
+
+const createReadyRecord = (input: NodeApiRuntimeInput): NodeApiReadyRecord =>
+  nodeApiReadyRecordSchema.parse({
+    endpoint: nodeApiEndpoint(input.nodeApi.origin),
     instanceId: input.context.instanceId,
-    kind: "maia.node.ready",
+    kind: "maia.node-api.ready",
     lifecycle: "ready",
     pid: process.pid,
     profile: input.paths.profile,
     protocolVersion: MAIA_PROTOCOL_VERSION,
+    schemaVersion: NODE_API_SCHEMA_VERSION,
     startedAt: input.startedAt,
   });
 
 const createConnectionDescriptor = (
-  input: RuntimeInput,
-): LocalNodeConnectionDescriptor =>
-  localNodeConnectionDescriptorSchema.parse({
-    controlEndpoint: {
-      address: resolveLocalNodeControlEndpointAddress({
-        endpointAddress: input.paths.endpointAddress,
-        runtimeDirectory: input.paths.runtimeDirectory,
-        transport: input.paths.transport,
-      }),
-      transport: input.paths.transport,
-    },
+  input: NodeApiRuntimeInput,
+): NodeApiConnectionDescriptor =>
+  nodeApiConnectionDescriptorSchema.parse({
     credentialPath: input.paths.credentialPath,
-    descriptorVersion: LOCAL_NODE_CONNECTION_DESCRIPTOR_VERSION,
-    endpoint: {
-      address: input.paths.endpointAddress,
-      transport: input.paths.transport,
-    },
+    descriptorVersion: NODE_API_CONNECTION_DESCRIPTOR_VERSION,
+    endpoint: nodeApiEndpoint(input.nodeApi.origin),
     instanceId: input.context.instanceId,
-    kind: "maia.node.connection",
+    kind: "maia.node-api.connection",
     lifecycle: "ready",
     lifecycleOwner: "desktop",
     pid: process.pid,
     profile: input.paths.profile,
     protocolVersion: MAIA_PROTOCOL_VERSION,
+    schemaVersion: NODE_API_SCHEMA_VERSION,
     startedAt: input.startedAt,
   });
 
-const writeReadiness = (input: RuntimeInput) =>
+const writeReadiness = (input: NodeApiRuntimeInput) =>
   Effect.try({
     catch: () =>
       makeNodeRuntimeError(
@@ -498,7 +512,9 @@ const writeReadiness = (input: RuntimeInput) =>
       ),
     try: () => {
       const output = `${JSON.stringify(createReadyRecord(input))}\n`;
-      if (Buffer.byteLength(output) > MAX_LOCAL_NODE_STARTUP_RECORD_BYTES) {
+      if (
+        Buffer.byteLength(output) > MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES
+      ) {
         throw makeNodeRuntimeError(
           "internal_error",
           "The Maia node readiness record exceeds its size limit.",
@@ -554,8 +570,8 @@ const acquireCredential = Effect.fn("DesktopNode.acquireCredential")(function* (
   );
 });
 
-type LocalServerResources = {
-  readonly codex: CodexRuntime["Service"];
+type NodeApiResources = {
+  readonly codex: CodexRuntimeProbeService;
   readonly database: NodeDatabaseResource;
   readonly execution: ExecutionSelection["Service"];
   readonly executionCommand?: ExecutionCommandRunner["Service"];
@@ -567,44 +583,51 @@ type LocalServerResources = {
   readonly manager: ProcessResourceManager["Service"];
   readonly monitor: AdminMonitorService;
   readonly pi: PiManagedRuntimeService;
-  readonly piRpc: PiRpcRuntimeService;
   readonly providerPools: ProviderPoolService;
   readonly secret: LocalCredentialResource;
   readonly terminal: LiveTerminalRuntimeService;
+  readonly voiceOrchestrator: VoiceOrchestratorService;
 };
 
-const controlServices = (resources: LocalServerResources) => ({
-  codex: resources.codex,
-  database: resources.database,
-  execution: resources.execution,
+const optionalControlServices = (resources: NodeApiResources) => ({
+  ...(resources.input.options.definitions === undefined
+    ? {}
+    : { definitions: resources.input.options.definitions }),
   ...(resources.executionCommand === undefined
     ? {}
     : { executionCommand: resources.executionCommand }),
   ...(resources.executionFileReader === undefined
     ? {}
     : { executionFileReader: resources.executionFileReader }),
-  executionWorktree: resources.executionWorktree,
-  installedHarnesses: resources.installedHarnesses,
-  maiaVersion: resources.input.options.version ?? "0.0.0",
-  manager: resources.manager,
-  monitor: resources.monitor,
-  pi: resources.pi,
-  piRpc: resources.piRpc,
-  profile: resources.input.paths.profile,
-  providerPools: resources.providerPools,
-  runtimeDirectory: resources.input.paths.runtimeDirectory,
-  stateDirectory: resources.input.paths.stateDirectory,
-  terminal: resources.terminal,
-  ...(resources.input.options.turnSourceCandidateTestAuthority === undefined
-    ? {}
-    : {
-        turnSourceCandidateTestAuthority:
-          resources.input.options.turnSourceCandidateTestAuthority,
-      }),
 });
 
+const controlServices = (resources: NodeApiResources) =>
+  ({
+    codex: resources.codex,
+    database: resources.database,
+    execution: resources.execution,
+    executionWorktree: resources.executionWorktree,
+    installedHarnesses: resources.installedHarnesses,
+    maiaVersion: resources.input.options.version ?? "0.0.0",
+    manager: resources.manager,
+    monitor: resources.monitor,
+    pi: resources.pi,
+    profile: resources.input.paths.profile,
+    providerPools: resources.providerPools,
+    runtimeDirectory: resources.input.paths.runtimeDirectory,
+    stateDirectory: resources.input.paths.stateDirectory,
+    status: createStatus(
+      resources.input,
+      resources.database.health,
+      resources.manager,
+    )(),
+    terminal: resources.terminal,
+    voiceOrchestrator: resources.voiceOrchestrator,
+    ...optionalControlServices(resources),
+  }) as const;
+
 const executeControlRequest = (
-  resources: LocalServerResources,
+  resources: NodeApiResources,
   request: Parameters<typeof executeLocalControlRequest>[1],
   context: LocalControlCommandContext,
 ) =>
@@ -612,18 +635,15 @@ const executeControlRequest = (
     Effect.provideService(RepositoryInspector, resources.inspector),
   );
 
-const makeLocalServerInput = (
-  resources: LocalServerResources,
-): LocalServerInput => ({
+const makeNodeRequestExecutorInput = (
+  resources: NodeApiResources,
+): NodeRequestExecutorInput => ({
   executeControlRequest: (request, commandId, invocationCredential) =>
     executeControlRequest(resources, request, {
       commandId,
       ...(invocationCredential === undefined ? {} : { invocationCredential }),
     }),
   localCredential: resources.secret.token,
-  paths: resources.input.paths,
-  requestForce: resources.input.context.requestForce,
-  requestStop: resources.input.context.requestStop,
   status: createStatus(
     resources.input,
     resources.database.health,
@@ -633,30 +653,47 @@ const makeLocalServerInput = (
 
 const acquireRuntimeServices = Effect.fn("DesktopNode.acquireRuntimeServices")(
   function* () {
-    const server = yield* LocalServer;
+    const nodeApiServer = yield* NodeApiServer;
     const inspector = yield* RepositoryInspector;
     const manager = yield* ProcessResourceManager;
     const installedHarnesses = yield* InstalledHarnessScanner;
-    return { inspector, installedHarnesses, manager, server };
+    return {
+      inspector,
+      installedHarnesses,
+      manager,
+      nodeApiServer,
+    };
   },
 );
 
-const listenLocalServer = (
+const listenNodeApi = Effect.fn("DesktopNode.listenNodeApi")(function* (
   input: RuntimeInput,
-  resources: LocalRuntimeResources & {
-    readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
-  },
-) =>
-  measureStartupPhase(
-    input.startupTimings,
-    "local_server",
-    resources.server.listen(makeLocalServerInput({ ...resources, input })),
+  resources: LocalRuntimePrerequisites,
+) {
+  const executorInput = makeNodeRequestExecutorInput({ ...resources, input });
+  const executeRequest = makeLocalNodeRequestExecutor(executorInput);
+  const cursorSigningKey = yield* Effect.acquireRelease(
+    Effect.sync(() => randomBytes(32)),
+    (key) => Effect.sync(() => key.fill(0)),
   );
+  const nodeApi = yield* resources.nodeApiServer.acquire({
+    cursorSigningKey,
+    database: resources.database,
+    executeRequest,
+    instanceId: input.context.instanceId,
+    localCredential: resources.secret.token,
+    requestForce: input.context.requestForce,
+    requestStop: input.context.requestStop,
+  });
+  return { ...resources, nodeApi } satisfies LocalRuntimeResources & {
+    readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
+  };
+});
 
 type LocalResourceRequirements =
   | InstalledHarnessScanner
   | LocalCredential
-  | LocalServer
+  | NodeApiServer
   | NodeDatabase
   | ProcessResourceManager
   | RepositoryInspector
@@ -668,38 +705,29 @@ const codexAuthorizationEnabled = (input: RuntimeInput): boolean =>
   (process.env.MAIA_NODE_TEST_MODE === "1" &&
     process.env.MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION === "1");
 
-const codexWorkspaceWriteEnabled = (input: RuntimeInput): boolean =>
-  input.options.turnSourceCandidateTestAuthority !== undefined &&
-  process.env.MAIA_NODE_TEST_MODE === "1" &&
-  process.env.MAIA_NODE_TEST_CODEX_WORKSPACE_WRITE === "1";
-
-const acquireCodexResources = Effect.fn("DesktopNode.acquireCodexResources")(
-  function* (
-    input: RuntimeInput,
-    baseManager: ProcessResourceManager["Service"],
-    admission: SessionRuntimeAdmission,
-  ): Effect.fn.Return<
-    {
-      readonly codex: CodexRuntime["Service"];
-      readonly manager: ProcessResourceManager["Service"];
-    },
-    NodeRuntimeError,
-    Scope.Scope
-  > {
-    const manager = yield* withCodexIntegrationAuthorization({
-      databasePath: input.paths.databasePath,
-      enabled: codexAuthorizationEnabled(input),
-      manager: baseManager,
-    });
-    const codex = yield* makeCodexRuntimeServiceForManager(
-      manager,
-      codexWorkspaceWriteEnabled(input)
-        ? { admission, sandboxMode: "workspace-write" }
-        : { admission },
-    );
-    return { codex, manager };
+const acquireAuthorizedProcessResources = Effect.fn(
+  "DesktopNode.acquireAuthorizedProcessResources",
+)(function* (
+  input: RuntimeInput,
+  baseManager: ProcessResourceManager["Service"],
+): Effect.fn.Return<
+  {
+    readonly codex: CodexRuntimeProbeService;
+    readonly manager: ProcessResourceManager["Service"];
   },
-);
+  NodeRuntimeError,
+  Scope.Scope
+> {
+  const manager = yield* withCodexIntegrationAuthorization({
+    databasePath: input.paths.databasePath,
+    enabled: codexAuthorizationEnabled(input),
+    manager: baseManager,
+  });
+  return {
+    codex: makeCodexRuntimeProbeServiceForManager(manager),
+    manager,
+  };
+});
 
 const acquireStorageAndCredential = Effect.fn(
   "DesktopNode.acquireStorageAndCredential",
@@ -762,12 +790,11 @@ const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
       runtime.inspector,
     );
     const sessionAdmission = yield* makeSessionRuntimeAdmission();
-    const codexResources = yield* acquireCodexResources(
+    const processResources = yield* acquireAuthorizedProcessResources(
       input,
       baseManager,
-      sessionAdmission,
     );
-    return { codexResources, execution, runtime, sessionAdmission, storage };
+    return { execution, processResources, runtime, sessionAdmission, storage };
   },
 );
 
@@ -790,7 +817,7 @@ const acquireExecutionCommand = Effect.fn(
       ExecutionCommandRunner.layer({
         database: base.storage.database,
         inspector: base.runtime.inspector,
-        manager: base.codexResources.manager,
+        manager: base.processResources.manager,
       }),
     ),
   );
@@ -824,7 +851,7 @@ const acquireExecutionCandidates = Effect.fn(
   const executionWorktree = makeExecutionWorktreeGitAdapter({
     database: base.storage.database,
     inspector: base.runtime.inspector,
-    manager: base.codexResources.manager,
+    manager: base.processResources.manager,
   });
   return {
     ...(executionCommand === undefined ? {} : { executionCommand }),
@@ -837,7 +864,7 @@ const acquireLiveTerminal = (base: LocalPrerequisites) =>
   makeLiveTerminalRuntime({
     database: base.storage.database,
     inspector: base.runtime.inspector,
-    manager: base.codexResources.manager,
+    manager: base.processResources.manager,
   });
 
 const acquireProviderPools = Effect.fn("DesktopNode.acquireProviderPools")(
@@ -853,53 +880,78 @@ const acquireProviderPools = Effect.fn("DesktopNode.acquireProviderPools")(
   },
 );
 
+const acquireManagedPiExtensions = Effect.fn(
+  "DesktopNode.acquireManagedPiExtensions",
+)(function* (base: LocalPrerequisites) {
+  const providerPools = yield* acquireProviderPools(base);
+  const managedPiRelease = readEmbeddedManagedPiWorkerReleaseIdentity();
+  const artifact = yield* managedPiRelease === undefined
+    ? resolveManagedPiWorkerArtifact()
+    : resolveManagedPiWorkerArtifact(managedPiRelease);
+  const pi = yield* makePiManagedRuntimeService(
+    {
+      artifact,
+      database: base.storage.database,
+      manager: base.processResources.manager,
+      providerLeases: providerPools.leases,
+    },
+    { admission: base.sessionAdmission },
+  );
+  return { pi, providerPools };
+});
+
+const acquirePiRpcSessionExtensions = Effect.fn(
+  "DesktopNode.acquirePiRpcSessionExtensions",
+)(function* (base: LocalPrerequisites) {
+  const providerPools = yield* acquireProviderPools(base);
+  const pi = yield* makePiRpcRuntimeService(
+    {
+      executableVersion: PI_RPC_SESSION_PACKAGE_VERSION,
+      openConversation: makeAuthorizedPiRpcSessionOpener({
+        manager: base.processResources.manager,
+        providerLeases: providerPools.leases,
+      }),
+    },
+    { admission: base.sessionAdmission },
+  );
+  return { pi, providerPools };
+});
+
 const acquirePiExtensions = Effect.fn("DesktopNode.acquirePiExtensions")(
   function* (base: LocalPrerequisites) {
-    const piRpc = yield* makePiRpcRuntimeService(
-      {
-        database: base.storage.database,
-        installedHarnesses: base.runtime.installedHarnesses,
-        manager: base.codexResources.manager,
-      },
-      { admission: base.sessionAdmission },
-    );
-    const providerPools = yield* acquireProviderPools(base);
-    const managedPiRelease = readEmbeddedManagedPiWorkerReleaseIdentity();
-    const artifact = yield* managedPiRelease === undefined
-      ? resolveManagedPiWorkerArtifact()
-      : resolveManagedPiWorkerArtifact(managedPiRelease);
-    const pi = yield* makePiManagedRuntimeService(
-      {
-        artifact,
-        database: base.storage.database,
-        manager: base.codexResources.manager,
-        providerLeases: providerPools.leases,
-      },
-      { admission: base.sessionAdmission },
-    );
-    return { pi, piRpc, providerPools };
+    return process.platform === "darwin"
+      ? yield* acquirePiRpcSessionExtensions(base)
+      : yield* acquireManagedPiExtensions(base);
   },
 );
 
 const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
-    const { pi, piRpc, providerPools } = yield* acquirePiExtensions(base);
+    const { pi, providerPools } = yield* acquirePiExtensions(base);
     const terminal = yield* acquireLiveTerminal(base);
     const executionCandidates = yield* acquireExecutionCandidates(input, base);
     const monitor = yield* acquireMonitor(input, {
-      codex: base.codexResources.codex,
       database: base.storage.database,
       execution: base.execution,
       inspector: base.runtime.inspector,
-      manager: base.codexResources.manager,
+      manager: base.processResources.manager,
       pi,
+    });
+    const voiceOrchestrator = yield* makeVoiceOrchestratorService({
+      database: base.storage.database,
+      pi,
+      status: createStatus(
+        input,
+        base.storage.database.health,
+        base.processResources.manager,
+      )(),
     });
     return Object.assign(executionCandidates, {
       monitor,
       pi,
-      piRpc,
       providerPools: providerPools.service,
       terminal,
+      voiceOrchestrator,
     });
   },
 );
@@ -909,7 +961,7 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
     const base = yield* acquireLocalPrerequisites(input);
     const extensions = yield* acquireLocalExtensions(input, base);
     return {
-      ...base.codexResources,
+      ...base.processResources,
       ...base.runtime,
       ...base.storage,
       ...extensions,
@@ -920,7 +972,7 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
 
 const publishConnectionDescriptor = Effect.fn(
   "DesktopNode.publishConnectionDescriptor",
-)(function* (input: RuntimeInput) {
+)(function* (input: NodeApiRuntimeInput) {
   yield* transition(input.context.actor, { type: "ready" });
   const descriptor = yield* LocalConnectionDescriptor;
   yield* Effect.acquireRelease(
@@ -934,7 +986,7 @@ const publishConnectionDescriptor = Effect.fn(
 });
 
 const publishReadiness = Effect.fn("DesktopNode.publishReadiness")(function* (
-  input: RuntimeInput,
+  input: NodeApiRuntimeInput,
 ) {
   yield* measureStartupPhase(
     input.startupTimings,
@@ -956,9 +1008,8 @@ const publishReadiness = Effect.fn("DesktopNode.publishReadiness")(function* (
 
 const sessionActivationServices = (
   input: RuntimeInput,
-  resources: LocalRuntimeResources,
+  resources: Pick<LocalRuntimeResources, "database" | "inspector" | "pi">,
 ): SessionActivationServices => ({
-  codex: resources.codex,
   database: resources.database,
   inspector: resources.inspector,
   pi: resources.pi,
@@ -967,18 +1018,12 @@ const sessionActivationServices = (
     runtimeDirectory: input.paths.runtimeDirectory,
     stateDirectory: input.paths.stateDirectory,
   },
-  ...(input.options.turnSourceCandidateTestAuthority === undefined
-    ? {}
-    : {
-        turnSourceCandidateTestAuthority:
-          input.options.turnSourceCandidateTestAuthority,
-      }),
 });
 
 const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
   function* (
     input: RuntimeInput,
-    resources: LocalRuntimeResources,
+    resources: Pick<LocalRuntimeResources, "database" | "inspector" | "pi">,
   ): Effect.fn.Return<void, NodeRuntimeError, Scope.Scope> {
     yield* waitAtTestReconciliationAdmissionBarrier(input.paths);
     yield* failClosedTestReconciliationIfRequested();
@@ -1000,13 +1045,18 @@ const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
       ["transport", input.paths.transport],
     ]),
   );
-  const resources = yield* acquireLocalResources(input);
-  yield* reconcileBeforeAccept(input, resources);
-  yield* listenLocalServer(input, resources);
+  const prerequisites = yield* acquireLocalResources(input);
+  yield* reconcileBeforeAccept(input, prerequisites);
+  const resources = yield* measureStartupPhase(
+    input.startupTimings,
+    "local_server",
+    listenNodeApi(input, prerequisites),
+  );
+  const nodeApiInput = { ...input, nodeApi: resources.nodeApi };
   yield* writeSessionReconciliationBarrier(input.paths.runtimeDirectory);
   yield* waitAtTestStartupBarrier(input.paths);
   if (yield* Deferred.isDone(input.context.stopped)) return;
-  yield* publishReadiness(input);
+  yield* publishReadiness(nodeApiInput);
   yield* Deferred.await(input.context.stopped).pipe(
     Effect.raceFirst(resources.terminal.failure),
   );
@@ -1166,7 +1216,7 @@ const desktopProgram = Effect.fn("DesktopNode.program")(function* (
   | InstanceLock
   | LocalConnectionDescriptor
   | LocalCredential
-  | LocalServer
+  | NodeApiServer
   | NodeDatabase
   | ProcessResourceManager
   | ProfilePaths
@@ -1181,7 +1231,12 @@ const runDesktopNodeInternal = Effect.fn("DesktopNode.run")(function* (
   options: InternalRunDesktopNodeOptions,
 ): Effect.fn.Return<void, NodeRuntimeError> {
   const resources = yield* processResourceLayer(options);
-  yield* desktopProgram(options).pipe(
+  const definitions =
+    options.definitions ??
+    (yield* AgentDefinitionResolver.pipe(
+      Effect.provide(AgentDefinitionResolver.layer(SHIPPED_AGENT_DEFINITIONS)),
+    ));
+  yield* desktopProgram({ ...options, definitions }).pipe(
     Effect.scoped,
     Effect.provide(runtimeLayer(resources, options.installedHarnessStartup)),
   );
@@ -1221,16 +1276,5 @@ export const runDesktopNodeWithExecutionCommandTestAuthority = (
       ...options,
       executionCommandSourceCandidateTestAuthority: authority,
       installedHarnessStartup: captureInstalledHarnessStartup(),
-    }),
-  );
-
-export const runDesktopNodeWithTurnSourceCandidateTestAuthority = (
-  options: RunDesktopNodeOptions,
-): Effect.Effect<void, NodeRuntimeError> =>
-  withTurnSourceCandidateTestAuthority((authority) =>
-    runDesktopNodeInternal({
-      ...options,
-      installedHarnessStartup: captureInstalledHarnessStartup(),
-      turnSourceCandidateTestAuthority: authority,
     }),
   );

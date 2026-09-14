@@ -47,12 +47,12 @@ migration preserving operation/event/receipt semantics.
 
 Supported deployment profiles are:
 
-| Profile          | Transport                    | Workers                | Release scope |
-| ---------------- | ---------------------------- | ---------------------- | ------------- |
-| local foreground | Unix socket, current OS user | local only             | first slice   |
-| local service    | Unix socket, current OS user | local only             | v1            |
-| tailnet control  | mTLS over tailnet            | local and remote Nodes | v1 candidate  |
-| public internet  | none                         | none                   | non-goal      |
+| Profile          | Transport                               | Workers                | Release scope |
+| ---------------- | --------------------------------------- | ---------------------- | ------------- |
+| local foreground | authenticated loopback HTTP/WebSocket   | local only             | source slice  |
+| local service    | loopback API; managed credential target | local only             | v1            |
+| tailnet control  | mTLS over tailnet                       | local and remote Nodes | v1 candidate  |
+| public internet  | none                                    | none                   | non-goal      |
 
 Tailscale Funnel and unauthenticated TCP are never enabled by default.
 
@@ -63,7 +63,70 @@ support requires the same contract and its own clean-host evidence. Windows is
 unsupported in v1 and fails with `platform_unsupported` rather than silently
 dropping containment controls.
 
-Default paths are:
+Current source paths are profile-specific, not the flat target layout below.
+The [profile locator](../packages/protocol/src/local-node/profile-location.ts) derives the profile
+directory from the first 16 hexadecimal characters of SHA-256 over the effective
+user identity and profile name, separated by `:`. Runtime roots are:
+
+- macOS: the system temporary directory plus `maia-<user identity>`.
+- Linux: an absolute, bounded `$XDG_RUNTIME_DIR` plus `maia`, otherwise the
+  temporary-directory fallback above.
+- Windows: `%LOCALAPPDATA%/Maia/runtime`.
+
+Each runtime profile directory contains `connection.json`, `auth.token`, and
+`instance.lock`. [ProfilePaths](../services/node/src/runtime/profile-paths.ts)
+separately places `maia.sqlite` in a profile subdirectory of the state root:
+`~/Library/Application Support/Maia/state` on macOS, `$XDG_STATE_HOME/maia/state`
+(or `~/.local/state/maia/state`) on Linux, and `%LOCALAPPDATA%/Maia/state` on
+Windows. Observability uses the corresponding sibling `observability` root and
+profile subdirectory with `events.ndjson`. An explicit `runtimeRootOverride`
+co-locates these files in the overridden runtime profile directory; it does not
+migrate existing state. These are source-resolution facts, not platform or
+release qualification. The [`~/.maia` provider-pool default](../services/node/src/provider/pool-store.ts)
+is a separate configuration boundary, not the default database root.
+
+The [profile-resource tests](../services/node/src/runtime/profile-isolation.integration.test.ts)
+compose two profiles under one temporary override root using real locks,
+ephemeral credentials, and SQLite. Synthetic journal commits reuse command and
+aggregate IDs with different profile data; revisions and events remain separate.
+Duplicate owners are rejected. Closing and reacquiring either profile preserves
+the survivor's credential, lock ownership, and ability to commit; the reopened
+profile retains its earlier receipt and rotates its credential. These are
+same-process, orderly resource-scope tests, not application startup, transport
+authentication, cross-user security, crash recovery, native Windows, or release
+qualification. No listener or worker is started.
+
+The [application-startup fixture](../services/node/src/application/profile-isolation.integration.test.ts)
+starts two explicit profiles through `runDesktopNode` under one temporary root.
+It checks separate discovery descriptors, credentials, locks, SQLite files,
+and finalized observability records. After one authenticated SDK shutdown, the
+survivor retains its descriptor, credential, lock, database identity, and read
+operations. Both orderly shutdowns remove transient resources while preserving
+valid SQLite and profile-specific telemetry. This is same-process, same-user
+source startup with ephemeral loopback listeners and no workers, not bundled
+CLI, native Windows, hostile cross-user, crash, or release qualification.
+
+The [configuration-isolation tests](../services/node/src/configuration/isolation.test.ts)
+resolve concurrent explicit temporary user roots with the same profile name and
+preserve independent values, source paths, digests, and provenance. Operation
+overrides and explicit profile selection remain per resolution, repeated
+resolution restores the baseline, and a present canonical root wins over an
+alias. Escaping includes fail without changing the other root; on non-Windows
+platforms, the same holds for a Project include symlink into another user root.
+This is current-source resolver evidence over synthetic temporary roots, not
+full precedence or security qualification, real-home-root coverage, native,
+CLI, or hosted qualification, or Windows symlink evidence. It changes neither
+default root nor profile selection.
+
+Runtime-profile isolation and configuration resolution are not yet joined at
+application startup: `runDesktopNode` accepts `profile` and
+`runtimeRootOverride`, but has no configuration-root input and does not compose
+`NodeConfiguration`. The tests above therefore do not establish startup-bound
+effective configuration isolation. That requires an explicit startup binding
+and its own integration evidence; a runtime profile must not be described as a
+resolved configuration profile.
+
+The v1 target layout is:
 
 ```text
 ~/.maia/config.jsonc                 # user desired configuration
@@ -201,11 +264,18 @@ and interrupted restore at every documented phase.
 
 ## Identity, enrollment, and secrets
 
-Local Unix-socket callers are bound to OS peer credentials and one Maia device
-record. The first local bootstrap creates the Control Node identity and an admin
-device after explicit OS-user confirmation. Credentials are random 256-bit
-secrets stored in macOS Keychain and represented publicly only by ID,
-fingerprint, scopes, issue time, expiry, and revocation state.
+The current local source candidate uses a random bearer from an owner-private
+profile runtime directory over an exact `127.0.0.1` HTTP/WebSocket listener.
+The descriptor and credential are bounded and read without following symbolic
+links; Node authenticates before reading request bodies and rejects browser
+ambient-authority requests. This is source-candidate transport authentication,
+not the final managed-device credential lifecycle.
+
+The v1 target binds local callers to one Maia device record. The first local
+bootstrap creates the Control Node identity and an admin device after explicit
+OS-user confirmation. Credentials are random 256-bit secrets stored in macOS
+Keychain and represented publicly only by ID, fingerprint, scopes, issue time,
+expiry, and revocation state.
 
 Tailnet enrollment uses a one-time, five-minute pairing challenge displayed by
 an already authenticated admin client. The joining Node generates its key pair;
