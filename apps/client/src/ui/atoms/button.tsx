@@ -4,7 +4,10 @@ import type { StyleProp, TextStyle, ViewStyle } from "react-native";
 
 import { icon } from "../tamagui.config";
 
-import { InteractiveFrame } from "./interactive-frame";
+import {
+  InteractiveFrame,
+  type InteractiveFrameProps,
+} from "./interactive-frame";
 
 type IconComponent = ComponentType<{
   color?: string;
@@ -19,6 +22,7 @@ export type ButtonProps = {
   accessibilityLabel?: string;
   children: ReactNode;
   disabled?: boolean;
+  focusRef?: InteractiveFrameProps["focusRef"];
   icon?: IconComponent;
   labelStyle?: StyleProp<TextStyle>;
   onPress?: () => void;
@@ -109,6 +113,7 @@ export function Button({
   accessibilityLabel,
   children,
   disabled,
+  focusRef,
   icon: Icon,
   labelStyle,
   onPress,
@@ -130,6 +135,7 @@ export function Button({
   return (
     <InteractiveFrame
       disabled={isDisabled}
+      focusRef={focusRef}
       label={accessibilityLabel ?? String(children)}
       onPress={onPress}
       style={style}

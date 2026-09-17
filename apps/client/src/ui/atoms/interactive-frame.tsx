@@ -1,9 +1,10 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 
 import {
   type AccessibilityRole,
   Pressable,
   type StyleProp,
+  type View,
   type ViewStyle,
 } from "react-native";
 
@@ -17,6 +18,7 @@ export type InteractiveFrameState = {
 export type InteractiveFrameProps = {
   children: (state: InteractiveFrameState) => ReactNode;
   disabled?: boolean;
+  focusRef?: Ref<View>;
   label: string;
   onFocus?: () => void;
   onHoverIn?: () => void;
@@ -31,6 +33,7 @@ export type InteractiveFrameProps = {
 export function InteractiveFrame({
   children,
   disabled = false,
+  focusRef,
   label,
   onFocus,
   onHoverIn,
@@ -53,6 +56,7 @@ export function InteractiveFrame({
       }}
       onHoverIn={onHoverIn}
       onPress={disabled ? undefined : onPress}
+      ref={focusRef}
       style={({ pressed }) => [
         interactionBoundaryLayout,
         typeof style === "function" ? style({ focused, pressed }) : style,

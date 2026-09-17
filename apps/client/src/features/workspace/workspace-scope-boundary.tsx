@@ -17,6 +17,7 @@ import { StatusPanel } from "../../ui/molecules/status-panel";
 import { useSingleSessionClient } from "../voice/single-session-client-provider";
 import { VoiceSessionCockpit } from "../voice/voice-session-cockpit";
 
+import { CoordinatorShell } from "./coordinator-shell";
 import {
   isCurrentWorkspaceScopeLoad,
   projectWorkspaceScopeFailure,
@@ -177,12 +178,18 @@ export function WorkspaceScopeBoundary() {
       />
     );
   if (state.kind === "unavailable")
-    return <VoiceSessionCockpit key="workspace-context-unavailable" />;
+    return (
+      <CoordinatorShell>
+        <VoiceSessionCockpit key="workspace-context-unavailable" />
+      </CoordinatorShell>
+    );
   return (
-    <VoiceSessionCockpit
-      key={state.scope.key}
-      onSelectFocus={select}
-      scope={state.scope}
-    />
+    <CoordinatorShell onSelectFocus={select} scope={state.scope}>
+      <VoiceSessionCockpit
+        key={state.scope.key}
+        onSelectFocus={select}
+        scope={state.scope}
+      />
+    </CoordinatorShell>
   );
 }
