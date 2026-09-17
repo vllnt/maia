@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { createLocalNodeClient } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
 import { type CliDependencies, type CliIo, makeCli, runCli } from "../index.js";
 
@@ -333,29 +334,53 @@ void test("executes the built maia binary for version and errors", () => {
   assert.equal(turn.error, undefined);
   assert.equal(turn.status, 64);
   assert.match(turn.stderr, /maia turn <interrupt\|send\|show>/u);
-
-  const turnInterrupt = spawnSync(
-    process.execPath,
-    [
-      CLI_BIN_PATH,
-      "turn",
-      "interrupt",
-      "turn_01",
-      "--expected-revision",
-      "1",
-      "--json",
-    ],
-    {
-      encoding: "utf8",
-      maxBuffer: PROCESS_MAX_BUFFER_BYTES,
-      timeout: PROCESS_TIMEOUT_MS,
-    },
-  );
-  assert.equal(turnInterrupt.error, undefined);
-  assert.equal(turnInterrupt.status, 69);
-  assert.equal(turnInterrupt.stdout, "");
-  assert.equal(JSON.parse(turnInterrupt.stderr).error.code, "node_unavailable");
 });
+
+void test("built turn interruption reports unavailable for an empty runtime root", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const runtimeRoot = yield* Effect.acquireRelease(
+          Effect.tryPromise(() =>
+            mkdtemp(join(tmpdir(), "maia-cli-unavailable-")),
+          ),
+          (root) =>
+            Effect.promise(() => rm(root, { force: true, recursive: true })),
+        );
+        yield* Effect.sync(() => {
+          const result = spawnSync(
+            process.execPath,
+            [
+              CLI_BIN_PATH,
+              "turn",
+              "interrupt",
+              "turn_01",
+              "--expected-revision",
+              "1",
+              "--json",
+            ],
+            {
+              encoding: "utf8",
+              env: {
+                ...process.env,
+                ["MAIA_CLI_TEST_MODE"]: "1",
+                ["MAIA_CLI_TEST_RUNTIME_ROOT"]: runtimeRoot,
+              },
+              maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+              timeout: PROCESS_TIMEOUT_MS,
+            },
+          );
+          assert.equal(result.error, undefined);
+          assert.equal(result.status, 69);
+          assert.equal(result.stdout, "");
+          assert.equal(
+            JSON.parse(result.stderr).error.code,
+            "node_unavailable",
+          );
+        });
+      }),
+    ),
+  ));
 
 void test("ordinary runCli exposes the release-disabled turn grammar", async () => {
   const capture = createIo();

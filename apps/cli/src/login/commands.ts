@@ -1,9 +1,4 @@
 import {
-  VERCEL_AI_GATEWAY_PROVIDER,
-  writeMaiaApiKeyCredential,
-} from "@maiaos/agent";
-
-import {
   CliArgumentError,
   parseOptions,
   requirePositionals,
@@ -13,11 +8,14 @@ import { writeSuccess } from "../command-line/output.js";
 
 const LOGIN_USAGE = "maia login vercel-ai-gateway --api-key-stdin";
 
-const parseLoginArguments = (tokens: readonly string[]) => {
+const parseLoginArguments = (
+  tokens: readonly string[],
+  supportedProvider: string,
+) => {
   const parsed = parseOptions(tokens, new Set(), new Set(["--api-key-stdin"]));
   requirePositionals(parsed.positionals, 1, LOGIN_USAGE);
   const providerId = parsed.positionals[0];
-  if (providerId !== VERCEL_AI_GATEWAY_PROVIDER) {
+  if (providerId !== supportedProvider) {
     throw new CliArgumentError(
       "Usage: maia login vercel-ai-gateway --api-key-stdin. OAuth providers use maia agent /login.",
     );
@@ -32,7 +30,9 @@ export const runLoginCommand = async (
   tokens: readonly string[],
   context: CommandContext,
 ): Promise<number> => {
-  const providerId = parseLoginArguments(tokens);
+  const { VERCEL_AI_GATEWAY_PROVIDER, writeMaiaApiKeyCredential } =
+    await import("@maiaos/agent");
+  const providerId = parseLoginArguments(tokens, VERCEL_AI_GATEWAY_PROVIDER);
   if (context.io.stdin === undefined) {
     throw new CliArgumentError("Standard input is unavailable.");
   }

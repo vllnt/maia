@@ -212,9 +212,11 @@ const compressBundlePayload = (path) => {
   const compressed = brotliCompressSync(payload, {
     params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 },
   }).toString("base64");
+  // Imports originating in this payload inherit the executable's location.
+  // Keep the hook for deferred imports; dependencies keep their own parent URLs.
   writeFileSync(
     path,
-    `#!/usr/bin/env node\nimport{brotliDecompressSync as d}from"node:zlib";import{Buffer as B}from"node:buffer";let s=d(B.from("${compressed}","base64"));await import("data:text/javascript;base64,"+s.toString("base64"));\n`,
+    `#!/usr/bin/env node\nimport{brotliDecompressSync as d}from"node:zlib";import{Buffer as B}from"node:buffer";import{registerHooks as h}from"node:module";const u="data:text/javascript;base64,"+d(B.from("${compressed}","base64")).toString("base64");h({resolve(s,c,n){return n(s,c.parentURL===u?{...c,parentURL:import.meta.url}:c)}});await import(u);\n`,
   );
 };
 

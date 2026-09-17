@@ -91,6 +91,42 @@ const inventoryRows = [
   ],
   [
     1,
+    "container.list",
+    "listContainers",
+    "maia [--json] [--profile <name>] container list [--limit <1..100>] [--after <cursor>]",
+  ],
+  [
+    1,
+    "container.show",
+    "showContainer",
+    "maia [--json] [--profile <name>] container show <container-id> [--limit <1..100>] [--after <cursor>]",
+  ],
+  [
+    1,
+    "container.create.preview",
+    "previewContainerCreate",
+    "maia [--json] [--profile <name>] container create-preview --input-stdin",
+  ],
+  [
+    1,
+    "container.create.confirm",
+    "confirmContainerCreate",
+    "maia [--json] [--profile <name>] container create-confirm --input-stdin",
+  ],
+  [
+    1,
+    "container.rename.preview",
+    "previewContainerRename",
+    "maia [--json] [--profile <name>] container rename-preview --input-stdin",
+  ],
+  [
+    1,
+    "container.rename.confirm",
+    "confirmContainerRename",
+    "maia [--json] [--profile <name>] container rename-confirm --input-stdin",
+  ],
+  [
+    1,
     "context.show",
     "showCurrentContext",
     "maia [--json] [--profile <name>] context show [--attached]",

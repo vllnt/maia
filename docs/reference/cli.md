@@ -1561,7 +1561,34 @@ Prompt contributors have stable owner IDs, byte/token caps, exact digests, one i
 
 ## Current repository CLI registry and migration
 
-The current `apps/cli` help registry exposes these families: `context`, `execution`, `help`, `project`, `receipt`, `run`, `session`, `status`, `terminal`, `version`, `workspace`, `monitor`, `turn`, `agent`, and `provider`. It distinguishes implemented usages from source-implemented candidates.
+The current `apps/cli` help registry exposes these families: `context`, `execution`, `help`, `project`, `receipt`, `run`, `session`, `status`, `terminal`, `version`, `workspace`, `monitor`, `turn`, `agent`, `provider`, `recovery`, and `container`. It distinguishes implemented usages from source-implemented candidates.
+
+### Workspace container candidate
+
+```text
+maia container list [--limit <1..100>] [--after <cursor>]
+maia container show <container-id> [--limit <1..100>] [--after <cursor>]
+maia container create-preview --input-stdin
+maia container create-confirm --input-stdin
+maia container rename-preview --input-stdin
+maia container rename-confirm --input-stdin
+```
+
+These six source candidates use the same public SDK and authenticated Node
+connection as other product commands. `container` is the wire name for a
+user-facing Workspace container; `workspace` still means an execution context.
+No `project add` or `session create` interface changes accompany this slice.
+
+Preview stdin is strict JSON with `commandId` and `name`; rename also requires
+`containerId` and `expectedRevision`. Confirmation adds `inputDigest` and `proof`
+from the reviewed preview to that exact input. Input is limited to 8 KiB and
+32 chunks. JSON preview stdout intentionally exposes the confirmation capability;
+human text omits it and confirmations return receipts without proof. Do not log
+preview output. Node owns validation, expiry, actor binding, CAS and replay.
+There is no automatic confirmation or `--yes`. Pages remain bounded to 100 items;
+opaque cursors cannot cross actor, operation or container scope. Reconcile an
+ambiguous confirmation with `receipt show <command-id>` before new work.
+Built-artifact qualification remains incomplete; these are not release-qualified.
 
 ### Implemented today
 

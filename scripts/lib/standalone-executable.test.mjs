@@ -467,6 +467,32 @@ void test("compressed payload remains a standalone executable", async () => {
   }
 });
 
+void test("compressed external imports resolve from the executable, not cwd or data URL", async () => {
+  const root = makeProject("1.0.0");
+  try {
+    writeFileSync(
+      join(root, "src", "bin.ts"),
+      'import { answer } from "alias"; const later = await import("alias"); process.stdout.write(String(answer + later.answer));\n',
+    );
+    await buildProject(root, { compressPayload: true, external: ["alias"] });
+    const result = spawnSync(
+      process.execPath,
+      [join(root, "dist/bin/tool-test.mjs")],
+      {
+        cwd: tmpdir(),
+        encoding: "utf8",
+        maxBuffer: 65_536,
+        timeout: 5000,
+      },
+    );
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "84");
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 void test("retains an aliased component that shares the root package name", async () => {
   const root = makeProject("1.0.0");
   try {

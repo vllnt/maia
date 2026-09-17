@@ -78,6 +78,11 @@ import type {
 } from "@maiaos/sdk";
 
 import type { CliReceiptListResult } from "../command-receipt/compact-list.js";
+import {
+  type CliContainerResult,
+  formatContainerResult,
+  isContainerResult,
+} from "../container/output.js";
 import type {
   CliCompactDelivery,
   CliCompactQuestion,
@@ -605,6 +610,7 @@ export type CliLoginResult = {
 
 export type CliSuccessResult =
   | CliCompactStatusResult
+  | CliContainerResult
   | CliContextResult
   | CliHelpResult
   | CliIntegrationResult
@@ -1042,6 +1048,7 @@ const formatProjectSuccess = (result: CliProjectResult): string => {
 type CliNodeSuccessResult = Exclude<
   CliSuccessResult,
   | CliCompactStatusResult
+  | CliContainerResult
   | CliHelpResult
   | CliLoginResult
   | CliStatusResult
@@ -1469,6 +1476,7 @@ const isHumanStatusResult = (
 ): result is CliStatusResult => result.command === "status" && "node" in result;
 
 const formatHumanSuccess = (result: CliSuccessResult): string => {
+  if (isContainerResult(result)) return formatContainerResult(result);
   if (result.command === "help") return formatHumanHelp(result);
   if (result.command === "status") {
     if (!isHumanStatusResult(result)) {

@@ -112,6 +112,10 @@ const runMonitorCommand = (
 
 const PRODUCT_COMMANDS = {
   agent: runAgentCommand,
+  container: (tokens: readonly string[], context: CommandContext) =>
+    import("./container/commands.js").then((module) =>
+      module.runContainerCommand(tokens, context),
+    ),
   context: runContextCommand,
   execution: runExecutionCommand,
   login: runLoginCommand,
@@ -208,6 +212,7 @@ const parseInvocation = (input: CliInvocation): ParsedInvocation => {
 };
 
 const NODE_BACKED_COMMANDS = new Set([
+  "container",
   "context",
   "execution",
   "monitor",
@@ -295,6 +300,7 @@ const loadTerminal = () => import("./terminal/client.js");
 const loadTurn = () => import("./turn/client.js");
 const loadStatus = () => import("./status/client.js");
 const loadContext = () => import("./context/client.js");
+const loadContainer = () => import("./container/client.js");
 
 /* eslint-disable max-params -- The four inputs are the lazy binding contract. */
 const lazyDependencies = <
@@ -334,6 +340,19 @@ const makeDefaultCliDependencies = (
     import("@maiaos/agent").then((module) =>
       module.runMaiaAgent(arguments_, { io }),
     ),
+  ...lazyDependencies(
+    loadContainer,
+    (module, node) => module.makeContainerClient(node),
+    [
+      "listContainers",
+      "showContainer",
+      "previewContainerCreate",
+      "confirmContainerCreate",
+      "previewContainerRename",
+      "confirmContainerRename",
+    ],
+    profile,
+  ),
   ...lazyDependencies(
     loadProjectWorkspace,
     (module, node) => module.makeProjectWorkspaceClient(node),

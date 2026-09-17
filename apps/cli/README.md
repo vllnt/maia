@@ -47,6 +47,38 @@ omits it. Confirmation output contains the grant and receipt, never the proof.
 There is no `--yes`, automatic confirmation, or model authorization path. These
 human-only grant candidates do not enable bound workers or dispatch.
 
+## Workspace container commands (source candidate)
+
+`container` names the user-facing Workspace container; the existing `workspace`
+commands still address execution contexts. Project registration (`project add`)
+and Session creation (`session create <workspace-id>`) keep their existing inputs.
+
+```sh
+maia container list --limit 20 --json
+maia container show <container-id> --limit 20 --json
+maia container create-preview --input-stdin --json
+maia container create-confirm --input-stdin --json
+maia container rename-preview --input-stdin --json
+maia container rename-confirm --input-stdin --json
+```
+
+Reads accept `--after <cursor>` and `--limit <1..100>`; cursors are opaque and
+bound by Node to the actor, operation and exact scope. Create preview takes
+strict JSON `{ "commandId": "command_example", "name": "Personal" }` on stdin.
+Rename preview additionally requires `containerId` and `expectedRevision`.
+Confirmation takes the same input plus the reviewed preview's `inputDigest`
+and `proof`, not the entire preview response. Input is bounded to 8 KiB and
+32 chunks. JSON preview output intentionally includes the confirmation
+capability; protect it and do not put it in logs. Human text omits the proof.
+Confirmation returns the container, receipt and delivery status, never proof.
+
+There is no `--yes`, automatic preview-to-confirm chain, or hidden mutation.
+Node owns proof expiry, actor binding, revisions, idempotency and receipts.
+Reuse the exact confirmation and command ID for retries; an ambiguous outcome
+includes that command ID for `maia receipt show <command-id>` reconciliation.
+Errors use bounded stable codes without server diagnostic text. These commands
+remain release-disabled candidates; built-artifact qualification is incomplete.
+
 `maia help --json` reports implemented and source-candidate commands separately. JSON results are written to stdout; diagnostics and errors are written to stderr.
 
 Product commands discover the owner-private Node API descriptor and use the

@@ -19,6 +19,7 @@ export const HELP_FAMILY_NAMES = [
   "agent",
   "provider",
   "recovery",
+  "container",
 ] as const;
 
 export type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -63,7 +64,7 @@ type HelpUsageSource = readonly [
 ];
 
 type HelpFamily =
-  0 | 1 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
+  0 | 1 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -108,6 +109,12 @@ const HELP_USAGE_ROWS = [
   [implemented, 13, "agent extension digest <path>"],
   [implemented, 7, "status"],
   [implemented, 11, "monitor"],
+  [candidate, 16, `container list${pageOptions}`],
+  [candidate, 16, `container show <container-id>${pageOptions}`],
+  [candidate, 16, "container create-preview --input-stdin"],
+  [candidate, 16, "container create-confirm --input-stdin"],
+  [candidate, 16, "container rename-preview --input-stdin"],
+  [candidate, 16, "container rename-confirm --input-stdin"],
   [candidate, 0, "context show [--attached]"],
   [candidate, 1, "execution catalog"],
   [
@@ -402,6 +409,7 @@ const HELP_SUMMARIES = [
   "First-party Pi agent.",
   "Provider pools.",
   "Check this Maia installation.",
+  "Workspace containers.",
 ] as const;
 
 export const createHelpRegistryDigest = (
