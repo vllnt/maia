@@ -133,7 +133,7 @@ const createEmptyStyles = (colors: ColorTokens, layout: VoiceCockpitLayout) =>
       flex: 1,
       gap: space.space2,
       justifyContent: "center",
-      minHeight: layout === "compact" ? 160 : 320,
+      minHeight: layout === "compact" ? 96 : 120,
     },
     emptyTitle: { color: colors.foreground },
   });
@@ -235,6 +235,16 @@ const createComposerInputStyles = (
       paddingVertical: space.space2,
       width: layout === "compact" ? "100%" : undefined,
     },
+    managedConversation: {
+      gap: space.space3,
+      padding: space.space4,
+      width: "100%",
+    },
+    managedInput: {
+      color: colors.foreground,
+      minHeight: 80,
+      width: "100%",
+    },
   });
 
 const createComposerFeedbackStyles = (colors: ColorTokens) =>
@@ -271,9 +281,9 @@ const createDockStyles = (colors: ColorTokens) =>
       alignItems: "center",
       backgroundColor: colors.primary,
       borderRadius: radius.full,
-      height: 80,
+      height: 44,
       justifyContent: "center",
-      width: 80,
+      width: 44,
     },
     microphoneButtonActive: { opacity: 0.82 },
     realtimeState: { maxWidth: 120, minWidth: 96 },
@@ -290,7 +300,7 @@ const createDockTextStyles = (colors: ColorTokens) =>
     },
     voiceDock: {
       alignItems: "center",
-      flexDirection: "column",
+      flexDirection: "row",
       gap: space.space3,
       paddingHorizontal: space.space3,
       paddingVertical: space.space2,

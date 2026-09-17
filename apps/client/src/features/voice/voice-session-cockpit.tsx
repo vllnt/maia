@@ -1,6 +1,7 @@
-import { type ComponentType, lazy, Suspense, useMemo } from "react";
+import { type ComponentType, lazy, Suspense, useMemo, useState } from "react";
 
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
+import { View } from "@tamagui/core";
 import { useWindowDimensions } from "react-native";
 
 import { useMaiaThemeColors } from "../../ui/design-system-provider";
@@ -82,13 +83,22 @@ export function VoiceSessionCockpit({
   const controller = useVoiceSessionController(scope);
   const managed = useManagedSessionSelection(scope);
   const { height, width } = useWindowDimensions();
-  const layout = projectVoiceCockpitLayout({ height, width });
+  const [columnWidth, setColumnWidth] = useState<number>();
+  const layout = projectVoiceCockpitLayout({
+    height,
+    width: columnWidth ?? width,
+  });
   const styles = useMemo(
     () => createVoiceSessionStyles(colors, layout),
     [colors, layout],
   );
   return (
-    <>
+    <View
+      onLayout={(event) => {
+        setColumnWidth(event.nativeEvent.layout.width);
+      }}
+      style={{ flex: 1, minHeight: 0 }}
+    >
       <VoiceSessionView
         colors={colors}
         controller={controller}
@@ -102,6 +112,6 @@ export function VoiceSessionCockpit({
         controller={controller}
         scope={scope}
       />
-    </>
+    </View>
   );
 }

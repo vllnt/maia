@@ -12,6 +12,7 @@ import {
 } from "../../platform/platform-managed-session";
 import { Button } from "../../ui/atoms/button";
 import { ScrollSurface } from "../../ui/atoms/scroll-surface";
+import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
 import { TextField } from "../../ui/atoms/text-field";
 
 import type { GatewayRealtimeSessionProps } from "./gateway-realtime-session.types";
@@ -174,30 +175,14 @@ export function ManagedSessionSelector({
     voiceEnabled,
   } = managed;
   return (
-    <View style={styles.workspaceContext}>
-      <Text style={styles.workspaceContextTitle}>
-        Managed Maia Agent target
-      </Text>
-      <Text style={styles.workspaceContextDetail}>
-        Voice destination:{" "}
-        {voiceEnabled ? "Managed Maia Agent" : "External Pi Relay"}
-      </Text>
-      <Button
-        disabled={
-          voiceActive || (!voiceEnabled && state?.selected?.state !== "idle")
-        }
-        onPress={() => {
-          setVoiceEnabled(!voiceEnabled);
-        }}
-      >
-        {voiceEnabled ? "Use External Pi Relay for voice" : "Use for voice"}
-      </Button>
+    <View style={styles.managedConversation}>
+      <Text style={styles.workspaceContextTitle}>Message a Maia Agent</Text>
       <Text style={styles.workspaceContextDetail}>
         Select an idle Node session for a reviewed text request
       </Text>
       <Text role="status" style={styles.workspaceContextDetail}>
         {state === undefined
-          ? "Managed sessions unavailable on this platform"
+          ? "Managed text unavailable on this platform"
           : state.status === "loading"
             ? "Loading managed sessions…"
             : state.status === "error"
@@ -234,10 +219,16 @@ export function ManagedSessionSelector({
         <View>
           <TextField
             accessibilityLabel="Managed agent request"
-            editable={turn.status !== "sending" && !turn.submission}
+            editable={
+              state.selected.state === "idle" &&
+              turn.status !== "sending" &&
+              !turn.submission
+            }
             maxLength={8000}
+            multiline
             onChangeText={edit}
             placeholder="Text request to selected managed session"
+            style={styles.managedInput}
             value={turn.text}
           />
           <Button
@@ -251,7 +242,10 @@ export function ManagedSessionSelector({
             Preview request
           </Button>
           {turn.summary === undefined ? null : (
-            <View>
+            <View
+              {...semanticLabelProps("Managed request review")}
+              role="region"
+            >
               <Text style={styles.workspaceContextDetail}>
                 {`Session ${turn.summary.sessionId} · revision ${turn.summary.revision}`}
               </Text>
@@ -332,12 +326,27 @@ export function ManagedSessionSelector({
           </Text>
         </View>
       )}
-      <Text style={styles.workspaceContextDetail}>
-        Select the voice destination before connecting. After changing a managed
-        target, disconnect and reconnect voice. Check result reads Node output
-        manually; spoken result feedback is not connected. The separate composer
-        below always targets External Pi Relay.
-      </Text>
+      {state?.selected === undefined ? null : (
+        <View>
+          <Text style={styles.workspaceContextDetail}>
+            Optional voice destination:{" "}
+            {voiceEnabled
+              ? "Managed Maia Agent"
+              : "External Pi Relay (review only)"}
+            . Choose before connecting; reconnect after changing targets.
+          </Text>
+          <Button
+            disabled={
+              voiceActive || (!voiceEnabled && state.selected.state !== "idle")
+            }
+            onPress={() => {
+              setVoiceEnabled(!voiceEnabled);
+            }}
+          >
+            {voiceEnabled ? "Use External Pi Relay for voice" : "Use for voice"}
+          </Button>
+        </View>
+      )}
     </View>
   );
 }

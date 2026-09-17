@@ -16,8 +16,6 @@ import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
 import { TextField } from "../../ui/atoms/text-field";
 import { useErrorCopy } from "../../ui/molecules/status-panel";
 import type { ColorTokens } from "../../ui/tokens";
-import { nodeStatusIndicatorModel } from "../node-status/node-status-model";
-import { useNodeStatus } from "../node-status/use-node-status";
 import { WorkspaceFocusSwitcher } from "../workspace/workspace-focus-switcher";
 
 import {
@@ -40,60 +38,6 @@ type ViewProps = {
 
 type DisplayEntry = VoiceSessionController["realtimeTranscript"][number];
 
-function VoiceHeader({ styles }: ViewProps) {
-  const nodeStatus = nodeStatusIndicatorModel(useNodeStatus());
-  return (
-    <View style={styles.header}>
-      <Text role="status" style={styles.statusText}>
-        {nodeStatus.label}. {nodeStatus.detail}
-      </Text>
-    </View>
-  );
-}
-
-function WorkspaceContextStatus({ scope, styles, ...focusProps }: ViewProps) {
-  if (scope === undefined)
-    return (
-      <View role="status" style={styles.workspaceContextUnavailable}>
-        <Text style={styles.workspaceContextTitle}>
-          Workspace context unavailable
-        </Text>
-        <Text style={styles.workspaceContextDetail}>
-          Voice proposals remain usable, but realtime voice cannot start without
-          authoritative Workspace context.
-        </Text>
-      </View>
-    );
-  const focus = scope.context.systemPromptInput.focus;
-  const handleSelectFocus = focusProps.onSelectFocus;
-  return (
-    <View
-      {...semanticLabelProps("Authoritative Workspace context")}
-      role="status"
-      style={styles.workspaceContext}
-    >
-      <Text style={styles.workspaceContextTitle}>
-        Workspace: {scope.workspace.name}
-      </Text>
-      <Text style={styles.workspaceContextDetail}>
-        Focus project: {focus.projectId}
-      </Text>
-      <Text style={styles.workspaceContextDetail}>
-        Focus repository: {focus.repositoryId}
-      </Text>
-      <Text style={styles.workspaceContextDetail}>
-        Context revision: {scope.context.contextRevision}
-      </Text>
-      {handleSelectFocus === undefined ? null : (
-        <WorkspaceFocusSwitcher
-          onSelectFocus={handleSelectFocus}
-          scope={scope}
-        />
-      )}
-    </View>
-  );
-}
-
 function VoiceTranscript({ controller, styles }: ViewProps) {
   const entries: readonly DisplayEntry[] = controller.realtimeTranscript;
   return (
@@ -107,11 +51,12 @@ function VoiceTranscript({ controller, styles }: ViewProps) {
     >
       {entries.length === 0 ? (
         <View style={styles.emptyState}>
-          <Heading level={2} style={styles.emptyTitle}>
+          <Heading level={1} style={styles.emptyTitle}>
             Maia
           </Heading>
           <Text style={styles.emptyBody}>
-            Turn on the microphone to talk with Maia.
+            Write to a managed Maia Agent below. No microphone needed. Requests
+            require review; results are checked manually, not streamed chat.
           </Text>
         </View>
       ) : (
@@ -189,7 +134,7 @@ function TextComposer({
   );
 }
 
-function VoiceDock({ colors, controller, styles }: ViewProps) {
+function VoiceDock({ colors, controller, scope, styles }: ViewProps) {
   const handleMicrophonePress = controller.toggleMicrophone;
   const microphoneLabel = controller.starting
     ? "Starting microphone"
@@ -207,7 +152,11 @@ function VoiceDock({ colors, controller, styles }: ViewProps) {
   return (
     <View {...semanticLabelProps("Voice controls")} style={styles.voiceDock}>
       <IconButton
-        disabled={controller.starting}
+        disabled={
+          controller.starting ||
+          scope === undefined ||
+          controller.platform.realtimeAvailability !== "desktop-local"
+        }
         label={microphoneLabel}
         onPress={handleMicrophonePress}
         style={[
@@ -347,37 +296,47 @@ export function VoiceSessionView(props: ViewProps) {
         }
         style={props.styles.shell}
       >
-        <VoiceTranscript {...props} />
+        <ScrollView style={{ flex: 1 }}>
+          <VoiceTranscript {...props} />
+          <ManagedSessionSelector
+            managed={props.managed}
+            styles={props.styles}
+            voiceActive={
+              props.controller.setup !== undefined || props.controller.starting
+            }
+          />
+        </ScrollView>
         <BottomControls {...props} composerInputRef={composerInputRef} />
         <Button onPress={handleAdvancedPress} variant="ghost">
           {advanced ? "Hide advanced" : "Advanced"}
         </Button>
-        <View display={advanced ? "flex" : "none"}>
-          <VoiceHeader {...props} />
-        </View>
-        {advanced || props.managed.turn.status !== "idle" ? (
+        {advanced ? (
           <ScrollView style={{ maxHeight: "45%" }}>
             {advanced ? (
               <>
-                <WorkspaceContextStatus {...props} />
+                {props.scope !== undefined &&
+                props.onSelectFocus !== undefined ? (
+                  <WorkspaceFocusSwitcher
+                    onSelectFocus={props.onSelectFocus}
+                    scope={props.scope}
+                  />
+                ) : null}
+                {props.scope === undefined ? (
+                  <Text style={props.styles.workspaceContextDetail}>
+                    Authoritative Workspace context is required for managed text
+                    and realtime voice. External relay proposals cannot be sent.
+                  </Text>
+                ) : null}
                 <Button onPress={handleFeedbackPress}>
                   {props.controller.feedbackMuted
                     ? "Unmute spoken feedback"
                     : "Mute spoken feedback"}
                 </Button>
+                <Text style={props.styles.workspaceContextTitle}>
+                  External Pi Relay · review only
+                </Text>
                 <TextComposer {...props} composerInputRef={composerInputRef} />
               </>
-            ) : null}
-            {props.scope !== undefined &&
-            (advanced || props.managed.turn.status !== "idle") ? (
-              <ManagedSessionSelector
-                managed={props.managed}
-                styles={props.styles}
-                voiceActive={
-                  props.controller.setup !== undefined ||
-                  props.controller.starting
-                }
-              />
             ) : null}
           </ScrollView>
         ) : null}

@@ -19,11 +19,14 @@ settings as overlays rather than page navigation. An optional 3D renderer must
 consume the same scene contract and pass separate accessibility, power, scale,
 and fallback gates.
 
-The default surface is deliberately minimal: one prominent microphone toggle,
-a short voice status, and the in-memory conversation transcript. One optional
-**Advanced** disclosure contains Node/Workspace details, Session targeting,
-spoken-feedback preferences, and text tools. Managed reviews and uncertain
-outcomes remain visible when it is collapsed; Pi confirmation remains a modal.
+The central surface exposes managed text requests first: select an exact idle
+Node Session, write a request, preview, then explicitly confirm. Results are
+checked manually; this is not streaming chat or persisted conversation history.
+Unavailable platforms say so without offering a fake send. A secondary microphone
+control retains the in-memory voice transcript. **Advanced** contains Workspace
+details, spoken-feedback preferences, and the explicitly review-only external Pi
+relay composer. Managed reviews and uncertain outcomes remain visible when it
+is collapsed; Pi confirmation remains a modal.
 Voice errors retain selectable text and an Effect-backed **Copy error** action.
 Startup projects typed failures inside Effect with bounded microphone,
 Gateway-token, or Node-context phase/reason codes. Offline Node, incompatible
@@ -228,6 +231,17 @@ not native UI, provider, microphone, or release qualification. Fresh exported
 WebKit coverage drives the installed SDK from managed ask through physical
 confirmation to status returning synthetic Node completion text; existing
 spoken-feedback toggle coverage also passes. No live audio is qualified.
+
+## Demo Automations
+
+Project and Workspace inspector views include an explicitly labelled Automations demo.
+It requires a Node-supplied accessible scope; unavailable context never receives sample data.
+One simulated-running sample and up to ten local entries per exact scope are shown
+(forty local entries total). Name, instruction, and schedule-description fields are
+bounded plain text, not executable schedules. Creation and cancellation are local
+presentation only: no Node operation, timers, execution, or persistence. Reload or
+scope-owner teardown clears entries. Project and Workspace entries remain isolated.
+This demo does not qualify an automation runtime or change confirmation safeguards.
 
 ## Current surface
 

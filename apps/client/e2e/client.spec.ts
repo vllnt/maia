@@ -86,22 +86,42 @@ const expectFocusInside = async (dialog: Locator): Promise<void> => {
     .toBe(true);
 };
 
-test("@desktop opens the voice-first single-session cockpit", async ({
+test("@desktop system appearance survives responsive resize", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const surface = page.getByRole("heading", { exact: true, name: "Maia" });
+  const background = () =>
+    surface.evaluate((element) => getComputedStyle(element).color);
+  const wideLight = await background();
+  await page.setViewportSize({ height: 844, width: 390 });
+  await expect.poll(background).toBe(wideLight);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(background).not.toBe(wideLight);
+  const compactDark = await background();
+  await page.setViewportSize({ height: 960, width: 1440 });
+  await expect.poll(background).toBe(compactDark);
+});
+
+test("@desktop opens the text-first managed request surface", async ({
   page,
 }, testInfo) => {
   const signals = observeBrowser(page);
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
+  await expect(page.getByText(/No microphone needed/u)).toBeVisible();
   await expect(
-    page.getByText("Turn on the microphone to talk with Maia."),
+    page.getByText("Managed text unavailable on this platform"),
   ).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Message Pi" })).toHaveCount(
     0,
   );
   await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   await expect(page.getByText("Node unavailable")).toBeVisible();
-  await expect(page.getByText("Workspace context unavailable")).toBeVisible();
+  await expect(
+    page.getByText(/Authoritative Workspace context is required/u),
+  ).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Message Pi" })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Start microphone" }),
@@ -115,7 +135,7 @@ test("@desktop opens the voice-first single-session cockpit", async ({
 
   await page.screenshot({
     fullPage: true,
-    path: testInfo.outputPath("desktop-voice-first.png"),
+    path: testInfo.outputPath("desktop-text-first.png"),
   });
   await expectAccessible(page);
   expectCleanBrowser(signals);
@@ -162,8 +182,9 @@ test("@mobile preserves voice and no-microphone text operation", async ({
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Maia" })).toBeVisible();
   await page.getByRole("button", { exact: true, name: "Advanced" }).click();
-  await expect(page.getByText("Node unavailable")).toBeVisible();
-  await expect(page.getByText("Workspace context unavailable")).toBeVisible();
+  await expect(
+    page.getByText(/Authoritative Workspace context is required/u),
+  ).toBeVisible();
   const composer = page.getByRole("textbox", { name: "Message Pi" });
   const dock = page.getByLabel("Voice controls");
   await expect(composer).toBeVisible();
@@ -187,9 +208,11 @@ test("@mobile preserves voice and no-microphone text operation", async ({
   expect(composerBox?.y ?? 0).toBeGreaterThan(
     (dockBox?.y ?? 0) + (dockBox?.height ?? 0),
   );
-  await page.getByRole("button", { name: "Start microphone" }).click();
   await expect(
-    page.getByText("Realtime voice is available only in Maia Desktop."),
+    page.getByRole("button", { name: "Start microphone" }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText("Voice unavailable", { exact: true }),
   ).toBeVisible();
   await stageTextMessage(page, "Draft a concise status update.");
   await expect(
