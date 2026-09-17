@@ -25,6 +25,13 @@ The implementation target is split by owner:
 
 These are proposed contracts, not implementation claims. A target section becomes implemented only when its protocol, service, client, migration, tests, and observed evidence agree.
 
+## Workspace and Project experience backlog
+
+[Workspace and Project user stories](./docs/clients/workspace-project-stories.md)
+define planned creation, updates, membership, navigation, conversation scope,
+and lifecycle/recovery acceptance criteria. They do not enable gated operations
+or claim client delivery.
+
 ## Implemented foundation
 
 ### Protocol and local control plane
