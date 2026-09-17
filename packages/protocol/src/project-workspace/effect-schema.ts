@@ -41,7 +41,7 @@ const persistedRevisionEffectSchema = revisionEffectSchema.check(
   Schema.isPattern(/^[1-9]\d*$/u),
 );
 
-const displayNameEffectSchema = Schema.Trim.check(
+export const displayNameEffectSchema = Schema.Trim.check(
   Schema.isLengthBetween(1, MAX_DISPLAY_NAME_CHARACTERS),
   Schema.makeFilter(isSafeDisplayName, {
     expected: "a display name without terminal or line controls",

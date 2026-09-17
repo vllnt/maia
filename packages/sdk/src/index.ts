@@ -3,6 +3,8 @@ import {
   makeAgentPermissionClient,
 } from "./agent-permission.js";
 export * from "./agent-permission.js";
+import { type ContainerClient, makeContainerClient } from "./container.js";
+export * from "./container.js";
 
 import {
   type ExecutionCatalogGetParameters,
@@ -760,6 +762,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   ProjectWorkspaceClient &
   ProviderPoolClient &
   AgentPermissionClient &
+  ContainerClient &
   SessionMailboxClient &
   VoicePiRelayClient &
   VoiceManagedTurnClient & {
@@ -1807,7 +1810,12 @@ const makeSessionOperations = (request: LocalNodeRequester) => ({
   ...makeSessionQueryOperations(request),
 });
 
-// Flat operation composition keeps the public client surface mechanically auditable.
+const makeProjectNavigationOperations = (request: LocalNodeRequester) => ({
+  ...makeProjectWorkspaceClient(request, invalidProjectWorkspaceResponse),
+  ...makeContainerClient(request),
+});
+
+// Operation composition keeps the public client surface mechanically auditable.
 const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeExecutionOperations(request),
   ...makeExecutionRelocationClient(request),
@@ -1820,7 +1828,7 @@ const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeOrchestrationTaskOperations(request),
   ...makeOrchestrationDispatchShowOperation(request),
   ...makeOrchestrationSettlementOperation(request),
-  ...makeProjectWorkspaceClient(request, invalidProjectWorkspaceResponse),
+  ...makeProjectNavigationOperations(request),
   ...makeProviderPoolClient(request),
   ...makeReceiptOperations(request),
   ...makeRuntimeOperations(request),

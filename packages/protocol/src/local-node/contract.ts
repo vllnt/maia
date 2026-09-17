@@ -5,6 +5,20 @@ import type {
   ReceiptListResult,
 } from "../command-receipt/contract.js";
 import type {
+  ContainerCreateConfirmParameters,
+  ContainerCreateConfirmResult,
+  ContainerCreatePreviewParameters,
+  ContainerCreatePreviewResult,
+  ContainerListParameters,
+  ContainerListResult,
+  ContainerRenameConfirmParameters,
+  ContainerRenameConfirmResult,
+  ContainerRenamePreviewParameters,
+  ContainerRenamePreviewResult,
+  ContainerShowParameters,
+  ContainerShowResult,
+} from "../container/contract.js";
+import type {
   ProtocolEnvelope,
   ProtocolError,
   ProtocolRequestEnvelope,
@@ -215,6 +229,24 @@ type LocalNodeRequest<TMethod extends string, TParameters> = {
 };
 
 export type LocalNodeRequestPayload =
+  | LocalNodeRequest<
+      "container.create.confirm",
+      ContainerCreateConfirmParameters
+    >
+  | LocalNodeRequest<
+      "container.create.preview",
+      ContainerCreatePreviewParameters
+    >
+  | LocalNodeRequest<"container.list", ContainerListParameters>
+  | LocalNodeRequest<
+      "container.rename.confirm",
+      ContainerRenameConfirmParameters
+    >
+  | LocalNodeRequest<
+      "container.rename.preview",
+      ContainerRenamePreviewParameters
+    >
+  | LocalNodeRequest<"container.show", ContainerShowParameters>
   | LocalNodeRequest<"context.show", InvocationContextShowParameters>
   | LocalNodeRequest<"execution.catalog.get", ExecutionCatalogGetParameters>
   | LocalNodeRequest<
@@ -530,6 +562,12 @@ export type MonitorBootstrapCreateResult = InferRuntimeSchema<
 export type LocalNodeSuccessResult =
   | AgentPermissionConfirmResult
   | AgentPermissionPreviewResult
+  | ContainerCreateConfirmResult
+  | ContainerCreatePreviewResult
+  | ContainerListResult
+  | ContainerRenameConfirmResult
+  | ContainerRenamePreviewResult
+  | ContainerShowResult
   | ExecutionRelocationApplyResult
   | ExecutionRelocationPlanResult
   | ExecutionRelocationReconcileResult

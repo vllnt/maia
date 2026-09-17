@@ -5,6 +5,12 @@ import {
 } from "./policy.js";
 
 export const LOCAL_NODE_REQUEST_METHODS = [
+  "container.create.confirm",
+  "container.create.preview",
+  "container.list",
+  "container.rename.confirm",
+  "container.rename.preview",
+  "container.show",
   "context.show",
   "execution.catalog.get",
   "execution.checkpoint.create",
@@ -116,6 +122,12 @@ export type LocalNodeRequestMethod =
  * Each new canonical method requires an explicit review here. */
 /* eslint-disable @typescript-eslint/naming-convention -- Canonical wire operation IDs are exact registry keys. */
 export const LOCAL_NODE_METHOD_EXPOSURE = /* @__PURE__ */ Object.freeze({
+  "container.create.confirm": "human-only",
+  "container.create.preview": "human-only",
+  "container.list": "unsupported",
+  "container.rename.confirm": "human-only",
+  "container.rename.preview": "human-only",
+  "container.show": "unsupported",
   "context.show": "unsupported",
   "execution.catalog.get": "unsupported",
   "execution.checkpoint.create": "unsupported",

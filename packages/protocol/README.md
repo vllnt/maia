@@ -423,6 +423,71 @@ here, and no new operation, default provisioning, prompt loader, or tool grant i
 added. Requests are not admissions. Actor, Workspace, paths, raw snapshots, and
 admitted-tool authority remain excluded from definition input.
 
+## Container contract handoff (protocol/SDK candidate only)
+
+The additive `maia.container/v1` record is a user Workspace container, not an
+execution Workspace. Its fields are `id` (`container_` plus ASCII letters,
+digits, `_` or `-`, within the existing identifier bound), `name`, positive
+canonical decimal `revision`, `createdAt`, `updatedAt`, and `schemaVersion`.
+Names use the existing Project trim/length/control rules; duplicate names are
+allowed. No Project, repository, execution Workspace, or Session wire shape is
+changed. Node persistence, migration, handlers, CLI and Desktop are not supplied
+by this contract-only slice.
+
+The root exports `Container`/`containerSchema` and
+`ContainerProjectSummary`/`containerProjectSummarySchema`. The exact operation
+families below each export `Container<Stem>Parameters`,
+`container<Stem>ParametersSchema`, `Container<Stem>Result`, and
+`container<Stem>ResultSchema` (lowercase initial `container` in schema names):
+
+| Method                     | Stem            | Parameters                                                    |
+| -------------------------- | --------------- | ------------------------------------------------------------- |
+| `container.list`           | `List`          | required `limit` 1–100, optional `afterCursor`                |
+| `container.show`           | `Show`          | `containerId`, required `limit` 1–100, optional `afterCursor` |
+| `container.create.preview` | `CreatePreview` | `commandId`, `name`                                           |
+| `container.create.confirm` | `CreateConfirm` | same create input plus `inputDigest`, `proof`                 |
+| `container.rename.preview` | `RenamePreview` | `commandId`, `containerId`, `expectedRevision`, `name`        |
+| `container.rename.confirm` | `RenameConfirm` | same rename input plus `inputDigest`, `proof`                 |
+
+List returns `items` and optional `nextCursor`; show returns `container`,
+bounded `projects` (only `id`, `name`, `revision`), and optional `nextCursor`.
+Both include their exact `method`. Pages contain at most 100 unique identities;
+cursors use the existing bounded protocol-identifier grammar and are opaque to
+clients. Node must bind cursor interpretation to actor, operation and exact
+container scope, reject invalid/stale cursors, and enforce requested page limits.
+
+Previews include the normalized input, exact method, Node-derived `actorId`,
+`issuedAt`, strictly later `expiresAt`, `inputDigest` (`sha256:` and 64 lowercase
+hex digits), and a 43-character URL-safe `proof`. Create preview additionally
+returns the Node-reserved `containerId`. Preview is not a mutation and issues no
+receipt. Node must bind its retained proof to the operation, normalized input
+digest, actor, issue/expiry interval, command, exact target and rename revision.
+Confirmation takes no caller actor/time or arbitrary target on create; Node
+resolves that target exclusively from the retained proof. Schema validation
+checks syntax and cross-field relations, not cryptography or authorization.
+
+Only confirmations mutate and appear in receipt filters. Their result contains
+`method`, `actorId`, `commandId`, `inputDigest`, `container`, `delivery`
+(`new`/`duplicate`) and the existing successful `receipt`; rename additionally
+returns `expectedRevision`. Receipt actor, command, method, target
+`{ type: "container", id }`, aggregate revision and creation time must match the
+result container and its update time. Create starts at revision `1` with equal
+creation/update times; rename advances exactly one revision. Results never
+return proof. Node must atomically compare-and-set, persist the mutation and
+receipt, and replay the original result for the same idempotency key/binding
+without mutation, including after later renames. A changed binding must fail,
+not reuse a command. Recovery must reconcile an existing receipt before treating
+an already-consumed or expired preview as a new failure. Authentication, proof
+validation, expiry, CAS and replay remain Node responsibilities.
+
+All six methods join the canonical request/result unions and exposure/receipt
+partitions. Reads are Agent-request `unsupported`; previews and confirmations
+are `human-only`, never model authorization. They have no Node runtime handler
+in this slice and remain release-disabled. The next Node worker must add an
+explicit dispatch branch before the Project/Workspace fallback in
+`services/node/src/application/control-request.ts`; otherwise that exhaustive
+consumer intentionally fails to compile against the enlarged union.
+
 The package has no direct Zod dependency. This is an accepted pre-1 API
 migration: named exports, parsed values, strict wire behavior, `parse`,
 `safeParse`, and parse-only factory inputs are preserved, while Zod-specific

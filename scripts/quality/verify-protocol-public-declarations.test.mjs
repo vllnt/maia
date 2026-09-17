@@ -92,6 +92,25 @@ void test("rejects Effect type-reference directives and scoped packages", () => 
   });
 });
 
+void test("accepts 65 public declarations and rejects a 66th", () => {
+  withDeclarationGraph((root) => {
+    const distribution = join(root, "dist");
+    const entry = join(distribution, "index.d.ts");
+    const imports = Array.from({ length: 65 }, (_, index) => {
+      const name = `contract-${String(index)}`;
+      writeFileSync(join(distribution, `${name}.d.ts`), "export {};\n");
+      return `export * from "./${name}.js";\n`;
+    });
+    writeFileSync(entry, imports.slice(0, 64).join(""));
+    assert.deepEqual(inspectProtocolPublicDeclarations(entry), []);
+
+    writeFileSync(entry, imports.join(""));
+    assert.deepEqual(inspectProtocolPublicDeclarations(entry), [
+      "public declaration graph exceeds 65 files",
+    ]);
+  });
+});
+
 void test("fails closed on a missing public declaration", () => {
   withDeclarationGraph((root) => {
     const distribution = join(root, "dist");

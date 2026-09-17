@@ -9,7 +9,9 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 const maximumDeclarationBytes = 256 * 1024;
 const maximumGraphBytes = 2 * 1024 * 1024;
-const maximumGraphFiles = 64;
+// The approved container/contract.d.ts facade adds one file to the measured
+// 64-file public graph; byte budgets and runtime-leakage checks are unchanged.
+const maximumGraphFiles = 65;
 const forbiddenRuntimePattern = /^(?:(?:effect|zod)(?:\/|$)|@effect\/)/u;
 
 /** @param {string} path */

@@ -8,6 +8,10 @@ import {
   receiptListResultEffectSchema,
 } from "../command-receipt/effect-schema.js";
 import {
+  containerRequestEffectSchema,
+  containerResultEffectSchema,
+} from "../container/effect-schema.js";
+import {
   protocolErrorEffectSchema,
   protocolErrorEnvelopeEffectSchema,
   protocolIdentifierEffectSchema,
@@ -135,6 +139,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   runtimeRequestPayloadEffectSchema,
   sessionRequestPayloadEffectSchema,
   agentPermissionRequestEffectSchema,
+  containerRequestEffectSchema,
   terminalRequestPayloadEffectSchema,
   turnRequestPayloadEffectSchema,
   voiceRequestPayloadEffectSchema,
@@ -369,6 +374,7 @@ export const localNodeSuccessResultEffectSchema = Schema.Union([
   runtimeProbeResultEffectSchema,
   sessionSuccessResultEffectSchema,
   agentPermissionResultEffectSchema,
+  containerResultEffectSchema,
   terminalSuccessResultEffectSchema,
   turnSuccessResultEffectSchema,
   voiceSuccessResultEffectSchema,

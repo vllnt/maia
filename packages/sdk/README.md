@@ -86,6 +86,35 @@ The root entry exposes the typed local-node client. The
 prompt/tool schemas, limits, and constants for clients that need to configure a
 Realtime transport without expanding the already bounded root implementation.
 
+## Container contract candidate
+
+The root `LocalNodeClient` adds six lossless typed methods:
+
+| SDK method               | Wire operation             |
+| ------------------------ | -------------------------- |
+| `listContainers`         | `container.list`           |
+| `showContainer`          | `container.show`           |
+| `previewContainerCreate` | `container.create.preview` |
+| `confirmContainerCreate` | `container.create.confirm` |
+| `previewContainerRename` | `container.rename.preview` |
+| `confirmContainerRename` | `container.rename.confirm` |
+
+Each takes the protocol-owned parameters and ordinary `LocalNodeRequestOptions`,
+including cancellation. Root exports include `ContainerClient`, `Container`,
+`ContainerProjectSummary`, and all six `Container<Operation>Parameters` /
+`Container<Operation>Result` types and parameter schemas. The complete exact
+contract and Node handoff are in the [protocol README](../protocol/README.md#container-contract-handoff-protocolsdk-candidate-only).
+
+The SDK preserves bounded pages, cursors, timestamps, actor, digest, proof at
+preview only, and receipts without projection loss. It rejects mismatched
+command/name/target/revision/digest responses and pages exceeding the requested
+limit. It does not issue proofs, choose create identities, authorize, persist,
+or silently confirm. A container will be presented as a user Workspace; it is
+not the existing execution Workspace. Duplicate names are valid. These are
+protocol/SDK-only release-disabled candidates pending Node and client slices;
+no runtime availability follows from their registration. Existing Project,
+Session, Workspace and receipt payloads are unchanged.
+
 The typed local-node client currently exposes status/shutdown, project
 register/list/show, workspace list/show, explicit repository attachment, and
 durable receipt lookup through keyed `getReceipt` and bounded no-payload
