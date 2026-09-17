@@ -11,6 +11,7 @@ import { getPersistedCommand } from "./journal.js";
 import {
   applyMigrations,
   configureDatabase,
+  LATEST_SCHEMA_VERSION,
   readPragmaNumber,
   readSchemaTag,
 } from "./migrations.js";
@@ -110,46 +111,49 @@ describe("schema-v29 fixed Pi Session writes", () => {
     expect(rows(database, "command_receipts")).toEqual(receiptsBefore);
     expect(rows(database, "domain_events")).toEqual(eventsBefore);
 
-    (
-      [
-        ["session_codex", "command_codex", "running"],
-        ["session_pi", "command_pi", "starting"],
-      ] as const
-    ).forEach(([sessionId, commandId, state]) => {
-      const shown = showSession(database, sessionId).session;
-      expect(shown).toMatchObject({
-        id: sessionId,
-        schemaVersion: 4,
-        state,
-      });
-      expect(shown).not.toHaveProperty("profile");
-      expect(shown).not.toHaveProperty("runtime");
-      expect(
-        listSessionEvents(database, {
-          afterSessionCursor: "0",
-          limit: 32,
-          sessionId,
-        }).items,
-      ).toEqual([
-        expect.objectContaining({
-          eventType: "session.start.requested",
-          payload: {},
+    const verifyCurrentProjections = () => {
+      (
+        [
+          ["session_codex", "command_codex", "running"],
+          ["session_pi", "command_pi", "starting"],
+        ] as const
+      ).forEach(([sessionId, commandId, state]) => {
+        const shown = showSession(database, sessionId).session;
+        expect(shown).toMatchObject({
+          id: sessionId,
           schemaVersion: 4,
-        }),
-      ]);
-      const persisted = getPersistedCommand(database, commandId);
-      expect(persisted).toBeDefined();
-      if (persisted === undefined) throw new Error("missing persisted command");
-      const projected = sessionStartResultFromCommand(
-        commandId,
-        persisted,
-      ).session;
-      expect(projected).toEqual(shown);
-      const receipt = receiptResultFromCommand(commandId, persisted);
-      expect(receipt.result).toEqual(shown);
-      expect(receipt.result).not.toHaveProperty("profile");
-      expect(receipt.result).not.toHaveProperty("runtime");
-    });
+          state,
+        });
+        expect(shown).not.toHaveProperty("profile");
+        expect(shown).not.toHaveProperty("runtime");
+        expect(
+          listSessionEvents(database, {
+            afterSessionCursor: "0",
+            limit: 32,
+            sessionId,
+          }).items,
+        ).toEqual([
+          expect.objectContaining({
+            eventType: "session.start.requested",
+            payload: {},
+            schemaVersion: 4,
+          }),
+        ]);
+        const persisted = getPersistedCommand(database, commandId);
+        expect(persisted).toBeDefined();
+        if (persisted === undefined)
+          throw new Error("missing persisted command");
+        const projected = sessionStartResultFromCommand(
+          commandId,
+          persisted,
+        ).session;
+        expect(projected).toEqual(shown);
+        const receipt = receiptResultFromCommand(commandId, persisted);
+        expect(receipt.result).toEqual(shown);
+        expect(receipt.result).not.toHaveProperty("profile");
+        expect(receipt.result).not.toHaveProperty("runtime");
+      });
+    };
 
     expect(() => {
       database.exec(`
@@ -195,6 +199,12 @@ describe("schema-v29 fixed Pi Session writes", () => {
         '${recordedAt}', '${recordedAt}'
       );
     `);
+    expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    // Current readers require the current schema; v29 assertions above stay at v29.
+    applyMigrations(database, LATEST_SCHEMA_VERSION, recordedAt);
+    verifyCurrentProjections();
+    expect(rows(database, "command_receipts")).toEqual(receiptsBefore);
+    expect(rows(database, "domain_events")).toEqual(eventsBefore);
     expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     database.close();
   });

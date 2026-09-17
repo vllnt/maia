@@ -40,7 +40,11 @@ import {
   showAuthenticatedClientContext,
 } from "../invocation-context/application.js";
 import { executeOrchestrationRequest } from "../orchestration/application.js";
-import { executeProjectWorkspaceRequest } from "../project-workspace/application/requests.js";
+import {
+  executeProjectWorkspaceContainerRequest,
+  executeProjectWorkspaceRequest,
+} from "../project-workspace/application/requests.js";
+import { isContainerRequest } from "../project-workspace/container-contract.js";
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { executeProviderRequest } from "../provider/application.js";
 import type { ProviderPoolService } from "../provider/service.js";
@@ -585,6 +589,53 @@ const executeProviderControlRequest = (
       )
     : executeProviderRequest(services.providerPools, request);
 
+type InfrastructureRequest = Extract<
+  Exclude<
+    RegistryControlRequest,
+    {
+      readonly method:
+        `session.agent-permission.${string}` | `workspace.execution.${string}`;
+    }
+  >,
+  {
+    readonly method:
+      | `container.${string}`
+      | `project.${string}`
+      | `receipt.${string}`
+      | `session.${string}`
+      | `terminal.${string}`
+      | `workspace.${string}`;
+  }
+>;
+
+const executeInfrastructureRequest = Effect.fn(
+  "LocalControl.executeInfrastructure",
+)(function* (
+  services: ControlServices,
+  request: InfrastructureRequest,
+): Effect.fn.Return<
+  LocalNodeSuccessResult,
+  NodeRuntimeError,
+  RepositoryInspector
+> {
+  if (isSessionRequest(request))
+    return yield* executeSessionControlRequest(services, request);
+  if (isSessionMailboxRequest(request))
+    return yield* rejectSessionMailboxRequest();
+  if (isTerminalRequest(request))
+    return yield* executeTerminalRequest(services.database, request);
+  if (isActivatedLiveTerminalRequest(request))
+    return yield* executeLiveTerminalRequest(services.terminal, request);
+  if (isUnavailableLiveTerminalRequest(request))
+    return yield* rejectUnavailableLiveTerminalRequest(request);
+  if (isContainerRequest(request))
+    return yield* executeProjectWorkspaceContainerRequest(
+      services.database,
+      request,
+    );
+  return yield* executeProjectWorkspaceRequest(services.database, request);
+});
+
 const executeRegistryRequest = Effect.fn("LocalControl.executeRegistry")(
   function* (
     services: ControlServices,
@@ -594,6 +645,16 @@ const executeRegistryRequest = Effect.fn("LocalControl.executeRegistry")(
     NodeRuntimeError,
     RepositoryInspector
   > {
+    if (request.method === "session.agent-permission.preview")
+      return yield* services.database.previewAgentPermission({
+        actorId: "actor_local_user",
+        parameters: request.parameters,
+      });
+    if (request.method === "session.agent-permission.confirm")
+      return yield* services.database.confirmAgentPermission({
+        actorId: "actor_local_user",
+        parameters: request.parameters,
+      });
     if (isExecutionRequest(request))
       return yield* executeExecutionControlRequest(services, request);
     if (isOrchestrationRequest(request))
@@ -604,21 +665,7 @@ const executeRegistryRequest = Effect.fn("LocalControl.executeRegistry")(
       return yield* executeTurnControlRequest(services, request);
     if (isVoiceRequest(request))
       return yield* executeVoiceControlRequest(services, request);
-    if (request.method === "session.agent-permission.preview")
-      return yield* services.database.previewAgentPermission({ actorId: "actor_local_user", parameters: request.parameters });
-    if (request.method === "session.agent-permission.confirm")
-      return yield* services.database.confirmAgentPermission({ actorId: "actor_local_user", parameters: request.parameters });
-    if (isSessionRequest(request))
-      return yield* executeSessionControlRequest(services, request);
-    if (isSessionMailboxRequest(request))
-      return yield* rejectSessionMailboxRequest();
-    if (isTerminalRequest(request))
-      return yield* executeTerminalRequest(services.database, request);
-    if (isActivatedLiveTerminalRequest(request))
-      return yield* executeLiveTerminalRequest(services.terminal, request);
-    if (isUnavailableLiveTerminalRequest(request))
-      return yield* rejectUnavailableLiveTerminalRequest(request);
-    return yield* executeProjectWorkspaceRequest(services.database, request);
+    return yield* executeInfrastructureRequest(services, request);
   },
 );
 

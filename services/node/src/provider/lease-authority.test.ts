@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect, Semaphore } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { seedSessionTestProject } from "../session/storage/testing/database.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -52,11 +53,7 @@ const insertSession = (
   runtime = "pi",
 ) => {
   const timestamp = new Date(now).toISOString();
-  database
-    .prepare(
-      "INSERT OR IGNORE INTO projects(project_id, name, revision, created_at, updated_at) VALUES ('project_a', 'Project', 1, ?, ?)",
-    )
-    .run(timestamp, timestamp);
+  seedSessionTestProject(database, "project_a", { recordedAt: timestamp });
   database
     .prepare(
       "INSERT OR IGNORE INTO workspaces(workspace_id, project_id, name, kind, state, revision, created_at, updated_at) VALUES ('workspace_a', 'project_a', 'Workspace', 'local-main', 'ready', 1, ?, ?)",

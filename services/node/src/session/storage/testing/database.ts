@@ -8,6 +8,33 @@ import {
 
 export const sessionTestRecordedAt = "2026-08-10T08:00:00.000Z";
 
+export const seedSessionTestProject = (
+  database: DatabaseSync,
+  projectId: string,
+  {
+    name = "Project",
+    recordedAt = sessionTestRecordedAt,
+  }: {
+    readonly name?: string;
+    readonly recordedAt?: string;
+  } = {},
+): void => {
+  const containerId = `container_${projectId.slice(8)}`;
+  database
+    .prepare(
+      `INSERT OR IGNORE INTO containers(container_id, name, revision, created_at, updated_at)
+    VALUES (?, ?, 1, ?, ?)`,
+    )
+    .run(containerId, name, recordedAt, recordedAt);
+  database
+    .prepare(
+      `INSERT OR IGNORE INTO projects(
+        project_id, name, revision, created_at, updated_at, container_id
+      ) VALUES (?, ?, 1, ?, ?, ?)`,
+    )
+    .run(projectId, name, recordedAt, recordedAt, containerId);
+};
+
 export const seedSessionTestWorkspace = (
   database: DatabaseSync,
   input: {
@@ -16,13 +43,7 @@ export const seedSessionTestWorkspace = (
     readonly workspaceId: string;
   },
 ): void => {
-  database
-    .prepare(
-      `INSERT OR IGNORE INTO projects(
-        project_id, name, revision, created_at, updated_at
-      ) VALUES (?, 'Project', 1, ?, ?)`,
-    )
-    .run(input.projectId, sessionTestRecordedAt, sessionTestRecordedAt);
+  seedSessionTestProject(database, input.projectId);
   database
     .prepare(
       `INSERT INTO workspaces(

@@ -197,7 +197,7 @@ const expectStorageCorrupt = (use: () => void): void => {
 
 describe("fresh schema-v14 migration route", () => {
   effectIt.effect(
-    "keeps historical SQL authoritative and matches it exactly through v29",
+    "keeps the historical schema-v14 checksum and statement counts authoritative",
     () =>
       Effect.sync(() => {
         expect(
@@ -218,23 +218,30 @@ describe("fresh schema-v14 migration route", () => {
         expect(migrationFourteenFreshSql).toContain(
           'REFERENCES "sessions"(session_id) ON DELETE RESTRICT',
         );
-
-        Array.from(
-          { length: LATEST_SCHEMA_VERSION - 13 },
-          (_, index) => index + 14,
-        ).forEach((targetVersion) => {
-          const historical = migrateThroughHistoricalFourteen(targetVersion);
-          const fresh = migrateFresh(targetVersion);
-          expect(snapshot(fresh), `target v${String(targetVersion)}`).toEqual(
-            snapshot(historical),
-          );
-          expect(fresh.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-          expect(readPragmaString(fresh, "PRAGMA quick_check(1)")).toBe("ok");
-          fresh.close();
-          historical.close();
-        });
       }),
   );
+
+  Array.from(
+    { length: LATEST_SCHEMA_VERSION - 13 },
+    (_, index) => index + 14,
+  ).forEach((targetVersion) => {
+    effectIt.effect(
+      `matches fresh and historical routes through v${String(targetVersion)}`,
+      () =>
+        Effect.sync(() => {
+          const historical = migrateThroughHistoricalFourteen(targetVersion);
+          const fresh = migrateFresh(targetVersion);
+          try {
+            expect(snapshot(fresh)).toEqual(snapshot(historical));
+            expect(fresh.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+            expect(readPragmaString(fresh, "PRAGMA quick_check(1)")).toBe("ok");
+          } finally {
+            fresh.close();
+            historical.close();
+          }
+        }),
+    );
+  });
 
   effectIt.effect(
     "uses the direct route only for a genuinely empty v0 batch with empty v14 sources",

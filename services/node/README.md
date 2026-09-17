@@ -149,6 +149,39 @@ fails closed, without falling back to the external Pi relay. Neither operation
 is a model tool; CLI, Desktop allowlist/UI and model `ask` integration remain
 pending. External relay identities and behavior are unchanged.
 
+## Additive Workspace containers (source candidate)
+
+Schema v35 adds user-facing Workspace containers separately from execution
+Workspaces. Each historical Project receives `container_` plus its original
+`project_` suffix, with its Project name and timestamps. Empty databases receive
+no default container. The checksummed migration adds tables and a guarded,
+indexed `projects.container_id`; malformed historical IDs roll the transaction
+back. Existing execution tables, identifiers, Git identities, and receipt/event
+JSON stay unchanged. Registration inserts its one-to-one container through the
+same container writer inside the existing Project transaction; its wire result
+and Session contracts remain unchanged.
+
+The existing Project/Workspace authority handles `container.list`,
+`container.show`, `container.create.preview`, `container.create.confirm`,
+`container.rename.preview`, and `container.rename.confirm`. Reads return bounded
+pages with signed cursors bound to actor, operation, exact scope, and current
+collection state. Node lazily retains one private cursor-signing key in storage
+metadata. Names may repeat; rename changes only the container label.
+
+Private previews expire after 30 seconds and have a global 256-row ceiling;
+new previews reclaim expired rows. A preview writes no container, event, or
+receipt. Confirmation checks normalized input, actor, exact target, revision,
+proof, and expiry, then consumes the proof with the mutation and ordinary
+journal receipt in one transaction. Exact command replay reconciles the receipt
+before proof lookup, including after expiry or later renames. Changed command
+bindings fail closed. Proofs never appear in receipts or events.
+
+This Node-only slice does not add CLI/Desktop exposure, Project insertion into
+empty user-created containers, repository-free execution, or Project-scoped
+Session creation. Disposable SQLite tests cover migration rollback/preservation,
+registration compatibility, proof failures, replay, CAS, and bounded reads and
+previews. No live profile migration, restart, or release qualification is claimed.
+
 ## Internal storage boundary
 
 Schema v30 adds managed-preview metadata and exact consumed-receipt binding;

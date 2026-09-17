@@ -28,7 +28,12 @@ import { Effect, type Semaphore } from "effect";
 import type { NodeRuntimeError } from "../runtime/errors.js";
 import { wrapStoreRead, wrapStoreWrite } from "../storage/store-effect.js";
 
+import type {
+  ContainerRequest,
+  ContainerResult,
+} from "./container-contract.js";
 import type { InspectedRepository } from "./repository/inspector.js";
+import { executeContainerStoreRequest } from "./storage/container-store.js";
 import {
   attachWorkspaceMembership,
   selectWorkspace,
@@ -61,6 +66,10 @@ export type ProjectWorkspaceDatabaseOperations = {
     readonly requestDigest: string;
     readonly verifyRepositoryIdentity: Effect.Effect<void, NodeRuntimeError>;
   }) => Effect.Effect<WorkspaceRepositoryAttachResult, NodeRuntimeError>;
+  readonly executeContainerRequest: (
+    actorId: string,
+    request: ContainerRequest,
+  ) => Effect.Effect<ContainerResult, NodeRuntimeError>;
   readonly listProjectContext: (
     input: ProjectContextListParameters,
   ) => Effect.Effect<ProjectContextListResult, NodeRuntimeError>;
@@ -172,6 +181,13 @@ export const makeProjectWorkspaceDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): ProjectWorkspaceDatabaseOperations => ({
+  executeContainerRequest: (actorId, request) =>
+    wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
+      executeContainerStoreRequest(
+        { actorId, database, now: recordedAt },
+        request,
+      ),
+    ),
   ...makeProjectContextDatabaseOperations(database, semaphore),
   ...makeProjectMutationDatabaseOperations(database, semaphore),
   ...makeProjectReadDatabaseOperations(database),

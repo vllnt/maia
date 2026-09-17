@@ -26,6 +26,7 @@ import {
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
+  seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../../storage/testing/database.js";
 
@@ -1179,19 +1180,11 @@ describe("durable turn interrupt restart", () => {
     const first = new DatabaseSync(path);
     configureDatabase(first);
     applyMigrations(first, LATEST_SCHEMA_VERSION, sessionTestRecordedAt);
-    first.exec(
-      `INSERT INTO projects(project_id, name, revision, created_at, updated_at)
-       VALUES ('project_01', 'Project', 1, '${sessionTestRecordedAt}', '${sessionTestRecordedAt}')`,
-    );
-    first.exec(
-      `INSERT INTO workspaces(
-        workspace_id, project_id, name, kind, state, revision,
-        created_at, updated_at
-      ) VALUES (
-        'workspace_01', 'project_01', 'main', 'local-main', 'ready', 2,
-        '${sessionTestRecordedAt}', '${sessionTestRecordedAt}'
-      )`,
-    );
+    seedSessionTestWorkspace(first, {
+      projectId: "project_01",
+      revision: 2n,
+      workspaceId: "workspace_01",
+    });
     const sessionId = makeReadySession(first);
     const turn = startRunningTurn(
       first,
@@ -1247,19 +1240,11 @@ describe("durable turn interrupt restart", () => {
     const first = new DatabaseSync(path);
     configureDatabase(first);
     applyMigrations(first, LATEST_SCHEMA_VERSION, sessionTestRecordedAt);
-    first.exec(
-      `INSERT INTO projects(project_id, name, revision, created_at, updated_at)
-       VALUES ('project_01', 'Project', 1, '${sessionTestRecordedAt}', '${sessionTestRecordedAt}')`,
-    );
-    first.exec(
-      `INSERT INTO workspaces(
-        workspace_id, project_id, name, kind, state, revision,
-        created_at, updated_at
-      ) VALUES (
-        'workspace_01', 'project_01', 'main', 'local-main', 'ready', 2,
-        '${sessionTestRecordedAt}', '${sessionTestRecordedAt}'
-      )`,
-    );
+    seedSessionTestWorkspace(first, {
+      projectId: "project_01",
+      revision: 2n,
+      workspaceId: "workspace_01",
+    });
     const sessionId = makeReadySession(first);
     const turn = startRunningTurn(
       first,

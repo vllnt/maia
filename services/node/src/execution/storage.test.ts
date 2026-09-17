@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { makeNodeRuntimeError } from "../runtime/errors.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
+import { seedSessionTestProject } from "../session/storage/testing/database.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
@@ -52,13 +53,10 @@ const seedWorkspace = (paths: ResolvedProfilePaths): void => {
   const database = new DatabaseSync(paths.databasePath);
   try {
     database.exec("PRAGMA foreign_keys = ON");
-    database
-      .prepare(
-        `INSERT INTO projects(
-          project_id, name, revision, created_at, updated_at
-        ) VALUES ('project_execution', 'Execution', 1, ?, ?)`,
-      )
-      .run("2026-08-17T00:00:00.000Z", "2026-08-17T00:00:00.000Z");
+    seedSessionTestProject(database, "project_execution", {
+      name: "Execution",
+      recordedAt: "2026-08-17T00:00:00.000Z",
+    });
     database
       .prepare(
         `INSERT INTO repositories(

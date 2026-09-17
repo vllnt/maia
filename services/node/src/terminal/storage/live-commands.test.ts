@@ -8,6 +8,7 @@ import {
 } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { seedSessionTestProject } from "../../session/storage/testing/database.js";
 import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
@@ -50,12 +51,10 @@ describe("live Terminal command storage", () => {
       database,
       targetVersion: LATEST_SCHEMA_VERSION,
     });
-    database
-      .prepare(
-        `INSERT INTO projects(project_id, name, revision, created_at, updated_at)
-         VALUES ('project_live', 'Live', 1, ?, ?)`,
-      )
-      .run(recordedAt, recordedAt);
+    seedSessionTestProject(database, "project_live", {
+      name: "Live",
+      recordedAt,
+    });
     database
       .prepare(
         `INSERT INTO workspaces(

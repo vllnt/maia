@@ -28,8 +28,9 @@ import { migrationSixteenSql } from "./migration-sixteen.js";
 import { migrationTenSql } from "./migration-ten.js";
 import { migrationThirteenSql } from "./migration-thirteen.js";
 import { migrationThirtySql } from "./migration-thirty.js";
-import { migrationThirtyOneSql } from "./migration-thirty-one.js";
+import { migrationThirtyFiveSql } from "./migration-thirty-five.js";
 import { migrationThirtyFourSql } from "./migration-thirty-four.js";
+import { migrationThirtyOneSql } from "./migration-thirty-one.js";
 import { migrationThirtyThreeSql } from "./migration-thirty-three.js";
 import { migrationThirtyTwoSql } from "./migration-thirty-two.js";
 import { migrationTwelveSql } from "./migration-twelve.js";
@@ -891,6 +892,12 @@ const migrations: readonly Migration[] = [
     name: "session-spawns",
     sql: migrationThirtyFourSql,
     version: 34,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyFiveSql),
+    name: "workspace-containers",
+    sql: migrationThirtyFiveSql,
+    version: 35,
   },
 ];
 

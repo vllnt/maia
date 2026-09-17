@@ -31,10 +31,8 @@ it.effect(
             "SELECT name, sql FROM sqlite_schema WHERE type = 'table' ORDER BY name",
           )
           .all();
-        applyMigrations(db, LATEST_SCHEMA_VERSION, now);
-        expect(readPragmaNumber(db, "PRAGMA user_version")).toBe(
-          LATEST_SCHEMA_VERSION,
-        );
+        applyMigrations(db, 31, now);
+        expect(readPragmaNumber(db, "PRAGMA user_version")).toBe(31);
         expect(
           db
             .prepare(
@@ -42,6 +40,10 @@ it.effect(
             )
             .all(),
         ).toEqual(before);
+        applyMigrations(db, LATEST_SCHEMA_VERSION, now);
+        expect(readPragmaNumber(db, "PRAGMA user_version")).toBe(
+          LATEST_SCHEMA_VERSION,
+        );
         const schema = db
           .prepare("SELECT name, sql FROM sqlite_schema ORDER BY name")
           .all();

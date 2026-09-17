@@ -66,11 +66,22 @@ const seedRunningLiveTerminal = (
   try {
     database
       .prepare(
-        `INSERT INTO projects(
-          project_id, name, revision, created_at, updated_at
-        ) VALUES (?, 'Live Terminal', 1, ?, ?)`,
+        `INSERT INTO containers(container_id, name, revision, created_at, updated_at)
+      VALUES (?, 'Live Terminal', 1, ?, ?)`,
       )
-      .run(`project_${terminalId}`, recordedAt, recordedAt);
+      .run(`container_${terminalId}`, recordedAt, recordedAt);
+    database
+      .prepare(
+        `INSERT INTO projects(
+          project_id, name, revision, created_at, updated_at, container_id
+        ) VALUES (?, 'Live Terminal', 1, ?, ?, ?)`,
+      )
+      .run(
+        `project_${terminalId}`,
+        recordedAt,
+        recordedAt,
+        `container_${terminalId}`,
+      );
     database
       .prepare(
         `INSERT INTO workspaces(
@@ -984,9 +995,12 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     const seeded = new DatabaseSync(paths.databasePath);
     configureDatabase(seeded);
     seeded.exec(`
-      INSERT INTO projects(project_id, name, revision, created_at, updated_at)
-      VALUES ('project_recovery', 'Project', 1,
+      INSERT INTO containers(container_id, name, revision, created_at, updated_at)
+      VALUES ('container_recovery', 'Project', 1,
         '2026-08-12T00:00:00.000Z', '2026-08-12T00:00:00.000Z');
+      INSERT INTO projects(project_id, name, revision, created_at, updated_at, container_id)
+      VALUES ('project_recovery', 'Project', 1,
+        '2026-08-12T00:00:00.000Z', '2026-08-12T00:00:00.000Z', 'container_recovery');
       INSERT INTO workspaces(
         workspace_id, project_id, name, kind, state, revision,
         created_at, updated_at

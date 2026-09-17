@@ -16,6 +16,7 @@ import type { DarwinVouchedTargetExpectation } from "../runtime/process/resource
 import type { NativeProcessHostArtifactExpectation } from "../runtime/process/resource/native-host-artifact.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
+import { seedSessionTestProject } from "../session/storage/testing/database.js";
 import { configureDatabase } from "../storage/migrations.js";
 import { NodeDatabase } from "../storage/node-database.js";
 
@@ -92,12 +93,10 @@ const seedWorkspace = async (
   const database = new DatabaseSync(paths.databasePath);
   configureDatabase(database);
   const recordedAt = "2026-08-12T07:00:00.000Z";
-  database
-    .prepare(
-      `INSERT INTO projects(project_id, name, revision, created_at, updated_at)
-       VALUES ('project_live_node', 'Live Node', 1, ?, ?)`,
-    )
-    .run(recordedAt, recordedAt);
+  seedSessionTestProject(database, "project_live_node", {
+    name: "Live Node",
+    recordedAt,
+  });
   database
     .prepare(
       `INSERT INTO repositories(

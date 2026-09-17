@@ -19,6 +19,7 @@ import { RepositoryInspector } from "../project-workspace/repository/inspector.j
 import type { ProcessResourceLaunchRequest } from "../runtime/process/resource/contract.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import { makeTestProcessResourceManager } from "../runtime/process/resource/testing.js";
+import { seedSessionTestProject } from "../session/storage/testing/database.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -83,12 +84,10 @@ const makeDatabase = async (repository: string) => {
   const rootMetadata = await lstat(repository, { bigint: true });
   const common = join(repository, ".git");
   const commonMetadata = await lstat(common, { bigint: true });
-  database
-    .prepare(
-      `INSERT INTO projects(project_id, name, revision, created_at, updated_at)
-       VALUES ('project_worktree', 'Worktree', 1, ?, ?)`,
-    )
-    .run(recordedAt, recordedAt);
+  seedSessionTestProject(database, "project_worktree", {
+    name: "Worktree",
+    recordedAt,
+  });
   database
     .prepare(
       `INSERT INTO repositories(

@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
+import { seedSessionTestProject } from "../session/storage/testing/database.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -39,9 +40,11 @@ const makeDatabase = (): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, LATEST_SCHEMA_VERSION, recordedAt);
+  seedSessionTestProject(database, "project_worktree", {
+    name: "Worktree",
+    recordedAt,
+  });
   database.exec(`
-    INSERT INTO projects(project_id, name, revision, created_at, updated_at)
-    VALUES ('project_worktree', 'Worktree', 1, '${recordedAt}', '${recordedAt}');
     INSERT INTO repositories(
       repository_id, project_id, name, location_id, root_path, root_path_key,
       root_device, root_inode, git_common_directory,

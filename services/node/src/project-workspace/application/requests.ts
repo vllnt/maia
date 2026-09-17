@@ -11,6 +11,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
 import type { NodeDatabaseResource } from "../../storage/node-database.js";
+import type { ContainerRequest } from "../container-contract.js";
 import { RepositoryInspector } from "../repository/inspector.js";
 import {
   workspaceMembershipResultFromCommand,
@@ -387,6 +388,15 @@ const executeLegacyProjectWorkspaceRequest = Effect.fn(
       return yield* database.showWorkspace(request.parameters.workspaceId);
   }
 });
+
+export const executeProjectWorkspaceContainerRequest = Effect.fn(
+  "ProjectWorkspace.executeContainerRequest",
+)(
+  (
+    database: Pick<NodeDatabaseResource, "executeContainerRequest">,
+    request: ContainerRequest,
+  ) => database.executeContainerRequest(LOCAL_USER_ACTOR_ID, request),
+);
 
 export const executeProjectWorkspaceRequest = Effect.fn(
   "ProjectWorkspace.executeRequest",

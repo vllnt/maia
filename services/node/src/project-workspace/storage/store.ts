@@ -51,6 +51,7 @@ import { advanceSignedSqliteInteger } from "../../storage/sqlite-integer.js";
 import type { InspectedRepository } from "../repository/inspector.js";
 import { repositoryPathKey } from "../repository/inspector.js";
 
+import { insertContainer } from "./container-store.js";
 import { insertInitialWorkspaceContext } from "./context.js";
 
 const MAX_REPOSITORIES_PER_PROJECT = 64;
@@ -340,10 +341,22 @@ type ProjectGraph = {
 };
 
 const insertProjectRow = (database: DatabaseSync, project: Project): void => {
+  const containerId = `container_${project.id.slice(8)}`;
+  insertContainer(database, {
+    ...project,
+    id: containerId,
+    revision: "1",
+    schemaVersion: "maia.container/v1",
+  });
   database
     .prepare(
-      `INSERT INTO projects(project_id, name, revision, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)`,
+      "INSERT INTO aggregate_revisions(aggregate_type, aggregate_id, revision) VALUES ('container', ?, 1)",
+    )
+    .run(containerId);
+  database
+    .prepare(
+      `INSERT INTO projects(project_id, name, revision, created_at, updated_at, container_id)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     )
     .run(
       project.id,
@@ -351,6 +364,7 @@ const insertProjectRow = (database: DatabaseSync, project: Project): void => {
       BigInt(project.revision),
       project.createdAt,
       project.updatedAt,
+      containerId,
     );
 };
 

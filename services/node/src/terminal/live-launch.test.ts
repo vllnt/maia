@@ -40,6 +40,7 @@ import type {
 import { makeNativeProcessResourceManager } from "../runtime/process/resource/native-manager.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
+import { seedSessionTestProject } from "../session/storage/testing/database.js";
 import { configureDatabase } from "../storage/migrations.js";
 import {
   NodeDatabase,
@@ -106,12 +107,10 @@ const seedWorkspace = async (paths: ResolvedProfilePaths): Promise<void> => {
   ]);
   const database = new DatabaseSync(paths.databasePath);
   configureDatabase(database);
-  database
-    .prepare(
-      `INSERT INTO projects(project_id, name, revision, created_at, updated_at)
-       VALUES ('project_launch', 'Launch', 1, ?, ?)`,
-    )
-    .run(recordedAt, recordedAt);
+  seedSessionTestProject(database, "project_launch", {
+    name: "Launch",
+    recordedAt,
+  });
   database
     .prepare(
       `INSERT INTO repositories(
