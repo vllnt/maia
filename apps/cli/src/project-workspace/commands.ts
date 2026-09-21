@@ -27,6 +27,7 @@ import type {
   RunExecutionCommandInput,
   SelectWorkspaceInput,
 } from "./client.js";
+import { runProjectMetadataCommand } from "./metadata-commands.js";
 
 const WORKSPACE_REPOSITORY_ADD_USAGE =
   "maia [--json] workspace repo add <workspace-id> <repository> --expected-revision <revision> [--name <name>] [--command-id <id>]";
@@ -228,11 +229,20 @@ export const runProjectCommand = (
   context: CommandContext,
 ): Promise<number> => {
   const [subcommand, ...rest] = tokens;
+  if (
+    subcommand === "create-preview" ||
+    subcommand === "create-confirm" ||
+    subcommand === "rename-preview" ||
+    subcommand === "rename-confirm"
+  )
+    return runProjectMetadataCommand(tokens, context);
   if (subcommand === "add") return runProjectAdd(rest, context);
   if (subcommand === "context") return runProjectContextCommand(rest, context);
   if (subcommand === "list") return runProjectList(rest, context);
   if (subcommand === "show") return runProjectShow(rest, context);
-  throw new CliArgumentError("Usage: maia project <add|context|list|show>");
+  throw new CliArgumentError(
+    "Usage: maia project <add|context|list|show|create-preview|create-confirm|rename-preview|rename-confirm>",
+  );
 };
 
 const runExecutionCatalog = async (

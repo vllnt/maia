@@ -118,7 +118,15 @@ const PRODUCT_COMMANDS = {
     ),
   context: runContextCommand,
   execution: runExecutionCommand,
+  interaction: (tokens: readonly string[], context: CommandContext) =>
+    import("./interaction/commands.js").then((module) =>
+      module.runInteractionCommand(tokens, context),
+    ),
   login: runLoginCommand,
+  presentation: (tokens: readonly string[], context: CommandContext) =>
+    import("./presentation/index.js").then((module) =>
+      module.runPresentationCommand(tokens, context),
+    ),
   project: runProjectCommand,
   provider: runProviderCommand,
   receipt: runReceiptCommand,
@@ -215,7 +223,9 @@ const NODE_BACKED_COMMANDS = new Set([
   "container",
   "context",
   "execution",
+  "interaction",
   "monitor",
+  "presentation",
   "project",
   "provider",
   "receipt",
@@ -301,6 +311,8 @@ const loadTurn = () => import("./turn/client.js");
 const loadStatus = () => import("./status/client.js");
 const loadContext = () => import("./context/client.js");
 const loadContainer = () => import("./container/client.js");
+const loadInteraction = () => import("./interaction/client.js");
+const loadPresentation = () => import("./presentation/index.js");
 
 /* eslint-disable max-params -- The four inputs are the lazy binding contract. */
 const lazyDependencies = <
@@ -341,6 +353,24 @@ const makeDefaultCliDependencies = (
       module.runMaiaAgent(arguments_, { io }),
     ),
   ...lazyDependencies(
+    loadPresentation,
+    (module, node) => module.makePresentationClient(node),
+    ["showPresentationCatalog", "showWorkspaceDirectory"],
+    profile,
+  ),
+  ...lazyDependencies(
+    loadInteraction,
+    (module, node) => module.makeInteractionClient(node),
+    [
+      "createInteraction",
+      "listInteractions",
+      "showInteraction",
+      "respondToInteraction",
+      "cancelInteraction",
+    ],
+    profile,
+  ),
+  ...lazyDependencies(
     loadContainer,
     (module, node) => module.makeContainerClient(node),
     [
@@ -350,6 +380,17 @@ const makeDefaultCliDependencies = (
       "confirmContainerCreate",
       "previewContainerRename",
       "confirmContainerRename",
+    ],
+    profile,
+  ),
+  ...lazyDependencies(
+    () => import("./project-workspace/metadata-client.js"),
+    (module, node) => module.makeProjectMetadataClient(node),
+    [
+      "previewProjectCreate",
+      "confirmProjectCreate",
+      "previewProjectRename",
+      "confirmProjectRename",
     ],
     profile,
   ),

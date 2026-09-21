@@ -12,6 +12,7 @@ import {
 } from "../../runtime/errors.js";
 import type { NodeDatabaseResource } from "../../storage/node-database.js";
 import type { ContainerRequest } from "../container-contract.js";
+import type { ProjectMetadataRequest } from "../project-metadata-contract.js";
 import { RepositoryInspector } from "../repository/inspector.js";
 import {
   workspaceMembershipResultFromCommand,
@@ -396,6 +397,15 @@ export const executeProjectWorkspaceContainerRequest = Effect.fn(
     database: Pick<NodeDatabaseResource, "executeContainerRequest">,
     request: ContainerRequest,
   ) => database.executeContainerRequest(LOCAL_USER_ACTOR_ID, request),
+);
+
+export const executeProjectMetadataRequest = Effect.fn(
+  "ProjectWorkspace.executeProjectMetadataRequest",
+)(
+  (
+    database: Pick<NodeDatabaseResource, "executeProjectMetadataRequest">,
+    request: ProjectMetadataRequest,
+  ) => database.executeProjectMetadataRequest(LOCAL_USER_ACTOR_ID, request),
 );
 
 export const executeProjectWorkspaceRequest = Effect.fn(

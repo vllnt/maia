@@ -1,3 +1,4 @@
+import { PORTFOLIO_FEATURE } from "../container/portfolio-feature.js";
 import type { LocalNodeRequestMethod } from "../local-node/methods.js";
 import { VOICE_FEATURE } from "../voice/feature.js";
 
@@ -26,9 +27,13 @@ export {
 
 export const MAIA_FEATURE_REGISTRY = [
   VOICE_FEATURE,
+  PORTFOLIO_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
-export const MAIA_FEATURE_OPERATIONS = [...VOICE_FEATURE.operations] as const;
+export const MAIA_FEATURE_OPERATIONS = [
+  ...VOICE_FEATURE.operations,
+  ...PORTFOLIO_FEATURE.operations,
+] as const;
 
 export type MaiaRegisteredFeature = (typeof MAIA_FEATURE_REGISTRY)[number];
 export type MaiaRegisteredFeatureId = MaiaRegisteredFeature["id"];

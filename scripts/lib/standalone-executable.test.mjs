@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -15,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
+import { URL } from "node:url";
 
 import {
   collectNativeArtifacts,
@@ -449,6 +451,53 @@ const replaceSbomRootDigest = (root, digest) => {
   );
   refreshManifestArtifact(root, "dist/bin/tool-test.cdx.json");
 };
+
+/** @param {string} root */
+const preparePiNotices = (root) => {
+  const dependency = join(root, "node_modules/alias");
+  writeFileSync(
+    join(dependency, "package.json"),
+    JSON.stringify({
+      license: "MIT",
+      main: "index.js",
+      name: "@earendil-works/pi-coding-agent",
+      version: "0.85.1",
+    }),
+  );
+  rmSync(join(dependency, "LICENSE"));
+  cpSync(
+    new URL("../../third-party", import.meta.url),
+    join(root, "third-party"),
+    { recursive: true },
+  );
+};
+
+void test("retains exact Pi license and provenance in generated notices", async () => {
+  const root = makeProject("0.85.1");
+  try {
+    preparePiNotices(root);
+    await buildProject(root);
+    const notices = readFileSync(
+      join(root, "dist/bin/tool-test.NOTICES.txt"),
+      "utf8",
+    );
+    assert.ok(
+      notices.includes(
+        readFileSync(
+          join(root, "third-party/pi/0.85.1/LICENSE"),
+          "utf8",
+        ).trim(),
+      ),
+    );
+    assert.match(
+      notices,
+      /npm gitHead and tag commit: d981de1229ef899957bbe968bc8dcda02a21f477/u,
+    );
+    assert.match(notices, /third-party\/pi\/0\.85\.1\/LICENSE/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
 
 void test("compressed payload remains a standalone executable", async () => {
   const root = makeProject("1.0.0");

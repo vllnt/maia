@@ -340,7 +340,10 @@ type ProjectGraph = {
   readonly workspace: Workspace;
 };
 
-const insertProjectRow = (database: DatabaseSync, project: Project): void => {
+const insertRegisteredProject = (
+  database: DatabaseSync,
+  project: Project,
+): void => {
   const containerId = `container_${project.id.slice(8)}`;
   insertContainer(database, {
     ...project,
@@ -353,6 +356,15 @@ const insertProjectRow = (database: DatabaseSync, project: Project): void => {
       "INSERT INTO aggregate_revisions(aggregate_type, aggregate_id, revision) VALUES ('container', ?, 1)",
     )
     .run(containerId);
+  insertProjectRow(database, project, containerId);
+};
+
+export const insertProjectRow = (
+  database: DatabaseSync,
+  raw: Project,
+  containerId: string,
+): void => {
+  const project = projectSchema.parse(raw);
   database
     .prepare(
       `INSERT INTO projects(project_id, name, revision, created_at, updated_at, container_id)
@@ -476,7 +488,7 @@ const insertProjectGraph = (input: {
   readonly inspected: InspectedRepository;
 }): void => {
   requireRepositoryIdentityAvailable(input.database, input.inspected);
-  insertProjectRow(input.database, input.graph.project);
+  insertRegisteredProject(input.database, input.graph.project);
   insertRepositoryRow({
     database: input.database,
     inspected: input.inspected,

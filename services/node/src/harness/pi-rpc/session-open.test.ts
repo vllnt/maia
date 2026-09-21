@@ -39,7 +39,7 @@ const makeProcess = (child: ChildProcess): PiRpcProcess => {
   const input = child.stdin;
   const output = child.stdout;
   const error = child.stderr;
-  if (input === undefined || output === undefined || error === undefined) {
+  if (!input || !output || !error) {
     throw new TypeError("The Pi RPC child is missing a stdio pipe.");
   }
   return {

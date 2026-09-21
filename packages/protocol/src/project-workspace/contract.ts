@@ -9,11 +9,19 @@ import {
   projectContextRecordResultEffectSchema,
   projectContextShowParametersEffectSchema,
   projectContextShowResultEffectSchema,
+  projectCreateConfirmParametersEffectSchema,
+  projectCreateConfirmResultEffectSchema,
+  projectCreatePreviewParametersEffectSchema,
+  projectCreatePreviewResultEffectSchema,
   projectEffectSchema,
   projectListParametersEffectSchema,
   projectListResultEffectSchema,
   projectRegisterParametersEffectSchema,
   projectRegisterResultEffectSchema,
+  projectRenameConfirmParametersEffectSchema,
+  projectRenameConfirmResultEffectSchema,
+  projectRenamePreviewParametersEffectSchema,
+  projectRenamePreviewResultEffectSchema,
   projectShowParametersEffectSchema,
   projectShowResultEffectSchema,
   repositoryEffectSchema,
@@ -36,6 +44,55 @@ import {
   workspaceSystemPromptInputEffectSchema,
   workspaceSystemPromptMemberEffectSchema,
 } from "./effect-schema.js";
+
+export const projectCreatePreviewParametersSchema = makeEffectRuntimeSchema(
+  projectCreatePreviewParametersEffectSchema,
+);
+export type ProjectCreatePreviewParameters = InferRuntimeSchema<
+  typeof projectCreatePreviewParametersSchema
+>;
+export const projectCreatePreviewResultSchema = makeEffectRuntimeSchema(
+  projectCreatePreviewResultEffectSchema,
+);
+export type ProjectCreatePreviewResult = InferRuntimeSchema<
+  typeof projectCreatePreviewResultSchema
+>;
+export const projectCreateConfirmParametersSchema = makeEffectRuntimeSchema(
+  projectCreateConfirmParametersEffectSchema,
+);
+export type ProjectCreateConfirmParameters = InferRuntimeSchema<
+  typeof projectCreateConfirmParametersSchema
+>;
+export const projectCreateConfirmResultSchema = makeEffectRuntimeSchema(
+  projectCreateConfirmResultEffectSchema,
+);
+export type ProjectCreateConfirmResult = InferRuntimeSchema<
+  typeof projectCreateConfirmResultSchema
+>;
+export const projectRenamePreviewParametersSchema = makeEffectRuntimeSchema(
+  projectRenamePreviewParametersEffectSchema,
+);
+export type ProjectRenamePreviewParameters = InferRuntimeSchema<
+  typeof projectRenamePreviewParametersSchema
+>;
+export const projectRenamePreviewResultSchema = makeEffectRuntimeSchema(
+  projectRenamePreviewResultEffectSchema,
+);
+export type ProjectRenamePreviewResult = InferRuntimeSchema<
+  typeof projectRenamePreviewResultSchema
+>;
+export const projectRenameConfirmParametersSchema = makeEffectRuntimeSchema(
+  projectRenameConfirmParametersEffectSchema,
+);
+export type ProjectRenameConfirmParameters = InferRuntimeSchema<
+  typeof projectRenameConfirmParametersSchema
+>;
+export const projectRenameConfirmResultSchema = makeEffectRuntimeSchema(
+  projectRenameConfirmResultEffectSchema,
+);
+export type ProjectRenameConfirmResult = InferRuntimeSchema<
+  typeof projectRenameConfirmResultSchema
+>;
 
 export const projectSchema = makeEffectRuntimeSchema(projectEffectSchema);
 export type Project = InferRuntimeSchema<typeof projectSchema>;
@@ -263,8 +320,12 @@ export type ProjectWorkspaceResult =
   | ProjectContextListResult
   | ProjectContextRecordResult
   | ProjectContextShowResult
+  | ProjectCreateConfirmResult
+  | ProjectCreatePreviewResult
   | ProjectListResult
   | ProjectRegisterResult
+  | ProjectRenameConfirmResult
+  | ProjectRenamePreviewResult
   | ProjectShowResult
   | WorkspaceContextOperationResult
   | WorkspaceListResult

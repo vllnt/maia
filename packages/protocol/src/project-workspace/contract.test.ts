@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { localNodeRequestPayloadSchema } from "../local-node.js";
+import { receiptListParametersSchema } from "../command-receipt/contract.js";
+import {
+  localNodeRequestPayloadSchema,
+  localNodeSuccessResultSchema,
+} from "../local-node.js";
+import { LOCAL_NODE_METHOD_EXPOSURE } from "../local-node/methods.js";
 
+import * as projectContracts from "./contract.js";
 import {
   MAX_WORKSPACE_MEMBERSHIPS,
   projectContextListResultSchema,
@@ -128,6 +134,252 @@ const contextNote = {
   schemaVersion: 1 as const,
   sequence: "1",
 };
+
+const metadataCreate = {
+  commandId: "command_meta",
+  containerId: "container_01",
+  expectedContainerRevision: "1",
+  name: "Maia",
+};
+const metadataRename = {
+  commandId: "command_meta",
+  containerId: "container_01",
+  expectedRevision: "1",
+  name: "Maia",
+  projectId: graph.project.id,
+};
+const metadataProof = {
+  inputDigest: `sha256:${"a".repeat(64)}`,
+  proof: "p".repeat(43),
+};
+const metadataIssued = {
+  ...metadataProof,
+  actorId: "actor_local_user",
+  expiresAt: "2026-08-09T20:01:00.000Z",
+  issuedAt: recordedAt,
+};
+const metadataReceipt = {
+  actorId: metadataIssued.actorId,
+  aggregateRevision: "1",
+  commandId: metadataCreate.commandId,
+  createdAt: recordedAt,
+  eventCursor: "1",
+  method: "project.create.confirm",
+  receiptId: "receipt_meta",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: graph.project.id, type: "project" },
+  updatedAt: recordedAt,
+};
+const metadataCreated = {
+  actorId: metadataIssued.actorId,
+  commandId: metadataCreate.commandId,
+  containerId: metadataCreate.containerId,
+  containerRevision: "2",
+  delivery: "new",
+  expectedContainerRevision: "1",
+  inputDigest: metadataProof.inputDigest,
+  method: "project.create.confirm",
+  project: graph.project,
+  receipt: metadataReceipt,
+};
+const metadataRenamed = {
+  actorId: metadataIssued.actorId,
+  commandId: metadataCreate.commandId,
+  containerId: metadataCreate.containerId,
+  delivery: "new",
+  expectedRevision: "1",
+  inputDigest: metadataProof.inputDigest,
+  method: "project.rename.confirm",
+  project: { ...graph.project, revision: "2" },
+  receipt: {
+    ...metadataReceipt,
+    aggregateRevision: "2",
+    method: "project.rename.confirm",
+  },
+};
+const metadataCases = [
+  [
+    "project.create.preview",
+    metadataCreate,
+    {
+      ...metadataCreate,
+      ...metadataIssued,
+      method: "project.create.preview",
+      projectId: graph.project.id,
+    },
+    projectContracts.projectCreatePreviewParametersSchema,
+    projectContracts.projectCreatePreviewResultSchema,
+  ],
+  [
+    "project.create.confirm",
+    { ...metadataCreate, ...metadataProof },
+    metadataCreated,
+    projectContracts.projectCreateConfirmParametersSchema,
+    projectContracts.projectCreateConfirmResultSchema,
+  ],
+  [
+    "project.rename.preview",
+    metadataRename,
+    { ...metadataRename, ...metadataIssued, method: "project.rename.preview" },
+    projectContracts.projectRenamePreviewParametersSchema,
+    projectContracts.projectRenamePreviewResultSchema,
+  ],
+  [
+    "project.rename.confirm",
+    { ...metadataRename, ...metadataProof },
+    metadataRenamed,
+    projectContracts.projectRenameConfirmParametersSchema,
+    projectContracts.projectRenameConfirmResultSchema,
+  ],
+] as const;
+
+describe("Project metadata protocol", () => {
+  it("maps four strict human-only operations and confirmation receipt filters", () => {
+    metadataCases.forEach(
+      ([method, parameters, result, inputSchema, outputSchema]) => {
+        expect(inputSchema.parse(parameters)).toEqual(parameters);
+        expect(outputSchema.parse(result)).toEqual(result);
+        expect(
+          localNodeRequestPayloadSchema.parse({ method, parameters }),
+        ).toEqual({ method, parameters });
+        expect(localNodeSuccessResultSchema.parse(result)).toEqual(result);
+        expect(LOCAL_NODE_METHOD_EXPOSURE[method]).toBe("human-only");
+        expect(
+          receiptListParametersSchema.safeParse({ limit: 1, method }).success,
+        ).toBe(method.endsWith(".confirm"));
+        [
+          { actorId: "forged" },
+          { rootPath: "/tmp" },
+          { workspaceId: "workspace_01" },
+          { repositoryId: "repo_01" },
+          { sessionReady: true },
+        ].forEach((extra) => {
+          expect(
+            inputSchema.safeParse({ ...parameters, ...extra }).success,
+          ).toBe(false);
+          if (!("actorId" in extra))
+            expect(
+              outputSchema.safeParse({ ...result, ...extra }).success,
+            ).toBe(false);
+        });
+        ["", " ", "a".repeat(129), "a\u0000b", "a\u0085b", "a\u2028b"].forEach(
+          (name) => {
+            expect(inputSchema.safeParse({ ...parameters, name }).success).toBe(
+              false,
+            );
+          },
+        );
+        expect(
+          inputSchema.parse({ ...parameters, name: "  Maia  " }),
+        ).toMatchObject({ name: "Maia" });
+        expect(
+          inputSchema.safeParse({ ...parameters, containerId: "workspace_01" })
+            .success,
+        ).toBe(false);
+      },
+    );
+  });
+  it("rejects invalid revisions, proof syntax and preview intervals", () => {
+    metadataCases.forEach(
+      ([method, parameters, result, inputSchema, outputSchema]) => {
+        const revisionKey = method.startsWith("project.create")
+          ? "expectedContainerRevision"
+          : "expectedRevision";
+        ["0", "01", "9223372036854775808"].forEach((revision) => {
+          expect(
+            inputSchema.safeParse({ ...parameters, [revisionKey]: revision })
+              .success,
+          ).toBe(false);
+        });
+        if (method.endsWith(".preview")) {
+          [
+            { expiresAt: recordedAt },
+            { issuedAt: "invalid" },
+            { actorId: "" },
+            { proof: "bad" },
+            { inputDigest: "bad" },
+          ].forEach((patch) => {
+            expect(
+              outputSchema.safeParse({ ...result, ...patch }).success,
+            ).toBe(false);
+          });
+        } else {
+          [{ proof: "bad" }, { inputDigest: "bad" }].forEach((patch) => {
+            expect(
+              inputSchema.safeParse({ ...parameters, ...patch }).success,
+            ).toBe(false);
+          });
+        }
+      },
+    );
+  });
+  it("binds successful receipts to Project revisions, preserves duplicates and grants no runtime readiness", () => {
+    [metadataCreated, metadataRenamed].forEach((result) => {
+      expect(
+        localNodeSuccessResultSchema.parse({
+          ...result,
+          delivery: "duplicate",
+        }),
+      ).toMatchObject({ delivery: "duplicate" });
+      expect(
+        localNodeSuccessResultSchema.safeParse({
+          ...result,
+          proof: metadataProof.proof,
+        }).success,
+      ).toBe(false);
+      [
+        { actorId: "other" },
+        { commandId: "other" },
+        { aggregateRevision: "3" },
+        { method: "project.register" },
+        { state: "failed" },
+        { target: { id: "other", type: "project" } },
+        { target: { id: graph.project.id, type: "container" } },
+        { createdAt: "2026-08-10T00:00:00.000Z" },
+      ].forEach((patch) => {
+        expect(
+          localNodeSuccessResultSchema.safeParse({
+            ...result,
+            receipt: { ...result.receipt, ...patch },
+          }).success,
+        ).toBe(false);
+      });
+      expect(
+        localNodeSuccessResultSchema.safeParse({
+          ...result,
+          project: { ...result.project, containerId: "container_01" },
+        }).success,
+      ).toBe(false);
+    });
+    expect(
+      projectContracts.projectCreateConfirmResultSchema.safeParse({
+        ...metadataCreated,
+        containerRevision: "1",
+      }).success,
+    ).toBe(false);
+    expect(
+      projectContracts.projectRenameConfirmResultSchema.safeParse({
+        ...metadataRenamed,
+        expectedRevision: "2",
+      }).success,
+    ).toBe(false);
+    expect(
+      projectContracts.projectCreateConfirmResultSchema.safeParse({
+        ...metadataCreated,
+        project: { ...graph.project, revision: "2" },
+        receipt: { ...metadataReceipt, aggregateRevision: "2" },
+      }).success,
+    ).toBe(false);
+    expect(
+      projectContracts.projectShowResultSchema.parse({
+        method: "project.show",
+        project: graph.project,
+        repositories: [],
+      }),
+    ).toMatchObject({ repositories: [] });
+  });
+});
 
 describe("project and workspace protocol", () => {
   it("parses user-authored project context notes without extra confirmation fields", () => {

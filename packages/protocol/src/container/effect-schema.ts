@@ -6,9 +6,7 @@ import { protocolIdentifierEffectSchema } from "../envelope-effect-schema.js";
 import { displayNameEffectSchema } from "../project-workspace/effect-schema.js";
 import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
 
-const id = protocolIdentifierEffectSchema.check(
-  Schema.isPattern(/^container_[A-Za-z0-9_-]+$/u),
-);
+import { containerIdentifierEffectSchema as id } from "./identity-effect-schema.js";
 const revision = aggregateRevisionEffectSchema.check(
   Schema.isPattern(/^[1-9]\d*$/u),
 );

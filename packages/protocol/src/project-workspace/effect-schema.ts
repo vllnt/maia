@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { aggregateRevisionEffectSchema } from "../aggregate/revision-effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { containerIdentifierEffectSchema } from "../container/identity-effect-schema.js";
 import { protocolIdentifierEffectSchema } from "../envelope-effect-schema.js";
 import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
 
@@ -223,6 +224,109 @@ const pageParametersEffectSchema = Schema.Struct({
     Schema.isLessThanOrEqualTo(MAX_PAGE_SIZE),
   ),
 });
+
+const projectMetadataCreate = {
+  commandId: protocolIdentifierEffectSchema,
+  containerId: containerIdentifierEffectSchema,
+  expectedContainerRevision: persistedRevisionEffectSchema,
+  name: displayNameEffectSchema,
+};
+const projectMetadataRename = {
+  commandId: projectMetadataCreate.commandId,
+  containerId: projectMetadataCreate.containerId,
+  expectedRevision: persistedRevisionEffectSchema,
+  name: displayNameEffectSchema,
+  projectId: protocolIdentifierEffectSchema,
+};
+const projectMetadataConfirmation = {
+  inputDigest: Schema.String.check(Schema.isPattern(/^sha256:[a-f0-9]{64}$/u)),
+  proof: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+};
+const projectMetadataIssued = {
+  ...projectMetadataConfirmation,
+  actorId: protocolIdentifierEffectSchema,
+  expiresAt: recordedAtEffectSchema,
+  issuedAt: recordedAtEffectSchema,
+};
+const projectPreviewForward = (value: {
+  readonly expiresAt: string;
+  readonly issuedAt: string;
+}) => Date.parse(value.issuedAt) < Date.parse(value.expiresAt);
+export const projectCreatePreviewParametersEffectSchema = Schema.Struct(
+  projectMetadataCreate,
+);
+export const projectCreateConfirmParametersEffectSchema = Schema.Struct({
+  ...projectMetadataCreate,
+  ...projectMetadataConfirmation,
+});
+export const projectRenamePreviewParametersEffectSchema = Schema.Struct(
+  projectMetadataRename,
+);
+export const projectRenameConfirmParametersEffectSchema = Schema.Struct({
+  ...projectMetadataRename,
+  ...projectMetadataConfirmation,
+});
+export const projectCreatePreviewResultEffectSchema = Schema.Struct({
+  ...projectMetadataCreate,
+  ...projectMetadataIssued,
+  method: Schema.Literal("project.create.preview"),
+  projectId: protocolIdentifierEffectSchema,
+}).check(Schema.makeFilter(projectPreviewForward));
+export const projectRenamePreviewResultEffectSchema = Schema.Struct({
+  ...projectMetadataRename,
+  ...projectMetadataIssued,
+  method: Schema.Literal("project.rename.preview"),
+}).check(Schema.makeFilter(projectPreviewForward));
+const projectMetadataConfirmed = {
+  actorId: protocolIdentifierEffectSchema,
+  commandId: protocolIdentifierEffectSchema,
+  containerId: projectMetadataCreate.containerId,
+  delivery: Schema.Literals(["new", "duplicate"]),
+  inputDigest: projectMetadataConfirmation.inputDigest,
+  project: projectEffectSchema,
+  receipt: commandReceiptEffectSchema,
+};
+const projectMetadataReceiptMatches = (value: {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly method: string;
+  readonly project: typeof projectEffectSchema.Type;
+  readonly receipt: typeof commandReceiptEffectSchema.Type;
+}) =>
+  value.receipt.actorId === value.actorId &&
+  value.receipt.commandId === value.commandId &&
+  value.receipt.method === value.method &&
+  value.receipt.target.type === "project" &&
+  value.receipt.target.id === value.project.id &&
+  value.receipt.aggregateRevision === value.project.revision &&
+  value.receipt.createdAt === value.project.updatedAt &&
+  Date.parse(value.project.createdAt) <= Date.parse(value.project.updatedAt);
+export const projectCreateConfirmResultEffectSchema = Schema.Struct({
+  ...projectMetadataConfirmed,
+  containerRevision: persistedRevisionEffectSchema,
+  expectedContainerRevision: persistedRevisionEffectSchema,
+  method: Schema.Literal("project.create.confirm"),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      projectMetadataReceiptMatches(value) &&
+      value.project.revision === "1" &&
+      value.project.createdAt === value.project.updatedAt &&
+      BigInt(value.containerRevision) ===
+        BigInt(value.expectedContainerRevision) + 1n,
+  ),
+);
+export const projectRenameConfirmResultEffectSchema = Schema.Struct({
+  ...projectMetadataConfirmed,
+  expectedRevision: persistedRevisionEffectSchema,
+  method: Schema.Literal("project.rename.confirm"),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      projectMetadataReceiptMatches(value) &&
+      BigInt(value.project.revision) === BigInt(value.expectedRevision) + 1n,
+  ),
+);
 
 export const projectRegisterParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
@@ -495,6 +599,22 @@ export const workspaceRepositoryAttachResultEffectSchema = Schema.Struct({
 
 export const projectWorkspaceRequestPayloadEffectSchema = Schema.Union([
   Schema.Struct({
+    method: Schema.Literal("project.create.preview"),
+    parameters: projectCreatePreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("project.create.confirm"),
+    parameters: projectCreateConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("project.rename.preview"),
+    parameters: projectRenamePreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("project.rename.confirm"),
+    parameters: projectRenameConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("project.context.list"),
     parameters: projectContextListParametersEffectSchema,
   }),
@@ -545,6 +665,10 @@ export const projectWorkspaceRequestPayloadEffectSchema = Schema.Union([
 ]);
 
 export const projectWorkspaceSuccessResultEffectSchema = Schema.Union([
+  projectCreatePreviewResultEffectSchema,
+  projectCreateConfirmResultEffectSchema,
+  projectRenamePreviewResultEffectSchema,
+  projectRenameConfirmResultEffectSchema,
   projectContextListResultEffectSchema,
   projectContextRecordResultEffectSchema,
   projectContextShowResultEffectSchema,

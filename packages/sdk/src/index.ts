@@ -3,8 +3,34 @@ import {
   makeAgentPermissionClient,
 } from "./agent-permission.js";
 export * from "./agent-permission.js";
+import {
+  makePresentationClient,
+  type PresentationClient,
+} from "./presentation/index.js";
+export type {
+  PresentationCatalogParameters,
+  PresentationCatalogResult,
+  PresentationClient,
+  PresentationDirectoryParameters,
+  PresentationDirectoryResult,
+  PresentationSpec,
+} from "./presentation/index.js";
+export {
+  PRESENTATION_CATALOG_DIGEST,
+  PRESENTATION_CATALOG_VERSION,
+  presentationCatalogParametersSchema,
+  presentationCatalogResultSchema,
+  presentationDirectoryParametersSchema,
+  presentationDirectoryResultSchema,
+  presentationSpecSchema,
+} from "./presentation/index.js";
 import { type ContainerClient, makeContainerClient } from "./container.js";
 export * from "./container.js";
+import {
+  type InteractionClient,
+  makeInteractionClient,
+} from "./interaction.js";
+export * from "./interaction.js";
 
 import {
   type ExecutionCatalogGetParameters,
@@ -337,10 +363,18 @@ export type {
   ProjectContextRecordResult,
   ProjectContextShowParameters,
   ProjectContextShowResult,
+  ProjectCreateConfirmParameters,
+  ProjectCreateConfirmResult,
+  ProjectCreatePreviewParameters,
+  ProjectCreatePreviewResult,
   ProjectListParameters,
   ProjectListResult,
   ProjectRegisterParameters,
   ProjectRegisterResult,
+  ProjectRenameConfirmParameters,
+  ProjectRenameConfirmResult,
+  ProjectRenamePreviewParameters,
+  ProjectRenamePreviewResult,
   ProjectShowParameters,
   ProjectShowResult,
   ProtocolEnvelope,
@@ -562,10 +596,14 @@ export {
   projectContextRecordResultSchema,
   projectContextShowParametersSchema,
   projectContextShowResultSchema,
+  projectCreateConfirmParametersSchema,
+  projectCreatePreviewParametersSchema,
   projectListParametersSchema,
   projectListResultSchema,
   projectRegisterParametersSchema,
   projectRegisterResultSchema,
+  projectRenameConfirmParametersSchema,
+  projectRenamePreviewParametersSchema,
   projectSchema,
   projectShowParametersSchema,
   projectShowResultSchema,
@@ -762,7 +800,9 @@ export type LocalNodeClient = ExecutionRelocationClient &
   ProjectWorkspaceClient &
   ProviderPoolClient &
   AgentPermissionClient &
+  PresentationClient &
   ContainerClient &
+  InteractionClient &
   SessionMailboxClient &
   VoicePiRelayClient &
   VoiceManagedTurnClient & {
@@ -1808,11 +1848,13 @@ const invalidVoicePiRelayResponse = (): never => {
 const makeSessionOperations = (request: LocalNodeRequester) => ({
   ...makeSessionCommandOperations(request),
   ...makeSessionQueryOperations(request),
+  ...makeSessionMailboxClient(request),
 });
 
 const makeProjectNavigationOperations = (request: LocalNodeRequester) => ({
   ...makeProjectWorkspaceClient(request, invalidProjectWorkspaceResponse),
   ...makeContainerClient(request),
+  ...makePresentationClient(request),
 });
 
 // Operation composition keeps the public client surface mechanically auditable.
@@ -1820,6 +1862,7 @@ const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeExecutionOperations(request),
   ...makeExecutionRelocationClient(request),
   ...makeIntegrationAuthorizationOperations(request),
+  ...makeInteractionClient(request),
   ...makeInvocationContextOperations(request),
   ...makeLifecycleOperations(request),
   ...makeOrchestrationInboxOperations(request),
@@ -1833,7 +1876,6 @@ const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeReceiptOperations(request),
   ...makeRuntimeOperations(request),
   ...makeSessionOperations(request),
-  ...makeSessionMailboxClient(request),
   ...makeAgentPermissionClient(request),
   ...makeTerminalControllerOperations(request),
   ...makeTerminalControllerQueryOperation(request),

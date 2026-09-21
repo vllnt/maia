@@ -7,6 +7,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  symlink,
 } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -605,6 +606,12 @@ const copyManagedPiWorkerTestPackage = async (
   const packageRoot = join(binariesRoot, "node_modules", "@maiaos", "agent");
   await mkdir(packageRoot, { mode: 0o700, recursive: true });
   await Promise.all([
+    // Copied entry modules use the package's installed dependencies.
+    symlink(
+      join(AGENT_PACKAGE_PATH, "node_modules"),
+      join(packageRoot, "node_modules"),
+      "dir",
+    ),
     copyFile(
       join(AGENT_PACKAGE_PATH, "package.json"),
       join(packageRoot, "package.json"),

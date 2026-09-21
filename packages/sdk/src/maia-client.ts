@@ -9,6 +9,7 @@ import {
   protocolSuccessEnvelopeSchema,
   type RuntimeParser,
 } from "@maiaos/protocol";
+import { Effect } from "effect";
 
 import { localNodeRequestPayloadParser } from "./request-envelope-schema.js";
 import type {
@@ -63,6 +64,36 @@ export class MaiaClientError extends Error {
     this.remoteError = options?.remoteError;
   }
 }
+
+const uncertainMutation = (error: unknown, cancelledBeforeRequest: boolean) => {
+  if (
+    error instanceof MaiaClientError &&
+    (error.code === "invalid_response" ||
+      error.code === "correlation_mismatch" ||
+      error.code === "transport_failure" ||
+      (error.code === "cancelled" && !cancelledBeforeRequest))
+  )
+    return new MaiaClientError(
+      "outcome_unknown",
+      "The mutation result could not be verified. Reconcile the original command ID.",
+    );
+  return error;
+};
+
+// A rejected acknowledgement is not evidence that a mutation failed to commit.
+export const verifiedMutation = <TResult>(
+  operation: () => Promise<TResult>,
+  options: LocalNodeRequestOptions,
+): Promise<TResult> =>
+  Effect.runPromise(
+    Effect.suspend(() => {
+      const cancelledBeforeRequest = options.signal?.aborted ?? false;
+      return Effect.tryPromise({
+        catch: (error) => uncertainMutation(error, cancelledBeforeRequest),
+        try: operation,
+      });
+    }),
+  );
 
 export type MaiaClient = {
   readonly request: <TInput, TOutput>(

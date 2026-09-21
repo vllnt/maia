@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
+import { PORTFOLIO_FEATURE } from "../container/portfolio-feature.js";
 import { LOCAL_NODE_REQUEST_METHODS } from "../local-node/methods.js";
 import {
   VOICE_ORCHESTRATOR_ASK_AUTHORITY,
@@ -33,7 +34,7 @@ test("registers the proven voice slice as static compile-time metadata", () => {
     "maia.feature-registry/v1",
   );
   assert.equal(VOICE_FEATURE_SCHEMA_VERSION, "maia.feature/voice/v1");
-  assert.deepEqual(MAIA_FEATURE_REGISTRY, [VOICE_FEATURE]);
+  assert.deepEqual(MAIA_FEATURE_REGISTRY, [VOICE_FEATURE, PORTFOLIO_FEATURE]);
   assert.deepEqual(
     MAIA_FEATURE_OPERATIONS.map((entry) => entry.method),
     [
@@ -44,9 +45,13 @@ test("registers the proven voice slice as static compile-time metadata", () => {
       "voice.pi.relay.reconcile",
       "voice.managed-turn.preview",
       "voice.managed-turn.confirm",
+      "container.list",
+      "container.show",
+      "session.list",
+      "session.show",
     ],
   );
-  assert.equal(new Set(MAIA_FEATURE_REGISTRY.map(({ id }) => id)).size, 1);
+  assert.equal(new Set(MAIA_FEATURE_REGISTRY.map(({ id }) => id)).size, 2);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -65,7 +70,7 @@ test("keeps optional projections explicit and fail-closed", () => {
       ({ policy, projections }) =>
         !policy.releaseQualified &&
         !projections.agent &&
-        !projections.cli &&
+        (projections.cli === false || projections.cli.startsWith("maia ")) &&
         (projections.desktop === "reviewed-renderer-local-node" ||
           !projections.desktop) &&
         !projections.mobile,
@@ -111,8 +116,8 @@ test("binds the consequential relay to confirmation and receipt recovery", () =>
 
 test("derives Node handler membership without reflective dispatch", () => {
   assert.equal(
-    MAIA_FEATURE_OPERATIONS.every(({ method }) =>
-      isMaiaFeatureNodeHandlerMethod("voice", method),
+    MAIA_FEATURE_OPERATIONS.every(({ method, nodeHandler }) =>
+      isMaiaFeatureNodeHandlerMethod(nodeHandler, method),
     ),
     true,
   );

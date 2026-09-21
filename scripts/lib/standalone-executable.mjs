@@ -18,7 +18,7 @@ import {
   makeNativeSbomComponent,
   writeReleaseManifest,
 } from "./native-release-artifacts.mjs";
-import { findNoticeFiles, readNoticeBodies } from "./notice-files.mjs";
+import { componentNoticeFiles, readNoticeBodies } from "./notice-files.mjs";
 
 const bomReferenceField = "bom-ref";
 const maximumBundleComponents = 1024;
@@ -310,7 +310,9 @@ const readComponent = (input, packageRoot) => {
     sourceManifest,
     !thirdParty,
   );
-  const noticeFiles = thirdParty ? findNoticeFiles(packageRoot) : [];
+  const noticeFiles = thirdParty
+    ? componentNoticeFiles(input.repositoryRoot, packageRoot, manifest)
+    : [];
   if (thirdParty && manifest.license === undefined) {
     throw new Error(`${manifest.name} does not declare a license.`);
   }
@@ -385,7 +387,7 @@ const makeNoticeSections = (input, components, noticeBodies) =>
     `Bundled source: ${workspacePath(input.repositoryRoot, packageRoot)}`,
     ...noticeFiles.flatMap((path) => [
       "",
-      `--- ${path.slice(packageRoot.length + 1)} ---`,
+      `--- ${workspacePath(input.repositoryRoot, path)} ---`,
       noticeBodyAt(noticeBodies, path),
     ]),
   ]);

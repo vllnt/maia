@@ -27,6 +27,13 @@ import {
 import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import { expect } from "vitest";
 
+import {
+  assertDiagnosticSecretsAbsent,
+  captureCliOutput as capture,
+  maxCaptureBytes as maxBytes,
+  spoolDiagnostics,
+} from "./built-cli-output.test-support.js";
+
 const nodeBin = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),
 );
@@ -34,7 +41,6 @@ const cliBin = fileURLToPath(
   new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
 const profile = "built-containers";
-const maxBytes = 65_536;
 const platform = Layer.mergeAll(
   NodeFileSystem.layer,
   NodePath.layer,
@@ -42,19 +48,6 @@ const platform = Layer.mergeAll(
     Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
   ),
 );
-
-const capture = (stream: Stream.Stream<Uint8Array, unknown>) =>
-  stream.pipe(
-    Stream.decodeText,
-    Stream.runFold(
-      () => "",
-      (text, chunk) => {
-        if (Buffer.byteLength(text) + Buffer.byteLength(chunk) > maxBytes)
-          throw new Error("Built container capture exceeded budget.");
-        return text + chunk;
-      },
-    ),
-  );
 
 const environment = (root: string) =>
   Object.fromEntries([
@@ -85,25 +78,16 @@ const startNode = (root: string) =>
         stdout: "pipe",
       },
     );
-    const stdout = yield* handle.stdout.pipe(
-      Stream.decodeText,
-      Stream.splitLines,
-      Stream.tap((line) =>
-        line.includes('"maia.node-api.ready"')
-          ? Deferred.succeed(ready, true)
-          : Effect.void,
-      ),
-      Stream.runFold(
-        () => "",
-        (text, line) => {
-          if (Buffer.byteLength(text) + Buffer.byteLength(line) > maxBytes)
-            throw new Error("Node output exceeded budget.");
-          return `${text}${line}\n`;
-        },
-      ),
+    const stdoutPath = `${root}/node-stdout.log`;
+    const stderrPath = `${root}/node-stderr.log`;
+    const stdout = yield* spoolDiagnostics(handle.stdout, stdoutPath, (tail) =>
+      tail.includes('"maia.node-api.ready"')
+        ? Deferred.succeed(ready, true)
+        : Effect.void,
+    ).pipe(Effect.forkScoped);
+    const stderr = yield* spoolDiagnostics(handle.stderr, stderrPath).pipe(
       Effect.forkScoped,
     );
-    const stderr = yield* capture(handle.stderr).pipe(Effect.forkScoped);
     yield* Deferred.await(ready).pipe(
       Effect.raceFirst(
         handle.exitCode.pipe(
@@ -114,7 +98,7 @@ const startNode = (root: string) =>
       ),
       Effect.timeout("8 seconds"),
     );
-    return { handle, stderr, stdout };
+    return { handle, stderr, stderrPath, stdout, stdoutPath };
   });
 
 type Observation = {
@@ -167,7 +151,11 @@ const makeCli =
         },
       );
       const [stdout, stderr, code] = yield* Effect.all(
-        [capture(handle.stdout), capture(handle.stderr), handle.exitCode],
+        [
+          capture(handle.stdout, `CLI ${action} stdout`),
+          capture(handle.stderr, `CLI ${action} stderr`),
+          handle.exitCode,
+        ],
         { concurrency: "unbounded" },
       );
       const elapsedMs = (yield* Clock.currentTimeMillis) - started;
@@ -215,10 +203,25 @@ it.live(
     Effect.gen(function* () {
       expect(process.versions.node).toBe("24.19.0");
       const fs = yield* FileSystem.FileSystem;
+      // Register before acquisition so this runs after disposable-root cleanup.
+      const disposableRoot: { path?: string } = {};
+      yield* Effect.addFinalizer(() =>
+        disposableRoot.path === undefined
+          ? Effect.void
+          : fs.exists(disposableRoot.path).pipe(
+              Effect.flatMap((exists) =>
+                Effect.sync(() => {
+                  expect(exists).toBe(false);
+                }),
+              ),
+              Effect.orDie,
+            ),
+      );
       const root = yield* fs.makeTempDirectoryScoped({
         directory: "/tmp",
         prefix: "m-bc34-",
       });
+      disposableRoot.path = root;
       const node = yield* startNode(root);
       const connection = yield* Effect.tryPromise((signal) =>
         connectNodeApi({ profile, runtimeRootOverride: root, signal }),
@@ -372,15 +375,20 @@ it.live(
       expect(
         Number(yield* node.handle.exitCode.pipe(Effect.timeout("8 seconds"))),
       ).toBe(0);
-      const nodeOutput = `${yield* Fiber.join(node.stdout)}${yield* Fiber.join(node.stderr)}`;
-      [
-        preview.proof,
-        renamePreview.proof,
-        secondPreview.proof,
-        credential.trim(),
-      ].forEach((secret) => {
-        expect(nodeOutput.includes(secret)).toBe(false);
+      const stdoutBytes = yield* Fiber.join(node.stdout);
+      const stderrBytes = yield* Fiber.join(node.stderr);
+      yield* Effect.logInfo("built-container-node-diagnostic-bytes", {
+        stderrBytes,
+        stdoutBytes,
       });
+      yield* Effect.forEach([node.stdoutPath, node.stderrPath], (path) =>
+        assertDiagnosticSecretsAbsent(fs.stream(path), [
+          preview.proof,
+          renamePreview.proof,
+          secondPreview.proof,
+          credential.trim(),
+        ]),
+      );
       expect(
         observations.every(
           (row) => row.stdoutBytes <= maxBytes && row.stderrBytes <= 768,

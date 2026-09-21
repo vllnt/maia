@@ -8,12 +8,24 @@ import {
   type ProjectContextShowParameters,
   type ProjectContextShowResult,
   projectContextShowResultSchema,
+  type ProjectCreateConfirmParameters,
+  type ProjectCreateConfirmResult,
+  projectCreateConfirmResultSchema,
+  type ProjectCreatePreviewParameters,
+  type ProjectCreatePreviewResult,
+  projectCreatePreviewResultSchema,
   type ProjectListParameters,
   type ProjectListResult,
   projectListResultSchema,
   type ProjectRegisterParameters,
   type ProjectRegisterResult,
   projectRegisterResultSchema,
+  type ProjectRenameConfirmParameters,
+  type ProjectRenameConfirmResult,
+  projectRenameConfirmResultSchema,
+  type ProjectRenamePreviewParameters,
+  type ProjectRenamePreviewResult,
+  projectRenamePreviewResultSchema,
   type ProjectShowParameters,
   type ProjectShowResult,
   projectShowResultSchema,
@@ -37,6 +49,7 @@ import {
   workspaceShowResultSchema,
 } from "@maiaos/protocol";
 
+import { verifiedMutation } from "./maia-client.js";
 import type {
   LocalNodeRequester,
   LocalNodeRequestOptions,
@@ -51,6 +64,14 @@ export type ProjectWorkspaceClient = {
     parameters: WorkspaceRepositoryAttachParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<WorkspaceRepositoryAttachResult>;
+  readonly confirmProjectCreate: (
+    parameters: ProjectCreateConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectCreateConfirmResult>;
+  readonly confirmProjectRename: (
+    parameters: ProjectRenameConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectRenameConfirmResult>;
   readonly listProjectContext: (
     parameters: ProjectContextListParameters,
     options: LocalNodeRequestOptions,
@@ -63,6 +84,14 @@ export type ProjectWorkspaceClient = {
     parameters: WorkspaceListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<WorkspaceListResult>;
+  readonly previewProjectCreate: (
+    parameters: ProjectCreatePreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectCreatePreviewResult>;
+  readonly previewProjectRename: (
+    parameters: ProjectRenamePreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectRenamePreviewResult>;
   readonly recordProjectContext: (
     parameters: ProjectContextRecordParameters,
     options: LocalNodeRequestOptions,
@@ -158,51 +187,44 @@ const requestProjectContextRecord = async (
 
 const makeProjectOperations = (
   context: ProjectWorkspaceRequestContext,
-) => ({
-  listProjectContext: (
-    parameters: ProjectContextListParameters,
-    options: LocalNodeRequestOptions,
-  ) =>
-    context.request(
-      { method: "project.context.list", parameters },
-      projectContextListResultSchema,
-      options,
-    ),
-  listProjects: (
-    parameters: ProjectListParameters,
-    options: LocalNodeRequestOptions,
-  ) =>
+): Pick<
+  ProjectWorkspaceClient,
+  "listProjects" | "registerProject" | "showProject"
+> => ({
+  listProjects: (parameters, options) =>
     context.request(
       { method: "project.list", parameters },
       projectListResultSchema,
       options,
     ),
-  recordProjectContext: (
-    parameters: ProjectContextRecordParameters,
-    options: LocalNodeRequestOptions,
-  ) => requestProjectContextRecord(context, parameters, options),
-  registerProject: (
-    parameters: ProjectRegisterParameters,
-    options: LocalNodeRequestOptions,
-  ) =>
+  registerProject: (parameters, options) =>
     context.request(
       { method: "project.register", parameters },
       projectRegisterResultSchema,
       options,
     ),
-  showProject: (
-    parameters: ProjectShowParameters,
-    options: LocalNodeRequestOptions,
-  ) =>
+  showProject: (parameters, options) =>
     context.request(
       { method: "project.show", parameters },
       projectShowResultSchema,
       options,
     ),
-  showProjectContext: (
-    parameters: ProjectContextShowParameters,
-    options: LocalNodeRequestOptions,
-  ) =>
+});
+const makeProjectContextOperations = (
+  context: ProjectWorkspaceRequestContext,
+): Pick<
+  ProjectWorkspaceClient,
+  "listProjectContext" | "recordProjectContext" | "showProjectContext"
+> => ({
+  listProjectContext: (parameters, options) =>
+    context.request(
+      { method: "project.context.list", parameters },
+      projectContextListResultSchema,
+      options,
+    ),
+  recordProjectContext: (parameters, options) =>
+    requestProjectContextRecord(context, parameters, options),
+  showProjectContext: (parameters, options) =>
     context.request(
       { method: "project.context.show", parameters },
       projectContextShowResultSchema,
@@ -262,13 +284,110 @@ const makeWorkspaceMutationOperations = (
   ) => requestWorkspaceSelect(context, parameters, options),
 });
 
+const makeProjectCreatePreview = (
+  context: ProjectWorkspaceRequestContext,
+): Pick<ProjectWorkspaceClient, "previewProjectCreate"> => ({
+  previewProjectCreate: (parameters, options) =>
+    context.request(
+      { method: "project.create.preview", parameters },
+      {
+        parse: (value) => {
+          const result = projectCreatePreviewResultSchema.parse(value);
+          return result.commandId === parameters.commandId &&
+            result.name === parameters.name.trim() &&
+            result.containerId === parameters.containerId &&
+            result.expectedContainerRevision ===
+              parameters.expectedContainerRevision
+            ? result
+            : context.invalidResponse();
+        },
+      },
+      options,
+    ),
+});
+const makeProjectRenamePreview = (
+  context: ProjectWorkspaceRequestContext,
+): Pick<ProjectWorkspaceClient, "previewProjectRename"> => ({
+  previewProjectRename: (parameters, options) =>
+    context.request(
+      { method: "project.rename.preview", parameters },
+      {
+        parse: (value) => {
+          const result = projectRenamePreviewResultSchema.parse(value);
+          return result.commandId === parameters.commandId &&
+            result.name === parameters.name.trim() &&
+            result.containerId === parameters.containerId &&
+            result.projectId === parameters.projectId &&
+            result.expectedRevision === parameters.expectedRevision
+            ? result
+            : context.invalidResponse();
+        },
+      },
+      options,
+    ),
+});
+const makeProjectCreateConfirmation = (
+  context: ProjectWorkspaceRequestContext,
+): Pick<ProjectWorkspaceClient, "confirmProjectCreate"> => ({
+  confirmProjectCreate: (parameters, options) =>
+    context.request(
+      { method: "project.create.confirm", parameters },
+      {
+        parse: (value) => {
+          const result = projectCreateConfirmResultSchema.parse(value);
+          return result.commandId === parameters.commandId &&
+            result.project.name === parameters.name.trim() &&
+            result.inputDigest === parameters.inputDigest &&
+            result.containerId === parameters.containerId &&
+            result.expectedContainerRevision ===
+              parameters.expectedContainerRevision
+            ? result
+            : context.invalidResponse();
+        },
+      },
+      options,
+    ),
+});
+const makeProjectRenameConfirmation = (
+  context: ProjectWorkspaceRequestContext,
+): Pick<ProjectWorkspaceClient, "confirmProjectRename"> => ({
+  confirmProjectRename: (parameters, options) =>
+    context.request(
+      { method: "project.rename.confirm", parameters },
+      {
+        parse: (value) => {
+          const result = projectRenameConfirmResultSchema.parse(value);
+          return result.commandId === parameters.commandId &&
+            result.project.name === parameters.name.trim() &&
+            result.inputDigest === parameters.inputDigest &&
+            result.containerId === parameters.containerId &&
+            result.project.id === parameters.projectId &&
+            result.expectedRevision === parameters.expectedRevision
+            ? result
+            : context.invalidResponse();
+        },
+      },
+      options,
+    ),
+});
+
 export const makeProjectWorkspaceClient = (
   request: LocalNodeRequester,
   invalidResponse: InvalidProjectWorkspaceResponse,
 ): ProjectWorkspaceClient => {
   const context = { invalidResponse, request };
+  const confirmationContext: ProjectWorkspaceRequestContext = {
+    invalidResponse,
+    request: (payload, output, options) =>
+      verifiedMutation(() => request(payload, output, options), options),
+  };
   return {
+    ...makeProjectCreatePreview(context),
+    ...makeProjectRenamePreview(context),
+    ...makeProjectCreateConfirmation(confirmationContext),
+    ...makeProjectRenameConfirmation(confirmationContext),
     ...makeProjectOperations(context),
+    ...makeProjectContextOperations(context),
     ...makeWorkspaceReadOperations(request),
     ...makeWorkspaceMutationOperations(context),
   };

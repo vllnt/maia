@@ -566,7 +566,7 @@ describeDarwin("Pi RPC native manager primitives", () => {
                 sessionId,
                 turns: {
                   beforeDispatch: () => Effect.void,
-                  claimNext: () => Effect.succeed(),
+                  claimNext: () => Effect.sync((): undefined => undefined),
                   onCompleted: () => Effect.void,
                   onFailed: () => Effect.void,
                   onInterrupted: () => Effect.void,

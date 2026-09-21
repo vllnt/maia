@@ -88,7 +88,7 @@ const activation = (root: string): PiManagedSessionActivationInput => ({
   sessionId: "session_lease",
   turns: {
     beforeDispatch: () => Effect.void,
-    claimNext: () => Effect.succeed(),
+    claimNext: () => Effect.sync((): undefined => undefined),
     onCompleted: () => Effect.void,
     onFailed: () => Effect.void,
     onInterrupted: () => Effect.void,

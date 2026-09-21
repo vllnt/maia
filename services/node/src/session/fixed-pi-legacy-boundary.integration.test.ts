@@ -12,6 +12,10 @@ import { expect, it } from "vitest";
 import { projectWorkspaceRequestDigest } from "../project-workspace/storage/request-digest.js";
 import { ProfilePaths } from "../runtime/profile-paths.js";
 import {
+  prepareLegacySessionFixture,
+  restoreLegacySessionFixture,
+} from "../storage/legacy-session-fixture.test-support.js";
+import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../storage/node-database.js";
@@ -187,6 +191,9 @@ describeFixedPiLegacyBoundaryBuiltSession(
         const database = await Effect.runPromise(
           nodeDatabaseInternals.acquireAtVersion(paths, 28),
         );
+        await Effect.runPromise(
+          prepareLegacySessionFixture(paths.databasePath),
+        );
         const workspaceId = await registerWorkspace(database);
         const queuedSessionId = await createStartedSession(
           database,
@@ -231,6 +238,9 @@ describeFixedPiLegacyBoundaryBuiltSession(
           PRAGMA foreign_keys = ON;
         `);
         raw.close();
+        await Effect.runPromise(
+          restoreLegacySessionFixture(paths.databasePath),
+        );
 
         const launchMarker = join(root, "codex-launched.marker");
         const driverPath = join(root, "unexpected-codex-driver.mjs");

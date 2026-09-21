@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -25,6 +26,103 @@ export const findNoticeFiles = (packageRoot) => {
   }
   return noticeFiles;
 };
+
+/** @param {string} path @param {string} digest */
+const verifyRetainedNotice = (path, digest) => {
+  if (
+    statSync(path).size > maximumNoticeFileBytes ||
+    createHash("sha256").update(readFileSync(path)).digest("hex") !== digest
+  ) {
+    throw new Error(`${path} retained notice hash mismatch.`);
+  }
+  return path;
+};
+
+/**
+ * This reviewed release may use retained upstream notices.
+ * @param {string} repositoryRoot
+ * @param {string} packageRoot
+ * @param {{ name: string; version: string; license?: string }} manifest
+ * @returns {ReadonlyArray<string>}
+ */
+export const componentNoticeFiles = (repositoryRoot, packageRoot, manifest) => {
+  const installed = findNoticeFiles(packageRoot);
+  if (installed.length > 0) return installed;
+  // The exact published README contains the full MIT grant and copyright.
+  // npm gitHead: 85cd8c854aefbf1bb636789d80364cfac8ea1583.
+  // Reverified registry.npmjs.org/data-uri-to-buffer/4.0.1 and tarball bytes.
+  if (
+    manifest.name === "data-uri-to-buffer" &&
+    manifest.version === "4.0.1" &&
+    manifest.license === "MIT"
+  ) {
+    return [
+      verifyRetainedNotice(
+        resolve(packageRoot, "README.md"),
+        "a7cc4332acfa1f9b6530e01aac77fefe74f2efa32579215fddaa473013f9a25c",
+      ),
+    ];
+  }
+  return retainedComponentNotices(repositoryRoot, manifest);
+};
+
+/** @param {{ name: string; version: string }} manifest */
+const isPiRelease = (manifest) =>
+  [
+    "@earendil-works/chord",
+    "@earendil-works/pi-agent-core",
+    "@earendil-works/pi-ai",
+    "@earendil-works/pi-coding-agent",
+    "@earendil-works/pi-telemetry",
+    "@earendil-works/pi-tui",
+  ].includes(manifest.name) && manifest.version === "0.85.1";
+
+/** @param {string} repositoryRoot
+ * @param {{ name: string; version: string; license?: string }} manifest */
+const retainedComponentNotices = (repositoryRoot, manifest) => {
+  const piRelease = isPiRelease(manifest);
+  const webhooksRelease =
+    manifest.name === "standardwebhooks" && manifest.version === "1.1.1";
+  if ((!piRelease && !webhooksRelease) || manifest.license !== "MIT") {
+    throw new Error(`${manifest.name} does not ship a license or notice file.`);
+  }
+  const retained = piRelease ? piNotices : webhooksNotices;
+  return retained.map(([name, digest]) =>
+    verifyRetainedNotice(
+      resolve(
+        repositoryRoot,
+        piRelease
+          ? "third-party/pi/0.85.1"
+          : "third-party/standardwebhooks/1.1.1",
+        name,
+      ),
+      digest,
+    ),
+  );
+};
+
+/** @type {ReadonlyArray<readonly [string, string]>} */
+const piNotices = [
+  [
+    "LICENSE",
+    "0457f5bcec3b3b211605dfb5d1a49042fd638f3686a410fe099c24a25af13c48",
+  ],
+  [
+    "PROVENANCE.txt",
+    "b7c62f1c26167f2d0c6070c1a73ec5a3e273cb589e3586894772ac9119570107",
+  ],
+];
+/** @type {ReadonlyArray<readonly [string, string]>} */
+const webhooksNotices = [
+  [
+    "LICENSE",
+    "5ec8c7b26b64d881a6706617bed25c049f97f2f35de034c756de8546fd6dbe27",
+  ],
+  [
+    "PROVENANCE.txt",
+    "f108de5e0ee95eb0cf146a5d7b5307f01198cc923dedd5d8f45d78dc750f0c60",
+  ],
+];
 
 /**
  * @param {ReadonlyArray<string>} noticeFiles

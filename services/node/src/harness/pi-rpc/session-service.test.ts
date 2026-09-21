@@ -55,7 +55,7 @@ const fakeConversation = (input: {
   }): Effect.Effect<PiRpcPromptRun, PiRpcFailure> =>
     Effect.sync(() => {
       input.prompts.push(request.message);
-      const settlement: PiRpcSettlement = {
+      const settlement = {
         latestMessage: {
           content: "durable rpc reply",
           role: "assistant",
@@ -63,7 +63,7 @@ const fakeConversation = (input: {
         messageEndCount: 1,
         messages: [],
         state: "agent_settled",
-      };
+      } satisfies PiRpcSettlement;
       return {
         acceptance: "accepted" as const,
         messageEnd: Effect.succeed({

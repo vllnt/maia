@@ -83,6 +83,11 @@ import {
   formatContainerResult,
   isContainerResult,
 } from "../container/output.js";
+import {
+  type CliInteractionResult,
+  formatInteractionResult,
+  isInteractionResult,
+} from "../interaction/output.js";
 import type {
   CliCompactDelivery,
   CliCompactQuestion,
@@ -107,10 +112,20 @@ import {
 } from "../orchestration/compact-aggregate.js";
 import type { CliRunListResult } from "../orchestration/compact-run-list.js";
 import { projectRunListResult } from "../orchestration/compact-run-list.js";
+import {
+  type CliPresentationResult,
+  formatPresentationResult,
+  isPresentationResult,
+} from "../presentation/output/index.js";
 import type {
   CliMutationRecovery,
   CliNodeResult,
 } from "../project-workspace/client.js";
+import {
+  type CliProjectMetadataResult,
+  formatProjectMetadataResult,
+  isProjectMetadataResult,
+} from "../project-workspace/metadata-output.js";
 import type { CliCompactStatusResult } from "../status/compact.js";
 import { projectStatusResult } from "../status/compact.js";
 import type {
@@ -614,9 +629,12 @@ export type CliSuccessResult =
   | CliContextResult
   | CliHelpResult
   | CliIntegrationResult
+  | CliInteractionResult
   | CliLoginResult
   | CliMonitorResult
   | CliOrchestrationResult
+  | CliPresentationResult
+  | CliProjectMetadataResult
   | CliProjectResult
   | CliProviderResult
   | CliReceiptResult
@@ -1050,7 +1068,10 @@ type CliNodeSuccessResult = Exclude<
   | CliCompactStatusResult
   | CliContainerResult
   | CliHelpResult
+  | CliInteractionResult
   | CliLoginResult
+  | CliPresentationResult
+  | CliProjectMetadataResult
   | CliStatusResult
   | CliVersionResult
 >;
@@ -1476,7 +1497,11 @@ const isHumanStatusResult = (
 ): result is CliStatusResult => result.command === "status" && "node" in result;
 
 const formatHumanSuccess = (result: CliSuccessResult): string => {
+  if (isPresentationResult(result)) return formatPresentationResult(result);
+  if (isProjectMetadataResult(result))
+    return formatProjectMetadataResult(result);
   if (isContainerResult(result)) return formatContainerResult(result);
+  if (isInteractionResult(result)) return formatInteractionResult(result);
   if (result.command === "help") return formatHumanHelp(result);
   if (result.command === "status") {
     if (!isHumanStatusResult(result)) {

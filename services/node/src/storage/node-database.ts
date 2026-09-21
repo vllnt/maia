@@ -1,7 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { makeAgentPermissionDatabaseOperations, type AgentPermissionDatabaseOperations } from "../agent/permission-database-operations.js";
-
 import type { ManagedPiHistoryTurn } from "@maiaos/agent/managed-worker/protocol";
 import type {
   CommandReceipt,
@@ -44,12 +42,12 @@ import type {
   ReceiptListParameters,
   ReceiptListResult,
   SessionCreateResult,
-  SessionSpawnResult,
   SessionEventsListParameters,
   SessionEventsListResult,
   SessionListParameters,
   SessionListResult,
   SessionShowResult,
+  SessionSpawnResult,
   SessionStartParameters,
   SessionStartResult,
   TerminalCreateParameters,
@@ -69,6 +67,10 @@ import type {
 } from "@maiaos/protocol";
 import { Context, DateTime, Effect, Layer, Semaphore } from "effect";
 
+import {
+  type AgentPermissionDatabaseOperations,
+  makeAgentPermissionDatabaseOperations,
+} from "../agent/permission-database-operations.js";
 import { receiptResultFromCommand } from "../command-receipt/storage/codec.js";
 import { listPersistedReceipts } from "../command-receipt/storage/list.js";
 import {
@@ -80,6 +82,10 @@ import {
   type PlacementDatabaseOperations,
 } from "../execution/placement-database-operations.js";
 import { recoverPiRpcAuthorizationStorage } from "../harness/pi-rpc/authorization/index.js";
+import {
+  type InteractionDatabaseOperations,
+  makeInteractionDatabaseOperations,
+} from "../interaction/database-operations.js";
 import {
   cancelOrchestrationQuestion,
   openOrchestrationQuestion,
@@ -132,10 +138,6 @@ import {
   createSession,
   type CreateSessionInput,
 } from "../session/storage/create.js";
-import {
-  spawnSession,
-  type SpawnSessionInput,
-} from "../session/storage/spawn.js";
 import { listSessionEvents } from "../session/storage/events.js";
 import {
   makeSessionMailboxDatabaseOperations,
@@ -145,6 +147,10 @@ import type { PersistedSessionIdentity } from "../session/storage/persisted-sess
 import { listSessions, showSession } from "../session/storage/queries.js";
 import { sessionRuntimeProfile } from "../session/storage/runtime-profile.js";
 import { readSession } from "../session/storage/session-record.js";
+import {
+  spawnSession,
+  type SpawnSessionInput,
+} from "../session/storage/spawn.js";
 import {
   acknowledgeTurnInterrupt,
   claimPreparedTurnInterrupt,
@@ -275,6 +281,7 @@ export type DatabaseHealth = {
 };
 
 export type NodeDatabaseResource = ExecutionDatabaseOperations &
+  InteractionDatabaseOperations &
   PiRpcAuthorizationDatabaseOperations &
   PlacementDatabaseOperations &
   ProjectWorkspaceDatabaseOperations &
@@ -386,9 +393,6 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
     readonly createSession: (
       input: CreateSessionInput,
     ) => Effect.Effect<SessionCreateResult, NodeRuntimeError>;
-    readonly spawnSession: (
-      input: SpawnSessionInput,
-    ) => Effect.Effect<SessionSpawnResult, NodeRuntimeError>;
     readonly createTerminal: (input: {
       readonly actorId: string;
       readonly parameters: TerminalCreateParameters;
@@ -639,6 +643,9 @@ export type NodeDatabaseResource = ExecutionDatabaseOperations &
     readonly showTurn: (
       turnId: string,
     ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
+    readonly spawnSession: (
+      input: SpawnSessionInput,
+    ) => Effect.Effect<SessionSpawnResult, NodeRuntimeError>;
     readonly startSession: (input: {
       readonly actorId: string;
       readonly parameters: SessionStartParameters;
@@ -1270,10 +1277,10 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() => showTurn(database, turnId)),
 });
 
-const makeSessionLedgerOperations = (
+const makeSessionLedgerOperations: (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-): SessionLedgerOperations => ({
+) => SessionLedgerOperations = (database, semaphore) => ({
   ...makeSessionMailboxDatabaseOperations(database, semaphore),
   ...makeSessionLedgerReadOperations(database),
   createSession: (input) =>
@@ -1282,17 +1289,17 @@ const makeSessionLedgerOperations = (
       "The Maia session could not be persisted.",
       (recordedAt) => createSession(database, input, recordedAt),
     ),
-  spawnSession: (input) =>
-    withSessionWrite(
-      semaphore,
-      "The Maia session spawn could not be persisted.",
-      (recordedAt) => spawnSession(database, input, recordedAt),
-    ),
   sendTurn: (input) =>
     withSessionWrite(
       semaphore,
       "The Maia turn could not be persisted.",
       (recordedAt) => sendTurn(database, input, recordedAt),
+    ),
+  spawnSession: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The Maia session spawn could not be persisted.",
+      (recordedAt) => spawnSession(database, input, recordedAt),
     ),
   startSession: (input) =>
     withSessionWrite(
@@ -1865,6 +1872,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
     ...makeExecutionDatabaseOperations(database, semaphore),
     ...makePlacementDatabaseOperations(database, semaphore),
     ...makeProjectWorkspaceDatabaseOperations(database, semaphore),
+    ...makeInteractionDatabaseOperations(database, semaphore),
     ...makeOrchestrationOperations(database, semaphore),
     ...makeSessionOperations(database, semaphore),
     ...makeAgentPermissionDatabaseOperations(database, semaphore),

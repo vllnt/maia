@@ -20,6 +20,8 @@ export const HELP_FAMILY_NAMES = [
   "provider",
   "recovery",
   "container",
+  "interaction",
+  "presentation",
 ] as const;
 
 export type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -64,7 +66,24 @@ type HelpUsageSource = readonly [
 ];
 
 type HelpFamily =
-  0 | 1 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
+  | 0
+  | 1
+  | 3
+  | 4
+  | 5
+  | 6
+  | 7
+  | 8
+  | 9
+  | 10
+  | 11
+  | 12
+  | 13
+  | 14
+  | 15
+  | 16
+  | 17
+  | 18;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -109,12 +128,23 @@ const HELP_USAGE_ROWS = [
   [implemented, 13, "agent extension digest <path>"],
   [implemented, 7, "status"],
   [implemented, 11, "monitor"],
+  [candidate, 18, "presentation catalog"],
+  [candidate, 18, "presentation directory --input-stdin"],
   [candidate, 16, `container list${pageOptions}`],
   [candidate, 16, `container show <container-id>${pageOptions}`],
   [candidate, 16, "container create-preview --input-stdin"],
   [candidate, 16, "container create-confirm --input-stdin"],
   [candidate, 16, "container rename-preview --input-stdin"],
   [candidate, 16, "container rename-confirm --input-stdin"],
+  [candidate, 17, "interaction create --input-stdin"],
+  [
+    candidate,
+    17,
+    `interaction list <project-id> <session-id> [--status <pending|answered|cancelled|expired>]${pageOptions}`,
+  ],
+  [candidate, 17, "interaction show <interaction-id>"],
+  [candidate, 17, "interaction respond --input-stdin"],
+  [candidate, 17, "interaction cancel --input-stdin"],
   [candidate, 0, "context show [--attached]"],
   [candidate, 1, "execution catalog"],
   [
@@ -172,6 +202,10 @@ const HELP_USAGE_ROWS = [
     3,
     `project add <repository> [--name <name>]${commandIdOption}`,
   ],
+  [candidate, 3, "project create-preview --input-stdin"],
+  [candidate, 3, "project create-confirm --input-stdin"],
+  [candidate, 3, "project rename-preview --input-stdin"],
+  [candidate, 3, "project rename-confirm --input-stdin"],
   [implemented, 3, `project list${pageOptions}`],
   [implemented, 3, "project show <project-id>"],
   [
@@ -410,6 +444,8 @@ const HELP_SUMMARIES = [
   "Provider pools.",
   "Check this Maia installation.",
   "Workspace containers.",
+  "Record-only questions.",
+  "Read-only view specifications.",
 ] as const;
 
 export const createHelpRegistryDigest = (

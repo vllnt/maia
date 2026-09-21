@@ -58,6 +58,26 @@ void test("rejects transitive Effect and Zod declaration leakage", () => {
   });
 });
 
+void test("keeps scalar exports separate from private Effect declarations", () => {
+  withDeclarationGraph((root) => {
+    const distribution = join(root, "dist");
+    const entry = join(distribution, "index.d.ts");
+    const catalog = 'export declare const VERSION = "directory/v1";\n';
+    writeFileSync(join(distribution, "catalog.d.ts"), catalog);
+    writeFileSync(
+      join(distribution, "schema.d.ts"),
+      `import type * as Schema from "effect/Schema";\n${catalog}export declare const schema: Schema.Schema<unknown>;\n`,
+    );
+    writeFileSync(entry, 'export { VERSION } from "./schema.js";\n');
+    assert.deepEqual(inspectProtocolPublicDeclarations(entry), [
+      "schema.d.ts: public declarations expose effect/Schema",
+    ]);
+
+    writeFileSync(entry, 'export { VERSION } from "./catalog.js";\n');
+    assert.deepEqual(inspectProtocolPublicDeclarations(entry), []);
+  });
+});
+
 void test("traverses relative triple-slash declaration references", () => {
   withDeclarationGraph((root) => {
     const distribution = join(root, "dist");
@@ -92,21 +112,21 @@ void test("rejects Effect type-reference directives and scoped packages", () => 
   });
 });
 
-void test("accepts 65 public declarations and rejects a 66th", () => {
+void test("accepts 69 public declarations and rejects a 70th", () => {
   withDeclarationGraph((root) => {
     const distribution = join(root, "dist");
     const entry = join(distribution, "index.d.ts");
-    const imports = Array.from({ length: 65 }, (_, index) => {
+    const imports = Array.from({ length: 69 }, (_, index) => {
       const name = `contract-${String(index)}`;
       writeFileSync(join(distribution, `${name}.d.ts`), "export {};\n");
       return `export * from "./${name}.js";\n`;
     });
-    writeFileSync(entry, imports.slice(0, 64).join(""));
+    writeFileSync(entry, imports.slice(0, 68).join(""));
     assert.deepEqual(inspectProtocolPublicDeclarations(entry), []);
 
     writeFileSync(entry, imports.join(""));
     assert.deepEqual(inspectProtocolPublicDeclarations(entry), [
-      "public declaration graph exceeds 65 files",
+      "public declaration graph exceeds 69 files",
     ]);
   });
 });

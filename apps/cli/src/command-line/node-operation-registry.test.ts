@@ -91,6 +91,18 @@ const inventoryRows = [
   ],
   [
     1,
+    "presentation.catalog.show",
+    "showPresentationCatalog",
+    "maia [--json] [--profile <name>] presentation catalog",
+  ],
+  [
+    1,
+    "presentation.workspace-directory.show",
+    "showWorkspaceDirectory",
+    "maia [--json] [--profile <name>] presentation directory --input-stdin",
+  ],
+  [
+    1,
     "container.list",
     "listContainers",
     "maia [--json] [--profile <name>] container list [--limit <1..100>] [--after <cursor>]",
@@ -124,6 +136,36 @@ const inventoryRows = [
     "container.rename.confirm",
     "confirmContainerRename",
     "maia [--json] [--profile <name>] container rename-confirm --input-stdin",
+  ],
+  [
+    1,
+    "interaction.create",
+    "createInteraction",
+    "maia [--json] [--profile <name>] interaction create --input-stdin",
+  ],
+  [
+    1,
+    "interaction.list",
+    "listInteractions",
+    "maia [--json] [--profile <name>] interaction list <project-id> <session-id> [--status <pending|answered|cancelled|expired>] [--limit <1..100>] [--after <cursor>]",
+  ],
+  [
+    1,
+    "interaction.show",
+    "showInteraction",
+    "maia [--json] [--profile <name>] interaction show <interaction-id>",
+  ],
+  [
+    1,
+    "interaction.respond",
+    "respondToInteraction",
+    "maia [--json] [--profile <name>] interaction respond --input-stdin",
+  ],
+  [
+    1,
+    "interaction.cancel",
+    "cancelInteraction",
+    "maia [--json] [--profile <name>] interaction cancel --input-stdin",
   ],
   [
     1,
@@ -217,6 +259,30 @@ const inventoryRows = [
     "project.register",
     "registerProject",
     "maia [--json] [--profile <name>] project add <repository> [--name <name>] [--command-id <id>]",
+  ],
+  [
+    1,
+    "project.create.preview",
+    "previewProjectCreate",
+    "maia [--json] [--profile <name>] project create-preview --input-stdin",
+  ],
+  [
+    1,
+    "project.create.confirm",
+    "confirmProjectCreate",
+    "maia [--json] [--profile <name>] project create-confirm --input-stdin",
+  ],
+  [
+    1,
+    "project.rename.preview",
+    "previewProjectRename",
+    "maia [--json] [--profile <name>] project rename-preview --input-stdin",
+  ],
+  [
+    1,
+    "project.rename.confirm",
+    "confirmProjectRename",
+    "maia [--json] [--profile <name>] project rename-confirm --input-stdin",
   ],
   [
     0,

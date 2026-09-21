@@ -1,0 +1,12 @@
+Retained upstream library license for standardwebhooks 1.1.1 (MIT).
+Metadata: https://registry.npmjs.org/standardwebhooks/1.1.1
+Repository: https://github.com/standard-webhooks/standard-webhooks
+npm gitHead: b4d2c14fc5b4ccff3ff271e3b087dff812254c59
+License source: https://raw.githubusercontent.com/standard-webhooks/standard-webhooks/b4d2c14fc5b4ccff3ff271e3b087dff812254c59/libraries/LICENSE
+LICENSE SHA-256: 5ec8c7b26b64d881a6706617bed25c049f97f2f35de034c756de8546fd6dbe27
+
+Public npm exact-release metadata, published package.json name/version/MIT,
+and raw commit license bytes were reverified before retention. This is the
+libraries MIT license, NOT the repository-root Apache license. Builds are
+offline, hash-bound and exact-tuple-bound; installed notices take precedence.
+No other release is covered.

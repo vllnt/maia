@@ -34,6 +34,8 @@ import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
 import { makePiRpcRuntimeProbeService } from "../harness/pi-rpc/runtime-probe.js";
 import type { IntegrationAuthorizationApplication } from "../integration-authorization/application.js";
 import { executeIntegrationAuthorizationRequest } from "../integration-authorization/requests.js";
+import { executeInteractionRequest } from "../interaction/application.js";
+import { isInteractionRequest } from "../interaction/contract.js";
 import {
   type InvocationAttachmentContextResolver,
   type InvocationAttachmentResolver,
@@ -41,10 +43,16 @@ import {
 } from "../invocation-context/application.js";
 import { executeOrchestrationRequest } from "../orchestration/application.js";
 import {
+  executePresentationRequest,
+  isPresentationRequest,
+} from "../presentation/index.js";
+import {
+  executeProjectMetadataRequest,
   executeProjectWorkspaceContainerRequest,
   executeProjectWorkspaceRequest,
 } from "../project-workspace/application/requests.js";
 import { isContainerRequest } from "../project-workspace/container-contract.js";
+import { isProjectMetadataRequest } from "../project-workspace/project-metadata-contract.js";
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { executeProviderRequest } from "../provider/application.js";
 import type { ProviderPoolService } from "../provider/service.js";
@@ -393,7 +401,9 @@ type RegistryControlRequest = Exclude<
       | "harness.installed.list"
       | "monitor.bootstrap.create"
       | "runtime.probe"
-      | `integration.${string}`;
+      | `integration.${string}`
+      | `interaction.${string}`
+      | `presentation.${string}`;
   }
 >;
 
@@ -628,6 +638,8 @@ const executeInfrastructureRequest = Effect.fn(
     return yield* executeLiveTerminalRequest(services.terminal, request);
   if (isUnavailableLiveTerminalRequest(request))
     return yield* rejectUnavailableLiveTerminalRequest(request);
+  if (isProjectMetadataRequest(request))
+    return yield* executeProjectMetadataRequest(services.database, request);
   if (isContainerRequest(request))
     return yield* executeProjectWorkspaceContainerRequest(
       services.database,
@@ -778,9 +790,16 @@ const executeInvocationContextRequest = (
     : services.invocationAttachmentContext(invocationCredential);
 };
 
+type NonContextControlRequest = Exclude<
+  LocalControlRequest,
+  {
+    readonly method:
+      "context.show" | `interaction.${string}` | `presentation.${string}`;
+  }
+>;
 const executeNonContextRequest = (
   services: ControlServices,
-  request: Exclude<LocalControlRequest, { readonly method: "context.show" }>,
+  request: NonContextControlRequest,
   context: LocalControlCommandContext,
 ) => {
   const { commandId, invocationCredential } = context;
@@ -824,8 +843,20 @@ export const executeLocalControlRequest = Effect.fn(
   RepositoryInspector
 > {
   const context = normalizeCommandContext(rawContext);
+  if (isPresentationRequest(request))
+    return yield* executePresentationRequest(
+      services,
+      request,
+      context.invocationCredential,
+    );
   if (isInvocationContextRequest(request))
     return yield* executeInvocationContextRequest(
+      services,
+      request,
+      context.invocationCredential,
+    );
+  if (isInteractionRequest(request))
+    return yield* executeInteractionRequest(
       services,
       request,
       context.invocationCredential,

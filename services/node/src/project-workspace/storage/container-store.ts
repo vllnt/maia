@@ -70,7 +70,10 @@ const fromRow = (row: unknown): Container => {
     schemaVersion: "maia.container/v1",
   });
 };
-const readContainer = (database: DatabaseSync, id: string): Container => {
+export const readContainer = (
+  database: DatabaseSync,
+  id: string,
+): Container => {
   const row = statement(database, `${select} WHERE container_id = ?`).get(id);
   if (row === undefined)
     throw makeNodeRuntimeError(

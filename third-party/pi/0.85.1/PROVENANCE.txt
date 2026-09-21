@@ -1,0 +1,24 @@
+Retained upstream license for @earendil-works/pi-coding-agent 0.85.1 (MIT).
+The installed npm package omits its root license. This is the unchanged
+repository-root LICENSE at the exact npm gitHead, not a generic MIT template.
+
+Metadata: https://registry.npmjs.org/@earendil-works%2fpi-coding-agent/0.85.1
+Repository: https://github.com/earendil-works/pi
+Tag: refs/tags/v0.85.1
+npm gitHead and tag commit: d981de1229ef899957bbe968bc8dcda02a21f477
+License source: https://raw.githubusercontent.com/earendil-works/pi/d981de1229ef899957bbe968bc8dcda02a21f477/LICENSE
+LICENSE SHA-256: 0457f5bcec3b3b211605dfb5d1a49042fd638f3686a410fe099c24a25af13c48
+
+Reverified from the public npm metadata, git ls-remote tag, and raw commit
+license bytes when retaining this artifact. Builds use only local files and
+require exact package name, version, MIT declaration, and retained file hashes.
+Installed notices take precedence. Also covered by this same unchanged LICENSE:
+@earendil-works/pi-ai 0.85.1 MIT (packages/ai)
+@earendil-works/pi-tui 0.85.1 MIT (packages/tui)
+@earendil-works/pi-telemetry 0.85.1 MIT (packages/telemetry)
+@earendil-works/pi-agent-core 0.85.1 MIT (packages/agent)
+@earendil-works/chord 0.85.1 MIT (packages/chord)
+For each tuple, https://registry.npmjs.org/<name>/0.85.1 and its published
+package.json were reverified: MIT, exact name/version, and the same npm gitHead
+above. The raw commit LICENSE bytes were reverified against the stated hash.
+No other package or release is covered.

@@ -32,6 +32,10 @@ import type {
   ContainerRequest,
   ContainerResult,
 } from "./container-contract.js";
+import type {
+  ProjectMetadataRequest,
+  ProjectMetadataResult,
+} from "./project-metadata-contract.js";
 import type { InspectedRepository } from "./repository/inspector.js";
 import { executeContainerStoreRequest } from "./storage/container-store.js";
 import {
@@ -44,6 +48,7 @@ import {
   recordProjectContext,
   showProjectContext,
 } from "./storage/project-context.js";
+import { executeProjectMetadataStoreRequest } from "./storage/project-metadata-store.js";
 import {
   attachWorkspaceRepository,
   listProjects,
@@ -70,6 +75,10 @@ export type ProjectWorkspaceDatabaseOperations = {
     actorId: string,
     request: ContainerRequest,
   ) => Effect.Effect<ContainerResult, NodeRuntimeError>;
+  readonly executeProjectMetadataRequest: (
+    actorId: string,
+    request: ProjectMetadataRequest,
+  ) => Effect.Effect<ProjectMetadataResult, NodeRuntimeError>;
   readonly listProjectContext: (
     input: ProjectContextListParameters,
   ) => Effect.Effect<ProjectContextListResult, NodeRuntimeError>;
@@ -184,6 +193,13 @@ export const makeProjectWorkspaceDatabaseOperations = (
   executeContainerRequest: (actorId, request) =>
     wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
       executeContainerStoreRequest(
+        { actorId, database, now: recordedAt },
+        request,
+      ),
+    ),
+  executeProjectMetadataRequest: (actorId, request) =>
+    wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
+      executeProjectMetadataStoreRequest(
         { actorId, database, now: recordedAt },
         request,
       ),

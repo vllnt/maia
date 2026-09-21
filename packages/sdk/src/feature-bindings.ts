@@ -50,6 +50,26 @@ export const SDK_FEATURE_BINDINGS = [
     method: "voice.managed-turn.confirm",
     operation: "confirmVoiceManagedTurn",
   },
+  {
+    client: "local-node",
+    method: "container.list",
+    operation: "listContainers",
+  },
+  {
+    client: "local-node",
+    method: "container.show",
+    operation: "showContainer",
+  },
+  {
+    client: "local-node",
+    method: "session.list",
+    operation: "listSessions",
+  },
+  {
+    client: "local-node",
+    method: "session.show",
+    operation: "showSession",
+  },
 ] as const satisfies readonly RegisteredFeatureSdkBinding[];
 
 type BindingOperationExists<TBinding extends RegisteredFeatureSdkBinding> =

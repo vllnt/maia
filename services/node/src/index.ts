@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import {
   runDesktopNode,
   type RunDesktopNodeOptions,
-} from "./application/run-desktop-node.js";
+} from "./application/index.js";
 import type { NodeRuntimeError } from "./runtime/errors.js";
 import type { NativeProcessHostReleaseIdentity } from "./runtime/process/resource/native-host-release-identity.js";
 
@@ -342,6 +342,6 @@ export const runNodeCli = (
   return runParsedCommand(parsed, options);
 };
 
-export type { RunDesktopNodeOptions } from "./application/run-desktop-node.js";
-export { runDesktopNode } from "./application/run-desktop-node.js";
+export type { RunDesktopNodeOptions } from "./application/index.js";
+export { runDesktopNode } from "./application/index.js";
 export { NodeRuntimeError } from "./runtime/errors.js";

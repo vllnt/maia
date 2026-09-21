@@ -37,6 +37,8 @@ import {
   integrationAuthorizationRequestPayloadEffectSchema,
   integrationAuthorizationSuccessResultEffectSchema,
 } from "../integration-authorization/effect-schema.js";
+import { interactionRequestEffectSchema } from "../interaction/effect-schema.js";
+import { interactionResultEffectSchema } from "../interaction/result-effect-schema.js";
 import {
   invocationContextRequestPayloadEffectSchema,
   invocationContextSuccessResultEffectSchema,
@@ -45,6 +47,10 @@ import {
   orchestrationRequestPayloadEffectSchema,
   orchestrationSuccessResultEffectSchema,
 } from "../orchestration/effect-schema.js";
+import {
+  presentationRequestEffectSchema,
+  presentationResultEffectSchema,
+} from "../presentation/effect-schema.js";
 import {
   projectWorkspaceRequestPayloadEffectSchema,
   projectWorkspaceSuccessResultEffectSchema,
@@ -107,10 +113,12 @@ export const localNodeOperationErrorCodeEffectSchema = Schema.Literals([
 const emptyParametersEffectSchema = Schema.Record(Schema.String, Schema.Never);
 
 export const localNodeRequestPayloadEffectSchema = Schema.Union([
+  presentationRequestEffectSchema,
   executionRequestPayloadEffectSchema,
   executionRelocationRequestPayloadEffectSchema,
   executionWorktreeRequestPayloadEffectSchema,
   integrationAuthorizationRequestPayloadEffectSchema,
+  interactionRequestEffectSchema,
   invocationContextRequestPayloadEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
   Schema.Struct({
@@ -357,10 +365,12 @@ export const monitorBootstrapCreateResultEffectSchema = Schema.Struct({
 });
 
 export const localNodeSuccessResultEffectSchema = Schema.Union([
+  presentationResultEffectSchema,
   executionSuccessResultEffectSchema,
   executionRelocationSuccessResultEffectSchema,
   executionWorktreeSuccessResultEffectSchema,
   integrationAuthorizationSuccessResultEffectSchema,
+  interactionResultEffectSchema,
   invocationContextSuccessResultEffectSchema,
   installedHarnessListResultEffectSchema,
   localNodeStatusResultEffectSchema,

@@ -72,6 +72,18 @@ import type {
   IntegrationStatusPiRpcParameters,
 } from "../integration-authorization/contract.js";
 import type {
+  InteractionCancelParameters,
+  InteractionCancelResult,
+  InteractionCreateParameters,
+  InteractionCreateResult,
+  InteractionListParameters,
+  InteractionListResult,
+  InteractionRespondParameters,
+  InteractionRespondResult,
+  InteractionShowParameters,
+  InteractionShowResult,
+} from "../interaction/contract.js";
+import type {
   InvocationContextResult,
   InvocationContextShowParameters,
 } from "../invocation-context/contract.js";
@@ -91,11 +103,21 @@ import type {
   OrchestrationTaskShowParameters,
 } from "../orchestration/contract.js";
 import type {
+  PresentationCatalogParameters,
+  PresentationCatalogResult,
+  PresentationDirectoryParameters,
+  PresentationDirectoryResult,
+} from "../presentation/index.js";
+import type {
   ProjectContextListParameters,
   ProjectContextRecordParameters,
   ProjectContextShowParameters,
+  ProjectCreateConfirmParameters,
+  ProjectCreatePreviewParameters,
   ProjectListParameters,
   ProjectRegisterParameters,
+  ProjectRenameConfirmParameters,
+  ProjectRenamePreviewParameters,
   ProjectShowParameters,
   ProjectWorkspaceResult,
   WorkspaceContextShowParameters,
@@ -331,17 +353,31 @@ export type LocalNodeRequestPayload =
       "integration.status.pi-rpc",
       IntegrationStatusPiRpcParameters
     >
+  | LocalNodeRequest<"interaction.cancel", InteractionCancelParameters>
+  | LocalNodeRequest<"interaction.create", InteractionCreateParameters>
+  | LocalNodeRequest<"interaction.list", InteractionListParameters>
+  | LocalNodeRequest<"interaction.respond", InteractionRespondParameters>
+  | LocalNodeRequest<"interaction.show", InteractionShowParameters>
   | LocalNodeRequest<
       "monitor.bootstrap.create",
       Readonly<Record<string, never>>
     >
   | LocalNodeRequest<"node.shutdown", Readonly<Record<string, never>>>
   | LocalNodeRequest<"node.status", Readonly<Record<string, never>>>
+  | LocalNodeRequest<"presentation.catalog.show", PresentationCatalogParameters>
+  | LocalNodeRequest<
+      "presentation.workspace-directory.show",
+      PresentationDirectoryParameters
+    >
   | LocalNodeRequest<"project.context.list", ProjectContextListParameters>
   | LocalNodeRequest<"project.context.record", ProjectContextRecordParameters>
   | LocalNodeRequest<"project.context.show", ProjectContextShowParameters>
+  | LocalNodeRequest<"project.create.confirm", ProjectCreateConfirmParameters>
+  | LocalNodeRequest<"project.create.preview", ProjectCreatePreviewParameters>
   | LocalNodeRequest<"project.list", ProjectListParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>
+  | LocalNodeRequest<"project.rename.confirm", ProjectRenameConfirmParameters>
+  | LocalNodeRequest<"project.rename.preview", ProjectRenamePreviewParameters>
   | LocalNodeRequest<"project.show", ProjectShowParameters>
   | LocalNodeRequest<"provider.pool.list", ProviderPoolListParameters>
   | LocalNodeRequest<"receipt.get", ReceiptGetParameters>
@@ -576,11 +612,18 @@ export type LocalNodeSuccessResult =
   | ExecutionWorktreeSuccessResult
   | InstalledHarnessListResult
   | IntegrationAuthorizationResult
+  | InteractionCancelResult
+  | InteractionCreateResult
+  | InteractionListResult
+  | InteractionRespondResult
+  | InteractionShowResult
   | InvocationContextResult
   | LocalNodeShutdownResult
   | LocalNodeStatusResult
   | MonitorBootstrapCreateResult
   | OrchestrationResult
+  | PresentationCatalogResult
+  | PresentationDirectoryResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | ReceiptGetResult

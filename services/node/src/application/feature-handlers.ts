@@ -4,9 +4,29 @@ import type {
   MaiaFeatureNodeHandlerMethod,
 } from "@maiaos/protocol/feature-registry";
 
+import { executeProjectWorkspaceContainerRequest } from "../project-workspace/application/requests.js";
+import { executeSessionRequest } from "../session/application/requests.js";
 import { executeVoiceRequest } from "../voice/application.js";
 
+// Read projections narrow existing executors; they register no new authority.
+const containerReads = (
+  services: Parameters<typeof executeProjectWorkspaceContainerRequest>[0],
+  request: Extract<
+    Parameters<typeof executeProjectWorkspaceContainerRequest>[1],
+    { readonly method: "container.list" | "container.show" }
+  >,
+) => executeProjectWorkspaceContainerRequest(services, request);
+const sessionReads = (
+  services: Parameters<typeof executeSessionRequest>[0],
+  request: Extract<
+    Parameters<typeof executeSessionRequest>[1],
+    { readonly method: "session.list" | "session.show" }
+  >,
+) => executeSessionRequest(services, request);
+
 export const NODE_FEATURE_HANDLERS = {
+  container: containerReads,
+  session: sessionReads,
   voice: executeVoiceRequest,
 } as const satisfies Record<MaiaFeatureNodeHandler, unknown>;
 

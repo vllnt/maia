@@ -20,6 +20,7 @@ import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
 } from "../storage/request-digest.js";
+import { seedSessionTestPrimaryCheckout } from "../storage/testing/database.js";
 import {
   turnInterruptRequestDigest,
   turnSendRequestDigest,
@@ -409,12 +410,39 @@ describe("session activation application recovery", () => {
     database = await Effect.runPromise(
       nodeDatabaseInternals.acquireAtVersion(paths, 28),
     );
-    // Current readers require this relation while seeding pre-v29 identities.
-    const fixtureSchema = new DatabaseSync(paths.databasePath);
-    fixtureSchema.exec(migrationThirtyOneSql);
-    fixtureSchema.close();
+    const databasePath = paths.databasePath;
+    const workspaceId = "workspace_legacy_recovery";
+    await Effect.runPromise(
+      Effect.sync(() => {
+        const fixtureSchema = new DatabaseSync(databasePath);
+        try {
+          expect(fixtureSchema.prepare("PRAGMA user_version").get()).toEqual({
+            ["user_version"]: 28,
+          });
+          // Seed the historical shape, not the current registration writer:
+          // that writer requires the v35 container relation.
+          fixtureSchema.exec(`
+            INSERT INTO projects(project_id, name, revision, created_at, updated_at)
+            VALUES ('project_01', 'Legacy', 1,
+              '2026-08-10T08:00:00.000Z', '2026-08-10T08:00:00.000Z');
+            INSERT INTO workspaces(workspace_id, project_id, name, kind, state,
+              revision, created_at, updated_at)
+            VALUES ('${workspaceId}', 'project_01', 'main',
+              'local-main', 'ready', 1,
+              '2026-08-10T08:00:00.000Z', '2026-08-10T08:00:00.000Z');
+          `);
+          seedSessionTestPrimaryCheckout(fixtureSchema, {
+            path: "/repositories/activation",
+            workspaceId,
+          });
+          // Current readers require this relation while seeding pre-v29 identities.
+          fixtureSchema.exec(migrationThirtyOneSql);
+        } finally {
+          fixtureSchema.close();
+        }
+      }),
+    );
     const activeDatabase = database;
-    const workspaceId = await registerWorkspace(activeDatabase);
     const created = await createIdlePiSession(
       activeDatabase,
       workspaceId,

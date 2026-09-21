@@ -1,3 +1,4 @@
+import { INTERACTION_EXPIRED_ERROR_CODE } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 export const nodeRuntimeErrorCodeSchema = Schema.Literals([
@@ -13,6 +14,7 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   "frame_invalid",
   "frame_too_large",
   "internal_error",
+  INTERACTION_EXPIRED_ERROR_CODE,
   "mailbox_saturated",
   "outcome_unknown",
   "path_invalid",

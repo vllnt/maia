@@ -33,7 +33,10 @@ import {
 import { executeTurnRequest } from "../session/turn/application/requests.js";
 import { turnSendRequestDigest } from "../session/turn/storage/request-digest.js";
 import { sendTurn } from "../session/turn/storage/send.js";
-import { migrationThirtyOneSql } from "../storage/migration-thirty-one.js";
+import {
+  prepareLegacySessionFixture,
+  restoreLegacySessionFixture,
+} from "../storage/legacy-session-fixture.test-support.js";
 import {
   applyMigrations,
   LATEST_SCHEMA_VERSION,
@@ -897,10 +900,7 @@ describe("managed voice preview storage", () => {
             owned.close();
           }),
       );
-      // Current Session readers need this relation while seeding pre-v29 identity.
-      yield* Effect.sync(() => {
-        stored.exec(migrationThirtyOneSql);
-      });
+      yield* prepareLegacySessionFixture(fixturePaths.databasePath);
       const authority = yield* Effect.promise(() =>
         prepareRunningPiSession(fixture),
       );
@@ -915,8 +915,9 @@ describe("managed voice preview storage", () => {
               provider_id = NULL, model = NULL;
           COMMIT;
         `);
-        // Remove the empty seeding relation so its real migration owns the schema.
-        stored.exec("DROP TABLE session_agent_definitions");
+      });
+      yield* restoreLegacySessionFixture(fixturePaths.databasePath);
+      yield* Effect.sync(() => {
         applyMigrations(
           stored,
           LATEST_SCHEMA_VERSION,

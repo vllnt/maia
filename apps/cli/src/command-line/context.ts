@@ -80,6 +80,7 @@ import type {
 } from "@maiaos/sdk";
 
 import type { ContainerCliDependencies } from "../container/client.js";
+import type { InteractionCliDependencies } from "../interaction/client.js";
 import type {
   acknowledgeRunDelivery,
   cancelRunQuestion,
@@ -89,6 +90,7 @@ import type {
   replyRunQuestion,
   settleRunDispatchTerminal,
 } from "../orchestration/client.js";
+import type { PresentationCliDependencies } from "../presentation/index.js";
 import type {
   AttachRepositoryInput,
   AttachWorkspaceMembershipInput,
@@ -106,6 +108,7 @@ import type {
   RunExecutionCommandInput,
   SelectWorkspaceInput,
 } from "../project-workspace/client.js";
+import type { ProjectMetadataCliDependencies } from "../project-workspace/metadata-client.js";
 import type {
   acknowledgeAttachedSessionDelivery,
   checkAttachedSessionInbox,
@@ -133,7 +136,12 @@ import type { InterruptTurnInput, SendTurnInput } from "../turn/client.js";
 
 import type { CliIo } from "./output.js";
 
-export type CliDependencies = Partial<ContainerCliDependencies> & {
+export type CliDependencies = Partial<
+  ContainerCliDependencies &
+    PresentationCliDependencies &
+    InteractionCliDependencies &
+    ProjectMetadataCliDependencies
+> & {
   readonly acknowledgeAttachedSessionDelivery?: (
     input: Parameters<typeof acknowledgeAttachedSessionDelivery>[0],
   ) => Promise<CliNodeResult<SessionInboxAckResult>>;
