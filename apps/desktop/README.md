@@ -7,7 +7,7 @@
 `@maiaos/desktop` hosts the locally exported `@maiaos/client` Expo web renderer in
 a minimal Tauri v2 process. The current foundation proves build composition,
 worktree-safe local development, and a default-deny renderer/native boundary.
-The retained source candidate includes the exact 26-method reviewed renderer
+The retained source candidate includes the exact 33-method reviewed renderer
 local-node bridge and one short-lived Realtime token-minting command. It neither
 starts nor supervises the node. The current route can stream voice through
 Vercel AI Gateway and use Maia Node's bounded prompt plus `ask`/`status` tool
@@ -111,11 +111,15 @@ before packaging is enabled.
   Clippy, Rust tests, and the native development build.
 
 The renderer local-node surface has one dedicated bounded read-only
-`node_status` command and an allowlisted request transport for exactly 26
+`node_status` command and an allowlisted request transport for exactly 33
 reviewed methods: the 13 terminal methods, `workspace.context.show`,
 `workspace.select`, the two voice-orchestrator methods, and the three bounded
 voice Pi relay methods, two managed-turn preview/confirm methods, plus read-only
-`session.list`, `session.show`, `turn.show`, and `receipt.get`.
+`session.list`, `session.show`, `turn.show`, and `receipt.get`. The bounded directory
+slice also admits `container.list`, `container.show`, `interaction.list`,
+`interaction.show`, record-only `interaction.respond`, `presentation.catalog.show`
+and `presentation.workspace-directory.show`. Presentation uses the exact authored
+catalog and existing terminal transport, not a new native command or capability.
 The reads use strict typed native parameters and existing SDK result schemas;
 they add no turn or Session mutation authority. Every other local-node method
 remains denied. The transport grants no relay authority: Maia Node still validates,
@@ -348,7 +352,7 @@ MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR='<private-path>/connection.json' \
   `voice_realtime_token` are callable, only from the main window on its exact
   trusted origin. `node_status` accepts only the exact read operation over
   authenticated numeric-loopback Node API HTTP. The same bounded HTTP policy
-  carries only the 26 reviewed request methods after its authenticated identity
+  carries only the 33 reviewed request methods after its authenticated identity
   preflight. All other workspace, project, run, Session, turn, and terminal
   methods fail closed; Pi dispatch separately fails closed in Maia Node while
   its external relay adapter is absent.

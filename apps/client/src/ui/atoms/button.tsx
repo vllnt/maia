@@ -70,8 +70,9 @@ const ButtonFrame = styled(View, {
         borderColor: "$destructive",
       },
       ghost: {
-        backgroundColor: "$background",
-        borderColor: "$background",
+        backgroundColor: "$controlQuiet",
+        borderColor: "$controlQuiet",
+        hoverStyle: { backgroundColor: "$accent" },
       },
       primary: {
         backgroundColor: "$primary",

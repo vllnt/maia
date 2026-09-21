@@ -11,6 +11,7 @@ import {
   COORDINATOR_ABSENT_LABEL,
   coordinatorResourceLabel,
 } from "./coordinator-copy";
+import { PortfolioBrowser } from "./portfolio-browser";
 import { workspaceSidebarPolicy } from "./workspace-shell-model";
 
 const SidebarFrame = styled(View, {
@@ -134,45 +135,50 @@ export function CoordinatorSidebar({
     >
       <Brand>Maia</Brand>
       <ScrollSurface accessibilityLabel="Projects and workspaces" flexGrow={1}>
-        <SectionLabel>Workspace</SectionLabel>
-        <NavItem current>
-          <RowTitle>
-            {scope?.workspace.name ?? COORDINATOR_ABSENT_LABEL}
-          </RowTitle>
-        </NavItem>
-        <SectionLabel>Projects</SectionLabel>
-        {members.length === 0 ? (
-          <EmptyProject projectId={focus?.projectId} />
+        <PortfolioBrowser />
+        {scope === undefined ? (
+          <SectionLabel>{COORDINATOR_ABSENT_LABEL}</SectionLabel>
         ) : (
-          <View>
-            {members.map((member) => {
-              const selected =
-                focus?.projectId === member.projectId &&
-                focus.repositoryId === member.repositoryId;
-              const title = coordinatorResourceLabel(member.repositoryId);
-              const detail = coordinatorResourceLabel(member.projectId);
-              return (
-                <InteractiveFrame
-                  disabled={onSelectFocus === undefined}
-                  key={`${member.projectId}/${member.repositoryId}`}
-                  label={`${title}; ${detail}${selected ? ", current focus" : ""}`}
-                  onPress={() => {
-                    onSelectFocus?.(member.projectId, member.repositoryId);
-                  }}
-                >
-                  {() => (
-                    <NavItem current={selected}>
-                      <RowTitle>
-                        {selected ? "Current focus" : "Select focus"}
-                      </RowTitle>
-                      <RowTitle>{title}</RowTitle>
-                      <RowDetail>{detail}</RowDetail>
-                    </NavItem>
-                  )}
-                </InteractiveFrame>
-              );
-            })}
-          </View>
+          <>
+            <SectionLabel>Execution focus</SectionLabel>
+            <NavItem current>
+              <RowTitle>{scope.workspace.name}</RowTitle>
+            </NavItem>
+            <SectionLabel>Projects</SectionLabel>
+            {members.length === 0 ? (
+              <EmptyProject projectId={focus?.projectId} />
+            ) : (
+              <View>
+                {members.map((member) => {
+                  const selected =
+                    focus?.projectId === member.projectId &&
+                    focus.repositoryId === member.repositoryId;
+                  const title = coordinatorResourceLabel(member.repositoryId);
+                  const detail = coordinatorResourceLabel(member.projectId);
+                  return (
+                    <InteractiveFrame
+                      disabled={onSelectFocus === undefined}
+                      key={`${member.projectId}/${member.repositoryId}`}
+                      label={`${title}; ${detail}${selected ? ", current focus" : ""}`}
+                      onPress={() => {
+                        onSelectFocus?.(member.projectId, member.repositoryId);
+                      }}
+                    >
+                      {() => (
+                        <NavItem current={selected}>
+                          <RowTitle>
+                            {selected ? "Current focus" : "Select focus"}
+                          </RowTitle>
+                          <RowTitle>{title}</RowTitle>
+                          <RowDetail>{detail}</RowDetail>
+                        </NavItem>
+                      )}
+                    </InteractiveFrame>
+                  );
+                })}
+              </View>
+            )}
+          </>
         )}
       </ScrollSurface>
       <NodeStatusFooter />

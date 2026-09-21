@@ -138,6 +138,9 @@ importers:
       '@expo/metro-runtime':
         specifier: 57.0.8
         version: 57.0.8(expo@57.0.11)(react-dom@19.2.3(react@19.2.3))(react-native@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.18)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)
+      '@json-render/react-native':
+        specifier: 0.20.0
+        version: 0.20.0(react-native@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.18)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)(zod@4.4.3)
       '@maiaos/client-core':
         specifier: workspace:*
         version: link:../../packages/client-core
@@ -1796,6 +1799,16 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
+
+  '@json-render/core@0.20.0':
+    resolution: {integrity: sha512-cXAXn7h3QaylefQgh85AEGPuVq4C8SJ3k9JqigWLJhaBSozF1Fmsrm43DP16RmkqNiVgj5pBRdmB48lEO5qlow==}
+
+  '@json-render/react-native@0.20.0':
+    resolution: {integrity: sha512-isrXMFgjwDMq7wASIoO+PHb83qfvzolaF4gMK7BpgnqdLnoagaaZ1+h9nu9YkCyJu4Dcuv8eKMZ4aavZqtnckQ==}
+    peerDependencies:
+      react: ^18.0.0 || ^19.0.0
+      react-native: '>=0.71.0'
+      zod: ^4.0.0
 
   '@mariozechner/clipboard-darwin-arm64@0.3.9':
     resolution: {integrity: sha512-BfgV7vCEWZwJwZJw03r6bP5+tf0iI/ANuQYCxi9RNn7FrWB3yzGuMKCrNLRl6V761vXRdL8+OqZ0wd4TqlsNOQ==}
@@ -8926,6 +8939,17 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
+
+  '@json-render/core@0.20.0':
+    dependencies:
+      zod: 4.4.3
+
+  '@json-render/react-native@0.20.0(react-native@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.18)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)(zod@4.4.3)':
+    dependencies:
+      '@json-render/core': 0.20.0
+      react: 19.2.3
+      react-native: 0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.18)(react@19.2.3)(supports-color@8.1.1)
+      zod: 4.4.3
 
   '@mariozechner/clipboard-darwin-arm64@0.3.9':
     optional: true

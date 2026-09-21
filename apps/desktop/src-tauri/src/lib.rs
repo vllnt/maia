@@ -1,3 +1,5 @@
+mod interaction_request;
+mod presentation_request;
 mod renderer_origin;
 mod terminal_bridge;
 mod voice_bridge;

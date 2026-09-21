@@ -31,8 +31,10 @@ export type DesktopTerminalInvoke = <T>(
 
 type NativeBridgeReason =
   | "cancelled_before_dispatch"
+  | "credential_invalid"
   | "deadline_before_dispatch"
   | "outcome_unknown"
+  | "request_denied"
   | "saturated";
 
 type DesktopTerminalEnvelope = Parameters<MaiaTransport["request"]>[0];
@@ -50,6 +52,10 @@ const nativeBridgeErrorPolicies: Record<
     code: "cancelled",
     message: "The Desktop request was cancelled before dispatch.",
   },
+  ["credential_invalid"]: {
+    code: "invalid_request",
+    message: "The Desktop request credentials are unavailable or rejected.",
+  },
   ["deadline_before_dispatch"]: {
     code: "deadline_exceeded",
     message: "The Desktop request deadline expired before dispatch.",
@@ -57,6 +63,10 @@ const nativeBridgeErrorPolicies: Record<
   ["outcome_unknown"]: {
     code: "outcome_unknown",
     message: "The Desktop request outcome is unknown.",
+  },
+  ["request_denied"]: {
+    code: "invalid_request",
+    message: "The Desktop request was denied before dispatch.",
   },
   saturated: {
     code: "saturated",

@@ -166,16 +166,18 @@ export function WorkspaceScopeBoundary() {
     );
   if (state.kind === "error")
     return (
-      <StatusPanel
-        actionLabel="Try again"
-        body={[state.detail, workspaceScopeErrorBody]
-          .filter(Boolean)
-          .join("\n\n")}
-        copyError={browserErrorClipboardLayer}
-        kind="error"
-        onAction={hydrate}
-        title="Couldn’t load Workspace context"
-      />
+      <CoordinatorShell>
+        <StatusPanel
+          actionLabel="Try again"
+          body={[state.detail, workspaceScopeErrorBody]
+            .filter(Boolean)
+            .join("\n\n")}
+          copyError={browserErrorClipboardLayer}
+          kind="error"
+          onAction={hydrate}
+          title="Couldn’t load Workspace context"
+        />
+      </CoordinatorShell>
     );
   if (state.kind === "unavailable")
     return (

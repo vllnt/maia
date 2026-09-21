@@ -59,6 +59,8 @@ void test("maps retry-safe native failures without collapsing their categories",
   await Effect.runPromise(
     Effect.forEach(
       [
+        ["request_denied", "invalid_request"],
+        ["credential_invalid", "invalid_request"],
         ["cancelled_before_dispatch", "cancelled"],
         ["deadline_before_dispatch", "deadline_exceeded"],
         ["saturated", "saturated"],

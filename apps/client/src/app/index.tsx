@@ -1,6 +1,7 @@
 import type { ErrorBoundaryProps, SuspenseFallbackProps } from "expo-router";
 import { Stack } from "expo-router";
 
+import { InteractionOwnerProvider } from "../features/interaction/interaction-owner";
 import { WorkspaceScopeBoundary } from "../features/workspace/workspace-scope-boundary";
 import { ApplicationShell } from "../ui/molecules/application-shell";
 import { StatusPanel } from "../ui/molecules/status-panel";
@@ -9,7 +10,9 @@ export default function IndexRoute() {
   return (
     <ApplicationShell>
       <Stack.Screen options={{ title: "Maia voice session" }} />
-      <WorkspaceScopeBoundary />
+      <InteractionOwnerProvider>
+        <WorkspaceScopeBoundary />
+      </InteractionOwnerProvider>
     </ApplicationShell>
   );
 }

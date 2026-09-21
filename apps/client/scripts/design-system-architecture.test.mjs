@@ -158,7 +158,15 @@ function assertRendererTeardown(source) {
   assert.match(source, /return interrupt;/u);
 }
 
-/** @param {string} source */
+const desktopProjections = new Set([
+  path.join(sourceDirectory, "platform/platform-node-status-client.web.tsx"),
+  path.join(sourceDirectory, "platform/platform-single-session-client.web.tsx"),
+  path.join(sourceDirectory, "platform/platform-terminal-client.web.tsx"),
+  path.join(sourceDirectory, "platform/platform-managed-session.web.ts"),
+  path.join(sourceDirectory, "platform/platform-portfolio.web.ts"),
+  path.join(sourceDirectory, "platform/platform-interaction.web.ts"),
+]);
+
 /** @param {Array<[string, string]>} sources */
 function assertTerminalImportOwners(sources) {
   const xtermOwners = sources.flatMap(([file, source]) =>
@@ -170,15 +178,6 @@ function assertTerminalImportOwners(sources) {
     "src/features/terminal/terminal-xterm-renderer.web.tsx",
   ]);
   const desktopBoundary = `${path.join(sourceDirectory, "platform/desktop")}${path.sep}`;
-  const desktopProjections = new Set([
-    path.join(sourceDirectory, "platform/platform-node-status-client.web.tsx"),
-    path.join(
-      sourceDirectory,
-      "platform/platform-single-session-client.web.tsx",
-    ),
-    path.join(sourceDirectory, "platform/platform-terminal-client.web.tsx"),
-    path.join(sourceDirectory, "platform/platform-managed-session.web.ts"),
-  ]);
   sources.forEach(([file, source]) => {
     assert.doesNotMatch(source, /@maiaos\/sdk\/node/u, file);
     if (file.startsWith(desktopBoundary)) return;

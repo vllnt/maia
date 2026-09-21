@@ -27,6 +27,14 @@ use crate::renderer_origin::is_trusted_renderer_window;
 #[path = "live_voice_fixture.rs"]
 mod live_voice_fixture;
 
+#[cfg(test)]
+#[path = "portfolio_read_fixture.rs"]
+mod portfolio_read_fixture;
+
+#[cfg(all(test, unix))]
+#[path = "interaction_native_fixture.rs"]
+mod interaction_native_fixture;
+
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
@@ -53,7 +61,14 @@ const REQUEST_DISPATCHED: u8 = 1;
 const REQUEST_CANCELLED_BEFORE_DISPATCH: u8 = 2;
 const REQUEST_CANCELLED_AFTER_DISPATCH: u8 = 3;
 
-const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 26] = [
+const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 33] = [
+    "container.list",
+    "container.show",
+    "interaction.list",
+    "interaction.show",
+    "interaction.respond",
+    "presentation.catalog.show",
+    "presentation.workspace-directory.show",
     "receipt.get",
     "session.list",
     "session.show",
@@ -1144,6 +1159,58 @@ fn valid_protocol_identifier(value: &str) -> bool {
 
 #[derive(Deserialize)]
 #[serde(tag = "method", content = "parameters", deny_unknown_fields)]
+enum PortfolioReadRequest {
+    #[serde(rename = "container.list")]
+    List {
+        limit: u8,
+        #[serde(rename = "afterCursor", default)]
+        after_cursor: Option<String>,
+    },
+    #[serde(rename = "container.show")]
+    Show {
+        #[serde(rename = "containerId")]
+        container_id: String,
+        limit: u8,
+        #[serde(rename = "afterCursor", default)]
+        after_cursor: Option<String>,
+    },
+}
+
+fn valid_portfolio_read(payload: &Value) -> bool {
+    // Explicit null is not an omitted optional protocol field.
+    if payload["parameters"]
+        .get("afterCursor")
+        .is_some_and(Value::is_null)
+    {
+        return false;
+    }
+    let valid_page = |limit: u8, cursor: Option<String>| {
+        (1..=100).contains(&limit) && cursor.is_none_or(|value| valid_protocol_identifier(&value))
+    };
+    match serde_json::from_value::<PortfolioReadRequest>(payload.clone()) {
+        Ok(PortfolioReadRequest::List {
+            limit,
+            after_cursor,
+        }) => valid_page(limit, after_cursor),
+        Ok(PortfolioReadRequest::Show {
+            container_id,
+            limit,
+            after_cursor,
+        }) => {
+            container_id.starts_with("container_")
+                && container_id.len() > "container_".len()
+                && container_id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+                && valid_protocol_identifier(&container_id)
+                && valid_page(limit, after_cursor)
+        }
+        Err(_) => false,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "method", content = "parameters", deny_unknown_fields)]
 enum SessionReadRequest {
     #[serde(rename = "receipt.get")]
     Receipt(ReceiptGetParameters),
@@ -1339,6 +1406,40 @@ fn validate_envelope(envelope: &Value) -> Result<(), BridgeError> {
         return Err(BridgeError::new(
             BridgeErrorReason::RequestDenied,
             "The managed turn parameters are invalid.",
+        ));
+    }
+    if matches!(method, Some("container.list" | "container.show"))
+        && !valid_portfolio_read(&envelope["payload"])
+    {
+        return Err(BridgeError::new(
+            BridgeErrorReason::RequestDenied,
+            "The portfolio read parameters are invalid.",
+        ));
+    }
+    if matches!(
+        method,
+        Some("presentation.catalog.show" | "presentation.workspace-directory.show")
+    ) && (envelope.get("invocation").is_some()
+        || !crate::presentation_request::valid_request(
+            &envelope["payload"],
+            valid_protocol_identifier,
+        ))
+    {
+        return Err(BridgeError::new(
+            BridgeErrorReason::RequestDenied,
+            "The presentation parameters are invalid.",
+        ));
+    }
+    if matches!(
+        method,
+        Some("interaction.list" | "interaction.show" | "interaction.respond")
+    ) && !crate::interaction_request::valid_request(
+        &envelope["payload"],
+        valid_protocol_identifier,
+    ) {
+        return Err(BridgeError::new(
+            BridgeErrorReason::RequestDenied,
+            "The interaction parameters are invalid.",
         ));
     }
     if matches!(
@@ -2879,6 +2980,8 @@ mod tests {
             "run.create",
             "session.create",
             "session.start",
+            "interaction.create",
+            "interaction.cancel",
             "session.events.list",
             "turn.send",
             "turn.interrupt",
@@ -2901,6 +3004,79 @@ mod tests {
                 ),
                 "accepted {denied}"
             );
+        }
+    }
+
+    #[test]
+    fn presentation_surface_rejects_attached_authority_before_native_dispatch() {
+        for (method, parameters) in [
+            ("presentation.catalog.show", json!({})),
+            (
+                "presentation.workspace-directory.show",
+                json!({
+                    "catalogVersion":"maia.presentation.directory/v1",
+                    "catalogDigest":"sha256:230e73fb1eee2797f3977459e95cdc320c0c52a3eddb1e1fd9fb1f8e32119dbe",
+                    "viewId":"view_one","generation":0,"page":{"limit":20}
+                }),
+            ),
+        ] {
+            let envelope = json!({"kind":"request","messageId":"request_presentation","payload":{"method":method,"parameters":parameters}});
+            assert!(validate_envelope(&envelope).is_ok());
+            let mut outer = envelope.clone();
+            outer["invocation"] = json!({});
+            assert!(validate_envelope(&outer).is_err());
+            let mut payload = envelope.clone();
+            payload["payload"]["invocation"] = json!({});
+            assert!(validate_envelope(&payload).is_err());
+            let mut authority = envelope.clone();
+            authority["payload"]["parameters"]["actorId"] = json!("actor_fake");
+            assert!(validate_envelope(&authority).is_err());
+        }
+    }
+
+    #[test]
+    fn interaction_surface_requires_exact_parameters_before_native_dispatch() {
+        for (method, parameters) in [
+            (
+                "interaction.list",
+                json!({"projectId":"project_01","sessionId":"session_01","limit":8}),
+            ),
+            (
+                "interaction.show",
+                json!({"interactionId":"interaction_01"}),
+            ),
+            (
+                "interaction.respond",
+                json!({"commandId":"command_01","interactionId":"interaction_01","expectedRevision":"1","answer":{"kind":"text","value":"Record only"}}),
+            ),
+        ] {
+            let envelope = json!({"kind":"request","messageId":"request_interaction","payload":{"method":method,"parameters":parameters}});
+            assert!(validate_envelope(&envelope).is_ok());
+            for key in parameters.as_object().unwrap().keys() {
+                let mut missing = envelope.clone();
+                missing["payload"]["parameters"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(key);
+                assert!(
+                    validate_envelope(&missing).is_err(),
+                    "missing {method} {key}"
+                );
+            }
+            for key in [
+                "actorId",
+                "proof",
+                "activationId",
+                "wakeDisposition",
+                "callback",
+            ] {
+                let mut extra = envelope.clone();
+                extra["payload"]["parameters"][key] = json!("forbidden");
+                assert!(validate_envelope(&extra).is_err(), "extra {method} {key}");
+            }
+            let mut attached = envelope.clone();
+            attached["payload"]["invocation"] = json!({"credential":"forbidden"});
+            assert!(validate_envelope(&attached).is_err());
         }
     }
 
@@ -2960,6 +3136,62 @@ mod tests {
                 extra["payload"]["parameters"]["confirmation"]["actor"] = json!("forbidden");
                 assert!(validate_envelope(&extra).is_err());
             }
+        }
+    }
+
+    #[test]
+    fn portfolio_reads_admit_only_exact_bounded_parameters() {
+        for (method, parameters, accepted) in [
+            ("container.list", json!({"limit":20}), true),
+            (
+                "container.list",
+                json!({"limit":100,"afterCursor":"cursor_1"}),
+                true,
+            ),
+            (
+                "container.show",
+                json!({"containerId":"container_1","limit":20}),
+                true,
+            ),
+            (
+                "container.show",
+                json!({"containerId":"workspace_1","limit":20}),
+                false,
+            ),
+            (
+                "container.show",
+                json!({"containerId":"container_","limit":20}),
+                false,
+            ),
+            ("container.list", json!({"limit":0}), false),
+            ("container.list", json!({"limit":101}), false),
+            (
+                "container.list",
+                json!({"limit":20,"afterCursor":null}),
+                false,
+            ),
+            (
+                "container.list",
+                json!({"limit":20,"afterCursor":"../secret"}),
+                false,
+            ),
+            (
+                "container.list",
+                json!({"limit":20,"credential":"secret"}),
+                false,
+            ),
+            (
+                "container.show",
+                json!({"containerId":"container_1","limit":20,"projectId":"project_1"}),
+                false,
+            ),
+            ("container.create.confirm", json!({"limit":20}), false),
+        ] {
+            assert_eq!(
+                valid_portfolio_read(&json!({"method":method,"parameters":parameters})),
+                accepted,
+                "{method}"
+            );
         }
     }
 

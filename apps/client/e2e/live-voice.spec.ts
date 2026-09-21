@@ -1,45 +1,15 @@
-import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 
 import { expect, test } from "@playwright/test";
 import { Deferred, Effect, Semaphore } from "effect";
 
+import { releaseChild } from "./native-fixture-cleanup.ts";
+
 test.use({ screenshot: "off", trace: "off", video: "off" });
 process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";
 
 const RESPONSE_PREFIX = "MAIA_LIVE_RESPONSE:";
-
-const settleChild = (owned: ChildProcess) =>
-  Effect.tryPromise({
-    catch: (error) =>
-      error instanceof Error
-        ? error
-        : new Error("Native fixture cleanup failed"),
-    try: () =>
-      new Promise<void>((resolveChild, reject) => {
-        let settled = false;
-        const finish = (error?: Error) => {
-          if (settled) return;
-          settled = true;
-          if (error) reject(error);
-          else resolveChild();
-        };
-        owned.once("exit", () => {
-          finish();
-        });
-        try {
-          owned.stdin.end();
-        } catch {
-          // Stdin can already have ended.
-        }
-        if (owned.exitCode === null && owned.signalCode === null) owned.kill();
-        setTimeout(() => {
-          if (owned.exitCode !== null || owned.signalCode !== null) finish();
-          else finish(new Error("Native fixture did not exit"));
-        }, 2000);
-      }),
-  });
 
 // Explicit paid gate. No capture, trace, screenshot, token, or transcript artifacts.
 test("@desktop-webkit live Node and Gateway return greeting audio", ({
@@ -71,7 +41,7 @@ test("@desktop-webkit live Node and Gateway return greeting audio", ({
               },
             ),
           ),
-          settleChild,
+          releaseChild,
         );
         yield* Effect.addFinalizer(() =>
           Effect.tryPromise(() =>

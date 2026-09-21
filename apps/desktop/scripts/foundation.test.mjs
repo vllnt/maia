@@ -106,6 +106,13 @@ const readPlatformAdapters = () => ({
 });
 
 const REVIEWED_RENDERER_LOCAL_NODE_METHODS = [
+  "container.list",
+  "container.show",
+  "interaction.list",
+  "interaction.show",
+  "interaction.respond",
+  "presentation.catalog.show",
+  "presentation.workspace-directory.show",
   "receipt.get",
   "session.list",
   "session.show",
@@ -151,6 +158,27 @@ void test("managed result read reuses registered read-only SDK operation and bou
   assert.match(schema, /responseText: turnResponseTextEffectSchema/u);
   assert.match(sdk, /showTurn:/u);
   assert.ok(REVIEWED_RENDERER_LOCAL_NODE_METHODS.includes("turn.show"));
+});
+
+void test("native presentation admission matches the protocol catalog", () => {
+  const catalog = readRepositorySource(
+    "packages/protocol/src/presentation/catalog.ts",
+  );
+  const native = readRepositorySource(
+    "apps/desktop/src-tauri/src/presentation_request.rs",
+  );
+  ["VERSION", "DIGEST"].forEach((name) => {
+    const protocolValue = new RegExp(
+      String.raw`PRESENTATION_CATALOG_${name}\s*=\s*"([^"]+)"`,
+      "u",
+    ).exec(catalog)?.[1];
+    const nativeValue = new RegExp(
+      String.raw`CATALOG_${name}: &str =\s*"([^"]+)"`,
+      "u",
+    ).exec(native)?.[1];
+    assert.ok(protocolValue);
+    assert.equal(nativeValue, protocolValue);
+  });
 });
 
 /** @param {string} rustSources */

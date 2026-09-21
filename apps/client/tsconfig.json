@@ -2,9 +2,18 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "checkJs": true,
     "noUncheckedIndexedAccess": true,
     "strict": true,
     "types": ["node"]
   },
-  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"]
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "e2e/interaction-browser.fixture.js",
+    "e2e/presentation-browser.fixture.js",
+    ".expo/types/**/*.ts",
+    "expo-env.d.ts"
+  ]
 }
