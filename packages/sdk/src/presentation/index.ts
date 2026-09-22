@@ -5,6 +5,9 @@ export type {
   PresentationCatalogResult,
   PresentationDirectoryParameters,
   PresentationDirectoryResult,
+  PresentationProjectListParameters,
+  PresentationProjectListResult,
+  PresentationProjectSpec,
   PresentationSpec,
 } from "@maiaos/protocol";
 export {
@@ -14,5 +17,8 @@ export {
   presentationCatalogResultSchema,
   presentationDirectoryParametersSchema,
   presentationDirectoryResultSchema,
+  presentationProjectListParametersSchema,
+  presentationProjectListResultSchema,
+  presentationProjectSpecSchema,
   presentationSpecSchema,
 } from "@maiaos/protocol";

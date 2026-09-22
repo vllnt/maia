@@ -128,6 +128,19 @@ It is not a command: no native controlling-terminal adapter, FD 3 writer, launch
 or apply integration is implemented. A future adapter must refuse non-TTY stdin
 but read approval only from its separately owned controlling terminal, never stdin.
 
+## Authored presentation reads (source candidate)
+
+`maia presentation catalog --json` returns the exact operator-local component
+catalog. `maia presentation directory --input-stdin --json` reads Workspace
+containers; `maia presentation projects --input-stdin --json` reads one exact
+Workspace's Projects. Both accept strict JSON with the current `catalogVersion`,
+`catalogDigest`, `viewId`, `generation` and `page`. Project pages additionally
+require `page.containerId`; both pages accept `limit` (1–100) and optional
+`afterCursor`. The Project result preserves the input membership cursor separately
+from the next-page cursor, parent/Project revisions and the Node-authored graph.
+These are bounded public SDK reads, not execution-focus changes or mutation
+permissions. Unknown catalog versions and caller authority fields fail closed.
+
 ## Development
 
 ```sh

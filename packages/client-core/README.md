@@ -71,6 +71,14 @@ import { makeTerminalClientService } from "@maiaos/client-core/terminal";
 import { makeWorkspaceScopeService } from "@maiaos/client-core/workspace-scope";
 ```
 
+`@maiaos/client-core/presentation` owns the operator-local Workspace directory
+and Project-list SDK reads. The two profiles share one scoped collection owner
+for deadlines, cancellation, generation fencing, revocation and disposal. Each
+retains its own strict result and selection validation. Project navigation binds
+the parent/Project revisions and input membership cursor; existing Session reads
+still verify that membership before and after access. No renderer, platform API,
+focus mutation or generated action handler belongs in this package.
+
 Run focused verification with Node 24.19.0:
 
 ```sh

@@ -211,6 +211,93 @@ void test("presentation SDK rejects invalid input before transport", () =>
     }),
   ));
 
+const projectParameters = {
+  ...parameters,
+  page: { afterCursor: "cursor_used", containerId: "container_one", limit: 1 },
+};
+const projectResult = {
+  ...result,
+  membershipCursor: "cursor_used",
+  method: "presentation.project-list.show",
+  resources: {
+    container: {
+      createdAt: "2026-09-20T00:00:00.000Z",
+      id: "container_one",
+      name: "Personal",
+      revision: "2",
+      schemaVersion: "maia.container/v1",
+      updatedAt: "2026-09-20T00:00:00.000Z",
+    },
+    method: "container.show",
+    nextCursor: "cursor_next",
+    projects: [],
+  },
+  spec: {
+    elements: {
+      projects: {
+        children: [],
+        props: { containerId: "container_one", revision: "2" },
+        type: "ProjectList",
+      },
+    },
+    root: "projects",
+  },
+};
+void test("Project presentation binds parent, used cursor and caller snapshot", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const input = {
+        ...projectParameters,
+        page: { ...projectParameters.page },
+      };
+      const client = clientFor(projectResult, () => {
+        input.page.containerId = "container_other";
+        input.page.afterCursor = "cursor_other";
+      });
+      assert.deepEqual(
+        yield* Effect.tryPromise(() =>
+          client.showProjectList(input, { messageId: "request_project" }),
+        ),
+        projectResult,
+      );
+      yield* Effect.forEach(
+        [
+          { ...projectResult, membershipCursor: "cursor_next" },
+          { ...projectResult, generation: 3 },
+          { ...projectResult, viewId: "view_other" },
+          {
+            ...projectResult,
+            resources: {
+              ...projectResult.resources,
+              container: {
+                ...projectResult.resources.container,
+                id: "container_other",
+              },
+            },
+            spec: {
+              elements: {
+                projects: {
+                  ...projectResult.spec.elements.projects,
+                  props: { containerId: "container_other", revision: "2" },
+                },
+              },
+              root: "projects",
+            },
+          },
+        ],
+        (value) =>
+          Effect.gen(function* () {
+            const outcome = yield* Effect.tryPromise(() =>
+              clientFor(value).showProjectList(projectParameters, {
+                messageId: "request_project",
+              }),
+            ).pipe(Effect.result);
+            assert.equal(outcome._tag, "Failure");
+          }),
+      );
+    }),
+  ));
+
 void test("presentation catalog uses the ordinary validated SDK boundary", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -219,7 +306,12 @@ void test("presentation catalog uses the ordinary validated SDK boundary", () =>
         authority: "operator-local",
         catalogDigest: PRESENTATION_CATALOG_DIGEST,
         catalogVersion: PRESENTATION_CATALOG_VERSION,
-        components: ["WorkspaceDirectory", "WorkspaceReference"],
+        components: [
+          "WorkspaceDirectory",
+          "WorkspaceReference",
+          "ProjectList",
+          "ProjectReference",
+        ],
         method: "presentation.catalog.show",
         releaseQualified: false,
       };

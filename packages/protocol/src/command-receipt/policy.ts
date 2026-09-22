@@ -88,6 +88,7 @@ export const RECEIPT_LIST_NON_FILTER_METHODS = [
   "node.status",
   "presentation.catalog.show",
   "presentation.workspace-directory.show",
+  "presentation.project-list.show",
   "project.context.list",
   "project.context.show",
   "project.create.preview",

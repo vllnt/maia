@@ -112,7 +112,10 @@ export const directoryRegistry = {
   ),
 } satisfies Pick<
   ComponentRegistry,
-  PresentationCatalogResult["components"][number]
+  Exclude<
+    PresentationCatalogResult["components"][number],
+    "ProjectList" | "ProjectReference"
+  >
 >;
 function UnknownComponent() {
   const projection = useContext(ProjectionContext);

@@ -1,5 +1,6 @@
 import {
   presentationDirectoryParametersSchema,
+  presentationProjectListParametersSchema,
   protocolErrorSchema,
 } from "@maiaos/sdk";
 import { Effect } from "effect";
@@ -17,12 +18,12 @@ import type { CliNodeResult } from "../local-node/client.js";
 import type { PresentationResult } from "./output/index.js";
 
 const invalidInput = () => new CliArgumentError("Invalid presentation input.");
-const readDirectoryOptions = (tokens: readonly string[]) => {
+const readPresentationOptions = (tokens: readonly string[]) => {
   const value = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
   requirePositionals(
     value.positionals,
     0,
-    "maia presentation directory --input-stdin",
+    "maia presentation <directory|projects> --input-stdin",
   );
   return value;
 };
@@ -48,14 +49,14 @@ const writeResponse = (
   );
   return 0;
 };
-const readDirectoryInput = (
+const readPresentationInput = (
   tokens: readonly string[],
   context: CommandContext,
 ) =>
   Effect.gen(function* () {
     const parsed = yield* Effect.try({
       catch: invalidInput,
-      try: () => readDirectoryOptions(tokens),
+      try: () => readPresentationOptions(tokens),
     });
     const stdin = context.io.stdin;
     if (!parsed.flags.has("--input-stdin") || stdin === undefined)
@@ -67,10 +68,7 @@ const readDirectoryInput = (
     });
     return yield* Effect.try({
       catch: invalidInput,
-      try: () =>
-        presentationDirectoryParametersSchema.parse(
-          JSON.parse(text) as unknown,
-        ),
+      try: () => JSON.parse(text) as unknown,
     });
   });
 
@@ -93,33 +91,58 @@ const invoke = <TParameters, TResult extends PresentationResult>(
     });
   });
 
+const catalog = (tokens: readonly string[], context: CommandContext) =>
+  Effect.gen(function* () {
+    yield* Effect.try({
+      catch: invalidInput,
+      try: () => {
+        requireNoArguments(tokens, "Presentation catalog");
+      },
+    });
+    return yield* invoke(
+      context.dependencies.showPresentationCatalog,
+      {},
+      context,
+    );
+  });
+const readPage = <TParameters, TResult extends PresentationResult>(
+  tokens: readonly string[],
+  context: CommandContext,
+  {
+    operation,
+    schema,
+  }: {
+    readonly operation?: (
+      parameters: TParameters,
+    ) => Promise<CliNodeResult<TResult>>;
+    readonly schema: { readonly parse: (input: unknown) => TParameters };
+  },
+) =>
+  Effect.gen(function* () {
+    const input = yield* readPresentationInput(tokens, context);
+    const parameters = yield* Effect.try({
+      catch: invalidInput,
+      try: () => schema.parse(input),
+    });
+    return yield* invoke(operation, parameters, context);
+  });
 const commandProgram = (tokens: readonly string[], context: CommandContext) =>
   Effect.gen(function* () {
     const [action, ...rest] = tokens;
-    if (action === "catalog") {
-      yield* Effect.try({
-        catch: invalidInput,
-        try: () => {
-          requireNoArguments(rest, "Presentation catalog");
-        },
+    if (action === "catalog") return yield* catalog(rest, context);
+    if (action === "directory")
+      return yield* readPage(rest, context, {
+        operation: context.dependencies.showWorkspaceDirectory,
+        schema: presentationDirectoryParametersSchema,
       });
-      return yield* invoke(
-        context.dependencies.showPresentationCatalog,
-        {},
-        context,
-      );
-    }
-    if (action === "directory") {
-      const parameters = yield* readDirectoryInput(rest, context);
-      return yield* invoke(
-        context.dependencies.showWorkspaceDirectory,
-        parameters,
-        context,
-      );
-    }
+    if (action === "projects")
+      return yield* readPage(rest, context, {
+        operation: context.dependencies.showProjectList,
+        schema: presentationProjectListParametersSchema,
+      });
     return yield* Effect.fail(
       new CliArgumentError(
-        "Usage: maia presentation <catalog|directory --input-stdin>",
+        "Usage: maia presentation <catalog|directory --input-stdin|projects --input-stdin>",
       ),
     );
   });

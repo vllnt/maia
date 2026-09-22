@@ -107,6 +107,8 @@ import type {
   PresentationCatalogResult,
   PresentationDirectoryParameters,
   PresentationDirectoryResult,
+  PresentationProjectListParameters,
+  PresentationProjectListResult,
 } from "../presentation/index.js";
 import type {
   ProjectContextListParameters,
@@ -366,6 +368,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"node.status", Readonly<Record<string, never>>>
   | LocalNodeRequest<"presentation.catalog.show", PresentationCatalogParameters>
   | LocalNodeRequest<
+      "presentation.project-list.show",
+      PresentationProjectListParameters
+    >
+  | LocalNodeRequest<
       "presentation.workspace-directory.show",
       PresentationDirectoryParameters
     >
@@ -624,6 +630,7 @@ export type LocalNodeSuccessResult =
   | OrchestrationResult
   | PresentationCatalogResult
   | PresentationDirectoryResult
+  | PresentationProjectListResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | ReceiptGetResult

@@ -10,7 +10,10 @@ import { Effect } from "effect";
 export type PresentationFixture = (
   method: string,
   parameters: Readonly<Record<string, unknown>>,
-  items: readonly unknown[],
+  resources: {
+    readonly items: readonly unknown[];
+    readonly projects?: readonly unknown[];
+  },
 ) => unknown;
 /** Inert contract projection; never part of the exported product. */
 export const installPresentationFixture = (page: Page) =>

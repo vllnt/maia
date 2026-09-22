@@ -113,6 +113,7 @@ const REVIEWED_RENDERER_LOCAL_NODE_METHODS = [
   "interaction.respond",
   "presentation.catalog.show",
   "presentation.workspace-directory.show",
+  "presentation.project-list.show",
   "receipt.get",
   "session.list",
   "session.show",

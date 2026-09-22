@@ -24,6 +24,13 @@ const directory: PresentationRequest = {
   method: "presentation.workspace-directory.show",
   parameters,
 };
+const projects: PresentationRequest = {
+  method: "presentation.project-list.show",
+  parameters: {
+    ...parameters,
+    page: { ...parameters.page, containerId: "container_one" },
+  },
+};
 const catalog: PresentationRequest = {
   method: "presentation.catalog.show",
   parameters: {},
@@ -55,7 +62,7 @@ it.effect(
   "rejects every attached presentation request before identity or data, including empty credentials",
   () =>
     Effect.gen(function* () {
-      yield* Effect.forEach([catalog, directory], (request) =>
+      yield* Effect.forEach([catalog, directory, projects], (request) =>
         Effect.forEach([new Uint8Array(), new Uint8Array([1])], (credential) =>
           Effect.gen(function* () {
             const error = yield* executePresentationRequest(
@@ -68,6 +75,77 @@ it.effect(
         ),
       );
     }),
+);
+it.effect(
+  "Project composition retains exact container, revisions and input membership cursor",
+  () =>
+    Effect.gen(function* () {
+      const calls: unknown[] = [];
+      const result = yield* executePresentationRequest(
+        {
+          database: {
+            executeContainerRequest: (actorId, request) =>
+              Effect.sync(() => {
+                calls.push({ actorId, request });
+                return {
+                  container,
+                  method: "container.show" as const,
+                  nextCursor: "cursor_two",
+                  projects: [
+                    { id: "project_one", name: "Notes", revision: "3" },
+                  ],
+                };
+              }),
+          },
+          profile: "fixture",
+          status: Effect.succeed({ instanceId: "instance_one" }),
+        },
+        projects,
+      );
+      expect(calls).toEqual([
+        {
+          actorId: "actor_local_user",
+          request: {
+            method: "container.show",
+            parameters: projects.parameters.page,
+          },
+        },
+      ]);
+      expect(result).toMatchObject({
+        membershipCursor: "cursor_one",
+        resources: { nextCursor: "cursor_two" },
+        spec: {
+          elements: {
+            ["project_0"]: {
+              props: { projectId: "project_one", revision: "3" },
+            },
+            projects: {
+              props: { containerId: "container_one", revision: "1" },
+            },
+          },
+        },
+      });
+    }),
+);
+it.effect("Project composition rejects a different returned parent", () =>
+  Effect.gen(function* () {
+    const result = yield* executePresentationRequest(
+      {
+        database: {
+          executeContainerRequest: () =>
+            Effect.succeed({
+              container: { ...container, id: "container_other" },
+              method: "container.show" as const,
+              projects: [],
+            }),
+        },
+        profile: "fixture",
+        status: Effect.succeed({ instanceId: "instance_one" }),
+      },
+      projects,
+    ).pipe(Effect.result);
+    expect(result._tag).toBe("Failure");
+  }),
 );
 it.effect("catalog reads do not touch storage or Node status", () =>
   Effect.gen(function* () {

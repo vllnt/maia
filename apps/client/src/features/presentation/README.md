@@ -1,12 +1,13 @@
-# Workspace directory presentation
+# Workspace and Project-list presentation
 
-The mounted Workspace directory uses the pinned json-render React Native renderer with an authored `WorkspaceDirectory` / `WorkspaceReference` registry and `includeStandard={false}`. Project and Session navigation, execution focus, recorded questions and trusted confirmations remain with their existing owners.
+The mounted Workspace directory and selected Workspace's Project list use the pinned json-render React Native renderer. Each has two authored components and `includeStandard={false}`. Session list/detail, execution focus, recorded questions and trusted confirmations remain with their existing owners.
 
-- `spec.ts` admits the complete protocol result through the public client-core contract before copying its bounded graph into renderer-owned data. Generated actions, expressions, arbitrary props, URLs and state are rejected.
-- `directory.tsx` renders only admitted resources. A row selects a local browsing target through its exact ID, revision and view generation; it does not change execution focus or authorize a mutation.
-- `use-directory.ts` synchronizes React with the scoped Effect view. `lifecycle.ts` rejects fault callbacks from disposed mounts.
-- `@maiaos/client-core/presentation` owns SDK catalog negotiation, deadlines, cancellation, stale-response fencing and disposal. Platform adapters supply the existing SDK/native transport; unsupported platforms return unavailable rather than fixture data.
+- `directory.tsx` admits only `WorkspaceDirectory` / `WorkspaceReference`; `projects.tsx` admits only `ProjectList` / `ProjectReference`. Complete public protocol results are validated before their bounded graphs are copied into renderer data. Generated actions, expressions, arbitrary props, URLs and state are rejected.
+- Rows use names only from admitted Node resources. Selection checks exact IDs, revisions and view generation. Project selection additionally retains the parent revision and the membership page cursor used to load that Project, never the next-page cursor. Existing Session reads revalidate membership before and after access.
+- `use-collection.ts` synchronizes the two real list owners with React. `lifecycle.ts` fences disposed mounts and render faults. Retry creates a fresh view lifetime; changing parent cannot adopt a previous parent's projection.
+- `@maiaos/client-core/presentation` owns SDK catalog negotiation, deadlines, cancellation, generation/revision/parent checks and disposal. The two list profiles share one scoped collection lifetime; they do not introduce a general workflow or action engine.
+- Platform adapters supply the existing SDK/native transport. Unsupported platforms return unavailable, never fixture data. The superseded handwritten Project-list read/render branch is removed; the private membership read used to verify Session access remains.
 
-An error revokes that view's controls. Retry creates a new view lifetime. Closing or replacing a drawer cannot revoke another view or erase route-owned answer recovery.
+Browsing and paging do not change execution focus, dispatch work or authorize mutations. Closing a drawer cannot revoke another view or erase route-owned answer recovery.
 
-This is the operator-local, directory-only profile, not full R9a, release, mobile transport or user/device authority qualification. Synthetic browser fixtures are test boundaries, never a product fallback.
+The current catalog is `maia.presentation.portfolio/v1`; the previous directory-only catalog is rejected rather than silently supported through a compatibility path. This remains an operator-local candidate, not full R9a, release, mobile transport or user/device authority qualification. Current native Project-list qualification is pending. Synthetic browser fixtures are test boundaries, never a product fallback.

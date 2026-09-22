@@ -36,32 +36,6 @@ export type PortfolioPage = {
 };
 const next = (selection: PortfolioSelection, cursor?: string) =>
   cursor === undefined ? {} : { next: { ...selection, cursor } };
-const projects = (
-  service: PortfolioService,
-  selection: Extract<PortfolioSelection, { kind: "projects" }>,
-): Effect.Effect<PortfolioPage, PortfolioError> =>
-  service.projects(selection.containerId, selection.cursor).pipe(
-    Effect.map((page) => ({
-      rows: page.projects.map((item) => ({
-        id: item.id,
-        label: `${item.name} · ${item.id}`,
-        selection: {
-          kind: "sessions",
-          target: {
-            containerId: page.container.id,
-            containerRevision: page.container.revision,
-            projectId: item.id,
-            projectRevision: item.revision,
-            ...(selection.cursor === undefined
-              ? {}
-              : { membershipCursor: selection.cursor }),
-          },
-        },
-      })),
-      title: `${page.container.name} · ${page.container.id}`,
-      ...next(selection, page.nextCursor),
-    })),
-  );
 const sessions = (
   service: PortfolioService,
   selection: Extract<PortfolioSelection, { kind: "sessions" }>,
@@ -99,11 +73,12 @@ const session = (
   );
 export const loadPortfolioPage = (
   service: PortfolioService,
-  selection: Exclude<PortfolioSelection, { readonly kind: "containers" }>,
+  selection: Exclude<
+    PortfolioSelection,
+    { readonly kind: "containers" | "projects" }
+  >,
 ): Effect.Effect<PortfolioPage, PortfolioError> => {
   switch (selection.kind) {
-    case "projects":
-      return projects(service, selection);
     case "sessions":
       return sessions(service, selection);
     case "session":

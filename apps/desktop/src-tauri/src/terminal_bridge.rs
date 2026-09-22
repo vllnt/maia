@@ -61,7 +61,7 @@ const REQUEST_DISPATCHED: u8 = 1;
 const REQUEST_CANCELLED_BEFORE_DISPATCH: u8 = 2;
 const REQUEST_CANCELLED_AFTER_DISPATCH: u8 = 3;
 
-const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 33] = [
+const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 34] = [
     "container.list",
     "container.show",
     "interaction.list",
@@ -69,6 +69,7 @@ const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 33] = [
     "interaction.respond",
     "presentation.catalog.show",
     "presentation.workspace-directory.show",
+    "presentation.project-list.show",
     "receipt.get",
     "session.list",
     "session.show",
@@ -1418,7 +1419,11 @@ fn validate_envelope(envelope: &Value) -> Result<(), BridgeError> {
     }
     if matches!(
         method,
-        Some("presentation.catalog.show" | "presentation.workspace-directory.show")
+        Some(
+            "presentation.catalog.show"
+                | "presentation.workspace-directory.show"
+                | "presentation.project-list.show"
+        )
     ) && (envelope.get("invocation").is_some()
         || !crate::presentation_request::valid_request(
             &envelope["payload"],
@@ -3014,10 +3019,14 @@ mod tests {
             (
                 "presentation.workspace-directory.show",
                 json!({
-                    "catalogVersion":"maia.presentation.directory/v1",
-                    "catalogDigest":"sha256:230e73fb1eee2797f3977459e95cdc320c0c52a3eddb1e1fd9fb1f8e32119dbe",
+                    "catalogVersion":"maia.presentation.portfolio/v1",
+                    "catalogDigest":"sha256:459c307653c9380cd40dc55bdefe5d9d49ca08e288f5fcfb0510a5440d8fac81",
                     "viewId":"view_one","generation":0,"page":{"limit":20}
                 }),
+            ),
+            (
+                "presentation.project-list.show",
+                json!({"catalogVersion":"maia.presentation.portfolio/v1", "catalogDigest":"sha256:459c307653c9380cd40dc55bdefe5d9d49ca08e288f5fcfb0510a5440d8fac81", "viewId":"view_one","generation":0,"page":{"limit":20,"containerId":"container_one"}}),
             ),
         ] {
             let envelope = json!({"kind":"request","messageId":"request_presentation","payload":{"method":method,"parameters":parameters}});

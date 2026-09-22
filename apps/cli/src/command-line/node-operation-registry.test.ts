@@ -103,6 +103,12 @@ const inventoryRows = [
   ],
   [
     1,
+    "presentation.project-list.show",
+    "showProjectList",
+    "maia [--json] [--profile <name>] presentation projects --input-stdin",
+  ],
+  [
+    1,
     "container.list",
     "listContainers",
     "maia [--json] [--profile <name>] container list [--limit <1..100>] [--after <cursor>]",

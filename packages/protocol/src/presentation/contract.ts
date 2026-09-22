@@ -8,6 +8,30 @@ import {
   presentationDirectoryResultEffectSchema,
   presentationSpecEffectSchema,
 } from "./effect-schema.js";
+import {
+  presentationProjectListParametersEffectSchema,
+  presentationProjectListResultEffectSchema,
+  presentationProjectSpecEffectSchema,
+} from "./project-list-effect-schema.js";
+
+export const presentationProjectListParametersSchema = makeEffectRuntimeSchema(
+  presentationProjectListParametersEffectSchema,
+);
+export const presentationProjectListResultSchema = makeEffectRuntimeSchema(
+  presentationProjectListResultEffectSchema,
+);
+export const presentationProjectSpecSchema = makeEffectRuntimeSchema(
+  presentationProjectSpecEffectSchema,
+);
+export type PresentationProjectListParameters = InferRuntimeSchema<
+  typeof presentationProjectListParametersSchema
+>;
+export type PresentationProjectListResult = InferRuntimeSchema<
+  typeof presentationProjectListResultSchema
+>;
+export type PresentationProjectSpec = InferRuntimeSchema<
+  typeof presentationProjectSpecSchema
+>;
 
 export const presentationCatalogParametersSchema = makeEffectRuntimeSchema(
   presentationCatalogParametersEffectSchema,

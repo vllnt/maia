@@ -1,12 +1,13 @@
 # Operator-local presentation candidate
 
-Task 60's first bounded contract adds `presentation.catalog.show` and
-`presentation.workspace-directory.show`. The operator-local directory is wired
+The bounded contract exposes `presentation.catalog.show`,
+`presentation.workspace-directory.show` and `presentation.project-list.show`.
+The operator-local portfolio is wired
 through SDK, Node, CLI, client-core and an authored client renderer. This does not
 establish user/device authority, release qualification or full R9a acceptance.
 
 The catalog request is exactly `{}`. The directory request contains the exact
-`catalogVersion: "maia.presentation.directory/v1"` and the catalog's exact
+`catalogVersion: "maia.presentation.portfolio/v1"` and the catalog's exact
 `catalogDigest`, a protocol `viewId`, integer
 `generation` from 0 through 2,147,483,647, and the existing `container.list` page
 parameters (limit 1–100 and optional opaque cursor). These identities correlate
@@ -32,13 +33,27 @@ The Node candidate requires the already authenticated operator context and rejec
 any Invocation attachment before identity or data access. It composes the existing
 container reader, not a new store. It preserves the existing Node instance ID;
 there is no new epoch, home Session, policy revision or principal registration.
-Both methods are human-only, non-receipted reads. Existing wire payloads remain
+All three methods are human-only, non-receipted reads. Existing wire payloads remain
 unchanged; no compatibility dashboard or data migration is introduced.
 
-The ordinary control dispatcher routes both operations before Invocation identity
+The Project-list request uses the same catalog/view/generation binding and the
+existing `container.show` page parameters, including an exact `containerId`.
+Its result retains the full container and Project summaries. The `ProjectList`
+root binds the container ID and revision; ordered `ProjectReference` leaves bind
+Project IDs and revisions. Graph/resource, duplicate-ID, byte and field checks
+are equally strict. `membershipCursor`, when present, is the input page cursor,
+not `resources.nextCursor`; Session navigation revalidates that exact membership
+page and both resource revisions before and after its existing reads.
+
+The portfolio catalog replaces the earlier directory-only catalog without a
+fallback or dual compatibility path. Update Node, SDK and the native renderer
+as one candidate; old catalog versions fail closed.
+
+The ordinary control dispatcher routes these operations before Invocation identity
 or data access. SDK response checks capture the original validated request rather
 than retaining caller-mutable correlation fields. CLI source exposes
-`presentation catalog` and `presentation directory --input-stdin` through public
+`presentation catalog`, `presentation directory --input-stdin` and
+`presentation projects --input-stdin` through public
 SDK methods; source fixtures cover strict admission and unchanged result data.
 
 A disposable real built Node/CLI fixture covers catalog negotiation, empty and
@@ -46,11 +61,14 @@ populated pages, cursor delivery, bad digest and credential rejection, and clean
 This does not qualify the renderer or another principal/client profile.
 
 The client-core Effect view owns bounded reads, cancellation, generation/revision
-fencing and disposal. The client renderer admits only the two authored components,
-with no standard registry or generated actions. Regression tests cover revocation
+fencing and disposal, shared by the two real list profiles. Each renderer admits
+only its two authored components, with no standard registry or generated actions. Regression tests cover revocation
 during loading and late render-fault callbacks from disposed mounts. Exported
 Chromium/WebKit journeys and a bounded agent-operated native directory journey
-have passed; native evidence is not human input or broader release qualification.
+passed for the earlier directory artifact. They do not qualify the revised
+portfolio catalog or Project-list candidate. Current Project-list native and
+independent acceptance evidence remains pending; no human or release qualification
+is implied.
 
 Publication must be checked against a coherent isolated tree;
 dirty-worktree evidence alone is not clean-checkout acceptance. Snapshot paging is

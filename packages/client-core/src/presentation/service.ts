@@ -5,6 +5,8 @@ import {
   PRESENTATION_CATALOG_VERSION,
   presentationDirectoryParametersSchema,
   type PresentationDirectoryResult,
+  presentationProjectListParametersSchema,
+  type PresentationProjectListResult,
 } from "@maiaos/sdk";
 import { Context, Effect, Layer } from "effect";
 
@@ -21,11 +23,17 @@ export class PresentationError extends Error {
     super(`Workspace directory ${reason}.`);
   }
 }
+export type ProjectListRequest = DirectoryRequest & {
+  readonly containerId: string;
+};
 export type PresentationService = {
   readonly directory: (
     input: DirectoryRequest,
   ) => Effect.Effect<PresentationDirectoryResult, PresentationError>;
   readonly identifier: Effect.Effect<string, PresentationError>;
+  readonly projects: (
+    input: ProjectListRequest,
+  ) => Effect.Effect<PresentationProjectListResult, PresentationError>;
 };
 export class PresentationApi extends Context.Service<
   PresentationApi,
@@ -61,7 +69,7 @@ const mapError = (error: unknown): PresentationError => {
 type Dependencies = {
   readonly client: Pick<
     LocalNodeClient,
-    "showPresentationCatalog" | "showWorkspaceDirectory"
+    "showPresentationCatalog" | "showProjectList" | "showWorkspaceDirectory"
   >;
   readonly identifier: PresentationService["identifier"];
 };
@@ -110,12 +118,58 @@ const directory =
     };
     return readDirectory(dependencies, parameters);
   };
+const readProjects = (
+  { client, identifier }: Dependencies,
+  parameters: unknown,
+) =>
+  Effect.gen(function* () {
+    const admitted = yield* Effect.try({
+      catch: () => new PresentationError("invalid"),
+      try: () => presentationProjectListParametersSchema.parse(parameters),
+    });
+    const catalogId = yield* identifier;
+    yield* Effect.tryPromise({
+      catch: mapError,
+      try: (signal) =>
+        client.showPresentationCatalog({}, { messageId: catalogId, signal }),
+    });
+    const messageId = yield* identifier;
+    return yield* Effect.tryPromise({
+      catch: mapError,
+      try: (signal) => client.showProjectList(admitted, { messageId, signal }),
+    });
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: "5500 millis",
+      orElse: () => Effect.fail(new PresentationError("offline")),
+    }),
+  );
+const projects =
+  (dependencies: Dependencies): PresentationService["projects"] =>
+  (input) => {
+    const parameters = {
+      catalogDigest: PRESENTATION_CATALOG_DIGEST,
+      catalogVersion: PRESENTATION_CATALOG_VERSION,
+      generation: input.generation,
+      page: {
+        containerId: input.containerId,
+        limit: 20,
+        ...(input.afterCursor === undefined
+          ? {}
+          : { afterCursor: input.afterCursor }),
+      },
+      viewId: input.viewId,
+    };
+    return readProjects(dependencies, parameters);
+  };
 export const makePresentationLayer = (dependencies: Dependencies) =>
   Layer.succeed(PresentationApi, {
     directory: directory(dependencies),
     identifier: dependencies.identifier,
+    projects: projects(dependencies),
   });
 export const unavailablePresentationLayer = Layer.succeed(PresentationApi, {
   directory: () => Effect.fail(new PresentationError("unavailable")),
   identifier: Effect.fail(new PresentationError("unavailable")),
+  projects: () => Effect.fail(new PresentationError("unavailable")),
 });

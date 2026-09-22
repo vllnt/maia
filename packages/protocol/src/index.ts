@@ -429,6 +429,9 @@ export type {
   PresentationCatalogResult,
   PresentationDirectoryParameters,
   PresentationDirectoryResult,
+  PresentationProjectListParameters,
+  PresentationProjectListResult,
+  PresentationProjectSpec,
   PresentationSpec,
 } from "./presentation/index.js";
 export {
@@ -438,6 +441,9 @@ export {
   presentationCatalogResultSchema,
   presentationDirectoryParametersSchema,
   presentationDirectoryResultSchema,
+  presentationProjectListParametersSchema,
+  presentationProjectListResultSchema,
+  presentationProjectSpecSchema,
   presentationSpecSchema,
 } from "./presentation/index.js";
 export {

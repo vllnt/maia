@@ -65,7 +65,12 @@ describe("operator-local presentation contract", () => {
         authority: "operator-local",
         catalogDigest: PRESENTATION_CATALOG_DIGEST,
         catalogVersion: PRESENTATION_CATALOG_VERSION,
-        components: ["WorkspaceDirectory", "WorkspaceReference"],
+        components: [
+          "WorkspaceDirectory",
+          "WorkspaceReference",
+          "ProjectList",
+          "ProjectReference",
+        ],
         method: "presentation.catalog.show",
         releaseQualified: false,
       }).success,
@@ -90,7 +95,12 @@ describe("operator-local presentation contract", () => {
       actions: [],
       authority: "operator-local",
       catalogVersion: PRESENTATION_CATALOG_VERSION,
-      components: ["WorkspaceDirectory", "WorkspaceReference"],
+      components: [
+        "WorkspaceDirectory",
+        "WorkspaceReference",
+        "ProjectList",
+        "ProjectReference",
+      ],
       method: "presentation.catalog.show",
       releaseQualified: false,
     };

@@ -86,6 +86,16 @@ The root entry exposes the typed local-node client. The
 prompt/tool schemas, limits, and constants for clients that need to configure a
 Realtime transport without expanding the already bounded root implementation.
 
+## Authored presentation reads
+
+`showPresentationCatalog`, `showWorkspaceDirectory` and `showProjectList` carry
+the operator-local `presentation.*` read contract. The current portfolio catalog
+is exact-version/digest pinned. Project-list results must match the original
+parent, generation, view, requested limit and input membership cursor; caller
+mutation cannot retarget these checks. The SDK owns no rendering, focus or
+confirmation authority. These remain release-disabled candidates; see the
+[presentation contract](../protocol/src/presentation/README.md).
+
 ## Container contract candidate
 
 The root `LocalNodeClient` adds six lossless typed methods:

@@ -1,5 +1,6 @@
 import {
   type ContainerListResult,
+  type ContainerShowResult,
   type LocalNodeRequestPayload,
   type LocalNodeStatusResult,
   PRESENTATION_CATALOG_DIGEST,
@@ -8,6 +9,10 @@ import {
   type PresentationDirectoryParameters,
   type PresentationDirectoryResult,
   presentationDirectoryResultSchema,
+  type PresentationProjectListParameters,
+  type PresentationProjectListResult,
+  presentationProjectListResultSchema,
+  type PresentationProjectSpec,
   type PresentationSpec,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
@@ -27,7 +32,8 @@ export const isPresentationRequest = (
   request: LocalNodeRequestPayload,
 ): request is PresentationRequest =>
   request.method === "presentation.catalog.show" ||
-  request.method === "presentation.workspace-directory.show";
+  request.method === "presentation.workspace-directory.show" ||
+  request.method === "presentation.project-list.show";
 type Services = {
   readonly database: Pick<NodeDatabaseResource, "executeContainerRequest">;
   readonly profile: string;
@@ -46,7 +52,12 @@ const catalogResult = (): PresentationCatalogResult => ({
   authority: "operator-local",
   catalogDigest: PRESENTATION_CATALOG_DIGEST,
   catalogVersion: PRESENTATION_CATALOG_VERSION,
-  components: ["WorkspaceDirectory", "WorkspaceReference"],
+  components: [
+    "WorkspaceDirectory",
+    "WorkspaceReference",
+    "ProjectList",
+    "ProjectReference",
+  ],
   method: "presentation.catalog.show",
   releaseQualified: false,
 });
@@ -110,6 +121,80 @@ const readDirectory = Effect.fn("Presentation.readDirectory")(function* (
     return yield* Effect.fail(unavailable());
   return yield* composeDirectory(parameters, status.instanceId, resources);
 });
+const projectSpec = (
+  resources: ContainerShowResult,
+): PresentationProjectSpec => ({
+  elements: {
+    projects: {
+      children: resources.projects.map(
+        (_, index) => `project_${String(index)}`,
+      ),
+      props: {
+        containerId: resources.container.id,
+        revision: resources.container.revision,
+      },
+      type: "ProjectList",
+    },
+    ...Object.fromEntries(
+      resources.projects.map((project, index) => [
+        `project_${String(index)}`,
+        {
+          children: [],
+          props: { projectId: project.id, revision: project.revision },
+          type: "ProjectReference" as const,
+        },
+      ]),
+    ),
+  },
+  root: "projects",
+});
+const composeProjects = (
+  parameters: PresentationProjectListParameters,
+  nodeInstanceId: string,
+  resources: ContainerShowResult,
+) =>
+  Effect.try({
+    catch: () =>
+      makeNodeRuntimeError(
+        "internal_error",
+        "The Project presentation could not be composed safely.",
+      ),
+    try: () =>
+      presentationProjectListResultSchema.parse({
+        authority: "operator-local",
+        catalogDigest: PRESENTATION_CATALOG_DIGEST,
+        catalogVersion: PRESENTATION_CATALOG_VERSION,
+        generation: parameters.generation,
+        method: "presentation.project-list.show",
+        nodeInstanceId,
+        releaseQualified: false,
+        resources,
+        ...(parameters.page.afterCursor === undefined
+          ? {}
+          : { membershipCursor: parameters.page.afterCursor }),
+        spec: projectSpec(resources),
+        viewId: parameters.viewId,
+      }),
+  });
+const readProjects = Effect.fn("Presentation.readProjects")(function* (
+  services: Services,
+  parameters: PresentationProjectListParameters,
+  actorId: string,
+) {
+  if (services.status === undefined) return yield* Effect.fail(unavailable());
+  const status = yield* services.status;
+  const resources = yield* services.database.executeContainerRequest(actorId, {
+    method: "container.show",
+    parameters: parameters.page,
+  });
+  if (
+    resources.method !== "container.show" ||
+    resources.container.id !== parameters.page.containerId ||
+    resources.projects.length > parameters.page.limit
+  )
+    return yield* Effect.fail(unavailable());
+  return yield* composeProjects(parameters, status.instanceId, resources);
+});
 export const executePresentationRequest = Effect.fn(
   "Presentation.executeRequest",
 )(function* (
@@ -117,7 +202,9 @@ export const executePresentationRequest = Effect.fn(
   request: PresentationRequest,
   attachment?: Uint8Array,
 ): Effect.fn.Return<
-  PresentationCatalogResult | PresentationDirectoryResult,
+  | PresentationCatalogResult
+  | PresentationDirectoryResult
+  | PresentationProjectListResult,
   NodeRuntimeError
 > {
   // Reject even an empty attachment before reading profile, identity or resources.
@@ -131,7 +218,8 @@ export const executePresentationRequest = Effect.fn(
   const principal = yield* showAuthenticatedClientContext(services.profile);
   if (principal.attachmentUsed || principal.principal.kind !== "client")
     return yield* Effect.fail(unavailable());
-  return request.method === "presentation.catalog.show"
-    ? catalogResult()
-    : yield* readDirectory(services, request.parameters, principal.actorId);
+  if (request.method === "presentation.catalog.show") return catalogResult();
+  if (request.method === "presentation.project-list.show")
+    return yield* readProjects(services, request.parameters, principal.actorId);
+  return yield* readDirectory(services, request.parameters, principal.actorId);
 });

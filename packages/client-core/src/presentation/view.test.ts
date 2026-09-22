@@ -58,6 +58,7 @@ const layer = (directory: PresentationService["directory"]) =>
   Layer.succeed(PresentationApi, {
     directory,
     identifier: Effect.succeed("view_one"),
+    projects: () => Effect.fail(new PresentationError("unavailable")),
   });
 const observe =
   (ready: Deferred.Deferred<DirectoryState>) => (state: DirectoryState) => {
@@ -178,6 +179,7 @@ void test("scoped closure fences retained controls without closing another view"
         identifier: Ref.updateAndGet(ids, (n) => n + 1).pipe(
           Effect.map((n) => `view_${String(n)}`),
         ),
+        projects: () => Effect.fail(new PresentationError("unavailable")),
       });
       const bReady = yield* Deferred.make<DirectoryState>();
       const b = yield* makeDirectoryView(observe(bReady)).pipe(

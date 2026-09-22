@@ -136,7 +136,10 @@ const interactionFixturePresentation = (method, input) => {
     /** @type {import("./presentation-fixture").PresentationFixture} */ (
       Reflect.get(globalThis, "__PRESENTATION_FIXTURE__")
     );
-  return project(method, input, [interactionFixtureWorkspace]);
+  return project(method, input, {
+    items: [interactionFixtureWorkspace],
+    projects: [interactionFixtureProject],
+  });
 };
 /** @param {string} method @param {FixtureParameters} input */
 const interactionFixturePortfolio = (method, input) => {

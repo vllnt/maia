@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { Effect, Ref } from "effect";
 
-import { fault, type Mount, type Snapshot } from "./lifecycle.ts";
+import { fault, type Mount, publish, type Snapshot } from "./lifecycle.ts";
 
 const fixture = Effect.gen(function* () {
   const unmounted: Snapshot | undefined = undefined;
@@ -35,6 +35,31 @@ void test("a delayed disposed-mount render fault cannot erase a replacement proj
       });
       assert.equal(yield* Ref.get(state), current);
       assert.equal(current.mount.active, true);
+    }),
+  ));
+void test("a queued React update rechecks disposal before replacing a new mount", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { current, state } = yield* fixture;
+      const unpublished: Parameters<Mount["emit"]>[0] = undefined;
+      const queued = yield* Ref.make<Parameters<Mount["emit"]>[0]>(unpublished);
+      const old: Mount = {
+        active: true,
+        binding: {},
+        emit: (update) => {
+          Effect.runSync(Ref.set(queued, update));
+        },
+      };
+      yield* Effect.sync(() => {
+        publish(old, { generation: 5, status: "ready" });
+        old.active = false;
+      });
+      const update = yield* Ref.get(queued);
+      assert.equal(typeof update, "function");
+      if (typeof update !== "function")
+        throw new Error("Expected queued update");
+      yield* Ref.update(state, update);
+      assert.equal(yield* Ref.get(state), current);
     }),
   ));
 void test("a current render fault revokes its mount and publishes only one safe failure", () =>

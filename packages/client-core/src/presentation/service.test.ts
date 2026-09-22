@@ -21,7 +21,12 @@ const catalog = {
   authority: "operator-local",
   catalogDigest: PRESENTATION_CATALOG_DIGEST,
   catalogVersion: PRESENTATION_CATALOG_VERSION,
-  components: ["WorkspaceDirectory", "WorkspaceReference"],
+  components: [
+    "WorkspaceDirectory",
+    "WorkspaceReference",
+    "ProjectList",
+    "ProjectReference",
+  ],
   method: "presentation.catalog.show",
   releaseQualified: false,
 };

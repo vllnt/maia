@@ -16,7 +16,8 @@ export const installPortfolioRace = (page: Page) =>
     bridge.invoke = (command, parameters) => {
       if (
         command !== "terminal_request" ||
-        parameters.envelope?.payload?.method !== "container.show" ||
+        parameters.envelope?.payload?.method !==
+          "presentation.project-list.show" ||
         !hold
       )
         return invoke(command, parameters);
@@ -24,9 +25,10 @@ export const installPortfolioRace = (page: Page) =>
       return new Promise((resolve, reject) => {
         void invoke(command, parameters).then((value) => {
           const response = structuredClone(value) as {
-            payload: { result: { container: { name: string } } };
+            payload: { result: { resources: { container: { name: string } } } };
           };
-          response.payload.result.container.name = "Stale old response";
+          response.payload.result.resources.container.name =
+            "Stale old response";
           Reflect.set(window, "__PORTFOLIO_RELEASE__", () => {
             resolve(response);
           });

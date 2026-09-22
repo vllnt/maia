@@ -6,6 +6,7 @@ import {
   PRESENTATION_CATALOG_VERSION,
   type PresentationCatalogResult,
   type PresentationDirectoryResult,
+  type PresentationProjectListResult,
 } from "@maiaos/sdk";
 import { Effect } from "effect";
 
@@ -26,7 +27,12 @@ const catalog: PresentationCatalogResult = {
   authority: "operator-local",
   catalogDigest: PRESENTATION_CATALOG_DIGEST,
   catalogVersion: PRESENTATION_CATALOG_VERSION,
-  components: ["WorkspaceDirectory", "WorkspaceReference"],
+  components: [
+    "WorkspaceDirectory",
+    "WorkspaceReference",
+    "ProjectList",
+    "ProjectReference",
+  ],
   method: "presentation.catalog.show",
   releaseQualified: false,
 };
@@ -46,6 +52,37 @@ const directory: PresentationDirectoryResult = {
     root: "directory",
   },
   viewId: "view_one",
+};
+const projectParameters = {
+  ...parameters,
+  page: { ...parameters.page, containerId: "container_one" },
+};
+const projects: PresentationProjectListResult = {
+  ...directory,
+  membershipCursor: "cursor_one",
+  method: "presentation.project-list.show",
+  resources: {
+    container: {
+      createdAt: "2026-09-20T00:00:00.000Z",
+      id: "container_one",
+      name: "Personal",
+      revision: "1",
+      schemaVersion: "maia.container/v1",
+      updatedAt: "2026-09-20T00:00:00.000Z",
+    },
+    method: "container.show",
+    projects: [],
+  },
+  spec: {
+    elements: {
+      projects: {
+        children: [],
+        props: { containerId: "container_one", revision: "1" },
+        type: "ProjectList",
+      },
+    },
+    root: "projects",
+  },
 };
 const capture = (body = JSON.stringify(parameters)) => {
   const stdout: string[] = [];
@@ -72,7 +109,7 @@ const capture = (body = JSON.stringify(parameters)) => {
   return { io, stderr, stdout };
 };
 
-void test("presentation CLI preserves both read results and exact bounded inputs", () =>
+void test("presentation CLI preserves all read results and exact bounded inputs", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const calls: unknown[] = [];
@@ -82,6 +119,13 @@ void test("presentation CLI preserves both read results and exact bounded inputs
             Effect.sync(() => {
               calls.push(input);
               return { ok: true, value: catalog } as const;
+            }),
+          ),
+        showProjectList: (input) =>
+          Effect.runPromise(
+            Effect.sync(() => {
+              calls.push(input);
+              return { ok: true, value: projects } as const;
             }),
           ),
         showWorkspaceDirectory: (input) =>
@@ -100,10 +144,17 @@ void test("presentation CLI preserves both read results and exact bounded inputs
         [
           [["catalog"], catalog],
           [["directory", "--input-stdin"], directory],
+          [["projects", "--input-stdin"], projects],
         ] as const,
         ([tokens, result]) =>
           Effect.gen(function* () {
-            const output = capture();
+            const output = capture(
+              JSON.stringify(
+                result.method === "presentation.project-list.show"
+                  ? projectParameters
+                  : parameters,
+              ),
+            );
             const code = yield* Effect.promise(() =>
               cli(
                 ["--profile", "fixture", "presentation", ...tokens, "--json"],
@@ -119,7 +170,7 @@ void test("presentation CLI preserves both read results and exact bounded inputs
             assert.deepEqual(output.stderr, []);
           }),
       );
-      assert.deepEqual(calls, [{}, parameters]);
+      assert.deepEqual(calls, [{}, parameters, projectParameters]);
     }),
   ));
 
@@ -169,6 +220,18 @@ void test("presentation CLI rejects malformed input, authority and unsupported g
         { body: "{}", tokens: ["directory", "--input-stdin", "--yes"] },
         { body: "{}", tokens: ["catalog", "extra"] },
         { body: "{}", tokens: ["unknown"] },
+        {
+          body: JSON.stringify(parameters),
+          tokens: ["projects", "--input-stdin"],
+        },
+        {
+          body: JSON.stringify({
+            ...projectParameters,
+            actorId: "actor_forged",
+          }),
+          tokens: ["projects", "--input-stdin"],
+        },
+        { body: "{}", tokens: ["projects"] },
       ];
       yield* Effect.forEach(cases, (entry) =>
         Effect.gen(function* () {

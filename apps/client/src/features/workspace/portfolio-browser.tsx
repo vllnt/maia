@@ -8,7 +8,7 @@ import { Button } from "../../ui/atoms/button";
 import { InteractiveFrame } from "../../ui/atoms/interactive-frame";
 import { useOwnedInteractions } from "../interaction/interaction-owner";
 import { InteractionPanel } from "../interaction/interaction-panel";
-import { WorkspaceDirectory } from "../presentation";
+import { ProjectList, WorkspaceDirectory } from "../presentation";
 
 import {
   loadPortfolioPage,
@@ -24,7 +24,8 @@ const usePortfolio = (selection: PortfolioSelection) => {
     readonly page?: PortfolioPage;
   }>();
   useEffect(() => {
-    if (selection.kind === "containers") return;
+    if (selection.kind === "containers" || selection.kind === "projects")
+      return;
     let current = true;
     const fiber = Effect.runFork(
       loadPortfolioPage(service, selection).pipe(
@@ -144,6 +145,13 @@ export function PortfolioBrowser() {
               setSelection({ containerId, kind: "projects" });
             }}
           />
+        ) : selection.kind === "projects" ? (
+          <ProjectList
+            containerId={selection.containerId}
+            onSelect={(target) => {
+              setSelection({ kind: "sessions", target });
+            }}
+          />
         ) : visible === undefined ? (
           <Text role="status">Loading portfolio…</Text>
         ) : undefined}
@@ -155,7 +163,8 @@ export function PortfolioBrowser() {
         {visible?.page === undefined ? undefined : (
           <PageRows onSelect={setSelection} page={visible.page} />
         )}
-        {selection.kind === "containers" ? undefined : (
+        {selection.kind === "containers" ||
+        selection.kind === "projects" ? undefined : (
           <Button
             onPress={() => {
               setSelection({ ...selection });
