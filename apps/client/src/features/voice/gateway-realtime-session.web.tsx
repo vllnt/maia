@@ -18,6 +18,7 @@ import {
   type RealtimeSdkSession,
   RealtimeSdkSessionFactory,
 } from "./realtime-sdk-session";
+import { VoiceHealthStatus } from "./voice-health-status";
 
 const modelId = "openai/gpt-realtime-2";
 const maximumRealtimeEvents = 32;
@@ -424,5 +425,5 @@ export default function GatewayRealtimeSession(
   useRetentionGuard(view);
   useAudioCapture(view, props);
   useFeedbackMode(view, props);
-  return;
+  return <VoiceHealthStatus health={session?.getHealthSnapshot()} />;
 }

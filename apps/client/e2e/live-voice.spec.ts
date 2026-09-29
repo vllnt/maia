@@ -125,6 +125,8 @@ test("@desktop-webkit live Node and Gateway return greeting audio", ({
                 semaphore.withPermit(
                   Effect.gen(function* () {
                     console.info("Native fixture command", command);
+                    if (command === "microphone_permission")
+                      return { state: "authorized" };
                     if (command === "terminal_cancel") return true;
                     if (fixtureError) return yield* Effect.fail(fixtureError);
                     pending = yield* Deferred.make<unknown, Error>();

@@ -32,6 +32,7 @@ void test("shared voice behavior delegates capture to platform Effect adapters",
       assert.match(webCapture, /Layer\.succeed/u);
       assert.match(webCapture, /Effect\.runForkWith/u);
       assert.match(webCapture, /mediaDevices\.getUserMedia/u);
+      assert.match(webCapture, /microphone_permission/u);
     }),
   ));
 

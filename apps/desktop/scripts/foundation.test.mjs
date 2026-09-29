@@ -56,7 +56,7 @@ const tauriDependencies = (dependencies) =>
 const assertMainCapability = (capability) => {
   assert.equal(
     capability.description,
-    "The local Maia renderer may use only the bounded credential-bearing local-node transport and short-lived realtime voice token minting.",
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport, short-lived realtime voice token minting, and OS microphone permission.",
   );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
@@ -65,6 +65,7 @@ const assertMainCapability = (capability) => {
     "allow-terminal-cancel",
     "allow-node-status",
     "allow-voice-realtime-token",
+    "allow-microphone-permission",
   ]);
   assert.equal(Object.hasOwn(capability, "remote"), false);
 };
@@ -77,6 +78,14 @@ const assertTauriAdapters = (adapters) => {
   });
 };
 
+const DESKTOP_COMMANDS = [
+  "terminal_request",
+  "terminal_cancel",
+  "node_status",
+  "voice_realtime_token",
+  "microphone_permission",
+];
+
 const desktopRustSources = () =>
   [
     "build.rs",
@@ -85,6 +94,7 @@ const desktopRustSources = () =>
     "src/renderer_origin.rs",
     "src/terminal_bridge.rs",
     "src/voice_bridge.rs",
+    "src/os_microphone.rs",
   ]
     .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
     .join("\n");
@@ -114,6 +124,7 @@ const REVIEWED_RENDERER_LOCAL_NODE_METHODS = [
   "presentation.catalog.show",
   "presentation.workspace-directory.show",
   "presentation.project-list.show",
+  "presentation.session-list.show",
   "receipt.get",
   "session.list",
   "session.show",
@@ -168,7 +179,7 @@ void test("native presentation admission matches the protocol catalog", () => {
   const native = readRepositorySource(
     "apps/desktop/src-tauri/src/presentation_request.rs",
   );
-  ["VERSION", "DIGEST"].forEach((name) => {
+  for (const name of ["VERSION", "DIGEST"]) {
     const protocolValue = new RegExp(
       String.raw`PRESENTATION_CATALOG_${name}\s*=\s*"([^"]+)"`,
       "u",
@@ -179,7 +190,7 @@ void test("native presentation admission matches the protocol catalog", () => {
     ).exec(native)?.[1];
     assert.ok(protocolValue);
     assert.equal(nativeValue, protocolValue);
-  });
+  }
 });
 
 /** @param {string} rustSources */
@@ -244,6 +255,10 @@ void test("declares microphone purpose for Tauri macOS development and future bu
     readFileSync(resolve(tauriRoot, "build.rs"), "utf8"),
     /cargo:rerun-if-changed=Info\.plist/u,
   );
+  assert.match(
+    readFileSync(resolve(tauriRoot, "Entitlements.plist"), "utf8"),
+    /com\.apple\.security\.device\.audio-input/u,
+  );
 });
 
 void test("exports the real Expo renderer before every native check", () => {
@@ -280,17 +295,16 @@ void test("keeps production content local and denies executable web content", ()
 void test("registers only bounded transports and no plugin or sidecar", () => {
   const rustSources = desktopRustSources();
   const buildSource = readFileSync(resolve(tauriRoot, "build.rs"), "utf8");
-  assert.doesNotMatch(rustSources, /\.plugin\(|sidecar|Command::new/u);
+  assert.doesNotMatch(rustSources, /\.plugin\(|sidecar/u);
+  assert.doesNotMatch(rustSources.replace(buildSource, ""), /Command::new/u);
+  assert.match(buildSource, /clang/u);
   assert.deepEqual(
-    [...buildSource.matchAll(/"((?:node|terminal|voice)_[a-z_]+)"/gu)].map(
-      (match) => match[1],
-    ),
     [
-      "terminal_request",
-      "terminal_cancel",
-      "node_status",
-      "voice_realtime_token",
-    ],
+      ...buildSource.matchAll(
+        /"((?:node|terminal|voice|microphone)_[a-z_]+)"/gu,
+      ),
+    ].map((match) => match[1]),
+    DESKTOP_COMMANDS,
   );
   assert.deepEqual(
     [
@@ -298,12 +312,7 @@ void test("registers only bounded transports and no plugin or sidecar", () => {
         /#\[tauri::command\]\s+pub (?:async )?fn (\w+)/gu,
       ),
     ].map((match) => match[1]),
-    [
-      "terminal_request",
-      "terminal_cancel",
-      "node_status",
-      "voice_realtime_token",
-    ],
+    DESKTOP_COMMANDS,
   );
   assertReviewedRendererLocalNodeMethods(rustSources);
 });

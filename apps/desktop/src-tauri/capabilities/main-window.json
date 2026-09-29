@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "The local Maia renderer may use only the bounded credential-bearing local-node transport and short-lived realtime voice token minting.",
+  "description": "The local Maia renderer may use only the bounded credential-bearing local-node transport, short-lived realtime voice token minting, and OS microphone permission.",
   "windows": ["main"],
   "platforms": ["linux", "macOS"],
   "permissions": [
     "allow-terminal-request",
     "allow-terminal-cancel",
     "allow-node-status",
-    "allow-voice-realtime-token"
+    "allow-voice-realtime-token",
+    "allow-microphone-permission"
   ]
 }

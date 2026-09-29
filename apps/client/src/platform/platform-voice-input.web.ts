@@ -25,6 +25,20 @@ const captureError = (error: unknown): VoiceInputCaptureError =>
       : "unavailable",
   );
 
+const requestOsMicrophonePermission = async (): Promise<void> => {
+  if (!("__TAURI_INTERNALS__" in globalThis)) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  const result = await invoke<{ readonly state?: string }>(
+    "microphone_permission",
+  );
+  if (result.state === "denied") {
+    throw new DOMException("Microphone permission denied.", "NotAllowedError");
+  }
+  if (result.state !== "authorized") {
+    throw new VoiceInputCaptureError("unavailable");
+  }
+};
+
 const acquireVoiceInput: AcquireVoiceInput = () => {
   const mediaDevices = globalThis.navigator?.mediaDevices;
   if (mediaDevices === undefined)
@@ -32,6 +46,7 @@ const acquireVoiceInput: AcquireVoiceInput = () => {
   return Effect.tryPromise({
     catch: captureError,
     try: async (signal): Promise<VoiceInputCapture> => {
+      await requestOsMicrophonePermission();
       const stream = await mediaDevices.getUserMedia({
         audio: {
           autoGainControl: true,

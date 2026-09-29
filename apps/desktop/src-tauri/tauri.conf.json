@@ -61,7 +61,10 @@
     }
   },
   "bundle": {
-    "active": false
+    "active": false,
+    "macOS": {
+      "entitlements": "Entitlements.plist"
+    }
   },
   "plugins": {}
 }

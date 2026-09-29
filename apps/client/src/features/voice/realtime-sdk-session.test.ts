@@ -136,6 +136,58 @@ const reportError = (session: RealtimeSdkSession) => {
   callback(new Error("inert SDK error"));
 };
 
+void test("public SDK events expose only counts and revoke late health callbacks", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const session = yield* makeRealtimeSdkSession(
+        options(() => Effect.succeed({ secret: "SECRET_RESULT" })),
+      );
+      const event = Reflect.get(session, "onEvent") as NonNullable<
+        SessionOptions["onEvent"]
+      >;
+      event({
+        delta: "SECRET_AUDIO",
+        raw: { secret: "SECRET_RAW" },
+        type: "audio-delta",
+      } as Parameters<typeof event>[0]);
+      event({
+        transcript: "SECRET_TRANSCRIPT",
+        type: "input-transcription-completed",
+      } as Parameters<typeof event>[0]);
+      event({
+        delta: "SECRET_TRANSCRIPT",
+        type: "audio-transcript-delta",
+      } as Parameters<typeof event>[0]);
+      yield* callTool(session);
+      const health = session.getHealthSnapshot();
+      assert.equal(health.audioEvents, 1);
+      assert.equal(health.transcriptionEvents, 2);
+      assert.equal(health.toolsReturned, 1);
+      assert.ok(!JSON.stringify(health).includes("SECRET"));
+      reportError(session);
+      assert.equal(session.getHealthSnapshot().status, "error");
+      session.revoke();
+      const revoked = session.getHealthSnapshot();
+      event({ delta: "LATE", type: "audio-delta" } as Parameters<
+        typeof event
+      >[0]);
+      reportError(session);
+      assert.equal(session.getHealthSnapshot(), revoked);
+    }).pipe(Effect.scoped),
+  ));
+
+void test("tool failure is a local failure count, not a Node outcome", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const session = yield* makeRealtimeSdkSession(
+        options(() => Effect.fail("SECRET_ERROR")),
+      );
+      yield* Effect.exit(callTool(session));
+      assert.equal(session.getHealthSnapshot().toolsFailed, 1);
+      assert.equal(session.getHealthSnapshot().toolsReturned, 0);
+    }).pipe(Effect.scoped),
+  ));
+
 void test("revocation prevents deferred tool handler construction", () =>
   Effect.runPromise(
     Effect.gen(function* () {

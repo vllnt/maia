@@ -61,6 +61,7 @@ import {
   type VoiceSessionGeneration,
 } from "./voice-session-generation";
 import { withVoiceStartupDiagnostic } from "./voice-startup-error";
+import { observeVoiceStartup } from "./voice-startup-health";
 
 export type VoiceSessionController = {
   readonly cancelPending: () => void;
@@ -205,11 +206,14 @@ const issueSetup = (
   return Effect.all([
     withVoiceStartupDiagnostic(
       "gateway-token",
-      input.platform.realtimeToken.issue(),
+      observeVoiceStartup("token", input.platform.realtimeToken.issue()),
     ),
     withVoiceStartupDiagnostic(
       "node-context",
-      input.platform.orchestrator.context(scope),
+      observeVoiceStartup(
+        "node-context",
+        input.platform.orchestrator.context(scope),
+      ),
     ),
   ]).pipe(
     Effect.map(([setup, orchestratorContext]) => {
@@ -238,7 +242,7 @@ const realtimeStartProgram = (input: StartRealtimeInput) =>
     const voiceInput = yield* VoiceInput;
     const capture = yield* withVoiceStartupDiagnostic(
       "microphone",
-      voiceInput.acquire(),
+      observeVoiceStartup("capture", voiceInput.acquire()),
     );
     if (!input.isCurrentGeneration(input.generation)) {
       yield* capture.release;
@@ -648,11 +652,12 @@ const stageValidProposal = (
   if (!admitProposal(input, proposal.commandId)) return;
   input.dispatch({ proposal, type: "stage" });
   if (input.scope === undefined) {
-    dispatchCurrentFailure(
-      input,
-      scopeToken,
-      "Workspace authority is unavailable.",
-    );
+    if (input.scopeGuard.isCurrent(scopeToken))
+      input.dispatch({
+        commandId: proposal.commandId,
+        message: "Workspace authority is unavailable.",
+        type: "failed",
+      });
     return;
   }
   requestRelayPreview({ ...input, scope: input.scope }, proposal, scopeToken);

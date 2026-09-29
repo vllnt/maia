@@ -19,6 +19,7 @@ import {
   classifyRealtimeError,
   type RealtimePublicDiagnostic,
 } from "./realtime-public-diagnostic.ts";
+import { makeVoiceHealth, type VoiceHealthRecorder } from "./voice-health.ts";
 
 const canonical = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -75,6 +76,7 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
   readonly #projection: SubscriptionRef.SubscriptionRef<RealtimeState>;
   readonly #subscriptionScope: Scope.Scope;
   readonly #toolScope: Scope.Closeable;
+  readonly #health: VoiceHealthRecorder;
   #active = true;
   #contextUpdates = 0;
   #contextAcknowledgements = -1; // The SDK sends its own initial configuration.
@@ -89,6 +91,7 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
   constructor(
     options: RealtimeSdkSessionOptions,
     resources: {
+      readonly health: VoiceHealthRecorder;
       readonly projection: SubscriptionRef.SubscriptionRef<RealtimeState>;
       readonly subscriptionScope: Scope.Scope;
       readonly toolScope: Scope.Closeable;
@@ -105,6 +108,7 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
       onToolCall: ({ toolCall }) =>
         this.#runTool(() => options.onToolCall(toolCall)),
     });
+    this.#health = resources.health;
     this.#projection = resources.projection;
     this.#subscriptionScope = resources.subscriptionScope;
     this.#toolScope = resources.toolScope;
@@ -115,34 +119,51 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
   ): void {
     Effect.runSync(
       Effect.sync(() => {
-        if (this.#active && event.type === "session-updated") {
-          this.#contextAcknowledgements += 1;
-          const config = this.#contextConfig;
-          if (
-            !this.#greetingConsumed &&
-            config !== undefined &&
-            this.#contextAcknowledgements === this.#contextUpdates &&
-            acknowledgesNodeContext(event.raw, config)
-          ) {
-            this.#greetingConsumed = true;
-            this.requestResponse({ modalities: ["audio"] });
-          }
-        }
-        if (this.#active && event.type === "error")
+        if (!this.#active) return;
+        if (event.type === "audio-delta")
+          this.#health.record({ type: "audio" });
+        if (
+          event.type === "input-transcription-completed" ||
+          event.type === "audio-transcript-delta" ||
+          event.type === "audio-transcript-done"
+        )
+          this.#health.record({ type: "transcription" });
+        if (event.type === "session-updated")
+          this.#acknowledgeContext(event.raw);
+        if (event.type === "error") {
+          this.#health.record({ type: "failure" });
           this.#diagnostic = classifyRealtimeError(event);
+        }
       }),
     );
+  }
+
+  #acknowledgeContext(raw: unknown): void {
+    this.#contextAcknowledgements += 1;
+    const config = this.#contextConfig;
+    if (config === undefined || !acknowledgesNodeContext(raw, config)) return;
+    this.#health.record({ type: "acknowledged" });
+    if (
+      !this.#greetingConsumed &&
+      this.#contextAcknowledgements === this.#contextUpdates
+    ) {
+      this.#greetingConsumed = true;
+      this.requestResponse({ modalities: ["audio"] });
+    }
   }
 
   #reportError(error: Error, onError: () => void): void {
     Effect.runSync(
       Effect.sync(() => {
         if (!this.#active) return;
+        this.#health.record({ type: "failure" });
         this.#diagnostic ??= classifyRealtimeError(error);
         onError();
       }),
     );
   }
+
+  getHealthSnapshot = () => this.#health.snapshot();
 
   getErrorDiagnostic = (): RealtimePublicDiagnostic | undefined =>
     this.#diagnostic;
@@ -168,6 +189,7 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
   revoke(): void {
     if (!this.#active) return;
     this.#active = false;
+    this.#health.revoke();
     this.stopAudioCapture();
     this.stopPlayback();
     this.#closeToolScope();
@@ -189,8 +211,15 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
     _key: TKey,
     _value: RealtimeState[TKey],
   ): void {
-    if (this.#active)
+    if (this.#active) {
+      this.#health.record({
+        capture: this.state.isCapturing,
+        playback: this.state.isPlaying,
+        status: this.state.status,
+        type: "state",
+      });
       Effect.runSync(SubscriptionRef.set(this.#projection, this.state));
+    }
   }
 
   #closeToolScope(): void {
@@ -213,6 +242,16 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
     const guarded = Effect.suspend(() => {
       if (!this.#active) return Effect.interrupt;
       return makeProgram().pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            this.#health.record({ type: "tool-returned" });
+          }),
+        ),
+        Effect.tapError(() =>
+          Effect.sync(() => {
+            this.#health.record({ type: "tool-failed" });
+          }),
+        ),
         Effect.flatMap((result) =>
           this.#active ? Effect.succeed(result) : Effect.interrupt,
         ),
@@ -230,7 +269,9 @@ export const makeRealtimeSdkSession = (
     const subscriptionScope = yield* Effect.scope;
     const toolScope = yield* Scope.make();
     const projection = yield* SubscriptionRef.make(initialState);
+    const health = yield* makeVoiceHealth();
     const session = new RealtimeSdkSession(options, {
+      health,
       projection,
       subscriptionScope,
       toolScope,

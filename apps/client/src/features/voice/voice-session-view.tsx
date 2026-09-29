@@ -55,8 +55,9 @@ function VoiceTranscript({ controller, styles }: ViewProps) {
             Maia
           </Heading>
           <Text style={styles.emptyBody}>
-            Write to a managed Maia Agent below. No microphone needed. Requests
-            require review; results are checked manually, not streamed chat.
+            Choose a Session to write a request. No microphone needed. Review
+            before sending and check results manually; this is not streamed
+            chat.
           </Text>
         </View>
       ) : (
@@ -210,12 +211,8 @@ function BottomControls(props: ViewProps) {
   );
 }
 
-function MessageConfirmation({
-  composerInputRef,
-  controller,
-  scope,
-  styles,
-}: ViewProps) {
+function MessageConfirmation(props: ViewProps) {
+  const { composerInputRef, controller, scope, styles } = props;
   const handleCancelPress = () => {
     controller.cancelPending();
     globalThis.setTimeout(() => composerInputRef?.current?.focus(), 0);
@@ -247,6 +244,11 @@ function MessageConfirmation({
             The authenticated Pi relay is not release-qualified. This proposal
             remains review-only and cannot be sent.
           </Text>
+          {controller.state.error === undefined ? undefined : (
+            <Text role="alert" style={styles.errorText}>
+              {controller.state.error}
+            </Text>
+          )}
           <View style={styles.confirmationActions}>
             <Button
               disabled={controller.state.relaying}
