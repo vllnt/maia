@@ -836,6 +836,71 @@ const acquireCodexAppServerProcess = Effect.fn(
   return owned;
 });
 
+export type CodexSessionOwner = ProcessResourceOwner & {
+  readonly commandId: string;
+  readonly kind: "codex-session";
+  readonly sessionId: string;
+  readonly workspaceId: string;
+};
+
+export type CodexSessionLaunch = {
+  readonly arguments_: readonly string[];
+  readonly environment: NodeJS.ProcessEnv;
+  readonly executable: string;
+  readonly owner: CodexSessionOwner;
+  readonly workingDirectory: string;
+};
+
+/** Session-lifetime bounds inside ADR-009's cooperative Codex tier. */
+const codexSessionResourceLimits = {
+  maximumCpuTimeMilliseconds: 12 * 60 * 60 * 1000,
+  maximumMemoryBytes: 4 * 1024 * 1024 * 1024,
+  maximumProcessCount: 128,
+  maximumWallTimeMilliseconds: 24 * 60 * 60 * 1000,
+} as const;
+
+const codexSessionLaunchRequest = (launch: CodexSessionLaunch) => ({
+  arguments_: launch.arguments_,
+  environment: launch.environment,
+  executable: launch.executable,
+  limits: codexSessionResourceLimits,
+  owner: launch.owner,
+  standardInput: "pipe" as const,
+  streamLimits: codexStreamLimits,
+  workingDirectory: launch.workingDirectory,
+});
+
+/** Launches `codex app-server` for one Session through the authorized manager. */
+export const acquireCodexSessionProcess = Effect.fn(
+  "CodexTransport.acquireSession",
+)(function* (
+  manager: ProcessResourceManagerService,
+  launch: CodexSessionLaunch,
+): Effect.fn.Return<CodexOwnedProcess, NodeRuntimeError, Scope.Scope> {
+  const process_ = yield* manager.spawn(codexSessionLaunchRequest(launch));
+  if (process_.control !== "process") {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "transport_failed",
+        "The Codex process received an invalid Terminal control authority.",
+      ),
+    );
+  }
+  const transport = yield* makeCodexTransport(process_);
+  const owned: CodexOwnedProcess = {
+    handleCleanupFailure: makeCleanupFailureHandler({
+      executable: launch.executable,
+      prefixArguments: [],
+      workingDirectory: launch.workingDirectory,
+    }),
+    process: process_,
+    transport,
+    writeCleanupBarrier: () => Effect.void,
+  };
+  yield* Effect.addFinalizer(() => releaseOwned(owned).pipe(Effect.orDie));
+  return owned;
+});
+
 const withOwnedProcess = <TValue>(
   input: {
     readonly command: CodexCommand;

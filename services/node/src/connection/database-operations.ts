@@ -8,6 +8,7 @@ import type { NodeRuntimeError } from "../runtime/errors.js";
 import { wrapStoreWrite } from "../storage/store-effect.js";
 
 import type { ConnectionRequest, ConnectionResult } from "./contract.js";
+import { type ConnectionLimitInput, recordConnectionLimit } from "./limit.js";
 import { requireStoredConnection } from "./records.js";
 import { executeConnectionStoreRequest } from "./store.js";
 
@@ -19,6 +20,9 @@ export type ConnectionDatabaseOperations = {
   readonly readConnection: (
     connectionId: string,
   ) => Effect.Effect<Connection, NodeRuntimeError>;
+  readonly recordConnectionLimit: (
+    input: ConnectionLimitInput,
+  ) => Effect.Effect<void, NodeRuntimeError>;
 };
 
 export type ConnectionDatabaseInput = {
@@ -51,4 +55,8 @@ export const makeConnectionDatabaseOperations = ({
       Effect.void,
       () => requireStoredConnection(database, connectionId).connection,
     ),
+  recordConnectionLimit: (input) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) => {
+      recordConnectionLimit({ database, now }, input);
+    }),
 });

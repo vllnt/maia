@@ -1,0 +1,70 @@
+import { createHash } from "node:crypto";
+
+import { Effect, type Scope } from "effect";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors.js";
+import type { SessionRuntimeAdmission } from "../../session/runtime/admission.js";
+import {
+  type ExecutorRuntimeService,
+  type ExecutorSessionActivationInput,
+  makeConversationRuntimeService,
+} from "../conversation/index.js";
+
+import {
+  type CodexExecutorDependencies,
+  openCodexConversation,
+} from "./session.js";
+
+const turnRequestId = (turnId: string): string =>
+  `codex.turn.${createHash("sha256").update(turnId).digest("hex").slice(0, 48)}`;
+
+type ShownAuthorization =
+  | undefined
+  | {
+      readonly authorization: {
+        readonly executablePath: string;
+        readonly state: string;
+      };
+    };
+
+/** Launches the binary a human approved through integration apply, and no other. */
+export const authorizedCodexExecutable = (
+  show: () => Effect.Effect<ShownAuthorization, NodeRuntimeError>,
+): CodexExecutorDependencies["resolveExecutable"] =>
+  Effect.fn("CodexExecutor.resolveExecutable")(function* () {
+    const shown = yield* show();
+    if (shown?.authorization.state !== "active")
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "Codex is not authorized on this node. Run 'maia integration codex plan' and 'apply'.",
+        ),
+      );
+    return {
+      executable: shown.authorization.executablePath,
+      prefixArguments: [],
+    };
+  });
+
+/** Codex CLI vendor executor: one app-server thread per durable Session. */
+export const makeCodexExecutorRuntime = (
+  dependencies: CodexExecutorDependencies,
+  options: { readonly admission?: SessionRuntimeAdmission } = {},
+): Effect.Effect<ExecutorRuntimeService, never, Scope.Scope> =>
+  makeConversationRuntimeService<ExecutorSessionActivationInput>(
+    {
+      executableVersion: "codex-app-server",
+      openConversation: ({ activation }) =>
+        openCodexConversation({ activation, dependencies }),
+      runtimeName: "codex_session",
+    },
+    {
+      ...(options.admission === undefined
+        ? {}
+        : { admission: options.admission }),
+      requestIdFor: turnRequestId,
+    },
+  );

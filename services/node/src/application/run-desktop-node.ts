@@ -48,9 +48,14 @@ import {
   makeExecutionWorktreeGitAdapter,
 } from "../execution/worktree-git-adapter.js";
 import {
+  authorizedCodexExecutable,
+  makeCodexExecutorRuntime,
+} from "../harness/codex/index.js";
+import {
   type CodexRuntimeProbeService,
   makeCodexRuntimeProbeServiceForManager,
 } from "../harness/codex/service.js";
+import type { ExecutorRuntimes } from "../harness/conversation/index.js";
 import { InstalledHarnessScanner } from "../harness/installed/scan.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
 import { resolveManagedPiWorkerArtifact } from "../harness/pi-managed/session-launch.js";
@@ -189,6 +194,7 @@ type LocalRuntimeResources = {
   readonly codex: CodexRuntimeProbeService;
   readonly database: NodeDatabaseResource;
   readonly execution: ExecutionSelection["Service"];
+  readonly executors: ExecutorRuntimes;
   readonly inspector: RepositoryInspector["Service"];
   readonly installedHarnesses: InstalledHarnessScanner["Service"];
   readonly manager: ProcessResourceManager["Service"];
@@ -577,6 +583,7 @@ type NodeApiResources = {
   readonly executionCommand?: ExecutionCommandRunner["Service"];
   readonly executionFileReader?: ExecutionFileReader["Service"];
   readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
+  readonly executors: ExecutorRuntimes;
   readonly input: RuntimeInput;
   readonly inspector: RepositoryInspector["Service"];
   readonly installedHarnesses: InstalledHarnessScanner["Service"];
@@ -607,6 +614,7 @@ const controlServices = (resources: NodeApiResources) =>
     database: resources.database,
     execution: resources.execution,
     executionWorktree: resources.executionWorktree,
+    executors: resources.executors,
     installedHarnesses: resources.installedHarnesses,
     maiaVersion: resources.input.options.version ?? "0.0.0",
     manager: resources.manager,
@@ -925,9 +933,34 @@ const acquirePiExtensions = Effect.fn("DesktopNode.acquirePiExtensions")(
   },
 );
 
+/** Vendor executor registry; each vendor adapter is one entry. */
+const acquireExecutors = Effect.fn("DesktopNode.acquireExecutors")(function* (
+  input: RuntimeInput,
+  base: LocalPrerequisites,
+) {
+  const database = base.storage.database;
+  const codex = yield* makeCodexExecutorRuntime(
+    {
+      environment: process.env,
+      maiaVersion: input.options.version ?? "0.0.0",
+      manager: base.processResources.manager,
+      readConnection: database.readConnection,
+      recordLimit: database.recordConnectionLimit,
+      resolveExecutable: authorizedCodexExecutable(() =>
+        database.showCodexIntegrationAuthorization(),
+      ),
+    },
+    { admission: base.sessionAdmission },
+  );
+  const executors: ExecutorRuntimes = (kind) =>
+    kind === "codex-cli" ? codex : undefined;
+  return executors;
+});
+
 const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
     const { pi, providerPools } = yield* acquirePiExtensions(base);
+    const executors = yield* acquireExecutors(input, base);
     const terminal = yield* acquireLiveTerminal(base);
     const executionCandidates = yield* acquireExecutionCandidates(input, base);
     const monitor = yield* acquireMonitor(input, {
@@ -947,6 +980,7 @@ const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
       )(),
     });
     return Object.assign(executionCandidates, {
+      executors,
       monitor,
       pi,
       providerPools: providerPools.service,
@@ -1008,9 +1042,13 @@ const publishReadiness = Effect.fn("DesktopNode.publishReadiness")(function* (
 
 const sessionActivationServices = (
   input: RuntimeInput,
-  resources: Pick<LocalRuntimeResources, "database" | "inspector" | "pi">,
+  resources: Pick<
+    LocalRuntimeResources,
+    "database" | "executors" | "inspector" | "pi"
+  >,
 ): SessionActivationServices => ({
   database: resources.database,
+  executors: resources.executors,
   inspector: resources.inspector,
   pi: resources.pi,
   runtime: {
@@ -1023,7 +1061,10 @@ const sessionActivationServices = (
 const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
   function* (
     input: RuntimeInput,
-    resources: Pick<LocalRuntimeResources, "database" | "inspector" | "pi">,
+    resources: Pick<
+      LocalRuntimeResources,
+      "database" | "executors" | "inspector" | "pi"
+    >,
   ): Effect.fn.Return<void, NodeRuntimeError, Scope.Scope> {
     yield* waitAtTestReconciliationAdmissionBarrier(input.paths);
     yield* failClosedTestReconciliationIfRequested();

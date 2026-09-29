@@ -28,8 +28,11 @@ This directory contains Maia's highest-authority local service. Follow the root
   compatibility readers preserve legacy durable identities without re-enabling
   old runtimes. Git-worktree provisioning/reconciliation/removal,
   `--background`, and `serve` remain unimplemented.
-- Codex and Pi RPC retain only separately registered compatibility probes and
-  their integration-authorization/process-authority dependencies. Installed
+- Codex CLI vendor executor Sessions are a source candidate: a Session bound
+  to a Connection launches the exact authorized `codex app-server` under the
+  `codex-session` owner with Maia's read profile (see
+  [Harness boundaries](./src/harness/README.md)). Pi RPC retains its separately
+  registered compatibility probe and its integration-authorization/process-authority dependencies. Installed
   inventory is filesystem-only. These boundaries do not create, activate, or
   mutate Sessions. Their retained operations are not advertised by CLI help.
   Historical Codex Session qualification records apply only to their exact

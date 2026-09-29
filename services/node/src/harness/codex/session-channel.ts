@@ -1,0 +1,213 @@
+import { Deferred, Effect } from "effect";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors.js";
+
+import type {
+  CodexJsonLineTransport,
+  CodexJsonRouteRegistration,
+  CodexTransportFailure,
+  CodexTransportFailureEffect,
+} from "./transport.js";
+
+export type CodexRpcRecord =
+  | {
+      readonly error?: unknown;
+      readonly id: number;
+      readonly kind: "response";
+      readonly result?: unknown;
+    }
+  | { readonly id: unknown; readonly kind: "request"; readonly method: string }
+  | {
+      readonly kind: "notification";
+      readonly method: string;
+      readonly params: unknown;
+    }
+  | { readonly kind: "other" };
+
+export type CodexRouteBudget = {
+  readonly maximumBytes: number;
+  readonly maximumChunks: number;
+  readonly maximumRecords: number;
+};
+
+/** One request/response exchange, such as thread/start. */
+export const codexRequestBudget: CodexRouteBudget = {
+  maximumBytes: 512 * 1024,
+  maximumChunks: 4096,
+  maximumRecords: 4096,
+};
+/** One model turn with its streamed deltas and tool items. */
+export const codexTurnBudget: CodexRouteBudget = {
+  maximumBytes: 64 * 1024 * 1024,
+  maximumChunks: 262_144,
+  maximumRecords: 262_144,
+};
+/** Notifications between turns; renewed for every idle period. */
+const codexIdleBudget: CodexRouteBudget = {
+  maximumBytes: 1024 * 1024,
+  maximumChunks: 8192,
+  maximumRecords: 8192,
+};
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export const classifyCodexRecord = (value: unknown): CodexRpcRecord => {
+  if (!isObject(value)) return { kind: "other" };
+  const { error, id, method, params, result } = value;
+  if (typeof method === "string")
+    return id === undefined
+      ? { kind: "notification", method, params }
+      : { id, kind: "request", method };
+  if (typeof id === "number") return { error, id, kind: "response", result };
+  return { kind: "other" };
+};
+
+export const codexTransportError = (
+  failure: CodexTransportFailure,
+): NodeRuntimeError => {
+  if (failure.reason === "output_limit_exceeded")
+    return makeNodeRuntimeError(
+      "frame_too_large",
+      "The Codex output exceeded its bound.",
+    );
+  if (failure.reason === "protocol_invalid")
+    return makeNodeRuntimeError(
+      "frame_invalid",
+      "Codex produced an invalid protocol record.",
+    );
+  return makeNodeRuntimeError(
+    "transport_failed",
+    "The Codex app-server process is unavailable.",
+  );
+};
+
+const mapFailure = (
+  failure: CodexTransportFailureEffect,
+): Effect.Effect<never, NodeRuntimeError> =>
+  failure.pipe(Effect.mapError(codexTransportError));
+
+type RouteInput = {
+  readonly budget: CodexRouteBudget;
+  readonly onFailure: (failure: Effect.Effect<never, NodeRuntimeError>) => void;
+  readonly onRecord: (record: CodexRpcRecord) => void;
+};
+
+/**
+ * JSON-RPC over one app-server transport. One route is active at a time: a
+ * phase route while Maia waits for something, an idle route otherwise.
+ */
+export class CodexSessionChannel {
+  #idle: CodexJsonRouteRegistration | undefined;
+  #nextId = 10;
+
+  constructor(private readonly transport: CodexJsonLineTransport) {}
+
+  failure(): Effect.Effect<never, NodeRuntimeError> {
+    return mapFailure(this.transport.failure());
+  }
+
+  nextId(): number {
+    this.#nextId += 1;
+    return this.#nextId;
+  }
+
+  notify(method: string, parameters: unknown): void {
+    this.transport.write(JSON.stringify({ method, params: parameters }));
+  }
+
+  request(input: {
+    readonly method: string;
+    readonly params: unknown;
+  }): Effect.Effect<unknown, NodeRuntimeError> {
+    const id = this.nextId();
+    const done = Deferred.makeUnsafe<unknown, NodeRuntimeError>();
+    const route = this.route({
+      budget: codexRequestBudget,
+      onFailure: (failure) => Deferred.doneUnsafe(done, failure),
+      onRecord: (record) => {
+        if (record.kind !== "response" || record.id !== id) return;
+        Deferred.doneUnsafe(done, responseEffect(record, input.method));
+      },
+    });
+    this.send({ id, method: input.method, params: input.params });
+    return Deferred.await(done).pipe(
+      Effect.ensuring(Effect.sync(route.release)),
+    );
+  }
+
+  route(input: RouteInput): CodexJsonRouteRegistration {
+    this.stopIdle();
+    const registration = this.transport.register({
+      ...input.budget,
+      onFailure: (failure) => {
+        input.onFailure(mapFailure(failure));
+      },
+      onRecord: (value) => {
+        const record = classifyCodexRecord(value);
+        if (record.kind === "request") this.decline(record.id);
+        else input.onRecord(record);
+        return "consume";
+      },
+      outputFailureReason: "output_limit_exceeded",
+    });
+    return {
+      release: () => {
+        registration.release();
+        this.startIdle();
+      },
+    };
+  }
+
+  send(input: {
+    readonly id: number;
+    readonly method: string;
+    readonly params: unknown;
+  }): void {
+    this.transport.write(JSON.stringify(input));
+  }
+
+  startIdle(): void {
+    if (this.#idle !== undefined) return;
+    this.#idle = this.transport.register({
+      ...codexIdleBudget,
+      onFailure: () => {
+        this.#idle = undefined;
+      },
+      onRecord: (value) => {
+        const record = classifyCodexRecord(value);
+        if (record.kind === "request") this.decline(record.id);
+        return "consume";
+      },
+      outputFailureReason: "output_limit_exceeded",
+    });
+  }
+
+  private decline(id: unknown): void {
+    // Maia never grants vendor approvals from inside a worker.
+    this.transport.write(
+      JSON.stringify({
+        error: { code: -32_000, message: "Declined by Maia worker policy." },
+        id,
+      }),
+    );
+  }
+
+  private stopIdle(): void {
+    this.#idle?.release();
+    this.#idle = undefined;
+  }
+}
+
+const responseEffect = (
+  record: Extract<CodexRpcRecord, { readonly kind: "response" }>,
+  method: string,
+): Effect.Effect<unknown, NodeRuntimeError> =>
+  record.error === undefined
+    ? Effect.succeed(record.result)
+    : Effect.fail(
+        makeNodeRuntimeError("frame_invalid", `Codex rejected ${method}.`),
+      );

@@ -34,6 +34,7 @@ import {
   type HarnessRequestServices,
 } from "../harness/application/requests.js";
 import type { CodexRuntimeProbeService } from "../harness/codex/service.js";
+import type { ExecutorRuntimes } from "../harness/conversation/index.js";
 import type { InstalledHarnessScannerService } from "../harness/installed/scan.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
 import { makePiRpcRuntimeProbeService } from "../harness/pi-rpc/runtime-probe.js";
@@ -177,6 +178,7 @@ type ControlServices = {
   readonly executionCommand?: ExecutionCommandRunner["Service"];
   readonly executionFileReader?: ExecutionFileReader["Service"];
   readonly executionWorktree?: ExecutionWorktreeGitAdapter["Service"];
+  readonly executors?: ExecutorRuntimes;
   readonly installedHarnesses: InstalledHarnessScannerService;
   readonly invocationAttachment?: InvocationAttachmentResolver;
   readonly invocationAttachmentContext?: InvocationAttachmentContextResolver;
@@ -361,6 +363,9 @@ const executeSessionControlRequest = Effect.fn("LocalControl.executeSession")(
         ...(services.definitions === undefined
           ? {}
           : { definitions: services.definitions }),
+        ...(services.executors === undefined
+          ? {}
+          : { executors: services.executors }),
         ...(services.pi === undefined ? {} : { pi: services.pi }),
         ...(services.providerPools === undefined
           ? {}
@@ -394,6 +399,9 @@ const executeTurnControlRequest = Effect.fn("LocalControl.executeTurn")(
     return yield* executeTurnRequest(
       {
         database: services.database,
+        ...(services.executors === undefined
+          ? {}
+          : { executors: services.executors }),
         ...(services.pi === undefined ? {} : { pi: services.pi }),
       },
       request,

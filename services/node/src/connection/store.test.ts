@@ -237,3 +237,28 @@ it.effect("storage refuses deletes, identity edits and revision skips", () =>
     ).toMatchObject({ name: "codex-acme", revision: "1", state: "enabled" });
   }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "journals vendor limit windows once and keeps revisions consistent",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* connectionFixture;
+      yield* fixture.run(create("command_create"));
+      const window = {
+        connectionId: "connection_1",
+        limitedUntil: "2026-10-03T16:58:17.000Z",
+      };
+      yield* fixture.operations.recordConnectionLimit(window);
+      yield* fixture.operations.recordConnectionLimit(window);
+      expect(
+        yield* fixture.operations.readConnection("connection_1"),
+      ).toMatchObject({ limitedUntil: window.limitedUntil, revision: "2" });
+      expect(yield* count(fixture.database, "domain_events")).toBe(2);
+      const disabled = yield* fixture.run(
+        setState("command_after_limit", "2", "disabled"),
+      );
+      expect(disabled).toMatchObject({
+        connection: { limitedUntil: window.limitedUntil, revision: "3" },
+      });
+    }).pipe(Effect.scoped),
+);

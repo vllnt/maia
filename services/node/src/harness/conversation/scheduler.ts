@@ -46,6 +46,8 @@ export type SessionConversation = {
     readonly runtimeSessionId: string;
     readonly runtimeThreadId: string;
   };
+  /** Runtime version reported at handshake, when the adapter learns it there. */
+  readonly executableVersion?: string;
   readonly failure: Effect.Effect<never, NodeRuntimeError>;
   readonly prompt: (input: {
     readonly message: string;
@@ -262,7 +264,8 @@ const runActivation = Effect.fn("Conversation.runActivation")(function* (
 ) {
   const conversation = yield* run.plan.open();
   yield* run.activation.onStarted({
-    executableVersion: run.state.executableVersion,
+    executableVersion:
+      conversation.executableVersion ?? run.state.executableVersion,
     ...conversation.binding,
   });
   yield* Queue.offer(run.wake, true);

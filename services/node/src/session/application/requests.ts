@@ -2,6 +2,7 @@ import type { LocalNodeRequestPayload, SessionResult } from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import { AgentDefinitionResolver } from "../../agent/definition-resolver.js";
+import type { ExecutorRuntimes } from "../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../harness/pi-managed/service.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
 import type { ProviderPoolService } from "../../provider/service.js";
@@ -39,6 +40,7 @@ const LOCAL_USER_ACTOR_ID = "actor_local_user";
 export type SessionRequestServices = {
   readonly database: NodeDatabaseResource;
   readonly definitions?: AgentDefinitionResolver["Service"];
+  readonly executors?: ExecutorRuntimes;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
   readonly providerPools?: ProviderPoolService;
@@ -299,6 +301,9 @@ const startSessionRequest = Effect.fn("Session.start")(function* (
   return yield* scheduleNewSessionActivation(
     {
       database: services.database,
+      ...(services.executors === undefined
+        ? {}
+        : { executors: services.executors }),
       inspector: services.inspector,
       ...(services.pi === undefined ? {} : { pi: services.pi }),
       runtime: services.runtime,
