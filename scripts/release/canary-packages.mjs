@@ -764,7 +764,10 @@ const protocolEntryPoints = Object.freeze(
 const telemetryEntryPoints = Object.freeze(
   Object.fromEntries([
     [".", { import: "./dist/index.js", types: "./dist/index.d.ts" }],
-    ["./node", { import: "./dist/node.js", types: "./dist/node.d.ts" }],
+    [
+      "./node",
+      { import: "./dist/node/index.js", types: "./dist/node/index.d.ts" },
+    ],
   ]),
 );
 const sdkEntryPoints = Object.freeze(

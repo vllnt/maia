@@ -3,7 +3,8 @@ import { open, rename, rm } from "node:fs/promises";
 
 import { Effect } from "effect";
 
-import type { TelemetryWriter } from "./index.js";
+import type { TelemetryWriter } from "../observability/index.js";
+
 import { makeBoundedPhysicalBatchWriter } from "./physical-batch-writer.js";
 import { makePhysicalFileDropBuffer } from "./physical-file-drop-buffer.js";
 

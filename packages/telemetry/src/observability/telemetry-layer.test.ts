@@ -2,7 +2,10 @@ import { it } from "@effect/vitest";
 import { Effect, Metric, Tracer } from "effect";
 import { expect, it as vitestIt } from "vitest";
 
-import { combineTelemetryWriters, makeTelemetryLayer } from "./index.js";
+import {
+  combineTelemetryWriters,
+  makeTelemetryLayer,
+} from "./telemetry-layer.js";
 
 it.effect("flushes structured logs when the Effect scope closes", () => {
   const batches: (readonly string[])[] = [];

@@ -107,10 +107,11 @@ const packageSubpathExports = (id) => {
       entries.push([`./${name}`, namedEntry(name)]);
     });
   }
-  if (id === "@maiaos/sdk" || id === "@maiaos/telemetry") {
-    entries.push(["./node", namedEntry("node", id === "@maiaos/sdk")]);
+  if (id === "@maiaos/telemetry") {
+    entries.push(["./node", namedEntry("node/index", false)]);
   }
   if (id === "@maiaos/sdk") {
+    entries.push(["./node", namedEntry("node")]);
     entries.push([
       "./voice-orchestrator",
       namedEntry("voice-orchestrator-contract"),
@@ -254,10 +255,12 @@ const writePackageFixtureFiles = (packageDirectory, id) => {
       writeFixtureModule(distributionDirectory, name);
     });
   }
-  if (id === "@maiaos/sdk" || id === "@maiaos/telemetry") {
-    writeFixtureModule(distributionDirectory, "node");
+  if (id === "@maiaos/telemetry") {
+    mkdirSync(join(distributionDirectory, "node"));
+    writeFixtureModule(distributionDirectory, "node/index");
   }
   if (id === "@maiaos/sdk") {
+    writeFixtureModule(distributionDirectory, "node");
     writeFixtureModule(distributionDirectory, "voice-orchestrator-contract");
     writeFixtureModule(distributionDirectory, "voice-pi-relay-contract");
   }

@@ -15,12 +15,12 @@ import { it } from "@effect/vitest";
 import { Effect, Fiber, Option } from "effect";
 import { expect, it as vitestIt } from "vitest";
 
+import { makeBoundedPhysicalBatchWriter } from "./physical-batch-writer.js";
+import { makePhysicalFileDropBuffer } from "./physical-file-drop-buffer.js";
 import {
   makeRotatingFileTelemetryRuntime,
   makeRotatingFileTelemetryWriter,
-} from "./node.js";
-import { makeBoundedPhysicalBatchWriter } from "./physical-batch-writer.js";
-import { makePhysicalFileDropBuffer } from "./physical-file-drop-buffer.js";
+} from "./rotating-file-writer.js";
 
 const makeTemporaryDirectory = Effect.acquireRelease(
   Effect.tryPromise(() => mkdtemp(join(tmpdir(), "maia-telemetry-"))),
