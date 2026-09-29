@@ -60,14 +60,15 @@ const missingSnapshot = Object.freeze({
 /** @typedef {Record<string, unknown>} UnknownRecord */
 /** @typedef {(command: string, arguments_: ReadonlyArray<string>, options?: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number; stdio?: "inherit" }) => { status: number | null; stderr: string; stdout: string }} CommandRunner */
 
+const piAiDependency = "@earendil-works/pi-ai";
 const piDependency = "@earendil-works/pi-coding-agent";
 const workerInput = "src/managed-worker/main.ts";
 const workerOutput = "dist/managed-worker/main.js";
 const attemptMarker = "agent-canary-publish-attempt.json";
 const runtimeDependencies = Object.freeze({
-  "@earendil-works/pi-ai": "0.85.1",
-  [piDependency]: "0.85.1",
   effect: "4.0.0-beta.106",
+  [piAiDependency]: "0.85.1",
+  [piDependency]: "0.85.1",
   typebox: "1.3.22",
 });
 
@@ -144,8 +145,8 @@ const writeJson = (path, value) => {
 
 const sourceManifest = () => ({
   ...makeAgentReleaseManifest(version, {
-    "@earendil-works/pi-ai": "catalog:",
     effect: "catalog:",
+    [piAiDependency]: "catalog:",
     [piDependency]: "catalog:",
     typebox: "catalog:",
   }),

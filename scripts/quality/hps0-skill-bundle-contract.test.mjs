@@ -99,7 +99,7 @@ const HELP_FAMILY_BUDGET_BYTES = 2048;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
 const HELP_RUN_FAMILY_BUDGET_BYTES = 2560;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
-const CANONICAL_HELP_USAGE_COUNT = 79;
+const CANONICAL_HELP_USAGE_COUNT = 94;
 const HELP_FAMILY_NAMES = [
   "context",
   "execution",
@@ -117,6 +117,7 @@ const HELP_FAMILY_NAMES = [
   "agent",
   "provider",
   "recovery",
+  "container",
 ];
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
