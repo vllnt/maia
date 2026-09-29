@@ -72,24 +72,34 @@ const rejectedWindow = sdkMessage([
   ["type", "rate_limit_event"],
 ]);
 
-/** An async iterator of SDK messages built without loop statements. */
+/**
+ * An async iterator of SDK messages built without loop statements. Like the
+ * SDK's async generator, `return()` waits for the `next()` in flight.
+ */
 const scriptedMessages = (
   prompt: AsyncIterable<SDKUserMessage>,
   reply: (text: string) => Promise<readonly SDKMessage[]>,
 ) => {
   const prompts = prompt[Symbol.asyncIterator]();
   const queued: SDKMessage[] = [];
-  const next = async (): Promise<IteratorResult<SDKMessage, undefined>> => {
+  const pull = async (): Promise<IteratorResult<SDKMessage, undefined>> => {
     const message = queued.shift();
     if (message !== undefined) return { done: false, value: message };
     const turn = await prompts.next();
     if (turn.done === true) return { done: true, value: undefined };
     queued.push(...(await reply(String(turn.value.message.content))));
-    return next();
+    return pull();
+  };
+  let inFlight: Promise<unknown> = Promise.resolve();
+  const next = () => {
+    const pulled = pull();
+    inFlight = pulled;
+    return pulled;
   };
   const iterator = {
     next,
-    return: () => Promise.resolve({ done: true as const, value: undefined }),
+    return: () =>
+      inFlight.then(() => ({ done: true as const, value: undefined })),
     [Symbol.asyncIterator]: () => iterator,
   };
   return iterator;
@@ -270,6 +280,15 @@ describe("Claude Code Session conversation", () => {
     );
     expect(Object.keys(launch.env)).not.toContain("ANTHROPIC_API_KEY");
   });
+
+  it("closes an idle Session whose message stream is still waiting", async () => {
+    const { value } = await run({
+      script: { subscriptionType: "Claude Max" },
+      use: (conversation) =>
+        Effect.sleep("100 millis").pipe(Effect.as(conversation.binding)),
+    });
+    expect(value.runtimeThreadId).toMatch(/^[\da-f-]{36}$/u);
+  }, 5000);
 
   it("resumes the recorded Claude session id after a restart", async () => {
     const recorded = "5f0c7a52-6d2b-4d5e-9f0e-0c3f1d6f2a11";

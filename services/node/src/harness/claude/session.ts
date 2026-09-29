@@ -284,18 +284,24 @@ const prompt = Effect.fn("ClaudeSession.prompt")(function* (
   };
 });
 
-/** Starts Claude, checks its login and begins reading its messages. */
+const closeQuery = (started: Started) =>
+  Effect.sync(() => {
+    started.turns.prompts.close();
+    started.query.close();
+  });
+
+/**
+ * Starts Claude, checks its login and begins reading its messages. Scope
+ * finalizers run last-first: closing the query after the pump starts ends
+ * its pending read, so the pump's iterator can return while Claude idles.
+ */
 const runClaude = Effect.fn("ClaudeSession.run")(function* (input: OpenInput) {
   const started = yield* startQuery(input);
-  yield* Effect.addFinalizer(() =>
-    Effect.sync(() => {
-      started.turns.prompts.close();
-      started.query.close();
-    }),
-  );
+  yield* Effect.addFinalizer(() => closeQuery(started));
   const process_ = yield* launchClaude(input, started);
   yield* requireSubscription(started.query);
   yield* Effect.forkScoped(pump(started.query, started.turns));
+  yield* Effect.addFinalizer(() => closeQuery(started));
   return { process_, started };
 });
 
