@@ -131,6 +131,9 @@ import {
   type SessionObserveParameters,
   type SessionObserveResult,
   sessionObserveResultSchema,
+  type SessionResumeParameters,
+  type SessionResumeResult,
+  sessionResumeResultSchema,
   type SessionShowParameters,
   type SessionShowResult,
   sessionShowResultSchema,
@@ -140,6 +143,9 @@ import {
   type SessionStartParameters,
   type SessionStartResult,
   sessionStartResultSchema,
+  type SessionStopParameters,
+  type SessionStopResult,
+  sessionStopResultSchema,
   type TerminalCreateParameters,
   type TerminalCreateResult,
   terminalCreateResultSchema,
@@ -164,6 +170,9 @@ import {
   type TurnShowParameters,
   type TurnShowResult,
   turnShowResultSchema,
+  type TurnWaitParameters,
+  type TurnWaitResult,
+  turnWaitResultSchema,
   type WorkspaceExecutionConfigureParameters,
   type WorkspaceExecutionConfigureResult,
   workspaceExecutionConfigureResultSchema,
@@ -455,6 +464,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: LiveTerminalResizeParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<LiveTerminalResizeResult>;
+    readonly resumeSession: (
+      parameters: SessionResumeParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<SessionResumeResult>;
     readonly runExecutionCommand: (
       parameters: ExecutionCommandRunParameters,
       options: LocalNodeRequestOptions,
@@ -545,6 +558,14 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: IntegrationStatusPiRpcParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<IntegrationStatusPiRpcResult>;
+    readonly stopSession: (
+      parameters: SessionStopParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<SessionStopResult>;
+    readonly waitTurns: (
+      parameters: TurnWaitParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TurnWaitResult>;
     readonly writeTerminalInput: (
       parameters: LiveTerminalWriteParameters,
       options: LocalNodeRequestOptions,
@@ -1067,6 +1088,28 @@ const makeSessionCommandOperations = (
     ),
 });
 
+type SessionLifecycleOperations = Pick<
+  LocalNodeClient,
+  "resumeSession" | "stopSession"
+>;
+
+const makeSessionLifecycleOperations = (
+  request: LocalNodeRequester,
+): SessionLifecycleOperations => ({
+  resumeSession: (parameters, options) =>
+    request(
+      { method: "session.resume", parameters },
+      sessionResumeResultSchema,
+      options,
+    ),
+  stopSession: (parameters, options) =>
+    request(
+      { method: "session.stop", parameters },
+      sessionStopResultSchema,
+      options,
+    ),
+});
+
 type SessionQueryOperations = Pick<
   LocalNodeClient,
   "listSessionEvents" | "listSessions" | "observeSessions" | "showSession"
@@ -1103,7 +1146,10 @@ const makeSessionQueryOperations = (
 
 const makeTurnOperations = (
   request: LocalNodeRequester,
-): Pick<LocalNodeClient, "interruptTurn" | "sendTurn" | "showTurn"> => ({
+): Pick<
+  LocalNodeClient,
+  "interruptTurn" | "sendTurn" | "showTurn" | "waitTurns"
+> => ({
   interruptTurn: (parameters, options) =>
     request(
       { method: "turn.interrupt", parameters },
@@ -1114,6 +1160,8 @@ const makeTurnOperations = (
     request({ method: "turn.send", parameters }, turnSendResultSchema, options),
   showTurn: (parameters, options) =>
     request({ method: "turn.show", parameters }, turnShowResultSchema, options),
+  waitTurns: (parameters, options) =>
+    request({ method: "turn.wait", parameters }, turnWaitResultSchema, options),
 });
 
 const makeTerminalControllerOperations = (
@@ -1372,6 +1420,7 @@ const invalidVoicePiRelayResponse = (): never => {
 
 const makeSessionOperations = (request: LocalNodeRequester) => ({
   ...makeSessionCommandOperations(request),
+  ...makeSessionLifecycleOperations(request),
   ...makeSessionQueryOperations(request),
   ...makeSessionMailboxClient(request),
 });

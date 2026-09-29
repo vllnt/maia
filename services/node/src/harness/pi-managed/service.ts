@@ -80,8 +80,11 @@ export type PiManagedRuntimeService = {
   readonly observeSessions?: Effect.Effect<
     readonly RuntimeSessionObservation[]
   >;
-  /** Ends the live runtime of one Session; absent where it cannot. */
-  readonly stopSession?: (sessionId: string) => Effect.Effect<void>;
+  /**
+   * Ends the live runtime of one Session and answers whether it ended within
+   * the stop deadline; absent where the runtime cannot stop one Session.
+   */
+  readonly stopSession?: (sessionId: string) => Effect.Effect<boolean>;
   readonly wakeSession: (
     sessionId: string,
   ) => Effect.Effect<void, NodeRuntimeError>;

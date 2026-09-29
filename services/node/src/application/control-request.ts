@@ -101,9 +101,11 @@ type SessionControlRequest = Extract<
       | "session.events.list"
       | "session.list"
       | "session.observe"
+      | "session.resume"
       | "session.show"
       | "session.spawn"
-      | "session.start";
+      | "session.start"
+      | "session.stop";
   }
 >;
 
@@ -117,7 +119,9 @@ type SessionMailboxControlRequest = Extract<
 
 type TurnControlRequest = Extract<
   LocalControlRequest,
-  { readonly method: "turn.interrupt" | "turn.send" | "turn.show" }
+  {
+    readonly method: "turn.interrupt" | "turn.send" | "turn.show" | "turn.wait";
+  }
 >;
 
 type VoiceControlRequest = Extract<
@@ -204,9 +208,11 @@ const isSessionRequest = (
   request.method === "session.events.list" ||
   request.method === "session.list" ||
   request.method === "session.observe" ||
+  request.method === "session.resume" ||
   request.method === "session.show" ||
   request.method === "session.spawn" ||
-  request.method === "session.start";
+  request.method === "session.start" ||
+  request.method === "session.stop";
 
 const isSessionMailboxRequest = (
   request: LocalControlRequest,
@@ -220,7 +226,8 @@ const isTurnRequest = (
 ): request is TurnControlRequest =>
   request.method === "turn.interrupt" ||
   request.method === "turn.send" ||
-  request.method === "turn.show";
+  request.method === "turn.show" ||
+  request.method === "turn.wait";
 
 const isVoiceRequest = (
   request: LocalControlRequest,

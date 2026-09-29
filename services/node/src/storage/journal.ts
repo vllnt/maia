@@ -699,17 +699,26 @@ const commitFollowUpEvent = (
   };
 };
 
+/**
+ * A follow-up event commits on its own, or as a savepoint of the caller's
+ * open transaction so a composite command stays atomic.
+ */
 const transactFollowUpEvent = (
   write: FollowUpWrite,
   decoded: ReturnType<typeof decodeFollowUpEvent>,
 ): { readonly aggregateRevision: string; readonly eventCursor: string } => {
-  write.database.exec("BEGIN IMMEDIATE");
+  const nested = write.database.isTransaction;
+  write.database.exec(nested ? "SAVEPOINT follow_up_event" : "BEGIN IMMEDIATE");
   try {
     const result = commitFollowUpEvent(write, decoded);
-    write.database.exec("COMMIT");
+    write.database.exec(nested ? "RELEASE follow_up_event" : "COMMIT");
     return result;
   } catch (error) {
-    write.database.exec("ROLLBACK");
+    write.database.exec(
+      nested
+        ? "ROLLBACK TO follow_up_event; RELEASE follow_up_event"
+        : "ROLLBACK",
+    );
     throw error;
   }
 };

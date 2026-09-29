@@ -19,9 +19,13 @@ import {
 } from "../storage/request-digest.js";
 import { turnSendResultFromCommand } from "../storage/send.js";
 
+import { waitTurns } from "./wait.js";
+
 type TurnRequest = Extract<
   LocalNodeRequestPayload,
-  { readonly method: "turn.interrupt" | "turn.send" | "turn.show" }
+  {
+    readonly method: "turn.interrupt" | "turn.send" | "turn.show" | "turn.wait";
+  }
 >;
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
@@ -422,5 +426,7 @@ export const executeTurnRequest = Effect.fn("Turn.executeRequest")(function* (
       yield* requireReadableSession(services, result.turn.sessionId);
       return result;
     }
+    case "turn.wait":
+      return yield* waitTurns(services.database, request.parameters);
   }
 });

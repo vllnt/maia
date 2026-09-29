@@ -57,6 +57,22 @@ export const sessionSpawnRequestDigest = (
     )
     .digest("hex");
 
+/** Stop and resume share start's compare-and-set input, bound to their method. */
+export const sessionLifecycleRequestDigest = (
+  method: "session.resume" | "session.stop",
+  parameters: SessionStartParameters,
+): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        method,
+        parameters.commandId,
+        parameters.expectedRevision,
+        parameters.sessionId,
+      ]),
+    )
+    .digest("hex");
+
 export const sessionStartRequestDigest = (
   parameters: SessionStartParameters,
 ): string =>

@@ -36,7 +36,7 @@ const HELP_RUN_FAMILY_BUDGET_BYTES = 2560;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const HELP_ERROR_BUDGET_BYTES = 768;
 const STABLE_REGISTRY_DIGEST =
-  "sha256:ef3bef4b05bf8b2c7a796800c87a0d8f06f7845e8d21a7d6f5c77582eb875f26";
+  "sha256:f76ce8cb6ca70d687300e765add97e77a83f4a619200236fbb02e3773d573a07";
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "renew",
@@ -72,7 +72,7 @@ const familyBudget = (family: string): number => {
 };
 
 void test("keeps the canonical usage rows in HELP_USAGE order", () => {
-  assert.equal(HELP_USAGE.length, 118);
+  assert.equal(HELP_USAGE.length, 121);
   assert.deepEqual(HELP_USAGE, [
     ...AGENT_HELP_USAGE,
     ...CLI_NODE_OPERATION_USAGE,
@@ -101,7 +101,7 @@ void test("classifies every usage from the executable node-operation registry", 
     ),
   );
 
-  assert.equal(inventoryByUsage.size, 112);
+  assert.equal(inventoryByUsage.size, 115);
   assert.deepEqual(
     HELP_USAGE.map((usage) => helpUsageAvailability(usage)),
     HELP_USAGE.map((usage) => {
@@ -168,7 +168,7 @@ void test("projects a classified JSON index without a usage dump", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    118,
+    121,
   );
   assert.equal(
     result.commands.find((command) => command.name === "agent")
@@ -183,12 +183,12 @@ void test("projects a classified JSON index without a usage dump", () => {
   assert.equal(
     result.commands.find((command) => command.name === "session")
       ?.candidateUsageCount,
-    10,
+    12,
   );
   assert.equal(
     result.commands.find((command) => command.name === "turn")
       ?.candidateUsageCount,
-    3,
+    4,
   );
   assert.equal(
     Buffer.byteLength(encoded, "utf8") <= HELP_INDEX_BUDGET_BYTES,
@@ -224,6 +224,7 @@ void test("pages every allowlisted family and unions back to all usages", () => 
   assert.deepEqual(
     turnPage?.usage.map((row) => row.availability),
     [
+      "source_implemented_candidate",
       "source_implemented_candidate",
       "source_implemented_candidate",
       "source_implemented_candidate",

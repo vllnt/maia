@@ -194,6 +194,25 @@ const saturatedRequest = (correlationId: string): LocalNodeRequestOutcome => ({
   stop: false,
 });
 
+const mutatingControlMethods = new Set<LocalNodeRequestPayload["method"]>([
+  "integration.apply.claude-code",
+  "integration.apply.codex",
+  "integration.remove.claude-code",
+  "integration.remove.codex",
+  "project.context.record",
+  "project.register",
+  "session.create",
+  "session.inbox.ack",
+  "session.message.send",
+  "session.resume",
+  "session.spawn",
+  "session.start",
+  "session.stop",
+  "terminal.create",
+  "turn.send",
+  "workspace.repository.attach",
+]);
+
 const executeControlRequest = (context: OrdinaryRequestAdmission) =>
   context.input
     .executeControlRequest(
@@ -203,20 +222,7 @@ const executeControlRequest = (context: OrdinaryRequestAdmission) =>
     )
     .pipe(
       Effect.map((result) => ({
-        ...(context.request.method === "integration.apply.claude-code" ||
-        context.request.method === "integration.apply.codex" ||
-        context.request.method === "integration.remove.claude-code" ||
-        context.request.method === "integration.remove.codex" ||
-        context.request.method === "project.context.record" ||
-        context.request.method === "project.register" ||
-        context.request.method === "session.inbox.ack" ||
-        context.request.method === "session.message.send" ||
-        context.request.method === "session.create" ||
-        context.request.method === "session.spawn" ||
-        context.request.method === "session.start" ||
-        context.request.method === "terminal.create" ||
-        context.request.method === "turn.send" ||
-        context.request.method === "workspace.repository.attach"
+        ...(mutatingControlMethods.has(context.request.method)
           ? { mutation: true as const }
           : {}),
         response: successResponse(result, context.correlationId),

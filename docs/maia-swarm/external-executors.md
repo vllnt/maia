@@ -97,6 +97,23 @@ process manager:
 rejected`) marks the account `limitedUntil` its reset and fails the turn as
   `failed/runtime_failed`, like a Codex usage limit.
 
+## Stop, resume and wait
+
+A brain drives each Session with three primitives besides `turn send`:
+
+- `session stop` records the stop, fails queued turns as `turn_rejected`,
+  settles an in-flight turn `outcome-unknown`, then ends the process tree.
+  The activation keeps the vendor thread (Codex thread id, Claude session
+  id).
+- `session resume` reopens a stopped or failed Session on that thread, so the
+  conversation keeps its context; a Session stopped before its first launch
+  starts fresh. Account slots and limit windows apply as for `session start`,
+  and a resume waits for the previous runtime to end (or fails retryably)
+  so two runtimes never share one Session.
+- `turn wait` blocks on 1..16 turns (all, or `--any`) in bounded 4-second
+  Node waits, so a brain can fan out turns and join them without polling
+  `turn show`.
+
 ## Accounts (Connections)
 
 A Connection is a named account: `adapter` (`codex-cli` or `claude-code`),

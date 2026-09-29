@@ -1,5 +1,6 @@
 import {
   MAX_TURN_INPUT_BYTES,
+  MAX_TURN_WAIT_IDS,
   type TurnInterruptResult,
   type TurnSendResult,
   type TurnShowResult,
@@ -13,7 +14,12 @@ import {
   requirePositionals,
 } from "../command-line/arguments.js";
 import type { CommandContext } from "../command-line/context.js";
-import { writeNodeResult } from "../command-line/output.js";
+import {
+  writeNodeResult,
+  writeTurnWaitResult,
+} from "../command-line/output.js";
+
+import type { WaitTurnsInput } from "./client.js";
 
 const utf8 = new TextEncoder();
 
@@ -207,6 +213,52 @@ const runTurnShow = async (
   }));
 };
 
+const TURN_WAIT_USAGE =
+  "maia turn wait <turn-id>... [--any] [--timeout <1..86400 seconds>]";
+const DEFAULT_TURN_WAIT_SECONDS = 600;
+const MAX_TURN_WAIT_SECONDS = 86_400;
+
+const readWaitTimeoutSeconds = (value: string | undefined): number => {
+  if (value === undefined) return DEFAULT_TURN_WAIT_SECONDS;
+  const seconds = /^[1-9]\d{0,4}$/u.test(value) ? Number(value) : 0;
+  if (seconds < 1 || seconds > MAX_TURN_WAIT_SECONDS)
+    throw new CliArgumentError(
+      `Option '--timeout' must be an integer from 1 to ${String(MAX_TURN_WAIT_SECONDS)} seconds.`,
+    );
+  return seconds;
+};
+
+const parseTurnWaitArguments = (tokens: readonly string[]): WaitTurnsInput => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--timeout"]),
+    new Set(["--any"]),
+  );
+  if (
+    parsed.positionals.length === 0 ||
+    parsed.positionals.length > MAX_TURN_WAIT_IDS
+  )
+    throw new CliArgumentError(`Usage: ${TURN_WAIT_USAGE}`);
+  return {
+    mode: parsed.flags.has("--any") ? "any" : "all",
+    timeoutMilliseconds:
+      readWaitTimeoutSeconds(parsed.options.get("--timeout")) * 1000,
+    turnIds: parsed.positionals,
+  };
+};
+
+/** Blocks until every (or, with --any, one) listed turn settles or the timeout ends. */
+const runTurnWait = async (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  const input = parseTurnWaitArguments(tokens);
+  const { waitTurns } = context.dependencies;
+  if (waitTurns === undefined)
+    throw new CliArgumentError("Turn wait is unavailable.");
+  return writeTurnWaitResult(await waitTurns(input), context);
+};
+
 export const runTurnCommand = (
   tokens: readonly string[],
   context: CommandContext,
@@ -215,5 +267,6 @@ export const runTurnCommand = (
   if (subcommand === "interrupt") return runTurnInterrupt(rest, context);
   if (subcommand === "send") return runTurnSend(rest, context);
   if (subcommand === "show") return runTurnShow(rest, context);
-  throw new CliArgumentError("Usage: maia turn <interrupt|send|show>");
+  if (subcommand === "wait") return runTurnWait(rest, context);
+  throw new CliArgumentError("Usage: maia turn <interrupt|send|show|wait>");
 };

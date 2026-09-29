@@ -18,6 +18,7 @@ export {
   completeTurn,
   failPendingSessionTurns,
   failPendingSessionTurnsForRepositoryChange,
+  failPendingSessionTurnsForStop,
   failTurn,
   interruptTurn,
   markTurnRunning,

@@ -72,6 +72,7 @@ import type {
   TurnSendResult,
   TurnShowResult,
   TurnTokenUsage,
+  TurnWaitResult,
   WorkspaceContextShowResult,
   WorkspaceExecutionConfigureResult,
   WorkspaceExecutionShowResult,
@@ -455,9 +456,8 @@ type CliSessionResult =
       readonly command: "session.observe";
       readonly result: SessionObserveResult;
     }
-  | { readonly command: "session.show"; readonly result: SessionShowResult }
   | {
-      readonly command: "session.start";
+      readonly command: "session.resume" | "session.start" | "session.stop";
       readonly result: {
         readonly delivery: SessionStartResult["delivery"];
         readonly receipt: SessionStartResult["receipt"];
@@ -465,7 +465,8 @@ type CliSessionResult =
         readonly sessionId: string;
         readonly state: SessionStartResult["session"]["state"];
       };
-    };
+    }
+  | { readonly command: "session.show"; readonly result: SessionShowResult };
 
 type CliTurnResult =
   | {
@@ -509,7 +510,8 @@ type CliTurnResult =
               readonly tokenUsage?: TurnTokenUsage;
             };
           };
-    };
+    }
+  | { readonly command: "turn.wait"; readonly result: TurnWaitResult };
 
 type UnavailableTerminal = Extract<
   TerminalListResult["items"][number],
@@ -930,6 +932,18 @@ const formatSessionEvents = (items: SessionEventsListResult["items"]): string =>
       `${event.sessionCursor}\t${event.eventType}\t${event.globalCursor}`,
   );
 
+const formatSessionInbox = (
+  deliveries: Extract<
+    CliSessionResult,
+    { readonly command: "session.inbox.check" }
+  >["result"]["deliveries"],
+): string =>
+  formatRows(
+    deliveries,
+    (delivery) =>
+      `${delivery.deliveryId}\t${delivery.sequence}\t${formatTerminalCell(delivery.message.senderSessionId)}\t${formatTerminalCell(delivery.message.subject)}\t${formatTerminalCell(delivery.message.body)}`,
+  );
+
 const formatSessionSuccess = (result: CliSessionResult): string => {
   switch (result.command) {
     case "session.agent-permission.preview":
@@ -943,11 +957,7 @@ const formatSessionSuccess = (result: CliSessionResult): string => {
     case "session.inbox.ack":
       return `${result.result.deliveryRecord.deliveryId}\t${result.result.delivery}\t${result.result.mailboxRevision}\n`;
     case "session.inbox.check":
-      return formatRows(
-        result.result.deliveries,
-        (delivery) =>
-          `${delivery.deliveryId}\t${delivery.sequence}\t${formatTerminalCell(delivery.message.senderSessionId)}\t${formatTerminalCell(delivery.message.subject)}\t${formatTerminalCell(delivery.message.body)}`,
-      );
+      return formatSessionInbox(result.result.deliveries);
     case "session.list":
       return formatSessionList(result.result);
     case "session.message.send":
@@ -956,7 +966,9 @@ const formatSessionSuccess = (result: CliSessionResult): string => {
       return formatSessionObservation(result.result);
     case "session.show":
       return `${result.result.session.id}\t${result.result.session.state}\t${result.result.session.workspaceId}\n`;
+    case "session.resume":
     case "session.start":
+    case "session.stop":
       return `${result.result.sessionId}\t${result.result.state}\t${result.result.revision}\n`;
   }
 };
@@ -991,6 +1003,13 @@ const formatTurnSuccess = (result: CliTurnResult): string => {
       const turn = result.result.turn;
       return `${turn.id}\t${turn.state}\t${turn.revision}\t${turn.sessionId}\n`;
     }
+    case "turn.wait":
+      return result.result.turns
+        .map(
+          (turn) =>
+            `${tab([turn.id, turn.state, turn.revision, turn.sessionId, ...(turn.failureReason === undefined ? [] : [turn.failureReason])])}\n`,
+        )
+        .join("");
   }
 };
 
@@ -1833,6 +1852,18 @@ export const writeRuntimeListResult = (
     command: "runtime.list",
     items: value.items.map(projectRuntimeListItem),
   }));
+
+/** A wait that ends before its turns settle exits as a deadline. */
+export const writeTurnWaitResult = (
+  result: CliNodeResult<TurnWaitResult>,
+  context: OutputContext,
+): number => {
+  const exitCode = writeNodeResult(result, context, (value) => ({
+    command: "turn.wait",
+    result: value,
+  }));
+  return result.ok && !result.value.satisfied ? EXIT_DEADLINE : exitCode;
+};
 
 export const writeRuntimeProbeResult = (
   result: CliNodeResult<RuntimeProbeResult>,

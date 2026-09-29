@@ -2,9 +2,11 @@ import type { Turn } from "@maiaos/protocol";
 import {
   Clock,
   Deferred,
+  Duration,
   Effect,
   Fiber,
   FiberSet,
+  Option,
   Queue,
   type Scope,
   Semaphore,
@@ -85,7 +87,7 @@ export type ConversationRuntimeService<
     input: TActivation,
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly observeSessions: Effect.Effect<readonly RuntimeSessionObservation[]>;
-  readonly stopSession: (sessionId: string) => Effect.Effect<void>;
+  readonly stopSession: (sessionId: string) => Effect.Effect<boolean>;
 };
 
 type OpenConversation = () => Effect.Effect<
@@ -412,17 +414,27 @@ const schedule = (
     }),
   );
 
+/** How long a stop waits for a runtime's teardown before it answers. */
+const STOP_TEARDOWN_DEADLINE = Duration.seconds(3);
+
 /**
  * Ends a live Session's runtime: interrupting its activation fiber closes the
- * conversation scope, which terminates the runtime process tree.
+ * conversation scope, which terminates the runtime process tree. Answers
+ * whether the runtime ended; a slower teardown continues after the deadline
+ * so a stuck finalizer never holds the caller's request.
  */
 const stopSession = (
   state: SchedulerState,
   sessionId: string,
-): Effect.Effect<void> =>
+): Effect.Effect<boolean> =>
   Effect.suspend(() => {
     const fiber = state.activations.get(sessionId);
-    return fiber === undefined ? Effect.void : Fiber.interrupt(fiber);
+    return fiber === undefined
+      ? Effect.succeed(true)
+      : Fiber.interrupt(fiber).pipe(
+          Effect.timeoutOption(STOP_TEARDOWN_DEADLINE),
+          Effect.map(Option.isSome),
+        );
   });
 
 const wake = Effect.fn("Conversation.wake")(function* (

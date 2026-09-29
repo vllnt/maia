@@ -60,8 +60,10 @@ import type {
   SessionListResult,
   SessionMessageSendResult,
   SessionObserveResult,
+  SessionResumeResult,
   SessionShowResult,
   SessionStartResult,
+  SessionStopResult,
   TerminalCreateResult,
   TerminalEventsListResult,
   TerminalListResult,
@@ -70,6 +72,7 @@ import type {
   TurnInterruptResult,
   TurnSendResult,
   TurnShowResult,
+  TurnWaitResult,
   WorkspaceContextShowResult,
   WorkspaceExecutionConfigureResult,
   WorkspaceExecutionShowResult,
@@ -136,7 +139,11 @@ import type {
   signalTerminal,
   writeTerminalInput,
 } from "../terminal/client.js";
-import type { InterruptTurnInput, SendTurnInput } from "../turn/client.js";
+import type {
+  InterruptTurnInput,
+  SendTurnInput,
+  WaitTurnsInput,
+} from "../turn/client.js";
 
 import type { CliIo } from "./output.js";
 
@@ -319,6 +326,9 @@ export type CliDependencies = Partial<
   readonly resizeTerminal: (
     input: Parameters<typeof resizeTerminal>[0],
   ) => Promise<CliNodeResult<LiveTerminalResizeResult>>;
+  readonly resumeSession?: (
+    input: StartSessionInput,
+  ) => Promise<CliNodeResult<SessionResumeResult>>;
   readonly runAgent?: (
     arguments_: readonly string[],
     io: CliIo,
@@ -399,6 +409,12 @@ export type CliDependencies = Partial<
   readonly startSession: (
     input: StartSessionInput,
   ) => Promise<CliNodeResult<SessionStartResult>>;
+  readonly stopSession?: (
+    input: StartSessionInput,
+  ) => Promise<CliNodeResult<SessionStopResult>>;
+  readonly waitTurns?: (
+    input: WaitTurnsInput,
+  ) => Promise<CliNodeResult<TurnWaitResult>>;
   readonly writeTerminalInput: (
     input: Parameters<typeof writeTerminalInput>[0],
   ) => Promise<CliNodeResult<LiveTerminalWriteResult>>;

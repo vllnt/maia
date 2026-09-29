@@ -62,9 +62,7 @@ export const markActivationFailed = (input: {
   input.database
     .prepare(
       `UPDATE session_runtime_activations SET status = 'failed',
-        runtime_thread_id = NULL, runtime_session_id = NULL,
-        executable_version = NULL, failure_reason = ?, updated_at = ?
-       WHERE session_id = ?`,
+        failure_reason = ?, updated_at = ? WHERE session_id = ?`,
     )
     .run(input.reason, input.recordedAt, input.sessionId);
   input.database

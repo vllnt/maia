@@ -151,6 +151,20 @@ export const sessionRuntimeResumedEventEffectSchema =
     runtimeReadyPayloadEffectSchema,
   );
 
+/** A person stopped the Session; its runtime ended and pending turns settled. */
+export const sessionStoppedEventEffectSchema =
+  sessionEventWithPayloadEffectSchema(
+    "session.stopped",
+    emptyPayloadEffectSchema,
+  );
+
+/** A person resumed a stopped or failed Session on its recorded thread. */
+export const sessionResumeRequestedEventEffectSchema =
+  sessionEventWithPayloadEffectSchema(
+    "session.resume.requested",
+    emptyPayloadEffectSchema,
+  );
+
 export const sessionRuntimeFailedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.runtime.failed",
@@ -170,6 +184,8 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionRuntimeRecoveryRequestedEventEffectSchema,
   sessionRuntimeResumedEventEffectSchema,
   sessionRuntimeFailedEventEffectSchema,
+  sessionStoppedEventEffectSchema,
+  sessionResumeRequestedEventEffectSchema,
   sessionTurnEventEffectSchema,
 ]);
 
@@ -227,6 +243,12 @@ export const sessionStartParametersEffectSchema = Schema.Struct({
   expectedRevision: revisionEffectSchema,
   sessionId: protocolIdentifierEffectSchema,
 });
+
+/** Stop and resume take the same compare-and-set input as start. */
+export const sessionStopParametersEffectSchema =
+  sessionStartParametersEffectSchema;
+export const sessionResumeParametersEffectSchema =
+  sessionStartParametersEffectSchema;
 
 export const sessionMessageSendParametersEffectSchema = Schema.Struct({
   body: mailboxBodyEffectSchema,
@@ -455,6 +477,20 @@ export const sessionStartResultEffectSchema = Schema.Struct({
   session: sessionEffectSchema,
 });
 
+export const sessionStopResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.stop"),
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema,
+});
+
+export const sessionResumeResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.resume"),
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema,
+});
+
 export const sessionRequestPayloadEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("session.create"),
@@ -496,6 +532,14 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     method: Schema.Literal("session.start"),
     parameters: sessionStartParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("session.stop"),
+    parameters: sessionStopParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("session.resume"),
+    parameters: sessionResumeParametersEffectSchema,
+  }),
 ]);
 
 export const sessionSuccessResultEffectSchema = Schema.Union([
@@ -509,4 +553,6 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionSpawnResultEffectSchema,
   sessionEventsListResultEffectSchema,
   sessionStartResultEffectSchema,
+  sessionStopResultEffectSchema,
+  sessionResumeResultEffectSchema,
 ]);

@@ -46,7 +46,8 @@ export type TurnFailureReason =
 
 export type TurnFailureState = "failed" | "outcome-unknown";
 
-type PendingTurnFailureReason = "repository_changed" | "runtime_failed";
+type PendingTurnFailureReason =
+  "repository_changed" | "runtime_failed" | "turn_rejected";
 
 type CompleteTurnInput = {
   readonly responseText: string;
@@ -518,6 +519,18 @@ export const failPendingSessionTurns = (
 ): number =>
   terminalizePendingSessionTurns(database, {
     queuedReason: "runtime_failed",
+    recordedAt,
+    sessionId,
+  });
+
+/** A person stopped the Session: queued turns never ran; the stop cut in-flight ones. */
+export const failPendingSessionTurnsForStop = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+): number =>
+  terminalizePendingSessionTurns(database, {
+    queuedReason: "turn_rejected",
     recordedAt,
     sessionId,
   });

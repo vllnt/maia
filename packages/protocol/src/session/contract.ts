@@ -26,12 +26,16 @@ import {
   sessionMessageEffectSchema,
   sessionMessageSendParametersEffectSchema,
   sessionMessageSendResultEffectSchema,
+  sessionResumeParametersEffectSchema,
+  sessionResumeResultEffectSchema,
   sessionShowParametersEffectSchema,
   sessionShowResultEffectSchema,
   sessionSpawnParametersEffectSchema,
   sessionSpawnResultEffectSchema,
   sessionStartParametersEffectSchema,
   sessionStartResultEffectSchema,
+  sessionStopParametersEffectSchema,
+  sessionStopResultEffectSchema,
 } from "./effect-schema.js";
 import {
   sessionObservationEffectSchema,
@@ -240,6 +244,34 @@ export type SessionObserveResult = InferRuntimeSchema<
   typeof sessionObserveResultSchema
 >;
 
+export const sessionStopParametersSchema = makeEffectRuntimeSchema(
+  sessionStopParametersEffectSchema,
+);
+export type SessionStopParameters = InferRuntimeSchema<
+  typeof sessionStopParametersSchema
+>;
+
+export const sessionStopResultSchema = makeEffectRuntimeSchema(
+  sessionStopResultEffectSchema,
+);
+export type SessionStopResult = InferRuntimeSchema<
+  typeof sessionStopResultSchema
+>;
+
+export const sessionResumeParametersSchema = makeEffectRuntimeSchema(
+  sessionResumeParametersEffectSchema,
+);
+export type SessionResumeParameters = InferRuntimeSchema<
+  typeof sessionResumeParametersSchema
+>;
+
+export const sessionResumeResultSchema = makeEffectRuntimeSchema(
+  sessionResumeResultEffectSchema,
+);
+export type SessionResumeResult = InferRuntimeSchema<
+  typeof sessionResumeResultSchema
+>;
+
 export type SessionResult =
   | SessionCreateResult
   | SessionEventsListResult
@@ -248,9 +280,11 @@ export type SessionResult =
   | SessionListResult
   | SessionMessageSendResult
   | SessionObserveResult
+  | SessionResumeResult
   | SessionShowResult
   | SessionSpawnResult
-  | SessionStartResult;
+  | SessionStartResult
+  | SessionStopResult;
 
 export {
   DEFAULT_SESSION_INBOX_CHECK_LIMIT,

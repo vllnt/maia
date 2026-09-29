@@ -42,8 +42,10 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "session.create",
   "session.inbox.ack",
   "session.message.send",
+  "session.resume",
   "session.spawn",
   "session.start",
+  "session.stop",
   "terminal.controller.acquire",
   "terminal.controller.release",
   "terminal.controller.renew",
@@ -128,6 +130,7 @@ export const RECEIPT_LIST_NON_FILTER_METHODS = [
   "terminal.read",
   "terminal.show",
   "turn.show",
+  "turn.wait",
   "voice.orchestrator.context.show",
   "voice.orchestrator.tool.call",
   // Managed confirmation returns the original turn.send receipt, not a voice receipt.

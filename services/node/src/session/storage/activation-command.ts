@@ -273,7 +273,8 @@ type CommitSessionStartInput = {
   readonly recordedAt: string;
 };
 
-const requireStartCapacity = (
+/** Resume admits a runtime again, so it passes the same capacity checks. */
+export const requireStartCapacity = (
   database: DatabaseSync,
   session: StoredSession,
   recordedAt: string,

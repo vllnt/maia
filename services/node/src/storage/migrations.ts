@@ -18,6 +18,7 @@ import { migrationEighteenSql } from "./migration-eighteen.js";
 import { migrationElevenSql } from "./migration-eleven.js";
 import { migrationFifteenSql } from "./migration-fifteen.js";
 import { migrationFortySql } from "./migration-forty.js";
+import { migrationFortyOneSql } from "./migration-forty-one.js";
 import {
   migrationFourteenFreshSql,
   migrationFourteenSql,
@@ -933,6 +934,12 @@ const migrations: readonly Migration[] = [
     name: "vendor-integration-authorizations",
     sql: migrationFortySql,
     version: 40,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyOneSql),
+    name: "session-stop-resume",
+    sql: migrationFortyOneSql,
+    version: 41,
   },
 ];
 

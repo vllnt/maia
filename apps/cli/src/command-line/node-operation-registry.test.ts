@@ -552,6 +552,12 @@ const inventoryRows = [
     "maia [--json] [--profile <name>] session observe [<session-id>...] [--stall-after <10..86400 seconds>]",
   ],
   [
+    1,
+    "session.resume",
+    "resumeSession",
+    "maia [--json] [--profile <name>] session resume <session-id> --expected-revision <revision> [--command-id <id>]",
+  ],
+  [
     0,
     "session.show",
     "showSession",
@@ -562,6 +568,12 @@ const inventoryRows = [
     "session.start",
     "startSession",
     "maia [--json] [--profile <name>] session start <session-id> --expected-revision <revision> [--command-id <id>]",
+  ],
+  [
+    1,
+    "session.stop",
+    "stopSession",
+    "maia [--json] [--profile <name>] session stop <session-id> --expected-revision <revision> [--command-id <id>]",
   ],
   [
     1,
@@ -700,6 +712,12 @@ const inventoryRows = [
     "turn.show",
     "showTurn",
     "maia [--json] [--profile <name>] turn show <turn-id> [--include-content]",
+  ],
+  [
+    1,
+    "turn.wait",
+    "waitTurns",
+    "maia [--json] [--profile <name>] turn wait <turn-id>... [--any] [--timeout <1..86400 seconds>]",
   ],
   [3, "voice.orchestrator.context.show", "showVoiceOrchestratorContext"],
   [3, "voice.orchestrator.tool.call", "callVoiceOrchestratorTool"],

@@ -1923,7 +1923,9 @@ maia run dispatch settle-terminal <run-id> <dispatch-id> --expected-run-revision
 maia session inbox ack <delivery-id> --attached --expected-mailbox-revision <revision> [--command-id <id>]
 maia session inbox check --attached [--limit <1..16>]
 maia session message send <recipient-session-id> --attached --subject <text> --body-stdin [--command-id <id>]
+maia session resume <session-id> --expected-revision <revision> [--command-id <id>]
 maia session start <session-id> --expected-revision <revision> [--command-id <id>]
+maia session stop <session-id> --expected-revision <revision> [--command-id <id>]
 maia session relocate plan <session-id> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch>
 maia session relocate apply <session-id> <plan-id> --plan-digest <digest> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch> [--command-id <id>]
 maia session relocate show <relocation-id>
@@ -1944,10 +1946,30 @@ maia terminal close <terminal-id> --controller-id <id> --controller-epoch <epoch
 maia turn interrupt <turn-id> --expected-revision <revision> [--command-id <id>]
 maia turn send <session-id> --prompt-stdin --expected-revision <revision> [--command-id <id>]
 maia turn show <turn-id> [--include-content]
+maia turn wait <turn-id>... [--any] [--timeout <1..86400 seconds>]
 maia workspace execution show <workspace-id>
 maia workspace execution set <workspace-id> (--profile <profile-id> | --policy <policy-id>) --expected-revision <revision> [--command-id <id>]
 maia workspace execution clear <workspace-id> --expected-revision <revision> [--command-id <id>]
 ```
+
+`session stop` commits the stop before it ends the live runtime, so a crash
+between the two still leaves the Session stopped; it waits at most 3 seconds
+for the runtime's teardown, which continues after it answers. Queued turns fail as
+`turn_rejected`, an in-flight turn settles `outcome-unknown`
+(`runtime_exited`), and the activation keeps its runtime thread. `session
+resume` reopens a `stopped` or `failed` Session: with a recorded thread it
+recovers that Codex thread or Claude Code session with its context, otherwise
+it launches fresh. Resume still applies the Node Session cap, the account's
+slot cap and its vendor limit window, and fails with retryable exit 75 while
+the previous runtime is still stopping. Both take the Session revision for
+compare-and-set and replay by command id.
+
+`turn wait` holds until every listed turn (1..16) settles, or with `--any`
+the first one: `completed`, `failed`, `interrupted` or `outcome-unknown`. The
+CLI repeats bounded Node waits of at most 4 seconds until `--timeout`
+(default 600 seconds), prints one line per turn (id, state, revision,
+Session, failure reason) and exits 74 when the turns have not settled. It
+never returns turn text; `turn show --include-content --json` does.
 
 ### Target migration decisions
 

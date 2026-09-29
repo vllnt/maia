@@ -8,12 +8,12 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 118;
+export const EXPECTED_HELP_USAGE_COUNT = 121;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 24;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 94;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 97;
 export const EXPECTED_HELP_FAMILY_COUNT = 21;
 export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:ef3bef4b05bf8b2c7a796800c87a0d8f06f7845e8d21a7d6f5c77582eb875f26";
+  "sha256:f76ce8cb6ca70d687300e765add97e77a83f4a619200236fbb02e3773d573a07";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 export const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
@@ -1344,7 +1344,12 @@ const isTurnMethod = (entry) =>
 /** @param {ReadonlyArray<RegistryParityCase>} cases */
 const inspectTurnInvariants = (cases) => {
   const turnCases = cases.filter(isTurnMethod);
-  const exactMethods = ["turn.interrupt", "turn.send", "turn.show"];
+  const exactMethods = [
+    "turn.interrupt",
+    "turn.send",
+    "turn.show",
+    "turn.wait",
+  ];
   const wrong = turnCases.filter(
     (entry) =>
       entry.classification !== "callable_source_candidate_release_disabled" ||
@@ -1359,7 +1364,7 @@ const inspectTurnInvariants = (cases) => {
       .toSorted()
       .join("\n") === exactMethods.join("\n")
       ? []
-      : ["public Turn inventory must contain interrupt, send, and show"]),
+      : ["public Turn inventory must contain interrupt, send, show, and wait"]),
     ...(wrong.length === 0
       ? []
       : ["public Turn methods must remain release-disabled candidates"]),

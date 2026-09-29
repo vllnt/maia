@@ -67,6 +67,10 @@ export {
   type SessionObserveResult,
   sessionObserveResultSchema,
   type SessionResult,
+  type SessionResumeParameters,
+  sessionResumeParametersSchema,
+  type SessionResumeResult,
+  sessionResumeResultSchema,
   sessionSchema,
   type SessionShowParameters,
   sessionShowParametersSchema,
@@ -80,6 +84,10 @@ export {
   sessionStartParametersSchema,
   type SessionStartResult,
   sessionStartResultSchema,
+  type SessionStopParameters,
+  sessionStopParametersSchema,
+  type SessionStopResult,
+  sessionStopResultSchema,
 } from "./contract.js";
 export {
   sessionListParametersEffectSchema,

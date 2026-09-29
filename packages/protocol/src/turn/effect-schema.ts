@@ -6,7 +6,12 @@ import { protocolIdentifierEffectSchema } from "../envelope/envelope-effect-sche
 import { SESSION_EVENT_SCHEMA_VERSION } from "../session/version.js";
 import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
 
-import { MAX_TURN_INPUT_BYTES, MAX_TURN_RESPONSE_BYTES } from "./policy.js";
+import {
+  MAX_TURN_INPUT_BYTES,
+  MAX_TURN_RESPONSE_BYTES,
+  MAX_TURN_WAIT_IDS,
+  MAX_TURN_WAIT_MILLISECONDS,
+} from "./policy.js";
 import { TURN_SCHEMA_VERSION } from "./version.js";
 
 const utf8 = new TextEncoder();
@@ -218,6 +223,55 @@ export const turnShowResultEffectSchema = Schema.Struct({
   turn: turnEffectSchema,
 });
 
+export const turnWaitParametersEffectSchema = Schema.Struct({
+  mode: Schema.Literals(["all", "any"]),
+  turnIds: Schema.Array(protocolIdentifierEffectSchema).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_TURN_WAIT_IDS),
+  ),
+  waitMilliseconds: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(0),
+    Schema.isLessThanOrEqualTo(MAX_TURN_WAIT_MILLISECONDS),
+  ),
+});
+
+/** A turn's settlement without its text; `turn show` returns the content. */
+const turnWaitItemEffectSchema = Schema.Struct({
+  failureReason: Schema.optional(
+    Schema.Literals([
+      "approval_required",
+      "output_limit_exceeded",
+      "protocol_invalid",
+      "repository_changed",
+      "runtime_exited",
+      "runtime_failed",
+      "turn_deadline_exceeded",
+      "turn_rejected",
+    ]),
+  ),
+  id: protocolIdentifierEffectSchema,
+  revision: aggregateRevisionEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+  state: Schema.Literals([
+    "queued",
+    "dispatching",
+    "running",
+    "completed",
+    "failed",
+    "outcome-unknown",
+    "interrupted",
+  ]),
+  updatedAt: recordedAtEffectSchema,
+});
+
+export const turnWaitResultEffectSchema = Schema.Struct({
+  method: Schema.Literal("turn.wait"),
+  satisfied: Schema.Boolean,
+  turns: Schema.Array(turnWaitItemEffectSchema).check(
+    Schema.isMaxLength(MAX_TURN_WAIT_IDS),
+  ),
+});
+
 export const turnRequestPayloadEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("turn.interrupt"),
@@ -231,10 +285,15 @@ export const turnRequestPayloadEffectSchema = Schema.Union([
     method: Schema.Literal("turn.show"),
     parameters: turnShowParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("turn.wait"),
+    parameters: turnWaitParametersEffectSchema,
+  }),
 ]);
 
 export const turnSuccessResultEffectSchema = Schema.Union([
   turnInterruptResultEffectSchema,
   turnSendResultEffectSchema,
   turnShowResultEffectSchema,
+  turnWaitResultEffectSchema,
 ]);

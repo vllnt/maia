@@ -327,11 +327,21 @@ const HELP_USAGE_ROWS = [
     6,
     "session observe [<session-id>...] [--stall-after <10..86400 seconds>]",
   ],
+  [
+    candidate,
+    6,
+    `session resume <session-id>${expectedRevisionOption}${commandIdOption}`,
+  ],
   [implemented, 6, "session show <session-id>"],
   [
     candidate,
     6,
     `session start <session-id>${expectedRevisionOption}${commandIdOption}`,
+  ],
+  [
+    candidate,
+    6,
+    `session stop <session-id>${expectedRevisionOption}${commandIdOption}`,
   ],
   [
     candidate,
@@ -419,6 +429,11 @@ const HELP_USAGE_ROWS = [
     `turn send <session-id> --prompt-stdin${expectedRevisionOption}${commandIdOption}`,
   ],
   [candidate, 12, "turn show <turn-id> [--include-content]"],
+  [
+    candidate,
+    12,
+    "turn wait <turn-id>... [--any] [--timeout <1..86400 seconds>]",
+  ],
   [candidate, 10, "workspace context show"],
   [implemented, 10, `workspace list --project <project-id>${pageOptions}`],
   [

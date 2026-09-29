@@ -1,4 +1,8 @@
-import type { LocalNodeRequestPayload, SessionResult } from "@maiaos/protocol";
+import type {
+  LocalNodeRequestPayload,
+  Session,
+  SessionResult,
+} from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import { AgentDefinitionResolver } from "../../agent/definition-resolver.js";
@@ -15,12 +19,16 @@ import { sessionStartResultFromCommand } from "../storage/activation.js";
 import { sessionCreateResultFromCommand } from "../storage/create.js";
 import {
   sessionCreateRequestDigest,
+  sessionLifecycleRequestDigest,
   sessionSpawnRequestDigest,
   sessionStartRequestDigest,
 } from "../storage/request-digest.js";
 import { sessionSpawnResultFromCommand } from "../storage/spawn.js";
 
-import { scheduleNewSessionActivation } from "./activation.js";
+import {
+  scheduleNewSessionActivation,
+  scheduleResumedSession,
+} from "./activation.js";
 import { observeSessions } from "./observe.js";
 
 type SessionRequest = Extract<
@@ -31,9 +39,11 @@ type SessionRequest = Extract<
       | "session.events.list"
       | "session.list"
       | "session.observe"
+      | "session.resume"
       | "session.show"
       | "session.spawn"
-      | "session.start";
+      | "session.start"
+      | "session.stop";
   }
 >;
 
@@ -295,6 +305,99 @@ const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
   },
 );
 
+const activationServices = (services: SessionRequestServices) => ({
+  database: services.database,
+  ...(services.executors === undefined
+    ? {}
+    : { executors: services.executors }),
+  inspector: services.inspector,
+  ...(services.pi === undefined ? {} : { pi: services.pi }),
+  runtime: services.runtime,
+});
+
+/** The runtime service hosting a Session, when this node runs one for it. */
+const runtimeFor = (
+  services: SessionRequestServices,
+  session: {
+    readonly executor?: { readonly kind: "claude-code" | "codex-cli" };
+  },
+) =>
+  session.executor === undefined
+    ? services.pi
+    : services.executors?.(session.executor.kind);
+
+/**
+ * Stops a Session: the durable stop commits before the live runtime ends,
+ * so a crash between the two still leaves the Session stopped. A runtime
+ * callback landing in that window finds a stopped activation and settled
+ * turns, which `failSessionActivation` and the turn CAS writers ignore.
+ */
+const stopSessionRequest = Effect.fn("Session.stop")(function* (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.stop" }>,
+) {
+  const result = yield* services.database.stopSession({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    requestDigest: sessionLifecycleRequestDigest(
+      "session.stop",
+      request.parameters,
+    ),
+  });
+  const stop = runtimeFor(services, result.session)?.stopSession;
+  if (stop !== undefined) yield* stop(result.session.id);
+  return result;
+});
+
+const RESUMABLE_SESSION_STATES = new Set<Session["state"]>([
+  "failed",
+  "stopped",
+]);
+
+/**
+ * A stopped or failed Session owns no live runtime, so any fiber still
+ * tearing down is stale: interrupting joins that teardown before resume
+ * commits, and the resumed activation never races its predecessor.
+ */
+const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
+  services: SessionRequestServices,
+  sessionId: string,
+) {
+  const { session } = yield* services.database.showSession(sessionId);
+  if (!RESUMABLE_SESSION_STATES.has(session.state)) return;
+  const stop = runtimeFor(services, session)?.stopSession;
+  const ended = stop === undefined ? true : yield* stop(session.id);
+  if (!ended)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "saturated",
+        "The Session's previous runtime is still stopping; retry the resume.",
+        true,
+      ),
+    );
+});
+
+const resumeSessionRequest = Effect.fn("Session.resume")(function* (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.resume" }>,
+) {
+  yield* drainStaleRuntime(services, request.parameters.sessionId);
+  const result = yield* services.database.resumeSession({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    requestDigest: sessionLifecycleRequestDigest(
+      "session.resume",
+      request.parameters,
+    ),
+  });
+  if (result.delivery === "new")
+    yield* scheduleResumedSession(
+      activationServices(services),
+      result.session.id,
+    );
+  return result;
+});
+
 const startSessionRequest = Effect.fn("Session.start")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.start" }>,
@@ -328,6 +431,8 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* services.database.listSessions(request.parameters);
       case "session.observe":
         return yield* observeSessions(services, request.parameters);
+      case "session.resume":
+        return yield* resumeSessionRequest(services, request);
       case "session.show":
         return yield* services.database.showSession(
           request.parameters.sessionId,
@@ -336,6 +441,8 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* spawnSessionRequest(services, request);
       case "session.start":
         return yield* startSessionRequest(services, request);
+      case "session.stop":
+        return yield* stopSessionRequest(services, request);
     }
   },
 );

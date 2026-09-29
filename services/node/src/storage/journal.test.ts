@@ -137,3 +137,81 @@ describe("journal signed SQLite revision admission", () => {
     database.close();
   });
 });
+
+const followUpNested = (
+  database: DatabaseSync,
+  input: { readonly expectedRevision: bigint; readonly mutate: () => void },
+) =>
+  appendFollowUpEventWithMutation({
+    database,
+    event: {
+      aggregateId: "terminal_nested",
+      aggregateType: "terminal",
+      commandId: "command_nested",
+      eventPayloadJson: "{}",
+      eventType: "terminal.test.follow-up",
+      expectedRevision: input.expectedRevision,
+    },
+    mutate: input.mutate,
+    recordedAt: "2026-08-12T00:00:00.000Z",
+  });
+
+const rowsFor = (database: DatabaseSync, sql: string) =>
+  database.prepare(sql).all();
+
+describe("journal follow-up events inside an open transaction", () => {
+  it("joins the caller's transaction and undoes only its own failed writes", () => {
+    const database = new DatabaseSync(":memory:");
+    let mutations = 0;
+    const countMutation = () => {
+      mutations += 1;
+    };
+    configureDatabase(database);
+    applyMigrations(
+      database,
+      LATEST_SCHEMA_VERSION,
+      "2026-08-12T00:00:00.000Z",
+    );
+    commitCommandWithMutation({
+      database,
+      input: {
+        ...saturatedCommand("command_nested"),
+        aggregateId: "terminal_nested",
+        expectedRevision: 0n,
+        targetId: "terminal_nested",
+      },
+      mutate: countMutation,
+      recordedAt: "2026-08-12T00:00:00.000Z",
+    });
+    database.exec("BEGIN IMMEDIATE");
+    expect(
+      followUpNested(database, { expectedRevision: 1n, mutate: countMutation })
+        .aggregateRevision,
+    ).toBe("2");
+    expect(mutations).toBe(2);
+    expect(() =>
+      followUpNested(database, {
+        expectedRevision: 2n,
+        mutate: () => {
+          database.exec(
+            "INSERT INTO aggregate_revisions(aggregate_type, aggregate_id, revision) VALUES ('terminal', 'terminal_marker', 1)",
+          );
+          throw new Error("mutation failed");
+        },
+      }),
+    ).toThrow("mutation failed");
+    expect(database.isTransaction).toBe(true);
+    expect(
+      rowsFor(
+        database,
+        "SELECT 1 FROM aggregate_revisions WHERE aggregate_id = 'terminal_marker'",
+      ),
+    ).toEqual([]);
+    const events =
+      "SELECT 1 FROM domain_events WHERE aggregate_id = 'terminal_nested'";
+    expect(rowsFor(database, events)).toHaveLength(2);
+    database.exec("ROLLBACK");
+    expect(rowsFor(database, events)).toHaveLength(1);
+    database.close();
+  });
+});

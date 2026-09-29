@@ -8,7 +8,7 @@ export type SessionActivationFailureReason =
   "activation_failed" | "activation_outcome_unknown" | "runtime_exited";
 
 export type SessionActivationStatus =
-  "failed" | "launching" | "queued" | "ready" | "recovering";
+  "failed" | "launching" | "queued" | "ready" | "recovering" | "stopped";
 
 export type SessionPiProviderSelection = {
   readonly model: string;
@@ -77,6 +77,7 @@ const activationRowSchema = Schema.Struct({
     "queued",
     "ready",
     "recovering",
+    "stopped",
   ]),
   updatedAt: Schema.String,
   workingDirectory: Schema.String,
@@ -98,7 +99,9 @@ const activationRowSchema = Schema.Struct({
           providerMissing) ||
         (value.runtime === "pi" &&
           value.profile === "pi-rpc" &&
-          (providerComplete || (value.status === "failed" && providerMissing)))
+          (providerComplete ||
+            ((value.status === "failed" || value.status === "stopped") &&
+              providerMissing)))
       );
     },
     { expected: "a correlated session runtime and profile" },
@@ -230,7 +233,7 @@ export const readSessionActivation = (
 
 export const listSessionActivations = (
   database: DatabaseSync,
-  status: Exclude<SessionActivationStatus, "failed">,
+  status: Exclude<SessionActivationStatus, "failed" | "stopped">,
   limit: number,
 ): readonly SessionRuntimeActivation[] =>
   database

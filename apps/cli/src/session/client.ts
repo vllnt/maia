@@ -7,9 +7,11 @@ import type {
   SessionListResult,
   SessionMessageSendResult,
   SessionObserveResult,
+  SessionResumeResult,
   SessionShowResult,
   SessionSpawnResult,
   SessionStartResult,
+  SessionStopResult,
 } from "@maiaos/sdk";
 import {
   sessionCreateParametersSchema,
@@ -19,9 +21,11 @@ import {
   sessionListParametersSchema,
   sessionMessageSendParametersSchema,
   sessionObserveParametersSchema,
+  sessionResumeParametersSchema,
   sessionShowParametersSchema,
   sessionSpawnParametersSchema,
   sessionStartParametersSchema,
+  sessionStopParametersSchema,
 } from "@maiaos/sdk";
 
 import {
@@ -211,6 +215,39 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     );
   };
 
+  const stopSession = (
+    input: StartSessionInput,
+  ): Promise<CliNodeResult<SessionStopResult>> => {
+    const commandId = input.commandId ?? newCliIdentifier("command");
+    return node.runValidatedNodeOperation(
+      {
+        commandId,
+        expectedRevision: input.expectedRevision,
+        sessionId: input.sessionId,
+      },
+      sessionStopParametersSchema,
+      (client, parameters, options) => client.stopSession(parameters, options),
+      { commandId },
+    );
+  };
+
+  const resumeSession = (
+    input: StartSessionInput,
+  ): Promise<CliNodeResult<SessionResumeResult>> => {
+    const commandId = input.commandId ?? newCliIdentifier("command");
+    return node.runValidatedNodeOperation(
+      {
+        commandId,
+        expectedRevision: input.expectedRevision,
+        sessionId: input.sessionId,
+      },
+      sessionResumeParametersSchema,
+      (client, parameters, options) =>
+        client.resumeSession(parameters, options),
+      { commandId },
+    );
+  };
+
   return {
     acknowledgeAttachedSessionDelivery,
     checkAttachedSessionInbox,
@@ -218,10 +255,12 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     listSessionEvents,
     listSessions,
     observeSessions,
+    resumeSession,
     sendAttachedSessionMessage,
     showSession,
     spawnSession,
     startSession,
+    stopSession,
     ...makeRelocateClient(node),
     ...makeAgentPermissionCliClient(node),
   };
@@ -234,10 +273,12 @@ export const {
   listSessionEvents,
   listSessions,
   observeSessions,
+  resumeSession,
   sendAttachedSessionMessage,
   showSession,
   spawnSession,
   startSession,
+  stopSession,
 } = makeSessionClient(makeCliNodeOperations());
 
 export {

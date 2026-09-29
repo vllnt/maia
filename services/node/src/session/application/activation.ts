@@ -373,6 +373,25 @@ const scheduleRecoverableActivation = Effect.fn(
   );
 });
 
+/**
+ * Schedules a resumed Session: on its recorded thread when storage reopened a
+ * recovering activation, otherwise as a fresh launch.
+ */
+export const scheduleResumedSession = Effect.fn("Session.scheduleResumed")(
+  function* (services: SessionActivationServices, sessionId: string) {
+    const recovering = yield* services.database.listSessionActivations(
+      "recovering",
+      sessionRuntimePolicy.maximumActiveSessions,
+    );
+    const activation = recovering.find(
+      (candidate) => candidate.sessionId === sessionId,
+    );
+    if (activation !== undefined)
+      return yield* scheduleRecoverableActivation(services, activation);
+    yield* scheduleNewSessionActivation(services, sessionId);
+  },
+);
+
 export const scheduleNewSessionActivation = Effect.fn(
   "Session.scheduleNewActivation",
 )(function* (services: SessionActivationServices, sessionId: string) {

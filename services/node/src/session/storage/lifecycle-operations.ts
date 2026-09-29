@@ -1,0 +1,58 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import type { SessionResumeResult, SessionStopResult } from "@maiaos/protocol";
+import { DateTime, Effect, type Semaphore } from "effect";
+
+import {
+  asNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors.js";
+
+import {
+  resumeSession,
+  type SessionLifecycleInput,
+  stopSession,
+} from "./lifecycle-command.js";
+
+export type SessionLifecycleDatabaseOperations = {
+  readonly resumeSession: (
+    input: SessionLifecycleInput,
+  ) => Effect.Effect<SessionResumeResult, NodeRuntimeError>;
+  readonly stopSession: (
+    input: SessionLifecycleInput,
+  ) => Effect.Effect<SessionStopResult, NodeRuntimeError>;
+};
+
+const withWrite = <TValue>(
+  semaphore: Semaphore.Semaphore,
+  message: string,
+  operation: (recordedAt: string) => TValue,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  semaphore.withPermit(
+    Effect.gen(function* () {
+      const recordedAt = DateTime.formatIso(yield* DateTime.now);
+      return yield* Effect.try({
+        catch: (error) => asNodeRuntimeError(error, "storage_failed", message),
+        try: () => operation(recordedAt),
+      });
+    }),
+  );
+
+/** Session stop and resume, serialized with every other storage write. */
+export const makeSessionLifecycleDatabaseOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): SessionLifecycleDatabaseOperations => ({
+  resumeSession: (input) =>
+    withWrite(
+      semaphore,
+      "The Maia session resume could not be persisted.",
+      (at) => resumeSession(database, input, at),
+    ),
+  stopSession: (input) =>
+    withWrite(
+      semaphore,
+      "The Maia session stop could not be persisted.",
+      (at) => stopSession(database, input, at),
+    ),
+});

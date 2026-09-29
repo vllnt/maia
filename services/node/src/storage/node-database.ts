@@ -145,6 +145,10 @@ import {
 } from "../session/storage/create.js";
 import { listSessionEvents } from "../session/storage/events.js";
 import {
+  makeSessionLifecycleDatabaseOperations,
+  type SessionLifecycleDatabaseOperations,
+} from "../session/storage/lifecycle-operations.js";
+import {
   makeSessionMailboxDatabaseOperations,
   type SessionMailboxDatabaseOperations,
 } from "../session/storage/mailbox-operations.js";
@@ -290,6 +294,7 @@ export type DatabaseHealth = {
 
 export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
   ConnectionDatabaseOperations &
+  SessionLifecycleDatabaseOperations &
   ExecutionDatabaseOperations &
   InteractionDatabaseOperations &
   PiRpcAuthorizationDatabaseOperations &
@@ -1890,6 +1895,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
     }),
     ...makeOrchestrationOperations(database, semaphore),
     ...makeSessionOperations(database, semaphore),
+    ...makeSessionLifecycleDatabaseOperations(database, semaphore),
     ...makeAgentPermissionDatabaseOperations(database, semaphore),
     ...makeVoicePiRelayDatabaseOperations(database, semaphore),
     ...makeTerminalOperations(database, semaphore),

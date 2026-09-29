@@ -335,7 +335,7 @@ void test("executes the built maia binary for version and errors", () => {
   });
   assert.equal(turn.error, undefined);
   assert.equal(turn.status, 64);
-  assert.match(turn.stderr, /maia turn <interrupt\|send\|show>/u);
+  assert.match(turn.stderr, /maia turn <interrupt\|send\|show\|wait>/u);
 });
 
 void test("built turn interruption reports unavailable for an empty runtime root", () =>
@@ -388,7 +388,10 @@ void test("ordinary runCli exposes the release-disabled turn grammar", async () 
   const capture = createIo();
 
   assert.equal(await runCli(["turn"], "0.0.0", capture.io), 64);
-  assert.match(capture.stderr.join(""), /maia turn <interrupt\|send\|show>/u);
+  assert.match(
+    capture.stderr.join(""),
+    /maia turn <interrupt\|send\|show\|wait>/u,
+  );
 });
 
 void test("keeps concrete default wiring out of the published index", async () => {

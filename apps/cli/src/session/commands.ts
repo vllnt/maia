@@ -3,7 +3,9 @@ import type {
   SessionInboxAckResult,
   SessionInboxCheckResult,
   SessionMessageSendResult,
+  SessionResumeResult,
   SessionStartResult,
+  SessionStopResult,
 } from "@maiaos/sdk";
 import {
   MAX_SESSION_INBOX_CHECK_LIMIT,
@@ -27,7 +29,7 @@ import type { CommandContext } from "../command-line/context.js";
 import { writeNodeResult } from "../command-line/output.js";
 
 import { runAgentPermissionCommand } from "./agent-permission.js";
-import type { CreateSessionInput } from "./client.js";
+import type { CreateSessionInput, StartSessionInput } from "./client.js";
 import { runSessionRelocateCommand } from "./relocate-commands.js";
 
 const SESSION_CREATE_USAGE = "maia session create <workspace-id>";
@@ -54,7 +56,9 @@ const summarizeSessionCreation = (result: SessionCreateResult) => ({
   workspaceRevision: result.session.workspaceRevision,
 });
 
-const summarizeSessionStart = (result: SessionStartResult) => ({
+const summarizeSessionLifecycle = (
+  result: SessionResumeResult | SessionStartResult | SessionStopResult,
+) => ({
   delivery: result.delivery,
   receipt: result.receipt,
   revision: result.session.revision,
@@ -185,10 +189,10 @@ const runSessionShow = async (
   }));
 };
 
-const runSessionStart = async (
+const parseSessionLifecycle = (
+  verb: "resume" | "start" | "stop",
   tokens: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
+): StartSessionInput => {
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id", "--expected-revision"]),
@@ -196,23 +200,63 @@ const runSessionStart = async (
   requirePositionals(
     parsed.positionals,
     1,
-    "maia session start <session-id> --expected-revision <revision>",
+    `maia session ${verb} <session-id> --expected-revision <revision>`,
   );
   const sessionId = parsed.positionals[0];
   if (sessionId === undefined) {
     throw new CliArgumentError("The session identifier is missing.");
   }
   const commandId = parsed.options.get("--command-id");
-  const result = await context.dependencies.startSession({
+  return {
     expectedRevision: readExpectedRevision(
       parsed.options.get("--expected-revision"),
     ),
     sessionId,
     ...(commandId === undefined ? {} : { commandId }),
-  });
+  };
+};
+
+const runSessionStart = async (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  const input = parseSessionLifecycle("start", tokens);
+  const result = await context.dependencies.startSession(input);
   return writeNodeResult(result, context, (value) => ({
     command: "session.start",
-    result: summarizeSessionStart(value),
+    result: summarizeSessionLifecycle(value),
+  }));
+};
+
+/** Ends a Session's runtime: queued turns fail and in-flight turns settle unknown. */
+const runSessionStop = async (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  const input = parseSessionLifecycle("stop", tokens);
+  const { stopSession } = context.dependencies;
+  if (stopSession === undefined)
+    throw new CliArgumentError("Session stop is unavailable.");
+  const result = await stopSession(input);
+  return writeNodeResult(result, context, (value) => ({
+    command: "session.stop",
+    result: summarizeSessionLifecycle(value),
+  }));
+};
+
+/** Relaunches a stopped or failed Session, on its recorded thread when it has one. */
+const runSessionResume = async (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  const input = parseSessionLifecycle("resume", tokens);
+  const { resumeSession } = context.dependencies;
+  if (resumeSession === undefined)
+    throw new CliArgumentError("Session resume is unavailable.");
+  const result = await resumeSession(input);
+  return writeNodeResult(result, context, (value) => ({
+    command: "session.resume",
+    result: summarizeSessionLifecycle(value),
   }));
 };
 
@@ -509,6 +553,7 @@ export const runSessionCommand = (
   if (subcommand === "list") return runSessionList(rest, context);
   if (subcommand === "message") return runSessionMessage(rest, context);
   if (subcommand === "observe") return runSessionObserve(rest, context);
+  if (subcommand === "resume") return runSessionResume(rest, context);
   if (subcommand === "show") return runSessionShow(rest, context);
   if (subcommand === "spawn") {
     throw new CliArgumentError(
@@ -516,7 +561,8 @@ export const runSessionCommand = (
     );
   }
   if (subcommand === "start") return runSessionStart(rest, context);
+  if (subcommand === "stop") return runSessionStop(rest, context);
   throw new CliArgumentError(
-    "Usage: maia session <create|events|inbox|list|message|observe|show|start>",
+    "Usage: maia session <create|events|inbox|list|message|observe|resume|show|start|stop>",
   );
 };

@@ -1,0 +1,363 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  claimNextQueuedTurn,
+  markTurnRunning,
+} from "../turn/storage/lifecycle.js";
+import { showTurn } from "../turn/storage/queries.js";
+import { turnSendRequestDigest } from "../turn/storage/request-digest.js";
+import { sendTurn } from "../turn/storage/send.js";
+
+import {
+  claimQueuedSessionActivation,
+  completeSessionActivation,
+  failSessionActivation,
+  startSession,
+} from "./activation.js";
+import { readSessionActivation } from "./activation-record.js";
+import { createSession } from "./create.js";
+import { listSessionEvents } from "./events.js";
+import { resumeSession, stopSession } from "./lifecycle-command.js";
+import {
+  sessionCreateRequestDigest,
+  sessionLifecycleRequestDigest,
+  sessionStartRequestDigest,
+} from "./request-digest.js";
+import {
+  makeSessionTestDatabase,
+  seedSessionTestPrimaryCheckout,
+  sessionTestRecordedAt,
+} from "./testing/database.js";
+
+const actorId = "actor_local_user";
+const threadIdentity = {
+  runtimeSessionId: "runtime_session_lifecycle",
+  runtimeThreadId: "runtime_thread_lifecycle",
+};
+
+const createStartedSession = (database: DatabaseSync): string => {
+  seedSessionTestPrimaryCheckout(database, {
+    path: "/workspace/project",
+    workspaceId: "workspace_01",
+  });
+  const createParameters = {
+    commandId: "command_lifecycle_create",
+    expectedRevision: "0",
+    workspaceId: "workspace_01",
+  } as const;
+  const sessionId = createSession(
+    database,
+    {
+      actorId,
+      parameters: createParameters,
+      requestDigest: sessionCreateRequestDigest(createParameters),
+    },
+    sessionTestRecordedAt,
+  ).session.id;
+  const startParameters = {
+    commandId: "command_lifecycle_start",
+    expectedRevision: "1",
+    sessionId,
+  } as const;
+  startSession(
+    database,
+    {
+      actorId,
+      parameters: startParameters,
+      provider: {
+        model: "openai-codex/gpt-5.5",
+        poolId: "pool_default",
+        providerId: "openai-codex",
+      },
+      requestDigest: sessionStartRequestDigest(startParameters),
+    },
+    "2026-08-10T08:00:01.000Z",
+  );
+  return sessionId;
+};
+
+const makeReadySession = (database: DatabaseSync): string => {
+  const sessionId = createStartedSession(database);
+  claimQueuedSessionActivation(database, sessionId, "2026-08-10T08:00:02.000Z");
+  completeSessionActivation(
+    database,
+    { executableVersion: "0.147.0", sessionId, ...threadIdentity },
+    "2026-08-10T08:00:03.000Z",
+  );
+  return sessionId;
+};
+
+const lifecycleInput = (
+  method: "session.resume" | "session.stop",
+  parameters: {
+    readonly commandId: string;
+    readonly expectedRevision: string;
+    readonly sessionId: string;
+  },
+) => ({
+  actorId,
+  parameters,
+  requestDigest: sessionLifecycleRequestDigest(method, parameters),
+});
+
+const stop = (
+  database: DatabaseSync,
+  parameters: Parameters<typeof lifecycleInput>[1],
+) =>
+  stopSession(
+    database,
+    lifecycleInput("session.stop", parameters),
+    "2026-08-10T08:00:10.000Z",
+  );
+
+const resume = (
+  database: DatabaseSync,
+  parameters: Parameters<typeof lifecycleInput>[1],
+) =>
+  resumeSession(
+    database,
+    lifecycleInput("session.resume", parameters),
+    "2026-08-10T08:00:20.000Z",
+  );
+
+const send = (
+  database: DatabaseSync,
+  input: {
+    readonly commandId: string;
+    readonly expectedRevision: string;
+    readonly sessionId: string;
+  },
+) => {
+  const parameters = {
+    ...input,
+    input: { text: `Prompt for ${input.commandId}`, type: "text" },
+  } as const;
+  return sendTurn(
+    database,
+    { actorId, parameters, requestDigest: turnSendRequestDigest(parameters) },
+    "2026-08-10T08:00:04.000Z",
+  ).turn;
+};
+
+describe("Session stop and resume storage", () => {
+  let database: DatabaseSync;
+
+  beforeEach(() => {
+    database = makeSessionTestDatabase();
+  });
+
+  afterEach(() => {
+    database.close();
+  });
+
+  it("stops a running Session, settles its turns and replays the receipt", () => {
+    const sessionId = makeReadySession(database);
+    const running = send(database, {
+      commandId: "command_turn_running",
+      expectedRevision: "3",
+      sessionId,
+    });
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_turn", turnId: running.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    const queued = send(database, {
+      commandId: "command_turn_queued",
+      expectedRevision: "6",
+      sessionId,
+    });
+    const parameters = {
+      commandId: "command_stop",
+      expectedRevision: "7",
+      sessionId,
+    };
+    const stopped = stop(database, parameters);
+
+    expect(stopped).toMatchObject({
+      delivery: "new",
+      method: "session.stop",
+      session: { revision: "10", state: "stopped" },
+    });
+    expect(showTurn(database, running.id).turn).toMatchObject({
+      failureReason: "runtime_exited",
+      state: "outcome-unknown",
+    });
+    expect(showTurn(database, queued.id).turn).toMatchObject({
+      failureReason: "turn_rejected",
+      state: "failed",
+    });
+    expect(readSessionActivation(database, sessionId)).toMatchObject({
+      status: "stopped",
+      ...threadIdentity,
+    });
+    const events = listSessionEvents(database, {
+      afterSessionCursor: "0",
+      limit: 32,
+      sessionId,
+    }).items;
+    expect(events.at(-1)).toMatchObject({
+      commandId: "command_stop",
+      eventType: "session.stopped",
+    });
+    expect(stop(database, parameters)).toEqual({
+      ...stopped,
+      delivery: "duplicate",
+    });
+    expect(() =>
+      stop(database, {
+        commandId: "command_stop_again",
+        expectedRevision: "10",
+        sessionId,
+      }),
+    ).toThrow("The session is stopped.");
+  });
+
+  it("resumes a stopped Session on its recorded runtime thread", () => {
+    const sessionId = makeReadySession(database);
+    expect(() =>
+      resume(database, {
+        commandId: "command_resume_running",
+        expectedRevision: "3",
+        sessionId,
+      }),
+    ).toThrow("The session is running.");
+    stop(database, {
+      commandId: "command_stop",
+      expectedRevision: "3",
+      sessionId,
+    });
+    expect(() =>
+      resume(database, {
+        commandId: "command_resume_stale",
+        expectedRevision: "3",
+        sessionId,
+      }),
+    ).toThrow("The session revision changed before the command.");
+    const resumed = resume(database, {
+      commandId: "command_resume",
+      expectedRevision: "4",
+      sessionId,
+    });
+
+    expect(resumed.session).toMatchObject({
+      revision: "5",
+      state: "recovering",
+    });
+    expect(readSessionActivation(database, sessionId)).toMatchObject({
+      status: "recovering",
+      ...threadIdentity,
+    });
+    expect(() =>
+      completeSessionActivation(
+        database,
+        {
+          executableVersion: "0.147.0",
+          runtimeSessionId: "other",
+          runtimeThreadId: "other",
+          sessionId,
+        },
+        "2026-08-10T08:00:21.000Z",
+      ),
+    ).toThrow("The resumed runtime identity does not match");
+    expect(
+      completeSessionActivation(
+        database,
+        { executableVersion: "0.147.0", sessionId, ...threadIdentity },
+        "2026-08-10T08:00:21.000Z",
+      ).state,
+    ).toBe("running");
+  });
+
+  it("resumes a Session stopped before launch as a fresh launch", () => {
+    const sessionId = createStartedSession(database);
+    const stopped = stop(database, {
+      commandId: "command_stop_queued",
+      expectedRevision: "2",
+      sessionId,
+    });
+    expect(readSessionActivation(database, sessionId)).toMatchObject({
+      status: "stopped",
+    });
+    expect(
+      readSessionActivation(database, sessionId)?.runtimeThreadId,
+    ).toBeUndefined();
+    const resumed = resume(database, {
+      commandId: "command_resume_queued",
+      expectedRevision: stopped.session.revision,
+      sessionId,
+    });
+
+    expect(resumed.session.state).toBe("starting");
+    expect(
+      claimQueuedSessionActivation(
+        database,
+        sessionId,
+        "2026-08-10T08:00:21.000Z",
+      ),
+    ).toMatchObject({ status: "launching" });
+  });
+
+  it("keeps a failed Session's runtime thread so a resume reuses it", () => {
+    const sessionId = makeReadySession(database);
+    const failed = failSessionActivation(
+      database,
+      { reason: "runtime_exited", sessionId },
+      "2026-08-10T08:00:05.000Z",
+    );
+    expect(failed.state).toBe("failed");
+    expect(readSessionActivation(database, sessionId)).toMatchObject({
+      failureReason: "runtime_exited",
+      status: "failed",
+      ...threadIdentity,
+    });
+    const resumed = resume(database, {
+      commandId: "command_resume_failed",
+      expectedRevision: failed.revision,
+      sessionId,
+    });
+
+    expect(resumed.session.state).toBe("recovering");
+    expect(readSessionActivation(database, sessionId)).toMatchObject({
+      status: "recovering",
+      ...threadIdentity,
+    });
+    expect(
+      readSessionActivation(database, sessionId)?.failureReason,
+    ).toBeUndefined();
+  });
+
+  it("storage rejects stopped activations with a failure or a partial thread", () => {
+    const sessionId = makeReadySession(database);
+    stop(database, {
+      commandId: "command_stop",
+      expectedRevision: "3",
+      sessionId,
+    });
+
+    expect(() => {
+      database
+        .prepare(
+          "UPDATE session_runtime_activations SET failure_reason = 'runtime_exited' WHERE session_id = ?",
+        )
+        .run(sessionId);
+    }).toThrow(/CHECK constraint/u);
+    expect(() => {
+      database
+        .prepare(
+          "UPDATE session_runtime_activations SET runtime_session_id = NULL WHERE session_id = ?",
+        )
+        .run(sessionId);
+    }).toThrow(/CHECK constraint/u);
+    expect(() => {
+      database
+        .prepare(
+          "UPDATE session_runtime_activations SET status = 'queued' WHERE session_id = ?",
+        )
+        .run(sessionId);
+    }).toThrow(/CHECK constraint/u);
+  });
+});

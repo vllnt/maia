@@ -688,6 +688,10 @@ export {
   type SessionObserveResult,
   sessionObserveResultSchema,
   type SessionResult,
+  type SessionResumeParameters,
+  sessionResumeParametersSchema,
+  type SessionResumeResult,
+  sessionResumeResultSchema,
   sessionSchema,
   type SessionShowParameters,
   sessionShowParametersSchema,
@@ -701,6 +705,10 @@ export {
   sessionStartParametersSchema,
   type SessionStartResult,
   sessionStartResultSchema,
+  type SessionStopParameters,
+  sessionStopParametersSchema,
+  type SessionStopResult,
+  sessionStopResultSchema,
 } from "./session/contract.js";
 export {
   MAX_TERMINAL_CHUNK_BYTES,
@@ -886,6 +894,8 @@ export {
 export {
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_RESPONSE_BYTES,
+  MAX_TURN_WAIT_IDS,
+  MAX_TURN_WAIT_MILLISECONDS,
   type Turn,
   TURN_SCHEMA_VERSION,
   type TurnInput,
@@ -906,6 +916,10 @@ export {
   turnShowResultSchema,
   type TurnTokenUsage,
   turnTokenUsageSchema,
+  type TurnWaitParameters,
+  turnWaitParametersSchema,
+  type TurnWaitResult,
+  turnWaitResultSchema,
 } from "./turn/contract.js";
 export {
   MAX_VOICE_PI_RELAY_BODY_BYTES,

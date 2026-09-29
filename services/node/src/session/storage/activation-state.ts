@@ -269,7 +269,11 @@ export const failSessionActivation = (
   recordedAt: string,
 ): Session => {
   const activation = readSessionActivation(database, input.sessionId);
-  if (activation === undefined || activation.status === "failed") {
+  if (
+    activation === undefined ||
+    activation.status === "failed" ||
+    activation.status === "stopped"
+  ) {
     return readSession(database, input.sessionId);
   }
   const session = readSession(database, input.sessionId);

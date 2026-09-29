@@ -538,12 +538,40 @@ void test("routes typed session ledger queries through the neutral client", asyn
       { messageId: "request_session_start" },
     ),
   );
+  const started = resultByMethod.get("session.start") as {
+    readonly receipt: Record<string, unknown>;
+    readonly session: Record<string, unknown>;
+  };
+  (["session.stop", "session.resume"] as const).forEach((method) => {
+    resultByMethod.set(method, {
+      ...started,
+      method,
+      receipt: { ...started.receipt, method },
+      session: {
+        ...started.session,
+        state: method === "session.stop" ? "stopped" : "recovering",
+      },
+    });
+  });
+  const lifecycle = {
+    commandId: "command_lifecycle_01",
+    expectedRevision: "2",
+    sessionId: "session_01",
+  };
+  await assert.doesNotReject(
+    client.stopSession(lifecycle, { messageId: "request_session_stop" }),
+  );
+  await assert.doesNotReject(
+    client.resumeSession(lifecycle, { messageId: "request_session_resume" }),
+  );
   assert.deepEqual(methods, [
     "session.create",
     "session.list",
     "session.events.list",
     "session.observe",
     "session.start",
+    "session.stop",
+    "session.resume",
   ]);
 });
 
@@ -593,6 +621,22 @@ void test("routes typed turn commands and queries through the neutral client", a
       },
     ],
     ["turn.show", { method: "turn.show", turn: queuedTurn }],
+    [
+      "turn.wait",
+      {
+        method: "turn.wait",
+        satisfied: false,
+        turns: [
+          {
+            id: queuedTurn.id,
+            revision: queuedTurn.revision,
+            sessionId: queuedTurn.sessionId,
+            state: queuedTurn.state,
+            updatedAt: queuedTurn.updatedAt,
+          },
+        ],
+      },
+    ],
   ]);
   const client = createLocalNodeClient({
     request(envelope) {
@@ -635,7 +679,18 @@ void test("routes typed turn commands and queries through the neutral client", a
       { messageId: "request_turn_interrupt" },
     ),
   );
-  assert.deepEqual(methods, ["turn.send", "turn.show", "turn.interrupt"]);
+  await assert.doesNotReject(
+    client.waitTurns(
+      { mode: "all", turnIds: [queuedTurn.id], waitMilliseconds: 1000 },
+      { messageId: "request_turn_wait" },
+    ),
+  );
+  assert.deepEqual(methods, [
+    "turn.send",
+    "turn.show",
+    "turn.interrupt",
+    "turn.wait",
+  ]);
 });
 
 void test("rejects a turn.interrupt result that smuggles private fields", async () => {

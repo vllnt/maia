@@ -952,3 +952,104 @@ describe("local control installed harness routing", () => {
     ).rejects.toMatchObject({ code: "command_not_implemented" });
   });
 });
+
+const lifecycleServices = (
+  state: "running" | "stopped",
+  calls: string[],
+  teardownEnded = true,
+): Parameters<typeof executeLocalControlRequest>[0] => {
+  const composed: Parameters<typeof executeLocalControlRequest>[0] =
+    Object.create(makeInaccessibleServices(), {
+      database: {
+        value: {
+          resumeSession: () =>
+            Effect.sync(() => calls.push("database.resume")).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  makeNodeRuntimeError(
+                    "storage_conflict",
+                    `The session is ${state}.`,
+                    true,
+                  ),
+                ),
+              ),
+            ),
+          showSession: () =>
+            Effect.succeed({
+              ...sessionShowResult,
+              session: {
+                ...sessionShowResult.session,
+                executor: { connectionId: "connection_a", kind: "claude-code" },
+                state,
+              },
+            }),
+        },
+      },
+      executors: {
+        value: () => ({
+          stopSession: () =>
+            Effect.sync(() => {
+              calls.push("runtime.stop");
+              return teardownEnded;
+            }),
+        }),
+      },
+      maiaVersion: { value: "0.0.0" },
+      runtimeDirectory: { value: "/runtime" },
+    });
+  return composed;
+};
+
+describe("local control Session lifecycle routing", () => {
+  it.each([
+    ["stopped", ["runtime.stop", "database.resume"]],
+    ["running", ["database.resume"]],
+  ] as const)(
+    "drains a stale runtime before resuming a %s Session, never a live one",
+    async (state, expected) => {
+      const calls: string[] = [];
+      const failure = await Effect.runPromise(
+        executeLocalControlRequest(
+          lifecycleServices(state, calls),
+          {
+            method: "session.resume",
+            parameters: {
+              commandId: "command_resume_routing",
+              expectedRevision: "1",
+              sessionId: "session_blocked",
+            },
+          },
+          "correlation_test",
+        ).pipe(
+          Effect.provideService(RepositoryInspector, inspector),
+          Effect.flip,
+        ),
+      );
+      expect(failure).toMatchObject({ code: "storage_conflict" });
+      expect(calls).toEqual(expected);
+    },
+  );
+
+  it("refuses a resume while the previous runtime is still stopping", async () => {
+    const calls: string[] = [];
+    const failure = await Effect.runPromise(
+      executeLocalControlRequest(
+        lifecycleServices("stopped", calls, false),
+        {
+          method: "session.resume",
+          parameters: {
+            commandId: "command_resume_stopping",
+            expectedRevision: "1",
+            sessionId: "session_blocked",
+          },
+        },
+        "correlation_test",
+      ).pipe(
+        Effect.provideService(RepositoryInspector, inspector),
+        Effect.flip,
+      ),
+    );
+    expect(failure).toMatchObject({ code: "saturated", retryable: true });
+    expect(calls).toEqual(["runtime.stop"]);
+  });
+});

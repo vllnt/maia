@@ -171,9 +171,11 @@ import type {
   SessionMessageSendParameters,
   SessionObserveParameters,
   SessionResult,
+  SessionResumeParameters,
   SessionShowParameters,
   SessionSpawnParameters,
   SessionStartParameters,
+  SessionStopParameters,
 } from "../session/contract.js";
 import type {
   TerminalCreateParameters,
@@ -206,6 +208,7 @@ import type {
   TurnResult,
   TurnSendParameters,
   TurnShowParameters,
+  TurnWaitParameters,
 } from "../turn/contract.js";
 import type {
   VoiceManagedTurnConfirmParameters,
@@ -466,9 +469,11 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.list", SessionListParameters>
   | LocalNodeRequest<"session.message.send", SessionMessageSendParameters>
   | LocalNodeRequest<"session.observe", SessionObserveParameters>
+  | LocalNodeRequest<"session.resume", SessionResumeParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
   | LocalNodeRequest<"session.spawn", SessionSpawnParameters>
   | LocalNodeRequest<"session.start", SessionStartParameters>
+  | LocalNodeRequest<"session.stop", SessionStopParameters>
   | LocalNodeRequest<
       "terminal.controller.acquire",
       LiveTerminalControllerAcquireParameters
@@ -523,6 +528,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"turn.interrupt", TurnInterruptParameters>
   | LocalNodeRequest<"turn.send", TurnSendParameters>
   | LocalNodeRequest<"turn.show", TurnShowParameters>
+  | LocalNodeRequest<"turn.wait", TurnWaitParameters>
   | LocalNodeRequest<
       "voice.managed-turn.confirm",
       VoiceManagedTurnConfirmParameters

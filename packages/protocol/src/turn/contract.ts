@@ -11,6 +11,8 @@ import {
   turnShowParametersEffectSchema,
   turnShowResultEffectSchema,
   turnTokenUsageEffectSchema,
+  turnWaitParametersEffectSchema,
+  turnWaitResultEffectSchema,
 } from "./effect-schema.js";
 
 export const turnSchema = makeEffectRuntimeSchema(turnEffectSchema);
@@ -62,7 +64,25 @@ export const turnShowResultSchema = makeEffectRuntimeSchema(
 );
 export type TurnShowResult = InferRuntimeSchema<typeof turnShowResultSchema>;
 
-export type TurnResult = TurnInterruptResult | TurnSendResult | TurnShowResult;
+export const turnWaitParametersSchema = makeEffectRuntimeSchema(
+  turnWaitParametersEffectSchema,
+);
+export type TurnWaitParameters = InferRuntimeSchema<
+  typeof turnWaitParametersSchema
+>;
 
-export { MAX_TURN_INPUT_BYTES, MAX_TURN_RESPONSE_BYTES } from "./policy.js";
+export const turnWaitResultSchema = makeEffectRuntimeSchema(
+  turnWaitResultEffectSchema,
+);
+export type TurnWaitResult = InferRuntimeSchema<typeof turnWaitResultSchema>;
+
+export type TurnResult =
+  TurnInterruptResult | TurnSendResult | TurnShowResult | TurnWaitResult;
+
+export {
+  MAX_TURN_INPUT_BYTES,
+  MAX_TURN_RESPONSE_BYTES,
+  MAX_TURN_WAIT_IDS,
+  MAX_TURN_WAIT_MILLISECONDS,
+} from "./policy.js";
 export { TURN_SCHEMA_VERSION } from "./version.js";

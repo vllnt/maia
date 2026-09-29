@@ -513,10 +513,12 @@ const makeDefaultCliDependencies = (
       "reconcileExecutionRelocation",
       "listSessions",
       "observeSessions",
+      "resumeSession",
       "sendAttachedSessionMessage",
       "showExecutionRelocation",
       "showSession",
       "startSession",
+      "stopSession",
     ],
     profile,
   ),
@@ -543,7 +545,7 @@ const makeDefaultCliDependencies = (
   ...lazyDependencies(
     loadTurn,
     (module, node) => module.makeTurnClient(node),
-    ["interruptTurn", "sendTurn", "showTurn"],
+    ["interruptTurn", "sendTurn", "showTurn", "waitTurns"],
     profile,
   ),
   ...lazyDependencies(

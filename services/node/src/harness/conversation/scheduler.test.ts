@@ -1,5 +1,7 @@
+import { it as effectIt } from "@effect/vitest";
 import type { Turn } from "@maiaos/protocol";
-import { Deferred, Effect, type Scope } from "effect";
+import { Deferred, Effect, Fiber, type Scope } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
@@ -246,6 +248,35 @@ describe("shared Session conversation scheduler", () => {
     expect(result.after).toEqual([]);
     expect(result.closed).toEqual(["conversation closed"]);
   });
+
+  effectIt.effect(
+    "answers false when a runtime outlives the stop deadline, then true",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const release = yield* Deferred.make<true>();
+          const runtime = yield* service(() =>
+            Effect.gen(function* () {
+              yield* Effect.addFinalizer(() => Deferred.await(release));
+              return conversation(() => Effect.never);
+            }),
+          );
+          yield* runtime.activateSession(
+            activation(state, "activation.started"),
+          );
+          yield* Deferred.await(state.done);
+          const stopping = yield* Effect.forkChild(
+            runtime.stopSession("session_executor"),
+          );
+          yield* TestClock.adjust("3 seconds");
+          const ended = yield* Fiber.join(stopping);
+          yield* Deferred.succeed(release, true);
+          const after = yield* runtime.stopSession("session_executor");
+          expect({ after, ended }).toEqual({ after: true, ended: false });
+        }),
+      ),
+  );
 
   it("sends the runtime interrupt before waiting for settlement", async () => {
     const result = await Effect.runPromise(
