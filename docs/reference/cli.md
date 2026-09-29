@@ -12,6 +12,15 @@ generation rules are defined in [Maia normative contracts](./contracts.md).
 Deployment and live observability behavior are defined in
 [Maia operations](../operations.md).
 
+**Naming compatibility:** Workspace means the organizational scope; Execution
+Environment means a checkout, worktree or admitted private working directory.
+Current organizational `container.*` and execution `workspace.*` operations and
+CLI projections retain their existing meanings. Future organizational
+`workspace.*` and execution `environment.*` names require the
+[versioned naming migration](./contracts.md#workspace-and-execution-environment-naming).
+Existing IDs, history, confirmations and receipts are preserved; no current
+command, field or example in this reference is silently reinterpreted.
+
 ## Contract rules
 
 1. `packages/protocol` owns every operation ID, input/output schema, error, risk class, authority scope, event, and receipt policy.
@@ -56,6 +65,37 @@ Definition references are namespaced and unambiguous: `builtin:<id>`,
 accepted only when the same command contains an exact `--project`. Runtime
 resources use the registry prefix grammar and are never inferred from display
 names.
+
+## External record-only interactions (source candidate)
+
+The bounded R1a source slice adds five human/operator CLI operations, separate
+from activation-bound `run question` and future model-tool interaction designs:
+
+```text
+maia [--json] [--profile <name>] interaction create --input-stdin
+maia [--json] [--profile <name>] interaction list <project-id> <session-id> [--status <pending|answered|cancelled|expired>] [--limit <1..100>] [--after <cursor>]
+maia [--json] [--profile <name>] interaction show <interaction-id>
+maia [--json] [--profile <name>] interaction respond --input-stdin
+maia [--json] [--profile <name>] interaction cancel --input-stdin
+```
+
+Each command maps to its same-named `interaction.*` operation through the SDK.
+Mutations use exact protocol parameter JSON (128 KiB/32 chunks), including the
+caller-chosen `commandId` and required revisions. They accept no actor claim,
+activation, callback, executable UI, confirmation proof or `--yes`. Creation uses
+an existing idle Session and exact Project; answers remain record-only through
+later Session activity. Invocation attachments are denied by Node, not hidden
+merely in help metadata. This is not permission to answer on a person's behalf.
+
+Lists require both IDs, apply row and 64 KiB encoded-byte limits, and expose no
+answers. Show/respond expose the same authenticated principal's detail. Human
+output escapes literal text. Reconcile unknown or malformed mutation results
+with the original command ID (`maia receipt show`) and an authoritative
+`interaction show`; never automatically create another command or infer approval.
+
+See the [CLI usage and limits](../../apps/cli/README.md#external-questions-and-recorded-answers-source-candidate)
+and [protocol contract](../../packages/protocol/src/interaction/README.md).
+Source implementation is not native Desktop, remote or release qualification.
 
 ## Maia Agent surface reference
 
@@ -331,6 +371,36 @@ maia eval show <evaluation-id>
 maia eval compare <evaluation-id> <other-evaluation-id>
 ```
 
+### Reusable semantic evaluation and scoped Agent tools
+
+R10a adds a planned [shared evaluation primitive](../maia-node/architecture.md#shared-semantic-evaluation)
+for bounded Choice/Score/Boolean questions on one supplied state. It is not the
+Agent/Routine `eval.run` experiment above. Its operation IDs, named SDK methods,
+CLI grammar and agent projection must be frozen and mechanically checked together
+before this reference advertises them as callable. No `maia_evaluate` tool or new
+CLI command is implemented or enabled by this paragraph.
+
+Under this planned policy, internal Node callers and explicitly granted
+coordinators/bots use the same owner/export/budget policy and typed result/failure
+contract. Execution-worker projections omit direct evaluation access; central
+routing/context/model setup may use Jev on their behalf. Inline questions are
+allowed within the admitted capability; they do not load `EVAL.md`, install new
+tools, rewrite templates or authorize paid fallback. Independent questions may
+share a call; dependent rounds are cumulatively bounded. The CLI must support
+bounded structured input and expose uncertainty, provenance and unknown outcomes
+without sensitive provider payloads. Built CLI parity precedes agent/client use.
+
+The planned readiness policy keeps unrelated manual Node/SDK/CLI controls usable
+when a required LLM or Jev is unavailable. AI mode remains unavailable, without an
+automatic deterministic or alternate-model AI fallback.
+
+All existing and future catalog, Session, context and observation projections
+respect the [coordinator visibility contract](../maia-swarm/architecture.md#coordinator-ownership-and-visibility).
+A Project cannot list/search/message siblings; a Workspace cannot discover other
+Workspaces. Human portfolio access is separate from the receiving Agent's rights.
+Same-Project peer operations remain subject to grants; cross-owner work uses
+parent-mediated delegation, not a general peer bridge or an omitted-scope wildcard.
+
 ### Live observability
 
 ```text
@@ -357,8 +427,9 @@ by the TUI and future mobile client. `maia monitor` is a migration alias for
 `maia observe health --watch` and is not a separate data source.
 
 `observe feed` is the normalized cross-domain observation stream. Repeatable
-filters are intersected with current actor grants; an omitted filter means all
-authorized values, never all Node data. Content is metadata/redacted by default
+filters are intersected with current actor grants and the principal's owner
+discovery ceiling; an omitted filter cannot broaden a coordinator scope. Human
+portfolio reads do not populate model context with all Node data. Content is metadata/redacted by default
 and `--include-content` requires a separate content grant. `observe pipeline`
 is operator-only and exposes partitions, processor checkpoints, lag, gaps,
 subscriber counts, queue utilization, and disconnections without payload
@@ -449,7 +520,11 @@ maia session activation show <activation-id>
 maia session activation reconcile <activation-id> --expected-revision <n> --command-id <id>
 ```
 
-When an Agent definition declares `homeSession: true`, `session start` atomically obtains or returns the canonical home Session for that Project/Agent pair. The CLI has no ad-hoc flag that can turn another Agent into a permanent home Session.
+When an Agent definition declares `homeSession: true`, the target uniqueness key
+is owner kind/identity plus Agent definition. The Project-only grammar shown here
+obtains that Project's canonical home Session; it cannot activate global/Workspace
+owners until R3 adds their compatible explicit contract. No ad-hoc flag converts
+another Agent into a home Session or supplies a synthetic operator Project.
 
 `session attach` is human-interactive only. It calls `session.attachment.open`,
 then composes the returned snapshot with an event stream using the minimal Pi
@@ -490,9 +565,6 @@ maia swarm watch [--project <project-id>] [--after <stream-cursor>] [--heartbeat
 maia swarm queue [--project <project-id>] [--state <state>] [--limit <1..100>] [--after <cursor>]
 maia swarm reservation show <reservation-id>
 maia swarm reservation cancel <reservation-id> --expected-revision <n> --command-id <id>
-maia swarm bridge list [--project <project-id>] [--limit <1..100>] [--after <cursor>]
-maia swarm bridge grant --source-project <id> --target-project <id> --policy-stdin --expected-source-revision <n> --expected-target-revision <n> --command-id <id>
-maia swarm bridge revoke <bridge-grant-id> --expected-revision <n> --command-id <id>
 maia swarm talk [--administrator-session <agent-session-id>] [--voice-connection <connection-id>] [--model <model-id>] [--command-id <id>]
 maia swarm talk stop <voice-session-id> [--command-id <id>]
 
@@ -517,9 +589,16 @@ maia a2a task show <a2a-task-id>
 maia a2a task reconcile <a2a-task-id> --expected-revision <n> --command-id <id>
 ```
 
-`swarm talk` is the high-level voice cockpit. It attaches to one durable Swarm
-Administrator Session. The realtime provider session is ephemeral and is not a
-second orchestration Session. Start returns a public voice Session plus a
+The former `swarm bridge` command/operation proposal is superseded and excluded
+from v1 grammar and result catalogs. Parent-mediated delegation is the only
+cross-owner coordinator path; it cannot be re-enabled by a generic grant.
+
+`swarm talk` is the high-level global voice cockpit, not the only permitted
+conversation target. It attaches to the durable Swarm Administrator Session;
+R7 separately qualifies same-target voice attachment in Workspace/Project
+coordinator, worker and ordinary Session views, each with default text input.
+The realtime provider session is ephemeral and is not a second orchestration
+Session. Start returns a public voice Session plus a
 single-use transport ticket; the provider token is delivered only through the
 authenticated client broker and never printed. Start and stop are receipted
 operations; retrying either reuses the same `--command-id`.
@@ -535,14 +614,24 @@ maia receipt show <command-id>
 
 The exhaustive grammar is the target registry, not a promise to ship every family in the first slice.
 
-| Tier                   | Families                                                                                                                                  |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Core V1                | `help`, `version`, `status`, `operation`, `confirmation`, `login/logout`, `connection`, `model`, `project`, `agent`, `session`, `receipt` |
-| Orchestration V1       | `routine`, `swarm status/watch/queue/reservation/bridge`, Project roster/home Sessions, `a2a`                                             |
-| Operator/diagnostic    | `contract`, `config`, `capability`, `context`, `skill`, `doctor`, `trace`, `eval`, `observe`, Node lifecycle/backup                       |
-| Later qualified client | `swarm talk` voice and remote Execution Node enrollment                                                                                   |
+| Tier                   | Families                                                                                                                                                 |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core V1                | `help`, `version`, `status`, `operation`, `confirmation`, `login/logout`, `connection`, `model`, `project`, `agent`, `session`, `receipt`                |
+| Orchestration V1       | `routine`, `swarm status/watch/queue/reservation`, Project roster/home Sessions, `a2a`                                                                   |
+| Operator/diagnostic    | `contract`, `config`, `capability`, `context`, `skill`, `doctor`, `trace`, `eval`, `observe`, Node lifecycle/backup                                      |
+| Remote execution       | Execution Node enrollment, inventory, environment preparation, placement, drain and recovery; registry/SDK/Node/CLI slices precede UI or optional brains |
+| Later qualified client | `swarm talk` voice                                                                                                                                       |
 
 Operator families may remain release-disabled until their protocol/authority/storage vertical slice exists. They do not move under another `admin` product root; availability is machine-readable in `help`.
+
+Remote execution is the planned [MN0–MN5 single-domain worker-pool sequence](../../ROADMAP.md#multi-server-worker-execution-within-one-control-domain),
+not a voice-dependent or multi-Control-Node client feature. MN0 freezes exact
+startup mode, registered operation IDs, CLI grammar, bounds, confirmation and
+receipt fixtures before exposing commands. No new callable command spelling is
+claimed here. It requires verified owner/managed admin authority and separate
+Execution Node machine grants; the current local bearer is insufficient. Initial
+worker qualification is read-only; remote shell/coding remains blocked on the
+separate qualified OS containment adapter, not enabled by CLI placement.
 
 ## Shared JSON contracts
 
@@ -874,9 +963,6 @@ Each row defines the top-level fields inside `data`. Referenced DTOs are canonic
 | `swarm.queue`                     | `entries[]`, Project weights/deficits, age, blockers                                                                                                                                | no                         |
 | `swarm.reservation.show`          | `reservation`, settlement/usage/evidence                                                                                                                                            | no                         |
 | `swarm.reservation.cancel`        | `reservationId`, state, released amounts, `revision`                                                                                                                                | yes                        |
-| `swarm.bridge.list`               | `bridgeGrants[]`                                                                                                                                                                    | no                         |
-| `swarm.bridge.grant`              | `bridgeGrant`, dual Project revisions                                                                                                                                               | yes                        |
-| `swarm.bridge.revoke`             | `bridgeGrantId`, revoked/expiry state, `revision`                                                                                                                                   | yes                        |
 | `voice.session.start`             | public voice Session, `voiceTransportTicketId`, transport/endpoint/audience/expiry; no credential/token                                                                             | yes                        |
 | `voice.session.stop`              | `voiceSessionId`, `stoppedAt`, `transcriptDisposition`, `rawAudioRetained: false`                                                                                                   | yes when remotely mutating |
 | `node.list`                       | `nodes[]` registration/heartbeat/capability/load projection                                                                                                                         | no                         |
@@ -1424,7 +1510,16 @@ Every tool declares typed families for invalid input, unavailable capability, un
 
 ## Voice tool surface
 
-The realtime voice model receives one action-routed tool with four actions:
+The realtime voice model receives one bounded action-routed tool. The table below
+is the existing Administrator-scoped target sketch, not proof of implemented
+portfolio voice. R7 must compatibly generalize `ask` to an exact authorized
+Session binding for global, Workspace/Project coordinator, worker and ordinary
+Sessions, with a shared client-turn identity across typed send and voice
+finalization. Freeze the protocol schema, version/compatibility policy and
+surface parity before changing runtime exposure; non-Maia targets remain blocked
+under this Administrator-only sketch. Bind principal/owner and exact target on
+Node, not through `projectHint` or a model-selected Session ID. Text is the default composer and uses the same
+underlying send/control operations without requiring the realtime tool.
 
 | Action    | Input                                                                                                                                     | Canonical result                                                                                          |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -1433,7 +1528,15 @@ The realtime voice model receives one action-routed tool with four actions:
 | `preview` | `operationId`, normalized candidate input                                                                                                 | preview digest, expiry, exact targets, risk, confirmation requirement                                     |
 | `confirm` | `previewId`, `voiceSessionId`, `conversationTurnId`                                                                                       | `confirmation-required` interaction shown by the authenticated client; the model cannot consume the token |
 
-The authenticated client, not the voice model, calls `confirmation.consume` with its one-time device-bound proof. Speech can request the ceremony but cannot satisfy it. The model never receives raw credentials or a generic arbitrary-operation executor. Complex objectives go to the Pi-backed Swarm Administrator Session.
+The authenticated client, not the voice model, calls `confirmation.consume` with
+its one-time device-bound proof. Speech can request the ceremony but cannot
+satisfy it. The model never receives raw credentials or a generic executor.
+Complex objectives may be addressed to an authorized global or Project
+coordinator; direct messages to a worker must not be forced through that hop.
+Switching text/voice retains Session identity, history and target-bound drafts.
+Starting no voice capability must leave all admitted text/CLI controls usable.
+PF-18/DF-18 in the portfolio acceptance docs cover every Session kind and
+late callbacks, duplicate sends, privacy and fallback.
 
 ## Overlap audit
 
@@ -1500,68 +1603,151 @@ Counts in this example are illustrative until generated; they are not implementa
 
 ## Agent Codex and Pi Config capability disposition
 
-This is not a parity layer or a legacy product surface. It is the source-backed implementation checklist used to ensure useful behavior from `/Users/user/.pi/agent` is either implemented natively, replaced by a simpler Maia concept, or explicitly rejected. Legacy names do not become Maia operation IDs.
+This is the single feature/action disposition owner for the user's requested
+Pi-to-Maia replacement, not a legacy runtime surface or second plugin framework.
+The [R11 migration procedure](../maia-agent/pi-harness-migration.md) defines
+inventory, provenance, qualification and reversible cutover. Every required
+source workflow must have a verified Maia equivalent or an explicit user-accepted
+deviation before claiming full replacement. Unsupported legacy authority remains
+denied; a rejection code is not behavioral parity. Legacy names do not become
+Maia operation IDs.
 
-The implementation registry contains one migration record per legacy action even when the human table groups a source extension. Each record is closed as `{sourceExtension, sourceAction, disposition, targetOperationId?, rejectionCode?, replacement?}`. Exactly one of `targetOperationId` or `rejectionCode` is required. Stable rejection codes include `MAIA_WORKFLOW_DSL_UNSUPPORTED`, `MAIA_TASK_GRAPH_UNSUPPORTED`, `MAIA_AMBIENT_CONFIG_MUTATION_UNSUPPORTED`, `MAIA_AUTOMATIC_MEMORY_INJECTION_UNSUPPORTED`, and `MAIA_EXTERNAL_EXECUTOR_GUARANTEE_UNAVAILABLE`; `contract.check` fails on an unmapped source action.
+AG0 must build and mechanically check one migration record per observed source
+action, including command-only, tool-only, flags, shortcuts and background hooks,
+even when this human table groups an extension. This is a required artifact, not
+a claim that a complete generated migration registry already exists. Each record is closed as `{sourceExtension, sourceAction, disposition, targetOperationId?, rejectionCode?, replacement?}`. Exactly one of `targetOperationId` or `rejectionCode` is required. Stable rejection codes include `MAIA_WORKFLOW_DSL_UNSUPPORTED`, `MAIA_TASK_GRAPH_UNSUPPORTED`, `MAIA_AMBIENT_CONFIG_MUTATION_UNSUPPORTED`, `MAIA_AUTOMATIC_MEMORY_INJECTION_UNSUPPORTED`, and `MAIA_EXTERNAL_EXECUTOR_GUARANTEE_UNAVAILABLE`; `contract.check` fails on an unmapped source action.
 
-| Source extension/surface                                                                                   | Target Maia disposition                                                                                                                                                                   | Required proof                                                                             |
-| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Pi built-ins `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`                                         | wrap `read/edit/write/grep/find/ls`; replace `bash` with bounded argv `shell` and execution profile                                                                                       | exact input/result contract, containment, mutation receipts, output limits                 |
-| `pi-safety`                                                                                                | typed `ToolAuthorization` and execution/workspace policy outside prompts                                                                                                                  | destructive/escape adversarial tests                                                       |
-| `pi-tasks` (`task`, legacy `TaskCreate/List/Get/Update/Batch/Output/Stop/Execute`, `/tasks`, `/plan-gate`) | native Session-local `task`; Agent execution becomes `agent.start`; approvals become interactions/operation preview; no hub, graph, or Task scheduler                                     | work-ledger recovery, CAS, lifecycle, and source-action migration diagnostics              |
-| `pi-goal` and `/goal`                                                                                      | native one-goal-per-Session `goal` tool and `/goal`; command-only raw/clear are rejected in favor of rewrite/terminal transitions                                                         | lifecycle, revision, evidence and terminal-state tests                                     |
-| `pi-daemon`, `shell`, `process`, `/daemon`, `/ps*`                                                         | bounded `shell` and Session `process`; reboot-durable service supervision belongs to Node operator operations, not Agent tool                                                             | profile enforcement, process-tree cleanup, crash/restart service tests                     |
-| `pi-subagents`, `/agents`, `emit_result`                                                                   | one `agent` router creating normal Maia Agent Sessions; `send` replaces steer; result schema is an optional exact Session contract                                                        | recursion/budget/lineage, structured result, cancellation, worktree-policy tests           |
-| `pi-rpc` `rpc_session`                                                                                     | replaced by the versioned out-of-process Maia Agent worker and public `session.*`                                                                                                         | request replay/conflict, interrupt, crash and cutover tests                                |
-| `pi-session-links` `session_message`                                                                       | durable `session.send`, inbox, events, thread/reply/behavior fields and A2A identity mapping                                                                                              | idempotent delivery, recipient policy, outcome-unknown tests                               |
-| `pi-context` usage/consumption/status/restore/history/doctor/prune commands                                | `context.inspect`, `context.lint`, `context.explain`, and `context.usage` over exact Node history; ambient archive restore/prune is rejected until an explicit retention operation exists | manifest accounting, budget, compaction, and retention tests                               |
-| `pi-config` list/get/describe/sources/set/unset/edit/reload commands                                       | outer CLI `config list`, `config get`, `config explain`, `config sources`, `config validate`, and `config admit`; edits create candidates and `/reload` only previews one                 | closed schemas, no hidden deep grant, admission/CAS tests                                  |
-| `pi-memory` recall list/search/get/list-projects and `/memory`                                             | optional read-only `memory.list`, `memory.search`, and `memory.get` with explicit scope; automatic per-turn selection/injection is rejected                                               | scope authorization, bounded content, injection, and no-auto-load tests                    |
-| `pi-mcp` status/search/describe/connect/call/doctor/history/reload/config mutations and `/mcp`             | Agent gets only allowlisted status/search/describe/call; server configuration/lifecycle belongs to outer operator CLI/Node                                                                | tool annotation risk, secret redaction, reconnect and malicious-result tests               |
-| `pi-search`                                                                                                | direct `find` and `grep` target tools with hard bounds                                                                                                                                    | rg/fd absence fallback, truncation and path tests                                          |
-| `pi-exa` `/web-search`, `web_search`, `web_fetch`                                                          | provider-neutral optional `web_search` and `web_fetch`; source answer/context/similar modes collapse into bounded search/fetch policy                                                     | domain/date/URL policy, citation, injection and provider conformance tests                 |
-| `pi-cursor` `/cursor` start/inspect/list/follow-up/cancel/env-check                                        | external Cursor Agent Sessions through Providers/Swarm; follow-up -> `session.send`, cancel -> `session.stop`; local Cursor runtime is rejected                                           | capability evidence, remote-ID reconciliation, no duplicate dispatch                       |
-| `pi-crons`, `pi-routines`, `/crons`, `/loop`, `/routine`                                                   | Swarm Routines with manual/cron start-or-wake; no looping model process or workflow graph                                                                                                 | tick uniqueness, DST, downtime catch-up, queue tests                                       |
-| `pi-a2a` `/a2a`                                                                                            | Node A2A v1 ingress/egress plus Swarm admission; never internal lease/task truth                                                                                                          | identity mapping, tenant authorization, artifact/update tests                              |
-| `pi-interactions` `/inbox`                                                                                 | protocol interactions plus Session inbox; questions are distinct from confirmation proof                                                                                                  | replay, expiry, actor/device binding tests                                                 |
-| `pi-events` `/events`                                                                                      | Node ordered events and `observe`/`session events` streams; `monitor` is only a deprecated alias                                                                                          | cursor gap/backpressure/reconnect tests                                                    |
-| `pi-factory`, `pi-fleet`, dynamic factory tools, `/factory`, `/fleet`                                      | replaced by Project teams, Agent Sessions, Routines, queues, capacity, messages, receipts; no public Factory/Fleet noun                                                                   | source-command deprecation map, admission/fairness/effect tests                            |
-| `pi-workflows`, workflow eval, `/workflow(s)`                                                              | no workflow DSL; Sessions/Routines/interactions/evaluations cover the primitives                                                                                                          | prove no graph/run state is needed in each vertical slice; explicit unsupported diagnostic |
-| `pi-codex-pool`, `/codex`                                                                                  | named Connections with explicit account selection; no opaque quota/account rotation                                                                                                       | multi-account isolation, refresh lease, logout race tests                                  |
-| `pi-vercel-policy`                                                                                         | Model Provider policy and Vercel Gateway adapter; no provider-specific Agent command root                                                                                                 | capability evidence, payload/redaction and fallback tests                                  |
-| `pi-model-policy`                                                                                          | typed Connection/model selection order and explicit fallback policy                                                                                                                       | pre-dispatch/no-output/outcome-unknown conformance                                         |
-| `pi-prompt`, prompt router/enhancer, `pi-prompt-conformance`                                               | optional client helper plus deterministic context/Doctor/contract tests; never required for kernel correctness                                                                            | no hidden prompt source, snapshot digest tests                                             |
-| `pi-custom-compactor`                                                                                      | bounded context compiler and protocol-owned compaction record                                                                                                                             | deterministic retained range, injection framing, token/byte evidence                       |
-| `pi-rlm` `exec`                                                                                            | rejected until a real sandbox, authority, package, resource and receipt design exists                                                                                                     | unsupported-capability test                                                                |
-| `pi-projects`, `/projects`                                                                                 | canonical `project.*` operations in Swarm/Node                                                                                                                                            | exact root/snapshot/admission tests                                                        |
-| `pi-cd` `/cd`                                                                                              | no mutable ambient model cwd; workspace/path scope is explicit per activation/tool call                                                                                                   | cwd confusion and containment tests                                                        |
-| `pi-session-chrome`, scratch/title extensions                                                              | Session metadata and exact workspace state; UI rendering remains replaceable                                                                                                              | no authority in title/status projections                                                   |
-| `pi-terminal-ui`, `/dashboard`                                                                             | old UI deliberately not ported; a minimal replaceable `PiTuiRenderer` is rebuilt over SDK Session events                                                                                  | no runtime dependency on old UI; renderer parity fixture                                   |
-| `pi-telemetry`                                                                                             | Node redacted events/traces/evaluation evidence                                                                                                                                           | schema, consent, retention and secret-scan tests                                           |
+| Source extension/surface                                                                                   | Target Maia disposition                                                                                                                                                                                                                                                    | Required proof                                                                                               |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Pi built-ins `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`                                         | wrap `read/edit/write/grep/find/ls`; replace `bash` with bounded argv `shell` and execution profile                                                                                                                                                                        | exact input/result contract, containment, mutation receipts, output limits                                   |
+| `pi-safety`                                                                                                | typed `ToolAuthorization` and execution/workspace policy outside prompts                                                                                                                                                                                                   | destructive/escape adversarial tests                                                                         |
+| `pi-tasks` (`task`, legacy `TaskCreate/List/Get/Update/Batch/Output/Stop/Execute`, `/tasks`, `/plan-gate`) | native Session-local `task`; Agent execution becomes `agent.start`; approvals become interactions/operation preview; no hub, graph, or Task scheduler                                                                                                                      | work-ledger recovery, CAS, lifecycle, and source-action migration diagnostics                                |
+| `pi-goal` and `/goal`                                                                                      | native one-goal-per-Session `goal` tool and `/goal`; command-only raw/clear are rejected in favor of rewrite/terminal transitions                                                                                                                                          | lifecycle, revision, evidence and terminal-state tests                                                       |
+| `pi-daemon`, `shell`, `process`, `/daemon`, `/ps*`                                                         | bounded `shell` and Session `process`; reboot-durable service supervision belongs to Node operator operations, not Agent tool                                                                                                                                              | profile enforcement, process-tree cleanup, crash/restart service tests                                       |
+| `pi-subagents`, `/agents`, `emit_result`                                                                   | one `agent` router creating normal Maia Agent Sessions; `send` replaces steer; result schema is an optional exact Session contract                                                                                                                                         | recursion/budget/lineage, structured result, cancellation, worktree-policy tests                             |
+| `pi-rpc` `rpc_session`                                                                                     | replaced by the versioned out-of-process Maia Agent worker and public `session.*`                                                                                                                                                                                          | request replay/conflict, interrupt, crash and cutover tests                                                  |
+| `pi-session-links` `session_message`                                                                       | durable `session.send`, inbox, events, thread/reply/behavior fields and A2A identity mapping                                                                                                                                                                               | idempotent delivery, recipient policy, outcome-unknown tests                                                 |
+| `pi-context` usage/consumption/status/restore/history/doctor/prune commands                                | `context.inspect`, `context.lint`, `context.explain`, and `context.usage` over exact Node history; ambient archive restore/prune is rejected until an explicit retention operation exists                                                                                  | manifest accounting, budget, compaction, and retention tests                                                 |
+| `pi-config` list/get/describe/sources/set/unset/edit/reload commands                                       | outer CLI `config list`, `config get`, `config explain`, `config sources`, `config validate`, and `config admit`; edits create candidates and `/reload` only previews one                                                                                                  | closed schemas, no hidden deep grant, admission/CAS tests                                                    |
+| `pi-memory` recall list/search/get/list-projects and `/memory`                                             | optional read-only `memory.list`, `memory.search`, and `memory.get`; ambient history injection remains rejected. R4 separately specifies Node-owned scoped automatic learning and bounded retrieval under an admitted policy, not a blanket prohibition on learned context | scope/export authorization, bounded manifests, no ambient loading; PF-06/DF-06 for the planned learning path |
+| `pi-mcp` status/search/describe/connect/call/doctor/history/reload/config mutations and `/mcp`             | Agent gets only allowlisted status/search/describe/call; server configuration/lifecycle belongs to outer operator CLI/Node                                                                                                                                                 | tool annotation risk, secret redaction, reconnect and malicious-result tests                                 |
+| `pi-search`                                                                                                | direct `find` and `grep` target tools with hard bounds                                                                                                                                                                                                                     | rg/fd absence fallback, truncation and path tests                                                            |
+| `pi-exa` `/web-search`, `web_search`, `web_fetch`                                                          | provider-neutral optional `web_search` and `web_fetch`; source answer/context/similar modes collapse into bounded search/fetch policy                                                                                                                                      | domain/date/URL policy, citation, injection and provider conformance tests                                   |
+| `pi-cursor` `/cursor` start/inspect/list/follow-up/cancel/env-check                                        | external Cursor Agent Sessions through Providers/Swarm; follow-up -> `session.send`, cancel -> `session.stop`; local Cursor runtime is rejected                                                                                                                            | capability evidence, remote-ID reconciliation, no duplicate dispatch                                         |
+| `pi-crons`, `pi-routines`, `/crons`, `/loop`, `/routine`                                                   | Swarm Routines with manual/cron start-or-wake; no looping model process or workflow graph                                                                                                                                                                                  | tick uniqueness, DST, downtime catch-up, queue tests                                                         |
+| `pi-a2a` `/a2a`                                                                                            | Node A2A v1 ingress/egress plus Swarm admission; never internal lease/task truth                                                                                                                                                                                           | identity mapping, tenant authorization, artifact/update tests                                                |
+| `pi-interactions` `/inbox`                                                                                 | protocol interactions plus Session inbox; questions are distinct from confirmation proof                                                                                                                                                                                   | replay, expiry, actor/device binding tests                                                                   |
+| `pi-events` `/events`                                                                                      | Node ordered events and `observe`/`session events` streams; `monitor` is only a deprecated alias                                                                                                                                                                           | cursor gap/backpressure/reconnect tests                                                                      |
+| `pi-factory`, `pi-fleet`, dynamic factory tools, `/factory`, `/fleet`                                      | replaced by Project teams, Agent Sessions, Routines, queues, capacity, messages, receipts; no public Factory/Fleet noun                                                                                                                                                    | source-command deprecation map, admission/fairness/effect tests                                              |
+| `pi-workflows`, workflow eval, `/workflow(s)`                                                              | no workflow DSL; Sessions/Routines/interactions/evaluations cover the primitives                                                                                                                                                                                           | prove no graph/run state is needed in each vertical slice; explicit unsupported diagnostic                   |
+| `pi-codex-pool`, `/codex`                                                                                  | named Connections with explicit account selection; no opaque quota/account rotation                                                                                                                                                                                        | multi-account isolation, refresh lease, logout race tests                                                    |
+| `pi-vercel-policy`                                                                                         | Model Provider policy and Vercel Gateway adapter; no provider-specific Agent command root                                                                                                                                                                                  | capability evidence, payload/redaction and fallback tests                                                    |
+| `pi-model-policy`                                                                                          | typed Connection/model selection order and explicit fallback policy                                                                                                                                                                                                        | pre-dispatch/no-output/outcome-unknown conformance                                                           |
+| `pi-prompt`, prompt router/enhancer, `pi-prompt-conformance`                                               | optional client helper plus deterministic context/Doctor/contract tests; never required for kernel correctness                                                                                                                                                             | no hidden prompt source, snapshot digest tests                                                               |
+| `pi-custom-compactor`                                                                                      | bounded context compiler and protocol-owned compaction record                                                                                                                                                                                                              | deterministic retained range, injection framing, token/byte evidence                                         |
+| `pi-rlm` `exec`                                                                                            | rejected until a real sandbox, authority, package, resource and receipt design exists                                                                                                                                                                                      | unsupported-capability test                                                                                  |
+| `pi-projects`, `/projects`                                                                                 | canonical `project.*` operations in Swarm/Node                                                                                                                                                                                                                             | exact root/snapshot/admission tests                                                                          |
+| `pi-cd` `/cd`                                                                                              | no mutable ambient model cwd; workspace/path scope is explicit per activation/tool call                                                                                                                                                                                    | cwd confusion and containment tests                                                                          |
+| `pi-session-chrome`, scratch/title extensions                                                              | Session metadata and exact workspace state; UI rendering remains replaceable                                                                                                                                                                                               | no authority in title/status projections                                                                     |
+| `pi-terminal-ui`, `/dashboard`                                                                             | old UI deliberately not ported; a minimal replaceable `PiTuiRenderer` is rebuilt over SDK Session events                                                                                                                                                                   | no runtime dependency on old UI; renderer parity fixture                                                     |
+| `pi-telemetry`                                                                                             | Node redacted events/traces/evaluation evidence                                                                                                                                                                                                                            | schema, consent, retention and secret-scan tests                                                             |
+
+R4's [coordinator learning contract](../maia-agent/coordinator-learning.md) extends
+this baseline with automatic scoped KB/memory/Skill authoring and reuse, not
+ambient Pi-history migration. The existing `MAIA_AUTOMATIC_MEMORY_INJECTION_UNSUPPORTED`
+disposition still rejects ambient injection and does not imply a shipped learning
+operation. Qualify the new protocol/SDK/Node/CLI/Agent path before replacing any
+source-action rejection with a verified target mapping. R4 stores KBs in Node
+artifact/library records, memory in Node context records and learned Skills in
+Node generated resources. The existing optional `memory-adapter` surface above
+is a read projection, not write authority or an R4 prerequisite. Its Project-only
+v1 inputs do not imply Workspace access. Extend closed schemas and grants before
+exposing that scope; public CLI/API/SDK and any admitted adapter read the same
+Node-owned records, including when automatic learning is disabled. Qualified R4
+activation projections may include bounded policy-selected KB/memory as
+`untrusted-data`, with source/export checks and selection/omission manifests;
+full stores/raw history remain tool-only, not bulk prompt injection.
+
+### Current profile inventory closure
+
+Read-only direct-directory inspection found the following **33 extension owners**.
+The names and source `README.md`/`HEADLESS.md` catalog are evidence of presence,
+not enabled state or successful behavior. AG0 must inspect exact actions/docs/tests,
+record source revision/digest/license and classify any configured package or
+linked resource outside this direct inventory before closing the manifest.
+Earlier table rows such as `pi-factory`, `pi-fleet`, `pi-cursor`, `pi-workflows`
+and `pi-rlm` are historical disposition references, not newly observed packages.
+
+| Observed source owner(s)                                                        | Mapping obligation beyond historical names                                                                                                                                           |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pi-agents`, `pi-swarm`                                                         | Current supervised Session creation/control, messages, task-owned independent review and bounded observation; Node/Swarm authority rather than copying the local Pi supervisor       |
+| `pi-tasks`, `pi-goal`                                                           | Preserve required work/goal lifecycle and evidence outcomes; extend existing reduced Maia implementations without introducing a public scheduling Task graph                         |
+| `pi-interactions`, `pi-a2a`                                                     | Current private inbox/session-link receipts map to admitted Session messaging/lineage; external A2A interoperability is a separate protocol boundary, not implied by the source name |
+| `pi-claims`, `pi-worktree`                                                      | Exact cooperative file/port reservation and explicit checkout create/list/remove; qualify ownership/recovery and clearly distinguish claims/worktrees from OS containment            |
+| `pi-daemon`, `pi-crons`, `pi-routines`, `pi-rpc`                                | Separate session-owned processes/schedules from durable Node services/routines; do not import a second Factory/RPC host or legacy running-job authority                              |
+| `pi-context`, `pi-custom-compactor`, `pi-memory`                                | Context accounting/compaction/recall/explicit memory with bounds and provenance; restore/prune/harvest require retention authority, not automatic private history copy               |
+| `pi-config`, `pi-model-policy`, `pi-codex-pool`, `pi-vercel-policy`             | Admitted configuration, model/Connection policy, official account refresh/selection and data controls; no blind credential rewrite or quota bypass                                   |
+| `pi-exa`, `pi-search`, `pi-mcp`                                                 | Bounded search/fetch/find/grep and reviewed tool/context adapters; provider-neutral grants and explicit external-data/secret policy                                                  |
+| `pi-prompt`, `pi-prompt-conformance`                                            | Optional routing and prompt-budget/conformance behavior, never a mandatory brain or instruction-authority bypass                                                                     |
+| `pi-projects`, `pi-cd`                                                          | Exact Project discovery/selection and directory scope; no hidden retarget of active Sessions through ambient cwd                                                                     |
+| `pi-session-chrome`, `pi-session-title`, `pi-session-scratch`, `pi-terminal-ui` | Human-readable titles, usage/status, owned disposable scratch and TUI affordances; replaceable SDK projections with no parallel runtime state                                        |
+| `pi-events`, `pi-telemetry`, `pi-safety`                                        | Durable/redacted observation and safety enforcement; preserve independent failure evidence and do not replace containment with a prompt or deletion tripwire                         |
+
+Also classify Agent definitions, prompts, Skills, package-provided resources,
+UI preferences/shortcuts and unexplained top-level source helpers. Each action
+record links its local/headless/managed/user-interface exposure and executable
+parity/failure tests. Missing or unverified behavior stays visible in R11/DF-19;
+no importing source code, secrets or runtime state by directory recursion.
 
 ### System-prompt and Skill injection disposition
 
 The source harness recommends the narrowest order: tool schema, short prompt snippet/guidelines, on-demand Skill, conversation message, static append prompt, bounded `before_agent_start`, then exceptional history/provider rewrites. Maia narrows it further:
 
-| Source behavior                                                          | Maia rule                                                                                                       |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| tool description/snippet/guidelines                                      | allowed only for registered granted tools; included in tool-manifest/context digest                             |
-| on-demand Skill                                                          | allowed only by exact eligible Skill ID through `skill.load`; body is budgeted and recorded                     |
-| root instructions                                                        | one root `AGENTS.md` at Session start; no `rules/` tree                                                         |
-| nested instructions                                                      | disabled by default; when enabled, nearest exact path only for one turn                                         |
-| `APPEND_SYSTEM.md`, arbitrary `SYSTEM.md`, full extension README/catalog | not discovered or loaded                                                                                        |
-| dynamic Goal/task context                                                | one bounded active Goal plus hot task summary, source-owned and digest-framed; full ledgers load only via tools |
-| automatic memory selection/injection                                     | rejected; memory is explicit read-only tool access                                                              |
-| Factory/Fleet/RLM dynamic system prompts                                 | rejected because those runtimes do not exist in Maia Agent                                                      |
-| peer/A2A/Cursor messages                                                 | untrusted conversation data, never system authority                                                             |
-| trace/evaluation material                                                | untrusted evaluator input; never operational Agent context                                                      |
-| extension/provider history rewrite                                       | rejected unless a future protocol operation explicitly owns and audits it                                       |
+| Source behavior                                                          | Maia rule                                                                                                                                                    |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| tool description/snippet/guidelines                                      | allowed only for registered granted tools; included in tool-manifest/context digest                                                                          |
+| on-demand Skill                                                          | allowed only by exact eligible Skill ID through `skill.load`; body is budgeted and recorded                                                                  |
+| root instructions                                                        | one root `AGENTS.md` at Session start; no `rules/` tree                                                                                                      |
+| nested instructions                                                      | disabled by default; when enabled, nearest exact path only for one turn                                                                                      |
+| `APPEND_SYSTEM.md`, arbitrary `SYSTEM.md`, full extension README/catalog | not discovered or loaded                                                                                                                                     |
+| dynamic Goal/task context                                                | one bounded active Goal plus hot task summary, source-owned and digest-framed; full ledgers load only via tools                                              |
+| automatic memory selection/injection                                     | ambient/private-history injection is rejected; R4's planned authorized scoped learning/retrieval uses Node admission and bounded untrusted context manifests |
+| Factory/Fleet/RLM dynamic system prompts                                 | rejected because those runtimes do not exist in Maia Agent                                                                                                   |
+| peer/A2A/Cursor messages                                                 | untrusted conversation data, never system authority                                                                                                          |
+| trace/evaluation material                                                | untrusted evaluator input; never operational Agent context                                                                                                   |
+| extension/provider history rewrite                                       | rejected unless a future protocol operation explicitly owns and audits it                                                                                    |
 
 Prompt contributors have stable owner IDs, byte/token caps, exact digests, one insertion point, and idempotent compilation. A contributor cannot alter tool grants, actor authority, confirmation, Connection choice, or protocol policy.
 
 ## Current repository CLI registry and migration
 
 The current `apps/cli` help registry exposes these families: `context`, `execution`, `help`, `project`, `receipt`, `run`, `session`, `status`, `terminal`, `version`, `workspace`, `monitor`, `turn`, `agent`, `provider`, `recovery`, and `container`. It distinguishes implemented usages from source-implemented candidates.
+
+### Confirmed Project metadata candidate
+
+```text
+maia project create-preview --input-stdin
+maia project create-confirm --input-stdin
+maia project rename-preview --input-stdin
+maia project rename-confirm --input-stdin
+```
+
+Create preview requires strict JSON `commandId`, `containerId`,
+`expectedContainerRevision`, and `name`. Rename requires `commandId`,
+`containerId`, `projectId`, `expectedRevision`, and `name`. Confirmation repeats
+normalized preview inputs plus `inputDigest` and `proof`, not the whole response.
+No caller-selected Project ID is accepted on create. Stdin is bounded to 8 KiB
+and 32 chunks. JSON previews include a sensitive proof; text previews show
+scope/name/revision/expiry without proof. Confirmations return Project metadata,
+receipt, and delivery status without proof. Errors omit server diagnostic text.
+There is no `--yes` or automatic confirmation; reconcile an ambiguous result
+using its command ID and retry only the same binding.
+
+Node creates only Project metadata inside an existing container, without any
+repository, execution Workspace, Session, directory or active selection. Rename
+changes only the Project label/revision. `project add`, list/show, Workspace and
+Session commands are unchanged. These human-only source candidates remain
+release-disabled and do not confer repository-free Session readiness.
 
 ### Workspace container candidate
 

@@ -22,17 +22,22 @@ maia project context list <project-id> [--limit <1..100>] [--after <cursor>]
 maia project context show <note-id>
 ```
 
-## Not implemented
+## Target architecture and delivery owners
 
-- Coordinator Session spawn to Pi or Maia Agent
-- Voice `ask` targeting a coordinator Session
-- Unopinionated project page / canvas
-- Subscriptions / schedule source registry
+The Phase 0 notes above do not establish autonomous coordinator availability.
+Maia, Workspace and Project coordinators share one scoped implementation with
+LLM + Jev; their owners, context, grants and budgets differ. Execution workers
+remain LLM-only. Canonical decisions and acceptance live in:
 
-## Later phases
+- [Swarm routing and feedback](./maia-swarm/architecture.md#router-first-execution-and-attention):
+  roles, bounded plans, parallel work, acknowledgements and attention policy.
+- [Node context and journals](./maia-node/architecture.md#session-context-graphs-and-linked-journal-views):
+  authoritative records, scoped context preparation and linked input/execution views.
+- [Presentation runtime](./clients/presentation-runtime.md): SDK-driven json-render
+  views, independent client focus and admitted text/voice delivery, not arbitrary HTML.
+- [Roadmap](../ROADMAP.md): R3 coordinator ownership/execution, R4 learning,
+  R8 admitted routines, R9a presentation and R10 evaluation/routing qualification.
 
-1. Dogfood: one coordinator Session, visible chat, voice `ask` to that Session,
-   `session.spawn` with `harness=pi` or `harness=maia-agent`.
-2. Project page: `project.page.show` / `put`, markdown or sandboxed HTML, no
-   required widgets, opening does not execute.
-3. Listeners: static source registry, schedule only, pause, skip missed ticks.
+These replace the earlier parallel page/listener/harness-selection phase proposal.
+New operations or backend choices require the normal protocol-first delivery;
+this index neither registers them nor duplicates their implementation sequence.

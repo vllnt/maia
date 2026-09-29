@@ -10,3 +10,13 @@ Desktop platform adapters live with their only consumer in
 [`apps/client/src/platform/desktop`](../apps/client/src/platform/desktop/README.md).
 
 Packages remain cohesive and are extracted only for real consumers. Effect is the default application runtime. See [`ARCHITECTURE.md`](../ARCHITECTURE.md).
+
+## Source organization
+
+The [scope-first source organization contract and remediation plan](../docs/source-organization.md)
+own folder boundaries, export-only indexes, colocated tests, platform exceptions,
+ESLint enforcement and incremental migration acceptance. It applies within the
+existing packages; it does not add package layers or change runtime authority.
+[R0a in the roadmap](../ROADMAP.md#r0a--scope-first-organization-and-architecture-remediation)
+sequences the work. Existing layout errors remain visible until migrated; a
+source-present implementation is not automatically verified or release-qualified.

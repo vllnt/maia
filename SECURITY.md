@@ -34,6 +34,18 @@ No response-time target is a remediation guarantee.
 - Secrets are never stored in Project configuration, argv, environment, logs,
   traces, receipts, artifacts, prompts, crash reports, or backups.
 - Managed execution fails closed without a qualified containment profile.
+- Coordinator ownership is a target security boundary: Maia sees its admitted
+  Workspace directory/summaries; a Workspace sees only its own Projects; a Project
+  cannot discover siblings. Human or system-service grants are not inherited by
+  brains. Cross-owner work is parent-mediated with explicit disclosure rights,
+  not direct sibling bridges. See the [ownership contract](./docs/maia-swarm/architecture.md#coordinator-ownership-and-visibility).
+- Scope filtering precedes catalogs, search, graph traversal, counts, pagination,
+  error/audit projection, model export and cache reuse. Separate histories, tool
+  projections, provider contexts and credentials are required. Jev judgments
+  cannot widen scope, confirm a mutation or certify execution.
+- Distinct prompts, Sessions, processes or worktrees are not full isolation.
+  [Node isolation](./docs/maia-node/architecture.md#coordinator-owner-isolation)
+  remains unqualified until owner-disclosure and exact OS containment gates pass.
 - Loopback is the default bind; tailnet reachability still requires Maia mTLS,
   authentication, authorization, revision, and revocation checks.
 - Every authoritative lifecycle edge has required redacted evidence. Missing or

@@ -253,6 +253,44 @@ immediately on Connection/adapter/model-policy revision, and on a failed probe.
 The test runner signs the canonical evidence with the Control Node identity;
 configuration text cannot self-attest a capability.
 
+## Semantic evaluation provider
+
+Semantic evaluation uses the [Node-owned Effect adapter](../maia-node/architecture.md#shared-semantic-evaluation),
+not a speech capability or a second coordinator. The intended Jev/Gateway route
+requires an approved, pinned evaluation-capable SDK/model closure; no installed
+export, latency, cost or availability is assumed. An explicit model instance and
+Connection prevent ambient global-provider selection or silent substitution.
+Provider export policy binds the exact owner, source permissions, permitted data,
+retention, budget and cancellation. Shared infrastructure does not share model
+conversations, credentials or cross-owner result caches. Raw uncertainty semantics
+and unknown usage must survive the adapter unchanged. Live calls and dependency
+changes require separate approval.
+
+Check the current [AI SDK evaluation reference](https://ai-sdk.dev/docs/reference/ai-sdk-core/evaluate),
+[evaluation semantics](https://ai-sdk.dev/docs/ai-sdk-core/evaluation),
+[Jev Gateway listing](https://vercel.com/ai-gateway/models/jev) and
+[TypeSafe confidence guidance](https://docs.typesafe.ai/confidence.md) against the
+exact installed version. These are provider references, not Maia qualification.
+
+### Central model and effort selection
+
+**R10 target.** One Node/Swarm-owned policy prepares coordinator and execution-worker
+model calls. First filter the admitted catalog by capability, owner/export policy,
+Connection health, explicit human pins and remaining budget. Jev may select or rank
+eligible model/effort candidates using the request, bounded context manifest,
+complexity and latency/cost policy. Node validates the result and freezes exact
+Connection/model/version, supported effort, context digest and budget before the
+call. Unsupported effort is rejected, not silently mapped to another setting.
+
+Workers do not own independent routing, provider selection or evaluator clients.
+Coordinators can propose setup changes but cannot bypass admission or silently
+change an in-flight call. Record selection provenance, policy/rubric/source versions,
+uncertainty and observed usage; estimated cost is not actual usage. Reuse decisions
+only while all scope/freshness keys remain valid. Required dependency outages follow
+[AI readiness and manual recovery](../operations.md#ai-dependency-outage-and-manual-recovery),
+not an undocumented model fallback. Provider request/token quotas are ceilings,
+not a measured Maia concurrency guarantee; Node also bounds queueing, calls and spend.
+
 ## Realtime voice provider
 
 The voice cockpit uses a third port, `RealtimeVoiceAdapter`. It is neither a native Maia Agent inference session nor a hosted coding-agent executor. Desktop/mobile capture, focus, trusted confirmation, and renderer behavior are owned by [Desktop and mobile clients](../clients/architecture.md); this document owns only Connection, transport, token, provider, and data-policy boundaries.
@@ -317,7 +355,21 @@ interface VoiceDataPolicyV1 {
 }
 ```
 
-Token minting authorizes exact actor, device/client Session, Administrator Session, Connection/model, origin/audience, voice tool manifest, data policy, TTL, and `voiceSessionId`. The transport-only token is excluded from every public DTO/event/log, is issuance-rate-limited, revocable, and cannot override model or tools. Reconnect creates a new token and invalidates pending confirmation ceremonies.
+Voice for a scoped coordinator inherits that coordinator's discovery ceiling,
+not the human client's entire portfolio. Target switching rebinds/rebuilds the
+provider conversation and fences late audio/tool results; it must not carry one
+Project's private rolling summary into another. Global/Workspace mediation and
+explicit permitted summaries are defined by the
+[ownership contract](../maia-swarm/architecture.md#coordinator-ownership-and-visibility).
+Speech recognition/synthesis and shared Jev routing judgments stay separate;
+manual voice/media controls do not require AI routing to be available.
+Already exported context cannot be recalled from a provider by a local reset.
+
+Token minting authorizes exact actor, device/client Session, target Maia Session,
+Connection/model, origin/audience, voice tool manifest, data policy, TTL, and
+`voiceSessionId`. The target may be a global, Workspace/Project coordinator,
+worker or ordinary Session under its actual grants; switching targets requires
+explicit rebinding, never trusting a new model-supplied identifier. The transport-only token is excluded from every public DTO/event/log, is issuance-rate-limited, revocable, and cannot override model or tools. Reconnect creates a new token and invalidates pending confirmation ceremonies.
 
 The authenticated client first calls `voice.session.start`. Node returns a
 single-use `voiceTransportTicketId`, selected transport (`webrtc` preferred,
@@ -406,8 +458,17 @@ contains no audio bytes. Normalization validates event/tool schemas,
 deduplicates provider IDs, orders by one voice Session sequence, supports a
 reconnect cursor, and links tool results to Maia receipt IDs. A sequence gap
 forces provider snapshot/reconciliation; out-of-order or malformed events do
-not reach the Administrator. Partial transcript corrections can never reuse an
-earlier confirmation.
+not reach the bound target Session. Partial transcript corrections can never
+reuse an earlier confirmation.
+
+The following Administrator-only sketch predates the R7 same-Session text/voice
+target. Before implementing R7, the protocol owner must freeze a compatible
+exact-target binding and shared client-command/turn identity across both input
+modes; do not reinterpret an existing Administrator ID as arbitrary authority.
+Non-Maia voice targets remain blocked under this old sketch until that compatible
+binding and owner-isolation tests exist. `projectHint` is never an owner grant or
+a way to discover another scope. It is not a requirement for typed messages to
+create a voice transport/session.
 
 ```ts
 interface VoiceTurnV1 {
@@ -434,12 +495,13 @@ interface VoiceTurnV1 {
 }
 ```
 
-Routing waits at most 30 seconds for an initial Administrator response. Longer
+Routing waits at most 30 seconds for an initial target Session response. Longer
 work returns an acknowledgement and continues through the durable Session.
-Barge-in interrupts provider response audio, not the Administrator Session or a
-consequential effect. Backpressure drops superseded audio deltas before text or
-tool lifecycle evidence. Text fallback uses the same `VoiceTurnV1` without an
-audio transport.
+Barge-in interrupts provider response audio, not that Session or a consequential
+effect. Backpressure drops superseded audio deltas before text or tool lifecycle
+evidence. Typed messages use ordinary Session operations without voice setup;
+a voice turn references the same target-bound command identity so a fallback or
+racing finalization cannot duplicate its send.
 
 Transcript opt-in is an actor/device/consent-version grant with exact policy,
 purpose, expiry, and withdrawal operation. Withdrawal prevents new persistence
@@ -447,7 +509,9 @@ and schedules existing eligible transcript content for purge while preserving
 minimum receipt/tombstone metadata. Redaction occurs before storage; redaction
 failure keeps the transcript ephemeral and marks the turn evidence degraded.
 Disconnect discards partial audio and stores only a final redacted transcript
-revision when consent and policy permit it.
+revision when consent and policy permit it. Deliberately submitted messages and
+normalized operations follow the target Session's disclosed retention policy;
+this does not opt the user into saving passive transcripts or partial dictation.
 
 The adapter issues short-lived client credentials, normalizes audio/text/tool events, and never owns Swarm authority. High-level routing and confirmation ownership are in [Maia Swarm](../maia-swarm/architecture.md#voice-cockpit-orchestration); durable token/session evidence is in [Maia Node](../maia-node/architecture.md).
 
@@ -460,7 +524,7 @@ active -> stopping -> closed
 requested|authorized|token-minted|connecting|active|reconnecting -> failed|revoked|expired
 ```
 
-Every edge binds the voice Session revision and client identity. Reconnect mints a new audience/origin-scoped token and invalidates pending confirmation ceremonies. `closed`, `failed`, `revoked`, and `expired` are terminal provider-transport states; they do not change the durable Administrator Session lifecycle.
+Every edge binds the voice Session revision and client identity. Reconnect mints a new audience/origin-scoped token and invalidates pending confirmation ceremonies. `closed`, `failed`, `revoked`, and `expired` are terminal provider-transport states; they do not change the bound durable Maia Session lifecycle.
 
 Voice confirmation requires a trusted authenticated client view distinct from
 provider audio and transcript content. It displays operation, exact targets,

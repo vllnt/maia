@@ -5,6 +5,12 @@ The first-party Maia agent and managed worker, built on the official `@earendil-
 This README describes the current package boundary. The normative target for
 activation, resources, extension behavior, Session attachment, and the Pi SDK
 TUI is [`docs/maia-agent/architecture.md`](../../docs/maia-agent/architecture.md).
+The requested full replacement of the user's `.pi/agent` harness is tracked by
+[R11 / AG0–AG5](../../docs/maia-agent/pi-harness-migration.md). It inventories every
+source action, reuses existing Maia/official Pi behavior, ports reviewed missing
+features to their Node/Swarm/Agent owners and requires parity plus reversible
+cutover. No ambient profile, credentials or live Pi state is imported by startup.
+This is a remaining-work target, not a claim of complete installed-harness parity.
 
 `maia agent` is Pi rebranded for Maia, not a different agent interface. Pi SDK supplies the agent loop, model, provider, compaction, steering, TUI, session, and extension primitives. Extensions use the upstream Pi API and can register tools, slash commands, CLI flags, shortcuts, renderers, providers, and lifecycle hooks just as they can in standalone Pi. Maia adds its durable harness contract: exact Maia identities, Maia-owned resource paths, task and goal state, process boundaries, authorization, receipts, recovery, telemetry, and control-plane integration. It does not invoke an installed Pi CLI, use `~/.pi`, or introduce a parallel plugin API. Standalone `maia agent` stores provider credentials in Maia-owned `auth.json` under `~/.maia/agent` or `MAIA_AGENT_HOME`. `maia agent login` starts the interactive agent on a TTY; type `/login` to authenticate. The managed worker always uses in-memory credentials and does not write `auth.json`.
 

@@ -4,16 +4,36 @@
 
 Maia is the durable control plane and product harness. The official Pi SDK is the foundation for Maia's agent-loop, model, tool, provider, and session primitives.
 
-| Maia harness and control plane own           | Pi SDK provides                        |
-| -------------------------------------------- | -------------------------------------- |
-| projects and workspaces                      | model/provider integration             |
-| Sessions, activations, attempts, and workers | agent loop and model response streams  |
-| durable session and turn identities          | conversation-session mechanics         |
-| operation schemas and authorization          | tools, skills, prompts, and extensions |
-| event order, receipts, and recovery          | steering, follow-up, and compaction    |
-| A2A mapping and external identity            | model-facing context construction      |
+| Maia harness and control plane own               | Pi SDK provides                        |
+| ------------------------------------------------ | -------------------------------------- |
+| Workspaces, Projects, and execution environments | model/provider integration             |
+| Sessions, activations, attempts, and workers     | agent loop and model response streams  |
+| durable session and turn identities              | conversation-session mechanics         |
+| operation schemas and authorization              | tools, skills, prompts, and extensions |
+| event order, receipts, and recovery              | steering, follow-up, and compaction    |
+| A2A mapping and external identity                | model-facing context construction      |
 
 The Maia harness worker runs outside `maia-node` and embeds Pi SDK behind a narrow adapter. The node uses only explicit Maia-owned state and does not treat Pi SDK as containment.
+
+## Product vocabulary
+
+Reserve **Workspace** for the organizational scope in `Maia → Workspace → Project`.
+Execution resources are not additional organizational layers:
+
+| Concept               | Meaning                                                                    |
+| --------------------- | -------------------------------------------------------------------------- |
+| Workspace             | Groups Projects; owns shared knowledge and coordinator context             |
+| Project               | Owns focused durable work, knowledge and workers; a repository is optional |
+| Execution Environment | Project-owned checkout, Git worktree or admitted private working directory |
+| Execution Node        | Computer/server hosting execution capacity                                 |
+| Execution Profile     | Permission and containment policy for execution                            |
+
+Avoid **Container** and **Execution Workspace** as new product labels. Current
+`container.*` organizational APIs and `workspace.*` execution APIs remain unchanged.
+The approved target is `workspace.*` for organization and `environment.*` for
+execution, through the [versioned naming migration](./docs/reference/contracts.md#workspace-and-execution-environment-naming).
+Existing IDs, history and receipts are preserved; terminology alone neither
+migrates data nor qualifies repository-free execution or containment.
 
 ## Layers
 
@@ -182,13 +202,45 @@ The target migration replaces the implementation-specific `~/.maia/agent` and `.
 
 ### Agent and swarm boundary
 
-The implemented `maia agent` foundation embeds the official Pi SDK while durable managed activation remains incomplete. The proposed target is one `MaiaAgentKernel` used by local CLI execution, disposable managed workers, Project coordinators, home team Agent Sessions, and the Swarm Administrator Session.
+The implemented `maia agent` foundation embeds the official Pi SDK while durable
+managed activation remains incomplete. The target reuses one `MaiaAgentKernel`
+implementation for local execution and independently owned Maia/global, Workspace,
+Project and worker Sessions. Shared code is not a shared brain: each has its own
+principal, history/context, grants, credential access, budgets and resources.
+
+The [coordinator ownership contract](./docs/maia-swarm/architecture.md#coordinator-ownership-and-visibility)
+sets strict discovery ceilings: Maia knows its authorized Workspaces/permitted
+summaries; a Workspace knows only its own Projects; a Project cannot discover
+siblings. Cross-scope collaboration is parent-mediated, not a direct peer bridge.
+The human client's wider portfolio access never becomes coordinator authority.
+Global/Workspace owner schemas and preserving migrations must exist before their
+activation; no synthetic operator Project or implicit grant simulates isolation.
+Node enforces all owners as one trusted authority. Separate processes alone do
+not prove [runtime isolation](./docs/maia-node/architecture.md#coordinator-owner-isolation).
 
 Maia Swarm is not another harness. It is the higher-level orchestration and admission service over the same native Agent kernel plus explicit external executor adapters. Swarm decides Project, Routine, Session-tree, queue, budget, wakeup, and placement policy; Maia Node owns and enforces their durable rows, revisions, events, leases, and receipts. Factory, Fleet, Workflow, Task-graph, Bot, and Subagent are not separate public runtimes or CLI roots; `task` remains a Session-local planning tool.
 
 The target project prompt contract has no `rules/` tree: one root `AGENTS.md` loads at Session start, nested loading is disabled by default and resolves only the nearest file for an explicitly enabled path scope, and Skill bodies load progressively by exact eligible ID. Existing `.maia/maia.json` resource behavior remains an implementation fact until the documented migration is delivered.
 
-Providers and hosted executors use named secret-backed Connections. Codex and Vercel AI Gateway provide models to the native kernel; Cursor Cloud is a complete external Agent Session executor. Voice is a first-class Swarm client attached to one durable Administrator Session, not another orchestration harness.
+Providers and hosted executors use named secret-backed Connections. Codex and
+Vercel AI Gateway provide models to the native kernel; Cursor Cloud is a complete
+external Agent Session executor. Voice is optional input/output for the exact
+selected admitted Session, not a mandatory Administrator hop or another harness.
+
+The planned [shared semantic evaluation service](./docs/maia-node/architecture.md#shared-semantic-evaluation)
+exposes Choice, Score and Boolean probability through one Node Effect owner.
+[One scoped coordinator implementation](./docs/maia-swarm/architecture.md#router-first-execution-and-attention)
+serves Maia, Workspace and Project roles with LLM + Jev; execution workers remain
+LLM-only with centrally prepared context and model/effort setup. The same service
+supports routing, priority and selective feedback. Jev judges bounded permitted
+state, not permissions or execution success. Required AI dependency failure blocks
+affected automation, while deterministic manual controls and lifecycle tracking
+remain available. Bounded plans, linked journals and two logical queues reuse
+existing Node primitives rather than introducing a workflow engine.
+[Authoritative graph snapshots](./docs/maia-node/architecture.md#authoritative-graph-snapshots-and-semantic-views)
+come from Node records; Jev may suggest relevant nodes/components but cannot invent
+facts. R10a is the callable foundation; R10b separately qualifies adaptive consumers.
+These are delivery contracts, not installed SDK, runtime or quality claims.
 
 The basic terminal UI is a replaceable debugging client. Local `maia agent`
 uses Pi SDK `InteractiveMode`; durable `maia session attach` uses a minimal Pi
@@ -204,23 +256,24 @@ These v1 decisions are closed for implementation. Changing one requires a
 reviewed architecture decision that names the evidence, migration, rollback,
 and affected operation contracts.
 
-| Decision               | V1 choice                                                                                         | Reconsider only when                                                    |
-| ---------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Agent kernel           | one `MaiaAgentKernel` over official Pi SDK packages; no separate Swarm harness                    | an external executor needs a new adapter, not a second native kernel    |
-| Control plane          | one authoritative Control Node; Swarm services run in-process                                     | measured capacity or a second deployment consumer justifies extraction  |
-| Durable store          | local SQLite plus projected JSONL evidence and encrypted artifacts                                | qualified HA requirements exceed backup/recovery objectives             |
-| Worker state           | disposable fenced workers; no replicated control-plane state                                      | never by convenience; authority semantics must remain identical         |
-| Terminal UI            | thin `PiTuiRenderer` debugging client over Session projections                                    | another renderer implements the same SDK contract better                |
-| Observability          | mandatory unsampled lifecycle edges; no unobservable authoritative transition                     | required evidence classification or privacy policy becomes stricter     |
-| Streaming              | Node-owned partitioned observation plane; clients/processors never subscribe to workers directly  | measured load justifies a contract-compatible extracted broker          |
-| Secrets                | macOS Keychain is the only managed v1 backend                                                     | a platform-specific `SecretStore` passes equivalent conformance         |
-| Process execution      | managed read-only; unsandboxed tools only in explicit local foreground mode                       | a concrete OS containment adapter passes escape and fault qualification |
-| Agent interoperability | A2A v1 at the external boundary; Maia operations internally                                       | a newer standard version has an explicit compatibility migration        |
-| Voice                  | thin administrator client; WebRTC preferred; same preview/confirmation contract                   | transport/model capability evidence changes, never to bypass authority  |
-| Product clients        | Desktop-first: Tauri macOS host plus shared Expo renderer; Expo native mobile; no web control app | a measured platform failure justifies a reviewed replacement boundary   |
-| Visual topology        | accessible 2D Swarm Canvas; optional qualified 3D renderer over the same projection               | 3D passes identical scale, accessibility, power, and recovery gates     |
-| Networking             | loopback by default; authenticated mTLS on tailnet; no Funnel/public ingress                      | an explicit public threat model and ingress slice is approved           |
-| Configuration          | one root `AGENTS.md`, progressive exact-ID Skills, no `rules/` tree                               | measured evidence shows the minimal context contract is insufficient    |
+| Decision               | V1 choice                                                                                         | Reconsider only when                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Agent kernel           | one `MaiaAgentKernel` over official Pi SDK packages; no separate Swarm harness                    | an external executor needs a new adapter, not a second native kernel       |
+| Control plane          | one authoritative Control Node; Swarm services run in-process                                     | measured capacity or a second deployment consumer justifies extraction     |
+| Coordinator ownership  | distinct Maia/Workspace/Project principals; strict discovery ceilings; parent-mediated delegation | explicit reviewed ownership migration, never a prompt/tool convenience     |
+| Durable store          | local SQLite plus projected JSONL evidence and encrypted artifacts                                | qualified HA requirements exceed backup/recovery objectives                |
+| Worker state           | disposable fenced workers; no replicated control-plane state                                      | never by convenience; authority semantics must remain identical            |
+| Terminal UI            | thin `PiTuiRenderer` debugging client over Session projections                                    | another renderer implements the same SDK contract better                   |
+| Observability          | mandatory unsampled lifecycle edges; no unobservable authoritative transition                     | required evidence classification or privacy policy becomes stricter        |
+| Streaming              | Node-owned partitioned observation plane; clients/processors never subscribe to workers directly  | measured load justifies a contract-compatible extracted broker             |
+| Secrets                | macOS Keychain is the only managed v1 backend                                                     | a platform-specific `SecretStore` passes equivalent conformance            |
+| Process execution      | managed read-only; unsandboxed tools only in explicit local foreground mode                       | a concrete OS containment adapter passes escape and fault qualification    |
+| Agent interoperability | A2A v1 at the external boundary; Maia operations internally                                       | a newer standard version has an explicit compatibility migration           |
+| Voice                  | same-target optional Session input/output; WebRTC preferred; normal confirmation                  | transport/model evidence changes, never to bypass owner scope or authority |
+| Product clients        | Desktop-first: Tauri macOS host plus shared Expo renderer; Expo native mobile; no web control app | a measured platform failure justifies a reviewed replacement boundary      |
+| Visual topology        | accessible 2D Swarm Canvas; optional qualified 3D renderer over the same projection               | 3D passes identical scale, accessibility, power, and recovery gates        |
+| Networking             | loopback by default; authenticated mTLS on tailnet; no Funnel/public ingress                      | an explicit public threat model and ingress slice is approved              |
+| Configuration          | one root `AGENTS.md`, progressive exact-ID Skills, no `rules/` tree                               | measured evidence shows the minimal context contract is insufficient       |
 
 ## Authority and state
 

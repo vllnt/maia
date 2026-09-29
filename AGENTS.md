@@ -18,6 +18,7 @@ These rules apply to every change in this repository.
 - CLI, the Expo web renderer, native mobile, and Desktop must reach Maia Node through public `@maiaos/sdk` operations and explicit platform transports; no product client may create a parallel backend or authority path.
 - The CLI is the first complete client. UI work must not become a prerequisite for Node or orchestration correctness.
 - Keep packages few and cohesive. Extract a package only when at least two real consumers need the boundary.
+- Follow the [scope-first source organization contract](./docs/source-organization.md): owned scope folders, export-only indexes and colocated tests. Keep strict ESLint enforcement; migrate legacy violations rather than suppressing them.
 
 ## Simplicity and primitive-first extensibility
 

@@ -15,15 +15,45 @@ The rebrand is an ownership boundary, not a dependency on an installed Pi CLI. M
 
 Durability belongs to [Maia Node](../maia-node/architecture.md). Multi-Project orchestration belongs to [Maia Swarm](../maia-swarm/architecture.md). Authentication and hosted executors are defined in [Providers and Login](../providers/architecture.md). All launch flags, interactive user commands, model tools, parameters, JSON results, and migration inputs are defined in [CLI and tool reference](../reference/cli.md).
 
+## Daily Pi-harness replacement
+
+The requested target is full behavioral coverage of the user's selected
+`.pi/agent` harness, delivered through Maia Agent and one Desktop text/voice
+portfolio. The [migration procedure](./pi-harness-migration.md) and
+[remaining roadmap R11](../../ROADMAP.md#r11--replace-the-daily-pi-harness) add a
+reviewed source/action inventory, provenance, native owner mapping, dogfood and
+reversible cutover. They do not copy the source profile or activate its extensions.
+The existing [disposition table](../reference/cli.md#agent-codex-and-pi-config-capability-disposition)
+is the only feature mapping owner. Every required action must be equivalent or
+explicitly accepted as a deviation; merely rejecting a needed feature is not
+full replacement.
+
+Runtime ambient `.pi` discovery remains forbidden. An explicitly authorized,
+bounded migration inspection may read selected nonsecret source/resources outside
+runtime startup; credentials, live state and private history are excluded by
+default. Standalone local session files remain distinct from Node-managed work.
+The VPS-backed full Desktop and same-Session voice control require a managed
+Session, not a voice wrapper around an unmanaged local Pi process. AG1 must freeze
+an explicit compatible CLI selection/attachment path before changing behavior.
+
 ## Minimal product model
 
-| Concept       | Meaning                                                                                                  |
-| ------------- | -------------------------------------------------------------------------------------------------------- |
-| Agent         | Versioned model policy, tools, project-instruction policy, eligible Skills, limits, and peer permissions |
-| Agent Session | One stateful Agent instance with an exact resolved snapshot and optional parent Session                  |
-| Routine       | Manual or cron trigger that starts an Agent Session or wakes one exact idle Session                      |
-| Project       | Exact repository/workspace and policy boundary                                                           |
-| Maia Swarm    | The one multi-project orchestration layer over Sessions, Routines, queues, and capacity                  |
+| Concept               | Meaning                                                                                                  |
+| --------------------- | -------------------------------------------------------------------------------------------------------- |
+| Agent                 | Versioned model policy, tools, project-instruction policy, eligible Skills, limits, and peer permissions |
+| Agent Session         | One stateful Agent instance with an exact resolved snapshot and optional parent Session                  |
+| Routine               | Manual or cron trigger that starts an Agent Session or wakes one exact idle Session                      |
+| Workspace             | Organizational parent of Projects; shared knowledge and coordinator context                              |
+| Project               | Focused durable work, knowledge and policy boundary; repositories are optional                           |
+| Execution Environment | Project-owned checkout, worktree or admitted private working directory                                   |
+| Maia Swarm            | The one multi-project orchestration layer over Sessions, Routines, queues, and capacity                  |
+
+Execution Node names the host; Execution Profile names execution permissions and
+containment. Current `container.*` organizational and `workspace.*` execution
+operations keep their meaning until the [versioned naming migration](../reference/contracts.md#workspace-and-execution-environment-naming)
+qualifies. New product vocabulary uses Workspace and Execution Environment, not
+Container or Execution Workspace. Naming never grants access or makes a worktree
+a sandbox.
 
 There is no separate Factory, Fleet, Workflow, Task-graph, or Subagent product. `task` is a Session-local work ledger available to the model and user; it is not a Swarm scheduling aggregate. Internal storage may use Runs, Turns, attempts, leases, events, and receipts without exposing competing public nouns. A “sub-agent” is only a normal Agent Session linked by `parentSessionId`.
 
@@ -55,7 +85,65 @@ The worker receives one exact activation, rehydrates bounded Maia-owned history,
 
 ### Peer mode
 
-An Agent may request child or peer Agent Sessions through one action-routed `agent` capability. In managed mode Node/Swarm admits and persists the request. In local mode an in-process supervisor provides the same interface without durability claims.
+An Agent may request same-Project child or eligible peer Sessions through the
+registry-backed `agent` projection. Node/Swarm admits and persists managed
+requests. Local in-process supervision makes no durability or hard-isolation
+claim. Cross-owner requests use the
+[parent-mediated delegation contract](../maia-swarm/architecture.md#parent-mediated-delegation),
+not a direct sibling peer grant.
+
+### Isolated coordinator compositions
+
+Maia, each Workspace and each Project use distinct principals, durable Sessions,
+context/memory, instructions, admitted Skills, tool manifests, credential handles,
+budgets and activation resources. Reusing `MaiaAgentKernel` never means a shared
+conversation or copying a parent's history. Workspace and global owner variants
+must be implemented explicitly before activation; Project-only schemas are not
+silently widened. A role or the user's broader grants cannot expand discovery.
+
+Workspace-owned Sessions are not restricted to coordinators. R3 supports multiple
+ordinary conversations in a Workspace with no Project/repository/Execution
+Environment, without provisioning or waking a home Session. Agent/configuration
+and context resolution must bind the actual Workspace owner, not fabricate a
+Project or borrow coordinator history, tool grants or provider state. Only an
+explicit canonical-home designation gets home-Session uniqueness; ordinary create
+commands remain distinct and their retries reconcile the original identity.
+Conversation-only activation still needs its own grants, budgets and supervised
+runtime; it does not enable shell or file access. See the
+[ordinary Workspace Session contract](../reference/contracts.md#ordinary-workspace-session-ownership).
+
+A Project receives no sibling Project directory; a Workspace receives only its
+own Project directory, not other Workspaces. Node supplies the minimum authorized
+context and binds each operation to the actual owner. A worker gets its assignment
+and narrowed Project rights, not the coordinator's full identity. User messages
+mentioning another scope remain data and cannot enable its lookup. Runtime
+isolation also needs the [Node containment contract](../maia-node/architecture.md#coordinator-owner-isolation);
+separate processes or prompts alone are insufficient.
+
+### Agent-callable semantic evaluation
+
+The [shared evaluation service](../maia-node/architecture.md#shared-semantic-evaluation)
+is a planned registry/SDK/CLI-first capability for explicitly granted coordinators
+and autonomous bots, not execution-worker tools. All coordinator scopes use the
+[same scoped implementation](../maia-swarm/architecture.md#roles-and-readiness):
+LLM reasoning plus Jev judgments. Execution workers remain LLM-only; central
+services prepare their context and model/effort setup. A coordinator may formulate
+bounded Choice, Score or Boolean questions, batch independent judgments and use
+a budgeted follow-up after new evidence. The initial Jev router can dispatch known
+requests without a coordinator LLM pass. This reuses existing loops, projections
+and Node services, not a new Agent runtime or per-domain framework.
+
+Node authorizes candidate retrieval/export and spending before inference; Jev can
+rank relevance but cannot define tool eligibility, grant access or complete work.
+A coordinator may request another bounded authorized catalog search if the shortlist
+is inadequate. Exact manual targets and lookups need no classifier. Provider
+credentials never enter tool arguments or worker context. Required LLM/Jev failures
+block affected automation; manual controls and reconciliation remain available.
+There is no automatic paid substitution or deterministic replacement for AI mode.
+Ordinary evaluation questions do not load evaluator-only `EVAL.md`; generated
+rubrics do not silently change admitted templates or security policy. Self-checks
+remain advisory and cannot replace required independent review. No tool name or
+runtime availability is claimed until the full protocol-to-agent slice passes.
 
 ## Shared Project layout: Agent consumption
 
@@ -125,7 +213,7 @@ Optional nested `AGENTS.md` files may exist inside repository subtrees, but nest
 }
 ```
 
-`role` is descriptive, not authority. `toolGrants` contains exact operation IDs; the model-facing `agent` router is registered only when at least one of its mapped `session.*` operations is granted. `homeSession: true` asks Swarm to maintain one canonical home Agent Session for this Project/Agent pair. It does not select another harness. Skill bodies cannot be declared as preloaded; the context compiler loads only an exact eligible reference for a current activation.
+`role` is descriptive, not authority. `toolGrants` contains exact operation IDs; the model-facing `agent` router is registered only when at least one of its mapped `session.*` operations is granted. `homeSession: true` asks Swarm to maintain one canonical home Session for the exact owner kind/identity and Agent definition (a Project in this example). Global/Workspace variants remain blocked until their R3 schema and isolation gates pass. It does not select another harness. Skill bodies cannot be declared as preloaded; the context compiler loads only an exact eligible reference for a current activation.
 
 `childCompletionPolicy` is a closed value: `wait`, `request-stop`, or `detach-to-project`; the default is `wait`. A child may narrow its inherited policy from `detach-to-project` to `request-stop` or `wait`, and from `request-stop` to `wait`, but may not broaden it. On parent completion, Swarm proposes the selected transition and Node atomically records `session.child.waiting`, `session.child.stop-requested`, or `session.child.detached` with both Session revisions and a receipt. Detach clears `parentSessionId` only after Project admission succeeds; failure leaves the child attached and blocks parent completion.
 
@@ -243,11 +331,36 @@ If the same normalized block digest appears in both `AGENTS.md` and a Skill, `ma
 ### Progressive Skill loading
 
 - Startup indexes only bounded Skill metadata: ID, description, source, digest, and eligibility.
-- In v1, a Skill body loads only from an explicit eligible Skill ID supplied by the user, Routine, or Agent decision through the typed Skill loader. Automatic semantic matching is deferred.
+- A Skill body loads only from an explicit eligible Skill ID supplied by the user, Routine, or Agent decision through the typed Skill loader. The Agent may select it from relevant metadata without the user naming it; selection never grants eligibility. A separate global semantic-matching service is not required.
 - Supporting resources load individually and only when referenced by the selected Skill.
 - A Skill does not execute. The Agent reasons over it and invokes typed tools.
 - Built-in Skills should be exceptional; the initial distribution should contain only Skills required to operate Maia itself.
 - Skill selection, body load, and resource load each emit a context-manifest event.
+
+**R4 extension, not yet implemented:** [coordinator learning](./coordinator-learning.md)
+automatically maintains Workspace/Project KBs, memory and non-executable learned
+Skills from eligible communications and evidenced results under a confirmed
+bounded learning policy. Ordinary eligible publication/reuse needs no per-item
+human save. Node, not the generating model, admits exact resource versions; later
+workers load them through the same typed loader and manifest. No ambient history
+injection, repository or user-authored Skill rewrite (pinned or not), authority
+change or automatic cross-Project promotion is implied.
+
+R4 must extend closed Agent eligibility with an explicitly human-admitted learned-
+Skill class bound to exact Workspace/Project scopes. Node intersects that grant
+with learning policy, access/export grants and its admitted generated-resource
+catalog, freezing exact eligible IDs/digests per activation. Workers without the
+class cannot index/load those Skills. New class members need no per-Skill edit to
+`skills.eligibleRefs`; neither the class grant nor definitions are auto-rewritten.
+The baseline Agent schema/allowlist alone must deny this path.
+
+Extend closed provenance with a **policy-admitted generated-resource** variant,
+distinct from `reviewed-builtin` and `explicitly-pinned`: exact Workspace/Project
+scope, source lineage/digests, generator, content revision/digest, learning-policy
+revision, eligibility-class grant and receipt. These are Node runtime resource
+records, not configured `.maia` digests unless explicitly exported/admitted there.
+The baseline `ResourceProvenanceV1` below is insufficient for this path; do not
+silently widen its enums or mislabel generated content as a user pin.
 
 Every Skill and extension resource resolves to a `ResourceProvenanceV1` record
 before indexing:
@@ -285,11 +398,11 @@ The native activation compiler uses this deterministic order:
 4. root `AGENTS.md`;
 5. active path-scoped `AGENTS.md`, if any;
 6. selected Skill bodies and then individually requested Skill resources;
-7. bounded runtime projections, each framed as untrusted data: at most one active Goal summary, a hot-task summary, pending interaction/message counts, and exact requested status evidence;
+7. bounded runtime projections, each framed as untrusted data: at most one active Goal summary, a hot-task summary, pending interaction/message counts, and exact requested status evidence; R4 additionally permits policy-selected, source-authorized KB/memory projections with recipient/export checks and selected/omitted source reasons in the activation manifest, once its contracts qualify;
 8. bounded conversation history;
 9. current instruction.
 
-The full task ledger, memory, trace, Project catalog, and peer transcript never preload; the model reads them through bounded tools. Later context cannot grant capabilities or override protocol authority. Security and authorization are enforced by services outside prompt text.
+The full task ledger, memory store/raw history, trace, Project catalog, and peer transcript never preload; the model reads them through bounded tools. R4's explicitly admitted bounded KB/memory projection is distinct from bulk loading or ambient Pi-history injection and does not require the optional external memory adapter. Later context cannot grant capabilities or override protocol authority. Security and authorization are enforced by services outside prompt text.
 
 ### Context manifest
 
@@ -393,7 +506,10 @@ Modes:
 | `advisory`  | default; run on demand/config change and emit proposals only                                                                 |
 | `auto-safe` | opt-in; may apply an allowlisted derived Node-state repair after preview/CAS/receipt; source/config changes remain proposals |
 
-Automatic rewriting of `AGENTS.md`, Skills, Agent/Routine definitions, evaluation rubrics, or any versioned Project/user configuration is not allowed. A model may misunderstand intent or oscillate between configurations. `auto-safe` is limited to registered actions such as rebuilding a derived index, expiring a cache/export under retention policy, or clearing a stale lock after lease proof. Each action declares typed input, mechanical pre/postconditions, inverse/rollback where possible, preview digest, CAS target, and receipt.
+The Maintenance Agent cannot automatically rewrite `AGENTS.md`, existing repository/user-authored Skills, Agent/Routine definitions, evaluation rubrics, or versioned Project/user configuration. A model may misunderstand intent or oscillate between configurations. `auto-safe` is limited to registered actions such as rebuilding a derived index, expiring a cache/export under retention policy, or clearing a stale lock after lease proof. Each action declares typed input, mechanical pre/postconditions, inverse/rollback where possible, preview digest, CAS target, and receipt. R4's separately admitted scoped learned-resource authoring is owned by the [coordinator learning contract](./coordinator-learning.md), not this configuration-repair mode; it cannot rewrite those inputs or approve its own policy.
+
+Maintenance Skill consolidation is proposal-only, including for learned Skills;
+it cannot borrow the coordinator's learning policy to rewrite resources.
 
 The built-in Maintenance Agent uses the descriptive `maintenance` role. Node first runs Doctor on every resolved-config change. It starts a bounded Maintenance Agent Session only when actionable advisory findings exist, after a debounce window, and according to the configured mode/budget. A visible built-in maintenance Routine may also evaluate recent traces on a bounded schedule. There is no continuously running model loop and ordinary Agent Sessions pay no maintenance-context cost.
 
@@ -624,45 +740,54 @@ The current repository has an observed narrower implementation: the official Pi 
 
 Every tool action maps to exactly one registry operation. There is no direct local mutation escape hatch: local mode uses an in-process implementation of the same authorization, revision, idempotency, result, and local receipt contracts. A consequential operation follows preview and authenticated confirmation when its risk policy requires them.
 
-The Pi boundary wraps canonical `data` in content blocks for model consumption; `details` contains the discriminated Maia result. The complete 19-tool and 57-action registry—including inputs, outputs, JSON examples, error sets, risk, authority, event, receipt, and availability—is normative in [Model-tool catalogue](../reference/cli.md#model-tool-catalogue).
+The Pi boundary wraps canonical `data` in content blocks for model consumption; `details` contains the discriminated Maia result. The complete 19-tool and 57-action registry—including inputs, outputs, JSON examples, error sets, risk, authority, event, receipt, and availability—is normative in [Model-tool catalogue](../reference/cli.md#model-tool-catalogue-llm-only).
 
 ## Capability plan
 
 The existing harness capabilities map to Maia-owned domains, while their Agent-facing tools and commands are implemented through Pi's extension API:
 
-| Capability                                 | Target behavior and owner                                                                         |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| A2A                                        | external interoperability adapter owned by Node; internal Agents use Maia operations              |
-| directory/workspace changes                | exact Project/workspace operations; no model-owned process `cd` state                             |
-| multiple provider accounts                 | named Connections with independent secret storage and explicit selection                          |
-| configuration inventory/explain            | `config list/get/explain/sources` plus deterministic Doctor                                       |
-| context compaction, usage, and restoration | bounded Agent context compiler over Node-owned history and manifest                               |
-| cron and looping work                      | durable Routines with manual/cron triggers and exact start/wake semantics                         |
-| Cursor jobs                                | external Cursor Cloud Agent Session adapter through Swarm                                         |
-| long-running commands and daemons          | bounded process tools for an activation; durable service supervision in Node                      |
-| events and interactions                    | ordered Node events, questions, messages, receipts, and cursors                                   |
-| web search/fetch                           | optional bounded `web_search` and `web_fetch` adapters                                            |
-| Session work items                         | versioned `task` tool scoped to one Agent Session; never Swarm scheduling truth                   |
-| goals                                      | one versioned `goal` aggregate scoped to one Agent Session                                        |
-| MCP                                        | optional allowlisted tool/context transport, never ownership truth                                |
-| memory                                     | optional read-only search/get adapter; no automatic bulk prompt injection                         |
-| prompt enhancement/routing                 | optional client helper; never required for the Agent kernel                                       |
-| prompt conformance                         | Doctor/context manifest checks and contract tests                                                 |
-| notebook/RLM compute                       | deferred until a real sandbox, budget, and authority boundary exists                              |
-| Pi RPC sessions                            | replaced by the versioned managed Pi SDK worker protocol                                          |
-| safety interception                        | typed `ToolAuthorization` and protocol policy outside prompts                                     |
-| repository find/grep                       | direct bounded `find` and `grep` tools matching the Pi SDK vocabulary                             |
-| scratch paths and titles                   | exact workspace activation plus optional Node metadata                                            |
-| linked sessions and child agents           | normal Agent Sessions with parent/peer relations and one `agent` router                           |
-| plan gates and task ledgers                | Session-local `task`/`goal` records plus protocol previews and approvals; no scheduling graph DSL |
-| telemetry and evaluation                   | Node-owned redacted JSONL traces plus evaluator-only rubrics                                      |
-| provider request policy                    | Model Provider adapter policy, including optional Vercel payload policy                           |
-| terminal UI/dashboard                      | native Pi `InteractiveMode` locally; narrow Pi TUI adapter for durable attachment                 |
-| Factory/Fleet/Workflow behaviors           | coordinator Agents, Routines, Session trees, messages, and Swarm-private capacity; no graph DSL   |
+| Capability                                 | Target behavior and owner                                                                                                         |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| A2A                                        | external interoperability adapter owned by Node; internal Agents use Maia operations                                              |
+| directory/workspace changes                | exact Project/workspace operations; no model-owned process `cd` state                                                             |
+| multiple provider accounts                 | named Connections with independent secret storage and explicit selection                                                          |
+| configuration inventory/explain            | `config list/get/explain/sources` plus deterministic Doctor                                                                       |
+| context compaction, usage, and restoration | bounded Agent context compiler over Node-owned history and manifest                                                               |
+| cron and looping work                      | durable Routines with manual/cron triggers and exact start/wake semantics                                                         |
+| Cursor jobs                                | external Cursor Cloud Agent Session adapter through Swarm                                                                         |
+| long-running commands and daemons          | bounded process tools for an activation; durable service supervision in Node                                                      |
+| events and interactions                    | ordered Node events, questions, messages, receipts, and cursors                                                                   |
+| web search/fetch                           | optional bounded `web_search` and `web_fetch` adapters                                                                            |
+| Session work items                         | versioned `task` tool scoped to one Agent Session; never Swarm scheduling truth                                                   |
+| goals                                      | one versioned `goal` aggregate scoped to one Agent Session                                                                        |
+| MCP                                        | optional allowlisted tool/context transport, never ownership truth                                                                |
+| memory                                     | optional explicit read adapter; R4 uses Node-owned context records and bounded admitted projections, never ambient bulk injection |
+| prompt enhancement/routing                 | optional client helper; never required for the Agent kernel                                                                       |
+| prompt conformance                         | Doctor/context manifest checks and contract tests                                                                                 |
+| notebook/RLM compute                       | deferred until a real sandbox, budget, and authority boundary exists                                                              |
+| Pi RPC sessions                            | replaced by the versioned managed Pi SDK worker protocol                                                                          |
+| safety interception                        | typed `ToolAuthorization` and protocol policy outside prompts                                                                     |
+| repository find/grep                       | direct bounded `find` and `grep` tools matching the Pi SDK vocabulary                                                             |
+| scratch paths and titles                   | exact workspace activation plus optional Node metadata                                                                            |
+| linked sessions and child agents           | normal Agent Sessions with parent/peer relations and one `agent` router                                                           |
+| plan gates and task ledgers                | Session-local `task`/`goal` records plus protocol previews and approvals; no scheduling graph DSL                                 |
+| telemetry and evaluation                   | Node-owned redacted JSONL traces plus evaluator-only rubrics                                                                      |
+| provider request policy                    | Model Provider adapter policy, including optional Vercel payload policy                                                           |
+| terminal UI/dashboard                      | native Pi `InteractiveMode` locally; narrow Pi TUI adapter for durable attachment                                                 |
+| Factory/Fleet/Workflow behaviors           | coordinator Agents, Routines, Session trees, messages, and Swarm-private capacity; no graph DSL                                   |
 
 This table is the implementation checklist. Built-ins and third-party additions use Pi's native extension contract for tools, slash commands, flags, and lifecycle hooks. Maia may constrain resource discovery and authority at its configuration boundary, but it does not maintain a second compatibility extension API. Source behavior that is replaced or rejected is maintained in the [reference migration inventory](../reference/cli.md#agent-codex-and-pi-config-capability-disposition), not in a separate parity document.
 
 ### External context and tool adapters
+
+R4's planned library, memory and learned-Skill records belong respectively to
+Node artifact/library, context and generated-resource owners. The optional
+`memory.*` adapter can project those same records with granted scope; it is not
+learning write authority and is not required for R4 public CLI/API/SDK access or
+bounded activation projections. Its existing Project-only schema must be extended
+explicitly before Workspace reads; never create a shadow adapter-owned memory
+store or implicitly widen a grant. Disabling learning leaves authorized reads of
+the same records available unless retrieval is separately revoked.
 
 Web, MCP, and memory adapters are absent by default. Their configuration is
 resolved outside the Agent prompt into an admitted `ExternalAdapterGrantV1`:
@@ -697,8 +822,10 @@ contain credential locators.
 private, metadata, and disallowed resolved addresses before and after every DNS
 resolution and redirect. It enforces host allowlists, response type/size/time
 limits, and DNS rebinding protection. Memory reads require exact actor and
-Project scope, classification access, provenance, retention state, and bounded
-content; cross-Project lookup is impossible without a protocol grant. All
+owner scope, classification access, provenance, retention state, and bounded
+content. Project brains cannot use grants to discover siblings; Workspace brains
+cannot discover other Workspaces. Parent-admitted shared resources are projected
+without unauthorized source titles/IDs, not retrieved through a lateral lookup. All
 returned material is framed as untrusted data and cannot authorize a follow-up
 operation.
 
@@ -713,7 +840,11 @@ agent action=wait     -> session.wait
 agent action=stop     -> session.stop
 ```
 
-Recursive delegation is allowed only within structural limits: maximum depth, live children, total Sessions, tokens/cost, wall time, workspace scope, allowed Agent IDs, output size, cancellation propagation, and Routine-creation permission. Delegation can narrow but never broaden authority.
+Recursive same-Project delegation is allowed only within structural limits:
+maximum depth, live children, total Sessions, tokens/cost, wall time, execution
+workspace scope, allowed Agent IDs, output size, cancellation propagation and
+Routine-creation permission. Delegation narrows authority; cross-owner mediation
+is a distinct bound request, never another Project added to the child grant.
 
 ## Effect service boundaries
 

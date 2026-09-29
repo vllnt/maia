@@ -94,6 +94,255 @@ revision they depend on. Timestamps are UTC RFC 3339 with millisecond precision.
 Durations are integer milliseconds. Digests use lowercase SHA-256 with the
 `sha256:` prefix over canonical UTF-8 JSON or exact resource bytes.
 
+## Workspace and Execution Environment naming
+
+**Approved target vocabulary and migration requirement, not implemented API names.**
+Workspace exclusively means the organizational parent of Projects. A Project owns
+focused work, knowledge and workers. Execution Environment means its checkout,
+Git worktree or separately admitted private working directory; Execution Node is
+the hosting computer/server, and Execution Profile is the permission/containment
+policy. The latter three describe execution resources, not extra organizational
+levels. A working directory or worktree is not a sandbox.
+
+| Meaning                  | Current compatibility contract                                     | Future versioned contract                   |
+| ------------------------ | ------------------------------------------------------------------ | ------------------------------------------- |
+| Organizational Workspace | `container.*`; `containerId`; existing `container_*` IDs           | `workspace.*`; organizational `workspaceId` |
+| Execution Environment    | `workspace.*`; execution `workspaceId`; existing `workspace_*` IDs | `environment.*`; `environmentId`            |
+
+Use **Workspace** and **Execution Environment** in new product vocabulary, not
+**Container**, **Execution Workspace**, or a second **ProjectEnvironment** concept.
+Historical/source references may retain those names when explicitly labelled.
+Current CLI commands, SDK bindings, schema types, fields, owner discriminants and
+IDs keep their current meaning until the migration qualifies; this document does
+not export `environment.*` operations or repurpose existing `workspace.*` methods.
+
+The namespace collision requires an explicit compatibility decision and fixtures
+before implementation, under the [version policy](#version-and-compatibility-policy):
+
+- Freeze the exact old/new operation, field, owner and identity mappings in the
+  protocol registry. Bind dispatch to the negotiated version and descriptor
+  digest; never guess organizational versus execution meaning from a display
+  name, prefix alone, current UI focus or fallback alias. An unversioned
+  `workspace.*` request must never silently change target kind. Unsupported
+  clients/contracts fail before effects.
+- Preserve existing organizational and execution IDs, Project memberships,
+  repositories, filesystem identities, Session/assignment references, grants,
+  history, events and receipt payloads. Do not rewrite ID prefixes or reinterpret
+  execution rows as organizations. Define version-aware identity validation for
+  retained IDs; new-ID allocation and any storage migration/refusal are explicit
+  contract decisions, not inferred from the new nouns. Keep one Node-owned writer.
+- Preserve the exact operation/input/revision binding of stored confirmations and
+  receipts. Reconcile retries under their original contract and idempotency key;
+  never translate a pending proof into authority for the new namespace or execute
+  it again. If an old contract cannot safely resume, return an explicit refusal
+  with a receipt-reconciliation path, not a fresh command or guessed success.
+- Deliver protocol → SDK → Node → CLI → applicable agent/voice/client projections,
+  with mechanically checked parity and mixed-version tests. Follow the existing
+  deprecation window; expose new command/tool names only after their registry and
+  handlers qualify. Keep old help/source labels identified as compatibility names.
+- Test empty and populated disposable databases, identity/history preservation,
+  concurrent old/new readers and commands, stale/expired proofs, duplicate and
+  lost-response retries, wrong-kind IDs, unsupported-version refusal, rollback,
+  restore and downgrade refusal. Freeze backup/recovery before any separately
+  authorized live migration. Naming is not evidence of runtime isolation or
+  release qualification.
+
+[Roadmap R1b](../../ROADMAP.md#r1b--workspace-and-execution-environment-naming)
+owns scheduling; PF-25/DF-25 own acceptance. Existing supported contracts remain
+usable while this work is scheduled with dependent schema work, not as an
+immediate blanket rename.
+
+## Ordinary Workspace Session ownership
+
+**Required R3 target, not current runtime support.** An organizational Workspace
+can own multiple ordinary Sessions, including when it has zero Projects. Creating,
+listing, inspecting and reopening those conversations requires no Project,
+repository, checkout or Execution Environment and does not provision a coordinator.
+A Workspace coordinator/home Session is optional and separate from ordinary
+conversations; disabling it must not disable ordinary Session operations.
+
+- Every Session has exactly one closed global, Workspace or Project owner,
+  independent of its coordinator/ordinary designation. A Workspace-owned Session
+  binds the exact organizational Workspace identity, not a Project ID or a legacy
+  execution `workspaceId`. Ownership is not inferred from navigation, a role name,
+  parent Session or repository path. Reject conflicting/forged owner combinations.
+- Multiple ordinary Sessions under the same owner and Agent definition remain
+  distinct. Canonical home-Session uniqueness applies only to an explicitly
+  designated home Session. Separate create commands yield separate ordinary
+  identities; an exact retry reconciles its original command and receipt.
+- Bind grants, history and activation context to the authenticated principal,
+  exact owner and Session. Same-Workspace membership does not authorize reading
+  another conversation or reusing its provider history, private context, tool
+  grants or Session-dependent caches. Shared Workspace knowledge is retrieved
+  through its explicit grants and admitted learning policy, not by silently
+  merging Session histories or inheriting coordinator authority.
+- Persist identity, owner, messages, revisions, receipts and history across
+  disconnect/restart. Reopening history is a read, not implicit model activation
+  or archived-Session restoration; continuation follows the admitted lifecycle.
+  Navigation, adding a Project or delegating work must not reparent a conversation.
+  Project-specific execution uses a separately authorized Project-owned Session
+  through parent-mediated delegation; the Workspace Session keeps its identity.
+- Session metadata creation neither starts a worker nor grants filesystem,
+  process, network or provider access. Conversation-only activation needs its own
+  admitted owner-aware configuration, context, provider/export/budget grants and
+  supervised runtime. No Project configuration, ambient working directory,
+  synthetic Project or hidden environment may be used to satisfy old requirements.
+  Private Node runtime storage is not a Project Execution Environment or worker
+  filesystem grant. Shell/file/process operations stay unavailable without their
+  separately qualified environment and containment contracts.
+- Extend protocol → SDK → Node → built CLI → applicable agent/voice/client
+  projections through the existing Session owner, not a second chat backend.
+  Preserve old Project Session IDs, owner bindings, history, events and receipts.
+  Coordinate field/version mappings with the [R1b naming contract](#workspace-and-execution-environment-naming);
+  current Project-required Session schemas and legacy execution `workspaceId`
+  keep their meaning. Unsupported owner/operation combinations fail closed until
+  the matching schema, storage, authorization and surface contracts qualify.
+
+R3 and PF-03/PF-22 with DF-22 own delivery and acceptance, including an empty
+Workspace with two ordinary Sessions and no coordinator. These requirements do
+not admit a new operation name, live migration, provider call or execution profile.
+
+## Coordinator ownership and evaluation extensions
+
+**Required target extensions, not current executable schemas.** Protocol owns the
+closed global/Workspace/Project owner variants and authenticated Session/principal
+binding before those scopes can activate. A Workspace currently retains a `container_*`
+organizational identity, not an existing `workspace_*` Execution Environment.
+The naming migration above must preserve these distinct scopes. Existing Project
+IDs, histories and receipts must remain readable; freeze preserving migration or
+explicit unsupported-activation refusal. Project-only examples below cannot be
+silently widened or satisfied by an all-powerful synthetic operator Project.
+
+The [Swarm ownership contract](../maia-swarm/architecture.md#coordinator-ownership-and-visibility)
+defines distinct principals, discovery ceilings and parent-mediated delegation.
+Effective access is the intersection of the owner ceiling, current grants and
+operation policy, never a union with the human's broader rights. Apply before
+catalog/search/list/count/pagination, graph traversal, error projection and model
+export. Project siblings and other Workspaces cannot be exposed by a generic
+bridge grant. Delegation links a parent-owned request with recipient-owned work;
+it is not a cross-Project child Session with inherited authority. Freeze exact
+identities, disclosure rights, revision/expiry, correlation-safe projections,
+idempotency, receipts and cancellation semantics in the owning message/Session
+contracts. No new graph/workflow resource is implied.
+
+The [semantic evaluation contract](../maia-node/architecture.md#shared-semantic-evaluation)
+requires one registry slice for bounded state and named Choice/Score/Boolean
+questions, typed complete answers, provider-specific uncertainty, errors, owner/
+export/budget admission and effect/receipt reconciliation. Internal services,
+SDK/CLI and granted coordinator/bot tools share the same authority boundary;
+execution-worker projections omit direct evaluation access. Provider spending and
+export are not an ordinary free read; configuration admission and repeated-call
+policy must be explicit. Operational questions remain separate from Agent/Routine
+`EVAL.md` evaluation runs. No operation ID or callable tool is reserved by prose.
+
+Graph snapshots extend the existing observation contracts with observed entities,
+relationships, source revisions, per-owner watermarks and coverage. Semantic
+annotations and UI proposals are separate advisory data; no model may create
+ownership, dependency or lifecycle facts. Protocol freezes finite bounds and
+surface parity before clients consume them. Required qualification is PF-22–PF-24 /
+DF-22–DF-24 in the [portfolio suites](../clients/portfolio-dogfood.md).
+
+## Routing, context and feedback contracts
+
+**Planned protocol obligations, not registered operations or implemented schemas.**
+[Swarm](../maia-swarm/architecture.md#router-first-execution-and-attention) owns
+routing/attention policy; [Node](../maia-node/architecture.md#session-context-graphs-and-linked-journal-views)
+owns journal/context state; [presentation](../clients/presentation-runtime.md#client-focus-graphs-and-input-binding)
+owns device signals. Extend their existing primitives in protocol → SDK → Node →
+CLI → applicable agent/voice/client order. Exact operation names remain registry-owned.
+
+Freeze versioned, closed Effect Schemas and parity tests for:
+
+- Input origin lanes: human request, coordinator task request, worker event and
+  feedback. Authenticate provenance server-side; source/parent/branch and message
+  identity preserve causality but never manufacture human authority.
+- Bounded plans over existing operations/destinations, explicit dependencies,
+  shared constraints, acceptance and cumulative limits. Validate grants, typed
+  inputs, revisions, expiry, normalized digest, idempotency and required confirmation.
+- Work/feedback queue projections and acknowledgements: actual received/queued/
+  handoff/running/result evidence, unknown outcomes, source sequences, checkpoint/
+  restart behavior, finite quotas and typed overload. A receipt is not proof of
+  execution or user attention; delivery/seen/explicit acknowledgement are distinct.
+- Scoped Session graph facts and separately labeled semantic annotations, source
+  coverage/revisions, retrieval/context manifests and mandatory retained constraints.
+  Freeze central model/effort policy and selected supported setup before model use.
+- Ephemeral client focus snapshots with exact authenticated device/view/Session,
+  selection generation, allowed typed signals, observed age, TTL and input binding.
+  No global focus, silent retargeting, draft export or retention-policy bypass.
+- Advisory work/attention scores and feedback decisions with rubric/model/source
+  identity, freshness, channel consent, bounded deferral/grouping/deduplication and
+  exact originating request/client. Event, time and context triggers reuse existing
+  Node services. Preserve mandatory visibility and required replies regardless of
+  relevance; no score grants authority or certifies success.
+- AI readiness and invalid/stale/denied/over-budget/unavailable states. Required
+  LLM/Jev failure blocks affected automation, not manual controls or reconciliation.
+  Resume/retry reconciles existing identities and revalidates policy; never invent
+  another paid attempt or provider under an implicit fallback.
+
+SDK methods return validated typed objects. Node transports serialize those
+contracts as JSON; CLI projects human output or supported `--json`/`--jsonl` modes.
+UI clients consume SDK observations/results, never parse CLI output or raw worker
+logs. Every new operation declares applicable exposure, risk, authorization,
+events, errors and receipt policy; fields in this plan do not reserve API names.
+PF/DF-29 covers the composed behavior without replacing component contract tests.
+
+## Client presentation contracts
+
+**User-approved R9a/R10 target, not registered operations or executable schemas.**
+Node owns versioned, bounded json-render-compatible presentation output through
+the public SDK. [Presentation runtime](../clients/presentation-runtime.md) owns
+product composition, the view/API map and failure/performance requirements;
+this section owns the protocol admission requirements. A catalog is presentation
+vocabulary, not a second operation registry or authorization source.
+
+Freeze exact request/result/error/event schemas and SDK bindings before use:
+
+- Authenticate user/device/client server-side and bind Node identity/epoch,
+  exact owner/target set, applicable Session, view/request identity, catalog
+  version/digest, policy revision and selection generation. Do not trust caller
+  identity claims, implicit global focus or client capability declarations as
+  grants. Global Maia is user-level within this authority, not a synthetic Project.
+- One shared schema/catalog supports separate client view instances. Bound
+  initial specs and incremental patches by bytes, nesting, component/reference
+  count, opcodes, paths, sequence and base revision. Freeze explicit cancellation,
+  end/error, version refusal, gap/resnapshot and catalog-negotiation semantics.
+  Unsupported or incomplete specs cannot partially enable actions; preserve a
+  compatible safe view or return explicit unavailability. No UI `eval`, dynamic
+  imports, arbitrary URLs or hidden on-render business operations.
+- Keep authoritative resource snapshots/observations in a read-only projection
+  separate from presentation data. A spec cannot overwrite lifecycle, grants,
+  health, coverage, SDK authentication, mutation targets or receipt/confirmation
+  fields. Bind resource references to authorized source revisions and content
+  policy; inferred annotations remain advisory. A patch is not a domain mutation.
+- Trusted shell, target, confirmation and receipt components are authored with
+  protected inputs and placement. Model-generated specs cannot supply their
+  proofs or masquerade as trusted chrome. Registered UI actions map mechanically
+  to admitted operation IDs and re-enter ordinary validation/confirmation/CAS/
+  idempotency/receipt handling; visibility is not invocation authority.
+- Apply owner/export/retention policy before Jev, cache lookup, query/count/graph
+  traversal and output. Cache equivalence includes exact authorized audience,
+  policy and source revisions, request/rubric and catalog digests. Recheck on
+  delivery/action; revocation invalidates queued work and retained hidden data.
+  Cancelling one subscriber cannot cancel another's admitted shared computation.
+- Freeze finite per-view/client/principal/global admission, queue, CPU/memory,
+  model-budget and concurrent-job limits; excess clients cannot consume control/
+  lease/receipt reserves. Slow or malformed consumers receive typed local
+  saturation/reset without backpressuring worker execution or healthy consumers.
+  UI disconnect releases UI resources, not accepted durable work. Unknown mutation
+  outcomes reconcile the original command; no automatic redispatch on reconnect.
+- Effect Schema/protocol is canonical. Qualify renderer-catalog schema compatibility
+  without handwritten duplicate operation validators. Effect owns compilation/
+  stream boundaries, cancellation and resources; json-render example fetch hooks
+  or generation endpoints cannot create an alternate product request boundary.
+
+This documentation does not introduce presentation operation names, worker stop
+aliases, new owner support or rich graph exports. Current envelopes, resource
+schemas and `container.*`/execution `workspace.*` meanings remain unchanged.
+R9a freezes the exact versioned delta in protocol -> SDK -> Node -> headless
+contract fixtures -> applicable projections, preserving CLI-first business
+operations. PF-27/DF-27 and PF-28/DF-28 require parity, malformed/stale/foreign-client
+rejection, voice/target races, UI/process faults and measured multi-client fairness.
+
 ## Configuration contracts
 
 ### User configuration
@@ -648,22 +897,95 @@ and whether a digest/tombstone may remain. Raw audio retention is always false
 in v1. Redaction occurs before persistence or external transmission. A failed
 required redaction fails closed.
 
+## Schema-only inspection
+
+**Approved target, not implemented CLI behavior.** Normal resource commands are
+the user interface; schema inspection is an option on the same registered command,
+not a requirement to learn or invoke a separate `contract` family. The owning
+CLI grammar is projected from the registry under the rules below. R1 and
+PF-26/DF-26 own delivery and qualification.
+
+- `--schema` means `--schema=output`. The only explicit values are `input` and
+  `output`, using `--schema=input` or `--schema=output`; no spaced optional value
+  or extra variants are implied. `--json` is accepted but redundant. Schema mode
+  requires only a known registered command path, not its normal target IDs,
+  revisions, command IDs, confirmation material or required input.
+- Resolve schema mode after bounded command-path parsing but before execution
+  argument requirements, stdin reads, configuration/profile/credential discovery,
+  SDK transport creation or Node bootstrap. It emits the installed CLI's bundled
+  public schema, offline. It must never execute the command, connect to/start
+  Node, contact a provider/network endpoint, load runtime plugins, query live
+  permissions/targets, reserve IDs, issue confirmations/receipts, mutate files or
+  activate workers. Reading the shipped artifact and writing stdout/stderr are
+  the only required I/O; no runtime state or user configuration is needed.
+- In schema mode reject additional runtime operands/options (including `--profile`,
+  `--node`, stdin/confirmation flags and output-file paths), streaming/watch flags,
+  duplicate schema selectors, unsupported values and unknown commands before
+  effects. Do not silently ignore execution options or fall through to execution
+  when a schema is missing. `--schema-digest` is not `--schema`. Recognize the
+  option only at registered resource-command boundaries: preserve tokens after
+  `--` and the unprefixed `maia agent` passthrough/extension grammar; those are not
+  schema-inspection routes and must not be intercepted by a global token scan.
+- On success stdout is exactly one complete JSON Schema document plus a newline,
+  with exit 0: no runtime data, text banner, ordinary result envelope or receipt.
+  The document declares its supported dialect with `$schema`, has a versioned
+  `$id`, and bundles references for offline resolution. On failure stdout is empty,
+  exit is nonzero, and stderr contains a bounded local usage/schema error without
+  reflecting secrets or complete supplied inputs. Never return a partial schema
+  or fetch missing references. Freeze finite generation/output bounds in the
+  implementation fixtures before enabling the mode.
+- `input` describes normalized public operation parameters, not CLI flag syntax,
+  credentials or the transport envelope; `--help` explains CLI argument mapping.
+  `output` describes the registered command/version's full ordinary non-streaming
+  JSON success and failure responses, including their actual CLI envelope, not
+  just inner `data`. Schema inspection's raw document/error output is a separate
+  local mode, not another business-operation result. Do not change existing
+  command output formats merely to make schema export appear consistent.
+- Generate or mechanically check the documents against the owning Effect schemas
+  and exact registry/descriptor versions. Preserve representable constraints and
+  document runtime-only refinements in schema descriptions; do not weaken Node
+  validation or present JSON Schema as a complete authorization/semantic checker.
+  Unsupported conversion must fail explicitly rather than silently widening the
+  structural schema. Identical installed artifacts produce deterministic schema
+  bytes; no request IDs, current time, user paths, credentials or live examples.
+- SDK schema access and eligible model/voice tool descriptions reuse the same
+  generated parameter/result definitions; surface envelopes remain explicitly
+  distinct while operation-owned data is identical. Do not shell out to the CLI,
+  add hand-maintained validators or create a universal model operation dispatcher.
+  Live tool manifests remain filtered to the exact admitted Session/activation;
+  static public schema availability grants neither tool exposure nor invocation.
+- Local inspection needs no server handshake; it makes no claim about another
+  Node's version, live capability, caller grants or release qualification. A
+  registered release-disabled command may expose its public schema without being
+  enabled. Missing/unregistered schemas fail explicitly. Current names and R1b
+  compatibility remain intact: hypothetical plural resource commands do not
+  become registered aliases just because examples use them.
+
+For example, the planned option can inspect the existing `session show` command
+path without a Session ID (`maia session show --schema`), or the normalized input
+for creation (`maia session create --schema=input`). Future registered commands
+such as `maia workers list --schema` and `maia workspaces list --schema` follow the
+same rule only when their own registry/CLI slices exist. None of these schema
+invocations is claimed as callable today.
+
 ## Generation and conformance
 
 The registry generates or mechanically checks:
 
-| Artifact                          | Source                                           |
-| --------------------------------- | ------------------------------------------------ |
-| Effect request/result/error types | operation descriptors and referenced schemas     |
-| CLI grammar metadata              | operation descriptors plus CLI presentation file |
-| `maia help --json`                | registry plus implementation capability manifest |
-| SDK methods                       | operation descriptors                            |
-| model action schemas              | eligible descriptors plus Agent policy           |
-| voice action schemas              | eligible descriptors plus Voice policy           |
-| event and receipt catalogues      | descriptor event/receipt metadata                |
-| OpenAPI                           | descriptors explicitly exposed over HTTP         |
+| Artifact                                                         | Source                                                                           |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Effect request/result/error types                                | operation descriptors and referenced schemas                                     |
+| CLI grammar metadata                                             | operation descriptors plus CLI presentation file                                 |
+| `maia help --json`                                               | registry plus implementation capability manifest                                 |
+| SDK methods                                                      | operation descriptors                                                            |
+| Per-command `--schema` documents and SDK/tool schema projections | owning Effect schemas, exact operation descriptors and surface envelope metadata |
+| model action schemas                                             | eligible descriptors plus Agent policy                                           |
+| voice action schemas                                             | eligible descriptors plus Voice policy                                           |
+| event and receipt catalogues                                     | descriptor event/receipt metadata                                                |
+| OpenAPI                                                          | descriptors explicitly exposed over HTTP                                         |
 
-Required repository commands are:
+The following target commands are maintainer generation/conformance workflows,
+not prerequisites for ordinary resource commands or schema-only inspection:
 
 ```sh
 maia contract generate

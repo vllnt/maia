@@ -6,7 +6,8 @@
 > cockpit described here and are not release-qualified.
 
 This document defines Maia Desktop and Maia Mobile as two presentations of one
-voice-first client. Desktop is delivered first. Mobile follows immediately from
+text-default client with optional voice in every conversation. Users may primarily
+work by voice, but text is a complete independent input and fallback. Desktop is delivered first. Mobile follows immediately from
 the same Expo application, protocol, SDK, client-core use cases, scene model,
 and design system.
 
@@ -42,8 +43,11 @@ out-of-tree platform. These upstream boundaries support the decision above:
 - [React Native macOS](https://microsoft.github.io/react-native-macos/docs/intro)
 - [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/)
 
-This decision adds no dependency. A native module or scene-rendering dependency
-still requires a separate admission review against a real vertical slice.
+This platform decision itself adds no dependency. The user now selects json-render
+for full product-view composition under the [presentation runtime contract](./presentation-runtime.md).
+Exact packages/versions, Effect-schema compatibility, native parity and transitive
+closure still require admission against the real slice; nothing is installed by
+this specification.
 
 ## Product intent
 
@@ -58,9 +62,103 @@ pages. It answers four questions continuously:
 
 Desktop is the complete administrator cockpit. Mobile is the same control
 plane optimized for voice, alerts, focused inspection, and safe intervention.
-Neither client micromanages each Session by default. The operator speaks to the
-durable Swarm Administrator Session, and Swarm routes work through normal
-operations and Agent-to-Agent messages.
+Neither client requires users to micromanage each Session. The operator can
+address a global conversation or open an exact Workspace/Project coordinator,
+worker or ordinary Session and type or speak directly to it. Global routing is
+explicit and authorized, not a mandatory intermediary for worker conversations.
+Both modes use normal Node operations and the same durable message ownership.
+
+**R3 target:** Workspace navigation exposes ordinary Workspace-owned conversations
+separately from Project conversations and the optional Workspace coordinator.
+An empty Workspace may have multiple ordinary Sessions without a Project,
+repository or Execution Environment; do not disable creation behind a Project
+picker or coordinator setup. Show the exact Workspace owner before submission;
+use admitted Session SDK operations rather than the legacy execution
+`workspace.select` or a parallel chat store. List/history/reopen are bounded and
+authorized. Reopening history is not automatic activation or archive restoration.
+Keep drafts, pending actions and optional voice bound to the exact Session;
+navigation, Project creation or delegation must not move its history/owner or
+reuse a sibling Session's private context. Creation/continuation remain visibly
+unavailable until their [owner contracts](../reference/contracts.md#ordinary-workspace-session-ownership)
+and surface gates qualify. Text-first acceptance includes WP-20/21 and DF-22.
+
+Project and Workspace coordinators must also learn from normal submitted
+communication and evidenced work: automatically maintain scoped knowledge,
+memory and reusable Skills, then equip later workers without repeated onboarding.
+After bounded learning-policy consent, routine eligible updates need no per-item
+save/approval. The knowledge view shows what was learned, why, its exact scope and
+revision, actual use, correction/pinning, pause/forget controls and explicit
+Project-to-Workspace promotion. Node owns learning/admission; the renderer never
+mines chat history or publishes instructions independently. See the
+[coordinator learning contract](../maia-agent/coordinator-learning.md) and PF-06/DF-06;
+this remains planned behavior, not a shipped capability.
+
+## Full json-render presentation runtime
+
+**User-approved R9a target, not current implementation.** The
+[presentation runtime specification](./presentation-runtime.md) owns the full
+view-to-SDK/input-output inventory, catalog migration, voice journey, independent
+client views and measured multi-client failure/performance isolation. json-render
+is the shared composition path for every product view, including deterministic
+shells and registered trusted/specialized components, not only generated chat
+cards. Platform bootstrap and minimal renderer-crash recovery are narrow declared
+exceptions; native/media/terminal/canvas engines are not rewritten as JSON logic.
+
+The global Maia coordinator is personal/user-level within an exact Node authority,
+not a Project or a client process. Its canonical home Session and admitted work
+survive UI disconnects; idle does not require a running model. Same user/history
+and one versioned catalog do not imply one shared mutable view: each connected
+client retains independently authorized focus, pins, drafts, media and cursors.
+Node supplies typed versioned presentation specifications through the public SDK,
+separate from authoritative resource updates. Client-core owns scoped Effect
+consumption and json-render mounts approved local components. No generated code,
+renderer-owned backend, credential export or model-generated confirmation authority.
+
+Jev is the intended semantic selector/ranker over Node-authorized candidates;
+deterministic code composes the specification. Exact requests and disabled/failed
+evaluation retain deterministic views and complete manual controls. Optional
+presentation jobs cannot block Node control, workers or healthy clients: isolate
+process-risk work, cap per-client/principal/global resources, enforce fair admission,
+and disconnect saturated consumers with explicit reset. PF-27/DF-27 and PF-28/DF-28
+qualify this target; separate processes alone do not prove zero shared-host contention.
+
+## Adaptive focus and presentation
+
+**R1/R9a/R10b target, not implemented adaptive behavior.** Node builds an
+[authorized graph snapshot](../maia-node/architecture.md#authoritative-graph-snapshots-and-semantic-views)
+from recorded entities/edges. The same public SDK snapshot supports list, graph,
+chat and worker views, with exact identities, revisions, per-owner watermarks,
+coverage and bounded expansion. No graph database or client-derived runtime truth.
+
+The admitted Jev consumer can select eligible targets, rank a candidate subgraph
+or recommend existing component IDs/panels/filters. It does not generate React,
+CSS, executable layouts, ownership, health or completion. Semantic annotations
+remain visibly inferred and separate from recorded dependencies. Required failures,
+approvals and unknown outcomes cannot disappear because of a relevance score.
+
+An explicit "show this Project" request may change focus after exact authorized
+resolution. Ambiguous names ask for clarification; existing exact selections need
+no inference. Bind the proposal to the client/Session and selection generation,
+source revisions and policy, then reject it if a newer user action, pin, draft
+context or target change invalidates it. Background suggestions cannot steal focus,
+clear drafts or move confirmations. Navigation and accessibility remain stable;
+model failure retains deterministic manual views and exposes affected AI mode as
+unavailable. Focus is presentation, not command retargeting or authority. The
+[focus snapshot contract](./presentation-runtime.md#client-focus-graphs-and-input-binding)
+defines independent ephemeral device graphs, input binding and privacy; the
+[Swarm feedback policy](../maia-swarm/architecture.md#journal-driven-acknowledgements-and-feedback)
+defines selective visual/text/voice delivery. All side effects belong to client-core
+Effect programs, not React event-handler orchestration.
+
+The human client's broad portfolio is not the attached coordinator's context.
+Inspecting a Project does not retarget the conversation. Explicitly switching to
+its coordinator attaches that Project's distinct brain and scoped history; neither
+a browse nor a switch may inject the sidebar's other names, counts or cached
+content into that Session, its voice context or evaluation requests. Workspace brains see only their
+own Project directory; Project brains cannot discover siblings. Their ownership
+is defined by [Swarm](../maia-swarm/architecture.md#coordinator-ownership-and-visibility).
+Full provenance can stay in protected Node audit while client/model projections
+omit inaccessible identifiers. Tests belong to PF-22/DF-22 and PF-24/DF-24.
 
 ## Product topology and authority
 
@@ -82,6 +180,16 @@ operations and Agent-to-Agent messages.
           apps/desktop (Tauri)          iOS / Android binary
             macOS first                    Expo build
 ```
+
+The requested deployment places that Control Node on the user's **master VPS**.
+The full Desktop app pairs to it as a user/device client; a separate enrolled
+execution-only process on the Desktop computer runs local-to-user workers. The
+VPS can run its own workers and assign other enrolled servers. Closing Desktop
+must not stop server-owned work; laptop sleep and Control outage remain distinct
+stale/recovery cases. There is no automatic local authority fallback or SSH-based
+control. The VPS Linux/secret-store/service/containment and laptop OS profiles
+must qualify independently. See the [master VPS roadmap](../../ROADMAP.md#master-vps-and-full-desktop-delivery)
+and [PF-21](./portfolio-user-stories.md#pf-21--fully-manage-laptop-and-vps-workers-from-desktop).
 
 The Control Node remains the only authority for identity, health, lifecycle,
 policy, Sessions, Swarm scheduling, operation results, confirmations, events,
@@ -361,22 +469,43 @@ delivery or a durable Administrator Session. Mobile still uses unavailable
 audio and transport adapters pending its separate pairing and native
 qualification slice. The behavior below remains the full product target.
 
-Voice is the primary command input, not a parallel authority system. Desktop
-and mobile attach to the same durable Swarm Administrator Session. The realtime
-voice model receives the bounded action-routed voice tool specified in the CLI
-and provider documents; it does not receive a generic operation executor.
+Text is the default composer in every supported Session kind; optional voice is
+a peer command input, not a parallel authority system. Desktop and mobile attach
+voice to the exact selected global, Workspace/Project coordinator, worker or
+ordinary Session. Voice in a worker chat must not create another chat or wake an
+Administrator coordinator. The realtime model receives the bounded action-routed
+tool projected for that Session's grants; it never gets a generic executor.
+
+R7 in the [roadmap](../../ROADMAP.md#portfolio-voice-contract) freezes the exact
+binding and compatible tool changes before implementation. Opening a chat starts
+no microphone. Text and voice share send/control operations, per-turn idempotency,
+message ordering and history; their transports may differ. Same key plus identical
+actor/Session/normalized payload replays one receipt; different payload conflicts
+without another send. Corrections after submission are new explicit instructions.
+Keep one capture target per client, stop or explicitly rebind on Session switch,
+and reject late callbacks to obsolete targets. Unsubmitted typed/dictated drafts
+stay in target-bound client memory, not Node history, logs, disk or downstream
+worker/evaluator exports. Renderer crash may lose them and must disclose that;
+recover submitted history/receipts instead of secretly persisting drafts.
+Do not disable text because audio permission or a voice provider is unavailable.
+Only deliberately submitted messages/normalized operations use Session retention;
+partial dictation and passive transcripts are not silently added to history.
+Speech-provider processing remains separately governed by voice data consent.
+See [PF-18](./portfolio-user-stories.md#pf-18--text-by-default-voice-in-every-conversation)
+and [DF-18](./portfolio-dogfood.md#df-18--text-default-and-same-session-voice-parity).
 
 The cockpit exposes four visible voice states:
 
 1. `idle` — microphone closed;
 2. `listening` — explicit user-initiated capture;
-3. `thinking` — transcript/intent routed to the Administrator Session;
+3. `thinking` — transcript/intent bound to the exact selected Session or authorized read scope;
 4. `speaking` or `confirmation-required` — response playback or trusted UI
    ceremony.
 
 Focus is included as a typed, exact hint with the current visible revision and
-coverage state. The Administrator may route to another Project or Agent
-Session, but the client never silently broadens the user's target.
+coverage state. An explicitly addressed authorized coordinator may propose work
+in another Project or Session, but neither the model nor client silently broadens
+or changes the target. Direct worker conversation does not require such routing.
 
 Voice-first does not mean always recording. V1 defaults to push-to-talk or an
 explicit foreground conversation. Raw audio is not retained. Transcript
@@ -418,7 +547,8 @@ is not a notification-only companion, but its first qualified surface is
 intentionally smaller than Desktop:
 
 - connect or pair to one exact Node profile;
-- start, resume, and stop an authenticated voice Session;
+- type in every supported conversation and optionally start, resume, and stop an
+  authenticated voice attachment for that exact Session;
 - view Swarm health, attention, active Projects, and a clustered 2D canvas;
 - focus one Project, Workspace, Agent Session, Routine, activation, worker, or
   Node;
@@ -498,7 +628,20 @@ SDK pagination/cursors remain the scale boundary.
 Exceeding a logical limit clusters or pages data; it never silently drops an
 authoritative focused resource. Queue saturation marks coverage degraded and
 resnapshots. Subscriber count does not change worker emissions. Measurements
-must use synthetic 1x, 2x, and failure-scale fixtures plus a real Node feed.
+must use synthetic 1x, 2x, and failure-scale fixtures plus a real Node feed. The
+[DF-20 portfolio workload](./portfolio-dogfood.md#df-20--dozens-of-workspaces-single-interface-scale)
+adds 24 Workspaces, 96 Projects, 1,000 retained Sessions and 24 bounded concurrent
+activations, with a separate 2x case. Those are qualification targets, not shipped
+capacity or permission to start paid workers. Idle Projects add no coordinator
+model loop or worker stream; retrieve authorized detail only on demand.
+
+[DF-28](./portfolio-dogfood.md#df-28--independent-ui-lifetimes-and-multi-client-performance)
+adds paired healthy/noisy-client measurements and per-client/principal/global
+admission limits. Its 1/2/8-client and overload fixtures retain these absolute
+latency bounds and add a 10% matched-baseline p95 degradation ceiling. This is a
+qualification requirement, not observed capacity or a promise of no physical
+contention. One stalled, flooding or crashing UI must not backpressure workers or
+other clients; gaps/reset and overload refusal are explicit.
 
 The 3D renderer cannot raise these ingestion limits or cause Node to send a
 different truth model. Battery, thermal, memory, and GPU evidence is mandatory
@@ -557,7 +700,7 @@ success:
 | Node epoch changed | discard incompatible cursors and resnapshot                                                |
 
 A renderer crash or restart must not change Node lifecycle. A voice transport
-failure does not imply the Administrator Session stopped. An app update cannot
+failure does not imply the attached durable Session stopped. An app update cannot
 load a JavaScript bundle whose declared native runtime is incompatible.
 
 ## Target source layout
@@ -615,9 +758,10 @@ tested behavior.
 
 ### Slice D2: desktop voice and safe control
 
-- Attach the cockpit to one durable Administrator Session.
-- Implement explicit listening, interruption, playback, focus hints, and
-  reconnect.
+- Provide default text input and optional same-target voice in every admitted
+  global, Workspace/Project coordinator, worker and ordinary Session.
+- Implement explicit listening, interruption, playback, target pinning, cross-mode
+  send deduplication and reconnect; do not require an Administrator hop.
 - Project read/status operations, preview, trusted confirmation, receipt, and
   outcome-unknown reconciliation through generated contracts.
 - Add exact Project/Session drill-down and interaction handling.
@@ -681,7 +825,8 @@ Desktop is ready when an operator can, from one full-screen cockpit:
 2. view and navigate the complete authorized Swarm through a bounded 2D canvas;
 3. focus an exact Project, Workspace, Session, Routine, activation, worker, or
    Node;
-4. speak to the Administrator Session with that exact focus;
+4. type by default or speak to the exact selected coordinator/worker/ordinary
+   Session, and continue in text if voice is unavailable;
 5. inspect evidence and complete a trusted confirmation without leaving the
    cockpit;
 6. survive gaps, reconnect, policy changes, renderer restart, Node restart, and
@@ -689,7 +834,7 @@ Desktop is ready when an operator can, from one full-screen cockpit:
 7. meet accessibility, scale, security, packaging, and recovery gates.
 
 Mobile is ready when the same contracts pass on physical iOS and Android
-devices and the user can complete the voice, attention, focus, evidence,
+devices and the user can complete the text/voice, attention, focus, evidence,
 confirmation, receipt, notification, and reconnect journeys without a desktop
 or browser.
 

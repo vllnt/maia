@@ -12,12 +12,17 @@ client-core use cases, design system, and protocol. The Expo web export is
 local Tauri content and a headless test artifact, not a standalone web control
 application.
 
-The target is a complete voice-first cockpit on Desktop and mobile/tablet, not
-a notification-only or read-only companion. It keeps one accessible infinite
-2D Swarm Canvas visible and opens focus, timeline, evidence, confirmation, and
-settings as overlays rather than page navigation. An optional 3D renderer must
-consume the same scene contract and pass separate accessibility, power, scale,
-and fallback gates.
+The [dedicated UI specification](../../docs/clients/ui.md) owns the current
+Desktop/mobile target: a top-left scope switcher, the same launcher on Cmd+K,
+one Maia/Workspace/Project coordinator chat on the left and scoped work on the
+right. Mobile keeps chat primary and opens Work as a sheet. Users can manage
+workers directly there, but never open worker or ordinary-Session chats in this
+product launcher. There is no permanent sidebar or mandatory canvas. Each scope
+restores its own coordinator history; Node's other Session capabilities remain.
+Text is the default; optional voice addresses the selected coordinator and the
+microphone starts off. This supersedes the older canvas-first/multi-chat navigation
+proposal, not the existing source status, authority or platform qualification gates.
+It is a documentation target, not the currently mounted interim slice below.
 
 The central surface exposes managed text requests first: select an exact idle
 Node Session, write a request, preview, then explicitly confirm. Results are
@@ -232,6 +237,19 @@ WebKit coverage drives the installed SDK from managed ask through physical
 confirmation to status returning synthetic Node completion text; existing
 spoken-feedback toggle coverage also passes. No live audio is qualified.
 
+## Read-only portfolio candidate
+
+The navigation sidebar mounts SDK-backed human Workspace (`container_*`), Project,
+and Session reads. Each page retains at most 20 rows; pagination and resource
+selection are explicit. Session details label legacy `workspace_*` identity as
+**Execution Workspace**, not a human Workspace container. Membership and revision
+checks fence Project reads; cancelled or replaced views discard late results.
+Missing platform, transport, authorization, or valid responses never use fixtures.
+Portfolio browsing does not call `workspace.select`, retarget conversation/voice,
+change drafts or previews, or invent a coordinator Session. Project mutation UI
+and scoped conversations remain absent. This is a source candidate pending native
+and independent qualification.
+
 ## Demo Automations
 
 Project and Workspace inspector views include an explicitly labelled Automations demo.
@@ -327,8 +345,8 @@ renderer artifacts. The packages are Apache-2.0 (`ai`, `@ai-sdk/*`) and MIT
 - [Component documentation contract](../../AGENTS.md#component-map)
 - [Canonical roadmap](../../ROADMAP.md)
 - [Desktop and mobile client architecture](../../docs/clients/architecture.md)
-- [System architecture](../../services/README.md#architecture)
-- [Technology stack](../../packages/README.md#tech-stack)
-- [Device capabilities](../../services/README.md#device-capabilities)
-- [Node creation/switching and federation boundaries](../../services/README.md#federation)
+- [System architecture](../../ARCHITECTURE.md)
+- [Platform stack](../../docs/clients/architecture.md#closed-platform-decision)
+- [Device capabilities](../../docs/clients/architecture.md#platform-ports)
+- [Control and Execution Node boundaries](../../docs/operations.md#supported-v1-topology)
 - [Repository rules](../../AGENTS.md)

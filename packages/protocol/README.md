@@ -423,6 +423,46 @@ here, and no new operation, default provisioning, prompt loader, or tool grant i
 added. Requests are not admissions. Actor, Workspace, paths, raw snapshots, and
 admitted-tool authority remain excluded from definition input.
 
+## External interaction contract candidate
+
+The additive human-only `interaction.create/list/show/respond/cancel` methods
+join the canonical request/result union, exposure classification and receipt
+partition. Their root-exported request/result parsers and inferred types retain
+literal text, exact Project/Session scope, record-only disposition and null
+activation identity. Safe projections omit answers; authorized detail shapes
+require complete same-principal response metadata and frozen choice membership.
+Mutation receipts bind actor, command, method, target, revision and time. All
+results are bounded to 64 KiB, including nominally 100-row list pages. See the
+[interaction module contract](./src/interaction/README.md).
+
+Public SDK bindings, Node Effect storage/control routing and CLI projections
+are implemented as source candidates. SQLite migration v37 adds immutable
+creation/resolution rows; Node owns actor/scope checks, clock-only expiry, quotas,
+signed cursors and journal/CAS/replay. Invocation attachments remain denied.
+Malformed mutation acknowledgements require same-key reconciliation, not a new
+command. Desktop, built-Node/native dogfood and independent acceptance remain
+unfinished. These are not model tools, confirmations or release qualification.
+Existing payloads remain unchanged. The approved facade adds one declaration file to the measured
+65-file public graph; the 66-file ceiling retains the existing byte and
+runtime-dependency leakage checks.
+
+## Project metadata contract candidate
+
+The additive human-only `project.create.preview`, `project.create.confirm`,
+`project.rename.preview`, and `project.rename.confirm` contracts are registered
+with strict schemas, receipt-filter parity and typed SDK bindings. Only the
+confirmations issue receipts. Existing Project, registration and Session payloads
+are unchanged. Creation binds an existing container revision and creates metadata
+only; rename binds Project revision and selected container identity. Neither
+operation supplies repository or execution-directory authority or Session readiness.
+
+Root exports provide `Project{Create,Rename}{Preview,Confirm}{Parameters,Result}`
+and the corresponding lower-initial schema names. The exact fields, replay rules,
+paged membership semantics and single-writer Node handoff are recorded in
+[Workspace hierarchy delivery](../../docs/clients/workspace-hierarchy-delivery.md#project-metadata-protocolsdk-handoff-candidate).
+These are protocol/SDK-only release-disabled candidates, not implemented Node,
+CLI or Desktop behavior. Independent review remains required.
+
 ## Container contract handoff (protocol/SDK candidate only)
 
 The additive `maia.container/v1` record is a user Workspace container, not an
@@ -520,8 +560,14 @@ this registry when a real local consumer exists. MCP, ACP, and A2A remain
 separate compatibility boundaries rather than aliases for Maia commands. See
 [the execution specification](../../services/README.md#execution).
 
-`@maiaos/protocol/feature-registry` now exposes a small static compile-time
-registry for the proven voice slice. Its seven descriptors bind existing
+`@maiaos/protocol/feature-registry` exposes a static compile-time registry
+for voice and the read-only portfolio candidate. Portfolio binds existing
+`container.list/show` and `session.list/show` operations to their existing SDK,
+CLI and Node executors and reviewed Desktop transport. It adds no operation,
+mutation, mobile/voice tool exposure, or resource grant. Containers remain human
+Workspaces, distinct from execution `workspace_*` identity.
+
+The voice descriptors form a small source-conformance registry. Its seven descriptors bind existing
 protocol methods to risk and exposure policy, SDK operation names, the Node
 handler family, reviewed Desktop transport, and the only two model-callable
 voice actions. It also identifies the reviewed versioned rule and Skill inputs;

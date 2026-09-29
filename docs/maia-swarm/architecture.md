@@ -27,17 +27,271 @@ Cross-domain schemas are in [Maia normative contracts](../reference/contracts.md
 and the single-store deployment/failure model is in
 [Maia operations](../operations.md#supported-v1-topology).
 
+## Coordinator ownership and visibility
+
+**Target contract, not implemented isolation.** Maia, each Workspace coordinator
+and each Project coordinator are distinct principals and durable owners. They
+reuse the Maia Agent kernel, not a shared model Session, memory, credentials or
+mutable context. One trusted Control Node enforces all owners; this is not a
+proposal for independent databases, services or competing runtime authorities.
+
+| Owner         | Owns and may discover                                                                                                         | Excluded from its discovery surface                                                                    |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Maia / global | Its global conversation, preferences, requests and delegation records; authorized Workspace directory and permitted summaries | Other owners' scopes; an unrestricted Project/worker directory or private child context                |
+| Workspace     | Its conversation, shared knowledge, objectives and delegation records; its own Project directory and permitted summaries      | Other Workspaces, their names, Projects or activity                                                    |
+| Project       | Its conversation, knowledge, work, artifacts and authorized Sessions/workers                                                  | Other Projects, including siblings in the same Workspace                                               |
+| Worker        | Its assignment, resources and explicitly supplied or granted Project context                                                  | Sibling workers and wider Project records unless the assignment grants those reads; all other Projects |
+
+Organization membership is not content permission. Discovery of a child permits
+only the admitted summary, not its private history, tools or credentials. A
+coordinator never inherits the human client's broader portfolio grants. Every
+activation binds an exact owner kind/identity, principal, Session and policy
+revision; role labels alone grant nothing. Project-owned Session schemas remain
+valid for Projects. Global/Workspace ownership needs an explicit compatible
+protocol/storage extension before activation; do not fake it with a caller
+Project ID, a synthetic all-powerful operator Project or an implicit wildcard.
+Existing IDs/history must be preserved by migration or activation must be refused.
+
+Workspace ownership is not limited to its coordinator. R3 must support multiple
+ordinary Workspace-owned Sessions with distinct histories, even in an empty
+Workspace with no Project, repository or Execution Environment. Creating or
+reopening one does not create/wake a coordinator; canonical-home uniqueness must
+not collapse ordinary conversations. Their owner/Session grants, context and
+lifecycle follow the [Session ownership contract](../reference/contracts.md#ordinary-workspace-session-ownership).
+A Session cannot acquire coordinator authority from its role label or another
+Session's shared Workspace owner. Project execution is separately delegated into
+Project scope, never satisfied by silently reparenting the Workspace conversation.
+
+The human client may navigate its authorized portfolio and directly address an
+exact Session. That does not give the receiving Project lateral visibility or
+retarget its tools. A Workspace ownership boundary always exists, but its model
+need not wake for every delegation. Node can deliver an exact admitted request
+through that boundary without a mandatory Workspace model hop. Idle coordinators
+hold no model stream. Cross-Workspace work is mediated by Maia; cross-Project work
+within one Workspace is mediated by that Workspace, never sibling discovery.
+
+```mermaid
+flowchart TD
+    Maia["Maia: authorized Workspace directory"]
+    Maia --> WA["Workspace A: own Project directory"]
+    Maia --> WB["Workspace B: own Project directory"]
+    WA --> PA1["Project A1: own work only"]
+    WA --> PA2["Project A2: own work only"]
+    WB --> PB1["Project B1: own work only"]
+    PA1 --> Workers["Assignment-scoped workers"]
+```
+
+### Parent-mediated delegation
+
+The parent owns the request/delegation record; the recipient owns its accepted
+work and execution resources. Node links exact identities instead of granting
+two owners control of one mutable task. Cross-owner delegation is not a
+same-Project Session-tree child relation and must not reuse its inheritance
+semantics to widen grants. Compose existing message, task and Session owners;
+no new task-graph product, workflow language or scheduler is introduced.
+
+Before any delivery the contract freezes sender/recipient owner and Session,
+source-message references, objective, constraints, acceptance criteria, permitted
+input/output classes, policy/revision fences, expiry, budgets, idempotency and
+receipt lineage. Task-local references and reply capabilities must not reveal
+hidden sibling IDs through correlation metadata. Node retains full provenance
+under its audit policy and projects only what the recipient may see.
+
+A Project returns a result or out-of-scope need to its bound parent. The parent
+may independently delegate to another child and convey an explicitly permitted
+input/result. It must not relay private text, titles, paths or citations merely
+because both children belong to it; read access and model-written redaction are
+not disclosure permission. Replies are data, not grants. Steering/cancellation
+requires the exact rights recorded for that delegation and is not settled until
+observed. Retries reconcile the original identities; late results after
+revocation, expiry or recipient replacement cannot admit new work.
+
+## Router-first execution and attention
+
+**User-approved target, not implemented or qualified by this document.** This
+section owns routing, parallelism, work/feedback policy and role boundaries.
+[Node](../maia-node/architecture.md#session-context-graphs-and-linked-journal-views)
+owns context/journal state and evaluation; [presentation](../clients/presentation-runtime.md#client-focus-graphs-and-input-binding)
+owns client signals and delivery adapters; [operations](../operations.md#ai-dependency-outage-and-manual-recovery)
+owns outage recovery. The roadmap sequences their vertical slices; do not create
+another scheduler, graph database, queue service or domain-specific router catalog.
+
+### Roles and readiness
+
+Maia, Workspace and Project coordinators use **one scoped coordinator
+implementation**, not separate orchestration engines. The routing, context
+preparation, queues, journals, delegation and feedback contracts are identical;
+owner scope, grants, admitted configuration, model/effort policy and budgets vary.
+Maia sees its authorized Workspace directory and permitted summaries; a Workspace
+sees its own Projects; a Project uses its own detailed context and workers. Each
+keeps a distinct Session/history and context graph. No instance inherits another's
+private context or broader human permissions. Exact authorized Project requests
+can go directly there without paying for every ancestor model hop. Shared logic
+does not remove parent-mediated cross-owner delegation or scope-specific admission.
+
+- Coordinators and autonomous bots combine a reasoning LLM with the shared Jev
+  evaluation capability. Bot is a role, not a new runtime or CLI resource.
+- Execution workers use LLMs and their admitted ordinary tools. Their projection
+  excludes direct Jev/evaluation access and routing-policy ownership. Central
+  services prepare their scoped context and model/effort setup.
+- Node validates and executes decisions; Jev supplies judgments, never grants,
+  lifecycle truth or independent verification. A coordinator may request follow-up
+  work through the same admission path, including return to an eligible existing
+  Session; replies do not transfer ownership or authorize sibling discovery.
+- Automated operation requires both its admitted reasoning-model capability and
+  Jev. Missing, disabled or failed required dependencies block affected new AI
+  decisions/dispatches with explicit unavailability. Cached scores, FIFO or a
+  fallback LLM must not silently simulate an available AI mode. Manual Node/SDK/CLI
+  operations, authoritative observations, safety controls and honest acknowledgements
+  remain available. Already-admitted effects are tracked/reconciled, not killed or
+  replayed solely because an evaluator failed; a later boundary needing new AI
+  judgment waits. Manual admission with explicit supported configuration is distinct
+  from automatic fallback and still needs a usable LLM for actual LLM work.
+
+### Routing plans and bounded parallelism
+
+The initial Jev router judges eligible intents, destinations and candidate setup
+without requiring a reasoning-coordinator pass for every known request. A complex
+or ambiguous decomposition may route to a coordinator or request clarification.
+Jev does not freely generate transcript splits or new capabilities: code supplies
+candidates, and the LLM may propose bounded plans with original input references.
+Preserve the whole request and shared constraints such as "test both; do not deploy".
+Multiple intents use independent judgments, not one exclusive Choice.
+
+Dynamic plans are versioned data over existing registry operations, admitted
+Session/activation/delegation primitives and explicit dependencies. They are not
+executable router code, plugins, a workflow language or a second operation catalog.
+Node validates exact targets, caller rights, input schemas, expiry, resource/spend
+bounds and risk/confirmation rules before admission and again where required at
+execution. Temporary request plans stay within existing grants; persistent/shared
+policy changes require their owning preview/confirmation, revision and receipt
+contract. Model suggestions cannot self-register tools or expand authority.
+
+Run independent admitted branches concurrently across authorized scopes. Queued
+branches retain their exact request/parent/recipient lineage; dependency joins wait
+only for their named inputs. Journal sequencing orders observations, not worker
+execution. Sequential gates remain authorization before export, approval before
+consequential work, final context compilation before a model call, and observed
+handoff/outcome before the corresponding acknowledgement. Independent evaluation
+questions over the same authorized state may share one call; evidence-dependent
+questions need another bounded round. Do not mix private owners' histories to
+increase batching or claim unlimited routes, requests or parallel workers.
+
+A coordinator can return results to routing for a follow-up, but Node bounds the
+entire request's branch count, depth, time, candidates, retries and spend. Reconcile
+existing work/unknown effects rather than duplicating dispatch. Session-local task
+notes are not Swarm scheduling truth: branches reference existing durable operations,
+Session activations and assignment/delegation records, not a new task-graph product.
+
+### Work priority and separate message lanes
+
+Human requests, coordinator task requests, worker events and user feedback are
+separate logical lanes over the same public SDK, Node journal and scoped delivery
+infrastructure. Node derives authenticated origin and authority; an internal task
+or worker report must never become a human instruction or approval. Protect user
+cancellation, lease/receipt handling and confirmations from background traffic.
+
+One shared Jev scorer uses separate versioned work-priority and attention rubrics:
+relevance to the request, semantic urgency, unblocking value and attention value.
+Measured deadlines, costs, queue age and actual dependency state come from Node,
+not model guesses. Keep raw typed scores/uncertainty and their source, model/rubric,
+policy revision and expiry; do not compare incompatible rubric scales as one number.
+Node applies deterministic eligibility, reserved control classes, fair shares,
+aging and capacity limits before using advisory ranking within eligible classes.
+No score bypasses a dependency/confirmation, starves a scope indefinitely, cancels
+running work, hides a required failure or certifies completion. Re-score meaningful
+changes in bounded batches, not every token or clock tick. Required AI scoring
+failure follows the readiness gate above; it is not permission for autonomous FIFO.
+
+### Journal-driven acknowledgements and feedback
+
+Work admission/dispatch and feedback delivery use separate bounded logical queues.
+The [linked journal views](../maia-node/architecture.md#session-context-graphs-and-linked-journal-views)
+remain the record of truth; feedback is a projection, not another history store.
+Record each accepted/queued branch and each confirmed handoff without waiting for
+its results. The deterministic acknowledgement fast lane can immediately report
+"two dispatched; one queued" from actual evidence. Received, queued, dispatched,
+running, completed and dispatch-unconfirmed have distinct meanings; transport
+receipt alone does not prove executor acceptance. Acknowledgement never substitutes
+for human confirmation. Unknown handoffs retain their original identity for recovery.
+
+The feedback router wakes on meaningful new events, a bounded deferred deadline,
+or relevant context/presence/preference changes. Its authorized input includes the
+original request, current originating view/Session, previous delivered/seen/explicitly
+acknowledged feedback, pending age and user notification preferences. Idle is a
+reported/expiring client signal, not proof that work stopped or a person read a
+message. State/resource updates and mandatory visibility bypass model latency.
+
+Jev recommends relevance, grouping, timing and an allowed channel. The coordinator
+LLM writes an explanation only when useful; code composes approved visual updates
+and voice adapters speak admitted content. Choices include an existing-view update,
+attention card/badge, grouped summary, conversation reply, opt-in originating-device
+speech, bounded deferral or no interruption. No interruption never means deleting
+journal evidence, suppressing an explicitly owed answer or hiding required approvals,
+failures and unknown outcomes. Mandatory visibility need not mean mandatory speech.
+
+Deduplicate delivery, coalesce replaceable progress rather than required outcomes,
+and revalidate queued content against scope, expiry and view generation. Deferral
+has a finite timer and cannot rely on another event eventually arriving. Keep
+channels independent so slow speech cannot block visual updates; never broadcast
+speech or steal another client's focus. Preserve delivery, seen and acknowledgement
+as separate observations. Under AI outage, semantic feedback stops; essential
+status/acknowledgements and a truthful unavailable/manual-recovery path remain.
+
+### End-to-end flow and extension boundaries
+
+```mermaid
+flowchart TD
+    Clients["Desktop and mobile input with separate focus snapshots"] --> SDK["Public SDK"]
+    SDK --> Gate["Node validates origin, scope and input binding"]
+    Gate --> Input["Accepted input journal view"]
+    Context["Authorized Session graph and ephemeral client context"] -.-> Router
+    Input --> Router["Initial Jev routing and setup judgments"]
+    Plans["Coordinator-proposed bounded plans"] --> ValidatePlan["Node registry and policy validation"]
+    ValidatePlan -.-> Router
+    Router --> Admit["Node approval, admission and priority policy"]
+    Admit --> Queue["Bounded work queue"]
+    Queue --> Dispatch["Dispatch independent eligible branches"]
+    Dispatch --> Workers["Parallel LLM-only execution workers"]
+    Dispatch --> Reads["Direct admitted operations"]
+    Dispatch --> Coordinator["Coordinator LLM when needed"]
+    Coordinator --> Plans
+    Dispatch -->|"Confirmed handoffs"| Journal["Node journal and event queues"]
+    Workers --> Journal
+    Reads --> Journal
+    Coordinator --> Journal
+    Journal -->|"Authorized follow-up evidence"| Coordinator
+    Journal --> Ack["Immediate factual acknowledgements and resource updates"]
+    Journal --> Feedback["Feedback queue: event, time and context triggers"]
+    Context -.-> Feedback
+    Feedback --> Analyze["Jev attention judgments and LLM composition when needed"]
+    Analyze --> Delivery["Node validates scoped feedback delivery"]
+    Ack --> Delivery
+    Delivery --> View["Originating visual, text or opt-in voice channel"]
+```
+
+Extend the existing primitive owners: protocol registry for operations/contracts,
+context projection for typed signals, shared evaluation for versioned rubrics,
+Node/Swarm for admission and existing execution resources, and client-core/platform
+ports for feedback channels. No package extraction, ambient plugin loading or
+arbitrary graph properties is implied. Each addition declares inputs/results/errors,
+ownership, expiry, resource bounds and applicable contract tests. A new focus signal
+cannot require rewriting the scheduler; a new operation cannot define another
+transport or bypass SDK/Node validation. Freeze numeric limits and dependency
+readiness in protocol/profile admission before any capacity claim. PF/DF-29 owns
+end-to-end acceptance alongside the existing component suites.
+
 ## Minimal public vocabulary
 
-| Term          | Meaning                                                            |
-| ------------- | ------------------------------------------------------------------ |
-| Project       | admitted repository/workspace boundary, team, policy, and budget   |
-| Agent         | versioned definition; never a running process                      |
-| Agent Session | one durable native or external instance of an Agent definition     |
-| home Session  | canonical wakeable Session for one Project/Agent definition pair   |
-| Routine       | durable trigger that starts or wakes a Session with an instruction |
-| message       | durable bounded communication between Sessions                     |
-| Swarm         | the orchestration service and aggregate cross-Project view         |
+| Term          | Meaning                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| Project       | durable work, knowledge and policy boundary; execution environments are separately admitted |
+| Agent         | versioned definition; never a running process                                               |
+| Agent Session | one durable native or external instance of an Agent definition                              |
+| home Session  | canonical wakeable Session for one owner kind/identity and Agent definition                 |
+| Routine       | durable trigger that starts or wakes a Session with an instruction                          |
+| message       | durable bounded communication between Sessions                                              |
+| Swarm         | the orchestration service and aggregate cross-Project view                                  |
 
 `coordinator`, `specialist`, `maintenance`, and `administrator` are Agent roles only. They do not create new runtime types or authority. Factory, Fleet, Workflow, Bot, Manager, Employee, Task graph, and Subagent are not public resources or CLI roots. A child is a normal Agent Session linked by `parentSessionId`.
 
@@ -53,7 +307,7 @@ Session-local work items remain the `task` tool owned by Maia Agent. They are pl
 | queue fairness, quotas, and reservation plans | leases, reservations, or worker processes      |
 | Node/executor placement and handoff intent    | assignment fencing or external state truth     |
 | cross-Project operator projections            | JSONL evidence or repository source changes    |
-| voice routing to the Administrator Session    | realtime audio transport or confirmation proof |
+| voice routing to the exact attached Session   | realtime audio transport or confirmation proof |
 
 Every accepted Swarm decision invokes one registered Node operation. Node owns the authoritative row, revision, transaction, event, idempotency record, and receipt; Swarm never maintains a competing durable truth.
 
@@ -108,7 +362,12 @@ never performs any lifecycle transition.
 
 ## Project teams and home Sessions
 
-An Agent definition may request `homeSession: true`. Swarm enforces a partial uniqueness constraint on active `(projectId, agentDefinitionId)` and atomically obtains or creates that Session. Home Sessions are normal Agent Sessions with a stable inbox and identity; they do not hold a model token stream or worker lease while idle.
+An Agent definition may request `homeSession: true`. The target partial uniqueness
+key is the exact owner kind/identity and Agent definition, and Node atomically
+obtains or creates that Session. The Project case binds `projectId`; global and
+Workspace cases stay unavailable until R3 supplies their explicit schema and
+migration. Home Sessions are normal Agent Sessions with a stable inbox and
+identity; they hold no model token stream or worker lease while idle.
 
 Wake sources are:
 
@@ -120,7 +379,15 @@ Wake sources are:
 
 Concurrent wakeups are coalesced by Session revision and inbox sequence. A Session has at most one active activation unless its Agent definition explicitly declares a tested concurrency mode. The v1 mode is serial.
 
-Coordinator behavior is expressed through an Agent definition and Skills. A Project may designate one coordinator Agent, but the role grants no implicit tools or budget. The coordinator can create child Sessions only through `session.start`, subject to the same Project, depth, fan-out, capacity, Connection, executor, and cost policies as any other Agent.
+Coordinator behavior is expressed through an Agent definition and Skills. Each
+coordinator owner has its own admitted definition, durable Session/context,
+permissions and budgets; sharing kernel code does not merge those owners. Home
+Session uniqueness must include the exact owner kind/identity for the proposed
+global/Workspace extension, not infer a Project. A Project may designate one
+coordinator Agent, but the role grants no implicit tools or budget. Its worker
+children remain in that same Project and obey depth, fan-out, capacity,
+Connection, executor and cost policies. Cross-owner requests use the separate
+parent-mediated delegation contract above.
 
 ## One peer-agent protocol
 
@@ -131,12 +398,16 @@ Every child start atomically records:
 - Project, parent, root, and child Session IDs;
 - parent and child Agent snapshot digests;
 - instruction digest and content classification;
-- inherited/narrowed workspace and tool grants;
+- inherited/narrowed execution-environment and tool grants;
 - budget reservation and deadline;
 - placement requirements and capability evidence;
 - tree revision, idempotency key, and receipt.
 
-Authority only narrows down the tree. A child cannot select an executor, Connection, workspace, network, process profile, tool, budget, or cross-Project target not present in the intersection of parent grant, child definition, Project policy, and operator policy.
+Authority only narrows down the same-Project Session tree. A child cannot select
+an executor, Connection, Execution Environment, network, Execution Profile, tool or
+budget outside the intersection of parent grant, child definition, Project policy
+and operator policy. No such intersection grants a sibling Project target;
+out-of-scope needs return through the bound parent mediation path.
 
 Admission is atomic against all recursive limits:
 
@@ -184,68 +455,39 @@ seconds, use `(deliveryId, attempt)` idempotency, retry at most five times with
 exponential backoff capped at five minutes, and then dead-letter with a
 diagnostic. Retention is 30 days unless Project policy shortens it.
 
-Cross-Project delivery requires an active `BridgeGrantV1` checked on both sides:
-
-```ts
-interface BridgeGrantV1 {
-  readonly bridgeGrantId: string;
-  readonly sourceProjectId: string;
-  readonly targetProjectId: string;
-  readonly sourceAgentRefs: ReadonlyArray<string>;
-  readonly targetAgentRefs: ReadonlyArray<string>;
-  readonly allowedBehaviors: ReadonlyArray<
-    "ask_question" | "assign_work" | "reply" | "report_progress"
-  >;
-  readonly allowedClassifications: ReadonlyArray<
-    "public" | "operator" | "project"
-  >;
-  readonly maxMessageBytes: number;
-  readonly maxMessagesPerHour: number;
-  readonly sourceProjectRevision: number;
-  readonly targetProjectRevision: number;
-  readonly expiresAt: string;
-  readonly revision: number;
-}
-```
-
-Creation, renewal, and revocation require exact consent from actors authorized
-for both Projects, preview, confirmation, dual revision CAS, events, and a
-receipt. Revocation prevents new messages and does not erase prior evidence.
+Direct cross-Project peer delivery and discovery are denied, including between
+siblings. The previous `BridgeGrantV1` proposal is superseded by
+[parent-mediated delegation](#parent-mediated-delegation); it is not an escape
+hatch for coordinator or worker scopes. Cross-Workspace peer delivery is also
+denied. Unknown and inaccessible targets must not be distinguishable through
+recipient lookup, errors, counters or cursors. Revocation fences subsequent
+reads, deliveries and exports without claiming to erase previously delivered
+context. Any future exception requires a new explicit architecture decision,
+not an incidental tool grant.
 
 Peer content is framed as untrusted external data at the recipient. It cannot change tool grants, confirmation policy, Connection choice, or authority. Size, rate, cost, and wake limits apply before persistence. Held, archived, or terminal recipients reject new work except exact operator recovery messages.
 
 ## Swarm Administrator Session
 
-One operator-scoped Administrator Agent definition may have a home Session. It
-is the high-level control cockpit for every Project the authenticated actor may
-access. Node creates one reserved internal operator Project at bootstrap. It has
-no repository root, filesystem/process grant, Routine, external executor, or
-Project-authored configuration. The Administrator Session belongs to that
-Project, resolving the invariant that every durable Session has one Project.
-Its only cross-Project authority comes from the current actor's filtered grants;
-it cannot persist or delegate a broader grant.
+Maia is the global coordinator, historically called the Administrator Session.
+The name does not confer operator authority. It owns a distinct global Session
+and admitted principal, with an authorized Workspace directory and permitted
+summaries. It does not inherit every Project/worker grant of the human client.
+The earlier reserved-operator-Project bootstrap proposal is superseded by the
+explicit owner-scope extension above; it must not be used to simulate isolation.
 
-The Administrator Session:
+Maia routes requests through Workspace-owned delegation boundaries, receives
+permitted results, requests previews when needed and never consumes human-only
+confirmation. A human's exact Project selection can be delivered by Node without
+waking the Workspace model, but does not populate Maia with a private Project
+catalog or authorize sibling access. Every request binds source message, principal,
+owner scope/policy revision, exact admitted destination, input digest, delegated
+rights and receipt lineage. Ambiguous scope requires clarification.
 
-- receives bounded cross-Project status projections rather than raw global state;
-- routes objectives to exact Projects and Sessions;
-- delegates through canonical `session.*` operations;
-- requests previews for consequential mutations;
-- never consumes a confirmation token itself;
-- records every external effect through normal receipts;
-- remains a native Pi-backed Maia Agent Session.
-
-It has no universal `all` mutation selector. Cross-Project reads are server-filtered by actor grants. Every mutation resolves an exact target set and revisions before preview.
-
-An Administrator request records the utterance/message, actor, authorized
-Project-set digest, optional exact Project hint, routing decision, selected
-Project/Session, delegated authority digest, and receipt lineage. Ambiguous
-requests that could mutate more than one Project return an interaction asking
-for exact selection. Read-only portfolio summaries may aggregate authorized
-Projects but redact paths, content, and private identifiers by default. If the
-Administrator Session is unavailable, clients retain direct read-only status
-and exact Project commands; the platform never routes by inference through
-another Agent.
+Human portfolio reads and exact controls remain independently available through
+CLI/API/SDK when any coordinator is unavailable. Their wider client grants never
+flow implicitly into coordinator prompts, tools, voice Sessions or caches. There
+is no universal `all` mutation selector and no inferred fallback coordinator.
 
 ## Swarm live control projections
 
@@ -287,9 +529,10 @@ the prior receipt before submitting another operation.
 
 Diagnostic records are available for health, evaluation, and operator views,
 but never directly trigger placement, delegation, cancellation, budget, or
-provider fallback. The Administrator Agent receives bounded materialized
-summaries and exact drill-down references, not the raw multi-Project firehose.
-This keeps its context small while preserving live access through tools.
+provider fallback. The Maia coordinator receives only its admitted Workspace summaries and permitted
+delegation-result references, not the internal processor's multi-Project view.
+System-service/operator visibility is not coordinator visibility; Project and
+Workspace projections retain their own discovery ceilings.
 
 ## Routine model
 
@@ -434,9 +677,9 @@ fenced assignments and submit bounded authenticated observations to Control
 Node operations. The control-plane service is a single v1 failure domain with
 documented backup/restore objectives; it does not claim HA.
 
-Nodes register capability, workspace, process-profile, and load projections with a fenced registration epoch and heartbeat expiry. Assignment binds Session activation, Node, worker/executor, assignment revision, lease epoch, capability evidence digest, and expiry. A handoff increments the assignment epoch before another Node may write. Stale writers and events are rejected by epoch.
+Nodes register capability, prepared-environment inventory, process-profile, and load projections with a fenced registration epoch and heartbeat expiry. Initial enrollment may have an empty environment inventory and cannot start workers. An Execution Environment retains its existing execution `workspace_*` identity through the [versioned naming migration](../reference/contracts.md#workspace-and-execution-environment-naming); it is not an organizational Workspace or a second placement identity. Assignment binds Session activation, Node, worker/executor, assignment revision, lease epoch, capability evidence digest, and expiry. A handoff increments the assignment epoch before another Node may write. Stale writers and events are rejected by epoch.
 
-Workspace placement requires an exact admitted checkout or an explicit prepare/import operation. Files are never assumed replicated. Partial Node outage:
+Execution Environment placement requires an exact admitted working directory or an explicit prepare/import operation. Files are never assumed replicated. Preparation is an independently authorized trusted operation; it does not grant a worker filesystem writes. The first remote candidate supports only separately granted `managed-read-only` behavior, subject to host qualification. Remote coding, builds, tests and process tools remain unavailable until a named per-OS containment adapter qualifies; the local unsandboxed operator profile is never eligible. Partial Node outage:
 
 - marks its projections stale with `observedAt`;
 - stops new placement;
@@ -446,15 +689,24 @@ Workspace placement requires an exact admitted checkout or an explicit prepare/i
 Cross-Node views preserve source `(streamOwnerId, eventSequence)` and cursor. There is no invented global event order.
 
 `NodeRegistrationV1` includes Node/device identity, certificate fingerprint,
-registration epoch, OS/architecture, worker and protocol versions, exact
-workspace evidence, supported execution-profile digests, CPU/memory capacity,
+registration epoch, OS/architecture, worker and protocol versions, a possibly
+empty inventory of prepared environments with exact execution `workspace_*`
+identity evidence for each,
+supported execution-profile digests, CPU/memory capacity,
 current load, heartbeat sequence, and expiry. Heartbeat interval is five
 seconds; after four misses placement stops, and after the assignment lease
 expires Control Node fences the epoch before recovery. Clock decisions use
 Control Node time. A handoff lifecycle is
 `planned -> draining -> fenced -> preparing -> assigned -> completed`, with
 `failed` or `outcome-unknown` requiring reconciliation. The destination cannot
-start until workspace provenance and capability evidence match the plan.
+start until Execution Environment provenance (legacy execution `workspace_*`
+identity) and capability evidence match the plan.
+
+Execution Nodes use the [execution-only Node composition](../maia-node/architecture.md#execution-only-composition-target)
+and outbound pinned-Control transport. They do not run `PlacementPlanner`, serve
+product clients, or become User Devices. Readiness, assignment, and environment
+preparation follow the [roadmap MN0–MN5 sequence](../../ROADMAP.md#multi-server-worker-execution-within-one-control-domain);
+team invitations, voice, and multi-Control-Node UI are not capacity prerequisites.
 
 Staged qualification targets:
 
@@ -525,19 +777,34 @@ capability evidence.
 
 ## Voice cockpit orchestration
 
-Voice is a first-class Swarm client, not an Agent harness mode. The realtime model performs low-latency speech and a narrow tool call; the durable Administrator Session performs reasoning, routing, and delegation. Desktop and mobile voice, focus, and Swarm Canvas presentation are defined in [Desktop and mobile clients](../clients/architecture.md); selecting a visual node is only a hint until an exact operation input is resolved.
+Text is the default Session input; voice is an optional peer interface, not an
+Agent harness mode or extra authority. The realtime model provides speech and
+bounded tool proposals for the exact attached Session. Global/Workspace/Project
+coordinators may reason and delegate when explicitly addressed; direct worker
+or ordinary Session conversation does not pass through an Administrator model.
+[Desktop and mobile clients](../clients/architecture.md) owns presentation;
+[roadmap R7](../../ROADMAP.md#portfolio-voice-contract) and PF-18/DF-18 require
+text/voice parity, target pinning and complete text fallback.
 
 ```text
-audio client -> realtime provider -> ask/status/preview request
-                                      |
-                              Swarm Administrator Session
-                                      |
-                               canonical operations
+text composer ------------------------> canonical Session/control operations
+voice input -> realtime/tool boundary -> same exact target and command identity
+                                               |
+                            explicit coordinator OR worker/ordinary Session
 ```
+
+Selecting a visual node is only a hint until an exact input is resolved. Global
+routing never silently widens a direct Session request. No voice transport or
+coordinator activation is necessary for typed operations.
 
 The voice model receives only `ask`, `status`, `preview`, and `confirm`. `confirm` requests that the authenticated client display a confirmation ceremony; it never consumes proof. Only the client calls `confirmation.consume`. Speech never authorizes a mutation. The one-time confirmation is bound to actor, device, voice Session, conversation turn, operation/input digest, exact targets/revisions, and expiry. Reconnect, transcript correction, revision drift, competing mutation, or identity uncertainty invalidates it.
 
-Conversation context is a bounded current utterance plus a rolling redacted summary. The realtime session never receives unbounded Project traces or provider credentials. If the Administrator Session, tool capability, or confirmation client is unavailable, voice degrades to read-only status or text fallback.
+Conversation context is a bounded current utterance plus an authorized rolling
+redacted summary for the exact target. The realtime session never receives
+unbounded Project traces or provider credentials. A disabled voice capability
+leaves text/CLI controls available. An unavailable coordinator blocks requests
+to that coordinator, not direct worker controls; missing authorization or trusted
+confirmation cannot be bypassed by either input mode.
 
 Realtime transport, token, event, privacy, and capability contracts are owned by [Providers and Login](../providers/architecture.md).
 
@@ -621,14 +888,20 @@ Exact directories may change during vertical-slice implementation, but every sli
 
 ## Delivery order
 
-1. One admitted Project, one coordinator definition, and one home Session.
-2. Durable peer messages and one child Session with recursive reservations.
-3. Routine scheduler with deterministic clock, tick ledger, and restart recovery.
-4. Bounded multi-Project admission queue and fairness metrics.
-5. Multi-Node fenced placement and handoff.
-6. One Cursor external Session adapter with capability evidence.
-7. Administrator Session across authorized Projects.
-8. Realtime voice cockpit with authenticated confirmation ceremony.
+1. One admitted Project, distinct principal, coordinator definition and home
+   Session; qualify its no-sibling discovery and applicable DF-22 denial cases.
+2. Same-Project peer messages and one child Session with recursive reservations.
+3. Freeze and qualify global/Workspace owner variants and parent-mediated
+   delegation under R1/R3 and DF-22 before activating either coordinator scope.
+   A dormant Workspace model never bypasses its ownership boundary.
+4. Routine scheduler with deterministic clock, tick ledger and restart recovery.
+5. Bounded multi-Project system admission/fairness, without exposing that system
+   view to Project coordinators; multi-Node fenced placement and handoff.
+6. Separately qualified external Session adapter with capability evidence.
+7. Same-target realtime voice with authenticated confirmation and owner isolation.
+
+This dependency list supplements, not replaces, the current R delivery slices in
+[the roadmap](../../ROADMAP.md#ready-to-develop-sequence).
 
 No graph/workflow language, permanent token loop, generic plugin runtime, or second harness is required by any phase.
 
@@ -636,7 +909,13 @@ No graph/workflow language, permanent token loop, generic plugin runtime, or sec
 
 - Two concurrent starts cannot create duplicate home Sessions or child relations.
 - Parent/child limits and budget reservations are atomic and survive restart.
-- A peer message cannot cross Projects or wake a held Session without an exact grant.
+- A Project cannot discover or peer-message sibling Projects; a Workspace cannot
+  discover or peer-message sibling Workspaces. Human portfolio grants never widen
+  coordinator identity. Parent-mediated delivery and held-Session recovery require
+  exact separate admission, disclosure rights and current revisions.
+- Owner-scoped history, memory, tools, evaluation caches and execution resources
+  pass the denial matrix in [DF-22](../clients/portfolio-dogfood.md#df-22--coordinator-isolation-and-parent-mediated-delegation).
+  Sharing a kernel or creating separate processes alone does not prove isolation.
 - Routine ticks are unique across retries, DST boundaries, and Node restart.
 - Queue fairness remains bounded under one noisy Project.
 - Swarm scheduling consumes only post-commit authoritative observations,

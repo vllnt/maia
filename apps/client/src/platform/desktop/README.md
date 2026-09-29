@@ -5,8 +5,8 @@
 > not release-qualified.
 
 This directory owns reviewed host/native adapters for platform-neutral Maia
-client ports. The three `platform-*.web.tsx` projections select them; features
-and native-mobile projections do not import this boundary.
+client ports. Explicit `platform-*.web.ts` and `platform-*.web.tsx` projections
+select them; features and native-mobile projections do not import this boundary.
 `desktop-node-status.ts` composes the
 browser-safe public SDK with the dedicated Tauri `node_status` command and caps
 requests at 2 KiB and responses at 128 KiB. The renderer still supplies only
@@ -24,6 +24,17 @@ requests reuse `terminal_request` and `terminal_cancel` without a renderer
 bearer credential. This transport grants no mutation authority;
 `sessionAvailability` remains `unavailable`, so final relay dispatch stays
 disabled while Maia Node omits its external Pi adapter.
+
+`desktop-interaction.ts` adds the mounted record-only question candidate through
+client-core and the same public SDK transport. Its native projection admits only
+`interaction.list`, `interaction.show`, and `interaction.respond`, with exact
+bounded parameters; creation and cancellation remain CLI operations. The client
+checks the visible Project/Session before sending an answer. Scoped requests stop
+on target closure, while route-owned bounded memory retains uncertain original
+answers and command IDs across target/drawer remounts for explicit retry. It does
+not persist that client memory across application restarts or retry automatically.
+Answers never authorize operations or activate Sessions. Mounted/native/human
+qualification is still pending; source presence is not acceptance.
 
 The renderer adapter does not discover profiles, read connection descriptors,
 expose long-lived credentials to JavaScript, supervise the node, or become
@@ -45,7 +56,8 @@ content, tokens, or credentials.
 Only the exact `node.status` read, the 13 active terminal methods, the two
 Workspace context methods, the two internal voice-orchestrator methods, the
 three bounded voice Pi relay methods, and one token-minting command can traverse
-the native allowlist, alongside the read-only `session.list` and `session.show`.
+the native allowlist, alongside the read-only Session/portfolio projections and
+the three exact interaction methods described above.
 `desktop-managed-session.ts` reuses the public SDK and existing native transport
 for bounded managed-history reads. It obtains the current Node Workspace context,
 queries its focus Project, filters other Workspaces, checks exact show identity,

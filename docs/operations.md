@@ -14,6 +14,39 @@ provider attempt, confirmation, and recovery decision has a durable event or
 receipt and a live redacted projection. Secrets, hidden reasoning, raw audio,
 and policy-forbidden content are intentionally invisible.
 
+## AI dependency outage and manual recovery
+
+**R10 target recovery contract.** All Maia/Workspace/Project coordinator scopes
+share the [same readiness policy](./maia-swarm/architecture.md#roles-and-readiness):
+LLM + Jev for automated decisions, LLM-only execution workers with central setup.
+Missing/disabled/unhealthy required dependencies are explicit unavailability, not
+permission for a different LLM, cached-score bypass or autonomous FIFO mode.
+
+1. Record the affected capability and exact pending requests/branches. Stop new
+   affected AI decisions/dispatches; retain bounded blocked state and expiry.
+   Do not confuse a provider timeout with proof of failed/cancelled work.
+2. Continue authoritative observations, receipts, finite lease handling, actual
+   acknowledgements, cancellation and unknown-effect reconciliation. Already-admitted
+   work may progress within its frozen grants; a boundary requiring new unavailable
+   AI preparation waits. Losing Jev must not kill an unrelated running worker.
+3. Keep authenticated manual CLI/API/SDK reads and supported explicit controls
+   usable without evaluator credentials. Render deterministic status/confirmation
+   views and explain AI unavailability. Manually configured LLM work still requires
+   its own available LLM, grants and budgets; it is not a hidden coordinator fallback.
+4. Restore the configured dependency, inspect health and reconcile original
+   invocation/operation receipts before resumption under the admitted policy.
+   Revalidate owner, revisions, consent, expiry, context and budget. Do not replay
+   uncertain provider spend or consequential effects under new identities.
+5. Rebuild queues/context projections from authorized journal checkpoints where
+   needed. Discard stale semantic selections; retain required outcomes and delivery
+   identities. Resume bounded deferred feedback only after scope/channel checks,
+   not as a burst of duplicated messages or speech to every connected device.
+
+Qualify provider-down, malformed/late output, restart and recovery with deterministic
+Effect Layers/clocks before approved live trials. Test manual controls with zero
+evaluator calls; separately test worker/provider behavior and missing reasoning
+models. This runbook neither introduces CLI commands nor claims installed capability.
+
 ## Supported v1 topology
 
 V1 uses one authoritative Control Node and zero or more disposable Execution
@@ -44,6 +77,18 @@ availability is not a v1 claim. Recovery uses verified backup plus worker
 reconciliation. Extraction to a separate Swarm service or datastore requires an
 ADR, a second real consumer or measured write bottleneck, and an online
 migration preserving operation/event/receipt semantics.
+
+The requested portfolio deployment uses an always-on **master VPS Control Node**
+with optional VPS-local workers, a full Desktop SDK client, an independently
+enrolled execution supervisor on the user's computer, and additional Execution
+servers. This is one domain, not cross-Control federation. The local source
+candidate is unchanged by that target: qualify the exact VPS Linux distribution/
+architecture, managed secret store, process/service ownership, containment,
+private transport, backup/update/recovery and laptop host profile before launch.
+The current macOS-first secret-store evidence does not qualify a Linux VPS.
+Desktop exit, laptop sleep and VPS outage must produce distinct observed states;
+no hidden local controller substitutes for an unreachable master. See
+[DF-21](./clients/portfolio-dogfood.md#df-21--full-desktop-with-master-vps-and-laptop-execution).
 
 Supported deployment profiles are:
 
@@ -126,7 +171,7 @@ effective configuration isolation. That requires an explicit startup binding
 and its own integration evidence; a runtime profile must not be described as a
 resolved configuration profile.
 
-The v1 target layout is:
+The v1 Control Node target layout is:
 
 ```text
 ~/.maia/config.jsonc                 # user desired configuration
@@ -262,6 +307,54 @@ Qualification injects process kill, power-loss equivalent, disk full, locked
 database, truncated segment, missing artifact, missing key, interrupted backup,
 and interrupted restore at every documented phase.
 
+## Execution-only process target
+
+Status: planned; implemented source profile paths above remain unchanged. Remote
+capacity is a reduced composition of the existing Maia Node executable, not a
+new daemon product or independent Control Node. MN0 freezes explicit exclusive
+startup mode and CLI help before implementation. Execution-only mode must reject
+Control database/business-handler startup; its OS service manager supervises
+only its own exact process group, never a matching name or arbitrary PID.
+
+Use an owner-private enrollment root under the qualified platform's Maia state
+root, partitioned by exact Control Node and Execution Node identity:
+
+```text
+execution/<control-node-id>/<execution-node-id>/
+  supervisor.lock       # one supervisor for this exact enrollment
+  enrollment.json       # public IDs, certificate metadata, secret-store reference
+  assignments/          # bounded reconciliation checkpoints, never control truth
+  spool/                # bounded unacknowledged evidence with source sequence
+  artifacts/            # authorized, size/digest-checked transfer staging
+  environments/         # only explicitly prepared/admitted execution directories
+```
+
+The same owner/mode, no-follow, descriptor identity, and lock rules as Control
+state apply. Private keys and repository/provider credentials belong in the
+qualified OS secret store, not these JSON files, argv, environment, or logs.
+Environment grants may instead reference an existing validated directory;
+neither layout grants worker access to other runtime state nor allows imports
+to escape approved roots. Runtime sockets/temporary handles use the platform's
+private runtime directory, not a shared repository directory.
+
+The process connects outbound to the pinned Control Node through the existing
+HTTP operation and WebSocket observation contracts over qualified tailnet mTLS.
+It exposes no inbound worker-control API. MN0 defines a machine-authenticated
+assignment projection and exact reads/acknowledgements/renewals/evidence operations
+on that transport. Notifications are not launch authority; reconnect reconciles
+assignment, lease, worker incarnation, and outstanding effects before starting.
+Issue #5 transport groundwork is reused, not a new SSH or RPC implementation.
+
+MN0 also fixes spool count/byte/age limits, acknowledgement/truncation rules,
+lease TTL/skew budget and monotonic local disconnect deadlines. Registration
+heartbeats use the existing five-second/four-miss placement policy. Safety
+requires a bounded local stop on lease loss; a Control-side fence does not prove
+an unreachable process has stopped. Exhausted required-evidence storage stops
+new admission and triggers bounded safe interruption or explicit uncertainty,
+not silent authoritative record loss. Process-tree cleanup, abrupt reboot,
+spool corruption/loss, and Control restore must pass host-specific tests before
+qualification. Local checkpoints cannot renew a lease or authorize a relaunch.
+
 ## Identity, enrollment, and secrets
 
 The current local source candidate uses a random bearer from an owner-private
@@ -284,6 +377,19 @@ tailnet identity evidence, allowed Projects/capabilities, audience, and expiry.
 mTLS authenticates transport. Maia authorization still checks the current grant
 and revocation revision on every request. Certificate rotation begins at 50% of
 TTL. Revocation immediately fences assignments and streams.
+
+Enrollment is authorized by the verified local owner through the managed admin
+operation/confirmation boundary; the current profile bearer alone is not enough.
+A remote Execution Node gets a machine principal and machine device record, not
+User Device membership or user/operator authority. Its certificate audience is
+one exact Control Node. Its grants allow only machine operations for its own
+assignments, prepared environments and evidence. MN0 must define this separate
+principal branch in protocol authentication; do not fabricate a client Session
+or reuse a user login to make the current client context accept a machine.
+Team invitations and multi-Control-Node UI are not required for the single-owner
+pool, but owner bootstrap, managed admin authorization, revocation and explicit
+Project/capability grants are required. Repository preparation credentials need
+the same qualified secret handling even when no model/provider is involved.
 
 Provider credentials are stored under one `SecretStore` Effect service. The
 first qualified backend is macOS Keychain. There is no plaintext or environment
@@ -328,6 +434,29 @@ machine-wide incident is represented by separately previewed exact targets in
 one bounded target set and one receipt.
 
 ## Live observability contract
+
+### Scoped graph and coordinator disclosure
+
+The [Node graph snapshot contract](./maia-node/architecture.md#authoritative-graph-snapshots-and-semantic-views)
+extends this observation owner, not a new graph store. Materialize only observed
+relationships; carry source revisions, per-owner watermarks and explicit partial/
+paginated coverage rather than claiming one global atomic snapshot. Semantic
+classifier overlays are inferred and separately attributed, never authoritative
+state or scheduling edges.
+
+Human/operator and system-service observation scopes do not flow into model
+Sessions. Enforce the [coordinator discovery ceilings](./maia-swarm/architecture.md#coordinator-ownership-and-visibility)
+before filtering/traversal, counts, sampling, export and cache lookup. A Project
+cannot discover sibling existence through node/edge IDs, logs, correlation links,
+errors, counts or cursors; a Workspace cannot discover other Workspaces. Parent
+mediation keeps full protected audit lineage but projects only admitted content
+and recipient-safe references. Existing evidence-retention requirements remain;
+non-disclosure does not mean destroying provenance. Recheck revocation on replay,
+page fetch, evaluation dispatch/result reads and context loading.
+
+Qualification includes PF-22/DF-22 and PF-24/DF-24 in addition to the ordinary
+observation tests. Separate prompts/processes are not proof of hard containment;
+code-capable coordinator/worker profiles must pass their exact OS isolation gates.
 
 ### Coverage invariant
 
