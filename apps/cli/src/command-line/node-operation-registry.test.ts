@@ -109,6 +109,12 @@ const inventoryRows = [
   ],
   [
     1,
+    "presentation.session-list.show",
+    "showSessionList",
+    "maia [--json] [--profile <name>] presentation sessions --input-stdin",
+  ],
+  [
+    1,
     "container.list",
     "listContainers",
     "maia [--json] [--profile <name>] container list [--limit <1..100>] [--after <cursor>]",

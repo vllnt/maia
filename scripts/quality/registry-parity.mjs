@@ -8,12 +8,12 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 81;
-export const EXPECTED_HELP_IMPLEMENTED_COUNT = 20;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 61;
-export const EXPECTED_HELP_FAMILY_COUNT = 16;
+export const EXPECTED_HELP_USAGE_COUNT = 103;
+export const EXPECTED_HELP_IMPLEMENTED_COUNT = 23;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 80;
+export const EXPECTED_HELP_FAMILY_COUNT = 19;
 export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:1b12d569ef6416513f2789deb29088e64bd1cb699514cf1c0c1b850d1c1a8632";
+  "sha256:a65b117b57841feaeb6a20d3fa78a8a11b99252e114c879d4714cc969400fae3";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 export const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
@@ -50,9 +50,13 @@ const SOURCE_PATHS = {
   inventory: "apps/cli/src/command-line/node-operation-registry.test.ts",
   methods: "packages/protocol/src/local-node/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
+  portfolioFeature: "packages/protocol/src/container/portfolio-feature.ts",
   sdk: "packages/sdk/src/index.ts",
   sdkAgentPermission: "packages/sdk/src/agent-permission.ts",
+  sdkContainer: "packages/sdk/src/container.ts",
   sdkFeatureBindings: "packages/sdk/src/feature-bindings.ts",
+  sdkInteraction: "packages/sdk/src/interaction.ts",
+  sdkPresentation: "packages/sdk/src/presentation/client.ts",
   sdkProjectWorkspace: "packages/sdk/src/project-workspace.ts",
   sdkProviderPool: "packages/sdk/src/provider-pool.ts",
   sdkRelocation: "packages/sdk/src/execution-relocation.ts",
@@ -299,8 +303,12 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   inventory: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
+ *   portfolioFeature: RequiredSource;
  *   sdk: RequiredSource;
  *   sdkAgentPermission: RequiredSource;
+ *   sdkContainer: RequiredSource;
+ *   sdkInteraction: RequiredSource;
+ *   sdkPresentation: RequiredSource;
  *   sdkFeatureBindings: RequiredSource;
  *   sdkProjectWorkspace: RequiredSource;
  *   sdkProviderPool: RequiredSource;
@@ -714,7 +722,7 @@ export const parseVoiceToolBindings = (source) =>
 /** @param {string} source @param {string} name */
 const parseFeatureProjection = (source, name) => {
   const match = new RegExp(
-    `\\b${name}:\\s*(?:false|"([a-z][a-z0-9-]*)")`,
+    `\\b${name}:\\s*(?:false|"([^"\\r\\n]+)")`,
     "u",
   ).exec(source);
   if (match === null) return;
@@ -804,7 +812,7 @@ const parseFeatureOperation = (method, source) => {
  */
 export const parseFeatureOperations = (source) => {
   const block =
-    /export const VOICE_FEATURE_OPERATIONS = \[([\s\S]*?)\] as const satisfies readonly MaiaFeatureOperationDescriptor\[\];/u.exec(
+    /export const (?:VOICE|PORTFOLIO)_FEATURE_OPERATIONS = \[([\s\S]*?)\] as const satisfies readonly MaiaFeatureOperationDescriptor\[\];/u.exec(
       stripSourceComments(source),
     );
   if (block === null) return [];
@@ -1122,6 +1130,14 @@ const inspectVoiceToolBindings = (sources) => {
   ];
 };
 
+/** @type {Readonly<Record<string, string>>} */
+const portfolioCliClassifications = {
+  ["container.list"]: "callable_source_candidate_release_disabled",
+  ["container.show"]: "callable_source_candidate_release_disabled",
+  ["session.list"]: "callable_foundation",
+  ["session.show"]: "callable_foundation",
+};
+
 /** @param {FeatureOperation} operation @param {InventoryRow | undefined} inventory */
 const featureCliProjectionMatches = (operation, inventory) =>
   operation.cli === false
@@ -1152,7 +1168,8 @@ const featureOperationChecks = ({
   [inventory?.sdkOperation === operation.sdkOperation, "CLI inventory"],
   [
     inventory?.classification ===
-      "internal_test_only_source_candidate_release_disabled",
+      (portfolioCliClassifications[operation.method] ??
+        "internal_test_only_source_candidate_release_disabled"),
     "CLI classification",
   ],
   [featureCliProjectionMatches(operation, inventory), "CLI projection"],
@@ -1367,7 +1384,9 @@ const inspectReleaseInvariants = (cases, digest) => {
   return [
     ...(digest === EXPECTED_REGISTRY_DIGEST
       ? []
-      : ["help registry digest drifted from the locked 81-row identity"]),
+      : [
+          `help registry digest drifted from the locked ${String(EXPECTED_HELP_USAGE_COUNT)}-row identity`,
+        ]),
     ...(implemented.length === labeled.length
       ? []
       : ["help implemented rows must not claim AGENTS Implemented"]),
@@ -1702,9 +1721,13 @@ const loadRegistrySources = (root) => {
     inventory: readRequiredSource(root, SOURCE_PATHS.inventory),
     methods: readRequiredSource(root, SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
+    portfolioFeature: read(SOURCE_PATHS.portfolioFeature),
     sdk: read(SOURCE_PATHS.sdk),
     sdkAgentPermission: read(SOURCE_PATHS.sdkAgentPermission),
+    sdkContainer: read(SOURCE_PATHS.sdkContainer),
     sdkFeatureBindings: read(SOURCE_PATHS.sdkFeatureBindings),
+    sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
+    sdkPresentation: read(SOURCE_PATHS.sdkPresentation),
     sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),
     sdkProviderPool: readRequiredSource(root, SOURCE_PATHS.sdkProviderPool),
     sdkRelocation: readRequiredSource(root, SOURCE_PATHS.sdkRelocation),
@@ -1726,8 +1749,12 @@ const requiredSourceFindings = (sources) =>
     sources.inventory,
     sources.methods,
     sources.nodeFeatureHandlers,
+    sources.portfolioFeature,
     sources.sdk,
     sources.sdkAgentPermission,
+    sources.sdkContainer,
+    sources.sdkInteraction,
+    sources.sdkPresentation,
     sources.sdkFeatureBindings,
     sources.sdkProjectWorkspace,
     sources.sdkProviderPool,
@@ -1748,8 +1775,12 @@ const sourcesAreComplete = (sources) =>
   sources.inventory.content !== false &&
   sources.methods.content !== false &&
   sources.nodeFeatureHandlers.content !== false &&
+  sources.portfolioFeature.content !== false &&
   sources.sdk.content !== false &&
   sources.sdkAgentPermission.content !== false &&
+  sources.sdkContainer.content !== false &&
+  sources.sdkInteraction.content !== false &&
+  sources.sdkPresentation.content !== false &&
   sources.sdkFeatureBindings.content !== false &&
   sources.sdkProjectWorkspace.content !== false &&
   sources.sdkProviderPool.content !== false &&
@@ -1836,6 +1867,9 @@ const parseAllSdkOperations = (required) => {
   const clients = [
     [required.sdk, "LocalNodeClient"],
     [required.sdkAgentPermission, "AgentPermissionClient"],
+    [required.sdkContainer, "ContainerClient"],
+    [required.sdkInteraction, "InteractionClient"],
+    [required.sdkPresentation, "PresentationClient"],
     [required.sdkProjectWorkspace, "ProjectWorkspaceClient"],
     [required.sdkProviderPool, "ProviderPoolClient"],
     [required.sdkRelocation, "ExecutionRelocationClient"],
@@ -1856,7 +1890,10 @@ const parseLoadedSources = (required) => ({
     requiredText(required.desktopBridge),
   ),
   families: parseHelpFamilyNames(requiredText(required.help)),
-  featureOperations: parseFeatureOperations(requiredText(required.feature)),
+  featureOperations: [
+    ...parseFeatureOperations(requiredText(required.feature)),
+    ...parseFeatureOperations(requiredText(required.portfolioFeature)),
+  ],
   helpRows: parseHelpUsageRows(requiredText(required.help)),
   inventory: parseCliInventory(requiredText(required.inventory)),
   nodeFeatureHandlers: parseNodeFeatureHandlers(

@@ -8,7 +8,7 @@ import { Button } from "../../ui/atoms/button";
 import { InteractiveFrame } from "../../ui/atoms/interactive-frame";
 import { useOwnedInteractions } from "../interaction/interaction-owner";
 import { InteractionPanel } from "../interaction/interaction-panel";
-import { ProjectList, WorkspaceDirectory } from "../presentation";
+import { ProjectList, SessionList, WorkspaceDirectory } from "../presentation";
 
 import {
   loadPortfolioPage,
@@ -24,8 +24,7 @@ const usePortfolio = (selection: PortfolioSelection) => {
     readonly page?: PortfolioPage;
   }>();
   useEffect(() => {
-    if (selection.kind === "containers" || selection.kind === "projects")
-      return;
+    if (selection.kind !== "session") return;
     let current = true;
     const fiber = Effect.runFork(
       loadPortfolioPage(service, selection).pipe(
@@ -114,6 +113,39 @@ function PageRows({
     </View>
   );
 }
+function AuthoredPage({
+  onSelect,
+  selection,
+}: {
+  readonly onSelect: (selection: PortfolioSelection) => void;
+  readonly selection: Exclude<PortfolioSelection, { kind: "session" }>;
+}) {
+  if (selection.kind === "containers")
+    return (
+      <WorkspaceDirectory
+        onSelect={(containerId) => {
+          onSelect({ containerId, kind: "projects" });
+        }}
+      />
+    );
+  if (selection.kind === "projects")
+    return (
+      <ProjectList
+        containerId={selection.containerId}
+        onSelect={(target) => {
+          onSelect({ kind: "sessions", target });
+        }}
+      />
+    );
+  return (
+    <SessionList
+      onSelect={(target) => {
+        onSelect({ kind: "session", ...target });
+      }}
+      target={selection.target}
+    />
+  );
+}
 /** Local browsing is independent of the conversation owner. */
 export function PortfolioBrowser() {
   const interactionOwner = useOwnedInteractions();
@@ -138,23 +170,17 @@ export function PortfolioBrowser() {
         >
           Browse Workspaces
         </Button>
-        {selection.kind === "containers" ? (
-          <WorkspaceDirectory
+        {selection.kind === "session" ? (
+          visible === undefined ? (
+            <Text role="status">Loading portfolio…</Text>
+          ) : undefined
+        ) : (
+          <AuthoredPage
             key={directoryKey}
-            onSelect={(containerId) => {
-              setSelection({ containerId, kind: "projects" });
-            }}
+            onSelect={setSelection}
+            selection={selection}
           />
-        ) : selection.kind === "projects" ? (
-          <ProjectList
-            containerId={selection.containerId}
-            onSelect={(target) => {
-              setSelection({ kind: "sessions", target });
-            }}
-          />
-        ) : visible === undefined ? (
-          <Text role="status">Loading portfolio…</Text>
-        ) : undefined}
+        )}
         {visible?.error === undefined ? undefined : (
           <Text role="status" userSelect="text">
             {visible.error}
@@ -163,8 +189,7 @@ export function PortfolioBrowser() {
         {visible?.page === undefined ? undefined : (
           <PageRows onSelect={setSelection} page={visible.page} />
         )}
-        {selection.kind === "containers" ||
-        selection.kind === "projects" ? undefined : (
+        {selection.kind === "session" ? (
           <Button
             onPress={() => {
               setSelection({ ...selection });
@@ -173,7 +198,7 @@ export function PortfolioBrowser() {
           >
             Refresh portfolio
           </Button>
-        )}
+        ) : undefined}
       </View>
       {visible?.page?.interactionTarget === undefined ? undefined : (
         <InteractionPanel

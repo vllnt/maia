@@ -10,6 +10,7 @@ export type {
   PresentationErrorReason,
   PresentationService,
   ProjectListRequest,
+  SessionListRequest,
 } from "./service.js";
 export {
   makePresentationLayer,
@@ -17,6 +18,13 @@ export {
   PresentationError,
   unavailablePresentationLayer,
 } from "./service.js";
+export type {
+  SessionListState,
+  SessionListView,
+  SessionSelection,
+  SessionTarget,
+} from "./session-view.js";
+export { makeSessionListView } from "./session-view.js";
 export type {
   DirectorySelection,
   DirectoryState,
@@ -27,10 +35,12 @@ export type {
   PresentationCatalogResult,
   PresentationDirectoryResult,
   PresentationProjectListResult,
+  PresentationSessionListResult,
 } from "@maiaos/sdk";
 export {
   PRESENTATION_CATALOG_DIGEST,
   PRESENTATION_CATALOG_VERSION,
   presentationDirectoryResultSchema,
   presentationProjectListResultSchema,
+  presentationSessionListResultSchema,
 } from "@maiaos/sdk";

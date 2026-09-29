@@ -8,6 +8,9 @@ export type {
   PresentationProjectListParameters,
   PresentationProjectListResult,
   PresentationProjectSpec,
+  PresentationSessionListParameters,
+  PresentationSessionListResult,
+  PresentationSessionSpec,
   PresentationSpec,
 } from "@maiaos/protocol";
 export {
@@ -20,5 +23,8 @@ export {
   presentationProjectListParametersSchema,
   presentationProjectListResultSchema,
   presentationProjectSpecSchema,
+  presentationSessionListParametersSchema,
+  presentationSessionListResultSchema,
+  presentationSessionSpecSchema,
   presentationSpecSchema,
 } from "@maiaos/protocol";

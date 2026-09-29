@@ -131,6 +131,7 @@ const HELP_USAGE_ROWS = [
   [candidate, 18, "presentation catalog"],
   [candidate, 18, "presentation directory --input-stdin"],
   [candidate, 18, "presentation projects --input-stdin"],
+  [candidate, 18, "presentation sessions --input-stdin"],
   [candidate, 16, `container list${pageOptions}`],
   [candidate, 16, `container show <container-id>${pageOptions}`],
   [candidate, 16, "container create-preview --input-stdin"],

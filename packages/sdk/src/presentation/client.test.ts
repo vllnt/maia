@@ -34,6 +34,29 @@ const result = {
   },
   viewId: "view_one",
 };
+const sessionScope = {
+  containerId: "container_one",
+  containerRevision: "2",
+  projectId: "project_one",
+  projectRevision: "3",
+};
+const sessionParameters = {
+  ...parameters,
+  page: { afterCursor: "0", limit: 1, projectId: sessionScope.projectId },
+  target: { ...sessionScope, membershipCursor: "cursor_membership" },
+};
+const sessionResult = {
+  ...result,
+  method: "presentation.session-list.show",
+  resources: { items: [], method: "session.list" },
+  spec: {
+    elements: {
+      sessions: { children: [], props: sessionScope, type: "SessionList" },
+    },
+    root: "sessions",
+  },
+  target: sessionParameters.target,
+};
 const clientFor = (
   value: unknown,
   capture?: (payload: unknown, signal?: AbortSignal) => void,
@@ -54,6 +77,76 @@ const clientFor = (
       ),
   });
 
+void test("Session presentation snapshots membership scope and forwards cancellation", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const controller = new AbortController();
+      const input = {
+        ...sessionParameters,
+        page: { ...sessionParameters.page },
+        target: { ...sessionParameters.target },
+      };
+      const client = clientFor(sessionResult, (payload, signal) => {
+        assert.deepEqual(payload, {
+          method: sessionResult.method,
+          parameters: sessionParameters,
+        });
+        assert.equal(signal, controller.signal);
+        input.target.projectRevision = "9";
+        input.target.membershipCursor = "cursor_other";
+        input.page.projectId = "project_other";
+      });
+      assert.deepEqual(
+        yield* Effect.tryPromise(() =>
+          client.showSessionList(input, {
+            messageId: "request_sessions",
+            signal: controller.signal,
+          }),
+        ),
+        sessionResult,
+      );
+    }),
+  ));
+void test("Session presentation rejects mismatched target and cursor on schema-valid results", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      yield* Effect.forEach(
+        [
+          {
+            target: {
+              ...sessionResult.target,
+              membershipCursor: "cursor_other",
+            },
+          },
+          { generation: 3 },
+          { viewId: "view_other" },
+          {
+            spec: {
+              ...sessionResult.spec,
+              elements: {
+                sessions: {
+                  children: [],
+                  props: { ...sessionScope, projectRevision: "4" },
+                  type: "SessionList",
+                },
+              },
+            },
+            target: { ...sessionResult.target, projectRevision: "4" },
+          },
+        ],
+        (extra) =>
+          Effect.gen(function* () {
+            const outcome = yield* Effect.tryPromise(() =>
+              clientFor({ ...sessionResult, ...extra }).showSessionList(
+                sessionParameters,
+                { messageId: "request_sessions" },
+              ),
+            ).pipe(Effect.result);
+            assert.equal(outcome._tag, "Failure");
+          }),
+      );
+    }),
+  ));
 void test("presentation SDK preserves exact inputs, output and cancellation", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -311,6 +404,8 @@ void test("presentation catalog uses the ordinary validated SDK boundary", () =>
           "WorkspaceReference",
           "ProjectList",
           "ProjectReference",
+          "SessionList",
+          "SessionReference",
         ],
         method: "presentation.catalog.show",
         releaseQualified: false,

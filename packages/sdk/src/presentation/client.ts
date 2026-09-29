@@ -8,6 +8,8 @@ import {
   presentationDirectoryResultSchema,
   type PresentationProjectListParameters,
   type PresentationProjectListResult,
+  type PresentationSessionListParameters,
+  type PresentationSessionListResult,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -18,6 +20,7 @@ import type {
 } from "../request-options.js";
 
 import { requestProjectList } from "./project-list.js";
+import { requestSessionList } from "./session-list.js";
 
 export type PresentationClient = {
   readonly showPresentationCatalog: (
@@ -28,6 +31,10 @@ export type PresentationClient = {
     parameters: PresentationProjectListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<PresentationProjectListResult>;
+  readonly showSessionList: (
+    parameters: PresentationSessionListParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<PresentationSessionListResult>;
   readonly showWorkspaceDirectory: (
     parameters: PresentationDirectoryParameters,
     options: LocalNodeRequestOptions,
@@ -90,6 +97,8 @@ export const makePresentationClient = (
     ),
   showProjectList: (parameters, options) =>
     Effect.runPromise(requestProjectList(request, parameters, options)),
+  showSessionList: (parameters, options) =>
+    Effect.runPromise(requestSessionList(request, parameters, options)),
   showWorkspaceDirectory: (parameters, options) =>
     Effect.runPromise(requestDirectory(request, parameters, options)),
 });

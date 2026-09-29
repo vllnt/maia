@@ -14,6 +14,10 @@ import {
   presentationProjectListParametersEffectSchema,
   presentationProjectListResultEffectSchema,
 } from "./project-list-effect-schema.js";
+import {
+  presentationSessionListParametersEffectSchema,
+  presentationSessionListResultEffectSchema,
+} from "./session-list-effect-schema.js";
 
 // Operator-local unary catalog. Reject actions, expressions, visibility,
 // repetition, state and arbitrary props.
@@ -77,6 +81,8 @@ export const presentationCatalogResultEffectSchema = Schema.Struct({
     Schema.Literal("WorkspaceReference"),
     Schema.Literal("ProjectList"),
     Schema.Literal("ProjectReference"),
+    Schema.Literal("SessionList"),
+    Schema.Literal("SessionReference"),
   ]),
   method: Schema.Literal("presentation.catalog.show"),
   releaseQualified: Schema.Literal(false),
@@ -123,6 +129,10 @@ export const presentationDirectoryResultEffectSchema = Schema.Struct({
 );
 export const presentationRequestEffectSchema = Schema.Union([
   Schema.Struct({
+    method: Schema.Literal("presentation.session-list.show"),
+    parameters: presentationSessionListParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("presentation.project-list.show"),
     parameters: presentationProjectListParametersEffectSchema,
   }),
@@ -136,6 +146,7 @@ export const presentationRequestEffectSchema = Schema.Union([
   }),
 ]);
 export const presentationResultEffectSchema = Schema.Union([
+  presentationSessionListResultEffectSchema,
   presentationProjectListResultEffectSchema,
   presentationCatalogResultEffectSchema,
   presentationDirectoryResultEffectSchema,

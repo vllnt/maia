@@ -61,7 +61,7 @@ const REQUEST_DISPATCHED: u8 = 1;
 const REQUEST_CANCELLED_BEFORE_DISPATCH: u8 = 2;
 const REQUEST_CANCELLED_AFTER_DISPATCH: u8 = 3;
 
-const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 34] = [
+const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 35] = [
     "container.list",
     "container.show",
     "interaction.list",
@@ -70,6 +70,7 @@ const REVIEWED_RENDERER_LOCAL_NODE_METHODS: [&str; 34] = [
     "presentation.catalog.show",
     "presentation.workspace-directory.show",
     "presentation.project-list.show",
+    "presentation.session-list.show",
     "receipt.get",
     "session.list",
     "session.show",
@@ -1423,6 +1424,7 @@ fn validate_envelope(envelope: &Value) -> Result<(), BridgeError> {
             "presentation.catalog.show"
                 | "presentation.workspace-directory.show"
                 | "presentation.project-list.show"
+                | "presentation.session-list.show"
         )
     ) && (envelope.get("invocation").is_some()
         || !crate::presentation_request::valid_request(
@@ -3019,14 +3021,18 @@ mod tests {
             (
                 "presentation.workspace-directory.show",
                 json!({
-                    "catalogVersion":"maia.presentation.portfolio/v1",
-                    "catalogDigest":"sha256:459c307653c9380cd40dc55bdefe5d9d49ca08e288f5fcfb0510a5440d8fac81",
+                    "catalogVersion":"maia.presentation.portfolio/v2",
+                    "catalogDigest":"sha256:6bdd1ea5e5143b698ea459b343bda968675eb0b327e9138256ed2ef8587da64d",
                     "viewId":"view_one","generation":0,"page":{"limit":20}
                 }),
             ),
             (
                 "presentation.project-list.show",
-                json!({"catalogVersion":"maia.presentation.portfolio/v1", "catalogDigest":"sha256:459c307653c9380cd40dc55bdefe5d9d49ca08e288f5fcfb0510a5440d8fac81", "viewId":"view_one","generation":0,"page":{"limit":20,"containerId":"container_one"}}),
+                json!({"catalogVersion":"maia.presentation.portfolio/v2", "catalogDigest":"sha256:6bdd1ea5e5143b698ea459b343bda968675eb0b327e9138256ed2ef8587da64d", "viewId":"view_one","generation":0,"page":{"limit":20,"containerId":"container_one"}}),
+            ),
+            (
+                "presentation.session-list.show",
+                json!({"catalogVersion":"maia.presentation.portfolio/v2", "catalogDigest":"sha256:6bdd1ea5e5143b698ea459b343bda968675eb0b327e9138256ed2ef8587da64d", "viewId":"view_one","generation":0,"page":{"limit":20,"projectId":"project_one","afterCursor":"0"},"target":{"containerId":"container_one","containerRevision":"1","projectId":"project_one","projectRevision":"1"}}),
             ),
         ] {
             let envelope = json!({"kind":"request","messageId":"request_presentation","payload":{"method":method,"parameters":parameters}});

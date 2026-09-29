@@ -109,6 +109,8 @@ import type {
   PresentationDirectoryResult,
   PresentationProjectListParameters,
   PresentationProjectListResult,
+  PresentationSessionListParameters,
+  PresentationSessionListResult,
 } from "../presentation/index.js";
 import type {
   ProjectContextListParameters,
@@ -372,6 +374,10 @@ export type LocalNodeRequestPayload =
       PresentationProjectListParameters
     >
   | LocalNodeRequest<
+      "presentation.session-list.show",
+      PresentationSessionListParameters
+    >
+  | LocalNodeRequest<
       "presentation.workspace-directory.show",
       PresentationDirectoryParameters
     >
@@ -631,6 +637,7 @@ export type LocalNodeSuccessResult =
   | PresentationCatalogResult
   | PresentationDirectoryResult
   | PresentationProjectListResult
+  | PresentationSessionListResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | ReceiptGetResult

@@ -112,9 +112,9 @@ export const directoryRegistry = {
   ),
 } satisfies Pick<
   ComponentRegistry,
-  Exclude<
+  Extract<
     PresentationCatalogResult["components"][number],
-    "ProjectList" | "ProjectReference"
+    "WorkspaceDirectory" | "WorkspaceReference"
   >
 >;
 function UnknownComponent() {

@@ -40,6 +40,69 @@ void test("formats an empty directory honestly and rejects non-presentation tags
   assert.equal(text, "Workspace directory (operator-local)\n");
 });
 
+void test("formats authored Session IDs, state, revision and pagination without execution details", () => {
+  const scope = {
+    containerId: "container_one",
+    containerRevision: "2",
+    projectId: "project_one",
+    projectRevision: "3",
+  };
+  assert.equal(
+    isPresentationResult({ command: "presentation.session-list.show" }),
+    true,
+  );
+  const text = formatPresentationResult({
+    command: "presentation.session-list.show",
+    result: {
+      authority: "operator-local",
+      catalogDigest: PRESENTATION_CATALOG_DIGEST,
+      catalogVersion: PRESENTATION_CATALOG_VERSION,
+      generation: 1,
+      method: "presentation.session-list.show",
+      nodeInstanceId: "instance_one",
+      releaseQualified: false,
+      resources: {
+        items: [
+          {
+            createdAt: "2026-09-20T00:00:00.000Z",
+            id: "session_one",
+            projectId: "project_one",
+            revision: "4",
+            schemaVersion: 4,
+            state: "idle",
+            updatedAt: "2026-09-20T00:00:00.000Z",
+            workspaceId: "workspace_execution",
+            workspaceRevision: "1",
+          },
+        ],
+        method: "session.list",
+        nextCursor: "17",
+      },
+      spec: {
+        elements: {
+          ["session_0"]: {
+            children: [],
+            props: { revision: "4", sessionId: "session_one" },
+            type: "SessionReference",
+          },
+          sessions: {
+            children: ["session_0"],
+            props: scope,
+            type: "SessionList",
+          },
+        },
+        root: "sessions",
+      },
+      target: scope,
+      viewId: "view_one",
+    },
+  });
+  assert.equal(
+    text,
+    'Sessions (operator-local)\nsession_one\tidle\t4\nNext: "17"\n',
+  );
+});
+
 void test("human labels cannot emit terminal control characters", () => {
   const text = formatPresentationResult({
     command: "presentation.workspace-directory.show",

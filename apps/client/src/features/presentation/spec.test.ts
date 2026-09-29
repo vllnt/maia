@@ -85,7 +85,17 @@ void test("mounted directory pins its authored registry and leaves the route rec
           "utf8",
         ),
       );
-      assert.doesNotMatch(legacy, /service\.containers/u);
+      assert.doesNotMatch(legacy, /service\.(containers|sessions)\(/u);
+      assert.match(browser, /<SessionList/u);
+      const sessions = yield* Effect.promise(() =>
+        readFile(new URL("sessions.tsx", import.meta.url), "utf8"),
+      );
+      assert.match(sessions, /includeStandard=\{false\}/u);
+      assert.match(
+        sessions,
+        /presentationSessionListResultSchema\.parse\(input\)/u,
+      );
+      assert.match(sessions, /handlers=\{\{\}\}/u);
       const route = yield* Effect.promise(() =>
         readFile(new URL("../../app/index.tsx", import.meta.url), "utf8"),
       );

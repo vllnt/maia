@@ -7,6 +7,7 @@ import {
   type PresentationCatalogResult,
   type PresentationDirectoryResult,
   type PresentationProjectListResult,
+  type PresentationSessionListResult,
 } from "@maiaos/sdk";
 import { Effect } from "effect";
 
@@ -32,6 +33,8 @@ const catalog: PresentationCatalogResult = {
     "WorkspaceReference",
     "ProjectList",
     "ProjectReference",
+    "SessionList",
+    "SessionReference",
   ],
   method: "presentation.catalog.show",
   releaseQualified: false,
@@ -109,6 +112,58 @@ const capture = (body = JSON.stringify(parameters)) => {
   return { io, stderr, stdout };
 };
 
+void test("Session presentation CLI forwards exact membership and Session cursors", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const scope = {
+        containerId: "container_one",
+        containerRevision: "2",
+        projectId: "project_one",
+        projectRevision: "3",
+      };
+      const input = {
+        ...parameters,
+        page: { afterCursor: "12", limit: 1, projectId: "project_one" },
+        target: { ...scope, membershipCursor: "cursor_used" },
+      };
+      const result: PresentationSessionListResult = {
+        ...directory,
+        method: "presentation.session-list.show",
+        resources: { items: [], method: "session.list" },
+        spec: {
+          elements: {
+            sessions: { children: [], props: scope, type: "SessionList" },
+          },
+          root: "sessions",
+        },
+        target: input.target,
+      };
+      const dependencies: Partial<CliDependencies> = {
+        showSessionList: (value) =>
+          Effect.runPromise(
+            Effect.sync(() => {
+              assert.deepEqual(value, input);
+              return { ok: true, value: result } as const;
+            }),
+          ),
+      };
+      const cli = makeCli(dependencies as CliDependencies);
+      const output = capture(JSON.stringify(input));
+      const code = yield* Effect.promise(() =>
+        cli(
+          ["presentation", "sessions", "--input-stdin", "--json"],
+          "0.0.0",
+          output.io,
+        ),
+      );
+      assert.equal(code, 0);
+      assert.deepEqual(JSON.parse(output.stdout.join("")), {
+        ok: true,
+        result: { command: result.method, result },
+      });
+      assert.deepEqual(output.stderr, []);
+    }),
+  ));
 void test("presentation CLI preserves all read results and exact bounded inputs", () =>
   Effect.runPromise(
     Effect.gen(function* () {

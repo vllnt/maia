@@ -10,6 +10,9 @@ export type {
   PresentationProjectListParameters,
   PresentationProjectListResult,
   PresentationProjectSpec,
+  PresentationSessionListParameters,
+  PresentationSessionListResult,
+  PresentationSessionSpec,
   PresentationSpec,
 } from "./contract.js";
 export {
@@ -20,5 +23,8 @@ export {
   presentationProjectListParametersSchema,
   presentationProjectListResultSchema,
   presentationProjectSpecSchema,
+  presentationSessionListParametersSchema,
+  presentationSessionListResultSchema,
+  presentationSessionSpecSchema,
   presentationSpecSchema,
 } from "./contract.js";

@@ -1,13 +1,14 @@
 # Operator-local presentation candidate
 
 The bounded contract exposes `presentation.catalog.show`,
-`presentation.workspace-directory.show` and `presentation.project-list.show`.
+`presentation.workspace-directory.show`, `presentation.project-list.show` and
+`presentation.session-list.show`.
 The operator-local portfolio is wired
 through SDK, Node, CLI, client-core and an authored client renderer. This does not
 establish user/device authority, release qualification or full R9a acceptance.
 
 The catalog request is exactly `{}`. The directory request contains the exact
-`catalogVersion: "maia.presentation.portfolio/v1"` and the catalog's exact
+`catalogVersion: "maia.presentation.portfolio/v2"` and the catalog's exact
 `catalogDigest`, a protocol `viewId`, integer
 `generation` from 0 through 2,147,483,647, and the existing `container.list` page
 parameters (limit 1–100 and optional opaque cursor). These identities correlate
@@ -33,7 +34,7 @@ The Node candidate requires the already authenticated operator context and rejec
 any Invocation attachment before identity or data access. It composes the existing
 container reader, not a new store. It preserves the existing Node instance ID;
 there is no new epoch, home Session, policy revision or principal registration.
-All three methods are human-only, non-receipted reads. Existing wire payloads remain
+All four methods are human-only, non-receipted reads. Existing wire payloads remain
 unchanged; no compatibility dashboard or data migration is introduced.
 
 The Project-list request uses the same catalog/view/generation binding and the
@@ -43,9 +44,20 @@ root binds the container ID and revision; ordered `ProjectReference` leaves bind
 Project IDs and revisions. Graph/resource, duplicate-ID, byte and field checks
 are equally strict. `membershipCursor`, when present, is the input page cursor,
 not `resources.nextCursor`; Session navigation revalidates that exact membership
-page and both resource revisions before and after its existing reads.
+cursor and both resource revisions before and after its reads. Authored Session-list
+membership verification reads the bounded maximum 100-Project window from that
+cursor, so selections from every legal Project page size remain valid. The target
+is a current membership claim, not proof that a particular page size was viewed.
 
-The portfolio catalog replaces the earlier directory-only catalog without a
+The Session-list request binds exact container and Project IDs/revisions and the
+used membership cursor in `target`. Its distinct `page` uses existing
+`session.list` parameters: Project ID, numeric `afterCursor` and limit. Node
+checks that membership before and after reading Sessions. The `SessionList`
+root binds both resource revisions; `SessionReference` leaves bind exact Session
+IDs/revisions. Foreign Project Sessions and graph/resource mismatches fail closed.
+Session detail keeps its existing membership-checked read path.
+
+The portfolio v2 catalog replaces v1 and the earlier directory-only catalog without a
 fallback or dual compatibility path. Update Node, SDK and the native renderer
 as one candidate; old catalog versions fail closed.
 
@@ -53,7 +65,7 @@ The ordinary control dispatcher routes these operations before Invocation identi
 or data access. SDK response checks capture the original validated request rather
 than retaining caller-mutable correlation fields. CLI source exposes
 `presentation catalog`, `presentation directory --input-stdin` and
-`presentation projects --input-stdin` through public
+`presentation projects --input-stdin`, plus `presentation sessions --input-stdin`, through public
 SDK methods; source fixtures cover strict admission and unchanged result data.
 
 A disposable real built Node/CLI fixture covers catalog negotiation, empty and
@@ -61,7 +73,7 @@ populated pages, cursor delivery, bad digest and credential rejection, and clean
 This does not qualify the renderer or another principal/client profile.
 
 The client-core Effect view owns bounded reads, cancellation, generation/revision
-fencing and disposal, shared by the two real list profiles. Each renderer admits
+fencing and disposal, shared by the three real list profiles. Each renderer admits
 only its two authored components, with no standard registry or generated actions. Regression tests cover revocation
 during loading and late render-fault callbacks from disposed mounts. Exported
 Chromium/WebKit journeys and a bounded agent-operated native directory journey

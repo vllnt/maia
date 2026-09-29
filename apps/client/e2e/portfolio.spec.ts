@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { Effect } from "effect";
 
-import { installPortfolioRace } from "./portfolio-race";
+import { installPortfolioRace, installSessionRace } from "./portfolio-race";
 import {
   installPresentationFixture,
   type PresentationFixture,
@@ -48,6 +48,7 @@ const install = (page: Page) =>
                 containerId?: string;
                 page?: { afterCursor?: string; containerId?: string };
                 projectId?: string;
+                target?: { membershipCursor?: string; projectId: string };
               };
             };
           };
@@ -61,6 +62,35 @@ const install = (page: Page) =>
         calls.push(method);
         const mode = Reflect.get(window, "__PORTFOLIO_MODE__");
         const projectMode = Reflect.get(window, "__PROJECT_MODE__");
+        const sessionMode = Reflect.get(window, "__SESSION_MODE__");
+        if (
+          method === "presentation.session-list.show" &&
+          sessionMode === "membership-changed"
+        )
+          return Promise.resolve({
+            correlationId: request.messageId,
+            kind: "response",
+            messageId: "response_conflict",
+            payload: {
+              error: {
+                code: "storage_conflict",
+                message: "private membership diagnostic",
+                retryable: false,
+              },
+              ok: false,
+            },
+            protocolVersion: "maia.protocol/v1alpha1",
+          });
+        if (
+          method === "presentation.session-list.show" &&
+          ["denied", "offline"].includes(String(sessionMode))
+        )
+          return Promise.reject(
+            Object.assign(
+              new Error("private Session diagnostic"),
+              sessionMode === "denied" ? { reason: "request_denied" } : {},
+            ),
+          );
         if (
           method === "presentation.project-list.show" &&
           ["denied", "offline"].includes(String(projectMode))
@@ -139,6 +169,46 @@ const install = (page: Page) =>
                 "cursor_projects_two",
               );
             if (projectMode === "invalid") result = { forbidden: true, method };
+            break;
+          }
+          case "presentation.session-list.show": {
+            const target = request.payload.parameters.target;
+            Reflect.set(window, "__MEMBERSHIP_CURSORS__", [
+              target?.membershipCursor,
+            ]);
+            const second =
+              request.payload.parameters.page?.afterCursor === "17";
+            const parameters =
+              sessionMode === "wrong-scope"
+                ? {
+                    ...request.payload.parameters,
+                    target: { ...target, membershipCursor: "cursor_other" },
+                  }
+                : request.payload.parameters;
+            result = (
+              Reflect.get(
+                window,
+                "__PRESENTATION_FIXTURE__",
+              ) as PresentationFixture
+            )(method, parameters, {
+              items:
+                sessionMode === "empty"
+                  ? []
+                  : [
+                      {
+                        ...session,
+                        id: second ? "session_second" : session.id,
+                        projectId: target?.projectId ?? project.id,
+                      },
+                    ],
+            });
+            if (sessionMode === "invalid") result = { forbidden: true, method };
+            if (sessionMode === "paged" && !second)
+              Reflect.set(
+                (result as { resources: object }).resources,
+                "nextCursor",
+                "17",
+              );
             break;
           }
           case "container.list":
@@ -280,6 +350,200 @@ const install = (page: Page) =>
       }),
     ));
 });
+["empty", "denied", "offline", "invalid", "wrong-scope", "paged"].forEach(
+  (mode) => {
+    test(`@desktop @desktop-webkit authored Session list handles ${mode}`, ({
+      page,
+    }) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          yield* installPresentationFixture(page);
+          yield* browser(() => install(page));
+          yield* browser(() =>
+            page.setViewportSize({ height: 1000, width: 1440 }),
+          );
+          yield* browser(() => page.goto("/"));
+          yield* browser(() =>
+            page.evaluate((value) => {
+              Reflect.set(window, "__SESSION_MODE__", value);
+            }, mode),
+          );
+          yield* browser(() =>
+            page
+              .getByRole("button", {
+                exact: true,
+                name: "Personal · container_personal",
+              })
+              .click(),
+          );
+          yield* browser(() =>
+            page
+              .getByRole("button", {
+                exact: true,
+                name: "Notes · project_notes",
+              })
+              .click(),
+          );
+          if (mode === "empty")
+            yield* browser(() =>
+              expect(
+                page.getByText("No accessible Sessions.", { exact: true }),
+              ).toBeVisible(),
+            );
+          else if (mode === "paged") {
+            yield* browser(() =>
+              expect(
+                page.getByRole("button", {
+                  exact: true,
+                  name: "session_notes",
+                }),
+              ).toBeVisible(),
+            );
+            yield* browser(() =>
+              page
+                .getByRole("button", {
+                  exact: true,
+                  name: "Next portfolio page",
+                })
+                .click(),
+            );
+            yield* browser(() =>
+              expect(
+                page.getByRole("button", {
+                  exact: true,
+                  name: "session_second",
+                }),
+              ).toBeVisible(),
+            );
+            yield* browser(() =>
+              expect(
+                page.getByRole("button", {
+                  exact: true,
+                  name: "session_notes",
+                }),
+              ).toHaveCount(0),
+            );
+          } else {
+            yield* browser(() =>
+              expect(
+                page.getByText(
+                  `Session list ${mode === "wrong-scope" ? "invalid" : mode}. No execution focus changed.`,
+                  { exact: true },
+                ),
+              ).toBeVisible(),
+            );
+            yield* browser(() =>
+              expect(
+                page.getByRole("button", {
+                  exact: true,
+                  name: "session_notes",
+                }),
+              ).toHaveCount(0),
+            );
+            yield* browser(() =>
+              page.evaluate(() => {
+                Reflect.set(window, "__SESSION_MODE__", "ready");
+              }),
+            );
+            yield* browser(() =>
+              page
+                .getByRole("button", { exact: true, name: "Retry Sessions" })
+                .click(),
+            );
+            yield* browser(() =>
+              expect(
+                page.getByRole("button", {
+                  exact: true,
+                  name: "session_notes",
+                }),
+              ).toBeVisible(),
+            );
+          }
+          const calls = yield* browser(() =>
+            page.evaluate(
+              () => Reflect.get(window, "__PORTFOLIO_CALLS__") as string[],
+            ),
+          );
+          expect(calls).not.toContain("session.list");
+          expect(calls).not.toContain("workspace.select");
+          expect(calls.some((method) => method.startsWith("voice."))).toBe(
+            false,
+          );
+          yield* browser(() =>
+            expect(
+              page.getByText("private Session diagnostic", { exact: false }),
+            ).toHaveCount(0),
+          );
+        }),
+      ));
+  },
+);
+
+test("@desktop @desktop-webkit changed membership requests a fresh Project without a doomed retry", ({
+  page,
+}) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      yield* installPresentationFixture(page);
+      yield* browser(() => install(page));
+      yield* browser(() => page.setViewportSize({ height: 1000, width: 1440 }));
+      yield* browser(() => page.goto("/"));
+      yield* browser(() =>
+        page.evaluate(() => {
+          Reflect.set(window, "__SESSION_MODE__", "membership-changed");
+        }),
+      );
+      const choose = (name: string) =>
+        browser(() => page.getByRole("button", { exact: true, name }).click());
+      yield* choose("Personal · container_personal");
+      yield* choose("Notes · project_notes");
+      yield* browser(() =>
+        expect(
+          page.getByText(
+            "Project membership changed. Use Browse Workspaces to select the Project again. No execution focus changed.",
+            { exact: true },
+          ),
+        ).toBeVisible(),
+      );
+      yield* browser(() =>
+        expect(
+          page.getByRole("button", { exact: true, name: "Retry Sessions" }),
+        ).toHaveCount(0),
+      );
+      yield* browser(() =>
+        expect(
+          page.getByRole("button", { exact: true, name: "session_notes" }),
+        ).toHaveCount(0),
+      );
+      const calls = yield* browser(() =>
+        page.evaluate(
+          () => Reflect.get(window, "__PORTFOLIO_CALLS__") as string[],
+        ),
+      );
+      expect(
+        calls.filter((method) => method === "presentation.session-list.show"),
+      ).toHaveLength(1);
+      yield* choose("Browse Workspaces");
+      yield* browser(() =>
+        page.evaluate(() => {
+          Reflect.set(window, "__SESSION_MODE__", "ready");
+        }),
+      );
+      yield* choose("Personal · container_personal");
+      yield* choose("Notes · project_notes");
+      yield* browser(() =>
+        expect(
+          page.getByRole("button", { exact: true, name: "session_notes" }),
+        ).toBeVisible(),
+      );
+      yield* browser(() =>
+        expect(
+          page.getByText("private membership diagnostic", { exact: false }),
+        ).toHaveCount(0),
+      );
+    }),
+  ));
+
 test("@desktop @desktop-webkit Project page two retains its used membership cursor", ({
   page,
 }) =>
@@ -328,7 +592,7 @@ test("@desktop @desktop-webkit Project page two retains its used membership curs
             () => Reflect.get(window, "__MEMBERSHIP_CURSORS__") as unknown,
           ),
         ),
-      ).toEqual(["cursor_projects_two", "cursor_projects_two"]);
+      ).toEqual(["cursor_projects_two"]);
     }),
   ));
 
@@ -406,9 +670,8 @@ test("@desktop @desktop-webkit read-only Workspace Project Session portfolio sta
         "presentation.workspace-directory.show",
         "presentation.catalog.show",
         "presentation.project-list.show",
-        "container.show",
-        "session.list",
-        "container.show",
+        "presentation.catalog.show",
+        "presentation.session-list.show",
         "container.show",
         "session.show",
         "container.show",
@@ -420,6 +683,68 @@ test("@desktop @desktop-webkit read-only Workspace Project Session portfolio sta
       );
       expect(axe.violations).toEqual([]);
       expect(errors).toEqual([]);
+    }),
+  ));
+
+test("@desktop @desktop-webkit late Session page cannot replace a fresh A to B to A view", ({
+  page,
+}) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      yield* installPresentationFixture(page);
+      yield* browser(() => install(page));
+      yield* browser(() => installSessionRace(page));
+      yield* browser(() => page.setViewportSize({ height: 1000, width: 1440 }));
+      yield* browser(() => page.goto("/"));
+      const choose = (name: string) =>
+        browser(() => page.getByRole("button", { exact: true, name }).click());
+      yield* choose("Personal · container_personal");
+      yield* choose("Notes · project_notes");
+      yield* browser(() =>
+        expect(
+          page.getByText("Loading Sessions…", { exact: true }),
+        ).toBeVisible(),
+      );
+      yield* browser(() =>
+        page.waitForFunction(
+          () =>
+            typeof Reflect.get(window, "__SESSION_RELEASE__") === "function",
+        ),
+      );
+      yield* choose("Browse Workspaces");
+      yield* choose("Work · container_work");
+      yield* choose("Notes · project_notes");
+      yield* browser(() =>
+        expect(
+          page.getByRole("button", { exact: true, name: "session_notes" }),
+        ).toBeVisible(),
+      );
+      yield* choose("Browse Workspaces");
+      yield* choose("Personal · container_personal");
+      yield* choose("Notes · project_notes");
+      yield* browser(() =>
+        expect(
+          page.getByRole("button", { exact: true, name: "session_notes" }),
+        ).toBeVisible(),
+      );
+      yield* browser(() =>
+        page.evaluate(() => {
+          (Reflect.get(window, "__SESSION_RELEASE__") as () => void)();
+        }),
+      );
+      yield* browser(() =>
+        expect(
+          page.getByRole("button", { exact: true, name: "session_stale" }),
+        ).toHaveCount(0),
+      );
+      yield* choose("session_notes");
+      yield* browser(() =>
+        expect(
+          page.getByText("Execution Workspace: workspace_execution", {
+            exact: true,
+          }),
+        ).toBeVisible(),
+      );
     }),
   ));
 

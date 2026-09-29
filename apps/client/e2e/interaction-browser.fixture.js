@@ -137,7 +137,13 @@ const interactionFixturePresentation = (method, input) => {
       Reflect.get(globalThis, "__PRESENTATION_FIXTURE__")
     );
   return project(method, input, {
-    items: [interactionFixtureWorkspace],
+    items:
+      method === "presentation.session-list.show"
+        ? [
+            interactionFixtureSession,
+            { ...interactionFixtureSession, id: "session_other" },
+          ]
+        : [interactionFixtureWorkspace],
     projects: [interactionFixtureProject],
   });
 };

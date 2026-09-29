@@ -355,7 +355,12 @@ const makeDefaultCliDependencies = (
   ...lazyDependencies(
     loadPresentation,
     (module, node) => module.makePresentationClient(node),
-    ["showPresentationCatalog", "showWorkspaceDirectory", "showProjectList"],
+    [
+      "showPresentationCatalog",
+      "showWorkspaceDirectory",
+      "showProjectList",
+      "showSessionList",
+    ],
     profile,
   ),
   ...lazyDependencies(

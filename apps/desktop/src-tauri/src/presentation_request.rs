@@ -2,9 +2,9 @@ use serde::Deserialize;
 use serde_json::Value;
 
 // Mechanically checked against the protocol-owned catalog by the foundation test.
-const CATALOG_VERSION: &str = "maia.presentation.portfolio/v1";
+const CATALOG_VERSION: &str = "maia.presentation.portfolio/v2";
 const CATALOG_DIGEST: &str =
-    "sha256:459c307653c9380cd40dc55bdefe5d9d49ca08e288f5fcfb0510a5440d8fac81";
+    "sha256:6bdd1ea5e5143b698ea459b343bda968675eb0b327e9138256ed2ef8587da64d";
 
 #[derive(Deserialize)]
 #[serde(tag = "method", content = "parameters", deny_unknown_fields)]
@@ -15,6 +15,8 @@ enum PresentationRequest {
     Directory(Directory<Page>),
     #[serde(rename = "presentation.project-list.show")]
     Projects(Directory<ProjectPage>),
+    #[serde(rename = "presentation.session-list.show")]
+    Sessions(SessionDirectory),
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,6 +45,68 @@ struct ProjectPage {
     #[serde(default)]
     after_cursor: Option<String>,
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionDirectory {
+    catalog_version: String,
+    catalog_digest: String,
+    view_id: String,
+    generation: u32,
+    page: SessionPage,
+    target: SessionTarget,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionPage {
+    project_id: String,
+    limit: u8,
+    after_cursor: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionTarget {
+    container_id: String,
+    container_revision: String,
+    project_id: String,
+    project_revision: String,
+    membership_cursor: Option<String>,
+}
+fn revision(value: &str, positive: bool) -> bool {
+    !value.is_empty()
+        && value.len() <= 19
+        && value.bytes().all(|byte| byte.is_ascii_digit())
+        && (value == "0" || !value.starts_with('0'))
+        && value
+            .parse::<i64>()
+            .is_ok_and(|number| number >= i64::from(positive))
+}
+fn valid_sessions(input: SessionDirectory, valid_id: fn(&str) -> bool) -> bool {
+    input.catalog_version == CATALOG_VERSION
+        && input.catalog_digest == CATALOG_DIGEST
+        && valid_id(&input.view_id)
+        && input.generation <= i32::MAX as u32
+        && valid_id(&input.target.container_id)
+        && input
+            .target
+            .container_id
+            .strip_prefix("container_")
+            .is_some_and(|suffix| {
+                !suffix.is_empty()
+                    && suffix
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+            })
+        && revision(&input.target.container_revision, true)
+        && revision(&input.target.project_revision, true)
+        && valid_id(&input.target.project_id)
+        && input.page.project_id == input.target.project_id
+        && input
+            .target
+            .membership_cursor
+            .is_none_or(|cursor| valid_id(&cursor))
+        && (1..=100).contains(&input.page.limit)
+        && revision(&input.page.after_cursor, false)
+}
 fn valid_binding<P>(input: &Directory<P>, valid_id: fn(&str) -> bool) -> bool {
     input.catalog_version == CATALOG_VERSION
         && input.catalog_digest == CATALOG_DIGEST
@@ -50,6 +114,12 @@ fn valid_binding<P>(input: &Directory<P>, valid_id: fn(&str) -> bool) -> bool {
         && input.generation <= i32::MAX as u32
 }
 pub(crate) fn valid_request(payload: &Value, valid_id: fn(&str) -> bool) -> bool {
+    if payload["parameters"]["target"]
+        .get("membershipCursor")
+        .is_some_and(Value::is_null)
+    {
+        return false;
+    }
     if payload["parameters"]["page"]
         .get("afterCursor")
         .is_some_and(Value::is_null)
@@ -80,6 +150,7 @@ pub(crate) fn valid_request(payload: &Value, valid_id: fn(&str) -> bool) -> bool
                     .after_cursor
                     .is_none_or(|cursor| valid_id(&cursor))
         }
+        Ok(PresentationRequest::Sessions(input)) => valid_sessions(input, valid_id),
         Err(_) => false,
     }
 }
@@ -183,6 +254,53 @@ mod tests {
         let mut invalid = projects();
         invalid["invocation"] = json!({});
         assert!(!valid_request(&invalid, valid_id));
+    }
+    fn sessions() -> Value {
+        json!({"method":"presentation.session-list.show","parameters":{
+            "catalogVersion":CATALOG_VERSION,"catalogDigest":CATALOG_DIGEST,"viewId":"view_one","generation":1,
+            "page":{"projectId":"project_one","limit":20,"afterCursor":"0"},
+            "target":{"containerId":"container_one","containerRevision":"2","projectId":"project_one","projectRevision":"3","membershipCursor":"cursor_membership"}
+        }})
+    }
+    #[test]
+    fn sessions_require_exact_membership_and_distinct_bounded_cursors() {
+        assert!(valid_request(&sessions(), valid_id));
+        for (path, value) in [
+            ("/parameters/target/containerId", json!("container_")),
+            ("/parameters/target/containerRevision", json!("0")),
+            (
+                "/parameters/target/projectRevision",
+                json!("9223372036854775808"),
+            ),
+            ("/parameters/target/projectRevision", json!("01")),
+            ("/parameters/target/projectId", json!("project_other")),
+            ("/parameters/target/membershipCursor", Value::Null),
+            ("/parameters/target/membershipCursor", json!("bad cursor")),
+            ("/parameters/page/afterCursor", json!("cursor_membership")),
+            ("/parameters/page/afterCursor", json!("-1")),
+            ("/parameters/page/afterCursor", json!("01")),
+            ("/parameters/page/afterCursor", json!("9223372036854775808")),
+            ("/parameters/page/afterCursor", Value::Null),
+            ("/parameters/page/limit", json!(101)),
+            ("/parameters/generation", json!(-1)),
+            (
+                "/parameters/catalogVersion",
+                json!("maia.presentation.portfolio/v1"),
+            ),
+        ] {
+            let mut input = sessions();
+            *input.pointer_mut(path).unwrap() = value;
+            assert!(!valid_request(&input, valid_id), "accepted {path}");
+        }
+        let mut input = sessions();
+        input["parameters"]["page"]["afterCursor"] = json!("9223372036854775807");
+        input["parameters"]["target"]
+            .as_object_mut()
+            .unwrap()
+            .remove("membershipCursor");
+        assert!(valid_request(&input, valid_id));
+        input["parameters"]["target"]["actorId"] = json!("forged");
+        assert!(!valid_request(&input, valid_id));
     }
     #[test]
     fn rejects_invocation_and_unknown_methods_or_catalog_parameters() {

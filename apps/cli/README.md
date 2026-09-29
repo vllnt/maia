@@ -47,6 +47,78 @@ omits it. Confirmation output contains the grant and receipt, never the proof.
 There is no `--yes`, automatic confirmation, or model authorization path. These
 human-only grant candidates do not enable bound workers or dispatch.
 
+## External questions and recorded answers (source candidate)
+
+```sh
+maia interaction create --input-stdin --json
+maia interaction list <project-id> <session-id> --status pending --limit 8 --json
+maia interaction show <interaction-id> --json
+maia interaction respond --input-stdin --json
+maia interaction cancel --input-stdin --json
+```
+
+Mutations take the exact public SDK parameter object as JSON on stdin, bounded to
+128 KiB and 32 chunks. Creation includes a caller-chosen stable `commandId`, exact
+existing `projectId`/`sessionId`, `expectedSessionRevision`,
+`origin: { "kind": "external-cli" }`, `kind`, `subject` and `body`. A selection
+also supplies 2–8 frozen `{ "optionId", "label" }` choices; a question uses a
+text answer. Optional `expiresAt` must be later than Node time. Creation requires
+an idle Session and never creates, starts or wakes one.
+
+Respond takes `commandId`, `interactionId`, `expectedRevision` and either
+`answer: { "kind": "text", "value": "..." }` or
+`answer: { "kind": "selection", "optionIds": ["yes"] }`. Cancel takes the same
+identity/revision fields without `answer`. There is no `--yes`, permission grant,
+confirmation proof or hidden action. Answers record data, never approval to act.
+Origin is a request label, not identity proof; Node rejects Invocation attachments.
+
+Lists require both exact IDs, accept `--status pending|answered|cancelled|expired`,
+`--limit 1..100` and `--after <cursor>`, and stop at the 64 KiB result budget even
+before the row limit. No global selector exists. On a stale cursor, restart the
+same scoped read without a cursor. List/create/cancel and receipts omit answers;
+authorized show/respond include them. Human output keeps literal text JSON-escaped.
+
+Reuse the same input and command ID after an uncertain result. The error includes
+`recovery.commandId`; use `maia receipt show <command-id>` and `interaction show`
+to reconcile. Do not invent a new command ID or treat a malformed response as
+proof that nothing was recorded. Reads and retries never trigger another action.
+The current Node limits are eight effective-pending and 128 retained records per
+Session, 512 retained per profile. Expiry is projected on reads without writes;
+full retention fails closed without deleting history.
+
+These are source candidates, not Desktop or release qualification. Native cards,
+real authenticated built-Node dogfood and independent acceptance are tracked
+separately.
+
+## Confirmed Project metadata (source candidate)
+
+```sh
+maia project create-preview --input-stdin --json
+maia project create-confirm --input-stdin --json
+maia project rename-preview --input-stdin --json
+maia project rename-confirm --input-stdin --json
+```
+
+Create preview takes strict JSON `commandId`, `containerId`,
+`expectedContainerRevision`, and `name`. Rename preview takes `commandId`,
+`containerId`, `projectId`, `expectedRevision`, and `name`. Revisions are exact
+positive decimal strings. Confirmation repeats the normalized preview inputs
+plus `inputDigest` and `proof`; do not send the whole preview response or add a
+Project ID to create input. Stdin is bounded to 8 KiB and 32 chunks.
+
+Review the exact scope and name before explicitly invoking confirmation.
+JSON previews include a sensitive proof; human text omits it. Confirmations
+return the Project, receipt, and delivery status without proof. There is no
+`--yes` or automatic confirmation. Retry the same confirmation and command ID;
+an ambiguous result carries that ID for `maia receipt show` reconciliation.
+Errors omit server diagnostics and proof material.
+
+Creation adds only Project metadata to an existing container. It creates no
+repository, directory, execution Workspace, Session, or active selection.
+Rename changes only the Project label and revision. Existing `project add`,
+list/show, Workspace, and Session commands retain their contracts. These are
+release-disabled candidates, not repository-free Session readiness.
+
 ## Workspace container commands (source candidate)
 
 `container` names the user-facing Workspace container; the existing `workspace`
@@ -102,17 +174,8 @@ renderer code.
 
 `maia recovery` is a small model-free installation check. The executable routes it before enforcing the normal exact-Node gate or dispatching the product CLI and reports whether its bootstrap is executing and whether the exact Node runtime, product CLI payload, and Agent payload are available. It never reads Project configuration, starts Maia Node, loads an Agent extension, or calls a model. A failed check recommends reinstalling the same or newer signed Maia release; it does not mutate the installation.
 
-The target `maia session attach` client is a deliberately small renderer over
-the authoritative Session timeline. It uses a replaceable Pi TUI adapter,
-implements attach/detach, interrupt, status, trace, and tool inspection, and
-owns no Session state. See the
-[minimal Pi SDK TUI contract](../../docs/maia-agent/architecture.md#minimal-pi-sdk-tui)
-and the [live observability contract](../../docs/operations.md#live-observability-contract).
-
-The target `maia observe feed --jsonl` opens one authorized aggregate Node
-stream across Agent, Swarm, Node, provider, voice, A2A, security, and storage
-domains. `maia observe session <id> --follow` is its Session-focused causal
-projection. Neither command connects to or backpressures a worker directly.
+Future Session attach and observation commands are specified in the
+[CLI reference](../../docs/reference/cli.md); they are not implemented here.
 
 Consequential node mutations use exact identifiers, revisions, idempotency keys, and receipts. Large prompts and sensitive input belong on bounded stdin where the command contract provides it.
 
@@ -130,16 +193,34 @@ but read approval only from its separately owned controlling terminal, never std
 
 ## Authored presentation reads (source candidate)
 
-`maia presentation catalog --json` returns the exact operator-local component
-catalog. `maia presentation directory --input-stdin --json` reads Workspace
-containers; `maia presentation projects --input-stdin --json` reads one exact
-Workspace's Projects. Both accept strict JSON with the current `catalogVersion`,
-`catalogDigest`, `viewId`, `generation` and `page`. Project pages additionally
-require `page.containerId`; both pages accept `limit` (1–100) and optional
-`afterCursor`. The Project result preserves the input membership cursor separately
-from the next-page cursor, parent/Project revisions and the Node-authored graph.
-These are bounded public SDK reads, not execution-focus changes or mutation
-permissions. Unknown catalog versions and caller authority fields fail closed.
+```sh
+maia presentation catalog --json
+maia presentation directory --input-stdin --json
+maia presentation projects --input-stdin --json
+maia presentation sessions --input-stdin --json
+```
+
+The catalog returns exact component profiles, version and digest. Directory
+reads Workspace containers; Projects reads one container's Projects. Both take
+strict JSON with `catalogVersion`, `catalogDigest`, `viewId`, `generation`
+(0–2,147,483,647) and `page` (`limit` 1–100, optional `afterCursor`);
+Project pages also name `page.containerId`. JSON separates validated specs
+from bounded resources. Project results keep the input membership cursor apart
+from the next-page cursor, parent/Project revisions and Node-authored graph.
+
+Sessions uses the same catalog/view binding plus exact `target` container/Project
+IDs, revisions and optional used `membershipCursor`. Its `page` repeats
+`projectId` and requires numeric `afterCursor` (`"0"` initially) and `limit`.
+Node checks membership before and after listing; membership and Session cursors
+are not interchangeable.
+
+These public SDK reads require the authenticated operator connection and
+8 KiB/32-chunk stdin. Node rejects Invocation attachments; views/generations
+correlate requests, not authority. Unknown catalog versions and caller authority
+fields fail closed. Reads grant no user/device identity, execution focus or
+mutation permission. Built disposable checks cover empty/populated pages,
+catalog mismatch, credential rejection and cleanup; renderer, multi-client and
+release qualification remain separate.
 
 ## Development
 

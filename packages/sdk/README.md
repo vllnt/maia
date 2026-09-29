@@ -88,13 +88,71 @@ Realtime transport without expanding the already bounded root implementation.
 
 ## Authored presentation reads
 
-`showPresentationCatalog`, `showWorkspaceDirectory` and `showProjectList` carry
+`showPresentationCatalog`, `showWorkspaceDirectory`, `showProjectList` and
+`showSessionList` carry
 the operator-local `presentation.*` read contract. The current portfolio catalog
 is exact-version/digest pinned. Project-list results must match the original
 parent, generation, view, requested limit and input membership cursor; caller
 mutation cannot retarget these checks. The SDK owns no rendering, focus or
 confirmation authority. These remain release-disabled candidates; see the
 [presentation contract](../protocol/src/presentation/README.md).
+
+These reads use the ordinary request/cancellation boundary. Root exports include
+their protocol-owned parameters, results, parsers and catalog version/digest.
+Only the directory, Project-list and Session-list profiles are admitted; a missing or different
+version/digest is rejected. The digest identifies the static catalog manifest,
+not renderer code or an authorization proof. Session-list requests snapshot both
+membership revisions and the used membership cursor separately from Session
+pagination. Results must match that exact target, view, generation and page bound.
+
+Both list response matchers capture the validated request's original view ID,
+generation, catalog and page bound before dispatch. Mutating the caller's input
+cannot retarget a response or relax its page limit. Resources and the bounded flat
+specification stay separate. Node supplies the existing instance identity; view
+correlation does not invent user/device authority. These remain release-disabled
+source candidates, not full R9a or renderer qualification.
+
+## External interaction contract candidate
+
+`LocalNodeClient` exposes `createInteraction`, `listInteractions`,
+`showInteraction`, `respondToInteraction` and `cancelInteraction`, mapping to
+`interaction.create/list/show/respond/cancel`. Root exports include their
+protocol-owned parameter/result types and parsers, `Interaction` (answer-free)
+and `InteractionDetail`. Responses are checked against exact request scope,
+command, target, literal content, frozen choices, revision, filter and page size.
+Cancellation signals are forwarded; uncertain outcomes are not automatically
+retried or assigned new command IDs. Invalid payload/envelope/correlation,
+transport loss and cancellation after a mutation request starts produce
+`outcome_unknown`. Already-cancelled requests, invalid inputs and known Node
+rejections retain their distinct failures. Reconcile the original command ID;
+a rejected acknowledgement is not proof that nothing committed. Duplicate
+results preserve their original receipt and projection.
+
+Node Effect storage and CLI bindings are source candidates over immutable schema
+v37 and the existing authenticated operator context. Node rejects Invocation
+attachments. Desktop question cards, built-Node/native dogfood and independent
+acceptance remain unfinished. Origin labels and ordinary answers confer no
+identity, activation, confirmation or execution authority. The exact
+[source contract](../protocol/README.md#external-interaction-contract-candidate)
+distinguishes structural SDK checks from Node-owned authority and persistence.
+
+## Project metadata contract candidate
+
+`LocalNodeClient` exposes `previewProjectCreate`, `confirmProjectCreate`,
+`previewProjectRename`, and `confirmProjectRename`, mapping respectively to the
+four `project.{create,rename}.{preview,confirm}` operations. Each accepts the
+protocol-owned parameters and ordinary request options/cancellation. Root exports
+include all four parameter/result type pairs and parameter schemas for strict
+CLI input parsing. Responses preserve actor, proof at
+preview only, digest, exact container/Project scope, revision fences and receipts.
+The SDK rejects mismatched request bindings, never reserves IDs or confirms
+silently, and performs no filesystem or persistence work.
+
+These metadata-only, human-only operations are release-disabled protocol/SDK
+candidates pending Node and CLI-first implementation and independent review.
+Existing Project/registration/Session payloads remain compatible. A created
+Project grants no execution directory or Session readiness. See the
+[exact Node handoff](../../docs/clients/workspace-hierarchy-delivery.md#project-metadata-protocolsdk-handoff-candidate).
 
 ## Container contract candidate
 

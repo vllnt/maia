@@ -1,5 +1,26 @@
 # `@maiaos/node`
 
+## Operator-local presentation candidate
+
+The ordinary dispatcher routes `presentation.catalog.show`,
+`presentation.workspace-directory.show`, `presentation.project-list.show` and
+`presentation.session-list.show` to the bounded Effect presentation handler.
+All require the existing authenticated operator and deny even an empty Invocation
+attachment before profile, instance or storage access. Catalog reads need no storage;
+directory reads compose the existing container page and real Node instance identity.
+Project reads use `container.show`; Session lists verify exact container/Project
+revisions and the input membership cursor before and after `session.list`.
+Session pagination remains separate from membership pagination. No stale or foreign
+Project Session is projected; Session detail keeps its existing read contract.
+The protocol admits one exact catalog version/digest and rejects malformed graphs,
+resources and additional authority fields. No database migration or new principal,
+epoch, Session, provider, action or authorization mechanism is introduced.
+
+Colocated service and dispatcher tests cover early denials and honest failures.
+The disposable built-CLI/Node fixture also covers empty/populated cursor pages,
+catalog mismatch, credential rejection and scoped cleanup. These are source
+candidates, not renderer, multi-client, native-device or release qualification.
+
 ## Explicit Agent definition verification foundation
 
 `src/agent/definition-resolver.ts` provides an opt-in Effect layer over at most
@@ -181,6 +202,74 @@ empty user-created containers, repository-free execution, or Project-scoped
 Session creation. Disposable SQLite tests cover migration rollback/preservation,
 registration compatibility, proof failures, replay, CAS, and bounded reads and
 previews. No live profile migration, restart, or release qualification is claimed.
+
+## Confirmed Project metadata (source candidate)
+
+Schema v36 adds only a bounded private Project-preview table; v35 and earlier
+migration SQL/checksums remain unchanged. The four `project.create.*` and
+`project.rename.*` operations now route through the existing Project/Workspace
+Effect database authority. Registration and confirmed metadata creation share
+one Project-row writer. Metadata creation inserts no repository, directory,
+checkout, execution Workspace, Session, or active selection.
+
+Create consumes a 30-second actor/input/target-bound proof and atomically advances
+the selected container revision with Project insertion and a Project receipt.
+Rename checks exact membership and advances only the Project revision. Preview
+retention is globally capped at 256 entries and expired entries are reclaimed on
+new previews. Exact command replay checks the private command binding before
+looking up consumed or expired proofs and returns the original Project result.
+Proofs are not retained in journal payloads. Parent collection cursors invalidate
+on insertion; membership cursors also invalidate on Project rename.
+
+CLI handoff: use public SDK `projectCreatePreview`, `projectCreateConfirm`,
+`projectRenamePreview`, and `projectRenameConfirm`. Creation takes command ID,
+selected container ID/current revision and name; confirmation repeats normalized
+preview inputs plus digest/proof, without a caller-selected Project ID. Rename
+also requires exact Project ID/current Project revision. Show the normalized
+name and exact selected scope before explicit confirmation; never infer approval,
+retry with a new command ID, or describe metadata-only Projects as Session-ready.
+`project.show` returns an empty repository list for these Projects. Existing
+`project.register` and Session/Git authorization remain unchanged. CLI parsing,
+help/inventory, real SDK transport checks, and Desktop exposure remain follow-up;
+release gates and repository-free execution are not enabled by these handlers.
+
+## External interactions (source candidate)
+
+The five human-only `interaction.create/list/show/respond/cancel` operations now
+route through the existing authenticated operator context and NodeDatabase Effect
+service. Invocation attachments are rejected before storage or identity services
+are touched; an `external-cli` origin label never authenticates a sender. Creation
+requires an exact existing idle Session, its Project and expected Session revision.
+It neither creates nor starts a Session. Later answers/cancellation revalidate
+scope and actor without requiring the Session to remain idle.
+
+Additive schema v37 supplies immutable creation rows and one immutable terminal
+answer/cancellation row per interaction. Creation rows bind exact existing
+Session/Project scope and exclude answer/responder/digest fields. Resolution rows
+bind the same actor and a time before expiry; cancellation stores no answer.
+Updates, deletes and SQLite replacement collisions are rejected. Existing rows,
+IDs, receipts, events and earlier migration checksums are preserved. Verification
+uses disposable SQLite, including real file close/reopen and a reproduced
+replacement loophole without the sequence fence and rejection with it.
+
+The current 512 MiB storage policy permits eight effective-pending questions and
+128 retained interactions per Session, with 512 retained across the profile.
+Expiry frees pending capacity, not retained history. Full budgets reject creation
+without deleting history. Lists fetch at most 101 candidate rows, stop at 64 KiB
+encoded output and return an HMAC cursor bound to actor, scope, filter and collection
+snapshot. Creation, resolution or relevant clock expiry invalidates an old cursor.
+Empty reads do not initialize cursor keys; reads write no receipts or revisions.
+
+Creation/answer/cancellation use the shared journal and atomic transaction/CAS.
+Same command ID and input replay the original receipt/projection, including after
+expiry or reopening SQLite; changed input conflicts. Only authorized show/respond
+results contain answers. Persisted receipts, events, create/list/cancel results
+exclude answers. No answer authorizes an operation, grants permission or wakes a
+Session; `activationId` remains null and `wakeDisposition` remains `record-only`.
+
+Source tests cover storage and control routing. Built transport/native dogfood and
+independent review remain required; this is not release qualification. See the
+[source contract](../../packages/protocol/src/interaction/README.md).
 
 ## Internal storage boundary
 

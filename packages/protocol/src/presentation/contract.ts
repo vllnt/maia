@@ -13,6 +13,30 @@ import {
   presentationProjectListResultEffectSchema,
   presentationProjectSpecEffectSchema,
 } from "./project-list-effect-schema.js";
+import {
+  presentationSessionListParametersEffectSchema,
+  presentationSessionListResultEffectSchema,
+  presentationSessionSpecEffectSchema,
+} from "./session-list-effect-schema.js";
+
+export const presentationSessionListParametersSchema = makeEffectRuntimeSchema(
+  presentationSessionListParametersEffectSchema,
+);
+export const presentationSessionListResultSchema = makeEffectRuntimeSchema(
+  presentationSessionListResultEffectSchema,
+);
+export const presentationSessionSpecSchema = makeEffectRuntimeSchema(
+  presentationSessionSpecEffectSchema,
+);
+export type PresentationSessionListParameters = InferRuntimeSchema<
+  typeof presentationSessionListParametersSchema
+>;
+export type PresentationSessionListResult = InferRuntimeSchema<
+  typeof presentationSessionListResultSchema
+>;
+export type PresentationSessionSpec = InferRuntimeSchema<
+  typeof presentationSessionSpecSchema
+>;
 
 export const presentationProjectListParametersSchema = makeEffectRuntimeSchema(
   presentationProjectListParametersEffectSchema,

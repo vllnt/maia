@@ -72,7 +72,34 @@ void test("locks the current public inventory from source registries", () => {
   assert.equal(report.helpCandidateCount, EXPECTED_HELP_CANDIDATE_COUNT);
   assert.equal(report.helpFamilyCount, EXPECTED_HELP_FAMILY_COUNT);
   assert.equal(report.registryDigest, EXPECTED_REGISTRY_DIGEST);
-  assert.equal(report.cases.length, 107);
+  assert.equal(report.cases.length, 130);
+});
+
+void test("accounts for every operation added since the stale 107 count", () => {
+  const { report } = currentReport();
+  // The old 107 count missed project.context.{list,record,show} and session.spawn
+  // in 0183124. Accepted containers add six; confirmed Project metadata adds four.
+  [
+    "project.context.list",
+    "project.context.record",
+    "project.context.show",
+    "session.spawn",
+    "container.create.confirm",
+    "container.create.preview",
+    "container.list",
+    "container.rename.confirm",
+    "container.rename.preview",
+    "container.show",
+    "project.create.confirm",
+    "project.create.preview",
+    "project.rename.confirm",
+    "project.rename.preview",
+  ].forEach((method) => {
+    assert.equal(
+      report.cases.filter((entry) => entry.method === method).length,
+      1,
+    );
+  });
 });
 
 void test("preserves workspace and voice inventory policies", () => {
@@ -118,6 +145,44 @@ void test("includes both human grant SDK bindings as release-disabled candidates
       ),
       false,
     );
+  });
+});
+
+void test("includes composed presentation and interaction SDK operations", () => {
+  const { findings, report } = currentReport();
+  [
+    ["presentation.session-list.show", "showSessionList"],
+    ["presentation.project-list.show", "showProjectList"],
+    ["interaction.list", "listInteractions"],
+    ["interaction.respond", "respondToInteraction"],
+  ].forEach(([method, sdkOperation]) => {
+    assert.ok(method);
+    assert.ok(sdkOperation);
+    const entry = report.cases.find((candidate) => candidate.method === method);
+    assert.equal(entry?.sdkOperation, sdkOperation);
+    assert.equal(
+      findings.some((finding) =>
+        finding.includes(`SDK LocalNodeClient is missing ${sdkOperation}`),
+      ),
+      false,
+    );
+  });
+});
+
+void test("requires the composed presentation and interaction SDK sources", () => {
+  withTemporary((root) => {
+    const { findings, report } = inspectRegistryParity({ root });
+    assert.equal(report.ok, false);
+    [
+      "packages/sdk/src/interaction.ts",
+      "packages/sdk/src/presentation/client.ts",
+    ].forEach((path) => {
+      assert.ok(
+        findings.includes(
+          `${path}: required registry source is missing or oversized`,
+        ),
+      );
+    });
   });
 });
 
@@ -424,6 +489,21 @@ void test("parses compile-time feature operations", () => {
       voice: true,
     },
   ]);
+});
+
+void test("parses portfolio operations with exact existing CLI usage", () => {
+  const usage =
+    "maia [--json] [--profile <name>] container list [--limit <1..100>] [--after <cursor>]";
+  const source = featureOperationFixture
+    .replace("VOICE_FEATURE_OPERATIONS", "PORTFOLIO_FEATURE_OPERATIONS")
+    .replace("cli: false", `cli: "${usage}"`);
+  assert.equal(parseFeatureOperations(source)[0]?.cli, usage);
+  assert.deepEqual(
+    parseFeatureOperations(
+      source.replace("PORTFOLIO_FEATURE_OPERATIONS", "UNREGISTERED_OPERATIONS"),
+    ),
+    [],
+  );
 });
 
 void test("parses compile-time SDK and Node feature bindings", () => {

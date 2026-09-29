@@ -31,6 +31,19 @@ const projects: PresentationRequest = {
     page: { ...parameters.page, containerId: "container_one" },
   },
 };
+const sessions: PresentationRequest = {
+  method: "presentation.session-list.show",
+  parameters: {
+    ...parameters,
+    page: { afterCursor: "0", limit: 1, projectId: "project_one" },
+    target: {
+      containerId: "container_one",
+      containerRevision: "1",
+      projectId: "project_one",
+      projectRevision: "3",
+    },
+  },
+};
 const catalog: PresentationRequest = {
   method: "presentation.catalog.show",
   parameters: {},
@@ -62,17 +75,21 @@ it.effect(
   "rejects every attached presentation request before identity or data, including empty credentials",
   () =>
     Effect.gen(function* () {
-      yield* Effect.forEach([catalog, directory, projects], (request) =>
-        Effect.forEach([new Uint8Array(), new Uint8Array([1])], (credential) =>
-          Effect.gen(function* () {
-            const error = yield* executePresentationRequest(
-              blocked,
-              request,
-              credential,
-            ).pipe(Effect.flip);
-            expect(error.code).toBe("authentication_failed");
-          }),
-        ),
+      yield* Effect.forEach(
+        [catalog, directory, projects, sessions],
+        (request) =>
+          Effect.forEach(
+            [new Uint8Array(), new Uint8Array([1])],
+            (credential) =>
+              Effect.gen(function* () {
+                const error = yield* executePresentationRequest(
+                  blocked,
+                  request,
+                  credential,
+                ).pipe(Effect.flip);
+                expect(error.code).toBe("authentication_failed");
+              }),
+          ),
       );
     }),
 );
@@ -96,6 +113,7 @@ it.effect(
                   ],
                 };
               }),
+            listSessions: inaccessible,
           },
           profile: "fixture",
           status: Effect.succeed({ instanceId: "instance_one" }),
@@ -138,6 +156,7 @@ it.effect("Project composition rejects a different returned parent", () =>
               method: "container.show" as const,
               projects: [],
             }),
+          listSessions: inaccessible,
         },
         profile: "fixture",
         status: Effect.succeed({ instanceId: "instance_one" }),
@@ -186,6 +205,7 @@ it.effect(
                   nextCursor: "cursor_two",
                 };
               }),
+            listSessions: inaccessible,
           },
           profile: "fixture",
           status: Effect.succeed({ instanceId: "instance_one" }),
@@ -254,6 +274,7 @@ it.effect(
               Effect.fail(
                 makeNodeRuntimeError("resource_not_found", "Unavailable"),
               ),
+            listSessions: inaccessible,
           },
           profile: "fixture",
           status: Effect.succeed({ instanceId: "instance_one" }),

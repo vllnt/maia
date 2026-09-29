@@ -13,6 +13,8 @@ import {
   type PresentationProjectListResult,
   presentationProjectListResultSchema,
   type PresentationProjectSpec,
+  type PresentationSessionListParameters,
+  type PresentationSessionListResult,
   type PresentationSpec,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
@@ -24,6 +26,8 @@ import {
 } from "../runtime/errors.js";
 import type { NodeDatabaseResource } from "../storage/node-database.js";
 
+import { readSessionPresentation } from "./session-list.js";
+
 export type PresentationRequest = Extract<
   LocalNodeRequestPayload,
   { readonly method: `presentation.${string}` }
@@ -33,9 +37,13 @@ export const isPresentationRequest = (
 ): request is PresentationRequest =>
   request.method === "presentation.catalog.show" ||
   request.method === "presentation.workspace-directory.show" ||
-  request.method === "presentation.project-list.show";
+  request.method === "presentation.project-list.show" ||
+  request.method === "presentation.session-list.show";
 type Services = {
-  readonly database: Pick<NodeDatabaseResource, "executeContainerRequest">;
+  readonly database: Pick<
+    NodeDatabaseResource,
+    "executeContainerRequest" | "listSessions"
+  >;
   readonly profile: string;
   readonly status?: Effect.Effect<
     Pick<LocalNodeStatusResult, "instanceId">,
@@ -57,6 +65,8 @@ const catalogResult = (): PresentationCatalogResult => ({
     "WorkspaceReference",
     "ProjectList",
     "ProjectReference",
+    "SessionList",
+    "SessionReference",
   ],
   method: "presentation.catalog.show",
   releaseQualified: false,
@@ -195,6 +205,18 @@ const readProjects = Effect.fn("Presentation.readProjects")(function* (
     return yield* Effect.fail(unavailable());
   return yield* composeProjects(parameters, status.instanceId, resources);
 });
+const readSessions = Effect.fn("Presentation.readSessionList")(function* (
+  services: Services,
+  parameters: PresentationSessionListParameters,
+  actorId: string,
+) {
+  if (services.status === undefined) return yield* Effect.fail(unavailable());
+  const status = yield* services.status;
+  return yield* readSessionPresentation(services.database, parameters, {
+    actorId,
+    nodeInstanceId: status.instanceId,
+  });
+});
 export const executePresentationRequest = Effect.fn(
   "Presentation.executeRequest",
 )(function* (
@@ -204,7 +226,8 @@ export const executePresentationRequest = Effect.fn(
 ): Effect.fn.Return<
   | PresentationCatalogResult
   | PresentationDirectoryResult
-  | PresentationProjectListResult,
+  | PresentationProjectListResult
+  | PresentationSessionListResult,
   NodeRuntimeError
 > {
   // Reject even an empty attachment before reading profile, identity or resources.
@@ -219,6 +242,8 @@ export const executePresentationRequest = Effect.fn(
   if (principal.attachmentUsed || principal.principal.kind !== "client")
     return yield* Effect.fail(unavailable());
   if (request.method === "presentation.catalog.show") return catalogResult();
+  if (request.method === "presentation.session-list.show")
+    return yield* readSessions(services, request.parameters, principal.actorId);
   if (request.method === "presentation.project-list.show")
     return yield* readProjects(services, request.parameters, principal.actorId);
   return yield* readDirectory(services, request.parameters, principal.actorId);

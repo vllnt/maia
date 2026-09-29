@@ -432,6 +432,9 @@ export type {
   PresentationProjectListParameters,
   PresentationProjectListResult,
   PresentationProjectSpec,
+  PresentationSessionListParameters,
+  PresentationSessionListResult,
+  PresentationSessionSpec,
   PresentationSpec,
 } from "./presentation/index.js";
 export {
@@ -444,6 +447,9 @@ export {
   presentationProjectListParametersSchema,
   presentationProjectListResultSchema,
   presentationProjectSpecSchema,
+  presentationSessionListParametersSchema,
+  presentationSessionListResultSchema,
+  presentationSessionSpecSchema,
   presentationSpecSchema,
 } from "./presentation/index.js";
 export {

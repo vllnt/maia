@@ -1,6 +1,7 @@
 import {
   presentationDirectoryParametersSchema,
   presentationProjectListParametersSchema,
+  presentationSessionListParametersSchema,
   protocolErrorSchema,
 } from "@maiaos/sdk";
 import { Effect } from "effect";
@@ -23,7 +24,7 @@ const readPresentationOptions = (tokens: readonly string[]) => {
   requirePositionals(
     value.positionals,
     0,
-    "maia presentation <directory|projects> --input-stdin",
+    "maia presentation <directory|projects|sessions> --input-stdin",
   );
   return value;
 };
@@ -140,9 +141,14 @@ const commandProgram = (tokens: readonly string[], context: CommandContext) =>
         operation: context.dependencies.showProjectList,
         schema: presentationProjectListParametersSchema,
       });
+    if (action === "sessions")
+      return yield* readPage(rest, context, {
+        operation: context.dependencies.showSessionList,
+        schema: presentationSessionListParametersSchema,
+      });
     return yield* Effect.fail(
       new CliArgumentError(
-        "Usage: maia presentation <catalog|directory --input-stdin|projects --input-stdin>",
+        "Usage: maia presentation <catalog|directory --input-stdin|projects --input-stdin|sessions --input-stdin>",
       ),
     );
   });

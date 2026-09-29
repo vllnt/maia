@@ -64,6 +64,7 @@ const layer = (projects: PresentationService["projects"]) =>
     directory: () => Effect.fail(new PresentationError("unavailable")),
     identifier: Effect.succeed("view_one"),
     projects,
+    sessions: () => Effect.fail(new PresentationError("unavailable")),
   });
 const observe =
   (ready: Deferred.Deferred<ProjectListState>) => (state: ProjectListState) => {

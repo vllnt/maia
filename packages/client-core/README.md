@@ -6,7 +6,7 @@
 This package owns platform-neutral client use cases and projections that sit
 between product renderers and `@maiaos/sdk`. Its implemented surface includes
 `@maiaos/client-core/node-status`, `terminal`, `terminal-unavailable`,
-`single-session`, and `workspace-scope`.
+`single-session`, `workspace-scope`, and the candidate `interaction` service.
 `single-session` owns Effect services and strict bounded validation for
 Realtime setup, Node-provided orchestrator context/tool calls, and local voice
 proposals. `workspace-scope` owns the one immutable active Workspace scope used
@@ -19,6 +19,24 @@ in-memory recovery registry preserves one admitted identity across component
 remounts and A-to-B-to-A scope changes without persisting transcript content.
 Node reconciliation decides whether an admitted request is safe to retry,
 complete, expired, or permanently outcome-unknown.
+
+The `portfolio` subpath composes existing SDK container and Session reads into
+bounded 20-item pages. It verifies exact container membership and revisions
+before and after Project Session reads. Browsing owns no execution focus,
+conversation target, coordinator Session, or mutation authority. Interruption
+reaches SDK cancellation; errors expose bounded public reason codes.
+
+The `interaction` subpath provides an injected Effect Layer for bounded SDK
+list/show/respond calls. It verifies exact Project/Session scope before answer
+dispatch, propagates interruption, and preserves unverified mutation outcomes as
+unknown without retrying or replacing command IDs. The `interaction-view`
+subpath owns scoped reads and a bounded eight-intent, in-memory recovery owner
+above Desktop target remounts. Known first-attempt rejections release the intent;
+a failed retry cannot erase an earlier unknown outcome. Reconciliation always
+uses the original frozen answer and command ID, never an automatic retry.
+The Desktop candidate mounts these services but remains unqualified pending
+independent acceptance and a real human/native answer. It does not create
+Sessions, wake workers, or authorize operations.
 
 It does not own a transport, credentials, native APIs, node lifecycle,
 durability, terminal authority, or Pi session authority. The SDK remains the
@@ -72,11 +90,13 @@ import { makeWorkspaceScopeService } from "@maiaos/client-core/workspace-scope";
 ```
 
 `@maiaos/client-core/presentation` owns the operator-local Workspace directory
-and Project-list SDK reads. The two profiles share one scoped collection owner
+and Project-list/Session-list SDK reads. The three profiles share one scoped collection owner
 for deadlines, cancellation, generation fencing, revocation and disposal. Each
 retains its own strict result and selection validation. Project navigation binds
-the parent/Project revisions and input membership cursor; existing Session reads
-still verify that membership before and after access. No renderer, platform API,
+the parent/Project revisions and input membership cursor. The authored Session-list
+read delegates membership verification to Node; Session detail retains its existing
+before/after membership checks. Session selection checks the current Session
+revision and generation before local navigation. No renderer, platform API,
 focus mutation or generated action handler belongs in this package.
 
 Run focused verification with Node 24.19.0:

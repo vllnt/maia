@@ -7,6 +7,8 @@ import {
   type PresentationDirectoryResult,
   presentationProjectListParametersSchema,
   type PresentationProjectListResult,
+  presentationSessionListParametersSchema,
+  type PresentationSessionListResult,
 } from "@maiaos/sdk";
 import { Context, Effect, Layer } from "effect";
 
@@ -16,7 +18,7 @@ export type DirectoryRequest = {
   readonly viewId: string;
 };
 export type PresentationErrorReason =
-  "denied" | "invalid" | "offline" | "unavailable";
+  "denied" | "invalid" | "offline" | "scope_mismatch" | "unavailable";
 export class PresentationError extends Error {
   readonly _tag = "PresentationError";
   constructor(readonly reason: PresentationErrorReason) {
@@ -26,6 +28,9 @@ export class PresentationError extends Error {
 export type ProjectListRequest = DirectoryRequest & {
   readonly containerId: string;
 };
+export type SessionListRequest = DirectoryRequest & {
+  readonly target: PresentationSessionListResult["target"];
+};
 export type PresentationService = {
   readonly directory: (
     input: DirectoryRequest,
@@ -34,6 +39,9 @@ export type PresentationService = {
   readonly projects: (
     input: ProjectListRequest,
   ) => Effect.Effect<PresentationProjectListResult, PresentationError>;
+  readonly sessions: (
+    input: SessionListRequest,
+  ) => Effect.Effect<PresentationSessionListResult, PresentationError>;
 };
 export class PresentationApi extends Context.Service<
   PresentationApi,
@@ -55,6 +63,8 @@ const mapError = (error: unknown): PresentationError => {
       reason === "credential_invalid"
     )
       return new PresentationError("denied");
+    if (code === "storage_conflict")
+      return new PresentationError("scope_mismatch");
     if (code === "command_not_implemented")
       return new PresentationError("unavailable");
     if (
@@ -69,7 +79,10 @@ const mapError = (error: unknown): PresentationError => {
 type Dependencies = {
   readonly client: Pick<
     LocalNodeClient,
-    "showPresentationCatalog" | "showProjectList" | "showWorkspaceDirectory"
+    | "showPresentationCatalog"
+    | "showProjectList"
+    | "showSessionList"
+    | "showWorkspaceDirectory"
   >;
   readonly identifier: PresentationService["identifier"];
 };
@@ -162,14 +175,59 @@ const projects =
     };
     return readProjects(dependencies, parameters);
   };
+const readSessions = (
+  { client, identifier }: Dependencies,
+  parameters: unknown,
+) =>
+  Effect.gen(function* () {
+    const admitted = yield* Effect.try({
+      catch: () => new PresentationError("invalid"),
+      try: () => presentationSessionListParametersSchema.parse(parameters),
+    });
+    const catalogId = yield* identifier;
+    yield* Effect.tryPromise({
+      catch: mapError,
+      try: (signal) =>
+        client.showPresentationCatalog({}, { messageId: catalogId, signal }),
+    });
+    const messageId = yield* identifier;
+    return yield* Effect.tryPromise({
+      catch: mapError,
+      try: (signal) => client.showSessionList(admitted, { messageId, signal }),
+    });
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: "5500 millis",
+      orElse: () => Effect.fail(new PresentationError("offline")),
+    }),
+  );
+const sessions =
+  (dependencies: Dependencies): PresentationService["sessions"] =>
+  (input) => {
+    const parameters = {
+      catalogDigest: PRESENTATION_CATALOG_DIGEST,
+      catalogVersion: PRESENTATION_CATALOG_VERSION,
+      generation: input.generation,
+      page: {
+        afterCursor: input.afterCursor ?? "0",
+        limit: 20,
+        projectId: input.target.projectId,
+      },
+      target: { ...input.target },
+      viewId: input.viewId,
+    };
+    return readSessions(dependencies, parameters);
+  };
 export const makePresentationLayer = (dependencies: Dependencies) =>
   Layer.succeed(PresentationApi, {
     directory: directory(dependencies),
     identifier: dependencies.identifier,
     projects: projects(dependencies),
+    sessions: sessions(dependencies),
   });
 export const unavailablePresentationLayer = Layer.succeed(PresentationApi, {
   directory: () => Effect.fail(new PresentationError("unavailable")),
   identifier: Effect.fail(new PresentationError("unavailable")),
   projects: () => Effect.fail(new PresentationError("unavailable")),
+  sessions: () => Effect.fail(new PresentationError("unavailable")),
 });
