@@ -179,18 +179,20 @@ void test("native presentation admission matches the protocol catalog", () => {
   const native = readRepositorySource(
     "apps/desktop/src-tauri/src/presentation_request.rs",
   );
-  for (const name of ["VERSION", "DIGEST"]) {
-    const protocolValue = new RegExp(
+  const pairs = ["VERSION", "DIGEST"].map((name) => [
+    new RegExp(String.raw`CATALOG_${name}: &str =\s*"([^"]+)"`, "u").exec(
+      native,
+    )?.[1],
+    new RegExp(
       String.raw`PRESENTATION_CATALOG_${name}\s*=\s*"([^"]+)"`,
       "u",
-    ).exec(catalog)?.[1];
-    const nativeValue = new RegExp(
-      String.raw`CATALOG_${name}: &str =\s*"([^"]+)"`,
-      "u",
-    ).exec(native)?.[1];
-    assert.ok(protocolValue);
-    assert.equal(nativeValue, protocolValue);
-  }
+    ).exec(catalog)?.[1],
+  ]);
+  assert.ok(pairs.every(([, protocolValue]) => protocolValue));
+  assert.deepEqual(
+    pairs.map(([nativeValue]) => nativeValue),
+    pairs.map(([, protocolValue]) => protocolValue),
+  );
 });
 
 /** @param {string} rustSources */
