@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
@@ -82,13 +82,22 @@ const packageBinary = (id) => {
     : undefined;
 };
 
-const protocolModuleNames = [
-  "feature-registry",
-  "node-profile",
-  "voice-orchestrator",
-  "voice-pi-relay",
-  "execution-candidate",
-  "invocation-context-candidate",
+const protocolModules = [
+  ["agent-definition", "agent/definition"],
+  ["feature-registry", "feature/feature-registry"],
+  ["node-profile", "local-node/node-profile"],
+  ["voice-orchestrator", "voice/voice-orchestrator"],
+  ["voice-pi-relay", "voice/voice-pi-relay"],
+  ["execution-candidate", "execution/execution-candidate"],
+  [
+    "invocation-context-candidate",
+    "invocation-context/invocation-context-candidate",
+  ],
+];
+const sdkModules = [
+  ["node", "node/index"],
+  ["voice-orchestrator", "voice/voice-orchestrator-contract"],
+  ["voice-pi-relay", "voice/voice-pi-relay-contract"],
 ];
 
 /** @param {string} name @param {boolean} [includeDefault] */
@@ -103,23 +112,27 @@ const packageSubpathExports = (id) => {
   /** @type {Array<readonly [string, Record<string, string> | string]>} */
   const entries = [];
   if (id === "@maiaos/protocol") {
-    protocolModuleNames.forEach((name) => {
-      entries.push([`./${name}`, namedEntry(name)]);
+    protocolModules.forEach(([subpath, modulePath]) => {
+      entries.push([`./${subpath}`, namedEntry(modulePath)]);
     });
   }
   if (id === "@maiaos/telemetry") {
     entries.push(["./node", namedEntry("node/index", false)]);
   }
   if (id === "@maiaos/sdk") {
-    entries.push(["./node", namedEntry("node")]);
-    entries.push([
-      "./voice-orchestrator",
-      namedEntry("voice-orchestrator-contract"),
-    ]);
-    entries.push(["./voice-pi-relay", namedEntry("voice-pi-relay-contract")]);
+    sdkModules.forEach(([subpath, modulePath]) => {
+      entries.push([`./${subpath}`, namedEntry(modulePath)]);
+    });
   }
   if (id === "@maiaos/agent") {
     entries.push(["./managed-worker", "./dist/managed-worker/main.js"]);
+    entries.push([
+      "./managed-worker/operation-channel",
+      {
+        import: "./dist/managed-worker/operation-channel.js",
+        types: "./dist/managed-worker/operation-channel.d.ts",
+      },
+    ]);
     entries.push([
       "./managed-worker/protocol",
       {
@@ -216,6 +229,16 @@ const writeAgentFixtureFiles = (distributionDirectory) => {
   writeFileSync(worker, "#!/usr/bin/env node\n", "utf8");
   writeFileSync(join(workerDirectory, "protocol.js"), "export {};\n", "utf8");
   writeFileSync(join(workerDirectory, "protocol.d.ts"), "export {};\n", "utf8");
+  writeFileSync(
+    join(workerDirectory, "operation-channel.js"),
+    "export {};\n",
+    "utf8",
+  );
+  writeFileSync(
+    join(workerDirectory, "operation-channel.d.ts"),
+    "export {};\n",
+    "utf8",
+  );
   chmodSync(worker, 0o755);
 };
 
@@ -235,6 +258,7 @@ const writeCliFixtureFiles = (packageDirectory, distributionDirectory) => {
 
 /** @param {string} distributionDirectory @param {string} name */
 const writeFixtureModule = (distributionDirectory, name) => {
+  mkdirSync(dirname(join(distributionDirectory, name)), { recursive: true });
   writeFileSync(
     join(distributionDirectory, `${name}.js`),
     "export {};\n",
@@ -251,18 +275,17 @@ const writeFixtureModule = (distributionDirectory, name) => {
 const writePackageFixtureFiles = (packageDirectory, id) => {
   const distributionDirectory = writeCommonFixtureFiles(packageDirectory, id);
   if (id === "@maiaos/protocol") {
-    protocolModuleNames.forEach((name) => {
-      writeFixtureModule(distributionDirectory, name);
+    protocolModules.forEach(([, modulePath]) => {
+      writeFixtureModule(distributionDirectory, modulePath);
     });
   }
   if (id === "@maiaos/telemetry") {
-    mkdirSync(join(distributionDirectory, "node"));
     writeFixtureModule(distributionDirectory, "node/index");
   }
   if (id === "@maiaos/sdk") {
-    writeFixtureModule(distributionDirectory, "node");
-    writeFixtureModule(distributionDirectory, "voice-orchestrator-contract");
-    writeFixtureModule(distributionDirectory, "voice-pi-relay-contract");
+    sdkModules.forEach(([, modulePath]) => {
+      writeFixtureModule(distributionDirectory, modulePath);
+    });
   }
   if (id === "@maiaos/agent") writeAgentFixtureFiles(distributionDirectory);
   if (id === "@maiaos/node") writeNodeFixtureFiles(distributionDirectory);
