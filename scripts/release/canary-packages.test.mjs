@@ -82,22 +82,32 @@ const packageBinary = (id) => {
     : undefined;
 };
 
+/** @typedef {{ modulePath: string; subpath: string }} FixtureModule */
+
+/** @type {ReadonlyArray<FixtureModule>} */
 const protocolModules = [
-  ["agent-definition", "agent/definition"],
-  ["feature-registry", "feature/feature-registry"],
-  ["node-profile", "local-node/node-profile"],
-  ["voice-orchestrator", "voice/voice-orchestrator"],
-  ["voice-pi-relay", "voice/voice-pi-relay"],
-  ["execution-candidate", "execution/execution-candidate"],
-  [
-    "invocation-context-candidate",
-    "invocation-context/invocation-context-candidate",
-  ],
+  { modulePath: "agent/definition", subpath: "agent-definition" },
+  { modulePath: "feature/feature-registry", subpath: "feature-registry" },
+  { modulePath: "local-node/node-profile", subpath: "node-profile" },
+  { modulePath: "voice/voice-orchestrator", subpath: "voice-orchestrator" },
+  { modulePath: "voice/voice-pi-relay", subpath: "voice-pi-relay" },
+  {
+    modulePath: "execution/execution-candidate",
+    subpath: "execution-candidate",
+  },
+  {
+    modulePath: "invocation-context/invocation-context-candidate",
+    subpath: "invocation-context-candidate",
+  },
 ];
+/** @type {ReadonlyArray<FixtureModule>} */
 const sdkModules = [
-  ["node", "node/index"],
-  ["voice-orchestrator", "voice/voice-orchestrator-contract"],
-  ["voice-pi-relay", "voice/voice-pi-relay-contract"],
+  { modulePath: "node/index", subpath: "node" },
+  {
+    modulePath: "voice/voice-orchestrator-contract",
+    subpath: "voice-orchestrator",
+  },
+  { modulePath: "voice/voice-pi-relay-contract", subpath: "voice-pi-relay" },
 ];
 
 /** @param {string} name @param {boolean} [includeDefault] */
@@ -107,39 +117,38 @@ const namedEntry = (name, includeDefault = true) => ({
   types: `./dist/${name}.d.ts`,
 });
 
+/** @param {ReadonlyArray<FixtureModule>} modules */
+const moduleExports = (modules) =>
+  modules.map(
+    ({ modulePath, subpath }) =>
+      /** @type {const} */ ([`./${subpath}`, namedEntry(modulePath)]),
+  );
+
+/** @param {string} name */
+const agentWorkerEntry = (name) => ({
+  import: `./dist/managed-worker/${name}.js`,
+  types: `./dist/managed-worker/${name}.d.ts`,
+});
+
 /** @param {string} id */
 const packageSubpathExports = (id) => {
   /** @type {Array<readonly [string, Record<string, string> | string]>} */
   const entries = [];
-  if (id === "@maiaos/protocol") {
-    protocolModules.forEach(([subpath, modulePath]) => {
-      entries.push([`./${subpath}`, namedEntry(modulePath)]);
-    });
-  }
+  if (id === "@maiaos/protocol")
+    entries.push(...moduleExports(protocolModules));
   if (id === "@maiaos/telemetry") {
     entries.push(["./node", namedEntry("node/index", false)]);
   }
-  if (id === "@maiaos/sdk") {
-    sdkModules.forEach(([subpath, modulePath]) => {
-      entries.push([`./${subpath}`, namedEntry(modulePath)]);
-    });
-  }
+  if (id === "@maiaos/sdk") entries.push(...moduleExports(sdkModules));
   if (id === "@maiaos/agent") {
-    entries.push(["./managed-worker", "./dist/managed-worker/main.js"]);
-    entries.push([
-      "./managed-worker/operation-channel",
-      {
-        import: "./dist/managed-worker/operation-channel.js",
-        types: "./dist/managed-worker/operation-channel.d.ts",
-      },
-    ]);
-    entries.push([
-      "./managed-worker/protocol",
-      {
-        import: "./dist/managed-worker/protocol.js",
-        types: "./dist/managed-worker/protocol.d.ts",
-      },
-    ]);
+    entries.push(
+      ["./managed-worker", "./dist/managed-worker/main.js"],
+      [
+        "./managed-worker/operation-channel",
+        agentWorkerEntry("operation-channel"),
+      ],
+      ["./managed-worker/protocol", agentWorkerEntry("protocol")],
+    );
   }
   return entries;
 };
@@ -275,7 +284,7 @@ const writeFixtureModule = (distributionDirectory, name) => {
 const writePackageFixtureFiles = (packageDirectory, id) => {
   const distributionDirectory = writeCommonFixtureFiles(packageDirectory, id);
   if (id === "@maiaos/protocol") {
-    protocolModules.forEach(([, modulePath]) => {
+    protocolModules.forEach(({ modulePath }) => {
       writeFixtureModule(distributionDirectory, modulePath);
     });
   }
@@ -283,7 +292,7 @@ const writePackageFixtureFiles = (packageDirectory, id) => {
     writeFixtureModule(distributionDirectory, "node/index");
   }
   if (id === "@maiaos/sdk") {
-    sdkModules.forEach(([, modulePath]) => {
+    sdkModules.forEach(({ modulePath }) => {
       writeFixtureModule(distributionDirectory, modulePath);
     });
   }
