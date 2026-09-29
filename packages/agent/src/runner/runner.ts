@@ -14,16 +14,14 @@ import {
   resolveMaiaAgentDirectory,
   resolveMaiaAuthPath,
   resolveMaiaConfigPath,
-} from "./maia-home.js";
-import { digestAgentResource } from "./resources.js";
-import {
-  createMaiaAgentRuntimeFactory,
-  type MaiaAgentThinkingLevel,
-} from "./runtime.js";
+} from "../home/index.js";
+import { digestAgentResource } from "../resources/index.js";
 import {
   bindMaiaOwnedPiAgentDirectory,
+  createMaiaAgentRuntimeFactory,
   enforcePiStartupNetworkPolicy,
-} from "./startup-network-policy.js";
+  type MaiaAgentThinkingLevel,
+} from "../runtime/index.js";
 
 const THINKING_LEVELS = new Set([
   "off",

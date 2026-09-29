@@ -9,7 +9,7 @@ import test from "node:test";
 import { Effect } from "effect";
 
 const officialPiEntry = import.meta.resolve("@earendil-works/pi-coding-agent");
-const runnerEntry = new URL("runner.js", import.meta.url).href;
+const runnerEntry = new URL("../runner/runner.js", import.meta.url).href;
 const runtimeEntry = new URL("runtime.js", import.meta.url).href;
 
 const withTemporaryDirectory = <TValue, TError, TRequirements>(

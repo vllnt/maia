@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import { resolveMaiaAuthPath } from "./maia-home.js";
+import { resolveMaiaAuthPath } from "../home/index.js";
 
 export const VERCEL_AI_GATEWAY_PROVIDER = "vercel-ai-gateway";
 export const MAX_MAIA_API_KEY_BYTES = 8 * 1024;

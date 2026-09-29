@@ -1,10 +1,4 @@
 export {
-  type DestructiveCommandInput,
-  type DestructiveOperation,
-  type GuardDecision,
-  inspectDestructiveCommand,
-} from "./extensions/safety/index.js";
-export {
   assertMaiaApiKey,
   isMaiaOAuthCredential,
   type MaiaAuthFile,
@@ -15,12 +9,18 @@ export {
   parseMaiaAuthFile,
   VERCEL_AI_GATEWAY_PROVIDER,
   writeMaiaApiKeyCredential,
-} from "./maia-auth.js";
+} from "./auth/index.js";
+export {
+  type DestructiveCommandInput,
+  type DestructiveOperation,
+  type GuardDecision,
+  inspectDestructiveCommand,
+} from "./extensions/safety/index.js";
 export {
   parseMaiaUserToml,
   resolveMaiaAuthPath,
   resolveMaiaHome,
-} from "./maia-home.js";
+} from "./home/index.js";
 export {
   encodeManagedPiWorkerCommand,
   MANAGED_PI_WORKER_MAX_HISTORY_BYTES,
@@ -37,20 +37,20 @@ export {
   ManagedPiWorkerProtocolError,
   parseManagedPiWorkerCommand,
   parseManagedPiWorkerEvent,
-} from "./managed-worker/protocol.js";
+} from "./managed-worker/index.js";
 export {
   AgentResourceError,
   type AgentResourcePlan,
   digestAgentResource,
   resolveAgentResourcePlan,
-} from "./resources.js";
+} from "./resources/index.js";
 export {
   type AgentIo,
   runMaiaAgent,
   type RunMaiaAgentOptions,
-} from "./runner.js";
+} from "./runner/index.js";
 export {
   createMaiaAgentSession,
   type CreateMaiaAgentSessionInput,
   type MaiaAgentThinkingLevel,
-} from "./runtime.js";
+} from "./runtime/index.js";

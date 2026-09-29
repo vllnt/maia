@@ -1,14 +1,7 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-
-import { registerSafetyGuard } from "./lifecycle.js";
-
-export type {
-  DestructiveCommandInput,
-  DestructiveOperation,
-  GuardDecision,
+export {
+  type DestructiveCommandInput,
+  type DestructiveOperation,
+  type GuardDecision,
+  inspectDestructiveCommand,
 } from "./destructive-guard.js";
-export { inspectDestructiveCommand } from "./destructive-guard.js";
-
-export default function safetyExtension(pi: ExtensionAPI): void {
-  registerSafetyGuard(pi);
-}
+export { registerSafetyGuard as safetyExtension } from "./lifecycle.js";

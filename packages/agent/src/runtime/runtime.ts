@@ -11,21 +11,22 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
 
-import { makeGoalExtension } from "./extensions/goal/index.js";
-import processExtension from "./extensions/process/index.js";
-import safetyExtension from "./extensions/safety/index.js";
-import { makeTasksExtension } from "./extensions/tasks/index.js";
 import {
   createMemoryCredentials,
   type MaiaAgentProviderCredential,
-} from "./memory-credentials.js";
-import { resolveAgentResourcePlan } from "./resources.js";
+} from "../auth/index.js";
+import { makeGoalExtension } from "../extensions/goal/index.js";
+import { processExtension } from "../extensions/process/index.js";
+import { safetyExtension } from "../extensions/safety/index.js";
+import { makeTasksExtension } from "../extensions/tasks/index.js";
+import { resolveAgentResourcePlan } from "../resources/index.js";
+
 import {
   bindMaiaOwnedPiAgentDirectory,
   enforcePiStartupNetworkPolicy,
 } from "./startup-network-policy.js";
 
-export type { MaiaAgentProviderCredential } from "./memory-credentials.js";
+export type { MaiaAgentProviderCredential } from "../auth/index.js";
 
 export type MaiaAgentThinkingLevel =
   "high" | "low" | "medium" | "minimal" | "off" | "xhigh";

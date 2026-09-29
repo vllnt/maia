@@ -11,8 +11,7 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 
-import { makeGoalExtension } from "./goal/index.js";
-import { makeTasksExtension } from "./tasks/index.js";
+import { makeTasksExtension } from "./tasks-extension.js";
 
 const captureTool = (factory: (pi: ExtensionAPI) => void): ToolDefinition => {
   let definition: ToolDefinition | undefined;
@@ -63,13 +62,12 @@ void test("task persists session-scoped create and update operations", async () 
   }
 });
 
-void test("durable work tools survive a new Pi session instance", async () => {
-  const cwd = await mkdtemp(join(tmpdir(), "maia-durable-tools-"));
+void test("task ledger survives a new Pi session instance", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "maia-durable-tasks-"));
   try {
     const stateRoot = join(cwd, ".maia", "state");
     const first = SessionManager.inMemory();
     const task = captureTool(makeTasksExtension(stateRoot, "maia-session-1"));
-    const goal = captureTool(makeGoalExtension(stateRoot, "maia-session-1"));
     await task.execute(
       "create",
       { action: "create", subject: "Durable task" },
@@ -77,27 +75,20 @@ void test("durable work tools survive a new Pi session instance", async () => {
       undefined,
       context(cwd, first),
     );
-    await goal.execute(
-      "rewrite",
-      { action: "rewrite", objective: "Durable goal" },
-      undefined,
-      undefined,
-      context(cwd, first),
-    );
     const recovered = SessionManager.inMemory();
-    const recoveredGoal = captureTool(
-      makeGoalExtension(stateRoot, "maia-session-1"),
+    const recoveredTask = captureTool(
+      makeTasksExtension(stateRoot, "maia-session-1"),
     );
-    const result = await recoveredGoal.execute(
-      "status",
-      { action: "status" },
+    const result = await recoveredTask.execute(
+      "list",
+      { action: "list" },
       undefined,
       undefined,
       context(cwd, recovered),
     );
     const text = result.content[0];
     if (text?.type !== "text") throw new Error("Expected a text result.");
-    assert.match(text.text, /Durable goal/u);
+    assert.match(text.text, /Durable task/u);
     assert.match(
       await readFile(
         join(stateRoot, "sessions", "maia-session-1", "tasks.json"),

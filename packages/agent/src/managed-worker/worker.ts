@@ -13,9 +13,11 @@ import {
 import { Effect } from "effect";
 import { Type } from "typebox";
 
-import { createMemoryCredentials } from "../memory-credentials.js";
-import { createMaiaAgentSession } from "../runtime.js";
-import { enforcePiStartupNetworkPolicy } from "../startup-network-policy.js";
+import { createMemoryCredentials } from "../auth/index.js";
+import {
+  createMaiaAgentSession,
+  enforcePiStartupNetworkPolicy,
+} from "../runtime/index.js";
 
 import type { WorkerOperationPort } from "./operation-channel.js";
 import {

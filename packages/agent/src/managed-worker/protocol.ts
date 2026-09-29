@@ -1,7 +1,7 @@
 import type {
   MaiaAgentProviderCredential,
   MaiaAgentThinkingLevel,
-} from "../runtime.js";
+} from "../runtime/index.js";
 
 export const MANAGED_PI_WORKER_PROTOCOL_VERSION = 1 as const;
 export const MANAGED_PI_WORKER_MAX_INPUT_BYTES = 64 * 1024;
