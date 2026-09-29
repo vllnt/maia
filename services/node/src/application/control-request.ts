@@ -100,6 +100,7 @@ type SessionControlRequest = Extract<
       | "session.create"
       | "session.events.list"
       | "session.list"
+      | "session.observe"
       | "session.show"
       | "session.spawn"
       | "session.start";
@@ -202,6 +203,7 @@ const isSessionRequest = (
   request.method === "session.create" ||
   request.method === "session.events.list" ||
   request.method === "session.list" ||
+  request.method === "session.observe" ||
   request.method === "session.show" ||
   request.method === "session.spawn" ||
   request.method === "session.start";

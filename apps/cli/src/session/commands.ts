@@ -8,6 +8,9 @@ import type {
 import {
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_MESSAGE_BODY_BYTES,
+  MAX_SESSION_OBSERVE_IDS,
+  MAX_SESSION_STALL_AFTER_SECONDS,
+  MIN_SESSION_STALL_AFTER_SECONDS,
   sessionCreateParametersSchema,
 } from "@maiaos/sdk";
 import { Effect } from "effect";
@@ -230,6 +233,46 @@ const runSessionEvents = async (
   });
   return writeNodeResult(result, context, (value) => ({
     command: "session.events",
+    result: value,
+  }));
+};
+
+const SESSION_OBSERVE_USAGE =
+  "maia session observe [<session-id>...] [--stall-after <seconds>]";
+
+const readStallAfter = (value: string | undefined): number | undefined => {
+  if (value === undefined) return;
+  const seconds = /^[1-9]\d{0,4}$/u.test(value) ? Number(value) : 0;
+  if (
+    seconds < MIN_SESSION_STALL_AFTER_SECONDS ||
+    seconds > MAX_SESSION_STALL_AFTER_SECONDS
+  )
+    throw new CliArgumentError(
+      `Option '--stall-after' must be an integer from ${String(MIN_SESSION_STALL_AFTER_SECONDS)} to ${String(MAX_SESSION_STALL_AFTER_SECONDS)} seconds.`,
+    );
+  return seconds;
+};
+
+/** Live runtime view of every running Session, or of the named ones. */
+const runSessionObserve = async (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  const parsed = parseOptions(tokens, new Set(["--stall-after"]));
+  if (parsed.positionals.length > MAX_SESSION_OBSERVE_IDS)
+    throw new CliArgumentError(`Usage: ${SESSION_OBSERVE_USAGE}`);
+  const stallAfterSeconds = readStallAfter(parsed.options.get("--stall-after"));
+  const { observeSessions } = context.dependencies;
+  if (observeSessions === undefined)
+    throw new CliArgumentError("Session observation is unavailable.");
+  const result = await observeSessions({
+    ...(parsed.positionals.length === 0
+      ? {}
+      : { sessionIds: parsed.positionals }),
+    ...(stallAfterSeconds === undefined ? {} : { stallAfterSeconds }),
+  });
+  return writeNodeResult(result, context, (value) => ({
+    command: "session.observe",
     result: value,
   }));
 };
@@ -465,6 +508,7 @@ export const runSessionCommand = (
   if (subcommand === "inbox") return runSessionInbox(rest, context);
   if (subcommand === "list") return runSessionList(rest, context);
   if (subcommand === "message") return runSessionMessage(rest, context);
+  if (subcommand === "observe") return runSessionObserve(rest, context);
   if (subcommand === "show") return runSessionShow(rest, context);
   if (subcommand === "spawn") {
     throw new CliArgumentError(
@@ -473,6 +517,6 @@ export const runSessionCommand = (
   }
   if (subcommand === "start") return runSessionStart(rest, context);
   throw new CliArgumentError(
-    "Usage: maia session <create|events|inbox|list|message|show|start>",
+    "Usage: maia session <create|events|inbox|list|message|observe|show|start>",
   );
 };

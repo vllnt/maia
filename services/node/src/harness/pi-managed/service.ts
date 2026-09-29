@@ -2,6 +2,7 @@ import type { Turn } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors.js";
+import type { RuntimeSessionObservation } from "../conversation/observation.js";
 
 export type PiManagedSessionBinding = {
   readonly executableVersion: string;
@@ -75,6 +76,10 @@ export type PiManagedRuntimeService = {
     readonly runtimeTurnId: string;
     readonly sessionId: string;
   }) => Effect.Effect<{ readonly acknowledged: true }, NodeRuntimeError>;
+  /** Live Sessions this runtime hosts; absent where it cannot observe them. */
+  readonly observeSessions?: Effect.Effect<
+    readonly RuntimeSessionObservation[]
+  >;
   readonly wakeSession: (
     sessionId: string,
   ) => Effect.Effect<void, NodeRuntimeError>;

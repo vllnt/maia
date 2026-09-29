@@ -231,12 +231,16 @@ describe("shared Session conversation scheduler", () => {
             ),
           });
           const runtime = yield* service(() =>
-            Effect.succeed(
-              conversation((input) => Effect.succeed(run(input.requestId))),
-            ),
+            Effect.succeed({
+              ...conversation((input) => Effect.succeed(run(input.requestId))),
+              observe: Effect.succeed({
+                activity: { declinedRequests: 0, eventCount: 4 },
+              }),
+            }),
           );
           yield* runtime.activateSession(activation(state, "turn.started"));
           yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          const observedDuringTurn = yield* runtime.observeSessions;
           const acknowledged = yield* runtime.interruptRunningTurn({
             runtimeTurnId: "executor.turn_executor",
             sessionId: "session_executor",
@@ -251,12 +255,26 @@ describe("shared Session conversation scheduler", () => {
             acknowledged,
             callbacks: state.callbacks,
             interrupted,
+            observedAfterInterrupt: yield* runtime.observeSessions,
+            observedDuringTurn,
             unknown,
           };
         }),
       ),
     );
     expect(result.acknowledged).toEqual({ acknowledged: true });
+    expect(result.observedDuringTurn).toMatchObject([
+      {
+        observation: { activity: { eventCount: 4 } },
+        runtimeThreadId: "thread_01",
+        sessionId: "session_executor",
+        turn: {
+          runtimeTurnId: "executor.turn_executor",
+          turnId: "turn_executor",
+        },
+      },
+    ]);
+    expect(result.observedAfterInterrupt[0]?.turn).toBeUndefined();
     expect(result.interrupted).toEqual(["executor.turn_executor"]);
     expect(result.callbacks).toContain("turn.interrupted");
     expect(result.unknown.code).toBe("resource_not_found");

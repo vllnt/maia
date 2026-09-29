@@ -114,6 +114,7 @@ export const RECEIPT_LIST_NON_FILTER_METHODS = [
   "session.events.list",
   "session.inbox.check",
   "session.list",
+  "session.observe",
   "session.show",
   "terminal.controller.request.show",
   "terminal.events.list",

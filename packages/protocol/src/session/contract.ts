@@ -33,6 +33,11 @@ import {
   sessionStartParametersEffectSchema,
   sessionStartResultEffectSchema,
 } from "./effect-schema.js";
+import {
+  sessionObservationEffectSchema,
+  sessionObserveParametersEffectSchema,
+  sessionObserveResultEffectSchema,
+} from "./observation-effect-schema.js";
 
 export const agentPermissionPreviewParametersSchema = makeEffectRuntimeSchema(
   agentPermissionPreviewParametersEffectSchema,
@@ -214,6 +219,27 @@ export type SessionStartResult = InferRuntimeSchema<
   typeof sessionStartResultSchema
 >;
 
+export const sessionObserveParametersSchema = makeEffectRuntimeSchema(
+  sessionObserveParametersEffectSchema,
+);
+export type SessionObserveParameters = InferRuntimeSchema<
+  typeof sessionObserveParametersSchema
+>;
+
+export const sessionObservationSchema = makeEffectRuntimeSchema(
+  sessionObservationEffectSchema,
+);
+export type SessionObservation = InferRuntimeSchema<
+  typeof sessionObservationSchema
+>;
+
+export const sessionObserveResultSchema = makeEffectRuntimeSchema(
+  sessionObserveResultEffectSchema,
+);
+export type SessionObserveResult = InferRuntimeSchema<
+  typeof sessionObserveResultSchema
+>;
+
 export type SessionResult =
   | SessionCreateResult
   | SessionEventsListResult
@@ -221,18 +247,23 @@ export type SessionResult =
   | SessionInboxCheckResult
   | SessionListResult
   | SessionMessageSendResult
+  | SessionObserveResult
   | SessionShowResult
   | SessionSpawnResult
   | SessionStartResult;
 
 export {
   DEFAULT_SESSION_INBOX_CHECK_LIMIT,
+  DEFAULT_SESSION_STALL_AFTER_SECONDS,
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_INBOX_CHECK_RESULT_BYTES,
   MAX_SESSION_MAILBOX_CONTENT_BYTES,
   MAX_SESSION_MAILBOX_DELIVERIES,
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
+  MAX_SESSION_OBSERVE_IDS,
+  MAX_SESSION_STALL_AFTER_SECONDS,
+  MIN_SESSION_STALL_AFTER_SECONDS,
 } from "./policy.js";
 export {
   LEGACY_SESSION_SCHEMA_VERSION,

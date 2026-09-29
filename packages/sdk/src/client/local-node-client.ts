@@ -116,6 +116,9 @@ import {
   type SessionListParameters,
   type SessionListResult,
   sessionListResultSchema,
+  type SessionObserveParameters,
+  type SessionObserveResult,
+  sessionObserveResultSchema,
   type SessionShowParameters,
   type SessionShowResult,
   sessionShowResultSchema,
@@ -360,6 +363,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: TerminalListParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<TerminalListResult>;
+    readonly observeSessions: (
+      parameters: SessionObserveParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<SessionObserveResult>;
     readonly openOrchestrationQuestion: (
       parameters: OrchestrationQuestionOpenParameters,
       options: LocalNodeRequestOptions,
@@ -1001,7 +1008,7 @@ const makeSessionCommandOperations = (
 
 type SessionQueryOperations = Pick<
   LocalNodeClient,
-  "listSessionEvents" | "listSessions" | "showSession"
+  "listSessionEvents" | "listSessions" | "observeSessions" | "showSession"
 >;
 
 const makeSessionQueryOperations = (
@@ -1017,6 +1024,12 @@ const makeSessionQueryOperations = (
     request(
       { method: "session.list", parameters },
       sessionListResultSchema,
+      options,
+    ),
+  observeSessions: (parameters, options) =>
+    request(
+      { method: "session.observe", parameters },
+      sessionObserveResultSchema,
       options,
     ),
   showSession: (parameters, options) =>

@@ -407,6 +407,15 @@ void test("routes typed session ledger queries through the neutral client", asyn
     ],
     ["session.list", { items: [], method: "session.list" }],
     [
+      "session.observe",
+      {
+        items: [{ sessionId: "session_01" }],
+        method: "session.observe",
+        observedAt: "2026-08-10T08:00:00.000Z",
+        stallAfterSeconds: 180,
+      },
+    ],
+    [
       "session.start",
       {
         delivery: "new",
@@ -514,6 +523,12 @@ void test("routes typed session ledger queries through the neutral client", asyn
     ),
   );
   await assert.doesNotReject(
+    client.observeSessions(
+      { sessionIds: ["session_01"] },
+      { messageId: "request_session_observe" },
+    ),
+  );
+  await assert.doesNotReject(
     client.startSession(
       {
         commandId: "command_start_01",
@@ -527,6 +542,7 @@ void test("routes typed session ledger queries through the neutral client", asyn
     "session.create",
     "session.list",
     "session.events.list",
+    "session.observe",
     "session.start",
   ]);
 });

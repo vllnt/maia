@@ -59,6 +59,7 @@ import type {
   SessionInboxCheckResult,
   SessionListResult,
   SessionMessageSendResult,
+  SessionObserveResult,
   SessionShowResult,
   SessionStartResult,
   TerminalCreateResult,
@@ -263,6 +264,10 @@ export type CliDependencies = Partial<
     readonly limit: number;
     readonly projectId: string;
   }) => Promise<CliNodeResult<WorkspaceListResult>>;
+  readonly observeSessions?: (input: {
+    readonly sessionIds?: readonly string[];
+    readonly stallAfterSeconds?: number;
+  }) => Promise<CliNodeResult<SessionObserveResult>>;
   readonly openRunQuestion: (
     input: Parameters<typeof openRunQuestion>[0],
   ) => Promise<CliNodeResult<OrchestrationQuestionOpenResult>>;

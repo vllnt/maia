@@ -6,6 +6,7 @@ import type {
   SessionInboxCheckResult,
   SessionListResult,
   SessionMessageSendResult,
+  SessionObserveResult,
   SessionShowResult,
   SessionSpawnResult,
   SessionStartResult,
@@ -17,6 +18,7 @@ import {
   sessionInboxCheckParametersSchema,
   sessionListParametersSchema,
   sessionMessageSendParametersSchema,
+  sessionObserveParametersSchema,
   sessionShowParametersSchema,
   sessionSpawnParametersSchema,
   sessionStartParametersSchema,
@@ -112,6 +114,17 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     );
   };
 
+  const observeSessions = (input: {
+    readonly sessionIds?: readonly string[];
+    readonly stallAfterSeconds?: number;
+  }): Promise<CliNodeResult<SessionObserveResult>> =>
+    node.runValidatedNodeOperation(
+      input,
+      sessionObserveParametersSchema,
+      (client, parameters, options) =>
+        client.observeSessions(parameters, options),
+    );
+
   const listSessionEvents = (input: {
     readonly afterSessionCursor: string;
     readonly limit: number;
@@ -204,6 +217,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     createSession,
     listSessionEvents,
     listSessions,
+    observeSessions,
     sendAttachedSessionMessage,
     showSession,
     spawnSession,
@@ -219,6 +233,7 @@ export const {
   createSession,
   listSessionEvents,
   listSessions,
+  observeSessions,
   sendAttachedSessionMessage,
   showSession,
   spawnSession,

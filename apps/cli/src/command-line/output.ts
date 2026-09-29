@@ -59,6 +59,7 @@ import type {
   SessionInboxCheckResult,
   SessionListResult,
   SessionMessageSendResult,
+  SessionObserveResult,
   SessionShowResult,
   SessionStartResult,
   TerminalCreateResult,
@@ -131,6 +132,7 @@ import {
   formatProjectMetadataResult,
   isProjectMetadataResult,
 } from "../project-workspace/metadata-output.js";
+import { formatSessionObservation } from "../session/observe-output.js";
 import type { CliCompactStatusResult } from "../status/compact.js";
 import { projectStatusResult } from "../status/compact.js";
 import type {
@@ -430,6 +432,10 @@ type CliSessionResult =
         readonly receipt: SessionMessageSendResult["receipt"];
         readonly sequence: string;
       };
+    }
+  | {
+      readonly command: "session.observe";
+      readonly result: SessionObserveResult;
     }
   | { readonly command: "session.show"; readonly result: SessionShowResult }
   | {
@@ -928,6 +934,8 @@ const formatSessionSuccess = (result: CliSessionResult): string => {
       return formatSessionList(result.result);
     case "session.message.send":
       return `${result.result.deliveryId}\t${result.result.delivery}\t${result.result.sequence}\n`;
+    case "session.observe":
+      return formatSessionObservation(result.result);
     case "session.show":
       return `${result.result.session.id}\t${result.result.session.state}\t${result.result.session.workspaceId}\n`;
     case "session.start":

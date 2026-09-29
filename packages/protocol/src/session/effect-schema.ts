@@ -8,6 +8,10 @@ import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
 import { sessionTurnEventEffectSchema } from "../turn/effect-schema.js";
 
 import {
+  sessionObserveParametersEffectSchema,
+  sessionObserveResultEffectSchema,
+} from "./observation-effect-schema.js";
+import {
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
@@ -485,6 +489,10 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionMessageSendParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.observe"),
+    parameters: sessionObserveParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.start"),
     parameters: sessionStartParametersEffectSchema,
   }),
@@ -496,6 +504,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionInboxCheckResultEffectSchema,
   sessionListResultEffectSchema,
   sessionMessageSendResultEffectSchema,
+  sessionObserveResultEffectSchema,
   sessionShowResultEffectSchema,
   sessionSpawnResultEffectSchema,
   sessionEventsListResultEffectSchema,

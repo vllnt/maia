@@ -8,12 +8,12 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 113;
-export const EXPECTED_HELP_IMPLEMENTED_COUNT = 23;
+export const EXPECTED_HELP_USAGE_COUNT = 114;
+export const EXPECTED_HELP_IMPLEMENTED_COUNT = 24;
 export const EXPECTED_HELP_CANDIDATE_COUNT = 90;
 export const EXPECTED_HELP_FAMILY_COUNT = 21;
 export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:16e82bc6be839dbd4dbb182044811c6799d50abf769789f0df2dd8c8b1d81dd3";
+  "sha256:6736d9a10cb3e28b87bc92d615a1771ad87e3f0f9a58280d784c6acd6990a6bc";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 export const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
@@ -1727,9 +1727,9 @@ const loadRegistrySources = (root) => {
     portfolioFeature: read(SOURCE_PATHS.portfolioFeature),
     sdk: read(SOURCE_PATHS.sdk),
     sdkAgentPermission: read(SOURCE_PATHS.sdkAgentPermission),
+    sdkConnection: read(SOURCE_PATHS.sdkConnection),
     sdkContainer: read(SOURCE_PATHS.sdkContainer),
     sdkFeatureBindings: read(SOURCE_PATHS.sdkFeatureBindings),
-    sdkConnection: read(SOURCE_PATHS.sdkConnection),
     sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
     sdkPresentation: read(SOURCE_PATHS.sdkPresentation),
     sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),

@@ -21,6 +21,7 @@ import {
 import { sessionSpawnResultFromCommand } from "../storage/spawn.js";
 
 import { scheduleNewSessionActivation } from "./activation.js";
+import { observeSessions } from "./observe.js";
 
 type SessionRequest = Extract<
   LocalNodeRequestPayload,
@@ -29,6 +30,7 @@ type SessionRequest = Extract<
       | "session.create"
       | "session.events.list"
       | "session.list"
+      | "session.observe"
       | "session.show"
       | "session.spawn"
       | "session.start";
@@ -324,6 +326,8 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* services.database.listSessionEvents(request.parameters);
       case "session.list":
         return yield* services.database.listSessions(request.parameters);
+      case "session.observe":
+        return yield* observeSessions(services, request.parameters);
       case "session.show":
         return yield* services.database.showSession(
           request.parameters.sessionId,

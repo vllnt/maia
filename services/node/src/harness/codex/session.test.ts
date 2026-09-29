@@ -97,6 +97,10 @@ const connection = (root: string): Connection => ({
 
 const noQueuedTurns: Turn[] = [];
 
+const observe = (
+  conversation: Effect.Success<ReturnType<typeof openCodexConversation>>,
+) => conversation.observe ?? Effect.die(new Error("Codex must be observable."));
+
 /** Resolves to the failure code of a settled turn, or "settled" on success. */
 const settledCode = (run: ConversationPromptRun) =>
   Effect.result(run.settled).pipe(
@@ -193,10 +197,20 @@ describe("Codex app-server Session conversation", () => {
         .prompt({ message: "summarize", requestId: "codex.turn.1" })
         .pipe(
           Effect.flatMap((run) => run.settled),
-          Effect.map((settled) => ({ conversation, settled })),
+          Effect.flatMap((settled) =>
+            observe(conversation).pipe(
+              Effect.map((observed) => ({ conversation, observed, settled })),
+            ),
+          ),
         ),
     );
     expect(value.settled).toEqual({ responseText: "final answer" });
+    expect(value.observed.activity).toMatchObject({
+      declinedRequests: 0,
+      eventCount: 7,
+      lastEventKind: "turn/completed",
+    });
+    expect(value.observed.process).not.toBeNull();
     expect(value.conversation.binding).toEqual({
       runtimeSessionId: "thread_01",
       runtimeThreadId: "thread_01",
@@ -284,8 +298,12 @@ describe("Codex app-server Session conversation", () => {
     const approval = await withConversation("approval", (conversation) =>
       conversation
         .prompt({ message: "try something", requestId: "codex.turn.4" })
-        .pipe(Effect.flatMap((run) => run.settled)),
+        .pipe(
+          Effect.flatMap((run) => run.settled),
+          Effect.andThen(observe(conversation)),
+        ),
     );
+    expect(approval.value.activity.declinedRequests).toBe(1);
     const replies = await received(approval.harness.log);
     expect(replies).toContainEqual(
       expect.objectContaining({

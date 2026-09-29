@@ -508,6 +508,7 @@ const makeDefaultCliDependencies = (
       "planExecutionRelocation",
       "reconcileExecutionRelocation",
       "listSessions",
+      "observeSessions",
       "sendAttachedSessionMessage",
       "showExecutionRelocation",
       "showSession",

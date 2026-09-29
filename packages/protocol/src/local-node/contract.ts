@@ -165,6 +165,7 @@ import type {
   SessionInboxCheckParameters,
   SessionListParameters,
   SessionMessageSendParameters,
+  SessionObserveParameters,
   SessionResult,
   SessionShowParameters,
   SessionSpawnParameters,
@@ -444,6 +445,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.inbox.check", SessionInboxCheckParameters>
   | LocalNodeRequest<"session.list", SessionListParameters>
   | LocalNodeRequest<"session.message.send", SessionMessageSendParameters>
+  | LocalNodeRequest<"session.observe", SessionObserveParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
   | LocalNodeRequest<"session.spawn", SessionSpawnParameters>
   | LocalNodeRequest<"session.start", SessionStartParameters>

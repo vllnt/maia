@@ -4,6 +4,10 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
+import {
+  type ConversationActivity,
+  ConversationActivityTracker,
+} from "../conversation/observation.js";
 
 import type {
   CodexJsonLineTransport,
@@ -66,6 +70,20 @@ export const classifyCodexRecord = (value: unknown): CodexRpcRecord => {
   return { kind: "other" };
 };
 
+const itemType = (parameters: unknown): string | undefined => {
+  if (!isObject(parameters) || !isObject(parameters.item)) return;
+  const { type } = parameters.item;
+  return typeof type === "string" ? type : undefined;
+};
+
+/** Names a record by method and item type; payload text is never kept. */
+export const codexRecordKind = (record: CodexRpcRecord): string => {
+  if (record.kind === "request") return `request:${record.method}`;
+  if (record.kind !== "notification") return record.kind;
+  const type = itemType(record.params);
+  return type === undefined ? record.method : `${record.method}:${type}`;
+};
+
 export const codexTransportError = (
   failure: CodexTransportFailure,
 ): NodeRuntimeError => {
@@ -101,10 +119,15 @@ type RouteInput = {
  * phase route while Maia waits for something, an idle route otherwise.
  */
 export class CodexSessionChannel {
+  readonly #activity = new ConversationActivityTracker();
   #idle: CodexJsonRouteRegistration | undefined;
   #nextId = 10;
 
   constructor(private readonly transport: CodexJsonLineTransport) {}
+
+  activity(): ConversationActivity {
+    return this.#activity.snapshot();
+  }
 
   failure(): Effect.Effect<never, NodeRuntimeError> {
     return mapFailure(this.transport.failure());
@@ -147,7 +170,7 @@ export class CodexSessionChannel {
         input.onFailure(mapFailure(failure));
       },
       onRecord: (value) => {
-        const record = classifyCodexRecord(value);
+        const record = this.observe(value);
         if (record.kind === "request") this.decline(record.id);
         else input.onRecord(record);
         return "consume";
@@ -178,7 +201,7 @@ export class CodexSessionChannel {
         this.#idle = undefined;
       },
       onRecord: (value) => {
-        const record = classifyCodexRecord(value);
+        const record = this.observe(value);
         if (record.kind === "request") this.decline(record.id);
         return "consume";
       },
@@ -194,6 +217,14 @@ export class CodexSessionChannel {
         id,
       }),
     );
+  }
+
+  private observe(value: unknown): CodexRpcRecord {
+    const record = classifyCodexRecord(value);
+    const kind = codexRecordKind(record);
+    if (record.kind === "request") this.#activity.declined(kind);
+    else this.#activity.record(kind);
+    return record;
   }
 
   private stopIdle(): void {

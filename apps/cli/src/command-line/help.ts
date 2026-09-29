@@ -318,6 +318,11 @@ const HELP_USAGE_ROWS = [
     6,
     `session message send <recipient-session-id> --attached --subject <text> --body-stdin${commandIdOption}`,
   ],
+  [
+    implemented,
+    6,
+    "session observe [<session-id>...] [--stall-after <10..86400 seconds>]",
+  ],
   [implemented, 6, "session show <session-id>"],
   [
     candidate,

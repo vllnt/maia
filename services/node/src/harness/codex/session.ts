@@ -14,6 +14,7 @@ import type {
   ExecutorSessionActivationInput,
   SessionConversation,
 } from "../conversation/index.js";
+import { conversationProcessUsage } from "../conversation/observation.js";
 
 import {
   type CodexRpcRecord,
@@ -292,13 +293,12 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
   };
 });
 
-/** Opens one Codex app-server thread for a durable Maia Session. */
-export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
+const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   input: OpenInput,
-): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
+) {
   const connection = yield* requireCodexConnection(input);
   const resolved = yield* input.dependencies.resolveExecutable();
-  const owned = yield* acquireCodexSessionProcess(
+  return yield* acquireCodexSessionProcess(
     input.dependencies.manager,
     codexSessionLaunch({
       activation: input.activation,
@@ -308,6 +308,13 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
       prefixArguments: resolved.prefixArguments,
     }),
   );
+});
+
+/** Opens one Codex app-server thread for a durable Maia Session. */
+export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
+  input: OpenInput,
+): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
+  const owned = yield* launchCodexProcess(input);
   const channel = new CodexSessionChannel(owned.transport);
   const executableVersion = yield* handshake(
     channel,
@@ -320,6 +327,12 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
     binding: { runtimeSessionId: threadId, runtimeThreadId: threadId },
     executableVersion,
     failure: channel.failure(),
+    observe: owned.process.latestSnapshot.pipe(
+      Effect.map((snapshot) => ({
+        activity: channel.activity(),
+        process: conversationProcessUsage(snapshot),
+      })),
+    ),
     prompt: (request) => prompt(context, request),
   };
 });

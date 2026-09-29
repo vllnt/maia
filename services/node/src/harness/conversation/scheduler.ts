@@ -1,5 +1,6 @@
 import type { Turn } from "@maiaos/protocol";
 import {
+  Clock,
   Deferred,
   Effect,
   FiberSet,
@@ -20,6 +21,11 @@ import type {
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
 } from "../pi-managed/service.js";
+
+import type {
+  ConversationObservation,
+  RuntimeSessionObservation,
+} from "./observation.js";
 
 /** Activation fields every runtime shares; each runtime adds its own selection. */
 export type ConversationActivation = Omit<
@@ -49,6 +55,8 @@ export type SessionConversation = {
   /** Runtime version reported at handshake, when the adapter learns it there. */
   readonly executableVersion?: string;
   readonly failure: Effect.Effect<never, NodeRuntimeError>;
+  /** Native activity and process usage, when the adapter can observe them. */
+  readonly observe?: Effect.Effect<ConversationObservation>;
   readonly prompt: (input: {
     readonly message: string;
     readonly requestId: string;
@@ -68,10 +76,11 @@ export type ConversationRuntimeApplication<
 
 export type ConversationRuntimeService<
   TActivation extends ConversationActivation,
-> = Omit<PiManagedRuntimeService, "activateSession"> & {
+> = Omit<PiManagedRuntimeService, "activateSession" | "observeSessions"> & {
   readonly activateSession: (
     input: TActivation,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly observeSessions: Effect.Effect<readonly RuntimeSessionObservation[]>;
 };
 
 type OpenConversation = () => Effect.Effect<
@@ -93,12 +102,19 @@ type LiveTurn = {
   readonly prompt: ConversationPromptRun;
   readonly runtimeTurnId: string;
   settled: boolean;
+  readonly startedAt: number;
   readonly turn: Turn;
+};
+
+type LiveConversation = {
+  readonly conversation: SessionConversation;
+  readonly startedAt: number;
 };
 
 type SchedulerState = {
   readonly active: Set<string>;
   readonly admission: Semaphore.Semaphore;
+  readonly conversations: Map<string, LiveConversation>;
   readonly executableVersion: string;
   readonly fibers: FiberSet.FiberSet<unknown, NodeRuntimeError>;
   readonly liveTurns: Map<string, LiveTurn>;
@@ -177,6 +193,7 @@ const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
     prompt,
     runtimeTurnId: prompt.requestId,
     settled: false,
+    startedAt: yield* Clock.currentTimeMillis,
     turn,
   };
   context.state.liveTurns.set(context.activation.sessionId, live);
@@ -265,6 +282,10 @@ const runActivation = Effect.fn("Conversation.runActivation")(function* (
   run: ActivationRun,
 ) {
   const conversation = yield* run.plan.open();
+  run.state.conversations.set(run.activation.sessionId, {
+    conversation,
+    startedAt: yield* Clock.currentTimeMillis,
+  });
   yield* run.activation.onStarted({
     executableVersion:
       conversation.executableVersion ?? run.state.executableVersion,
@@ -334,6 +355,7 @@ const cleanupActivation = Effect.fn("Conversation.cleanupActivation")(
     const wake = state.wakeups.get(activation.sessionId);
     state.wakeups.delete(activation.sessionId);
     state.liveTurns.delete(activation.sessionId);
+    state.conversations.delete(activation.sessionId);
     state.active.delete(activation.sessionId);
     yield* state.sharedAdmission.release(activation.sessionId);
     if (wake !== undefined) yield* Queue.shutdown(wake);
@@ -406,6 +428,41 @@ const interrupt = Effect.fn("Conversation.interrupt")(function* (
   return { acknowledged: true as const };
 });
 
+const observeSession = (
+  state: SchedulerState,
+  sessionId: string,
+  live: LiveConversation,
+): Effect.Effect<RuntimeSessionObservation> =>
+  (live.conversation.observe ?? Effect.void).pipe(
+    Effect.map((observation) => {
+      const turn = state.liveTurns.get(sessionId);
+      return {
+        ...(observation === undefined ? {} : { observation }),
+        runtimeThreadId: live.conversation.binding.runtimeThreadId,
+        sessionId,
+        startedAt: live.startedAt,
+        ...(turn === undefined || turn.settled
+          ? {}
+          : {
+              turn: {
+                runtimeTurnId: turn.runtimeTurnId,
+                startedAt: turn.startedAt,
+                turnId: turn.turn.id,
+              },
+            }),
+      };
+    }),
+  );
+
+const observeSessions = (
+  state: SchedulerState,
+): Effect.Effect<readonly RuntimeSessionObservation[]> =>
+  Effect.suspend(() =>
+    Effect.forEach([...state.conversations], ([sessionId, live]) =>
+      observeSession(state, sessionId, live),
+    ),
+  );
+
 const makeSchedulerState = Effect.fn("Conversation.makeSchedulerState")(
   function* (
     executableVersion: string,
@@ -415,6 +472,7 @@ const makeSchedulerState = Effect.fn("Conversation.makeSchedulerState")(
     return {
       active: new Set<string>(),
       admission: yield* Semaphore.make(1),
+      conversations: new Map(),
       executableVersion,
       fibers,
       liveTurns: new Map(),
@@ -452,6 +510,7 @@ export const makeConversationRuntimeService = <
           requestIdFor: options.requestIdFor,
         }),
       interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
+      observeSessions: observeSessions(state),
       wakeSession: (sessionId) => wake(state.wakeups, sessionId),
     };
   });

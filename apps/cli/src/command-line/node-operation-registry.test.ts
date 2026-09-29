@@ -523,6 +523,12 @@ const inventoryRows = [
   ],
   [
     0,
+    "session.observe",
+    "observeSessions",
+    "maia [--json] [--profile <name>] session observe [<session-id>...] [--stall-after <10..86400 seconds>]",
+  ],
+  [
+    0,
     "session.show",
     "showSession",
     "maia [--json] [--profile <name>] session show <session-id>",

@@ -1826,6 +1826,7 @@ maia receipt show <command-id>
 maia session create <workspace-id> [--command-id <id>] [--connection <connection-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]
 maia session events <session-id> [--limit <1..32>] [--after <session-cursor>]
 maia session list --project <project-id> [--limit <1..100>] [--after <cursor>]
+maia session observe [<session-id>...] [--stall-after <10..86400 seconds>]
 maia session show <session-id>
 maia workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
 maia workspace show <workspace-id>
@@ -1844,6 +1845,18 @@ when present in its compact result. This binds metadata only, never activation
 or provider authority. Ordinary Node composition rejects unknown references until
 a shipping definition catalog exists; no default definition is provisioned.
 Omitting all three flags preserves unbound creation.
+
+`session observe` reads live runtime state for every running Session, or for
+the named ids (1..32). Each live Session reports its runtime (`codex-cli`,
+`claude-code`, `pi`), the running turn and its elapsed time, native activity
+(record count, last record kind such as `item/started:commandExecution`,
+idle time, declined vendor requests) and process usage (CPU time, RSS,
+process count; a value the platform cannot measure is absent, never zero).
+Health is `idle` between turns, `working` while the runtime keeps producing
+records, and `stalled` when a turn has been silent longer than
+`--stall-after` (default 180 seconds). Observation never carries prompt or
+model text; a named Session without a live runtime returns no `runtime`
+field. Durable Session truth stays in `session show` and `session events`.
 
 ### Current candidate usages
 
