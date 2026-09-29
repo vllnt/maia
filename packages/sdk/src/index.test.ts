@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import * as Protocol from "@maiaos/protocol";
-import * as Schema from "effect/Schema";
 
 import {
   type SessionSpawnParameters,
@@ -11,14 +10,10 @@ import {
   sessionSpawnResultSchema,
 } from "./index.js";
 import {
-  type CancellationSignal,
   createLocalNodeClient,
-  createMaiaClient,
-  createRuntimeSchema,
   type LocalNodeClient,
   MAIA_PROTOCOL_VERSION,
   MaiaClientError,
-  type MaiaTransport,
   type ReceiptListCursor,
   type ReceiptListItem,
   type ReceiptListParameters,
@@ -41,28 +36,6 @@ void test("root exports the protocol-owned spawn contracts", () => {
   assert.equal(parameterTypeParity, true);
   assert.equal(resultTypeParity, true);
 });
-
-const runtimeSchema = <TSchema extends Schema.ConstraintDecoder<unknown>>(
-  schema: TSchema,
-) =>
-  createRuntimeSchema(
-    Schema.decodeUnknownSync(schema, {
-      errors: "all",
-      onExcessProperty: "error",
-    }),
-  );
-
-const inputSchema = runtimeSchema(
-  Schema.Struct({ action: Schema.Literal("ping") }),
-);
-const outputSchema = runtimeSchema(Schema.Struct({ ready: Schema.Boolean }));
-
-const request = {
-  inputSchema: { parse: inputSchema.parse },
-  messageId: "request_01",
-  outputSchema: { parse: outputSchema.parse },
-  payload: { action: "ping" },
-} as const;
 
 const liveTerminalCapability = {
   assumption: "cooperative_unsandboxed_local_user_code_may_include_automation",
@@ -133,185 +106,6 @@ const desktopTerminalClientMethods = [
   "signalTerminal",
   "writeTerminalInput",
 ] as const satisfies readonly (keyof LocalNodeClient)[];
-
-void test("validates a request and response through an in-memory transport", async () => {
-  let capturedMessageId: string | undefined;
-  const transport: MaiaTransport = {
-    request(envelope) {
-      capturedMessageId = envelope.messageId;
-
-      return Promise.resolve({
-        correlationId: envelope.messageId,
-        kind: "response",
-        messageId: "response_01",
-        payload: { ok: true, result: { ready: true } },
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-      });
-    },
-  };
-  const client = createMaiaClient(transport);
-
-  assert.deepEqual(await client.request(request), { ready: true });
-  assert.equal(capturedMessageId, "request_01");
-});
-
-void test("validates input and identifiers before calling transport", async () => {
-  let callCount = 0;
-  const client = createMaiaClient({
-    request() {
-      callCount += 1;
-      return Promise.reject(new Error("must not be called"));
-    },
-  });
-
-  await assert.rejects(
-    client.request({ ...request, payload: { action: "invalid" } as never }),
-    isClientError("invalid_request"),
-  );
-  await assert.rejects(
-    client.request({ ...request, messageId: "invalid message id" }),
-    isClientError("invalid_request"),
-  );
-  assert.equal(callCount, 0);
-});
-
-void test("rejects malformed, mismatched, and invalid in-memory responses", async () => {
-  const malformedClient = createMaiaClient({
-    request() {
-      return Promise.resolve({ ready: true });
-    },
-  });
-  const mismatchedClient = createMaiaClient({
-    request() {
-      return Promise.resolve({
-        correlationId: "another_request",
-        kind: "response",
-        messageId: "response_02",
-        payload: { ok: true, result: { ready: true } },
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-      });
-    },
-  });
-  const invalidOutputClient = createMaiaClient({
-    request(envelope) {
-      return Promise.resolve({
-        correlationId: envelope.messageId,
-        kind: "response",
-        messageId: "response_03",
-        payload: { ok: true, result: { ready: "yes" } },
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-      });
-    },
-  });
-
-  await assert.rejects(
-    malformedClient.request(request),
-    isClientError("invalid_response"),
-  );
-  await assert.rejects(
-    mismatchedClient.request(request),
-    isClientError("correlation_mismatch"),
-  );
-  await assert.rejects(
-    invalidOutputClient.request(request),
-    isClientError("invalid_response"),
-  );
-});
-
-void test("surfaces a structured error from an in-memory transport", async () => {
-  const client = createMaiaClient({
-    request(envelope) {
-      return Promise.resolve({
-        correlationId: envelope.messageId,
-        kind: "response",
-        messageId: "response_04",
-        payload: {
-          error: {
-            code: "not_supported",
-            message: "This operation is not implemented.",
-            retryable: false,
-          },
-          ok: false,
-        },
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-      });
-    },
-  });
-
-  await assert.rejects(client.request(request), (error: unknown) => {
-    assert.ok(error instanceof MaiaClientError);
-    assert.equal(error.code, "remote_error");
-    assert.equal(error.remoteError?.code, "not_supported");
-    return true;
-  });
-});
-
-(["deadline_exceeded", "outcome_unknown", "saturated"] as const).forEach(
-  (code) => {
-    void test(`preserves the ${code} local-node category`, async () => {
-      const client = createMaiaClient({
-        request(envelope) {
-          return Promise.resolve({
-            correlationId: envelope.messageId,
-            kind: "response",
-            messageId: `response_${code}`,
-            payload: {
-              error: {
-                code,
-                message: "The bounded operation did not complete.",
-                retryable: code !== "outcome_unknown",
-              },
-              ok: false,
-            },
-            protocolVersion: MAIA_PROTOCOL_VERSION,
-          });
-        },
-      });
-
-      await assert.rejects(client.request(request), (error: unknown) => {
-        assert.ok(error instanceof MaiaClientError);
-        assert.equal(error.code, code);
-        assert.equal(error.remoteError?.code, code);
-        return true;
-      });
-    });
-  },
-);
-
-void test("wraps failures and forwards cancellation to in-memory transport", async () => {
-  const signal: CancellationSignal = new AbortController().signal;
-  let capturedSignal: CancellationSignal | undefined;
-  const client = createMaiaClient({
-    request(_envelope, options) {
-      capturedSignal = options?.signal;
-      return Promise.reject(new Error("offline"));
-    },
-  });
-
-  await assert.rejects(
-    client.request({ ...request, signal }),
-    isClientError("transport_failure"),
-  );
-  assert.equal(capturedSignal, signal);
-});
-
-void test("fails cancelled requests before invoking the transport", async () => {
-  const controller = new AbortController();
-  controller.abort();
-  let callCount = 0;
-  const client = createMaiaClient({
-    request() {
-      callCount += 1;
-      return Promise.reject(new Error("must not be called"));
-    },
-  });
-
-  await assert.rejects(
-    client.request({ ...request, signal: controller.signal }),
-    isClientError("cancelled"),
-  );
-  assert.equal(callCount, 0);
-});
 
 void test("creates one exact-loopback monitor bootstrap through the neutral client", async () => {
   let requestMethod = "";
@@ -1604,96 +1398,6 @@ void test("rejects installed-harness inventory that adds a row or authorization"
     client.listInstalledHarnesses(
       {},
       { messageId: "request_installed_harness_list_invalid" },
-    ),
-    isClientError("invalid_response"),
-  );
-});
-
-void test("lists bounded credential-free provider pool summaries", async () => {
-  let observedMethod: string | undefined;
-  let observedParameters: unknown;
-  const pools = [
-    {
-      availableCredentialCount: 2,
-      credentialCount: 3,
-      default: true,
-      model: "openai-codex/gpt-5.5",
-      poolId: "pool_openai_codex",
-      providerId: "openai-codex",
-    },
-  ] as const;
-  const client = createLocalNodeClient({
-    request(envelope) {
-      const payload = envelope.payload as {
-        readonly method: string;
-        readonly parameters: unknown;
-      };
-      observedMethod = payload.method;
-      observedParameters = payload.parameters;
-      return Promise.resolve({
-        correlationId: envelope.messageId,
-        kind: "response",
-        messageId: "response_provider_pool_list",
-        payload: {
-          ok: true,
-          result: {
-            method: "provider.pool.list",
-            pools,
-            releaseQualified: false,
-            schemaVersion: "maia.provider/v1",
-          },
-        },
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-      });
-    },
-  });
-
-  const result = await client.listProviderPools(
-    {},
-    { messageId: "request_provider_pool_list" },
-  );
-
-  assert.equal(observedMethod, "provider.pool.list");
-  assert.deepEqual(observedParameters, {});
-  assert.deepEqual(result.pools, pools);
-  assert.equal(result.releaseQualified, false);
-});
-
-void test("rejects provider pool responses that leak credential metadata", async () => {
-  const client = createLocalNodeClient({
-    request(envelope) {
-      return Promise.resolve({
-        correlationId: envelope.messageId,
-        kind: "response",
-        messageId: "response_provider_pool_list_invalid",
-        payload: {
-          ok: true,
-          result: {
-            method: "provider.pool.list",
-            pools: [
-              {
-                accountId: "account_private",
-                availableCredentialCount: 1,
-                credentialCount: 1,
-                default: true,
-                model: "openai-codex/gpt-5.5",
-                poolId: "pool_openai_codex",
-                providerId: "openai-codex",
-              },
-            ],
-            releaseQualified: false,
-            schemaVersion: "maia.provider/v1",
-          },
-        },
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-      });
-    },
-  });
-
-  await assert.rejects(
-    client.listProviderPools(
-      {},
-      { messageId: "request_provider_pool_list_invalid" },
     ),
     isClientError("invalid_response"),
   );

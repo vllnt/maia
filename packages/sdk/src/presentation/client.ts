@@ -13,11 +13,11 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { MaiaClientError } from "../maia-client.js";
 import type {
   LocalNodeRequester,
   LocalNodeRequestOptions,
-} from "../request-options.js";
+} from "../request/index.js";
+import { MaiaClientError } from "../request/index.js";
 
 import { requestProjectList } from "./project-list.js";
 import { requestSessionList } from "./session-list.js";

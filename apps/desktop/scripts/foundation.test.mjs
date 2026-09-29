@@ -163,7 +163,9 @@ void test("managed result read reuses registered read-only SDK operation and bou
   const schema = readRepositorySource(
     "packages/protocol/src/turn/effect-schema.ts",
   );
-  const sdk = readRepositorySource("packages/sdk/src/index.ts");
+  const sdk = readRepositorySource(
+    "packages/sdk/src/client/local-node-client.ts",
+  );
   assert.match(methods, /"turn.show"/u);
   assert.match(policy, /"turn.show"/u);
   assert.match(schema, /method: Schema.Literal\("turn.show"\)/u);

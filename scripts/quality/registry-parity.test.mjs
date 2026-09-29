@@ -174,7 +174,7 @@ void test("requires the composed presentation and interaction SDK sources", () =
     const { findings, report } = inspectRegistryParity({ root });
     assert.equal(report.ok, false);
     [
-      "packages/sdk/src/interaction.ts",
+      "packages/sdk/src/interaction/interaction.ts",
       "packages/sdk/src/presentation/client.ts",
     ].forEach((path) => {
       assert.ok(
@@ -192,7 +192,7 @@ void test("requires the dedicated human grant SDK source", () => {
     assert.equal(report.ok, false);
     assert.ok(
       findings.includes(
-        "packages/sdk/src/agent-permission.ts: required registry source is missing or oversized",
+        "packages/sdk/src/agent-permission/agent-permission.ts: required registry source is missing or oversized",
       ),
     );
   });
