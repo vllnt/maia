@@ -9,27 +9,29 @@ import { fileURLToPath } from "node:url";
 import { createLocalNodeClient } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import { type CliDependencies, type CliIo, makeCli, runCli } from "../index.js";
-
-import { parseArguments } from "./arguments.js";
+import { parseArguments } from "../command-line/arguments.js";
 import {
   AGENT_HELP_USAGE,
   createHelpIndex,
   HELP_USAGE,
   RECOVERY_HELP_USAGE,
-} from "./help.js";
+} from "../command-line/help.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_OPERATION_USAGE,
-} from "./node-operation-registry.test.js";
-import { reportError } from "./output.js";
+} from "../command-line/node-operation-registry.test.js";
+import { reportError } from "../command-line/output.js";
+import { type CliDependencies, type CliIo, makeCli, runCli } from "../index.js";
 
 const CLI_BIN_PATH = fileURLToPath(
   new URL("../../dist/bin/maia.mjs", import.meta.url),
 );
-const CLI_INDEX_DECLARATION_PATH = fileURLToPath(
-  new URL("../../dist/index.d.ts", import.meta.url),
-);
+// The published root re-exports the composition scope; read its declaration chain.
+const CLI_INDEX_DECLARATION_PATHS = [
+  "../../dist/index.d.ts",
+  "../../dist/cli/index.d.ts",
+  "../../dist/cli/cli.d.ts",
+].map((path) => fileURLToPath(new URL(path, import.meta.url)));
 const CLI_INDEX_MODULE_URL = new URL("../../dist/index.js", import.meta.url);
 const PROCESS_MAX_BUFFER_BYTES = 65_536;
 const PROCESS_TIMEOUT_MS = 5000;
@@ -390,7 +392,15 @@ void test("ordinary runCli exposes the release-disabled turn grammar", async () 
 });
 
 void test("keeps concrete default wiring out of the published index", async () => {
-  const declaration = await readFile(CLI_INDEX_DECLARATION_PATH, "utf8");
+  const [rootDeclaration = "", ...chain] = await Promise.all(
+    CLI_INDEX_DECLARATION_PATHS.map((path) => readFile(path, "utf8")),
+  );
+  const declaration = [rootDeclaration, ...chain].join("\n");
+
+  assert.match(
+    rootDeclaration,
+    /export \{[^}]*\bmakeCli\b[^}]*\brunCli\b[^}]*\} from "\.\/cli\/index\.js";/u,
+  );
   const published = (await import(CLI_INDEX_MODULE_URL.href)) as {
     readonly defaultCliDependencies?: unknown;
     readonly makeCli: unknown;

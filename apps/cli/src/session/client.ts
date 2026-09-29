@@ -29,8 +29,8 @@ import {
   newCliIdentifier,
 } from "../local-node/client.js";
 
-import { makeRelocateClient } from "./relocate-client.js";
 import { makeAgentPermissionCliClient } from "./agent-permission.js";
+import { makeRelocateClient } from "./relocate-client.js";
 
 export type CreateSessionInput = {
   readonly commandId?: string;

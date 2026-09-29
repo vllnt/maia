@@ -7,7 +7,7 @@ import test from "node:test";
 import {
   configureWorkspaceExecution,
   showWorkspaceExecution,
-} from "../project-workspace/client.js";
+} from "./client.js";
 
 const withMissingTestNode = async (run: () => Promise<void>): Promise<void> => {
   const runtimeRoot = await mkdtemp(join(tmpdir(), "maia-execution-cli-"));

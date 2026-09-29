@@ -3,14 +3,14 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { runMaiaBootstrap } from "./bootstrap/run.js";
-import { readBoundedStdin } from "./command-line/stdin.js";
+import { runMaiaBootstrap } from "../bootstrap/run.js";
+import { readBoundedStdin } from "../command-line/stdin.js";
 
 const packageDirectory = dirname(fileURLToPath(import.meta.url));
 
 const readPackageVersion = (): string => {
   const parsed: unknown = JSON.parse(
-    readFileSync(join(packageDirectory, "../package.json"), "utf8"),
+    readFileSync(join(packageDirectory, "../../package.json"), "utf8"),
   );
   if (typeof parsed !== "object" || parsed === null) {
     throw new TypeError("The CLI package manifest is invalid.");
@@ -49,7 +49,7 @@ export const runDevelopmentCli = async (
     },
     {
       loadAgent: () => import("@maiaos/agent"),
-      loadProductCli: () => import("./index.js"),
+      loadProductCli: () => import("../index.js"),
     },
   );
 

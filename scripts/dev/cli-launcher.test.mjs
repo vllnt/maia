@@ -22,7 +22,7 @@ import {
 } from "./cli-launcher.mjs";
 
 const DIST_ENTRYPOINTS = [
-  "apps/cli/dist/development-cli.js",
+  "apps/cli/dist/development/development-cli.js",
   "packages/agent/dist/index.js",
   "packages/protocol/dist/index.js",
   "packages/sdk/dist/index.js",
