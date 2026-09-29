@@ -8,7 +8,7 @@ import {
 } from "@maiaos/sdk";
 import { Deferred, Effect, Layer } from "effect";
 
-import type { PortfolioProject } from "../portfolio.js";
+import type { PortfolioProject } from "../portfolio/index.js";
 
 import { makeProjectListView, type ProjectListState } from "./project-view.js";
 import {

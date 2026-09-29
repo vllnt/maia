@@ -10,6 +10,8 @@ import {
 import { createVoicePiRelayClient } from "@maiaos/sdk/voice-pi-relay";
 import { Effect } from "effect";
 
+import type { WorkspaceScope } from "../workspace-scope/index.js";
+
 import {
   makeVoiceOrchestratorService,
   makeVoicePiRelayRecoveryRegistry,
@@ -20,7 +22,6 @@ import {
   validateRealtimeSetup,
   validateVoiceProposal,
 } from "./single-session.js";
-import type { WorkspaceScope } from "./workspace-scope.js";
 
 const validSetup = {
   expiresAt: 1060,

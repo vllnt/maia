@@ -16,7 +16,7 @@ import { Effect } from "effect";
 import type {
   WorkspaceScope,
   WorkspaceScopeService,
-} from "./workspace-scope.js";
+} from "../workspace-scope/index.js";
 
 export const MAX_VOICE_PROPOSAL_BYTES = 4096;
 export const REALTIME_GATEWAY_URL =

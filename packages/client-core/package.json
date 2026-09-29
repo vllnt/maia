@@ -10,40 +10,40 @@
       "import": "./dist/index.js"
     },
     "./interaction-view": {
-      "types": "./dist/interaction-view.d.ts",
-      "import": "./dist/interaction-view.js"
+      "types": "./dist/interaction/interaction-view.d.ts",
+      "import": "./dist/interaction/interaction-view.js"
     },
     "./interaction": {
-      "types": "./dist/interaction.d.ts",
-      "import": "./dist/interaction.js"
+      "types": "./dist/interaction/interaction.d.ts",
+      "import": "./dist/interaction/interaction.js"
     },
     "./presentation": {
       "types": "./dist/presentation/index.d.ts",
       "import": "./dist/presentation/index.js"
     },
     "./portfolio": {
-      "types": "./dist/portfolio.d.ts",
-      "import": "./dist/portfolio.js"
+      "types": "./dist/portfolio/index.d.ts",
+      "import": "./dist/portfolio/index.js"
     },
     "./node-status": {
-      "types": "./dist/node-status.d.ts",
-      "import": "./dist/node-status.js"
+      "types": "./dist/node-status/index.d.ts",
+      "import": "./dist/node-status/index.js"
     },
     "./terminal": {
-      "types": "./dist/terminal.d.ts",
-      "import": "./dist/terminal.js"
+      "types": "./dist/terminal/terminal.d.ts",
+      "import": "./dist/terminal/terminal.js"
     },
     "./terminal-unavailable": {
-      "types": "./dist/terminal-unavailable.d.ts",
-      "import": "./dist/terminal-unavailable.js"
+      "types": "./dist/terminal/terminal-unavailable.d.ts",
+      "import": "./dist/terminal/terminal-unavailable.js"
     },
     "./single-session": {
-      "types": "./dist/single-session.d.ts",
-      "import": "./dist/single-session.js"
+      "types": "./dist/single-session/index.d.ts",
+      "import": "./dist/single-session/index.js"
     },
     "./workspace-scope": {
-      "types": "./dist/workspace-scope.d.ts",
-      "import": "./dist/workspace-scope.js"
+      "types": "./dist/workspace-scope/index.d.ts",
+      "import": "./dist/workspace-scope/index.js"
     }
   },
   "files": [
@@ -56,7 +56,7 @@
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json",
     "lint": "eslint src --max-warnings 0",
-    "test": "node -e \"require('node:fs').rmSync('.test-dist',{force:true,recursive:true})\" && tsc --project tsconfig.test.json && node --test --test-concurrency=2 --enable-source-maps .test-dist/*.test.js .test-dist/presentation/*.test.js",
+    "test": "node -e \"require('node:fs').rmSync('.test-dist',{force:true,recursive:true})\" && tsc --project tsconfig.test.json && node --test --test-concurrency=2 --enable-source-maps .test-dist/*/*.test.js",
     "typecheck": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
