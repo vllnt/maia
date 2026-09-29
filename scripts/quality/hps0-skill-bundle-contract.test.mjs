@@ -118,6 +118,8 @@ const HELP_FAMILY_NAMES = [
   "provider",
   "recovery",
   "container",
+  "interaction",
+  "presentation",
 ];
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
