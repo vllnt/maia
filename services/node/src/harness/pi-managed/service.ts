@@ -21,6 +21,7 @@ export type PiManagedTurnOperations = {
       | "output_limit_exceeded"
       | "protocol_invalid"
       | "runtime_exited"
+      | "runtime_failed"
       | "turn_deadline_exceeded"
       | "turn_rejected";
     readonly state: "failed" | "outcome-unknown";
