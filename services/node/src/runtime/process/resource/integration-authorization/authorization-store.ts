@@ -7,14 +7,17 @@ import {
   countUnsettledPermits,
   latestAuthorization,
   maxPermitLifecycleTimestampMs,
+  nextAuthorizationRevision,
   readPlan,
 } from "./database.js";
 import { compactTerminalPermits } from "./permit-compaction-store.js";
 import {
+  integrationLabel,
   parseNodeClockRecordedAtMs,
   requireBoundedIdentifier,
   requireBoundedRevision,
   requireMonotonicTimestamp,
+  requireVendorIntegration,
 } from "./policy.js";
 import { projectAuthorization } from "./projection.js";
 import { withReplay } from "./replay-store.js";
@@ -24,43 +27,71 @@ import {
   CODEX_INTEGRATION,
   type CodexPolicyRevisionSnapshot,
   type CommandInput,
+  type IntegrationPolicyRevisionSnapshot,
   type PlanRow,
   type ReplayResult,
+  type VendorIntegration,
 } from "./types.js";
 
-type ApplyInput = CommandInput & {
-  readonly onNewResult?: (result: ApplyAuthorizationResult) => void;
-  readonly planId: string;
-  readonly policy: CodexPolicyRevisionSnapshot;
+type IntegrationScope<TIntegration extends VendorIntegration> = {
+  readonly integration: TIntegration;
 };
 
-type BeginRevocationInput = CommandInput & {
-  readonly onNewResult?: (result: BeginRevocationResult) => void;
-};
+type ApplyInput<TIntegration extends VendorIntegration> = CommandInput &
+  IntegrationScope<TIntegration> & {
+    readonly onNewResult?: (
+      result: ApplyAuthorizationResult<TIntegration>,
+    ) => void;
+    readonly planId: string;
+    readonly policy: IntegrationPolicyRevisionSnapshot;
+  };
 
-type SettleRevocationInput = CommandInput & {
-  readonly outcome: "cleanup_unknown" | "revoked";
-};
+type BeginRevocationInput<TIntegration extends VendorIntegration> =
+  CommandInput &
+    IntegrationScope<TIntegration> & {
+      readonly onNewResult?: (
+        result: BeginRevocationResult<TIntegration>,
+      ) => void;
+    };
 
-type ApplyAuthorizationResult = {
+type SettleRevocationInput<TIntegration extends VendorIntegration> =
+  CommandInput &
+    IntegrationScope<TIntegration> & {
+      readonly outcome: "cleanup_unknown" | "revoked";
+    };
+
+type ApplyAuthorizationResult<TIntegration extends VendorIntegration> = {
   readonly authorization: AuthorizationProjection;
-  readonly method: "integration.apply.codex";
+  readonly method: `integration.apply.${TIntegration}`;
   readonly recordedAt: string;
 };
 
-type BeginRevocationResult = {
+type BeginRevocationResult<TIntegration extends VendorIntegration> = {
   readonly authorization: AuthorizationProjection;
   readonly invalidatedIssuedPermits: number;
-  readonly method: "integration.remove.codex";
+  readonly method: `integration.remove.${TIntegration}`;
   readonly recordedAt: string;
 };
 
-type SettleRevocationResult = {
+type SettleRevocationResult<TIntegration extends VendorIntegration> = {
   readonly authorization: AuthorizationProjection;
-  readonly method: "integration.remove.settle.codex";
+  readonly method: `integration.remove.settle.${TIntegration}`;
   readonly recordedAt: string;
   readonly remainingUnsettledPermits: number;
 };
+
+type CodexApplyInput = Omit<
+  ApplyInput<typeof CODEX_INTEGRATION>,
+  "integration" | "policy"
+> & { readonly policy: CodexPolicyRevisionSnapshot };
+
+type ShownIntegrationAuthorization =
+  | undefined
+  | {
+      readonly activeUnsettledPermits: number;
+      readonly authorization: AuthorizationProjection;
+      readonly revokingUnsettledPermits: number;
+    };
 
 const replayOperation = <TResult extends Record<string, unknown>>(
   run: () => TResult,
@@ -102,25 +133,32 @@ const requirePolicyMatch = (
 };
 
 const validatePolicy = (
-  policy: CodexPolicyRevisionSnapshot,
-): CodexPolicyRevisionSnapshot => ({
-  adapterVersion: requireBoundedRevision(
-    policy.adapterVersion,
-    "The Codex adapter version",
-  ),
-  sandboxPolicyRevision: requireBoundedRevision(
-    policy.sandboxPolicyRevision,
-    "The Codex sandbox policy revision",
-  ),
-  vouchPolicyRevision: requireBoundedRevision(
-    policy.vouchPolicyRevision,
-    "The Codex vouch policy revision",
-  ),
-});
+  policy: IntegrationPolicyRevisionSnapshot,
+  integration: VendorIntegration,
+): IntegrationPolicyRevisionSnapshot => {
+  const label = integrationLabel(integration);
+  return {
+    adapterVersion: requireBoundedRevision(
+      policy.adapterVersion,
+      `The ${label} adapter version`,
+    ),
+    sandboxPolicyRevision: requireBoundedRevision(
+      policy.sandboxPolicyRevision,
+      `The ${label} sandbox policy revision`,
+    ),
+    vouchPolicyRevision: requireBoundedRevision(
+      policy.vouchPolicyRevision,
+      `The ${label} vouch policy revision`,
+    ),
+  };
+};
 
-const readPlanForApply = (database: DatabaseSync, planId: string): PlanRow => {
-  const plan = readPlan(database, planId);
-  if (plan !== undefined) {
+const readPlanForApply = (
+  database: DatabaseSync,
+  input: { readonly integration: VendorIntegration; readonly planId: string },
+): PlanRow => {
+  const plan = readPlan(database, input.planId);
+  if (plan?.integration === input.integration) {
     return plan;
   }
   throw makeNodeRuntimeError(
@@ -211,7 +249,7 @@ const insertActiveAuthorization = (
     )
     .run(
       input.nextRevision,
-      CODEX_INTEGRATION,
+      plan.integration,
       plan.planId,
       plan.planDigest,
       plan.executablePath,
@@ -227,10 +265,13 @@ const insertActiveAuthorization = (
 
 const readLatestAuthorizationOrThrow = (
   database: DatabaseSync,
-  expectedRevision: number,
+  expected: {
+    readonly integration: VendorIntegration;
+    readonly revision: number;
+  },
 ): AuthorizationRow => {
-  const inserted = latestAuthorization(database);
-  if (inserted?.authorizationRevision === expectedRevision) {
+  const inserted = latestAuthorization(database, expected.integration);
+  if (inserted?.authorizationRevision === expected.revision) {
     return inserted;
   }
   throw makeNodeRuntimeError(
@@ -239,16 +280,24 @@ const readLatestAuthorizationOrThrow = (
   );
 };
 
+const readValidatedApplyPlan = (
+  database: DatabaseSync,
+  input: Omit<ApplyInput<VendorIntegration>, "onNewResult">,
+): PlanRow =>
+  readPlanForApply(database, {
+    integration: input.integration,
+    planId: requireBoundedIdentifier(
+      input.planId,
+      "The integration plan identifier",
+    ),
+  });
+
 const resolveApplyContext = (
   database: DatabaseSync,
-  input: ApplyInput,
+  input: Omit<ApplyInput<VendorIntegration>, "onNewResult">,
 ): ApplyContext => {
-  const planId = requireBoundedIdentifier(
-    input.planId,
-    "The integration plan identifier",
-  );
-  const policy = validatePolicy(input.policy);
-  const plan = readPlanForApply(database, planId);
+  const policy = validatePolicy(input.policy, input.integration);
+  const plan = readValidatedApplyPlan(database, input);
   const recordedAtMs = parseNodeClockRecordedAtMs(
     input.recordedAt,
     "The integration apply timestamp",
@@ -259,20 +308,20 @@ const resolveApplyContext = (
     sandboxPolicyRevision: plan.sandboxPolicyRevision,
     vouchPolicyRevision: plan.vouchPolicyRevision,
   });
-  const latest = latestAuthorization(database);
+  const latest = latestAuthorization(database, input.integration);
   assertApplyAuthorizationGate(database, latest);
   return {
     latest,
-    nextRevision: (latest?.authorizationRevision ?? 0) + 1,
+    nextRevision: nextAuthorizationRevision(database),
     plan,
   };
 };
 
-const finalizeAppliedAuthorization = (
+const finalizeAppliedAuthorization = <TIntegration extends VendorIntegration>(
   database: DatabaseSync,
-  input: ApplyInput,
+  input: ApplyInput<TIntegration>,
   context: ApplyContext,
-): ApplyAuthorizationResult => {
+): ApplyAuthorizationResult<TIntegration> => {
   if (context.latest?.state === "active") {
     markAuthorizationReplaced(database, {
       latest: context.latest,
@@ -287,17 +336,22 @@ const finalizeAppliedAuthorization = (
   );
   return {
     authorization: projectAuthorization(
-      readLatestAuthorizationOrThrow(database, context.nextRevision),
+      readLatestAuthorizationOrThrow(database, {
+        integration: input.integration,
+        revision: context.nextRevision,
+      }),
     ),
-    method: "integration.apply.codex",
+    method: `integration.apply.${input.integration}`,
     recordedAt: input.recordedAt,
   };
 };
 
-const runApplyCodexIntegrationAuthorization = (
+const runApplyIntegrationAuthorization = <
+  TIntegration extends VendorIntegration,
+>(
   database: DatabaseSync,
-  input: ApplyInput,
-): ApplyAuthorizationResult =>
+  input: ApplyInput<TIntegration>,
+): ApplyAuthorizationResult<TIntegration> =>
   finalizeAppliedAuthorization(
     database,
     input,
@@ -306,9 +360,9 @@ const runApplyCodexIntegrationAuthorization = (
 
 const parseBeginRevocationContext = (
   database: DatabaseSync,
-  input: CommandInput,
+  input: CommandInput & IntegrationScope<VendorIntegration>,
 ): BeginRevocationContext => ({
-  active: readActiveAuthorizationForRevocation(database),
+  active: readActiveAuthorizationForRevocation(database, input.integration),
   recordedAtMs: parseNodeClockRecordedAtMs(
     input.recordedAt,
     "The integration remove timestamp",
@@ -334,7 +388,7 @@ const assertBeginRevocationMonotonicity = (
 
 const prepareBeginRevocation = (
   database: DatabaseSync,
-  input: CommandInput,
+  input: CommandInput & IntegrationScope<VendorIntegration>,
 ): {
   readonly active: AuthorizationRow;
   readonly invalidatedIssuedPermits: number;
@@ -351,37 +405,52 @@ const prepareBeginRevocation = (
     context.active.authorizationRevision,
     { recordedAt: input.recordedAt, recordedAtMs: context.recordedAtMs },
   );
-  compactTerminalPermits(database, context.recordedAtMs);
+  compactTerminalPermits(database, {
+    integration: input.integration,
+    recordedAtMs: context.recordedAtMs,
+  });
   return { active: context.active, invalidatedIssuedPermits };
 };
 
+export const applyIntegrationAuthorization = <
+  TIntegration extends VendorIntegration,
+>(
+  database: DatabaseSync,
+  input: ApplyInput<TIntegration>,
+): ReplayResult<ApplyAuthorizationResult<TIntegration>> =>
+  withReplay(
+    database,
+    { ...input, method: `integration.apply.${input.integration}` },
+    replayOperation(
+      () => runApplyIntegrationAuthorization(database, input),
+      input.onNewResult,
+    ),
+  );
+
 export const applyCodexIntegrationAuthorization = (
   database: DatabaseSync,
-  input: ApplyInput,
+  input: CodexApplyInput,
 ): ReplayResult<{
   readonly authorization: AuthorizationProjection;
   readonly method: "integration.apply.codex";
   readonly recordedAt: string;
 }> =>
-  withReplay(
-    database,
-    { ...input, method: "integration.apply.codex" },
-    replayOperation(
-      () => runApplyCodexIntegrationAuthorization(database, input),
-      input.onNewResult,
-    ),
-  );
+  applyIntegrationAuthorization(database, {
+    ...input,
+    integration: CODEX_INTEGRATION,
+  });
 
 const readActiveAuthorizationForRevocation = (
   database: DatabaseSync,
+  integration: VendorIntegration,
 ): AuthorizationRow => {
-  const active = activeAuthorization(database);
+  const active = activeAuthorization(database, integration);
   if (active !== undefined) {
     return active;
   }
   throw makeNodeRuntimeError(
     "resource_not_found",
-    "The Codex integration authorization is not active.",
+    `The ${integrationLabel(integration)} integration authorization is not active.`,
   );
 };
 
@@ -449,11 +518,14 @@ const invalidateIssuedPermits = (
 
 const readRevokingAuthorizationOrCorrupt = (
   database: DatabaseSync,
-  authorizationRevision: number,
+  active: AuthorizationRow,
 ): AuthorizationRow => {
-  const revision = latestAuthorization(database);
+  const revision = latestAuthorization(
+    database,
+    requireVendorIntegration(active.integration, "storage_corrupt"),
+  );
   if (
-    revision?.authorizationRevision === authorizationRevision &&
+    revision?.authorizationRevision === active.authorizationRevision &&
     revision.state === "revoking"
   ) {
     return revision;
@@ -464,47 +536,56 @@ const readRevokingAuthorizationOrCorrupt = (
   );
 };
 
-const runBeginCodexIntegrationRevocation = (
+const runBeginIntegrationRevocation = <TIntegration extends VendorIntegration>(
   database: DatabaseSync,
-  input: CommandInput,
-): BeginRevocationResult => {
+  input: CommandInput & IntegrationScope<TIntegration>,
+): BeginRevocationResult<TIntegration> => {
   const prepared = prepareBeginRevocation(database, input);
   const authorization = projectAuthorization(
-    readRevokingAuthorizationOrCorrupt(
-      database,
-      prepared.active.authorizationRevision,
-    ),
+    readRevokingAuthorizationOrCorrupt(database, prepared.active),
   );
   return {
     authorization,
     invalidatedIssuedPermits: prepared.invalidatedIssuedPermits,
-    method: "integration.remove.codex",
+    method: `integration.remove.${input.integration}`,
     recordedAt: input.recordedAt,
   };
 };
 
+export const beginIntegrationRevocation = <
+  TIntegration extends VendorIntegration,
+>(
+  database: DatabaseSync,
+  input: BeginRevocationInput<TIntegration>,
+): ReplayResult<BeginRevocationResult<TIntegration>> =>
+  withReplay(
+    database,
+    { ...input, method: `integration.remove.${input.integration}` },
+    replayOperation(
+      () => runBeginIntegrationRevocation(database, input),
+      input.onNewResult,
+    ),
+  );
+
 export const beginCodexIntegrationRevocation = (
   database: DatabaseSync,
-  input: BeginRevocationInput,
+  input: Omit<BeginRevocationInput<typeof CODEX_INTEGRATION>, "integration">,
 ): ReplayResult<{
   readonly authorization: AuthorizationProjection;
   readonly invalidatedIssuedPermits: number;
   readonly method: "integration.remove.codex";
   readonly recordedAt: string;
 }> =>
-  withReplay(
-    database,
-    { ...input, method: "integration.remove.codex" },
-    replayOperation(
-      () => runBeginCodexIntegrationRevocation(database, input),
-      input.onNewResult,
-    ),
-  );
+  beginIntegrationRevocation(database, {
+    ...input,
+    integration: CODEX_INTEGRATION,
+  });
 
 const readLatestRevokingAuthorization = (
   database: DatabaseSync,
+  integration: VendorIntegration,
 ): AuthorizationRow => {
-  const latest = latestAuthorization(database);
+  const latest = latestAuthorization(database, integration);
   if (latest?.state === "revoking") {
     return latest;
   }
@@ -577,8 +658,9 @@ const persistRevocationOutcome = (
 
 const readUpdatedAuthorizationOrCorrupt = (
   database: DatabaseSync,
+  integration: VendorIntegration,
 ): AuthorizationRow => {
-  const updated = latestAuthorization(database);
+  const updated = latestAuthorization(database, integration);
   if (updated !== undefined) {
     return updated;
   }
@@ -588,22 +670,22 @@ const readUpdatedAuthorizationOrCorrupt = (
   );
 };
 
-const runSettleCodexIntegrationRevocation = (
+const runSettleIntegrationRevocation = <TIntegration extends VendorIntegration>(
   database: DatabaseSync,
-  input: SettleRevocationInput,
-): SettleRevocationResult => {
-  const latest = readLatestRevokingAuthorization(database);
+  input: SettleRevocationInput<TIntegration>,
+): SettleRevocationResult<TIntegration> => {
+  const latest = readLatestRevokingAuthorization(database, input.integration);
   const remaining = settleRevocationTimeline(database, input, latest);
   persistRevocationOutcome(database, latest.authorizationRevision, {
     outcome: input.outcome,
     recordedAt: input.recordedAt,
   });
   const authorization = projectAuthorization(
-    readUpdatedAuthorizationOrCorrupt(database),
+    readUpdatedAuthorizationOrCorrupt(database, input.integration),
   );
   return {
     authorization,
-    method: "integration.remove.settle.codex",
+    method: `integration.remove.settle.${input.integration}`,
     recordedAt: input.recordedAt,
     remainingUnsettledPermits: remaining,
   };
@@ -611,7 +693,7 @@ const runSettleCodexIntegrationRevocation = (
 
 const settleRevocationTimeline = (
   database: DatabaseSync,
-  input: SettleRevocationInput,
+  input: SettleRevocationInput<VendorIntegration>,
   latest: AuthorizationRow,
 ): number => {
   const recordedAtMs = parseNodeClockRecordedAtMs(
@@ -637,31 +719,37 @@ const settleRevocationTimeline = (
   return remaining;
 };
 
+export const settleIntegrationRevocation = <
+  TIntegration extends VendorIntegration,
+>(
+  database: DatabaseSync,
+  input: SettleRevocationInput<TIntegration>,
+): ReplayResult<SettleRevocationResult<TIntegration>> =>
+  withReplay(
+    database,
+    { ...input, method: `integration.remove.settle.${input.integration}` },
+    () => runSettleIntegrationRevocation(database, input),
+  );
+
 export const settleCodexIntegrationRevocation = (
   database: DatabaseSync,
-  input: SettleRevocationInput,
+  input: Omit<SettleRevocationInput<typeof CODEX_INTEGRATION>, "integration">,
 ): ReplayResult<{
   readonly authorization: AuthorizationProjection;
   readonly method: "integration.remove.settle.codex";
   readonly recordedAt: string;
   readonly remainingUnsettledPermits: number;
 }> =>
-  withReplay(
-    database,
-    { ...input, method: "integration.remove.settle.codex" },
-    () => runSettleCodexIntegrationRevocation(database, input),
-  );
+  settleIntegrationRevocation(database, {
+    ...input,
+    integration: CODEX_INTEGRATION,
+  });
 
-export const showCodexIntegrationAuthorization = (
+export const showIntegrationAuthorization = (
   database: DatabaseSync,
-):
-  | undefined
-  | {
-      readonly activeUnsettledPermits: number;
-      readonly authorization: AuthorizationProjection;
-      readonly revokingUnsettledPermits: number;
-    } => {
-  const latest = latestAuthorization(database);
+  integration: VendorIntegration,
+): ShownIntegrationAuthorization => {
+  const latest = latestAuthorization(database, integration);
   if (latest === undefined) return undefined;
   const unsettled = countUnsettledPermits(
     database,
@@ -676,3 +764,8 @@ export const showCodexIntegrationAuthorization = (
         : 0,
   };
 };
+
+export const showCodexIntegrationAuthorization = (
+  database: DatabaseSync,
+): ShownIntegrationAuthorization =>
+  showIntegrationAuthorization(database, CODEX_INTEGRATION);

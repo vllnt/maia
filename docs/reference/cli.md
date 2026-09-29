@@ -498,6 +498,21 @@ maia integration codex remove [--command-id <id>]
 active; a changed or replaced binary no longer matches and fails closed until it
 is planned and applied again.
 
+Claude Code executor Sessions need the same approval of the local `claude`
+binary (source candidate):
+
+```text
+maia integration claude-code plan
+maia integration claude-code status
+maia integration claude-code apply <plan-id> [--command-id <id>]
+maia integration claude-code remove [--command-id <id>]
+```
+
+`plan` copies the resolved `claude` binary into a Maia-owned file and plans
+that copy, because the official installer keeps a second hard link to the
+current version; Sessions keep launching the approved copy until a new version
+is planned and applied.
+
 ### Projects and Agent definitions
 
 ```text

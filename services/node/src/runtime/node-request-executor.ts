@@ -203,7 +203,9 @@ const executeControlRequest = (context: OrdinaryRequestAdmission) =>
     )
     .pipe(
       Effect.map((result) => ({
-        ...(context.request.method === "integration.apply.codex" ||
+        ...(context.request.method === "integration.apply.claude-code" ||
+        context.request.method === "integration.apply.codex" ||
+        context.request.method === "integration.remove.claude-code" ||
         context.request.method === "integration.remove.codex" ||
         context.request.method === "project.context.record" ||
         context.request.method === "project.register" ||

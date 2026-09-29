@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { MAX_TERMINAL_PERMITS, TERMINAL_RETENTION_MS } from "./policy.js";
-import { CODEX_INTEGRATION, type PermitTerminalReason } from "./types.js";
+import type { PermitTerminalReason, VendorIntegration } from "./types.js";
 
 const SELECT_AGED_TERMINAL_SQL = `SELECT
   authorization_revision AS authorizationRevision,
@@ -67,11 +67,12 @@ const groupTerminalRows = (
 
 const upsertPermitRollups = (
   database: DatabaseSync,
+  integration: VendorIntegration,
   grouped: Map<string, TerminalRollupEntry>,
 ): void => {
   const upsert = database.prepare(UPSERT_PERMIT_ROLLUP_SQL);
   grouped.forEach((entry) => {
-    upsert.run(CODEX_INTEGRATION, entry.revision, entry.reason, entry.count);
+    upsert.run(integration, entry.revision, entry.reason, entry.count);
   });
 };
 
@@ -96,30 +97,36 @@ const selectTerminalRows = (
 
 const evictTerminalRows = (
   database: DatabaseSync,
+  integration: VendorIntegration,
   rows: readonly TerminalPermitRow[],
 ): void => {
   if (rows.length === 0) {
     return;
   }
-  upsertPermitRollups(database, groupTerminalRows(rows));
+  upsertPermitRollups(database, integration, groupTerminalRows(rows));
   deleteTerminalRows(database, rows);
 };
 
-const countTerminalPermits = (database: DatabaseSync): number =>
+const countTerminalPermits = (
+  database: DatabaseSync,
+  integration: VendorIntegration,
+): number =>
   (
-    database.prepare(COUNT_TERMINAL_SQL).get(CODEX_INTEGRATION) as {
+    database.prepare(COUNT_TERMINAL_SQL).get(integration) as {
       readonly value: number;
     }
   ).value;
 
 const evictAgedTerminalPermits = (
   database: DatabaseSync,
+  integration: VendorIntegration,
   cutoffMs: number,
 ): void => {
   evictTerminalRows(
     database,
+    integration,
     selectTerminalRows(database, SELECT_AGED_TERMINAL_SQL, [
-      CODEX_INTEGRATION,
+      integration,
       cutoffMs,
     ]),
   );
@@ -127,25 +134,35 @@ const evictAgedTerminalPermits = (
 
 const evictOverflowTerminalPermits = (
   database: DatabaseSync,
+  integration: VendorIntegration,
   count: number,
 ): void => {
   evictTerminalRows(
     database,
+    integration,
     selectTerminalRows(database, SELECT_OVERFLOW_TERMINAL_SQL, [
-      CODEX_INTEGRATION,
+      integration,
       count - MAX_TERMINAL_PERMITS,
     ]),
   );
 };
 
+/** Compacts one integration's terminal permits; each vendor keeps its own cap. */
 export const compactTerminalPermits = (
   database: DatabaseSync,
-  recordedAtMs: number,
+  input: {
+    readonly integration: VendorIntegration;
+    readonly recordedAtMs: number;
+  },
 ): void => {
-  evictAgedTerminalPermits(database, recordedAtMs - TERMINAL_RETENTION_MS);
-  const count = countTerminalPermits(database);
+  evictAgedTerminalPermits(
+    database,
+    input.integration,
+    input.recordedAtMs - TERMINAL_RETENTION_MS,
+  );
+  const count = countTerminalPermits(database, input.integration);
   if (count <= MAX_TERMINAL_PERMITS) {
     return;
   }
-  evictOverflowTerminalPermits(database, count);
+  evictOverflowTerminalPermits(database, input.integration, count);
 };

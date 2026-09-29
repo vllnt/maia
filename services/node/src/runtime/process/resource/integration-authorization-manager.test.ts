@@ -23,19 +23,26 @@ import type {
 } from "./contract.js";
 import {
   applyCodexIntegrationAuthorization,
+  applyIntegrationAuthorization,
   beginCodexIntegrationRevocation,
   createCodexIntegrationPlan,
+  createIntegrationPlan,
   dispatchCodexIntegrationPermit,
+  dispatchIntegrationPermit,
   issueCodexIntegrationPermit,
+  issueIntegrationPermit,
   startCodexIntegrationPermit,
 } from "./integration-authorization/index.js";
 import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
 import {
   hasAuthorizedSpawn,
+  hasIntegrationAuthorizationRevocation,
   hasPiRpcAuthorizationRevocation,
   processResourceManagerAuthorizedSpawn,
+  processResourceManagerRevokeIntegrationAuthorization,
   processResourceManagerRevokePiRpcAuthorization,
   type ProcessResourceManagerWithAuthorizedSpawn,
+  type ProcessResourceManagerWithIntegrationRevocation,
   type ProcessResourceManagerWithPiRpcRevocation,
 } from "./internal-spawn.js";
 
@@ -1050,6 +1057,212 @@ describe("codex integration authorization manager", () => {
     expect(observed).toMatchObject({
       _tag: "Failure",
       failure: { code: "storage_conflict" },
+    });
+  });
+});
+
+const claudeExecutable = "/state/integrations/claude-code/abc/claude";
+
+const claudePolicy = {
+  adapterVersion: "claude-agent-sdk-v1",
+  sandboxPolicyRevision: "adr-009-claude-read-v1",
+  vouchPolicyRevision: "adr-009-claude-vouch-v1",
+} as const;
+
+const claudeRequest = (
+  overrides: Partial<ProcessResourceLaunchRequest> = {},
+): ProcessResourceLaunchRequest => ({
+  ...baseRequest(),
+  executable: claudeExecutable,
+  owner: {
+    commandId: "command_claude_session",
+    kind: "claude-code-session",
+    sessionId: "session_claude",
+    workspaceId: "workspace_claude",
+  },
+  ...overrides,
+});
+
+const seedClaudeAuthorization = (databasePath: string): void => {
+  const database = new DatabaseSync(databasePath);
+  configureDatabase(database);
+  applyMigrations(database, LATEST_SCHEMA_VERSION, "2024-08-16T10:00:00.000Z");
+  createIntegrationPlan(database, {
+    commandId: "command_plan_claude_seed",
+    integration: "claude-code",
+    planId: "plan_claude_seed",
+    recordedAt: "2024-08-16T10:00:04.000Z",
+    requestDigest: "digest_plan_claude_seed",
+    target: {
+      ...claudePolicy,
+      executableIdentity: { device: "1", inode: "2", sizeBytes: "3" },
+      executablePath: claudeExecutable,
+      executableSha256: "c".repeat(64),
+      ownerKinds: ["claude-code-session"],
+    },
+  });
+  applyIntegrationAuthorization(database, {
+    commandId: "command_apply_claude_seed",
+    integration: "claude-code",
+    planId: "plan_claude_seed",
+    policy: claudePolicy,
+    recordedAt: "2024-08-16T10:00:05.000Z",
+    requestDigest: "digest_apply_claude_seed",
+  });
+  database.close();
+};
+
+const seedDispatchingClaudePermit = (databasePath: string): string => {
+  const database = new DatabaseSync(databasePath);
+  configureDatabase(database);
+  const issued = issueIntegrationPermit(database, {
+    commandId: "command_issue_claude_seed",
+    fenceId: "fence_claude_seed",
+    integration: "claude-code",
+    ownerKind: "claude-code-session",
+    policy: claudePolicy,
+    recordedAt: "2024-08-16T10:00:06.000Z",
+    requestDigest: "digest_issue_claude_seed",
+    scopeCommandId: "command_claude_session",
+    scopeSessionId: "session_claude",
+  });
+  dispatchIntegrationPermit(database, {
+    commandId: "command_dispatch_claude_seed",
+    integration: "claude-code",
+    permitId: issued.permit.id,
+    policy: claudePolicy,
+    recordedAt: "2024-08-16T10:00:06.100Z",
+    requestDigest: "digest_dispatch_claude_seed",
+    revision: "2",
+  });
+  database.close();
+  return issued.permit.id;
+};
+
+const launchOutcomes = Effect.fn("ClaudeAuthManagerTest.launchOutcomes")(
+  function* (
+    databasePath: string,
+    requests: readonly ProcessResourceLaunchRequest[],
+  ) {
+    const { authorizedCalls, plainCalls, wrapped } =
+      yield* createWrappedManager(databasePath);
+    const outcomes = yield* Effect.forEach(requests, (request) =>
+      Effect.result(wrapped.spawn(request)).pipe(
+        Effect.map((outcome) => outcome._tag),
+      ),
+    );
+    return {
+      authorized: yield* Ref.get(authorizedCalls),
+      outcomes,
+      plainCalls: (yield* Ref.get(plainCalls)).length,
+    };
+  },
+);
+
+describe("claude code integration authorization manager", () => {
+  it("launches a Claude Code Session under its own active authorization", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    seedClaudeAuthorization(databasePath);
+    const observed = await Effect.runPromise(
+      Effect.scoped(launchOutcomes(databasePath, [claudeRequest()])),
+    );
+    const authorization = observed.authorized[0]?.authorization;
+
+    expect(observed.outcomes).toEqual(["Success"]);
+    expect(observed.plainCalls).toBe(0);
+    expect(authorization?.codex).toBeUndefined();
+    expect(authorization?.claudeCode).toMatchObject({
+      authorizationRevision: "2",
+      policy: claudePolicy,
+      vouchTarget: {
+        adapter: "claude-code",
+        executablePath: claudeExecutable,
+        ownerKinds: ["claude-code-session"],
+        sha256: "c".repeat(64),
+      },
+    });
+  });
+
+  it("denies Claude Code without its authorization, exact executable, or Session owner", async () => {
+    const codexOnlyPath = await createDatabasePath();
+    seedAuthorization(codexOnlyPath);
+    const databasePath = await createDatabasePath();
+    seedClaudeAuthorization(databasePath);
+    const codexOnly = await Effect.runPromise(
+      Effect.scoped(launchOutcomes(codexOnlyPath, [claudeRequest()])),
+    );
+    const mismatched = await Effect.runPromise(
+      Effect.scoped(
+        launchOutcomes(databasePath, [
+          claudeRequest({ executable: "/opt/maia/bin/codex" }),
+          claudeRequest({
+            owner: {
+              commandId: "command_claude_session",
+              kind: "claude-code-session",
+              sessionId: "session_claude",
+            },
+          }),
+          baseRequest(),
+        ]),
+      ),
+    );
+
+    expect(codexOnly.outcomes).toEqual(["Failure"]);
+    expect(mismatched.outcomes).toEqual(["Failure", "Failure", "Failure"]);
+    expect(codexOnly.authorized.length + mismatched.authorized.length).toBe(0);
+    expect(codexOnly.plainCalls + mismatched.plainCalls).toBe(0);
+  });
+
+  it("recovers a dispatching Claude Code permit to cleanup_unknown on acquisition", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    seedClaudeAuthorization(databasePath);
+    const permitId = seedDispatchingClaudePermit(databasePath);
+    await Effect.runPromise(Effect.scoped(createWrappedManager(databasePath)));
+
+    expect(readPermitTerminal(databasePath, permitId)).toEqual({
+      reason: "cleanup_unknown",
+      state: "terminal",
+    });
+    expect(readAuthorizationState(databasePath)).toBe("cleanup_unknown");
+  });
+
+  it("forwards per-integration revocation to the base manager", async () => {
+    const databasePath = await createDatabasePath();
+    const revoked = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const calls = yield* Ref.make<readonly string[]>([]);
+          const base: ProcessResourceManagerWithIntegrationRevocation = {
+            activeCount: Effect.succeed(0),
+            health: Effect.succeed(fakeHealth()),
+            [processResourceManagerRevokeIntegrationAuthorization]: (input) =>
+              Ref.update(calls, (current) => [
+                ...current,
+                `${input.integration}:${input.authorizationRevision}`,
+              ]).pipe(Effect.as({ matchedTrees: 1, state: "clean" as const })),
+            refresh: Effect.void,
+            spawn: () => Effect.succeed(fakeManaged()),
+          };
+          const wrapped = yield* withCodexIntegrationAuthorization({
+            databasePath,
+            enabled: true,
+            manager: base,
+          });
+          if (!hasIntegrationAuthorizationRevocation(wrapped))
+            return { calls: [], cleanup: undefined };
+          const cleanup = yield* wrapped[
+            processResourceManagerRevokeIntegrationAuthorization
+          ]({ authorizationRevision: "2", integration: "claude-code" });
+          return { calls: yield* Ref.get(calls), cleanup };
+        }),
+      ),
+    );
+
+    expect(revoked).toEqual({
+      calls: ["claude-code:2"],
+      cleanup: { matchedTrees: 1, state: "clean" },
     });
   });
 });

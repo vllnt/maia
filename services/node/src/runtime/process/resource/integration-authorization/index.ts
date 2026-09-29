@@ -1,25 +1,55 @@
 export {
   applyCodexIntegrationAuthorization,
+  applyIntegrationAuthorization,
   beginCodexIntegrationRevocation,
+  beginIntegrationRevocation,
   settleCodexIntegrationRevocation,
+  settleIntegrationRevocation,
   showCodexIntegrationAuthorization,
+  showIntegrationAuthorization,
 } from "./authorization-store.js";
 export {
   dispatchCodexIntegrationPermit,
+  dispatchIntegrationPermit,
   issueCodexIntegrationPermit,
+  issueIntegrationPermit,
   listCodexRevokingPermitWork,
   listCodexUnsettledPermits,
+  listUnsettledPermits,
   settleCodexIntegrationPermit,
+  settleIntegrationPermit,
   startCodexIntegrationPermit,
+  startIntegrationPermit,
 } from "./permit-store.js";
-export { createCodexIntegrationPlan, readCodexPlan } from "./plan-store.js";
+export {
+  createCodexIntegrationPlan,
+  createIntegrationPlan,
+  readCodexPlan,
+  readIntegrationPlan,
+} from "./plan-store.js";
 export { integrationAuthorizationStoragePolicy } from "./policy.js";
 export type {
   AuthorizationProjection,
+  ClaudeCodeIntegrationPlanRecord,
+  ClaudeCodeOwnerKind,
   CodexIntegrationPlanRecord,
   CodexIntegrationPlanTarget,
+  CodexOwnerKind,
   CodexPolicyRevisionSnapshot,
+  IntegrationPlanRecord,
+  IntegrationPlanTarget,
+  IntegrationPolicyRevisionSnapshot,
+  OwnerKindOf,
   PermitProjection,
   PermitTerminalReason,
+  VendorIntegration,
+  VendorOwnerKind,
 } from "./types.js";
-export { CODEX_OWNER_KINDS } from "./types.js";
+export {
+  CLAUDE_CODE_INTEGRATION,
+  CLAUDE_CODE_OWNER_KINDS,
+  CODEX_INTEGRATION,
+  CODEX_OWNER_KINDS,
+  VENDOR_INTEGRATIONS,
+  vendorIntegrationDescriptor,
+} from "./types.js";

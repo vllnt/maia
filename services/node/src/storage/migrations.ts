@@ -17,6 +17,7 @@ import { makeNodeRuntimeError } from "../runtime/errors.js";
 import { migrationEighteenSql } from "./migration-eighteen.js";
 import { migrationElevenSql } from "./migration-eleven.js";
 import { migrationFifteenSql } from "./migration-fifteen.js";
+import { migrationFortySql } from "./migration-forty.js";
 import {
   migrationFourteenFreshSql,
   migrationFourteenSql,
@@ -926,6 +927,12 @@ const migrations: readonly Migration[] = [
     name: "vendor-executor-session-bindings",
     sql: migrationThirtyNineSql,
     version: 39,
+  },
+  {
+    checksum: migrationChecksum(migrationFortySql),
+    name: "vendor-integration-authorizations",
+    sql: migrationFortySql,
+    version: 40,
   },
 ];
 

@@ -10,6 +10,7 @@ import {
 } from "../runtime/errors.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract.js";
 import {
+  type DarwinVouchedTargetIdentity,
   type DarwinVouchedTargetLease,
   inspectDarwinVouchedTarget,
   retainDarwinVouchedAuthorizationTarget,
@@ -17,15 +18,26 @@ import {
 } from "../runtime/process/resource/darwin-vouch-policy.js";
 import {
   type AuthorizationProjection,
+  CLAUDE_CODE_OWNER_KINDS,
   CODEX_OWNER_KINDS,
-  type CodexIntegrationPlanRecord,
-  type CodexIntegrationPlanTarget,
+  type IntegrationPlanRecord,
+  type IntegrationPlanTarget,
+  type VendorIntegration,
+  type VendorOwnerKind,
 } from "../runtime/process/resource/integration-authorization/index.js";
 import {
+  type CodexAuthorizationCleanup,
   hasCodexAuthorizationRevocation,
+  hasIntegrationAuthorizationRevocation,
   processResourceManagerRevokeCodexAuthorization,
+  processResourceManagerRevokeIntegrationAuthorization,
 } from "../runtime/process/resource/internal-spawn.js";
 import type { NodeDatabaseResource } from "../storage/node-database.js";
+
+import {
+  type ClaudeCodeExecutableSource,
+  snapshotClaudeCodeExecutable,
+} from "./claude-code-executable.js";
 
 const maximumPlanAndStatusRequestsPerActor = 4;
 const planAndStatusAdmissions = new WeakMap<
@@ -40,11 +52,74 @@ export const codexIntegrationRuntimePolicy = Object.freeze({
   vouchPolicyRevision: "adr-009-codex-vouch-v1",
 });
 
+export const claudeCodeIntegrationRuntimePolicy = Object.freeze({
+  adapterVersion: "claude-agent-sdk-v1",
+  ownerKinds: CLAUDE_CODE_OWNER_KINDS,
+  sandboxPolicyRevision: "adr-009-claude-read-v1",
+  vouchPolicyRevision: "adr-009-claude-vouch-v1",
+});
+
 export type IntegrationAuthorizationApplication = {
+  /** Where Claude Code planning finds and snapshots `claude`; absent disables it. */
+  readonly claudeCode?: ClaudeCodeExecutableSource;
   readonly database: NodeDatabaseResource;
   readonly installedHarnesses: InstalledHarnessScannerService;
   readonly manager: ProcessResourceManagerService;
 };
+
+type VendorRuntimePolicy = {
+  readonly adapterVersion: string;
+  readonly ownerKinds: readonly VendorOwnerKind[];
+  readonly sandboxPolicyRevision: string;
+  readonly vouchPolicyRevision: string;
+};
+
+type VendorDatabase<TIntegration extends VendorIntegration> = {
+  readonly apply: NodeDatabaseResource["applyCodexIntegrationAuthorization"];
+  readonly beginRevocation: NodeDatabaseResource["beginCodexIntegrationRevocation"];
+  readonly createPlan: (input: {
+    readonly commandId: string;
+    readonly planId: string;
+    readonly requestDigest: string;
+    readonly target: IntegrationPlanTarget;
+  }) => Effect.Effect<IntegrationPlanRecord<TIntegration>, NodeRuntimeError>;
+  readonly readPlan: (
+    planId: string,
+  ) => Effect.Effect<
+    IntegrationPlanRecord<TIntegration> | undefined,
+    NodeRuntimeError
+  >;
+  readonly settleRevocation: NodeDatabaseResource["settleCodexIntegrationRevocation"];
+  readonly show: NodeDatabaseResource["showCodexIntegrationAuthorization"];
+};
+
+/** Everything that differs between vendor integrations; every vendor reuses the flows below. */
+export type VendorIntegrationApplication<
+  TIntegration extends VendorIntegration,
+> = {
+  readonly database: (
+    database: NodeDatabaseResource,
+  ) => VendorDatabase<TIntegration>;
+  readonly integration: TIntegration;
+  readonly label: string;
+  readonly policy: VendorRuntimePolicy;
+  readonly resolveTarget: (
+    application: IntegrationAuthorizationApplication,
+  ) => Effect.Effect<DarwinVouchedTargetIdentity, NodeRuntimeError>;
+  /** Terminates this vendor's live trees; fails when the manager cannot. */
+  readonly revokeTrees: (
+    manager: ProcessResourceManagerService,
+    authorizationRevision: string,
+  ) => Effect.Effect<CodexAuthorizationCleanup, NodeRuntimeError>;
+};
+
+const revocationUnavailable = (): Effect.Effect<never, NodeRuntimeError> =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "transport_failed",
+      "The process manager cannot revoke integration process trees.",
+    ),
+  );
 
 const planAndStatusAdmission = (
   manager: ProcessResourceManagerService,
@@ -80,37 +155,39 @@ export const withPlanAndStatusAdmission = <TValue>(
   );
 };
 
-const integrationUnavailable = (): NodeRuntimeError =>
+const integrationUnavailable = (label: string): NodeRuntimeError =>
   makeNodeRuntimeError(
     "resource_not_found",
-    "The closed-catalog Codex integration target is unavailable.",
+    `The closed-catalog ${label} integration target is unavailable.`,
   );
 
-export const requireDarwinIntegrationAuthorization = (): Effect.Effect<
-  void,
-  NodeRuntimeError
-> =>
+export const requireDarwinIntegrationAuthorization = (
+  label: string,
+): Effect.Effect<void, NodeRuntimeError> =>
   process.platform === "darwin"
     ? Effect.void
     : Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          "Codex integration authorization is unsupported on this platform.",
+          `${label} integration authorization is unsupported on this platform.`,
         ),
       );
 
-const policyStale = (): NodeRuntimeError =>
+const policyStale = (label: string): NodeRuntimeError =>
   makeNodeRuntimeError(
     "storage_conflict",
-    "The Codex integration plan policy revision is stale.",
+    `The ${label} integration plan policy revision is stale.`,
     true,
   );
 
 const sha256 = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
 
-const planIdFor = (commandId: string, target: CodexIntegrationPlanTarget) =>
-  `plan_codex_${sha256(JSON.stringify({ commandId, target })).slice(0, 48)}`;
+const planIdFor = (
+  integration: VendorIntegration,
+  input: { readonly commandId: string; readonly target: IntegrationPlanTarget },
+) =>
+  `plan_${integration.replaceAll("-", "_")}_${sha256(JSON.stringify(input)).slice(0, 48)}`;
 
 const settlementCommandIdFor = (commandId: string): string =>
   `ia.remove.settle.${sha256(commandId).slice(0, 48)}`;
@@ -122,13 +199,13 @@ const settlementRequestDigestFor = (
 
 const inspectResolvedCodex = Effect.fn(
   "IntegrationAuthorization.inspectResolvedCodex",
-)(function* (installedHarnesses: InstalledHarnessScannerService) {
-  const resolve = installedHarnesses.resolveCodexForAuthorization;
+)(function* (application: IntegrationAuthorizationApplication) {
+  const resolve = application.installedHarnesses.resolveCodexForAuthorization;
   if (resolve === undefined)
-    return yield* Effect.fail(integrationUnavailable());
+    return yield* Effect.fail(integrationUnavailable("Codex"));
   const resolution = yield* resolve();
   if (resolution.state !== "resolved")
-    return yield* Effect.fail(integrationUnavailable());
+    return yield* Effect.fail(integrationUnavailable("Codex"));
   const identity = yield* inspectDarwinVouchedTarget(
     resolution.executable.path,
   );
@@ -137,15 +214,79 @@ const inspectResolvedCodex = Effect.fn(
     identity.inode !== resolution.executable.inode ||
     identity.sizeBytes !== resolution.executable.sizeBytes
   ) {
-    return yield* Effect.fail(integrationUnavailable());
+    return yield* Effect.fail(integrationUnavailable("Codex"));
   }
   return identity;
 });
 
+/** Plans against the Maia-owned snapshot, never the installed `claude`. */
+const inspectClaudeCodeSnapshot = Effect.fn(
+  "IntegrationAuthorization.inspectClaudeCodeSnapshot",
+)(function* (application: IntegrationAuthorizationApplication) {
+  const source = application.claudeCode;
+  if (source === undefined)
+    return yield* Effect.fail(integrationUnavailable("Claude Code"));
+  return yield* inspectDarwinVouchedTarget(
+    yield* snapshotClaudeCodeExecutable(source),
+  );
+});
+
+export const codexIntegrationApplication: VendorIntegrationApplication<"codex"> =
+  Object.freeze({
+    database: (database: NodeDatabaseResource) => ({
+      apply: database.applyCodexIntegrationAuthorization,
+      beginRevocation: database.beginCodexIntegrationRevocation,
+      createPlan: database.createCodexIntegrationPlan,
+      readPlan: database.readCodexIntegrationPlan,
+      settleRevocation: database.settleCodexIntegrationRevocation,
+      show: database.showCodexIntegrationAuthorization,
+    }),
+    integration: "codex",
+    label: "Codex",
+    policy: codexIntegrationRuntimePolicy,
+    resolveTarget: inspectResolvedCodex,
+    revokeTrees: (
+      manager: ProcessResourceManagerService,
+      authorizationRevision: string,
+    ) =>
+      hasCodexAuthorizationRevocation(manager)
+        ? manager[processResourceManagerRevokeCodexAuthorization](
+            authorizationRevision,
+          )
+        : revocationUnavailable(),
+  });
+
+export const claudeCodeIntegrationApplication: VendorIntegrationApplication<"claude-code"> =
+  Object.freeze({
+    database: (database: NodeDatabaseResource) => ({
+      apply: database.applyClaudeCodeIntegrationAuthorization,
+      beginRevocation: database.beginClaudeCodeIntegrationRevocation,
+      createPlan: database.createClaudeCodeIntegrationPlan,
+      readPlan: database.readClaudeCodeIntegrationPlan,
+      settleRevocation: database.settleClaudeCodeIntegrationRevocation,
+      show: database.showClaudeCodeIntegrationAuthorization,
+    }),
+    integration: "claude-code",
+    label: "Claude Code",
+    policy: claudeCodeIntegrationRuntimePolicy,
+    resolveTarget: inspectClaudeCodeSnapshot,
+    revokeTrees: (
+      manager: ProcessResourceManagerService,
+      authorizationRevision: string,
+    ) =>
+      hasIntegrationAuthorizationRevocation(manager)
+        ? manager[processResourceManagerRevokeIntegrationAuthorization]({
+            authorizationRevision,
+            integration: "claude-code",
+          })
+        : revocationUnavailable(),
+  });
+
 const targetFromIdentity = (
-  identity: Effect.Success<ReturnType<typeof inspectDarwinVouchedTarget>>,
-): CodexIntegrationPlanTarget => ({
-  adapterVersion: codexIntegrationRuntimePolicy.adapterVersion,
+  identity: DarwinVouchedTargetIdentity,
+  policy: VendorRuntimePolicy,
+): IntegrationPlanTarget => ({
+  adapterVersion: policy.adapterVersion,
   executableIdentity: {
     device: identity.device,
     inode: identity.inode,
@@ -153,31 +294,29 @@ const targetFromIdentity = (
   },
   executablePath: identity.path,
   executableSha256: identity.sha256,
-  ownerKinds: codexIntegrationRuntimePolicy.ownerKinds,
-  sandboxPolicyRevision: codexIntegrationRuntimePolicy.sandboxPolicyRevision,
-  vouchPolicyRevision: codexIntegrationRuntimePolicy.vouchPolicyRevision,
+  ownerKinds: policy.ownerKinds,
+  sandboxPolicyRevision: policy.sandboxPolicyRevision,
+  vouchPolicyRevision: policy.vouchPolicyRevision,
 });
 
-const targetFromResolvedCodex = Effect.fn(
-  "IntegrationAuthorization.resolveCodexTarget",
-)(function* (installedHarnesses: InstalledHarnessScannerService) {
-  return targetFromIdentity(yield* inspectResolvedCodex(installedHarnesses));
-});
-
-const targetPolicyIsCurrent = (target: CodexIntegrationPlanTarget): boolean =>
-  target.adapterVersion === codexIntegrationRuntimePolicy.adapterVersion &&
-  target.sandboxPolicyRevision ===
-    codexIntegrationRuntimePolicy.sandboxPolicyRevision &&
-  target.vouchPolicyRevision ===
-    codexIntegrationRuntimePolicy.vouchPolicyRevision &&
-  target.ownerKinds.length ===
-    codexIntegrationRuntimePolicy.ownerKinds.length &&
-  codexIntegrationRuntimePolicy.ownerKinds.every((ownerKind) =>
-    target.ownerKinds.includes(ownerKind),
+const targetPolicyIsCurrent = (
+  target: IntegrationPlanRecord<VendorIntegration>["target"],
+  policy: VendorRuntimePolicy,
+): boolean => {
+  const ownerKinds: readonly VendorOwnerKind[] = target.ownerKinds;
+  return (
+    target.adapterVersion === policy.adapterVersion &&
+    target.sandboxPolicyRevision === policy.sandboxPolicyRevision &&
+    target.vouchPolicyRevision === policy.vouchPolicyRevision &&
+    ownerKinds.length === policy.ownerKinds.length &&
+    policy.ownerKinds.every((ownerKind) => ownerKinds.includes(ownerKind))
   );
+};
 
-const planTargetExpectation = (plan: CodexIntegrationPlanRecord) => ({
-  adapter: "codex" as const,
+const planTargetExpectation = (
+  plan: IntegrationPlanRecord<VendorIntegration>,
+) => ({
+  adapter: plan.integration,
   adapterVersion: plan.target.adapterVersion,
   executablePath: plan.target.executablePath,
   ownerKinds: plan.target.ownerKinds,
@@ -188,72 +327,83 @@ const planTargetExpectation = (plan: CodexIntegrationPlanRecord) => ({
 
 const retainedTargetMatchesPlan = (
   lease: DarwinVouchedTargetLease,
-  plan: CodexIntegrationPlanRecord,
+  plan: IntegrationPlanRecord<VendorIntegration>,
 ): boolean =>
   lease.identity.device.toString() === plan.target.executableIdentity.device &&
   lease.identity.inode.toString() === plan.target.executableIdentity.inode &&
   lease.identity.size.toString() === plan.target.executableIdentity.sizeBytes;
 
-const requireCurrentPlanPolicy = (
-  plan: CodexIntegrationPlanRecord,
-): Effect.Effect<void, NodeRuntimeError> =>
-  targetPolicyIsCurrent(plan.target) ? Effect.void : Effect.fail(policyStale());
-
-export const planCodexIntegration = Effect.fn(
-  "IntegrationAuthorization.planCodex",
-)(function* (
+export const planVendorIntegration = Effect.fn(
+  "IntegrationAuthorization.planVendor",
+)(function* <TIntegration extends VendorIntegration>(
   application: IntegrationAuthorizationApplication,
+  vendor: VendorIntegrationApplication<TIntegration>,
   input: { readonly commandId: string; readonly requestDigest: string },
-): Effect.fn.Return<CodexIntegrationPlanRecord, NodeRuntimeError> {
-  const target = yield* targetFromResolvedCodex(application.installedHarnesses);
-  return yield* application.database.createCodexIntegrationPlan({
+): Effect.fn.Return<IntegrationPlanRecord<TIntegration>, NodeRuntimeError> {
+  const target = targetFromIdentity(
+    yield* vendor.resolveTarget(application),
+    vendor.policy,
+  );
+  return yield* vendor.database(application.database).createPlan({
     ...input,
-    planId: planIdFor(input.commandId, target),
+    planId: planIdFor(vendor.integration, {
+      commandId: input.commandId,
+      target,
+    }),
     target,
   });
 });
 
 const readRequiredPlan = Effect.fn("IntegrationAuthorization.readRequiredPlan")(
-  function* (database: NodeDatabaseResource, planId: string) {
-    const plan = yield* database.readCodexIntegrationPlan(planId);
+  function* <TIntegration extends VendorIntegration>(
+    application: IntegrationAuthorizationApplication,
+    vendor: VendorIntegrationApplication<TIntegration>,
+    planId: string,
+  ) {
+    const plan = yield* vendor.database(application.database).readPlan(planId);
     if (plan !== undefined) return plan;
     return yield* Effect.fail(
       makeNodeRuntimeError(
         "resource_not_found",
-        "The Codex integration plan was not found.",
+        `The ${vendor.label} integration plan was not found.`,
       ),
     );
   },
 );
 
-export type AppliedCodexIntegration = {
+export type AppliedVendorIntegration = {
   readonly authorization: AuthorizationProjection;
   readonly delivery: "duplicate" | "new";
   readonly receipt: CommandReceipt;
   readonly recordedAt: string;
 };
 
-type ApplyCodexInput = {
+type ApplyVendorInput = {
   readonly commandId: string;
   readonly planId: string;
   readonly requestDigest: string;
 };
 
-const replayCodexApply = Effect.fn("IntegrationAuthorization.replayCodexApply")(
+type ApplyContext = {
+  readonly application: IntegrationAuthorizationApplication;
+  readonly input: ApplyVendorInput;
+  readonly vendor: VendorIntegrationApplication<VendorIntegration>;
+};
+
+const replayVendorApply = Effect.fn("IntegrationAuthorization.replayApply")(
   function* (
-    database: NodeDatabaseResource,
-    input: ApplyCodexInput,
-  ): Effect.fn.Return<AppliedCodexIntegration | undefined, NodeRuntimeError> {
-    const existing = yield* database.findCommand({
+    context: ApplyContext,
+  ): Effect.fn.Return<AppliedVendorIntegration | undefined, NodeRuntimeError> {
+    const existing = yield* context.application.database.findCommand({
       actorId: "actor_local_user",
-      commandId: input.commandId,
-      method: "integration.apply.codex",
-      requestDigest: input.requestDigest,
+      commandId: context.input.commandId,
+      method: `integration.apply.${context.vendor.integration}`,
+      requestDigest: context.input.requestDigest,
     });
     if (existing === undefined) return undefined;
-    return yield* database.applyCodexIntegrationAuthorization({
-      ...input,
-      policy: codexIntegrationRuntimePolicy,
+    return yield* context.vendor.database(context.application.database).apply({
+      ...context.input,
+      policy: context.vendor.policy,
       verifyTargetIdentity: () => {
         throw makeNodeRuntimeError(
           "storage_corrupt",
@@ -264,48 +414,45 @@ const replayCodexApply = Effect.fn("IntegrationAuthorization.replayCodexApply")(
   },
 );
 
-const applyRetainedCodexPlan = (context: {
-  readonly database: NodeDatabaseResource;
-  readonly input: ApplyCodexInput;
-  readonly lease: DarwinVouchedTargetLease;
-  readonly plan: CodexIntegrationPlanRecord;
-}) => {
-  if (!retainedTargetMatchesPlan(context.lease, context.plan))
-    return Effect.fail(integrationUnavailable());
-  return context.database.applyCodexIntegrationAuthorization({
+const applyRetainedPlan = (
+  context: ApplyContext,
+  retained: {
+    readonly lease: DarwinVouchedTargetLease;
+    readonly plan: IntegrationPlanRecord<VendorIntegration>;
+  },
+) => {
+  if (!retainedTargetMatchesPlan(retained.lease, retained.plan))
+    return Effect.fail(integrationUnavailable(context.vendor.label));
+  return context.vendor.database(context.application.database).apply({
     ...context.input,
-    policy: codexIntegrationRuntimePolicy,
+    policy: context.vendor.policy,
     verifyTargetIdentity: () => {
-      verifyRetainedDarwinVouchedTargetPath(context.lease);
+      verifyRetainedDarwinVouchedTargetPath(retained.lease);
     },
   });
 };
 
-export const applyCodexIntegration = Effect.fn(
-  "IntegrationAuthorization.applyCodex",
+export const applyVendorIntegration = Effect.fn(
+  "IntegrationAuthorization.applyVendor",
 )(function* (
   application: IntegrationAuthorizationApplication,
-  input: ApplyCodexInput,
-): Effect.fn.Return<AppliedCodexIntegration, NodeRuntimeError> {
-  const replay = yield* replayCodexApply(application.database, input);
+  vendor: VendorIntegrationApplication<VendorIntegration>,
+  input: ApplyVendorInput,
+): Effect.fn.Return<AppliedVendorIntegration, NodeRuntimeError> {
+  const context = { application, input, vendor };
+  const replay = yield* replayVendorApply(context);
   if (replay !== undefined) return replay;
-  const plan = yield* readRequiredPlan(application.database, input.planId);
-  yield* requireCurrentPlanPolicy(plan);
+  const plan = yield* readRequiredPlan(application, vendor, input.planId);
+  if (!targetPolicyIsCurrent(plan.target, vendor.policy))
+    return yield* Effect.fail(policyStale(vendor.label));
   return yield* Effect.scoped(
     retainDarwinVouchedAuthorizationTarget(planTargetExpectation(plan)).pipe(
-      Effect.flatMap((lease) =>
-        applyRetainedCodexPlan({
-          database: application.database,
-          input,
-          lease,
-          plan,
-        }),
-      ),
+      Effect.flatMap((lease) => applyRetainedPlan(context, { lease, plan })),
     ),
   );
 });
 
-export type ShownCodexIntegration =
+export type ShownVendorIntegration =
   | undefined
   | {
       readonly activeUnsettledPermits: number;
@@ -313,45 +460,42 @@ export type ShownCodexIntegration =
       readonly revokingUnsettledPermits: number;
     };
 
-export const showCodexIntegration = Effect.fn(
-  "IntegrationAuthorization.showCodex",
-)(function* (
+export const showVendorIntegration = (
   application: IntegrationAuthorizationApplication,
-): Effect.fn.Return<ShownCodexIntegration, NodeRuntimeError> {
-  return yield* application.database.showCodexIntegrationAuthorization();
-});
+  vendor: VendorIntegrationApplication<VendorIntegration>,
+): Effect.Effect<ShownVendorIntegration, NodeRuntimeError> =>
+  vendor.database(application.database).show();
 
 const cleanAuthorizedTrees = (
-  manager: ProcessResourceManagerService,
+  application: IntegrationAuthorizationApplication,
+  vendor: VendorIntegrationApplication<VendorIntegration>,
   authorizationRevision: string,
 ) =>
-  hasCodexAuthorizationRevocation(manager)
-    ? manager[processResourceManagerRevokeCodexAuthorization](
-        authorizationRevision,
-      ).pipe(Effect.result)
-    : Effect.succeed({ _tag: "Failure" as const });
+  vendor
+    .revokeTrees(application.manager, authorizationRevision)
+    .pipe(Effect.result);
 
 const settleRemoval = (
-  database: NodeDatabaseResource,
+  database: VendorDatabase<VendorIntegration>,
   input: {
     readonly commandId: string;
     readonly outcome: "cleanup_unknown" | "revoked";
   },
 ) =>
-  database.settleCodexIntegrationRevocation({
+  database.settleRevocation({
     commandId: settlementCommandIdFor(input.commandId),
     outcome: input.outcome,
     requestDigest: settlementRequestDigestFor(input.commandId, input.outcome),
   });
 
 type RevocationStart = Effect.Success<
-  ReturnType<NodeDatabaseResource["beginCodexIntegrationRevocation"]>
+  ReturnType<VendorDatabase<VendorIntegration>["beginRevocation"]>
 >;
 type RevocationSettlement = Effect.Success<
-  ReturnType<NodeDatabaseResource["settleCodexIntegrationRevocation"]>
+  ReturnType<VendorDatabase<VendorIntegration>["settleRevocation"]>
 >;
 
-export type RemovedCodexIntegration = {
+export type RemovedVendorIntegration = {
   readonly authorization: AuthorizationProjection;
   readonly delivery: "duplicate" | "new";
   readonly invalidatedIssuedPermits: number;
@@ -363,7 +507,7 @@ export type RemovedCodexIntegration = {
 const removalResult = (
   revoking: RevocationStart,
   settlement: RevocationSettlement,
-): RemovedCodexIntegration => ({
+): RemovedVendorIntegration => ({
   authorization: settlement.authorization,
   delivery: revoking.delivery,
   invalidatedIssuedPermits: revoking.invalidatedIssuedPermits,
@@ -374,7 +518,7 @@ const removalResult = (
 
 const settleCleanRemoval = Effect.fn(
   "IntegrationAuthorization.settleCleanRemoval",
-)(function* (database: NodeDatabaseResource, commandId: string) {
+)(function* (database: VendorDatabase<VendorIntegration>, commandId: string) {
   const revoked = yield* Effect.result(
     settleRemoval(database, { commandId, outcome: "revoked" }),
   );
@@ -385,22 +529,24 @@ const settleCleanRemoval = Effect.fn(
   });
 });
 
-export const removeCodexIntegration = Effect.fn(
-  "IntegrationAuthorization.removeCodex",
+export const removeVendorIntegration = Effect.fn(
+  "IntegrationAuthorization.removeVendor",
 )(function* (
   application: IntegrationAuthorizationApplication,
+  vendor: VendorIntegrationApplication<VendorIntegration>,
   input: { readonly commandId: string; readonly requestDigest: string },
-): Effect.fn.Return<RemovedCodexIntegration, NodeRuntimeError> {
-  const revoking =
-    yield* application.database.beginCodexIntegrationRevocation(input);
+): Effect.fn.Return<RemovedVendorIntegration, NodeRuntimeError> {
+  const database = vendor.database(application.database);
+  const revoking = yield* database.beginRevocation(input);
   const cleanup = yield* cleanAuthorizedTrees(
-    application.manager,
+    application,
+    vendor,
     revoking.authorization.revision,
   );
   const clean = cleanup._tag === "Success" && cleanup.success.state === "clean";
   const settlement = clean
-    ? yield* settleCleanRemoval(application.database, input.commandId)
-    : yield* settleRemoval(application.database, {
+    ? yield* settleCleanRemoval(database, input.commandId)
+    : yield* settleRemoval(database, {
         commandId: input.commandId,
         outcome: "cleanup_unknown",
       });

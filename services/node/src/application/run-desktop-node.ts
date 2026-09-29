@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { query as claudeQuery } from "@anthropic-ai/claude-agent-sdk";
 import {
   type LocalNodeStatusResult,
   MAIA_PROTOCOL_VERSION,
@@ -47,6 +48,10 @@ import {
   type ExecutionWorktreeGitAdapter,
   makeExecutionWorktreeGitAdapter,
 } from "../execution/worktree-git-adapter.js";
+import {
+  authorizedClaudeExecutable,
+  makeClaudeExecutorRuntime,
+} from "../harness/claude/index.js";
 import {
   authorizedCodexExecutable,
   makeCodexExecutorRuntime,
@@ -934,26 +939,45 @@ const acquirePiExtensions = Effect.fn("DesktopNode.acquirePiExtensions")(
 );
 
 /** Vendor executor registry; each vendor adapter is one entry. */
+const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => ({
+  environment: process.env,
+  maiaVersion: input.options.version ?? "0.0.0",
+  manager: base.processResources.manager,
+  readConnection: base.storage.database.readConnection,
+  recordLimit: base.storage.database.recordConnectionLimit,
+});
+
+/**
+ * One runtime per vendor, each launching the binary a person approved with
+ * `maia integration <vendor> apply` and no other.
+ */
 const acquireExecutors = Effect.fn("DesktopNode.acquireExecutors")(function* (
   input: RuntimeInput,
   base: LocalPrerequisites,
 ) {
   const database = base.storage.database;
+  const options = { admission: base.sessionAdmission };
   const codex = yield* makeCodexExecutorRuntime(
     {
-      environment: process.env,
-      maiaVersion: input.options.version ?? "0.0.0",
-      manager: base.processResources.manager,
-      readConnection: database.readConnection,
-      recordLimit: database.recordConnectionLimit,
+      ...executorBase(input, base),
       resolveExecutable: authorizedCodexExecutable(() =>
         database.showCodexIntegrationAuthorization(),
       ),
     },
-    { admission: base.sessionAdmission },
+    options,
+  );
+  const claude = yield* makeClaudeExecutorRuntime(
+    {
+      ...executorBase(input, base),
+      query: (request) => claudeQuery(request),
+      resolveExecutable: authorizedClaudeExecutable(() =>
+        database.showClaudeCodeIntegrationAuthorization(),
+      ),
+    },
+    options,
   );
   const executors: ExecutorRuntimes = (kind) =>
-    kind === "codex-cli" ? codex : undefined;
+    kind === "codex-cli" ? codex : claude;
   return executors;
 });
 

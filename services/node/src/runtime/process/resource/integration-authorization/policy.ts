@@ -3,9 +3,11 @@ import { isAbsolute, normalize } from "node:path";
 import { makeNodeRuntimeError } from "../../../errors.js";
 
 import {
-  CODEX_OWNER_KINDS,
-  type CodexOwnerKind,
   type CommandInput,
+  type OwnerKindOf,
+  VENDOR_INTEGRATIONS,
+  type VendorIntegration,
+  vendorIntegrationDescriptor,
 } from "./types.js";
 
 export const PLAN_TTL_MS = 5 * 60 * 1000;
@@ -128,35 +130,78 @@ export const parseJson = (value: string, label: string): unknown => {
   }
 };
 
-export const normalizeOwnerKinds = (
-  ownerKinds: readonly string[],
-): readonly CodexOwnerKind[] =>
-  normalizeOwnerKindsWithCode(ownerKinds, "storage_failed");
+export const isVendorIntegration = (
+  value: string,
+): value is VendorIntegration =>
+  VENDOR_INTEGRATIONS.some((descriptor) => descriptor.integration === value);
 
-const normalizeOwnerKindsWithCode = (
-  ownerKinds: readonly string[],
+export const requireVendorIntegration = (
+  value: string,
   code: "storage_corrupt" | "storage_failed",
-): readonly CodexOwnerKind[] => {
+): VendorIntegration => {
+  if (isVendorIntegration(value)) return value;
+  throw makeNodeRuntimeError(
+    code,
+    "The integration authorization targets an unknown integration.",
+  );
+};
+
+export const integrationLabel = (integration: VendorIntegration): string =>
+  vendorIntegrationDescriptor(integration).label;
+
+export const normalizeOwnerKinds = <TIntegration extends VendorIntegration>(
+  ownerKinds: readonly string[],
+  integration: TIntegration,
+): readonly OwnerKindOf<TIntegration>[] =>
+  normalizeOwnerKindsWithCode(ownerKinds, {
+    code: "storage_failed",
+    integration,
+  });
+
+const isAllowlistedOwnerKind = <TIntegration extends VendorIntegration>(
+  entry: string,
+  allowlist: readonly string[],
+): entry is OwnerKindOf<TIntegration> => allowlist.includes(entry);
+
+const allowlistedOwnerKinds = <TIntegration extends VendorIntegration>(
+  normalized: readonly string[],
+  integration: TIntegration,
+): readonly OwnerKindOf<TIntegration>[] | undefined => {
+  const allowlist: readonly string[] =
+    vendorIntegrationDescriptor(integration).ownerKinds;
+  const accepted = normalized.filter((entry) =>
+    isAllowlistedOwnerKind<TIntegration>(entry, allowlist),
+  );
+  return accepted.length > 0 &&
+    accepted.length === normalized.length &&
+    accepted.length <= allowlist.length
+    ? accepted
+    : undefined;
+};
+
+const normalizeOwnerKindsWithCode = <TIntegration extends VendorIntegration>(
+  ownerKinds: readonly string[],
+  context: {
+    readonly code: "storage_corrupt" | "storage_failed";
+    readonly integration: TIntegration;
+  },
+): readonly OwnerKindOf<TIntegration>[] => {
+  const label = integrationLabel(context.integration);
   const normalized = [...new Set(ownerKinds)].sort();
   if (normalized.length !== ownerKinds.length) {
     throw makeNodeRuntimeError(
-      code,
-      "The Codex target owner-kind allowlist contains duplicates.",
+      context.code,
+      `The ${label} target owner-kind allowlist contains duplicates.`,
     );
   }
-  if (
-    normalized.length === 0 ||
-    normalized.length > CODEX_OWNER_KINDS.length ||
-    normalized.some(
-      (entry) => !CODEX_OWNER_KINDS.includes(entry as CodexOwnerKind),
-    )
-  ) {
+  const accepted = allowlistedOwnerKinds(normalized, context.integration);
+  if (accepted === undefined) {
     throw makeNodeRuntimeError(
-      code,
-      "The Codex target owner-kind allowlist is invalid.",
+      context.code,
+      `The ${label} target owner-kind allowlist is invalid.`,
     );
   }
-  return normalized as readonly CodexOwnerKind[];
+  return accepted;
 };
 
 const parseOwnerKindsArray = (value: unknown): readonly string[] => {
@@ -183,10 +228,13 @@ const parseOwnerKindsArray = (value: unknown): readonly string[] => {
   });
 };
 
-export const parseOwnerKindsJson = (value: string): readonly CodexOwnerKind[] =>
+export const parseOwnerKindsJson = <TIntegration extends VendorIntegration>(
+  value: string,
+  integration: TIntegration,
+): readonly OwnerKindOf<TIntegration>[] =>
   normalizeOwnerKindsWithCode(
     parseOwnerKindsArray(parseJson(value, "The owner kinds JSON")),
-    "storage_corrupt",
+    { code: "storage_corrupt", integration },
   );
 
 export const requireCommandInput = (input: CommandInput): void => {

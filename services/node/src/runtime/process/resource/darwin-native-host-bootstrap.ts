@@ -29,6 +29,10 @@ import type {
   NativeProcessHostHelperExit,
   NativeProcessHostTransport,
 } from "./native-host-bootstrap.js";
+import {
+  vendorLaunchAuthorization,
+  vendorLaunchIntegrations,
+} from "./vendor-launch.js";
 
 type DarwinHelper = ChildProcessByStdio<Writable, Readable, null>;
 
@@ -288,11 +292,18 @@ const helperTransport = (child: DarwinHelper): NativeProcessHostTransport => ({
   write: (bytes) => writeHelper(child, bytes),
 });
 
-const codexLaunchTarget = (
+/** The vouch target of the one vendor authorization this launch carries. */
+const vendorLaunchTarget = (
   authorization?: ProcessLaunchAuthorization,
 ): DarwinVouchedTargetExpectation | undefined => {
-  const codex = authorization?.codex;
-  return codex?.vouchTarget.adapter === "codex" ? codex.vouchTarget : undefined;
+  const integration = vendorLaunchIntegrations.find(
+    (candidate) =>
+      vendorLaunchAuthorization(authorization, candidate)?.vouchTarget
+        .adapter === candidate,
+  );
+  return integration === undefined
+    ? undefined
+    : vendorLaunchAuthorization(authorization, integration)?.vouchTarget;
 };
 
 const piRpcLaunchTarget = (
@@ -317,7 +328,7 @@ const resolvedTargets = (
   options: DarwinNativeProcessHostOptions,
 ): readonly DarwinVouchedTargetExpectation[] => {
   const target =
-    codexLaunchTarget(authorization) ?? piRpcLaunchTarget(authorization);
+    vendorLaunchTarget(authorization) ?? piRpcLaunchTarget(authorization);
   return target === undefined ? options.targets : Object.freeze([target]);
 };
 

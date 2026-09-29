@@ -1,0 +1,67 @@
+import { createHash } from "node:crypto";
+
+import { Effect, type Scope } from "effect";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors.js";
+import type { SessionRuntimeAdmission } from "../../session/runtime/admission.js";
+import {
+  type ExecutorRuntimeService,
+  type ExecutorSessionActivationInput,
+  makeConversationRuntimeService,
+} from "../conversation/index.js";
+
+import {
+  type ClaudeExecutorDependencies,
+  openClaudeConversation,
+} from "./session.js";
+
+const turnRequestId = (turnId: string): string =>
+  `claude.turn.${createHash("sha256").update(turnId).digest("hex").slice(0, 48)}`;
+
+type ShownAuthorization =
+  | undefined
+  | {
+      readonly authorization: {
+        readonly executablePath: string;
+        readonly state: string;
+      };
+    };
+
+/** Launches the `claude` copy a human approved through integration apply. */
+export const authorizedClaudeExecutable = (
+  show: () => Effect.Effect<ShownAuthorization, NodeRuntimeError>,
+): ClaudeExecutorDependencies["resolveExecutable"] =>
+  Effect.fn("ClaudeExecutor.resolveExecutable")(function* () {
+    const shown = yield* show();
+    if (shown?.authorization.state !== "active")
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "Claude Code is not authorized on this node. Run 'maia integration claude-code plan' and 'apply'.",
+        ),
+      );
+    return { executable: shown.authorization.executablePath };
+  });
+
+/** Claude Code vendor executor: one Agent SDK session per durable Session. */
+export const makeClaudeExecutorRuntime = (
+  dependencies: ClaudeExecutorDependencies,
+  options: { readonly admission?: SessionRuntimeAdmission } = {},
+): Effect.Effect<ExecutorRuntimeService, never, Scope.Scope> =>
+  makeConversationRuntimeService<ExecutorSessionActivationInput>(
+    {
+      executableVersion: "claude-code",
+      openConversation: ({ activation }) =>
+        openClaudeConversation({ activation, dependencies }),
+      runtimeName: "claude_session",
+    },
+    {
+      ...(options.admission === undefined
+        ? {}
+        : { admission: options.admission }),
+      requestIdFor: turnRequestId,
+    },
+  );

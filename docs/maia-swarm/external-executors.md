@@ -18,17 +18,17 @@ Claude Code / Codex CLI (brain) ── maia-orchestration Skill ──> maia CLI
                                                                              │ receipts, slots, pools
                      ┌───────────────────────────────────────────────────────┴──────┐
        codex app-server (CODEX_HOME=<account root>)        claude via Agent SDK (CLAUDE_CONFIG_DIR=<account root>)
-       permission profile: workspace-only                  canUseTool: worktree-only read policy
+       permission profile: workspace-only                  PreToolUse hook: worktree-only reads
 ```
 
 ## Decisions
 
-| ID  | Decision                                                                                                                                                                                                   | Consequence                                                                                                                                 |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | v1 workers are vendor executors: Codex CLI through `codex app-server`, and Claude Code through the Agent SDK driving the user's installed `claude` binary.                                                 | Amends the roadmap boundary "Maia Agent is the approved worker backend" for v1. Native Maia Agent (Pi) tool workers remain later work.      |
-| D2  | Containment is the vendor sandbox configured by Maia, qualified by the spike below. Codex runs with a Maia permission profile passed as `-c` overrides; Claude runs with a fixed `canUseTool` path policy. | Read-only first. Coding workers (write profile, Claude Bash sandbox) are a separate qualified slice.                                        |
-| D3  | Accounts are grouped by a `connectionPool` bound to a Workspace (container) or Project, in `single` or `rotate` mode.                                                                                      | Rotation is explicit, recorded, opt-in, and happens only when a Session is admitted.                                                        |
-| D4  | Claude uses `@anthropic-ai/claude-agent-sdk` the way Tool3 does: `pathToClaudeCodeExecutable`, Node-owned `spawnClaudeCodeProcess`, `settingSources: []`, `strictMcpConfig`, never `bypassPermissions`.  | Adds one dependency. Its license is Anthropic's commercial terms (package README), not an open-source license; the exact version is pinned. |
+| ID  | Decision                                                                                                                                                                                                  | Consequence                                                                                                                                 |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | v1 workers are vendor executors: Codex CLI through `codex app-server`, and Claude Code through the Agent SDK driving the user's installed `claude` binary.                                                | Amends the roadmap boundary "Maia Agent is the approved worker backend" for v1. Native Maia Agent (Pi) tool workers remain later work.      |
+| D2  | Containment is the vendor sandbox configured by Maia, qualified by the spike below. Codex runs with a Maia permission profile passed as `-c` overrides; Claude runs with a fixed PreToolUse path policy.  | Read-only first. Coding workers (write profile, Claude Bash sandbox) are a separate qualified slice.                                        |
+| D3  | Accounts are grouped by a `connectionPool` bound to a Workspace (container) or Project, in `single` or `rotate` mode.                                                                                     | Rotation is explicit, recorded, opt-in, and happens only when a Session is admitted.                                                        |
+| D4  | Claude uses `@anthropic-ai/claude-agent-sdk` the way Tool3 does: `pathToClaudeCodeExecutable`, Node-owned `spawnClaudeCodeProcess`, `settingSources: []`, `strictMcpConfig`, never `bypassPermissions`. | Adds one dependency. Its license is Anthropic's commercial terms (package README), not an open-source license; the exact version is pinned. |
 
 The user accepts the terms risk of subscription use per Connection. Anthropic
 permits subscription use through the unmodified `claude` binary signed in by
@@ -54,6 +54,48 @@ Not yet observed: concurrent Codex processes on one account root across a token
 refresh (needs a second live account), and model-driven commands under the
 custom Codex profile inside an app-server thread (the default Codex account was
 at its weekly limit during the spike).
+
+## Claude Code executor
+
+Claude Code Sessions run the Agent SDK inside the Node as a protocol client,
+the way Tool3 does, while the `claude` process itself belongs to Maia's
+process manager:
+
+- `query()` runs in streaming-input mode, one long-lived Claude session per
+  Maia Session; the Maia Session keeps the Claude session id (a UUID Maia
+  chooses) so a restarted Node resumes it with `resume`.
+- The SDK asks for its process through `spawnClaudeCodeProcess`. Maia returns
+  a bridge at once, checks the requested executable, working directory and
+  flags (no `--dangerously-skip-permissions`, `--mcp-config`, `--plugin-dir`
+  or `--add-dir`), then launches the approved binary with owner kind
+  `claude-code-session` in the cooperative multi-process-group tier Codex
+  uses. CPU, memory, process count and cleanup are therefore the manager's.
+- Traced with SDK 0.3.285 and Maia's options: the SDK starts no other process
+  (no `security` Keychain read, no `plutil`) and never touches credentials.
+  Maia never passes `sessionStore`, the one option whose code path copies the
+  OAuth token.
+- Claude receives a fixed environment: `HOME`, `LANG`, `LC_ALL`, `PATH`,
+  `USER`, a private `TMPDIR`, `CLAUDE_CONFIG_DIR` for a Maia-managed account,
+  `DISABLE_AUTOUPDATER=1`, and the SDK's own markers. An ambient
+  `ANTHROPIC_API_KEY` never reaches it, so every turn uses the account's
+  subscription login; a Connection without one fails with
+  `authentication_failed`.
+- Read-only policy: `settingSources: []` (no user or project settings or
+  hooks), `strictMcpConfig` with no MCP servers, tools limited to Read, Grep
+  and Glob, `permissionMode: "dontAsk"`, and a PreToolUse hook that denies any
+  path whose real location leaves the worktree (absolute or `..` globs,
+  symlinks out). Unlike `canUseTool`, the hook also sees auto-allowed reads.
+  Live check: a read of a decoy outside the repository was denied and its
+  content did not leak.
+- A person approves Claude with `maia integration claude-code plan|apply`.
+  The official installer hard-links the current version into
+  `ClaudeCode.app`, and Maia's vouch policy refuses a user-owned binary with
+  more than one link. `plan` therefore copies the resolved binary into a
+  Maia-owned, content-addressed file, and Sessions launch that copy, which
+  also pins the approved version against Claude's auto-updates.
+- A rejected subscription window (`rate_limit_event` with `status:
+rejected`) marks the account `limitedUntil` its reset and fails the turn as
+  `failed/runtime_failed`, like a Codex usage limit.
 
 ## Accounts (Connections)
 
@@ -95,10 +137,10 @@ A Connection is a named account: `adapter` (`codex-cli` or `claude-code`),
 
 ## Containment policy
 
-| Phase                     | Codex                                                                                              | Claude                                                                                                            |
-| ------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Read-only (current)       | Profile `maia-read`: root deny, minimal read, worktree read, network off; `approvalPolicy: never`. | `canUseTool`: Read/Grep/Glob only inside the worktree; Bash, writes, web and MCP denied; no interactive approval. |
-| Coding (later, qualified) | Profile `maia-write`: worktree write, same denials.                                                | Bash only through Claude's sandbox after the same decoy qualification; writes inside the worktree.                |
+| Phase                     | Codex                                                                                              | Claude                                                                                                               |
+| ------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Read-only (current)       | Profile `maia-read`: root deny, minimal read, worktree read, network off; `approvalPolicy: never`. | PreToolUse hook: Read/Grep/Glob only inside the worktree; Bash, writes, web and MCP denied; no interactive approval. |
+| Coding (later, qualified) | Profile `maia-write`: worktree write, same denials.                                                | Bash only through Claude's sandbox after the same decoy qualification; writes inside the worktree.                   |
 
 Codex also inherits the account's `config.toml`. Dogfooding showed that
 `-c mcp_servers={}` merges into the user's MCP table instead of replacing

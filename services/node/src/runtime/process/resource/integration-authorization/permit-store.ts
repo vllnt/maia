@@ -11,6 +11,7 @@ import {
 } from "./database.js";
 import { compactTerminalPermits } from "./permit-compaction-store.js";
 import {
+  integrationLabel,
   MAX_UNSETTLED_PER_AUTHORIZATION,
   parseAuthorizationRevision,
   parseNodeClockRecordedAtMs,
@@ -25,14 +26,17 @@ import { projectPermit } from "./projection.js";
 import { withReplay } from "./replay-store.js";
 import {
   CODEX_INTEGRATION,
-  CODEX_OWNER_KINDS,
   type CodexOwnerKind,
-  type CodexPolicyRevisionSnapshot,
   type CommandInput,
+  type IntegrationPolicyRevisionSnapshot,
+  type OwnerKindOf,
   type PermitProjection,
   type PermitRow,
   type PermitTerminalReason,
   type ReplayResult,
+  type VendorIntegration,
+  vendorIntegrationDescriptor,
+  type VendorOwnerKind,
 } from "./types.js";
 
 const UPDATE_PERMIT_TERMINAL_SQL = `UPDATE integration_authorization_permits
@@ -143,34 +147,43 @@ type TransitionInput = {
 
 type TransitionGuardInput = TransitionInput & {
   readonly expectedRevision: number;
-  readonly policy: CodexPolicyRevisionSnapshot;
+  readonly integration: VendorIntegration;
+  readonly policy: IntegrationPolicyRevisionSnapshot;
 };
 
-type PermitIssueInput = CommandInput & {
+type IntegrationScope = { readonly integration: VendorIntegration };
+
+type PermitIssueInput<TIntegration extends VendorIntegration> = CommandInput & {
   readonly fenceId: string;
-  readonly ownerKind: CodexOwnerKind;
-  readonly policy: CodexPolicyRevisionSnapshot;
+  readonly integration: TIntegration;
+  readonly ownerKind: OwnerKindOf<TIntegration>;
+  readonly policy: IntegrationPolicyRevisionSnapshot;
   readonly scopeCommandId: string;
   readonly scopeSessionId?: string;
 };
 
-type PermitDispatchInput = CommandInput & {
-  readonly permitId: string;
-  readonly policy: CodexPolicyRevisionSnapshot;
-  readonly revision: string;
-};
+type PermitDispatchInput = CommandInput &
+  IntegrationScope & {
+    readonly permitId: string;
+    readonly policy: IntegrationPolicyRevisionSnapshot;
+    readonly revision: string;
+  };
 
-type PermitStartInput = CommandInput & {
-  readonly permitId: string;
-  readonly policy: CodexPolicyRevisionSnapshot;
-  readonly processTreeId: string;
-  readonly revision: string;
-};
+type PermitStartInput = CommandInput &
+  IntegrationScope & {
+    readonly permitId: string;
+    readonly policy: IntegrationPolicyRevisionSnapshot;
+    readonly processTreeId: string;
+    readonly revision: string;
+  };
 
-type PermitSettleInput = CommandInput & {
-  readonly permitId: string;
-  readonly reason: PermitTerminalReason;
-};
+type PermitSettleInput = CommandInput &
+  IntegrationScope & {
+    readonly permitId: string;
+    readonly reason: PermitTerminalReason;
+  };
+
+type CodexScoped<TInput> = Omit<TInput, "integration">;
 
 type PermitIssueResult = {
   readonly method: "integration.permit.issue";
@@ -195,7 +208,8 @@ type PermitSettleResult = {
 type IssuedPermitInsertInput = {
   readonly active: ActiveAuthorization;
   readonly fenceId: string;
-  readonly ownerKind: CodexOwnerKind;
+  readonly integration: VendorIntegration;
+  readonly ownerKind: VendorOwnerKind;
   readonly recordedAt: string;
   readonly recordedAtMs: number;
   readonly scopeCommandId: string;
@@ -203,32 +217,37 @@ type IssuedPermitInsertInput = {
 };
 
 const requirePolicyInput = (
-  policy: CodexPolicyRevisionSnapshot,
-): CodexPolicyRevisionSnapshot => ({
-  adapterVersion: requireBoundedRevision(
-    policy.adapterVersion,
-    "The Codex adapter version",
-  ),
-  sandboxPolicyRevision: requireBoundedRevision(
-    policy.sandboxPolicyRevision,
-    "The Codex sandbox policy revision",
-  ),
-  vouchPolicyRevision: requireBoundedRevision(
-    policy.vouchPolicyRevision,
-    "The Codex vouch policy revision",
-  ),
-});
+  policy: IntegrationPolicyRevisionSnapshot,
+  integration: VendorIntegration,
+): IntegrationPolicyRevisionSnapshot => {
+  const label = integrationLabel(integration);
+  return {
+    adapterVersion: requireBoundedRevision(
+      policy.adapterVersion,
+      `The ${label} adapter version`,
+    ),
+    sandboxPolicyRevision: requireBoundedRevision(
+      policy.sandboxPolicyRevision,
+      `The ${label} sandbox policy revision`,
+    ),
+    vouchPolicyRevision: requireBoundedRevision(
+      policy.vouchPolicyRevision,
+      `The ${label} vouch policy revision`,
+    ),
+  };
+};
 
+/** A permit is visible to its own integration and hidden from every other. */
 const requirePermitForTransition = (
   database: DatabaseSync,
-  permitId: string,
+  input: IntegrationScope & { readonly permitId: string },
 ): PermitRow => {
   const validatedPermitId = requireBoundedIdentifier(
-    permitId,
+    input.permitId,
     "The integration permit identifier",
   );
   const permit = readPermit(database, validatedPermitId);
-  if (permit !== undefined) {
+  if (permit?.integration === input.integration) {
     return permit;
   }
   throw makeNodeRuntimeError(
@@ -278,19 +297,25 @@ const latestPermitLifecycleTimestampMs = (permit: PermitRow): number => {
 
 const readActiveAuthorizationForIssue = (
   database: DatabaseSync,
+  integration: VendorIntegration,
 ): ActiveAuthorization => {
-  const active = activeAuthorization(database);
+  const active = activeAuthorization(database, integration);
   if (active !== undefined) {
     return active;
   }
   throw makeNodeRuntimeError(
     "resource_not_found",
-    "No active Codex integration authorization exists.",
+    `No active ${integrationLabel(integration)} integration authorization exists.`,
   );
 };
 
-const assertOwnerKindIsKnown = (ownerKind: CodexOwnerKind): void => {
-  if (CODEX_OWNER_KINDS.includes(ownerKind)) {
+const assertOwnerKindIsKnown = (
+  ownerKind: VendorOwnerKind,
+  integration: VendorIntegration,
+): void => {
+  const known: readonly VendorOwnerKind[] =
+    vendorIntegrationDescriptor(integration).ownerKinds;
+  if (known.includes(ownerKind)) {
     return;
   }
   throw makeNodeRuntimeError(
@@ -300,7 +325,7 @@ const assertOwnerKindIsKnown = (ownerKind: CodexOwnerKind): void => {
 };
 
 const assertIssuePolicyMatchesAuthorization = (
-  policy: CodexPolicyRevisionSnapshot,
+  policy: IntegrationPolicyRevisionSnapshot,
   active: ActiveAuthorization,
 ): void => {
   if (
@@ -318,10 +343,13 @@ const assertIssuePolicyMatchesAuthorization = (
 };
 
 const assertOwnerKindAllowlisted = (
-  ownerKind: CodexOwnerKind,
-  active: ActiveAuthorization,
+  ownerKind: VendorOwnerKind,
+  input: IntegrationScope & { readonly active: ActiveAuthorization },
 ): void => {
-  const ownerKinds = parseOwnerKindsJson(active.ownerKindsJson);
+  const ownerKinds: readonly VendorOwnerKind[] = parseOwnerKindsJson(
+    input.active.ownerKindsJson,
+    input.integration,
+  );
   if (ownerKinds.includes(ownerKind)) {
     return;
   }
@@ -350,12 +378,12 @@ const assertPermitCapacity = (
   );
 };
 
-const parseIssueInput = (input: PermitIssueInput) => ({
+const parseIssueInput = (input: PermitIssueInput<VendorIntegration>) => ({
   fenceId: requireBoundedIdentifier(
     input.fenceId,
     "The permit fence identifier",
   ),
-  policy: requirePolicyInput(input.policy),
+  policy: requirePolicyInput(input.policy, input.integration),
   recordedAtMs: parseNodeClockRecordedAtMs(
     input.recordedAt,
     "The permit issue timestamp",
@@ -391,15 +419,9 @@ const assertAuthorizationCreationPrecedesIssue = (
 const toNullableSqliteText = (value?: string): null | string =>
   value ?? nullValue;
 
-const buildIssuedPermitRecord = (input: {
-  readonly active: ActiveAuthorization;
-  readonly fenceId: string;
-  readonly ownerKind: CodexOwnerKind;
-  readonly recordedAt: string;
-  readonly recordedAtMs: number;
-  readonly scopeCommandId: string;
-  readonly scopeSessionId?: string;
-}): {
+const buildIssuedPermitRecord = (
+  input: IssuedPermitInsertInput,
+): {
   readonly expiresAt: string;
   readonly permitId: string;
   readonly scopeSessionId: null | string;
@@ -419,7 +441,7 @@ const buildIssuedPermitInsertParameters = (
 ) =>
   [
     record.permitId,
-    CODEX_INTEGRATION,
+    input.integration,
     input.active.authorizationRevision,
     input.ownerKind,
     input.scopeCommandId,
@@ -445,21 +467,37 @@ const insertIssuedPermit = (
   return record.permitId;
 };
 
-const runIssueCodexIntegrationPermit = (
+const readIssuableAuthorization = (
   database: DatabaseSync,
-  input: PermitIssueInput,
-): PermitIssueResult => {
-  assertOwnerKindIsKnown(input.ownerKind);
-  const parsed = parseIssueInput(input);
-  compactTerminalPermits(database, parsed.recordedAtMs);
-  const active = readActiveAuthorizationForIssue(database);
+  input: PermitIssueInput<VendorIntegration>,
+  parsed: ReturnType<typeof parseIssueInput>,
+): ActiveAuthorization => {
+  const active = readActiveAuthorizationForIssue(database, input.integration);
   assertAuthorizationCreationPrecedesIssue(parsed.recordedAtMs, active);
   assertIssuePolicyMatchesAuthorization(parsed.policy, active);
-  assertOwnerKindAllowlisted(input.ownerKind, active);
+  assertOwnerKindAllowlisted(input.ownerKind, {
+    active,
+    integration: input.integration,
+  });
   assertPermitCapacity(database, active);
+  return active;
+};
+
+const runIssueIntegrationPermit = (
+  database: DatabaseSync,
+  input: PermitIssueInput<VendorIntegration>,
+): PermitIssueResult => {
+  assertOwnerKindIsKnown(input.ownerKind, input.integration);
+  const parsed = parseIssueInput(input);
+  compactTerminalPermits(database, {
+    integration: input.integration,
+    recordedAtMs: parsed.recordedAtMs,
+  });
+  const active = readIssuableAuthorization(database, input, parsed);
   const permitId = insertIssuedPermit(database, {
     active,
     fenceId: parsed.fenceId,
+    integration: input.integration,
     ownerKind: input.ownerKind,
     recordedAt: input.recordedAt,
     recordedAtMs: parsed.recordedAtMs,
@@ -472,16 +510,27 @@ const runIssueCodexIntegrationPermit = (
   };
 };
 
+export const issueIntegrationPermit = <TIntegration extends VendorIntegration>(
+  database: DatabaseSync,
+  input: PermitIssueInput<TIntegration>,
+): ReplayResult<PermitIssueResult> =>
+  withReplay(database, { ...input, method: "integration.permit.issue" }, () =>
+    runIssueIntegrationPermit(database, input),
+  );
+
 export const issueCodexIntegrationPermit = (
   database: DatabaseSync,
-  input: PermitIssueInput,
+  input: CodexScoped<PermitIssueInput<typeof CODEX_INTEGRATION>> & {
+    readonly ownerKind: CodexOwnerKind;
+  },
 ): ReplayResult<{
   readonly method: "integration.permit.issue";
   readonly permit: PermitProjection;
 }> =>
-  withReplay(database, { ...input, method: "integration.permit.issue" }, () =>
-    runIssueCodexIntegrationPermit(database, input),
-  );
+  issueIntegrationPermit(database, {
+    ...input,
+    integration: CODEX_INTEGRATION,
+  });
 
 const maybeTerminalizeExpiredPermit = (
   input: TransitionInput,
@@ -505,7 +554,7 @@ const staleActiveRevisionReason = (
   database: DatabaseSync,
   input: TransitionGuardInput,
 ): "stale_revision" | undefined => {
-  const active = activeAuthorization(database);
+  const active = activeAuthorization(database, input.integration);
   if (active?.authorizationRevision === input.permit.authorizationRevision) {
     return undefined;
   }
@@ -566,7 +615,7 @@ const requirePermitState = (
 
 const parseDispatchInput = (input: PermitDispatchInput) => ({
   expectedRevision: parseAuthorizationRevision(input.revision),
-  policy: requirePolicyInput(input.policy),
+  policy: requirePolicyInput(input.policy, input.integration),
   recordedAtMs: parseNodeClockRecordedAtMs(
     input.recordedAt,
     "The permit dispatch timestamp",
@@ -595,7 +644,7 @@ const parseDispatchContext = (
   readonly permit: PermitRow;
 } => {
   const parsed = parseDispatchInput(input);
-  const permit = requirePermitForTransition(database, input.permitId);
+  const permit = requirePermitForTransition(database, input);
   requirePermitState(
     permit,
     "issued",
@@ -609,13 +658,14 @@ const parseDispatchContext = (
   return { parsed, permit };
 };
 
-const runDispatchCodexIntegrationPermit = (
+const runDispatchIntegrationPermit = (
   database: DatabaseSync,
   input: PermitDispatchInput,
 ): PermitDispatchResult => {
   const context = parseDispatchContext(database, input);
   const terminal = maybeTerminalizeBeforeDispatch(database, {
     expectedRevision: context.parsed.expectedRevision,
+    integration: input.integration,
     permit: context.permit,
     policy: context.parsed.policy,
     recordedAt: input.recordedAt,
@@ -634,22 +684,31 @@ const runDispatchCodexIntegrationPermit = (
   };
 };
 
-export const dispatchCodexIntegrationPermit = (
+export const dispatchIntegrationPermit = (
   database: DatabaseSync,
   input: PermitDispatchInput,
+): ReplayResult<PermitDispatchResult> =>
+  withReplay(
+    database,
+    { ...input, method: "integration.permit.dispatch" },
+    () => runDispatchIntegrationPermit(database, input),
+  );
+
+export const dispatchCodexIntegrationPermit = (
+  database: DatabaseSync,
+  input: CodexScoped<PermitDispatchInput>,
 ): ReplayResult<{
   readonly method: "integration.permit.dispatch";
   readonly permit: PermitProjection;
 }> =>
-  withReplay(
-    database,
-    { ...input, method: "integration.permit.dispatch" },
-    () => runDispatchCodexIntegrationPermit(database, input),
-  );
+  dispatchIntegrationPermit(database, {
+    ...input,
+    integration: CODEX_INTEGRATION,
+  });
 
 const parseStartInput = (input: PermitStartInput) => ({
   expectedRevision: parseAuthorizationRevision(input.revision),
-  policy: requirePolicyInput(input.policy),
+  policy: requirePolicyInput(input.policy, input.integration),
   processTreeId: requireBoundedIdentifier(
     input.processTreeId,
     "The permit process-tree identifier",
@@ -698,7 +757,7 @@ const parseStartContext = (
   readonly permit: PermitRow;
 } => {
   const parsed = parseStartInput(input);
-  const permit = requirePermitForTransition(database, input.permitId);
+  const permit = requirePermitForTransition(database, input);
   requirePermitState(
     permit,
     "dispatching",
@@ -712,13 +771,14 @@ const parseStartContext = (
   return { parsed, permit };
 };
 
-const runStartCodexIntegrationPermit = (
+const runStartIntegrationPermit = (
   database: DatabaseSync,
   input: PermitStartInput,
 ): PermitStartResult => {
   const context = parseStartContext(database, input);
   const denied = resolveTransitionGuardDenial(database, {
     expectedRevision: context.parsed.expectedRevision,
+    integration: input.integration,
     permit: context.permit,
     policy: context.parsed.policy,
     recordedAt: input.recordedAt,
@@ -743,9 +803,9 @@ const runStartCodexIntegrationPermit = (
 
 const readSettlePermit = (
   database: DatabaseSync,
-  permitId: string,
+  input: IntegrationScope & { readonly permitId: string },
 ): PermitRow => {
-  const permit = requirePermitForTransition(database, permitId);
+  const permit = requirePermitForTransition(database, input);
   if (permit.state !== "terminal") {
     return permit;
   }
@@ -756,18 +816,27 @@ const readSettlePermit = (
   );
 };
 
-export const startCodexIntegrationPermit = (
+export const startIntegrationPermit = (
   database: DatabaseSync,
   input: PermitStartInput,
+): ReplayResult<PermitStartResult> =>
+  withReplay(database, { ...input, method: "integration.permit.start" }, () =>
+    runStartIntegrationPermit(database, input),
+  );
+
+export const startCodexIntegrationPermit = (
+  database: DatabaseSync,
+  input: CodexScoped<PermitStartInput>,
 ): ReplayResult<{
   readonly method: "integration.permit.start";
   readonly permit: PermitProjection;
 }> =>
-  withReplay(database, { ...input, method: "integration.permit.start" }, () =>
-    runStartCodexIntegrationPermit(database, input),
-  );
+  startIntegrationPermit(database, {
+    ...input,
+    integration: CODEX_INTEGRATION,
+  });
 
-const runSettleCodexIntegrationPermit = (
+const runSettleIntegrationPermit = (
   database: DatabaseSync,
   input: PermitSettleInput,
 ): PermitSettleResult => {
@@ -781,11 +850,15 @@ const runSettleCodexIntegrationPermit = (
   if (input.reason === "cleanup_unknown") {
     fenceAuthorizationCleanupUnknown(database, {
       authorizationRevision: context.permit.authorizationRevision,
+      integration: input.integration,
       recordedAt: input.recordedAt,
       recordedAtMs: context.recordedAtMs,
     });
   }
-  compactTerminalPermits(database, context.recordedAtMs);
+  compactTerminalPermits(database, {
+    integration: input.integration,
+    recordedAtMs: context.recordedAtMs,
+  });
   return {
     method: "integration.permit.settle",
     permit: projectPermit(updated),
@@ -803,7 +876,7 @@ const readSettleContext = (
     input.recordedAt,
     "The permit settlement timestamp",
   );
-  const permit = readSettlePermit(database, input.permitId);
+  const permit = readSettlePermit(database, input);
   requireMonotonicTimestamp(
     recordedAtMs,
     latestPermitLifecycleTimestampMs(permit),
@@ -829,11 +902,12 @@ const requireRevocationStartedAtMs = (
 
 const readAuthorizationForCleanupUnknown = (
   database: DatabaseSync,
-  authorizationRevision: number,
+  input: IntegrationScope & { readonly authorizationRevision: number },
 ) => {
   const authorization = readAuthorizationRevision(
     database,
-    authorizationRevision,
+    input.integration,
+    input.authorizationRevision,
   );
   if (authorization !== undefined) {
     return authorization;
@@ -919,16 +993,13 @@ const persistCleanupUnknownAuthorization = (
 
 const fenceAuthorizationCleanupUnknown = (
   database: DatabaseSync,
-  input: {
+  input: IntegrationScope & {
     readonly authorizationRevision: number;
     readonly recordedAt: string;
     readonly recordedAtMs: number;
   },
 ): void => {
-  const authorization = readAuthorizationForCleanupUnknown(
-    database,
-    input.authorizationRevision,
-  );
+  const authorization = readAuthorizationForCleanupUnknown(database, input);
   if (
     !assertCleanupUnknownAuthorizationState(authorization, input.recordedAtMs)
   ) {
@@ -940,17 +1011,27 @@ const fenceAuthorizationCleanupUnknown = (
   });
 };
 
-export const settleCodexIntegrationPermit = (
+export const settleIntegrationPermit = (
   database: DatabaseSync,
   input: PermitSettleInput,
+): ReplayResult<PermitSettleResult> =>
+  withReplay(database, { ...input, method: "integration.permit.settle" }, () =>
+    runSettleIntegrationPermit(database, input),
+  );
+
+export const settleCodexIntegrationPermit = (
+  database: DatabaseSync,
+  input: CodexScoped<PermitSettleInput>,
 ): ReplayResult<{
   readonly method: "integration.permit.settle";
   readonly permit: PermitProjection;
 }> =>
-  withReplay(database, { ...input, method: "integration.permit.settle" }, () =>
-    runSettleCodexIntegrationPermit(database, input),
-  );
+  settleIntegrationPermit(database, {
+    ...input,
+    integration: CODEX_INTEGRATION,
+  });
 
+/** Revisions stay unique across integrations, so this read serves every vendor. */
 export const listCodexRevokingPermitWork = (
   database: DatabaseSync,
   authorizationRevision: string,
@@ -962,7 +1043,7 @@ export const listCodexRevokingPermitWork = (
   return rows.map((row) => projectPermit(row));
 };
 
-export const listCodexUnsettledPermits = (
+export const listUnsettledPermits = (
   database: DatabaseSync,
   authorizationRevision: string,
   limit: number = MAX_UNSETTLED_PER_AUTHORIZATION,
@@ -980,3 +1061,5 @@ export const listCodexUnsettledPermits = (
     .all(parsedRevision, boundedLimit) as unknown as readonly PermitRow[];
   return rows.map((row) => projectPermit(row));
 };
+
+export const listCodexUnsettledPermits = listUnsettledPermits;

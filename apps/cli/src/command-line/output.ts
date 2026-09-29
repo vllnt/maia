@@ -19,12 +19,16 @@ import type {
   ExecutionWorktreeRemovePlanResult,
   ExecutionWorktreeStatusResult,
   InstalledHarnessListResult,
+  IntegrationApplyClaudeCodeResult,
   IntegrationApplyCodexResult,
   IntegrationApplyPiRpcResult,
+  IntegrationPlanClaudeCodeResult,
   IntegrationPlanCodexResult,
   IntegrationPlanPiRpcResult,
+  IntegrationRemoveClaudeCodeResult,
   IntegrationRemoveCodexResult,
   IntegrationRemovePiRpcResult,
+  IntegrationStatusClaudeCodeResult,
   IntegrationStatusCodexResult,
   IntegrationStatusPiRpcResult,
   InvocationContextShowResult,
@@ -316,25 +320,39 @@ type CliRuntimeListItem = {
   readonly status: InstalledHarnessInventoryItem["status"];
 };
 
+type CliIntegrationApplyResult =
+  | IntegrationApplyClaudeCodeResult
+  | IntegrationApplyCodexResult
+  | IntegrationApplyPiRpcResult;
+type CliIntegrationPlanResult =
+  | IntegrationPlanClaudeCodeResult
+  | IntegrationPlanCodexResult
+  | IntegrationPlanPiRpcResult;
+type CliIntegrationRemoveResult =
+  | IntegrationRemoveClaudeCodeResult
+  | IntegrationRemoveCodexResult
+  | IntegrationRemovePiRpcResult;
+type CliIntegrationStatusResult =
+  | IntegrationStatusClaudeCodeResult
+  | IntegrationStatusCodexResult
+  | IntegrationStatusPiRpcResult;
+
 type CliIntegrationResult =
   | {
       readonly command: "integration.apply";
-      readonly result:
-        IntegrationApplyCodexResult | IntegrationApplyPiRpcResult;
+      readonly result: CliIntegrationApplyResult;
     }
   | {
       readonly command: "integration.plan";
-      readonly result: IntegrationPlanCodexResult | IntegrationPlanPiRpcResult;
+      readonly result: CliIntegrationPlanResult;
     }
   | {
       readonly command: "integration.remove";
-      readonly result:
-        IntegrationRemoveCodexResult | IntegrationRemovePiRpcResult;
+      readonly result: CliIntegrationRemoveResult;
     }
   | {
       readonly command: "integration.status";
-      readonly result:
-        IntegrationStatusCodexResult | IntegrationStatusPiRpcResult;
+      readonly result: CliIntegrationStatusResult;
     };
 
 type CliRuntimeResult =
@@ -810,9 +828,9 @@ const formatIntegration = (result: CliIntegrationResult): string => {
     case "integration.plan": {
       const target = result.result.plan.target;
       const digest =
-        target.adapter === "codex"
-          ? target.executableSha256
-          : target.packageClosure.closureSha256;
+        target.adapter === "pi-rpc"
+          ? target.packageClosure.closureSha256
+          : target.executableSha256;
       return `${result.result.integration}\tplanned\t${result.result.plan.planId}\t${result.result.plan.expiresAt}\t${digest}\n`;
     }
     case "integration.apply":
@@ -1772,9 +1790,7 @@ export const writeCurrentContextResult = (
   }));
 
 export const writeIntegrationApplyResult = (
-  result: CliNodeResult<
-    IntegrationApplyCodexResult | IntegrationApplyPiRpcResult
-  >,
+  result: CliNodeResult<CliIntegrationApplyResult>,
   context: OutputContext,
 ): number =>
   writeNodeResult(result, context, (value) => ({
@@ -1783,9 +1799,7 @@ export const writeIntegrationApplyResult = (
   }));
 
 export const writeIntegrationPlanResult = (
-  result: CliNodeResult<
-    IntegrationPlanCodexResult | IntegrationPlanPiRpcResult
-  >,
+  result: CliNodeResult<CliIntegrationPlanResult>,
   context: OutputContext,
 ): number =>
   writeNodeResult(result, context, (value) => ({
@@ -1794,9 +1808,7 @@ export const writeIntegrationPlanResult = (
   }));
 
 export const writeIntegrationRemoveResult = (
-  result: CliNodeResult<
-    IntegrationRemoveCodexResult | IntegrationRemovePiRpcResult
-  >,
+  result: CliNodeResult<CliIntegrationRemoveResult>,
   context: OutputContext,
 ): number =>
   writeNodeResult(result, context, (value) => ({
@@ -1805,9 +1817,7 @@ export const writeIntegrationRemoveResult = (
   }));
 
 export const writeIntegrationStatusResult = (
-  result: CliNodeResult<
-    IntegrationStatusCodexResult | IntegrationStatusPiRpcResult
-  >,
+  result: CliNodeResult<CliIntegrationStatusResult>,
   context: OutputContext,
 ): number =>
   writeNodeResult(result, context, (value) => ({

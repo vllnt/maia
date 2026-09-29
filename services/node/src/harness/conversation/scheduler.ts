@@ -3,6 +3,7 @@ import {
   Clock,
   Deferred,
   Effect,
+  Fiber,
   FiberSet,
   Queue,
   type Scope,
@@ -76,11 +77,15 @@ export type ConversationRuntimeApplication<
 
 export type ConversationRuntimeService<
   TActivation extends ConversationActivation,
-> = Omit<PiManagedRuntimeService, "activateSession" | "observeSessions"> & {
+> = Omit<
+  PiManagedRuntimeService,
+  "activateSession" | "observeSessions" | "stopSession"
+> & {
   readonly activateSession: (
     input: TActivation,
   ) => Effect.Effect<void, NodeRuntimeError>;
   readonly observeSessions: Effect.Effect<readonly RuntimeSessionObservation[]>;
+  readonly stopSession: (sessionId: string) => Effect.Effect<void>;
 };
 
 type OpenConversation = () => Effect.Effect<
@@ -112,12 +117,16 @@ type LiveConversation = {
 };
 
 type SchedulerState = {
+  /** The fiber that owns each live activation; interrupting it ends the runtime. */
+  readonly activations: Map<string, Fiber.Fiber<unknown, NodeRuntimeError>>;
   readonly active: Set<string>;
   readonly admission: Semaphore.Semaphore;
   readonly conversations: Map<string, LiveConversation>;
   readonly executableVersion: string;
   readonly fibers: FiberSet.FiberSet<unknown, NodeRuntimeError>;
   readonly liveTurns: Map<string, LiveTurn>;
+  /** Stable runtime name for supervision logs. */
+  readonly runtimeName: string;
   readonly sharedAdmission: SessionRuntimeAdmission;
   readonly wakeups: Map<string, Queue.Queue<boolean>>;
 };
@@ -342,6 +351,15 @@ const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
       }),
     );
     if (outcome._tag === "Failure") {
+      yield* Effect.logWarning(
+        `maia.node.${run.state.runtimeName}_activation_failed`,
+        new Map<string, unknown>([
+          ["code", outcome.failure.code],
+          ["message", outcome.failure.message],
+          ["sessionId", run.activation.sessionId],
+          ["started", started.value],
+        ]),
+      );
       yield* failLiveTurn(run, outcome.failure);
       yield* run.activation.onFailed(
         started.value ? "runtime_exited" : "activation_failed",
@@ -356,6 +374,7 @@ const cleanupActivation = Effect.fn("Conversation.cleanupActivation")(
     state.wakeups.delete(activation.sessionId);
     state.liveTurns.delete(activation.sessionId);
     state.conversations.delete(activation.sessionId);
+    state.activations.delete(activation.sessionId);
     state.active.delete(activation.sessionId);
     yield* state.sharedAdmission.release(activation.sessionId);
     if (wake !== undefined) yield* Queue.shutdown(wake);
@@ -382,14 +401,29 @@ const schedule = (
       if (state.active.has(activation.sessionId)) return;
       if (!(yield* state.sharedAdmission.admit(activation.sessionId))) return;
       state.active.add(activation.sessionId);
-      yield* FiberSet.run(
+      const fiber = yield* FiberSet.run(
         state.fibers,
         Effect.scoped(startActivation(state, activation, plan)).pipe(
           Effect.ensuring(cleanupActivation(state, activation)),
         ),
       );
+      if (state.active.has(activation.sessionId))
+        state.activations.set(activation.sessionId, fiber);
     }),
   );
+
+/**
+ * Ends a live Session's runtime: interrupting its activation fiber closes the
+ * conversation scope, which terminates the runtime process tree.
+ */
+const stopSession = (
+  state: SchedulerState,
+  sessionId: string,
+): Effect.Effect<void> =>
+  Effect.suspend(() => {
+    const fiber = state.activations.get(sessionId);
+    return fiber === undefined ? Effect.void : Fiber.interrupt(fiber);
+  });
 
 const wake = Effect.fn("Conversation.wake")(function* (
   wakeups: Map<string, Queue.Queue<boolean>>,
@@ -464,23 +498,43 @@ const observeSessions = (
   );
 
 const makeSchedulerState = Effect.fn("Conversation.makeSchedulerState")(
-  function* (
-    executableVersion: string,
-    fibers: FiberSet.FiberSet<unknown, NodeRuntimeError>,
-    admission: SessionRuntimeAdmission | undefined,
-  ): Effect.fn.Return<SchedulerState> {
+  function* (input: {
+    readonly admission?: SessionRuntimeAdmission;
+    readonly executableVersion: string;
+    readonly fibers: FiberSet.FiberSet<unknown, NodeRuntimeError>;
+    readonly runtimeName: string;
+  }): Effect.fn.Return<SchedulerState> {
     return {
+      activations: new Map(),
       active: new Set<string>(),
       admission: yield* Semaphore.make(1),
       conversations: new Map(),
-      executableVersion,
-      fibers,
+      executableVersion: input.executableVersion,
+      fibers: input.fibers,
       liveTurns: new Map(),
-      sharedAdmission: admission ?? (yield* makeSessionRuntimeAdmission()),
+      runtimeName: input.runtimeName,
+      sharedAdmission:
+        input.admission ?? (yield* makeSessionRuntimeAdmission()),
       wakeups: new Map(),
     };
   },
 );
+
+const serviceFor = <TActivation extends ConversationActivation>(
+  state: SchedulerState,
+  application: ConversationRuntimeApplication<TActivation>,
+  requestIdFor: (turnId: string) => string,
+): ConversationRuntimeService<TActivation> => ({
+  activateSession: (activation: TActivation) =>
+    schedule(state, activation, {
+      open: () => application.openConversation({ activation }),
+      requestIdFor,
+    }),
+  interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
+  observeSessions: observeSessions(state),
+  stopSession: (sessionId) => stopSession(state, sessionId),
+  wakeSession: (sessionId) => wake(state.wakeups, sessionId),
+});
 
 /**
  * Durable-Session scheduler shared by every runtime adapter: one conversation
@@ -498,19 +552,13 @@ export const makeConversationRuntimeService = <
   Effect.gen(function* () {
     const fibers = yield* FiberSet.make<unknown, NodeRuntimeError>();
     yield* superviseScheduler(fibers, application.runtimeName);
-    const state = yield* makeSchedulerState(
-      application.executableVersion,
+    const state = yield* makeSchedulerState({
+      ...(options.admission === undefined
+        ? {}
+        : { admission: options.admission }),
+      executableVersion: application.executableVersion,
       fibers,
-      options.admission,
-    );
-    return {
-      activateSession: (activation: TActivation) =>
-        schedule(state, activation, {
-          open: () => application.openConversation({ activation }),
-          requestIdFor: options.requestIdFor,
-        }),
-      interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
-      observeSessions: observeSessions(state),
-      wakeSession: (sessionId) => wake(state.wakeups, sessionId),
-    };
+      runtimeName: application.runtimeName,
+    });
+    return serviceFor(state, application, options.requestIdFor);
   });

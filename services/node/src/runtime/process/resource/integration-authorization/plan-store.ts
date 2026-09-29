@@ -6,6 +6,7 @@ import { makeNodeRuntimeError } from "../../../errors.js";
 import { readPlan } from "./database.js";
 import { canonicalPlanPayload } from "./plan-payload.js";
 import {
+  integrationLabel,
   normalizeOwnerKinds,
   parseNodeClockRecordedAtMs,
   PLAN_MAX_BYTES,
@@ -22,31 +23,46 @@ import {
   CODEX_INTEGRATION,
   type CodexIntegrationPlanRecord,
   type CodexIntegrationPlanTarget,
-  type CodexOwnerKind,
   type CommandInput,
+  type IntegrationPlanRecord,
+  type IntegrationPlanTarget,
+  type OwnerKindOf,
   type PlanRow,
   type ReplayResult,
+  type VendorIntegration,
 } from "./types.js";
 
-type ValidatedPlanTarget = {
+type ValidatedPlanTarget<TIntegration extends VendorIntegration> = {
   readonly adapterVersion: string;
-  readonly executableIdentity: CodexIntegrationPlanTarget["executableIdentity"];
+  readonly executableIdentity: IntegrationPlanTarget["executableIdentity"];
   readonly executablePath: string;
   readonly executableSha256: string;
-  readonly ownerKinds: readonly CodexOwnerKind[];
+  readonly ownerKinds: readonly OwnerKindOf<TIntegration>[];
   readonly sandboxPolicyRevision: string;
   readonly vouchPolicyRevision: string;
 };
 
-type PlanInsertCandidate = {
+type PlanInsertCandidate<TIntegration extends VendorIntegration> = {
   readonly createdAtMs: number;
   readonly expiresAt: string;
   readonly expiresAtMs: number;
+  readonly integration: TIntegration;
   readonly planBytes: number;
   readonly planDigest: string;
   readonly planId: string;
   readonly planJson: string;
-  readonly target: ValidatedPlanTarget;
+  readonly target: ValidatedPlanTarget<TIntegration>;
+};
+
+type CreatePlanInput<TIntegration extends VendorIntegration> = CommandInput & {
+  readonly integration: TIntegration;
+  readonly planId: string;
+  readonly target: IntegrationPlanTarget;
+};
+
+type CreatePlanResult<TIntegration extends VendorIntegration> = {
+  readonly method: `integration.plan.${TIntegration}`;
+  readonly plan: IntegrationPlanRecord<TIntegration>;
 };
 
 const requireFilesystemIdentity = (value: string, label: string): string => {
@@ -59,62 +75,79 @@ const requireFilesystemIdentity = (value: string, label: string): string => {
   return value;
 };
 
-const validateTargetIdentity = (
-  target: CodexIntegrationPlanTarget,
-): Omit<
-  ValidatedPlanTarget,
-  "adapterVersion" | "sandboxPolicyRevision" | "vouchPolicyRevision"
-> => ({
-  executableIdentity: {
-    device: requireFilesystemIdentity(
-      target.executableIdentity.device,
-      "The Codex executable device",
-    ),
-    inode: requireFilesystemIdentity(
-      target.executableIdentity.inode,
-      "The Codex executable inode",
-    ),
-    sizeBytes: requireFilesystemIdentity(
-      target.executableIdentity.sizeBytes,
-      "The Codex executable size",
-    ),
-  },
-  executablePath: requireBoundedPath(
-    target.executablePath,
-    "The Codex executable path",
+const validateFilesystemIdentity = (
+  identity: IntegrationPlanTarget["executableIdentity"],
+  label: string,
+): IntegrationPlanTarget["executableIdentity"] => ({
+  device: requireFilesystemIdentity(
+    identity.device,
+    `The ${label} executable device`,
   ),
-  executableSha256: requireHexDigest(
-    target.executableSha256,
-    "The Codex executable digest",
+  inode: requireFilesystemIdentity(
+    identity.inode,
+    `The ${label} executable inode`,
   ),
-  ownerKinds: normalizeOwnerKinds(target.ownerKinds),
+  sizeBytes: requireFilesystemIdentity(
+    identity.sizeBytes,
+    `The ${label} executable size`,
+  ),
 });
+
+const validateTargetIdentity = <TIntegration extends VendorIntegration>(
+  target: IntegrationPlanTarget,
+  integration: TIntegration,
+): Omit<
+  ValidatedPlanTarget<TIntegration>,
+  "adapterVersion" | "sandboxPolicyRevision" | "vouchPolicyRevision"
+> => {
+  const label = integrationLabel(integration);
+  return {
+    executableIdentity: validateFilesystemIdentity(
+      target.executableIdentity,
+      label,
+    ),
+    executablePath: requireBoundedPath(
+      target.executablePath,
+      `The ${label} executable path`,
+    ),
+    executableSha256: requireHexDigest(
+      target.executableSha256,
+      `The ${label} executable digest`,
+    ),
+    ownerKinds: normalizeOwnerKinds(target.ownerKinds, integration),
+  };
+};
 
 const validateTargetPolicy = (
-  target: CodexIntegrationPlanTarget,
+  target: IntegrationPlanTarget,
+  integration: VendorIntegration,
 ): Pick<
-  ValidatedPlanTarget,
+  ValidatedPlanTarget<VendorIntegration>,
   "adapterVersion" | "sandboxPolicyRevision" | "vouchPolicyRevision"
-> => ({
-  adapterVersion: requireBoundedRevision(
-    target.adapterVersion,
-    "The Codex adapter version",
-  ),
-  sandboxPolicyRevision: requireBoundedRevision(
-    target.sandboxPolicyRevision,
-    "The Codex sandbox policy revision",
-  ),
-  vouchPolicyRevision: requireBoundedRevision(
-    target.vouchPolicyRevision,
-    "The Codex vouch policy revision",
-  ),
-});
+> => {
+  const label = integrationLabel(integration);
+  return {
+    adapterVersion: requireBoundedRevision(
+      target.adapterVersion,
+      `The ${label} adapter version`,
+    ),
+    sandboxPolicyRevision: requireBoundedRevision(
+      target.sandboxPolicyRevision,
+      `The ${label} sandbox policy revision`,
+    ),
+    vouchPolicyRevision: requireBoundedRevision(
+      target.vouchPolicyRevision,
+      `The ${label} vouch policy revision`,
+    ),
+  };
+};
 
-const validatePlanTarget = (
-  target: CodexIntegrationPlanTarget,
-): ValidatedPlanTarget => ({
-  ...validateTargetIdentity(target),
-  ...validateTargetPolicy(target),
+const validatePlanTarget = <TIntegration extends VendorIntegration>(
+  target: IntegrationPlanTarget,
+  integration: TIntegration,
+): ValidatedPlanTarget<TIntegration> => ({
+  ...validateTargetIdentity(target, integration),
+  ...validateTargetPolicy(target, integration),
 });
 
 const createPlanDigest = (planJson: string): string =>
@@ -143,21 +176,21 @@ const parsePlanIdentity = (
   ),
 });
 
-const buildPlanInsertCandidate = (
-  input: CommandInput & {
-    readonly planId: string;
-    readonly target: CodexIntegrationPlanTarget;
-  },
-): PlanInsertCandidate => {
+const buildPlanInsertCandidate = <TIntegration extends VendorIntegration>(
+  input: CreatePlanInput<TIntegration>,
+): PlanInsertCandidate<TIntegration> => {
   const identity = parsePlanIdentity(input);
-  const target = validatePlanTarget(input.target);
-  const planJson = JSON.stringify(canonicalPlanPayload(target));
+  const target = validatePlanTarget(input.target, input.integration);
+  const planJson = JSON.stringify(
+    canonicalPlanPayload(input.integration, target),
+  );
   const planBytes = Buffer.byteLength(planJson, "utf8");
   assertPlanBytesWithinLimit(planBytes);
   return {
     createdAtMs: identity.createdAtMs,
     expiresAt: plusMilliseconds(input.recordedAt, PLAN_TTL_MS),
     expiresAtMs: identity.createdAtMs + PLAN_TTL_MS,
+    integration: input.integration,
     planBytes,
     planDigest: createPlanDigest(planJson),
     planId: identity.planId,
@@ -168,7 +201,7 @@ const buildPlanInsertCandidate = (
 
 const assertExistingPlanCompatible = (
   existing: PlanRow,
-  candidate: PlanInsertCandidate,
+  candidate: PlanInsertCandidate<VendorIntegration>,
 ): void => {
   if (
     existing.planDigest === candidate.planDigest &&
@@ -184,12 +217,12 @@ const assertExistingPlanCompatible = (
 
 const buildInsertPlanParameters = (
   recordedAt: string,
-  candidate: PlanInsertCandidate,
+  candidate: PlanInsertCandidate<VendorIntegration>,
 ) =>
   [
     candidate.planId,
-    CODEX_INTEGRATION,
-    CODEX_INTEGRATION,
+    candidate.integration,
+    candidate.integration,
     candidate.target.executablePath,
     candidate.target.executableSha256,
     candidate.target.adapterVersion,
@@ -208,7 +241,7 @@ const buildInsertPlanParameters = (
 const insertPlan = (
   database: DatabaseSync,
   recordedAt: string,
-  candidate: PlanInsertCandidate,
+  candidate: PlanInsertCandidate<VendorIntegration>,
 ): void => {
   const parameters = buildInsertPlanParameters(recordedAt, candidate);
   database
@@ -234,26 +267,31 @@ const loadPlanOrCorrupt = (database: DatabaseSync, planId: string): PlanRow => {
   );
 };
 
-const runCreateCodexIntegrationPlan = (
+const runCreateIntegrationPlan = <TIntegration extends VendorIntegration>(
   database: DatabaseSync,
-  input: CommandInput & {
-    readonly planId: string;
-    readonly target: CodexIntegrationPlanTarget;
-  },
-): {
-  readonly method: "integration.plan.codex";
-  readonly plan: CodexIntegrationPlanRecord;
-} => {
+  input: CreatePlanInput<TIntegration>,
+): CreatePlanResult<TIntegration> => {
+  const method = `integration.plan.${input.integration}` as const;
   const candidate = buildPlanInsertCandidate(input);
   const existing = readPlan(database, candidate.planId);
   if (existing !== undefined) {
     assertExistingPlanCompatible(existing, candidate);
-    return { method: "integration.plan.codex", plan: projectPlan(existing) };
+    return { method, plan: projectPlan(existing, input.integration) };
   }
   insertPlan(database, input.recordedAt, candidate);
   const inserted = loadPlanOrCorrupt(database, candidate.planId);
-  return { method: "integration.plan.codex", plan: projectPlan(inserted) };
+  return { method, plan: projectPlan(inserted, input.integration) };
 };
+
+export const createIntegrationPlan = <TIntegration extends VendorIntegration>(
+  database: DatabaseSync,
+  input: CreatePlanInput<TIntegration>,
+): ReplayResult<CreatePlanResult<TIntegration>> =>
+  withReplay(
+    database,
+    { ...input, method: `integration.plan.${input.integration}` },
+    () => runCreateIntegrationPlan(database, input),
+  );
 
 export const createCodexIntegrationPlan = (
   database: DatabaseSync,
@@ -265,19 +303,24 @@ export const createCodexIntegrationPlan = (
   readonly method: "integration.plan.codex";
   readonly plan: CodexIntegrationPlanRecord;
 }> =>
-  withReplay(database, { ...input, method: "integration.plan.codex" }, () =>
-    runCreateCodexIntegrationPlan(database, input),
+  createIntegrationPlan(database, { ...input, integration: CODEX_INTEGRATION });
+
+/** Reads one plan of the requested integration; other integrations stay hidden. */
+export const readIntegrationPlan = <TIntegration extends VendorIntegration>(
+  database: DatabaseSync,
+  input: { readonly integration: TIntegration; readonly planId: string },
+): IntegrationPlanRecord<TIntegration> | undefined => {
+  const validatedPlanId = requireBoundedIdentifier(
+    input.planId,
+    "The integration plan identifier",
   );
+  const plan = readPlan(database, validatedPlanId);
+  if (plan?.integration !== input.integration) return undefined;
+  return projectPlan(plan, input.integration);
+};
 
 export const readCodexPlan = (
   database: DatabaseSync,
   planId: string,
-): CodexIntegrationPlanRecord | undefined => {
-  const validatedPlanId = requireBoundedIdentifier(
-    planId,
-    "The integration plan identifier",
-  );
-  const plan = readPlan(database, validatedPlanId);
-  if (plan === undefined) return undefined;
-  return projectPlan(plan);
-};
+): CodexIntegrationPlanRecord | undefined =>
+  readIntegrationPlan(database, { integration: CODEX_INTEGRATION, planId });

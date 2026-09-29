@@ -1,0 +1,266 @@
+import { createHash } from "node:crypto";
+import { lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { it } from "@effect/vitest";
+import {
+  integrationApplyClaudeCodeResultSchema,
+  integrationPlanClaudeCodeResultSchema,
+  integrationRemoveClaudeCodeResultSchema,
+  integrationStatusClaudeCodeResultSchema,
+} from "@maiaos/protocol";
+import { Effect, Ref } from "effect";
+import { expect } from "vitest";
+
+import { unavailableProcessResourceManagerHealth } from "../runtime/process/resource/health.js";
+import {
+  processResourceManagerRevokeIntegrationAuthorization,
+  type ProcessResourceManagerWithIntegrationRevocation,
+} from "../runtime/process/resource/internal-spawn.js";
+import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
+import { nodeDatabaseInternals } from "../storage/node-database.js";
+
+import {
+  applyVendorIntegration,
+  claudeCodeIntegrationApplication,
+  codexIntegrationApplication,
+  type IntegrationAuthorizationApplication,
+  planVendorIntegration,
+  removeVendorIntegration,
+  showVendorIntegration,
+} from "./application.js";
+import { executeIntegrationAuthorizationRequest } from "./requests.js";
+
+const claudeBytes = Buffer.concat([
+  Buffer.from("cffaedfe", "hex"),
+  Buffer.from("fake claude 2.0.0"),
+]);
+const claudeSha256 = createHash("sha256").update(claudeBytes).digest("hex");
+
+const digest = (value: string): string =>
+  createHash("sha256").update(value).digest("hex");
+
+const pathsIn = (root: string): ResolvedProfilePaths => ({
+  connectionDescriptorPath: join(root, "connection.json"),
+  credentialPath: join(root, "auth.token"),
+  databasePath: join(root, "maia.sqlite"),
+  endpointAddress: join(root, "node.sock"),
+  lockPath: join(root, "instance.lock"),
+  observabilityPath: join(root, "events.ndjson"),
+  profile: "test",
+  runtimeDirectory: root,
+  stateDirectory: root,
+  transport: "unix",
+});
+
+type Revocation = {
+  readonly authorizationRevision: string;
+  readonly integration: string;
+};
+
+const makeManager = (revocations: Ref.Ref<readonly Revocation[]>) => {
+  const manager: ProcessResourceManagerWithIntegrationRevocation = {
+    activeCount: Effect.succeed(0),
+    health: Effect.succeed(unavailableProcessResourceManagerHealth),
+    [processResourceManagerRevokeIntegrationAuthorization]: (input) =>
+      Ref.update(revocations, (current) => [...current, input]).pipe(
+        Effect.as({ matchedTrees: 0, state: "clean" as const }),
+      ),
+    refresh: Effect.void,
+    spawn: () => Effect.die("The Claude Code application never spawns."),
+  };
+  return manager;
+};
+
+const installClaude = (root: string) =>
+  Effect.promise(async () => {
+    const bin = join(root, "bin");
+    await mkdir(bin);
+    await writeFile(join(bin, "claude"), claudeBytes, { mode: 0o755 });
+    return bin;
+  });
+
+const openApplication = Effect.gen(function* () {
+  const root = yield* Effect.acquireRelease(
+    Effect.promise(() => mkdtemp(join(tmpdir(), "maia-claude-application-"))),
+    (directory) =>
+      Effect.promise(() => rm(directory, { force: true, recursive: true })),
+  );
+  const database = yield* Effect.acquireRelease(
+    nodeDatabaseInternals.acquireAtVersion(
+      pathsIn(root),
+      nodeDatabaseInternals.latestSchemaVersion,
+    ),
+    (resource) => Effect.orDie(resource.release),
+  );
+  const revocations = yield* Ref.make<readonly Revocation[]>([]);
+  const application: IntegrationAuthorizationApplication = {
+    claudeCode: { pathValue: yield* installClaude(root), stateDirectory: root },
+    database,
+    installedHarnesses: { scan: () => Effect.succeed([]) },
+    manager: makeManager(revocations),
+  };
+  return { application, revocations, root };
+});
+
+const planClaude = (application: IntegrationAuthorizationApplication) =>
+  planVendorIntegration(application, claudeCodeIntegrationApplication, {
+    commandId: "command_plan_claude",
+    requestDigest: digest("digest_plan_claude"),
+  });
+
+it.effect("plans Claude Code against its private snapshot", () =>
+  Effect.gen(function* () {
+    const { application, root } = yield* openApplication;
+    const plan = yield* planClaude(application);
+    const snapshot = join(
+      root,
+      "integrations",
+      "claude-code",
+      claudeSha256,
+      "claude",
+    );
+    const metadata = yield* Effect.promise(() => lstat(snapshot));
+
+    expect(plan.planId).toMatch(/^plan_claude_code_[0-9a-f]{48}$/u);
+    expect(plan.integration).toBe("claude-code");
+    expect(plan.target).toMatchObject({
+      adapter: "claude-code",
+      adapterVersion: "claude-agent-sdk-v1",
+      executableIdentity: {
+        inode: metadata.ino.toString(),
+        sizeBytes: String(claudeBytes.byteLength),
+      },
+      executablePath: snapshot,
+      executableSha256: claudeSha256,
+      ownerKinds: ["claude-code-session"],
+      sandboxPolicyRevision: "adr-009-claude-read-v1",
+      vouchPolicyRevision: "adr-009-claude-vouch-v1",
+    });
+    expect(
+      yield* application.database.readCodexIntegrationPlan(plan.planId),
+    ).toBeUndefined();
+  }).pipe(Effect.scoped),
+);
+
+it.effect("applies, shows, and removes the Claude Code authorization", () =>
+  Effect.gen(function* () {
+    const { application, revocations } = yield* openApplication;
+    const plan = yield* planClaude(application);
+    const crossVendor = yield* Effect.flip(
+      applyVendorIntegration(application, codexIntegrationApplication, {
+        commandId: "command_apply_as_codex",
+        planId: plan.planId,
+        requestDigest: digest("digest_apply_as_codex"),
+      }),
+    );
+    const applied = yield* applyVendorIntegration(
+      application,
+      claudeCodeIntegrationApplication,
+      {
+        commandId: "command_apply_claude",
+        planId: plan.planId,
+        requestDigest: digest("digest_apply_claude"),
+      },
+    );
+    const shown = yield* showVendorIntegration(
+      application,
+      claudeCodeIntegrationApplication,
+    );
+    const codexShown =
+      yield* application.database.showCodexIntegrationAuthorization();
+    const removed = yield* removeVendorIntegration(
+      application,
+      claudeCodeIntegrationApplication,
+      {
+        commandId: "command_remove_claude",
+        requestDigest: digest("digest_remove"),
+      },
+    );
+    const claudeShown =
+      yield* application.database.showClaudeCodeIntegrationAuthorization();
+
+    expect(crossVendor.code).toBe("resource_not_found");
+    expect(applied.authorization).toMatchObject({
+      executablePath: plan.target.executablePath,
+      ownerKinds: ["claude-code-session"],
+      state: "active",
+    });
+    expect(applied.receipt.target).toEqual({
+      id: "claude-code",
+      type: "integration-authorization",
+    });
+    expect(shown?.authorization.state).toBe("active");
+    expect(codexShown).toBeUndefined();
+    expect(removed.authorization.state).toBe("revoked");
+    expect(claudeShown?.authorization.state).toBe("revoked");
+    expect(yield* Ref.get(revocations)).toEqual([
+      {
+        authorizationRevision: applied.authorization.revision,
+        integration: "claude-code",
+      },
+    ]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("fails closed without a node PATH source for Claude Code", () =>
+  Effect.gen(function* () {
+    const { application } = yield* openApplication;
+    const { claudeCode: _source, ...withoutSource } = application;
+    const failure = yield* Effect.flip(planClaude(withoutSource));
+
+    expect(failure.code).toBe("resource_not_found");
+  }).pipe(Effect.scoped),
+);
+
+it.effect.skipIf(process.platform !== "darwin")(
+  "serves the four Claude Code requests with protocol-valid results",
+  () =>
+    Effect.gen(function* () {
+      const { application } = yield* openApplication;
+      const execute = (
+        request: Parameters<typeof executeIntegrationAuthorizationRequest>[1],
+      ) =>
+        executeIntegrationAuthorizationRequest(
+          application,
+          request,
+          "command_envelope_claude",
+        );
+      const plan = integrationPlanClaudeCodeResultSchema.parse(
+        yield* execute({
+          method: "integration.plan.claude-code",
+          parameters: { integration: "claude-code" },
+        }),
+      );
+      const applied = integrationApplyClaudeCodeResultSchema.parse(
+        yield* execute({
+          method: "integration.apply.claude-code",
+          parameters: {
+            commandId: "command_apply_request",
+            planId: plan.plan.planId,
+          },
+        }),
+      );
+      const status = integrationStatusClaudeCodeResultSchema.parse(
+        yield* execute({
+          method: "integration.status.claude-code",
+          parameters: { integration: "claude-code" },
+        }),
+      );
+      const removed = integrationRemoveClaudeCodeResultSchema.parse(
+        yield* execute({
+          method: "integration.remove.claude-code",
+          parameters: {
+            commandId: "command_remove_request",
+            integration: "claude-code",
+          },
+        }),
+      );
+
+      expect(plan.plan.target.ownerKinds).toEqual(["claude-code-session"]);
+      expect(applied.authorization.state).toBe("active");
+      expect(status.items[0]).toMatchObject({ nextAction: "none" });
+      expect(removed.outcome).toBe("revoked");
+    }).pipe(Effect.scoped),
+);

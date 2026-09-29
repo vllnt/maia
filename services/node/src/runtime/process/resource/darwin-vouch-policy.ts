@@ -22,7 +22,25 @@ const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/u;
 const POSIX_WRITABLE_BY_OTHERS = 0o022;
 const POSIX_EXECUTABLE = 0o100;
 
-export type DarwinVouchedAdapter = "codex" | "git" | "pi-rpc" | "terminal";
+export type DarwinVouchedAdapter =
+  "claude-code" | "codex" | "git" | "pi-rpc" | "terminal";
+
+/** Owner kinds each authorization-backed adapter may launch; none for others. */
+const authorizationOwnerKinds = (
+  adapter: DarwinVouchedAdapter,
+): readonly ProcessOwnerKind[] => {
+  switch (adapter) {
+    case "claude-code":
+      return ["claude-code-session"];
+    case "codex":
+      return ["codex-probe", "codex-session"];
+    case "pi-rpc":
+      return ["pi-rpc-probe", "pi-rpc-session"];
+    case "git":
+    case "terminal":
+      return [];
+  }
+};
 
 export type DarwinVouchedTargetExpectation = {
   readonly adapter: DarwinVouchedAdapter;
@@ -121,10 +139,10 @@ const ownerMatchesExpectation = (
       return ownerKind === "git-inspection";
     case "terminal":
       return ownerKind === "interactive-terminal";
+    case "claude-code":
     case "codex":
-      return ownerKind === "codex-probe" || ownerKind === "codex-session";
     case "pi-rpc":
-      return ownerKind === "pi-rpc-probe" || ownerKind === "pi-rpc-session";
+      return authorizationOwnerKinds(expectation.adapter).includes(ownerKind);
   }
 };
 
@@ -137,6 +155,7 @@ const tierMatchesExpectation = (
       return request.selectedTier === "vouched_runtime";
     case "terminal":
       return request.selectedTier === "local_user_interactive_terminal";
+    case "claude-code":
     case "codex":
       return request.selectedTier === "cooperative_multi_pgid";
     case "pi-rpc":
@@ -389,10 +408,20 @@ const retainExpectation = Effect.fnUntraced(function* (
   return targetLease(expectation, opened.handle, opened.identity);
 });
 
+const ownerKindsAuthorizedFor = (
+  expectation: DarwinVouchedTargetExpectation,
+): boolean => {
+  const allowed = authorizationOwnerKinds(expectation.adapter);
+  return (
+    expectation.ownerKinds.length > 0 &&
+    expectation.ownerKinds.every((owner) => allowed.includes(owner))
+  );
+};
+
 const validAuthorizationExpectation = (
   expectation: DarwinVouchedTargetExpectation,
 ): boolean =>
-  (expectation.adapter === "codex" || expectation.adapter === "pi-rpc") &&
+  ownerKindsAuthorizedFor(expectation) &&
   isAbsolute(expectation.executablePath) &&
   resolve(expectation.executablePath) === expectation.executablePath &&
   SHA256_HEX_PATTERN.test(expectation.sha256) &&
@@ -401,13 +430,7 @@ const validAuthorizationExpectation = (
   (expectation.adapter !== "pi-rpc" ||
     (expectation.conversationPolicyRevision !== undefined &&
       expectation.conversationPolicyRevision.length > 0)) &&
-  expectation.vouchPolicyRevision.length > 0 &&
-  expectation.ownerKinds.length > 0 &&
-  expectation.ownerKinds.every((owner) =>
-    expectation.adapter === "pi-rpc"
-      ? owner === "pi-rpc-probe" || owner === "pi-rpc-session"
-      : owner === "codex-probe" || owner === "codex-session",
-  );
+  expectation.vouchPolicyRevision.length > 0;
 
 export const retainDarwinVouchedAuthorizationTarget = Effect.fnUntraced(
   function* (

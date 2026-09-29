@@ -80,8 +80,10 @@ This directory contains Maia's highest-authority local service. Follow the root
   prove sampling/enforcement/cleanup races on every supported OS. A runtime is
   structured-unsupported where Maia cannot prove the requested hard ownership
   and accounting. ADR-009's macOS compatibility exceptions are limited to
-  `cooperative_multi_pgid` for the exact official Codex adapter and
-  `vouched_runtime` for the exact Git adapter. Both state their cooperative/
+  `cooperative_multi_pgid` for the exact official Codex and Claude Code
+  adapters (each launches only the binary its active integration authorization
+  vouches; Claude Code launches a Maia-owned snapshot of the approved `claude`)
+  and `vouched_runtime` for the exact Git adapter. Both state their cooperative/
   non-malicious assumptions and lack of survivor guarantee, are independently
   revocable, and never admit untrusted work. Missing measurements never become zero or an
   implicit allow decision, and no path falls back to Node numeric PID/PGID

@@ -1,11 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { requirePlanRowIntegrity } from "./plan-integrity.js";
-import {
-  type AuthorizationRow,
-  CODEX_INTEGRATION,
-  type PermitRow,
-  type PlanRow,
+import type {
+  AuthorizationRow,
+  PermitRow,
+  PlanRow,
+  VendorIntegration,
 } from "./types.js";
 
 const PLAN_SELECT_SQL = `SELECT
@@ -35,6 +35,7 @@ const AUTHORIZATION_SELECT_BASE_SQL = `SELECT
   created_at AS createdAt,
   executable_path AS executablePath,
   executable_sha256 AS executableSha256,
+  integration AS integration,
   owner_kinds_json AS ownerKindsJson,
   plan_digest AS planDigest,
   plan_id AS planId,
@@ -78,6 +79,14 @@ const UNSETTLED_PERMIT_COUNT_SQL = `SELECT COUNT(*) AS value
   WHERE authorization_revision = ?
     AND state IN ('issued', 'dispatching', 'started')`;
 
+/**
+ * Revisions stay unique across integrations so a process-tree revocation by
+ * revision never reaches another vendor's trees.
+ */
+const NEXT_AUTHORIZATION_REVISION_SQL = `SELECT
+  COALESCE(MAX(authorization_revision), 0) + 1 AS value
+FROM integration_authorization_revisions`;
+
 const MAX_PERMIT_LIFECYCLE_TIMESTAMP_SQL = `SELECT
   MAX(COALESCE(terminal_at_ms, started_at_ms, dispatching_at_ms, issued_at_ms)) AS value
 FROM integration_authorization_permits
@@ -85,11 +94,12 @@ WHERE authorization_revision = ?`;
 
 const readAuthorization = (
   database: DatabaseSync,
+  integration: VendorIntegration,
   conditionSql: string,
 ): AuthorizationRow | undefined =>
   database
     .prepare(`${AUTHORIZATION_SELECT_BASE_SQL} ${conditionSql}`)
-    .get(CODEX_INTEGRATION) as AuthorizationRow | undefined;
+    .get(integration) as AuthorizationRow | undefined;
 
 export const readPlan = (
   database: DatabaseSync,
@@ -105,11 +115,17 @@ export const readPlan = (
 
 export const latestAuthorization = (
   database: DatabaseSync,
+  integration: VendorIntegration,
 ): AuthorizationRow | undefined =>
-  readAuthorization(database, "ORDER BY authorization_revision DESC LIMIT 1");
+  readAuthorization(
+    database,
+    integration,
+    "ORDER BY authorization_revision DESC LIMIT 1",
+  );
 
 export const readAuthorizationRevision = (
   database: DatabaseSync,
+  integration: VendorIntegration,
   authorizationRevision: number,
 ): AuthorizationRow | undefined =>
   database
@@ -118,13 +134,20 @@ export const readAuthorizationRevision = (
        AND authorization_revision = ?
        LIMIT 1`,
     )
-    .get(CODEX_INTEGRATION, authorizationRevision) as
-    AuthorizationRow | undefined;
+    .get(integration, authorizationRevision) as AuthorizationRow | undefined;
 
 export const activeAuthorization = (
   database: DatabaseSync,
+  integration: VendorIntegration,
 ): AuthorizationRow | undefined =>
-  readAuthorization(database, "AND state = 'active' LIMIT 1");
+  readAuthorization(database, integration, "AND state = 'active' LIMIT 1");
+
+export const nextAuthorizationRevision = (database: DatabaseSync): number =>
+  (
+    database.prepare(NEXT_AUTHORIZATION_REVISION_SQL).get() as {
+      readonly value: number;
+    }
+  ).value;
 
 export const readPermit = (
   database: DatabaseSync,

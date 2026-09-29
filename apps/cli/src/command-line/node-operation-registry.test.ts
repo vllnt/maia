@@ -231,6 +231,30 @@ const inventoryRows = [
   ],
   [
     1,
+    "integration.plan.claude-code",
+    "planClaudeCodeIntegration",
+    "maia [--json] [--profile <name>] integration claude-code plan",
+  ],
+  [
+    1,
+    "integration.status.claude-code",
+    "statusClaudeCodeIntegration",
+    "maia [--json] [--profile <name>] integration claude-code status",
+  ],
+  [
+    1,
+    "integration.apply.claude-code",
+    "applyClaudeCodeIntegration",
+    "maia [--json] [--profile <name>] integration claude-code apply <plan-id> [--command-id <id>]",
+  ],
+  [
+    1,
+    "integration.remove.claude-code",
+    "removeClaudeCodeIntegration",
+    "maia [--json] [--profile <name>] integration claude-code remove [--command-id <id>]",
+  ],
+  [
+    1,
     "context.show",
     "showCurrentContext",
     "maia [--json] [--profile <name>] context show [--attached]",

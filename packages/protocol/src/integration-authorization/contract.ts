@@ -2,20 +2,30 @@ import type { InferRuntimeSchema } from "../runtime-schema/runtime-schema.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema/runtime-schema-effect.js";
 
 import {
+  claudeCodeIntegrationAuthorizationEffectSchema,
+  claudeCodeIntegrationAuthorizationStatusItemEffectSchema,
+  integrationApplyClaudeCodeParametersEffectSchema,
+  integrationApplyClaudeCodeResultEffectSchema,
   integrationApplyCodexParametersEffectSchema,
   integrationApplyCodexResultEffectSchema,
   integrationApplyPiRpcParametersEffectSchema,
   integrationApplyPiRpcResultEffectSchema,
   integrationAuthorizationEffectSchema,
   integrationAuthorizationStatusItemEffectSchema,
+  integrationPlanClaudeCodeParametersEffectSchema,
+  integrationPlanClaudeCodeResultEffectSchema,
   integrationPlanCodexParametersEffectSchema,
   integrationPlanCodexResultEffectSchema,
   integrationPlanPiRpcParametersEffectSchema,
   integrationPlanPiRpcResultEffectSchema,
+  integrationRemoveClaudeCodeParametersEffectSchema,
+  integrationRemoveClaudeCodeResultEffectSchema,
   integrationRemoveCodexParametersEffectSchema,
   integrationRemoveCodexResultEffectSchema,
   integrationRemovePiRpcParametersEffectSchema,
   integrationRemovePiRpcResultEffectSchema,
+  integrationStatusClaudeCodeParametersEffectSchema,
+  integrationStatusClaudeCodeResultEffectSchema,
   integrationStatusCodexParametersEffectSchema,
   integrationStatusCodexResultEffectSchema,
   integrationStatusPiRpcParametersEffectSchema,
@@ -163,13 +173,84 @@ export type IntegrationRemovePiRpcResult = InferRuntimeSchema<
   typeof integrationRemovePiRpcResultSchema
 >;
 
+export const claudeCodeIntegrationAuthorizationSchema = makeEffectRuntimeSchema(
+  claudeCodeIntegrationAuthorizationEffectSchema,
+);
+export type ClaudeCodeIntegrationAuthorization = InferRuntimeSchema<
+  typeof claudeCodeIntegrationAuthorizationSchema
+>;
+
+export const claudeCodeIntegrationAuthorizationStatusItemSchema =
+  makeEffectRuntimeSchema(
+    claudeCodeIntegrationAuthorizationStatusItemEffectSchema,
+  );
+export type ClaudeCodeIntegrationAuthorizationStatusItem = InferRuntimeSchema<
+  typeof claudeCodeIntegrationAuthorizationStatusItemSchema
+>;
+
+export const integrationPlanClaudeCodeParametersSchema =
+  makeEffectRuntimeSchema(integrationPlanClaudeCodeParametersEffectSchema);
+export type IntegrationPlanClaudeCodeParameters = InferRuntimeSchema<
+  typeof integrationPlanClaudeCodeParametersSchema
+>;
+
+export const integrationApplyClaudeCodeParametersSchema =
+  makeEffectRuntimeSchema(integrationApplyClaudeCodeParametersEffectSchema);
+export type IntegrationApplyClaudeCodeParameters = InferRuntimeSchema<
+  typeof integrationApplyClaudeCodeParametersSchema
+>;
+
+export const integrationStatusClaudeCodeParametersSchema =
+  makeEffectRuntimeSchema(integrationStatusClaudeCodeParametersEffectSchema);
+export type IntegrationStatusClaudeCodeParameters = InferRuntimeSchema<
+  typeof integrationStatusClaudeCodeParametersSchema
+>;
+
+export const integrationRemoveClaudeCodeParametersSchema =
+  makeEffectRuntimeSchema(integrationRemoveClaudeCodeParametersEffectSchema);
+export type IntegrationRemoveClaudeCodeParameters = InferRuntimeSchema<
+  typeof integrationRemoveClaudeCodeParametersSchema
+>;
+
+export const integrationPlanClaudeCodeResultSchema = makeEffectRuntimeSchema(
+  integrationPlanClaudeCodeResultEffectSchema,
+);
+export type IntegrationPlanClaudeCodeResult = InferRuntimeSchema<
+  typeof integrationPlanClaudeCodeResultSchema
+>;
+
+export const integrationApplyClaudeCodeResultSchema = makeEffectRuntimeSchema(
+  integrationApplyClaudeCodeResultEffectSchema,
+);
+export type IntegrationApplyClaudeCodeResult = InferRuntimeSchema<
+  typeof integrationApplyClaudeCodeResultSchema
+>;
+
+export const integrationStatusClaudeCodeResultSchema = makeEffectRuntimeSchema(
+  integrationStatusClaudeCodeResultEffectSchema,
+);
+export type IntegrationStatusClaudeCodeResult = InferRuntimeSchema<
+  typeof integrationStatusClaudeCodeResultSchema
+>;
+
+export const integrationRemoveClaudeCodeResultSchema = makeEffectRuntimeSchema(
+  integrationRemoveClaudeCodeResultEffectSchema,
+);
+export type IntegrationRemoveClaudeCodeResult = InferRuntimeSchema<
+  typeof integrationRemoveClaudeCodeResultSchema
+>;
+
 export type IntegrationAuthorizationResult =
+  | IntegrationApplyClaudeCodeResult
   | IntegrationApplyCodexResult
   | IntegrationApplyPiRpcResult
+  | IntegrationPlanClaudeCodeResult
   | IntegrationPlanCodexResult
   | IntegrationPlanPiRpcResult
+  | IntegrationRemoveClaudeCodeResult
   | IntegrationRemoveCodexResult
   | IntegrationRemovePiRpcResult
+  | IntegrationStatusClaudeCodeResult
   | IntegrationStatusCodexResult
   | IntegrationStatusPiRpcResult;
 

@@ -14,7 +14,55 @@ import {
 import { newCliIdentifier } from "../local-node/client.js";
 
 const INTEGRATION_USAGE =
-  "maia integration codex <plan|status|apply <plan-id>|remove> [--command-id <id>]";
+  "maia integration <codex|claude-code> <plan|status|apply <plan-id>|remove> [--command-id <id>]";
+
+type Vendor = "claude-code" | "codex";
+type Dependencies = CommandContext["dependencies"];
+
+const withInput = <TInput, TResult>(
+  operation: ((input: TInput) => TResult) | undefined,
+  input: TInput,
+): (() => TResult) | undefined =>
+  operation === undefined ? undefined : () => operation(input);
+
+const codexOperations = (dependencies: Dependencies, commandId: string) => ({
+  apply: dependencies.applyCodexIntegration,
+  plan: withInput(dependencies.planCodexIntegration, { integration: "codex" }),
+  remove: withInput(dependencies.removeCodexIntegration, {
+    commandId,
+    integration: "codex",
+  }),
+  status: withInput(dependencies.statusCodexIntegration, {
+    integration: "codex",
+  }),
+});
+
+const claudeCodeOperations = (
+  dependencies: Dependencies,
+  commandId: string,
+) => ({
+  apply: dependencies.applyClaudeCodeIntegration,
+  plan: withInput(dependencies.planClaudeCodeIntegration, {
+    integration: "claude-code",
+  }),
+  remove: withInput(dependencies.removeClaudeCodeIntegration, {
+    commandId,
+    integration: "claude-code",
+  }),
+  status: withInput(dependencies.statusClaudeCodeIntegration, {
+    integration: "claude-code",
+  }),
+});
+
+/** Each vendor's four operations, so adding a vendor is one entry here. */
+const vendorOperations = (
+  dependencies: Dependencies,
+  vendor: Vendor,
+  commandId: string,
+) =>
+  vendor === "codex"
+    ? codexOperations(dependencies, commandId)
+    : claudeCodeOperations(dependencies, commandId);
 
 const missingClient = (context: CommandContext): number =>
   reportError(
@@ -37,7 +85,7 @@ const readCommandId = (tokens: readonly string[], positionals: number) => {
 };
 
 const runReads = async (
-  action: "plan" | "status",
+  input: { readonly action: "plan" | "status"; readonly vendor: Vendor },
   rest: readonly string[],
   context: CommandContext,
 ): Promise<number> => {
@@ -46,59 +94,60 @@ const runReads = async (
     0,
     INTEGRATION_USAGE,
   );
-  const { planCodexIntegration, statusCodexIntegration } = context.dependencies;
-  if (action === "plan")
-    return planCodexIntegration === undefined
+  const operations = vendorOperations(context.dependencies, input.vendor, "");
+  if (input.action === "plan")
+    return operations.plan === undefined
       ? missingClient(context)
-      : writeIntegrationPlanResult(
-          await planCodexIntegration({ integration: "codex" }),
-          context,
-        );
-  return statusCodexIntegration === undefined
+      : writeIntegrationPlanResult(await operations.plan(), context);
+  return operations.status === undefined
     ? missingClient(context)
-    : writeIntegrationStatusResult(
-        await statusCodexIntegration({ integration: "codex" }),
-        context,
-      );
+    : writeIntegrationStatusResult(await operations.status(), context);
 };
 
-const runMutations = async (
-  action: "apply" | "remove",
+const runApply = async (
+  vendor: Vendor,
   rest: readonly string[],
   context: CommandContext,
 ): Promise<number> => {
-  const { applyCodexIntegration, removeCodexIntegration } =
-    context.dependencies;
-  if (action === "apply") {
-    const { commandId, positionals } = readCommandId(rest, 1);
-    const planId = positionals[0];
-    if (planId === undefined) throw new CliArgumentError(INTEGRATION_USAGE);
-    return applyCodexIntegration === undefined
-      ? missingClient(context)
-      : writeIntegrationApplyResult(
-          await applyCodexIntegration({ commandId, planId }),
-          context,
-        );
-  }
-  const { commandId } = readCommandId(rest, 0);
-  return removeCodexIntegration === undefined
+  const { commandId, positionals } = readCommandId(rest, 1);
+  const planId = positionals[0];
+  if (planId === undefined) throw new CliArgumentError(INTEGRATION_USAGE);
+  const { apply } = vendorOperations(context.dependencies, vendor, commandId);
+  return apply === undefined
     ? missingClient(context)
-    : writeIntegrationRemoveResult(
-        await removeCodexIntegration({ commandId, integration: "codex" }),
-        context,
-      );
+    : writeIntegrationApplyResult(await apply({ commandId, planId }), context);
 };
 
-/** A person approves the exact Codex binary that executor Sessions launch. */
+const runMutations = async (
+  input: { readonly action: "apply" | "remove"; readonly vendor: Vendor },
+  rest: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  if (input.action === "apply") return runApply(input.vendor, rest, context);
+  const { commandId } = readCommandId(rest, 0);
+  const { remove } = vendorOperations(
+    context.dependencies,
+    input.vendor,
+    commandId,
+  );
+  return remove === undefined
+    ? missingClient(context)
+    : writeIntegrationRemoveResult(await remove(), context);
+};
+
+const isVendor = (value: string | undefined): value is Vendor =>
+  value === "codex" || value === "claude-code";
+
+/** A person approves the exact vendor binary that executor Sessions launch. */
 export const runIntegrationCommand = (
   tokens: readonly string[],
   context: CommandContext,
 ): Promise<number> => {
-  const [integration, action, ...rest] = tokens;
-  if (integration !== "codex") throw new CliArgumentError(INTEGRATION_USAGE);
+  const [vendor, action, ...rest] = tokens;
+  if (!isVendor(vendor)) throw new CliArgumentError(INTEGRATION_USAGE);
   if (action === "plan" || action === "status")
-    return runReads(action, rest, context);
+    return runReads({ action, vendor }, rest, context);
   if (action === "apply" || action === "remove")
-    return runMutations(action, rest, context);
+    return runMutations({ action, vendor }, rest, context);
   throw new CliArgumentError(INTEGRATION_USAGE);
 };

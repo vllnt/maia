@@ -5,24 +5,36 @@ import {
   type InstalledHarnessListParameters,
   type InstalledHarnessListResult,
   installedHarnessListResultSchema,
+  type IntegrationApplyClaudeCodeParameters,
+  type IntegrationApplyClaudeCodeResult,
+  integrationApplyClaudeCodeResultSchema,
   type IntegrationApplyCodexParameters,
   type IntegrationApplyCodexResult,
   integrationApplyCodexResultSchema,
   type IntegrationApplyPiRpcParameters,
   type IntegrationApplyPiRpcResult,
   integrationApplyPiRpcResultSchema,
+  type IntegrationPlanClaudeCodeParameters,
+  type IntegrationPlanClaudeCodeResult,
+  integrationPlanClaudeCodeResultSchema,
   type IntegrationPlanCodexParameters,
   type IntegrationPlanCodexResult,
   integrationPlanCodexResultSchema,
   type IntegrationPlanPiRpcParameters,
   type IntegrationPlanPiRpcResult,
   integrationPlanPiRpcResultSchema,
+  type IntegrationRemoveClaudeCodeParameters,
+  type IntegrationRemoveClaudeCodeResult,
+  integrationRemoveClaudeCodeResultSchema,
   type IntegrationRemoveCodexParameters,
   type IntegrationRemoveCodexResult,
   integrationRemoveCodexResultSchema,
   type IntegrationRemovePiRpcParameters,
   type IntegrationRemovePiRpcResult,
   integrationRemovePiRpcResultSchema,
+  type IntegrationStatusClaudeCodeParameters,
+  type IntegrationStatusClaudeCodeResult,
+  integrationStatusClaudeCodeResultSchema,
   type IntegrationStatusCodexParameters,
   type IntegrationStatusCodexResult,
   integrationStatusCodexResultSchema,
@@ -268,6 +280,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: LiveTerminalControllerAcquireParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<LiveTerminalControllerAcquireResult>;
+    readonly applyClaudeCodeIntegration: (
+      parameters: IntegrationApplyClaudeCodeParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationApplyClaudeCodeResult>;
     readonly applyCodexIntegration: (
       parameters: IntegrationApplyCodexParameters,
       options: LocalNodeRequestOptions,
@@ -371,6 +387,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: OrchestrationQuestionOpenParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<OrchestrationQuestionOpenResult>;
+    readonly planClaudeCodeIntegration: (
+      parameters: IntegrationPlanClaudeCodeParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationPlanClaudeCodeResult>;
     readonly planCodexIntegration: (
       parameters: IntegrationPlanCodexParameters,
       options: LocalNodeRequestOptions,
@@ -407,6 +427,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: LiveTerminalControllerReleaseParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<LiveTerminalControllerReleaseResult>;
+    readonly removeClaudeCodeIntegration: (
+      parameters: IntegrationRemoveClaudeCodeParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationRemoveClaudeCodeResult>;
     readonly removeCodexIntegration: (
       parameters: IntegrationRemoveCodexParameters,
       options: LocalNodeRequestOptions,
@@ -509,6 +533,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
     readonly status: (
       options: LocalNodeRequestOptions,
     ) => Promise<LocalNodeStatusResult>;
+    readonly statusClaudeCodeIntegration: (
+      parameters: IntegrationStatusClaudeCodeParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationStatusClaudeCodeResult>;
     readonly statusCodexIntegration: (
       parameters: IntegrationStatusCodexParameters,
       options: LocalNodeRequestOptions,
@@ -879,8 +907,16 @@ const makeIntegrationAuthorizationApplyOperations = (
   request: LocalNodeRequester,
 ): Pick<
   LocalNodeClient,
-  "applyCodexIntegration" | "applyPiRpcIntegration"
+  | "applyClaudeCodeIntegration"
+  | "applyCodexIntegration"
+  | "applyPiRpcIntegration"
 > => ({
+  applyClaudeCodeIntegration: (parameters, options) =>
+    request(
+      { method: "integration.apply.claude-code", parameters },
+      integrationApplyClaudeCodeResultSchema,
+      options,
+    ),
   applyCodexIntegration: (parameters, options) =>
     request(
       { method: "integration.apply.codex", parameters },
@@ -899,8 +935,16 @@ const makeIntegrationAuthorizationRemoveOperations = (
   request: LocalNodeRequester,
 ): Pick<
   LocalNodeClient,
-  "removeCodexIntegration" | "removePiRpcIntegration"
+  | "removeClaudeCodeIntegration"
+  | "removeCodexIntegration"
+  | "removePiRpcIntegration"
 > => ({
+  removeClaudeCodeIntegration: (parameters, options) =>
+    request(
+      { method: "integration.remove.claude-code", parameters },
+      integrationRemoveClaudeCodeResultSchema,
+      options,
+    ),
   removeCodexIntegration: (parameters, options) =>
     request(
       { method: "integration.remove.codex", parameters },
@@ -917,7 +961,16 @@ const makeIntegrationAuthorizationRemoveOperations = (
 
 const makeIntegrationAuthorizationPlanOperations = (
   request: LocalNodeRequester,
-): Pick<LocalNodeClient, "planCodexIntegration" | "planPiRpcIntegration"> => ({
+): Pick<
+  LocalNodeClient,
+  "planClaudeCodeIntegration" | "planCodexIntegration" | "planPiRpcIntegration"
+> => ({
+  planClaudeCodeIntegration: (parameters, options) =>
+    request(
+      { method: "integration.plan.claude-code", parameters },
+      integrationPlanClaudeCodeResultSchema,
+      options,
+    ),
   planCodexIntegration: (parameters, options) =>
     request(
       { method: "integration.plan.codex", parameters },
@@ -936,8 +989,16 @@ const makeIntegrationAuthorizationStatusOperations = (
   request: LocalNodeRequester,
 ): Pick<
   LocalNodeClient,
-  "statusCodexIntegration" | "statusPiRpcIntegration"
+  | "statusClaudeCodeIntegration"
+  | "statusCodexIntegration"
+  | "statusPiRpcIntegration"
 > => ({
+  statusClaudeCodeIntegration: (parameters, options) =>
+    request(
+      { method: "integration.status.claude-code", parameters },
+      integrationStatusClaudeCodeResultSchema,
+      options,
+    ),
   statusCodexIntegration: (parameters, options) =>
     request(
       { method: "integration.status.codex", parameters },

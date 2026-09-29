@@ -1,8 +1,71 @@
 export const CODEX_INTEGRATION = "codex";
 
+export const CLAUDE_CODE_INTEGRATION = "claude-code";
+
 export const CODEX_OWNER_KINDS = ["codex-probe", "codex-session"] as const;
 
+/** Claude Code has no probe: its Sessions are the one launch Maia makes. */
+export const CLAUDE_CODE_OWNER_KINDS = ["claude-code-session"] as const;
+
 export type CodexOwnerKind = (typeof CODEX_OWNER_KINDS)[number];
+
+export type ClaudeCodeOwnerKind = (typeof CLAUDE_CODE_OWNER_KINDS)[number];
+
+/**
+ * Per-vendor registry. A new vendor adds one entry here, widens the storage
+ * CHECK constraints in a migration, and registers its process owner kind.
+ */
+export const VENDOR_INTEGRATIONS = Object.freeze([
+  Object.freeze({
+    integration: CLAUDE_CODE_INTEGRATION,
+    /** Human name for storage error messages. */
+    label: "Claude Code",
+    ownerKinds: CLAUDE_CODE_OWNER_KINDS,
+  }),
+  Object.freeze({
+    integration: CODEX_INTEGRATION,
+    label: "Codex",
+    ownerKinds: CODEX_OWNER_KINDS,
+  }),
+] as const);
+
+type VendorIntegrationDescriptors = (typeof VENDOR_INTEGRATIONS)[number];
+
+/** A vendor CLI whose exact binary a human authorizes before Maia launches it. */
+export type VendorIntegration = VendorIntegrationDescriptors["integration"];
+
+export type VendorIntegrationDescriptor<
+  TIntegration extends VendorIntegration,
+> = Extract<
+  VendorIntegrationDescriptors,
+  { readonly integration: TIntegration }
+>;
+
+type VendorOwnerKindMap = {
+  readonly [
+    TIntegration in VendorIntegration
+  ]: VendorIntegrationDescriptor<TIntegration>["ownerKinds"][number];
+};
+
+export type OwnerKindOf<TIntegration extends VendorIntegration> =
+  VendorOwnerKindMap[TIntegration];
+
+export type VendorOwnerKind = OwnerKindOf<VendorIntegration>;
+
+export const vendorIntegrationDescriptor = <
+  TIntegration extends VendorIntegration,
+>(
+  integration: TIntegration,
+): VendorIntegrationDescriptor<TIntegration> => {
+  const descriptor = VENDOR_INTEGRATIONS.find(
+    (candidate): candidate is VendorIntegrationDescriptor<TIntegration> =>
+      candidate.integration === integration,
+  );
+  if (descriptor === undefined) {
+    throw new TypeError(`Unknown vendor integration: ${integration}`);
+  }
+  return descriptor;
+};
 
 export type CommandInput = {
   readonly commandId: string;
@@ -13,14 +76,14 @@ export type CommandInput = {
 export type ReplayResult<T> = T & { readonly delivery: "duplicate" | "new" };
 
 export type IntegrationReplayMethod =
-  | "integration.apply.codex"
   | "integration.permit.dispatch"
   | "integration.permit.issue"
   | "integration.permit.settle"
   | "integration.permit.start"
-  | "integration.plan.codex"
-  | "integration.remove.codex"
-  | "integration.remove.settle.codex";
+  | `integration.apply.${VendorIntegration}`
+  | `integration.plan.${VendorIntegration}`
+  | `integration.remove.${VendorIntegration}`
+  | `integration.remove.settle.${VendorIntegration}`;
 
 export type ReplayRow = {
   readonly method: IntegrationReplayMethod;
@@ -57,6 +120,7 @@ export type AuthorizationRow = {
   readonly createdAt: string;
   readonly executablePath: string;
   readonly executableSha256: string;
+  readonly integration: string;
   readonly ownerKindsJson: string;
   readonly planDigest: string;
   readonly planId: string;
@@ -90,7 +154,7 @@ export type PermitRow = {
   readonly integration: string;
   readonly issuedAt: string;
   readonly issuedAtMs: number;
-  readonly ownerKind: CodexOwnerKind;
+  readonly ownerKind: VendorOwnerKind;
   readonly permitId: string;
   readonly processTreeId: null | string;
   readonly sandboxPolicyRevision: string;
@@ -119,15 +183,17 @@ export type CodexIntegrationPlanTarget = {
   readonly vouchPolicyRevision: string;
 };
 
-export type CodexIntegrationPlanRecord = {
+export type IntegrationPlanTarget = CodexIntegrationPlanTarget;
+
+export type IntegrationPlanRecord<TIntegration extends VendorIntegration> = {
   readonly createdAt: string;
   readonly expiresAt: string;
-  readonly integration: "codex";
+  readonly integration: TIntegration;
   readonly planBytes: number;
   readonly planDigest: string;
   readonly planId: string;
   readonly target: {
-    readonly adapter: "codex";
+    readonly adapter: TIntegration;
     readonly adapterVersion: string;
     readonly executableIdentity: {
       readonly device: string;
@@ -136,11 +202,16 @@ export type CodexIntegrationPlanRecord = {
     };
     readonly executablePath: string;
     readonly executableSha256: string;
-    readonly ownerKinds: readonly CodexOwnerKind[];
+    readonly ownerKinds: readonly OwnerKindOf<TIntegration>[];
     readonly sandboxPolicyRevision: string;
     readonly vouchPolicyRevision: string;
   };
 };
+
+export type CodexIntegrationPlanRecord = IntegrationPlanRecord<"codex">;
+
+export type ClaudeCodeIntegrationPlanRecord =
+  IntegrationPlanRecord<"claude-code">;
 
 export type CodexPolicyRevisionSnapshot = {
   readonly adapterVersion: string;
@@ -148,11 +219,13 @@ export type CodexPolicyRevisionSnapshot = {
   readonly vouchPolicyRevision: string;
 };
 
+export type IntegrationPolicyRevisionSnapshot = CodexPolicyRevisionSnapshot;
+
 export type AuthorizationProjection = {
   readonly adapterVersion: string;
   readonly executablePath: string;
   readonly executableSha256: string;
-  readonly ownerKinds: readonly CodexOwnerKind[];
+  readonly ownerKinds: readonly VendorOwnerKind[];
   readonly planDigest: string;
   readonly planId: string;
   readonly revision: string;
@@ -170,7 +243,7 @@ export type PermitProjection = {
   readonly fenceId: string;
   readonly id: string;
   readonly issuedAt: string;
-  readonly ownerKind: CodexOwnerKind;
+  readonly ownerKind: VendorOwnerKind;
   readonly processTreeId?: string;
   readonly sandboxPolicyRevision: string;
   readonly scopeCommandId: string;

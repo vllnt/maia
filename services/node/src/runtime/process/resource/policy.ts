@@ -79,18 +79,21 @@ const validExecutionCommandOwner = (owner: ProcessResourceOwner): boolean =>
   owner.sessionId === undefined &&
   owner.terminalId === undefined;
 
-const validOwner = (owner: ProcessResourceOwner): boolean => {
-  const identifiersValid = identifierValues(owner).every(
+const ownerIdentifiersValid = (owner: ProcessResourceOwner): boolean =>
+  identifierValues(owner).every(
     (value) =>
       value === undefined ||
       boundedText(value, processResourcePolicy.maximumIdentifierBytes),
   );
-  if (!identifiersValid) return false;
+
+const validOwner = (owner: ProcessResourceOwner): boolean => {
+  if (!ownerIdentifiersValid(owner)) return false;
   switch (owner.kind) {
-    case "codex-probe":
-      return owner.commandId !== undefined && owner.sessionId === undefined;
+    case "claude-code-session":
     case "codex-session":
       return owner.sessionId !== undefined && owner.workspaceId !== undefined;
+    case "codex-probe":
+      return owner.commandId !== undefined && owner.sessionId === undefined;
     case "execution-command":
       return validExecutionCommandOwner(owner);
     case "git-inspection":
@@ -538,6 +541,7 @@ const optionalString = (value: unknown): value is string | undefined =>
 const isProcessOwnerKind = (
   value: unknown,
 ): value is ProcessResourceOwner["kind"] =>
+  value === "claude-code-session" ||
   value === "codex-probe" ||
   value === "codex-session" ||
   value === "execution-command" ||

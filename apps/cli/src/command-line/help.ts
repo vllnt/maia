@@ -173,6 +173,10 @@ const HELP_USAGE_ROWS = [
   [candidate, 20, "integration codex status"],
   [candidate, 20, `integration codex apply <plan-id>${commandIdOption}`],
   [candidate, 20, `integration codex remove${commandIdOption}`],
+  [candidate, 20, "integration claude-code plan"],
+  [candidate, 20, "integration claude-code status"],
+  [candidate, 20, `integration claude-code apply <plan-id>${commandIdOption}`],
+  [candidate, 20, `integration claude-code remove${commandIdOption}`],
   [candidate, 0, "context show [--attached]"],
   [candidate, 1, "execution catalog"],
   [

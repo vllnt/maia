@@ -80,6 +80,7 @@ const executor = (
   activateSession: () => Effect.void,
   interruptRunningTurn: () => Effect.succeed({ acknowledged: true }),
   observeSessions: Effect.succeed(items),
+  stopSession: () => Effect.void,
   wakeSession: () => Effect.void,
 });
 

@@ -104,6 +104,11 @@ const ownerKindsEffectSchema = Schema.Union([
   ]),
 ]);
 
+/** Claude Code has no probe owner; Maia launches it for Sessions alone. */
+const claudeCodeOwnerKindsEffectSchema = Schema.Tuple([
+  Schema.Literal("claude-code-session"),
+]);
+
 const piRpcOwnerKindsEffectSchema = Schema.Union([
   Schema.Tuple([Schema.Literal("pi-rpc-probe")]),
   Schema.Tuple([
@@ -136,7 +141,9 @@ const unsettledPermitCountEffectSchema = Schema.Int.check(
   Schema.isLessThanOrEqualTo(MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS),
 );
 
-const resultIdentityFieldsFor = <const TIntegration extends "codex" | "pi-rpc">(
+const resultIdentityFieldsFor = <
+  const TIntegration extends "claude-code" | "codex" | "pi-rpc",
+>(
   integration: TIntegration,
 ) =>
   ({
@@ -147,6 +154,7 @@ const resultIdentityFieldsFor = <const TIntegration extends "codex" | "pi-rpc">(
 
 const resultIdentityFields = resultIdentityFieldsFor("codex");
 const piRpcResultIdentityFields = resultIdentityFieldsFor("pi-rpc");
+const claudeCodeResultIdentityFields = resultIdentityFieldsFor("claude-code");
 
 const authorizationIdentityFields = {
   adapterVersion: revisionEffectSchema,
@@ -157,6 +165,11 @@ const authorizationIdentityFields = {
   revision: authorizationRevisionEffectSchema,
   sandboxPolicyRevision: revisionEffectSchema,
   vouchPolicyRevision: revisionEffectSchema,
+} as const;
+
+const claudeCodeAuthorizationIdentityFields = {
+  ...authorizationIdentityFields,
+  ownerKinds: claudeCodeOwnerKindsEffectSchema,
 } as const;
 
 const piRpcAuthorizationIdentityFields = {
@@ -334,8 +347,13 @@ export const integrationAuthorizationEffectSchema =
 export const piRpcIntegrationAuthorizationEffectSchema =
   integrationAuthorizationEffectSchemaFor(piRpcAuthorizationIdentityFields);
 
+export const claudeCodeIntegrationAuthorizationEffectSchema =
+  integrationAuthorizationEffectSchemaFor(
+    claudeCodeAuthorizationIdentityFields,
+  );
+
 const integrationSelectionParametersEffectSchemaFor = <
-  const TIntegration extends "codex" | "pi-rpc",
+  const TIntegration extends "claude-code" | "codex" | "pi-rpc",
 >(
   integration: TIntegration,
 ) => Schema.Struct({ integration: Schema.Literal(integration) });
@@ -355,7 +373,7 @@ export const integrationStatusCodexParametersEffectSchema =
   integrationSelectionParametersEffectSchemaFor("codex");
 
 const integrationRemoveParametersEffectSchemaFor = <
-  const TIntegration extends "codex" | "pi-rpc",
+  const TIntegration extends "claude-code" | "codex" | "pi-rpc",
 >(
   integration: TIntegration,
 ) =>
@@ -379,6 +397,18 @@ export const integrationStatusPiRpcParametersEffectSchema =
 export const integrationRemovePiRpcParametersEffectSchema =
   integrationRemoveParametersEffectSchemaFor("pi-rpc");
 
+export const integrationPlanClaudeCodeParametersEffectSchema =
+  integrationSelectionParametersEffectSchemaFor("claude-code");
+
+export const integrationApplyClaudeCodeParametersEffectSchema =
+  integrationApplyParametersEffectSchema;
+
+export const integrationStatusClaudeCodeParametersEffectSchema =
+  integrationSelectionParametersEffectSchemaFor("claude-code");
+
+export const integrationRemoveClaudeCodeParametersEffectSchema =
+  integrationRemoveParametersEffectSchemaFor("claude-code");
+
 const integrationPlanBytesEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1),
   Schema.isLessThanOrEqualTo(MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES),
@@ -386,8 +416,11 @@ const integrationPlanBytesEffectSchema = Schema.Int.check(
 
 const integrationPlanResultEffectSchemaFor = <
   const TResultIdentity extends Schema.Struct.Fields,
-  const TMethod extends "integration.plan.codex" | "integration.plan.pi-rpc",
-  const TIntegration extends "codex" | "pi-rpc",
+  const TMethod extends
+    | "integration.plan.claude-code"
+    | "integration.plan.codex"
+    | "integration.plan.pi-rpc",
+  const TIntegration extends "claude-code" | "codex" | "pi-rpc",
   const TTarget extends Schema.Constraint,
 >(
   resultIdentity: TResultIdentity,
@@ -428,6 +461,23 @@ export const integrationPlanCodexResultEffectSchema =
     resultIdentityFields,
     "integration.plan.codex",
     { integration: "codex", target: integrationPlanCodexTargetEffectSchema },
+  );
+
+/** The approved `claude` binary: a Maia-owned copy Sessions launch by path. */
+const integrationPlanClaudeCodeTargetEffectSchema = Schema.Struct({
+  ...integrationPlanCodexTargetEffectSchema.fields,
+  adapter: Schema.Literal("claude-code"),
+  ownerKinds: claudeCodeOwnerKindsEffectSchema,
+});
+
+export const integrationPlanClaudeCodeResultEffectSchema =
+  integrationPlanResultEffectSchemaFor(
+    claudeCodeResultIdentityFields,
+    "integration.plan.claude-code",
+    {
+      integration: "claude-code",
+      target: integrationPlanClaudeCodeTargetEffectSchema,
+    },
   );
 
 const piRpcFilesystemTargetEffectSchema = Schema.Struct({
@@ -475,7 +525,10 @@ export const integrationPlanPiRpcResultEffectSchema =
 const integrationApplyResultEffectSchemaFor = <
   const TResultIdentity extends Schema.Struct.Fields,
   const TAuthorization extends Schema.Constraint,
-  const TMethod extends "integration.apply.codex" | "integration.apply.pi-rpc",
+  const TMethod extends
+    | "integration.apply.claude-code"
+    | "integration.apply.codex"
+    | "integration.apply.pi-rpc",
 >(
   resultIdentity: TResultIdentity,
   authorization: TAuthorization,
@@ -502,6 +555,16 @@ export const integrationApplyPiRpcResultEffectSchema =
     piRpcResultIdentityFields,
     piRpcAuthorizationEffectSchemaForState("active"),
     "integration.apply.pi-rpc",
+  );
+
+export const integrationApplyClaudeCodeResultEffectSchema =
+  integrationApplyResultEffectSchemaFor(
+    claudeCodeResultIdentityFields,
+    authorizationEffectSchemaForStateFrom(
+      claudeCodeAuthorizationIdentityFields,
+      "active",
+    ),
+    "integration.apply.claude-code",
   );
 
 const unavailableStatusItemEffectSchema = Schema.Struct({
@@ -566,11 +629,18 @@ export const piRpcIntegrationAuthorizationStatusItemEffectSchema =
     piRpcAuthorizationIdentityFields,
   );
 
+export const claudeCodeIntegrationAuthorizationStatusItemEffectSchema =
+  integrationAuthorizationStatusItemEffectSchemaFor(
+    claudeCodeAuthorizationIdentityFields,
+  );
+
 const integrationStatusResultEffectSchemaFor = <
   const TResultIdentity extends Schema.Struct.Fields,
   const TStatusItem extends Schema.Constraint,
   const TMethod extends
-    "integration.status.codex" | "integration.status.pi-rpc",
+    | "integration.status.claude-code"
+    | "integration.status.codex"
+    | "integration.status.pi-rpc",
 >(
   resultIdentity: TResultIdentity,
   statusItem: TStatusItem,
@@ -611,11 +681,26 @@ export const integrationStatusPiRpcResultEffectSchema =
     },
   );
 
+export const integrationStatusClaudeCodeResultEffectSchema =
+  integrationStatusResultEffectSchemaFor(
+    claudeCodeResultIdentityFields,
+    claudeCodeIntegrationAuthorizationStatusItemEffectSchema,
+    {
+      expected:
+        "a Claude Code integration authorization status result of at most 2048 UTF-8 bytes",
+      method: "integration.status.claude-code",
+    },
+  );
+
+type IntegrationRemoveMethod =
+  | "integration.remove.claude-code"
+  | "integration.remove.codex"
+  | "integration.remove.pi-rpc";
+
 const integrationRemoveResultStructEffectSchemaFor = <
   const TResultIdentity extends Schema.Struct.Fields,
   const TAuthorization extends Schema.Constraint,
-  const TMethod extends
-    "integration.remove.codex" | "integration.remove.pi-rpc",
+  const TMethod extends IntegrationRemoveMethod,
 >(
   resultIdentity: TResultIdentity,
   authorization: TAuthorization,
@@ -635,8 +720,7 @@ const integrationRemoveResultStructEffectSchemaFor = <
 const integrationRemoveResultEffectSchemaFor = <
   const TResultIdentity extends Schema.Struct.Fields,
   const TAuthorizationIdentity extends Schema.Struct.Fields,
-  const TMethod extends
-    "integration.remove.codex" | "integration.remove.pi-rpc",
+  const TMethod extends IntegrationRemoveMethod,
 >(
   resultIdentity: TResultIdentity,
   authorizationIdentity: TAuthorizationIdentity,
@@ -674,6 +758,13 @@ export const integrationRemovePiRpcResultEffectSchema =
     piRpcResultIdentityFields,
     piRpcAuthorizationIdentityFields,
     "integration.remove.pi-rpc",
+  );
+
+export const integrationRemoveClaudeCodeResultEffectSchema =
+  integrationRemoveResultEffectSchemaFor(
+    claudeCodeResultIdentityFields,
+    claudeCodeAuthorizationIdentityFields,
+    "integration.remove.claude-code",
   );
 
 const integrationAuthorizationRequestEffectSchemaFor = <
@@ -717,6 +808,22 @@ export const integrationAuthorizationRequestPayloadEffectSchema = Schema.Union([
     "integration.remove.pi-rpc",
     integrationRemovePiRpcParametersEffectSchema,
   ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.plan.claude-code",
+    integrationPlanClaudeCodeParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.apply.claude-code",
+    integrationApplyClaudeCodeParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.status.claude-code",
+    integrationStatusClaudeCodeParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.remove.claude-code",
+    integrationRemoveClaudeCodeParametersEffectSchema,
+  ),
 ]);
 
 export const integrationAuthorizationSuccessResultEffectSchema = Schema.Union([
@@ -728,4 +835,8 @@ export const integrationAuthorizationSuccessResultEffectSchema = Schema.Union([
   integrationApplyPiRpcResultEffectSchema,
   integrationStatusPiRpcResultEffectSchema,
   integrationRemovePiRpcResultEffectSchema,
+  integrationPlanClaudeCodeResultEffectSchema,
+  integrationApplyClaudeCodeResultEffectSchema,
+  integrationStatusClaudeCodeResultEffectSchema,
+  integrationRemoveClaudeCodeResultEffectSchema,
 ]);

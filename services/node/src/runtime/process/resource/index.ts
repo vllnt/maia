@@ -14,6 +14,7 @@ export {
   type ProcessResourceManagerService,
   type ProcessResourceOwner,
   type ResourceValue,
+  type VendorLaunchAuthorization,
 } from "./contract.js";
 export { makeDarwinNativeProcessHostBootstrap } from "./darwin-native-host-bootstrap.js";
 export { makeDarwinCompatibilitySourceCandidateLayer } from "./darwin-source-candidate-layer.js";
@@ -29,15 +30,20 @@ export {
   PROCESS_HOST_PROTOCOL_VERSION,
   processHostCapabilityBit,
 } from "./host-protocol-contract.js";
-export { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
+export {
+  withCodexIntegrationAuthorization,
+  withVendorIntegrationAuthorization,
+} from "./integration-authorization-manager.js";
 export {
   hasAuthorizedSpawn,
   hasCodexAuthorizationRevocation,
+  hasIntegrationAuthorizationRevocation,
   hasInvocationAttachmentOwnerVerification,
   hasPiRpcAuthorizationRevocation,
   type ProcessResourceManagerAuthorizedSpawn,
   processResourceManagerAuthorizedSpawn,
   processResourceManagerRevokeCodexAuthorization,
+  processResourceManagerRevokeIntegrationAuthorization,
   processResourceManagerRevokePiRpcAuthorization,
   processResourceManagerVerifyInvocationAttachmentOwner,
   type ProcessResourceManagerWithAuthorizedSpawn,

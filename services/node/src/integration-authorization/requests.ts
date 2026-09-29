@@ -2,7 +2,14 @@ import { createHash } from "node:crypto";
 
 import {
   INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
-  type IntegrationAuthorization,
+  integrationApplyClaudeCodeResultSchema,
+  integrationApplyCodexResultSchema,
+  integrationPlanClaudeCodeResultSchema,
+  integrationPlanCodexResultSchema,
+  integrationRemoveClaudeCodeResultSchema,
+  integrationRemoveCodexResultSchema,
+  integrationStatusClaudeCodeResultSchema,
+  integrationStatusCodexResultSchema,
   type LocalNodeRequestPayload,
   type LocalNodeSuccessResult,
 } from "@maiaos/protocol";
@@ -12,16 +19,23 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors.js";
-import type { AuthorizationProjection } from "../runtime/process/resource/integration-authorization/index.js";
+import type {
+  AuthorizationProjection,
+  VendorIntegration,
+  VendorOwnerKind,
+} from "../runtime/process/resource/integration-authorization/index.js";
 
 import {
-  applyCodexIntegration,
+  applyVendorIntegration,
+  claudeCodeIntegrationApplication,
+  codexIntegrationApplication,
   type IntegrationAuthorizationApplication,
-  planCodexIntegration,
-  removeCodexIntegration,
+  planVendorIntegration,
+  removeVendorIntegration,
   requireDarwinIntegrationAuthorization,
-  showCodexIntegration,
-  type ShownCodexIntegration,
+  type ShownVendorIntegration,
+  showVendorIntegration,
+  type VendorIntegrationApplication,
   withPlanAndStatusAdmission,
 } from "./application.js";
 import { executePiRpcIntegrationAuthorizationRequest } from "./pi-rpc-requests.js";
@@ -30,44 +44,68 @@ type IntegrationAuthorizationRequest = Extract<
   LocalNodeRequestPayload,
   { readonly method: `integration.${string}` }
 >;
-type PlanRequest = Extract<
-  IntegrationAuthorizationRequest,
-  { readonly method: "integration.plan.codex" }
->;
-type ApplyRequest = Extract<
-  IntegrationAuthorizationRequest,
-  { readonly method: "integration.apply.codex" }
->;
-type RemoveRequest = Extract<
-  IntegrationAuthorizationRequest,
-  { readonly method: "integration.remove.codex" }
->;
 
-const requestDigest = (request: IntegrationAuthorizationRequest): string =>
-  createHash("sha256")
-    .update(JSON.stringify([request.method, request.parameters]))
-    .digest("hex");
+type ResultSchema = {
+  readonly parse: (value: unknown) => LocalNodeSuccessResult;
+};
 
-const publicOwnerKinds = (
-  ownerKinds: AuthorizationProjection["ownerKinds"],
-): IntegrationAuthorization["ownerKinds"] => {
+/** One vendor's public result projection: identity, owner kinds, and schemas. */
+type VendorRequests = {
+  readonly application: VendorIntegrationApplication<VendorIntegration>;
+  readonly publicOwnerKinds: (
+    ownerKinds: readonly VendorOwnerKind[],
+  ) => readonly VendorOwnerKind[];
+  readonly results: {
+    readonly apply: ResultSchema;
+    readonly plan: ResultSchema;
+    readonly remove: ResultSchema;
+    readonly status: ResultSchema;
+  };
+};
+
+const codexPublicOwnerKinds = (
+  ownerKinds: readonly VendorOwnerKind[],
+): readonly VendorOwnerKind[] => {
   const probe = ownerKinds.includes("codex-probe");
   const session = ownerKinds.includes("codex-session");
   if (probe && session) return ["codex-probe", "codex-session"];
   return probe ? ["codex-probe"] : ["codex-session"];
 };
 
-type PublicAuthorizationIdentity = Omit<
-  Extract<IntegrationAuthorization, { readonly state: "active" }>,
-  "state"
->;
+const codexRequests: VendorRequests = {
+  application: codexIntegrationApplication,
+  publicOwnerKinds: codexPublicOwnerKinds,
+  results: {
+    apply: integrationApplyCodexResultSchema,
+    plan: integrationPlanCodexResultSchema,
+    remove: integrationRemoveCodexResultSchema,
+    status: integrationStatusCodexResultSchema,
+  },
+};
+
+const claudeCodeRequests: VendorRequests = {
+  application: claudeCodeIntegrationApplication,
+  publicOwnerKinds: () => ["claude-code-session"],
+  results: {
+    apply: integrationApplyClaudeCodeResultSchema,
+    plan: integrationPlanClaudeCodeResultSchema,
+    remove: integrationRemoveClaudeCodeResultSchema,
+    status: integrationStatusClaudeCodeResultSchema,
+  },
+};
+
+const requestDigest = (request: IntegrationAuthorizationRequest): string =>
+  createHash("sha256")
+    .update(JSON.stringify([request.method, request.parameters]))
+    .digest("hex");
 
 const publicAuthorizationIdentity = (
+  vendor: VendorRequests,
   authorization: AuthorizationProjection,
-): PublicAuthorizationIdentity => ({
+) => ({
   adapterVersion: authorization.adapterVersion,
   executableSha256: authorization.executableSha256,
-  ownerKinds: publicOwnerKinds(authorization.ownerKinds),
+  ownerKinds: vendor.publicOwnerKinds(authorization.ownerKinds),
   planDigest: authorization.planDigest,
   planId: authorization.planId,
   revision: authorization.revision,
@@ -75,219 +113,224 @@ const publicAuthorizationIdentity = (
   vouchPolicyRevision: authorization.vouchPolicyRevision,
 });
 
-const integrationResultIdentity = {
-  integration: "codex" as const,
+const resultIdentity = (vendor: VendorRequests) => ({
+  integration: vendor.application.integration,
   releaseQualified: false as const,
-  schemaVersion: INTEGRATION_AUTHORIZATION_SCHEMA_VERSION as 1,
-};
-
-type AvailableStatus = Exclude<ShownCodexIntegration, undefined>;
-
-const activeStatusItem = (shown: AvailableStatus) => ({
-  activeUnsettledPermits: shown.activeUnsettledPermits,
-  authorization: {
-    ...publicAuthorizationIdentity(shown.authorization),
-    state: "active" as const,
-  },
-  authorizationAvailable: true as const,
-  nextAction: "none" as const,
-  revokingUnsettledPermits: 0 as const,
+  schemaVersion: INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
 });
 
-const revokingStatusItem = (shown: AvailableStatus) => ({
-  activeUnsettledPermits: 0 as const,
-  authorization: {
-    ...publicAuthorizationIdentity(shown.authorization),
-    state: "revoking" as const,
-  },
-  authorizationAvailable: true as const,
-  nextAction: "wait_for_revocation" as const,
-  revokingUnsettledPermits: shown.revokingUnsettledPermits,
-});
+type AvailableStatus = Exclude<ShownVendorIntegration, undefined>;
 
-const cleanupUnknownStatusItem = (shown: AvailableStatus) => ({
-  activeUnsettledPermits: 0 as const,
-  authorization: {
-    ...publicAuthorizationIdentity(shown.authorization),
-    state: "cleanup_unknown" as const,
-  },
-  authorizationAvailable: true as const,
-  nextAction: "inspect_cleanup_unknown" as const,
-  revokingUnsettledPermits: shown.revokingUnsettledPermits,
-});
-
-const replacedStatusItem = (shown: AvailableStatus) => ({
-  activeUnsettledPermits: 0 as const,
-  authorization: {
-    ...publicAuthorizationIdentity(shown.authorization),
-    state: "replaced" as const,
-  },
-  authorizationAvailable: true as const,
-  nextAction: "plan_and_apply" as const,
-  revokingUnsettledPermits: 0 as const,
-});
-
-const revokedStatusItem = (shown: AvailableStatus) => ({
-  activeUnsettledPermits: 0 as const,
-  authorization: {
-    ...publicAuthorizationIdentity(shown.authorization),
-    state: "revoked" as const,
-  },
-  authorizationAvailable: true as const,
-  nextAction: "plan_and_apply" as const,
-  revokingUnsettledPermits: 0 as const,
-});
-
-const availableStatusItem = (shown: AvailableStatus) => {
-  switch (shown.authorization.state) {
+const statusNextAction = (state: AuthorizationProjection["state"]) => {
+  switch (state) {
     case "active":
-      return activeStatusItem(shown);
+      return "none" as const;
     case "cleanup_unknown":
-      return cleanupUnknownStatusItem(shown);
-    case "revoking":
-      return revokingStatusItem(shown);
+      return "inspect_cleanup_unknown" as const;
     case "replaced":
-      return replacedStatusItem(shown);
     case "revoked":
-      return revokedStatusItem(shown);
+      return "plan_and_apply" as const;
+    case "revoking":
+      return "wait_for_revocation" as const;
   }
 };
 
-const statusItem = (shown: ShownCodexIntegration) =>
+const availableStatusItem = (
+  vendor: VendorRequests,
+  shown: AvailableStatus,
+) => {
+  const state = shown.authorization.state;
+  const revoking = state === "revoking" || state === "cleanup_unknown";
+  return {
+    activeUnsettledPermits:
+      state === "active" ? shown.activeUnsettledPermits : 0,
+    authorization: {
+      ...publicAuthorizationIdentity(vendor, shown.authorization),
+      state,
+    },
+    authorizationAvailable: true as const,
+    nextAction: statusNextAction(state),
+    revokingUnsettledPermits: revoking ? shown.revokingUnsettledPermits : 0,
+  };
+};
+
+const statusItem = (vendor: VendorRequests, shown: ShownVendorIntegration) =>
   shown === undefined
     ? {
         authorizationAvailable: false as const,
         nextAction: "plan_and_apply" as const,
         reason: "no_authorization" as const,
       }
-    : availableStatusItem(shown);
+    : availableStatusItem(vendor, shown);
 
 const executePlanRequest = Effect.fn(
   "IntegrationAuthorization.executePlanRequest",
 )(function* (
   application: IntegrationAuthorizationApplication,
-  request: PlanRequest,
-  envelopeCommandId: string,
+  vendor: VendorRequests,
+  input: { readonly commandId: string; readonly requestDigest: string },
 ): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
   const plan = yield* withPlanAndStatusAdmission(
     application,
-    planCodexIntegration(application, {
-      commandId: envelopeCommandId,
-      requestDigest: requestDigest(request),
-    }),
+    planVendorIntegration(application, vendor.application, input),
   );
-  return {
-    ...integrationResultIdentity,
-    method: "integration.plan.codex",
+  return vendor.results.plan.parse({
+    ...resultIdentity(vendor),
+    method: `integration.plan.${vendor.application.integration}`,
     plan: {
       ...plan,
       target: {
         ...plan.target,
-        ownerKinds: publicOwnerKinds(plan.target.ownerKinds),
+        ownerKinds: vendor.publicOwnerKinds(plan.target.ownerKinds),
       },
     },
-  };
+  });
 });
+
+const inactiveApply = (vendor: VendorRequests): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "storage_corrupt",
+    `The ${vendor.application.label} integration apply did not produce active authority.`,
+  );
 
 const executeApplyRequest = Effect.fn(
   "IntegrationAuthorization.executeApplyRequest",
 )(function* (
   application: IntegrationAuthorizationApplication,
-  request: ApplyRequest,
+  vendor: VendorRequests,
+  input: {
+    readonly commandId: string;
+    readonly planId: string;
+    readonly requestDigest: string;
+  },
 ): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
-  const applied = yield* applyCodexIntegration(application, {
-    commandId: request.parameters.commandId,
-    planId: request.parameters.planId,
-    requestDigest: requestDigest(request),
-  });
-  if (applied.authorization.state !== "active") {
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "storage_corrupt",
-        "The Codex integration apply did not produce active authority.",
-      ),
-    );
-  }
-  return {
-    ...integrationResultIdentity,
+  const applied = yield* applyVendorIntegration(
+    application,
+    vendor.application,
+    input,
+  );
+  if (applied.authorization.state !== "active")
+    return yield* Effect.fail(inactiveApply(vendor));
+  return vendor.results.apply.parse({
+    ...resultIdentity(vendor),
     authorization: {
-      ...publicAuthorizationIdentity(applied.authorization),
+      ...publicAuthorizationIdentity(vendor, applied.authorization),
       state: "active",
     },
     delivery: applied.delivery,
-    method: "integration.apply.codex",
+    method: `integration.apply.${vendor.application.integration}`,
     outcome: "applied",
     receipt: applied.receipt,
-  };
+  });
 });
 
 const executeStatusRequest = Effect.fn(
   "IntegrationAuthorization.executeStatusRequest",
 )(function* (
   application: IntegrationAuthorizationApplication,
+  vendor: VendorRequests,
 ): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
   const shown = yield* withPlanAndStatusAdmission(
     application,
-    showCodexIntegration(application),
+    showVendorIntegration(application, vendor.application),
   );
-  return {
-    ...integrationResultIdentity,
-    items: [statusItem(shown)],
-    method: "integration.status.codex",
-  };
+  return vendor.results.status.parse({
+    ...resultIdentity(vendor),
+    items: [statusItem(vendor, shown)],
+    method: `integration.status.${vendor.application.integration}`,
+  });
 });
 
-type Removed = Effect.Success<ReturnType<typeof removeCodexIntegration>>;
+type Removed = Effect.Success<ReturnType<typeof removeVendorIntegration>>;
 
-const removalCommon = (removed: Removed) => ({
-  ...integrationResultIdentity,
-  delivery: removed.delivery,
-  invalidatedIssuedPermits: removed.invalidatedIssuedPermits,
-  method: "integration.remove.codex" as const,
-  receipt: removed.receipt,
-  remainingUnsettledPermits: removed.remainingUnsettledPermits,
-});
-
-const revokedRemovalResult = (removed: Removed): LocalNodeSuccessResult => ({
-  ...removalCommon(removed),
-  authorization: {
-    ...publicAuthorizationIdentity(removed.authorization),
-    state: "revoked",
-  },
-  outcome: "revoked",
-});
-
-const unknownRemovalResult = (removed: Removed): LocalNodeSuccessResult => ({
-  ...removalCommon(removed),
-  authorization: {
-    ...publicAuthorizationIdentity(removed.authorization),
-    state: "cleanup_unknown",
-  },
-  outcome: "cleanup_unknown",
-});
-
-const removalResult = (removed: Removed): LocalNodeSuccessResult => {
+const removalResult = (
+  vendor: VendorRequests,
+  removed: Removed,
+): LocalNodeSuccessResult => {
   const state = removed.authorization.state;
-  if (state === "revoked") return revokedRemovalResult(removed);
-  if (state === "cleanup_unknown") return unknownRemovalResult(removed);
-  throw makeNodeRuntimeError(
-    "storage_corrupt",
-    "The Codex integration removal did not reach a terminal state.",
-  );
+  if (state !== "revoked" && state !== "cleanup_unknown") {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      `The ${vendor.application.label} integration removal did not reach a terminal state.`,
+    );
+  }
+  return vendor.results.remove.parse({
+    ...resultIdentity(vendor),
+    authorization: {
+      ...publicAuthorizationIdentity(vendor, removed.authorization),
+      state,
+    },
+    delivery: removed.delivery,
+    invalidatedIssuedPermits: removed.invalidatedIssuedPermits,
+    method: `integration.remove.${vendor.application.integration}`,
+    outcome: state,
+    receipt: removed.receipt,
+    remainingUnsettledPermits: removed.remainingUnsettledPermits,
+  });
 };
 
 const executeRemoveRequest = Effect.fn(
   "IntegrationAuthorization.executeRemoveRequest",
 )(function* (
   application: IntegrationAuthorizationApplication,
-  request: RemoveRequest,
+  vendor: VendorRequests,
+  input: { readonly commandId: string; readonly requestDigest: string },
 ): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
   return removalResult(
-    yield* removeCodexIntegration(application, {
-      commandId: request.parameters.commandId,
-      requestDigest: requestDigest(request),
-    }),
+    vendor,
+    yield* removeVendorIntegration(application, vendor.application, input),
   );
+});
+
+type VendorRequest = Exclude<
+  IntegrationAuthorizationRequest,
+  { readonly method: `integration.${string}.pi-rpc` }
+>;
+type ApplyRequest = Extract<
+  VendorRequest,
+  { readonly method: `integration.apply.${string}` }
+>;
+type RemoveRequest = Extract<
+  VendorRequest,
+  { readonly method: `integration.remove.${string}` }
+>;
+
+const isApplyRequest = (request: VendorRequest): request is ApplyRequest =>
+  request.method.startsWith("integration.apply.");
+
+const isRemoveRequest = (request: VendorRequest): request is RemoveRequest =>
+  request.method.startsWith("integration.remove.");
+
+const vendorRequestsFor = (request: VendorRequest): VendorRequests =>
+  request.method.endsWith(".claude-code") ? claudeCodeRequests : codexRequests;
+
+const executeVendorRequest = Effect.fn(
+  "IntegrationAuthorization.executeVendorRequest",
+)(function* (
+  application: IntegrationAuthorizationApplication,
+  request: VendorRequest,
+  envelopeCommandId: string,
+): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
+  const vendor = vendorRequestsFor(request);
+  yield* requireDarwinIntegrationAuthorization(vendor.application.label);
+  const digest = requestDigest(request);
+  if (isApplyRequest(request))
+    return yield* executeApplyRequest(application, vendor, {
+      commandId: request.parameters.commandId,
+      planId: request.parameters.planId,
+      requestDigest: digest,
+    });
+  if (isRemoveRequest(request))
+    return yield* executeRemoveRequest(application, vendor, {
+      commandId: request.parameters.commandId,
+      requestDigest: digest,
+    });
+  return request.method.startsWith("integration.plan.")
+    ? yield* executePlanRequest(application, vendor, {
+        commandId: envelopeCommandId,
+        requestDigest: digest,
+      })
+    : yield* executeStatusRequest(application, vendor);
 });
 
 export const executeIntegrationAuthorizationRequest = Effect.fn(
@@ -307,17 +350,18 @@ export const executeIntegrationAuthorizationRequest = Effect.fn(
         request,
         envelopeCommandId,
       );
-    case "integration.plan.codex":
-      yield* requireDarwinIntegrationAuthorization();
-      return yield* executePlanRequest(application, request, envelopeCommandId);
+    case "integration.apply.claude-code":
     case "integration.apply.codex":
-      yield* requireDarwinIntegrationAuthorization();
-      return yield* executeApplyRequest(application, request);
-    case "integration.status.codex":
-      yield* requireDarwinIntegrationAuthorization();
-      return yield* executeStatusRequest(application);
+    case "integration.plan.claude-code":
+    case "integration.plan.codex":
+    case "integration.remove.claude-code":
     case "integration.remove.codex":
-      yield* requireDarwinIntegrationAuthorization();
-      return yield* executeRemoveRequest(application, request);
+    case "integration.status.claude-code":
+    case "integration.status.codex":
+      return yield* executeVendorRequest(
+        application,
+        request,
+        envelopeCommandId,
+      );
   }
 });

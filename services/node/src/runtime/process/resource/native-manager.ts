@@ -15,7 +15,6 @@ import {
 import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
 
 import type {
-  CodexLaunchAuthorization,
   ManagedProcess,
   ManagedProcessExit,
   ManagedTerminalControl,
@@ -25,6 +24,7 @@ import type {
   ProcessResourceManagerService,
   ProcessTerminationReason,
   RegisteredProcessResourceLaunchRequest,
+  VendorLaunchAuthorization,
 } from "./contract.js";
 import {
   macosCooperativeProcessResourceCapability,
@@ -33,9 +33,12 @@ import {
 } from "./health.js";
 import { validProcessHostCapabilityForTier } from "./host-launch.js";
 import type { ProcessHostTargetTriple } from "./host-protocol-contract.js";
+import type { VendorIntegration } from "./integration-authorization/types.js";
 import {
   processResourceManagerAuthorizedSpawn,
   processResourceManagerRevokeCodexAuthorization,
+  type ProcessResourceManagerRevokeIntegrationAuthorization,
+  processResourceManagerRevokeIntegrationAuthorization,
   processResourceManagerRevokePiRpcAuthorization,
   processResourceManagerVerifyInvocationAttachmentOwner,
 } from "./internal-spawn.js";
@@ -63,6 +66,11 @@ import {
 import { piRpcAuthorizationForRequest } from "./pi-rpc-launch-authority.js";
 import { normalizeProcessLaunch, processResourcePolicy } from "./policy.js";
 import { recordActiveTrees, recordProcessOutcome } from "./telemetry.js";
+import {
+  suppliedVendorLaunchAuthorizations,
+  vendorIntegrationForOwner,
+  vendorLaunchAuthorization,
+} from "./vendor-launch.js";
 
 type PermitDisposition = "fenced" | "held" | "released";
 
@@ -114,6 +122,7 @@ type NativeManagerService = ProcessResourceManagerService & {
     },
     NodeRuntimeError
   >;
+  readonly [processResourceManagerRevokeIntegrationAuthorization]: ProcessResourceManagerRevokeIntegrationAuthorization;
   readonly [processResourceManagerRevokePiRpcAuthorization]: (
     authorizationRevision: string,
   ) => Effect.Effect<
@@ -218,6 +227,7 @@ const selectedTierFor = (
     case "pi-rpc-probe":
     case "pi-rpc-session":
       return "cooperative_pi_rpc_conversation";
+    case "claude-code-session":
     case "codex-probe":
     case "codex-session":
       return "cooperative_multi_pgid";
@@ -226,33 +236,32 @@ const selectedTierFor = (
   }
 };
 
-const isCodexOwner = (
-  owner: ProcessResourceLaunchRequest["owner"],
-): owner is Extract<
-  ProcessResourceLaunchRequest["owner"],
-  { readonly kind: "codex-probe" | "codex-session" }
-> => owner.kind === "codex-probe" || owner.kind === "codex-session";
-
-const validCodexAuthorization = (
-  codex: CodexLaunchAuthorization,
-  request: ProcessResourceLaunchRequest,
+const validVendorAuthorization = (
+  vendor: VendorLaunchAuthorization,
+  input: {
+    readonly integration: VendorIntegration;
+    readonly request: ProcessResourceLaunchRequest;
+  },
 ): boolean =>
-  codex.vouchTarget.adapter === "codex" &&
-  codex.vouchTarget.executablePath === request.executable &&
-  codex.vouchTarget.ownerKinds.includes(request.owner.kind) &&
-  codex.policy.adapterVersion === codex.vouchTarget.adapterVersion &&
-  codex.policy.sandboxPolicyRevision ===
-    codex.vouchTarget.sandboxPolicyRevision &&
-  codex.policy.vouchPolicyRevision === codex.vouchTarget.vouchPolicyRevision;
+  vendor.vouchTarget.adapter === input.integration &&
+  vendor.vouchTarget.executablePath === input.request.executable &&
+  vendor.vouchTarget.ownerKinds.includes(input.request.owner.kind) &&
+  vendor.policy.adapterVersion === vendor.vouchTarget.adapterVersion &&
+  vendor.policy.sandboxPolicyRevision ===
+    vendor.vouchTarget.sandboxPolicyRevision &&
+  vendor.policy.vouchPolicyRevision === vendor.vouchTarget.vouchPolicyRevision;
 
-const codexAuthorizationForRequest = (
+/** Accepts the owner's own vendor authorization when it binds this exact launch. */
+const vendorAuthorizationForRequest = (
+  integration: VendorIntegration,
   request: ProcessResourceLaunchRequest,
   launchAuthorization?: ProcessLaunchAuthorization,
-): CodexLaunchAuthorization | undefined => {
-  if (!isCodexOwner(request.owner)) return undefined;
-  const codex = launchAuthorization?.codex;
-  return codex !== undefined && validCodexAuthorization(codex, request)
-    ? codex
+): undefined | VendorLaunchAuthorization => {
+  if (vendorIntegrationForOwner(request.owner.kind) !== integration) return;
+  const vendor = vendorLaunchAuthorization(launchAuthorization, integration);
+  return vendor !== undefined &&
+    validVendorAuthorization(vendor, { integration, request })
+    ? vendor
     : undefined;
 };
 
@@ -278,24 +287,25 @@ const invalidLaunch = (error: NodeRuntimeError): SelectedLaunch => ({
 
 type SelectedAuthorizationInput = Pick<
   ProcessLaunchAuthorization,
-  "codex" | "invocationAttachment" | "managedPi" | "piRpc"
+  "claudeCode" | "codex" | "invocationAttachment" | "managedPi" | "piRpc"
 >;
 
 const selectedAuthorization = ({
+  claudeCode,
   codex,
   invocationAttachment,
   managedPi,
   piRpc,
 }: SelectedAuthorizationInput): ProcessLaunchAuthorization | undefined => {
   if (
-    codex === undefined &&
-    managedPi === undefined &&
-    piRpc === undefined &&
-    invocationAttachment === undefined
+    [claudeCode, codex, managedPi, piRpc, invocationAttachment].every(
+      (value) => value === undefined,
+    )
   ) {
     return undefined;
   }
   return Object.freeze({
+    ...(claudeCode === undefined ? {} : { claudeCode }),
     ...(codex === undefined ? {} : { codex }),
     ...(invocationAttachment === undefined ? {} : { invocationAttachment }),
     ...(managedPi === undefined ? {} : { managedPi }),
@@ -341,34 +351,47 @@ const selectInvocationAttachment = (
 };
 
 type LifecycleAuthorizationSelection = {
-  readonly codex: ReturnType<typeof codexAuthorizationForRequest>;
+  readonly claudeCode: ReturnType<typeof vendorAuthorizationForRequest>;
+  readonly codex: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly launchAuthorization?: ProcessLaunchAuthorization;
   readonly managedPi: ReturnType<typeof managedPiAuthorizationForRequest>;
   readonly piRpc: ReturnType<typeof piRpcAuthorizationForRequest>;
   readonly request: ProcessResourceLaunchRequest;
 };
 
+const rejectedSupplied = (supplied: unknown, selected: unknown): boolean =>
+  supplied !== undefined && selected === undefined;
+
+/** Claude Code has no public spawn path: it launches under its authorization. */
+const requiredAuthorizationMissing = (
+  input: LifecycleAuthorizationSelection,
+): boolean => {
+  const kind = input.request.owner.kind;
+  if (kind === "claude-code-session") return input.claudeCode === undefined;
+  if (kind === "pi-managed-session") return input.managedPi === undefined;
+  if (kind === "pi-rpc-probe" || kind === "pi-rpc-session") {
+    return input.piRpc === undefined;
+  }
+  return false;
+};
+
 const invalidLifecycleAuthorization = (
   input: LifecycleAuthorizationSelection,
 ): boolean => {
+  const launch = input.launchAuthorization;
   const supplied = [
-    input.launchAuthorization?.codex,
-    input.launchAuthorization?.managedPi,
-    input.launchAuthorization?.piRpc,
+    launch?.claudeCode,
+    launch?.codex,
+    launch?.managedPi,
+    launch?.piRpc,
   ].filter((value) => value !== undefined).length;
   return (
     supplied > 1 ||
-    (input.launchAuthorization?.codex !== undefined &&
-      input.codex === undefined) ||
-    (input.launchAuthorization?.managedPi !== undefined &&
-      input.managedPi === undefined) ||
-    (input.launchAuthorization?.piRpc !== undefined &&
-      input.piRpc === undefined) ||
-    (input.request.owner.kind === "pi-managed-session" &&
-      input.managedPi === undefined) ||
-    ((input.request.owner.kind === "pi-rpc-probe" ||
-      input.request.owner.kind === "pi-rpc-session") &&
-      input.piRpc === undefined)
+    rejectedSupplied(launch?.claudeCode, input.claudeCode) ||
+    rejectedSupplied(launch?.codex, input.codex) ||
+    rejectedSupplied(launch?.managedPi, input.managedPi) ||
+    rejectedSupplied(launch?.piRpc, input.piRpc) ||
+    requiredAuthorizationMissing(input)
   );
 };
 
@@ -376,7 +399,12 @@ const lifecycleSelection = (
   request: ProcessResourceLaunchRequest,
   launchAuthorization?: ProcessLaunchAuthorization,
 ): LifecycleAuthorizationSelection => ({
-  codex: codexAuthorizationForRequest(request, launchAuthorization),
+  claudeCode: vendorAuthorizationForRequest(
+    "claude-code",
+    request,
+    launchAuthorization,
+  ),
+  codex: vendorAuthorizationForRequest("codex", request, launchAuthorization),
   ...(launchAuthorization === undefined ? {} : { launchAuthorization }),
   managedPi: managedPiAuthorizationForRequest(request, launchAuthorization),
   piRpc: piRpcAuthorizationForRequest(request, launchAuthorization),
@@ -397,6 +425,7 @@ const selectAuthorization = (
   const lifecycle = lifecycleSelection(request, launchAuthorization);
   if (invalidLifecycleAuthorization(lifecycle)) return { state: "invalid" };
   const authorization = selectedAuthorization({
+    claudeCode: lifecycle.claudeCode,
     codex: lifecycle.codex,
     invocationAttachment: attachment.authorization?.invocationAttachment,
     managedPi: lifecycle.managedPi,
@@ -600,7 +629,7 @@ const forgetAttachmentOwner = (
 };
 
 const lifecycleAuthorization = (authorization?: ProcessLaunchAuthorization) =>
-  authorization?.codex ?? authorization?.piRpc;
+  suppliedVendorLaunchAuthorizations(authorization)[0] ?? authorization?.piRpc;
 
 const settleLaunchFailure = (authorization?: ProcessLaunchAuthorization) =>
   lifecycleAuthorization(authorization)?.onLaunchFailed("failed") ??
@@ -838,19 +867,22 @@ const terminateEntry = Effect.fn("ProcessResourceManager.terminateNative")(
   },
 );
 
-const revokeCodexAuthorization = Effect.fn(
-  "ProcessResourceManager.revokeCodexAuthorization",
+const revokeVendorAuthorization = Effect.fn(
+  "ProcessResourceManager.revokeVendorAuthorization",
 )(function* (
   state: NativeManagerState,
-  authorizationRevision: string,
+  input: {
+    readonly authorizationRevision: string;
+    readonly integration: VendorIntegration;
+  },
 ): Effect.fn.Return<{
   readonly matchedTrees: number;
   readonly state: "clean" | "cleanup_unknown";
 }> {
   const entries = [...state.entries.values()].filter(
     (entry) =>
-      entry.authorization?.codex?.authorizationRevision ===
-      authorizationRevision,
+      vendorLaunchAuthorization(entry.authorization, input.integration)
+        ?.authorizationRevision === input.authorizationRevision,
   );
   const results = yield* Effect.forEach(
     entries,
@@ -1436,10 +1468,29 @@ const verifyManagedAttachmentOwner = (
     ? Effect.void
     : Effect.fail(attachmentDenied());
 
+const authorizationRevocations = (
+  state: NativeManagerState,
+): Pick<
+  NativeManagerService,
+  | typeof processResourceManagerRevokeCodexAuthorization
+  | typeof processResourceManagerRevokeIntegrationAuthorization
+> => ({
+  [processResourceManagerRevokeCodexAuthorization]: (
+    authorizationRevision: string,
+  ) =>
+    revokeVendorAuthorization(state, {
+      authorizationRevision,
+      integration: "codex",
+    }),
+  [processResourceManagerRevokeIntegrationAuthorization]: (input) =>
+    revokeVendorAuthorization(state, input),
+});
+
 const makeNativeManagerService = (
   state: NativeManagerState,
   runtimeIdentity: NativeManagerRuntimeIdentity,
 ): NativeManagerService => ({
+  ...authorizationRevocations(state),
   activeCount: Ref.get(state.accounting).pipe(
     Effect.map(({ trackedTreeIds }) => trackedTreeIds.size),
   ),
@@ -1448,9 +1499,6 @@ const makeNativeManagerService = (
     state,
     runtimeIdentity,
   ),
-  [processResourceManagerRevokeCodexAuthorization]: (
-    authorizationRevision: string,
-  ) => revokeCodexAuthorization(state, authorizationRevision),
   [processResourceManagerRevokePiRpcAuthorization]: (
     authorizationRevision: string,
   ) => revokePiRpcAuthorization(state, authorizationRevision),

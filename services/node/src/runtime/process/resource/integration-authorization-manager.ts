@@ -15,57 +15,63 @@ import {
 } from "../../errors.js";
 
 import type {
-  CodexLaunchAuthorization,
   ProcessLaunchAuthorization,
+  ProcessOwnerKind,
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
+  VendorLaunchAuthorization,
 } from "./contract.js";
 import {
-  dispatchCodexIntegrationPermit,
-  issueCodexIntegrationPermit,
-  listCodexUnsettledPermits,
-  settleCodexIntegrationPermit,
-  showCodexIntegrationAuthorization,
-  startCodexIntegrationPermit,
+  dispatchIntegrationPermit,
+  issueIntegrationPermit,
+  listUnsettledPermits,
+  settleIntegrationPermit,
+  showIntegrationAuthorization,
+  startIntegrationPermit,
+  type VendorIntegration,
+  type VendorOwnerKind,
 } from "./integration-authorization/index.js";
 import {
   hasAuthorizedSpawn,
   hasCodexAuthorizationRevocation,
+  hasIntegrationAuthorizationRevocation,
   hasPiRpcAuthorizationRevocation,
   processResourceManagerAuthorizedSpawn,
   processResourceManagerRevokeCodexAuthorization,
+  processResourceManagerRevokeIntegrationAuthorization,
   processResourceManagerRevokePiRpcAuthorization,
 } from "./internal-spawn.js";
+import {
+  suppliedVendorLaunchAuthorizations,
+  vendorIntegrationForOwner,
+  vendorLaunchAuthorizationGrant,
+  vendorLaunchIntegrations,
+} from "./vendor-launch.js";
 
-type CodexLaunchOwner =
-  | {
-      readonly commandId: string;
-      readonly kind: "codex-probe";
-    }
-  | {
-      readonly commandId: string;
-      readonly kind: "codex-session";
-      readonly sessionId: string;
-      readonly workspaceId: string;
-    };
+type VendorLaunchOwner = {
+  readonly commandId: string;
+  readonly kind: VendorOwnerKind;
+  readonly sessionId?: string;
+  readonly workspaceId?: string;
+};
 
-type CodexPolicy = {
+type VendorPolicy = {
   readonly adapterVersion: string;
   readonly sandboxPolicyRevision: string;
   readonly vouchPolicyRevision: string;
 };
 
-type ShownCodexAuthorization = NonNullable<
-  ReturnType<typeof showCodexIntegrationAuthorization>
+type ShownAuthorization = NonNullable<
+  ReturnType<typeof showIntegrationAuthorization>
 >["authorization"];
 
-const codexDenied = (): NodeRuntimeError =>
+const launchDenied = (): NodeRuntimeError =>
   makeNodeRuntimeError(
     "transport_failed",
     "The process consumer is not source-enabled.",
   );
 
-const codexLocallyFenced = (): NodeRuntimeError =>
+const launchLocallyFenced = (): NodeRuntimeError =>
   makeNodeRuntimeError(
     "transport_failed",
     "The process consumer is locally fenced after a durable authorization failure.",
@@ -94,20 +100,18 @@ const requestDigestFor = (value: unknown): string =>
 const storageFailure = (error: unknown, message: string): NodeRuntimeError =>
   asNodeRuntimeError(error, "storage_failed", message);
 
-const codexOwner = (
+/** Probes carry a command; Sessions also bind their Session and Workspace. */
+const vendorOwner = (
+  integration: VendorIntegration,
   owner: ProcessResourceLaunchRequest["owner"],
-): owner is CodexLaunchOwner => {
-  if (owner.kind === "codex-probe") {
-    return owner.commandId !== undefined;
-  }
-  if (owner.kind === "codex-session") {
-    return (
-      owner.commandId !== undefined &&
-      owner.sessionId !== undefined &&
-      owner.workspaceId !== undefined
-    );
-  }
-  return false;
+): owner is ProcessResourceLaunchRequest["owner"] & VendorLaunchOwner => {
+  if (vendorIntegrationForOwner(owner.kind) !== integration) return false;
+  if (owner.kind === "codex-probe") return owner.commandId !== undefined;
+  return (
+    owner.commandId !== undefined &&
+    owner.sessionId !== undefined &&
+    owner.workspaceId !== undefined
+  );
 };
 
 const openAuthorizationDatabase = (
@@ -153,14 +157,15 @@ const withSerializedDatabase = <TValue>(
 
 const showAuthorization = (
   database: DatabaseSync,
+  integration: VendorIntegration,
 ): Effect.Effect<
-  ReturnType<typeof showCodexIntegrationAuthorization>,
+  ReturnType<typeof showIntegrationAuthorization>,
   NodeRuntimeError
 > =>
   Effect.try({
     catch: (error) =>
       storageFailure(error, "Failed to read integration authorization."),
-    try: () => showCodexIntegrationAuthorization(database),
+    try: () => showIntegrationAuthorization(database, integration),
   });
 
 const requireLocalFenceOpen = (
@@ -168,7 +173,7 @@ const requireLocalFenceOpen = (
 ): Effect.Effect<void, NodeRuntimeError> =>
   Ref.get(runtime.lifecycleFence).pipe(
     Effect.flatMap((fenced) =>
-      fenced ? Effect.fail(codexLocallyFenced()) : Effect.void,
+      fenced ? Effect.fail(launchLocallyFenced()) : Effect.void,
     ),
   );
 
@@ -194,29 +199,35 @@ const runLifecycleOperation = <TValue>(
     ),
   );
 
+type LaunchRequestScope = {
+  readonly integration: VendorIntegration;
+  readonly owner: VendorLaunchOwner;
+  readonly request: ProcessResourceLaunchRequest;
+};
+
+/** Admits the exact executable the active authorization of this vendor names. */
 const resolveActiveAuthorization = Effect.fn(
-  "CodexAuth.resolveActiveAuthorization",
+  "VendorAuth.resolveActiveAuthorization",
 )(function* (
   database: DatabaseSync,
-  owner: CodexLaunchOwner,
-  request: ProcessResourceLaunchRequest,
-): Effect.fn.Return<ShownCodexAuthorization, NodeRuntimeError> {
-  const shown = yield* showAuthorization(database);
+  scope: LaunchRequestScope,
+): Effect.fn.Return<ShownAuthorization, NodeRuntimeError> {
+  const shown = yield* showAuthorization(database, scope.integration);
+  const ownerKinds: readonly ProcessOwnerKind[] =
+    shown?.authorization.ownerKinds ?? [];
   if (
     shown?.authorization.state !== "active" ||
-    shown.authorization.executablePath !== request.executable ||
-    !shown.authorization.ownerKinds.includes(owner.kind)
+    shown.authorization.executablePath !== scope.request.executable ||
+    !ownerKinds.includes(scope.owner.kind)
   ) {
-    return yield* Effect.fail(codexDenied());
+    return yield* Effect.fail(launchDenied());
   }
   return shown.authorization;
 });
 
-const issuePermitInput = (input: {
-  readonly owner: CodexLaunchOwner;
-  readonly policy: CodexPolicy;
-  readonly request: ProcessResourceLaunchRequest;
-}) => {
+const issuePermitInput = (
+  input: LaunchRequestScope & { readonly policy: VendorPolicy },
+) => {
   const fenceId = `fence_${randomUUID().replaceAll("-", "")}`;
   return {
     commandId: commandIdFor(
@@ -224,6 +235,7 @@ const issuePermitInput = (input: {
       `${input.owner.commandId}:${input.owner.kind}:${input.request.executable}:${fenceId}`,
     ),
     fenceId,
+    integration: input.integration,
     ownerKind: input.owner.kind,
     policy: input.policy,
     recordedAt: nowIso(),
@@ -239,32 +251,32 @@ const issuePermitInput = (input: {
     }),
     scopeCommandId: input.owner.commandId,
     scopeSessionId:
-      input.owner.kind === "codex-session" ? input.owner.sessionId : undefined,
+      input.owner.kind === "codex-probe" ? undefined : input.owner.sessionId,
   };
 };
 
-const issuePermit = Effect.fn("CodexAuth.issuePermit")(function* (
+const issuePermit = Effect.fn("VendorAuth.issuePermit")(function* (
   database: DatabaseSync,
-  input: {
-    readonly owner: CodexLaunchOwner;
-    readonly policy: CodexPolicy;
-    readonly request: ProcessResourceLaunchRequest;
-  },
+  input: LaunchRequestScope & { readonly policy: VendorPolicy },
 ) {
   const requestInput = issuePermitInput(input);
   return yield* Effect.try({
     catch: (error) =>
       storageFailure(error, "Failed to issue integration permit."),
-    try: () => issueCodexIntegrationPermit(database, requestInput).permit,
+    try: () => issueIntegrationPermit(database, requestInput).permit,
   });
 });
 
-const dispatchPermitInput = (input: {
+type PermitTransitionInput = {
+  readonly integration: VendorIntegration;
   readonly permitId: string;
-  readonly policy: CodexPolicy;
+  readonly policy: VendorPolicy;
   readonly revision: string;
-}) => ({
+};
+
+const dispatchPermitInput = (input: PermitTransitionInput) => ({
   commandId: commandIdFor("dispatch", input.permitId),
+  integration: input.integration,
   permitId: input.permitId,
   policy: input.policy,
   recordedAt: nowIso(),
@@ -277,29 +289,23 @@ const dispatchPermitInput = (input: {
   revision: input.revision,
 });
 
-const dispatchPermit = Effect.fn("CodexAuth.dispatchPermit")(function* (
+const dispatchPermit = Effect.fn("VendorAuth.dispatchPermit")(function* (
   database: DatabaseSync,
-  input: {
-    readonly permitId: string;
-    readonly policy: CodexPolicy;
-    readonly revision: string;
-  },
+  input: PermitTransitionInput,
 ) {
   const requestInput = dispatchPermitInput(input);
   return yield* Effect.try({
     catch: (error) =>
       storageFailure(error, "Failed to dispatch integration permit."),
-    try: () => dispatchCodexIntegrationPermit(database, requestInput).permit,
+    try: () => dispatchIntegrationPermit(database, requestInput).permit,
   });
 });
 
-const startPermitInput = (input: {
-  readonly permitId: string;
-  readonly policy: CodexPolicy;
-  readonly processTreeId: string;
-  readonly revision: string;
-}) => ({
+const startPermitInput = (
+  input: PermitTransitionInput & { readonly processTreeId: string },
+) => ({
   commandId: commandIdFor("start", `${input.permitId}:${input.processTreeId}`),
+  integration: input.integration,
   permitId: input.permitId,
   policy: input.policy,
   processTreeId: input.processTreeId,
@@ -314,32 +320,30 @@ const startPermitInput = (input: {
   revision: input.revision,
 });
 
-const startPermit = Effect.fn("CodexAuth.startPermit")(function* (
+const startPermit = Effect.fn("VendorAuth.startPermit")(function* (
   database: DatabaseSync,
-  input: {
-    readonly permitId: string;
-    readonly policy: CodexPolicy;
-    readonly processTreeId: string;
-    readonly revision: string;
-  },
+  input: PermitTransitionInput & { readonly processTreeId: string },
 ) {
   const requestInput = startPermitInput(input);
   const result = yield* Effect.try({
     catch: (error) =>
       storageFailure(error, "Failed to start integration permit."),
-    try: () => startCodexIntegrationPermit(database, requestInput),
+    try: () => startIntegrationPermit(database, requestInput),
   });
   if (result.permit.state !== "started") {
-    return yield* Effect.fail(codexDenied());
+    return yield* Effect.fail(launchDenied());
   }
 });
 
-const settlePermit = Effect.fn("CodexAuth.settlePermit")(function* (
+type SettlementReason =
+  "cleanup_unknown" | "completed" | "failed" | "revoked_after_start";
+
+const settlePermit = Effect.fn("VendorAuth.settlePermit")(function* (
   database: DatabaseSync,
   input: {
+    readonly integration: VendorIntegration;
     readonly permitId: string;
-    readonly reason:
-      "cleanup_unknown" | "completed" | "failed" | "revoked_after_start";
+    readonly reason: SettlementReason;
   },
 ) {
   const recordedAt = nowIso();
@@ -347,8 +351,9 @@ const settlePermit = Effect.fn("CodexAuth.settlePermit")(function* (
     catch: (error) =>
       storageFailure(error, "Failed to settle integration permit."),
     try: () =>
-      settleCodexIntegrationPermit(database, {
+      settleIntegrationPermit(database, {
         commandId: commandIdFor("settle", `${input.permitId}:${input.reason}`),
+        integration: input.integration,
         permitId: input.permitId,
         reason: input.reason,
         recordedAt,
@@ -365,15 +370,20 @@ const listRecoveryPermits = (database: DatabaseSync, revision: string) =>
   Effect.try({
     catch: (error) =>
       storageFailure(error, "Failed to query unsettled integration permits."),
-    try: () => listCodexUnsettledPermits(database, revision, 8),
+    try: () => listUnsettledPermits(database, revision, 8),
   });
 
 const issuedRecoveryReason = (expiresAt: string): "expired" | "failed" =>
   Date.parse(nowIso()) >= Date.parse(expiresAt) ? "expired" : "failed";
 
+type RecoveryScope = {
+  readonly database: DatabaseSync;
+  readonly integration: VendorIntegration;
+  readonly revision: string;
+};
+
 const recoverIssuedPermit = (
-  database: DatabaseSync,
-  revision: string,
+  scope: RecoveryScope,
   permit: { readonly expiresAt: string; readonly id: string },
 ) => {
   const reason = issuedRecoveryReason(permit.expiresAt);
@@ -381,8 +391,9 @@ const recoverIssuedPermit = (
     catch: (error) =>
       storageFailure(error, "Failed to settle issued permit during recovery."),
     try: () =>
-      settleCodexIntegrationPermit(database, {
+      settleIntegrationPermit(scope.database, {
         commandId: commandIdFor("recover-issued", `${permit.id}:${reason}`),
+        integration: scope.integration,
         permitId: permit.id,
         reason,
         recordedAt: nowIso(),
@@ -390,7 +401,7 @@ const recoverIssuedPermit = (
           permitId: permit.id,
           phase: "recover-issued",
           reason,
-          revision,
+          revision: scope.revision,
         }),
       }),
   }).pipe(Effect.asVoid);
@@ -410,8 +421,7 @@ const ensureRecoverySetMatches = (
       );
 
 const recoverPermit = (
-  database: DatabaseSync,
-  revision: string,
+  scope: RecoveryScope,
   permit: {
     readonly expiresAt: string;
     readonly id: string;
@@ -419,37 +429,51 @@ const recoverPermit = (
   },
 ) =>
   permit.state === "dispatching" || permit.state === "started"
-    ? settlePermit(database, {
+    ? settlePermit(scope.database, {
+        integration: scope.integration,
         permitId: permit.id,
         reason: "cleanup_unknown",
       })
-    : recoverIssuedPermit(database, revision, permit);
+    : recoverIssuedPermit(scope, permit);
 
-const recoverUnsettledPermits = Effect.fn("CodexAuth.recoverUnsettledPermits")(
-  function* (database: DatabaseSync): Effect.fn.Return<void, NodeRuntimeError> {
-    const shown = yield* showAuthorization(database);
-    if (shown === undefined) return;
-    const unsettledCount =
-      shown.activeUnsettledPermits + shown.revokingUnsettledPermits;
-    if (unsettledCount === 0) return;
-    const revision = shown.authorization.revision;
-    const permits = yield* listRecoveryPermits(database, revision);
-    yield* ensureRecoverySetMatches(permits, unsettledCount);
-    yield* Effect.all(
-      permits.map((permit) => recoverPermit(database, revision, permit)),
-      {
-        concurrency: 1,
-        discard: true,
-      },
-    );
-  },
-);
+const recoverIntegrationPermits = Effect.fn(
+  "VendorAuth.recoverIntegrationPermits",
+)(function* (
+  database: DatabaseSync,
+  integration: VendorIntegration,
+): Effect.fn.Return<void, NodeRuntimeError> {
+  const shown = yield* showAuthorization(database, integration);
+  if (shown === undefined) return;
+  const unsettledCount =
+    shown.activeUnsettledPermits + shown.revokingUnsettledPermits;
+  if (unsettledCount === 0) return;
+  const scope = {
+    database,
+    integration,
+    revision: shown.authorization.revision,
+  };
+  const permits = yield* listRecoveryPermits(database, scope.revision);
+  yield* ensureRecoverySetMatches(permits, unsettledCount);
+  yield* Effect.all(
+    permits.map((permit) => recoverPermit(scope, permit)),
+    { concurrency: 1, discard: true },
+  );
+});
+
+const recoverUnsettledPermits = (
+  database: DatabaseSync,
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.forEach(
+    vendorLaunchIntegrations,
+    (integration) => recoverIntegrationPermits(database, integration),
+    { concurrency: 1, discard: true },
+  );
 
 const policyFromAuthorization = (authorization: {
   readonly adapterVersion: string;
   readonly sandboxPolicyRevision: string;
   readonly vouchPolicyRevision: string;
-}): CodexPolicy => ({
+}): VendorPolicy => ({
   adapterVersion: authorization.adapterVersion,
   sandboxPolicyRevision: authorization.sandboxPolicyRevision,
   vouchPolicyRevision: authorization.vouchPolicyRevision,
@@ -459,23 +483,25 @@ type LaunchPermitContext = {
   readonly authorization: {
     readonly executablePath: string;
     readonly executableSha256: string;
-    readonly ownerKinds: readonly ("codex-probe" | "codex-session")[];
+    readonly ownerKinds: readonly ProcessOwnerKind[];
     readonly revision: string;
   };
+  readonly integration: VendorIntegration;
   readonly permit: {
     readonly fenceId: string;
     readonly id: string;
   };
-  readonly policy: CodexPolicy;
+  readonly policy: VendorPolicy;
   readonly runtime: AuthorizationManagerRuntime;
 };
 
 const settleLaunchPermit = (
   input: LaunchPermitContext,
-  reason: "cleanup_unknown" | "completed" | "failed" | "revoked_after_start",
+  reason: SettlementReason,
 ) =>
   runLifecycleOperation(input.runtime, (database) =>
     settlePermit(database, {
+      integration: input.integration,
       permitId: input.permit.id,
       reason,
     }),
@@ -484,6 +510,7 @@ const settleLaunchPermit = (
 const startLaunchPermit = (input: LaunchPermitContext, processTreeId: string) =>
   runLifecycleOperation(input.runtime, (database) =>
     startPermit(database, {
+      integration: input.integration,
       permitId: input.permit.id,
       policy: input.policy,
       processTreeId,
@@ -494,7 +521,7 @@ const startLaunchPermit = (input: LaunchPermitContext, processTreeId: string) =>
 const launchPermitCallbacks = (
   input: LaunchPermitContext,
 ): Pick<
-  CodexLaunchAuthorization,
+  VendorLaunchAuthorization,
   "onLaunchFailed" | "onPreparedToStart" | "onTreeSettled"
 > => ({
   onLaunchFailed: (reason) => settleLaunchPermit(input, reason),
@@ -502,10 +529,10 @@ const launchPermitCallbacks = (
   onTreeSettled: (reason) => settleLaunchPermit(input, reason),
 });
 
-const codexVouchTarget = (
+const vendorVouchTarget = (
   input: LaunchPermitContext,
-): CodexLaunchAuthorization["vouchTarget"] => ({
-  adapter: "codex",
+): VendorLaunchAuthorization["vouchTarget"] => ({
+  adapter: input.integration,
   adapterVersion: input.policy.adapterVersion,
   executablePath: input.authorization.executablePath,
   ownerKinds: input.authorization.ownerKinds,
@@ -514,14 +541,11 @@ const codexVouchTarget = (
   vouchPolicyRevision: input.policy.vouchPolicyRevision,
 });
 
-const codexLaunchAuthorizationFromPermit = (input: {
-  readonly authorization: LaunchPermitContext["authorization"];
-  readonly permit: LaunchPermitContext["permit"];
-  readonly policy: LaunchPermitContext["policy"];
-  readonly runtime: LaunchPermitContext["runtime"];
-}): ProcessLaunchAuthorization => {
+const launchAuthorizationFromPermit = (
+  input: LaunchPermitContext,
+): ProcessLaunchAuthorization => {
   const callbacks = launchPermitCallbacks(input);
-  const launchAuthorization: CodexLaunchAuthorization = {
+  return vendorLaunchAuthorizationGrant(input.integration, {
     authorizationRevision: input.authorization.revision,
     fenceId: input.permit.fenceId,
     onLaunchFailed: callbacks.onLaunchFailed,
@@ -529,85 +553,78 @@ const codexLaunchAuthorizationFromPermit = (input: {
     onTreeSettled: callbacks.onTreeSettled,
     permitId: input.permit.id,
     policy: input.policy,
-    vouchTarget: codexVouchTarget(input),
-  };
-  return Object.freeze({ codex: Object.freeze(launchAuthorization) });
+    vouchTarget: vendorVouchTarget(input),
+  });
 };
 
-const issueAndDispatchPermit = Effect.fn("CodexAuth.issueAndDispatchPermit")(
-  function* (input: {
-    readonly authorization: LaunchPermitContext["authorization"];
-    readonly database: DatabaseSync;
-    readonly owner: CodexLaunchOwner;
-    readonly policy: CodexPolicy;
-    readonly request: ProcessResourceLaunchRequest;
-  }): Effect.fn.Return<LaunchPermitContext["permit"], NodeRuntimeError> {
-    const permit = yield* issuePermit(input.database, {
-      owner: input.owner,
-      policy: input.policy,
-      request: input.request,
-    });
-    const dispatch = yield* dispatchPermit(input.database, {
+const issueAndDispatchPermit = Effect.fn("VendorAuth.issueAndDispatchPermit")(
+  function* (
+    database: DatabaseSync,
+    input: LaunchRequestScope & {
+      readonly authorization: LaunchPermitContext["authorization"];
+      readonly policy: VendorPolicy;
+    },
+  ): Effect.fn.Return<LaunchPermitContext["permit"], NodeRuntimeError> {
+    const permit = yield* issuePermit(database, input);
+    const dispatch = yield* dispatchPermit(database, {
+      integration: input.integration,
       permitId: permit.id,
       policy: input.policy,
       revision: input.authorization.revision,
     });
     if (dispatch.state !== "dispatching") {
-      return yield* Effect.fail(codexDenied());
+      return yield* Effect.fail(launchDenied());
     }
     return dispatch;
   },
 );
 
-const authorizeCodexLaunchInDatabase = (input: {
-  readonly database: DatabaseSync;
-  readonly owner: CodexLaunchOwner;
-  readonly request: ProcessResourceLaunchRequest;
-  readonly runtime: AuthorizationManagerRuntime;
-}): Effect.Effect<ProcessLaunchAuthorization, NodeRuntimeError> =>
+const authorizeLaunchInDatabase = (
+  database: DatabaseSync,
+  input: LaunchRequestScope & { readonly runtime: AuthorizationManagerRuntime },
+): Effect.Effect<ProcessLaunchAuthorization, NodeRuntimeError> =>
   Effect.gen(function* () {
     yield* requireLocalFenceOpen(input.runtime);
-    const authorization = yield* resolveActiveAuthorization(
-      input.database,
-      input.owner,
-      input.request,
-    );
+    const authorization = yield* resolveActiveAuthorization(database, input);
     const policy = policyFromAuthorization(authorization);
-    const permit = yield* issueAndDispatchPermit({
+    const permit = yield* issueAndDispatchPermit(database, {
+      ...input,
       authorization,
-      database: input.database,
-      owner: input.owner,
       policy,
-      request: input.request,
     });
-    return codexLaunchAuthorizationFromPermit({
+    return launchAuthorizationFromPermit({
       authorization,
+      integration: input.integration,
       permit,
       policy,
       runtime: input.runtime,
     });
   });
 
-const authorizeCodexLaunch = Effect.fn("CodexAuth.authorizeLaunch")(function* (
-  runtime: AuthorizationManagerRuntime,
-  request: ProcessResourceLaunchRequest,
-): Effect.fn.Return<ProcessLaunchAuthorization, NodeRuntimeError> {
-  const owner = request.owner;
-  if (!codexOwner(owner)) return yield* Effect.fail(codexDenied());
-  return yield* withSerializedDatabase(runtime, (database) =>
-    authorizeCodexLaunchInDatabase({
-      database,
-      owner,
-      request,
-      runtime,
-    }),
-  );
-});
+const authorizeVendorLaunch = Effect.fn("VendorAuth.authorizeLaunch")(
+  function* (
+    runtime: AuthorizationManagerRuntime,
+    input: {
+      readonly integration: VendorIntegration;
+      readonly request: ProcessResourceLaunchRequest;
+    },
+  ): Effect.fn.Return<ProcessLaunchAuthorization, NodeRuntimeError> {
+    const owner = input.request.owner;
+    if (!vendorOwner(input.integration, owner))
+      return yield* Effect.fail(launchDenied());
+    return yield* withSerializedDatabase(runtime, (database) =>
+      authorizeLaunchInDatabase(database, { ...input, owner, runtime }),
+    );
+  },
+);
 
-const spawnWithCodexAuthorization = (
+const spawnWithVendorAuthorization = (
   manager: ProcessResourceManagerService,
   runtime: AuthorizationManagerRuntime,
-  request: ProcessResourceLaunchRequest,
+  input: {
+    readonly integration: VendorIntegration;
+    readonly request: ProcessResourceLaunchRequest;
+  },
 ) =>
   Effect.gen(function* () {
     if (!hasAuthorizedSpawn(manager)) {
@@ -617,9 +634,9 @@ const spawnWithCodexAuthorization = (
         ),
       );
     }
-    const authorization = yield* authorizeCodexLaunch(runtime, request);
+    const authorization = yield* authorizeVendorLaunch(runtime, input);
     return yield* manager[processResourceManagerAuthorizedSpawn](
-      request,
+      input.request,
       authorization,
     );
   });
@@ -645,9 +662,31 @@ const piRpcManagerCapabilities = (manager: ProcessResourceManagerService) => {
             (request.owner.kind === "pi-rpc-probe" ||
               request.owner.kind === "pi-rpc-session") &&
             authorization?.piRpc !== undefined &&
-            authorization.codex === undefined
+            suppliedVendorLaunchAuthorizations(authorization).length === 0
               ? spawn(request, authorization)
-              : Effect.fail(codexDenied()),
+              : Effect.fail(launchDenied()),
+        }),
+  };
+};
+
+const vendorRevocationCapabilities = (
+  manager: ProcessResourceManagerService,
+) => {
+  const revokeCodex = hasCodexAuthorizationRevocation(manager)
+    ? manager[processResourceManagerRevokeCodexAuthorization]
+    : undefined;
+  const revokeIntegration = hasIntegrationAuthorizationRevocation(manager)
+    ? manager[processResourceManagerRevokeIntegrationAuthorization]
+    : undefined;
+  return {
+    ...(revokeCodex === undefined
+      ? {}
+      : { [processResourceManagerRevokeCodexAuthorization]: revokeCodex }),
+    ...(revokeIntegration === undefined
+      ? {}
+      : {
+          [processResourceManagerRevokeIntegrationAuthorization]:
+            revokeIntegration,
         }),
   };
 };
@@ -655,28 +694,25 @@ const piRpcManagerCapabilities = (manager: ProcessResourceManagerService) => {
 const authorizationManagerService = (
   manager: ProcessResourceManagerService,
   runtime: AuthorizationManagerRuntime,
-) => {
-  const revoke = hasCodexAuthorizationRevocation(manager)
-    ? manager[processResourceManagerRevokeCodexAuthorization]
-    : undefined;
-  return {
-    ...piRpcManagerCapabilities(manager),
-    activeCount: manager.activeCount,
-    health: manager.health,
-    ...(revoke === undefined
-      ? {}
-      : { [processResourceManagerRevokeCodexAuthorization]: revoke }),
-    refresh: manager.refresh,
-    spawn: (request: ProcessResourceLaunchRequest) =>
-      request.owner.kind === "codex-probe" ||
-      request.owner.kind === "codex-session"
-        ? spawnWithCodexAuthorization(manager, runtime, request)
-        : manager.spawn(request),
-  };
-};
+) => ({
+  ...piRpcManagerCapabilities(manager),
+  ...vendorRevocationCapabilities(manager),
+  activeCount: manager.activeCount,
+  health: manager.health,
+  refresh: manager.refresh,
+  spawn: (request: ProcessResourceLaunchRequest) => {
+    const integration = vendorIntegrationForOwner(request.owner.kind);
+    return integration === undefined
+      ? manager.spawn(request)
+      : spawnWithVendorAuthorization(manager, runtime, {
+          integration,
+          request,
+        });
+  },
+});
 
-const withCodexIntegrationDatabase = Effect.fn(
-  "CodexAuth.withIntegrationDatabase",
+const withVendorIntegrationDatabase = Effect.fn(
+  "VendorAuth.withIntegrationDatabase",
 )(function* (input: {
   readonly databasePath: string;
   readonly manager: ProcessResourceManagerService;
@@ -690,7 +726,11 @@ const withCodexIntegrationDatabase = Effect.fn(
   return authorizationManagerService(input.manager, runtime);
 });
 
-export const withCodexIntegrationAuthorization = (input: {
+/**
+ * Routes every vendor CLI launch (Codex, Claude Code) through that vendor's
+ * active integration authorization and a single-dispatch durable permit.
+ */
+export const withVendorIntegrationAuthorization = (input: {
   readonly databasePath: string;
   readonly enabled: boolean;
   readonly manager: ProcessResourceManagerService;
@@ -700,8 +740,11 @@ export const withCodexIntegrationAuthorization = (input: {
   Scope.Scope
 > =>
   input.enabled
-    ? withCodexIntegrationDatabase({
+    ? withVendorIntegrationDatabase({
         databasePath: input.databasePath,
         manager: input.manager,
       })
     : Effect.succeed(input.manager);
+
+export const withCodexIntegrationAuthorization =
+  withVendorIntegrationAuthorization;

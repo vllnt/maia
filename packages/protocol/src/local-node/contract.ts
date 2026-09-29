@@ -71,13 +71,17 @@ import type {
   InstalledHarnessListResult,
 } from "../harness/installed/contract.js";
 import type {
+  IntegrationApplyClaudeCodeParameters,
   IntegrationApplyCodexParameters,
   IntegrationApplyPiRpcParameters,
   IntegrationAuthorizationResult,
+  IntegrationPlanClaudeCodeParameters,
   IntegrationPlanCodexParameters,
   IntegrationPlanPiRpcParameters,
+  IntegrationRemoveClaudeCodeParameters,
   IntegrationRemoveCodexParameters,
   IntegrationRemovePiRpcParameters,
+  IntegrationStatusClaudeCodeParameters,
   IntegrationStatusCodexParameters,
   IntegrationStatusPiRpcParameters,
 } from "../integration-authorization/contract.js";
@@ -352,13 +356,25 @@ export type LocalNodeRequestPayload =
       ExecutionWorktreeStatusParameters
     >
   | LocalNodeRequest<"harness.installed.list", InstalledHarnessListParameters>
+  | LocalNodeRequest<
+      "integration.apply.claude-code",
+      IntegrationApplyClaudeCodeParameters
+    >
   | LocalNodeRequest<"integration.apply.codex", IntegrationApplyCodexParameters>
   | LocalNodeRequest<
       "integration.apply.pi-rpc",
       IntegrationApplyPiRpcParameters
     >
+  | LocalNodeRequest<
+      "integration.plan.claude-code",
+      IntegrationPlanClaudeCodeParameters
+    >
   | LocalNodeRequest<"integration.plan.codex", IntegrationPlanCodexParameters>
   | LocalNodeRequest<"integration.plan.pi-rpc", IntegrationPlanPiRpcParameters>
+  | LocalNodeRequest<
+      "integration.remove.claude-code",
+      IntegrationRemoveClaudeCodeParameters
+    >
   | LocalNodeRequest<
       "integration.remove.codex",
       IntegrationRemoveCodexParameters
@@ -366,6 +382,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<
       "integration.remove.pi-rpc",
       IntegrationRemovePiRpcParameters
+    >
+  | LocalNodeRequest<
+      "integration.status.claude-code",
+      IntegrationStatusClaudeCodeParameters
     >
   | LocalNodeRequest<
       "integration.status.codex",

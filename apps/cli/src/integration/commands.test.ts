@@ -23,9 +23,13 @@ const fixture = () =>
         ),
       );
     const dependencies = {
+      applyClaudeCodeIntegration: record("claude.apply"),
       applyCodexIntegration: record("apply"),
+      planClaudeCodeIntegration: record("claude.plan"),
       planCodexIntegration: record("plan"),
+      removeClaudeCodeIntegration: record("claude.remove"),
       removeCodexIntegration: record("remove"),
+      statusClaudeCodeIntegration: record("claude.status"),
       statusCodexIntegration: record("status"),
     } as unknown as CliDependencies;
     const io: CliIo = {
@@ -82,6 +86,44 @@ void test("integration codex commands map to the four authorization operations",
     }),
   ));
 
+void test("integration claude-code commands map to their own four operations", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture();
+      yield* output.run(["--json", "integration", "claude-code", "plan"]);
+      yield* output.run(["--json", "integration", "claude-code", "status"]);
+      yield* output.run([
+        "--json",
+        "integration",
+        "claude-code",
+        "apply",
+        "plan_claude_code_01",
+        "--command-id",
+        "command_apply",
+      ]);
+      yield* output.run([
+        "--json",
+        "integration",
+        "claude-code",
+        "remove",
+        "--command-id",
+        "command_remove",
+      ]);
+      assert.deepEqual(yield* Ref.get(output.calls), [
+        { input: { integration: "claude-code" }, name: "claude.plan" },
+        { input: { integration: "claude-code" }, name: "claude.status" },
+        {
+          input: { commandId: "command_apply", planId: "plan_claude_code_01" },
+          name: "claude.apply",
+        },
+        {
+          input: { commandId: "command_remove", integration: "claude-code" },
+          name: "claude.remove",
+        },
+      ]);
+    }),
+  ));
+
 const invalid = [
   ["integration"],
   ["integration", "pi-rpc", "plan"],
@@ -89,6 +131,8 @@ const invalid = [
   ["integration", "codex", "apply"],
   ["integration", "codex", "plan", "extra"],
   ["integration", "codex", "grant"],
+  ["integration", "claude", "plan"],
+  ["integration", "claude-code", "apply"],
 ] as const;
 invalid.forEach((argv, index) => {
   void test(`integration rejects malformed input case ${String(index)} before any request`, () =>

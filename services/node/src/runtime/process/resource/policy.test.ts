@@ -146,6 +146,19 @@ describe("process resource launch policy", () => {
     expectInvalid({ owner: { kind: "codex-session" } });
   });
 
+  it("binds a Claude Code owner to its Session and Workspace", () => {
+    const owner = {
+      commandId: "command_claude",
+      kind: "claude-code-session",
+      sessionId: "session_claude",
+      workspaceId: "workspace_claude",
+    } as const;
+
+    expect(validateProcessLaunch({ ...request(), owner })).toBeUndefined();
+    expectInvalid({ owner: { ...owner, sessionId: undefined } });
+    expectInvalid({ owner: { ...owner, workspaceId: undefined } });
+  });
+
   it("rejects unbounded environment authority", () => {
     const environment = Object.fromEntries(
       Array.from(

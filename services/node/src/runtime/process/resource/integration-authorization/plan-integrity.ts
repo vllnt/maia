@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { makeNodeRuntimeError, NodeRuntimeError } from "../../../errors.js";
 
 import {
+  isVendorIntegration,
   MAX_IDENTIFIER_BYTES,
   normalizeOwnerKinds,
   parseJson,
@@ -13,11 +14,7 @@ import {
   requireBoundedRevision,
   requireHexDigest,
 } from "./policy.js";
-import {
-  CODEX_INTEGRATION,
-  type CodexOwnerKind,
-  type PlanRow,
-} from "./types.js";
+import type { PlanRow, VendorIntegration, VendorOwnerKind } from "./types.js";
 
 const PLAN_KEYS = ["integration", "target"] as const;
 const PLAN_TARGET_KEYS = [
@@ -34,9 +31,9 @@ const PLAN_IDENTITY_KEYS = ["device", "inode", "sizeBytes"] as const;
 
 type JsonRecord = Record<string, unknown>;
 export type CanonicalPayload = {
-  readonly integration: "codex";
+  readonly integration: VendorIntegration;
   readonly target: {
-    readonly adapter: "codex";
+    readonly adapter: VendorIntegration;
     readonly adapterVersion: string;
     readonly executableIdentity: {
       readonly device: string;
@@ -45,7 +42,7 @@ export type CanonicalPayload = {
     };
     readonly executablePath: string;
     readonly executableSha256: string;
-    readonly ownerKinds: readonly CodexOwnerKind[];
+    readonly ownerKinds: readonly VendorOwnerKind[];
     readonly sandboxPolicyRevision: string;
     readonly vouchPolicyRevision: string;
   };
@@ -101,7 +98,10 @@ const mapStorageFailedToCorrupt = <T>(run: () => T, label: string): T => {
   }
 };
 
-const parsePayloadOwnerKinds = (value: unknown): readonly CodexOwnerKind[] => {
+const parsePayloadOwnerKinds = (
+  value: unknown,
+  integration: VendorIntegration,
+): readonly VendorOwnerKind[] => {
   if (!Array.isArray(value)) {
     throw makeNodeRuntimeError(
       "storage_corrupt",
@@ -124,7 +124,7 @@ const parsePayloadOwnerKinds = (value: unknown): readonly CodexOwnerKind[] => {
     return entry;
   });
   return mapStorageFailedToCorrupt(
-    () => normalizeOwnerKinds(entries),
+    () => normalizeOwnerKinds(entries, integration),
     "The persisted plan payload ownerKinds list is invalid.",
   );
 };
@@ -216,11 +216,14 @@ const parseTargetVouchRevision = (target: JsonRecord): string =>
     "The persisted integration plan vouch policy revision is invalid.",
   );
 
-const parsePersistedTarget = (plan: JsonRecord): CanonicalPayload["target"] => {
+const parsePersistedTarget = (
+  plan: JsonRecord,
+  integration: VendorIntegration,
+): CanonicalPayload["target"] => {
   const target = asObject(plan.target, "The integration plan target");
   assertExactKeys(target, PLAN_TARGET_KEYS, "The integration plan target");
   const adapter = readString(target, "adapter", "The integration plan target");
-  if (adapter !== CODEX_INTEGRATION) {
+  if (adapter !== integration) {
     throw makeNodeRuntimeError(
       "storage_corrupt",
       "The persisted integration plan target adapter is invalid.",
@@ -232,7 +235,7 @@ const parsePersistedTarget = (plan: JsonRecord): CanonicalPayload["target"] => {
     executableIdentity: parseTargetExecutableIdentity(target),
     executablePath: parseTargetExecutablePath(target),
     executableSha256: parseTargetExecutableDigest(target),
-    ownerKinds: parsePayloadOwnerKinds(target.ownerKinds),
+    ownerKinds: parsePayloadOwnerKinds(target.ownerKinds, integration),
     sandboxPolicyRevision: parseTargetSandboxRevision(target),
     vouchPolicyRevision: parseTargetVouchRevision(target),
   };
@@ -249,13 +252,13 @@ export const parsePersistedPlanPayload = (
     "integration",
     "The integration plan payload",
   );
-  if (integration !== CODEX_INTEGRATION) {
+  if (!isVendorIntegration(integration)) {
     throw makeNodeRuntimeError(
       "storage_corrupt",
       "The persisted integration plan payload targets an unknown integration.",
     );
   }
-  return { integration, target: parsePersistedTarget(plan) };
+  return { integration, target: parsePersistedTarget(plan, integration) };
 };
 
 const validatePlanIdentifier = (row: PlanRow): void => {
@@ -330,13 +333,13 @@ const validatePlanColumns = (row: PlanRow): void => {
   validatePlanDigestColumn(row);
 };
 
-const assertPlanColumnsMatchPayload = (
+const assertPlanIdentityColumns = (
   row: PlanRow,
   payload: CanonicalPayload,
 ): void => {
   if (
-    row.integration !== CODEX_INTEGRATION ||
-    row.targetAdapter !== CODEX_INTEGRATION ||
+    row.integration !== payload.integration ||
+    row.targetAdapter !== payload.integration ||
     row.targetCount !== 1
   ) {
     throw makeNodeRuntimeError(
@@ -344,7 +347,17 @@ const assertPlanColumnsMatchPayload = (
       "The persisted integration plan columns are invalid.",
     );
   }
-  const ownerKinds = parseOwnerKindsJson(row.ownerKindsJson);
+};
+
+const assertPlanColumnsMatchPayload = (
+  row: PlanRow,
+  payload: CanonicalPayload,
+): void => {
+  assertPlanIdentityColumns(row, payload);
+  const ownerKinds = parseOwnerKindsJson(
+    row.ownerKindsJson,
+    payload.integration,
+  );
   if (
     row.adapterVersion !== payload.target.adapterVersion ||
     row.executablePath !== payload.target.executablePath ||

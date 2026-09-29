@@ -1,12 +1,15 @@
+import { makeNodeRuntimeError } from "../../../errors.js";
+
 import { parsePersistedPlanPayload } from "./plan-integrity.js";
-import { parseOwnerKindsJson } from "./policy.js";
+import { parseOwnerKindsJson, requireVendorIntegration } from "./policy.js";
 import type {
   AuthorizationProjection,
   AuthorizationRow,
-  CodexIntegrationPlanRecord,
+  IntegrationPlanRecord,
   PermitProjection,
   PermitRow,
   PlanRow,
+  VendorIntegration,
 } from "./types.js";
 
 export const projectAuthorization = (
@@ -15,7 +18,10 @@ export const projectAuthorization = (
   adapterVersion: row.adapterVersion,
   executablePath: row.executablePath,
   executableSha256: row.executableSha256,
-  ownerKinds: parseOwnerKindsJson(row.ownerKindsJson),
+  ownerKinds: parseOwnerKindsJson(
+    row.ownerKindsJson,
+    requireVendorIntegration(row.integration, "storage_corrupt"),
+  ),
   planDigest: row.planDigest,
   planId: row.planId,
   revision: row.authorizationRevision.toString(),
@@ -47,22 +53,39 @@ export const projectPermit = (permit: PermitRow): PermitProjection => ({
   vouchPolicyRevision: permit.vouchPolicyRevision,
 });
 
-export const projectPlan = (plan: PlanRow): CodexIntegrationPlanRecord => ({
-  createdAt: plan.createdAt,
-  expiresAt: plan.expiresAt,
-  integration: "codex",
-  planBytes: plan.planBytes,
-  planDigest: plan.planDigest,
-  planId: plan.planId,
-  target: {
-    adapter: "codex",
-    adapterVersion: plan.adapterVersion,
-    executableIdentity: parsePersistedPlanPayload(plan.planJson).target
-      .executableIdentity,
-    executablePath: plan.executablePath,
-    executableSha256: plan.executableSha256,
-    ownerKinds: parseOwnerKindsJson(plan.ownerKindsJson),
-    sandboxPolicyRevision: plan.sandboxPolicyRevision,
-    vouchPolicyRevision: plan.vouchPolicyRevision,
-  },
-});
+const requirePlanIntegration = (
+  plan: PlanRow,
+  integration: VendorIntegration,
+): void => {
+  if (plan.integration === integration) return;
+  throw makeNodeRuntimeError(
+    "storage_corrupt",
+    "The persisted integration plan targets a different integration.",
+  );
+};
+
+export const projectPlan = <TIntegration extends VendorIntegration>(
+  plan: PlanRow,
+  integration: TIntegration,
+): IntegrationPlanRecord<TIntegration> => {
+  requirePlanIntegration(plan, integration);
+  return {
+    createdAt: plan.createdAt,
+    expiresAt: plan.expiresAt,
+    integration,
+    planBytes: plan.planBytes,
+    planDigest: plan.planDigest,
+    planId: plan.planId,
+    target: {
+      adapter: integration,
+      adapterVersion: plan.adapterVersion,
+      executableIdentity: parsePersistedPlanPayload(plan.planJson).target
+        .executableIdentity,
+      executablePath: plan.executablePath,
+      executableSha256: plan.executableSha256,
+      ownerKinds: parseOwnerKindsJson(plan.ownerKindsJson, integration),
+      sandboxPolicyRevision: plan.sandboxPolicyRevision,
+      vouchPolicyRevision: plan.vouchPolicyRevision,
+    },
+  };
+};

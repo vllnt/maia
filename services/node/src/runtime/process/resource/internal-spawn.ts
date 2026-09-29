@@ -8,6 +8,7 @@ import type {
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
 } from "./contract.js";
+import type { VendorIntegration } from "./integration-authorization/types.js";
 
 export const processResourceManagerAuthorizedSpawn = Symbol(
   "@maiaos/node/runtime/process/resource/authorized-spawn",
@@ -15,6 +16,11 @@ export const processResourceManagerAuthorizedSpawn = Symbol(
 
 export const processResourceManagerRevokeCodexAuthorization = Symbol(
   "@maiaos/node/runtime/process/resource/revoke-codex-authorization",
+);
+
+/** Revokes the live trees of one vendor integration authorization revision. */
+export const processResourceManagerRevokeIntegrationAuthorization = Symbol(
+  "@maiaos/node/runtime/process/resource/revoke-integration-authorization",
 );
 
 export const processResourceManagerRevokePiRpcAuthorization = Symbol(
@@ -39,6 +45,11 @@ export type ProcessResourceManagerRevokeCodexAuthorization = (
   authorizationRevision: string,
 ) => Effect.Effect<CodexAuthorizationCleanup, NodeRuntimeError>;
 
+export type ProcessResourceManagerRevokeIntegrationAuthorization = (input: {
+  readonly authorizationRevision: string;
+  readonly integration: VendorIntegration;
+}) => Effect.Effect<CodexAuthorizationCleanup, NodeRuntimeError>;
+
 export type PiRpcAuthorizationCleanup = CodexAuthorizationCleanup;
 
 export type ProcessResourceManagerRevokePiRpcAuthorization = (
@@ -53,6 +64,11 @@ export type ProcessResourceManagerWithAuthorizedSpawn =
 export type ProcessResourceManagerWithCodexRevocation =
   ProcessResourceManagerService & {
     readonly [processResourceManagerRevokeCodexAuthorization]: ProcessResourceManagerRevokeCodexAuthorization;
+  };
+
+export type ProcessResourceManagerWithIntegrationRevocation =
+  ProcessResourceManagerService & {
+    readonly [processResourceManagerRevokeIntegrationAuthorization]: ProcessResourceManagerRevokeIntegrationAuthorization;
   };
 
 export type ProcessResourceManagerWithPiRpcRevocation =
@@ -78,6 +94,11 @@ export const hasCodexAuthorizationRevocation = (
   manager: ProcessResourceManagerService,
 ): manager is ProcessResourceManagerWithCodexRevocation =>
   processResourceManagerRevokeCodexAuthorization in manager;
+
+export const hasIntegrationAuthorizationRevocation = (
+  manager: ProcessResourceManagerService,
+): manager is ProcessResourceManagerWithIntegrationRevocation =>
+  processResourceManagerRevokeIntegrationAuthorization in manager;
 
 export const hasPiRpcAuthorizationRevocation = (
   manager: ProcessResourceManagerService,

@@ -17,6 +17,10 @@ overrides:
 peerDependencyRules:
   allowedVersions:
     effect: "4.0.0-beta.106"
+  # The Claude Agent SDK needs this peer only for in-process MCP servers;
+  # Maia runs Claude with no MCP servers at all.
+  ignoreMissing:
+    - "@modelcontextprotocol/sdk"
 
 packages:
   - apps/*

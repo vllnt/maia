@@ -144,6 +144,66 @@ describeDarwin("darwin vouched target policy", () => {
     });
   });
 
+  it("admits Claude Code only for its Session owner in the multi-PGID tier", async () => {
+    const path = await sparseExecutable("claude", 4096);
+    const sha256 = await digest(path);
+    const claude: DarwinVouchedTargetExpectation = {
+      ...expectation(path, sha256),
+      adapter: "claude-code",
+      ownerKinds: ["claude-code-session"],
+    };
+    const claudeRequest: RegisteredProcessResourceLaunchRequest = {
+      ...request(path),
+      owner: {
+        commandId: "command_claude_vouch",
+        kind: "claude-code-session",
+        sessionId: "session_claude_vouch",
+        workspaceId: "workspace_claude_vouch",
+      },
+    };
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const target = yield* openDarwinVouchedTarget(claudeRequest, [
+            claude,
+          ]);
+          const retained =
+            yield* retainDarwinVouchedAuthorizationTarget(claude);
+          const denied = yield* Effect.forEach(
+            [
+              openDarwinVouchedTarget(request(path), [claude]),
+              openDarwinVouchedTarget(
+                { ...claudeRequest, selectedTier: "vouched_runtime" },
+                [claude],
+              ),
+              retainDarwinVouchedAuthorizationTarget({
+                ...claude,
+                ownerKinds: ["codex-session"],
+              }),
+              retainDarwinVouchedAuthorizationTarget({
+                ...claude,
+                adapter: "codex",
+              }),
+            ],
+            (attempt) =>
+              Effect.result(attempt).pipe(Effect.map(({ _tag }) => _tag)),
+          );
+          return {
+            adapter: target.adapter,
+            denied,
+            retained: retained.adapter,
+          };
+        }),
+      ),
+    );
+
+    expect(result).toEqual({
+      adapter: "claude-code",
+      denied: ["Failure", "Failure", "Failure", "Failure"],
+      retained: "claude-code",
+    });
+  });
+
   g2ReleaseOnly(
     "hashes an exact Codex-sized class without retaining the whole executable",
     async () => {

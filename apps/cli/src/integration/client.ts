@@ -1,10 +1,18 @@
 import {
+  type IntegrationApplyClaudeCodeParameters,
+  integrationApplyClaudeCodeParametersSchema,
   type IntegrationApplyCodexParameters,
   integrationApplyCodexParametersSchema,
+  type IntegrationPlanClaudeCodeParameters,
+  integrationPlanClaudeCodeParametersSchema,
   type IntegrationPlanCodexParameters,
   integrationPlanCodexParametersSchema,
+  type IntegrationRemoveClaudeCodeParameters,
+  integrationRemoveClaudeCodeParametersSchema,
   type IntegrationRemoveCodexParameters,
   integrationRemoveCodexParametersSchema,
+  type IntegrationStatusClaudeCodeParameters,
+  integrationStatusClaudeCodeParametersSchema,
   type IntegrationStatusCodexParameters,
   integrationStatusCodexParametersSchema,
 } from "@maiaos/sdk";
@@ -46,10 +54,47 @@ const mutationClient = (node: CliNodeOperations) => ({
     ),
 });
 
-// A person approves the exact Codex binary that executor Sessions launch.
+const claudeCodeReadClient = (node: CliNodeOperations) => ({
+  planClaudeCodeIntegration: (input: IntegrationPlanClaudeCodeParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationPlanClaudeCodeParametersSchema,
+      (client, parameters, options) =>
+        client.planClaudeCodeIntegration(parameters, options),
+    ),
+  statusClaudeCodeIntegration: (input: IntegrationStatusClaudeCodeParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationStatusClaudeCodeParametersSchema,
+      (client, parameters, options) =>
+        client.statusClaudeCodeIntegration(parameters, options),
+    ),
+});
+const claudeCodeMutationClient = (node: CliNodeOperations) => ({
+  applyClaudeCodeIntegration: (input: IntegrationApplyClaudeCodeParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationApplyClaudeCodeParametersSchema,
+      (client, parameters, options) =>
+        client.applyClaudeCodeIntegration(parameters, options),
+      { commandId: input.commandId },
+    ),
+  removeClaudeCodeIntegration: (input: IntegrationRemoveClaudeCodeParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationRemoveClaudeCodeParametersSchema,
+      (client, parameters, options) =>
+        client.removeClaudeCodeIntegration(parameters, options),
+      { commandId: input.commandId },
+    ),
+});
+
+// A person approves the exact vendor binary that executor Sessions launch.
 export const makeIntegrationClient = (node: CliNodeOperations) => ({
   ...readClient(node),
   ...mutationClient(node),
+  ...claudeCodeReadClient(node),
+  ...claudeCodeMutationClient(node),
 });
 export type IntegrationCliDependencies = ReturnType<
   typeof makeIntegrationClient

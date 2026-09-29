@@ -6,6 +6,7 @@ import type { InvocationAttachmentLaunchAuthorization } from "./invocation-attac
 import type { ResolvedManagedPiWorkerArtifact } from "./managed-pi-artifact.js";
 
 export type ProcessOwnerKind =
+  | "claude-code-session"
   | "codex-probe"
   | "codex-session"
   | "execution-command"
@@ -288,7 +289,7 @@ export type ProcessStreamLimits = {
 };
 
 export type ProcessVouchTargetExpectation = {
-  readonly adapter: "codex" | "git" | "terminal";
+  readonly adapter: "claude-code" | "codex" | "git" | "terminal";
   readonly adapterVersion: string;
   readonly executablePath: string;
   readonly ownerKinds: readonly ProcessOwnerKind[];
@@ -297,7 +298,8 @@ export type ProcessVouchTargetExpectation = {
   readonly vouchPolicyRevision: string;
 };
 
-export type CodexLaunchAuthorization = {
+/** Launch authority for one vouched vendor CLI binary (Codex, Claude Code). */
+export type VendorLaunchAuthorization = {
   readonly authorizationRevision: string;
   readonly fenceId: string;
   readonly onLaunchFailed: (
@@ -317,6 +319,8 @@ export type CodexLaunchAuthorization = {
   };
   readonly vouchTarget: ProcessVouchTargetExpectation;
 };
+
+export type CodexLaunchAuthorization = VendorLaunchAuthorization;
 
 export type PiRpcLaunchArtifactIdentity = {
   readonly entryPath: string;
@@ -381,6 +385,7 @@ export type ManagedPiLaunchAuthorization = {
 };
 
 export type ProcessLaunchAuthorization = {
+  readonly claudeCode?: VendorLaunchAuthorization;
   readonly codex?: CodexLaunchAuthorization;
   readonly invocationAttachment?: InvocationAttachmentLaunchAuthorization;
   readonly managedPi?: ManagedPiLaunchAuthorization;

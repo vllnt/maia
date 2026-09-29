@@ -100,18 +100,19 @@ named accounts. Decisions, spike evidence, account and pool rules are in the
 [decision record](./docs/maia-swarm/external-executors.md). Each slice follows
 protocol → SDK → Node → CLI and ships only with its own failure-path tests.
 
-| Slice | Deliverable                                                                                                            | Status                                 |
-| ----- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| SP    | Vendor protocol, sandbox read-scope and subscription-billing spike                                                     | Done (evidence in the decision record) |
-| S2a   | One Connection record; `maia login <codex-cli\|claude-code> --name`; `connection list/show`; explicit account required | Next                                   |
-| S3    | Codex executor Session (read-only profile) in a Maia worktree; per-Connection slots; typed usage limits                | Next                                   |
-| S4a   | `session wait`, compact digests, `maia-orchestration` Skill for Claude Code and Codex                                  | Dependent on S3                        |
-| S6    | Claude executor Session through the Agent SDK with a fixed read-only tool policy                                       | Dependent on S3                        |
-| S1    | External-coordinator principal with an allow list; only humans answer or confirm                                       | Dependent on S4a                       |
-| S4b   | Question/answer loop and live tool approvals                                                                           | Dependent on S1                        |
-| S2    | Grants per Workspace/Project and `connectionPool` single/rotate                                                        | Dependent on S2a                       |
-| S5    | Coding workers (write profile, Claude Bash sandbox) and reviewed diffs                                                 | Dependent on S1 and qualification      |
-| S7    | Dozens of concurrent Sessions with measured caps                                                                       | Dependent on S2                        |
+| Slice | Deliverable                                                                                             | Status                                                              |
+| ----- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| SP    | Vendor protocol, sandbox read-scope and subscription-billing spike                                      | Done (evidence in the decision record)                              |
+| S2a   | Connection records: `connection create/list/show/login/enable/disable`; explicit account required       | Done (source candidate)                                             |
+| S3    | Codex executor Session (read-only profile) in a Maia worktree; per-Connection slots; typed usage limits | Done (source candidate; dogfooded limit, recovery, MCP containment) |
+| S3b   | `session observe`: live turn, native activity, idle/stall health and process usage per Session          | Done (source candidate)                                             |
+| S4a   | `session wait`, compact digests, `maia-orchestration` Skill for Claude Code and Codex                   | Dependent on S3                                                     |
+| S6    | Claude executor Session through the Agent SDK with a fixed read-only tool policy                        | In progress (integration authorization, harness, CLI)               |
+| S1    | External-coordinator principal with an allow list; only humans answer or confirm                        | Dependent on S4a                                                    |
+| S4b   | Question/answer loop and live tool approvals                                                            | Dependent on S1                                                     |
+| S2    | Grants per Workspace/Project and `connectionPool` single/rotate                                         | Dependent on S2a                                                    |
+| S5    | Coding workers (write profile, Claude Bash sandbox) and reviewed diffs                                  | Dependent on S1 and qualification                                   |
+| S7    | Dozens of concurrent Sessions with measured caps                                                        | Dependent on S2                                                     |
 
 ## Ready-to-develop sequence
 

@@ -1,21 +1,24 @@
-import { CODEX_INTEGRATION, type CodexOwnerKind } from "./types.js";
+import type { OwnerKindOf, VendorIntegration } from "./types.js";
 
-export const canonicalPlanPayload = (input: {
-  readonly adapterVersion: string;
-  readonly executableIdentity: {
-    readonly device: string;
-    readonly inode: string;
-    readonly sizeBytes: string;
-  };
-  readonly executablePath: string;
-  readonly executableSha256: string;
-  readonly ownerKinds: readonly CodexOwnerKind[];
-  readonly sandboxPolicyRevision: string;
-  readonly vouchPolicyRevision: string;
-}) => ({
-  integration: CODEX_INTEGRATION,
+export const canonicalPlanPayload = <TIntegration extends VendorIntegration>(
+  integration: TIntegration,
+  input: {
+    readonly adapterVersion: string;
+    readonly executableIdentity: {
+      readonly device: string;
+      readonly inode: string;
+      readonly sizeBytes: string;
+    };
+    readonly executablePath: string;
+    readonly executableSha256: string;
+    readonly ownerKinds: readonly OwnerKindOf<TIntegration>[];
+    readonly sandboxPolicyRevision: string;
+    readonly vouchPolicyRevision: string;
+  },
+) => ({
+  integration,
   target: {
-    adapter: CODEX_INTEGRATION,
+    adapter: integration,
     adapterVersion: input.adapterVersion,
     executableIdentity: input.executableIdentity,
     executablePath: input.executablePath,

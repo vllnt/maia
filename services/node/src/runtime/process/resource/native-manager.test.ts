@@ -21,7 +21,9 @@ import { processHostCapabilityBit } from "./host-protocol-contract.js";
 import {
   type ProcessResourceManagerAuthorizedSpawn,
   processResourceManagerAuthorizedSpawn,
+  processResourceManagerRevokeIntegrationAuthorization,
   processResourceManagerRevokePiRpcAuthorization,
+  type ProcessResourceManagerWithIntegrationRevocation,
 } from "./internal-spawn.js";
 import { issueInvocationAttachmentLaunchAuthorization } from "./invocation-attachment-launch.js";
 import { inspectManagedPiWorkerArtifact } from "./managed-pi-artifact.js";
@@ -170,6 +172,53 @@ const spawnCodex = (
       ) => ReturnType<ProcessResourceManagerService["spawn"]>;
     }
   )[processResourceManagerAuthorizedSpawn](request, { codex: authorization });
+
+const claudeCodeAuthorizationHooks = (
+  overrides: Partial<CodexLaunchAuthorization> = {},
+): CodexLaunchAuthorization => {
+  const codex = codexAuthorizationHooks();
+  return {
+    ...codex,
+    authorizationRevision: "7",
+    policy: {
+      adapterVersion: "claude-agent-sdk-v1",
+      sandboxPolicyRevision: "adr-009-claude-read-v1",
+      vouchPolicyRevision: "adr-009-claude-vouch-v1",
+    },
+    vouchTarget: {
+      ...codex.vouchTarget,
+      adapter: "claude-code",
+      adapterVersion: "claude-agent-sdk-v1",
+      executablePath: "/state/integrations/claude-code/abc/claude",
+      ownerKinds: ["claude-code-session"],
+      sandboxPolicyRevision: "adr-009-claude-read-v1",
+      vouchPolicyRevision: "adr-009-claude-vouch-v1",
+    },
+    ...overrides,
+  };
+};
+
+const claudeCodeRequest = (): ProcessResourceLaunchRequest => ({
+  ...request(),
+  executable: "/state/integrations/claude-code/abc/claude",
+  owner: {
+    commandId: "command_native_claude",
+    kind: "claude-code-session",
+    sessionId: "session_native_claude",
+    workspaceId: "workspace_native_claude",
+  },
+});
+
+const spawnAuthorized = (
+  manager: ProcessResourceManagerService,
+  request_: ProcessResourceLaunchRequest,
+  authorization?: ProcessLaunchAuthorization,
+) =>
+  (
+    manager as ProcessResourceManagerService & {
+      readonly [processResourceManagerAuthorizedSpawn]: ProcessResourceManagerAuthorizedSpawn;
+    }
+  )[processResourceManagerAuthorizedSpawn](request_, authorization);
 
 const spawnAttached = (
   manager: ProcessResourceManagerService,
@@ -504,7 +553,7 @@ const protocolAcceptsHealth = (health: ProcessResourceManagerHealth): boolean =>
   }).success;
 
 describe("native ProcessResourceManager integration", () => {
-  it("keeps the multi-PGID compatibility tier limited to Codex", async () => {
+  it("keeps the multi-PGID compatibility tier limited to Codex and Claude Code", async () => {
     const selectedTiers = await Effect.runPromise(
       Effect.gen(function* () {
         const harness = yield* makeFakeHarness();
@@ -528,6 +577,12 @@ describe("native ProcessResourceManager integration", () => {
               codexHooks,
             );
             yield* terminateManaged(codex);
+            const claudeCode = yield* spawnAuthorized(
+              manager,
+              claudeCodeRequest(),
+              { claudeCode: claudeCodeAuthorizationHooks() },
+            );
+            yield* terminateManaged(claudeCode);
             return harness.selectedTiers;
           }),
         );
@@ -537,7 +592,102 @@ describe("native ProcessResourceManager integration", () => {
     expect(selectedTiers).toEqual([
       "vouched_runtime",
       "cooperative_multi_pgid",
+      "cooperative_multi_pgid",
     ]);
+  });
+
+  it("launches Claude Code only under its own exact authorization", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const harness = yield* makeFakeHarness();
+        return yield* withManager(harness, (manager) =>
+          Effect.gen(function* () {
+            const claude = claudeCodeAuthorizationHooks();
+            const attempts = [
+              manager.spawn(claudeCodeRequest()),
+              spawnAuthorized(manager, claudeCodeRequest(), {
+                codex: codexAuthorizationHooks(),
+              }),
+              spawnAuthorized(manager, claudeCodeRequest(), {
+                claudeCode: claude,
+                codex: codexAuthorizationHooks(),
+              }),
+              spawnAuthorized(
+                manager,
+                { ...claudeCodeRequest(), executable: "/tmp/other/claude" },
+                { claudeCode: claude },
+              ),
+              spawnAuthorized(manager, codexRequest(), { claudeCode: claude }),
+              spawnAuthorized(manager, claudeCodeRequest(), {
+                claudeCode: claudeCodeAuthorizationHooks({
+                  vouchTarget: { ...claude.vouchTarget, adapter: "codex" },
+                }),
+              }),
+            ];
+            return {
+              denied: yield* Effect.forEach(attempts, (attempt) =>
+                Effect.result(attempt).pipe(
+                  Effect.map((outcome) => outcome._tag),
+                ),
+              ),
+              events: harness.events,
+            };
+          }),
+        );
+      }),
+    );
+
+    expect(result.denied).toEqual([
+      "Failure",
+      "Failure",
+      "Failure",
+      "Failure",
+      "Failure",
+      "Failure",
+    ]);
+    expect(result.events).toEqual([]);
+  });
+
+  it("revokes Claude Code trees by integration without touching Codex trees", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const harness = yield* makeFakeHarness();
+        const reasons = yield* Ref.make<readonly string[]>([]);
+        const record = (vendor: string) => (reason: string) =>
+          Ref.update(reasons, (current) => [...current, `${vendor}:${reason}`]);
+        return yield* withManager(harness, (manager) =>
+          Effect.gen(function* () {
+            const codex = yield* spawnCodex(
+              manager,
+              codexRequest(),
+              codexAuthorizationHooks({
+                authorizationRevision: "7",
+                onTreeSettled: record("codex"),
+              }),
+            );
+            yield* spawnAuthorized(manager, claudeCodeRequest(), {
+              claudeCode: claudeCodeAuthorizationHooks({
+                onTreeSettled: record("claude-code"),
+              }),
+            });
+            const cleanup = yield* (
+              manager as ProcessResourceManagerWithIntegrationRevocation
+            )[processResourceManagerRevokeIntegrationAuthorization]({
+              authorizationRevision: "7",
+              integration: "claude-code",
+            });
+            const settled = yield* Ref.get(reasons);
+            yield* terminateManaged(codex);
+            return { cleanup, settled };
+          }),
+        );
+      }),
+    );
+
+    expect(result).toEqual({
+      cleanup: { matchedTrees: 1, state: "clean" },
+      settled: ["claude-code:revoked_after_start"],
+    });
   });
 
   it("requires exact private launch authority for managed Pi workers", async () => {

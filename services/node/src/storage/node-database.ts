@@ -239,7 +239,10 @@ import {
   prepareDatabaseFile,
 } from "./database-files.js";
 import { releaseDatabase } from "./database-release.js";
-import { makeIntegrationAuthorizationOperations } from "./integration-authorization-operations.js";
+import {
+  type ClaudeCodeIntegrationDatabaseOperations,
+  makeIntegrationAuthorizationOperations,
+} from "./integration-authorization-operations.js";
 import {
   commitCommand,
   type EventJournalSnapshot,
@@ -285,7 +288,8 @@ export type DatabaseHealth = {
   readonly schemaVersion: number;
 };
 
-export type NodeDatabaseResource = ConnectionDatabaseOperations &
+export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
+  ConnectionDatabaseOperations &
   ExecutionDatabaseOperations &
   InteractionDatabaseOperations &
   PiRpcAuthorizationDatabaseOperations &

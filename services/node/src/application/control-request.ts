@@ -711,6 +711,14 @@ const integrationAuthorizationApplication = (
         ),
       )
     : Effect.succeed({
+        ...(services.stateDirectory === undefined
+          ? {}
+          : {
+              claudeCode: {
+                pathValue: process.env.PATH ?? "",
+                stateDirectory: services.stateDirectory,
+              },
+            }),
         database: services.database,
         installedHarnesses: services.installedHarnesses,
         manager: services.manager,

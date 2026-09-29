@@ -1,5 +1,5 @@
 import type { Turn } from "@maiaos/protocol";
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
@@ -79,7 +79,9 @@ const conversation = (
   prompt,
 });
 
-const service = (open: () => Effect.Effect<SessionConversation>) =>
+const service = (
+  open: () => Effect.Effect<SessionConversation, never, Scope.Scope>,
+) =>
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
       executableVersion: "0.153.4",
@@ -211,6 +213,38 @@ describe("shared Session conversation scheduler", () => {
       ),
     );
     expect(result).toEqual(["activation.failed:activation_failed"]);
+  });
+
+  it("stops a live Session by ending its conversation scope", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const closed: string[] = [];
+          const runtime = yield* service(() =>
+            Effect.gen(function* () {
+              yield* Effect.addFinalizer(() =>
+                Effect.sync(() => closed.push("conversation closed")),
+              );
+              return conversation(() => Effect.never);
+            }),
+          );
+          yield* runtime.activateSession(
+            activation(state, "activation.started"),
+          );
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          const before = yield* runtime.observeSessions;
+          yield* runtime.stopSession("session_executor");
+          yield* runtime.stopSession("session_unknown");
+          return { after: yield* runtime.observeSessions, before, closed };
+        }),
+      ),
+    );
+    expect(result.before.map((item) => item.sessionId)).toEqual([
+      "session_executor",
+    ]);
+    expect(result.after).toEqual([]);
+    expect(result.closed).toEqual(["conversation closed"]);
   });
 
   it("sends the runtime interrupt before waiting for settlement", async () => {
