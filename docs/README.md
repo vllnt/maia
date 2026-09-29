@@ -9,6 +9,7 @@ and the [roadmap](../ROADMAP.md).
 - [Maia Node](./maia-node/architecture.md)
 - [Maia Agent](./maia-agent/architecture.md)
 - [Maia Swarm](./maia-swarm/architecture.md)
+- [External brain and vendor executors (v1)](./maia-swarm/external-executors.md)
 - [Providers](./providers/architecture.md)
 - [Operations and recovery](./operations.md)
 - [Normative contracts](./reference/contracts.md)

@@ -168,11 +168,16 @@ Rules:
 
 - each account has an independent token set and metadata record;
 - Maia never rewrites shared Pi or Codex `auth.json` state;
-- account selection is explicit in the Agent definition, Project policy, Routine, or CLI override;
-- the first release does not silently rotate accounts by private usage/quota endpoints;
+- account selection is explicit in the Agent definition, Project policy, Routine, or CLI override, or comes from an explicit `connectionPool`;
+- rotation is explicit, recorded and opt-in: a `rotate` pool chooses a member only at Session admission, from vendor-reported limit state; no private usage/quota endpoint is polled;
 - optional fallback is an explicit ordered list and reuses the same operation/idempotency identity;
 - authentication failure never triggers a different account unless the resolved policy explicitly permits it;
 - account labels are user-provided metadata, not identity proof.
+
+Amendment (v1): the `codex-cli` and `claude-code` executor adapters keep custody
+in the vendor CLI's own config root (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`); Maia
+stores only the root path and never reads the credential. Pools, resolution and
+limit state are defined in the [external executor decision record](../maia-swarm/external-executors.md).
 
 The installed official Pi AI package exposes Codex OAuth helpers such as `loginOpenAICodex`, while leaving credential storage to the caller. Maia may wrap those helpers after package-version, API, and license review, but Maia owns the login UI, Connection identity, secret storage, refresh supervision, and redaction.
 

@@ -1,0 +1,112 @@
+# External brain and vendor executors (v1)
+
+Status: accepted decisions and spike evidence, recorded 29 September 2026.
+Implementation status per slice is tracked in the [roadmap](../../ROADMAP.md#v1-external-brain-and-vendor-executors);
+this document is not a claim that any slice is released.
+
+## Outcome
+
+An external brain — Claude Code or Codex CLI, running on the user's own
+subscription — drives Maia through the public `maia` CLI and a shipped Skill.
+Maia Node is the headless backend: it owns Sessions, turns, events, receipts,
+account binding, concurrency and recovery, and runs vendor executor workers in
+Maia-created Git worktrees.
+
+```text
+Claude Code / Codex CLI (brain) ── maia-orchestration Skill ──> maia CLI ──> Maia Node
+                                                                             │ sessions, turns, events,
+                                                                             │ receipts, slots, pools
+                     ┌───────────────────────────────────────────────────────┴──────┐
+       codex app-server (CODEX_HOME=<account root>)        claude via Agent SDK (CLAUDE_CONFIG_DIR=<account root>)
+       permission profile: workspace-only                  canUseTool: worktree-only read policy
+```
+
+## Decisions
+
+| ID  | Decision                                                                                                                                                                                                   | Consequence                                                                                                                                 |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | v1 workers are vendor executors: Codex CLI through `codex app-server`, and Claude Code through the Agent SDK driving the user's installed `claude` binary.                                                 | Amends the roadmap boundary "Maia Agent is the approved worker backend" for v1. Native Maia Agent (Pi) tool workers remain later work.      |
+| D2  | Containment is the vendor sandbox configured by Maia, qualified by the spike below. Codex runs with a Maia permission profile passed as `-c` overrides; Claude runs with a fixed `canUseTool` path policy. | Read-only first. Coding workers (write profile, Claude Bash sandbox) are a separate qualified slice.                                        |
+| D3  | Accounts are grouped by a `connectionPool` bound to a Workspace (container) or Project, in `single` or `rotate` mode.                                                                                      | Rotation is explicit, recorded, opt-in, and happens only when a Session is admitted.                                                        |
+| D4  | Claude uses `@anthropic-ai/claude-agent-sdk` the way Tool3 does: `pathToClaudeCodeExecutable`, Node-owned `spawnClaudeCodeProcess`, `settingSources: []`, `strictMcpConfig`, never `bypassPermissions`.  | Adds one dependency. Its license is Anthropic's commercial terms (package README), not an open-source license; the exact version is pinned. |
+
+The user accepts the terms risk of subscription use per Connection. Anthropic
+permits subscription use through the unmodified `claude` binary signed in by
+the user; Maia never stores, reads or proxies Claude.ai or ChatGPT credentials.
+
+## Spike evidence
+
+Environment: darwin-arm64, `codex-cli 0.153.4`, Claude Code `2.1.284`, Agent SDK
+`0.3.284`. Decoy files lived under the user's home, outside `/tmp`.
+
+| Check                                                                                                             | Observed                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `codex app-server` `initialize`, `account/read`, `account/rateLimits/read`, `thread/start`, `turn/start`          | All succeeded over stdio JSON lines.                                                                                                                                                                                                              |
+| Codex usage limit                                                                                                 | Typed `error` notification with `codexErrorInfo: "usageLimitExceeded"` and a reset time; `account/rateLimits/read` returns `usedPercent`, `resetsAt`, `rateLimitReachedType`.                                                                     |
+| Codex built-in `:read-only` profile                                                                               | Writes and network denied, but reads allowed everywhere, including other repositories, a sibling account root and `~/.codex/auth.json`. Not sufficient isolation.                                                                                 |
+| Codex custom profile (`":root" = "deny"`, `":minimal" = "read"`, workspace root `read` or `write`, via `-c` only) | Worktree readable (and writable for the write profile); other folders, sibling account root and `~/.codex/auth.json` unreadable; writes outside denied; network denied. `/tmp` stays reachable, so each Session gets its own temporary directory. |
+| Agent SDK `query()` with the installed `claude` and the default login                                             | Turn completed on the plan: rate-limit event `status: allowed`, `isUsingOverage: false`; no 401 and no extra-usage rejection.                                                                                                                     |
+| `spawnClaudeCodeProcess`                                                                                          | Called with the executable, arguments and environment, so Node's process manager can own the child.                                                                                                                                               |
+| Claude built-in Read                                                                                              | Reads inside the working directory are auto-allowed; reads outside are routed to `canUseTool`, where Maia denies them by path. Bash was denied by policy.                                                                                         |
+| Explicit `CLAUDE_CONFIG_DIR=~/.claude`                                                                            | Reported "Not logged in": the Keychain entry is keyed by the variable. The user's default login is therefore modelled as the variable being unset.                                                                                                |
+
+Not yet observed: concurrent Codex processes on one account root across a token
+refresh (needs a second live account), and model-driven commands under the
+custom Codex profile inside an app-server thread (the default Codex account was
+at its weekly limit during the spike).
+
+## Accounts (Connections)
+
+A Connection is a named account: `adapter` (`codex-cli` or `claude-code`),
+`configRoot`, state, slot cap and grants. Custody stays with the vendor CLI.
+
+- **Maia-managed root:** `<maia home>/accounts/<connection-id>`. The user signs in
+  through the vendor flow with the variable set explicitly
+  (`CODEX_HOME=<root> codex login`, `CLAUDE_CONFIG_DIR=<root> claude auth login`),
+  which `maia login <adapter> --name <name>` runs.
+- **System default:** the variable is unset, reusing the user's normal login.
+- Maia never opens `auth.json`, `.credentials.json` or the Keychain. Every
+  launch sets or unsets the variable explicitly and never inherits it from the
+  Node process.
+- Maia's own `auth.json` must not hold an Anthropic subscription login; the
+  provider pool projection excludes it.
+
+## Connection pools
+
+- A `connectionPool` belongs to exactly one Workspace or Project. Its members
+  must be Connections granted to that scope. A Project pool overrides its
+  Workspace pool.
+- Resolution: explicit `--connection` or an Agent definition pins one account and
+  bypasses rotation; otherwise the Project pool, then the Workspace pool;
+  otherwise the request fails closed. No default crosses Workspaces.
+- `single` always uses its one member. `rotate` picks, at Session admission,
+  the enabled member with free slots that is not `limited`, preferring the fewest
+  active Sessions, then the lowest Connection ID.
+- Every turn after the first stays on the Session's Connection, because the
+  vendor thread lives in that account's root.
+- `limited` (with `resetsAt`) is an availability state separate from login
+  state. It is set only from vendor-reported signals: Codex `usageLimitExceeded`
+  and rate-limit notifications, Claude `rate_limit_event`. No private usage
+  endpoint is polled.
+- A Session that hits a limit ends `blocked` with `usage_limit` and `resetsAt`.
+  The brain may dispatch the task again as a new Session only after the blocked
+  one has settled, and the new Session records which one it supersedes.
+- Every selection and skip is an event with pool, Connection and reason.
+
+## Containment policy
+
+| Phase                     | Codex                                                                                              | Claude                                                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Read-only (current)       | Profile `maia-read`: root deny, minimal read, worktree read, network off; `approvalPolicy: never`. | `canUseTool`: Read/Grep/Glob only inside the worktree; Bash, writes, web and MCP denied; no interactive approval. |
+| Coding (later, qualified) | Profile `maia-write`: worktree write, same denials.                                                | Bash only through Claude's sandbox after the same decoy qualification; writes inside the worktree.                |
+
+Interactive approvals reach a human only after the external-coordinator
+principal exists, so a brain cannot approve its own worker's request.
+
+## Delivery order
+
+`S0 baseline → SP spike → D2 → S2a one Connection → S3 Codex executor (read-only)
+→ S4a headless fan-out and Skill → S6 Claude executor → S1 external-coordinator
+principal → S4b question/answer loop and live approvals → S2 accounts and pools
+→ S5 coding workers → S7 dozens of Sessions`. Multi-node placement remains
+MN0–MN5.

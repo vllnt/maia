@@ -51,9 +51,14 @@ runnable tests, commands, fixtures and evidence before claiming completion.
   local-to-the-user work. Additional servers are enrolled capacity. “Local” is
   labelled relative to the actual host, never guessed from the client location.
   Multiple independent Control Nodes are not required for this pool.
-- Maia Agent is the approved worker backend. Existing official Pi integration is
-  reused behind its narrow adapter. Other installed harnesses remain separately
-  reviewed adapters, not ambient discovery or implied new dependencies.
+- For v1, the user approved vendor executors as workers: Codex CLI through
+  `codex app-server` and Claude Code through the Agent SDK driving the installed
+  `claude`, each bound to a named account and contained by the vendor sandbox
+  that Maia configures ([decision record](./docs/maia-swarm/external-executors.md)).
+  Maia Agent remains the native worker backend for later slices; existing official
+  Pi integration is reused behind its narrow adapter. Other installed harnesses
+  remain separately reviewed adapters, not ambient discovery or implied new
+  dependencies.
 - Maia, Workspace and Project coordinators are separate owners/principals with
   isolated history, memory, grants, credentials and activation resources. Maia
   discovers its authorized Workspaces; a Workspace discovers only its own
@@ -86,6 +91,27 @@ runnable tests, commands, fixtures and evidence before claiming completion.
 - Keep raw audio unretained and transcript persistence opt-in. Artifacts, source
   text, model output and external events are data, not permission or instructions
   to bypass the control plane. Read access does not imply provider-export consent.
+
+## v1: external brain and vendor executors
+
+**Next, user-prioritized.** Claude Code or Codex CLI acts as the brain through the
+public CLI and a shipped Skill; Maia Node runs vendor executor Sessions bound to
+named accounts. Decisions, spike evidence, account and pool rules are in the
+[decision record](./docs/maia-swarm/external-executors.md). Each slice follows
+protocol → SDK → Node → CLI and ships only with its own failure-path tests.
+
+| Slice | Deliverable                                                                                                            | Status                                 |
+| ----- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| SP    | Vendor protocol, sandbox read-scope and subscription-billing spike                                                     | Done (evidence in the decision record) |
+| S2a   | One Connection record; `maia login <codex-cli\|claude-code> --name`; `connection list/show`; explicit account required | Next                                   |
+| S3    | Codex executor Session (read-only profile) in a Maia worktree; per-Connection slots; typed usage limits                | Next                                   |
+| S4a   | `session wait`, compact digests, `maia-orchestration` Skill for Claude Code and Codex                                  | Dependent on S3                        |
+| S6    | Claude executor Session through the Agent SDK with a fixed read-only tool policy                                       | Dependent on S3                        |
+| S1    | External-coordinator principal with an allow list; only humans answer or confirm                                       | Dependent on S4a                       |
+| S4b   | Question/answer loop and live tool approvals                                                                           | Dependent on S1                        |
+| S2    | Grants per Workspace/Project and `connectionPool` single/rotate                                                        | Dependent on S2a                       |
+| S5    | Coding workers (write profile, Claude Bash sandbox) and reviewed diffs                                                 | Dependent on S1 and qualification      |
+| S7    | Dozens of concurrent Sessions with measured caps                                                                       | Dependent on S2                        |
 
 ## Ready-to-develop sequence
 
@@ -736,8 +762,9 @@ new packages, provider calls or production activation.
   existing owners; no separate terminal backend or dashboard prerequisite.
 - **A2A/external brains/backends:** preserve one durable internal task/session
   lineage for each accepted A2A task. MCP supplies bounded tools/context, not
-  orchestration truth. Future Codex/Claude plugins use public CLI/SDK operations
-  and explicit grants; being a brain does not add its worker backend.
+  orchestration truth. Codex/Claude brains use public CLI/SDK operations and
+  explicit grants; being a brain does not add its worker backend. Vendor worker
+  backends are the separately approved v1 slices above.
 - **Presentation:** accessible lists/search/inbox and the connected Project
   journey precede scale-oriented 2D topology and optional 3D. Reuse the shared
   Expo/Tauri client; web export remains internal, not a standalone product.
