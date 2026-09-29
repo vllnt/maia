@@ -33,7 +33,14 @@ process.stdin.on("data", (chunk) => {
   for (const line of lines) {
     const message = JSON.parse(line);
     appendFileSync(log, line + "\\n");
-    if (message.method === "initialize") {
+    const complete = () => {
+      send({ method: "item/agentMessage/delta", params: { delta: "partial" } });
+      send({ method: "item/completed", params: { item: { id: "item_1", text: "final answer", type: "agentMessage" } } });
+      send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "completed" } } });
+    };
+    if (message.id === "server_1") {
+      complete();
+    } else if (message.method === "initialize") {
       const version = mode === "old" ? "0.147.0" : "0.153.4";
       send({ id: message.id, result: { codexHome: "/private/codex", platformFamily: "unix", platformOs: "macos", userAgent: "maia_node/" + version + " (test)" } });
     } else if (message.method === "account/read") {
@@ -46,10 +53,8 @@ process.stdin.on("data", (chunk) => {
       if (mode === "limit") {
         send({ method: "error", params: { error: { codexErrorInfo: "usageLimitExceeded", message: "limit" }, threadId: "thread_01", turnId: "turn_native", willRetry: false } });
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "failed" } } });
-      } else if (mode !== "interrupt") {
-        send({ method: "item/agentMessage/delta", params: { delta: "partial" } });
-        send({ method: "item/completed", params: { item: { id: "item_1", text: "final answer", type: "agentMessage" } } });
-        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "completed" } } });
+      } else if (mode !== "interrupt" && mode !== "approval") {
+        complete();
       }
     } else if (message.method === "turn/interrupt") {
       send({ id: message.id, result: {} });

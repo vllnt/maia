@@ -124,19 +124,26 @@ const interruptFailure = () =>
     "The Session turn interrupt outcome is unknown.",
   );
 
-const turnFailureReason = (
+type TurnFailure = Parameters<ConversationActivation["turns"]["onFailed"]>[0];
+
+/**
+ * A runtime that refused the turn (policy, account limit) did no work, so the
+ * failure is definite; every other failure leaves the outcome unknown.
+ */
+const turnFailure = (
   error: NodeRuntimeError,
-):
-  | "output_limit_exceeded"
-  | "protocol_invalid"
-  | "runtime_exited"
-  | "turn_deadline_exceeded"
-  | "turn_rejected" => {
-  if (error.code === "frame_too_large") return "output_limit_exceeded";
-  if (error.code === "frame_invalid") return "protocol_invalid";
-  if (error.code === "deadline_exceeded") return "turn_deadline_exceeded";
-  if (error.code === "command_not_implemented") return "turn_rejected";
-  return "runtime_exited";
+): Pick<TurnFailure, "reason" | "state"> => {
+  if (error.code === "command_not_implemented")
+    return { reason: "turn_rejected", state: "failed" };
+  if (error.code === "saturated")
+    return { reason: "runtime_failed", state: "failed" };
+  if (error.code === "frame_too_large")
+    return { reason: "output_limit_exceeded", state: "outcome-unknown" };
+  if (error.code === "frame_invalid")
+    return { reason: "protocol_invalid", state: "outcome-unknown" };
+  if (error.code === "deadline_exceeded")
+    return { reason: "turn_deadline_exceeded", state: "outcome-unknown" };
+  return { reason: "runtime_exited", state: "outcome-unknown" };
 };
 
 const superviseScheduler = (
@@ -157,12 +164,7 @@ const failTurn = (
   activation: ConversationActivation,
   turn: Turn,
   error: NodeRuntimeError,
-) =>
-  activation.turns.onFailed({
-    reason: turnFailureReason(error),
-    state: "outcome-unknown",
-    turnId: turn.id,
-  });
+) => activation.turns.onFailed({ ...turnFailure(error), turnId: turn.id });
 
 const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
   context: TurnContext,

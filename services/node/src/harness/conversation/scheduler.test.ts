@@ -148,6 +148,40 @@ describe("shared Session conversation scheduler", () => {
     expect(result).toContain("turn.failed:protocol_invalid:outcome-unknown");
   });
 
+  it.each([
+    ["saturated", "turn.failed:runtime_failed:failed"],
+    ["command_not_implemented", "turn.failed:turn_rejected:failed"],
+    ["deadline_exceeded", "turn.failed:turn_deadline_exceeded:outcome-unknown"],
+    ["transport_failed", "turn.failed:runtime_exited:outcome-unknown"],
+  ] as const)(
+    "records a %s settlement with a state the turn ledger accepts",
+    async (code, expected) => {
+      const result = await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const state = yield* harness;
+            const runtime = yield* service(() =>
+              Effect.succeed(
+                conversation((input) =>
+                  Effect.succeed({
+                    requestId: input.requestId,
+                    settled: Effect.fail(
+                      makeNodeRuntimeError(code, "The runtime refused."),
+                    ),
+                  }),
+                ),
+              ),
+            );
+            yield* runtime.activateSession(activation(state, "turn.failed"));
+            yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+            return state.callbacks;
+          }),
+        ),
+      );
+      expect(result).toContain(expected);
+    },
+  );
+
   it("reports an activation that cannot open as failed", async () => {
     const result = await Effect.runPromise(
       Effect.scoped(
