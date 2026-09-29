@@ -1,0 +1,8 @@
+export {
+  type InvocationAttachmentContextResolver,
+  type InvocationAttachmentResolver,
+  makeInvocationAttachmentResolver,
+  showAuthenticatedClientContext,
+} from "./application.js";
+export { revokeActiveInvocationSessionAttachments } from "./attachment-storage.js";
+export { makeInvocationAttachmentStore } from "./attachment-store.js";

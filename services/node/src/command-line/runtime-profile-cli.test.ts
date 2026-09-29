@@ -2,11 +2,9 @@ import { LOCAL_NODE_MAX_PROFILE_LENGTH } from "@maiaos/protocol/node-profile";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import {
-  type NodeCliIo,
-  type RunDesktopNodeOptions,
-  runNodeCli,
-} from "./index.js";
+import type { RunDesktopNodeOptions } from "../application/index.js";
+
+import { type NodeCliIo, runNodeCli } from "./node-cli.js";
 
 const VERSION = "0.0.0";
 

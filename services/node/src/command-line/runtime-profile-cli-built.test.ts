@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 const binary = fileURLToPath(
-  new URL("../dist/bin/maia-node.mjs", import.meta.url),
+  new URL("../../dist/bin/maia-node.mjs", import.meta.url),
 );
 const invoke = (arguments_: readonly string[]) =>
   Effect.sync(() =>

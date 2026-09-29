@@ -512,7 +512,7 @@ const result = await Effect.runPromise(
     arguments: [
       vitestBinary,
       "run",
-      "src/integration.test.ts",
+      "src/application/desktop-process.integration.test.ts",
       "--testNamePattern",
       "keeps 30 real startup",
     ],

@@ -1,0 +1,37 @@
+export {
+  acknowledgeTurnInterrupt,
+  claimPreparedTurnInterrupt,
+  fenceTurnInterruptUnknown,
+  prepareTurnInterrupt,
+  readTurnInterrupt,
+  reconcileInFlightTurnInterrupts,
+  settleRuntimeTurnInterrupt,
+  settleTurnInterrupt,
+  type TurnInterruptClaim,
+  type TurnInterruptCommand,
+  type TurnInterruptParameters,
+  type TurnInterruptResult,
+  type TurnInterruptRuntimeSettlement,
+} from "./interrupt.js";
+export {
+  claimNextQueuedTurn,
+  completeTurn,
+  failPendingSessionTurns,
+  failPendingSessionTurnsForRepositoryChange,
+  failTurn,
+  interruptTurn,
+  markTurnRunning,
+  reconcileInFlightTurns,
+  type TurnFailureReason,
+  type TurnFailureState,
+} from "./lifecycle.js";
+export { listManagedPiHistory, showTurn } from "./queries.js";
+export {
+  turnInterruptRequestDigest,
+  turnSendRequestDigest,
+} from "./request-digest.js";
+export {
+  sendAuthorizedTurn,
+  sendTurn,
+  turnSendResultFromCommand,
+} from "./send.js";

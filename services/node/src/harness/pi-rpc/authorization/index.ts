@@ -4,6 +4,7 @@ export {
   settlePiRpcIntegrationRevocation,
   showPiRpcIntegrationAuthorization,
 } from "./authorization-store.js";
+export { readActivePiRpcAuthorization } from "./database.js";
 export {
   dispatchPiRpcIntegrationPermit,
   issuePiRpcIntegrationPermit,
@@ -15,6 +16,8 @@ export {
   createPiRpcIntegrationPlan,
   readPiRpcIntegrationPlan,
 } from "./plan-store.js";
+export { requirePiRpcManifest } from "./policy.js";
+export { projectPiRpcAuthorization } from "./projection.js";
 export { recoverPiRpcAuthorizationStorage } from "./recovery-store.js";
 export type {
   PiRpcArtifactManifest,

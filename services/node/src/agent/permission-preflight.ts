@@ -31,20 +31,67 @@ const captureDenial = (session: Session) =>
     },
   });
 
+type PreflightDatabase = Pick<NodeDatabaseResource, "showSession"> &
+  Partial<Pick<NodeDatabaseResource, "readAgentPermissionGrant">>;
+
+type PreflightActivation = Pick<
+  SessionRuntimeActivation,
+  "sessionId" | "workspaceId"
+>;
+
+type PersistedGrant = NonNullable<
+  Effect.Success<ReturnType<NodeDatabaseResource["readAgentPermissionGrant"]>>
+>;
+
+type AgentDefinitionReference = NonNullable<Session["agentDefinitionRef"]>;
+
+const activationMatchesSession = (
+  session: Session,
+  activation: PreflightActivation,
+) =>
+  session.id === activation.sessionId &&
+  session.workspaceId === activation.workspaceId;
+
+const grantMatchesSession = (
+  grant: PersistedGrant,
+  session: Session,
+  definitionRef: AgentDefinitionReference,
+) =>
+  grant.actorId === "actor_local_user" &&
+  grant.sessionId === session.id &&
+  grant.workspaceId === session.workspaceId &&
+  grant.expectedSessionRevision === session.revision &&
+  grant.expectedWorkspaceRevision === session.workspaceRevision &&
+  grant.definitionRef.key === definitionRef.key &&
+  grant.definitionRef.version === definitionRef.version &&
+  grant.definitionRef.contentDigest === definitionRef.contentDigest;
+
+// A persisted grant never becomes effective: a stale scope conflicts, and a
+// matching scope still lacks a reviewed bound-worker adapter.
+const rejectPersistedGrant = (
+  grant: PersistedGrant,
+  session: Session,
+  definitionRef: AgentDefinitionReference,
+) =>
+  Effect.fail(
+    grantMatchesSession(grant, session, definitionRef)
+      ? makeNodeRuntimeError(
+          "command_not_implemented",
+          "The granted Agent operations have no reviewed bound-worker adapter.",
+        )
+      : makeNodeRuntimeError(
+          "storage_conflict",
+          "The persisted Agent permission scope is stale.",
+        ),
+  );
+
 // Read Node-owned state. Neither a definition's requested IDs nor process
 // integration authorization is an Agent operation grant.
 export const preflightAgentPermissions = Effect.fn(
   "Agent.preflightPermissions",
-)(function* (
-  database: Pick<NodeDatabaseResource, "showSession"> &
-    Partial<Pick<NodeDatabaseResource, "readAgentPermissionGrant">>,
-  activation: Pick<SessionRuntimeActivation, "sessionId" | "workspaceId">,
-) {
+)(function* (database: PreflightDatabase, activation: PreflightActivation) {
   const { session } = yield* database.showSession(activation.sessionId);
-  if (
-    session.id !== activation.sessionId ||
-    session.workspaceId !== activation.workspaceId
-  ) {
+  if (!activationMatchesSession(session, activation)) {
     return yield* Effect.fail(
       makeNodeRuntimeError(
         "storage_corrupt",
@@ -52,34 +99,12 @@ export const preflightAgentPermissions = Effect.fn(
       ),
     );
   }
-  if (session.agentDefinitionRef === undefined) return;
+  const definitionRef = session.agentDefinitionRef;
+  if (definitionRef === undefined) return;
   const grant = yield* database.readAgentPermissionGrant?.(session.id) ??
-    Effect.succeed(undefined);
+    Effect.undefined;
   if (grant !== undefined) {
-    if (
-      grant.actorId !== "actor_local_user" ||
-      grant.sessionId !== session.id ||
-      grant.workspaceId !== session.workspaceId ||
-      grant.expectedSessionRevision !== session.revision ||
-      grant.expectedWorkspaceRevision !== session.workspaceRevision ||
-      grant.definitionRef.key !== session.agentDefinitionRef.key ||
-      grant.definitionRef.version !== session.agentDefinitionRef.version ||
-      grant.definitionRef.contentDigest !==
-        session.agentDefinitionRef.contentDigest
-    ) {
-      return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "storage_conflict",
-          "The persisted Agent permission scope is stale.",
-        ),
-      );
-    }
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "command_not_implemented",
-        "The granted Agent operations have no reviewed bound-worker adapter.",
-      ),
-    );
+    return yield* rejectPersistedGrant(grant, session, definitionRef);
   }
   return yield* captureDenial(session);
 });

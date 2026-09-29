@@ -43,14 +43,14 @@ import {
   type StartupPhase,
   summarizeSamples,
   writeStartupBenchmarkEvidence,
-} from "./runtime/startup/testing/benchmark-evidence.js";
-import { LATEST_SCHEMA_VERSION } from "./storage/migrations.js";
+} from "../runtime/startup/testing/benchmark-evidence.js";
+import { LATEST_SCHEMA_VERSION } from "../storage/migrations.js";
 
 const NODE_BIN_PATH = fileURLToPath(
-  new URL("../dist/bin/maia-node.mjs", import.meta.url),
+  new URL("../../dist/bin/maia-node.mjs", import.meta.url),
 );
 const CLI_BIN_PATH = fileURLToPath(
-  new URL("../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
+  new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
 const PROCESS_DEADLINE_MS = 8000;
 const PROCESS_MAX_OUTPUT_BYTES = 64 * 1024;
