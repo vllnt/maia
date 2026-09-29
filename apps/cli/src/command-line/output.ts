@@ -79,6 +79,11 @@ import type {
 
 import type { CliReceiptListResult } from "../command-receipt/compact-list.js";
 import {
+  type CliConnectionResult,
+  formatConnectionResult,
+  isConnectionResult,
+} from "../connection/output.js";
+import {
   type CliContainerResult,
   formatContainerResult,
   isContainerResult,
@@ -625,6 +630,7 @@ export type CliLoginResult = {
 
 export type CliSuccessResult =
   | CliCompactStatusResult
+  | CliConnectionResult
   | CliContainerResult
   | CliContextResult
   | CliHelpResult
@@ -1066,6 +1072,7 @@ const formatProjectSuccess = (result: CliProjectResult): string => {
 type CliNodeSuccessResult = Exclude<
   CliSuccessResult,
   | CliCompactStatusResult
+  | CliConnectionResult
   | CliContainerResult
   | CliHelpResult
   | CliInteractionResult
@@ -1502,6 +1509,7 @@ const formatHumanSuccess = (result: CliSuccessResult): string => {
     return formatProjectMetadataResult(result);
   if (isContainerResult(result)) return formatContainerResult(result);
   if (isInteractionResult(result)) return formatInteractionResult(result);
+  if (isConnectionResult(result)) return formatConnectionResult(result);
   if (result.command === "help") return formatHumanHelp(result);
   if (result.command === "status") {
     if (!isHumanStatusResult(result)) {

@@ -28,6 +28,7 @@ import { migrationSixteenSql } from "./migration-sixteen.js";
 import { migrationTenSql } from "./migration-ten.js";
 import { migrationThirteenSql } from "./migration-thirteen.js";
 import { migrationThirtySql } from "./migration-thirty.js";
+import { migrationThirtyEightSql } from "./migration-thirty-eight.js";
 import { migrationThirtyFiveSql } from "./migration-thirty-five.js";
 import { migrationThirtyFourSql } from "./migration-thirty-four.js";
 import { migrationThirtyOneSql } from "./migration-thirty-one.js";
@@ -912,6 +913,12 @@ const migrations: readonly Migration[] = [
     name: "record-only-external-interactions",
     sql: migrationThirtySevenSql,
     version: 37,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyEightSql),
+    name: "vendor-executor-connections",
+    sql: migrationThirtyEightSql,
+    version: 38,
   },
 ];
 

@@ -1,0 +1,224 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  RECEIPT_LIST_FILTER_METHODS,
+  RECEIPT_LIST_NON_FILTER_METHODS,
+} from "../command-receipt/policy.js";
+import { localNodeRequestPayloadSchema } from "../local-node/contract.js";
+import { LOCAL_NODE_METHOD_EXPOSURE } from "../local-node/methods.js";
+
+import {
+  connectionCreateParametersSchema as create,
+  connectionCreateResultSchema as createResult,
+  connectionListParametersSchema as list,
+  connectionListResultSchema as listResult,
+  connectionSchema,
+  connectionShowParametersSchema as show,
+  connectionStateSetParametersSchema as stateSet,
+  connectionStateSetResultSchema as stateSetResult,
+} from "./contract.js";
+
+const nil: null = JSON.parse("null");
+const managed = {
+  configRoot: {
+    kind: "maia-managed",
+    path: "/Users/example/.maia/accounts/connection_01",
+  },
+  connectionId: "connection_01",
+  createdAt: "2026-09-29T20:00:00.000Z",
+  executor: "codex-cli",
+  limitedUntil: nil,
+  maxConcurrentSessions: 4,
+  name: "codex-acme",
+  revision: "1",
+  schemaVersion: "maia.connection/v1",
+  state: "enabled",
+  updatedAt: "2026-09-29T20:00:00.000Z",
+} as const;
+const systemDefault = {
+  ...managed,
+  configRoot: { kind: "system-default" },
+  connectionId: "connection_02",
+  executor: "claude-code",
+  name: "claude-personal",
+} as const;
+const receipt = {
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId: "command_01",
+  createdAt: "2026-09-29T20:00:00.000Z",
+  eventCursor: "7",
+  method: "connection.create",
+  receiptId: "receipt_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "connection_01", type: "connection" },
+  updatedAt: "2026-09-29T20:00:00.000Z",
+} as const;
+
+describe("connection records", () => {
+  it("accepts managed and system-default roots", () => {
+    expect(connectionSchema.parse(managed)).toEqual(managed);
+    expect(connectionSchema.parse(systemDefault)).toEqual(systemDefault);
+    expect(
+      connectionSchema.safeParse({
+        ...managed,
+        limitedUntil: "2026-10-03T16:58:00.000Z",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects relative roots, stray paths, bad names and excess fields", () => {
+    const invalid = [
+      { ...managed, configRoot: { kind: "maia-managed", path: "relative" } },
+      { ...managed, configRoot: { kind: "maia-managed", path: "/a\u0000b" } },
+      { ...systemDefault, configRoot: { kind: "system-default", path: "/x" } },
+      { ...managed, name: "Codex Acme" },
+      { ...managed, name: "-codex" },
+      { ...managed, executor: "cursor" },
+      { ...managed, maxConcurrentSessions: 0 },
+      { ...managed, maxConcurrentSessions: 17 },
+      { ...managed, revision: "0" },
+      { ...managed, token: "secret" },
+      { ...managed, updatedAt: "2026-09-28T20:00:00.000Z" },
+    ];
+    invalid.forEach((value) => {
+      expect(connectionSchema.safeParse(value).success).toBe(false);
+    });
+  });
+});
+
+describe("connection requests", () => {
+  it("parses exact parameters", () => {
+    const creation = {
+      commandId: "command_01",
+      configRootKind: "maia-managed",
+      executor: "codex-cli",
+      name: "codex-acme",
+    } as const;
+    expect(create.parse(creation)).toEqual(creation);
+    expect(
+      create.parse({ ...creation, maxConcurrentSessions: 2 }),
+    ).toMatchObject({ maxConcurrentSessions: 2 });
+    expect(list.parse({ limit: 8 })).toEqual({ limit: 8 });
+    expect(show.parse({ connectionId: "connection_01" })).toEqual({
+      connectionId: "connection_01",
+    });
+    const change = {
+      commandId: "command_02",
+      connectionId: "connection_01",
+      expectedRevision: "1",
+      state: "disabled",
+    } as const;
+    expect(stateSet.parse(change)).toEqual(change);
+  });
+
+  it("rejects paths, secrets and unbounded pages from callers", () => {
+    const invalid = [
+      create.safeParse({
+        commandId: "command_01",
+        configRootKind: "maia-managed",
+        executor: "codex-cli",
+        name: "codex-acme",
+        path: "/tmp/elsewhere",
+      }),
+      create.safeParse({
+        commandId: "command_01",
+        configRootKind: "custom",
+        executor: "codex-cli",
+        name: "codex-acme",
+      }),
+      list.safeParse({ limit: 101 }),
+      list.safeParse({ limit: 0 }),
+      stateSet.safeParse({
+        commandId: "command_02",
+        connectionId: "connection_01",
+        expectedRevision: "0",
+        state: "disabled",
+      }),
+    ];
+    invalid.forEach((result) => {
+      expect(result.success).toBe(false);
+    });
+  });
+
+  it("is registered in the request union, exposure table and receipt partition", () => {
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "connection.list",
+        parameters: { limit: 1 },
+      }).success,
+    ).toBe(true);
+    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.create"]).toBe("human-only");
+    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.state.set"]).toBe(
+      "human-only",
+    );
+    expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.create");
+    expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.state.set");
+    expect(RECEIPT_LIST_NON_FILTER_METHODS).toContain("connection.list");
+  });
+});
+
+describe("connection results", () => {
+  it("binds receipts to the exact connection revision", () => {
+    const creation = {
+      commandId: "command_01",
+      connection: managed,
+      delivery: "new",
+      method: "connection.create",
+      receipt,
+    } as const;
+    expect(createResult.parse(creation)).toEqual(creation);
+    expect(
+      createResult.safeParse({
+        ...creation,
+        receipt: { ...receipt, target: { id: "other", type: "connection" } },
+      }).success,
+    ).toBe(false);
+    expect(
+      createResult.safeParse({
+        ...creation,
+        receipt: { ...receipt, method: "connection.state.set" },
+      }).success,
+    ).toBe(false);
+    const disabled = {
+      commandId: "command_02",
+      connection: { ...managed, revision: "2", state: "disabled" },
+      delivery: "new",
+      expectedRevision: "1",
+      method: "connection.state.set",
+      receipt: {
+        ...receipt,
+        aggregateRevision: "2",
+        commandId: "command_02",
+        method: "connection.state.set",
+      },
+    } as const;
+    expect(stateSetResult.parse(disabled)).toEqual(disabled);
+    expect(
+      stateSetResult.safeParse({ ...disabled, expectedRevision: "2" }).success,
+    ).toBe(false);
+  });
+
+  it("rejects duplicate page items and cursors without items", () => {
+    expect(
+      listResult.safeParse({
+        items: [managed, managed],
+        method: "connection.list",
+      }).success,
+    ).toBe(false);
+    expect(
+      listResult.safeParse({
+        items: [],
+        method: "connection.list",
+        nextCursor: "connection_01",
+      }).success,
+    ).toBe(false);
+    expect(
+      listResult.parse({
+        items: [managed, systemDefault],
+        method: "connection.list",
+      }).items,
+    ).toHaveLength(2);
+  });
+});

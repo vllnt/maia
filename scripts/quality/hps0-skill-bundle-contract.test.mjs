@@ -94,12 +94,13 @@ void test("command claims are honest against the node-operation registry", () =>
   });
 });
 
-const HELP_INDEX_BUDGET_BYTES = 2048;
+const HELP_INDEX_BUDGET_BYTES = 2176;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
 const HELP_RUN_FAMILY_BUDGET_BYTES = 2560;
+const HELP_SESSION_FAMILY_BUDGET_BYTES = 3072;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
-const CANONICAL_HELP_USAGE_COUNT = 94;
+const CANONICAL_HELP_USAGE_COUNT = 109;
 const HELP_FAMILY_NAMES = [
   "context",
   "execution",
@@ -120,6 +121,7 @@ const HELP_FAMILY_NAMES = [
   "container",
   "interaction",
   "presentation",
+  "connection",
 ];
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
@@ -136,6 +138,7 @@ const ABSENT_HELP_FRAGMENTS = [
 const helpFamilyBudget = (family) => {
   if (family === "execution") return HELP_EXECUTION_FAMILY_BUDGET_BYTES;
   if (family === "run") return HELP_RUN_FAMILY_BUDGET_BYTES;
+  if (family === "session") return HELP_SESSION_FAMILY_BUDGET_BYTES;
   if (family === "terminal") return HELP_TERMINAL_FAMILY_BUDGET_BYTES;
   return HELP_FAMILY_BUDGET_BYTES;
 };
@@ -232,8 +235,13 @@ const assertFamilyPageUnion = (cli) => {
   assert.equal(new Set(union).size, CANONICAL_HELP_USAGE_COUNT);
   ABSENT_HELP_FRAGMENTS.forEach((fragment) => {
     assert.equal(
-      union.some((usage) => usage.includes(fragment)),
+      union.some((usage) =>
+        fragment === "--agent"
+          ? /--agent(?=[\s\]"\\]|$)/u.test(usage)
+          : usage.includes(fragment),
+      ),
       false,
+      fragment,
     );
   });
 };

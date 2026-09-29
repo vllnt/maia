@@ -10,6 +10,32 @@ export {
 } from "./agent-permission/index.js";
 export { createLocalNodeClient, type LocalNodeClient } from "./client/index.js";
 export {
+  type Connection,
+  type ConnectionClient,
+  type ConnectionCreateParameters,
+  connectionCreateParametersSchema,
+  type ConnectionCreateResult,
+  connectionCreateResultSchema,
+  type ConnectionExecutor,
+  connectionExecutorSchema,
+  type ConnectionListParameters,
+  connectionListParametersSchema,
+  type ConnectionListResult,
+  connectionListResultSchema,
+  connectionSchema,
+  type ConnectionShowParameters,
+  connectionShowParametersSchema,
+  type ConnectionShowResult,
+  connectionShowResultSchema,
+  type ConnectionStateSetParameters,
+  connectionStateSetParametersSchema,
+  type ConnectionStateSetResult,
+  connectionStateSetResultSchema,
+  makeConnectionClient,
+  MAX_CONNECTION_PAGE_SIZE,
+  MAX_CONNECTION_SESSIONS,
+} from "./connection/index.js";
+export {
   type Container,
   type ContainerClient,
   type ContainerCreateConfirmParameters,

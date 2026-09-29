@@ -5,6 +5,10 @@ import {
 } from "./policy.js";
 
 export const LOCAL_NODE_REQUEST_METHODS = [
+  "connection.create",
+  "connection.list",
+  "connection.show",
+  "connection.state.set",
   "container.create.confirm",
   "container.create.preview",
   "container.list",
@@ -135,6 +139,10 @@ export type LocalNodeRequestMethod =
  * Each new canonical method requires an explicit review here. */
 /* eslint-disable @typescript-eslint/naming-convention -- Canonical wire operation IDs are exact registry keys. */
 export const LOCAL_NODE_METHOD_EXPOSURE = /* @__PURE__ */ Object.freeze({
+  "connection.create": "human-only",
+  "connection.list": "unsupported",
+  "connection.show": "unsupported",
+  "connection.state.set": "human-only",
   "container.create.confirm": "human-only",
   "container.create.preview": "human-only",
   "container.list": "unsupported",

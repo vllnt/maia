@@ -1,0 +1,48 @@
+import { localNodeRequestPayloadSchema } from "@maiaos/protocol";
+
+import { asNodeRuntimeError, makeNodeRuntimeError } from "../runtime/errors.js";
+
+import {
+  type ConnectionRequest,
+  type ConnectionResult,
+  type ConnectionStoreContext,
+  isConnectionRequest,
+} from "./contract.js";
+import { mutateConnection } from "./mutations.js";
+import { listConnections, showConnection } from "./reads.js";
+
+const decodeRequest = (request: ConnectionRequest): ConnectionRequest => {
+  try {
+    const parsed = localNodeRequestPayloadSchema.parse(request);
+    if (isConnectionRequest(parsed)) return parsed;
+  } catch {
+    throw makeNodeRuntimeError(
+      "frame_invalid",
+      "The connection request is invalid.",
+    );
+  }
+  throw makeNodeRuntimeError(
+    "frame_invalid",
+    "The connection method is invalid.",
+  );
+};
+
+export const executeConnectionStoreRequest = (
+  context: ConnectionStoreContext,
+  input: ConnectionRequest,
+): ConnectionResult => {
+  const request = decodeRequest(input);
+  try {
+    if (request.method === "connection.list")
+      return listConnections(context, request.parameters);
+    if (request.method === "connection.show")
+      return showConnection(context, request.parameters.connectionId);
+    return mutateConnection(context, request);
+  } catch (error) {
+    throw asNodeRuntimeError(
+      error,
+      "storage_failed",
+      "The connection request could not be completed.",
+    );
+  }
+};

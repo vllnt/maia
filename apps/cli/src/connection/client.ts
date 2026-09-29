@@ -1,0 +1,54 @@
+import {
+  type ConnectionCreateParameters,
+  connectionCreateParametersSchema,
+  type ConnectionListParameters,
+  connectionListParametersSchema,
+  type ConnectionShowParameters,
+  connectionShowParametersSchema,
+  type ConnectionStateSetParameters,
+  connectionStateSetParametersSchema,
+} from "@maiaos/sdk";
+
+import type { CliNodeOperations } from "../local-node/client.js";
+
+const readClient = (node: CliNodeOperations) => ({
+  listConnections: (input: ConnectionListParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionListParametersSchema,
+      (client, parameters, options) =>
+        client.listConnections(parameters, options),
+    ),
+  showConnection: (input: ConnectionShowParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionShowParametersSchema,
+      (client, parameters, options) =>
+        client.showConnection(parameters, options),
+    ),
+});
+const mutationClient = (node: CliNodeOperations) => ({
+  createConnection: (input: ConnectionCreateParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionCreateParametersSchema,
+      (client, parameters, options) =>
+        client.createConnection(parameters, options),
+      { commandId: input.commandId },
+    ),
+  setConnectionState: (input: ConnectionStateSetParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionStateSetParametersSchema,
+      (client, parameters, options) =>
+        client.setConnectionState(parameters, options),
+      { commandId: input.commandId },
+    ),
+});
+
+// Extends the invocation-owned CliNodeDiscovery Effect layer and SDK boundary.
+export const makeConnectionClient = (node: CliNodeOperations) => ({
+  ...readClient(node),
+  ...mutationClient(node),
+});
+export type ConnectionCliDependencies = ReturnType<typeof makeConnectionClient>;

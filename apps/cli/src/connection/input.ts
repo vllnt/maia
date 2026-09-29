@@ -1,0 +1,107 @@
+import {
+  CliArgumentError,
+  parseOptions,
+  readExpectedRevision,
+  readPageSize,
+  requirePositionals,
+} from "../command-line/arguments.js";
+import { newCliIdentifier } from "../local-node/client.js";
+
+export const CONNECTION_CREATE_USAGE =
+  "maia connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]";
+
+const readSessionLimit = (value: string | undefined) => {
+  if (value === undefined) return {};
+  if (!/^(?:[1-9]|1[0-6])$/u.test(value))
+    throw new CliArgumentError(
+      "Option '--max-sessions' must be an integer from 1 to 16.",
+    );
+  return { maxConcurrentSessions: Number(value) };
+};
+const requireOption = (
+  options: ReadonlyMap<string, string>,
+  name: `--${string}`,
+): string => {
+  const value = options.get(name);
+  if (value === undefined)
+    throw new CliArgumentError(`Option '${name}' is required.`);
+  return value;
+};
+
+export const readConnectionCreate = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set([
+      "--command-id",
+      "--executor",
+      "--max-sessions",
+      "--name",
+      "--root",
+    ]),
+  );
+  requirePositionals(parsed.positionals, 0, CONNECTION_CREATE_USAGE);
+  return {
+    commandId:
+      parsed.options.get("--command-id") ?? newCliIdentifier("command"),
+    configRootKind: requireOption(parsed.options, "--root"),
+    executor: requireOption(parsed.options, "--executor"),
+    name: requireOption(parsed.options, "--name"),
+    ...readSessionLimit(parsed.options.get("--max-sessions")),
+  };
+};
+export const readConnectionList = (tokens: readonly string[]) => {
+  const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
+  requirePositionals(
+    parsed.positionals,
+    0,
+    "maia connection list [--limit <1..100>] [--after <cursor>]",
+  );
+  const afterCursor = parsed.options.get("--after");
+  return {
+    limit: readPageSize(parsed.options.get("--limit")),
+    ...(afterCursor === undefined ? {} : { afterCursor }),
+  };
+};
+export const readConnectionTarget = (
+  tokens: readonly string[],
+  usage: string,
+) => {
+  const parsed = parseOptions(tokens, new Set());
+  requirePositionals(parsed.positionals, 1, usage);
+  return { connectionId: parsed.positionals[0] };
+};
+export const readConnectionLogin = (tokens: readonly string[]) => {
+  const parsed = parseOptions(tokens, new Set(), new Set(["--device-code"]));
+  requirePositionals(
+    parsed.positionals,
+    1,
+    "maia connection login <connection-id> [--device-code]",
+  );
+  const connectionId = parsed.positionals[0];
+  if (connectionId === undefined)
+    throw new CliArgumentError("The connection identifier is missing.");
+  return { connectionId, deviceCode: parsed.flags.has("--device-code") };
+};
+export const readConnectionState = (
+  tokens: readonly string[],
+  state: "disabled" | "enabled",
+) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--expected-revision"]),
+  );
+  requirePositionals(
+    parsed.positionals,
+    1,
+    `maia connection ${state === "enabled" ? "enable" : "disable"} <connection-id> --expected-revision <revision> [--command-id <id>]`,
+  );
+  return {
+    commandId:
+      parsed.options.get("--command-id") ?? newCliIdentifier("command"),
+    connectionId: parsed.positionals[0],
+    expectedRevision: readExpectedRevision(
+      parsed.options.get("--expected-revision"),
+    ),
+    state,
+  };
+};

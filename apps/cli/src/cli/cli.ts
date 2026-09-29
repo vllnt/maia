@@ -112,6 +112,10 @@ const runMonitorCommand = (
 
 const PRODUCT_COMMANDS = {
   agent: runAgentCommand,
+  connection: (tokens: readonly string[], context: CommandContext) =>
+    import("../connection/commands.js").then((module) =>
+      module.runConnectionCommand(tokens, context),
+    ),
   container: (tokens: readonly string[], context: CommandContext) =>
     import("../container/commands.js").then((module) =>
       module.runContainerCommand(tokens, context),
@@ -220,6 +224,7 @@ const parseInvocation = (input: CliInvocation): ParsedInvocation => {
 };
 
 const NODE_BACKED_COMMANDS = new Set([
+  "connection",
   "container",
   "context",
   "execution",
@@ -312,6 +317,7 @@ const loadStatus = () => import("../status/client.js");
 const loadContext = () => import("../context/client.js");
 const loadContainer = () => import("../container/client.js");
 const loadInteraction = () => import("../interaction/client.js");
+const loadConnection = () => import("../connection/client.js");
 const loadPresentation = () => import("../presentation/index.js");
 
 /* eslint-disable max-params -- The four inputs are the lazy binding contract. */
@@ -360,6 +366,17 @@ const makeDefaultCliDependencies = (
       "showWorkspaceDirectory",
       "showProjectList",
       "showSessionList",
+    ],
+    profile,
+  ),
+  ...lazyDependencies(
+    loadConnection,
+    (module, node) => module.makeConnectionClient(node),
+    [
+      "createConnection",
+      "listConnections",
+      "showConnection",
+      "setConnectionState",
     ],
     profile,
   ),

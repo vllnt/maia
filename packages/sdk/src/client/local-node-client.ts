@@ -200,6 +200,10 @@ import {
   makeAgentPermissionClient,
 } from "../agent-permission/index.js";
 import {
+  type ConnectionClient,
+  makeConnectionClient,
+} from "../connection/index.js";
+import {
   type ContainerClient,
   makeContainerClient,
 } from "../container/index.js";
@@ -247,6 +251,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   ProviderPoolClient &
   AgentPermissionClient &
   PresentationClient &
+  ConnectionClient &
   ContainerClient &
   InteractionClient &
   SessionMailboxClient &
@@ -1298,6 +1303,7 @@ const makeSessionOperations = (request: LocalNodeRequester) => ({
 });
 
 const makeProjectNavigationOperations = (request: LocalNodeRequester) => ({
+  ...makeConnectionClient(request),
   ...makeProjectWorkspaceClient(request, invalidProjectWorkspaceResponse),
   ...makeContainerClient(request),
   ...makePresentationClient(request),

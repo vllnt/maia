@@ -79,6 +79,8 @@ import type {
   WorkspaceShowResult,
 } from "@maiaos/sdk";
 
+import type { ConnectionCliDependencies } from "../connection/client.js";
+import type { VendorLogin } from "../connection/commands.js";
 import type { ContainerCliDependencies } from "../container/client.js";
 import type { InteractionCliDependencies } from "../interaction/client.js";
 import type {
@@ -137,7 +139,8 @@ import type { InterruptTurnInput, SendTurnInput } from "../turn/client.js";
 import type { CliIo } from "./output.js";
 
 export type CliDependencies = Partial<
-  ContainerCliDependencies &
+  ConnectionCliDependencies &
+    ContainerCliDependencies &
     PresentationCliDependencies &
     InteractionCliDependencies &
     ProjectMetadataCliDependencies
@@ -316,6 +319,7 @@ export type CliDependencies = Partial<
   readonly runExecutionCommand?: (
     input: RunExecutionCommandInput,
   ) => Promise<CliNodeResult<ExecutionCommandRunResult>>;
+  readonly runVendorLogin?: VendorLogin;
   readonly selectWorkspace?: (
     input: SelectWorkspaceInput,
   ) => Promise<CliNodeResult<WorkspaceSelectResult>>;

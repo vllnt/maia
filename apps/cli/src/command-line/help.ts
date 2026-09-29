@@ -22,6 +22,7 @@ export const HELP_FAMILY_NAMES = [
   "container",
   "interaction",
   "presentation",
+  "connection",
 ] as const;
 
 export type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -83,7 +84,8 @@ type HelpFamily =
   | 15
   | 16
   | 17
-  | 18;
+  | 18
+  | 19;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -147,6 +149,24 @@ const HELP_USAGE_ROWS = [
   [candidate, 17, "interaction show <interaction-id>"],
   [candidate, 17, "interaction respond --input-stdin"],
   [candidate, 17, "interaction cancel --input-stdin"],
+  [
+    candidate,
+    19,
+    `connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>]${commandIdOption}`,
+  ],
+  [candidate, 19, `connection list${pageOptions}`],
+  [candidate, 19, "connection show <connection-id>"],
+  [candidate, 19, "connection login <connection-id> [--device-code]"],
+  [
+    candidate,
+    19,
+    `connection enable <connection-id>${expectedRevisionOption}${commandIdOption}`,
+  ],
+  [
+    candidate,
+    19,
+    `connection disable <connection-id>${expectedRevisionOption}${commandIdOption}`,
+  ],
   [candidate, 0, "context show [--attached]"],
   [candidate, 1, "execution catalog"],
   [
@@ -448,6 +468,7 @@ const HELP_SUMMARIES = [
   "Workspace containers.",
   "Record-only questions.",
   "Read-only view specifications.",
+  "Executor accounts.",
 ] as const;
 
 export const createHelpRegistryDigest = (

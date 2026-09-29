@@ -181,6 +181,32 @@ const inventoryRows = [
   ],
   [
     1,
+    "connection.create",
+    "createConnection",
+    "maia [--json] [--profile <name>] connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]",
+  ],
+  [
+    1,
+    "connection.list",
+    "listConnections",
+    "maia [--json] [--profile <name>] connection list [--limit <1..100>] [--after <cursor>]",
+  ],
+  [
+    1,
+    "connection.show",
+    "showConnection",
+    "maia [--json] [--profile <name>] connection show <connection-id>",
+    "maia [--json] [--profile <name>] connection login <connection-id> [--device-code]",
+  ],
+  [
+    1,
+    "connection.state.set",
+    "setConnectionState",
+    "maia [--json] [--profile <name>] connection enable <connection-id> --expected-revision <revision> [--command-id <id>]",
+    "maia [--json] [--profile <name>] connection disable <connection-id> --expected-revision <revision> [--command-id <id>]",
+  ],
+  [
+    1,
     "context.show",
     "showCurrentContext",
     "maia [--json] [--profile <name>] context show [--attached]",

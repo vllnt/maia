@@ -40,20 +40,20 @@ const MAX_SKILL_BYTES = 64 * 1024;
 const MAX_GUIDANCE_BYTES = 256 * 1024;
 const APPROVED_PACKED_BYTES = 230_670;
 const APPROVED_ENTRY_COUNT = 71;
-const SLICE_ENTRY_DELTA = 50;
+const SLICE_ENTRY_DELTA = 60;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
-// Measured presentation slice; keep the prior packed-size review trigger.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 189_966;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 612_898;
+// Measured connection slice; keep the prior packed-size review trigger.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 203_705;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 640_629;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 const STANDALONE_CEILING_BYTES = 256 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 162_200;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 165_660;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "281532f9df7cd90ef8453a17e3fe4ce773b49d54934d09251286a52ad264357e";
+  "810b8113f34076e9f9d992933c473be1e0ad09f5303f8db85e432f2894fbc03a";
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
 const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
@@ -256,7 +256,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 103);
+  assert.equal(HELP_USAGE.length, 109);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -272,7 +272,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    103,
+    109,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

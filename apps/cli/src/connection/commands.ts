@@ -1,0 +1,268 @@
+import {
+  type Connection,
+  connectionCreateParametersSchema,
+  connectionListParametersSchema,
+  connectionShowParametersSchema,
+  connectionStateSetParametersSchema,
+  protocolErrorSchema,
+} from "@maiaos/sdk";
+import { Effect } from "effect";
+
+import { CliArgumentError } from "../command-line/arguments.js";
+import type { CommandContext } from "../command-line/context.js";
+import { reportError, writeSuccess } from "../command-line/output.js";
+import type { CliNodeResult } from "../local-node/client.js";
+
+import {
+  readConnectionCreate,
+  readConnectionList,
+  readConnectionLogin,
+  readConnectionState,
+  readConnectionTarget,
+} from "./input.js";
+import { runVendorLogin, type VendorLoginOptions } from "./login.js";
+import {
+  type ConnectionResult,
+  redactConnection,
+  redactConnectionResult,
+} from "./output.js";
+
+const invalidInput = (error?: unknown) =>
+  error instanceof CliArgumentError
+    ? error
+    : new CliArgumentError(
+        "Invalid connection input. Use 'maia help connection' for usage.",
+      );
+type Operation<TParameters, TResult extends ConnectionResult> = {
+  readonly input: () => unknown;
+  readonly operation?: (
+    parameters: TParameters,
+  ) => Promise<CliNodeResult<TResult>>;
+  readonly parameters: { readonly parse: (input: unknown) => TParameters };
+};
+const recoveryFor = (parameters: unknown) =>
+  typeof parameters === "object" &&
+  parameters !== null &&
+  "commandId" in parameters &&
+  typeof parameters.commandId === "string"
+    ? { recovery: { commandId: parameters.commandId } }
+    : {};
+const boundaryFailure = (parameters: unknown): CliNodeResult<never> => ({
+  error: {
+    code:
+      "recovery" in recoveryFor(parameters)
+        ? "outcome_unknown"
+        : "node_unavailable",
+    message:
+      "Connection response unavailable. Reconcile the original command before retrying a mutation.",
+    retryable: false,
+  },
+  ok: false,
+  ...recoveryFor(parameters),
+});
+const request = <TParameters, TResult extends ConnectionResult>(
+  spec: Operation<TParameters, TResult>,
+) =>
+  Effect.gen(function* () {
+    const parameters = yield* Effect.try({
+      catch: invalidInput,
+      try: () => spec.parameters.parse(spec.input()),
+    });
+    const operation = spec.operation;
+    if (operation === undefined)
+      return yield* Effect.fail(new Error("Missing connection client."));
+    const response = yield* Effect.tryPromise({
+      catch: () => new Error("Connection request failed."),
+      try: () => operation(parameters),
+    }).pipe(Effect.catch(() => Effect.succeed(boundaryFailure(parameters))));
+    return { parameters, response };
+  });
+const writeResponse = (
+  response: CliNodeResult<ConnectionResult>,
+  parameters: unknown,
+  context: CommandContext,
+): number => {
+  if (!response.ok) {
+    const error = protocolErrorSchema.parse(response.error);
+    return reportError(
+      {
+        code: error.code,
+        message: error.message,
+        retryable: error.retryable,
+      },
+      {
+        ...context,
+        ...(error.code === "outcome_unknown" ? recoveryFor(parameters) : {}),
+      },
+    );
+  }
+  writeSuccess(
+    {
+      command: response.value.method,
+      result: redactConnectionResult(response.value),
+    },
+    context.json,
+    context.io,
+  );
+  return 0;
+};
+const invoke = <TParameters, TResult extends ConnectionResult>(
+  spec: Operation<TParameters, TResult>,
+  context: CommandContext,
+) =>
+  request(spec).pipe(
+    Effect.map(({ parameters, response }) =>
+      writeResponse(response, parameters, context),
+    ),
+  );
+
+const writeLogin = (
+  connection: Connection,
+  status: number,
+  context: CommandContext,
+): number => {
+  if (status !== 0)
+    return reportError(
+      {
+        code: "login_failed",
+        message: `The ${connection.executor} sign-in exited with status ${String(status)}.`,
+        retryable: true,
+      },
+      context,
+    );
+  writeSuccess(
+    {
+      command: "connection.login",
+      result: {
+        connection: redactConnection(connection),
+        method: "connection.login",
+      },
+    },
+    context.json,
+    context.io,
+  );
+  return 0;
+};
+const signIn = (
+  connection: Connection,
+  options: VendorLoginOptions,
+  context: CommandContext,
+) =>
+  connection.state === "enabled"
+    ? Effect.tryPromise({
+        catch: () => new Error("The vendor sign-in could not start."),
+        try: () =>
+          (context.dependencies.runVendorLogin ?? runVendorLogin)(
+            connection,
+            options,
+          ),
+      }).pipe(Effect.map((status) => writeLogin(connection, status, context)))
+    : Effect.fail(
+        new CliArgumentError("Enable the connection before signing in."),
+      );
+const login = (tokens: readonly string[], context: CommandContext) =>
+  Effect.gen(function* () {
+    const target = yield* Effect.try({
+      catch: invalidInput,
+      try: () => readConnectionLogin(tokens),
+    });
+    const shown = yield* request({
+      input: () => ({ connectionId: target.connectionId }),
+      operation: context.dependencies.showConnection,
+      parameters: connectionShowParametersSchema,
+    });
+    return shown.response.ok
+      ? yield* signIn(
+          shown.response.value.connection,
+          { deviceCode: target.deviceCode },
+          context,
+        )
+      : writeResponse(shown.response, shown.parameters, context);
+  });
+
+const readOperations = (
+  action: string | undefined,
+  rest: readonly string[],
+  context: CommandContext,
+) => {
+  if (action === "list")
+    return invoke(
+      {
+        input: () => readConnectionList(rest),
+        operation: context.dependencies.listConnections,
+        parameters: connectionListParametersSchema,
+      },
+      context,
+    );
+  if (action === "show")
+    return invoke(
+      {
+        input: () =>
+          readConnectionTarget(rest, "maia connection show <connection-id>"),
+        operation: context.dependencies.showConnection,
+        parameters: connectionShowParametersSchema,
+      },
+      context,
+    );
+  return action === "login"
+    ? login(rest, context)
+    : Effect.fail(invalidInput());
+};
+const program = (tokens: readonly string[], context: CommandContext) => {
+  const [action, ...rest] = tokens;
+  if (action === "create")
+    return invoke(
+      {
+        input: () => readConnectionCreate(rest),
+        operation: context.dependencies.createConnection,
+        parameters: connectionCreateParametersSchema,
+      },
+      context,
+    );
+  if (action === "enable" || action === "disable")
+    return invoke(
+      {
+        input: () =>
+          readConnectionState(
+            rest,
+            action === "enable" ? "enabled" : "disabled",
+          ),
+        operation: context.dependencies.setConnectionState,
+        parameters: connectionStateSetParametersSchema,
+      },
+      context,
+    );
+  return readOperations(action, rest, context);
+};
+
+export const runConnectionCommand = (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> =>
+  Effect.runPromise(
+    program(tokens, context).pipe(
+      Effect.catch((error) =>
+        Effect.sync(() =>
+          reportError(
+            {
+              code:
+                error instanceof CliArgumentError
+                  ? "invalid_argument"
+                  : "internal_error",
+              message:
+                error instanceof CliArgumentError
+                  ? error.message
+                  : "Connection command failed.",
+              retryable: false,
+            },
+            context,
+          ),
+        ),
+      ),
+    ),
+  );
+
+export type VendorLogin = (
+  connection: Connection,
+  options: VendorLoginOptions,
+) => Promise<number>;

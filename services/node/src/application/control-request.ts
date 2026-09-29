@@ -13,6 +13,11 @@ import { Effect } from "effect";
 import type { AdminMonitorService } from "../admin-monitor/service.js";
 import type { AgentDefinitionResolver } from "../agent/definition-resolver.js";
 import {
+  type ConnectionRequest,
+  executeConnectionRequest,
+  isConnectionRequest,
+} from "../connection/index.js";
+import {
   executeExecutionRequest,
   type ExecutionRequest,
 } from "../execution/application.js";
@@ -35,7 +40,10 @@ import { makePiRpcRuntimeProbeService } from "../harness/pi-rpc/runtime-probe.js
 import type { IntegrationAuthorizationApplication } from "../integration-authorization/application.js";
 import { executeIntegrationAuthorizationRequest } from "../integration-authorization/requests.js";
 import { executeInteractionRequest } from "../interaction/application.js";
-import { isInteractionRequest } from "../interaction/contract.js";
+import {
+  type InteractionRequest,
+  isInteractionRequest,
+} from "../interaction/contract.js";
 import {
   type InvocationAttachmentContextResolver,
   type InvocationAttachmentResolver,
@@ -401,6 +409,7 @@ type RegistryControlRequest = Exclude<
       | "harness.installed.list"
       | "monitor.bootstrap.create"
       | "runtime.probe"
+      | `connection.${string}`
       | `integration.${string}`
       | `interaction.${string}`
       | `presentation.${string}`;
@@ -794,7 +803,10 @@ type NonContextControlRequest = Exclude<
   LocalControlRequest,
   {
     readonly method:
-      "context.show" | `interaction.${string}` | `presentation.${string}`;
+      | "context.show"
+      | `connection.${string}`
+      | `interaction.${string}`
+      | `presentation.${string}`;
   }
 >;
 const executeNonContextRequest = (
@@ -826,6 +838,16 @@ const executeNonContextRequest = (
   return executeRegistryRequest(services, request);
 };
 
+/** Operator record domains share one authentication gate before storage. */
+const executeOperatorRecordRequest = (
+  services: ControlServices,
+  request: ConnectionRequest | InteractionRequest,
+  invocationCredential?: Uint8Array,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> =>
+  isConnectionRequest(request)
+    ? executeConnectionRequest(services, request, invocationCredential)
+    : executeInteractionRequest(services, request, invocationCredential);
+
 const normalizeCommandContext = (
   context: LocalControlCommandContext | string,
 ): LocalControlCommandContext =>
@@ -855,8 +877,8 @@ export const executeLocalControlRequest = Effect.fn(
       request,
       context.invocationCredential,
     );
-  if (isInteractionRequest(request))
-    return yield* executeInteractionRequest(
+  if (isInteractionRequest(request) || isConnectionRequest(request))
+    return yield* executeOperatorRecordRequest(
       services,
       request,
       context.invocationCredential,

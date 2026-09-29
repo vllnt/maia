@@ -465,6 +465,25 @@ maia model show <connection-id> <model-id>
 
 `login` owns credential acquisition; `connection` owns safe metadata; `model` owns catalog data. These fields do not overlap.
 
+Source candidate (vendor executor accounts, v1): named Codex CLI and Claude Code
+accounts whose login stays in the vendor's own config root
+([decision record](../maia-swarm/external-executors.md)).
+
+```text
+maia connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]
+maia connection list [--limit <1..100>] [--after <cursor>]
+maia connection show <connection-id>
+maia connection login <connection-id> [--device-code]
+maia connection enable <connection-id> --expected-revision <revision> [--command-id <id>]
+maia connection disable <connection-id> --expected-revision <revision> [--command-id <id>]
+```
+
+`connection login` runs the vendor's own sign-in with only that account's
+variable set (`CODEX_HOME` or `CLAUDE_CONFIG_DIR`) or, for a system-default
+account, unset. For Codex it is "Sign in with ChatGPT"; `--device-code` uses the
+device-code flow for a remote machine. Output never includes account paths or
+credentials, and each ChatGPT or Claude account is its own Connection.
+
 ### Projects and Agent definitions
 
 ```text

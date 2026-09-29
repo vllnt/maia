@@ -1,0 +1,27 @@
+export {
+  type Connection,
+  CONNECTION_SCHEMA_VERSION,
+  type ConnectionCreateParameters,
+  connectionCreateParametersSchema,
+  type ConnectionCreateResult,
+  connectionCreateResultSchema,
+  type ConnectionExecutor,
+  connectionExecutorSchema,
+  type ConnectionListParameters,
+  connectionListParametersSchema,
+  type ConnectionListResult,
+  connectionListResultSchema,
+  connectionSchema,
+  type ConnectionShowParameters,
+  connectionShowParametersSchema,
+  type ConnectionShowResult,
+  connectionShowResultSchema,
+  type ConnectionStateSetParameters,
+  connectionStateSetParametersSchema,
+  type ConnectionStateSetResult,
+  connectionStateSetResultSchema,
+  MAX_CONNECTION_PAGE_SIZE,
+  MAX_CONNECTION_SESSIONS,
+} from "./contract.js";
+export { connectionRequestEffectSchema } from "./effect-schema.js";
+export { connectionResultEffectSchema } from "./result-effect-schema.js";

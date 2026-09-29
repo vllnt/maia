@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import type { ManagedPiHistoryTurn } from "@maiaos/agent/managed-worker/protocol";
@@ -73,6 +74,10 @@ import {
 } from "../agent/permission-database-operations.js";
 import { receiptResultFromCommand } from "../command-receipt/storage/codec.js";
 import { listPersistedReceipts } from "../command-receipt/storage/list.js";
+import {
+  type ConnectionDatabaseOperations,
+  makeConnectionDatabaseOperations,
+} from "../connection/database-operations.js";
 import {
   type ExecutionDatabaseOperations,
   makeExecutionDatabaseOperations,
@@ -280,7 +285,8 @@ export type DatabaseHealth = {
   readonly schemaVersion: number;
 };
 
-export type NodeDatabaseResource = ExecutionDatabaseOperations &
+export type NodeDatabaseResource = ConnectionDatabaseOperations &
+  ExecutionDatabaseOperations &
   InteractionDatabaseOperations &
   PiRpcAuthorizationDatabaseOperations &
   PlacementDatabaseOperations &
@@ -1873,6 +1879,11 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
     ...makePlacementDatabaseOperations(database, semaphore),
     ...makeProjectWorkspaceDatabaseOperations(database, semaphore),
     ...makeInteractionDatabaseOperations(database, semaphore),
+    ...makeConnectionDatabaseOperations({
+      accountsDirectory: join(paths.stateDirectory, "accounts"),
+      database,
+      semaphore,
+    }),
     ...makeOrchestrationOperations(database, semaphore),
     ...makeSessionOperations(database, semaphore),
     ...makeAgentPermissionDatabaseOperations(database, semaphore),

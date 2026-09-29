@@ -8,12 +8,12 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 103;
+export const EXPECTED_HELP_USAGE_COUNT = 109;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 23;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 80;
-export const EXPECTED_HELP_FAMILY_COUNT = 19;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 86;
+export const EXPECTED_HELP_FAMILY_COUNT = 20;
 export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:a65b117b57841feaeb6a20d3fa78a8a11b99252e114c879d4714cc969400fae3";
+  "sha256:b45a02a4dd09148de6178b826ef16246c679845ffab1e0ac441df06ca484c55f";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 export const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
@@ -53,6 +53,7 @@ const SOURCE_PATHS = {
   portfolioFeature: "packages/protocol/src/container/portfolio-feature.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",
   sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
+  sdkConnection: "packages/sdk/src/connection/connection.ts",
   sdkContainer: "packages/sdk/src/container/container.ts",
   sdkFeatureBindings: "packages/sdk/src/feature-bindings/feature-bindings.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
@@ -308,6 +309,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdk: RequiredSource;
  *   sdkAgentPermission: RequiredSource;
  *   sdkContainer: RequiredSource;
+ *   sdkConnection: RequiredSource;
  *   sdkInteraction: RequiredSource;
  *   sdkPresentation: RequiredSource;
  *   sdkFeatureBindings: RequiredSource;
@@ -1727,6 +1729,7 @@ const loadRegistrySources = (root) => {
     sdkAgentPermission: read(SOURCE_PATHS.sdkAgentPermission),
     sdkContainer: read(SOURCE_PATHS.sdkContainer),
     sdkFeatureBindings: read(SOURCE_PATHS.sdkFeatureBindings),
+    sdkConnection: read(SOURCE_PATHS.sdkConnection),
     sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
     sdkPresentation: read(SOURCE_PATHS.sdkPresentation),
     sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),
@@ -1753,6 +1756,7 @@ const requiredSourceFindings = (sources) =>
     sources.portfolioFeature,
     sources.sdk,
     sources.sdkAgentPermission,
+    sources.sdkConnection,
     sources.sdkContainer,
     sources.sdkInteraction,
     sources.sdkPresentation,
@@ -1779,6 +1783,7 @@ const sourcesAreComplete = (sources) =>
   sources.portfolioFeature.content !== false &&
   sources.sdk.content !== false &&
   sources.sdkAgentPermission.content !== false &&
+  sources.sdkConnection.content !== false &&
   sources.sdkContainer.content !== false &&
   sources.sdkInteraction.content !== false &&
   sources.sdkPresentation.content !== false &&
@@ -1868,6 +1873,7 @@ const parseAllSdkOperations = (required) => {
   const clients = [
     [required.sdk, "LocalNodeClient"],
     [required.sdkAgentPermission, "AgentPermissionClient"],
+    [required.sdkConnection, "ConnectionClient"],
     [required.sdkContainer, "ContainerClient"],
     [required.sdkInteraction, "InteractionClient"],
     [required.sdkPresentation, "PresentationClient"],

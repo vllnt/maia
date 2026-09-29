@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
+import { Effect } from "effect";
+
+import { createLocalNodeClient, MaiaClientError } from "../index.js";
+
+const nil = JSON.parse("null") as null;
+const at = "2026-09-29T20:00:00.000Z";
+const connection = {
+  configRoot: {
+    kind: "maia-managed",
+    path: "/Users/example/.maia/accounts/connection_01",
+  },
+  connectionId: "connection_01",
+  createdAt: at,
+  executor: "codex-cli",
+  limitedUntil: nil,
+  maxConcurrentSessions: 4,
+  name: "codex-acme",
+  revision: "1",
+  schemaVersion: "maia.connection/v1",
+  state: "enabled",
+  updatedAt: at,
+} as const;
+const receipt = (commandId: string, method: string, revision: string) => ({
+  actorId: "actor_01",
+  aggregateRevision: revision,
+  commandId,
+  createdAt: at,
+  eventCursor: "1",
+  method,
+  receiptId: "receipt_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: connection.connectionId, type: "connection" },
+  updatedAt: at,
+});
+const createInput = {
+  commandId: "command_01",
+  configRootKind: "maia-managed",
+  executor: "codex-cli",
+  maxConcurrentSessions: 4,
+  name: "codex-acme",
+} as const;
+const creation = {
+  commandId: createInput.commandId,
+  connection,
+  delivery: "new",
+  method: "connection.create",
+  receipt: receipt(createInput.commandId, "connection.create", "1"),
+};
+const stateInput = {
+  commandId: "command_02",
+  connectionId: connection.connectionId,
+  expectedRevision: "1",
+  state: "disabled",
+} as const;
+const stateChange = {
+  commandId: stateInput.commandId,
+  connection: { ...connection, revision: "2", state: "disabled" },
+  delivery: "new",
+  expectedRevision: "1",
+  method: "connection.state.set",
+  receipt: receipt(stateInput.commandId, "connection.state.set", "2"),
+};
+const clientFor = (result: unknown, seen: unknown[] = []) =>
+  createLocalNodeClient({
+    request: (envelope) => {
+      seen.push(envelope.payload);
+      return Effect.runPromise(
+        Effect.succeed({
+          correlationId: envelope.messageId,
+          kind: "response" as const,
+          messageId: "response_01",
+          payload: { ok: true as const, result },
+          protocolVersion: MAIA_PROTOCOL_VERSION,
+        }),
+      );
+    },
+  });
+const options = { messageId: "request_01" };
+
+void test("connection SDK maps four operations losslessly", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(creation, seen).createConnection(createInput, options),
+    creation,
+  );
+  assert.deepEqual(
+    await clientFor(
+      { items: [connection], method: "connection.list" },
+      seen,
+    ).listConnections({ limit: 8 }, options),
+    { items: [connection], method: "connection.list" },
+  );
+  assert.deepEqual(
+    await clientFor(
+      { connection, method: "connection.show" },
+      seen,
+    ).showConnection({ connectionId: connection.connectionId }, options),
+    { connection, method: "connection.show" },
+  );
+  assert.deepEqual(
+    await clientFor(stateChange, seen).setConnectionState(stateInput, options),
+    stateChange,
+  );
+  assert.deepEqual(seen, [
+    { method: "connection.create", parameters: createInput },
+    { method: "connection.list", parameters: { limit: 8 } },
+    {
+      method: "connection.show",
+      parameters: { connectionId: connection.connectionId },
+    },
+    { method: "connection.state.set", parameters: stateInput },
+  ]);
+});
+
+void test("connection SDK rejects mismatched echoes", async () => {
+  await assert.rejects(
+    clientFor({ connection, method: "connection.show" }).showConnection(
+      { connectionId: "connection_other" },
+      options,
+    ),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "invalid_response",
+  );
+  await assert.rejects(
+    clientFor({
+      ...creation,
+      connection: { ...connection, name: "other" },
+    }).createConnection(createInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+  await assert.rejects(
+    clientFor({
+      ...stateChange,
+      connection: { ...stateChange.connection, state: "enabled" },
+    }).setConnectionState(stateInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+});
