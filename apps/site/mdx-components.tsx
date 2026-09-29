@@ -1,7 +1,7 @@
 import { H1, H2, H3, Link, P } from "@vllnt/ui";
 import type { MDXComponents } from "mdx/types";
 
-import { SiteNotice } from "@/components/site-notice";
+import { SiteNotice } from "@/components/documentation";
 
 export function useMDXComponents(components: MDXComponents): MDXComponents {
   return {

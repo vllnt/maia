@@ -1,14 +1,11 @@
 import { DocumentSiblingNav } from "@vllnt/ui";
 import type { ReactNode } from "react";
 
-import {
-  type DocumentationPage,
-  documentationSibling,
-} from "@/lib/content-catalog";
+import { type DocumentationPage, documentationSibling } from "@/lib/catalog";
 import {
   createDocumentationStructuredData,
   serializeStructuredData,
-} from "@/lib/structured-data";
+} from "@/lib/metadata";
 
 import { DocumentationNav } from "./documentation-nav";
 

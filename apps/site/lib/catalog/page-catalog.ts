@@ -1,5 +1,6 @@
+import { siteDescription, siteName } from "../site-config/index.ts";
+
 import { documentationPages } from "./content-catalog.ts";
-import { siteDescription, siteName } from "./site-config.ts";
 
 export type PublicPage = {
   readonly description: string;

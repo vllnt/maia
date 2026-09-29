@@ -1,10 +1,10 @@
 import {
+  documentationIndexPage,
   type DocumentationPage,
   documentationPages,
   findDocumentationPage,
-} from "./content-catalog.ts";
-import { documentationIndexPage } from "./page-catalog.ts";
-import { siteDescription, siteName, siteOrigin } from "./site-config.ts";
+} from "../catalog/index.ts";
+import { siteDescription, siteName, siteOrigin } from "../site-config/index.ts";
 
 type StructuredDataEntry = readonly [string, unknown];
 type StructuredData = Readonly<Record<string, unknown>>;

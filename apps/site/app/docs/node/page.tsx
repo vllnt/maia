@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
-import { DocumentationArticle } from "@/components/documentation-article";
-import { createDocumentationMetadata } from "@/lib/documentation-metadata";
+import { DocumentationArticle } from "@/components/documentation";
+import { createDocumentationMetadata } from "@/lib/metadata";
 
 import Node from "../../../content/docs/node.mdx";
 

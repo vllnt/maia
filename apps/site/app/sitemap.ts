@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-import { publicPages } from "@/lib/page-catalog";
+import { publicPages } from "@/lib/catalog";
 import { siteOrigin } from "@/lib/site-config";
 
 const priorityForPage = (href: string): number => {

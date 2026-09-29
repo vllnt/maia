@@ -1,6 +1,6 @@
 import { Link } from "@vllnt/ui";
 
-import { documentationPages } from "@/lib/content-catalog";
+import { documentationPages } from "@/lib/catalog";
 
 type DocumentationNavProperties = {
   readonly currentHref?: string;

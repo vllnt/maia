@@ -4,8 +4,10 @@ import { dirname, extname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { siteBundleBudget } from "../../lib/bundle-budget.ts";
-import { forbiddenRuntimePatterns } from "../../lib/security-headers.ts";
+import {
+  forbiddenRuntimePatterns,
+  siteBundleBudget,
+} from "../../lib/runtime-policy/index.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const nextDirectory = resolve(root, ".next");

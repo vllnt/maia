@@ -4,7 +4,7 @@ import process from "node:process";
 import createMdx from "@next/mdx";
 import type { NextConfig } from "next";
 
-import { securityHeadersForEnvironment } from "./lib/security-headers";
+import { securityHeadersForEnvironment } from "./lib/runtime-policy/index.ts";
 
 const responseHeaders = securityHeadersForEnvironment(process.env.NODE_ENV);
 

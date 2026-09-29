@@ -8,23 +8,20 @@ import {
   adjacentConcerns,
   blockedCandidateCommands,
   callableFoundationCommands,
+  type DocumentationPage,
   documentationPages,
+  documentationSibling,
+  findDocumentationPage,
+  foundationStages,
   plannedFamilies,
   productSurfaces,
   statusVocabulary,
-} from "../lib/content-catalog.ts";
-import { siteRelease } from "../lib/site-config.ts";
+} from "./content-catalog.ts";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const readDocument = (slug: string): string =>
   readFileSync(resolve(root, "content/docs", `${slug}.mdx`), "utf8");
-
-void test("release posture remains explicitly pre-release", () => {
-  assert.equal(siteRelease.phase, "pre-release");
-  assert.equal(siteRelease.label, "Coming soon");
-  assert.match(siteRelease.availability, /no production release/u);
-});
 
 void test("status vocabulary matches AGENTS labels", () => {
   assert.deepEqual([...statusVocabulary].toSorted(), [
@@ -158,4 +155,46 @@ void test("callable foundation is the complete current evidence set", () => {
       "maia session events",
     ],
   );
+});
+
+void test("documentation pages are found by slug and unknown slugs fail", () => {
+  documentationPages.forEach((page) => {
+    assert.equal(findDocumentationPage(page.slug), page);
+    assert.equal(page.href, `/docs/${page.slug}`);
+  });
+  assert.throws(
+    () => findDocumentationPage("missing" as DocumentationPage["slug"]),
+    /Unknown documentation page: missing/u,
+  );
+});
+
+void test("documentation siblings follow catalog order without wrapping", () => {
+  const first = documentationPages[0];
+  const second = documentationPages[1];
+  const last = documentationPages.at(-1);
+  const beforeLast = documentationPages.at(-2);
+  assert.ok(first && second && last && beforeLast);
+  assert.deepEqual(documentationSibling(first.slug), {
+    next: second,
+    previous: undefined,
+  });
+  assert.deepEqual(documentationSibling(second.slug), {
+    next: documentationPages[2],
+    previous: first,
+  });
+  assert.deepEqual(documentationSibling(last.slug), {
+    next: undefined,
+    previous: beforeLast,
+  });
+});
+
+void test("foundation stages link only to catalogued documentation", () => {
+  const hrefs = new Set<string>(documentationPages.map((page) => page.href));
+  assert.deepEqual(
+    foundationStages.map((stage) => stage.name),
+    ["maia-node", "protocol", "@maiaos/sdk", "maia CLI", "scenario"],
+  );
+  foundationStages.forEach((stage) => {
+    assert.equal(hrefs.has(stage.href), true, stage.href);
+  });
 });

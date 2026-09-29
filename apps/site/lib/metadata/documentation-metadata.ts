@@ -3,7 +3,8 @@ import type { Metadata } from "next";
 import {
   type DocumentationPage,
   findDocumentationPage,
-} from "./content-catalog.ts";
+} from "../catalog/index.ts";
+
 import { createPageMetadata } from "./site-metadata.ts";
 
 export const createDocumentationMetadata = (

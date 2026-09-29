@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { siteName, siteOrigin, siteTagline } from "./site-config.ts";
+import { siteName, siteOrigin, siteTagline } from "../site-config/index.ts";
 
 export type PageMetadataInput = {
   readonly description: string;

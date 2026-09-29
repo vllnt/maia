@@ -1,6 +1,6 @@
 import { Link } from "@vllnt/ui";
 
-import { foundationStages } from "@/lib/content-catalog";
+import { foundationStages } from "@/lib/catalog";
 
 export const FoundationPipeline = () => (
   <ol aria-label="Foundation chain" className="foundation-pipeline">

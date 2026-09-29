@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 
-import { HomeFoundation } from "@/components/home-foundation";
-import { HomeHero } from "@/components/home-hero";
-import { HomePrinciples } from "@/components/home-principles";
-import { HomeStatus } from "@/components/home-status";
-import { homePage } from "@/lib/page-catalog";
-import { createPageMetadata } from "@/lib/site-metadata";
+import {
+  HomeFoundation,
+  HomeHero,
+  HomePrinciples,
+  HomeStatus,
+} from "@/components/home";
+import { homePage } from "@/lib/catalog";
+import { createPageMetadata } from "@/lib/metadata";
 
 export const metadata: Metadata = createPageMetadata({
   description: homePage.description,

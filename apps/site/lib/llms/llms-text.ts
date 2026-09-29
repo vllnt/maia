@@ -1,13 +1,13 @@
 import { generateLlmsText } from "@vllnt/next-llms";
 
-import { documentationPages } from "./content-catalog.ts";
+import { documentationPages } from "../catalog/index.ts";
 import {
   siteDescription,
   siteName,
   siteOrigin,
   siteRelease,
   sourceRepositoryUrl,
-} from "./site-config.ts";
+} from "../site-config/index.ts";
 
 const absoluteUrl = (path: string): string =>
   new URL(path, siteOrigin).toString();

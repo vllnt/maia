@@ -4,17 +4,19 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { publicPages } from "../lib/page-catalog.ts";
-import { siteOrigin } from "../lib/site-config.ts";
-import { createPageMetadata, socialImage } from "../lib/site-metadata.ts";
+import { documentationPages, publicPages } from "../catalog/index.ts";
+import { siteOrigin } from "../site-config/index.ts";
+
+import { createDocumentationMetadata } from "./documentation-metadata.ts";
+import { createPageMetadata, socialImage } from "./site-metadata.ts";
 import {
   createDocumentationStructuredData,
   documentationIndexStructuredData,
   serializeStructuredData,
   websiteStructuredData,
-} from "../lib/structured-data.ts";
+} from "./structured-data.ts";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 void test("every public page has unique self-referencing metadata", () => {
   const canonicals = new Set<string>();
@@ -90,4 +92,17 @@ void test("structured data describes only truthful public resources", () => {
   const serialized = serializeStructuredData(concepts);
   assert.doesNotMatch(serialized, /SoftwareApplication/u);
   assert.doesNotMatch(serialized, /<script/iu);
+});
+
+void test("documentation metadata derives from the catalog entry", () => {
+  documentationPages.forEach((page) => {
+    assert.deepEqual(
+      createDocumentationMetadata(page.slug),
+      createPageMetadata({
+        description: page.summary,
+        path: page.href,
+        title: page.title,
+      }),
+    );
+  });
 });

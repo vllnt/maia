@@ -43,7 +43,16 @@ authority; they do not replace component READMEs.
 Content lives in `content/docs/*.mdx`. Status labels are the AGENTS vocabulary:
 implemented, source-implemented candidate, planned, unsupported, and
 deprecated. No public surface on this site is implemented. `/llms.txt` is an
-App Router route derived from `lib/llms-text.ts` and the typed content catalog.
+App Router route derived from `lib/llms/llms-text.ts` and the typed content
+catalog.
+
+Source follows the repository's
+[scope-first organization](../../docs/source-organization.md). App Router files
+under `app/` stay thin. Feature scopes under `components/` (`site-chrome`,
+`home`, `documentation`) and `lib/` (`catalog`, `site-config`, `metadata`,
+`llms`, `runtime-policy`) each expose an export-only `index.ts` with colocated
+tests. `tests/` keeps site-wide source policy checks, and `tests/built/` inspects
+the production build.
 
 ## Design and dependencies
 
@@ -79,7 +88,7 @@ presentation only and is not the Personal AI OS 1.0 release.
 - No analytics, cookies, remote fonts, third-party scripts, or secrets
 - The production host is live; homepage copy exposes a centralized `Coming soon`
   pre-release posture until release evidence supports a reviewed status change
-- Security headers are declared in `lib/security-headers.ts`
+- Security headers are declared in `lib/runtime-policy/security-headers.ts`
 - Referrer-Policy is `strict-origin-when-cross-origin` in both metadata and
   response headers
 - The production app-level HSTS header omits `preload`; the app CSP leaves HTTPS

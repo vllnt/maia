@@ -28,7 +28,10 @@ const collectFiles = (directory: string): readonly string[] =>
     if (entry.isDirectory()) {
       return collectFiles(path);
     }
-    return [".mdx", ".ts", ".tsx"].includes(extname(entry.name)) ? [path] : [];
+    return [".mdx", ".ts", ".tsx"].includes(extname(entry.name)) &&
+      !entry.name.endsWith(".test.ts")
+      ? [path]
+      : [];
   });
 
 const extractHrefs = (source: string): readonly string[] =>

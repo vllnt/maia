@@ -1,7 +1,6 @@
 import { StatusIndicator } from "@vllnt/ui";
 
-import type { StatusLabel } from "@/lib/content-catalog";
-import { toneForStatus } from "@/lib/status-tone";
+import { type StatusLabel, toneForStatus } from "@/lib/catalog";
 
 type StatusBadgeProperties = {
   readonly status: StatusLabel;

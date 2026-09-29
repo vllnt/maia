@@ -4,14 +4,11 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { documentationPages } from "../lib/content-catalog.ts";
-import {
-  createLlmsResponse,
-  llmsContentType,
-  llmsText,
-} from "../lib/llms-text.ts";
+import { documentationPages } from "../catalog/index.ts";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+import { createLlmsResponse, llmsContentType, llmsText } from "./llms-text.ts";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const siteOrigin = "https://maia-os.vllnt.com";
 
 void test("llms text is generated from the typed page catalog", () => {
@@ -49,7 +46,7 @@ void test("static public llms.txt duplicate is absent", () => {
 void test("App Router llms route delegates to the package-backed response", () => {
   const route = readFileSync(resolve(root, "app/llms.txt/route.ts"), "utf8");
   const implementation = readFileSync(
-    resolve(root, "lib/llms-text.ts"),
+    resolve(root, "lib/llms/llms-text.ts"),
     "utf8",
   );
   assert.match(route, /createLlmsResponse as GET/u);

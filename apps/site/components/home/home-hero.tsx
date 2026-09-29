@@ -1,8 +1,7 @@
 import { Button, H1, Lead, Link } from "@vllnt/ui";
 
+import { GitHubRepositoryLink } from "@/components/site-chrome";
 import { siteRelease, siteTagline } from "@/lib/site-config";
-
-import { GitHubRepositoryLink } from "./github-repository-link";
 
 export const HomeHero = () => (
   <section aria-labelledby="home-title" className="home-hero">

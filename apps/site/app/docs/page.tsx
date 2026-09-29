@@ -1,15 +1,13 @@
 import { H1, Link, P } from "@vllnt/ui";
 import type { Metadata } from "next";
 
-import { DocumentationNav } from "@/components/documentation-nav";
-import { StatusBadge } from "@/components/status-badge";
-import { documentationPages } from "@/lib/content-catalog";
-import { documentationIndexPage } from "@/lib/page-catalog";
-import { createPageMetadata } from "@/lib/site-metadata";
+import { DocumentationNav, StatusBadge } from "@/components/documentation";
+import { documentationIndexPage, documentationPages } from "@/lib/catalog";
 import {
+  createPageMetadata,
   documentationIndexStructuredData,
   serializeStructuredData,
-} from "@/lib/structured-data";
+} from "@/lib/metadata";
 
 export const metadata: Metadata = createPageMetadata({
   description: documentationIndexPage.description,

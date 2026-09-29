@@ -1,10 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
-import { SiteFooter } from "@/components/site-footer";
-import { SiteHeader } from "@/components/site-header";
-import { SiteSkipLink } from "@/components/site-skip-link";
-import { referrerPolicy } from "@/lib/security-headers";
+import { SiteFooter, SiteHeader, SiteSkipLink } from "@/components/site-chrome";
+import { serializeStructuredData, websiteStructuredData } from "@/lib/metadata";
+import { referrerPolicy } from "@/lib/runtime-policy";
 import {
   siteDescription,
   siteKeywords,
@@ -13,10 +12,6 @@ import {
   siteTagline,
   sourceRepositoryUrl,
 } from "@/lib/site-config";
-import {
-  serializeStructuredData,
-  websiteStructuredData,
-} from "@/lib/structured-data";
 
 import "./globals.css";
 

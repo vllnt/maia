@@ -12,7 +12,10 @@ const collectSource = (directory: string): readonly string[] =>
     if (entry.isDirectory()) {
       return collectSource(path);
     }
-    return [".ts", ".tsx"].includes(extname(entry.name)) ? [path] : [];
+    return [".ts", ".tsx"].includes(extname(entry.name)) &&
+      !entry.name.endsWith(".test.ts")
+      ? [path]
+      : [];
   });
 
 void test("site source has no React client islands or next/link", () => {

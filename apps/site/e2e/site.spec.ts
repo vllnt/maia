@@ -1,11 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
-import { documentationPages } from "../lib/content-catalog";
-import { llmsText } from "../lib/llms-text";
-import { publicPages } from "../lib/page-catalog";
-import { referrerPolicy, securityHeaders } from "../lib/security-headers";
-import { siteOrigin } from "../lib/site-config";
+import { documentationPages, publicPages } from "../lib/catalog/index.ts";
+import { llmsText } from "../lib/llms/index.ts";
+import {
+  referrerPolicy,
+  securityHeaders,
+} from "../lib/runtime-policy/index.ts";
+import { siteOrigin } from "../lib/site-config/index.ts";
 
 const routes = [
   "/",

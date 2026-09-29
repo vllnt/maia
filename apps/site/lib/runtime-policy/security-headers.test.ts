@@ -8,9 +8,9 @@ import {
   referrerPolicy,
   securityHeaders,
   securityHeadersForEnvironment,
-} from "../lib/security-headers.ts";
+} from "./security-headers.ts";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const headerMap = new Map(
   securityHeaders.map((header) => [header.key, header.value]),
