@@ -123,19 +123,23 @@ const createEmptyStyles = (colors: ColorTokens, layout: VoiceCockpitLayout) =>
     emptyBody: {
       color: colors.mutedForeground,
       fontFamily: typeTokens.sans,
-      fontSize: typeTokens.body,
-      lineHeight: 24,
-      maxWidth: 460,
-      textAlign: "center",
+      fontSize: typeTokens.bodySmall,
+      lineHeight: 20,
+      maxWidth: 480,
+      textAlign: "left",
     },
     emptyState: {
-      alignItems: "center",
+      alignItems: "flex-start",
       flex: 1,
       gap: space.space2,
-      justifyContent: "center",
-      minHeight: layout === "compact" ? 96 : 120,
+      justifyContent: "flex-start",
+      minHeight: layout === "compact" ? 80 : 96,
     },
-    emptyTitle: { color: colors.foreground },
+    emptyTitle: {
+      color: colors.foreground,
+      fontSize: typeTokens.h5,
+      fontWeight: "600",
+    },
   });
 
 const createMessageFrameStyles = (
@@ -145,8 +149,8 @@ const createMessageFrameStyles = (
   StyleSheet.create({
     assistantMessage: { alignSelf: "flex-start" },
     message: {
-      backgroundColor: colors.surfaceRaised,
-      borderColor: colors.border,
+      backgroundColor: colors.controlQuiet,
+      borderColor: colors.controlQuiet,
       borderRadius: radius.lg,
       borderWidth: 1,
       gap: space.space1,
@@ -156,10 +160,10 @@ const createMessageFrameStyles = (
     statusMessage: { backgroundColor: colors.surfaceInset },
     userMessage: {
       alignSelf: "flex-end",
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
+      backgroundColor: colors.surfaceInset,
+      borderColor: colors.surfaceInset,
     },
-    userMessageText: { color: colors.primaryForeground },
+    userMessageText: { color: colors.foreground },
   });
 
 const createMessageTextStyles = (
@@ -171,9 +175,8 @@ const createMessageTextStyles = (
       color: colors.mutedForeground,
       fontFamily: typeTokens.sans,
       fontSize: typeTokens.caption,
-      fontWeight: "700",
+      fontWeight: "600",
       lineHeight: 16,
-      textTransform: "uppercase",
     },
     messageText: {
       color: colors.foreground,
@@ -250,7 +253,7 @@ const createComposerInputStyles = (
 const createComposerFeedbackStyles = (colors: ColorTokens) =>
   StyleSheet.create({
     errorText: {
-      color: colors.destructive,
+      color: colors.errorForeground,
       fontFamily: typeTokens.sans,
       fontSize: typeTokens.bodySmall,
       lineHeight: 20,

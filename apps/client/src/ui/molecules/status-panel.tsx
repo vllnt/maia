@@ -143,11 +143,11 @@ export function StatusPanel({
             size={icon.large}
             strokeWidth={icon.strokeWidth}
           />
-          <PanelHeading level={1} selectable>
+          <PanelHeading level={1} userSelect="text">
             {title}
           </PanelHeading>
         </PanelHeadingRow>
-        <PanelBody selectable>{body}</PanelBody>
+        <PanelBody userSelect="text">{body}</PanelBody>
         {copyError === undefined ? null : (
           <Button
             accessibilityLabel="Copy error"

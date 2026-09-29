@@ -66,6 +66,6 @@ export const coordinatorSidebarVisible = (
 ): boolean => density === "wide" || state.sidebarOpen;
 
 export const coordinatorInspectorVisible = (
-  density: CoordinatorDensity,
+  _density: CoordinatorDensity,
   state: CoordinatorChromeState,
-): boolean => density === "wide" || state.inspectorOpen;
+): boolean => state.inspectorOpen;

@@ -2,14 +2,16 @@ import { type ReactNode, useReducer } from "react";
 
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { styled, Text, View } from "@tamagui/core";
-import { Modal, useWindowDimensions } from "react-native";
+import { useWindowDimensions } from "react-native";
 
 import { Button } from "../../ui/atoms/button";
 import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
+import { ScopedModal as Modal } from "../../ui/molecules/scoped-modal";
 
 import { CoordinatorInspector } from "./coordinator-inspector";
 import {
   type CoordinatorChromeState,
+  type CoordinatorDensity,
   coordinatorInspectorVisible,
   coordinatorSidebarVisible,
   createCoordinatorChromeState,
@@ -39,6 +41,7 @@ const ChatColumn = styled(View, {
 });
 
 const CompactBar = styled(View, {
+  alignItems: "center",
   borderBottomColor: "$border",
   borderBottomWidth: 1,
   flexDirection: "row",
@@ -112,32 +115,39 @@ function CompactDrawer({
   );
 }
 
-function CompactChrome({
-  chrome,
-  contextLabel,
-  dispatch,
-  inspector,
-  sidebar,
-}: {
+type ChromeProps = {
   readonly chrome: CoordinatorChromeState;
   readonly contextLabel: string;
+  readonly density: CoordinatorDensity;
   readonly dispatch: ChromeDispatch;
   readonly inspector: ReactNode;
   readonly sidebar: ReactNode;
-}) {
+};
+
+function CoordinatorChrome({
+  chrome,
+  contextLabel,
+  density,
+  dispatch,
+  inspector,
+  sidebar,
+}: ChromeProps) {
   const close = () => {
     dispatch({ type: "close-drawers" });
   };
   return (
     <View>
       <CompactBar>
-        <Button
-          onPress={() => {
-            dispatch({ type: "toggle-sidebar" });
-          }}
-        >
-          Projects
-        </Button>
+        {density === "compact" ? (
+          <Button
+            onPress={() => {
+              dispatch({ type: "toggle-sidebar" });
+            }}
+            variant="ghost"
+          >
+            Projects
+          </Button>
+        ) : undefined}
         <Text
           color="$mutedForeground"
           flex={1}
@@ -151,11 +161,12 @@ function CompactChrome({
           onPress={() => {
             dispatch({ type: "toggle-inspector" });
           }}
+          variant={chrome.inspectorOpen ? "secondary" : "ghost"}
         >
           Inspector
         </Button>
       </CompactBar>
-      {coordinatorSidebarVisible("compact", chrome) ? (
+      {density === "compact" && coordinatorSidebarVisible(density, chrome) ? (
         <CompactDrawer
           accessibilityLabel="Projects and workspaces"
           align="start"
@@ -165,7 +176,7 @@ function CompactChrome({
           {sidebar}
         </CompactDrawer>
       ) : undefined}
-      {coordinatorInspectorVisible("compact", chrome) ? (
+      {density === "compact" && coordinatorInspectorVisible(density, chrome) ? (
         <CompactDrawer
           accessibilityLabel="Project and Workspace inspector"
           align="end"
@@ -221,19 +232,20 @@ export function CoordinatorShell({
   // Presentation changes must not replace the scope-keyed conversation owner.
   return (
     <View flex={1} minHeight={0} minWidth={0}>
-      {density === "compact" ? (
-        <CompactChrome
-          chrome={chrome}
-          contextLabel={scope?.workspace.name ?? "No Workspace context"}
-          dispatch={dispatch}
-          inspector={inspector}
-          sidebar={sidebar}
-        />
-      ) : undefined}
+      <CoordinatorChrome
+        chrome={chrome}
+        contextLabel={scope?.workspace.name ?? "No Workspace context"}
+        density={density}
+        dispatch={dispatch}
+        inspector={inspector}
+        sidebar={sidebar}
+      />
       <ShellRow role="region" {...semanticLabelProps("Coordinator workspace")}>
         {density === "wide" ? sidebar : undefined}
         <CoordinatorChat>{children}</CoordinatorChat>
-        {density === "wide" ? inspector : undefined}
+        {density === "wide" && coordinatorInspectorVisible(density, chrome)
+          ? inspector
+          : undefined}
       </ShellRow>
     </View>
   );

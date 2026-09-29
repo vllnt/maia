@@ -40,7 +40,14 @@ void test("compact density keeps chat full-width until a drawer opens", () => {
 void test("resize preserves at most one drawer across every chrome action", () => {
   const state = createCoordinatorChromeState("wide");
   assert.equal(coordinatorSidebarVisible("wide", state), true);
-  assert.equal(coordinatorInspectorVisible("wide", state), true);
+  assert.equal(coordinatorInspectorVisible("wide", state), false);
+  assert.equal(
+    coordinatorInspectorVisible(
+      "wide",
+      reduceCoordinatorChrome(state, { type: "toggle-inspector" }),
+    ),
+    true,
+  );
   const closed = (
     [
       { type: "toggle-sidebar" },

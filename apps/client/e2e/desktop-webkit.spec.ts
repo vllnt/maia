@@ -1,8 +1,167 @@
+import AxeBuilder from "@axe-core/playwright";
 import { VOICE_ORCHESTRATOR_TOOL_DEFINITIONS } from "@maiaos/sdk/voice-orchestrator";
 import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 import { Effect, Ref } from "effect";
 
 type BridgeMode = "deny" | "offline" | "token";
+
+test.afterEach(({ page }, info) =>
+  Effect.runPromise(
+    browserEffect(() =>
+      page.evaluate(() =>
+        (
+          (Reflect.get(window, "__MAIA_NATIVE_METHODS__") as
+            string[] | undefined) ?? []
+        ).slice(0, 64),
+      ),
+    ).pipe(
+      Effect.flatMap((methods) =>
+        browserEffect(() =>
+          info.attach("native-methods", {
+            body: JSON.stringify(methods),
+            contentType: "application/json",
+          }),
+        ),
+      ),
+    ),
+  ),
+);
+
+[1280, 320, 390].forEach((width) => {
+  test(`@desktop-webkit demo automations at ${width}px`, ({ page }, testInfo) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        yield* browserEffect(() => installNativeBridge(page, "deny"));
+        yield* browserEffect(() =>
+          page.setViewportSize({ height: 900, width }),
+        );
+        yield* browserEffect(() => page.goto("/"));
+        yield* browserEffect(() =>
+          page.getByRole("button", { exact: true, name: "Inspector" }).click(),
+        );
+        yield* browserEffect(() =>
+          page
+            .getByRole("button", { exact: true, name: "Automations" })
+            .click(),
+        );
+        yield* browserEffect(() =>
+          expect(
+            page.getByText("Project progress brief", { exact: true }),
+          ).toBeVisible(),
+        );
+        yield* browserEffect(() =>
+          page.screenshot({
+            path: testInfo.outputPath("automations-list.png"),
+          }),
+        );
+        yield* browserEffect(() =>
+          page
+            .getByRole("button", {
+              exact: true,
+              name: "Create demo automation",
+            })
+            .click(),
+        );
+        yield* browserEffect(() =>
+          expect(
+            page.getByRole("textbox", { exact: true, name: "Name" }),
+          ).toBeFocused(),
+        );
+        yield* browserEffect(() =>
+          page
+            .getByRole("button", { exact: true, name: "Create demo" })
+            .click(),
+        );
+        yield* browserEffect(() =>
+          expect(page.getByRole("alert")).toHaveText(
+            "Complete all three fields.",
+          ),
+        );
+        yield* browserEffect(() =>
+          page
+            .getByRole("textbox", { exact: true, name: "Name" })
+            .fill("Review project changes"),
+        );
+        yield* browserEffect(() =>
+          page
+            .getByRole("textbox", { exact: true, name: "Instruction" })
+            .fill("Summarize recent changes."),
+        );
+        yield* browserEffect(() =>
+          page
+            .getByRole("textbox", { exact: true, name: "Schedule description" })
+            .fill("Monday morning"),
+        );
+        yield* browserEffect(() =>
+          page.screenshot({
+            path: testInfo.outputPath("automations-form.png"),
+          }),
+        );
+        const axe = yield* browserEffect(() =>
+          new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze(),
+        );
+        expect(axe.violations).toEqual([]);
+        yield* browserEffect(() =>
+          page
+            .getByRole("button", { exact: true, name: "Create demo" })
+            .click(),
+        );
+        yield* browserEffect(() =>
+          expect(
+            page.getByText("Review project changes", { exact: true }),
+          ).toBeVisible(),
+        );
+        yield* browserEffect(() =>
+          expect(
+            page.getByRole("button", {
+              exact: true,
+              name: "Create demo automation",
+            }),
+          ).toBeFocused(),
+        );
+        yield* browserEffect(() =>
+          page
+            .getByRole("button", { exact: true, name: "Workspace details" })
+            .click(),
+        );
+        yield* browserEffect(() =>
+          expect(
+            page.getByText("Workspace morning brief", { exact: true }),
+          ).toBeVisible(),
+        );
+        yield* browserEffect(() =>
+          expect(
+            page.getByText("Review project changes", { exact: true }),
+          ).toHaveCount(0),
+        );
+        yield* browserEffect(() =>
+          page
+            .getByRole("button", {
+              exact: true,
+              name: "Create demo automation",
+            })
+            .click(),
+        );
+        yield* browserEffect(() =>
+          page.getByRole("button", { exact: true, name: "Cancel" }).click(),
+        );
+        yield* browserEffect(() =>
+          expect(
+            page.getByRole("button", {
+              exact: true,
+              name: "Create demo automation",
+            }),
+          ).toBeFocused(),
+        );
+        const overflow = yield* browserEffect(() =>
+          page.evaluate(
+            () => document.documentElement.scrollWidth > innerWidth,
+          ),
+        );
+        expect(overflow).toBe(false);
+      }),
+    ));
+});
 
 // Keep the inert Node response on the public operation contract: stale copied
 // schemas fail validation before reaching the installed Realtime SDK.
@@ -215,6 +374,9 @@ const installNativeBridge = async (
     Reflect.set(window, "__TAURI_INTERNALS__", {
       invoke: (command: string, parameters?: Record<string, unknown>) => {
         commands.push(command);
+        if (command === "microphone_permission") {
+          return Promise.resolve({ state: "authorized" });
+        }
         if (command === "node_status") {
           const envelope = parameters?.envelope as {
             readonly messageId: string;
@@ -698,9 +860,10 @@ const selectWorkspaceFocus = async (
     .getByRole("button", { name: `Focus ${projectId} ${repositoryId}` })
     .click();
   await page.getByRole("button", { exact: true, name: "Advanced" }).click();
-  await expect(page.getByText(`Focus project: ${projectId}`)).toBeVisible();
   await expect(
-    page.getByText(`Focus repository: ${repositoryId}`),
+    page.getByRole("button", {
+      name: `Repository ID: ${repositoryId}; Project ID: ${projectId}, current focus`,
+    }),
   ).toBeVisible();
 };
 
@@ -716,10 +879,19 @@ test("@desktop-webkit voice token denial stays credential-free and fail closed",
   await expect(
     page.getByRole("button", { name: "Start microphone" }),
   ).toBeVisible();
-  await expect(page.getByRole("button")).toHaveCount(2);
+  await expect(
+    page.getByLabel("Voice controls").getByRole("button"),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { exact: true, name: "Advanced" }),
+  ).toHaveCount(1);
   await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   await expect(page.getByText("Node ready")).toBeVisible();
-  await expect(page.getByText("Workspace: MaiaOS")).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Coordinator navigation" })
+      .getByText("MaiaOS", { exact: true }),
+  ).toBeVisible();
   await page
     .getByRole("button", {
       name: /Change Workspace, Project, and repository focus/u,
@@ -753,7 +925,9 @@ test("@desktop-webkit voice token denial stays credential-free and fail closed",
       (Reflect.get(window, "__MAIA_BRIDGE_COMMANDS__") as string[]).toSorted(),
     ),
   ).toEqual([
+    "microphone_permission",
     "node_status",
+    "terminal_request",
     "terminal_request",
     "terminal_request",
     "terminal_request",
@@ -765,6 +939,7 @@ test("@desktop-webkit voice token denial stays credential-free and fail closed",
       (Reflect.get(window, "__MAIA_NATIVE_METHODS__") as string[]).toSorted(),
     ),
   ).toEqual([
+    "container.list",
     "session.list",
     "workspace.context.show",
     "workspace.context.show",
@@ -782,7 +957,11 @@ test("@desktop-webkit lazy Realtime uses only the ephemeral token and pinned URL
   await page.goto("/");
   await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   await expect(page.getByText("Node ready", { exact: false })).toBeVisible();
-  await expect(page.getByText("Workspace: MaiaOS")).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Coordinator navigation" })
+      .getByText("MaiaOS", { exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Start microphone" }).click();
   await expect(page.getByText("Starting", { exact: true })).toBeVisible();
   await expect
@@ -799,7 +978,9 @@ test("@desktop-webkit lazy Realtime uses only the ephemeral token and pinned URL
       (Reflect.get(window, "__MAIA_BRIDGE_COMMANDS__") as string[]).toSorted(),
     ),
   ).toEqual([
+    "microphone_permission",
     "node_status",
+    "terminal_request",
     "terminal_request",
     "terminal_request",
     "terminal_request",
@@ -812,6 +993,7 @@ test("@desktop-webkit lazy Realtime uses only the ephemeral token and pinned URL
       (Reflect.get(window, "__MAIA_NATIVE_METHODS__") as string[]).toSorted(),
     ),
   ).toEqual([
+    "container.list",
     "session.list",
     "voice.orchestrator.context.show",
     "workspace.context.show",
@@ -858,7 +1040,7 @@ test("@desktop-webkit lazy Realtime uses only the ephemeral token and pinned URL
   ).toHaveLength(2);
   expect(
     restartCommands.filter((command) => command === "terminal_request"),
-  ).toHaveLength(6);
+  ).toHaveLength(7);
   await expect(
     page.getByRole("button", { name: "Mute microphone" }),
   ).toBeVisible();
@@ -956,7 +1138,11 @@ test("@desktop-webkit installed Realtime SDK recovers after setup failure", ({
         page.getByRole("button", { exact: true, name: "Advanced" }).click(),
       );
       yield* browserEffect(() =>
-        expect(page.getByText("Workspace: MaiaOS")).toBeVisible(),
+        expect(
+          page
+            .getByRole("navigation", { name: "Coordinator navigation" })
+            .getByText("MaiaOS", { exact: true }),
+        ).toBeVisible(),
       );
       yield* browserEffect(() =>
         page.getByRole("button", { name: "Start microphone" }).click(),
@@ -1054,7 +1240,11 @@ test("@desktop-webkit spoken feedback toggles preserve the Realtime session", ({
         page.getByRole("button", { exact: true, name: "Advanced" }).click(),
       );
       yield* browserEffect(() =>
-        expect(page.getByText("Workspace: MaiaOS")).toBeVisible(),
+        expect(
+          page
+            .getByRole("navigation", { name: "Coordinator navigation" })
+            .getByText("MaiaOS", { exact: true }),
+        ).toBeVisible(),
       );
       yield* browserEffect(() =>
         page.getByRole("button", { name: "Start microphone" }).click(),
@@ -1174,7 +1364,9 @@ test("@desktop-webkit managed voice SDK tool requires trusted confirmation and f
     });
   });
   await expect(
-    page.getByText("inspect spoken repository", { exact: true }),
+    page
+      .getByRole("region", { name: "Managed request review" })
+      .getByText("inspect spoken repository", { exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Confirm managed send" }),
@@ -1312,9 +1504,131 @@ test("@desktop-webkit managed voice SDK tool requires trusted confirmation and f
   ).toEqual([]);
 });
 
+test("@desktop-webkit coordinator resize preserves draft and session without dispatch", ({
+  page,
+}, testInfo) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      yield* Effect.tryPromise(() =>
+        installTauriCompatibilityBridge(page, "deny"),
+      );
+      yield* Effect.tryPromise(() =>
+        page.addInitScript(() =>
+          Reflect.set(window, "__MAIA_MANAGED_IDLE__", true),
+        ),
+      );
+      yield* Effect.tryPromise(() =>
+        page.setViewportSize({ height: 900, width: 1280 }),
+      );
+      yield* Effect.tryPromise(() => page.goto("/"));
+      yield* Effect.tryPromise(() =>
+        page
+          .getByRole("button", {
+            name: "Select managed session session_managed_01",
+          })
+          .click(),
+      );
+      const input = page.getByRole("textbox", {
+        name: "Managed agent request",
+      });
+      const preview = page.getByRole("button", {
+        exact: true,
+        name: "Preview request",
+      });
+      const draft = "Keep this unsent synthetic request across layout changes.";
+      yield* Effect.tryPromise(() => input.fill(draft));
+      yield* Effect.forEach([390, 1280], (width) =>
+        Effect.gen(function* () {
+          yield* Effect.tryPromise(() =>
+            page.setViewportSize({ height: 900, width }),
+          );
+          yield* Effect.tryPromise(() => expect(input).toHaveValue(draft));
+          yield* Effect.tryPromise(() => expect(input).toBeFocused());
+          yield* Effect.tryPromise(() => expect(preview).toBeEnabled());
+          yield* Effect.tryPromise(() =>
+            expect(page.getByRole("dialog")).toHaveCount(0),
+          );
+          yield* Effect.tryPromise(() =>
+            page.screenshot({
+              path: testInfo.outputPath(
+                `coordinator-retained-${String(width)}.png`,
+              ),
+            }),
+          );
+        }),
+      );
+      const sendsBeforeReview = yield* Effect.tryPromise(() =>
+        page.evaluate(
+          () =>
+            Reflect.get(window, "__MAIA_MANAGED_SENDS__") as number | undefined,
+        ),
+      );
+      expect(sendsBeforeReview).toBeUndefined();
+      yield* Effect.tryPromise(() => preview.click());
+      yield* Effect.tryPromise(() =>
+        expect(
+          page.getByText("Session session_managed_01 · revision 1", {
+            exact: true,
+          }),
+        ).toBeVisible(),
+      );
+      yield* Effect.tryPromise(() =>
+        page.getByRole("button", { name: "Confirm managed send" }).click(),
+      );
+      const evidence = yield* Effect.tryPromise(() =>
+        page.evaluate(() => ({
+          capture: (
+            Reflect.get(window, "__MAIA_BRIDGE_COMMANDS__") as string[]
+          ).filter(
+            (command) =>
+              command === "voice_realtime_token" ||
+              command === "microphone_permission",
+          ),
+          sends: Reflect.get(window, "__MAIA_MANAGED_SENDS__") as
+            number | undefined,
+        })),
+      );
+      expect(evidence).toEqual({ capture: [], sends: 1 });
+    }),
+  ));
+
+test("@desktop-webkit compact managed text needs no microphone or advanced disclosure", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ height: 844, width: 390 });
+  await installTauriCompatibilityBridge(page, "deny");
+  await page.addInitScript(() =>
+    Reflect.set(window, "__MAIA_MANAGED_IDLE__", true),
+  );
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Select managed session session_managed_01" })
+    .click();
+  const input = page.getByRole("textbox", { name: "Managed agent request" });
+  await input.focus();
+  await expect(input).toBeFocused();
+  await input.fill("Inspect the repository without changing files.");
+  await expect(
+    page.getByRole("button", { exact: true, name: "Preview request" }),
+  ).toBeEnabled();
+  await page.screenshot({
+    fullPage: true,
+    path: testInfo.outputPath("managed-text-compact.png"),
+  });
+  expect(
+    await page.evaluate(() =>
+      (Reflect.get(window, "__MAIA_BRIDGE_COMMANDS__") as string[]).filter(
+        (command) =>
+          command === "voice_realtime_token" ||
+          command === "microphone_permission",
+      ),
+    ),
+  ).toEqual([]);
+});
+
 test("@desktop-webkit managed text preview requires explicit confirmation and shows queued receipt", async ({
   page,
-}) => {
+}, testInfo) => {
   await installTauriCompatibilityBridge(page, "deny");
   await page.addInitScript(() =>
     Reflect.set(window, "__MAIA_MANAGED_IDLE__", true),
@@ -1325,7 +1639,16 @@ test("@desktop-webkit managed text preview requires explicit confirmation and sh
     .getByRole("button", { name: "Select managed session session_managed_01" })
     .click();
   const input = page.getByRole("textbox", { name: "Managed agent request" });
+  await page
+    .getByRole("button", { exact: true, name: "Hide advanced" })
+    .click();
+  await input.focus();
+  await expect(input).toBeFocused();
   await input.fill("  inspect repository  ");
+  await page.screenshot({
+    fullPage: true,
+    path: testInfo.outputPath("managed-text-wide.png"),
+  });
   await page
     .getByRole("button", { exact: true, name: "Preview request" })
     .click();
@@ -1333,7 +1656,9 @@ test("@desktop-webkit managed text preview requires explicit confirmation and sh
     page.getByText("Session session_managed_01 · revision 1", { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("inspect repository", { exact: true }),
+    page
+      .getByRole("region", { name: "Managed request review" })
+      .getByText("inspect repository", { exact: true }),
   ).toBeVisible();
   await expect(
     page.getByText("Confirmation expires 2099-08-10T00:00:00.000Z"),
@@ -1343,6 +1668,7 @@ test("@desktop-webkit managed text preview requires explicit confirmation and sh
       () => Reflect.get(window, "__MAIA_MANAGED_SENDS__") as number | undefined,
     ),
   ).toBeUndefined();
+  await page.getByRole("button", { exact: true, name: "Advanced" }).click();
   await page.getByRole("button", { name: "Hide advanced" }).click();
   await expect(
     page.getByRole("button", { name: "Confirm managed send" }),
@@ -1481,7 +1807,11 @@ test("@desktop-webkit Workspace transitions fence active voice authority", async
   await installTauriCompatibilityBridge(page, "token");
   await page.goto("/");
   await page.getByRole("button", { exact: true, name: "Advanced" }).click();
-  await expect(page.getByText("Focus project: project_01")).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "Repository ID: repository_01; Project ID: project_01, current focus",
+    }),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "Start microphone" }).click();
   await expect

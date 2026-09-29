@@ -10,6 +10,9 @@ test("@desktop automations has no demo data without Node context", ({ page }) =>
     Effect.gen(function* () {
       yield* browser(() => page.goto("/"));
       yield* browser(() =>
+        page.getByRole("button", { exact: true, name: "Inspector" }).click(),
+      );
+      yield* browser(() =>
         page.getByRole("button", { exact: true, name: "Automations" }).click(),
       );
       yield* browser(() =>
@@ -75,6 +78,11 @@ test("@desktop automations has no demo data without Node context", ({ page }) =>
         expect(accessibility.violations).toEqual([]);
         yield* browser(() =>
           page.screenshot({ path: testInfo.outputPath("projects.png") }),
+        );
+        yield* browser(() =>
+          page
+            .getByRole("button", { exact: true, name: "Close projects" })
+            .focus(),
         );
         yield* browser(() => page.keyboard.press("Escape"));
         yield* browser(() => expect(dialog).toHaveCount(0));
