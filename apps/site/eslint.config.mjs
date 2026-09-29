@@ -1,5 +1,7 @@
 import { nextjs } from "@vllnt/eslint-config/nextjs";
 
+import { sourceOrganization } from "../../scripts/eslint/source-organization/index.mjs";
+
 export default [
   {
     ignores: [
@@ -14,4 +16,5 @@ export default [
     ],
   },
   ...nextjs,
+  sourceOrganization,
 ];

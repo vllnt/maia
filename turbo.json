@@ -100,10 +100,20 @@
       "outputs": [".next/**"]
     },
     "lint": {
-      "dependsOn": ["^build", "^lint"]
+      "dependsOn": ["^build", "^lint"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/eslint.config.mjs",
+        "$TURBO_ROOT$/scripts/eslint/source-organization/**"
+      ]
     },
     "@maiaos/node#lint": {
-      "dependsOn": ["build", "^lint"]
+      "dependsOn": ["build", "^lint"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/eslint.config.mjs",
+        "$TURBO_ROOT$/scripts/eslint/source-organization/**"
+      ]
     },
     "test": {
       "dependsOn": ["build"]

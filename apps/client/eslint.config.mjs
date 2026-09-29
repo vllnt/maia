@@ -1,5 +1,7 @@
 import { react } from "@vllnt/eslint-config/react";
 
+import { sourceOrganization } from "../../scripts/eslint/source-organization/index.mjs";
+
 export default [
   {
     ignores: [
@@ -13,6 +15,7 @@ export default [
     ],
   },
   ...react,
+  sourceOrganization,
   {
     rules: {
       // This syntax-only rule mistakes Effect.forEach's callback for Array's thisArg.

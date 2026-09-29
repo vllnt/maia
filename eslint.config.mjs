@@ -1,6 +1,8 @@
 import { nodejs } from "@vllnt/eslint-config/nodejs";
 import { turbo } from "@vllnt/eslint-config/turbo";
 
+import { sourceOrganization } from "./scripts/eslint/source-organization/index.mjs";
+
 export default [
   {
     ignores: [
@@ -14,6 +16,7 @@ export default [
   },
   ...nodejs,
   ...turbo,
+  sourceOrganization,
   {
     files: ["services/node/src/storage/migration-fourteen.ts"],
     rules: {

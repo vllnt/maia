@@ -368,6 +368,7 @@ void test("requires the shared floor and forbids local rule overrides", () => {
     },
   ]);
   assert.deepEqual(findings, [
+    "eslint.config.mjs: must import and compose the canonical sourceOrganization config",
     "eslint.config.mjs: must compose an @vllnt/eslint-config profile",
     "eslint.config.mjs: local rule overrides are forbidden",
   ]);
@@ -382,15 +383,45 @@ void test("rejects an imported but unused shared profile", () => {
     },
   ]);
   assert.deepEqual(findings, [
+    "eslint.config.mjs: must import and compose the canonical sourceOrganization config",
     "eslint.config.mjs: must compose an @vllnt/eslint-config profile",
   ]);
+});
+
+void test("workspace configs require a used canonical architecture import", () => {
+  const path = "packages/example/eslint.config.mjs";
+  const profile = 'import { nodejs } from "@vllnt/eslint-config/nodejs";';
+  const canonical =
+    'import { sourceOrganization } from "../../scripts/eslint/source-organization/index.mjs";';
+  const expected = [
+    `${path}: must import and compose the canonical sourceOrganization config`,
+  ];
+  [
+    `${profile} export default [...nodejs];`,
+    `${profile} ${canonical} export default [...nodejs];`,
+    `${profile} import { sourceOrganization } from "./relaxed.mjs"; export default [...nodejs, sourceOrganization];`,
+    `${profile} ${canonical} export default [...nodejs, "sourceOrganization"];`,
+  ].forEach((content) => {
+    assert.deepEqual(inspectLintPolicy([{ content, path }]), expected);
+  });
+  assert.deepEqual(
+    inspectLintPolicy([
+      {
+        content: `${profile} ${canonical} export default [...nodejs, sourceOrganization];`,
+        path,
+      },
+    ]),
+    [],
+  );
 });
 
 void test("accepts generated Next.js ignore patterns used by the site", () => {
   const findings = inspectLintPolicy([
     {
       content: `import { nextjs } from "@vllnt/eslint-config/nextjs";
+import { sourceOrganization } from "../../scripts/eslint/source-organization/index.mjs";
 export default [
+  sourceOrganization,
   {
     ignores: [
       ".next/**",
@@ -429,6 +460,7 @@ void test("rejects source ignores and alternate config flags", () => {
     },
   ]);
   assert.deepEqual(findings, [
+    "eslint.config.mjs: must import and compose the canonical sourceOrganization config",
     "eslint.config.mjs: forbidden ignore pattern: src/**",
     "packages/example/package.json: lint contains a forbidden bypass",
   ]);
@@ -711,7 +743,7 @@ void test("accepts shared profiles and strict lint scripts", () => {
   const findings = inspectLintPolicy([
     {
       content:
-        'import { nodejs } from "@vllnt/eslint-config/nodejs";\nexport default [...nodejs];',
+        'import { nodejs } from "@vllnt/eslint-config/nodejs";\nimport { sourceOrganization } from "./scripts/eslint/source-organization/index.mjs";\nexport default [...nodejs, sourceOrganization];',
       path: "eslint.config.mjs",
     },
     {

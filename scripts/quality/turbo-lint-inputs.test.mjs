@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import process from "node:process";
+import test from "node:test";
+
+import { repositoryRoot } from "../dev/environment.mjs";
+
+const telemetryDisabled = "TURBO_TELEMETRY_DISABLED";
+
+/** @typedef {{ tasks: Array<{ taskId: string; hash: string; inputs: Record<string, string> }> }} TurboDryRun */
+
+/** @param {string} root @param {string} path @param {string} text */
+const put = (root, path, text) => {
+  const absolute = join(root, path);
+  mkdirSync(dirname(absolute), { recursive: true });
+  writeFileSync(absolute, text);
+};
+
+/** @type {ReadonlyArray<readonly [string, string]>} */
+const workspaceFiles = [
+  [
+    "package.json",
+    JSON.stringify({
+      name: "cache-probe",
+      packageManager: "pnpm@11.20.0",
+      private: true,
+    }),
+  ],
+  ["pnpm-workspace.yaml", "packages:\n  - packages/*\n  - services/*\n"],
+  [
+    "packages/sdk/package.json",
+    JSON.stringify({
+      name: "@maiaos/sdk",
+      scripts: { lint: "true" },
+      version: "0.0.0",
+    }),
+  ],
+  ["packages/sdk/src/index.ts", "export const version = 1;\n"],
+  [
+    "services/node/package.json",
+    JSON.stringify({
+      name: "@maiaos/node",
+      scripts: { build: "true", lint: "true" },
+      version: "0.0.0",
+    }),
+  ],
+  ["services/node/src/index.ts", "export const version = 1;\n"],
+];
+
+/** @param {string} root */
+const prepareWorkspace = (root) => {
+  workspaceFiles.forEach(([path, text]) => {
+    put(root, path, text);
+  });
+  put(
+    root,
+    "turbo.json",
+    readFileSync(join(repositoryRoot, "turbo.json"), "utf8"),
+  );
+};
+
+/** @param {string} root @param {boolean} changedConfig @param {boolean} changedRule */
+const setRootInputs = (root, changedConfig, changedRule) => {
+  put(
+    root,
+    "eslint.config.mjs",
+    changedConfig
+      ? "export default [{ name: 'changed' }];\n"
+      : "export default [];\n",
+  );
+  put(
+    root,
+    "scripts/eslint/source-organization/rules.mjs",
+    `export const rule = ${changedRule ? "2" : "1"};\n`,
+  );
+};
+
+/** @param {string} root @param {string} packageName */
+const lintTask = (root, packageName) => {
+  const result = spawnSync(
+    join(repositoryRoot, "node_modules/.bin/turbo"),
+    ["run", "lint", `--filter=${packageName}`, "--dry=json"],
+    {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, [telemetryDisabled]: "1" },
+      timeout: 20_000,
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const parsed = /** @type {TurboDryRun} */ (JSON.parse(result.stdout));
+  const task = parsed.tasks.find(
+    (entry) => entry.taskId === `${packageName}#lint`,
+  );
+  assert.ok(task, `missing ${packageName} lint dry-run task`);
+  return { hash: task.hash, inputs: Object.keys(task.inputs) };
+};
+
+/** @param {string} root @param {string} packageName */
+const checkCacheInvalidation = (root, packageName) => {
+  setRootInputs(root, false, false);
+  const before = lintTask(root, packageName);
+  assert.deepEqual(lintTask(root, packageName), before);
+  assert.ok(before.inputs.includes("../../eslint.config.mjs"));
+  assert.ok(
+    before.inputs.includes(
+      "../../scripts/eslint/source-organization/rules.mjs",
+    ),
+  );
+  setRootInputs(root, true, false);
+  const configChanged = lintTask(root, packageName);
+  assert.notEqual(configChanged.hash, before.hash);
+  setRootInputs(root, true, true);
+  assert.notEqual(lintTask(root, packageName).hash, configChanged.hash);
+};
+
+void test("SDK and Node lint cache keys change with root ESLint config and layout rules", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-lint-cache-"));
+  try {
+    prepareWorkspace(root);
+    ["@maiaos/sdk", "@maiaos/node"].forEach((packageName) => {
+      checkCacheInvalidation(root, packageName);
+    });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});

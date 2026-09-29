@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import console from "node:console";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
-import { resolve } from "node:path";
+import { posix, resolve } from "node:path";
 import process from "node:process";
 
 import ts from "typescript";
@@ -310,11 +310,72 @@ const unsupportedIgnores = (content) =>
       (value) => typeof value === "string" && !allowedIgnorePattern.test(value),
     );
 
+/** @param {ts.Statement} statement @param {string} expected */
+const architectureImport = (statement, expected) => {
+  if (
+    !ts.isImportDeclaration(statement) ||
+    !ts.isStringLiteral(statement.moduleSpecifier) ||
+    statement.moduleSpecifier.text !== expected
+  )
+    return;
+  const bindings = statement.importClause?.namedBindings;
+  if (
+    statement.importClause?.phaseModifier !== undefined ||
+    !bindings ||
+    !ts.isNamedImports(bindings)
+  )
+    return;
+  return bindings.elements.find(
+    (element) =>
+      !element.isTypeOnly &&
+      (element.propertyName?.text ?? element.name.text) ===
+        "sourceOrganization",
+  )?.name.text;
+};
+
+/** @param {PolicyEntry} entry */
+const usesSourceOrganization = ({ content, path }) => {
+  const relative = posix.relative(
+    posix.dirname(path.replaceAll("\\", "/")),
+    "scripts/eslint/source-organization/index.mjs",
+  );
+  const expected = relative.startsWith(".") ? relative : `./${relative}`;
+  const source = ts.createSourceFile(
+    path,
+    content,
+    ts.ScriptTarget.Latest,
+    false,
+    ts.ScriptKind.JS,
+  );
+  const names = new Set(
+    source.statements
+      .map((statement) => architectureImport(statement, expected))
+      .filter((name) => name !== undefined),
+  );
+  return source.statements.some(
+    (statement) =>
+      ts.isExportAssignment(statement) &&
+      !statement.isExportEquals &&
+      ts.isArrayLiteralExpression(statement.expression) &&
+      statement.expression.elements.some(
+        (element) => ts.isIdentifier(element) && names.has(element.text),
+      ),
+  );
+};
+
 /** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
 const inspectConfig = ({ content, path }) => {
   if (!configPattern.test(path)) return [];
   const invalidIgnores = unsupportedIgnores(content);
   return [
+    ...(usesSourceOrganization({ content, path })
+      ? []
+      : [
+          finding(
+            path,
+            "must import and compose the canonical sourceOrganization config",
+          ),
+        ]),
     ...(usesSharedProfile(content)
       ? []
       : [finding(path, "must compose an @vllnt/eslint-config profile")]),
