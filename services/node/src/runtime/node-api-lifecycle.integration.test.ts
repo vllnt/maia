@@ -25,7 +25,7 @@ import { createActor } from "xstate";
 import {
   describeNodeLifecycle,
   nodeLifecycleMachine,
-} from "../lifecycle/node-machine.js";
+} from "../lifecycle/index.js";
 
 import { NODE_API_MAX_CONNECTIONS, NodeApiServer } from "./node-api-server.js";
 import {

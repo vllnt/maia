@@ -62,7 +62,7 @@ import {
   describeNodeLifecycle,
   type NodeLifecycleEvent,
   nodeLifecycleMachine,
-} from "../lifecycle/node-machine.js";
+} from "../lifecycle/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { makeProviderPoolStore } from "../provider/pool-store.js";
 import {

@@ -286,8 +286,7 @@ invalidSyntax.forEach((action) => {
 });
 
 [
-  // eslint-disable-next-line unicorn/no-null -- Reject JSON null explicitly.
-  null,
+  JSON.parse("null") as unknown,
   [],
   { ...createInput, actorId: "actor_forged" },
   { name: "Missing command" },

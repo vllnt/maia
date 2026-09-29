@@ -1619,12 +1619,21 @@ const projectInboxCheckItem = (
   type: delivery.message.type,
 });
 
+type ProjectedWriter<TValue> = (
+  result: CliNodeResult<TValue>,
+  context: OutputContext,
+) => number;
+
 const projectedResultWriter =
-  <TValue>(project: (value: TValue) => CliSuccessResult) =>
-  (result: CliNodeResult<TValue>, context: OutputContext): number =>
+  <TValue>(
+    project: (value: TValue) => CliSuccessResult,
+  ): ProjectedWriter<TValue> =>
+  (result, context) =>
     writeNodeResult(result, context, project);
 
-export const writeInboxAckResult = projectedResultWriter(projectInboxAckResult);
+export const writeInboxAckResult: ProjectedWriter<
+  Parameters<typeof projectInboxAckResult>[0]
+> = projectedResultWriter(projectInboxAckResult);
 
 export const writeInboxCheckResult = (
   result: CliNodeResult<OrchestrationInboxCheckResult>,
@@ -1704,27 +1713,29 @@ export const writeDispatchShowResult = (
     dispatch: projectDispatchShowDispatch(value.dispatch),
   }));
 
-export const writeRunShowResult = projectedResultWriter(projectRunShowResult);
+export const writeRunShowResult: ProjectedWriter<
+  Parameters<typeof projectRunShowResult>[0]
+> = projectedResultWriter(projectRunShowResult);
 
-export const writeRunCreateResult = projectedResultWriter(
-  projectRunCreateResult,
-);
+export const writeRunCreateResult: ProjectedWriter<
+  Parameters<typeof projectRunCreateResult>[0]
+> = projectedResultWriter(projectRunCreateResult);
 
-export const writeQuestionOpenResult = projectedResultWriter(
-  projectQuestionOpenResult,
-);
+export const writeQuestionOpenResult: ProjectedWriter<
+  Parameters<typeof projectQuestionOpenResult>[0]
+> = projectedResultWriter(projectQuestionOpenResult);
 
-export const writeQuestionReplyResult = projectedResultWriter(
-  projectQuestionReplyResult,
-);
+export const writeQuestionReplyResult: ProjectedWriter<
+  Parameters<typeof projectQuestionReplyResult>[0]
+> = projectedResultWriter(projectQuestionReplyResult);
 
-export const writeQuestionCancelResult = projectedResultWriter(
-  projectQuestionCancelResult,
-);
+export const writeQuestionCancelResult: ProjectedWriter<
+  Parameters<typeof projectQuestionCancelResult>[0]
+> = projectedResultWriter(projectQuestionCancelResult);
 
-export const writeDispatchSettleResult = projectedResultWriter(
-  projectDispatchSettleResult,
-);
+export const writeDispatchSettleResult: ProjectedWriter<
+  Parameters<typeof projectDispatchSettleResult>[0]
+> = projectedResultWriter(projectDispatchSettleResult);
 
 export const writeCurrentContextResult = (
   result: CliNodeResult<InvocationContextShowResult>,
