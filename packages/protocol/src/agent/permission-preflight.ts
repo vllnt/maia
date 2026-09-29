@@ -1,9 +1,9 @@
 import * as Schema from "effect/Schema";
 
 import { aggregateRevisionEffectSchema } from "../aggregate/revision-effect-schema.js";
-import { protocolIdentifierEffectSchema } from "../envelope-effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema.js";
-import { makeEffectRuntimeSchema } from "../runtime-schema-effect.js";
+import { protocolIdentifierEffectSchema } from "../envelope/envelope-effect-schema.js";
+import type { InferRuntimeSchema } from "../runtime-schema/runtime-schema.js";
+import { makeEffectRuntimeSchema } from "../runtime-schema/runtime-schema-effect.js";
 
 import { agentDefinitionReferenceEffectSchema } from "./reference-effect-schema.js";
 

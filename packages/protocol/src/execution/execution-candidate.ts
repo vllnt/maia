@@ -8,7 +8,7 @@ export {
   MAX_EXECUTION_FILE_PATH_SEGMENTS,
   MAX_EXECUTION_FILE_READ_BYTES,
   MAX_EXECUTION_FILE_RELATIVE_PATH_BYTES,
-} from "./execution/file-operation-contract.js";
+} from "./file-operation-contract.js";
 export {
   EXECUTION_SCHEMA_VERSION,
   type ExecutionCommandOperation,
@@ -22,7 +22,7 @@ export {
   MAX_EXECUTION_COMMAND_OUTPUT_BYTES,
   MAX_EXECUTION_COMMAND_PATH_BYTES,
   MAX_EXECUTION_COMMAND_TOTAL_ARGUMENT_BYTES,
-} from "./execution/operation-contract.js";
+} from "./operation-contract.js";
 export {
   type AttemptPlacement,
   type AttemptPlacementCreateParameters,
@@ -47,7 +47,7 @@ export {
   type SessionPlacementCreateResult,
   sessionPlacementCreateResultSchema,
   sessionPlacementSchema,
-} from "./execution/placement-contract.js";
+} from "./placement-contract.js";
 export {
   EXECUTION_RELOCATION_SCHEMA_VERSION,
   type ExecutionRelocationApplyParameters,
@@ -76,7 +76,7 @@ export {
   executionRelocationShowResultSchema,
   MAX_EXECUTION_RELOCATION_BLOCKERS,
   MAX_EXECUTION_RELOCATION_CHECKPOINT_BYTES,
-} from "./execution/relocation-operation-contract.js";
+} from "./relocation-operation-contract.js";
 export {
   EXECUTION_WORKTREE_SCHEMA_VERSION,
   type ExecutionWorktreeCheckpoint,
@@ -133,4 +133,4 @@ export {
   MAX_EXECUTION_WORKTREE_CHECKPOINT_BYTES,
   MAX_EXECUTION_WORKTREE_PATH_BYTES,
   MAX_EXECUTION_WORKTREE_REMOVE_BLOCKERS,
-} from "./execution/worktree-operation-contract.js";
+} from "./worktree-operation-contract.js";

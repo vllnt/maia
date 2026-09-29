@@ -145,3 +145,27 @@ void test("fails closed on a missing public declaration", () => {
     );
   });
 });
+
+void test("verifies a nested subpath entry against its distribution root", () => {
+  withDeclarationGraph((root) => {
+    const distribution = join(root, "dist");
+    mkdirSync(join(distribution, "feature"));
+    const entry = join(distribution, "feature", "feature-registry.d.ts");
+    writeFileSync(entry, 'export * from "../voice.js";\n');
+    writeFileSync(
+      join(distribution, "voice.d.ts"),
+      'import type * as Schema from "effect/Schema";\nexport declare const schema: Schema.Schema<unknown>;\n',
+    );
+
+    assert.deepEqual(inspectProtocolPublicDeclarations(entry), [
+      "feature-registry.d.ts: declaration import escapes its package root",
+    ]);
+    assert.deepEqual(inspectProtocolPublicDeclarations(entry, distribution), [
+      "voice.d.ts: public declarations expose effect/Schema",
+    ]);
+    assert.deepEqual(
+      inspectProtocolPublicDeclarations(entry, join(distribution, "voice")),
+      [`${entry}: declaration entry is outside its package root`],
+    );
+  });
+});

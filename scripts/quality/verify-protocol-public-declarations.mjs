@@ -153,29 +153,43 @@ const inspectPendingDeclarations = (state) => {
  * Verify the declaration graph reachable through the public protocol entry,
  * rather than rejecting private implementation declarations shipped beside it.
  *
+ * A subpath entry below the distribution root passes that root explicitly so
+ * its sibling scopes stay inside the package boundary.
+ *
  * @param {string} entryPath
+ * @param {string} [declarationRoot]
  * @returns {ReadonlyArray<string>}
  */
-export const inspectProtocolPublicDeclarations = (entryPath) => {
+export const inspectProtocolPublicDeclarations = (
+  entryPath,
+  declarationRoot = dirname(resolve(entryPath)),
+) => {
   const absoluteEntry = resolve(entryPath);
-  const declarationRoot = dirname(absoluteEntry);
+  const absoluteRoot = resolve(declarationRoot);
+  const entryRelative = relative(absoluteRoot, absoluteEntry);
+  if (entryRelative.startsWith("..") || isAbsolute(entryRelative))
+    return [`${entryPath}: declaration entry is outside its package root`];
   return inspectPendingDeclarations({
     pending: [absoluteEntry],
-    root: declarationRoot,
+    root: absoluteRoot,
     totalBytes: 0,
     visited: new Set(),
   });
 };
 
 const run = () => {
-  const [entry, ...unexpected] = process.argv.slice(2);
+  const [entry, declarationRoot, ...unexpected] = process.argv.slice(2);
   if (entry === undefined || unexpected.length > 0) {
     throw new Error(
-      "Usage: verify-protocol-public-declarations.mjs <dist/index.d.ts>",
+      "Usage: verify-protocol-public-declarations.mjs <dist/index.d.ts> [dist]",
     );
   }
+  const absoluteEntry = resolve(repositoryRoot, entry);
   const findings = inspectProtocolPublicDeclarations(
-    resolve(repositoryRoot, entry),
+    absoluteEntry,
+    declarationRoot === undefined
+      ? dirname(absoluteEntry)
+      : resolve(repositoryRoot, declarationRoot),
   );
   findings.forEach((finding) => {
     console.error(finding);

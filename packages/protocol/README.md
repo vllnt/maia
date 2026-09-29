@@ -543,16 +543,17 @@ whose own bytes would otherwise invalidate its measurement. Downstream install
 size and authority must be measured separately for each release. SDK/node
 consumers already install Effect and avoid carrying a second validator.
 
-New command-receipt, project/workspace, session, terminal, orchestration,
-integration-authorization, local-node, and runtime-probe source is organized in
-owned concept folders. The pre-existing
-envelope, capability, configuration, and runtime-schema root modules retain
-semantic names but are explicitly registered
-for folder migration in
-[SOURCE_ORGANIZATION.md](../README.md#source-organization); they are not the
-target shape for new behavior. Compatibility versions live in the concept that
-owns them and are shared by that concept's private Effect schema and public
-facade; `index.ts` only curates the package API. Equal primitive values are not
+All protocol source is organized in owned concept folders such as `envelope/`,
+`capability/`, `configuration/`, `runtime-schema/`, `local-node/`, and
+`voice/`, following the repository scope-first source-organization contract.
+Each folder
+has an export-only `index.ts` and colocated tests. Package subpaths keep their
+names: `feature-registry`, `node-profile`, `voice-orchestrator`,
+`voice-pi-relay`, `execution-candidate`, and `invocation-context-candidate`
+resolve to export-only entry modules inside their owning folders. Compatibility
+versions live in the concept that owns them and are shared by that concept's
+private Effect schema and public facade; `src/index.ts` only curates the
+package API. Equal primitive values are not
 merged unless they represent one compatibility rule that must change atomically.
 
 The planned worker/sandbox protocol and CloudEvents export are generated from

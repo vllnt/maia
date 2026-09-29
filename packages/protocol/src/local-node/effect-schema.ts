@@ -16,7 +16,7 @@ import {
   protocolErrorEnvelopeEffectSchema,
   protocolIdentifierEffectSchema,
   protocolVersionEffectSchema,
-} from "../envelope-effect-schema.js";
+} from "../envelope/envelope-effect-schema.js";
 import {
   executionRequestPayloadEffectSchema,
   executionSuccessResultEffectSchema,

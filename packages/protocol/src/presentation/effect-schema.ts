@@ -4,7 +4,7 @@ import {
   containerListParametersEffectSchema,
   containerListResultEffectSchema,
 } from "../container/effect-schema.js";
-import { protocolIdentifierEffectSchema } from "../envelope-effect-schema.js";
+import { protocolIdentifierEffectSchema } from "../envelope/envelope-effect-schema.js";
 
 import {
   PRESENTATION_CATALOG_DIGEST,

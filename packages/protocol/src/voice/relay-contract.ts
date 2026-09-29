@@ -1,4 +1,4 @@
-import { makeEffectRuntimeSchema } from "../runtime-schema-effect.js";
+import { makeEffectRuntimeSchema } from "../runtime-schema/runtime-schema-effect.js";
 
 import {
   voicePiRelayParametersEffectSchema,

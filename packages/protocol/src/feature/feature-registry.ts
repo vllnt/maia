@@ -21,4 +21,4 @@ export {
   VOICE_FEATURE,
   VOICE_FEATURE_OPERATIONS,
   VOICE_FEATURE_SCHEMA_VERSION,
-} from "./feature/registry.js";
+} from "./registry.js";

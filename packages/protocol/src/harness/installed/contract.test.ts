@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { localNodeRequestPayloadSchema } from "../../local-node.js";
+import { localNodeRequestPayloadSchema } from "../../local-node/contract.js";
 
 import {
   INSTALLED_HARNESS_LIST_SCHEMA_VERSION,

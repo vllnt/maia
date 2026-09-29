@@ -4,7 +4,7 @@ import {
   localNodeRequestChannel,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
-} from "../local-node.js";
+} from "../local-node/contract.js";
 
 import {
   MAX_PROVIDER_POOLS,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { MAIA_PROTOCOL_VERSION } from "../envelope.js";
+import { MAIA_PROTOCOL_VERSION } from "../envelope/envelope.js";
 import {
   localNodeRequestChannel,
   localNodeRequestPayloadSchema,

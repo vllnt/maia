@@ -4,7 +4,7 @@ import { receiptListParametersSchema } from "../command-receipt/contract.js";
 import {
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
-} from "../local-node.js";
+} from "../local-node/contract.js";
 import { LOCAL_NODE_METHOD_EXPOSURE } from "../local-node/methods.js";
 
 import * as projectContracts from "./contract.js";

@@ -1,4 +1,12 @@
 import {
+  createRuntimeSchema,
+  type InferRuntimeSchema,
+  type RuntimeParser,
+  type RuntimeSchema,
+} from "../runtime-schema/runtime-schema.js";
+import { makeEffectRuntimeSchema } from "../runtime-schema/runtime-schema-effect.js";
+
+import {
   protocolEnvelopeEffectSchema,
   protocolErrorCodeEffectSchema,
   protocolErrorEffectSchema,
@@ -9,13 +17,6 @@ import {
   protocolSuccessEnvelopeEffectSchema,
   protocolVersionEffectSchema,
 } from "./envelope-effect-schema.js";
-import {
-  createRuntimeSchema,
-  type InferRuntimeSchema,
-  type RuntimeParser,
-  type RuntimeSchema,
-} from "./runtime-schema.js";
-import { makeEffectRuntimeSchema } from "./runtime-schema-effect.js";
 
 export const protocolVersionSchema = makeEffectRuntimeSchema(
   protocolVersionEffectSchema,

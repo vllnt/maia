@@ -1,8 +1,8 @@
 import * as Schema from "effect/Schema";
 
-import { protocolIdentifierEffectSchema } from "../envelope-effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema.js";
-import { makeEffectRuntimeSchema } from "../runtime-schema-effect.js";
+import { protocolIdentifierEffectSchema } from "../envelope/envelope-effect-schema.js";
+import type { InferRuntimeSchema } from "../runtime-schema/runtime-schema.js";
+import { makeEffectRuntimeSchema } from "../runtime-schema/runtime-schema-effect.js";
 import { sessionShowResultEffectSchema } from "../session/effect-schema.js";
 
 // Private worker receiver candidate: identity and target come from its owner,

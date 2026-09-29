@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import { aggregateRevisionEffectSchema } from "../aggregate/revision-effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { containerIdentifierEffectSchema } from "../container/identity-effect-schema.js";
-import { protocolIdentifierEffectSchema } from "../envelope-effect-schema.js";
+import { protocolIdentifierEffectSchema } from "../envelope/envelope-effect-schema.js";
 import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
 
 import {

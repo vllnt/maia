@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, test } from "vitest";
 
-import { MAIA_PROTOCOL_VERSION } from "../envelope.js";
+import { MAIA_PROTOCOL_VERSION } from "../envelope/envelope.js";
 import { localNodeSuccessEnvelopeSchema } from "../local-node/contract.js";
 import { MAX_LOCAL_NODE_FRAME_BYTES } from "../local-node/policy.js";
 

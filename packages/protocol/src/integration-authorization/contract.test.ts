@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
-} from "../local-node.js";
+} from "../local-node/contract.js";
 
 import {
   INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,

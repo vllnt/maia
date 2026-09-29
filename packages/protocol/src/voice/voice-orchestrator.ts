@@ -6,7 +6,7 @@ export {
   voiceManagedTurnPreviewParametersSchema,
   type VoiceManagedTurnPreviewResult,
   voiceManagedTurnPreviewResultSchema,
-} from "./voice/contract.js";
+} from "./contract.js";
 export {
   VOICE_ORCHESTRATOR_TOOL_DEFINITION,
   VOICE_ORCHESTRATOR_TOOL_DEFINITIONS,
@@ -26,7 +26,7 @@ export {
   voiceOrchestratorToolParametersSchema,
   type VoiceOrchestratorToolResult,
   voiceOrchestratorToolResultSchema,
-} from "./voice/contract.js";
+} from "./contract.js";
 export {
   VOICE_ORCHESTRATOR_REVIEWED_SKILL,
   VOICE_ORCHESTRATOR_REVIEWED_SKILL_PROJECTION,
@@ -34,7 +34,7 @@ export {
   VOICE_ORCHESTRATOR_SYSTEM_PROMPT_SCHEMA,
   VOICE_ORCHESTRATOR_SYSTEM_PROMPT_SHA256,
   VOICE_ORCHESTRATOR_SYSTEM_PROMPT_VERSION,
-} from "./voice/orchestrator-system-prompt.js";
+} from "./orchestrator-system-prompt.js";
 export {
   MAX_VOICE_ORCHESTRATOR_CONTEXT_BYTES,
   MAX_VOICE_ORCHESTRATOR_SAFE_MESSAGE_BYTES,
@@ -45,10 +45,10 @@ export {
   VOICE_ORCHESTRATOR_OPERATION_BINDINGS,
   VOICE_ORCHESTRATOR_TOOL_DESCRIPTION,
   VOICE_ORCHESTRATOR_TOOL_NAME,
-} from "./voice/policy.js";
+} from "./policy.js";
 export {
   VOICE_ORCHESTRATOR_CONTEXT_SCHEMA_VERSION,
   VOICE_ORCHESTRATOR_TOOL_CALL_RESULT_SCHEMA_VERSION,
   VOICE_ORCHESTRATOR_TOOL_RESULT_SCHEMA_VERSION,
   VOICE_ORCHESTRATOR_TOOL_SCHEMA_VERSION,
-} from "./voice/version.js";
+} from "./version.js";

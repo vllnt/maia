@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { RECEIPT_LIST_FILTER_METHODS } from "../command-receipt/policy.js";
-import { MAIA_PROTOCOL_VERSION } from "../envelope.js";
+import { MAIA_PROTOCOL_VERSION } from "../envelope/envelope.js";
 import { MAIA_FEATURE_OPERATIONS } from "../feature/registry.js";
 import {
   localNodeRequestPayloadSchema,

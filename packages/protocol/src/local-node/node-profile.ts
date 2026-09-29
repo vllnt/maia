@@ -7,4 +7,4 @@ export {
   resolveCurrentLocalNodeProfileLocation,
   resolveLocalNodeControlEndpointAddress,
   resolveLocalNodeProfileLocation,
-} from "./local-node/profile-location.js";
+} from "./profile-location.js";

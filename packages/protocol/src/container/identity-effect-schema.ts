@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { protocolIdentifierEffectSchema } from "../envelope-effect-schema.js";
+import { protocolIdentifierEffectSchema } from "../envelope/envelope-effect-schema.js";
 
 export const containerIdentifierEffectSchema =
   protocolIdentifierEffectSchema.check(
