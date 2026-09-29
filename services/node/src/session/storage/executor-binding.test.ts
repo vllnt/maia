@@ -13,6 +13,7 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../storage/node-database.js";
+import { turnSendRequestDigest } from "../turn/storage/request-digest.js";
 
 import {
   sessionCreateRequestDigest,
@@ -287,6 +288,58 @@ describe("vendor executor Session bindings", () => {
       await expect(
         startSession(database, created.session.id, "command_start_limited"),
       ).rejects.toMatchObject({ code: "saturated" });
+    });
+  });
+
+  it("refuses a turn while the Session's account is inside a vendor limit window", async () => {
+    await withDatabase(async (database, paths) => {
+      const workspaceId = await registerWorkspace(database);
+      const connection = await createConnection(database);
+      const created = await createSession(database, {
+        commandId: "command_turn_limited",
+        connectionId: connection.connectionId,
+        workspaceId,
+      });
+      const sessionId = created.session.id;
+      await startSession(database, sessionId, "command_start_turn_limited");
+      await run(database.claimQueuedSessionActivation(sessionId));
+      await run(
+        database.completeSessionActivation({
+          executableVersion: "0.153.4",
+          runtimeSessionId: "thread_limited",
+          runtimeThreadId: "thread_limited",
+          sessionId,
+        }),
+      );
+      const raw = new DatabaseSync(paths.databasePath);
+      try {
+        raw
+          .prepare(
+            "UPDATE connections SET limited_until = '2999-01-01T00:00:00.000Z', revision = revision + 1",
+          )
+          .run();
+      } finally {
+        raw.close();
+      }
+      const { session } = await run(database.showSession(sessionId));
+      const parameters = {
+        commandId: "command_turn_while_limited",
+        expectedRevision: session.revision,
+        input: { text: "summarize", type: "text" },
+        sessionId,
+      } as const;
+      await expect(
+        run(
+          database.sendTurn({
+            actorId,
+            parameters,
+            requestDigest: turnSendRequestDigest(parameters),
+          }),
+        ),
+      ).rejects.toMatchObject({
+        code: "saturated",
+        message: expect.stringContaining("2999-01-01T00:00:00.000Z"),
+      });
     });
   });
 

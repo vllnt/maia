@@ -14,6 +14,7 @@ import {
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../../command-receipt/storage/codec.js";
+import { readStoredConnection } from "../../../connection/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
@@ -84,12 +85,36 @@ const requireReadyActivation = (
   );
 };
 
+/**
+ * A vendor-limited account would fail the turn at once; refusing it here
+ * tells the caller when the account resets instead of queuing a failure.
+ */
+const requireAvailableAccount = (
+  database: DatabaseSync,
+  session: StoredSession,
+  recordedAt: string,
+): void => {
+  if (session.executor === undefined) return;
+  const { limitedUntil } = readStoredConnection(
+    database,
+    session.executor.connectionId,
+  );
+  if (limitedUntil !== null && limitedUntil > recordedAt)
+    throw makeNodeRuntimeError(
+      "saturated",
+      `The Session's account is limited until ${limitedUntil}.`,
+      true,
+    );
+};
+
 const requireReadySession = (
   database: DatabaseSync,
   parameters: TurnSendParameters,
+  recordedAt: string,
 ): StoredSession => {
   const session = requireRunningSession(database, parameters);
   requireReadyActivation(database, session.id);
+  requireAvailableAccount(database, session, recordedAt);
   return session;
 };
 
@@ -240,14 +265,34 @@ const findExistingTurnSend = (
     : decodePersistedTurnSend(input.parameters.commandId, result);
 };
 
-const commitTurnSend = (context: {
+type CommitTurnSendContext = {
   readonly authorize?: (command: PersistedCommand) => void;
   readonly database: DatabaseSync;
   readonly input: SendTurnInput;
   readonly recordedAt: string;
   readonly session: StoredSession;
   readonly turn: Turn;
-}): PersistedCommandResult => {
+};
+
+/** Rechecks every precondition inside the transaction that inserts the turn. */
+const insertQueuedTurn = (context: CommitTurnSendContext): void => {
+  requireReadySession(
+    context.database,
+    context.input.parameters,
+    context.recordedAt,
+  );
+  requirePendingCapacity(context.database, context.session.id);
+  insertTurn(
+    context.database,
+    context.turn,
+    context.input.parameters.commandId,
+  );
+  advanceSessionRevision(context.database, context.session, context.turn);
+};
+
+const commitTurnSend = (
+  context: CommitTurnSendContext,
+): PersistedCommandResult => {
   const command = makeSendCommand({
     command: context.input,
     session: context.session,
@@ -258,14 +303,7 @@ const commitTurnSend = (context: {
     input: command,
     mutate: () => {
       context.authorize?.(command);
-      requireReadySession(context.database, context.input.parameters);
-      requirePendingCapacity(context.database, context.session.id);
-      insertTurn(
-        context.database,
-        context.turn,
-        context.input.parameters.commandId,
-      );
-      advanceSessionRevision(context.database, context.session, context.turn);
+      insertQueuedTurn(context);
     },
     recordedAt: context.recordedAt,
   });
@@ -303,7 +341,7 @@ const sendTurnStored = (
     recover?.();
     return existing;
   }
-  const session = requireReadySession(database, parameters);
+  const session = requireReadySession(database, parameters, recordedAt);
   requirePendingCapacity(database, session.id);
   const turn = makeQueuedTurn(parameters, session, recordedAt);
   const result = commitTurnSend({
