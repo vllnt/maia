@@ -23,6 +23,7 @@ export const HELP_FAMILY_NAMES = [
   "interaction",
   "presentation",
   "connection",
+  "integration",
 ] as const;
 
 export type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -85,7 +86,8 @@ type HelpFamily =
   | 16
   | 17
   | 18
-  | 19;
+  | 19
+  | 20;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -167,6 +169,10 @@ const HELP_USAGE_ROWS = [
     19,
     `connection disable <connection-id>${expectedRevisionOption}${commandIdOption}`,
   ],
+  [candidate, 20, "integration codex plan"],
+  [candidate, 20, "integration codex status"],
+  [candidate, 20, `integration codex apply <plan-id>${commandIdOption}`],
+  [candidate, 20, `integration codex remove${commandIdOption}`],
   [candidate, 0, "context show [--attached]"],
   [candidate, 1, "execution catalog"],
   [
@@ -469,6 +475,7 @@ const HELP_SUMMARIES = [
   "Record-only questions.",
   "Read-only view specifications.",
   "Executor accounts.",
+  "Approve vendor executables.",
 ] as const;
 
 export const createHelpRegistryDigest = (

@@ -484,6 +484,20 @@ account, unset. For Codex it is "Sign in with ChatGPT"; `--device-code` uses the
 device-code flow for a remote machine. Output never includes account paths or
 credentials, and each ChatGPT or Claude account is its own Connection.
 
+Before a Codex executor Session can launch, a person approves the exact local
+Codex binary (source candidate):
+
+```text
+maia integration codex plan
+maia integration codex status
+maia integration codex apply <plan-id> [--command-id <id>]
+maia integration codex remove [--command-id <id>]
+```
+
+`plan` records the executable path, identity and SHA-256 that `apply` makes
+active; a changed or replaced binary no longer matches and fails closed until it
+is planned and applied again.
+
 ### Projects and Agent definitions
 
 ```text

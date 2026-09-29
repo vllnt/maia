@@ -8,12 +8,12 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 109;
+export const EXPECTED_HELP_USAGE_COUNT = 113;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 23;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 86;
-export const EXPECTED_HELP_FAMILY_COUNT = 20;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 90;
+export const EXPECTED_HELP_FAMILY_COUNT = 21;
 export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:8e9fbf26e34ce4ac3089b31a5f5aa22d7de90938cf19eb8111497badd23b3a03";
+  "sha256:16e82bc6be839dbd4dbb182044811c6799d50abf769789f0df2dd8c8b1d81dd3";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 export const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;

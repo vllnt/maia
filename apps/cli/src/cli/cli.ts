@@ -122,6 +122,10 @@ const PRODUCT_COMMANDS = {
     ),
   context: runContextCommand,
   execution: runExecutionCommand,
+  integration: (tokens: readonly string[], context: CommandContext) =>
+    import("../integration/commands.js").then((module) =>
+      module.runIntegrationCommand(tokens, context),
+    ),
   interaction: (tokens: readonly string[], context: CommandContext) =>
     import("../interaction/commands.js").then((module) =>
       module.runInteractionCommand(tokens, context),
@@ -228,6 +232,7 @@ const NODE_BACKED_COMMANDS = new Set([
   "container",
   "context",
   "execution",
+  "integration",
   "interaction",
   "monitor",
   "presentation",
@@ -318,6 +323,7 @@ const loadContext = () => import("../context/client.js");
 const loadContainer = () => import("../container/client.js");
 const loadInteraction = () => import("../interaction/client.js");
 const loadConnection = () => import("../connection/client.js");
+const loadIntegration = () => import("../integration/client.js");
 const loadPresentation = () => import("../presentation/index.js");
 
 /* eslint-disable max-params -- The four inputs are the lazy binding contract. */
@@ -366,6 +372,17 @@ const makeDefaultCliDependencies = (
       "showWorkspaceDirectory",
       "showProjectList",
       "showSessionList",
+    ],
+    profile,
+  ),
+  ...lazyDependencies(
+    loadIntegration,
+    (module, node) => module.makeIntegrationClient(node),
+    [
+      "planCodexIntegration",
+      "statusCodexIntegration",
+      "applyCodexIntegration",
+      "removeCodexIntegration",
     ],
     profile,
   ),

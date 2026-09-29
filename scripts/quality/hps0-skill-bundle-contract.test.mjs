@@ -94,13 +94,13 @@ void test("command claims are honest against the node-operation registry", () =>
   });
 });
 
-const HELP_INDEX_BUDGET_BYTES = 2176;
+const HELP_INDEX_BUDGET_BYTES = 2304;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
 const HELP_RUN_FAMILY_BUDGET_BYTES = 2560;
 const HELP_SESSION_FAMILY_BUDGET_BYTES = 3072;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
-const CANONICAL_HELP_USAGE_COUNT = 109;
+const CANONICAL_HELP_USAGE_COUNT = 113;
 const HELP_FAMILY_NAMES = [
   "context",
   "execution",
@@ -122,6 +122,7 @@ const HELP_FAMILY_NAMES = [
   "interaction",
   "presentation",
   "connection",
+  "integration",
 ];
 const ABSENT_HELP_FRAGMENTS = [
   "observer",

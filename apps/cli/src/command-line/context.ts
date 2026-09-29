@@ -82,6 +82,7 @@ import type {
 import type { ConnectionCliDependencies } from "../connection/client.js";
 import type { VendorLogin } from "../connection/commands.js";
 import type { ContainerCliDependencies } from "../container/client.js";
+import type { IntegrationCliDependencies } from "../integration/client.js";
 import type { InteractionCliDependencies } from "../interaction/client.js";
 import type {
   acknowledgeRunDelivery,
@@ -141,6 +142,7 @@ import type { CliIo } from "./output.js";
 export type CliDependencies = Partial<
   ConnectionCliDependencies &
     ContainerCliDependencies &
+    IntegrationCliDependencies &
     PresentationCliDependencies &
     InteractionCliDependencies &
     ProjectMetadataCliDependencies
