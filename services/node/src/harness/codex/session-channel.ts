@@ -9,6 +9,7 @@ import {
   ConversationActivityTracker,
 } from "../conversation/observation.js";
 
+import { isCodexMcpStartup } from "./session-mcp.js";
 import type {
   CodexJsonLineTransport,
   CodexJsonRouteRegistration,
@@ -120,6 +121,7 @@ type RouteInput = {
  */
 export class CodexSessionChannel {
   readonly #activity = new ConversationActivityTracker();
+  readonly #breach = Deferred.makeUnsafe<never, NodeRuntimeError>();
   #idle: CodexJsonRouteRegistration | undefined;
   #nextId = 10;
 
@@ -129,8 +131,12 @@ export class CodexSessionChannel {
     return this.#activity.snapshot();
   }
 
+  /** Ends the Session when the process fails or leaves Maia's worker profile. */
   failure(): Effect.Effect<never, NodeRuntimeError> {
-    return mapFailure(this.transport.failure());
+    return Effect.raceFirst(
+      mapFailure(this.transport.failure()),
+      Deferred.await(this.#breach),
+    );
   }
 
   nextId(): number {
@@ -224,6 +230,16 @@ export class CodexSessionChannel {
     const kind = codexRecordKind(record);
     if (record.kind === "request") this.#activity.declined(kind);
     else this.#activity.record(kind);
+    if (record.kind === "notification" && isCodexMcpStartup(record))
+      Deferred.doneUnsafe(
+        this.#breach,
+        Effect.fail(
+          makeNodeRuntimeError(
+            "configuration_invalid",
+            "Codex started an MCP server that the worker profile disables.",
+          ),
+        ),
+      );
     return record;
   }
 

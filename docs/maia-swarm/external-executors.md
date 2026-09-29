@@ -100,6 +100,25 @@ A Connection is a named account: `adapter` (`codex-cli` or `claude-code`),
 | Read-only (current)       | Profile `maia-read`: root deny, minimal read, worktree read, network off; `approvalPolicy: never`. | `canUseTool`: Read/Grep/Glob only inside the worktree; Bash, writes, web and MCP denied; no interactive approval. |
 | Coding (later, qualified) | Profile `maia-write`: worktree write, same denials.                                                | Bash only through Claude's sandbox after the same decoy qualification; writes inside the worktree.                |
 
+Codex also inherits the account's `config.toml`. Dogfooding showed that
+`-c mcp_servers={}` merges into the user's MCP table instead of replacing
+it: every configured server (for example a JavaScript REPL, a deployment
+tool, computer use) started inside the read-only worker as a child of
+app-server, outside the permission profile. Maia therefore:
+
+- lists the configured MCP server names with a short-lived app-server that
+  starts no thread (listing starts no server), then launches the Session with
+  `-c mcp_servers.<name>.enabled=false` for each;
+- disables the vendor features that run outside the profile, reach the
+  network or read other projects' memory (`apps`, `browser_use`,
+  `browser_use_external`, `computer_use`, `hooks`, `image_generation`,
+  `in_app_browser`, `memories`, `multi_agent`, `plugins`, `remote_plugin`,
+  `skill_mcp_dependency_install`, `tool_suggest`) and sets
+  `web_search="disabled"`, because hosted search bypasses the local network
+  denial;
+- ends the Session when app-server still reports an MCP server starting, so
+  a server from a project config layer cannot survive silently.
+
 Interactive approvals reach a human only after the external-coordinator
 principal exists, so a brain cannot approve its own worker's request.
 

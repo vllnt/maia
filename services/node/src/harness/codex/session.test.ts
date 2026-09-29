@@ -45,8 +45,11 @@ process.stdin.on("data", (chunk) => {
       send({ id: message.id, result: { codexHome: "/private/codex", platformFamily: "unix", platformOs: "macos", userAgent: "maia_node/" + version + " (test)" } });
     } else if (message.method === "account/read") {
       send({ id: message.id, result: mode === "signed-out" ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", planType: "pro" }, requiresOpenaiAuth: true } });
+    } else if (message.method === "mcpServerStatus/list") {
+      send({ id: message.id, result: { data: mode.startsWith("mcp") ? [{ name: "railway" }, { name: "odd.name" }] : [], nextCursor: null } });
     } else if (message.method === "thread/start" || message.method === "thread/resume") {
       send({ id: message.id, result: { thread: { id: message.params.threadId ?? "thread_01" } } });
+      if (mode === "mcp-leak") send({ method: "mcpServer/startupStatus/updated", params: { name: "railway", status: "starting" } });
     } else if (message.method === "turn/start") {
       send({ id: message.id, result: { turn: { id: "turn_native", status: "inProgress" } } });
       if (mode === "approval") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: {} });
@@ -247,13 +250,41 @@ describe("Codex app-server Session conversation", () => {
       "initialize",
       "initialized",
       "account/read",
+      "mcpServerStatus/list",
+      "initialize",
+      "initialized",
+      "account/read",
       "thread/start",
       "turn/start",
     ]);
-    expect(methods[3]?.params).toEqual({
+    expect(methods[7]?.params).toEqual({
       approvalPolicy: "never",
       cwd: directory,
     });
+  });
+
+  it("disables every configured MCP server by name and the out-of-profile capabilities", async () => {
+    const { harness } = await withConversation("mcp", () => Effect.void);
+    const launch = JSON.parse(
+      await readFile(`${harness.log}.launch`, "utf8"),
+    ) as { argv: string[] };
+    expect(launch.argv).toEqual(
+      expect.arrayContaining([
+        "mcp_servers.railway.enabled=false",
+        'mcp_servers."odd.name".enabled=false',
+        'web_search="disabled"',
+        "computer_use",
+        "hooks",
+      ]),
+    );
+    expect(launch.argv[launch.argv.indexOf("hooks") - 1]).toBe("--disable");
+  });
+
+  it("ends the Session when Codex starts an MCP server anyway", async () => {
+    const { value } = await withConversation("mcp-leak", (conversation) =>
+      Effect.flip(conversation.failure),
+    );
+    expect(value.code).toBe("configuration_invalid");
   });
 
   it("fails closed for a signed-out account and an unqualified Codex version", async () => {

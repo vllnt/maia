@@ -25,6 +25,7 @@ import {
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
 } from "./session-launch.js";
+import { listCodexMcpServerNames } from "./session-mcp.js";
 import {
   codexLimitResetAt,
   codexThreadId,
@@ -293,20 +294,42 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
   };
 });
 
+type LaunchFor = (
+  disabledMcpServers: readonly string[],
+) => ReturnType<typeof codexSessionLaunch>;
+
+/** A short-lived app-server names the MCP servers; no thread starts them. */
+const discoverMcpServers = (input: OpenInput, launchFor: LaunchFor) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const owned = yield* acquireCodexSessionProcess(
+        input.dependencies.manager,
+        launchFor([]),
+      );
+      const channel = new CodexSessionChannel(owned.transport);
+      yield* handshake(channel, input.dependencies.maiaVersion);
+      return yield* listCodexMcpServerNames(channel);
+    }),
+  );
+
 const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   input: OpenInput,
 ) {
   const connection = yield* requireCodexConnection(input);
   const resolved = yield* input.dependencies.resolveExecutable();
-  return yield* acquireCodexSessionProcess(
-    input.dependencies.manager,
+  const launchFor: LaunchFor = (disabledMcpServers) =>
     codexSessionLaunch({
       activation: input.activation,
       base: input.dependencies.environment,
       connection,
+      disabledMcpServers,
       executable: resolved.executable,
       prefixArguments: resolved.prefixArguments,
-    }),
+    });
+  const mcpServers = yield* discoverMcpServers(input, launchFor);
+  return yield* acquireCodexSessionProcess(
+    input.dependencies.manager,
+    launchFor(mcpServers),
   );
 });
 

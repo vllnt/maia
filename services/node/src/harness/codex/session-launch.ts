@@ -22,6 +22,49 @@ export const codexReadOnlyProfileArguments: readonly string[] = [
   "mcp_servers={}",
 ];
 
+/**
+ * Vendor capabilities a worker never gets: each runs outside the permission
+ * profile, reaches the network, or reads other projects' memory.
+ */
+export const CODEX_WORKER_DISABLED_FEATURES = [
+  "apps",
+  "browser_use",
+  "browser_use_external",
+  "computer_use",
+  "hooks",
+  "image_generation",
+  "in_app_browser",
+  "memories",
+  "multi_agent",
+  "plugins",
+  "remote_plugin",
+  "skill_mcp_dependency_install",
+  "tool_suggest",
+] as const;
+
+const tomlKey = (name: string): string =>
+  /^[\w-]+$/u.test(name) ? name : JSON.stringify(name);
+
+/**
+ * `mcp_servers={}` merges into the user's table instead of replacing it, so
+ * Maia disables each configured server by name.
+ */
+export const codexWorkerArguments = (
+  disabledMcpServers: readonly string[],
+): readonly string[] => [
+  ...CODEX_WORKER_DISABLED_FEATURES.flatMap((feature) => [
+    "--disable",
+    feature,
+  ]),
+  ...codexReadOnlyProfileArguments,
+  "-c",
+  'web_search="disabled"',
+  ...disabledMcpServers.flatMap((name) => [
+    "-c",
+    `mcp_servers.${tomlKey(name)}.enabled=false`,
+  ]),
+];
+
 const inheritedKeys = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
 
 /** Environment for one Session: explicit account root, private temp, no ambient CODEX_HOME. */
@@ -57,25 +100,28 @@ export const codexSessionTemporaryDirectory = (
     "tmp",
   );
 
-const appServerArguments = (prefix: readonly string[]): readonly string[] => [
+const appServerArguments = (
+  prefix: readonly string[],
+  disabledMcpServers: readonly string[],
+): readonly string[] => [
   ...prefix,
   "app-server",
   "--stdio",
-  "--disable",
-  "plugins",
-  "--disable",
-  "apps",
-  ...codexReadOnlyProfileArguments,
+  ...codexWorkerArguments(disabledMcpServers),
 ];
 
 export const codexSessionLaunch = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly base: Readonly<NodeJS.ProcessEnv>;
   readonly connection: Connection;
+  readonly disabledMcpServers: readonly string[];
   readonly executable: string;
   readonly prefixArguments: readonly string[];
 }): CodexSessionLaunch => ({
-  arguments_: appServerArguments(input.prefixArguments),
+  arguments_: appServerArguments(
+    input.prefixArguments,
+    input.disabledMcpServers,
+  ),
   environment: codexSessionEnvironment({
     base: input.base,
     connection: input.connection,
