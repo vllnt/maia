@@ -740,24 +740,28 @@ const mainEntryPoint = Object.freeze({
   import: "./dist/index.js",
   types: "./dist/index.d.ts",
 });
-/** @param {string} name */
-const protocolEntryPoint = (name) =>
+/** @param {string} path */
+const protocolEntryPoint = (path) =>
   Object.freeze({
-    default: `./dist/${name}.js`,
-    import: `./dist/${name}.js`,
-    types: `./dist/${name}.d.ts`,
+    default: `./dist/${path}.js`,
+    import: `./dist/${path}.js`,
+    types: `./dist/${path}.d.ts`,
   });
 const protocolEntryPoints = Object.freeze(
   Object.fromEntries([
     [".", mainEntryPoint],
-    ["./feature-registry", protocolEntryPoint("feature-registry")],
-    ["./node-profile", protocolEntryPoint("node-profile")],
-    ["./voice-orchestrator", protocolEntryPoint("voice-orchestrator")],
-    ["./voice-pi-relay", protocolEntryPoint("voice-pi-relay")],
-    ["./execution-candidate", protocolEntryPoint("execution-candidate")],
+    ["./agent-definition", protocolEntryPoint("agent/definition")],
+    ["./feature-registry", protocolEntryPoint("feature/feature-registry")],
+    ["./node-profile", protocolEntryPoint("local-node/node-profile")],
+    ["./voice-orchestrator", protocolEntryPoint("voice/voice-orchestrator")],
+    ["./voice-pi-relay", protocolEntryPoint("voice/voice-pi-relay")],
+    [
+      "./execution-candidate",
+      protocolEntryPoint("execution/execution-candidate"),
+    ],
     [
       "./invocation-context-candidate",
-      protocolEntryPoint("invocation-context-candidate"),
+      protocolEntryPoint("invocation-context/invocation-context-candidate"),
     ],
   ]),
 );
@@ -773,9 +777,12 @@ const telemetryEntryPoints = Object.freeze(
 const sdkEntryPoints = Object.freeze(
   Object.fromEntries([
     [".", mainEntryPoint],
-    ["./node", protocolEntryPoint("node")],
-    ["./voice-orchestrator", protocolEntryPoint("voice-orchestrator-contract")],
-    ["./voice-pi-relay", protocolEntryPoint("voice-pi-relay-contract")],
+    ["./node", protocolEntryPoint("node/index")],
+    [
+      "./voice-orchestrator",
+      protocolEntryPoint("voice/voice-orchestrator-contract"),
+    ],
+    ["./voice-pi-relay", protocolEntryPoint("voice/voice-pi-relay-contract")],
   ]),
 );
 const agentEntryPoints = Object.freeze(
@@ -788,6 +795,13 @@ const agentEntryPoints = Object.freeze(
       },
     ],
     ["./managed-worker", "./dist/managed-worker/main.js"],
+    [
+      "./managed-worker/operation-channel",
+      {
+        import: "./dist/managed-worker/operation-channel.js",
+        types: "./dist/managed-worker/operation-channel.d.ts",
+      },
+    ],
     [
       "./managed-worker/protocol",
       {

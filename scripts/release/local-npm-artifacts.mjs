@@ -889,7 +889,7 @@ const installedLivePaths = (installRoot) => {
       installRoot,
       "node_modules/@maiaos/node/dist/bin/maia-node.mjs",
     ),
-    sdkPath: join(sdkDirectory, "dist/node.js"),
+    sdkPath: join(sdkDirectory, "dist/node/index.js"),
   };
 };
 

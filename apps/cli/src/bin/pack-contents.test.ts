@@ -40,7 +40,7 @@ const MAX_SKILL_BYTES = 64 * 1024;
 const MAX_GUIDANCE_BYTES = 256 * 1024;
 const APPROVED_PACKED_BYTES = 230_670;
 const APPROVED_ENTRY_COUNT = 71;
-const SLICE_ENTRY_DELTA = 46;
+const SLICE_ENTRY_DELTA = 50;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
 // Measured presentation slice; keep the prior packed-size review trigger.
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 189_966;
