@@ -82,6 +82,7 @@ export const projectStoredSession = (session: StoredSession): Session =>
       ? {}
       : { agentDefinitionRef: session.agentDefinitionRef }),
     createdAt: session.createdAt,
+    ...(session.executor === undefined ? {} : { executor: session.executor }),
     id: session.id,
     projectId: session.projectId,
     revision: session.revision,

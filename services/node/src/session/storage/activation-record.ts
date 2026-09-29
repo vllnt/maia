@@ -20,6 +20,11 @@ export type SessionRuntimeActivation = {
   readonly commandId: string;
   readonly createdAt: string;
   readonly executableVersion?: string;
+  /** Present for vendor executor Sessions (runtime 'codex'). */
+  readonly executor?: {
+    readonly connectionId: string;
+    readonly kind: "claude-code" | "codex-cli";
+  };
   readonly failureReason?: SessionActivationFailureReason;
   readonly profile: "codex" | "pi-rpc";
   readonly provider?: SessionPiProviderSelection;
@@ -44,6 +49,8 @@ const activationRowSchema = Schema.Struct({
   commandId: Schema.String,
   createdAt: Schema.String,
   executableVersion: Schema.NullOr(Schema.String),
+  executorConnectionId: Schema.NullOr(Schema.String),
+  executorKind: Schema.NullOr(Schema.Literals(["claude-code", "codex-cli"])),
   failureReason: Schema.NullOr(
     Schema.Literals([
       "activation_failed",
@@ -141,6 +148,18 @@ const providerFromRow = (
   };
 };
 
+const executorFromRow = (
+  value: ReturnType<typeof decodeActivationRow>,
+): Pick<SessionRuntimeActivation, "executor"> =>
+  value.executorKind === null || value.executorConnectionId === null
+    ? {}
+    : {
+        executor: {
+          connectionId: value.executorConnectionId,
+          kind: value.executorKind,
+        },
+      };
+
 const activationFromRow = (row: unknown): SessionRuntimeActivation => {
   const value = decodePersistedActivation(row);
   return {
@@ -149,6 +168,7 @@ const activationFromRow = (row: unknown): SessionRuntimeActivation => {
     ...(value.executableVersion === null
       ? {}
       : { executableVersion: value.executableVersion }),
+    ...executorFromRow(value),
     ...(value.failureReason === null
       ? {}
       : { failureReason: value.failureReason }),
@@ -180,6 +200,8 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   activation.runtime_session_id AS runtimeSessionId,
   activation.executable_version AS executableVersion,
   activation.failure_reason AS failureReason,
+  binding.executor AS executorKind,
+  binding.connection_id AS executorConnectionId,
   activation.created_at AS createdAt, activation.updated_at AS updatedAt,
   repositories.root_device AS rootDevice,
   repositories.root_inode AS rootInode,
@@ -188,6 +210,8 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   repositories.git_common_inode AS gitCommonInode
   FROM session_runtime_activations AS activation
   JOIN sessions ON sessions.session_id = activation.session_id
+  LEFT JOIN session_executor_bindings AS binding
+    ON binding.session_id = activation.session_id
   JOIN workspace_checkouts ON
     workspace_checkouts.workspace_id = sessions.workspace_id AND
     workspace_checkouts.role = 'primary'

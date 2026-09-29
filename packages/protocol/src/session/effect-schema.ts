@@ -67,11 +67,24 @@ const sessionBaseFields = {
   workspaceRevision: revisionEffectSchema,
 } as const;
 
+/** Creation binds a vendor executor Session to one named account, once. */
+export const sessionExecutorEffectSchema = Schema.Struct({
+  connectionId: protocolIdentifierEffectSchema,
+  kind: Schema.Literals(["claude-code", "codex-cli"]),
+});
+
 export const sessionEffectSchema = Schema.Struct({
   ...sessionBaseFields,
   agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
+  executor: Schema.optional(sessionExecutorEffectSchema),
   schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
-});
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.executor === undefined || value.agentDefinitionRef === undefined,
+    { expected: "an executor Session without an Agent definition" },
+  ),
+);
 
 const emptyPayloadEffectSchema = Schema.Record(Schema.String, Schema.Never);
 
@@ -164,8 +177,15 @@ const sessionCreateBaseFields = {
 
 export const sessionCreateParametersEffectSchema = Schema.Struct({
   ...sessionCreateBaseFields,
+  connectionId: Schema.optional(protocolIdentifierEffectSchema),
   definitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
-});
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.connectionId === undefined || value.definitionRef === undefined,
+    { expected: "either an executor connection or an Agent definition" },
+  ),
+);
 
 export const sessionSpawnHarnessEffectSchema = Schema.Literals([
   "maia-agent",

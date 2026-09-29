@@ -34,6 +34,7 @@ import { makeRelocateClient } from "./relocate-client.js";
 
 export type CreateSessionInput = {
   readonly commandId?: string;
+  readonly connectionId?: string;
   readonly definitionRef?: SessionCreateParameters["definitionRef"];
   readonly workspaceId: string;
 };
@@ -73,6 +74,9 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     return node.runValidatedNodeOperation(
       {
         commandId,
+        ...(input.connectionId === undefined
+          ? {}
+          : { connectionId: input.connectionId }),
         expectedRevision: "0",
         ...(input.definitionRef === undefined
           ? {}

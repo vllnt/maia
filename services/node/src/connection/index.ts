@@ -7,3 +7,4 @@ export {
   type ConnectionDatabaseOperations,
   makeConnectionDatabaseOperations,
 } from "./database-operations.js";
+export { readStoredConnection } from "./records.js";

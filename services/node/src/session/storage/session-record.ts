@@ -9,16 +9,28 @@ import { Schema } from "effect";
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
 
 import {
+  executorFromJson,
+  sessionExecutorJsonColumn,
+} from "./executor-binding.js";
+import {
   projectPersistedSession,
   requirePersistedSessionIdentity,
   type StoredSession,
 } from "./persisted-session.js";
+
+const executorProjection = (
+  value: null | string,
+): Pick<StoredSession, "executor"> => {
+  const executor = executorFromJson(value);
+  return executor === undefined ? {} : { executor };
+};
 
 export const SESSION_AGGREGATE_TYPE = "session";
 
 const sessionRowSchema = Schema.Struct({
   createdAt: Schema.String,
   definitionRefJson: Schema.NullOr(Schema.String),
+  executorJson: Schema.NullOr(Schema.String),
   id: Schema.String,
   profile: Schema.String,
   projectId: Schema.String,
@@ -50,6 +62,7 @@ export const sessionSelect = `SELECT sessions.sequence,
   sessions.profile,
   (SELECT json_extract(snapshot_json, '$.reference') FROM session_agent_definitions
     WHERE session_id = sessions.session_id) AS definitionRefJson,
+  ${sessionExecutorJsonColumn},
   sessions.state, sessions.revision, sessions.created_at AS createdAt,
   sessions.updated_at AS updatedAt, workspaces.project_id AS projectId
   FROM sessions
@@ -81,6 +94,7 @@ export const sessionFromRow = (row: SessionRow): StoredSession => {
             JSON.parse(row.definitionRefJson),
           ),
         }),
+    ...executorProjection(row.executorJson),
   };
 };
 

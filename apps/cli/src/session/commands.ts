@@ -30,6 +30,7 @@ import { runSessionRelocateCommand } from "./relocate-commands.js";
 const SESSION_CREATE_USAGE = "maia session create <workspace-id>";
 const SESSION_CREATE_OPTIONS = new Set([
   "--command-id",
+  "--connection",
   "--agent-definition",
   "--agent-definition-version",
   "--agent-definition-digest",
@@ -39,6 +40,9 @@ const summarizeSessionCreation = (result: SessionCreateResult) => ({
   ...(result.session.agentDefinitionRef === undefined
     ? {}
     : { agentDefinitionRef: result.session.agentDefinitionRef }),
+  ...(result.session.executor === undefined
+    ? {}
+    : { executor: result.session.executor }),
   delivery: result.delivery,
   receipt: result.receipt,
   sessionId: result.session.id,
@@ -75,11 +79,18 @@ const readSessionCreateOptions = (
     throw new CliArgumentError("The workspace identifier is missing.");
   }
   const commandId = parsed.options.get("--command-id");
+  const connectionId = parsed.options.get("--connection");
   const input = {
     ...(commandId === undefined ? {} : { commandId }),
+    ...(connectionId === undefined ? {} : { connectionId }),
     workspaceId,
   };
-  return { ...input, ...readDefinitionSelection(parsed.options, input) };
+  const definition = readDefinitionSelection(parsed.options, input);
+  if (connectionId !== undefined && definition.definitionRef !== undefined)
+    throw new CliArgumentError(
+      "Options '--connection' and '--agent-definition' cannot be combined.",
+    );
+  return { ...input, ...definition };
 };
 
 const readDefinitionSelection = (

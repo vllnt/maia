@@ -31,6 +31,7 @@ import { migrationThirtySql } from "./migration-thirty.js";
 import { migrationThirtyEightSql } from "./migration-thirty-eight.js";
 import { migrationThirtyFiveSql } from "./migration-thirty-five.js";
 import { migrationThirtyFourSql } from "./migration-thirty-four.js";
+import { migrationThirtyNineSql } from "./migration-thirty-nine.js";
 import { migrationThirtyOneSql } from "./migration-thirty-one.js";
 import { migrationThirtySevenSql } from "./migration-thirty-seven.js";
 import { migrationThirtySixSql } from "./migration-thirty-six.js";
@@ -919,6 +920,12 @@ const migrations: readonly Migration[] = [
     name: "vendor-executor-connections",
     sql: migrationThirtyEightSql,
     version: 38,
+  },
+  {
+    checksum: migrationChecksum(migrationThirtyNineSql),
+    name: "vendor-executor-session-bindings",
+    sql: migrationThirtyNineSql,
+    version: 39,
   },
 ];
 

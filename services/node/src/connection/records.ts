@@ -99,3 +99,9 @@ export const requireStoredConnection = (
     );
   return stored;
 };
+
+/** Synchronous read for storage transactions that bind a Session to an account. */
+export const readStoredConnection = (
+  database: DatabaseSync,
+  connectionId: string,
+): Connection => requireStoredConnection(database, connectionId).connection;

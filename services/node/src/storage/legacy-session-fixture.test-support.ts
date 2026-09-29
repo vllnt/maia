@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 
 import { migrationThirtyFiveSql } from "./migration-thirty-five.js";
+import { sessionExecutorBindingsTableSql } from "./migration-thirty-nine.js";
 import { migrationThirtyOneSql } from "./migration-thirty-one.js";
 
 const executeFixtureSql = (path: string, sql: string) =>
@@ -20,7 +21,12 @@ const executeFixtureSql = (path: string, sql: string) =>
 
 // Current writers need these relations while seeding a disposable v28 fixture.
 export const prepareLegacySessionFixture = (path: string) =>
-  executeFixtureSql(path, migrationThirtyOneSql + migrationThirtyFiveSql);
+  executeFixtureSql(
+    path,
+    migrationThirtyOneSql +
+      migrationThirtyFiveSql +
+      sessionExecutorBindingsTableSql,
+  );
 
 // Restore the historical shape so the real startup migrations remain under test.
 export const restoreLegacySessionFixture = (path: string) =>
@@ -28,6 +34,7 @@ export const restoreLegacySessionFixture = (path: string) =>
     path,
     `
     DROP TABLE session_agent_definitions;
+    DROP TABLE session_executor_bindings;
     DROP TRIGGER projects_container_insert;
     DROP TRIGGER projects_container_update;
     DROP TRIGGER containers_restrict_delete;

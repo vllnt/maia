@@ -25,6 +25,7 @@ import { advanceSignedSqliteInteger } from "../../storage/sqlite-integer.js";
 import { sessionRuntimePolicy } from "../runtime/policy.js";
 
 import type { SessionPiProviderSelection } from "./activation-record.js";
+import { requireExecutorCapacity } from "./executor-capacity.js";
 import {
   projectPersistedSession,
   projectStoredSession,
@@ -272,18 +273,28 @@ type CommitSessionStartInput = {
   readonly recordedAt: string;
 };
 
+const requireStartCapacity = (
+  database: DatabaseSync,
+  session: StoredSession,
+  recordedAt: string,
+): void => {
+  requireActivationCapacity(database);
+  if (session.executor !== undefined)
+    requireExecutorCapacity(database, session.executor, recordedAt);
+};
+
 const commitSessionStart = (
   input: CommitSessionStartInput,
 ): SessionStartResult => {
   const { command, current, database, parameters, recordedAt } = input;
   const workingDirectory = readPrimaryWorkingDirectory(database, current);
-  requireActivationCapacity(database);
+  requireStartCapacity(database, current, recordedAt);
   const session = startingSession(current, recordedAt);
   const result = commitCommandWithMutation({
     database,
     input: makeStartCommand({ command, session }),
     mutate: () => {
-      requireActivationCapacity(database);
+      requireStartCapacity(database, current, recordedAt);
       insertActivation({
         commandId: parameters.commandId,
         database,

@@ -1809,7 +1809,7 @@ maia project list [--limit <1..100>] [--after <cursor>]
 maia project show <project-id>
 maia receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]
 maia receipt show <command-id>
-maia session create <workspace-id> [--command-id <id>] [--agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]
+maia session create <workspace-id> [--command-id <id>] [--connection <connection-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]
 maia session events <session-id> [--limit <1..32>] [--after <session-cursor>]
 maia session list --project <project-id> [--limit <1..100>] [--after <cursor>]
 maia session show <session-id>

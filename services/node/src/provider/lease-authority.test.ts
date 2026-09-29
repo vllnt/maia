@@ -131,7 +131,7 @@ describe("private provider credential lease authority", () => {
   });
 
   it("requires an exact durable pi session for acquire, hydrate, and release", async () => {
-    database.exec("DROP TRIGGER sessions_fixed_pi_insert");
+    database.exec("DROP TRIGGER sessions_admitted_runtime_insert");
     insertSession(database, "session_codex", "codex");
     await expect(
       Effect.runPromise(

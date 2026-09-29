@@ -27,6 +27,11 @@ import {
   type PersistedCommandResult,
 } from "../../storage/journal.js";
 
+import {
+  insertSessionExecutorBinding,
+  requireBindableConnection,
+  type SessionExecutor,
+} from "./executor-binding.js";
 import { createSessionMailbox } from "./mailbox.js";
 import {
   projectPersistedSession,
@@ -84,16 +89,23 @@ const readWorkspaceSnapshot = (
   return workspace;
 };
 
-const makeSession = (
-  parameters: SessionCreateParameters,
-  workspace: typeof workspaceSnapshotRowSchema.Type,
-  recordedAt: string,
-): StoredSession => ({
+const makeSession = ({
+  executor,
+  parameters,
+  recordedAt,
+  workspace,
+}: {
+  readonly executor?: SessionExecutor;
+  readonly parameters: SessionCreateParameters;
+  readonly recordedAt: string;
+  readonly workspace: typeof workspaceSnapshotRowSchema.Type;
+}): StoredSession => ({
   ...sessionSchema.parse({
     createdAt: recordedAt,
     ...(parameters.definitionRef === undefined
       ? {}
       : { agentDefinitionRef: parameters.definitionRef }),
+    ...(executor === undefined ? {} : { executor }),
     id: newSessionId(),
     projectId: workspace.projectId,
     revision: "1",
@@ -103,8 +115,9 @@ const makeSession = (
     workspaceId: parameters.workspaceId,
     workspaceRevision: workspace.revision.toString(),
   }),
-  profile: "pi-rpc",
-  runtime: "pi",
+  ...(executor === undefined
+    ? { profile: "pi-rpc", runtime: "pi" }
+    : { profile: "codex", runtime: "codex" }),
 });
 
 const makeSessionCreateCommand = (input: {
@@ -200,6 +213,16 @@ const persistSessionAndMailbox = (
   recordedAt: string,
 ): void => {
   requireUnchangedWorkspace(database, session);
+  // The deferred foreign key lets the binding admit the reserved runtime pair.
+  if (session.executor !== undefined)
+    insertSessionExecutorBinding(database, {
+      executor: requireBindableConnection(
+        database,
+        session.executor.connectionId,
+      ),
+      recordedAt,
+      sessionId: session.id,
+    });
   insertSession(database, session);
   createSessionMailbox(database, {
     recordedAt,
@@ -245,6 +268,25 @@ export const persistSessionDefinition = (
     .run(sessionId, JSON.stringify(snapshot));
 };
 
+const prepareSession = (
+  database: DatabaseSync,
+  parameters: SessionCreateParameters,
+  recordedAt: string,
+): StoredSession =>
+  makeSession({
+    ...(parameters.connectionId === undefined
+      ? {}
+      : {
+          executor: requireBindableConnection(
+            database,
+            parameters.connectionId,
+          ),
+        }),
+    parameters,
+    recordedAt,
+    workspace: readWorkspaceSnapshot(database, parameters.workspaceId),
+  });
+
 export const createSession = (
   database: DatabaseSync,
   input: CreateSessionInput,
@@ -261,8 +303,7 @@ export const createSession = (
     return decodePersistedSessionCreate(parameters.commandId, existing);
   }
   const snapshot = requireDefinitionSnapshot(input, parameters);
-  const workspace = readWorkspaceSnapshot(database, parameters.workspaceId);
-  const session = makeSession(parameters, workspace, recordedAt);
+  const session = prepareSession(database, parameters, recordedAt);
   const result = commitCommandWithMutation({
     database,
     input: makeSessionCreateCommand({ command: input, session }),

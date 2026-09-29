@@ -366,3 +366,62 @@ describe("session protocol", () => {
     ).toBe(false);
   });
 });
+
+describe("vendor executor Session binding", () => {
+  const executor = {
+    connectionId: "connection_01",
+    kind: "codex-cli",
+  } as const;
+  const definitionRef = {
+    contentDigest: `sha256:${"a".repeat(64)}`,
+    key: "maia",
+    version: "1",
+  } as const;
+
+  it("projects an optional executor binding", () => {
+    expect(sessionSchema.parse({ ...session, executor })).toEqual({
+      ...session,
+      executor,
+    });
+    expect(
+      sessionSchema.safeParse({
+        ...session,
+        executor: { ...executor, kind: "cursor" },
+      }).success,
+    ).toBe(false);
+    expect(
+      sessionSchema.safeParse({
+        ...session,
+        executor: { ...executor, token: "secret" },
+      }).success,
+    ).toBe(false);
+    expect(
+      sessionSchema.safeParse({
+        ...session,
+        agentDefinitionRef: definitionRef,
+        executor,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts either a connection or an Agent definition at creation", () => {
+    const base = {
+      commandId: "command_01",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    expect(
+      sessionCreateParametersSchema.parse({
+        ...base,
+        connectionId: "connection_01",
+      }),
+    ).toEqual({ ...base, connectionId: "connection_01" });
+    expect(
+      sessionCreateParametersSchema.safeParse({
+        ...base,
+        connectionId: "connection_01",
+        definitionRef,
+      }).success,
+    ).toBe(false);
+  });
+});

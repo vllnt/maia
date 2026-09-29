@@ -291,7 +291,7 @@ const HELP_USAGE_ROWS = [
   [
     implemented,
     6,
-    `session create <workspace-id>${commandIdOption} [--agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]`,
+    `session create <workspace-id>${commandIdOption} [--connection <connection-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]`,
   ],
   [
     implemented,

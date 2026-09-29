@@ -457,7 +457,7 @@ const inventoryRows = [
     0,
     "session.create",
     "createSession",
-    "maia [--json] [--profile <name>] session create <workspace-id> [--command-id <id>] [--agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]",
+    "maia [--json] [--profile <name>] session create <workspace-id> [--command-id <id>] [--connection <connection-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]",
   ],
   [
     0,

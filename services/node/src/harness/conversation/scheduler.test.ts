@@ -1,0 +1,230 @@
+import type { Turn } from "@maiaos/protocol";
+import { Deferred, Effect } from "effect";
+import { describe, expect, it } from "vitest";
+
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
+
+import type { ExecutorSessionActivationInput } from "./executor.js";
+import {
+  type ConversationPromptRun,
+  makeConversationRuntimeService,
+  type SessionConversation,
+} from "./scheduler.js";
+
+const turn = {
+  createdAt: "2026-01-01T00:00:00.000Z",
+  id: "turn_executor",
+  input: { text: "review the diff" },
+  revision: "1",
+  schemaVersion: 1,
+  sessionId: "session_executor",
+  sessionRevision: "1",
+  state: "dispatching",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+} as unknown as Turn;
+
+type Harness = {
+  readonly callbacks: string[];
+  readonly done: Deferred.Deferred<true>;
+};
+
+const activation = (
+  harness: Harness,
+  finishOn: string,
+): ExecutorSessionActivationInput => {
+  let claimed = false;
+  const record = (entry: string) =>
+    Effect.sync(() => harness.callbacks.push(entry)).pipe(
+      Effect.andThen(
+        entry.startsWith(finishOn)
+          ? Deferred.succeed(harness.done, true)
+          : Effect.void,
+      ),
+      Effect.asVoid,
+    );
+  return {
+    activationAttemptId: "launching:attempt_executor",
+    commandId: "command_executor",
+    executor: { connectionId: "connection_01", kind: "codex-cli" },
+    nodePrivateRoot: "/private/maia",
+    onFailed: (reason) => record(`activation.failed:${reason}`),
+    onStarted: (binding) =>
+      record(`activation.started:${binding.runtimeThreadId}`),
+    request: { kind: "start" },
+    sessionId: "session_executor",
+    turns: {
+      beforeDispatch: () => Effect.void,
+      claimNext: () =>
+        Effect.sync(() => {
+          if (claimed) return;
+          claimed = true;
+          return turn;
+        }),
+      onCompleted: ({ responseText }) =>
+        record(`turn.completed:${responseText}`),
+      onFailed: ({ reason, state }) => record(`turn.failed:${reason}:${state}`),
+      onInterrupted: () => record("turn.interrupted"),
+      onStarted: ({ runtimeTurnId }) => record(`turn.started:${runtimeTurnId}`),
+    },
+    workingDirectory: "/repositories/executor",
+    workspaceId: "workspace_executor",
+  };
+};
+
+const conversation = (
+  prompt: SessionConversation["prompt"],
+): SessionConversation => ({
+  binding: { runtimeSessionId: "thread_01", runtimeThreadId: "thread_01" },
+  failure: Effect.never,
+  prompt,
+});
+
+const service = (open: () => Effect.Effect<SessionConversation>) =>
+  makeConversationRuntimeService<ExecutorSessionActivationInput>(
+    {
+      executableVersion: "0.153.4",
+      openConversation: open,
+      runtimeName: "test_executor",
+    },
+    { requestIdFor: (turnId) => `executor.${turnId}` },
+  );
+
+const harness = Effect.gen(function* () {
+  return { callbacks: [], done: yield* Deferred.make<true>() };
+});
+
+describe("shared Session conversation scheduler", () => {
+  it("opens once, binds the runtime thread and settles a turn with text", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const runtime = yield* service(() =>
+            Effect.succeed(
+              conversation((input) =>
+                Effect.succeed({
+                  requestId: input.requestId,
+                  settled: Effect.succeed({
+                    responseText: `done: ${input.message}`,
+                  }),
+                }),
+              ),
+            ),
+          );
+          yield* runtime.activateSession(activation(state, "turn.completed"));
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          return state.callbacks;
+        }),
+      ),
+    );
+    expect(result).toEqual([
+      "activation.started:thread_01",
+      "turn.started:executor.turn_executor",
+      "turn.completed:done: review the diff",
+    ]);
+  });
+
+  it("fails a turn that settles without assistant text", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const runtime = yield* service(() =>
+            Effect.succeed(
+              conversation((input) =>
+                Effect.succeed({
+                  requestId: input.requestId,
+                  settled: Effect.succeed({ responseText: "" }),
+                }),
+              ),
+            ),
+          );
+          yield* runtime.activateSession(activation(state, "turn.failed"));
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          return state.callbacks;
+        }),
+      ),
+    );
+    expect(result).toContain("turn.failed:protocol_invalid:outcome-unknown");
+  });
+
+  it("reports an activation that cannot open as failed", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const runtime =
+            yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+              {
+                executableVersion: "0.153.4",
+                openConversation: () =>
+                  Effect.fail(
+                    makeNodeRuntimeError(
+                      "transport_failed",
+                      "The executor could not start.",
+                    ),
+                  ),
+                runtimeName: "test_executor",
+              },
+              { requestIdFor: (turnId) => `executor.${turnId}` },
+            );
+          yield* runtime.activateSession(
+            activation(state, "activation.failed"),
+          );
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          return state.callbacks;
+        }),
+      ),
+    );
+    expect(result).toEqual(["activation.failed:activation_failed"]);
+  });
+
+  it("sends the runtime interrupt before waiting for settlement", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const settled = yield* Deferred.make<string>();
+          const interrupted: string[] = [];
+          const run = (requestId: string): ConversationPromptRun => ({
+            interrupt: Effect.sync(() => interrupted.push(requestId)).pipe(
+              Effect.andThen(Deferred.succeed(settled, "")),
+              Effect.asVoid,
+            ),
+            requestId,
+            settled: Deferred.await(settled).pipe(
+              Effect.map((responseText) => ({ responseText })),
+            ),
+          });
+          const runtime = yield* service(() =>
+            Effect.succeed(
+              conversation((input) => Effect.succeed(run(input.requestId))),
+            ),
+          );
+          yield* runtime.activateSession(activation(state, "turn.started"));
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          const acknowledged = yield* runtime.interruptRunningTurn({
+            runtimeTurnId: "executor.turn_executor",
+            sessionId: "session_executor",
+          });
+          const unknown = yield* Effect.flip(
+            runtime.interruptRunningTurn({
+              runtimeTurnId: "executor.turn_other",
+              sessionId: "session_executor",
+            }),
+          );
+          return {
+            acknowledged,
+            callbacks: state.callbacks,
+            interrupted,
+            unknown,
+          };
+        }),
+      ),
+    );
+    expect(result.acknowledged).toEqual({ acknowledged: true });
+    expect(result.interrupted).toEqual(["executor.turn_executor"]);
+    expect(result.callbacks).toContain("turn.interrupted");
+    expect(result.unknown.code).toBe("resource_not_found");
+  });
+});

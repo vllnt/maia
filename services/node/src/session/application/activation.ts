@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 
 import { preflightAgentPermissions } from "../../agent/permission-preflight.js";
+import type { ExecutorRuntimes } from "../../harness/conversation/index.js";
 import type {
   PiManagedRuntimeService,
   PiManagedSessionBinding,
@@ -29,6 +30,7 @@ export type SessionActivationRuntime = {
 
 export type SessionActivationServices = {
   readonly database: NodeDatabaseResource;
+  readonly executors?: ExecutorRuntimes;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
   readonly runtime: SessionActivationRuntime;
@@ -227,12 +229,50 @@ const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
   });
 });
 
+const executorUnavailable = () =>
+  makeNodeRuntimeError(
+    "command_not_implemented",
+    "The Session executor runtime is not enabled by this node.",
+  );
+
+const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
+  function* (
+    services: SessionActivationServices,
+    activation: SessionRuntimeActivation,
+    request: PiActivationRequest,
+  ) {
+    const executor = activation.executor;
+    const runtime =
+      executor === undefined ? undefined : services.executors?.(executor.kind);
+    if (executor === undefined || runtime === undefined)
+      return yield* Effect.fail(executorUnavailable());
+    return yield* runtime.activateSession({
+      activationAttemptId: `${activation.status}:${activation.updatedAt}`,
+      commandId: activation.commandId,
+      executor,
+      nodePrivateRoot:
+        services.runtime.stateDirectory ?? services.runtime.runtimeDirectory,
+      onFailed: makeActivationFailureCallback(services, activation),
+      onStarted: makeActivationStartedCallback(services, activation),
+      request,
+      sessionId: activation.sessionId,
+      turns: makePiTurnOperations(services, activation),
+      workingDirectory: activation.workingDirectory,
+      workspaceId: activation.workspaceId,
+    });
+  },
+);
+
+/** Pi Sessions and bound vendor executor Sessions are the activatable runtimes. */
+const isActivatable = (activation: SessionRuntimeActivation): boolean =>
+  activation.runtime === "pi" || activation.executor !== undefined;
+
 const activateValidatedSession = Effect.fn("Session.activateValidatedSession")(
   function* (
     services: SessionActivationServices,
     activation: SessionRuntimeActivation,
   ) {
-    if (activation.runtime !== "pi") {
+    if (!isActivatable(activation)) {
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
@@ -244,7 +284,9 @@ const activateValidatedSession = Effect.fn("Session.activateValidatedSession")(
       activation.status === "launching"
         ? ({ kind: "start" } as const)
         : yield* resumeRequest(activation);
-    return yield* activatePiSession(services, activation, request);
+    return activation.runtime === "pi"
+      ? yield* activatePiSession(services, activation, request)
+      : yield* activateExecutorSession(services, activation, request);
   },
 );
 
@@ -263,7 +305,7 @@ const scheduleActivation = Effect.fn("Session.scheduleActivation")(
     services: SessionActivationServices,
     activation: SessionRuntimeActivation,
   ) =>
-    activation.runtime === "pi"
+    isActivatable(activation)
       ? revalidateActivationRepository(services, activation).pipe(
           Effect.catch((error) =>
             failActivationAndRethrow(services, activation, error),
@@ -321,10 +363,9 @@ const scheduleRecoverableActivation = Effect.fn(
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
 ) => {
-  const activate =
-    activation.runtime === "pi"
-      ? activateValidatedSession(services, activation)
-      : failRuntimeRecovery(services, activation, "activation_failed");
+  const activate = isActivatable(activation)
+    ? activateValidatedSession(services, activation)
+    : failRuntimeRecovery(services, activation, "activation_failed");
   return activate.pipe(
     Effect.catch((error) =>
       recoverExpectedActivationFailure(services, activation, error),
@@ -372,14 +413,14 @@ const claimReadyPiRecoveries = Effect.fn("Session.claimReadyPiRecoveries")(
     ready: readonly SessionRuntimeActivation[],
   ) {
     yield* Effect.forEach(
-      ready.filter((activation) => activation.runtime !== "pi"),
+      ready.filter((activation) => !isActivatable(activation)),
       (activation) =>
         failRuntimeRecovery(services, activation, "activation_failed"),
       { discard: true },
     );
     return yield* Effect.all(
       ready
-        .filter((activation) => activation.runtime === "pi")
+        .filter(isActivatable)
         .map((activation) =>
           services.database.claimReadySessionRecovery(activation.sessionId),
         ),
@@ -422,7 +463,7 @@ const scheduleQueuedActivations = Effect.fn(
   yield* Effect.forEach(
     queued,
     (activation) =>
-      activation.runtime === "pi"
+      isActivatable(activation)
         ? scheduleNewSessionActivation(services, activation.sessionId)
         : failRuntimeRecovery(services, activation, "activation_failed"),
     { discard: true },

@@ -15,7 +15,9 @@ export const sessionCreateRequestDigest = (
         "session.create",
         parameters.commandId,
         parameters.expectedRevision,
-        "pi",
+        parameters.connectionId === undefined
+          ? "pi"
+          : ["executor", parameters.connectionId],
         parameters.workspaceId,
         ...(parameters.definitionRef === undefined
           ? []

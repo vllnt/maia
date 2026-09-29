@@ -1,0 +1,55 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { Schema } from "effect";
+
+import { readStoredConnection } from "../../connection/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
+
+import type { SessionExecutor } from "./executor-binding.js";
+
+const countSchema = Schema.Struct({ value: Schema.Number });
+const decodeCount = Schema.decodeUnknownSync(countSchema);
+
+const activeSessions = (database: DatabaseSync, connectionId: string) =>
+  decodeCount(
+    database
+      .prepare(
+        `SELECT count(*) AS value FROM session_runtime_activations AS activation
+         JOIN session_executor_bindings AS binding USING (session_id)
+         WHERE binding.connection_id = ?
+           AND activation.status IN ('queued', 'launching', 'recovering', 'ready')`,
+      )
+      .get(connectionId),
+  ).value;
+
+/**
+ * Per-account admission for vendor executor Sessions: the account must be
+ * enabled, outside a vendor-reported limit window and below its slot cap.
+ */
+export const requireExecutorCapacity = (
+  database: DatabaseSync,
+  executor: SessionExecutor,
+  recordedAt: string,
+): void => {
+  const connection = readStoredConnection(database, executor.connectionId);
+  if (connection.state !== "enabled")
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The executor connection is disabled.",
+    );
+  if (connection.limitedUntil !== null && connection.limitedUntil > recordedAt)
+    throw makeNodeRuntimeError(
+      "saturated",
+      `The executor connection is limited until ${connection.limitedUntil}.`,
+      true,
+    );
+  if (
+    activeSessions(database, executor.connectionId) >=
+    connection.maxConcurrentSessions
+  )
+    throw makeNodeRuntimeError(
+      "saturated",
+      "The executor connection has no free Session slot.",
+      true,
+    );
+};

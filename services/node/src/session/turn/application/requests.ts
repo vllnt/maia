@@ -5,6 +5,7 @@ import type {
 } from "@maiaos/protocol";
 import { Effect, Exit } from "effect";
 
+import type { ExecutorRuntimes } from "../../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../../harness/pi-managed/service.js";
 import {
   makeNodeRuntimeError,
@@ -37,7 +38,7 @@ type TurnRequestDatabase = Pick<
   | "settleTurnInterrupt"
   | "showTurn"
 > &
-  Partial<Pick<NodeDatabaseResource, "readSessionIdentity">>;
+  Partial<Pick<NodeDatabaseResource, "readSessionIdentity" | "showSession">>;
 
 type TurnInterruptRuntime = {
   readonly interruptRunningTurn: (input: {
@@ -48,6 +49,7 @@ type TurnInterruptRuntime = {
 
 export type TurnRequestServices = {
   readonly database: TurnRequestDatabase;
+  readonly executors?: ExecutorRuntimes;
   readonly pi?: Pick<
     PiManagedRuntimeService,
     "interruptRunningTurn" | "wakeSession"
@@ -68,6 +70,29 @@ const runtimeSelectionUnavailable = () =>
 const managedPiUnavailable = () =>
   turnUnavailable("Managed Pi turns are not enabled by this node.");
 
+const selectExecutorRuntime = Effect.fn("Turn.selectExecutorRuntime")(
+  function* (
+    services: TurnRequestServices,
+    sessionId: string,
+  ): Effect.fn.Return<SelectedTurnRuntime, NodeRuntimeError> {
+    const showSession = services.database.showSession;
+    const executor =
+      showSession === undefined
+        ? undefined
+        : (yield* showSession(sessionId)).session.executor;
+    const runtime =
+      executor === undefined ? undefined : services.executors?.(executor.kind);
+    if (runtime !== undefined) return runtime;
+    return yield* Effect.fail(
+      turnUnavailable(
+        executor === undefined
+          ? "Legacy Session turns cannot be mutated by this node."
+          : "The Session executor runtime is not enabled by this node.",
+      ),
+    );
+  },
+);
+
 const selectTurnRuntime = Effect.fn("Turn.selectRuntime")(function* (
   services: TurnRequestServices,
   sessionId: string,
@@ -81,9 +106,7 @@ const selectTurnRuntime = Effect.fn("Turn.selectRuntime")(function* (
     if (pi !== undefined) return pi;
     return yield* Effect.fail(managedPiUnavailable());
   }
-  return yield* Effect.fail(
-    turnUnavailable("Legacy Session turns cannot be mutated by this node."),
-  );
+  return yield* selectExecutorRuntime(services, sessionId);
 });
 
 const requireReadableSession = Effect.fn("Turn.requireReadableSession")(

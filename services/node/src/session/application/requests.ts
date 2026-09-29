@@ -231,9 +231,9 @@ const requireCurrentSessionIdentity = Effect.fn(
   );
 });
 
-const requireUnboundSessionStart = Effect.fn("Session.requireUnboundStart")(
+/** Returns the vendor executor binding, or undefined for an unbound Pi Session. */
+const requireStartableRuntime = Effect.fn("Session.requireStartableRuntime")(
   function* (database: NodeDatabaseResource, sessionId: string) {
-    yield* requireCurrentSessionIdentity(database, sessionId);
     const { session } = yield* database.showSession(sessionId);
     if (session.agentDefinitionRef !== undefined) {
       return yield* Effect.fail(
@@ -243,17 +243,39 @@ const requireUnboundSessionStart = Effect.fn("Session.requireUnboundStart")(
         ),
       );
     }
+    if (session.executor !== undefined) return session.executor;
+    yield* requireCurrentSessionIdentity(database, sessionId);
   },
 );
+
+const commitSessionStart = Effect.fn("Session.commitStart")(function* (
+  services: Pick<SessionRequestServices, "database" | "providerPools">,
+  request: Extract<SessionRequest, { readonly method: "session.start" }>,
+  requestDigest: string,
+) {
+  const executor = yield* requireStartableRuntime(
+    services.database,
+    request.parameters.sessionId,
+  );
+  const provider =
+    executor === undefined
+      ? yield* selectPiProvider(services.providerPools)
+      : undefined;
+  return yield* services.database.startSession({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    ...(provider === undefined ? {} : { provider }),
+    requestDigest,
+  });
+});
 
 const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
   function* (
     services: Pick<SessionRequestServices, "database" | "providerPools">,
     request: Extract<SessionRequest, { readonly method: "session.start" }>,
   ) {
-    const { database, providerPools } = services;
     const requestDigest = sessionStartRequestDigest(request.parameters);
-    const existing = yield* database.findCommand({
+    const existing = yield* services.database.findCommand({
       actorId: LOCAL_USER_ACTOR_ID,
       commandId: request.parameters.commandId,
       method: request.method,
@@ -265,14 +287,7 @@ const persistOrReplaySessionStart = Effect.fn("Session.persistOrReplayStart")(
         existing,
       );
     }
-    yield* requireUnboundSessionStart(database, request.parameters.sessionId);
-    const provider = yield* selectPiProvider(providerPools);
-    return yield* database.startSession({
-      actorId: LOCAL_USER_ACTOR_ID,
-      parameters: request.parameters,
-      provider,
-      requestDigest,
-    });
+    return yield* commitSessionStart(services, request, requestDigest);
   },
 );
 

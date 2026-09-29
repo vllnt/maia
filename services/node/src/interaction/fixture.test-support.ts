@@ -6,7 +6,11 @@ import {
 } from "@maiaos/protocol";
 import { Effect, Semaphore } from "effect";
 
-import { applyMigrations, configureDatabase } from "../storage/migrations.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../storage/migrations.js";
 
 import type { InteractionRequest } from "./contract.js";
 import { makeInteractionDatabaseOperations } from "./database-operations.js";
@@ -28,7 +32,7 @@ export const seedInteractionFixtureDatabase = (
       ('session_02','workspace_01',1,'pi','pi-rpc','idle',1,'${epoch}','${epoch}'),
       ('session_03','workspace_02',1,'pi','pi-rpc','idle',1,'${epoch}','${epoch}');
   `);
-  applyMigrations(database, 37, epoch);
+  applyMigrations(database, LATEST_SCHEMA_VERSION, epoch);
 };
 export const interactionFixture = Effect.gen(function* () {
   const database = yield* Effect.acquireRelease(

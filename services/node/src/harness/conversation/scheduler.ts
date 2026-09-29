@@ -1,0 +1,452 @@
+import type { Turn } from "@maiaos/protocol";
+import {
+  Deferred,
+  Effect,
+  FiberSet,
+  Queue,
+  type Scope,
+  Semaphore,
+} from "effect";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors.js";
+import {
+  makeSessionRuntimeAdmission,
+  type SessionRuntimeAdmission,
+} from "../../session/runtime/admission.js";
+import type {
+  PiManagedRuntimeService,
+  PiManagedSessionActivationInput,
+} from "../pi-managed/service.js";
+
+/** Activation fields every runtime shares; each runtime adds its own selection. */
+export type ConversationActivation = Omit<
+  PiManagedSessionActivationInput,
+  "provider"
+>;
+
+/** Terminal outcome of one accepted prompt, already mapped to Node errors. */
+export type ConversationSettlement = {
+  readonly responseText: string;
+  readonly tokenUsage?: unknown;
+};
+
+export type ConversationPromptRun = {
+  /** Optional runtime cancellation, sent before waiting for settlement. */
+  readonly interrupt?: Effect.Effect<void, NodeRuntimeError>;
+  readonly requestId: string;
+  readonly settled: Effect.Effect<ConversationSettlement, NodeRuntimeError>;
+};
+
+/** The single port every Session runtime adapter implements. */
+export type SessionConversation = {
+  readonly binding: {
+    readonly runtimeSessionId: string;
+    readonly runtimeThreadId: string;
+  };
+  readonly failure: Effect.Effect<never, NodeRuntimeError>;
+  readonly prompt: (input: {
+    readonly message: string;
+    readonly requestId: string;
+  }) => Effect.Effect<ConversationPromptRun, NodeRuntimeError>;
+};
+
+export type ConversationRuntimeApplication<
+  TActivation extends ConversationActivation,
+> = {
+  readonly executableVersion: string;
+  readonly openConversation: (input: {
+    readonly activation: TActivation;
+  }) => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>;
+  /** Stable name for supervision logs. */
+  readonly runtimeName: string;
+};
+
+export type ConversationRuntimeService<
+  TActivation extends ConversationActivation,
+> = Omit<PiManagedRuntimeService, "activateSession"> & {
+  readonly activateSession: (
+    input: TActivation,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+};
+
+type OpenConversation = () => Effect.Effect<
+  SessionConversation,
+  NodeRuntimeError,
+  Scope.Scope
+>;
+type ActivationPlan = {
+  readonly open: OpenConversation;
+  readonly requestIdFor: (turnId: string) => string;
+};
+
+type LiveTurn = {
+  readonly activation: ConversationActivation;
+  readonly interruptOutcome: Deferred.Deferred<
+    "acknowledged",
+    NodeRuntimeError
+  >;
+  readonly prompt: ConversationPromptRun;
+  readonly runtimeTurnId: string;
+  settled: boolean;
+  readonly turn: Turn;
+};
+
+type SchedulerState = {
+  readonly active: Set<string>;
+  readonly admission: Semaphore.Semaphore;
+  readonly executableVersion: string;
+  readonly fibers: FiberSet.FiberSet<unknown, NodeRuntimeError>;
+  readonly liveTurns: Map<string, LiveTurn>;
+  readonly sharedAdmission: SessionRuntimeAdmission;
+  readonly wakeups: Map<string, Queue.Queue<boolean>>;
+};
+
+type TurnContext = {
+  readonly activation: ConversationActivation;
+  readonly conversation: SessionConversation;
+  readonly requestIdFor: (turnId: string) => string;
+  readonly state: SchedulerState;
+};
+
+const unavailableTurn = () =>
+  makeNodeRuntimeError(
+    "resource_not_found",
+    "The live Session turn is not available.",
+  );
+const interruptFailure = () =>
+  makeNodeRuntimeError(
+    "outcome_unknown",
+    "The Session turn interrupt outcome is unknown.",
+  );
+
+const turnFailureReason = (
+  error: NodeRuntimeError,
+):
+  | "output_limit_exceeded"
+  | "protocol_invalid"
+  | "runtime_exited"
+  | "turn_deadline_exceeded"
+  | "turn_rejected" => {
+  if (error.code === "frame_too_large") return "output_limit_exceeded";
+  if (error.code === "frame_invalid") return "protocol_invalid";
+  if (error.code === "deadline_exceeded") return "turn_deadline_exceeded";
+  if (error.code === "command_not_implemented") return "turn_rejected";
+  return "runtime_exited";
+};
+
+const superviseScheduler = (
+  fibers: FiberSet.FiberSet<unknown, NodeRuntimeError>,
+  runtimeName: string,
+) =>
+  FiberSet.join(fibers).pipe(
+    Effect.catch((error) =>
+      Effect.logFatal(
+        `maia.node.${runtimeName}_session_supervision_failed`,
+        new Map<string, unknown>([["code", error.code]]),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+
+const failTurn = (
+  activation: ConversationActivation,
+  turn: Turn,
+  error: NodeRuntimeError,
+) =>
+  activation.turns.onFailed({
+    reason: turnFailureReason(error),
+    state: "outcome-unknown",
+    turnId: turn.id,
+  });
+
+const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
+  context: TurnContext,
+  turn: Turn,
+  prompt: ConversationPromptRun,
+) {
+  const live: LiveTurn = {
+    activation: context.activation,
+    interruptOutcome: yield* Deferred.make<"acknowledged", NodeRuntimeError>(),
+    prompt,
+    runtimeTurnId: prompt.requestId,
+    settled: false,
+    turn,
+  };
+  context.state.liveTurns.set(context.activation.sessionId, live);
+  yield* context.activation.turns.onStarted({
+    runtimeTurnId: prompt.requestId,
+    turnId: turn.id,
+  });
+  return live;
+});
+
+const persistSettlement = (
+  context: TurnContext,
+  live: LiveTurn,
+  settlement: ConversationSettlement,
+) =>
+  settlement.responseText.length === 0
+    ? failTurn(
+        context.activation,
+        live.turn,
+        makeNodeRuntimeError(
+          "frame_invalid",
+          "The runtime prompt settled without assistant text.",
+        ),
+      )
+    : context.activation.turns.onCompleted({
+        responseText: settlement.responseText,
+        turnId: live.turn.id,
+      });
+
+const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
+  context: TurnContext,
+  turn: Turn,
+) {
+  const opened = yield* Effect.result(
+    context.conversation.prompt({
+      message: turn.input.text,
+      requestId: context.requestIdFor(turn.id),
+    }),
+  );
+  if (opened._tag === "Failure") {
+    yield* failTurn(context.activation, turn, opened.failure);
+    return;
+  }
+  const live = yield* registerLiveTurn(context, turn, opened.success);
+  const settled = yield* Effect.result(live.prompt.settled);
+  if (live.settled) return;
+  live.settled = true;
+  context.state.liveTurns.delete(context.activation.sessionId);
+  if (settled._tag === "Failure") {
+    yield* failTurn(context.activation, turn, settled.failure);
+    return;
+  }
+  yield* persistSettlement(context, live, settled.success);
+});
+
+const drainNextTurn = Effect.fn("Conversation.drainNextTurn")(function* (
+  context: TurnContext,
+): Effect.fn.Return<void, NodeRuntimeError> {
+  yield* context.activation.turns.beforeDispatch();
+  const turn = yield* context.activation.turns.claimNext();
+  if (turn === undefined) return;
+  const revalidated = yield* Effect.result(
+    context.activation.turns.beforeDispatch(),
+  );
+  if (revalidated._tag === "Failure") {
+    yield* failTurn(context.activation, turn, revalidated.failure);
+    return yield* Effect.fail(revalidated.failure);
+  }
+  yield* executeTurn(context, turn);
+  return yield* Effect.suspend(() => drainNextTurn(context));
+});
+
+const runTurnWorker = (context: TurnContext, wake: Queue.Queue<boolean>) =>
+  Effect.forever(
+    Queue.take(wake).pipe(Effect.andThen(() => drainNextTurn(context))),
+  );
+
+type ActivationRun = {
+  readonly activation: ConversationActivation;
+  readonly plan: ActivationPlan;
+  readonly state: SchedulerState;
+  readonly wake: Queue.Queue<boolean>;
+};
+
+const runActivation = Effect.fn("Conversation.runActivation")(function* (
+  run: ActivationRun,
+) {
+  const conversation = yield* run.plan.open();
+  yield* run.activation.onStarted({
+    executableVersion: run.state.executableVersion,
+    ...conversation.binding,
+  });
+  yield* Queue.offer(run.wake, true);
+  yield* Effect.raceFirst(
+    conversation.failure,
+    runTurnWorker(
+      {
+        activation: run.activation,
+        conversation,
+        requestIdFor: run.plan.requestIdFor,
+        state: run.state,
+      },
+      run.wake,
+    ),
+  );
+});
+
+const trackStart = (
+  activation: ConversationActivation,
+  started: { value: boolean },
+): ConversationActivation => ({
+  ...activation,
+  onStarted: (binding) =>
+    activation.onStarted(binding).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          started.value = true;
+        }),
+      ),
+    ),
+});
+
+const failLiveTurn = Effect.fn("Conversation.failLiveTurn")(function* (
+  run: ActivationRun,
+  failure: NodeRuntimeError,
+) {
+  const live = run.state.liveTurns.get(run.activation.sessionId);
+  if (live === undefined || live.settled) return;
+  live.settled = true;
+  yield* failTurn(run.activation, live.turn, failure);
+  yield* Deferred.fail(live.interruptOutcome, interruptFailure());
+});
+
+const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
+  function* (run: ActivationRun) {
+    const started = { value: false };
+    const outcome = yield* Effect.result(
+      runActivation({
+        ...run,
+        activation: trackStart(run.activation, started),
+      }),
+    );
+    if (outcome._tag === "Failure") {
+      yield* failLiveTurn(run, outcome.failure);
+      yield* run.activation.onFailed(
+        started.value ? "runtime_exited" : "activation_failed",
+      );
+    }
+  },
+);
+
+const cleanupActivation = Effect.fn("Conversation.cleanupActivation")(
+  function* (state: SchedulerState, activation: ConversationActivation) {
+    const wake = state.wakeups.get(activation.sessionId);
+    state.wakeups.delete(activation.sessionId);
+    state.liveTurns.delete(activation.sessionId);
+    state.active.delete(activation.sessionId);
+    yield* state.sharedAdmission.release(activation.sessionId);
+    if (wake !== undefined) yield* Queue.shutdown(wake);
+  },
+);
+
+const startActivation = Effect.fn("Conversation.startActivation")(function* (
+  state: SchedulerState,
+  activation: ConversationActivation,
+  plan: ActivationPlan,
+) {
+  const wake = yield* Queue.dropping<boolean>(1);
+  state.wakeups.set(activation.sessionId, wake);
+  yield* runScheduledActivation({ activation, plan, state, wake });
+});
+
+const schedule = (
+  state: SchedulerState,
+  activation: ConversationActivation,
+  plan: ActivationPlan,
+) =>
+  state.admission.withPermit(
+    Effect.gen(function* () {
+      if (state.active.has(activation.sessionId)) return;
+      if (!(yield* state.sharedAdmission.admit(activation.sessionId))) return;
+      state.active.add(activation.sessionId);
+      yield* FiberSet.run(
+        state.fibers,
+        Effect.scoped(startActivation(state, activation, plan)).pipe(
+          Effect.ensuring(cleanupActivation(state, activation)),
+        ),
+      );
+    }),
+  );
+
+const wake = Effect.fn("Conversation.wake")(function* (
+  wakeups: Map<string, Queue.Queue<boolean>>,
+  sessionId: string,
+) {
+  const queue = wakeups.get(sessionId);
+  if (queue !== undefined) yield* Queue.offer(queue, true);
+});
+
+const interrupt = Effect.fn("Conversation.interrupt")(function* (
+  liveTurns: Map<string, LiveTurn>,
+  input: { readonly runtimeTurnId: string; readonly sessionId: string },
+) {
+  const live = liveTurns.get(input.sessionId);
+  if (live?.runtimeTurnId !== input.runtimeTurnId) {
+    return yield* Effect.fail(unavailableTurn());
+  }
+  const aborted = yield* Effect.result(
+    live.activation.turns.onInterrupted(live.turn.id).pipe(
+      Effect.andThen(live.prompt.interrupt ?? Effect.void),
+      Effect.andThen(
+        live.prompt.settled.pipe(
+          Effect.catch(() => Effect.void),
+          Effect.asVoid,
+        ),
+      ),
+    ),
+  );
+  if (aborted._tag === "Failure") {
+    yield* Deferred.fail(live.interruptOutcome, aborted.failure);
+    return yield* Effect.fail(interruptFailure());
+  }
+  live.settled = true;
+  liveTurns.delete(input.sessionId);
+  yield* Deferred.succeed(live.interruptOutcome, "acknowledged");
+  return { acknowledged: true as const };
+});
+
+const makeSchedulerState = Effect.fn("Conversation.makeSchedulerState")(
+  function* (
+    executableVersion: string,
+    fibers: FiberSet.FiberSet<unknown, NodeRuntimeError>,
+    admission: SessionRuntimeAdmission | undefined,
+  ): Effect.fn.Return<SchedulerState> {
+    return {
+      active: new Set<string>(),
+      admission: yield* Semaphore.make(1),
+      executableVersion,
+      fibers,
+      liveTurns: new Map(),
+      sharedAdmission: admission ?? (yield* makeSessionRuntimeAdmission()),
+      wakeups: new Map(),
+    };
+  },
+);
+
+/**
+ * Durable-Session scheduler shared by every runtime adapter: one conversation
+ * per activation, serial turns, shared admission and exact interrupt settlement.
+ */
+export const makeConversationRuntimeService = <
+  TActivation extends ConversationActivation,
+>(
+  application: ConversationRuntimeApplication<TActivation>,
+  options: {
+    readonly admission?: SessionRuntimeAdmission;
+    readonly requestIdFor: (turnId: string) => string;
+  },
+): Effect.Effect<ConversationRuntimeService<TActivation>, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const fibers = yield* FiberSet.make<unknown, NodeRuntimeError>();
+    yield* superviseScheduler(fibers, application.runtimeName);
+    const state = yield* makeSchedulerState(
+      application.executableVersion,
+      fibers,
+      options.admission,
+    );
+    return {
+      activateSession: (activation: TActivation) =>
+        schedule(state, activation, {
+          open: () => application.openConversation({ activation }),
+          requestIdFor: options.requestIdFor,
+        }),
+      interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
+      wakeSession: (sessionId) => wake(state.wakeups, sessionId),
+    };
+  });
