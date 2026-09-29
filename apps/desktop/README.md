@@ -7,7 +7,7 @@
 `@maiaos/desktop` hosts the locally exported `@maiaos/client` Expo web renderer in
 a minimal Tauri v2 process. The current foundation proves build composition,
 worktree-safe local development, and a default-deny renderer/native boundary.
-The retained source candidate includes the exact 34-method reviewed renderer
+The retained source candidate includes the exact 35-method reviewed renderer
 local-node bridge and one short-lived Realtime token-minting command. It neither
 starts nor supervises the node. The current route can stream voice through
 Vercel AI Gateway and use Maia Node's bounded prompt plus `ask`/`status` tool
@@ -60,9 +60,9 @@ clone another node. Self-hosted initialization remains an operator handoff and
 managed creation remains an optional provider. None of this exists in the
 current candidate.
 
-The implemented Rust process registers exactly four internal commands
-(`node_status`, `terminal_request`, `terminal_cancel`, and
-`voice_realtime_token`) and no plugins. The only window loads repository-built
+The implemented Rust process registers exactly five internal commands
+(`node_status`, `terminal_request`, `terminal_cancel`,
+`voice_realtime_token`, and `microphone_permission`) and no plugins. The only window loads repository-built
 assets from `apps/client/dist`;
 remote document content is not configured. Its sole capability allows only
 those commands, global Tauri injection is disabled, and unused commands are
@@ -111,18 +111,24 @@ before packaging is enabled.
   Clippy, Rust tests, and the native development build.
 
 The renderer local-node surface has one dedicated bounded read-only
-`node_status` command and an allowlisted request transport for exactly 34
+`node_status` command and an allowlisted request transport for exactly 35
 reviewed methods: the 13 terminal methods, `workspace.context.show`,
 `workspace.select`, the two voice-orchestrator methods, and the three bounded
 voice Pi relay methods, two managed-turn preview/confirm methods, plus read-only
-`session.list`, `session.show`, `turn.show`, and `receipt.get`. The bounded directory
-slice also admits `container.list`, `container.show`, `interaction.list`,
-`interaction.show`, record-only `interaction.respond`, `presentation.catalog.show`
-, `presentation.workspace-directory.show` and `presentation.project-list.show`.
-The Project-list read is bound to an exact container and the current portfolio
-catalog; it does not alter focus or admit mutations. Current native rendered
-Project-list qualification remains pending. Presentation uses the exact authored
-catalog and existing terminal transport, not a new native command or capability.
+`session.list`, `session.show`, `turn.show`, and `receipt.get`, plus read-only
+`container.list` and `container.show`. The two container reads accept exact
+bounded page parameters; show requires a human `container_*` identity. No
+container or Project mutation is admitted by this addition. The transport also
+admits `interaction.list`, `interaction.show` and record-only `interaction.respond`,
+plus `presentation.catalog.show`, `presentation.workspace-directory.show`,
+`presentation.project-list.show` and `presentation.session-list.show`. The Project-list read is bound to an exact
+container and the current portfolio catalog; it does not alter focus or admit
+mutations. Presentation requests pin the exact authored catalog and reject
+attached Invocation or invented authority fields. They use the existing terminal
+transport; no new native command or capability is introduced. Full native
+catalog-v2/Session-list qualification remains pending. Session-list admission
+requires exact container/Project revisions, a separate optional membership cursor,
+and bounded numeric Session pagination. Membership authority stays in Node.
 The reads use strict typed native parameters and existing SDK result schemas;
 they add no turn or Session mutation authority. Every other local-node method
 remains denied. The transport grants no relay authority: Maia Node still validates,
@@ -205,7 +211,11 @@ proposal/confirmation available and makes microphone startup fail closed.
 ### macOS microphone permission metadata
 
 `src-tauri/Info.plist` declares `NSMicrophoneUsageDescription` for user-started
-voice conversations. Tauri merges this conventional file into future macOS
+voice conversations. Starting the microphone asks the operating system, not Maia:
+macOS shows the system Allow/Don't Allow dialog and records the choice under
+System Settings → Privacy & Security → Microphone. Linux defers to the desktop
+portal at capture time. Windows remains `platform_unsupported`.
+Tauri merges this conventional file into future macOS
 bundles and embeds it in development executables through its existing code
 generator. The Cargo `custom-protocol` feature is build-only (enabled by Tauri
 CLI), not an unconditional dependency feature: upstream skips development
@@ -342,6 +352,17 @@ MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR='<private-path>/connection.json' \
   -- --ignored --exact
 ```
 
+### Opt-in portfolio read proof
+
+`terminal_bridge::portfolio_read_fixture::built_node_portfolio_reads_preserve_execution_focus`
+uses the production native adapter against an explicitly supplied disposable Node.
+Set `MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR`, `MAIA_PORTFOLIO_CONTAINER_ID`, and
+`MAIA_PORTFOLIO_PROJECT_ID`; optionally set `MAIA_PORTFOLIO_SESSION_ID` to require
+an exact Session detail read. The fixture performs ordinary reads, checks missing
+container denial, and compares execution context before and after. It creates no
+data, launches no provider, and adds no production command. Normal Rust tests skip
+it. This proof is distinct from native-window or user qualification.
+
 ## Security, limits, and recovery
 
 - Development binds the Expo server to loopback only. The worktree-derived
@@ -351,8 +372,8 @@ MAIA_DESKTOP_STATUS_TEST_DESCRIPTOR='<private-path>/connection.json' \
   only the selected loopback HTTP and WebSocket origins. `style-src` permits
   inline React Native Web styles; Tauri CSP rewriting remains enabled for
   scripts.
-- Only `node_status`, `terminal_request`, `terminal_cancel`, and
-  `voice_realtime_token` are callable, only from the main window on its exact
+- Only `node_status`, `terminal_request`, `terminal_cancel`,
+  `voice_realtime_token`, and `microphone_permission` are callable, only from the main window on its exact
   trusted origin. `node_status` accepts only the exact read operation over
   authenticated numeric-loopback Node API HTTP. The same bounded HTTP policy
   carries only the 34 reviewed request methods after its authenticated identity
@@ -416,6 +437,40 @@ The Desktop owner maintains this dependency set as one version-tested unit.
 Removal deletes the Tauri package/crates and shell without changing the Expo
 client or node protocol; switching to Electron requires the measured fallback
 decision already described by the technology specification.
+
+## Development-only native UI checks
+
+`scripts/native-ui.swift` is a standalone macOS Accessibility adapter, not a
+Desktop command or renderer capability. Compile it with `swiftc -parse-as-library`.
+It accepts one bounded JSON request on stdin: `preflight`, `inspect`, or `press`.
+Inspection requires the exact owned PID and canonical `maia-desktop` executable.
+A press additionally requires the prior snapshot digest, kernel process birth
+identity, exact element path and full untruncated button label. Each request
+allows at most one `AXPress`; stale, ambiguous, disabled and unavailable targets
+fail closed. A successful dispatch is not proof of a recorded answer: verify
+through the public CLI afterwards. Never retry an uncertain press blindly.
+
+The adapter bounds input to 4 KiB, output to 64 KiB, traversal to 2,000 nodes and
+32 levels, and native work to seven seconds. It uses public OS APIs only; no
+renderer evaluation, answer shortcut, clipboard, keyboard or mouse injection.
+Kernel birth time is required because directly launched development binaries can
+have no LaunchServices launch date. Accessibility permission is required;
+`preflight` reports Screen Recording permission separately and never requests or
+bypasses it. There is no native screenshot qualification while that permission
+is denied.
+
+Deterministic policy checks perform no UI action:
+
+```bash
+swiftc -D NATIVE_UI_TESTING -parse-as-library \
+  scripts/native-ui.swift scripts/native-ui-tests.swift -o /tmp/maia-ui-tests
+/tmp/maia-ui-tests
+```
+
+Visible native checks require explicit authorization, an owned disposable Node
+and window, retained evidence, and prompt cleanup. Label their evidence
+**agent-operated**, never human input. Current source and partial native
+navigation checks do not by themselves qualify the full interaction journey.
 
 ## Related specifications and decisions
 
