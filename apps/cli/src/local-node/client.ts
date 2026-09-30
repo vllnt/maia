@@ -145,7 +145,7 @@ export const invalidNodeInput = <TValue>(): Promise<CliNodeResult<TValue>> =>
     ok: false,
   });
 
-type ParameterSchema<TParameters> = {
+export type ParameterSchema<TParameters> = {
   readonly safeParse: (
     input: unknown,
   ) =>

@@ -11,6 +11,7 @@ import {
   AGENT_HELP_USAGE,
   HELP_USAGE,
   helpUsageAvailability,
+  MCP_HELP_USAGE,
   RECOVERY_HELP_USAGE,
 } from "./help.js";
 
@@ -848,6 +849,7 @@ void test("help registry availability matches the executable operation inventory
     ...CLI_NODE_OPERATION_USAGE,
     "maia [--json] version",
     ...RECOVERY_HELP_USAGE,
+    ...MCP_HELP_USAGE,
   ]);
   const rows = CLI_NODE_OPERATION_INVENTORY.flatMap((entry) =>
     "usage" in entry

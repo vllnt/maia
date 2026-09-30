@@ -1,0 +1,175 @@
+import type { LocalNodeRequestMethod } from "../local-node/methods.js";
+
+import {
+  inputSchemaFor,
+  requestParametersEffectSchemas,
+} from "./input-schema.js";
+
+type ToolEntry = {
+  readonly description: string;
+  readonly destructive?: true;
+  readonly operation: LocalNodeRequestMethod;
+  readonly readOnly?: true;
+};
+
+/**
+ * The operations an external coordinator (Claude Code, Codex) may call as MCP
+ * tools. The coordinator acts with the operator's local credential, as the CLI
+ * does, so it may send turns. Approving executables, creating or changing
+ * accounts, integrations, Projects and containers, and answering interactions
+ * stay with a person and have no tool.
+ */
+const COORDINATOR_TOOLS = [
+  {
+    description:
+      "Report whether the local Maia Node is ready, with its storage and process health.",
+    operation: "node.status",
+    readOnly: true,
+  },
+  {
+    description:
+      'List Projects. First page: afterCursor "0"; next page: the result nextCursor.',
+    operation: "project.list",
+    readOnly: true,
+  },
+  {
+    description: "Show one Project and its repositories.",
+    operation: "project.show",
+    readOnly: true,
+  },
+  {
+    description:
+      'List a Project\'s Workspaces; a Session runs in exactly one Workspace. First page: afterCursor "0"; next page: nextCursor.',
+    operation: "workspace.list",
+    readOnly: true,
+  },
+  {
+    description: "Show one Workspace.",
+    operation: "workspace.show",
+    readOnly: true,
+  },
+  {
+    description:
+      "List accounts (Connections) for claude-code and codex-cli workers, with state, slot cap and limitedUntil. Next page: afterCursor set to the result nextCursor.",
+    operation: "connection.list",
+    readOnly: true,
+  },
+  {
+    description: "Show one account (Connection).",
+    operation: "connection.show",
+    readOnly: true,
+  },
+  {
+    description:
+      'List a Project\'s Sessions with state and revision. First page: afterCursor "0"; next page: nextCursor.',
+    operation: "session.list",
+    readOnly: true,
+  },
+  {
+    description:
+      "Show one Session: state, revision (needed by every Session mutation) and executor.",
+    operation: "session.show",
+    readOnly: true,
+  },
+  {
+    description:
+      'Create a Session in a Workspace. Set connectionId to bind a Claude Code or Codex account; expectedRevision is "0". Choose a unique commandId and reuse it to retry.',
+    operation: "session.create",
+  },
+  {
+    description:
+      "Admit a created Session for launch at its current revision. The receipt confirms admission only; poll session_show until the state is running. Fails as saturated when the Node, the account slots or its limit window are full.",
+    operation: "session.start",
+  },
+  {
+    description:
+      "Live runtime view of running Sessions (or the listed ones): running turn and elapsed time, activity, idle time, process usage and health (idle, working, stalled).",
+    operation: "session.observe",
+    readOnly: true,
+  },
+  {
+    description:
+      'Durable Session history, up to 32 events per page. First page: afterSessionCursor "0"; next page: nextSessionCursor.',
+    operation: "session.events.list",
+    readOnly: true,
+  },
+  {
+    description:
+      "Stop a Session at its current revision: queued turns fail, a running turn settles outcome-unknown, and the Session keeps its vendor thread for resume.",
+    destructive: true,
+    operation: "session.stop",
+  },
+  {
+    description:
+      "Resume a stopped or failed Session at its current revision, on its recorded vendor thread when it has one.",
+    operation: "session.resume",
+  },
+  {
+    description:
+      "Send one text prompt to a running Session at its current revision; the turn queues behind any running turn.",
+    operation: "turn.send",
+  },
+  {
+    description:
+      "Show one turn: state, revision, failure reason and, once completed, the response text.",
+    operation: "turn.show",
+    readOnly: true,
+  },
+  {
+    description:
+      "Hold up to waitMilliseconds (at most 4000) until all (mode all) or any (mode any) listed turns settle; call again to keep waiting.",
+    operation: "turn.wait",
+    readOnly: true,
+  },
+  {
+    description: "Interrupt a running turn at the turn's current revision.",
+    destructive: true,
+    operation: "turn.interrupt",
+  },
+  {
+    description:
+      "Show the receipt of a command id; use it before retrying after an unknown outcome.",
+    operation: "receipt.get",
+    readOnly: true,
+  },
+] as const satisfies readonly ToolEntry[];
+
+export type CoordinatorToolOperation =
+  (typeof COORDINATOR_TOOLS)[number]["operation"];
+
+export const COORDINATOR_TOOL_OPERATIONS: readonly CoordinatorToolOperation[] =
+  COORDINATOR_TOOLS.map((tool) => tool.operation);
+
+export type CoordinatorToolDefinition = {
+  readonly description: string;
+  readonly destructive: boolean;
+  readonly inputSchema: Readonly<Record<string, unknown>>;
+  readonly name: string;
+  readonly operation: CoordinatorToolOperation;
+  readonly readOnly: boolean;
+};
+
+/** MCP tool names allow letters, digits, `_` and `-`: `session.events.list` → `session_events_list`. */
+export const coordinatorToolName = (operation: string): string =>
+  operation.replaceAll(/[.-]/gu, "_");
+
+/** Tool definitions with input schemas generated from the protocol schemas. */
+export const coordinatorToolDefinitions =
+  (): readonly CoordinatorToolDefinition[] => {
+    const parameters = requestParametersEffectSchemas();
+    return COORDINATOR_TOOLS.map(
+      (tool: ToolEntry & { readonly operation: CoordinatorToolOperation }) => {
+        const schema = parameters.get(tool.operation);
+        if (schema === undefined)
+          throw new Error(`No request schema for ${tool.operation}.`);
+        return {
+          description: tool.description,
+          destructive: tool.destructive === true,
+          inputSchema: inputSchemaFor(schema),
+          name: coordinatorToolName(tool.operation),
+          operation: tool.operation,
+          readOnly: tool.readOnly === true,
+        };
+      },
+    );
+  };

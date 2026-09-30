@@ -10,6 +10,8 @@ import {
   sessionSpawnResultSchema,
 } from "./index.js";
 import {
+  COORDINATOR_TOOL_OPERATIONS,
+  coordinatorToolDefinitions,
   createLocalNodeClient,
   type LocalNodeClient,
   MAIA_PROTOCOL_VERSION,
@@ -35,6 +37,14 @@ void test("root exports the protocol-owned spawn contracts", () => {
   assert.equal(result, Protocol.sessionSpawnResultSchema);
   assert.equal(parameterTypeParity, true);
   assert.equal(resultTypeParity, true);
+});
+
+void test("root exports the protocol-owned coordinator tool registry", () => {
+  assert.equal(
+    COORDINATOR_TOOL_OPERATIONS,
+    Protocol.COORDINATOR_TOOL_OPERATIONS,
+  );
+  assert.equal(coordinatorToolDefinitions, Protocol.coordinatorToolDefinitions);
 });
 
 const liveTerminalCapability = {

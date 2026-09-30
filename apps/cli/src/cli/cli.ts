@@ -131,6 +131,10 @@ const PRODUCT_COMMANDS = {
       module.runInteractionCommand(tokens, context),
     ),
   login: runLoginCommand,
+  mcp: (tokens: readonly string[], context: CommandContext) =>
+    import("../mcp/index.js").then((module) =>
+      module.runMcpCommand(tokens, context),
+    ),
   presentation: (tokens: readonly string[], context: CommandContext) =>
     import("../presentation/index.js").then((module) =>
       module.runPresentationCommand(tokens, context),
@@ -234,6 +238,7 @@ const NODE_BACKED_COMMANDS = new Set([
   "execution",
   "integration",
   "interaction",
+  "mcp",
   "monitor",
   "presentation",
   "project",
@@ -325,6 +330,7 @@ const loadInteraction = () => import("../interaction/client.js");
 const loadConnection = () => import("../connection/client.js");
 const loadIntegration = () => import("../integration/client.js");
 const loadPresentation = () => import("../presentation/index.js");
+const loadMcp = () => import("../mcp/index.js");
 
 /* eslint-disable max-params -- The four inputs are the lazy binding contract. */
 const lazyDependencies = <
@@ -552,6 +558,12 @@ const makeDefaultCliDependencies = (
     loadContext,
     (module, node) => module.makeContextClient(node),
     ["showAttachedCurrentContext", "showCurrentContext"],
+    profile,
+  ),
+  ...lazyDependencies(
+    loadMcp,
+    (module, node) => module.makeMcpClient(node),
+    ["serveMcp"],
     profile,
   ),
   ...lazyDependencies(

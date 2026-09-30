@@ -94,6 +94,13 @@ export {
   containerShowResultSchema,
 } from "./container/contract.js";
 export {
+  COORDINATOR_TOOL_OPERATIONS,
+  type CoordinatorToolDefinition,
+  coordinatorToolDefinitions,
+  coordinatorToolName,
+  type CoordinatorToolOperation,
+} from "./coordinator-tool/index.js";
+export {
   createProtocolEnvelopeSchema,
   createRequestEnvelopeSchema,
   createSuccessEnvelopeSchema,

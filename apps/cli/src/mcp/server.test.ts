@@ -1,0 +1,316 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import type { DiscoveredNodeApiConnection } from "@maiaos/sdk/node";
+import {
+  type Cause,
+  Effect,
+  Layer,
+  Predicate,
+  Queue,
+  Sink,
+  Stream,
+} from "effect";
+import * as Stdio from "effect/Stdio";
+
+import { makeCliNodeOperations } from "../local-node/client.js";
+
+import {
+  coordinatorMcpLayer,
+  serveCoordinatorMcp,
+  toolResult,
+} from "./server.js";
+
+const CLI_BIN_PATH = fileURLToPath(
+  new URL("../../dist/bin/maia.mjs", import.meta.url),
+);
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+const node = makeCliNodeOperations({
+  connector: () =>
+    Promise.resolve({
+      client: {
+        status: () => Promise.resolve({ method: "node.status", ready: true }),
+      },
+      status: {},
+    } as unknown as DiscoveredNodeApiConnection),
+  discoveryOptions: {},
+});
+
+type Wire = {
+  readonly input: Queue.Queue<Uint8Array, Cause.Done>;
+  readonly output: Queue.Queue<unknown>;
+};
+
+/** Standard I/O as queues of newline-delimited JSON-RPC messages. */
+const makeWire = Effect.gen(function* () {
+  const input = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+  const output = yield* Queue.unbounded<unknown>();
+  const pending = { text: "" };
+  const layer = Stdio.layerTest({
+    stdin: Stream.fromQueue(input),
+    stdout: () =>
+      Sink.forEach((chunk: string | Uint8Array) => {
+        const lines = (
+          pending.text +
+          (Predicate.isString(chunk) ? chunk : decoder.decode(chunk))
+        ).split("\n");
+        pending.text = lines.pop() ?? "";
+        return Effect.forEach(
+          lines.filter((line) => line.trim() !== ""),
+          (line) => Queue.offer(output, JSON.parse(line)),
+          { discard: true },
+        );
+      }),
+  });
+  return { layer, wire: { input, output } };
+});
+
+const responseTo = (
+  wire: Wire,
+  id: number,
+): Effect.Effect<Readonly<Record<string, unknown>>> =>
+  Effect.flatMap(Queue.take(wire.output), (message) =>
+    Predicate.isObject(message) && message.id === id
+      ? Effect.succeed(message)
+      : responseTo(wire, id),
+  );
+
+type Request = {
+  readonly id: number;
+  readonly method: string;
+  readonly params?: object;
+};
+
+const request = (wire: Wire, message: Request) =>
+  Effect.andThen(
+    Queue.offer(
+      wire.input,
+      encoder.encode(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`),
+    ),
+    responseTo(wire, message.id),
+  );
+
+const initialize = (wire: Wire) =>
+  Effect.andThen(
+    request(wire, {
+      id: 1,
+      method: "initialize",
+      params: {
+        capabilities: {},
+        clientInfo: { name: "test", version: "0" },
+        protocolVersion: "2025-06-18",
+      },
+    }),
+    Queue.offer(
+      wire.input,
+      encoder.encode(
+        `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
+      ),
+    ),
+  );
+
+const resultOf = (response: Readonly<Record<string, unknown>>) => {
+  const { result } = response;
+  if (!Predicate.isObject(result)) throw new Error("No result.");
+  return result;
+};
+
+void test("the MCP server lists coordinator tools and answers calls over stdio", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { layer, wire } = yield* makeWire;
+        yield* Effect.forkScoped(
+          Layer.launch(
+            coordinatorMcpLayer(node, "0.0.0-test").pipe(Layer.provide(layer)),
+          ),
+        );
+        yield* initialize(wire);
+        const listed = resultOf(
+          yield* request(wire, { id: 2, method: "tools/list", params: {} }),
+        );
+        const status = resultOf(
+          yield* request(wire, {
+            id: 3,
+            method: "tools/call",
+            params: { name: "node_status" },
+          }),
+        );
+        const invalid = resultOf(
+          yield* request(wire, {
+            id: 4,
+            method: "tools/call",
+            params: { arguments: { mode: "all" }, name: "turn_wait" },
+          }),
+        );
+        return { invalid, listed, status };
+      }),
+    ).pipe(Effect.timeout("10 seconds")),
+  ).then(({ invalid, listed, status }) => {
+    const tools = Array.isArray(listed.tools) ? listed.tools : [];
+    const names = tools.map((tool: unknown) =>
+      Predicate.hasProperty(tool, "name") ? tool.name : undefined,
+    );
+    assert.equal(names.length, 20);
+    assert.ok(names.includes("turn_send"));
+    assert.ok(names.includes("session_events_list"));
+    assert.deepEqual(status.content, [
+      {
+        text: JSON.stringify({ method: "node.status", ready: true }),
+        type: "text",
+      },
+    ]);
+    assert.equal(invalid.isError, true);
+    assert.match(JSON.stringify(invalid.content), /invalid_argument/u);
+  }));
+
+void test("closing standard input ends the server with exit code 0", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { layer, wire } = yield* makeWire;
+      yield* Queue.end(wire.input);
+      return yield* Effect.promise(() =>
+        serveCoordinatorMcp(node, "0.0.0-test", layer),
+      );
+    }).pipe(Effect.timeout("10 seconds")),
+  ).then((code) => {
+    assert.equal(code, 0);
+  }));
+
+void test("a failed call reports the Node error and the command id to reconcile", () => {
+  const result = toolResult({
+    error: { code: "outcome_unknown", message: "Lost.", retryable: false },
+    ok: false,
+    recovery: { commandId: "command_a" },
+  });
+  assert.equal(result.isError, true);
+  assert.deepEqual(result.content, [
+    {
+      text: JSON.stringify({
+        error: { code: "outcome_unknown", message: "Lost.", retryable: false },
+        recovery: { commandId: "command_a" },
+      }),
+      type: "text",
+    },
+  ]);
+});
+
+void test("a server that cannot start exits with code 1", () =>
+  Effect.runPromise(
+    Effect.promise(() =>
+      serveCoordinatorMcp(
+        node,
+        "0.0.0-test",
+        Layer.effect(Stdio.Stdio, Effect.die(new Error("No stdio."))),
+      ),
+    ).pipe(Effect.timeout("10 seconds")),
+  ).then((code) => {
+    assert.equal(code, 1);
+  }));
+
+type Child = {
+  readonly exit: Promise<null | number>;
+  readonly lines: Queue.Queue<unknown>;
+  readonly stderr: string[];
+  readonly stdin: NodeJS.WritableStream;
+};
+
+/** The exact built CLI as `maia mcp`, isolated from any real Node profile. */
+const spawnBuiltMcp = (runtimeRoot: string): Effect.Effect<Child> =>
+  Effect.gen(function* () {
+    const lines = yield* Queue.unbounded<unknown>();
+    const environment = { ...process.env };
+    environment.MAIA_CLI_TEST_MODE = "1";
+    environment.MAIA_CLI_TEST_RUNTIME_ROOT = runtimeRoot;
+    const child = spawn(process.execPath, [CLI_BIN_PATH, "mcp"], {
+      env: environment,
+    });
+    const stderr: string[] = [];
+    child.stderr.on("data", (chunk: Buffer) => stderr.push(String(chunk)));
+    createInterface({ input: child.stdout }).on("line", (line) => {
+      Queue.offerUnsafe(lines, JSON.parse(line));
+    });
+    const exit = new Promise<null | number>((resolve) => {
+      child.on("exit", resolve);
+    });
+    return { exit, lines, stderr, stdin: child.stdin };
+  });
+
+const send = (child: Child, message: object) =>
+  Effect.sync(() => child.stdin.write(`${JSON.stringify(message)}\n`));
+
+const answer = (
+  child: Child,
+  id: number,
+): Effect.Effect<Readonly<Record<string, unknown>>> =>
+  Effect.flatMap(Queue.take(child.lines), (message) =>
+    Predicate.isObject(message) && message.id === id
+      ? Effect.succeed(message)
+      : answer(child, id),
+  );
+
+const talkToBuiltMcp = (child: Child) =>
+  Effect.gen(function* () {
+    yield* send(child, {
+      id: 1,
+      jsonrpc: "2.0",
+      method: "initialize",
+      params: {
+        capabilities: {},
+        clientInfo: { name: "test", version: "0" },
+        protocolVersion: "2025-06-18",
+      },
+    });
+    const initialized = resultOf(yield* answer(child, 1));
+    yield* send(child, { jsonrpc: "2.0", method: "notifications/initialized" });
+    yield* send(child, { id: 2, jsonrpc: "2.0", method: "tools/list" });
+    const listed = resultOf(yield* answer(child, 2));
+    yield* send(child, {
+      id: 3,
+      jsonrpc: "2.0",
+      method: "tools/call",
+      params: { arguments: {}, name: "node_status" },
+    });
+    const status = resultOf(yield* answer(child, 3));
+    yield* Effect.sync(() => child.stdin.end());
+    const code = yield* Effect.promise(() => child.exit);
+    return { code, initialized, listed, status };
+  });
+
+void test("the built maia mcp serves over real stdio, reports a missing Node and exits 0", () => {
+  const runtimeRoot = mkdtempSync(join(tmpdir(), "maia-mcp-"));
+  return Effect.runPromise(
+    spawnBuiltMcp(runtimeRoot).pipe(
+      Effect.flatMap((child) =>
+        talkToBuiltMcp(child).pipe(
+          Effect.map((result) => ({ ...result, stderr: child.stderr })),
+        ),
+      ),
+      Effect.timeout("20 seconds"),
+    ),
+  )
+    .then(({ code, initialized, listed, status, stderr }) => {
+      assert.equal(
+        Predicate.hasProperty(initialized.serverInfo, "name")
+          ? initialized.serverInfo.name
+          : undefined,
+        "maia",
+      );
+      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 20);
+      assert.equal(status.isError, true);
+      assert.match(JSON.stringify(status.content), /node_unavailable/u);
+      assert.equal(code, 0);
+      assert.deepEqual(stderr, []);
+    })
+    .finally(() => {
+      rmSync(runtimeRoot, { force: true, recursive: true });
+    });
+});

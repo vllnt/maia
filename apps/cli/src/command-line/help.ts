@@ -24,6 +24,7 @@ export const HELP_FAMILY_NAMES = [
   "presentation",
   "connection",
   "integration",
+  "mcp",
 ] as const;
 
 export type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -87,7 +88,8 @@ type HelpFamily =
   | 17
   | 18
   | 19
-  | 20;
+  | 20
+  | 21;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -112,6 +114,9 @@ export const AGENT_HELP_USAGE = [
 ] as const;
 
 export const RECOVERY_HELP_USAGE = ["maia [--json] recovery"] as const;
+
+/** One server that projects the coordinator tool registry, not one Node operation. */
+export const MCP_HELP_USAGE = ["maia [--json] [--profile <name>] mcp"] as const;
 
 const HELP_USAGE_ROWS = [
   [
@@ -465,6 +470,7 @@ const HELP_USAGE_ROWS = [
   ],
   [implemented, 9, "version"],
   [implemented, 15, "recovery"],
+  [candidate, 21, "mcp"],
 ] as const satisfies readonly HelpUsageSource[];
 
 const fullUsage = (tail: string): string => {
@@ -500,6 +506,7 @@ const HELP_SUMMARIES = [
   "Read-only view specifications.",
   "Executor accounts.",
   "Approve vendor executables.",
+  "Coordinator MCP server.",
 ] as const;
 
 export const createHelpRegistryDigest = (

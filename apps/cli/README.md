@@ -222,6 +222,35 @@ mutation permission. Built disposable checks cover empty/populated pages,
 catalog mismatch, credential rejection and cleanup; renderer, multi-client and
 release qualification remain separate.
 
+## Coordinator MCP server (source candidate)
+
+```sh
+maia mcp
+maia --profile <name> mcp
+```
+
+`maia mcp` serves the protocol's coordinator tool registry over stdio as an
+MCP server (protocol 2025-06-18), for Claude Code or Codex acting as the swarm
+brain. The twenty tools (`node_status`, `project_list`, `workspace_list`,
+`connection_list`, `session_create`, `session_start`, `session_show`,
+`turn_send`, `turn_wait`, `turn_show`, `session_observe`,
+`session_events_list`, `turn_interrupt`, `session_stop`, `session_resume`,
+`receipt_get` and the remaining reads) take the wire parameters as JSON
+arguments; their input schemas are generated from the protocol, so they never
+drift from `maia --json` commands. Each call reaches the Node through the same
+SDK path as the CLI, with the operator's local credential and the chosen
+profile. A result is the Node's JSON; a failure is an `isError` result carrying
+the protocol error and, for an unknown outcome, the command id to reconcile
+with `receipt_get`.
+
+Standard output carries the protocol alone; logs go to standard error. The
+server stops when the client closes standard input and exits 0. Cancelling a
+tool call does not recall a request already sent to the Node: a mutation may
+still apply, so reconcile it with `receipt_get` and the same command id. No human-only
+operation (accounts, integrations, executable approval, confirmations,
+interaction answers) is exposed. The `maia` Claude Code plugin registers this
+server in its `.mcp.json`; the `maia-orchestration` Skill describes the tools.
+
 ## Development
 
 ```sh

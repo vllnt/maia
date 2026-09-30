@@ -88,6 +88,7 @@ import type { VendorLogin } from "../connection/commands.js";
 import type { ContainerCliDependencies } from "../container/client.js";
 import type { IntegrationCliDependencies } from "../integration/client.js";
 import type { InteractionCliDependencies } from "../interaction/client.js";
+import type { McpCliDependencies } from "../mcp/index.js";
 import type {
   acknowledgeRunDelivery,
   cancelRunQuestion,
@@ -152,6 +153,7 @@ export type CliDependencies = Partial<
     ContainerCliDependencies &
     IntegrationCliDependencies &
     PresentationCliDependencies &
+    McpCliDependencies &
     InteractionCliDependencies &
     ProjectMetadataCliDependencies
 > & {

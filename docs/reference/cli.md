@@ -1769,7 +1769,7 @@ Prompt contributors have stable owner IDs, byte/token caps, exact digests, one i
 
 ## Current repository CLI registry and migration
 
-The current `apps/cli` help registry exposes these families: `context`, `execution`, `help`, `project`, `receipt`, `run`, `session`, `status`, `terminal`, `version`, `workspace`, `monitor`, `turn`, `agent`, `provider`, `recovery`, and `container`. It distinguishes implemented usages from source-implemented candidates.
+The current `apps/cli` help registry exposes these families: `context`, `execution`, `help`, `project`, `receipt`, `run`, `session`, `status`, `terminal`, `version`, `workspace`, `monitor`, `turn`, `agent`, `provider`, `recovery`, `container`, `interaction`, `presentation`, `connection`, `integration`, and `mcp`. It distinguishes implemented usages from source-implemented candidates.
 
 ### Confirmed Project metadata candidate
 

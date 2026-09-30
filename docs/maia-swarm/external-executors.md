@@ -114,6 +114,24 @@ Live check: a headless Claude Code with only this plugin and `maia` commands
 allowed spawned a second Claude Code worker, sent one task to each of two
 workers, joined both with one `turn wait` and reported both answers.
 
+**MCP (S4c).** The plugin's `.mcp.json` starts `maia mcp`: an MCP server over
+stdio whose twenty tools are generated from the protocol's coordinator tool
+registry (`packages/protocol/src/coordinator-tool`). Each tool is one Node
+operation with the wire parameters as JSON arguments, so the brain needs no
+shell quoting or stdin; the CLI stays the fallback and the human surface. The
+server uses the operator's local credential and profile, exposes no human-only
+operation, and reports failures as tool errors carrying the protocol error and
+any command id to reconcile. Over SSH (`ssh host maia mcp`) the same server
+reaches another host's Node without a new listener.
+
+Live check (30 September 2026): a headless Claude Code with only the MCP tools
+allowed discovered the Project, Workspace and Connection, created and started
+two Claude Code workers, sent each a question, joined both with `turn_wait`,
+read both answers with `turn_show` and stopped both: 15 tool calls, no errors,
+48 seconds. A first attempt hit `saturated` on `session_start` because two
+stale Sessions held the account's slots; the brain reported it and proposed
+stopping them rather than guessing.
+
 ## Stop, resume and wait
 
 A brain drives each Session with three primitives besides `turn send`:

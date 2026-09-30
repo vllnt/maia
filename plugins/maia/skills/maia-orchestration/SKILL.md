@@ -19,6 +19,30 @@ Always pass `--json`. Every result is `{ "ok": true, "result": { "command",
 Use exact ids from results. Never guess an id from a name, the current
 directory or Git.
 
+## MCP tools
+
+When the plugin's `maia` MCP server is connected, prefer its tools: the same
+Node operations with JSON arguments, so prompts need no shell quoting or stdin.
+Tool names follow the steps below (`project_list`, `workspace_list`,
+`connection_list`, `session_create`, `session_start`, `session_show`,
+`turn_send`, `turn_wait`, `turn_show`, `session_observe`,
+`session_events_list`, `turn_interrupt`, `session_stop`, `session_resume`,
+`receipt_get`, `node_status`), and each tool's input schema lists its fields.
+A result is the Node's JSON; a failure is `isError` with `{ "error": { "code",
+"message", "retryable" }, "recovery": { "commandId" } }`, where `recovery` is
+present when the outcome is unknown. Differences from the CLI:
+
+- You always pass `commandId` and `expectedRevision` (`"0"` for
+  `session_create`).
+- `turn_send` takes `input: { "type": "text", "text": "..." }`.
+- `turn_wait` holds at most 4 seconds (`waitMilliseconds` up to 4000): call
+  it again until `satisfied` is true.
+- Cancelling a call does not recall a mutation already sent: check
+  `receipt_get` with its command id before sending it again.
+- Error codes map to the exit table below: `invalid_argument` 64,
+  `resource_not_found` 66, `node_unavailable` 69, `saturated` or another
+  retryable code 75, `outcome_unknown` 76, `authentication_failed` 77.
+
 ## 1. Discover
 
 - `maia --json status`: the Node must report `ready`.

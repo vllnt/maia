@@ -45,6 +45,7 @@
     "typescript": "catalog:"
   },
   "dependencies": {
+    "@effect/platform-node-shared": "catalog:",
     "@maiaos/agent": "workspace:*",
     "@maiaos/sdk": "workspace:*",
     "effect": "catalog:"

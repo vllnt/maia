@@ -1,0 +1,191 @@
+import type {
+  CoordinatorToolOperation,
+  LocalNodeClient,
+  LocalNodeRequestOptions,
+} from "@maiaos/sdk";
+import {
+  connectionListParametersSchema,
+  connectionShowParametersSchema,
+  projectListParametersSchema,
+  projectShowParametersSchema,
+  receiptGetParametersSchema,
+  sessionCreateParametersSchema,
+  sessionEventsListParametersSchema,
+  sessionListParametersSchema,
+  sessionObserveParametersSchema,
+  sessionResumeParametersSchema,
+  sessionShowParametersSchema,
+  sessionStartParametersSchema,
+  sessionStopParametersSchema,
+  turnInterruptParametersSchema,
+  turnSendParametersSchema,
+  turnShowParametersSchema,
+  turnWaitParametersSchema,
+  workspaceListParametersSchema,
+  workspaceShowParametersSchema,
+} from "@maiaos/sdk";
+import { Predicate } from "effect";
+
+import {
+  type CliMutationRecovery,
+  type CliNodeOperations,
+  type CliNodeResult,
+  invalidNodeInput,
+  type ParameterSchema,
+} from "../local-node/client.js";
+
+/** One coordinator tool call: check the arguments, then run one SDK operation. */
+export type CoordinatorCall = (
+  node: CliNodeOperations,
+  input: unknown,
+) => Promise<CliNodeResult<unknown>>;
+
+/** A mutation whose outcome is unknown reports its command id for reconciliation. */
+const recoveryOf = (input: unknown): CliMutationRecovery | undefined =>
+  Predicate.hasProperty(input, "commandId") &&
+  Predicate.isString(input.commandId)
+    ? { commandId: input.commandId }
+    : undefined;
+
+const validated =
+  <TParameters, TValue>(
+    schema: ParameterSchema<TParameters>,
+    run: (
+      client: LocalNodeClient,
+      parameters: TParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TValue>,
+  ): CoordinatorCall =>
+  (node, input) =>
+    node.runValidatedNodeOperation(input, schema, run, recoveryOf(input));
+
+/** `node.status` takes no arguments; clients may omit them or send `{}`. */
+const status: CoordinatorCall = (node, input) =>
+  input === undefined ||
+  (Predicate.isObject(input) && Object.keys(input).length === 0)
+    ? node.runNodeClientOperation((client, options) => client.status(options))
+    : invalidNodeInput();
+
+/** Each coordinator tool's SDK operation; a registry test proves the map is complete. */
+export const COORDINATOR_CALLS: ReadonlyMap<
+  CoordinatorToolOperation,
+  CoordinatorCall
+> = new Map<CoordinatorToolOperation, CoordinatorCall>([
+  [
+    "connection.list",
+    validated(connectionListParametersSchema, (client, parameters, options) =>
+      client.listConnections(parameters, options),
+    ),
+  ],
+  [
+    "connection.show",
+    validated(connectionShowParametersSchema, (client, parameters, options) =>
+      client.showConnection(parameters, options),
+    ),
+  ],
+  ["node.status", status],
+  [
+    "project.list",
+    validated(projectListParametersSchema, (client, parameters, options) =>
+      client.listProjects(parameters, options),
+    ),
+  ],
+  [
+    "project.show",
+    validated(projectShowParametersSchema, (client, parameters, options) =>
+      client.showProject(parameters, options),
+    ),
+  ],
+  [
+    "receipt.get",
+    validated(receiptGetParametersSchema, (client, parameters, options) =>
+      client.getReceipt(parameters, options),
+    ),
+  ],
+  [
+    "session.create",
+    validated(sessionCreateParametersSchema, (client, parameters, options) =>
+      client.createSession(parameters, options),
+    ),
+  ],
+  [
+    "session.events.list",
+    validated(
+      sessionEventsListParametersSchema,
+      (client, parameters, options) =>
+        client.listSessionEvents(parameters, options),
+    ),
+  ],
+  [
+    "session.list",
+    validated(sessionListParametersSchema, (client, parameters, options) =>
+      client.listSessions(parameters, options),
+    ),
+  ],
+  [
+    "session.observe",
+    validated(sessionObserveParametersSchema, (client, parameters, options) =>
+      client.observeSessions(parameters, options),
+    ),
+  ],
+  [
+    "session.resume",
+    validated(sessionResumeParametersSchema, (client, parameters, options) =>
+      client.resumeSession(parameters, options),
+    ),
+  ],
+  [
+    "session.show",
+    validated(sessionShowParametersSchema, (client, parameters, options) =>
+      client.showSession(parameters, options),
+    ),
+  ],
+  [
+    "session.start",
+    validated(sessionStartParametersSchema, (client, parameters, options) =>
+      client.startSession(parameters, options),
+    ),
+  ],
+  [
+    "session.stop",
+    validated(sessionStopParametersSchema, (client, parameters, options) =>
+      client.stopSession(parameters, options),
+    ),
+  ],
+  [
+    "turn.interrupt",
+    validated(turnInterruptParametersSchema, (client, parameters, options) =>
+      client.interruptTurn(parameters, options),
+    ),
+  ],
+  [
+    "turn.send",
+    validated(turnSendParametersSchema, (client, parameters, options) =>
+      client.sendTurn(parameters, options),
+    ),
+  ],
+  [
+    "turn.show",
+    validated(turnShowParametersSchema, (client, parameters, options) =>
+      client.showTurn(parameters, options),
+    ),
+  ],
+  [
+    "turn.wait",
+    validated(turnWaitParametersSchema, (client, parameters, options) =>
+      client.waitTurns(parameters, options),
+    ),
+  ],
+  [
+    "workspace.list",
+    validated(workspaceListParametersSchema, (client, parameters, options) =>
+      client.listWorkspaces(parameters, options),
+    ),
+  ],
+  [
+    "workspace.show",
+    validated(workspaceShowParametersSchema, (client, parameters, options) =>
+      client.showWorkspace(parameters, options),
+    ),
+  ],
+]);

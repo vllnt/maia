@@ -10,9 +10,9 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 const maximumDeclarationBytes = 256 * 1024;
 const maximumGraphBytes = 2 * 1024 * 1024;
 // Approved presentation catalog, contract and index add three files to the
-// 66-file container/R1a graph. Measured graph: 69 files / 828040 bytes;
-// byte ceilings and runtime-leakage checks remain unchanged.
-const maximumGraphFiles = 69;
+// 66-file container/R1a graph; the coordinator tool registry and its index add
+// two more (S4c). Byte ceilings and runtime-leakage checks remain unchanged.
+const maximumGraphFiles = 71;
 const forbiddenRuntimePattern = /^(?:(?:effect|zod)(?:\/|$)|@effect\/)/u;
 
 /** @param {string} path */

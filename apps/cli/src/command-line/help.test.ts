@@ -15,6 +15,7 @@ import {
   HELP_FAMILY_NAMES,
   HELP_USAGE,
   helpUsageAvailability,
+  MCP_HELP_USAGE,
   parseHelpFamily,
   RECOVERY_HELP_USAGE,
 } from "./help.js";
@@ -28,7 +29,7 @@ const CLI_BIN_PATH = fileURLToPath(
 );
 const PROCESS_MAX_BUFFER_BYTES = 65_536;
 const PROCESS_TIMEOUT_MS = 5000;
-const HELP_INDEX_BUDGET_BYTES = 2304;
+const HELP_INDEX_BUDGET_BYTES = 2368;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
 const HELP_SESSION_FAMILY_BUDGET_BYTES = 3072;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
@@ -36,7 +37,7 @@ const HELP_RUN_FAMILY_BUDGET_BYTES = 2560;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const HELP_ERROR_BUDGET_BYTES = 768;
 const STABLE_REGISTRY_DIGEST =
-  "sha256:f76ce8cb6ca70d687300e765add97e77a83f4a619200236fbb02e3773d573a07";
+  "sha256:9f03425f1c73a7983aa70ba0a3743a06ce5fbea3272ba42f74e35c5726d6c4ca";
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "renew",
@@ -72,12 +73,13 @@ const familyBudget = (family: string): number => {
 };
 
 void test("keeps the canonical usage rows in HELP_USAGE order", () => {
-  assert.equal(HELP_USAGE.length, 121);
+  assert.equal(HELP_USAGE.length, 122);
   assert.deepEqual(HELP_USAGE, [
     ...AGENT_HELP_USAGE,
     ...CLI_NODE_OPERATION_USAGE,
     "maia [--json] version",
     ...RECOVERY_HELP_USAGE,
+    ...MCP_HELP_USAGE,
   ]);
   assert.equal(new Set(HELP_USAGE).size, HELP_USAGE.length);
 });
@@ -112,6 +114,8 @@ void test("classifies every usage from the executable node-operation registry", 
       ) {
         return "implemented";
       }
+      if ((MCP_HELP_USAGE as readonly string[]).includes(usage))
+        return "source_implemented_candidate";
       const classification = inventoryByUsage.get(usage);
       assert.ok(
         classification === "callable_foundation" ||
@@ -168,7 +172,7 @@ void test("projects a classified JSON index without a usage dump", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    121,
+    122,
   );
   assert.equal(
     result.commands.find((command) => command.name === "agent")

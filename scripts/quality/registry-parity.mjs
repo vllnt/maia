@@ -8,12 +8,12 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 121;
+export const EXPECTED_HELP_USAGE_COUNT = 122;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 24;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 97;
-export const EXPECTED_HELP_FAMILY_COUNT = 21;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 98;
+export const EXPECTED_HELP_FAMILY_COUNT = 22;
 export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:f76ce8cb6ca70d687300e765add97e77a83f4a619200236fbb02e3773d573a07";
+  "sha256:9f03425f1c73a7983aa70ba0a3743a06ce5fbea3272ba42f74e35c5726d6c4ca";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 export const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
@@ -1004,6 +1004,7 @@ const buildHelpOnlyCase = (help) => ({
 const isHelpOnlyUsage = (usage) =>
   usage === "maia [--json] version" ||
   usage === "maia [--json] recovery" ||
+  usage === "maia [--json] [--profile <name>] mcp" ||
   usage.startsWith("maia agent");
 
 /** @param {ReadonlyArray<string>} left @param {ReadonlyArray<string>} right */
@@ -1341,6 +1342,14 @@ const inspectHelpCounts = (helpCases, families) => {
 const isTurnMethod = (entry) =>
   typeof entry.method === "string" && entry.method.startsWith("turn.");
 
+/** @param {RegistryParityCase} entry */
+const isMisclassifiedTurnCase = (entry) =>
+  entry.classification !== "callable_source_candidate_release_disabled" ||
+  entry.helpAvailability !== "source_implemented_candidate" ||
+  entry.helpFamily !== "turn" ||
+  entry.presentation.cli !== "lossless" ||
+  entry.releaseStatus !== "source_implemented_candidate";
+
 /** @param {ReadonlyArray<RegistryParityCase>} cases */
 const inspectTurnInvariants = (cases) => {
   const turnCases = cases.filter(isTurnMethod);
@@ -1350,14 +1359,7 @@ const inspectTurnInvariants = (cases) => {
     "turn.show",
     "turn.wait",
   ];
-  const wrong = turnCases.filter(
-    (entry) =>
-      entry.classification !== "callable_source_candidate_release_disabled" ||
-      entry.helpAvailability !== "source_implemented_candidate" ||
-      entry.helpFamily !== "turn" ||
-      entry.presentation.cli !== "lossless" ||
-      entry.releaseStatus !== "source_implemented_candidate",
-  );
+  const wrong = turnCases.filter(isMisclassifiedTurnCase);
   return [
     ...(turnCases
       .map((entry) => entry.method)

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "maia": {
+      "command": "maia",
+      "args": ["mcp"]
+    }
+  }
+}

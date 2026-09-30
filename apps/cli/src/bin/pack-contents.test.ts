@@ -38,22 +38,23 @@ const SKILL_COPIES = [
 ] as const;
 const MAX_SKILL_BYTES = 64 * 1024;
 const MAX_GUIDANCE_BYTES = 256 * 1024;
-const APPROVED_PACKED_BYTES = 230_670;
+// Reviewed for S4c: the coordinator MCP server bundles Effect's MCP, RPC and
+// HTTP modules (about 65 KB packed), loaded when `maia mcp` runs, not at startup.
+const APPROVED_PACKED_BYTES = 279_780;
 const APPROVED_ENTRY_COUNT = 71;
-const SLICE_ENTRY_DELTA = 66;
+const SLICE_ENTRY_DELTA = 74;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
-// Measured Claude Code integration slice; keep the prior packed-size review trigger.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 213_582;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 728_968;
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 279_780;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 839_753;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 const STANDALONE_CEILING_BYTES = 256 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 169_132;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 247_604;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "97d6a5307e5b68b22b3a370c8cbf091248266d9403ea9acfd5ddbe3b5359032c";
+  "915954df22a1de4caed9480e7a6aed22dd6ed20a1828569034290702013be290";
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
 const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
@@ -256,7 +257,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 121);
+  assert.equal(HELP_USAGE.length, 122);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -272,7 +273,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    121,
+    122,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

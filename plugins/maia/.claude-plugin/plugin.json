@@ -1,7 +1,7 @@
 {
   "name": "maia",
   "version": "0.0.0",
-  "description": "Coordinate Maia Node Sessions (Codex CLI and Claude Code workers) from Claude Code through the maia CLI.",
+  "description": "Coordinate Maia Node Sessions (Codex CLI and Claude Code workers) from Claude Code through the maia MCP tools and CLI.",
   "author": { "name": "Maia" },
   "license": "UNLICENSED"
 }

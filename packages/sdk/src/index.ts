@@ -358,10 +358,17 @@ export type {
   WorkspaceSystemPromptInput,
   WorkspaceSystemPromptMember,
 } from "@maiaos/protocol";
+export type {
+  CoordinatorToolDefinition,
+  CoordinatorToolOperation,
+} from "@maiaos/protocol";
 export {
   capabilityDescriptorSchema,
   capabilityListSchema,
   capabilityNameSchema,
+  COORDINATOR_TOOL_OPERATIONS,
+  coordinatorToolDefinitions,
+  coordinatorToolName,
   createProtocolEnvelopeSchema,
   createRequestEnvelopeSchema,
   createRuntimeSchema,
