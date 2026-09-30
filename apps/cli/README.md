@@ -264,4 +264,11 @@ maia login vercel-ai-gateway --api-key-stdin
 
 `pnpm dev:cli` puts `maia` on `PATH` via `~/.local/bin/maia` and rebuilds when CLI, Agent, SDK, or protocol source is newer than the artifact.
 
+Each call runs the checkout it belongs to: `MAIA_DEV_ROOT` when set, else the
+innermost Maia OS checkout around the working directory (so a worktree runs its
+own build), else the checkout that last ran `pnpm dev:cli`. Another checkout is
+built and run by its own `scripts/dev/maia.mjs`. Claude Code starts the plugin's
+`maia mcp` in its project directory, so the MCP server matches the checkout
+being worked on; outside any checkout it uses the installed one.
+
 See the root [`README.md`](../../README.md), [`ARCHITECTURE.md`](../../ARCHITECTURE.md), and [`ROADMAP.md`](../../ROADMAP.md).

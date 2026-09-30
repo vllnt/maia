@@ -4,8 +4,11 @@ import process from "node:process";
 
 import {
   cliArtifactPath,
+  cliLauncherPath,
   cliNeedsRebuild,
+  DEVELOPMENT_ROOT_VARIABLE,
   rebuildCli,
+  resolveDevelopmentRoot,
 } from "./cli-launcher.mjs";
 import {
   isDirectRun,
@@ -13,28 +16,48 @@ import {
   supportsNodeVersion,
 } from "./environment.mjs";
 
+/** @param {ReadonlyArray<string>} arguments_ @param {NodeJS.ProcessEnv} environment */
+const run = (arguments_, environment) => {
+  const result = spawnSync(process.execPath, arguments_, {
+    cwd: process.cwd(),
+    env: environment,
+    stdio: "inherit",
+  });
+  if (result.error) throw result.error;
+  return result.status ?? 1;
+};
+
+/**
+ * Another checkout builds and runs its own CLI through its own launcher, which
+ * knows that checkout's layout; the variable pins it so it runs itself.
+ * @param {string} root
+ */
+const delegate = (root) =>
+  run([cliLauncherPath(root), ...process.argv.slice(2)], {
+    ...process.env,
+    [DEVELOPMENT_ROOT_VARIABLE]: root,
+  });
+
+const runOwnCli = () => {
+  if (cliNeedsRebuild(repositoryRoot)) rebuildCli(repositoryRoot);
+  const artifact = cliArtifactPath(repositoryRoot);
+  if (!existsSync(artifact)) {
+    throw new Error("The Maia CLI artifact is missing after rebuild.");
+  }
+  return run([artifact, ...process.argv.slice(2)], process.env);
+};
+
 if (isDirectRun(import.meta.url)) {
   try {
     if (!supportsNodeVersion(process.versions.node)) {
       throw new Error("Node 24.19.0 is required.");
     }
-    const root = repositoryRoot;
-    if (cliNeedsRebuild(root)) rebuildCli(root);
-    const artifact = cliArtifactPath(root);
-    if (!existsSync(artifact)) {
-      throw new Error("The Maia CLI artifact is missing after rebuild.");
-    }
-    const result = spawnSync(
-      process.execPath,
-      [artifact, ...process.argv.slice(2)],
-      {
-        cwd: process.cwd(),
-        env: process.env,
-        stdio: "inherit",
-      },
-    );
-    if (result.error) throw result.error;
-    process.exitCode = result.status ?? 1;
+    const root = resolveDevelopmentRoot({
+      cwd: process.cwd(),
+      environment: process.env,
+      installedRoot: repositoryRoot,
+    });
+    process.exitCode = root === repositoryRoot ? runOwnCli() : delegate(root);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`${message}\n`);

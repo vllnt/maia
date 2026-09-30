@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 
 import { runChecked } from "../lib/process.mjs";
@@ -52,6 +52,52 @@ export const cliArtifactPath = (root) =>
 
 /** @param {string} root */
 export const cliLauncherPath = (root) => join(root, "scripts/dev/maia.mjs");
+
+export const DEVELOPMENT_ROOT_VARIABLE = "MAIA_DEV_ROOT";
+
+/** @param {string} directory @returns {boolean} */
+export const isMaiaCheckout = (directory) => {
+  if (!existsSync(cliLauncherPath(directory))) return false;
+  try {
+    const manifest = /** @type {unknown} */ (
+      JSON.parse(readFileSync(join(directory, "package.json"), "utf8"))
+    );
+    return (
+      typeof manifest === "object" &&
+      manifest !== null &&
+      "name" in manifest &&
+      manifest.name === "maia-os"
+    );
+  } catch {
+    return false;
+  }
+};
+
+/** The innermost checkout around a directory, so a worktree wins over its parent. @param {string} directory @returns {string | undefined} */
+export const findEnclosingCheckout = (directory) => {
+  const current = resolve(directory);
+  if (isMaiaCheckout(current)) return current;
+  const parent = dirname(current);
+  return parent === current ? undefined : findEnclosingCheckout(parent);
+};
+
+/**
+ * The checkout `maia` builds and runs: `MAIA_DEV_ROOT` when set, else the
+ * checkout around the working directory, else the one that installed the shim.
+ * @param {Readonly<{ cwd: string; environment: Readonly<Record<string, string | undefined>>; installedRoot: string }>} options
+ * @returns {string}
+ */
+export const resolveDevelopmentRoot = ({ cwd, environment, installedRoot }) => {
+  const override = environment[DEVELOPMENT_ROOT_VARIABLE];
+  if (override === undefined || override === "") {
+    return findEnclosingCheckout(cwd) ?? installedRoot;
+  }
+  const root = resolve(override);
+  if (!isMaiaCheckout(root)) {
+    throw new Error(`${DEVELOPMENT_ROOT_VARIABLE} is not a Maia OS checkout.`);
+  }
+  return root;
+};
 
 /** @param {string} directory @param {number} newest @returns {number} */
 const newestInDirectory = (directory, newest) => {

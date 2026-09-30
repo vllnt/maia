@@ -16,9 +16,11 @@ import test from "node:test";
 import {
   CLI_LAUNCHER_SHIM_MARKER,
   cliNeedsRebuild,
+  DEVELOPMENT_ROOT_VARIABLE,
   installDevelopmentCli,
   isDevelopmentShim,
   newestCliSourceTime,
+  resolveDevelopmentRoot,
 } from "./cli-launcher.mjs";
 
 const DIST_ENTRYPOINTS = [
@@ -126,6 +128,59 @@ void test("does not back up an existing Maia development shim", () => {
     });
     assert.equal(isDevelopmentShim(first), true);
     assert.equal(existsSync(`${first}.pre-maiaos`), false);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+/** @param {string} root @param {string} [name] */
+const writeCheckout = (root, name = "maia-os") => {
+  mkdirSync(join(root, "scripts/dev"), { recursive: true });
+  writeFileSync(join(root, "scripts/dev/maia.mjs"), "\n");
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name }));
+};
+
+void test("resolves the innermost checkout around the working directory", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-cli-resolve-"));
+  try {
+    const main = join(root, "maiaos");
+    const worktree = join(main, ".claude/worktrees/feature");
+    const installed = join(root, "installed");
+    writeCheckout(main);
+    writeCheckout(worktree);
+    writeCheckout(installed);
+    mkdirSync(join(worktree, "apps/cli"), { recursive: true });
+    const resolveFrom = (/** @type {string} */ cwd) =>
+      resolveDevelopmentRoot({
+        cwd,
+        environment: {},
+        installedRoot: installed,
+      });
+    assert.equal(resolveFrom(join(worktree, "apps/cli")), worktree);
+    assert.equal(resolveFrom(join(main, ".claude")), main);
+    assert.equal(resolveFrom(root), installed);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("MAIA_DEV_ROOT selects a checkout and must be one", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-cli-override-"));
+  try {
+    const chosen = join(root, "chosen");
+    const other = join(root, "other");
+    writeCheckout(chosen);
+    writeCheckout(other, "not-maia");
+    const resolveWith = (/** @type {string} */ override) =>
+      resolveDevelopmentRoot({
+        cwd: root,
+        environment: Object.fromEntries([
+          [DEVELOPMENT_ROOT_VARIABLE, override],
+        ]),
+        installedRoot: root,
+      });
+    assert.equal(resolveWith(chosen), chosen);
+    assert.throws(() => resolveWith(other), /not a Maia OS checkout/u);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
