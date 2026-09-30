@@ -55,6 +55,10 @@ allowBuilds:
   protobufjs: false
 
 minimumReleaseAgeExclude:
+  # Approved by the operator (30 Sep 2026): the Claude Agent SDK and its
+  # platform binaries may be used as soon as they are published.
+  - "@anthropic-ai/claude-agent-sdk"
+  - "@anthropic-ai/claude-agent-sdk-*"
   - "@effect/platform-node-shared@4.0.0-beta.106"
   - "@earendil-works/pi-ai@0.85.1"
   - "@earendil-works/pi-coding-agent@0.85.1"
