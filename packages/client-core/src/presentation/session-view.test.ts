@@ -216,3 +216,43 @@ void test("disposing Session view cancels its read and fences retained controls"
       );
     }),
   ));
+void test("refresh rereads the same page under a new generation and keeps it shown meanwhile", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const states: SessionListState[] = [];
+      const cursors: (string | undefined)[] = [];
+      const release = yield* Deferred.make<boolean>();
+      const view = yield* makeSessionListView(target, (state) => {
+        states.push(state);
+      }).pipe(
+        Effect.provide(
+          layer((input) => {
+            cursors.push(input.afterCursor);
+            return cursors.length === 1
+              ? Effect.succeed(page(input))
+              : Deferred.await(release).pipe(Effect.as(page(input)));
+          }),
+        ),
+      );
+      yield* view.load("12");
+      yield* Effect.yieldNow;
+      assert.equal((yield* view.read).status, "ready");
+      yield* view.refresh;
+      const refreshing = yield* view.read;
+      assert.equal(refreshing.status, "loading");
+      assert.equal(refreshing.generation, 2);
+      assert.equal(refreshing.page?.generation, 1);
+      yield* view.refresh;
+      assert.equal(cursors.length, 2);
+      yield* Deferred.succeed(release, true);
+      yield* Effect.yieldNow;
+      const refreshed = yield* view.read;
+      assert.equal(refreshed.status, "ready");
+      assert.equal(refreshed.page?.generation, 2);
+      assert.deepEqual(cursors, ["12", "12"]);
+      assert.equal(
+        states.some((state) => state.status === "loading" && !state.page),
+        true,
+      );
+    }).pipe(Effect.scoped),
+  ));

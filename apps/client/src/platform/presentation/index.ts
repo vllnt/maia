@@ -1,1 +1,4 @@
-export { createPlatformPresentationLayer } from "./service";
+export {
+  createPlatformNodeChangesLayer,
+  createPlatformPresentationLayer,
+} from "./service";

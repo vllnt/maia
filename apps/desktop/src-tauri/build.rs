@@ -35,6 +35,8 @@ fn main() {
             "terminal_request",
             "terminal_cancel",
             "node_status",
+            "observation_subscribe",
+            "observation_cancel",
             "voice_realtime_token",
             "microphone_permission",
         ]),

@@ -123,7 +123,7 @@ pub struct BridgeError {
 }
 
 impl BridgeError {
-    fn new(reason: BridgeErrorReason, message: &'static str) -> Self {
+    pub(crate) fn new(reason: BridgeErrorReason, message: &'static str) -> Self {
         Self { reason, message }
     }
 }
@@ -359,6 +359,25 @@ impl DesktopNodeContext {
         }
     }
 
+    /// Reads the validated descriptor and credential for one observation.
+    pub(crate) fn observation_target(&self) -> Result<ObservationTarget, BridgeError> {
+        let path = self.descriptor_path.as_deref().ok_or_else(|| {
+            BridgeError::new(
+                BridgeErrorReason::PlatformUnsupported,
+                "The observation bridge is unsupported on this platform.",
+            )
+        })?;
+        let snapshot = read_node_api_snapshot(path)?;
+        let port = validate_loopback_origin(&snapshot.descriptor.endpoint.origin)
+            .ok_or_else(discovery_invalid)?;
+        Ok(ObservationTarget {
+            credential: snapshot.credential,
+            instance_id: snapshot.descriptor.instance_id.clone(),
+            path: snapshot.descriptor.endpoint.observation_path.clone(),
+            port,
+        })
+    }
+
     fn admit(&self, request_id: &str) -> Result<AdmittedRequest, BridgeError> {
         let mut registry = self.requests.lock().map_err(|_| {
             BridgeError::new(
@@ -470,6 +489,40 @@ struct NodeApiConnectionDescriptor {
 struct NodeApiSnapshot {
     credential: SensitiveBytes,
     descriptor: NodeApiConnectionDescriptor,
+}
+
+/// The ready Node's observation endpoint and credential, for the native relay.
+pub(crate) struct ObservationTarget {
+    credential: SensitiveBytes,
+    pub(crate) instance_id: String,
+    pub(crate) path: String,
+    pub(crate) port: u16,
+}
+
+#[cfg(test)]
+pub(crate) fn observation_target_for_test(
+    instance_id: &str,
+    port: u16,
+    path: &str,
+) -> ObservationTarget {
+    ObservationTarget {
+        credential: SensitiveBytes::new(vec![b'a'; TOKEN_BYTES]),
+        instance_id: instance_id.to_string(),
+        path: path.to_string(),
+        port,
+    }
+}
+
+impl ObservationTarget {
+    /// The bearer token; it never leaves the native process.
+    pub(crate) fn token(&self) -> Result<&str, BridgeError> {
+        std::str::from_utf8(&self.credential.as_slice()[..TOKEN_BYTES]).map_err(|_| {
+            BridgeError::new(
+                BridgeErrorReason::CredentialInvalid,
+                "The local Maia credential is invalid.",
+            )
+        })
+    }
 }
 
 #[tauri::command]
@@ -586,7 +639,7 @@ async fn dispatch_node_status(
     joined.map_err(|_| status_cancellation(&active))?
 }
 
-fn validate_window(window: &WebviewWindow) -> Result<(), BridgeError> {
+pub(crate) fn validate_window(window: &WebviewWindow) -> Result<(), BridgeError> {
     if !is_trusted_renderer_window(window) {
         return Err(BridgeError::new(
             BridgeErrorReason::RequestDenied,

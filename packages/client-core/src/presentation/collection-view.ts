@@ -24,6 +24,7 @@ type Profile<TPage, TSelection, TTarget> = {
 };
 type View<TPage, TSelection, TTarget> = {
   readonly closed: Ref.Ref<boolean>;
+  readonly cursor: Ref.Ref<string | undefined>;
   readonly emit: (state: CollectionState<TPage>) => void;
   readonly gate: Semaphore.Semaphore;
   readonly profile: Profile<TPage, TSelection, TTarget>;
@@ -100,6 +101,33 @@ const read = <TPage, TSelection, TTarget>(
         deliver(view, { generation: input.generation, page, status: "ready" }),
     }),
   );
+/** Starts one read under the gate; a refresh keeps the current page shown. */
+const start = <TPage, TSelection, TTarget>(
+  view: View<TPage, TSelection, TTarget>,
+  input: { readonly afterCursor?: string; readonly keep?: TPage },
+) =>
+  Effect.gen(function* () {
+    const prior = yield* Ref.get(view.state);
+    if (prior.generation >= 2_147_483_647) return yield* revoke(view);
+    const generation = prior.generation + 1;
+    yield* Ref.set(view.cursor, input.afterCursor);
+    yield* publish(view, {
+      generation,
+      ...(input.keep === undefined ? {} : { page: input.keep }),
+      status: "loading",
+    });
+    if (yield* Ref.get(view.closed)) return;
+    yield* FiberHandle.run(
+      view.request,
+      read(view, {
+        generation,
+        viewId: view.viewId,
+        ...(input.afterCursor === undefined
+          ? {}
+          : { afterCursor: input.afterCursor }),
+      }),
+    );
+  });
 const load = <TPage, TSelection, TTarget>(
   view: View<TPage, TSelection, TTarget>,
   afterCursor?: string,
@@ -108,19 +136,28 @@ const load = <TPage, TSelection, TTarget>(
     .withPermitsIfAvailable(1)(
       Effect.gen(function* () {
         if (yield* Ref.get(view.closed)) return;
-        const prior = yield* Ref.get(view.state);
-        if (prior.generation >= 2_147_483_647) return yield* revoke(view);
-        const generation = prior.generation + 1;
-        yield* publish(view, { generation, status: "loading" });
+        yield* start(view, afterCursor === undefined ? {} : { afterCursor });
+      }),
+    )
+    .pipe(Effect.asVoid);
+/**
+ * Rereads the page on screen under a new generation. A refresh starts from a
+ * ready page; a read in flight or an error keeps its own recovery path.
+ */
+const refresh = <TPage, TSelection, TTarget>(
+  view: View<TPage, TSelection, TTarget>,
+) =>
+  view.gate
+    .withPermitsIfAvailable(1)(
+      Effect.gen(function* () {
         if (yield* Ref.get(view.closed)) return;
-        yield* FiberHandle.run(
-          view.request,
-          read(view, {
-            generation,
-            viewId: view.viewId,
-            ...(afterCursor === undefined ? {} : { afterCursor }),
-          }),
-        );
+        const prior = yield* Ref.get(view.state);
+        if (prior.status !== "ready" || prior.page === undefined) return;
+        const afterCursor = yield* Ref.get(view.cursor);
+        yield* start(view, {
+          ...(afterCursor === undefined ? {} : { afterCursor }),
+          keep: prior.page,
+        });
       }),
     )
     .pipe(Effect.asVoid);
@@ -159,6 +196,7 @@ export type CollectionView<
 > = {
   readonly load: (cursor?: string) => Effect.Effect<void>;
   readonly read: Effect.Effect<CollectionState<TPage>>;
+  readonly refresh: Effect.Effect<void>;
   readonly revoke: Effect.Effect<void>;
   readonly run: (effect: Effect.Effect<void>) => void;
   readonly select: (
@@ -176,6 +214,7 @@ const controls = <
 ): CollectionView<TPage, TSelection, TTarget> => ({
   load: (cursor?: string) => load(view, cursor),
   read: Ref.get(view.state),
+  refresh: refresh(view),
   revoke: revoke(view),
   run: (effect: Effect.Effect<void>) => {
     run(effect);
@@ -194,6 +233,7 @@ export const makeCollectionView = <
   Effect.gen(function* () {
     const view: View<TPage, TSelection, TTarget> = {
       closed: yield* Ref.make(false),
+      cursor: yield* Ref.make<string | undefined>(),
       emit,
       gate: yield* Semaphore.make(1),
       profile,

@@ -60,9 +60,10 @@ clone another node. Self-hosted initialization remains an operator handoff and
 managed creation remains an optional provider. None of this exists in the
 current candidate.
 
-The implemented Rust process registers exactly five internal commands
+The implemented Rust process registers exactly seven internal commands
 (`node_status`, `terminal_request`, `terminal_cancel`,
-`voice_realtime_token`, and `microphone_permission`) and no plugins. The only window loads repository-built
+`observation_subscribe`, `observation_cancel`, `voice_realtime_token`, and
+`microphone_permission`) and no plugins. The only window loads repository-built
 assets from `apps/client/dist`;
 remote document content is not configured. Its sole capability allows only
 those commands, global Tauri injection is disabled, and unused commands are
@@ -373,8 +374,13 @@ it. This proof is distinct from native-window or user qualification.
   inline React Native Web styles; Tauri CSP rewriting remains enabled for
   scripts.
 - Only `node_status`, `terminal_request`, `terminal_cancel`,
-  `voice_realtime_token`, and `microphone_permission` are callable, only from the main window on its exact
-  trusted origin. `node_status` accepts only the exact read operation over
+  `observation_subscribe`, `observation_cancel`, `voice_realtime_token`, and
+  `microphone_permission` are callable, only from the main window on its exact
+  trusted origin. `observation_subscribe` relays the Node's `observe.events`
+  WebSocket: it admits one subscribe message for the ready Node's own
+  instance scope, adds the bearer natively (the Node refuses any upgrade with
+  a browser `Origin`), forwards text frames up to 256 KiB unchanged over a Tauri
+  channel, and keeps at most four relays. `node_status` accepts only the exact read operation over
   authenticated numeric-loopback Node API HTTP. The same bounded HTTP policy
   carries only the 34 reviewed request methods after its authenticated identity
   preflight. All other workspace, project, run, Session, turn, and terminal

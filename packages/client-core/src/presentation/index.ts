@@ -1,4 +1,12 @@
 export type { CollectionState, CollectionView } from "./collection-view.js";
+export type { NodeChange, NodeChangesService } from "./live.js";
+export {
+  changeFromFrame,
+  hasRunningTurn,
+  NodeChanges,
+  unavailableNodeChangesLayer,
+  watchSessionList,
+} from "./live.js";
 export type {
   ProjectListState,
   ProjectListView,

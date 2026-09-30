@@ -23,6 +23,7 @@ import {
   presentationSessionListResultSchema,
   type SessionSelection,
   type SessionTarget,
+  watchSessionList,
 } from "@maiaos/client-core/presentation";
 import { Text, View } from "@tamagui/core";
 
@@ -224,10 +225,13 @@ export function SessionList({
       makeSessionListView(target, emit),
     [target],
   );
-  const sessions = useCollection(make);
+  const sessions = useCollection(make, watchSessionList);
   const state = sessions.state;
   const handleRecover = sessions.recover;
-  if (state === undefined || state.status === "loading")
+  if (
+    state === undefined ||
+    (state.status === "loading" && state.page === undefined)
+  )
     return <Text role="status">Loading Sessions…</Text>;
   if (state.status === "error")
     return (

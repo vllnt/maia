@@ -25,6 +25,14 @@ bearer credential. This transport grants no mutation authority;
 `sessionAvailability` remains `unavailable`, so final relay dispatch stays
 disabled while Maia Node omits its external Pi adapter.
 
+`desktop-observation.ts` subscribes to the Node's `observe.events` stream
+through the native `observation_subscribe` relay. The renderer builds the
+subscribe message without a credential, validates every relayed frame with the
+protocol schema and its correlation id, and turns committed events and
+snapshots into `NodeChanges` signals; a terminal frame ends the subscription
+and a relay loss fails it, so watchers resubscribe. Frames are change signals,
+never UI patches or resource data.
+
 `desktop-interaction.ts` adds the mounted record-only question candidate through
 client-core and the same public SDK transport. Its native projection admits only
 `interaction.list`, `interaction.show`, and `interaction.respond`, with exact

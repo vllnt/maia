@@ -3,12 +3,16 @@ import { useEffect, useMemo, useState } from "react";
 import type {
   CollectionState,
   CollectionView,
+  NodeChanges,
   PresentationApi,
   PresentationError,
 } from "@maiaos/client-core/presentation";
 import { Effect, Fiber, type Scope } from "effect";
 
-import { createPlatformPresentationLayer } from "../../platform/presentation";
+import {
+  createPlatformNodeChangesLayer,
+  createPlatformPresentationLayer,
+} from "../../platform/presentation";
 
 import { fault, type Mount, publish, type Snapshot } from "./lifecycle";
 
@@ -20,15 +24,33 @@ type Factory<TPage, TSelection extends Selection, TTarget> = (
   PresentationError,
   PresentationApi | Scope.Scope
 >;
+/** Keeps a loaded view current from Node changes for its whole lifetime. */
+type Live<TPage, TSelection extends Selection, TTarget> = (
+  view: CollectionView<TPage, TSelection, TTarget>,
+) => Effect.Effect<void, PresentationError, NodeChanges>;
+const keepCurrent = <TPage, TSelection extends Selection, TTarget>(
+  view: CollectionView<TPage, TSelection, TTarget>,
+  live?: Live<TPage, TSelection, TTarget>,
+) =>
+  live === undefined
+    ? Effect.void
+    : live(view).pipe(
+        Effect.provide(createPlatformNodeChangesLayer()),
+        Effect.catch(() => Effect.void),
+      );
 const open = <TPage, TSelection extends Selection, TTarget>(
   mount: Mount<TPage, TSelection, TTarget>,
-  make: Factory<TPage, TSelection, TTarget>,
+  binding: {
+    readonly live?: Live<TPage, TSelection, TTarget>;
+    readonly make: Factory<TPage, TSelection, TTarget>;
+  },
 ) =>
   Effect.gen(function* () {
-    mount.view = yield* make((state) => {
+    mount.view = yield* binding.make((state) => {
       publish(mount, state);
     });
     yield* mount.view.load();
+    yield* keepCurrent(mount.view, binding.live);
     yield* Effect.never;
   }).pipe(
     Effect.catch((error) =>
@@ -61,7 +83,10 @@ const controls = <TPage, TSelection extends Selection, TTarget>(
   state: owned?.state,
 });
 const mountCollection = <TPage, TSelection extends Selection, TTarget>(
-  binding: { readonly make: Factory<TPage, TSelection, TTarget> },
+  binding: {
+    readonly live?: Live<TPage, TSelection, TTarget>;
+    readonly make: Factory<TPage, TSelection, TTarget>;
+  },
   emit: Mount<TPage, TSelection, TTarget>["emit"],
 ) => {
   const mount: Mount<TPage, TSelection, TTarget> = {
@@ -69,7 +94,7 @@ const mountCollection = <TPage, TSelection extends Selection, TTarget>(
     binding,
     emit,
   };
-  const fiber = Effect.runFork(open(mount, binding.make));
+  const fiber = Effect.runFork(open(mount, binding));
   return () => {
     mount.active = false;
     Effect.runFork(Fiber.interrupt(fiber));
@@ -77,9 +102,13 @@ const mountCollection = <TPage, TSelection extends Selection, TTarget>(
 };
 export const useCollection = <TPage, TSelection extends Selection, TTarget>(
   make: Factory<TPage, TSelection, TTarget>,
+  live?: Live<TPage, TSelection, TTarget>,
 ) => {
   const [epoch, setEpoch] = useState(0);
-  const binding = useMemo(() => ({ epoch, make }), [epoch, make]);
+  const binding = useMemo(
+    () => ({ epoch, make, ...(live === undefined ? {} : { live }) }),
+    [epoch, live, make],
+  );
   const [snapshot, setSnapshot] =
     useState<Snapshot<TPage, TSelection, TTarget>>();
   useEffect(() => mountCollection(binding, setSnapshot), [binding]);
