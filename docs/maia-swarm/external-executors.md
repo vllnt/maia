@@ -198,6 +198,29 @@ app-server, outside the permission profile. Maia therefore:
 Interactive approvals reach a human only after the external-coordinator
 principal exists, so a brain cannot approve its own worker's request.
 
+## Multi-host dogfood (Master VPS)
+
+Target: a Control Node on the Mac and workers on the Master VPS, driven from
+Claude Code and the desktop app, with local and remote agents side by side.
+Inspected read-only on 30 September 2026 over the tailnet (`vps-master`):
+
+- Ubuntu 25.10, x86_64, 12 cores, 45 GiB memory (about 8 GiB available),
+  108 GB free disk; load average about 95, from long-running Pi sessions,
+  builds, a headless browser and containers. New workers compete with them.
+- Claude Code 2.1.285 and Pi 0.87.1 in `~/.local/bin`; Node v26.7.0 in the
+  login shell (Maia pins 24.19.0); Codex CLI absent.
+- Maia's native process host exists for macOS and Windows only. The Linux
+  target (`linux_cgroup`) is declared but has no implementation, so a Linux
+  Node cannot launch or measure a worker today. It needs a cgroup v2 host with
+  a delegated subtree before any VPS worker runs.
+
+Order: Linux process host → an independent VPS Node that the Mac brain drives
+through `maia mcp` over SSH (no new network listener; the VPS Node stays on
+loopback) → MN0–MN3 enrollment and placement so the Mac Control Node and the
+desktop app see local and VPS workers in one view. Installing on the VPS,
+logging accounts in and running workers there each need the operator's go-ahead;
+nothing restarts or stops the existing workloads.
+
 ## Delivery order
 
 `S0 baseline → SP spike → D2 → S2a one Connection → S3 Codex executor (read-only)

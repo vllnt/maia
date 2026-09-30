@@ -100,19 +100,42 @@ named accounts. Decisions, spike evidence, account and pool rules are in the
 [decision record](./docs/maia-swarm/external-executors.md). Each slice follows
 protocol → SDK → Node → CLI and ships only with its own failure-path tests.
 
-| Slice | Deliverable                                                                                                 | Status                                                                              |
-| ----- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| SP    | Vendor protocol, sandbox read-scope and subscription-billing spike                                          | Done (evidence in the decision record)                                              |
-| S2a   | Connection records: `connection create/list/show/login/enable/disable`; explicit account required           | Done (source candidate)                                                             |
-| S3    | Codex executor Session (read-only profile) in a Maia worktree; per-Connection slots; typed usage limits     | Done (source candidate; dogfooded limit, recovery, MCP containment)                 |
-| S3b   | `session observe`: live turn, native activity, idle/stall health and process usage per Session              | Done (source candidate)                                                             |
-| S4a   | `turn wait`, `session stop`/`resume`, compact digests, `maia-orchestration` Skill for Claude Code and Codex | In progress (wait, stop, resume and the Claude Code plugin Skill done; MCP pending) |
-| S6    | Claude executor Session through the Agent SDK with a fixed read-only tool policy                            | Done (source candidate; dogfooded containment, recovery, stop and resume)           |
-| S1    | External-coordinator principal with an allow list; only humans answer or confirm                            | Dependent on S4a                                                                    |
-| S4b   | Question/answer loop and live tool approvals                                                                | Dependent on S1                                                                     |
-| S2    | Grants per Workspace/Project and `connectionPool` single/rotate                                             | Dependent on S2a                                                                    |
-| S5    | Coding workers (write profile, Claude Bash sandbox) and reviewed diffs                                      | Dependent on S1 and qualification                                                   |
-| S7    | Dozens of concurrent Sessions with measured caps                                                            | Dependent on S2                                                                     |
+**Primary goal, as soon as possible:** from Claude Code (or Codex), drive tens of
+Projects and Workspaces and hundreds of Claude Code and Codex workers through
+the `maia` plugin: Skills plus MCP talking to the Node, with the desktop app
+showing the same Node state live. Three layers, in this order:
+
+1. **Primitives, never agentic.** Node, protocol, SDK, CLI, MCP and API expose
+   deterministic operations: create, start, send, wait, observe, interrupt, stop
+   and resume, with revisions, receipts and bounded monitoring. Every control
+   and monitoring operation works from the CLI and the MCP and is battle-tested
+   at scale before orchestration builds on it.
+2. **Orchestration lives in Skills.** The swarm emerges from how a brain combines
+   the primitives (fan-out, join, supervise, retry, review). Maia adds no hidden
+   planner or agent loop.
+3. **Optional decision layer for mass work.** A decision model (Jev through the
+   Vercel AI Gateway, or the connected Codex/ChatGPT account) splits intents,
+   classifies, routes and scores over supplied options; a stronger LLM plans the
+   open-ended parts. It proposes; the Node validates and grants nothing. Every
+   control action stays available without it.
+
+| Slice | Deliverable                                                                                                                                                                       | Status                                                                                                                         |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| SP    | Vendor protocol, sandbox read-scope and subscription-billing spike                                                                                                                | Done (evidence in the decision record)                                                                                         |
+| S2a   | Connection records: `connection create/list/show/login/enable/disable`; explicit account required                                                                                 | Done (source candidate)                                                                                                        |
+| S3    | Codex executor Session (read-only profile) in a Maia worktree; per-Connection slots; typed usage limits                                                                           | Done (source candidate; dogfooded limit, recovery, MCP containment)                                                            |
+| S3b   | `session observe`: live turn, native activity, idle/stall health and process usage per Session                                                                                    | Done (source candidate)                                                                                                        |
+| S4a   | `turn wait`, `session stop`/`resume`, compact digests, `maia-orchestration` Skill for Claude Code and Codex                                                                       | Done for wait, stop, resume and the Claude Code plugin Skill (dogfooded fan-out and join); Codex Skill packaging pending       |
+| S4c   | `maia mcp`: coordinator tools generated from the protocol registry, no human-only operation, stdio for the plugin and Codex; the same server over SSH reaches another host's Node | In progress                                                                                                                    |
+| S3c   | Desktop Session list with live runtime state, pushed from `observe.events` through the native relay                                                                               | Done (source candidate; Node-side push verified; in-window visual check pending)                                               |
+| S6    | Claude executor Session through the Agent SDK with a fixed read-only tool policy                                                                                                  | Done (source candidate; dogfooded containment, recovery, stop and resume)                                                      |
+| S1    | External-coordinator principal with an allow list; only humans answer or confirm                                                                                                  | Dependent on S4a                                                                                                               |
+| S4b   | Question/answer loop and live tool approvals                                                                                                                                      | Dependent on S1                                                                                                                |
+| S2    | Grants per Workspace/Project and `connectionPool` single/rotate                                                                                                                   | Dependent on S2a                                                                                                               |
+| S5    | Coding workers (write profile, Claude Bash sandbox) and reviewed diffs                                                                                                            | Dependent on S1 and qualification                                                                                              |
+| S7    | Hundreds of concurrent Sessions across accounts and hosts; raise the Node cap (8 today) and per-account cap (16) from measurements                                                | Dependent on S2                                                                                                                |
+| S8    | Decision layer: a Node-owned evaluation operation (Jev through the Gateway, or a Codex/ChatGPT-account Session) that Skills call to split, classify, route and score              | Dependent on R10a; dependency, Gateway key and paid-call approval                                                              |
+| S9    | Mac Control Node plus Master VPS execution, driven from Claude Code and the desktop app, dogfooded end to end                                                                     | Dependent on a Linux native process host (cgroup v2), then MN0–MN3; first step is an independent VPS Node reached over SSH MCP |
 
 ## Ready-to-develop sequence
 
