@@ -51,11 +51,36 @@ const reference = {
   props: { revision: session.revision, sessionId: session.id },
   type: "SessionReference",
 };
+const observations = {
+  items: [{ sessionId: session.id }],
+  observedAt: "2026-09-20T00:00:05.000Z",
+  stallAfterSeconds: 180,
+};
+const liveRuntime = {
+  activity: {
+    declinedRequests: 0,
+    eventCount: 12,
+    idleMilliseconds: 800,
+    lastEventAt: "2026-09-20T00:00:04.000Z",
+    lastEventKind: "stream:content_block_delta",
+  },
+  health: "working",
+  runtime: "claude-code",
+  runtimeThreadId: "887b31e7-0000-4000-8000-000000000000",
+  startedAt: "2026-09-20T00:00:01.000Z",
+  turn: {
+    elapsedMilliseconds: 3000,
+    runtimeTurnId: "claude.turn.1",
+    startedAt: "2026-09-20T00:00:02.000Z",
+    turnId: "turn_one",
+  },
+};
 const result = {
   ...binding,
   authority: "operator-local",
   method: "presentation.session-list.show",
   nodeInstanceId: "node_one",
+  observations,
   releaseQualified: false,
   resources: { items: [session], method: "session.list", nextCursor: "17" },
   spec: {
@@ -71,6 +96,7 @@ describe("bounded authored Session-list contract candidate", () => {
     expect(
       output.safeParse({
         ...result,
+        observations: { ...observations, items: [] },
         resources: { items: [], method: "session.list" },
         spec: {
           elements: { sessions: { ...root, children: [] } },
@@ -78,6 +104,29 @@ describe("bounded authored Session-list contract candidate", () => {
         },
       }).success,
     ).toBe(true);
+  });
+  it("carries live runtime state index-aligned with the listed Sessions", () => {
+    const live = {
+      ...result,
+      observations: {
+        ...observations,
+        items: [{ runtime: liveRuntime, sessionId: session.id }],
+      },
+    };
+    expect(output.parse(live)).toEqual(live);
+    [
+      [],
+      [{ sessionId: "session_other" }],
+      [{ sessionId: session.id }, { sessionId: session.id }],
+      [{ runtime: { ...liveRuntime, health: "done" }, sessionId: session.id }],
+    ].forEach((items) => {
+      expect(
+        output.safeParse({
+          ...result,
+          observations: { ...observations, items },
+        }).success,
+      ).toBe(false);
+    });
   });
   it("rejects authority, foreign Project pages and malformed scope or cursors", () => {
     const variants = [

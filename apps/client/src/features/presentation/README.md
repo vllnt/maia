@@ -15,4 +15,6 @@ rendered Session pages remain capped at 20.
 
 Browsing and paging do not change execution focus, dispatch work or authorize mutations. Closing a drawer cannot revoke another view or erase route-owned answer recovery.
 
-The current catalog is `maia.presentation.portfolio/v2`; previous portfolio-v1 and directory-only catalogs are rejected rather than silently supported through a compatibility path. This remains an operator-local candidate, not full R9a, release, mobile transport or user/device authority qualification. Current catalog-v2/Session-list native qualification is pending. Synthetic browser fixtures are test boundaries, never a product fallback.
+Each Session row shows its Node-reported state and, when it has a live runtime, the runtime kind, health, running-turn duration, idle time, record count, last record kind and memory. `session-runtime.ts` formats only what the page's `observations` carry; a Session the Node reports without a runtime reads "No live runtime", never an invented state.
+
+The current catalog is `maia.presentation.portfolio/v3`; previous portfolio v2, v1 and directory-only catalogs are rejected rather than silently supported through a compatibility path. This remains an operator-local candidate, not full R9a, release, mobile transport or user/device authority qualification. Current catalog-v3/Session-list native qualification is pending. Synthetic browser fixtures are test boundaries, never a product fallback.

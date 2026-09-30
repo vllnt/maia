@@ -34,6 +34,11 @@ const page = (input: SessionListRequest): PresentationSessionListResult => ({
   generation: input.generation,
   method: "presentation.session-list.show",
   nodeInstanceId: "node_one",
+  observations: {
+    items: [{ sessionId: "session_one" }],
+    observedAt: "2026-09-20T00:00:05.000Z",
+    stallAfterSeconds: 180,
+  },
   releaseQualified: false,
   resources: {
     items: [

@@ -26,8 +26,10 @@ import {
 } from "@maiaos/client-core/presentation";
 import { Text, View } from "@tamagui/core";
 
+import { Badge } from "../../ui/atoms/badge";
 import { Button } from "../../ui/atoms/button";
 
+import { describeSessionRuntime } from "./session-runtime";
 import { useCollection } from "./use-collection";
 
 type Projection = {
@@ -71,6 +73,34 @@ function SessionFrame({ children }: { readonly children?: ReactNode }) {
     </View>
   );
 }
+/** Live runtime state from the Node projection, never from the spec. */
+function SessionRuntimeSummary({ sessionId }: { readonly sessionId: string }) {
+  const projection = useContext(ProjectionContext);
+  const index =
+    projection?.page.resources.items.findIndex(
+      (item) => item.id === sessionId,
+    ) ?? -1;
+  const resource = projection?.page.resources.items[index];
+  if (!projection || !resource) return null;
+  const row = describeSessionRuntime(
+    resource.state,
+    projection.page.observations.items[index],
+  );
+  return (
+    <View gap="$space1" paddingHorizontal="$space2">
+      <View flexDirection="row" flexWrap="wrap" gap="$space1">
+        <Badge tone={row.state.tone}>{row.state.label}</Badge>
+        {row.runtime === undefined ? undefined : <Badge>{row.runtime}</Badge>}
+        {row.health === undefined ? undefined : (
+          <Badge tone={row.health.tone}>{row.health.label}</Badge>
+        )}
+      </View>
+      <Text color="$mutedForeground" fontSize="$caption">
+        {row.detail}
+      </Text>
+    </View>
+  );
+}
 function SessionReference({
   element,
 }: ComponentRenderProps<{ revision: string; sessionId: string }>) {
@@ -83,18 +113,21 @@ function SessionReference({
   if (!projection || !resource)
     throw new Error("Session reference unavailable.");
   return (
-    <Button
-      onPress={() => {
-        projection.select({
-          revision: resource.revision,
-          sessionId: resource.id,
-          target: { ...projection.page.target },
-        });
-      }}
-      variant="ghost"
-    >
-      {resource.id}
-    </Button>
+    <View gap="$space1">
+      <Button
+        onPress={() => {
+          projection.select({
+            revision: resource.revision,
+            sessionId: resource.id,
+            target: { ...projection.page.target },
+          });
+        }}
+        variant="ghost"
+      >
+        {resource.id}
+      </Button>
+      <SessionRuntimeSummary sessionId={resource.id} />
+    </View>
   );
 }
 function SessionGuard({ children }: { readonly children: ReactNode }) {

@@ -60,6 +60,11 @@ void test("formats authored Session IDs, state, revision and pagination without 
       generation: 1,
       method: "presentation.session-list.show",
       nodeInstanceId: "instance_one",
+      observations: {
+        items: [{ sessionId: "session_one" }],
+        observedAt: "2026-09-20T00:00:05.000Z",
+        stallAfterSeconds: 180,
+      },
       releaseQualified: false,
       resources: {
         items: [

@@ -3021,18 +3021,18 @@ mod tests {
             (
                 "presentation.workspace-directory.show",
                 json!({
-                    "catalogVersion":"maia.presentation.portfolio/v2",
-                    "catalogDigest":"sha256:6bdd1ea5e5143b698ea459b343bda968675eb0b327e9138256ed2ef8587da64d",
+                    "catalogVersion":"maia.presentation.portfolio/v3",
+                    "catalogDigest":"sha256:59860e3f18670e2692319fcc23b8c65cb38177aef85d8cfcdfd532d64d327824",
                     "viewId":"view_one","generation":0,"page":{"limit":20}
                 }),
             ),
             (
                 "presentation.project-list.show",
-                json!({"catalogVersion":"maia.presentation.portfolio/v2", "catalogDigest":"sha256:6bdd1ea5e5143b698ea459b343bda968675eb0b327e9138256ed2ef8587da64d", "viewId":"view_one","generation":0,"page":{"limit":20,"containerId":"container_one"}}),
+                json!({"catalogVersion":"maia.presentation.portfolio/v3", "catalogDigest":"sha256:59860e3f18670e2692319fcc23b8c65cb38177aef85d8cfcdfd532d64d327824", "viewId":"view_one","generation":0,"page":{"limit":20,"containerId":"container_one"}}),
             ),
             (
                 "presentation.session-list.show",
-                json!({"catalogVersion":"maia.presentation.portfolio/v2", "catalogDigest":"sha256:6bdd1ea5e5143b698ea459b343bda968675eb0b327e9138256ed2ef8587da64d", "viewId":"view_one","generation":0,"page":{"limit":20,"projectId":"project_one","afterCursor":"0"},"target":{"containerId":"container_one","containerRevision":"1","projectId":"project_one","projectRevision":"1"}}),
+                json!({"catalogVersion":"maia.presentation.portfolio/v3", "catalogDigest":"sha256:59860e3f18670e2692319fcc23b8c65cb38177aef85d8cfcdfd532d64d327824", "viewId":"view_one","generation":0,"page":{"limit":20,"projectId":"project_one","afterCursor":"0"},"target":{"containerId":"container_one","containerRevision":"1","projectId":"project_one","projectRevision":"1"}}),
             ),
         ] {
             let envelope = json!({"kind":"request","messageId":"request_presentation","payload":{"method":method,"parameters":parameters}});

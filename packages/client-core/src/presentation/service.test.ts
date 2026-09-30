@@ -144,6 +144,11 @@ void test("Session reads snapshot the exact Project target and keep both cursors
           return {
             ...result,
             method,
+            observations: {
+              items: [],
+              observedAt: "2026-09-20T00:00:05.000Z",
+              stallAfterSeconds: 180,
+            },
             resources: { items: [], method: "session.list" },
             spec: {
               elements: {

@@ -129,6 +129,11 @@ void test("Session presentation CLI forwards exact membership and Session cursor
       const result: PresentationSessionListResult = {
         ...directory,
         method: "presentation.session-list.show",
+        observations: {
+          items: [],
+          observedAt: "2026-09-20T00:00:05.000Z",
+          stallAfterSeconds: 180,
+        },
         resources: { items: [], method: "session.list" },
         spec: {
           elements: {

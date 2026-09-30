@@ -6,6 +6,10 @@ import {
   sessionListParametersEffectSchema,
   sessionListResultEffectSchema,
 } from "../session/effect-schema.js";
+import {
+  sessionObservationEffectSchema,
+  sessionObserveResultEffectSchema,
+} from "../session/observation-effect-schema.js";
 
 import {
   PRESENTATION_CATALOG_DIGEST,
@@ -71,6 +75,18 @@ export const presentationSessionSpecEffectSchema = Schema.Struct({
     );
   }),
 );
+/**
+ * Live runtime state of the listed Sessions, index-aligned with the page. A
+ * Session without a live runtime carries no runtime field; the spec never
+ * carries this state.
+ */
+const runtimeObservations = Schema.Struct({
+  items: Schema.Array(sessionObservationEffectSchema).check(
+    Schema.isMaxLength(100),
+  ),
+  observedAt: sessionObserveResultEffectSchema.fields.observedAt,
+  stallAfterSeconds: sessionObserveResultEffectSchema.fields.stallAfterSeconds,
+});
 export const presentationSessionListParametersEffectSchema = Schema.Struct({
   ...binding,
   page: sessionListParametersEffectSchema,
@@ -82,6 +98,7 @@ export const presentationSessionListResultEffectSchema = Schema.Struct({
   authority: Schema.Literal("operator-local"),
   method: Schema.Literal("presentation.session-list.show"),
   nodeInstanceId: protocolIdentifierEffectSchema,
+  observations: runtimeObservations,
   releaseQualified: Schema.Literal(false),
   resources: sessionListResultEffectSchema,
   spec: presentationSessionSpecEffectSchema,
@@ -109,6 +126,14 @@ export const presentationSessionListResultEffectSchema = Schema.Struct({
       );
     });
   }),
+  Schema.makeFilter(
+    (value) =>
+      value.observations.items.length === value.resources.items.length &&
+      value.observations.items.every(
+        (observation, index) =>
+          observation.sessionId === value.resources.items[index]?.id,
+      ),
+  ),
   Schema.makeFilter(
     (value) =>
       new TextEncoder().encode(JSON.stringify(value)).byteLength <= 131_072,

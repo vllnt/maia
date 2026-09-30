@@ -19,6 +19,8 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
+import type { ExecutorRuntimes } from "../harness/conversation/index.js";
+import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
 import { showAuthenticatedClientContext } from "../invocation-context/application.js";
 import {
   makeNodeRuntimeError,
@@ -44,6 +46,8 @@ type Services = {
     NodeDatabaseResource,
     "executeContainerRequest" | "listSessions"
   >;
+  readonly executors?: ExecutorRuntimes;
+  readonly pi?: PiManagedRuntimeService;
   readonly profile: string;
   readonly status?: Effect.Effect<
     Pick<LocalNodeStatusResult, "instanceId">,
@@ -212,10 +216,19 @@ const readSessions = Effect.fn("Presentation.readSessionList")(function* (
 ) {
   if (services.status === undefined) return yield* Effect.fail(unavailable());
   const status = yield* services.status;
-  return yield* readSessionPresentation(services.database, parameters, {
-    actorId,
-    nodeInstanceId: status.instanceId,
-  });
+  return yield* readSessionPresentation(
+    {
+      database: services.database,
+      runtimes: {
+        ...(services.executors === undefined
+          ? {}
+          : { executors: services.executors }),
+        ...(services.pi === undefined ? {} : { pi: services.pi }),
+      },
+    },
+    parameters,
+    { actorId, nodeInstanceId: status.instanceId },
+  );
 });
 export const executePresentationRequest = Effect.fn(
   "Presentation.executeRequest",

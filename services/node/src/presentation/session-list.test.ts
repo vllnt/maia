@@ -7,6 +7,9 @@ import {
 import { Effect, Ref } from "effect";
 import { expect } from "vitest";
 
+import type { ExecutorRuntimeService } from "../harness/conversation/index.js";
+import type { RuntimeSessionObservation } from "../harness/conversation/observation.js";
+
 import { readSessionPresentation } from "./session-list.js";
 
 const parameters: PresentationSessionListParameters = {
@@ -47,38 +50,42 @@ const fixture = (changeAfter: number, foreign = false) =>
   Effect.gen(function* () {
     const calls = yield* Ref.make<unknown[]>([]);
     const reads = yield* Ref.make(0);
-    const database: Parameters<typeof readSessionPresentation>[0] = {
-      executeContainerRequest: (actorId, request) =>
-        Effect.gen(function* () {
-          yield* Ref.update(calls, (prior) => [...prior, { actorId, request }]);
-          const index = yield* Ref.updateAndGet(reads, (value) => value + 1);
-          return {
-            container: {
-              ...container,
-              revision: index >= changeAfter ? "9" : "2",
-            },
-            method: "container.show" as const,
-            projects: [{ id: "project_one", name: "Notes", revision: "3" }],
-          };
-        }),
-      listSessions: (input) =>
-        Effect.gen(function* () {
-          yield* Ref.update(calls, (prior) => [
-            ...prior,
-            { sessionPage: input },
-          ]);
-          return {
-            items: [
-              {
-                ...session,
-                projectId: foreign ? "project_other" : session.projectId,
+    const database: Parameters<typeof readSessionPresentation>[0]["database"] =
+      {
+        executeContainerRequest: (actorId, request) =>
+          Effect.gen(function* () {
+            yield* Ref.update(calls, (prior) => [
+              ...prior,
+              { actorId, request },
+            ]);
+            const index = yield* Ref.updateAndGet(reads, (value) => value + 1);
+            return {
+              container: {
+                ...container,
+                revision: index >= changeAfter ? "9" : "2",
               },
-            ],
-            method: "session.list" as const,
-            nextCursor: "17",
-          };
-        }),
-    };
+              method: "container.show" as const,
+              projects: [{ id: "project_one", name: "Notes", revision: "3" }],
+            };
+          }),
+        listSessions: (input) =>
+          Effect.gen(function* () {
+            yield* Ref.update(calls, (prior) => [
+              ...prior,
+              { sessionPage: input },
+            ]);
+            return {
+              items: [
+                {
+                  ...session,
+                  projectId: foreign ? "project_other" : session.projectId,
+                },
+              ],
+              method: "session.list" as const,
+              nextCursor: "17",
+            };
+          }),
+      };
     return { calls, database };
   });
 it.effect(
@@ -87,11 +94,12 @@ it.effect(
     Effect.gen(function* () {
       const { calls, database } = yield* fixture(3);
       const result = yield* readSessionPresentation(
-        database,
+        { database, runtimes: {} },
         parameters,
         context,
       );
       expect(result.resources.items).toEqual([session]);
+      expect(result.observations.items).toEqual([{ sessionId: session.id }]);
       expect(result.target).toEqual(parameters.target);
       expect(result.resources.nextCursor).toBe("17");
       expect(yield* Ref.get(calls)).toEqual([
@@ -129,7 +137,7 @@ it.effect(
         Effect.gen(function* () {
           const { calls, database } = yield* fixture(changeAfter);
           const error = yield* readSessionPresentation(
-            database,
+            { database, runtimes: {} },
             parameters,
             context,
           ).pipe(Effect.flip);
@@ -172,7 +180,7 @@ it.effect(
             },
           };
           const result = yield* readSessionPresentation(
-            bounded,
+            { database: bounded, runtimes: {} },
             parameters,
             context,
           ).pipe(Effect.result);
@@ -191,10 +199,55 @@ it.effect(
     Effect.gen(function* () {
       const { database } = yield* fixture(3, true);
       const error = yield* readSessionPresentation(
-        database,
+        { database, runtimes: {} },
         parameters,
         context,
       ).pipe(Effect.flip);
       expect(error.code).toBe("internal_error");
+    }),
+);
+
+const live = (sessionId: string): RuntimeSessionObservation => ({
+  runtimeThreadId: `thread_${sessionId}`,
+  sessionId,
+  startedAt: 0,
+  turn: { runtimeTurnId: "claude.turn.1", startedAt: 0, turnId: "turn_one" },
+});
+const claudeRuntime = (
+  items: readonly RuntimeSessionObservation[],
+): ExecutorRuntimeService => ({
+  activateSession: () => Effect.void,
+  interruptRunningTurn: () => Effect.succeed({ acknowledged: true }),
+  observeSessions: Effect.succeed(items),
+  stopSession: () => Effect.succeed(true),
+  wakeSession: () => Effect.void,
+});
+it.effect(
+  "aligns each listed Session with its live runtime and leaves other Sessions out",
+  () =>
+    Effect.gen(function* () {
+      const { database } = yield* fixture(3);
+      const runtime = claudeRuntime([live("session_other"), live(session.id)]);
+      const result = yield* readSessionPresentation(
+        {
+          database,
+          runtimes: {
+            executors: (kind) => (kind === "claude-code" ? runtime : undefined),
+          },
+        },
+        parameters,
+        context,
+      );
+      expect(result.observations.items).toEqual([
+        {
+          runtime: expect.objectContaining({
+            health: "working",
+            runtime: "claude-code",
+            runtimeThreadId: `thread_${session.id}`,
+            turn: expect.objectContaining({ turnId: "turn_one" }),
+          }),
+          sessionId: session.id,
+        },
+      ]);
     }),
 );

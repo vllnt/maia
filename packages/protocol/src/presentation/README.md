@@ -8,7 +8,7 @@ through SDK, Node, CLI, client-core and an authored client renderer. This does n
 establish user/device authority, release qualification or full R9a acceptance.
 
 The catalog request is exactly `{}`. The directory request contains the exact
-`catalogVersion: "maia.presentation.portfolio/v2"` and the catalog's exact
+`catalogVersion: "maia.presentation.portfolio/v3"` and the catalog's exact
 `catalogDigest`, a protocol `viewId`, integer
 `generation` from 0 through 2,147,483,647, and the existing `container.list` page
 parameters (limit 1–100 and optional opaque cursor). These identities correlate
@@ -57,8 +57,15 @@ root binds both resource revisions; `SessionReference` leaves bind exact Session
 IDs/revisions. Foreign Project Sessions and graph/resource mismatches fail closed.
 Session detail keeps its existing membership-checked read path.
 
-The portfolio v2 catalog replaces v1 and the earlier directory-only catalog without a
-fallback or dual compatibility path. Update Node, SDK and the native renderer
+`observations` carries each listed Session's live runtime from the same
+`session.observe` projection, index-aligned with `resources.items`: runtime
+kind, health (`idle`, `working`, `stalled`), the running turn and its elapsed
+time, activity and process usage. A Session without a live runtime carries only
+its ID. The spec never carries this state; a renderer reads it from the
+resources beside the exact reference.
+
+The portfolio v3 catalog adds Session runtime observations and replaces v2, v1
+and the earlier directory-only catalog without a fallback or dual compatibility path. Update Node, SDK and the native renderer
 as one candidate; old catalog versions fail closed.
 
 The ordinary control dispatcher routes these operations before Invocation identity

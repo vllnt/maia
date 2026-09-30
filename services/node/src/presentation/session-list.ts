@@ -1,12 +1,18 @@
 import {
   type PresentationSessionListParameters,
+  type PresentationSessionListResult,
   presentationSessionListResultSchema,
   type PresentationSessionSpec,
   type SessionListResult,
+  type SessionObserveResult,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors.js";
+import {
+  observeSessions,
+  type SessionObserveServices,
+} from "../session/application/observe.js";
 import type { NodeDatabaseResource } from "../storage/node-database.js";
 
 type Database = Pick<
@@ -76,11 +82,26 @@ const specification = (
   },
   root: "sessions",
 });
-const compose = (
-  parameters: PresentationSessionListParameters,
+/** Aligns every listed Session with its live runtime, when it has one. */
+const alignObservations = (
   resources: SessionListResult,
-  nodeInstanceId: string,
-) =>
+  live: SessionObserveResult,
+): PresentationSessionListResult["observations"] => ({
+  items: resources.items.map(
+    (session) =>
+      live.items.find((item) => item.sessionId === session.id) ?? {
+        sessionId: session.id,
+      },
+  ),
+  observedAt: live.observedAt,
+  stallAfterSeconds: live.stallAfterSeconds,
+});
+const compose = (input: {
+  readonly live: SessionObserveResult;
+  readonly nodeInstanceId: string;
+  readonly parameters: PresentationSessionListParameters;
+  readonly resources: SessionListResult;
+}) =>
   Effect.try({
     catch: () =>
       makeNodeRuntimeError(
@@ -90,24 +111,34 @@ const compose = (
     try: () =>
       presentationSessionListResultSchema.parse({
         authority: "operator-local",
-        catalogDigest: parameters.catalogDigest,
-        catalogVersion: parameters.catalogVersion,
-        generation: parameters.generation,
+        catalogDigest: input.parameters.catalogDigest,
+        catalogVersion: input.parameters.catalogVersion,
+        generation: input.parameters.generation,
         method: "presentation.session-list.show",
-        nodeInstanceId,
+        nodeInstanceId: input.nodeInstanceId,
+        observations: alignObservations(input.resources, input.live),
         releaseQualified: false,
-        resources,
-        spec: specification(parameters.target, resources),
-        target: parameters.target,
-        viewId: parameters.viewId,
+        resources: input.resources,
+        spec: specification(input.parameters.target, input.resources),
+        target: input.parameters.target,
+        viewId: input.parameters.viewId,
       }),
   });
+/**
+ * Reads one Project's Session page and the live runtime of every listed
+ * Session. One observation covers every live runtime, so the Session page
+ * bound (up to 100) does not meet the narrower observe id bound.
+ */
 export const readSessionPresentation = Effect.fn("Presentation.readSessions")(
   function* (
-    database: Database,
+    services: {
+      readonly database: Database;
+      readonly runtimes: SessionObserveServices;
+    },
     parameters: PresentationSessionListParameters,
     context: { readonly actorId: string; readonly nodeInstanceId: string },
   ) {
+    const { database, runtimes } = services;
     yield* verifyMembership(database, context.actorId, parameters.target);
     const resources = yield* database.listSessions(parameters.page);
     yield* verifyMembership(database, context.actorId, parameters.target);
@@ -118,6 +149,12 @@ export const readSessionPresentation = Effect.fn("Presentation.readSessions")(
           "The Session page exceeded its requested bound.",
         ),
       );
-    return yield* compose(parameters, resources, context.nodeInstanceId);
+    const live = yield* observeSessions(runtimes, {});
+    return yield* compose({
+      live,
+      nodeInstanceId: context.nodeInstanceId,
+      parameters,
+      resources,
+    });
   },
 );

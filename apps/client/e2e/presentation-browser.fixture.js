@@ -65,6 +65,12 @@ const sessionReference = (item, index) => [
     type: "SessionReference",
   },
 ];
+/** Fixture Sessions have no live runtime. @param {PresentationFixtureResources} data */
+const sessionObservations = (data) => ({
+  items: data.items.map((item) => ({ sessionId: item.id })),
+  observedAt: "2026-09-20T00:00:05.000Z",
+  stallAfterSeconds: 180,
+});
 /** @param {Readonly<Record<string, unknown>>} parameters @param {PresentationFixtureResources} data */
 const presentationSessionResult = (parameters, data) => {
   const target =
@@ -72,6 +78,7 @@ const presentationSessionResult = (parameters, data) => {
       parameters.target
     );
   return {
+    observations: sessionObservations(data),
     resources: { items: data.items, method: "session.list" },
     spec: {
       elements: {
