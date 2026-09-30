@@ -198,6 +198,28 @@ app-server, outside the permission profile. Maia therefore:
 Interactive approvals reach a human only after the external-coordinator
 principal exists, so a brain cannot approve its own worker's request.
 
+## Remote bootstrap and discovery
+
+**Remote bootstrap (S10).** The operator grants SSH access once; everything else
+is a `maia` operation an agent can run: probe the host (OS, architecture, cgroup
+v2, service manager, disk, installed harnesses), install a pinned private Node
+runtime and the Maia build beside anything already installed, build or place the
+Linux process host, register a user service, then enroll the Node. Each step is
+idempotent, reports what it changed, and stops at the first missing
+prerequisite (for example a privilege it cannot obtain). SSH carries only the
+bootstrap and, until enrollment exists, the MCP; it is not a control protocol.
+
+**Discovery and adoption (S11).** Claude Code keeps one transcript per session
+under `<config root>/projects/<encoded directory>/<session id>.jsonl`; Codex keeps
+dated rollouts under `<CODEX_HOME>/sessions`. Discovery reads metadata only
+(session id, working directory, Git root and branch, last activity, whether a
+process still runs there), never message content, and lists repositories to
+propose as Projects. Adoption is explicit and applies to an ended session: Maia
+creates a Session on the matching Connection and resumes that session id, so the
+conversation keeps its context under Maia's policy (read-only today). A session
+still running outside Maia is shown as external and read-only; Maia never
+signals or takes over a process it did not launch.
+
 ## Multi-host dogfood (Master VPS)
 
 Target: a Control Node on the Mac and workers on the Master VPS, driven from
