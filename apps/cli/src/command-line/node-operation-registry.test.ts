@@ -208,6 +208,12 @@ const inventoryRows = [
   ],
   [
     1,
+    "connection.capacity.set",
+    "setConnectionCapacity",
+    "maia [--json] [--profile <name>] connection limit <connection-id> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]",
+  ],
+  [
+    1,
     "integration.plan.codex",
     "planCodexIntegration",
     "maia [--json] [--profile <name>] integration codex plan",

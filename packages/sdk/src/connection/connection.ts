@@ -1,4 +1,7 @@
 import {
+  type ConnectionCapacitySetParameters,
+  type ConnectionCapacitySetResult,
+  connectionCapacitySetResultSchema,
   type ConnectionCreateParameters,
   type ConnectionCreateResult,
   connectionCreateResultSchema,
@@ -64,6 +67,20 @@ const parseStateSet = (value: unknown, input: ConnectionStateSetParameters) => {
   return result;
 };
 
+const parseCapacitySet = (
+  value: unknown,
+  input: ConnectionCapacitySetParameters,
+) => {
+  const result = connectionCapacitySetResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.connection.connectionId === input.connectionId &&
+      result.expectedRevision === input.expectedRevision &&
+      result.connection.maxConcurrentSessions === input.maxConcurrentSessions,
+  );
+  return result;
+};
+
 export type ConnectionClient = {
   readonly createConnection: (
     parameters: ConnectionCreateParameters,
@@ -73,6 +90,10 @@ export type ConnectionClient = {
     parameters: ConnectionListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionListResult>;
+  readonly setConnectionCapacity: (
+    parameters: ConnectionCapacitySetParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionCapacitySetResult>;
   readonly setConnectionState: (
     parameters: ConnectionStateSetParameters,
     options: LocalNodeRequestOptions,
@@ -107,6 +128,12 @@ const makeConnectionMutations = (
       { parse: (value) => parseCreate(value, parameters) },
       options,
     ),
+  setConnectionCapacity: (parameters, options) =>
+    request(
+      { method: "connection.capacity.set", parameters },
+      { parse: (value) => parseCapacitySet(value, parameters) },
+      options,
+    ),
   setConnectionState: (parameters, options) =>
     request(
       { method: "connection.state.set", parameters },
@@ -125,6 +152,10 @@ export const makeConnectionClient = (
 
 export {
   type Connection,
+  type ConnectionCapacitySetParameters,
+  connectionCapacitySetParametersSchema,
+  type ConnectionCapacitySetResult,
+  connectionCapacitySetResultSchema,
   type ConnectionCreateParameters,
   connectionCreateParametersSchema,
   type ConnectionCreateResult,

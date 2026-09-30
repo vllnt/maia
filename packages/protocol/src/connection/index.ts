@@ -1,6 +1,10 @@
 export {
   type Connection,
   CONNECTION_SCHEMA_VERSION,
+  type ConnectionCapacitySetParameters,
+  connectionCapacitySetParametersSchema,
+  type ConnectionCapacitySetResult,
+  connectionCapacitySetResultSchema,
   type ConnectionCreateParameters,
   connectionCreateParametersSchema,
   type ConnectionCreateResult,

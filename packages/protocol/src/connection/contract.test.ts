@@ -8,6 +8,8 @@ import { localNodeRequestPayloadSchema } from "../local-node/contract.js";
 import { LOCAL_NODE_METHOD_EXPOSURE } from "../local-node/methods.js";
 
 import {
+  connectionCapacitySetParametersSchema as capacitySet,
+  connectionCapacitySetResultSchema as capacitySetResult,
   connectionCreateParametersSchema as create,
   connectionCreateResultSchema as createResult,
   connectionListParametersSchema as list,
@@ -111,6 +113,36 @@ describe("connection requests", () => {
       state: "disabled",
     } as const;
     expect(stateSet.parse(change)).toEqual(change);
+    const capacity = {
+      commandId: "command_03",
+      connectionId: "connection_01",
+      expectedRevision: "2",
+      maxConcurrentSessions: 16,
+    } as const;
+    expect(capacitySet.parse(capacity)).toEqual(capacity);
+  });
+
+  it("bounds capacity changes to one to sixteen Sessions with an exact revision", () => {
+    const capacity = {
+      commandId: "command_03",
+      connectionId: "connection_01",
+      expectedRevision: "2",
+      maxConcurrentSessions: 8,
+    } as const;
+    [
+      { ...capacity, maxConcurrentSessions: 0 },
+      { ...capacity, maxConcurrentSessions: 17 },
+      { ...capacity, maxConcurrentSessions: 2.5 },
+      { ...capacity, expectedRevision: "0" },
+      { ...capacity, state: "enabled" },
+      {
+        commandId: "command_03",
+        connectionId: "connection_01",
+        expectedRevision: "2",
+      },
+    ].forEach((input) => {
+      expect(capacitySet.safeParse(input).success).toBe(false);
+    });
   });
 
   it("rejects paths, secrets and unbounded pages from callers", () => {
@@ -153,6 +185,10 @@ describe("connection requests", () => {
     expect(LOCAL_NODE_METHOD_EXPOSURE["connection.state.set"]).toBe(
       "human-only",
     );
+    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.capacity.set"]).toBe(
+      "human-only",
+    );
+    expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.capacity.set");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.create");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.state.set");
     expect(RECEIPT_LIST_NON_FILTER_METHODS).toContain("connection.list");
@@ -197,6 +233,29 @@ describe("connection results", () => {
     expect(stateSetResult.parse(disabled)).toEqual(disabled);
     expect(
       stateSetResult.safeParse({ ...disabled, expectedRevision: "2" }).success,
+    ).toBe(false);
+    const widened = {
+      ...disabled,
+      commandId: "command_03",
+      connection: { ...managed, maxConcurrentSessions: 16, revision: "2" },
+      method: "connection.capacity.set",
+      receipt: {
+        ...receipt,
+        aggregateRevision: "2",
+        commandId: "command_03",
+        method: "connection.capacity.set",
+      },
+    } as const;
+    expect(capacitySetResult.parse(widened)).toEqual(widened);
+    expect(
+      capacitySetResult.safeParse({
+        ...widened,
+        receipt: { ...widened.receipt, method: "connection.state.set" },
+      }).success,
+    ).toBe(false);
+    expect(
+      capacitySetResult.safeParse({ ...widened, expectedRevision: "2" })
+        .success,
     ).toBe(false);
   });
 

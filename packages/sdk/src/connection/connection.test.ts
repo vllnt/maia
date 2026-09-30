@@ -65,6 +65,20 @@ const stateChange = {
   method: "connection.state.set",
   receipt: receipt(stateInput.commandId, "connection.state.set", "2"),
 };
+const capacityInput = {
+  commandId: "command_03",
+  connectionId: connection.connectionId,
+  expectedRevision: "1",
+  maxConcurrentSessions: 16,
+} as const;
+const capacityChange = {
+  commandId: capacityInput.commandId,
+  connection: { ...connection, maxConcurrentSessions: 16, revision: "2" },
+  delivery: "new",
+  expectedRevision: "1",
+  method: "connection.capacity.set",
+  receipt: receipt(capacityInput.commandId, "connection.capacity.set", "2"),
+};
 const clientFor = (result: unknown, seen: unknown[] = []) =>
   createLocalNodeClient({
     request: (envelope) => {
@@ -82,7 +96,7 @@ const clientFor = (result: unknown, seen: unknown[] = []) =>
   });
 const options = { messageId: "request_01" };
 
-void test("connection SDK maps four operations losslessly", async () => {
+void test("connection SDK maps five operations losslessly", async () => {
   const seen: unknown[] = [];
   assert.deepEqual(
     await clientFor(creation, seen).createConnection(createInput, options),
@@ -106,6 +120,13 @@ void test("connection SDK maps four operations losslessly", async () => {
     await clientFor(stateChange, seen).setConnectionState(stateInput, options),
     stateChange,
   );
+  assert.deepEqual(
+    await clientFor(capacityChange, seen).setConnectionCapacity(
+      capacityInput,
+      options,
+    ),
+    capacityChange,
+  );
   assert.deepEqual(seen, [
     { method: "connection.create", parameters: createInput },
     { method: "connection.list", parameters: { limit: 8 } },
@@ -114,6 +135,7 @@ void test("connection SDK maps four operations losslessly", async () => {
       parameters: { connectionId: connection.connectionId },
     },
     { method: "connection.state.set", parameters: stateInput },
+    { method: "connection.capacity.set", parameters: capacityInput },
   ]);
 });
 
@@ -139,6 +161,14 @@ void test("connection SDK rejects mismatched echoes", async () => {
       ...stateChange,
       connection: { ...stateChange.connection, state: "enabled" },
     }).setConnectionState(stateInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+  await assert.rejects(
+    clientFor({
+      ...capacityChange,
+      connection: { ...capacityChange.connection, maxConcurrentSessions: 8 },
+    }).setConnectionCapacity(capacityInput, options),
     (error: unknown) =>
       error instanceof MaiaClientError && error.code === "outcome_unknown",
   );

@@ -1,5 +1,6 @@
 import {
   type Connection,
+  connectionCapacitySetParametersSchema,
   connectionCreateParametersSchema,
   connectionListParametersSchema,
   connectionShowParametersSchema,
@@ -14,6 +15,7 @@ import { reportError, writeSuccess } from "../command-line/output.js";
 import type { CliNodeResult } from "../local-node/client.js";
 
 import {
+  readConnectionCapacity,
   readConnectionCreate,
   readConnectionList,
   readConnectionLogin,
@@ -208,14 +210,17 @@ const readOperations = (
     ? login(rest, context)
     : Effect.fail(invalidInput());
 };
-const program = (tokens: readonly string[], context: CommandContext) => {
-  const [action, ...rest] = tokens;
-  if (action === "create")
+const changeOperations = (
+  action: string | undefined,
+  rest: readonly string[],
+  context: CommandContext,
+) => {
+  if (action === "limit")
     return invoke(
       {
-        input: () => readConnectionCreate(rest),
-        operation: context.dependencies.createConnection,
-        parameters: connectionCreateParametersSchema,
+        input: () => readConnectionCapacity(rest),
+        operation: context.dependencies.setConnectionCapacity,
+        parameters: connectionCapacitySetParametersSchema,
       },
       context,
     );
@@ -233,6 +238,19 @@ const program = (tokens: readonly string[], context: CommandContext) => {
       context,
     );
   return readOperations(action, rest, context);
+};
+const program = (tokens: readonly string[], context: CommandContext) => {
+  const [action, ...rest] = tokens;
+  if (action === "create")
+    return invoke(
+      {
+        input: () => readConnectionCreate(rest),
+        operation: context.dependencies.createConnection,
+        parameters: connectionCreateParametersSchema,
+      },
+      context,
+    );
+  return changeOperations(action, rest, context);
 };
 
 export const runConnectionCommand = (

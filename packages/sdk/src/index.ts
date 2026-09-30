@@ -11,6 +11,10 @@ export {
 export { createLocalNodeClient, type LocalNodeClient } from "./client/index.js";
 export {
   type Connection,
+  type ConnectionCapacitySetParameters,
+  connectionCapacitySetParametersSchema,
+  type ConnectionCapacitySetResult,
+  connectionCapacitySetResultSchema,
   type ConnectionClient,
   type ConnectionCreateParameters,
   connectionCreateParametersSchema,

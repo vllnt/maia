@@ -62,6 +62,19 @@ const setState = (
     state,
   },
 });
+const setCapacity = (
+  commandId: string,
+  expectedRevision: string,
+  maxConcurrentSessions: number,
+): ConnectionRequest => ({
+  method: "connection.capacity.set",
+  parameters: {
+    commandId,
+    connectionId: "connection_1",
+    expectedRevision,
+    maxConcurrentSessions,
+  },
+});
 const count = (database: DatabaseSync, table: string) =>
   Effect.sync(
     () => database.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n,
@@ -182,6 +195,35 @@ it.effect("changes state with compare-and-set revisions", () =>
     expect(
       yield* fixture.operations.readConnection("connection_1"),
     ).toMatchObject({ revision: "2", state: "disabled" });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("changes the Session cap with compare-and-set revisions", () =>
+  Effect.gen(function* () {
+    const fixture = yield* connectionFixture;
+    yield* fixture.run(create("command_create"));
+    const widened = yield* fixture.run(setCapacity("command_cap", "1", 16));
+    expect(widened).toMatchObject({
+      connection: { maxConcurrentSessions: 16, revision: "2" },
+      delivery: "new",
+      expectedRevision: "1",
+      method: "connection.capacity.set",
+      receipt: { aggregateRevision: "2", method: "connection.capacity.set" },
+    });
+    const replay = yield* fixture.run(setCapacity("command_cap", "1", 16));
+    expect(replay).toEqual({ ...widened, delivery: "duplicate" });
+    const stale = yield* Effect.flip(
+      fixture.run(setCapacity("command_stale", "1", 4)),
+    );
+    expect(stale.code).toBe("storage_conflict");
+    const outOfRange = yield* Effect.flip(
+      fixture.run(setCapacity("command_zero", "2", 0)),
+    );
+    expect(outOfRange.code).toBe("frame_invalid");
+    expect(
+      yield* fixture.operations.readConnection("connection_1"),
+    ).toMatchObject({ maxConcurrentSessions: 16, revision: "2" });
+    expect(yield* count(fixture.database, "command_receipts")).toBe(2);
   }).pipe(Effect.scoped),
 );
 

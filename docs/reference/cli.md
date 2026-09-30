@@ -476,6 +476,7 @@ maia connection show <connection-id>
 maia connection login <connection-id> [--device-code]
 maia connection enable <connection-id> --expected-revision <revision> [--command-id <id>]
 maia connection disable <connection-id> --expected-revision <revision> [--command-id <id>]
+maia connection limit <connection-id> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]
 ```
 
 `connection login` runs the vendor's own sign-in with only that account's

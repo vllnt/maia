@@ -11,7 +11,10 @@ export type ConnectionRequest = Extract<
 >;
 export type ConnectionMutationRequest = Extract<
   ConnectionRequest,
-  { readonly method: "connection.create" | "connection.state.set" }
+  {
+    readonly method:
+      "connection.capacity.set" | "connection.create" | "connection.state.set";
+  }
 >;
 export type ConnectionResult = Extract<
   LocalNodeSuccessResult,

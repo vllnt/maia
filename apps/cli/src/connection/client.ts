@@ -1,4 +1,6 @@
 import {
+  type ConnectionCapacitySetParameters,
+  connectionCapacitySetParametersSchema,
   type ConnectionCreateParameters,
   connectionCreateParametersSchema,
   type ConnectionListParameters,
@@ -34,6 +36,14 @@ const mutationClient = (node: CliNodeOperations) => ({
       connectionCreateParametersSchema,
       (client, parameters, options) =>
         client.createConnection(parameters, options),
+      { commandId: input.commandId },
+    ),
+  setConnectionCapacity: (input: ConnectionCapacitySetParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionCapacitySetParametersSchema,
+      (client, parameters, options) =>
+        client.setConnectionCapacity(parameters, options),
       { commandId: input.commandId },
     ),
   setConnectionState: (input: ConnectionStateSetParameters) =>

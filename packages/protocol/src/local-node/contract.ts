@@ -5,6 +5,8 @@ import type {
   ReceiptListResult,
 } from "../command-receipt/contract.js";
 import type {
+  ConnectionCapacitySetParameters,
+  ConnectionCapacitySetResult,
   ConnectionCreateParameters,
   ConnectionCreateResult,
   ConnectionListParameters,
@@ -276,6 +278,7 @@ type LocalNodeRequest<TMethod extends string, TParameters> = {
 };
 
 export type LocalNodeRequestPayload =
+  | LocalNodeRequest<"connection.capacity.set", ConnectionCapacitySetParameters>
   | LocalNodeRequest<"connection.create", ConnectionCreateParameters>
   | LocalNodeRequest<"connection.list", ConnectionListParameters>
   | LocalNodeRequest<"connection.show", ConnectionShowParameters>
@@ -655,6 +658,7 @@ export type MonitorBootstrapCreateResult = InferRuntimeSchema<
 export type LocalNodeSuccessResult =
   | AgentPermissionConfirmResult
   | AgentPermissionPreviewResult
+  | ConnectionCapacitySetResult
   | ConnectionCreateResult
   | ConnectionListResult
   | ConnectionShowResult

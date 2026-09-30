@@ -82,6 +82,12 @@ export const connectionStateSetParametersEffectSchema = Schema.Struct({
   expectedRevision: connectionRevisionEffectSchema,
   state: connectionStateEffectSchema,
 });
+export const connectionCapacitySetParametersEffectSchema = Schema.Struct({
+  commandId: id,
+  connectionId: id,
+  expectedRevision: connectionRevisionEffectSchema,
+  maxConcurrentSessions: connectionSessionLimitEffectSchema,
+});
 
 export const connectionRequestEffectSchema = Schema.Union([
   Schema.Struct({
@@ -99,5 +105,9 @@ export const connectionRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("connection.state.set"),
     parameters: connectionStateSetParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("connection.capacity.set"),
+    parameters: connectionCapacitySetParametersEffectSchema,
   }),
 ]);

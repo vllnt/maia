@@ -266,6 +266,48 @@ describe("vendor executor Session bindings", () => {
     });
   });
 
+  it("admits a refused Session once the account's cap is raised", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const connection = await createConnection(database);
+      const [first, second] = await Promise.all(
+        ["command_cap_first", "command_cap_second"].map((commandId) =>
+          createSession(database, {
+            commandId,
+            connectionId: connection.connectionId,
+            workspaceId,
+          }),
+        ),
+      );
+      if (first === undefined || second === undefined)
+        throw new Error("Sessions missing.");
+      await startSession(database, first.session.id, "command_cap_start_1");
+      await expect(
+        startSession(database, second.session.id, "command_cap_start_2"),
+      ).rejects.toMatchObject({ code: "saturated", retryable: true });
+      const widened = await run(
+        database.executeConnectionRequest(actorId, {
+          method: "connection.capacity.set",
+          parameters: {
+            commandId: "command_cap_widen",
+            connectionId: connection.connectionId,
+            expectedRevision: connection.revision,
+            maxConcurrentSessions: 2,
+          },
+        }),
+      );
+      expect(widened).toMatchObject({
+        connection: { maxConcurrentSessions: 2, revision: "2" },
+      });
+      const started = await startSession(
+        database,
+        second.session.id,
+        "command_cap_start_2_again",
+      );
+      expect(started.session.state).toBe("starting");
+    });
+  });
+
   it("refuses to start while the account is inside a vendor limit window", async () => {
     await withDatabase(async (database, paths) => {
       const workspaceId = await registerWorkspace(database);

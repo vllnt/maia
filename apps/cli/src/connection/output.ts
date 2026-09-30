@@ -1,5 +1,6 @@
 import type {
   Connection,
+  ConnectionCapacitySetResult,
   ConnectionCreateResult,
   ConnectionListResult,
   ConnectionShowResult,
@@ -7,6 +8,7 @@ import type {
 } from "@maiaos/sdk";
 
 export type ConnectionResult =
+  | ConnectionCapacitySetResult
   | ConnectionCreateResult
   | ConnectionListResult
   | ConnectionShowResult
@@ -24,6 +26,7 @@ export type RedactedConnectionResult =
   | (Omit<ConnectionListResult, "items"> & {
       readonly items: readonly RedactedConnection[];
     })
+  | RedactedSingle<ConnectionCapacitySetResult>
   | RedactedSingle<ConnectionCreateResult>
   | RedactedSingle<ConnectionShowResult>
   | RedactedSingle<ConnectionStateSetResult>

@@ -15,12 +15,21 @@ const canonicalInput = (
       value.maxConcurrentSessions ?? nullValue,
     ];
   }
+  if (request.method === "connection.state.set") {
+    const value = request.parameters;
+    return [
+      value.commandId,
+      value.connectionId,
+      value.expectedRevision,
+      value.state,
+    ];
+  }
   const value = request.parameters;
   return [
     value.commandId,
     value.connectionId,
     value.expectedRevision,
-    value.state,
+    value.maxConcurrentSessions,
   ];
 };
 

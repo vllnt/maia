@@ -3,6 +3,7 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/runtime-schema-effect
 
 import {
   CONNECTION_SCHEMA_VERSION as schemaVersion,
+  connectionCapacitySetParametersEffectSchema,
   connectionCreateParametersEffectSchema,
   connectionEffectSchema,
   connectionExecutorEffectSchema,
@@ -13,6 +14,7 @@ import {
   MAX_CONNECTION_SESSIONS as maximumSessions,
 } from "./effect-schema.js";
 import {
+  connectionCapacitySetResultEffectSchema,
   connectionCreateResultEffectSchema,
   connectionListResultEffectSchema,
   connectionShowResultEffectSchema,
@@ -53,6 +55,19 @@ export type ConnectionStateSetParameters = InferRuntimeSchema<
   typeof connectionStateSetParametersSchema
 >;
 
+export const connectionCapacitySetParametersSchema = makeEffectRuntimeSchema(
+  connectionCapacitySetParametersEffectSchema,
+);
+export type ConnectionCapacitySetParameters = InferRuntimeSchema<
+  typeof connectionCapacitySetParametersSchema
+>;
+
+export const connectionCapacitySetResultSchema = makeEffectRuntimeSchema(
+  connectionCapacitySetResultEffectSchema,
+);
+export type ConnectionCapacitySetResult = InferRuntimeSchema<
+  typeof connectionCapacitySetResultSchema
+>;
 export const connectionCreateResultSchema = makeEffectRuntimeSchema(
   connectionCreateResultEffectSchema,
 );

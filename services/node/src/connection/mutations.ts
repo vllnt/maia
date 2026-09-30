@@ -2,6 +2,8 @@ import { join } from "node:path";
 
 import {
   type Connection,
+  type ConnectionCapacitySetParameters,
+  connectionCapacitySetResultSchema,
   type ConnectionCreateParameters,
   connectionCreateResultSchema,
   connectionSchema,
@@ -126,21 +128,42 @@ const staleConnection = () =>
     "The connection changed since the expected revision.",
     true,
   );
-const updateState = (
+
+/** The stored record at the expected revision, advanced by one with the change applied. */
+const revisedRecord = (
   context: ConnectionStoreContext,
+  input: { readonly connectionId: string; readonly expectedRevision: string },
+  change: Partial<Connection>,
+): Connection => {
+  const { connection } = requireStoredConnection(
+    context.database,
+    input.connectionId,
+  );
+  if (connection.revision !== input.expectedRevision) throw staleConnection();
+  return connectionSchema.parse({
+    ...connection,
+    ...change,
+    revision: (BigInt(connection.revision) + 1n).toString(),
+    updatedAt: context.now,
+  });
+};
+
+/** Compare-and-set on the revision before `next`: a concurrent change updates no row and fails. */
+const updateColumn = (
+  context: ConnectionStoreContext,
+  column: "max_concurrent_sessions" | "state",
   next: Connection,
-  expectedRevision: string,
 ): void => {
   const changed = context.database
     .prepare(
-      `UPDATE connections SET state = ?, revision = revision + 1, updated_at = ?
+      `UPDATE connections SET ${column} = ?, revision = revision + 1, updated_at = ?
        WHERE connection_id = ? AND revision = ?`,
     )
     .run(
-      next.state,
+      column === "state" ? next.state : next.maxConcurrentSessions,
       next.updatedAt,
       next.connectionId,
-      Number(expectedRevision),
+      Number(next.revision) - 1,
     );
   if (changed.changes !== 1) throw staleConnection();
 };
@@ -148,25 +171,44 @@ const prepareStateChange = (
   context: ConnectionStoreContext,
   input: ConnectionStateSetParameters,
 ): Prepared => {
-  const { connection } = requireStoredConnection(
-    context.database,
-    input.connectionId,
-  );
-  if (connection.revision !== input.expectedRevision) throw staleConnection();
-  const next = connectionSchema.parse({
-    ...connection,
-    revision: (BigInt(connection.revision) + 1n).toString(),
-    state: input.state,
-    updatedAt: context.now,
-  });
+  const next = revisedRecord(context, input, { state: input.state });
   return {
     apply: () => {
-      updateState(context, next, input.expectedRevision);
+      updateColumn(context, "state", next);
     },
     connection: next,
     eventType: "connection.state.changed",
     expectedRevision: BigInt(input.expectedRevision),
   };
+};
+const prepareCapacityChange = (
+  context: ConnectionStoreContext,
+  input: ConnectionCapacitySetParameters,
+): Prepared => {
+  const next = revisedRecord(context, input, {
+    maxConcurrentSessions: input.maxConcurrentSessions,
+  });
+  return {
+    apply: () => {
+      updateColumn(context, "max_concurrent_sessions", next);
+    },
+    connection: next,
+    eventType: "connection.capacity.changed",
+    expectedRevision: BigInt(input.expectedRevision),
+  };
+};
+const prepare = (
+  context: ConnectionStoreContext,
+  request: ConnectionMutationRequest,
+): Prepared => {
+  switch (request.method) {
+    case "connection.capacity.set":
+      return prepareCapacityChange(context, request.parameters);
+    case "connection.create":
+      return prepareCreation(context, request.parameters);
+    case "connection.state.set":
+      return prepareStateChange(context, request.parameters);
+  }
 };
 
 const journalInput = (
@@ -179,6 +221,7 @@ const journalInput = (
   eventPayloadJson: JSON.stringify({
     connectionId: prepared.connection.connectionId,
     executor: prepared.connection.executor,
+    maxConcurrentSessions: prepared.connection.maxConcurrentSessions,
     state: prepared.connection.state,
   }),
   eventType: prepared.eventType,
@@ -187,6 +230,37 @@ const journalInput = (
   targetId: prepared.connection.connectionId,
   targetType: CONNECTION_AGGREGATE_TYPE,
 });
+
+type MutationCommon = {
+  readonly commandId: string;
+  readonly connection: Connection;
+  readonly delivery: "duplicate" | "new";
+  readonly receipt: ReturnType<typeof commandReceiptFromPersisted>;
+};
+const mutationResult = (
+  request: ConnectionMutationRequest,
+  common: MutationCommon,
+) => {
+  switch (request.method) {
+    case "connection.capacity.set":
+      return connectionCapacitySetResultSchema.parse({
+        ...common,
+        expectedRevision: request.parameters.expectedRevision,
+        method: request.method,
+      });
+    case "connection.create":
+      return connectionCreateResultSchema.parse({
+        ...common,
+        method: request.method,
+      });
+    case "connection.state.set":
+      return connectionStateSetResultSchema.parse({
+        ...common,
+        expectedRevision: request.parameters.expectedRevision,
+        method: request.method,
+      });
+  }
+};
 
 const resultFromCommand = (
   request: ConnectionMutationRequest,
@@ -198,22 +272,12 @@ const resultFromCommand = (
       "storage_conflict",
       "The command identifier was already used for another request.",
     );
-  const common = {
+  return mutationResult(request, {
     commandId,
     connection: connectionSchema.parse(JSON.parse(persisted.resultJson)),
     delivery: persisted.duplicate ? "duplicate" : "new",
     receipt: commandReceiptFromPersisted(commandId, persisted),
-  };
-  return request.method === "connection.create"
-    ? connectionCreateResultSchema.parse({
-        ...common,
-        method: request.method,
-      })
-    : connectionStateSetResultSchema.parse({
-        ...common,
-        expectedRevision: request.parameters.expectedRevision,
-        method: request.method,
-      });
+  });
 };
 
 export const mutateConnection = (
@@ -224,10 +288,7 @@ export const mutateConnection = (
   const existing = findPersistedCommand(context.database, identity);
   if (existing !== undefined)
     return resultFromCommand(request, identity.commandId, existing);
-  const prepared =
-    request.method === "connection.create"
-      ? prepareCreation(context, request.parameters)
-      : prepareStateChange(context, request.parameters);
+  const prepared = prepare(context, request);
   const persisted = commitCommandWithMutation({
     database: context.database,
     input: journalInput(identity, prepared),

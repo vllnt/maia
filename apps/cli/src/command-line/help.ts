@@ -174,6 +174,11 @@ const HELP_USAGE_ROWS = [
     19,
     `connection disable <connection-id>${expectedRevisionOption}${commandIdOption}`,
   ],
+  [
+    candidate,
+    19,
+    `connection limit <connection-id> --max-sessions <1..16>${expectedRevisionOption}${commandIdOption}`,
+  ],
   [candidate, 20, "integration codex plan"],
   [candidate, 20, "integration codex status"],
   [candidate, 20, `integration codex apply <plan-id>${commandIdOption}`],

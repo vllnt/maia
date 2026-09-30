@@ -82,6 +82,25 @@ export const readConnectionLogin = (tokens: readonly string[]) => {
     throw new CliArgumentError("The connection identifier is missing.");
   return { connectionId, deviceCode: parsed.flags.has("--device-code") };
 };
+export const CONNECTION_LIMIT_USAGE =
+  "maia connection limit <connection-id> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]";
+
+export const readConnectionCapacity = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--expected-revision", "--max-sessions"]),
+  );
+  requirePositionals(parsed.positionals, 1, CONNECTION_LIMIT_USAGE);
+  return {
+    commandId:
+      parsed.options.get("--command-id") ?? newCliIdentifier("command"),
+    connectionId: parsed.positionals[0],
+    expectedRevision: readExpectedRevision(
+      parsed.options.get("--expected-revision"),
+    ),
+    ...readSessionLimit(requireOption(parsed.options, "--max-sessions")),
+  };
+};
 export const readConnectionState = (
   tokens: readonly string[],
   state: "disabled" | "enabled",

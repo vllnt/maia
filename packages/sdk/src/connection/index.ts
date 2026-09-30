@@ -1,5 +1,9 @@
 export {
   type Connection,
+  type ConnectionCapacitySetParameters,
+  connectionCapacitySetParametersSchema,
+  type ConnectionCapacitySetResult,
+  connectionCapacitySetResultSchema,
   type ConnectionClient,
   type ConnectionCreateParameters,
   connectionCreateParametersSchema,

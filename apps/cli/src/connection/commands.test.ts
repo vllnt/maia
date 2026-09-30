@@ -59,6 +59,14 @@ const disabling = {
   method: "connection.state.set",
   receipt: receipt("connection.state.set", "command_off", "2"),
 };
+const widening = {
+  commandId: "command_cap",
+  connection: { ...connection, maxConcurrentSessions: 16, revision: "2" },
+  delivery: "new",
+  expectedRevision: "1",
+  method: "connection.capacity.set",
+  receipt: receipt("connection.capacity.set", "command_cap", "2"),
+};
 
 const fixture = (result: unknown, logins: unknown[] = []) =>
   Effect.gen(function* () {
@@ -178,6 +186,29 @@ const cases = [
     shown: {
       ...disabling,
       connection: { ...disabling.connection, configRoot: redacted.configRoot },
+    },
+  },
+  {
+    argv: [
+      "limit",
+      "connection_01",
+      "--max-sessions",
+      "16",
+      "--expected-revision",
+      "1",
+      "--command-id",
+      "command_cap",
+    ],
+    parameters: {
+      commandId: "command_cap",
+      connectionId: "connection_01",
+      expectedRevision: "1",
+      maxConcurrentSessions: 16,
+    },
+    result: widening,
+    shown: {
+      ...widening,
+      connection: { ...widening.connection, configRoot: redacted.configRoot },
     },
   },
 ] as const;
@@ -326,6 +357,16 @@ const invalid = [
   ["list", "--limit", "101"],
   ["show"],
   ["enable", "connection_01"],
+  ["limit", "connection_01", "--expected-revision", "1"],
+  [
+    "limit",
+    "connection_01",
+    "--max-sessions",
+    "17",
+    "--expected-revision",
+    "1",
+  ],
+  ["limit", "connection_01", "--max-sessions", "4"],
   ["login"],
   ["remove", "connection_01"],
 ] as const;

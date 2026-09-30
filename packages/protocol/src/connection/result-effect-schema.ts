@@ -24,8 +24,14 @@ const stateChange = Schema.Struct({
   expectedRevision: connectionRevisionEffectSchema,
   method: Schema.Literal("connection.state.set"),
 });
+const capacityChange = Schema.Struct({
+  ...mutation,
+  expectedRevision: connectionRevisionEffectSchema,
+  method: Schema.Literal("connection.capacity.set"),
+});
 const receiptMatches = (
-  value: typeof creation.Type | typeof stateChange.Type,
+  value:
+    typeof capacityChange.Type | typeof creation.Type | typeof stateChange.Type,
 ): boolean =>
   value.receipt.commandId === value.commandId &&
   value.receipt.method === value.method &&
@@ -39,6 +45,13 @@ export const connectionCreateResultEffectSchema = creation.check(
   ),
 );
 export const connectionStateSetResultEffectSchema = stateChange.check(
+  Schema.makeFilter(
+    (value) =>
+      receiptMatches(value) &&
+      BigInt(value.connection.revision) === BigInt(value.expectedRevision) + 1n,
+  ),
+);
+export const connectionCapacitySetResultEffectSchema = capacityChange.check(
   Schema.makeFilter(
     (value) =>
       receiptMatches(value) &&
@@ -64,6 +77,7 @@ export const connectionShowResultEffectSchema = Schema.Struct({
   method: Schema.Literal("connection.show"),
 });
 export const connectionResultEffectSchema = Schema.Union([
+  connectionCapacitySetResultEffectSchema,
   connectionCreateResultEffectSchema,
   connectionListResultEffectSchema,
   connectionShowResultEffectSchema,

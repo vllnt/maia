@@ -403,6 +403,7 @@ const makeDefaultCliDependencies = (
       "createConnection",
       "listConnections",
       "showConnection",
+      "setConnectionCapacity",
       "setConnectionState",
     ],
     profile,
