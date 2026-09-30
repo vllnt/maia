@@ -24,7 +24,7 @@ type Profile<TPage, TSelection, TTarget> = {
 };
 type View<TPage, TSelection, TTarget> = {
   readonly closed: Ref.Ref<boolean>;
-  readonly cursor: Ref.Ref<string | undefined>;
+  readonly cursor: Ref.Ref<Option.Option<string>>;
   readonly emit: (state: CollectionState<TPage>) => void;
   readonly gate: Semaphore.Semaphore;
   readonly profile: Profile<TPage, TSelection, TTarget>;
@@ -110,7 +110,7 @@ const start = <TPage, TSelection, TTarget>(
     const prior = yield* Ref.get(view.state);
     if (prior.generation >= 2_147_483_647) return yield* revoke(view);
     const generation = prior.generation + 1;
-    yield* Ref.set(view.cursor, input.afterCursor);
+    yield* Ref.set(view.cursor, Option.fromUndefinedOr(input.afterCursor));
     yield* publish(view, {
       generation,
       ...(input.keep === undefined ? {} : { page: input.keep }),
@@ -153,7 +153,7 @@ const refresh = <TPage, TSelection, TTarget>(
         if (yield* Ref.get(view.closed)) return;
         const prior = yield* Ref.get(view.state);
         if (prior.status !== "ready" || prior.page === undefined) return;
-        const afterCursor = yield* Ref.get(view.cursor);
+        const afterCursor = Option.getOrUndefined(yield* Ref.get(view.cursor));
         yield* start(view, {
           ...(afterCursor === undefined ? {} : { afterCursor }),
           keep: prior.page,
@@ -233,7 +233,7 @@ export const makeCollectionView = <
   Effect.gen(function* () {
     const view: View<TPage, TSelection, TTarget> = {
       closed: yield* Ref.make(false),
-      cursor: yield* Ref.make<string | undefined>(),
+      cursor: yield* Ref.make(Option.none<string>()),
       emit,
       gate: yield* Semaphore.make(1),
       profile,
