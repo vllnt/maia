@@ -70,6 +70,14 @@ void test("golden maia-cli and maia-orchestration bundles satisfy HPS0", () => {
   });
 });
 
+void test("the shipped Claude Code plugin Skill claims only registered commands", () => {
+  const result = inspectSkillBundle(
+    join(repositoryRoot, "plugins/maia/skills/maia-orchestration"),
+    inventory,
+  );
+  assert.deepEqual(result.findings, []);
+});
+
 void test("SKILL.md frontmatter allows only name and description", () => {
   const cli = readFileSync(join(fixtureRoot, "maia-cli/SKILL.md"), "utf8");
   const parsed = parseSkillFrontmatter(cli);

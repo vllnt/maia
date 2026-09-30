@@ -97,6 +97,23 @@ process manager:
 rejected`) marks the account `limitedUntil` its reset and fails the turn as
   `failed/runtime_failed`, like a Codex usage limit.
 
+## Coordinator plugin
+
+The `maia` Claude Code plugin (`plugins/maia`, listed by the repository's
+`.claude-plugin/marketplace.json`) ships the `maia-orchestration` Skill. It
+teaches a coordinator the CLI loop: discover Projects, Workspaces and
+Connections, create and start Sessions, send turns, join them with `turn wait`,
+watch `session observe`, and interrupt, stop or resume. Its
+`registry-lock.json` claims only registered commands and is checked by the
+HPS0 bundle contract. Load it with `claude --plugin-dir plugins/maia`, or add
+the repository as a marketplace and install `maia@maiaos`. The Skill never
+runs integration or login commands; a person approves executables and signs
+accounts in.
+
+Live check: a headless Claude Code with only this plugin and `maia` commands
+allowed spawned a second Claude Code worker, sent one task to each of two
+workers, joined both with one `turn wait` and reported both answers.
+
 ## Stop, resume and wait
 
 A brain drives each Session with three primitives besides `turn send`:

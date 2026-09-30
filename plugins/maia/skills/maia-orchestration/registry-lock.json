@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "maia.skill/v1",
+  "bundleKind": "maia-orchestration",
+  "publisher": "maia",
+  "compatibility": {
+    "cliMin": "0.0.0-unreleased",
+    "protocol": "maia.local-node/v1",
+    "generatedFrom": "maia help --json classified index + maia help <family> --json + node-operation-registry"
+  },
+  "requestedCapabilities": [],
+  "scripts": [],
+  "commandClaims": {
+    "implemented": [
+      "project list",
+      "receipt show",
+      "session create",
+      "session events",
+      "session list",
+      "session observe",
+      "session show",
+      "status",
+      "workspace list"
+    ],
+    "planned": [],
+    "sourceCandidatesReleaseDisabled": [
+      "connection list",
+      "session resume",
+      "session start",
+      "session stop",
+      "turn interrupt",
+      "turn send",
+      "turn show",
+      "turn wait"
+    ]
+  },
+  "claimsDigest": "42e965dbd323e18c3c4461becc91e844fe33b3877cf3c73097687e2544674d55"
+}
