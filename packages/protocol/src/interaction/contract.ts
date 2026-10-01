@@ -2,17 +2,17 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  interactionDetailEffectSchema,
+  interactionProjectionEffectSchema,
+} from "./projection-effect-schema.js";
+import {
   interactionAnswerEffectSchema,
   interactionCancelParametersEffectSchema,
   interactionCreateParametersEffectSchema,
   interactionListParametersEffectSchema,
   interactionRespondParametersEffectSchema,
   interactionShowParametersEffectSchema,
-} from "./effect-schema.js";
-import {
-  interactionDetailEffectSchema,
-  interactionProjectionEffectSchema,
-} from "./projection-effect-schema.js";
+} from "./request-effect-schema.js";
 import {
   interactionCancelResultEffectSchema,
   interactionCreateResultEffectSchema,

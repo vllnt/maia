@@ -11,7 +11,7 @@ import {
   interactionRevisionEffectSchema,
   interactionSubjectEffectSchema,
   interactionTimestampEffectSchema as timestamp,
-} from "./effect-schema.js";
+} from "./request-effect-schema.js";
 
 export const interactionDigestEffectSchema = Schema.String.check(
   Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),

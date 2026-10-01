@@ -8,7 +8,7 @@ import {
   connectionEffectSchema,
   connectionRevisionEffectSchema,
   MAX_CONNECTION_PAGE_SIZE,
-} from "./effect-schema.js";
+} from "./request-effect-schema.js";
 
 const boundedText = (maximum: number) =>
   Schema.String.check(Schema.isLengthBetween(1, maximum));

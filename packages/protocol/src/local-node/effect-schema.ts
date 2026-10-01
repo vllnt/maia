@@ -7,8 +7,10 @@ import {
   receiptListParametersEffectSchema,
   receiptListResultEffectSchema,
 } from "../command-receipt/effect-schema.js";
-import { connectionRequestEffectSchema } from "../connection/effect-schema.js";
-import { connectionResultEffectSchema } from "../connection/result-effect-schema.js";
+import {
+  connectionRequestEffectSchema,
+  connectionResultEffectSchema,
+} from "../connection/effect-schema.js";
 import {
   containerRequestEffectSchema,
   containerResultEffectSchema,
@@ -43,8 +45,10 @@ import {
   integrationAuthorizationRequestPayloadEffectSchema,
   integrationAuthorizationSuccessResultEffectSchema,
 } from "../integration-authorization/effect-schema.js";
-import { interactionRequestEffectSchema } from "../interaction/effect-schema.js";
-import { interactionResultEffectSchema } from "../interaction/result-effect-schema.js";
+import {
+  interactionRequestEffectSchema,
+  interactionResultEffectSchema,
+} from "../interaction/effect-schema.js";
 import {
   invocationContextRequestPayloadEffectSchema,
   invocationContextSuccessResultEffectSchema,
@@ -53,8 +57,10 @@ import {
   orchestrationRequestPayloadEffectSchema,
   orchestrationSuccessResultEffectSchema,
 } from "../orchestration/effect-schema.js";
-import { portLeaseRequestEffectSchema } from "../port-lease/effect-schema.js";
-import { portLeaseResultEffectSchema } from "../port-lease/result-effect-schema.js";
+import {
+  portLeaseRequestEffectSchema,
+  portLeaseResultEffectSchema,
+} from "../port-lease/effect-schema.js";
 import {
   presentationRequestEffectSchema,
   presentationResultEffectSchema,

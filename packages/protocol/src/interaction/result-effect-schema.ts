@@ -3,12 +3,12 @@ import * as Schema from "effect/Schema";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { protocolIdentifierEffectSchema as id } from "../envelope/effect-schema.js";
 
-import { interactionRevisionEffectSchema } from "./effect-schema.js";
 import {
   interactionDetailEffectSchema,
   interactionDigestEffectSchema,
   interactionProjectionEffectSchema,
 } from "./projection-effect-schema.js";
+import { interactionRevisionEffectSchema } from "./request-effect-schema.js";
 
 export const MAX_INTERACTION_RESULT_BYTES = 65_536;
 

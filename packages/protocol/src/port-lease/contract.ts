@@ -13,7 +13,7 @@ import {
   portLeaseOwnerEffectSchema,
   portLeaseReleaseParametersEffectSchema,
   portLeaseRenewParametersEffectSchema,
-} from "./effect-schema.js";
+} from "./request-effect-schema.js";
 import {
   PORT_LEASE_AGGREGATE_TYPE as aggregateType,
   portLeaseAcquireResultEffectSchema,

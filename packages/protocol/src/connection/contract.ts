@@ -16,7 +16,7 @@ import {
   MAX_CONNECTION_PAGE_SIZE as maximumPageSize,
   MAX_CONNECTION_SESSIONS as maximumSessions,
   MAX_CONNECTION_USAGE_WINDOWS as maximumUsageWindows,
-} from "./effect-schema.js";
+} from "./request-effect-schema.js";
 import {
   connectionCapacitySetResultEffectSchema,
   connectionCreateResultEffectSchema,

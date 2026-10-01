@@ -8,7 +8,7 @@ import {
   portLeaseEffectSchema,
   portLeasePortEffectSchema,
   portLeaseRevisionEffectSchema,
-} from "./effect-schema.js";
+} from "./request-effect-schema.js";
 
 export const PORT_LEASE_AGGREGATE_TYPE = "port_lease";
 
