@@ -17,12 +17,16 @@ import { gitFixtureInjectedEnvironmentEntries } from "../lib/git-fixture-environ
 import { runIsolatedGit } from "../lib/process.mjs";
 
 import {
+  baseVariable,
   classifyChanges,
   filteredTurboArguments,
+  findGreenBase,
   matchesRootInput,
   parseScopeArguments,
+  planForPaths,
   readRootInputs,
   resolveChangeScope,
+  runBaseMode,
   runChangeScope,
   selectPackages,
 } from "./change-scope.mjs";
@@ -163,31 +167,79 @@ void test("parses options up to the plan or turbo word", () => {
     {
       base: "turbo",
       exclude: [],
-      githubOutput: false,
       include: ["@maiaos/node"],
       mode: "turbo",
+      paths: [],
       turboArguments: ["run", "test", "--", "--shard=1/2"],
     },
   );
-  assert.deepEqual(parseScopeArguments(["--github-output", "plan"]), {
-    exclude: [],
-    githubOutput: true,
-    include: [],
-    mode: "plan",
-    turboArguments: [],
-  });
 });
 
-void test("rejects incomplete, unknown or unsafe scope options", () => {
-  [[], ["turbo"], ["plan", "x"], ["--base", "plan"], ["--fast", "x", "plan"]]
+void test("parses named outputs, path plans and the base mode", () => {
+  assert.deepEqual(
+    parseScopeArguments(["--github-output", "node", "--path", "a/**", "plan"]),
+    {
+      exclude: [],
+      githubOutput: "node",
+      include: [],
+      mode: "plan",
+      paths: ["a/**"],
+      turboArguments: [],
+    },
+  );
+  assert.equal(
+    parseScopeArguments(["--github-output", "base", "base"]).mode,
+    "base",
+  );
+});
+
+void test("rejects incomplete, unknown, unsafe or mixed scope options", () => {
+  [
+    [],
+    ["turbo"],
+    ["plan", "x"],
+    ["--base", "plan"],
+    ["--fast", "x", "plan"],
+    ["--github-output", "plan"],
+    ["--github-output", "Node", "plan"],
+    ["--github-output", "node", "turbo", "run", "test"],
+    ["--path", "a/**", "--include", "@maiaos/node", "plan"],
+    ["--path", "a/**", "turbo", "run", "test"],
+    ["--include", "@maiaos/node", "base"],
+    ["--base", "main", "base"],
+  ]
     .map((arguments_) => () => parseScopeArguments(arguments_))
     .forEach((parse) => {
-      assert.throws(parse, /Usage/u);
+      assert.throws(parse, /Usage|lowercase output/u);
     });
   assert.throws(
     () => parseScopeArguments(["--include", "../x", "plan"]),
     /package name/u,
   );
+});
+
+void test("a path plan runs on a matching path or unknown changes", () => {
+  const globs = ["services/node/native/**", ".github/workflows/ci.yml"];
+  assert.equal(
+    planForPaths({ paths: ["services/node/native/linux.c"] }, globs).run,
+    true,
+  );
+  assert.equal(
+    planForPaths({ paths: [".github/workflows/ci.yml"] }, globs).run,
+    true,
+  );
+  assert.deepEqual(
+    planForPaths(
+      { paths: ["services/node/src/a.ts", "pnpm-lock.yaml"] },
+      globs,
+    ),
+    {
+      reason:
+        "none of 2 changed path(s) match services/node/native/**, .github/workflows/ci.yml",
+      run: false,
+    },
+  );
+  assert.equal(planForPaths({ error: "no base" }, globs).run, true);
 });
 
 /** @param {string} root @param {string} path @param {string} text */
@@ -295,6 +347,207 @@ void test("a pull request diffs its merge commit against the base parent", () =>
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+/** @param {string} root @param {string} [base] */
+const pushScope = (root, base) =>
+  resolveChangeScope({
+    environment: {
+      [eventVariable]: "push",
+      ...(base === undefined ? {} : { [baseVariable]: base }),
+    },
+    root,
+  });
+
+void test("a push diffs HEAD against the last passing commit", () => {
+  const root = createWorkspace();
+  try {
+    const green = git(root, ["rev-parse", "HEAD"]).trim();
+    put(root, "packages/a/index.js", "export {};\n");
+    commitAll(root, "change a (its run was cancelled)");
+    put(root, "notes.md", "docs\n");
+    commitAll(root, "docs");
+    assert.deepEqual(pushScope(root, green), {
+      kind: "packages",
+      names: ["a", "b"],
+      reason: "2 changed path(s) touch a",
+    });
+    const head = git(root, ["rev-parse", "HEAD"]).trim();
+    assert.equal(pushScope(root, head).kind, "none");
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("a push without a usable base runs everything", () => {
+  const root = createWorkspace();
+  try {
+    git(root, ["switch", "--quiet", "--create", "side"]);
+    put(root, "packages/c/index.js", "export {};\n");
+    commitAll(root, "side");
+    const side = git(root, ["rev-parse", "HEAD"]).trim();
+    git(root, ["switch", "--quiet", "main"]);
+    put(root, "packages/a/index.js", "export {};\n");
+    commitAll(root, "main");
+    /** @type {ReadonlyArray<readonly [string | undefined, RegExp]>} */
+    const cases = [
+      [undefined, /no earlier passing CI run/u],
+      ["", /no earlier passing CI run/u],
+      ["0".repeat(40), /not a commit id/u],
+      ["main", /not a commit id/u],
+      ["f".repeat(40), /not in the fetched history/u],
+      [side, /not an ancestor of HEAD/u],
+    ];
+    cases.forEach(([base, reason]) => {
+      const scope = pushScope(root, base);
+      assert.equal(scope.kind, "all", String(base));
+      assert.match(scope.reason, reason);
+    });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+/** @param {import("node:test").TestContext} context */
+const collectInfo = (context) => {
+  /** @type {Array<string>} */
+  const messages = [];
+  context.mock.method(console, "info", (/** @type {string} */ message) => {
+    messages.push(message);
+  });
+  return messages;
+};
+
+void test("a path plan reports its decision to the workflow", (context) => {
+  const root = createWorkspace();
+  const output = join(root, ".github-output");
+  const messages = collectInfo(context);
+  try {
+    const green = git(root, ["rev-parse", "HEAD"]).trim();
+    put(root, "packages/a/native/host.c", "int main(void) { return 0; }\n");
+    commitAll(root, "native");
+    const plan = (/** @type {string} */ glob) =>
+      runChangeScope({
+        arguments_: ["--path", glob, "--github-output", "native", "plan"],
+        environment: {
+          [baseVariable]: green,
+          [eventVariable]: "push",
+          ["GITHUB_OUTPUT"]: output,
+        },
+        root,
+      });
+    assert.equal(plan("packages/a/native/**"), 0);
+    assert.equal(plan("packages/b/native/**"), 0);
+    assert.equal(readFileSync(output, "utf8"), "native=true\nnative=false\n");
+    assert.match(messages.join("\n"), /native: skips \(none of 1 changed/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+const pushEnvironment = {
+  [eventVariable]: "push",
+  ["GITHUB_API_URL"]: "https://api.example.invalid",
+  ["GITHUB_REF_NAME"]: "main",
+  ["GITHUB_REPOSITORY"]: "owner/repo",
+  ["GITHUB_SHA"]: "c".repeat(40),
+  ["GITHUB_TOKEN"]: "test-token",
+  ["GITHUB_WORKFLOW_REF"]:
+    "owner/repo/.github/workflows/ci.yml@refs/heads/main",
+};
+
+void test("finds the newest passing push run other than the commit under test", async () => {
+  /** @type {Array<Readonly<{ token: string; url: string }>>} */
+  const requests = [];
+  const green = await findGreenBase({
+    environment: pushEnvironment,
+    fetchJson: (url, token) => {
+      requests.push({ token, url: url.href });
+      return Promise.resolve({
+        ["workflow_runs"]: [
+          { ["head_sha"]: "c".repeat(40), ["html_url"]: "rerun" },
+          { ["head_sha"]: "a".repeat(40), ["html_url"]: "https://run/1" },
+          { ["head_sha"]: "b".repeat(40), ["html_url"]: "https://run/2" },
+        ],
+      });
+    },
+  });
+  assert.deepEqual(green, { base: "a".repeat(40), url: "https://run/1" });
+  assert.deepEqual(requests, [
+    {
+      token: "test-token",
+      url: "https://api.example.invalid/repos/owner/repo/actions/workflows/ci.yml/runs?branch=main&event=push&exclude_pull_requests=true&per_page=10&status=success",
+    },
+  ]);
+});
+
+/** @type {import("./change-scope.mjs").FetchJson} */
+const unexpectedRequest = () => Promise.reject(new Error("unexpected request"));
+
+/** @type {ReadonlyArray<readonly [Readonly<NodeJS.ProcessEnv>, import("./change-scope.mjs").FetchJson, RegExp]>} */
+const baseFailures = [
+  [
+    { ...pushEnvironment, [eventVariable]: "pull_request" },
+    unexpectedRequest,
+    /only pushes/u,
+  ],
+  [{ ...pushEnvironment, ["GITHUB_TOKEN"]: "" }, unexpectedRequest, /missing/u],
+  [
+    { ...pushEnvironment, ["GITHUB_WORKFLOW_REF"]: "other/repo/x.yml@main" },
+    unexpectedRequest,
+    /missing/u,
+  ],
+  [
+    pushEnvironment,
+    () => Promise.reject(new Error("HTTP 403")),
+    /GitHub API failed: HTTP 403/u,
+  ],
+  [pushEnvironment, () => Promise.resolve({}), /no earlier passing/u],
+  [
+    pushEnvironment,
+    () => Promise.resolve({ ["workflow_runs"]: [{ ["head_sha"]: "x" }] }),
+    /no earlier passing/u,
+  ],
+];
+
+void test("any base lookup failure leaves the base empty", async () => {
+  const results = await Promise.all(
+    baseFailures.map(([environment, fetchJson]) =>
+      findGreenBase({ environment, fetchJson }),
+    ),
+  );
+  results.forEach((green, index) => {
+    assert.match(
+      "reason" in green ? green.reason : "",
+      baseFailures[index]?.[2] ?? /^$/u,
+    );
+  });
+});
+
+void test("the base mode writes the base, or an empty one, to the workflow", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "maia-change-base-"));
+  context.after(() => {
+    rmSync(directory, { force: true, recursive: true });
+  });
+  const messages = collectInfo(context);
+  const output = join(directory, "output");
+  const environment = { ...pushEnvironment, ["GITHUB_OUTPUT"]: output };
+  const options = parseScopeArguments(["--github-output", "base", "base"]);
+  await runBaseMode({
+    environment,
+    fetchJson: () =>
+      Promise.resolve({
+        ["workflow_runs"]: [{ ["head_sha"]: "a".repeat(40) }],
+      }),
+    options,
+  });
+  await runBaseMode({
+    environment,
+    fetchJson: () => Promise.reject(new Error("offline")),
+    options,
+  });
+  assert.equal(readFileSync(output, "utf8"), `base=${"a".repeat(40)}\nbase=\n`);
+  assert.match(messages.join("\n"), /Change base: none \(the GitHub API/u);
 });
 
 void test("the turbo mode runs selected packages and skips an empty selection", (context) => {

@@ -3,19 +3,23 @@ import console from "node:console";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
 import process from "node:process";
+import { URL } from "node:url";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 
 /**
- * Decides which workspace packages a change can affect, so pull requests and
- * the local fast gate run Turborepo tasks for those packages and their
- * dependents. A path inside package X selects X, plus every package whose
- * task declares that path as a `$TURBO_ROOT$` input in turbo.json. Any other
- * path except documentation (root configuration, tooling, workflows,
- * lockfile) widens the scope to every package, and so does a missing base or
- * a Git failure. Pushes to main and plain local runs always use the full
- * scope.
+ * Decides which workspace packages a change can affect, so CI and the local
+ * fast gate run Turborepo tasks for those packages and their dependents. A
+ * path inside package X selects X, plus every package whose task declares
+ * that path as a `$TURBO_ROOT$` input in turbo.json. Any other path except
+ * documentation (root configuration, tooling, workflows, lockfile) widens the
+ * scope to every package, and so does a missing base or a Git failure.
+ *
+ * The base depends on the run: a pull request diffs its merge commit against
+ * the base parent; a push diffs against the newest commit whose CI run passed
+ * (`MAIA_CHANGE_BASE`, found by the `base` mode); the local gate passes
+ * `--base`; any other run uses the full scope.
  */
 
 /** @typedef {Readonly<{ name: string; path: string }>} WorkspacePackage */
@@ -35,30 +39,42 @@ import { runCommand, runRepositoryGit } from "../lib/process.mjs";
  * @typedef {Readonly<{
  *   base?: string;
  *   exclude: ReadonlyArray<string>;
- *   githubOutput: boolean;
+ *   githubOutput?: string;
  *   include: ReadonlyArray<string>;
+ *   paths: ReadonlyArray<string>;
  * }>} OwnOptions
  */
 
 /**
  * @typedef {OwnOptions & Readonly<{
- *   mode: "plan" | "turbo";
+ *   mode: "base" | "plan" | "turbo";
  *   turboArguments: ReadonlyArray<string>;
  * }>} ScopeOptions
  */
 
 /** @typedef {Readonly<{ error: string } | { paths: ReadonlyArray<string> }>} ChangedPaths */
 
+/**
+ * @typedef {(url: URL, token: string) => Promise<unknown>} FetchJson
+ * @typedef {Readonly<{ base: string; url: string } | { reason: string }>} GreenBase
+ */
+
 const turboRootPrefix = "$TURBO_ROOT$/";
 const packageNamePattern =
   /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u;
+const outputNamePattern = /^[a-z][a-z0-9-]*$/u;
+const commitPattern = /^[0-9a-f]{40}$/u;
 const maximumChangedPaths = 20_000;
 const telemetryVariable = "TURBO_TELEMETRY_DISABLED";
+/** The push base: the newest commit whose CI run passed. */
+export const baseVariable = "MAIA_CHANGE_BASE";
 /** The repository pin; it also serves fixture workspaces in tests. */
 const turboExecutable = join(repositoryRoot, "node_modules", ".bin", "turbo");
 const usage = `Usage:
   change-scope.mjs [--base <ref>] [--include <package>]... [--exclude <package>]... turbo <turbo arguments>
-  change-scope.mjs [--base <ref>] [--include <package>]... [--exclude <package>]... [--github-output] plan`;
+  change-scope.mjs [--base <ref>] [--include <package>]... [--exclude <package>]... [--github-output <name>] plan
+  change-scope.mjs [--base <ref>] --path <glob>... [--github-output <name>] plan
+  change-scope.mjs [--github-output <name>] base`;
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = (value) =>
@@ -224,28 +240,58 @@ const requirePackageName = (value, name) => {
   return value;
 };
 
+/** @param {string} value */
+const requireOutputName = (value) => {
+  if (!outputNamePattern.test(value)) {
+    throw new Error("--github-output must name a lowercase output.");
+  }
+  return value;
+};
+
 /**
- * Options come first; the first `plan` or `turbo` word ends them, and every
- * token after `turbo` goes to Turborepo unchanged.
+ * @param {ScopeOptions} options
+ * @returns {ScopeOptions}
+ */
+const validateCombination = (options) => {
+  const packageFilters = options.include.length + options.exclude.length;
+  const pathPlan = options.paths.length > 0;
+  const invalid =
+    (pathPlan && (options.mode !== "plan" || packageFilters > 0)) ||
+    (options.mode === "base" &&
+      (packageFilters > 0 || options.base !== undefined)) ||
+    (options.mode === "turbo" && options.githubOutput !== undefined);
+  if (invalid) throw new Error(usage);
+  return options;
+};
+
+/**
+ * Options come first; the first `base`, `plan` or `turbo` word ends them,
+ * and every token after `turbo` goes to Turborepo unchanged.
  * @param {ReadonlyArray<string>} tokens
  * @param {OwnOptions} parsed
  * @returns {ScopeOptions}
  */
 const parseTokens = (tokens, parsed) => {
   const [token, value, ...rest] = tokens;
-  if (token === "plan" && value === undefined) {
+  if ((token === "plan" || token === "base") && value === undefined) {
     return { ...parsed, mode: token, turboArguments: [] };
   }
   if (token === "turbo" && value !== undefined) {
     return { ...parsed, mode: token, turboArguments: tokens.slice(1) };
   }
-  if (token === "--github-output") {
-    return parseTokens(tokens.slice(1), { ...parsed, githubOutput: true });
-  }
   if (value === undefined || value.startsWith("--")) {
     throw new Error(usage);
   }
   if (token === "--base") return parseTokens(rest, { ...parsed, base: value });
+  if (token === "--github-output") {
+    return parseTokens(rest, {
+      ...parsed,
+      githubOutput: requireOutputName(value),
+    });
+  }
+  if (token === "--path") {
+    return parseTokens(rest, { ...parsed, paths: [...parsed.paths, value] });
+  }
   if (token === "--include" || token === "--exclude") {
     const key = token === "--include" ? "include" : "exclude";
     return parseTokens(rest, {
@@ -258,7 +304,9 @@ const parseTokens = (tokens, parsed) => {
 
 /** @param {ReadonlyArray<string>} arguments_ @returns {ScopeOptions} */
 export const parseScopeArguments = (arguments_) =>
-  parseTokens(arguments_, { exclude: [], githubOutput: false, include: [] });
+  validateCombination(
+    parseTokens(arguments_, { exclude: [], include: [], paths: [] }),
+  );
 
 /** @param {string} root @param {ReadonlyArray<string>} arguments_ */
 export const runGit = (root, arguments_) =>
@@ -338,6 +386,59 @@ const pullRequestChangedPaths = (root) => {
     : { error: "git could not diff the pull request" };
 };
 
+/**
+ * A push diffs HEAD against the newest commit whose CI run passed, not
+ * against the previous push: a cancelled or failed run's changes then stay in
+ * scope until a run passes. The base must be an ancestor of HEAD in the
+ * fetched history; anything else (no passing run, a force push, a base older
+ * than the fetch depth) widens the scope to everything.
+ * @param {string} root @param {string | undefined} base
+ * @returns {ChangedPaths}
+ */
+export const pushChangedPaths = (root, base) => {
+  if (base === undefined || base.length === 0) {
+    return { error: "no earlier passing CI run to compare against" };
+  }
+  if (!commitPattern.test(base) || /^0+$/u.test(base)) {
+    return { error: `${baseVariable} is not a commit id` };
+  }
+  const short = base.slice(0, 12);
+  if (runGit(root, ["cat-file", "-e", `${base}^{commit}`]).status !== 0) {
+    return { error: `base ${short} is not in the fetched history` };
+  }
+  if (
+    runGit(root, ["merge-base", "--is-ancestor", base, "HEAD"]).status !== 0
+  ) {
+    return { error: `base ${short} is not an ancestor of HEAD` };
+  }
+  const diff = runGit(root, [
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "-z",
+    base,
+    "HEAD",
+  ]);
+  return diff.status === 0
+    ? { paths: nulSeparated(diff.stdout) }
+    : { error: `git could not diff ${short}..HEAD` };
+};
+
+/**
+ * @param {Readonly<{ base?: string; environment: Readonly<NodeJS.ProcessEnv>; root: string }>} input
+ * @returns {ChangedPaths}
+ */
+export const changedPathsFor = ({ base, environment, root }) => {
+  if (base !== undefined) return localChangedPaths(root, base);
+  if (environment.GITHUB_EVENT_NAME === "pull_request") {
+    return pullRequestChangedPaths(root);
+  }
+  if (environment.GITHUB_EVENT_NAME === "push") {
+    return pushChangedPaths(root, environment[baseVariable]);
+  }
+  return { error: "no base outside CI (pass --base <ref> to narrow it)" };
+};
+
 /** @param {unknown} item @returns {WorkspacePackage} */
 const workspacePackage = (item) => {
   const name = isRecord(item) ? item.name : undefined;
@@ -404,21 +505,44 @@ export const scopeForPaths = (root, changedPaths) => {
 };
 
 /**
+ * @param {string} root @param {ChangedPaths} changes
+ * @returns {ChangeScope}
+ */
+const scopeForChanges = (root, changes) =>
+  "error" in changes
+    ? { kind: "all", reason: `${changes.error}; running everything` }
+    : scopeForPaths(root, changes.paths);
+
+/**
  * @param {Readonly<{ base?: string; environment: Readonly<NodeJS.ProcessEnv>; root: string }>} input
  * @returns {ChangeScope}
  */
-export const resolveChangeScope = ({ base, environment, root }) => {
-  const pullRequest = environment.GITHUB_EVENT_NAME === "pull_request";
-  if (base === undefined && !pullRequest) {
-    return { kind: "all", reason: "full run outside a pull request" };
+export const resolveChangeScope = (input) =>
+  scopeForChanges(input.root, changedPathsFor(input));
+
+/**
+ * A path plan runs when a changed path matches one of the globs, or when the
+ * changes are unknown.
+ * @param {ChangedPaths} changes @param {ReadonlyArray<string>} globs
+ * @returns {Readonly<{ reason: string; run: boolean }>}
+ */
+export const planForPaths = (changes, globs) => {
+  if ("error" in changes) {
+    return { reason: `${changes.error}; running`, run: true };
   }
-  const changes =
-    base === undefined
-      ? pullRequestChangedPaths(root)
-      : localChangedPaths(root, base);
-  return "error" in changes
-    ? { kind: "all", reason: `${changes.error}; running everything` }
-    : scopeForPaths(root, changes.paths);
+  const matching = changes.paths.filter((path) =>
+    globs.some((glob) => matchesRootInput(path, glob)),
+  );
+  const count = String(changes.paths.length);
+  return matching.length === 0
+    ? {
+        reason: `none of ${count} changed path(s) match ${globs.join(", ")}`,
+        run: false,
+      }
+    : {
+        reason: `${String(matching.length)} of ${count} changed path(s) match, first ${matching[0] ?? ""}`,
+        run: true,
+      };
 };
 
 /** @param {ChangeScope} scope */
@@ -455,26 +579,52 @@ const runScopedTurbo = (input) => {
 };
 
 /**
+ * Writes `<name>=<value>` for a later `if:` in the workflow.
+ * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; name?: string; value: string }>} output
+ */
+const writeGithubOutput = ({ environment, name, value }) => {
+  const outputPath = environment.GITHUB_OUTPUT;
+  if (name !== undefined && outputPath !== undefined) {
+    appendFileSync(outputPath, `${name}=${value}\n`);
+  }
+};
+
+/**
  * @param {Readonly<{ options: ScopeOptions; root: string; scope: ChangeScope }>} input
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  */
 const reportPlan = (input, environment) => {
   const selection = selectionFor(input);
   const run = selection.all || selection.names.length > 0;
+  const label = input.options.githubOutput ?? "plan";
   console.info(
-    JSON.stringify({
-      packages: selection.all ? "all" : selection.names,
-      run,
-      scope: input.scope.kind,
-    }),
+    `${label}: ${run ? "runs" : "skips"} (${selection.all ? "every package" : `packages ${selection.names.join(", ") || "none"}`})`,
   );
-  const outputPath = environment.GITHUB_OUTPUT;
-  if (input.options.githubOutput && outputPath !== undefined) {
-    appendFileSync(
-      outputPath,
-      `run=${String(run)}\nscope=${input.scope.kind}\n`,
-    );
-  }
+  writeGithubOutput({
+    environment,
+    ...(input.options.githubOutput === undefined
+      ? {}
+      : { name: input.options.githubOutput }),
+    value: String(run),
+  });
+  return 0;
+};
+
+/**
+ * @param {Readonly<{ changes: ChangedPaths; environment: Readonly<NodeJS.ProcessEnv>; options: ScopeOptions }>} input
+ */
+const reportPathPlan = ({ changes, environment, options }) => {
+  const plan = planForPaths(changes, options.paths);
+  console.info(
+    `${options.githubOutput ?? "plan"}: ${plan.run ? "runs" : "skips"} (${plan.reason})`,
+  );
+  writeGithubOutput({
+    environment,
+    ...(options.githubOutput === undefined
+      ? {}
+      : { name: options.githubOutput }),
+    value: String(plan.run),
+  });
   return 0;
 };
 
@@ -484,11 +634,16 @@ const reportPlan = (input, environment) => {
  */
 export const runChangeScope = ({ arguments_, environment, root }) => {
   const options = parseScopeArguments(arguments_);
-  const scope = resolveChangeScope({
+  if (options.mode === "base") throw new Error(usage);
+  const changes = changedPathsFor({
     ...(options.base === undefined ? {} : { base: options.base }),
     environment,
     root,
   });
+  if (options.paths.length > 0) {
+    return reportPathPlan({ changes, environment, options });
+  }
+  const scope = scopeForChanges(root, changes);
   console.info(`Change scope: ${describeScope(scope)}`);
   const input = { options, root, scope };
   return options.mode === "turbo"
@@ -496,13 +651,143 @@ export const runChangeScope = ({ arguments_, environment, root }) => {
     : reportPlan(input, environment);
 };
 
+/** @param {Readonly<NodeJS.ProcessEnv>} environment */
+const workflowFile = (environment) => {
+  const repository = environment.GITHUB_REPOSITORY ?? "";
+  const reference = environment.GITHUB_WORKFLOW_REF ?? "";
+  const prefix = `${repository}/.github/workflows/`;
+  const file = reference.startsWith(prefix)
+    ? reference.slice(prefix.length).split("@", 1)[0]
+    : undefined;
+  return file !== undefined && /^[\w.-]+\.ya?ml$/u.test(file)
+    ? file
+    : undefined;
+};
+
+/**
+ * @param {Readonly<NodeJS.ProcessEnv>} environment @param {string} file @param {string} branch
+ */
+const runsUrl = (environment, file, branch) => {
+  const api = environment.GITHUB_API_URL ?? "https://api.github.com";
+  const url = new URL(
+    `${api}/repos/${environment.GITHUB_REPOSITORY ?? ""}/actions/workflows/${file}/runs`,
+  );
+  url.searchParams.set("branch", branch);
+  url.searchParams.set("event", "push");
+  url.searchParams.set("exclude_pull_requests", "true");
+  url.searchParams.set("per_page", "10");
+  url.searchParams.set("status", "success");
+  return url;
+};
+
+/** @param {Readonly<NodeJS.ProcessEnv>} environment */
+const greenRunsUrl = (environment) => {
+  const file = workflowFile(environment);
+  const branch = environment.GITHUB_REF_NAME ?? "";
+  return file === undefined || branch.length === 0
+    ? undefined
+    : runsUrl(environment, file, branch);
+};
+
+/** @param {unknown} body @param {string | undefined} current @returns {GreenBase} */
+const newestOtherRun = (body, current) => {
+  const runs = isRecord(body) ? body.workflow_runs : undefined;
+  const run = Array.isArray(runs)
+    ? runs.find(
+        (candidate) =>
+          isRecord(candidate) &&
+          typeof candidate.head_sha === "string" &&
+          candidate.head_sha !== current,
+      )
+    : undefined;
+  const sha = isRecord(run) ? run.head_sha : undefined;
+  if (typeof sha !== "string" || !commitPattern.test(sha)) {
+    return { reason: "no earlier passing push run of this workflow" };
+  }
+  return {
+    base: sha,
+    url: isRecord(run) && typeof run.html_url === "string" ? run.html_url : "",
+  };
+};
+
+/**
+ * The newest commit on this branch, other than the one under test, whose push
+ * run of this workflow passed. Pull requests need no base.
+ * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson: FetchJson }>} input
+ * @returns {Promise<GreenBase>}
+ */
+export const findGreenBase = async ({ environment, fetchJson }) => {
+  if (environment.GITHUB_EVENT_NAME !== "push") {
+    return { reason: "only pushes use a passing-run base" };
+  }
+  const url = greenRunsUrl(environment);
+  const token = environment.GITHUB_TOKEN ?? "";
+  if (url === undefined || token.length === 0) {
+    return {
+      reason:
+        "GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_REF_NAME or GITHUB_WORKFLOW_REF is missing",
+    };
+  }
+  try {
+    return newestOtherRun(await fetchJson(url, token), environment.GITHUB_SHA);
+  } catch (error) {
+    return {
+      reason: `the GitHub API failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+};
+
+/** @type {FetchJson} */
+const fetchGitHubJson = async (url, token) => {
+  const response = await globalThis.fetch(url, {
+    headers: {
+      ["Accept"]: "application/vnd.github+json",
+      ["Authorization"]: `Bearer ${token}`,
+      ["X-GitHub-Api-Version"]: "2022-11-28",
+    },
+    signal: globalThis.AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`HTTP ${String(response.status)}`);
+  return /** @type {unknown} */ (await response.json());
+};
+
+/**
+ * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson?: FetchJson; options: ScopeOptions }>} input
+ * @returns {Promise<number>} the exit code
+ */
+export const runBaseMode = async ({
+  environment,
+  fetchJson = fetchGitHubJson,
+  options,
+}) => {
+  const green = await findGreenBase({ environment, fetchJson });
+  console.info(
+    "base" in green
+      ? `Change base: ${green.base} (newest passing run ${green.url})`
+      : `Change base: none (${green.reason}); scoped jobs run everything`,
+  );
+  writeGithubOutput({
+    environment,
+    ...(options.githubOutput === undefined
+      ? {}
+      : { name: options.githubOutput }),
+    value: "base" in green ? green.base : "",
+  });
+  return 0;
+};
+
 if (isDirectRun(import.meta.url)) {
   try {
-    process.exitCode = runChangeScope({
-      arguments_: process.argv.slice(2),
-      environment: process.env,
-      root: repositoryRoot,
-    });
+    const arguments_ = process.argv.slice(2);
+    const options = parseScopeArguments(arguments_);
+    process.exitCode =
+      options.mode === "base"
+        ? await runBaseMode({ environment: process.env, options })
+        : runChangeScope({
+            arguments_,
+            environment: process.env,
+            root: repositoryRoot,
+          });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

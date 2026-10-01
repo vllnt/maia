@@ -14,12 +14,13 @@ The CI quality job seeds one exact-revision Turborepo cache. Package tests
 client renderer E2E retain their separate status checks, wait for that exact
 same-workflow build, and restore its outputs before rerunning their own test
 gates. This avoids racing duplicate builds without treating CI cache entries as
-release artifacts. Pushes to main run every package; pull requests run the
-packages their changes can affect, as `scripts/quality/change-scope.mjs`
-decides, and E2E runs when the client renderer is among them. Obsolete runs
-for the same pull request or main ref are cancelled; the separate publish
-workflow is never included in that cancellation scope and never consumes CI
-build outputs.
+release artifacts. Every run checks the packages its change can affect, as
+`scripts/quality/change-scope.mjs` decides in the quality job: a pull request
+against its base branch, a push to main against the last commit whose CI run
+passed. Jobs the change cannot affect are skipped, and the quality job logs
+why. Obsolete runs for the same pull request or main ref are cancelled; the
+separate publish workflow is never included in that cancellation scope and
+never consumes CI build outputs.
 
 Navigate from a workflow to the root script it invokes, then to the owning
 tooling test or component README. From the repository root, run

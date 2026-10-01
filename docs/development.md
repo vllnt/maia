@@ -92,29 +92,34 @@ dev worktrees, replace that directory with a link to the shared one.
 ## CI
 
 ```text
-push to main: every package       pull request: changed packages + dependents
-                       │
-          quality: format, policy, lint, typecheck, build
-          (pnpm check:quality; saves the exact-commit Turborepo cache)
-                       │
-        ┌──────────────┼───────────────┬──────────────────┬──────────────────┐
-  test: tooling +   test: Node 1/2   test: Node 2/2   client E2E (when the   macOS process host
-  other packages                                      client renderer        (when the Node
-                                                      changed)               changed)
-
-  Linux process host (always, in parallel): hardened build, static analysis,
-  fuzzing and lifecycle scenarios under sanitizers
+              quality: format, policy, lint, typecheck, build
+    (finds the base, decides which jobs run, saves the Turborepo cache)
+                                   │
+   ┌──────────────┬────────────────┼───────────────┬─────────────────┐
+ test: tooling  test: Node 1/2   client E2E      Linux process    macOS process
+ + packages     and 2/2          (client         host (native     host (Node
+ (any package)  (Node changed)   changed)        sources, CI)     changed)
 ```
 
-The scope comes from `scripts/quality/change-scope.mjs`. A pull request is
-checked out as its merge commit with two commits of history; the diff against
-the first parent is the pull request. A path inside a package selects that
-package, its dependents, and any package whose task declares the path as a
-`$TURBO_ROOT$` input in `turbo.json`. Any other path except `docs/` and root
-Markdown selects every package, and so does a missing base. Pushes to main
-always run everything. Jobs restore the Turborepo cache from earlier runs, so
-unchanged packages are cache hits. Publishing is a separate workflow; see
-[release](./release.md).
+Each job runs only when the change can affect it.
+`scripts/quality/change-scope.mjs` decides once, in the quality job, and logs
+the reason; a skipped job shows as skipped. The change is the diff from a
+base:
+
+- **Pull request:** the merge commit's first parent, so the diff is the pull
+  request.
+- **Push to main:** the newest commit whose CI run passed, read from the
+  Actions API. A cancelled or failed push's changes stay in scope until a run
+  passes. Without such a commit in the last 100, or if it is not an ancestor,
+  everything runs.
+
+A path inside a package selects that package, its dependents, and any package
+whose task declares the path as a `$TURBO_ROOT$` input in `turbo.json`. Any
+other path except `docs/` and root Markdown selects every package. A
+documentation-only change runs the quality job alone; format and the lint and
+documentation policies always run. Jobs restore the pnpm store and the
+Turborepo cache, so unchanged packages are cache hits. Publishing is a
+separate workflow; see [release](./release.md).
 
 ## Troubleshooting
 

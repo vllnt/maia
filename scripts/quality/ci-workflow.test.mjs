@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { matchesGlob } from "node:path";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
 
 import { parse } from "yaml";
+
+import { baseVariable } from "./change-scope.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflow = /** @type {Record<string, unknown>} */ (
@@ -16,9 +19,27 @@ const cacheAction = "actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809";
 const exactCacheKey =
   "turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}";
 const scopeScript = "node scripts/quality/change-scope.mjs";
+const pushBase = "${{ needs.quality.outputs.base }}";
 
-/** Jobs that run change-scope and so need the merge commit's base parent. */
-const scopedJobs = ["quality", "test", "client-e2e"];
+/** Every CI job, in workflow order. */
+const workflowJobs = [
+  "quality",
+  "test",
+  "test-node",
+  "client-e2e",
+  "native-host-linux",
+  "native-host-macos",
+];
+/** Jobs that run change-scope and so need the history back to the base. */
+const scopedJobs = new Set(["quality", "test", "test-node"]);
+/** Jobs that wait for the quality job's scope step to start them. */
+const gatedJobs = {
+  ["client-e2e"]: "client",
+  ["native-host-linux"]: "native",
+  ["native-host-macos"]: "node",
+  ["test"]: "packages",
+  ["test-node"]: "node",
+};
 
 /** @param {unknown} value @returns {Record<string, unknown>} */
 const requireRecord = (value) => {
@@ -27,14 +48,6 @@ const requireRecord = (value) => {
   return /** @type {Record<string, unknown>} */ (value);
 };
 
-/** Every CI job, in workflow order. */
-const workflowJobs = [
-  "quality",
-  "test",
-  "client-e2e",
-  "native-host-linux",
-  "native-host-macos",
-];
 /** @param {string} name */
 const workflowJob = (name) => requireRecord(requireRecord(workflow.jobs)[name]);
 
@@ -47,7 +60,7 @@ const workflowSteps = (job) => {
 /** @param {Record<string, unknown>} job @param {string} name */
 const workflowStep = (job, name) => {
   const step = workflowSteps(job).find((candidate) => candidate.name === name);
-  assert.ok(step);
+  assert.ok(step, name);
   return step;
 };
 
@@ -58,13 +71,29 @@ const cacheConfiguration = (job) => {
   return requireRecord(step.with);
 };
 
-/** @returns {ReadonlyArray<Record<string, unknown>>} */
-const testShards = () => {
-  const strategy = requireRecord(workflowJob("test").strategy);
+/** @param {string} name @returns {ReadonlyArray<Record<string, unknown>>} */
+const matrixEntries = (name) => {
+  const strategy = requireRecord(workflowJob(name).strategy);
+  assert.equal(strategy["fail-fast"], false, name);
   const matrix = requireRecord(strategy.matrix);
   assert.ok(Array.isArray(matrix.include));
   return matrix.include.map(requireRecord);
 };
+
+/** The commands a job runs, including matrix commands. @param {string} name */
+const jobCommands = (name) => [
+  ...workflowSteps(workflowJob(name)).flatMap((step) =>
+    typeof step.run === "string" ? [step.run] : [],
+  ),
+  ...(workflowJob(name).strategy === undefined
+    ? []
+    : matrixEntries(name).map(({ command }) => String(command))),
+];
+
+const scopeStepLines = () =>
+  String(workflowStep(workflowJob("quality"), "Decide which jobs run").run)
+    .trim()
+    .split("\n");
 
 void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", () => {
   const triggers = requireRecord(workflow.on);
@@ -82,26 +111,35 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
 
   assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), workflowJobs);
   assert.deepEqual(
-    ["quality", "test", "client-e2e"].map((name) => {
+    ["quality", "test", "test-node", "client-e2e"].map((name) => {
       const job = workflowJob(name);
       return [job.name, job["runs-on"]];
     }),
     [
       ["Format, lint, typecheck, build", "ubuntu-latest"],
       ["Package tests (${{ matrix.shard }})", "ubuntu-latest"],
+      ["Package tests (${{ matrix.shard }})", "ubuntu-latest"],
       ["Client renderer E2E", "ubuntu-latest"],
     ],
   );
 });
 
+void test("only the quality job may read workflow runs, to find the base", () => {
+  workflowJobs.forEach((name) => {
+    const permissions = workflowJob(name).permissions;
+    if (name === "quality") {
+      assert.deepEqual(permissions, { actions: "read", contents: "read" });
+    } else {
+      assert.equal(permissions, undefined, name);
+    }
+  });
+});
+
 void test("shares one exact-revision Turbo cache after the quality build", () => {
   const quality = workflowJob("quality");
-  const packageTests = workflowJob("test");
-  const clientE2e = workflowJob("client-e2e");
-  assert.equal(packageTests.needs, "quality");
-  assert.equal(clientE2e.needs, "quality");
-
-  [quality, packageTests, clientE2e].forEach((job) => {
+  ["quality", "test", "test-node", "client-e2e"].forEach((name) => {
+    const job = workflowJob(name);
+    if (name !== "quality") assert.equal(job.needs, "quality", name);
     const cache = cacheConfiguration(job);
     assert.equal(cache.key, exactCacheKey);
     assert.equal(cache.path, ".cache/turbo");
@@ -116,19 +154,50 @@ void test("shares one exact-revision Turbo cache after the quality build", () =>
     workflowStep(quality, "Run quality check").run,
     "pnpm check:quality",
   );
-  assert.equal(
-    workflowStep(packageTests, "Run package tests").run,
-    "${{ matrix.command }}",
-  );
+  ["test", "test-node"].forEach((name) => {
+    assert.equal(
+      workflowStep(workflowJob(name), "Run package tests").run,
+      "${{ matrix.command }}",
+    );
+  });
 });
 
-void test("keeps the pull-request merge commit's base parent for change scoping", () => {
-  scopedJobs.forEach((name) => {
+void test("scopes a push against the last passing commit found once", () => {
+  const quality = workflowJob("quality");
+  const base = workflowStep(quality, "Find the last passing commit");
+  assert.equal(base.id, "base");
+  assert.equal(base.run, `${scopeScript} --github-output base base`);
+  assert.deepEqual(base.env, { ["GITHUB_TOKEN"]: "${{ github.token }}" });
+  assert.equal(
+    requireRecord(quality.outputs).base,
+    "${{ steps.base.outputs.base }}",
+  );
+  ["Run quality check", "Decide which jobs run"].forEach((name) => {
+    assert.deepEqual(workflowStep(quality, name).env, {
+      [baseVariable]: "${{ steps.base.outputs.base }}",
+    });
+  });
+  const names = workflowSteps(quality).map(({ name }) => name);
+  assert.ok(
+    names.indexOf("Find the last passing commit") <
+      names.indexOf("Run quality check"),
+  );
+  ["test", "test-node"].forEach((name) => {
+    assert.deepEqual(workflowJob(name).env, { [baseVariable]: pushBase });
+  });
+});
+
+void test("every job that runs change-scope fetches history back to the base", () => {
+  workflowJobs.forEach((name) => {
+    const runsScope = jobCommands(name).some((command) =>
+      command.includes("change-scope.mjs"),
+    );
+    assert.equal(runsScope, scopedJobs.has(name), name);
     const checkout = requireRecord(
       workflowStep(workflowJob(name), "Check out source").with,
     );
-    assert.equal(checkout["fetch-depth"], 2, name);
     assert.equal(checkout["persist-credentials"], false, name);
+    if (runsScope) assert.equal(checkout["fetch-depth"], 100, name);
   });
   assert.match(
     rootManifest.scripts["check:quality"] ?? "",
@@ -136,19 +205,45 @@ void test("keeps the pull-request merge commit's base parent for change scoping"
   );
 });
 
+void test("each gated job starts on exactly the scope output it needs", () => {
+  const quality = workflowJob("quality");
+  const outputs = requireRecord(quality.outputs);
+  Object.entries(gatedJobs).forEach(([name, output]) => {
+    const job = workflowJob(name);
+    assert.equal(job.needs, "quality", name);
+    assert.equal(job.if, `needs.quality.outputs.${output} == 'true'`, name);
+    assert.equal(outputs[output], `\${{ steps.scope.outputs.${output} }}`);
+    assert.equal(
+      scopeStepLines().filter((line) =>
+        line.endsWith(`--github-output ${output} plan`),
+      ).length,
+      1,
+      output,
+    );
+  });
+  assert.equal(workflowStep(quality, "Decide which jobs run").id, "scope");
+  assert.deepEqual(scopeStepLines(), [
+    `${scopeScript} --github-output packages plan`,
+    `${scopeScript} --include @maiaos/node --github-output node plan`,
+    `${scopeScript} --include @maiaos/client --github-output client plan`,
+    `${scopeScript} --path 'services/node/native/**' --path .github/workflows/ci.yml --github-output native plan`,
+  ]);
+});
+
 void test("test shards together run exactly the pnpm test gate", () => {
   assert.equal(
     rootManifest.scripts.test,
     "pnpm test:tooling && turbo run test --concurrency=8",
   );
-  const strategy = requireRecord(workflowJob("test").strategy);
-  assert.equal(strategy["fail-fast"], false);
-  const commands = testShards().map(({ command }) => String(command));
-  assert.deepEqual(commands[0]?.split(" && "), [
+  const packages = matrixEntries("test").map(({ command }) => String(command));
+  assert.deepEqual(packages.length, 1);
+  assert.deepEqual(packages[0]?.split(" && "), [
     "pnpm test:tooling",
     `${scopeScript} --exclude @maiaos/node turbo run test --concurrency=8`,
   ]);
-  const nodeShards = commands.slice(1);
+  const nodeShards = matrixEntries("test-node").map(({ command }) =>
+    String(command),
+  );
   assert.ok(nodeShards.length > 0);
   nodeShards.forEach((command, index) => {
     assert.equal(
@@ -156,35 +251,18 @@ void test("test shards together run exactly the pnpm test gate", () => {
       `${scopeScript} --include @maiaos/node turbo run test -- --shard=${String(index + 1)}/${String(nodeShards.length)}`,
     );
   });
-  assert.equal(
-    new Set(testShards().map(({ shard }) => shard)).size,
-    commands.length,
+  const shards = [...matrixEntries("test"), ...matrixEntries("test-node")].map(
+    ({ shard }) => shard,
   );
+  assert.equal(new Set(shards).size, shards.length);
 });
 
-void test("runs E2E work when the client renderer is in the change scope", () => {
-  const clientE2e = workflowJob("client-e2e");
-  const scope = workflowStep(
-    clientE2e,
-    "Decide whether the client renderer changed",
-  );
-  assert.equal(scope.id, "scope");
-  assert.equal(
-    scope.run,
-    `${scopeScript} --include @maiaos/client --github-output plan`,
-  );
-  const guarded = [
+void test("restores Playwright browsers before installing them", () => {
+  const restore = workflowStep(
+    workflowJob("client-e2e"),
     "Restore Playwright browsers",
-    "Install Playwright browsers",
-    "Restore exact client build and run E2E",
-  ];
-  guarded.forEach((name) => {
-    assert.equal(
-      workflowStep(clientE2e, name).if,
-      "steps.scope.outputs.run == 'true'",
-    );
-  });
-  assert.equal(workflowStep(clientE2e, guarded[0] ?? "").uses, cacheAction);
+  );
+  assert.equal(restore.uses, cacheAction);
 });
 
 void test("materializes the quality job's exact client build before E2E", () => {
@@ -203,22 +281,15 @@ void test("materializes the quality job's exact client build before E2E", () => 
   assert.doesNotMatch(command, /test:e2e/u);
 });
 
-void test("starts the macOS runner when the Node changed", () => {
-  // macOS minutes cost ten Linux minutes, so a pull request that leaves the
-  // Node and its dependencies untouched skips the job; main always runs it.
-  const macos = workflowJob("native-host-macos");
-  assert.equal(macos.needs, "quality");
-  assert.equal(macos.if, "needs.quality.outputs.node == 'true'");
-  const quality = workflowJob("quality");
-  assert.deepEqual(quality.outputs, {
-    node: "${{ steps.node-scope.outputs.run }}",
-  });
-  assert.match(
-    /** @type {string} */ (
-      workflowStep(quality, "Decide whether the Node changed").run
-    ),
-    /change-scope\.mjs --include @maiaos\/node --github-output plan/u,
+void test("the native path plan covers the Linux host job's own inputs", () => {
+  const command = String(
+    workflowStep(
+      workflowJob("native-host-linux"),
+      "Build, analyze, fuzz and run every lifecycle scenario",
+    ).run,
   );
+  const script = /services\/node\/native\/\S+\.sh/u.exec(command)?.[0] ?? "";
+  assert.ok(matchesGlob(script, "services/node/native/**"), script);
 });
 
 void test("checks both native process hosts on their own operating systems", () => {
@@ -226,7 +297,6 @@ void test("checks both native process hosts on their own operating systems", () 
   const macos = workflowJob("native-host-macos");
   assert.equal(linux["runs-on"], "ubuntu-latest");
   assert.equal(macos["runs-on"], "macos-15");
-  assert.equal(linux.needs, undefined);
   assert.match(
     /** @type {string} */ (
       workflowStep(
