@@ -52,10 +52,12 @@ Each dev worktree has:
   `.cache/turbo`, a link to `~/Library/Caches/maia-os/turbo` on macOS or
   `$XDG_CACHE_HOME/maia-os/turbo` (`MAIA_DEV_TURBO_CACHE` overrides it);
 - its own Maia profile `dev-<name>-<random>` and its own `MAIA_HOME` at
-  `.cache/dev/maia-home`, recorded in `.cache/dev/isolation.json`. `pnpm maia`
-  and `pnpm dev:node` apply both, so the worktree never reads or writes your
-  real `~/.maia` or reaches your default-profile Node. Run `pnpm maia login`
-  there if the worktree needs accounts.
+  `.cache/dev/maia-home`. The record sits in the worktree's Git metadata
+  (`.git/worktrees/<id>/maia-dev-isolation.json`), so `git clean -fdx` keeps
+  it. `pnpm maia` and `pnpm dev:node` apply both, so the worktree never reads
+  or writes your real `~/.maia` or reaches your default-profile Node. Run
+  `pnpm maia login` there if the worktree needs accounts. `--base` must
+  include this tooling.
 
 The profile gives the Node its own socket directory and database. Its HTTP
 API listens on an ephemeral loopback port, and the client E2E and Desktop dev
@@ -75,7 +77,8 @@ dev worktrees, replace that directory with a link to the shared one.
 ## Dev deployment
 
 - **Local:** `pnpm dev:node` in a dev worktree builds the Node (cached) and runs
-  it in the foreground under the worktree's profile. Ctrl-C stops it.
+  it in the foreground under the worktree's profile. Ctrl-C, or SIGTERM to the
+  `pnpm dev:node` process, stops it.
 - **Remote:** `pnpm dev:remote <ssh-host> [--dir <path>] [--dry-run]` sends the
   tracked files (`git ls-files`, working-tree content) to
   `<path>/releases/<time>-<commit>` on the host, checks for Node 24.19.0 and
@@ -113,6 +116,10 @@ unchanged packages are cache hits.
   change needs network access once.
 - **`dev:worktree remove` reports a remaining lock:** the dev Node crashed or is
   starting; stop it, or pass `--force`.
+- **A dev worktree's directory was deleted by hand:** run `git worktree prune`.
+  Its Node data stays in the OS state directory under the profile hash.
+- **`check:changed` cannot find `origin/main`:** it checks everything; pass
+  `--base <ref>` to narrow it.
 - **A check you expected did not run in `check:changed`:** run it with
   `--dry-run` to see the scope, add the missing input to `turbo.json`, or run
   `pnpm check`.

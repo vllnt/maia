@@ -10,6 +10,7 @@ import {
   supportsNodeVersion,
 } from "./environment.mjs";
 import {
+  ensureMaiaHome,
   isolatedEnvironment,
   nodeState,
   profileDirectories,
@@ -18,7 +19,8 @@ import {
 
 /**
  * `pnpm dev:node` builds this dev worktree's Maia Node and runs it in the
- * foreground under the worktree's own profile and MAIA_HOME. Ctrl-C stops it.
+ * foreground under the worktree's own profile and MAIA_HOME. Ctrl-C or a
+ * SIGTERM to this process stops it.
  * Run `pnpm maia status` in the same worktree to reach it.
  */
 
@@ -40,7 +42,7 @@ export const requireIsolation = (root) => {
       "This checkout has no dev isolation, so a dev Node here would share your real ~/.maia. Create a dev worktree with `pnpm dev:worktree create <name>` and run `pnpm dev:node` inside it.",
     );
   }
-  return isolation;
+  return ensureMaiaHome(isolation);
 };
 
 /** @param {string} root */
@@ -69,12 +71,12 @@ const runNode = async (root, isolation) => {
       stdio: "inherit",
     },
   );
-  /** @param {NodeJS.Signals} signal */
-  const forward = (signal) => {
-    child.kill(signal);
-  };
-  process.on("SIGINT", forward);
-  process.on("SIGTERM", forward);
+  process.on("SIGINT", () => {
+    /* Ctrl-C reaches the Node through the terminal's process group. */
+  });
+  process.on("SIGTERM", () => {
+    child.kill("SIGTERM");
+  });
   const [code, signal] = /** @type {[number | null, NodeJS.Signals | null]} */ (
     await once(child, "exit")
   );
@@ -96,7 +98,7 @@ export const runDevelopmentNode = async (root) => {
   }
   buildNode(root);
   console.info(
-    `Starting the dev Node: profile ${isolation.profile}, MAIA_HOME ${isolation.maiaHome}, state ${directories.state}. Ctrl-C stops it.`,
+    `Starting the dev Node: profile ${isolation.profile}, MAIA_HOME ${isolation.maiaHome}, state ${directories.state}. Ctrl-C or SIGTERM stops it.`,
   );
   return runNode(root, isolation);
 };

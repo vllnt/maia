@@ -16,6 +16,7 @@ import {
   supportsNodeVersion,
 } from "./environment.mjs";
 import {
+  ensureMaiaHome,
   isolatedEnvironment,
   readIsolation,
   withDevelopmentProfile,
@@ -53,7 +54,9 @@ const runOwnCli = () => {
   if (!existsSync(artifact)) {
     throw new Error("The Maia CLI artifact is missing after rebuild.");
   }
-  const isolation = readIsolation(repositoryRoot);
+  const recorded = readIsolation(repositoryRoot);
+  const isolation =
+    recorded === undefined ? undefined : ensureMaiaHome(recorded);
   const arguments_ = process.argv.slice(2);
   return run(
     [

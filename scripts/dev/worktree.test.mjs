@@ -50,7 +50,12 @@ const initializeRepository = (root) => {
   writeFileSync(join(root, ".gitignore"), ".cache/\nnode_modules/\n");
   writeFileSync(join(root, "README.md"), "fixture\n");
   git(root, ["add", "--all"]);
-  git(root, ["commit", "--quiet", "--message", "base"]);
+  git(root, ["commit", "--quiet", "--message", "before isolation"]);
+  git(root, ["tag", "before-isolation"]);
+  mkdirSync(join(root, "scripts", "dev"), { recursive: true });
+  writeFileSync(join(root, "scripts", "dev", "isolation.mjs"), "export {};\n");
+  git(root, ["add", "--all"]);
+  git(root, ["commit", "--quiet", "--message", "isolation support"]);
 };
 
 /** @param {string} sandbox */
@@ -168,6 +173,11 @@ void test("rolls back the worktree and its new branch when setup fails", () => {
     assert.equal(
       existsSync(join(sandbox.sandbox, "repo-worktrees", "alpha")),
       false,
+    );
+    assert.equal(listWorktrees(sandbox.root).length, 1);
+    assert.throws(
+      () => sandbox.create("alpha", { base: "before-isolation" }),
+      /predates dev worktree isolation/u,
     );
     assert.equal(listWorktrees(sandbox.root).length, 1);
     assert.doesNotThrow(() => sandbox.create("alpha"));

@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +19,7 @@ import {
   assertWorktreeName,
   createProfileName,
   developmentProfilePattern,
+  ensureMaiaHome,
   isolatedEnvironment,
   isolatedMaiaHome,
   isolationPath,
@@ -47,32 +49,68 @@ void test("names a fresh dev profile per worktree and rejects unsafe names", () 
   });
 });
 
-void test("writes and reads the isolation inside the worktree", () => {
-  const root = mkdtempSync(join(tmpdir(), "maia-isolation-"));
+/**
+ * A directory laid out like a linked worktree: a `.git` file naming a
+ * relative administrative directory.
+ */
+const createLinkedWorktree = () => {
+  const sandbox = mkdtempSync(join(tmpdir(), "maia-isolation-"));
+  const root = join(sandbox, "worktree");
+  mkdirSync(join(sandbox, "admin"), { recursive: true });
+  mkdirSync(root);
+  writeFileSync(join(root, ".git"), "gitdir: ../admin\n");
+  return { root, sandbox };
+};
+
+void test("keeps the isolation beside the worktree's Git metadata", () => {
+  const { root, sandbox } = createLinkedWorktree();
   try {
     assert.equal(readIsolation(root), undefined);
-    mkdirSync(join(root, ".cache", "dev"), { recursive: true });
     const written = writeIsolation(root, { name: "alpha", profile });
-    assert.deepEqual(readIsolation(root), written);
+    assert.equal(
+      isolationPath(root),
+      join(sandbox, "admin", "maia-dev-isolation.json"),
+    );
     assert.equal(written.maiaHome, isolatedMaiaHome(root));
+    rmSync(join(root, ".cache"), { force: true, recursive: true });
+    assert.deepEqual(readIsolation(root), written, "survives a cleaned .cache");
+    assert.equal(
+      statSync(ensureMaiaHome(written).maiaHome).mode & 0o777,
+      0o700,
+    );
     const base = { ["PATH"]: "/bin" };
     assert.deepEqual(isolatedEnvironment(written, base), {
       ...base,
       ["MAIA_HOME"]: isolatedMaiaHome(root),
     });
     assert.deepEqual(isolatedEnvironment(undefined, base), base);
-    writeFileSync(
-      isolationPath(root),
-      JSON.stringify({ ...written, maiaHome: join(tmpdir(), "elsewhere") }),
-    );
-    assert.throws(() => readIsolation(root), /is invalid/u);
-    writeFileSync(
-      isolationPath(root),
-      JSON.stringify({ ...written, profile: "default" }),
-    );
-    assert.throws(() => readIsolation(root), /is invalid/u);
   } finally {
-    rmSync(root, { force: true, recursive: true });
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+void test("rejects a foreign MAIA_HOME, the default profile and main checkouts", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const written = writeIsolation(root, { name: "alpha", profile });
+    const path = String(isolationPath(root));
+    writeFileSync(
+      path,
+      JSON.stringify({ ...written, maiaHome: join(tmpdir(), "x") }),
+    );
+    assert.throws(() => readIsolation(root), /is invalid/u);
+    writeFileSync(path, JSON.stringify({ ...written, profile: "default" }));
+    assert.throws(() => readIsolation(root), /is invalid/u);
+    const main = join(sandbox, "main");
+    mkdirSync(join(main, ".git"), { recursive: true });
+    assert.equal(isolationPath(main), undefined);
+    assert.equal(readIsolation(main), undefined);
+    assert.throws(
+      () => writeIsolation(main, { name: "alpha", profile }),
+      /not a linked Git worktree/u,
+    );
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
   }
 });
 

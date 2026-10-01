@@ -207,6 +207,19 @@ const planCreation = ({ branch, name, path, root }) => {
   return { create: !branchExists(root, target), location, target };
 };
 
+/**
+ * A base without isolation support would give the worktree a `pnpm maia`
+ * that ignores the isolation and uses the real ~/.maia.
+ * @param {string} location @param {string} base
+ */
+const assertIsolationSupport = (location, base) => {
+  if (!existsSync(join(location, "scripts", "dev", "isolation.mjs"))) {
+    throw new Error(
+      `${base} predates dev worktree isolation, so its pnpm maia would use your real ~/.maia; pick a newer --base.`,
+    );
+  }
+};
+
 /** @param {CreateOptions} options */
 export const createWorktree = (options) => {
   const {
@@ -217,14 +230,12 @@ export const createWorktree = (options) => {
     root,
   } = options;
   const plan = planCreation(options);
-  gitChecked(root, [
-    "worktree",
-    "add",
-    ...(plan.create
-      ? ["-b", plan.target, plan.location, base]
-      : [plan.location, plan.target]),
-  ]);
+  const branchArguments = plan.create
+    ? ["-b", plan.target, plan.location, base]
+    : [plan.location, plan.target];
+  gitChecked(root, ["worktree", "add", ...branchArguments]);
   try {
+    assertIsolationSupport(plan.location, base);
     linkTurboCache(plan.location, sharedTurboCacheDirectory(environment));
     const isolation = writeIsolation(plan.location, {
       name,
@@ -319,7 +330,7 @@ export const removeWorktree = ({
     .find(({ isolation }) => isolation?.name === name);
   if (entry?.isolation === undefined) {
     throw new Error(
-      `No dev worktree named "${name}"; pnpm dev:worktree list shows them.`,
+      `No dev worktree named "${name}"; pnpm dev:worktree list shows them. If its directory was deleted, run git worktree prune.`,
     );
   }
   const { branch, isolation, path } = entry;
@@ -352,7 +363,7 @@ const parseCreateOptions = (tokens, parsed) => {
   if (
     (token === "--base" || token === "--branch" || token === "--path") &&
     value !== undefined &&
-    !value.startsWith("--")
+    !value.startsWith("-")
   ) {
     return parseCreateOptions(rest, { ...parsed, [token.slice(2)]: value });
   }
