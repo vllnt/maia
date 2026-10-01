@@ -21,6 +21,7 @@
     "MAIA_DARWIN_G2_RELEASE_MANIFEST",
     "MAIA_DARWIN_G2_SOAK_SECONDS",
     "MAIA_GIT_MANAGER_MIGRATION_EVIDENCE",
+    "MAIA_HOME",
     "MAIA_INTEGRATION_AUTHORIZATION_EVIDENCE",
     "MAIA_LIVE_NATIVE_TEST_BINARY",
     "MAIA_LIVE_VOICE",
@@ -74,6 +75,7 @@
     "RUNNER_ENVIRONMENT",
     "RUNNER_OS",
     "USER",
+    "VITEST_MAX_WORKERS",
     "XDG_STATE_HOME",
     "XDG_RUNTIME_DIR"
   ],
@@ -93,6 +95,14 @@
       "dependsOn": ["^build"],
       "env": ["MAIA_NPM_CANARY_VERSION"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/lib/**"],
+      "outputs": ["dist/**"]
+    },
+    "@maiaos/protocol#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/quality/verify-protocol-public-declarations.mjs"
+      ],
       "outputs": ["dist/**"]
     },
     "@maiaos/site#build": {
@@ -124,6 +134,20 @@
     },
     "@maiaos/telemetry#test": {
       "dependsOn": ["build"]
+    },
+    "@maiaos/desktop#test": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/client/package.json",
+        "$TURBO_ROOT$/apps/client/src/platform/desktop/**",
+        "$TURBO_ROOT$/packages/protocol/src/**",
+        "$TURBO_ROOT$/packages/sdk/src/**"
+      ]
+    },
+    "@maiaos/protocol#test": {
+      "dependsOn": ["build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/cli/guidance/**"]
     },
     "typecheck": {
       "dependsOn": ["^build", "^typecheck"]

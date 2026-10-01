@@ -35,6 +35,17 @@ const readTurboConfiguration = () => {
   };
 };
 
+void test("passes an isolated MAIA_HOME and the Vitest worker count to tasks", () => {
+  const configuration = readTurboConfiguration();
+  const names = stringList(configuration.globalPassThroughEnv);
+  ["MAIA_HOME", "VITEST_MAX_WORKERS"].forEach((name) => {
+    assert.ok(
+      names.includes(name),
+      `${name} must pass through Turbo; strict mode drops it otherwise`,
+    );
+  });
+});
+
 void test("passes exact Darwin PTY login environment through Turbo", () => {
   const configuration = readTurboConfiguration();
   const names = stringList(configuration.globalPassThroughEnv);
