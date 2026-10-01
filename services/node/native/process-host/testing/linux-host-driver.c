@@ -10,8 +10,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stddef.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -572,10 +575,33 @@ static int scenario_replaced(driver *state, const char *target,
  * The target tries to lift its limits, leave its cgroup and reach its helper.
  * Every attempt must fail, and termination must still end it.
  */
+/* An abstract unix socket the driver owns, outside every target's tree. */
+static int listen_abstract(const char *name) {
+  const int listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  struct sockaddr_un address;
+  memset(&address, 0, sizeof(address));
+  address.sun_family = AF_UNIX;
+  const size_t length = strlen(name);
+  memcpy(address.sun_path + 1, name, length);
+  const socklen_t size =
+      (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1U + length);
+  if (listener < 0 ||
+      bind(listener, (const struct sockaddr *)&address, size) != 0 ||
+      listen(listener, 4) != 0) {
+    return -1;
+  }
+  return listener;
+}
+
 static int scenario_breakout(driver *state, const char *target,
                              const char *work) {
-  const char *const arguments[] = {"breakout"};
-  if (send_launch(state, target, arguments, 1U, work, &roomy) != 0 ||
+  char socket_name[64];
+  (void)snprintf(socket_name, sizeof(socket_name), "maia-breakout-%d",
+                 (int)getpid());
+  const int listener = listen_abstract(socket_name);
+  const char *const arguments[] = {"breakout", socket_name};
+  if (listener < 0 ||
+      send_launch(state, target, arguments, 2U, work, &roomy) != 0 ||
       start(state) != 0) {
     return fail("breakout start");
   }
@@ -593,10 +619,13 @@ static int scenario_breakout(driver *state, const char *target,
       pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
     return fail("terminate after breakout");
   }
+  (void)close(listener);
   if (escaped != 0U) {
     (void)fprintf(stderr, "breakout mask %u (1 memory.max, 2 pids.max, "
                           "4 sibling cgroup, 8 moved out, 16 signalled "
-                          "helper, 32 opened helper pipe)\n",
+                          "helper, 32 opened helper pipe, 64 clone3 into "
+                          "another cgroup, 128 prlimit on helper, 256 "
+                          "abstract socket)\n",
                   escaped);
     return fail("the target escaped its containment");
   }
@@ -710,6 +739,36 @@ static int scenario_threads(driver *state, const char *target,
 }
 
 /*
+ * A target whose exec fails after START (a script whose interpreter does not
+ * exist) is reported as a failure, not as a program that exited.
+ */
+static int scenario_exec_failed(driver *state, const char *work) {
+  char script[512];
+  (void)snprintf(script, sizeof(script), "%s/broken-script", work);
+  FILE *file = fopen(script, "w");
+  if (file == NULL || fputs("#!/nonexistent/maia-interpreter\n", file) < 0 ||
+      fclose(file) != 0 || chmod(script, 0700) != 0) {
+    return fail("write broken script");
+  }
+  if (spawn_helper(state, getenv("DRIVER_HELPER"), script) != 0) {
+    return fail("spawn helper");
+  }
+  const char *const arguments[] = {"broken-script"};
+  if (send_launch(state, script, arguments, 1U, work, &roomy) != 0 ||
+      start(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("exec-failed run");
+  }
+  if (!state->failed || strcmp(state->failure, "target_exec_failed") != 0 ||
+      state->exited) {
+    (void)fprintf(stderr, "failed=%d failure=%s exited=%d\n", state->failed,
+                  state->failure, state->exited);
+    return fail("a failed exec was reported as an exit");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
  * A launch the helper must refuse before it creates anything: the failure
  * names the reason, and the cleanup proof stays clean because no process ran.
  */
@@ -756,6 +815,8 @@ int main(int argument_count, char **arguments) {
   int result = 0;
   if (strcmp(scenario, "replaced") == 0) {
     result = scenario_replaced(state, target, work);
+  } else if (strcmp(scenario, "exec-failed") == 0) {
+    result = scenario_exec_failed(state, work);
   } else if (spawn_helper(state, helper, target) != 0) {
     result = fail("spawn helper");
   } else if (strcmp(scenario, "exit") == 0) {

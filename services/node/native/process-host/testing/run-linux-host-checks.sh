@@ -9,8 +9,12 @@ mkdir -p "$build"
 warnings=(-std=c17 -Wall -Wextra -Werror -Wpedantic -Wconversion -Wsign-conversion
   -Wformat=2 -Wformat-security -Wshadow -Wstrict-prototypes -Wnull-dereference -Wvla -Wcast-qual)
 hardening=(-O2 -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fstack-clash-protection
-  -fcf-protection=full -ftrivial-auto-var-init=zero -fPIE -pie
+  -ftrivial-auto-var-init=zero -fPIE -pie
   -Wl,-z,relro,-z,now,-z,noexecstack -Wl,--fatal-warnings)
+case "$(uname -m)" in
+  x86_64) hardening+=(-fcf-protection=full) ;;
+  aarch64) hardening+=(-mbranch-protection=standard) ;;
+esac
 sanitizers=(-std=c17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 sources=("$here/common.c" "$here/sha256.c" "$here/linux.c")
 
@@ -41,7 +45,8 @@ fi
 abi="$("$build/driver" landlock-abi)"
 if ((abi >= 6)); then
   scenarios=(exit descriptors terminate control-eof memory cpu wall processes
-    malformed helper-death replaced breakout input-closed threads no-delegation)
+    malformed helper-death replaced exec-failed breakout input-closed threads
+    no-delegation)
 else
   echo "Landlock ABI $abi: checking that the helper refuses to launch (lifecycle scenarios need Linux 6.12 or later)"
   scenarios=(landlock-refused)

@@ -262,28 +262,50 @@ Inspected read-only on 30 September 2026 over the tailnet (`vps-master`):
   outside such a unit the helper fails closed with
   `cgroup_delegation_unavailable`.
 - The cgroup files belong to the user that runs the worker, so the helper
-  confines each target before it runs: `no_new_privs` and a Landlock domain
-  that denies writes anywhere under `/sys` (its limits, `cgroup.procs`,
-  sibling cgroups) and signals to any process outside the tree. The helper is
-  not dumpable, so a target cannot open its control pipes through `/proc`,
-  and once a second the helper checks that the limits and the leader's cgroup
-  are unchanged, failing the run as `containment_lost` otherwise. This needs
-  Landlock signal scoping (Linux 6.12 or later); on an older kernel the helper
-  refuses every launch with `landlock_unavailable`.
-- Known limit: confinement covers the tree, not other services of the same
-  user. A worker that asks an existing user service to start a program (for
-  example `systemd-run --user` over the session bus) starts it outside the
-  tree and its limits. Closing that needs a separate worker account and is not
-  planned for v1.
+  confines each target before it runs:
+  - `no_new_privs` and a Landlock domain that denies writes anywhere under
+    `/sys` (its limits, `cgroup.procs`, sibling cgroups), signals and abstract
+    unix sockets outside the tree; a host with cgroupfs mounted outside
+    `/sys` gets no launch (`cgroupfs_outside_sys`);
+  - a seccomp filter for what Landlock does not mediate: `clone3` answers
+    `ENOSYS` (with `CLONE_INTO_CGROUP` it would start a child in another
+    cgroup; libc falls back to `clone`), and `prlimit64`, `sched_setattr`,
+    `sched_setscheduler`, `sched_setparam`, `setpriority` and `ioprio_set`
+    work on the caller only, so a target cannot kill or starve its helper,
+    the reaper or the Node;
+  - the helper is not dumpable (no reading its pipes or memory through
+    `/proc`) and holds `cgroup.kill` and `cgroup.events` open from prepare, so
+    a `chmod` cannot take away its kill switch or the reaper's;
+  - once a second it checks that the limits and the leader's cgroup are
+    unchanged and fails the run as `containment_lost` otherwise; a target
+    file changed between prepare and start is refused, and a failed exec is
+    reported as `target_exec_failed`, not as an exit.
+
+  This needs Landlock signal scoping (Linux 6.12 or later); on an older kernel
+  the helper refuses every launch with `landlock_unavailable`.
+
+- **Known limit: this bounds the tree, not the user.** Limits and cleanup hold
+  for every process in the tree. A hostile worker running as the same user is
+  not isolated from that user's files, credentials, sockets or services: it
+  can read whatever the user can (including `~/.maia`, `~/.ssh` and the Node
+  API token), write outside `/sys` (shell startup files, systemd user units,
+  Git hooks, other executables that run later), and ask a user service
+  (`systemd-run --user` over the session bus) to start a program outside the
+  tree. The cleanup proof covers tree membership only. Closing this needs a
+  per-executor filesystem allowlist and, for full isolation, a separate
+  worker account; neither is in v1.
 - On the VPS (Linux 6.17, 1 October 2026) a Node built there reported
   `hard_containment; hard limits enforced` and attached a Git project through
-  the helper. `testing/run-linux-host-checks.sh` passed all 15 scenarios on
-  the release and AddressSanitizer builds, including a target that tries to
-  raise its limits, leave its cgroup, signal its helper and open the helper's
-  pipes (all refused); a target that closes its input while the Node still
-  sends some (before the fix the helper spun at 97% CPU); and one process with
-  40 threads under a two-process limit (before the fix `pids.max` counted
-  threads, so a Node.js worker with about a dozen threads could not start).
+  the helper. `testing/run-linux-host-checks.sh` passes all 17 scenarios on
+  the release and AddressSanitizer builds. The hostile `breakout` target tries
+  to raise its limits, create a sibling cgroup, move itself out, `clone3`
+  into another cgroup, signal its helper, `prlimit` its helper, open the
+  helper's pipes, reach an outside abstract socket and `chmod` its kill
+  switch; all are refused and termination still proves cleanup. Before the
+  review fixes the same target reached mask 448 (`clone3`, `prlimit` and the
+  abstract socket succeeded). Other scenarios cover a target that closes its
+  input (the helper once spun at 97% CPU), one process with 40 threads under
+  a two-process limit, and a script whose interpreter is missing.
 
 Order: Linux process host → an independent VPS Node that the Mac brain drives
 through `maia mcp` over SSH (no new network listener; the VPS Node stays on

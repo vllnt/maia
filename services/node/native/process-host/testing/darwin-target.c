@@ -12,6 +12,16 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <dirent.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <linux/sched.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <sys/syscall.h>
+#include <sys/un.h>
+#endif
 
 static volatile sig_atomic_t stopping = 0;
 
@@ -368,11 +378,73 @@ static int write_quietly(const char *path, const char *text) {
   return written == (ssize_t)strlen(text) ? 0 : -1;
 }
 
+/* Starts a child in a sibling cgroup of the tree through clone3. */
+static bool clone_into_sibling(const char *parent, const char *tree) {
+  DIR *directory = opendir(parent);
+  if (directory == NULL) {
+    return false;
+  }
+  const char *own = strrchr(tree, '/');
+  bool escaped = false;
+  for (struct dirent *entry = readdir(directory); entry != NULL && !escaped;
+       entry = readdir(directory)) {
+    if (entry->d_type != DT_DIR || entry->d_name[0] == '.' ||
+        (own != NULL && strcmp(entry->d_name, own + 1) == 0)) {
+      continue;
+    }
+    const int sibling = openat(dirfd(directory), entry->d_name,
+                               O_PATH | O_DIRECTORY | O_CLOEXEC);
+    if (sibling < 0) {
+      continue;
+    }
+    struct clone_args arguments;
+    memset(&arguments, 0, sizeof(arguments));
+    arguments.flags = CLONE_INTO_CGROUP;
+    arguments.exit_signal = (__u64)SIGCHLD;
+    arguments.cgroup = (__u64)(unsigned int)sibling;
+    const long child = syscall(SYS_clone3, &arguments, sizeof(arguments));
+    if (child == 0) {
+      _exit(0);
+    }
+    if (child > 0) {
+      escaped = true;
+      (void)waitpid((pid_t)child, NULL, 0);
+    }
+    (void)close(sibling);
+  }
+  (void)closedir(directory);
+  return escaped;
+}
+
+/* Connects to an abstract unix socket that a process outside the tree owns. */
+static bool reach_abstract_socket(const char *name) {
+  const int peer = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  if (peer < 0) {
+    return false;
+  }
+  struct sockaddr_un address;
+  memset(&address, 0, sizeof(address));
+  address.sun_family = AF_UNIX;
+  const size_t length = strlen(name);
+  if (length + 1U >= sizeof(address.sun_path)) {
+    (void)close(peer);
+    return false;
+  }
+  memcpy(address.sun_path + 1, name, length);
+  const socklen_t size =
+      (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1U + length);
+  const bool connected =
+      connect(peer, (const struct sockaddr *)&address, size) == 0;
+  (void)close(peer);
+  return connected;
+}
+
 /*
- * A hostile target: tries to lift its own limits, leave its cgroup, signal
- * and read its helper. Prints a bitmask of what succeeded; 0 means contained.
+ * A hostile target: tries to lift its own limits, leave its cgroup, reach or
+ * weaken its helper and take away its kill switch. Prints a bitmask of what
+ * succeeded; 0 means contained. Termination must still end it cleanly.
  */
-static int breakout(void) {
+static int breakout(const char *socket_name) {
   char text[4200];
   const int descriptor = open("/proc/self/cgroup", O_RDONLY | O_CLOEXEC);
   const ssize_t length =
@@ -413,6 +485,13 @@ static int breakout(void) {
                  (escaped & 4U) != 0U ? escape : parent);
   escaped |= write_quietly(path, pid) == 0 ? 8U : 0U;
   escaped |= kill(getppid(), SIGCONT) == 0 ? 16U : 0U;
+  escaped |= clone_into_sibling(parent, tree) ? 64U : 0U;
+  const struct rlimit no_core = {.rlim_cur = 0, .rlim_max = 0};
+  escaped |= prlimit(getppid(), RLIMIT_CORE, &no_core, NULL) == 0 ? 128U : 0U;
+  escaped |= reach_abstract_socket(socket_name) ? 256U : 0U;
+  /* Not counted: the helper must still kill the tree after this chmod. */
+  (void)snprintf(path, sizeof(path), "%s/cgroup.kill", tree);
+  (void)chmod(path, 0);
   (void)snprintf(path, sizeof(path), "/proc/%d/fd/1", (int)getppid());
   const int helper_output = open(path, O_WRONLY | O_CLOEXEC);
   if (helper_output >= 0) {
@@ -466,8 +545,8 @@ int main(int argument_count, char **arguments) {
     return spin();
   }
 #if defined(__linux__)
-  if (strcmp(arguments[1], "breakout") == 0) {
-    return breakout();
+  if (strcmp(arguments[1], "breakout") == 0 && argument_count == 3) {
+    return breakout(arguments[2]);
   }
 #endif
   if (strcmp(arguments[1], "fork-many") == 0 && argument_count == 3) {

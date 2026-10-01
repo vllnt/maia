@@ -109,7 +109,10 @@ Node runs as a systemd user unit with `Delegate=yes` and
 `DelegateSubgroup=node` (with lingering enabled for the user), so its process
 host can create one cgroup v2 directory per worker tree next to the Node's own
 cgroup. It needs Linux 6.12 or later for Landlock signal scoping; on an older
-kernel every worker launch fails with `landlock_unavailable`. Windows is
+kernel every worker launch fails with `landlock_unavailable`. Hard containment
+bounds the worker tree's resources and cleanup; it does not isolate a hostile
+worker from the files and services of the user it runs as (see
+[external executors](./maia-swarm/external-executors.md)). Windows is
 unsupported in v1 and fails with `platform_unsupported` rather than silently
 dropping containment controls.
 
