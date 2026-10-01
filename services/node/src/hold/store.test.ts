@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { HoldTarget } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { makeNodeRuntimeError } from "../runtime/errors.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,
@@ -350,6 +351,71 @@ describe("emergency hold store", () => {
     ).toThrow(expect.objectContaining({ code: "held" }));
   });
 
+  it("rolls the hold back when a Session cannot stop, keeping the preview usable", () => {
+    const sessionId = makeReadySession(database, "stuck");
+    const previewed = preview(database, {
+      commandId: "command_hold_stuck",
+      running: "stop",
+      targets: [project],
+    });
+    const request = {
+      method: "hold.place.confirm",
+      parameters: {
+        commandId: previewed.commandId,
+        inputDigest: previewed.inputDigest,
+        proof: previewed.proof,
+        reason: previewed.reason,
+        running: previewed.running,
+        targets: previewed.targets,
+      },
+    } as const;
+    expect(() =>
+      executeHoldStoreRequest(
+        {
+          actorId,
+          database,
+          fence: {
+            list: listHoldFenceSessions,
+            stop: () => {
+              throw makeNodeRuntimeError("storage_conflict", "stuck");
+            },
+          },
+          now: tick(),
+        },
+        request,
+      ),
+    ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+    expect(findActiveHold(database, { projectId: project.id })).toBeUndefined();
+    expect(showSession(database, sessionId).session.state).toBe("running");
+    expect(confirm(database, previewed).stoppedSessionIds).toEqual([sessionId]);
+  });
+
+  it("rejects a confirmation whose mode or targets differ from the preview", () => {
+    seedSessionTestWorkspace(database, {
+      projectId: "project_02",
+      revision: 1n,
+      workspaceId: "workspace_02",
+    });
+    const previewed = preview(database, {
+      commandId: "command_hold_tamper",
+      running: "stop",
+      targets: [project],
+    });
+    [
+      { ...previewed, running: "keep" as const },
+      {
+        ...previewed,
+        targets: [project, { id: "project_02", kind: "project" as const }],
+      },
+    ].forEach((tampered) => {
+      expect(() => confirm(database, tampered)).toThrow(
+        expect.objectContaining({ code: "storage_conflict" }),
+      );
+    });
+    expect(findActiveHold(database, { projectId: project.id })).toBeUndefined();
+    expect(confirm(database, previewed).hold.running).toBe("stop");
+  });
+
   it("refuses a stop confirmation when a Session started after the preview", () => {
     const previewed = preview(database, {
       commandId: "command_hold_late",
@@ -358,7 +424,7 @@ describe("emergency hold store", () => {
     });
     makeReadySession(database, "late");
     expect(() => confirm(database, previewed)).toThrow(
-      expect.objectContaining({ code: "storage_conflict" }),
+      expect.objectContaining({ code: "storage_conflict", retryable: true }),
     );
     expect(findActiveHold(database, { projectId: project.id })).toBeUndefined();
   });

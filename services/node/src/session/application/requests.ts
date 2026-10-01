@@ -351,7 +351,8 @@ const stopSessionRequest = Effect.fn("Session.stop")(function* (
 
 /**
  * Ends the live runtime of a Session whose durable stop already committed, as
- * an emergency hold does; answers whether the runtime ended in time.
+ * an emergency hold does; answers whether the runtime ended in time. A Session
+ * that is no longer stopped, because a person resumed it, keeps its runtime.
  */
 export const endStoppedSessionRuntime = Effect.fn("Session.endStoppedRuntime")(
   function* (
@@ -359,6 +360,7 @@ export const endStoppedSessionRuntime = Effect.fn("Session.endStoppedRuntime")(
     sessionId: string,
   ) {
     const { session } = yield* services.database.showSession(sessionId);
+    if (session.state !== "stopped") return true;
     const stop = runtimeFor(services, session)?.stopSession;
     return stop === undefined ? true : yield* stop(session.id);
   },

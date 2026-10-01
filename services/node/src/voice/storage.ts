@@ -1228,6 +1228,7 @@ const requireClaimRuntime = (input: {
     },
     "The Pi runtime Session changed before relay dispatch.",
   );
+  requireSessionAdmission(database, readSession(database, record.sessionId));
 };
 
 const claimRelayRecord = (input: {

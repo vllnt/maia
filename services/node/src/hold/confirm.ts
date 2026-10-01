@@ -7,6 +7,7 @@ import {
   type HoldSession,
 } from "@maiaos/protocol";
 
+import { makeNodeRuntimeError } from "../runtime/errors.js";
 import {
   commitCommandInCurrentTransaction,
   type PersistedCommand,
@@ -108,8 +109,10 @@ const requirePreviewedSessions = (
 ): void => {
   const shown = new Set(previewed.map((session) => session.sessionId));
   if (current.some((session) => !shown.has(session.sessionId)))
-    throw holdConflict(
+    throw makeNodeRuntimeError(
+      "storage_conflict",
       "A Session started on the targets after the preview; preview the hold again.",
+      true,
     );
 };
 

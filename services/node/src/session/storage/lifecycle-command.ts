@@ -31,6 +31,7 @@ import {
   readSessionActivation,
   type SessionRuntimeActivation,
 } from "./activation-record.js";
+import { HOLD_FENCED_SESSION_STATES } from "./hold-admission.js";
 import {
   projectPersistedSession,
   projectStoredSession,
@@ -258,11 +259,9 @@ export const stopSession = (
     ),
   );
 
-const HOLD_FENCED_STATES = new Set<Session["state"]>([
-  "recovering",
-  "running",
-  "starting",
-]);
+const HOLD_FENCED_STATES = new Set<Session["state"]>(
+  HOLD_FENCED_SESSION_STATES,
+);
 
 type HoldStopInput = {
   readonly commandId: string;

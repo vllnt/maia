@@ -1612,6 +1612,7 @@ export const reportError = (
   if (error.code === "context_override_forbidden") return EXIT_PERMISSION;
   if (error.code === "deadline_exceeded") return EXIT_DEADLINE;
   if (error.code === "outcome_unknown") return EXIT_OUTCOME_UNKNOWN;
+  /* `held` is the protocol's HOLD_ADMISSION_ERROR_CODE; a literal keeps the SDK out of startup. */
   if (error.code === "saturated" || error.code === "held")
     return EXIT_TEMPORARY;
   if (error.retryable) return EXIT_TEMPORARY;

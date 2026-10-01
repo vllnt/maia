@@ -1,6 +1,9 @@
 import { Effect } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors.js";
 
 import type { HoldRequest, HoldResult } from "./contract.js";
 import type { HoldDatabaseOperations } from "./database-operations.js";
@@ -16,6 +19,34 @@ export type HoldRequestServices = {
 };
 
 /**
+ * Tries to end every stopped runtime, one failure never skipping the others.
+ * A runtime that did not end in time fails the answer retryably: the hold is
+ * already committed, and the same confirmation replays its receipt and tries
+ * again.
+ */
+const endRuntimes = Effect.fn("Hold.endRuntimes")(function* (
+  services: HoldRequestServices,
+  input: { readonly holdId: string; readonly sessionIds: readonly string[] },
+) {
+  const outcomes = yield* Effect.forEach(
+    input.sessionIds,
+    (sessionId) => Effect.result(services.endSessionRuntime(sessionId)),
+    { concurrency: "unbounded" },
+  );
+  const pending = outcomes.filter(
+    (outcome) => outcome._tag === "Failure" || !outcome.success,
+  ).length;
+  if (pending > 0)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "saturated",
+        `Hold ${input.holdId} is placed, but ${String(pending)} stopped Session runtime(s) are still ending; repeat the same confirmation to wait for them.`,
+        true,
+      ),
+    );
+});
+
+/**
  * Commits a hold request, then ends the runtimes a `stop` hold stopped. The
  * durable stop commits first, so a crash before the runtimes end still leaves
  * each Session stopped; an exact retry replays the receipt and ends them again.
@@ -29,13 +60,9 @@ export const executeHoldRequest = Effect.fn("Hold.executeRequest")(function* (
     request,
   );
   if (result.method === "hold.place.confirm")
-    yield* Effect.forEach(
-      result.stoppedSessionIds,
-      services.endSessionRuntime,
-      {
-        concurrency: "unbounded",
-        discard: true,
-      },
-    );
+    yield* endRuntimes(services, {
+      holdId: result.hold.id,
+      sessionIds: result.stoppedSessionIds,
+    });
   return result;
 });

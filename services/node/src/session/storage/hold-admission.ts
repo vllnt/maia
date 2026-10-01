@@ -35,11 +35,18 @@ export const findSessionHold = (
 ): ActiveHoldMatch | undefined =>
   findActiveHold(database, subjectOf(readSession(database, sessionId)));
 
+/** The Session states a `stop` hold fences: a runtime is live or launching. */
+export const HOLD_FENCED_SESSION_STATES = [
+  "recovering",
+  "running",
+  "starting",
+] as const;
+
 const fenceRowSchema = Schema.Struct({
   connectionId: Schema.NullOr(Schema.String),
   projectId: Schema.String,
   sessionId: Schema.String,
-  state: Schema.Literals(["recovering", "running", "starting"]),
+  state: Schema.Literals(HOLD_FENCED_SESSION_STATES),
 });
 const decodeFenceRow = Schema.decodeUnknownSync(fenceRowSchema);
 
@@ -65,12 +72,17 @@ export const listHoldFenceSessions = (
        JOIN workspaces ON workspaces.workspace_id = sessions.workspace_id
        LEFT JOIN session_executor_bindings AS binding
          ON binding.session_id = sessions.session_id
-       WHERE sessions.state IN ('starting', 'running', 'recovering')
+       WHERE sessions.state IN (SELECT value FROM json_each(?))
          AND (workspaces.project_id IN (SELECT value FROM json_each(?))
            OR binding.connection_id IN (SELECT value FROM json_each(?)))
        ORDER BY sessions.sequence LIMIT ?`,
     )
-    .all(idsOf(targets, "project"), idsOf(targets, "connection"), limit)
+    .all(
+      JSON.stringify(HOLD_FENCED_SESSION_STATES),
+      idsOf(targets, "project"),
+      idsOf(targets, "connection"),
+      limit,
+    )
     .map((row) => {
       const { connectionId, ...value } = decodeFenceRow(row);
       return connectionId === null ? value : { ...value, connectionId };

@@ -1,6 +1,6 @@
 import { performance } from "node:perf_hooks";
 
-import type { HoldTarget } from "@maiaos/protocol";
+import type { HoldPlacePreviewResult, HoldTarget } from "@maiaos/protocol";
 import { Effect, Fiber, type Scope } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -11,16 +11,26 @@ import {
   type SessionConversation,
 } from "../harness/conversation/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
-import { reconcileSessionActivations } from "../session/application/activation.js";
+import {
+  reconcileSessionActivations,
+  scheduleNewSessionActivation,
+} from "../session/application/activation.js";
 import {
   endStoppedSessionRuntime,
   executeSessionRequest,
 } from "../session/application/requests.js";
 import { executeTurnRequest } from "../session/turn/application/requests.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type {
+  NodeDatabaseResource,
+  PersistedEvent,
+} from "../storage/node-database.js";
 
-import type { HoldRequestServices } from "./application.js";
+import { executeHoldRequest, type HoldRequestServices } from "./application.js";
 import {
   acquireDatabase,
   createConnection,
@@ -46,10 +56,11 @@ const healthyInspector = RepositoryInspector.of({
   revalidate: () => Effect.void,
 });
 
+/** One stable thread per Session, so a resume recovers the same thread. */
 const conversation = (sessionId: string): SessionConversation => ({
   binding: {
-    runtimeSessionId: unique(`runtime_session_${sessionId}`),
-    runtimeThreadId: unique(`runtime_thread_${sessionId}`),
+    runtimeSessionId: `runtime_session_${sessionId}`,
+    runtimeThreadId: `runtime_thread_${sessionId}`,
   },
   failure: Effect.never,
   prompt: (input) =>
@@ -80,7 +91,7 @@ const makeFakeExecutors = Effect.gen(function* () {
   return { closedAt, executors };
 });
 
-const pollUntil = <TValue>(
+const pollOnce = <TValue>(
   read: Effect.Effect<TValue, unknown>,
   done: (value: TValue) => boolean,
 ): Effect.Effect<TValue, unknown> =>
@@ -89,10 +100,46 @@ const pollUntil = <TValue>(
       done(value)
         ? Effect.succeed(value)
         : Effect.sleep("2 millis").pipe(
-            Effect.andThen(Effect.suspend(() => pollUntil(read, done))),
+            Effect.andThen(Effect.suspend(() => pollOnce(read, done))),
           ),
     ),
   );
+
+/** Polls until `done`, failing the test after 10 seconds instead of hanging. */
+const pollUntil = <TValue>(
+  read: Effect.Effect<TValue, unknown>,
+  done: (value: TValue) => boolean,
+): Effect.Effect<TValue, unknown> =>
+  pollOnce(read, done).pipe(Effect.timeout("10 seconds"));
+
+/** Every journal event, page by page. */
+const allEvents = (
+  database: NodeDatabaseResource,
+  afterCursor = "0",
+): Effect.Effect<readonly PersistedEvent[], NodeRuntimeError> =>
+  database.listEvents({ afterCursor, limit: 100 }).pipe(
+    Effect.flatMap((page) => {
+      const last = page.at(-1);
+      return last === undefined
+        ? Effect.succeed(page)
+        : allEvents(database, last.cursor).pipe(
+            Effect.map((rest) => [...page, ...rest]),
+          );
+    }),
+  );
+
+const confirmRequest = (preview: HoldPlacePreviewResult) =>
+  ({
+    method: "hold.place.confirm",
+    parameters: {
+      commandId: preview.commandId,
+      inputDigest: preview.inputDigest,
+      proof: preview.proof,
+      reason: preview.reason,
+      running: preview.running,
+      targets: preview.targets,
+    },
+  }) as const;
 
 type Base = {
   readonly database: NodeDatabaseResource;
@@ -306,20 +353,21 @@ describe("emergency hold acceptance", () => {
           targets: [{ id: projectId, kind: "project" }],
         });
         const raced = yield* Fiber.join(racer);
-        const events = yield* current.database.listEvents({
-          afterCursor: "0",
-          limit: 100,
-        });
         const placedCursor = BigInt(confirmed.receipt.eventCursor);
-        const lateCreates = events.filter(
-          (event) =>
-            event.eventType === "session.created" &&
-            BigInt(event.cursor) > placedCursor,
+        const creates = (yield* allEvents(current.database)).filter(
+          (event) => event.eventType === "session.created",
         );
-        return { admitted: raced.admitted, lateCreates: lateCreates.length };
+        return {
+          admitted: raced.admitted,
+          created: creates.length,
+          lateCreates: creates.filter(
+            (event) => BigInt(event.cursor) > placedCursor,
+          ).length,
+        };
       }),
     );
     expect(outcome.admitted).toBeGreaterThan(0);
+    expect(outcome.created).toBe(outcome.admitted);
     expect(outcome.lateCreates).toBe(0);
   });
 
@@ -415,6 +463,154 @@ describe("emergency hold acceptance", () => {
     expect(outcome.named).toMatchObject({ code: "held" });
     expect(outcome.named.message).toContain(outcome.confirmed.hold.id);
     expect(outcome.none).toMatchObject({ code: "held" });
+  });
+
+  it("never ends the runtime of a Session resumed after release when a confirmation replays", async () => {
+    const outcome = await withHarness((current) =>
+      Effect.gen(function* () {
+        const { workspaceId } = yield* Effect.promise(() =>
+          registerWorkspace(current.database, "replay"),
+        );
+        const connectionId = yield* Effect.promise(() =>
+          createConnection(current.database, "codex-replay"),
+        );
+        const busy = yield* startBusySession(current, {
+          connectionId,
+          workspaceId,
+        });
+        const { confirmed, preview } = yield* placeHold(current.holds, {
+          running: "stop",
+          targets: [{ id: connectionId, kind: "connection" }],
+        });
+        yield* releaseHold(current.holds, confirmed.hold.id);
+        const stopped = yield* current.database.showSession(busy.sessionId);
+        yield* executeSessionRequest(
+          {
+            database: current.database,
+            executors: current.executors,
+            inspector: healthyInspector,
+            runtime: { maiaVersion: "0.0.0-test", runtimeDirectory: "/tmp" },
+          },
+          {
+            method: "session.resume",
+            parameters: {
+              commandId: unique("command_resume"),
+              expectedRevision: stopped.session.revision,
+              sessionId: busy.sessionId,
+            },
+          },
+        );
+        yield* pollUntil(
+          current.database.showSession(busy.sessionId),
+          (value) => value.session.state === "running",
+        );
+        const closedBefore = current.closedAt.get(busy.sessionId);
+        const replayed = yield* executeHoldRequest(
+          current.holds,
+          confirmRequest(preview),
+        );
+        const after = yield* current.database.showSession(busy.sessionId);
+        return {
+          closedAfter: current.closedAt.get(busy.sessionId),
+          closedBefore,
+          delivery:
+            replayed.method === "hold.place.confirm" && replayed.delivery,
+          state: after.session.state,
+        };
+      }),
+    );
+    expect(outcome.delivery).toBe("duplicate");
+    expect(outcome.state).toBe("running");
+    expect(outcome.closedAfter).toBe(outcome.closedBefore);
+  });
+
+  it("tries every stopped runtime and answers retryably when one does not end", async () => {
+    if (harness === undefined) throw new Error("setup");
+    const { database, holds } = harness;
+    const { projectId, workspaceId } = await registerWorkspace(
+      database,
+      "ending",
+    );
+    const first = await createReadyPiSession(database, workspaceId);
+    const second = await createReadyPiSession(database, workspaceId);
+    const attempts: string[] = [];
+    const failing: HoldRequestServices = {
+      database,
+      endSessionRuntime: (sessionId) =>
+        Effect.sync(() => attempts.push(sessionId)).pipe(
+          Effect.andThen(
+            sessionId === first
+              ? Effect.fail(makeNodeRuntimeError("storage_failed", "boom"))
+              : Effect.succeed(true),
+          ),
+        ),
+    };
+    const preview = await Effect.runPromise(
+      executeHoldRequest(failing, {
+        method: "hold.place.preview",
+        parameters: {
+          commandId: unique("command_hold"),
+          reason: "Drill",
+          running: "stop",
+          targets: [{ id: projectId, kind: "project" }],
+        },
+      }),
+    );
+    if (preview.method !== "hold.place.preview") throw new Error("preview");
+    const error = await Effect.runPromise(
+      Effect.flip(executeHoldRequest(failing, confirmRequest(preview))),
+    );
+    expect(error).toMatchObject({ code: "saturated", retryable: true });
+    expect(error.message).toContain(preview.holdId);
+    expect(attempts.toSorted()).toEqual([first, second].toSorted());
+    const replayed = await Effect.runPromise(
+      executeHoldRequest(holds, confirmRequest(preview)),
+    );
+    expect(replayed).toMatchObject({
+      delivery: "duplicate",
+      hold: { id: preview.holdId, state: "active" },
+    });
+  });
+
+  it("fails a queued launch closed when its Project is held before the launch", async () => {
+    if (harness === undefined) throw new Error("setup");
+    const { database, holds, paths } = harness;
+    const { projectId, workspaceId } = await registerWorkspace(
+      database,
+      "launch",
+    );
+    const created = await Effect.runPromise(
+      createSession(database, { workspaceId }),
+    );
+    await Effect.runPromise(startPiSession(database, created.session.id));
+    await Effect.runPromise(
+      placeHold(holds, {
+        running: "keep",
+        targets: [{ id: projectId, kind: "project" }],
+      }),
+    );
+    await Effect.runPromise(
+      scheduleNewSessionActivation(
+        {
+          database,
+          inspector: healthyInspector,
+          pi: {
+            activateSession: () => Effect.die("A held launch ran."),
+            interruptRunningTurn: () => Effect.die("No turn is live."),
+            wakeSession: () => Effect.void,
+          },
+          runtime: {
+            maiaVersion: "0.0.0-test",
+            runtimeDirectory: paths.runtimeDirectory,
+          },
+        },
+        created.session.id,
+      ),
+    );
+    const failed = await Effect.runPromise(
+      database.showSession(created.session.id),
+    );
+    expect(failed.session.state).toBe("failed");
   });
 
   it("keeps holds across a restart and recovery never resumes held work", async () => {

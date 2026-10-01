@@ -321,10 +321,10 @@ const recoverExpectedActivationFailure = (
 };
 
 /**
- * Recovery never resumes held work: the activation of a Session on a held
+ * Held work never launches or resumes: the activation of a Session on a held
  * Project or account fails closed, and a person resumes it after release.
  */
-const failHeldRecovery = Effect.fn("Session.failHeldRecovery")(function* (
+const failHeldActivation = Effect.fn("Session.failHeldActivation")(function* (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
 ) {
@@ -340,7 +340,7 @@ const scheduleRecoverableActivation = Effect.fn(
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
 ) {
-  if (yield* failHeldRecovery(services, activation)) return;
+  if (yield* failHeldActivation(services, activation)) return;
   const activate = isActivatable(activation)
     ? activateValidatedSession(services, activation)
     : failRuntimeRecovery(services, activation, "activation_failed");
@@ -375,9 +375,9 @@ export const scheduleNewSessionActivation = Effect.fn(
 )(function* (services: SessionActivationServices, sessionId: string) {
   const activation =
     yield* services.database.claimQueuedSessionActivation(sessionId);
-  if (activation !== undefined) {
-    yield* scheduleActivation(services, activation);
-  }
+  if (activation === undefined) return;
+  if (yield* failHeldActivation(services, activation)) return;
+  yield* scheduleActivation(services, activation);
 });
 
 const failUncertainLaunches = Effect.fn("Session.failUncertainLaunches")(
@@ -450,16 +450,6 @@ const scheduleRecoverableActivations = Effect.fn(
   );
 });
 
-const scheduleQueuedRecovery = Effect.fn("Session.scheduleQueuedRecovery")(
-  function* (
-    services: SessionActivationServices,
-    activation: SessionRuntimeActivation,
-  ) {
-    if (yield* failHeldRecovery(services, activation)) return;
-    yield* scheduleNewSessionActivation(services, activation.sessionId);
-  },
-);
-
 const scheduleQueuedActivations = Effect.fn(
   "Session.scheduleQueuedActivations",
 )(function* (services: SessionActivationServices) {
@@ -471,7 +461,7 @@ const scheduleQueuedActivations = Effect.fn(
     queued,
     (activation) =>
       isActivatable(activation)
-        ? scheduleQueuedRecovery(services, activation)
+        ? scheduleNewSessionActivation(services, activation.sessionId)
         : failRuntimeRecovery(services, activation, "activation_failed"),
     { discard: true },
   );
