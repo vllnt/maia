@@ -931,7 +931,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 ## D-054 `@tamagui/core` is the only design-system foundation (2026-09-01) — status: accepted
 
-- **Decision:** `@tamagui/core` and `src/ui/tamagui.config.ts` are the sole
+- **Decision:** `@tamagui/core` and `src/ui/theme/tamagui.config.ts` are the sole
   theme, token, font and responsive authority.
 - **Rejected:** the `tamagui` umbrella package, `@tamagui/config`, a compiler,
   a Vite integration, another styling library or a second theme object
