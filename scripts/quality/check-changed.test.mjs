@@ -45,6 +45,7 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
 
 void test("root changes run every check without package filters", () => {
   const steps = plan({ kind: "all", reason: "turbo.json" });
+  assert.deepEqual(steps[0]?.arguments, ["format:check"]);
   assert.deepEqual(steps.map(({ name }) => name).slice(3), [
     "tooling lint",
     "tooling typecheck",

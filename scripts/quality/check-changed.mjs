@@ -66,19 +66,20 @@ export const defaultBase = (root) =>
     : "main";
 
 /**
- * Prettier over the changed files; above the path limit it checks the whole
+ * Prettier over the changed files. A root change (the Prettier version or
+ * ignore file, for example) or a path count above the limit checks the whole
  * repository instead.
- * @param {string} root @param {ReadonlyArray<string>} changedPaths
+ * @param {string} root @param {ReadonlyArray<string>} changedPaths @param {ChangeScope} scope
  * @returns {GateStep}
  */
-const formatStep = (root, changedPaths) => {
+const formatStep = (root, changedPaths, scope) => {
   const paths = changedPaths.filter(
     (path) =>
       path !== "pnpm-lock.yaml" &&
       prettierPattern.test(path) &&
       existsSync(join(root, path)),
   );
-  return paths.length > maximumFormatPaths
+  return scope.kind === "all" || paths.length > maximumFormatPaths
     ? { arguments: ["format:check"], command: "pnpm", name: "format" }
     : {
         arguments: [
@@ -106,9 +107,12 @@ const toolingSteps = (root) => [
   },
 ];
 
-/** @param {string} root @param {ReadonlyArray<string>} changedPaths @returns {ReadonlyArray<GateStep>} */
-const policySteps = (root, changedPaths) => [
-  formatStep(root, changedPaths),
+/**
+ * @param {string} root @param {ReadonlyArray<string>} changedPaths @param {ChangeScope} scope
+ * @returns {ReadonlyArray<GateStep>}
+ */
+const policySteps = (root, changedPaths, scope) => [
+  formatStep(root, changedPaths, scope),
   {
     arguments: [join(root, "scripts/quality/lint-policy.mjs")],
     command: process.execPath,
@@ -149,9 +153,9 @@ const packageStep = (root, scope, environment) => ({
  */
 export const planGate = ({ changedPaths, environment, root, scope }) =>
   scope.kind === "none"
-    ? policySteps(root, changedPaths)
+    ? policySteps(root, changedPaths, scope)
     : [
-        ...policySteps(root, changedPaths),
+        ...policySteps(root, changedPaths, scope),
         ...(scope.kind === "all" ? toolingSteps(root) : []),
         { arguments: ["test:tooling"], command: "pnpm", name: "tooling tests" },
         packageStep(root, scope, environment),
@@ -172,15 +176,23 @@ const runStep = (step, root) => {
   return passed;
 };
 
-/** @param {string} root @param {string} base */
+/**
+ * Without a usable base (no origin/main, a shallow clone) the gate checks
+ * everything rather than blocking the push.
+ * @param {string} root @param {string} base
+ * @returns {Readonly<{ paths: ReadonlyArray<string>; scope: ChangeScope }>}
+ */
 const changesSince = (root, base) => {
   const changes = localChangedPaths(root, base);
-  if ("error" in changes) {
-    throw new Error(
-      `Cannot compare with ${base}: ${changes.error}. Pass --base <ref>.`,
-    );
-  }
-  return { paths: changes.paths, scope: scopeForPaths(root, changes.paths) };
+  return "error" in changes
+    ? {
+        paths: [],
+        scope: {
+          kind: "all",
+          reason: `${changes.error}; running everything (pass --base <ref> to narrow it)`,
+        },
+      }
+    : { paths: changes.paths, scope: scopeForPaths(root, changes.paths) };
 };
 
 /**
