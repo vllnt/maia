@@ -27,8 +27,8 @@ that depend on it, and runs lint, typecheck, build and test for those only.
 Documentation changes run format and policy checks. A change outside the
 packages (root configuration, `scripts/`, workflows, the lockfile) runs
 everything. `--base <ref>` picks another base and `--dry-run` prints the plan.
-Package tests get a throwaway `MAIA_HOME`, and Vitest uses a third of the CPU
-cores instead of two.
+Package tests get a throwaway `MAIA_HOME`, and Vitest runs a third of the CPU
+cores' worth of workers (at least two, the CI setting).
 
 ## Parallel worktrees
 
