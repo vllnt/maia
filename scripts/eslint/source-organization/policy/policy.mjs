@@ -5,7 +5,7 @@
 export const sourceOrganizationPolicy = Object.freeze({
   anchors: Object.freeze({
     baseline: "legacy-baseline",
-    enforcement: "enforcement",
+    enforcement: "eslint-enforcement",
     exemptions: "exemptions",
     imports: "import-direction",
     indexes: "export-only-indexes",

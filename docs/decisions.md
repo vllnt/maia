@@ -15,7 +15,7 @@ accounts (D-014–D-025); orchestration and CLI (D-026–D-034); agent, context
 and retention (D-035–D-038); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
-(D-057–D-059); execution authorizations (D-060).
+(D-057–D-059, D-061); execution authorizations (D-060).
 
 <a id="d-001"></a>
 
@@ -986,7 +986,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 <a id="d-059"></a>
 
-## D-059 Scope-first source organization with strict ESLint (2026-09-29) — status: accepted
+## D-059 Scope-first source organization with strict ESLint (2026-09-29) — status: superseded by D-061
 
 - **Decision:** source lives in owned scopes, each with an export-only
   `index.ts` and colocated tests; no generic folders (`common`, `helpers`,
@@ -1016,3 +1016,28 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   authorization, its exclusions remain the limit for remote execution work.
 - **Links:** [roadmap](../ROADMAP.md#multi-server-worker-execution-within-one-control-domain),
   [Node rules](../services/node/AGENTS.md#processes-and-containment).
+
+<a id="d-061"></a>
+
+## D-061 Mechanical naming, size and import rules with a shrink-only baseline (2026-10-01) — status: accepted
+
+- **Decision:** D-059's scope-first contract stands, and the `maia-source`
+  ESLint rules also enforce kebab-case folders, no generic file names, no file
+  that repeats its folder, at most 12 implementation files per folder, fewer
+  than 4 siblings sharing their first two kebab words, at most 5 folder levels,
+  each test beside the file it verifies, and relative imports that leave a
+  scope through its index. Legacy violations are recorded with their counts in
+  the lint-policy baseline, which only shrinks; no inline disables or severity
+  downgrades. Packages migrate in order: agent, client-core, client and site,
+  protocol, SDK, CLI, and the Node last.
+- **Why:** owner direction. The codebase is the agents' memory, so rules with
+  self-explanatory messages keep it organized better than prose, and a
+  shrink-only baseline fails new violations at once without rewriting every
+  package first.
+- **Rejected:** D-059's "no layout baseline", which blocked new rules until a
+  big-bang migration; per-package or ESLint bulk-suppression files beside the
+  existing lint-policy baseline; rules kept only as AGENTS.md prose.
+- **Consequences:** `pnpm lint:policy` prints the baseline counts and fails on
+  new or stale entries; each migration prunes its entries.
+- **Links:** [source organization](./source-organization.md#eslint-enforcement),
+  [roadmap](../ROADMAP.md#r0a--scope-first-organization-and-architecture-remediation).

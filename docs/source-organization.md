@@ -1,12 +1,14 @@
 # Scope-first source organization
 
 Status: approved plan for R0a
-([decision](./decisions.md#d-059)); the
+([decision](./decisions.md#d-061)); the
 [roadmap](../ROADMAP.md#r0a--scope-first-organization-and-architecture-remediation)
 owns the delivery order. Implemented: every package was moved into owned scopes
-on 2026-09-29, and the `maia-source/layout` ESLint rule enforces the folder,
-index and test contract below at error severity. Planned: the open SO1a tooling
-gaps, the finer SO6 splits, and the behavior work in SO3–SO5 and SO7.
+on 2026-09-29, and the `maia-source` ESLint rules enforce the contract below
+at error severity. Violations that predate the 2026-10-01 rules sit in a
+shrink-only [baseline](#legacy-baseline).
+Planned: the open SO1a tooling gaps, the SO6 migrations, and the behavior work
+in SO3–SO5 and SO7.
 
 [Repository rules](../AGENTS.md) keep the authority, Effect, dependency and
 verification requirements. Component READMEs own current implementation status.
@@ -24,7 +26,7 @@ services or all components of unrelated features.
   owner. Split a large scope by lifecycle, trust or behavior, not by file count.
 - Do not create empty scopes, one folder per function, forwarding chains without
   consumers, or mandatory service/controller/repository layers.
-- Name files by responsibility: `interaction-recovery.ts`, not `helpers.ts`. A
+- Name files by responsibility: `interaction/recovery.ts`, not `helpers.ts`. A
   scoped `policy.ts` may hold that scope's limits; a repository-wide constants
   barrel may not.
 - A move preserves public imports, operation IDs, wire meanings, database
@@ -36,13 +38,13 @@ A scope grows by real responsibilities, not a template:
 
 ```text
 interaction/
-├── index.ts                    # export-only public entry
-├── interaction-service.ts
-├── interaction-service.test.ts
-├── interaction-recovery.ts
-├── interaction-recovery.test.ts
+├── index.ts             # export-only public entry
+├── interaction.ts       # the scope's main file
+├── interaction.test.ts
+├── recovery.ts
+├── recovery.test.ts
 └── testing/
-    └── interaction-fixture.ts  # scoped fixture, not a test bucket
+    └── fixture.ts       # scoped fixture, not a test bucket
 ```
 
 A private type stays with its implementation until a second real module needs
@@ -53,8 +55,8 @@ it. A folder that only contains child scopes needs no index.
 An index re-exports explicit names from its owner and implements nothing:
 
 ```ts
-export { makeInteractionClient } from "./interaction-client.js";
-export type { InteractionClient } from "./interaction-client.js";
+export { makeInteractionClient } from "./client.js";
+export type { InteractionClient } from "./client.js";
 ```
 
 - No declarations, imports, initialization, default expressions, schema
@@ -72,8 +74,12 @@ export type { InteractionClient } from "./interaction-client.js";
 
 - Within a scope, import the implementation file directly, never the scope's
   own index.
-- Across scopes, import the owning public entry. A parent composition module may
-  assemble child entries; children do not import the parent index.
+- A relative import that leaves its folder targets the other scope's entry
+  (`../session/index.js` or `../session`), never a private file
+  (`../session/turn.js`), including a parent reaching into a child. Children do
+  not import the parent index.
+- A `testing/` folder belongs to its enclosing scope; only tests and test
+  support import it, from that scope or a scope nested in it.
 - Across packages, use declared package exports, never another package's `src/`
   or `dist/` path. The internal tree implies no new package subpaths.
 - Node-only transport and discovery stay under the explicit `@maiaos/sdk/node`
@@ -87,11 +93,12 @@ export type { InteractionClient } from "./interaction-client.js";
 
 ## Tests and fixtures
 
-- Colocate unit, contract and owned integration tests with their scope. One test
-  may cover several files; matching basenames are not required.
+- A test sits beside the file it verifies: `x.test.ts`, `x.spec.ts` or
+  `x.integration.test.ts` beside `x.ts`. A test of the whole scope is
+  `<folder>.test.ts` or `index.test.ts`.
 - `testing/` holds scoped support fixtures, not a parallel production system or
-  a replacement for colocated tests. Share a package fixture only when several
-  scopes need it.
+  a replacement for colocated tests. Share a fixture through the `testing/`
+  folder of the nearest scope its users share, such as `src/testing/`.
 - Product journeys stay in `e2e/`. Framework routes stay thin and delegate to
   tested feature scopes.
 - Effect-owned behavior uses deterministic layers, clocks and scoped resources.
@@ -99,6 +106,38 @@ export type { InteractionClient } from "./interaction-client.js";
 - Changing directory depth means updating runner discovery, compiled test paths,
   source maps, build inputs and fixture paths. Prove that a nested sentinel test
   runs and that a failing one fails the runner. A zero-test run is not success.
+
+## Naming
+
+| Item             | Convention                                                                            | Example                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Folder           | kebab-case noun for one responsibility; no generic bucket                             | `managed-turn/`                                                                |
+| File             | kebab-case; does not repeat its folder's name                                         | `native-host/frame.ts`, not `native-host/native-host-frame.ts`                 |
+| Main file        | `<folder>.ts` may repeat the folder name                                              | `voice/voice.ts`                                                               |
+| Test             | `<file>.test.ts`, `<file>.integration.test.ts` or `<file>.spec.ts` beside `<file>.ts` | `frame.test.ts`; scope-wide `voice.test.ts` or `index.test.ts`                 |
+| Entry            | export-only `index.ts`                                                                | `export { frame } from "./frame.js";`                                          |
+| Fixtures         | direct files of the scope's `testing/`                                                | `testing/session-fixture.ts`                                                   |
+| Platform variant | `<file>.web.tsx` or `<file>.native.tsx` beside `<file>.tsx`; counts as one module     | `renderer.web.tsx`                                                             |
+| React hook       | `use-<subject>.ts` beside its subject; naming rules read `<subject>`                  | `terminal-session/use-controller.ts`, not `use-terminal-session-controller.ts` |
+
+Generic folder names (`common`, `constants`, `helpers`, `shared`, `types`,
+`utils`, `tests`, `__tests__`) and generic file names (`common`, `constants`,
+`helpers`, `misc`, `shared`, `types`, `utils`) are rejected: name the owner.
+
+## Sub-scopes
+
+| Limit                                        | Value      | Rule             |
+| -------------------------------------------- | ---------- | ---------------- |
+| Implementation files in one folder           | at most 12 | `folder-size`    |
+| Siblings sharing their first two kebab words | at most 3  | `prefix-cluster` |
+| Folder levels below the source root (`src/`) | at most 5  | `max-depth`      |
+
+Tests, `index.ts`, declaration files, `testing/` support and framework route
+files do not count toward folder size, and platform variants of one module count
+once. When four siblings share a prefix, move them into a sub-scope named after
+it and drop the prefix: `node-api-server.ts` becomes `node-api/server.ts`. Split
+an oversized folder by lifecycle, trust or behavior. The thresholds live in one
+[policy object](../scripts/eslint/source-organization/policy/policy.mjs).
 
 ## Framework and native code
 
@@ -165,23 +204,34 @@ Create these only with the work that needs them. `container.*` and execution
 
 ## ESLint enforcement
 
-The [`maia-source/layout` rule](../scripts/eslint/source-organization/rules.mjs)
-is exported through [an export-only entry](../scripts/eslint/source-organization/index.mjs)
+The [`maia-source` rules](../scripts/eslint/source-organization/plugin/plugin.mjs)
+are exported through [an export-only entry](../scripts/eslint/source-organization/index.mjs)
 and composed at error severity in `eslint.config.mjs`,
-`apps/client/eslint.config.mjs` and `apps/site/eslint.config.mjs`. It covers
+`apps/client/eslint.config.mjs` and `apps/site/eslint.config.mjs`. They cover
 JavaScript and TypeScript under `apps/*/src`, `packages/*/src` and
-`services/*/src`, plus the site's `app/`, `components/` and `lib/`.
+`services/*/src`, plus the site's `app/`, `components/` and `lib/`. Each rule
+lives in its own folder with passing and failing fixtures, and each message
+names the fix and an anchor of this document.
 
-| Check              | Required behavior                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| Source placement   | Only `index.ts` and `index.test.ts` may sit directly in a workspace `src/`.                                                     |
-| Index contents     | `index.ts` holds only explicit named re-exports from a module source (or comments only for an empty surface).                   |
-| Generic folders    | `common`, `constants`, `helpers`, `shared`, `types`, `utils`, `tests` and `__tests__` are rejected, case-insensitively.         |
-| Scope entry        | An implementation file needs a sibling `index.ts`; a parent or child index does not count.                                      |
-| Colocated tests    | An implementation scope needs a directly adjacent `.test` or `.spec` file; a test needs a sibling implementation or `index.ts`. |
-| Inspection failure | An unreadable scope is an error.                                                                                                |
+| Rule                  | Checks                                                                                                      |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `layout`              | Only `index.ts` and `index.test.ts` at a `src/` root; export-only indexes; generic folders; entry and tests |
+| `folder-case`         | kebab-case folder names                                                                                     |
+| `generic-file`        | generic file names                                                                                          |
+| `no-stutter`          | file names that repeat their folder                                                                         |
+| `folder-size`         | implementation files per folder                                                                             |
+| `prefix-cluster`      | siblings that share their first two kebab words                                                             |
+| `max-depth`           | folder levels below the source root                                                                         |
+| `test-pairing`        | a test beside the file it verifies, or the scope-wide test                                                  |
+| `scope-entry-imports` | relative imports that leave a scope target its index; test support stays with tests                         |
 
-Exemptions cover only entry and test adjacency, never neighboring helpers:
+Rules run per file, so the pre-commit hook can lint one staged file; directory
+rules read that file's on-disk siblings. An unreadable directory is an error that
+no baseline entry can suppress.
+
+### Exemptions
+
+Each exemption covers only the rules named, never neighboring helpers:
 
 - **Expo:** `index.tsx`, `_layout.tsx` and `+not-found.tsx` at any depth under
   `apps/client/src/app/`.
@@ -189,30 +239,47 @@ Exemptions cover only entry and test adjacency, never neighboring helpers:
   `template`, `loading`, `error`, `global-error`, `not-found`, `default`,
   `route`, `robots`, `sitemap`, `manifest`, `opengraph-image`, `twitter-image`,
   `icon` and `apple-icon` at any depth under `apps/site/app/` or
-  `apps/site/src/app/`. Route segment names are not treated as generic folders.
-- **Bootstrap:** direct non-test files in a workspace's `src/bin/`.
+  `apps/site/src/app/`.
+- Route files need no index or test, do not count toward folder size and do not
+  stutter. Route segments are not generic folders and may use `(group)`,
+  `[param]`, `[...rest]` and dotted names such as `llms.txt`.
+- **Bootstrap:** direct non-test files in a workspace's `src/bin/` need no index
+  or test.
 - **Fixtures:** direct non-test files in a scope's `testing/` (including
-  `src/testing/`); `testing/child/fixture.ts` and tests in `testing/` are not
+  `src/testing/`) need no index or test and do not count toward folder size or
+  prefix clusters; `testing/child/fixture.ts` and tests in `testing/` are not
   exempt.
+- **Platform variants:** `.web`, `.native`, `.ios` and `.android` files count as
+  one module and pair with that module's tests.
+- **Outside the source roots:** `e2e/` journeys, package `scripts/`, native code
+  and build output.
 
 `scripts/quality/lint-policy.mjs` requires each of the three configs to import
-the canonical `sourceOrganization` export and compose it in its default
-array. It also forbids inline ESLint comments, local rule overrides and
-oversized sources; findings that predate the policy (including the local
-overrides in the root and client configs) are held in
-`scripts/quality/lint-policy-baseline.json`, which may only shrink. Do not
-disable the layout rule inline, downgrade it, ignore source trees or add a
-layout baseline.
+the canonical `sourceOrganization` export and compose it in its default array.
+It also forbids inline ESLint comments, local rule overrides and oversized
+sources. Do not disable the rules inline, downgrade them or ignore source trees.
 
-Limits: the rule checks filenames and siblings. It does not prove that a scope
-is meaningful, a test covers its sibling, an authorization boundary is right,
-or a barrel adds no cycle. Those stay design review and build or contract
-checks.
+### Legacy baseline
+
+`scripts/quality/lint-policy-baseline.json` holds the lint-policy findings that
+predate the policy and, under `sourceOrganization`, each legacy `(rule, path)`
+with its occurrence count. ESLint suppresses a violation only up to its recorded
+count, so a new violation fails at once. `pnpm lint:policy` (part of
+`pnpm check:quality`) scans the tree, prints the counts per rule and workspace,
+and fails when a violation is missing from the baseline or an entry exceeds its
+current count; a tooling test runs the same check. After a migration, run
+`node scripts/eslint/source-organization/audit/audit.mjs --prune`, which lowers or
+removes entries and never adds one, and commit the smaller file.
+
+Limits: the rules check names, paths, siblings and import specifiers. They do
+not prove that a scope is meaningful, a test covers its sibling, an
+authorization boundary is right, or a barrel adds no cycle. Those stay design
+review and build or contract checks.
 
 Tooling checks:
 
 ```sh
-node --test scripts/eslint/source-organization/rules.test.mjs scripts/eslint/source-organization/discovery.test.mjs
+node --test "scripts/eslint/**/*.test.mjs"
 pnpm test:tooling
 pnpm typecheck:tooling
 pnpm exec eslint scripts/eslint/source-organization --max-warnings 0
@@ -248,21 +315,22 @@ source-present, integrated, verified and release-qualified apart. Maps to R0.
 **Owners:** quality/ESLint, hook and build-tooling owners with each package's
 runner and framework owners. No new package, dependency or policy framework.
 Closed already: lint-cache inputs (`turbo.json` lint tasks include the root
-config and `scripts/eslint/source-organization/**`, tested by
-`scripts/quality/turbo-lint-inputs.test.mjs`) and framework routes at any depth
-(rule fixtures for nested Expo and Next routes). Open gaps:
+config, `scripts/eslint/source-organization/**` and the baseline, tested by
+`scripts/quality/turbo-lint-inputs.test.mjs`), framework routes at any depth
+(rule fixtures for nested Expo and Next routes), recursive test discovery in
+`packages/agent` and `packages/client-core`, rule fixtures that fail on
+ignored, unlinted or unparsable files, and `scope-entry-imports` for scope
+entries and test-support imports. Open gaps:
 
 1. **Test discovery.** The CLI runner collects `.test-dist/**` recursively, but
-   the client and SDK runners list folders or files explicitly and
-   `packages/client-core` collects one level deep, so a new nested test folder
-   is silently skipped. **Acceptance:** each package's normal runner collects
-   newly nested tests, and an isolated failing nested sentinel returns nonzero.
-   Built-artifact and E2E runners stay separate.
-2. **Dependency boundaries.** The layout rule does not check imports.
-   **Acceptance:** positive and negative fixtures for public scope entries,
-   self-index imports, cross-package `src/` or `dist/` access, and production
-   imports of tests or test support, across import and re-export forms. Cycles
-   and browser/native isolation fail the owning graph or build checks.
+   the client and SDK runners list folders or files explicitly, so a new nested
+   test folder is silently skipped. **Acceptance:** each package's normal
+   runner collects newly nested tests, and an isolated failing nested sentinel
+   returns nonzero. Built-artifact and E2E runners stay separate.
+2. **Dependency boundaries.** Self-index imports and cross-package `src/` or
+   `dist/` access are not checked yet. **Acceptance:** positive and negative
+   fixtures across import and re-export forms. Cycles and browser/native
+   isolation fail the owning graph or build checks.
 3. **Config-policy agreement.** The root and client configs keep local rule
    overrides that lint-policy forbids (held in the baseline). **Acceptance:**
    all three configs satisfy the policy without exceptions; shared-rule false
@@ -273,16 +341,11 @@ config and `scripts/eslint/source-organization/**`, tested by
    commit and deletions escape scope checks. **Acceptance:** isolated Git
    fixtures for partial staging, unstaged-only siblings, staged deletions and
    renames, and complete staged scopes; never modify the developer's index.
-5. **Trustworthy rule fixtures.** `rules.test.mjs` keeps only
-   `maia-source/layout` messages, so a parse error or ignored file can pass as a
-   positive fixture. **Acceptance:** assert the file was linted without fatal
-   errors before comparing layout diagnostics; malformed and ignored fixtures
-   fail; valid fixtures still run all three real configs.
 
 Review rule (not mechanical): an empty test file satisfies adjacency and an
 empty index satisfies the entry check, so reviewers check each scope's real
-responsibility, consumers, public surface and executed tests. Do not require one
-test per file or assertion counts.
+responsibility, consumers, public surface and executed tests. Do not require
+one test per file or assertion counts.
 
 **Exit:** independent review of the shared checks and each admitted package's
 runner cases; remaining package cases recorded and rerun before their own

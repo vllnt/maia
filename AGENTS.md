@@ -76,8 +76,8 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
 - Keep packages few and cohesive. Extract a package only when at least two real
   consumers need the boundary.
 - Follow the [source organization contract](./docs/source-organization.md):
-  owned scope folders, export-only indexes and colocated tests. Keep strict
-  ESLint enforcement; migrate legacy violations rather than suppressing them.
+  the [`maia-source` ESLint rules](./scripts/eslint/source-organization/index.mjs)
+  name each fix; legacy violations only shrink in the baseline, never suppressed.
 
 ## Simplicity and extensibility
 
