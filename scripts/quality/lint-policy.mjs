@@ -16,6 +16,7 @@ import {
 } from "yaml";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { checkSourceOrganizationBaseline } from "../eslint/source-organization/index.mjs";
 import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
@@ -1036,11 +1037,21 @@ const run = () => {
     throw new Error("Usage: lint-policy.mjs [--staged]");
   }
   const staged = arguments_.includes("--staged");
-  const findings = applyLintPolicyBaseline(
-    checkLintPolicy({ staged }),
-    readLintPolicyBaseline(repositoryRoot),
-    { partial: staged },
-  );
+  // Staged runs leave source organization to ESLint on the staged files.
+  const sourceOrganization = staged
+    ? undefined
+    : checkSourceOrganizationBaseline({ root: repositoryRoot });
+  const findings = [
+    ...applyLintPolicyBaseline(
+      checkLintPolicy({ staged }),
+      readLintPolicyBaseline(repositoryRoot),
+      { partial: staged },
+    ),
+    ...(sourceOrganization?.findings ?? []),
+  ];
+  sourceOrganization?.summary.forEach((line) => {
+    console.info(line);
+  });
   findings.forEach((message) => {
     console.error(message);
   });

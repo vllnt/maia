@@ -68,19 +68,24 @@ const prepareWorkspace = (root) => {
   );
 };
 
-/** @param {string} root @param {boolean} changedConfig @param {boolean} changedRule */
-const setRootInputs = (root, changedConfig, changedRule) => {
+/** @param {string} root @param {Readonly<{ baseline: boolean; config: boolean; rule: boolean }>} changed */
+const setRootInputs = (root, changed) => {
   put(
     root,
     "eslint.config.mjs",
-    changedConfig
+    changed.config
       ? "export default [{ name: 'changed' }];\n"
       : "export default [];\n",
   );
   put(
     root,
-    "scripts/eslint/source-organization/rules.mjs",
-    `export const rule = ${changedRule ? "2" : "1"};\n`,
+    "scripts/eslint/source-organization/layout/layout.mjs",
+    `export const rule = ${changed.rule ? "2" : "1"};\n`,
+  );
+  put(
+    root,
+    "scripts/quality/lint-policy-baseline.json",
+    `{ "sourceOrganization": { "count": ${changed.baseline ? "2" : "1"} } }\n`,
   );
 };
 
@@ -107,23 +112,26 @@ const lintTask = (root, packageName) => {
 
 /** @param {string} root @param {string} packageName */
 const checkCacheInvalidation = (root, packageName) => {
-  setRootInputs(root, false, false);
+  setRootInputs(root, { baseline: false, config: false, rule: false });
   const before = lintTask(root, packageName);
   assert.deepEqual(lintTask(root, packageName), before);
   assert.ok(before.inputs.includes("../../eslint.config.mjs"));
   assert.ok(
     before.inputs.includes(
-      "../../scripts/eslint/source-organization/rules.mjs",
+      "../../scripts/eslint/source-organization/layout/layout.mjs",
     ),
   );
-  setRootInputs(root, true, false);
+  setRootInputs(root, { baseline: false, config: true, rule: false });
   const configChanged = lintTask(root, packageName);
   assert.notEqual(configChanged.hash, before.hash);
-  setRootInputs(root, true, true);
-  assert.notEqual(lintTask(root, packageName).hash, configChanged.hash);
+  setRootInputs(root, { baseline: false, config: true, rule: true });
+  const ruleChanged = lintTask(root, packageName);
+  assert.notEqual(ruleChanged.hash, configChanged.hash);
+  setRootInputs(root, { baseline: true, config: true, rule: true });
+  assert.notEqual(lintTask(root, packageName).hash, ruleChanged.hash);
 };
 
-void test("SDK and Node lint cache keys change with root ESLint config and layout rules", () => {
+void test("SDK and Node lint cache keys change with root ESLint config, layout rules and the baseline", () => {
   const root = mkdtempSync(join(tmpdir(), "maia-lint-cache-"));
   try {
     prepareWorkspace(root);

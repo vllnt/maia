@@ -105,7 +105,8 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/eslint.config.mjs",
-        "$TURBO_ROOT$/scripts/eslint/source-organization/**"
+        "$TURBO_ROOT$/scripts/eslint/source-organization/**",
+        "$TURBO_ROOT$/scripts/quality/lint-policy-baseline.json"
       ]
     },
     "@maiaos/node#lint": {
@@ -113,7 +114,8 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/eslint.config.mjs",
-        "$TURBO_ROOT$/scripts/eslint/source-organization/**"
+        "$TURBO_ROOT$/scripts/eslint/source-organization/**",
+        "$TURBO_ROOT$/scripts/quality/lint-policy-baseline.json"
       ]
     },
     "test": {
