@@ -3,28 +3,53 @@ import test from "node:test";
 
 import type { LocalNodeStatusResult } from "@maiaos/sdk";
 
-import { sumObservationWarningTrees } from "./compact.js";
+import { NODE_STATUS } from "../testing/node-status.js";
 
-const metric = (warningTrees: number) =>
-  ({
-    availableTrees: 1,
-    budget: "declared_per_tree_limit",
-    state: "partial",
-    unavailableTrees: 0,
-    warningTrees,
-  }) as const;
+import { projectStatusResult, sumObservationWarningTrees } from "./compact.js";
 
-void test("status warning trees sum every observed metric and ignore the tree count", () => {
+void test("aggregates observation warningTrees without inventing samples", () => {
   const observations: LocalNodeStatusResult["processResources"]["observations"] =
     {
-      cpuTimeMilliseconds: metric(1),
-      fileDescriptorCount: metric(0),
-      ioReadBytes: metric(2),
-      ioWriteBytes: metric(0),
-      observedPeakRssBytes: metric(0),
-      processCount: metric(0),
-      rssBytes: metric(4),
-      treeCount: 9,
+      ...NODE_STATUS.processResources.observations,
+      cpuTimeMilliseconds: {
+        availableTrees: 2,
+        budget: "declared_per_tree_limit",
+        maximumValue: 1,
+        state: "partial",
+        unavailableTrees: 0,
+        warningTrees: 1,
+      },
+      rssBytes: {
+        availableTrees: 2,
+        budget: "declared_per_tree_limit",
+        maximumValue: 4,
+        state: "partial",
+        unavailableTrees: 0,
+        warningTrees: 2,
+      },
     };
-  assert.equal(sumObservationWarningTrees(observations), 7);
+  assert.equal(sumObservationWarningTrees(observations), 3);
+  const omitted = {
+    ...observations,
+    ioReadBytes: {
+      availableTrees: 0,
+      budget: "unavailable_not_declared" as const,
+      state: "unavailable" as const,
+      unavailableTrees: 0,
+    },
+  };
+  assert.equal(
+    sumObservationWarningTrees(
+      omitted as unknown as LocalNodeStatusResult["processResources"]["observations"],
+    ),
+    3,
+  );
+  const nodeWithWarnings: LocalNodeStatusResult = {
+    ...NODE_STATUS,
+    processResources: { ...NODE_STATUS.processResources, observations },
+  };
+  assert.equal(
+    projectStatusResult(nodeWithWarnings).processResources.warningTrees,
+    3,
+  );
 });

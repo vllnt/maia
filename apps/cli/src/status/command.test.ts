@@ -2,107 +2,14 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import test from "node:test";
 
-import type { LocalNodeStatusResult } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import type { CliDependencies, CliIo } from "../command-line/index.js";
 import { makeCli } from "../index.js";
 
 import { runStatusCommand } from "./command.js";
-import {
-  projectStatusResult,
-  sumObservationWarningTrees,
-} from "./output/index.js";
-
-const NODE_STATUS = {
-  instanceId: "instance_cli_status_01",
-  lifecycle: "ready",
-  method: "node.status",
-  pid: 4242,
-  processResources: {
-    activeTrees: 0,
-    admission: {
-      availableTrees: 128,
-      capacity: 128,
-      queuedSpawns: 0,
-      state: "available",
-      usedTrees: 0,
-    },
-    capability: {
-      hardLimitEnforcement: "unavailable",
-      metricSampling: "host_sampled",
-      mode: "macos_cooperative",
-      observedPressureTermination: "disabled",
-      releaseQualified: false,
-      sourceCandidate: true,
-    },
-    cleanupUnknownTrees: 0,
-    fencedTrees: 0,
-    nextStep: "none",
-    observations: {
-      cpuTimeMilliseconds: {
-        availableTrees: 0,
-        budget: "declared_per_tree_limit",
-        state: "unavailable",
-        unavailableTrees: 0,
-        warningTrees: 0,
-      },
-      fileDescriptorCount: {
-        availableTrees: 0,
-        budget: "unavailable_not_declared",
-        state: "unavailable",
-        unavailableTrees: 0,
-        warningTrees: 0,
-      },
-      ioReadBytes: {
-        availableTrees: 0,
-        budget: "unavailable_not_declared",
-        state: "unavailable",
-        unavailableTrees: 0,
-        warningTrees: 0,
-      },
-      ioWriteBytes: {
-        availableTrees: 0,
-        budget: "unavailable_not_declared",
-        state: "unavailable",
-        unavailableTrees: 0,
-        warningTrees: 0,
-      },
-      observedPeakRssBytes: {
-        availableTrees: 0,
-        budget: "declared_per_tree_limit",
-        state: "unavailable",
-        unavailableTrees: 0,
-        warningTrees: 0,
-      },
-      processCount: {
-        availableTrees: 0,
-        budget: "declared_per_tree_limit",
-        state: "unavailable",
-        unavailableTrees: 0,
-        warningTrees: 0,
-      },
-      rssBytes: {
-        availableTrees: 0,
-        budget: "declared_per_tree_limit",
-        state: "unavailable",
-        unavailableTrees: 0,
-        warningTrees: 0,
-      },
-      treeCount: 0,
-    },
-    pressure: "healthy",
-    supervision: { trackedTrees: 0, watcherFibers: 0 },
-  },
-  profile: "default",
-  startedAt: "2026-08-09T20:00:00.000Z",
-  storage: {
-    integrity: "ok",
-    journalMode: "wal",
-    schemaTag: "maia.node-storage/v3",
-    schemaVersion: 3,
-  },
-} as const;
+import { projectStatusResult } from "./output/index.js";
+import { NODE_STATUS } from "./testing/node-status.js";
 
 const unexpected = (): Promise<never> =>
   Promise.reject(new Error("The dependency should not be called."));
@@ -293,53 +200,6 @@ void test("renders bounded human and JSON status results", async () => {
   assert.equal(fatBytes, 1740);
   assert.deepEqual(human.stderr, []);
   assert.deepEqual(json.stderr, []);
-});
-
-void test("aggregates observation warningTrees without inventing samples", () => {
-  const observations: LocalNodeStatusResult["processResources"]["observations"] =
-    {
-      ...NODE_STATUS.processResources.observations,
-      cpuTimeMilliseconds: {
-        availableTrees: 2,
-        budget: "declared_per_tree_limit",
-        maximumValue: 1,
-        state: "partial",
-        unavailableTrees: 0,
-        warningTrees: 1,
-      },
-      rssBytes: {
-        availableTrees: 2,
-        budget: "declared_per_tree_limit",
-        maximumValue: 4,
-        state: "partial",
-        unavailableTrees: 0,
-        warningTrees: 2,
-      },
-    };
-  assert.equal(sumObservationWarningTrees(observations), 3);
-  const omitted = {
-    ...observations,
-    ioReadBytes: {
-      availableTrees: 0,
-      budget: "unavailable_not_declared" as const,
-      state: "unavailable" as const,
-      unavailableTrees: 0,
-    },
-  };
-  assert.equal(
-    sumObservationWarningTrees(
-      omitted as unknown as LocalNodeStatusResult["processResources"]["observations"],
-    ),
-    3,
-  );
-  const nodeWithWarnings: LocalNodeStatusResult = {
-    ...NODE_STATUS,
-    processResources: { ...NODE_STATUS.processResources, observations },
-  };
-  assert.equal(
-    projectStatusResult(nodeWithWarnings).processResources.warningTrees,
-    3,
-  );
 });
 
 void test("isolates simultaneous profile-selected CLI invocations", async () => {

@@ -1,5 +1,1 @@
-export {
-  type CliCompactStatusResult,
-  projectStatusResult,
-  sumObservationWarningTrees,
-} from "./compact.js";
+export { type CliCompactStatusResult, projectStatusResult } from "./compact.js";
