@@ -1,179 +1,149 @@
 # Portfolio control — user stories
 
-Status: remaining product acceptance specification. These stories are not shipped
-capability claims. [Roadmap R0–R10](../../ROADMAP.md#ready-to-develop-sequence)
-orders implementation; [DF suites](./portfolio-dogfood.md) define repeatable
-validation. Existing container/Project metadata is reused, not reimplemented.
+Status: **Planned** acceptance specification for slices R0–R11 in the
+[roadmap](../../ROADMAP.md#ready-to-develop-sequence); no story passes yet. The
+stories reuse **source candidates**: the `container.*` and Project create/rename
+operations (CLI help: `source_implemented_candidate`) and a read-only Workspace →
+Project → Session browser in the client. Each story gives the goal and pass
+criteria; its [DF suites](./portfolio-dogfood.md) hold the test steps.
 
-## Shared model and acceptance rules
+## Shared model
 
-Workspace exclusively means the organizational scope grouping Projects (current
-`container_*` identity). Execution Environment means a checkout, worktree or
-admitted private working directory (legacy execution `workspace_*` identity);
-Execution Node is its host and Execution Profile its permission/containment policy.
-Projects hold durable work; Sessions hold conversations; activations/assignments
-bind exact execution resources. Names can collide. Multiple Workspaces do not imply
-multiple Control Nodes. The [versioned naming migration](../reference/contracts.md#workspace-and-execution-environment-naming)
-changes no current API availability; PF-25 covers its future qualification.
+- **Workspace** is the organizational scope that groups Projects (current
+  `container.*`, `container_*`). **Execution Environment** is a checkout,
+  worktree or admitted private directory (current execution `workspace.*`,
+  `workspace_*`); **Execution Node** is its host and **Execution Profile** its
+  permission and containment policy. See the
+  [naming contract](../reference/contracts.md#workspace-and-execution-environment-naming).
+- Projects hold durable work, Sessions hold conversations, and activations and
+  assignments bind exact execution resources. Names can collide; IDs cannot.
+- In this scenario one Control Node owns durable truth for all Workspaces;
+  several Workspaces never require several Control Nodes
+  ([decision](../decisions.md#d-002)). Cross-scope work is
+  parent-mediated delegation through that Node
+  ([decision](../decisions.md#d-005); Maia as
+  [coordination hub](../decisions.md#d-001)).
+- **Scenario:** **Studio** contains **Website** (web and API repositories) and
+  **Design system**; **Personal** contains **Website** (a different identity)
+  and **Research** (no repository). The **master VPS** hosts the Control Node and
+  optional workers. The Desktop computer runs a separately enrolled execution
+  supervisor; **Build A** and **Build B** are enrolled servers. A **restricted
+  client** may access only Studio/Website and Build A's authorized assignments.
+  All content is synthetic.
 
-Use the same scenario throughout: **Studio** contains **Website** (web and API
-repositories) and **Design system**; **Personal** contains **Website** (different
-identity) and **Research** (no repository). The **master VPS** hosts the one
-Control Node and optional VPS-local workers. The Desktop computer has a separately
-enrolled execution supervisor for local-to-user workers; **Build A** and **Build B**
-are additional enrolled servers. A restricted client can
-access only Studio/Website and Build A's authorized assignments. All names and
-content are synthetic; fixtures capture actual created IDs rather than guessing.
+## Rules for every story
 
-Every story must:
+A story's **Pass** lists only what is specific to it. Every story also requires:
 
-- Resolve exact scope on Node before effects; UI focus and speech context are
-  hints. Preserve user/client-specific context and already-open command targets.
-- Use supported registry operations through SDK, with built CLI parity before
-  UI/voice. Text is the default composer and full fallback in every Session kind;
-  optional voice uses the same exact target and lifecycle. Unsupported features
-  return a typed denial, not fake progress.
-- Bind confirmation to actor, normalized input, target set, policy/revisions and
-  expiry; preserve idempotency and original receipt on retry. Split multi-target
-  outcomes are explicit; no hidden global mutation or distributed transaction.
-- Distinguish source accepted, queued, running, waiting, stopped, failed, stale,
-  unknown and completed according to owning contracts. No model may invent state.
-- Preserve grants, policy, containment, retention and usage limits. Read/download,
-  provider export, execution and sharing are distinct capabilities.
-- Cover happy path plus denied, expired, stale, duplicate, interrupted and
-  unsupported paths. Accessible rendered interaction and native tests supplement
-  API tests; screenshots and model summaries alone do not pass.
+1. **Exact scope.** Node resolves the exact target before any effect; UI focus
+   and speech are hints. Context is per client; open commands never retarget.
+2. **One path.** Registry operations through the SDK, with built-CLI parity
+   before UI or voice. Text is the default and full fallback in every Session;
+   voice uses the same target and lifecycle. Unsupported features return a typed
+   denial, never fake progress.
+3. **Mutations.** Preview → confirmation bound to actor, normalized input,
+   target set, revisions and expiry → idempotent commit → receipt. Retries reuse
+   the original identity. Results are reported per target; no `all` target,
+   hidden global mutation or distributed transaction.
+4. **Truthful state.** Accepted, queued, running, waiting, stopped, failed,
+   stale, unknown and completed stay distinct; no model invents state; unknown
+   is not retry-safe.
+5. **Authority.** Grants, policy, containment, retention and budgets hold. Read,
+   download, provider export, execution and sharing are separate capabilities. A
+   restricted client never sees hidden names, counts, cursors, paths or content.
+6. **No brain required.** Manual controls work with Jev, coordinators and voice
+   disabled.
+7. **Evidence.** Happy, denied, expired, stale, duplicate, interrupted and
+   unsupported paths are tested; rendered accessibility evidence supplements API
+   tests; screenshots or model summaries never pass alone. A story passes only
+   for its declared capability, platform and current artifact, with independent
+   review. Finished slices keep their regression tests.
+
+[Workspace interaction details](./workspace-project-stories.md) (WP-xx) add
+navigation, dialog and CRUD failure cases.
 
 ## PF-01 — See my whole portfolio
 
-**As a user**, I want to see what needs attention across Studio and Personal,
+**As a user**, I want to see what needs attention across Studio and Personal
 without opening every Project or worker.
 
-**Journey:** open portfolio → inspect authorized Workspace/Project summaries →
-filter failures, approvals or finished outputs → open an exact item → return.
-
-**Pass:** bounded paginated snapshots show actual work counts, server placement,
-usage when known, freshness/coverage and pending approvals. Different Website
-Projects remain distinguishable. Viewing another Project does not retarget work,
-clear drafts or wake a coordinator. Empty, denied and disconnected are distinct.
-A restricted client never sees hidden names, counts, cursors or artifact content.
+**Pass:** bounded, paginated snapshots show work counts, placement, known usage,
+freshness, coverage and pending approvals. The two Website Projects stay
+distinct. Viewing never retargets work, clears drafts or wakes a coordinator.
+Empty, denied and disconnected look different.
 **Delivery:** R1/R9; DF-01, DF-02, DF-09.
 
 ## PF-02 — Organize and prepare work
 
-**As a user**, I want to create or rename Workspaces and Projects, including a
-Research Project with no repository, without losing existing history or files.
+**As a user**, I want to create or rename Workspaces and Projects, including
+Research with no repository, without losing history or files.
 
-**Journey:** use accepted create/rename operations → reopen from Node → prepare
-an exact repository checkout or admitted private working directory when needed.
-
-**Pass:** metadata creation changes no filesystem or worker state; rename retains
-identity. Preparing Research is a separate confirmed authority operation, never
-an ambient home-directory fallback. Lost responses create at most one entity.
-Git attachment and environment membership are not organization-container moves.
-Cross-container moves/archive remain later explicit lifecycle contracts, not
-required to create or use this portfolio. **Delivery:** R0/R1/R2; DF-01, DF-03.
+**Pass:** metadata changes touch no filesystem or worker; rename keeps identity;
+a lost response creates at most one entity. Preparing Research's directory is a
+separate confirmed operation, never an ambient home-directory fallback. Git
+attachment is not a Workspace move; moving and archiving are later contracts.
+**Delivery:** R0/R1/R2; DF-01, DF-03.
 
 ## PF-03 — Drive Projects from one main conversation
 
-**As a user**, I want one global conversation, optional scoped coordinator chats,
-multiple ordinary conversations directly in a Workspace, and one persistent main
-conversation per Project, without being forced to create a Project to talk.
+**As a user**, I want one global conversation, optional scoped coordinator
+chats, several ordinary conversations directly in a Workspace and one main
+conversation per Project, without creating a Project just to talk.
 
-**Journey:** in an empty Workspace create two ordinary conversations without a
-coordinator, Project, repository or Execution Environment → discuss different
-Workspace topics → reconnect and reopen each exact history → independently ask
-global Maia about Studio work → open Studio/Website → request a bounded
-implementation and review → leave and reopen the conversations.
-
-**Pass:** coordinator creation is idempotent and scope-bound. Existing main chats
-are reused after reconnect; there is no extra default worker chat. Optional
-Workspace model activations are not mandatory routing hops, but their ownership
-boundary remains enforced. Maia discovers authorized Workspaces and permitted
-summaries; each Workspace discovers only its own Projects; each Project has no
-sibling awareness. Cross-scope work uses parent-mediated delegation with explicit
-content permission, not the human's broader portfolio grant or direct peer bridges.
-Coordinator history, proposals and results persist under distinct owners. Private
-worker details are available only to the exact granted reader, never inherited. Turning coordinators off leaves manual operations
-available; it does not delete history or silently reassign ownership.
-Ordinary Workspace Sessions have distinct IDs/histories even with the same Agent
-definition; canonical-home uniqueness does not merge them. Metadata creation has
-no provider/worker/filesystem effect. Explicitly admitted conversation activation
-uses the actual Workspace owner without borrowing Project configuration or
-coordinator grants. Reopening history does not resume execution or restore an
-archived Session. Navigation, Project creation and separately authorized Project
-delegation leave its owner unchanged. Stop/revoke one Session without disturbing
-another. Same-owner private history/provider context is not implicitly shared;
-Workspace knowledge follows its own grants and learning policy. Current
-Project-only contracts stay valid and unsupported Workspace combinations fail
-closed under the [Session ownership contract](../reference/contracts.md#ordinary-workspace-session-ownership).
-**Delivery:** R3; DF-04, DF-05, DF-09, DF-22; WP-20/21 interaction acceptance.
+**Pass:** coordinator creation is idempotent; main chats are reused after
+reconnect, with no extra default worker chat. An optional Workspace model is not
+a mandatory hop, but its ownership boundary holds. Maia discovers authorized
+Workspaces, a Workspace only its Projects, a Project no siblings. Ordinary
+Workspace Sessions work in an empty Workspace, keep distinct IDs and histories,
+cause no provider, worker or filesystem effect when created, and keep their
+owner when a Project is created or delegated to
+([Session ownership contract](../reference/contracts.md#ordinary-workspace-session-ownership)).
+Turning coordinators off keeps manual control and history.
+**Delivery:** R3; DF-04, DF-05, DF-09, DF-22; WP-20/21.
 
 ## PF-04 — Inspect, steer and cancel individual workers
 
-**As a user**, I want to open any worker, understand what it is doing, change its
-instruction, and return to the main conversation without conflicting commands.
+**As a user**, I want to open any worker, see what it is doing, change its
+instruction and return to the main conversation without conflicting commands.
 
-**Journey:** coordinator delegates implementation/review → open reviewer → send
-an exact instruction → coordinator also sends an instruction → inspect ordering
-and acknowledgements → cancel reviewer → return to main chat.
-
-**Pass:** Node persists one ordered instruction stream with actor/source, message,
-Session/activation and revision. Accepted/delivered/applied are distinguished;
-unsupported steering is denied, not silently queued as applied. Stale instructions
-cannot reach a replacement incarnation. Cancellation remains requested/unknown
-until observed; no coordinator retries cancelled work without new authorization.
-Main chat consolidates evidenced results and links worker history, including
-failure. **Delivery:** R3; DF-04, DF-05, DF-10.
+**Pass:** Node keeps one ordered instruction stream per worker, with actor,
+source and revision. Accepted, delivered and applied are distinct; unsupported
+steering is denied; stale instructions never reach a replacement incarnation.
+Cancellation stays requested or unknown until observed, and no coordinator
+retries cancelled work without new authorization. The main chat consolidates
+evidenced results, including failures.
+**Delivery:** R3; DF-04, DF-05, DF-10.
 
 ## PF-05 — Choose local or remote execution
 
-**As a user**, I want local work for my local environment and server capacity for
-longer work, within the same Project.
+**As a user**, I want local work in my local environment and server capacity for
+longer work, in the same Project.
 
-**Journey:** prepare Website environments → place a worker locally and another on
-Build A → inspect exact placement → use an admitted policy to choose among a
-bounded eligible set for a third worker.
-
-**Pass:** no implicit file replication, backend substitution, SSH authority or
-provider-secret copying. Placement records environment/provenance, profile,
-capability revision, reservation and lease. Ineligible hosts return a reason;
-queueing is not running. Read-only workers cannot write or run shell. Record separate read-only and
-coding outcomes: coding passes only with the named host's qualified containment
-adapter, locally and remotely. Agent/Project/Routine/voice/peer work cannot use
-the unsandboxed `local-operator-workspace` escape hatch. A worktree is not a sandbox.
+**Pass:** no implicit file copying, backend substitution, SSH authority or
+secret copying. Placement records environment, profile, capability revision,
+reservation and lease; an ineligible host gives a reason; queued is not running.
+Read-only workers cannot write or run a shell. Coding passes only with the
+host's qualified containment adapter, recorded separately from read-only.
+Agent, Project, Routine, voice and peer work never use the unsandboxed
+`local-operator-workspace` [profile](../maia-node/architecture.md#execution-profiles).
+A worktree is not a sandbox.
 **Delivery:** R2/R6; DF-03, DF-08.
 
 ## PF-06 — Reuse knowledge without leaking or fossilizing it
 
-**As a user**, I want the coordinator to learn my Project/Workspace processes
-from normal requests, corrections and completed work, automatically maintaining
-knowledge, memory and reusable Skills so I do not repeatedly explain myself.
-I can inspect, correct and stop what Maia learns.
+**As a user**, I want the coordinator to learn my processes from normal
+requests, corrections and finished work and keep knowledge, memory and Skills up
+to date on its own, while I can inspect, correct and stop what it learns.
 
-**Journey:** confirm bounded Project learning → explain a release process in the
-coordinator chat → correct its checklist → complete evidenced work → observe an
-automatically updated KB entry, memory and learned Skill without "save this" →
-start a later worker that uses the relevant Skill → inspect exact sources and
-versions → explicitly promote a reusable version to the Workspace → correct,
-revoke or forget material and check affected workers.
-
-**Pass:** ordinary eligible learning and reuse are automatic within the admitted
-policy, not a manual-only library or proposal inbox. Project privacy is the
-default; Workspace reuse requires authorized reads and exact confirmed promotion.
-Node records provenance/version/digest, owner, trust, policy and retention; an
-inference is labelled, not promoted to a fact. Retrieval manifests explain
-selection and omissions; bounded KB/memory projections and Skill loads bind exact
-admitted revisions. A worker's human-admitted scoped learned-Skill class determines
-eligibility without per-item configuration edits; ungranted workers cannot index
-or load learned Skills. Generated text cannot authorize deploys, add tools, widen
-learning policy or rewrite repository/user-authored Skills or configuration.
-Corrections and revocation invalidate dependent memory, Skills and indexes/caches;
-conflicting decisions require resolution. Forgetting prevents stale replay from
-resurrecting material and documents audit/export limits. Pausing learning blocks
-late writes but is distinct from disabling existing retrieval. Unsent/private
-content and raw voice are excluded; model export needs its own consent. Manual
-CLI/API/SDK stays usable with learning disabled. See the
+**Pass:** eligible learning and reuse are automatic within a confirmed policy,
+with no "save this" step. Project privacy is the default; Workspace reuse needs
+an exact confirmed promotion. Node records provenance, version, owner, policy
+and retention, and labels inferences. Only workers with a human-admitted
+learned-Skill class load learned Skills. Generated text never authorizes
+deploys, adds tools, widens policy or rewrites user-authored Skills. Corrections,
+revocation and forgetting invalidate dependent material and block stale replay.
+Unsent content and raw voice are never learned. Manual access works with
+learning off. Owner: the
 [learning contract](../maia-agent/coordinator-learning.md).
 **Delivery:** R4; DF-06.
 
@@ -182,468 +152,306 @@ CLI/API/SDK stays usable with learning disabled. See the
 **As a user**, I want to change Website's API and web repositories together,
 review tests and conflicts, and merge or export only what I approve.
 
-**Journey:** set a bounded migration goal → isolated workers edit both fixture
-repos → inspect diffs and exact test evidence → introduce an overlapping change
-→ resolve conflict → approve integration/export in dependency order.
-
-**Pass:** Node binds each artifact and test result to repo/ref/content/attempt.
-Later edits invalidate earlier checks. Report missing tests or incompatible
-results, not a fabricated green summary. Merge/push/export have their own exact
-preview/receipts; external unknown effects reconcile before retry. A human can
-reject one result while retaining others. CLI can inspect/review without a brain.
-Private hosting/PR checks require separately approved provider credentials;
-local Git integration is the default deterministic path.
+**Pass:** every artifact and test result binds to repository, ref, content and
+attempt; later edits invalidate earlier checks. Missing tests are reported,
+never a made-up green summary. Merge, push and export each have their own
+preview and receipt. A human can reject one result and keep others. Local Git is
+the default; hosting and PR checks need separately approved credentials.
 **Delivery:** R5; DF-07.
 
 ## PF-08 — Add, drain and recover servers
 
-**As a user**, I want to add Build B, stop giving work to Build A and safely move
-supported work without duplicated execution.
+**As a user**, I want to add Build B, stop giving work to Build A and move
+supported work safely without running it twice.
 
-**Journey:** authorized owner enrolls Build B → inspect zero-environment inventory
-→ prepare destination → preview drain/handoff → interrupt network → reconnect.
-
-**Pass:** enrollment/rotation/revocation uses exact machine identity, never a user
-login or tailnet membership alone. Drain stops new placements; existing work is
-handled as previewed. Destination cannot start until provenance and source/effect
-safety pass. Expired assignments enforce bounded local stopping on qualified
-hosts; missing heartbeats alone do not prove cleanup. Unknown side effects block
-unsafe replay. **Delivery:** R6; DF-08, DF-10.
+**Pass:** enrollment, rotation and revocation use exact machine identity, never
+a user login or tailnet membership. Drain stops new placements; existing work
+follows the preview. A destination starts only after provenance and
+effect-safety checks. Expired assignments stop locally on qualified hosts;
+missing heartbeats do not prove cleanup; unknown side effects block replay.
+**Delivery:** R6; DF-08, DF-10.
 
 ## PF-09 — Ask by voice about all my work
 
-**As a user**, I want to say “What needs my attention across Studio and Personal?”
-and receive a concise, truthful answer without manually visiting every Project.
+**As a user**, I want to ask "What needs my attention across Studio and
+Personal?" and get a short, truthful answer.
 
-**Journey:** explicitly start voice → ask → hear summary → open a named item →
-ask for detail → stop listening.
-
-**Pass:** speech uses the same authorized reads as CLI, reports stale/partial
-coverage, and offers bounded continuation rather than claiming unseen work is
-clear. Hidden Projects are not spoken. Reading status starts no workers or new
-coordinator loop. Voice may be unavailable while text/CLI remain usable. The
-synthetic transcript tests run before approved live audio; they do not qualify
-recognition quality. **Delivery:** R7-V0; DF-11, DF-13.
+**Pass:** speech uses the CLI's authorized reads, reports stale or partial
+coverage and never claims unseen work is fine. Hidden Projects are never spoken.
+Reading starts no worker or coordinator loop. Synthetic transcript tests come
+before approved live audio and do not qualify recognition.
+**Delivery:** R7-V0; DF-11, DF-13.
 
 ## PF-10 — Control several Projects by voice safely
 
-**As a user**, I want to say “Start reviews for Studio Website and Design system
-on Build B,” review exactly what will happen, and confirm each required operation
-without retyping instructions.
+**As a user**, I want to say "Start reviews for Studio Website and Design system
+on Build B", review exactly what will happen and confirm without retyping.
 
-**Journey:** resolve two exact Projects → validate server readiness → show bounded
-proposal with effects/budgets/exclusions → trusted confirmation → inspect each
-operation receipt and actual worker progress.
-
-**Pass:** one proof binds one registered operation ID, normalized input and its
-supported frozen target set. Different operations require separate proofs and
-confirmations, not a shared composition proof. Natural language never becomes an
-`all` target. Proposal targets are frozen; changed membership, policy, Project revision or server readiness requires
-revalidation/re-preview as the operation contract specifies. A spoken “yes” or a
-model tool call cannot consume a human-only proof. One failed target is not
-reported as global success; retries reuse original identities. No implicit atomic
-cross-Project mutation or unbounded mutation pagination is introduced.
+**Pass:** one proof binds one operation ID, normalized input and frozen target
+set; each operation needs its own confirmation. Changed membership, policy,
+revision or readiness forces a new preview. A spoken "yes" or a model tool call
+never consumes a human-only proof. One failed target is never reported as
+overall success.
 **Delivery:** R7-V1 plus R3/R6 as targeted; DF-11, DF-12.
 
 ## PF-11 — Correct an ambiguous spoken target
 
-**As a user**, I want “No, Personal Website, not Studio Website” to correct Maia
-before anything goes to the wrong Project.
+**As a user**, I want "No, Personal Website, not Studio Website" to correct Maia
+before anything reaches the wrong Project.
 
-**Journey:** say “Stop Website's worker” with two matching Projects → clarify →
-preview → correct target before confirmation → attempt stale confirmation.
-
-**Pass:** no mutation while ambiguous. Candidate labels are authorized and exact;
-prior conversational references expire with relevant revision/context changes.
-Transcript correction invalidates derived intent/preview; stale confirmation
-fails. Switching a visible panel does not retroactively retarget a spoken
-proposal. False recognition and document/worker-output prompt injection cannot
-supply consent. **Delivery:** R7; DF-11, DF-12, DF-13.
+**Pass:** nothing changes while the target is ambiguous. A correction
+invalidates the derived intent and preview; a stale confirmation fails. Earlier
+references expire with revision or context changes. A visible panel switch never
+retargets a spoken proposal. Misrecognition and prompt injection never supply
+consent.
+**Delivery:** R7; DF-11, DF-12, DF-13.
 
 ## PF-12 — Stop speech, stop capture, or cancel work distinctly
 
-**As a user**, I want immediate control over listening/playback and a clear way to
-cancel a worker without accidentally cancelling other Projects.
+**As a user**, I want immediate control over listening and playback, and a
+separate way to cancel one worker without touching other Projects.
 
-**Journey:** interrupt spoken output → stop microphone → separately request cancel
-for an exact worker → disconnect while cancellation is pending → reconcile.
-
-**Pass:** playback/capture stop does not kill workers; worker cancellation does
-not depend on Jev/LLM inference once the exact authorized control is selected.
-UI/keyboard safety controls remain available during model outage. Show whether
-cancellation is accepted, acknowledged, settled or unknown. Closing Desktop ends
-client-owned audio only; durable remote work follows Node lifecycle policy.
+**Pass:** stopping playback or capture never kills workers; cancelling a
+selected worker never waits for Jev or an LLM. Cancellation shows accepted,
+acknowledged, settled or unknown. Closing Desktop ends client-owned audio only.
 **Delivery:** R7; DF-10, DF-12, DF-13.
 
 ## PF-13 — Reconnect or change clients without losing scope
 
 **As a user**, I want to reconnect after closing Desktop and continue the same
-Project/worker history while another authorized client operates elsewhere.
+Project and worker history while another client works elsewhere.
 
-**Journey:** client A opens Studio/Website, client B Personal/Research → each
-creates a draft/proposal → disconnect A → B changes its selection → reconnect A.
-
-**Pass:** Node-owned per-client context prevents global focus races. Original
-Session IDs and pending command identities survive; cursor gaps cause resnapshot.
-No tokens/proofs in browser storage or diagnostic capture. Narrowed permissions
-remove cached content; denied links reveal no hidden names. Native mobile needs
-its own pairing/secure-storage qualification before this becomes a mobile claim.
+**Pass:** Node-owned per-client context prevents global focus races. Session IDs
+and pending command identities survive; cursor gaps trigger a resnapshot. No
+tokens or proofs in browser storage or diagnostics. Narrowed permissions remove
+cached content. Native mobile needs its own pairing and secure-storage
+qualification.
 **Delivery:** R1/R3/R9; DF-02, DF-09.
 
 ## PF-14 — Keep control during failures and budget exhaustion
 
-**As a user**, I want to know what is actually happening when a server, provider
-or Control Node fails, without losing control of unrelated Projects.
+**As a user**, I want to know what is really happening when a server, provider
+or the Control Node fails, without losing control of unrelated Projects.
 
-**Journey:** exhaust one worker's reservation → lose Build A → lose/recover Control
-using an approved disposable backup → inspect unknown effects and reconcile.
-
-**Pass:** budget exhaustion denies further relevant admission, not reads or local
-stop controls. Provider usage unavailable means unknown, not zero. No automatic
-failover or replay of completed effects; stale epoch writers cannot commit after
-recovery. Work on a sleeping Control host is not described as continuously
-available. **Delivery:** R2/R6/R9; DF-08, DF-10, DF-15.
+**Pass:** budget exhaustion blocks new admission, not reads or stop controls.
+Unavailable usage is unknown, not zero. No automatic failover or replay of
+completed effects; stale-epoch writers cannot commit after recovery. A sleeping
+Control host is never described as continuously available.
+**Delivery:** R2/R6/R9; DF-08, DF-10, DF-15.
 
 ## PF-15 — Get one actionable inbox
 
-**As a user**, I want approvals, failures, unknown outcomes, ready-to-review outputs
-and budget warnings in one inbox, with a reason each item needs my attention.
+**As a user**, I want approvals, failures, unknown outcomes, ready outputs and
+budget warnings in one inbox, each with its reason.
 
-**Journey:** create one of each state across both Workspaces → filter/open exact
-item → resolve or acknowledge it → reconnect and inspect remaining items.
-
-**Pass:** items derive from Node evidence with freshness and exact target; no
-competing lifecycle store. Acknowledging a notification does not approve an
-operation or mark work complete. Duplicated/replayed events do not multiply
-items. Stale links and revoked items fail safely. Jev ranking cannot hide a
-mandatory confirmation, failure or unknown outcome.
+**Pass:** items derive from Node evidence, with no second lifecycle store.
+Acknowledging never approves or completes anything. Replayed events never
+duplicate items; stale links fail safely. Ranking never hides a mandatory
+confirmation, failure or unknown outcome.
 **Delivery:** R8/R9; DF-14, DF-09.
 
 ## PF-16 — Ask for bounded recurring follow-up
 
-**As a user**, I want “Check Website CI each morning and tell me what failed” or
-“Investigate this Project's failed CI events” without uncontrolled background work.
+**As a user**, I want "Check Website CI each morning and tell me what failed"
+without uncontrolled background work.
 
-**Journey:** preview exact routine/connector/event scope, deadline, cadence,
-concurrency, spend and permitted effects → confirm → inject an event/run tick →
-review finding in inbox → disable/revoke → replay the event.
-
-**Pass:** schedule and event triggers compose existing routine/operation owners;
-external data cannot grant mutation rights. Duplicate events create at most one
-admitted activation per dedupe policy. Define missed-tick and restart behavior
-explicitly, avoid retry storms, and reconcile uncertain effects before retry.
-Revocation blocks new work; disabled routines do not silently resume. GitHub/Slack
-are examples of future reviewed connectors, not installed capabilities. Inert
-Automations demos are not passing evidence. **Delivery:** R8; DF-14.
+**Pass:** the preview shows scope, deadline, cadence, concurrency, spend and
+permitted effects. Schedules and event triggers reuse existing routine and
+operation owners; external data never grants mutation rights. Duplicate events
+create at most one activation; missed ticks and restarts follow an explicit
+policy without retry storms. Revocation blocks new work, and a disabled routine
+never resumes on its own. GitHub and Slack are
+future connectors; the inert Automations demo is not evidence.
+**Delivery:** R8; DF-14.
 
 ## PF-17 — Change the brain without losing control
 
-**As a user**, I want to disable Jev/coordinators/voice or later use an authorized
-external brain while retaining the same Projects, work and history.
+**As a user**, I want to disable Jev, coordinators or voice, or use an
+authorized external brain, and keep the same Projects, work and history.
 
-**Journey:** perform manual operations with no brain credentials → enable an
-explicit test coordinator/evaluator → hand back control → compare identities.
-
-**Pass:** no hidden evaluation/voice/coordinator calls in manual mode, no duplicate
-worker or ownership theft, no silent fallback to a paid model. Evaluator outage,
-malformed output and stale results block affected AI decisions while leaving manual
-reads, explicit controls, resource views and reconciliation available. No automatic
-coordinator fallback is implied; already-admitted worker lifetime remains Node-owned.
-External-brain integration is deferred until its scoped client passes the same
-fixture corpus; no other worker backend is implied.
+**Pass:** manual mode makes no hidden evaluation, voice or coordinator calls; no
+duplicate worker, ownership theft or silent paid fallback. AI failures block
+only the affected decisions; admitted worker lifetime stays Node-owned. An
+external brain counts as supported only after it passes the same fixture corpus.
 **Delivery:** manual invariant throughout, optimization R10; DF-04, DF-17.
 
 ## PF-18 — Text by default, voice in every conversation
 
-**As a user**, I want to type in any conversation by default, mostly use voice
-when convenient, and switch between them without losing scope, history or control.
+**As a user**, I want to type in any conversation by default, use voice when
+convenient and switch without losing scope, history or control
+([decision](../decisions.md#d-051)).
 
-**Journey:** open a global chat, optional Workspace coordinator, Project main,
-worker and ordinary Session in turn → send text → start voice for that exact
-Session → edit dictated text or submit a spoken instruction → continue typing →
-lose voice service → continue with text in the same Session.
+**Pass:** in the global chat, an optional Workspace coordinator, a Project main
+chat, a worker and an ordinary Session:
 
-**Pass:** every eligible Session exposes both modes with honest capability status.
-Voice in a worker goes to that worker, not an implicit global coordinator. No
-second chat/history is created by switching modes. Mic starts off and capture
-requires explicit action. Changing target during a partial turn stops/invalidates
-or explicitly rebinds capture; late callbacks cannot reach the new Session.
-Concurrent typed send and voice finalization use the same target-bound turn key:
-identical actor/Session/normalized payload replays one receipt; a changed payload
-conflicts without a second instruction/start. A later correction is an explicitly
-new instruction. Drafts, pending confirmations and history keep exact identity.
-Unsubmitted dictation/text stays in target-bound client memory, not Node history,
-disk, logs or worker/evaluator exports. Explicitly consented speech-provider
-processing does not grant other export or passive transcript retention.
-Deliberately submitted messages follow Session retention. Audio denied, timeout,
-budget exhaustion and transport loss close owned media while keyboard/CLI and
-in-memory drafts remain usable; a renderer crash may lose unsent drafts and must
-report it. Recover submitted messages/receipts from Node, not hidden draft storage.
-Trusted confirmations work identically in both modes; text is no bypass either.
+- Both modes work with honest capability status; voice goes to that exact
+  Session; switching never creates a second history; the microphone starts off.
+- A target change mid-turn stops or rebinds capture; late callbacks never reach
+  the new Session.
+- Typed send and voice finalization share one turn key: the same payload replays
+  one receipt, a changed payload conflicts.
+- Unsubmitted text or dictation stays in client memory, never in Node history,
+  logs or exports. Speech-provider consent grants no other export.
+- Losing audio keeps keyboard, CLI and in-memory drafts working; a renderer crash
+  may lose unsent drafts and must say so.
+- Trusted confirmation works the same in both modes.
+
 **Delivery:** R3/R7/R9; DF-04, DF-09, DF-11–DF-13, DF-18.
 
 ## PF-19 — Replace my daily Pi harness without losing capabilities
 
-**As a user**, I want `maia agent` to cover the workflows I use in `.pi/agent`,
-including agent supervision, tools, context, prompts, Skills, memory and terminal
-interaction, so I do not keep two competing work systems.
-
-**Journey:** inspect the source feature/action manifest → review equivalents and
-missing/changed behavior → admit resources/provider setup → perform a full workday
-in an isolated Maia profile → open the same managed work in Desktop → explicitly
-approve cutover or retain Pi until blockers are resolved.
+**As a user**, I want `maia agent` to cover the workflows I use in `.pi/agent`
+so I do not keep two work systems.
 
 **Pass:** every required source action is mapped and tested, not just every
-extension directory copied. Official Pi primitives and existing Maia ports are
-reused. Node/Swarm owns managed state, tool grants, independent review, processes,
-services and scheduling; no live Pi runtime state or credentials are imported.
-Local unmanaged history is honestly distinct from managed Sessions. User confirms
-any scope reduction; unsafe legacy shortcuts stay denied, not silently considered
-parity. Old Pi is unchanged and can remain the launcher until user-approved
-cutover. Rollback never duplicates active work or overwrites newer Node state.
-**Delivery:** R11/AG0–AG5; DF-19 and affected existing suites.
+extension directory copied. Node and Swarm own state, grants, processes and
+scheduling; no live Pi state or credentials are imported. I confirm any scope
+reduction; unsafe shortcuts stay denied. Old Pi stays untouched until I approve
+cutover, and rollback never duplicates work. Plan:
+[Pi harness migration](../maia-agent/pi-harness-migration.md).
+**Delivery:** R11/AG0–AG5; DF-19 and affected suites.
 
 ## PF-20 — Drive dozens of Workspaces from one conversation
 
-**As a user**, I want one Desktop conversation to summarize and control my
-portfolio of dozens of Workspaces and Projects without opening a chat per Project
-or paying for an idle coordinator in each one.
+**As a user**, I want one Desktop conversation to summarize and control dozens
+of Workspaces and Projects without a chat or idle coordinator per Project.
 
-**Journey:** populate 24 Workspaces/96 Projects and 1,000 retained Sessions → run
-24 bounded activations across laptop, VPS and servers → ask by voice what needs
-attention → clarify duplicate names → open one worker → steer by text → return
-and preview a small exact cross-Project action set.
-
-**Pass:** one aggregate authorized feed with bounded detail retrieval and dormant
-inactive coordinators; pagination/coverage visible, no global prompt dump or model
-call per Project/render. Voice summaries do not claim unseen work is healthy;
-mutations never expand an unbounded “all.” UI response, event delivery, memory,
-spools and speech latency are measured against declared budgets under 1x/2x/fault
-fixtures. Restricted clients see no hidden counts/names. No duplicate work under
-rapid cross-mode switches or lost acknowledgements. This is a qualification
-workload, not a production scale promise or authorization for paid activation.
+**Pass:** with 24 Workspaces, 96 Projects, 1,000 Sessions and 24 activations:
+one aggregate authorized feed, bounded detail reads, dormant idle coordinators
+and no model call per Project or render. Latency, memory and speech meet declared
+budgets at 1x, 2x and fault load. This is a qualification workload, not a
+production scale promise or approval for paid activation.
 **Delivery:** R1/R6/R7/R9/R11; DF-20 plus DF-02/08/11/12/18.
 
 ## PF-21 — Fully manage laptop and VPS workers from Desktop
 
-**As a user**, I want the full Desktop app—not just a dashboard—to manage workers
-on my own computer, master VPS and other servers from the same interface.
+**As a user**, I want the full Desktop app, not just a dashboard, to manage
+workers on my computer, the master VPS and other servers.
 
-**Journey:** pair Desktop to the master VPS → separately enroll the laptop's
-execution supervisor → prepare exact environments → place/manage work on each
-host → open worker chats and review/confirm results by text/voice → close/reopen
-Desktop → sleep the laptop or lose VPS connectivity → inspect and recover.
-
-**Pass:** VPS Node is the sole durable authority; Desktop has user/device grants,
-laptop supervisor a different machine grant. UI controls use public SDK, not SSH,
-local SQLite or worker pipes. Closing Desktop stops client audio, not remote work;
-laptop sleep makes its local capacity stale, not magically running. VPS outage
-shows unknown/stale and obeys finite leases; no automatic second local Control
-Node. Local private files/credentials are not uploaded without explicit export
-policy. Linux VPS secrets, containment, service ownership, backup/update/recovery
-and the laptop OS adapter are independently qualified before “fully working.”
+**Pass:** the VPS Node is the only durable authority; Desktop holds user and
+device grants, the laptop supervisor a separate machine grant. UI controls use
+the public SDK, never SSH, local SQLite or worker pipes. Closing Desktop leaves
+remote work running; a sleeping laptop shows stale capacity; a VPS outage shows
+unknown state and creates no second Control Node. Local private files never
+upload without an export policy. Each host profile is qualified before "fully
+working".
 **Delivery:** R6/R9/R11; DF-21 plus DF-03/08/10/13/15/18.
 
 ## PF-22 — Isolated coordinator ownership
 
-**As a user**, I want Maia, Studio/Personal and each Project to have separate brains
-and ownership, with no sideways discovery or shared private context.
+**As a user**, I want Maia, Studio, Personal and each Project to have separate
+brains and ownership, with no sideways discovery or shared private context.
 
-**Journey:** use global Maia → delegate within Studio → Website and Design system
-perform separately admitted work → consolidate permitted results → switch the human
-client to Personal/Website → resume Studio/Website without leaking either scope.
-
-**Pass:** Maia receives its authorized Workspace directory/summaries, not an
-unrestricted Project catalog; Studio knows only its own Project directory;
-Studio/Website cannot discover Design system or Personal/Website. Worker discovery
-is assignment-granted. Human navigation and system-service rights do not widen any
-brain. Separate identities, histories, memory/indexes, tools, provider contexts,
-budgets, caches and resources survive restart and revocation. Parent owns the
-request; recipient owns accepted execution. Disclosure requires explicit rights,
-with protected full lineage and no hidden sibling IDs in recipient projections.
-Model dormancy is not removal of the ownership boundary. Multiple ordinary
-Workspace Sessions must work without a Project or coordinator while retaining
-Session-private history/context and independently checked grants; Workspace
-membership alone is not access to another Session. No full-isolation claim
-without qualified runtime containment and denial tests. See the
+**Pass:** Maia sees authorized Workspace summaries; Studio only its Projects;
+Studio/Website cannot discover Design system or Personal/Website. Human
+navigation never widens a brain. Histories, memory, tools, provider contexts,
+budgets and caches stay separate across restart and revocation; revoking one
+owner leaves the others running. The parent owns the request,
+the recipient the accepted work; recipients see no hidden sibling IDs. A dormant
+model keeps its boundary. Ordinary Workspace Sessions keep Session-private
+history. No full-isolation claim without qualified containment. Owner: the
 [ownership contract](../maia-swarm/architecture.md#coordinator-ownership-and-visibility).
-**Delivery:** R1/R3/R4 with R2/R6 for code containment; DF-22 plus DF-03/05/06/08.
+**Delivery:** R1/R3/R4 with R2/R6 for code containment; DF-22 plus
+DF-03/05/06/08.
 
 ## PF-23 — Call the shared evaluation primitive
 
-**As a user or authorized Agent**, I want the same bounded evaluation capability
-available through Maia, on any permitted subject, without a new backend for each
-kind of judgment.
+**As a user or authorized Agent**, I want one bounded evaluation capability
+(Choice, Score, Boolean) for any permitted subject, without a backend per kind of
+judgment.
 
-**Journey:** evaluate supplied synthetic state through CLI/SDK using Choice, Score
-and Boolean questions → a granted Project coordinator calls the same service while
-execution-worker evaluation calls are denied → batch independent questions → retrieve new authorized evidence for
-one dependent follow-up → inspect typed results and minimal provenance.
-
-**Pass:** protocol/SDK/Node/CLI/agent contracts agree; Node owns scope, export grants,
-budgets, validation and receipts. Agent-authored questions stay within the caller's
-rights. Primitive meaning, unknown usage, provider-specific uncertainty and full
-result validation are preserved. Retries reconcile identities; unknown provider
-outcomes never become free automatic retries. Disabling Jev makes zero provider
-calls and leaves ordinary controls usable. Self-assessment is advisory, not an
-independent reviewer or execution proof. Frozen `eval.run` experiments keep their
-separate contract. Live quality/cost/latency claims require approved observations.
+**Pass:** protocol, SDK, Node, CLI and agent contracts agree; Node owns scope,
+export grants, budgets, validation and receipts. Granted coordinators may call
+it; workers may not. Results are fully validated; unknown usage stays unknown;
+unknown outcomes never become free retries. Disabled Jev makes zero provider
+calls. Self-assessment is never independent review. The frozen Agent and
+Routine `eval.run` experiments (planned) keep their own contract. Owner:
+[shared semantic evaluation](../maia-node/architecture.md#shared-semantic-evaluation).
 **Delivery:** R10a; DF-23 and DF-04/17.
 
 ## PF-24 — Navigate an authoritative graph with optional semantic help
 
-**As a user**, I want to ask which Project or work needs attention and see the
-right existing UI, while knowing what is fact versus a model suggestion.
+**As a user**, I want to ask which work needs attention and see the right view,
+knowing what is fact and what is a model suggestion.
 
-**Journey:** "show Studio Website's blocked work" → resolve exact target → inspect
-its authorized graph/task view → request a comparison → pin a view and navigate
-elsewhere before a delayed classifier response → disable Jev and continue.
-
-**Pass:** Node produces bounded graph facts, ownership/dependencies, revisions and
-coverage; the model selects/scales relevance only among visible candidates and
-admitted components. Suggested semantic links are distinct from recorded facts.
-Missing entities/state stay unknown. Explicit navigation may change focus; ambiguity
-asks, background advice does not steal focus and delayed results cannot replace a
-newer selection or clear drafts. Mandatory failures/approvals remain visible.
-Neither focus nor a graph edge grants authority. Voice uses the same target policy,
-with no cross-Project context carryover. Ordinary rendering has a deterministic
-fallback and no generated code or second graph store.
+**Pass:** Node produces bounded graph facts; the model only ranks visible
+candidates. Suggested links stay distinct from recorded facts; missing entities
+stay unknown. Only an explicit, current request moves focus; late advice never
+replaces a newer selection or clears drafts. Neither focus nor an edge grants
+authority. Rendering has a deterministic fallback and no second graph store.
 **Delivery:** R1/R7/R9/R10b; DF-24 plus DF-02/09/11/17/18.
 
 ## PF-25 — Unambiguous Workspace and Execution Environment names
 
-**Outcome:** Workspace always means the organizational parent of Projects; I can
-inspect where a worker executes without confusing its environment, host or
-permissions with my organizational scope.
+**Outcome:** Workspace always means the organizational parent of Projects, and I
+can see where a worker executes without confusing it with my organization.
 
-**Journey:** inspect Studio → Website → a worker's checkout/worktree or admitted
-private directory, Execution Node and Execution Profile → upgrade a disposable
-old-contract profile → read existing work and reconcile an outstanding command
-through the supported compatibility path.
-
-**Pass:** new product labels use Workspace, Project, Execution Environment,
-Execution Node and Execution Profile. Current `container.*` and execution
-`workspace.*` contracts remain labelled as compatibility names until a versioned
-migration qualifies organizational `workspace.*` and execution `environment.*`.
-No old request silently changes target kind; mismatched versions and wrong-kind
-IDs fail closed. IDs, relationships, history, events, receipts and original
-confirmation/retry bindings survive unchanged. Navigation never selects execution
-implicitly; renaming adds no authority, filesystem effects or containment claim.
-Unsupported migration has an explicit refusal/recovery path. Historical source
-and receipt labels remain truthful, not rewritten to pretend the new APIs existed.
-**Delivery:** R1b; DF-25 plus affected existing metadata/Session/placement suites.
+**Pass:** new labels use Workspace, Project, Execution Environment, Execution
+Node and Execution Profile; `container.*` and execution `workspace.*` stay
+labelled compatibility names until the versioned migration qualifies. No old
+request changes target kind; wrong versions and wrong-kind IDs fail closed. IDs,
+history, receipts and retry bindings survive. Rules: the
+[naming contract](../reference/contracts.md#workspace-and-execution-environment-naming).
+**Delivery:** R1b; DF-25 plus affected metadata, Session and placement suites.
 
 ## PF-26 — Inspect a command's schema without running it
 
-**As a user or integrator**, I want `--schema` on the resource command itself so I
-can inspect its JSON output or construct valid input without runtime targets,
-credentials, a running Node or a separate contract-command workflow.
+**As a user or integrator**, I want `--schema` on the resource command itself to
+see its JSON output or input schema without targets, credentials or a running
+Node. `--schema` does not exist yet.
 
-**Journey:** in an isolated offline installation inspect a registered list/read
-command with `--schema` and `--schema=output` → inspect a mutation with
-`--schema=input` without IDs or stdin → consume the same generated definitions
-through SDK or an admitted tool projection → try an unavailable schema.
-
-**Pass:** default and explicit output modes return the same full ordinary-command
-JSON success/error schema; input describes normalized operation parameters, not
-CLI syntax or auth headers. Success stdout contains only one versioned schema
-with bundled references; redundant `--json` adds no envelope. No runtime argument
-resolution, stdin consumption, credential/profile loading, Node connection/start,
-provider/plugin execution, confirmations or other effects occur. Invalid values,
-extra runtime/streaming options, missing schemas and output-bound failures return
-bounded errors without fallback or partial stdout. Existing command names,
-output shapes, passthrough boundaries and runtime authorization remain unchanged.
-Static schema presence is not runtime/tool availability, permission or release
-qualification. See the [owning rules](../reference/contracts.md#schema-only-inspection).
-**Delivery:** R1 schema-only foundation; DF-26 and existing CLI help/argument,
-protocol/SDK parity and built-artifact regression tests.
+**Pass:** `--schema` and `--schema=output` print the same full success and error
+schema; `--schema=input` prints normalized operation parameters. Stdout holds
+one versioned, bundled schema. Schema mode has no effects: no stdin, credential,
+profile, Node, provider or plugin access. Errors are bounded with no partial
+stdout. Existing commands are unchanged. Rules:
+[schema-only inspection](../reference/contracts.md#schema-only-inspection).
+**Delivery:** R1; DF-26 plus existing CLI and parity tests.
 
 ## PF-27 — Personal Maia and fully catalog-driven UI
 
-**As a user**, I want one personal Maia coordinator and a consistent, adaptive
-json-render interface across Desktop and mobile, especially when using voice,
-without another brain/history per device or a second legacy dashboard.
+**As a user**, I want one personal Maia coordinator and one consistent json-render
+interface on Desktop and mobile, without a brain or history per device or a
+second legacy dashboard.
 
-**Journey:** open the same user-level Maia Session on Desktop and mobile -> ask
-what needs attention in Studio -> see bounded evidence-backed cards and hear a
-short matching summary -> compare workers -> open an exact inspector -> propose
-an action through trusted confirmation -> disable Jev and finish through text.
-
-**Pass:** all product-view composition uses the versioned shared catalog, including
-deterministic shells and registered trusted/specialized components. Only declared
-platform bootstrap and minimal renderer recovery stay outside it. Node supplies
-validated specs through SDK, separate from authoritative data/events; no generated
-code or parallel backend. Jev selects/scores authorized candidates and deterministic
-code assembles views. Facts, permission and receipts never come from model props.
-Exact/manual requests and provider-down use deterministic views. Browsing does not
-retarget a conversation; an explicit Session switch fences delayed speech/specs.
-Client controls cannot self-confirm or widen grants. Effect owns all resourceful
-boundaries, schema/catalog parity is mechanical and current namespace meanings
-remain unchanged. Missing user-owner, history, worker or graph APIs stay unavailable
-rather than being faked by the renderer. See the
-[presentation runtime contract](./presentation-runtime.md).
+**Pass:** all product views compose from the versioned shared catalog; only
+platform bootstrap and minimal crash recovery stay outside. Node supplies
+validated specs through the SDK, separate from data; no generated code. Jev
+ranks candidates, deterministic code assembles views, and facts, permissions
+and receipts never come from model props. Browsing never retargets a
+conversation. Client controls never self-confirm. Missing APIs stay unavailable,
+not faked. Owner: the [presentation runtime](./presentation-runtime.md)
+([decision](../decisions.md#d-052)).
 **Delivery:** R1/R3/R7/R9a/R10a/R10b; DF-27 plus DF-18/22/24.
 
 ## PF-28 — Independent UI engines and healthy multi-client performance
 
-**As a user**, I want several clients connected to the same Maia without one
-client's focus, slowness, crashes or heavy UI requests disturbing another client
-or stopping admitted coordinator/worker work.
+**As a user**, I want several clients on the same Maia without one client's
+focus, slowness or crash disturbing another or stopping admitted work.
 
-**Journey:** compare workers on Desktop while mobile stays on its inbox -> speak
-"this worker" from Desktop -> attach more clients -> stall/flood one -> crash a
-renderer and a presentation worker -> continue work on healthy clients -> reopen
-and reconcile the original receipts -> disable evaluation and continue manually.
-
-**Pass:** shared history/truth does not mean shared mutable views, microphones or
-drafts. Exact view generations, policy and resource revisions fence proposals and
-voice targets. Node and workers have independent process/resource ownership;
-client disconnect releases subscriptions/media, never accepted durable work.
-Per-view/client/principal/global quotas, fair service, control reserves, bounded
-queues and saturation/reset prevent backpressure or unbounded cost. Shared result
-reuse is authorization-safe; one consumer cannot cancel another's admitted work.
-At least 8 admitted clients and 2x-ceiling overload attempts meet DF-28's existing
-absolute latency bounds and at most 10% matched-baseline healthy-path p95 increase.
-This is a measured profile-specific target, not an absolute zero-contention or
-shared-host-failure promise. Node loss obeys finite leases/fencing and never creates
-a replacement authority. No independent-lifetime claim without fault evidence.
-**Delivery:** R1/R9a/R10a/R10b and applicable R2/R6 profiles; DF-28 plus DF-02/09/10/20.
+**Pass:** shared history does not mean shared views, microphones or drafts. A
+client disconnect releases subscriptions and media, never accepted work. Quotas,
+fair service and bounded queues contain noisy clients. At least 8 clients and
+2x-ceiling overload meet DF-28's latency bounds with at most a 10% rise in
+healthy p95. This is a measured, profile-specific target, not a zero-contention
+promise. Node loss never creates a replacement authority.
+**Delivery:** R1/R9a/R10a/R10b and applicable R2/R6 profiles; DF-28 plus
+DF-02/09/10/20.
 
 ## PF-29 — Route parallel work and give useful, selective feedback
 
-**As a user**, I want Maia, Workspace and Project coordinators to behave consistently:
-understand the current request, dispatch independent work promptly, explain what
-actually started, and interrupt me only when useful.
+**As a user**, I want Maia, Workspace and Project coordinators to behave the
+same way: understand the request, dispatch independent work promptly, say what
+actually started and interrupt me only when useful.
 
-**Journey:** use Desktop to ask for two independent checks and a summary that needs
-both results, with a shared "do not deploy" constraint → see actual queued/dispatched
-states before the slow branch finishes → continue on mobile with separate focus →
-receive each available result without waiting for unrelated work → let an eligible
-coordinator propose a bounded follow-up → receive a grouped summary or quiet visual
-update → lose Jev/LLM availability and use exact manual controls to inspect/recover.
-
-**Pass:** one scoped coordinator implementation uses LLM + Jev; ownership, grants,
-context and budgets differ by instance. Workers are LLM-only with central context/
-model setup. Plans are data over admitted primitives, not executable routers or new
-permissions. Named dependencies alone join; separate human/task/event/feedback lanes
-retain original request/branch lineage. Node-owned Session context facts and expiring
-semantic annotations remain distinct; ephemeral device focus cannot widen access or
-retarget work. Work and attention queues reuse the journal with finite fairness,
-backpressure, deadlines and restart reconciliation. Evidence-backed acknowledgement
-never means completion. Event/time/context-driven feedback preserves mandatory
-visibility, bounded deferral and owed answers without broadcasting speech or stealing
-focus. AI outages are explicit, with no hidden fallback spending; manual control,
-receipts and already-admitted lifecycle tracking continue. Queue capacity and semantic
-quality are measured separately, not inferred from an API quota or mocked result.
-
-**Delivery:** R1/R3/R4/R7/R8/R9a/R10 as applicable; DF-29 and component DF-04/17/23/24/27/28.
-The smallest CLI-only read/dispatch slice does not wait for full UI migration.
-
-## Completion rule
-
-A story passes only for its declared capability/platform and current artifact.
-Record suite evidence, acceptance denials and independent review. Removing
-completed work from the roadmap never removes its regression tests. Refer to
-[Workspace interaction details](./workspace-project-stories.md) for bounded
-navigation, accessible dialogs and CRUD failure cases; those details use the
-organization-container semantics above, not execution membership shortcuts.
+**Pass:** one coordinator implementation whose instances differ only in
+ownership, grants, context and budgets. Plans are data over admitted primitives,
+never executable routers or new permissions. Only named dependencies join;
+lanes keep request lineage. Device focus never widens access. Queues are bounded
+and reconcile after restart; an acknowledgement never means completion.
+Feedback keeps mandatory items visible and never steals focus. AI outages are
+explicit, with no hidden fallback spending. Owner:
+[routing contracts](../reference/contracts.md#routing-context-and-feedback-contracts).
+**Delivery:** R1/R3/R4/R7/R8/R9a/R10 as applicable; DF-29 and
+DF-04/17/23/24/27/28. The smallest CLI-only read and dispatch slice does not wait
+for the UI migration.
