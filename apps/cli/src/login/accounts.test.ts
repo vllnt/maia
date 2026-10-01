@@ -1,0 +1,406 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { MaiaAgentProvider, MaiaLoginInteraction } from "@maiaos/agent";
+import type { Connection } from "@maiaos/sdk";
+
+import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+
+const nil = JSON.parse("null") as null;
+const at = "2026-10-01T10:00:00.000Z";
+const account = (overrides: Partial<Connection> = {}): Connection => ({
+  configRoot: { kind: "maia-managed", path: "/private/maia/accounts/c1" },
+  connectionId: "connection_c1",
+  createdAt: at,
+  executor: "codex-cli",
+  limitedUntil: nil,
+  maxConcurrentSessions: 2,
+  name: "codex-1",
+  revision: "1",
+  schemaVersion: "maia.connection/v1",
+  state: "enabled",
+  updatedAt: at,
+  ...overrides,
+});
+
+type Call = { readonly input: unknown; readonly method: string };
+
+const PROVIDERS: readonly MaiaAgentProvider[] = [
+  { authTypes: ["oauth", "api_key"], id: "anthropic", name: "Anthropic" },
+  {
+    authTypes: ["api_key"],
+    id: "vercel-ai-gateway",
+    name: "Vercel AI Gateway",
+    stored: "api_key",
+  },
+  { authTypes: ["oauth", "api_key"], id: "xai", name: "xAI", stored: "oauth" },
+];
+
+const ok = <TValue>(value: TValue) =>
+  Promise.resolve({ ok: true as const, value });
+
+const harness = (
+  existing: readonly Connection[],
+  options: {
+    readonly answers?: string[];
+    readonly interactive?: boolean;
+    readonly loginFailure?: Error;
+    readonly nodeDown?: boolean;
+  } = {},
+) => {
+  const calls: Call[] = [];
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const answers = [...(options.answers ?? [])];
+  const accounts = [...existing];
+  const io: CliIo = {
+    interactive: options.interactive ?? true,
+    prompt: (question, promptOptions) => {
+      calls.push({ input: question, method: "prompt" });
+      if (promptOptions?.secret === true)
+        calls.push({ input: question, method: "secret" });
+      return Promise.resolve(answers.shift());
+    },
+    stderr: (text) => stderr.push(text),
+    stdin: () => Promise.resolve("sk-stdin"),
+    stdout: (text) => stdout.push(text),
+  };
+  const dependencies = {
+    agentProviders: {
+      list: () => Promise.resolve(PROVIDERS),
+      login: async (input: {
+        readonly authType: string;
+        readonly interaction: MaiaLoginInteraction;
+        readonly providerId: string;
+      }) => {
+        if (options.loginFailure !== undefined) throw options.loginFailure;
+        const key = await input.interaction.ask({
+          message: "API key:",
+          secret: true,
+        });
+        calls.push({
+          input: [input.providerId, input.authType, key],
+          method: "agent-login",
+        });
+      },
+    },
+    createConnection: (input: {
+      readonly executor: Connection["executor"];
+      readonly name: string;
+    }) => {
+      calls.push({ input, method: "create" });
+      const created = account({
+        connectionId: `connection_${input.name.replaceAll("-", "")}`,
+        executor: input.executor,
+        name: input.name,
+      });
+      accounts.push(created);
+      return ok({ connection: created, method: "connection.create" });
+    },
+    listConnections: (input: unknown) => {
+      calls.push({ input, method: "list" });
+      return options.nodeDown === true
+        ? Promise.resolve({
+            error: {
+              code: "node_unavailable",
+              message: "Maia Node is not running.",
+              retryable: true,
+            },
+            ok: false as const,
+          })
+        : ok({ items: [...accounts], method: "connection.list" });
+    },
+    runVendorLogin: (connection: Connection, login: unknown) => {
+      calls.push({ input: [connection.name, login], method: "vendor-login" });
+      return Promise.resolve(0);
+    },
+    showConnectionUsage: (input: { readonly connectionId: string }) => {
+      calls.push({ input, method: "usage" });
+      const stored = accounts.find(
+        (item) => item.connectionId === input.connectionId,
+      );
+      return ok({
+        connection: account({
+          ...stored,
+          usage: {
+            checkedAt: at,
+            windows: [{ id: "primary", kind: "weekly", usedPercent: 4 }],
+          },
+        }),
+        method: "connection.usage.show",
+      });
+    },
+    startConnectionLogin: (input: unknown) => {
+      calls.push({ input, method: "signin" });
+      return ok({
+        commandId: "command_s",
+        connection: account({ revision: "2" }),
+        delivery: "new",
+        expectedRevision: "1",
+        login: {
+          expiresAt: at,
+          loginId: "login_1",
+          userCode: "ABCD-EFGH",
+          verificationUrl: "https://auth.openai.com/codex/device",
+        },
+        method: "connection.login.start",
+        receipt: {},
+      });
+    },
+  } as unknown as CliDependencies;
+  const run = (argv: readonly string[]) =>
+    makeCli(() => dependencies)(argv, "0.0.0", io);
+  const methods = () =>
+    calls
+      .filter((call) => call.method !== "prompt" && call.method !== "secret")
+      .map((call) => call.method);
+  return { calls, methods, run, stderr, stdout };
+};
+
+void test("login codex at a terminal names, creates and signs in the account", async () => {
+  const session = harness([account({ name: "codex-1" })]);
+  assert.equal(await session.run(["login", "codex"]), 0);
+  assert.deepEqual(session.methods(), [
+    "list",
+    "list",
+    "create",
+    "vendor-login",
+    "usage",
+  ]);
+  assert.deepEqual(
+    session.calls.find((call) => call.method === "vendor-login")?.input,
+    ["codex-2", { deviceCode: false }],
+  );
+  assert.match(
+    session.stdout.join(""),
+    /Signed in: \S+ codex-2 [^\n]*\n {2}week 4%/u,
+  );
+});
+
+void test("login with an existing name signs that account in again", async () => {
+  const session = harness([account({ name: "codex-1" })]);
+  assert.equal(await session.run(["login", "codex", "--name=codex-1"]), 0);
+  assert.deepEqual(session.methods(), ["list", "vendor-login", "usage"]);
+});
+
+void test("an agent or --json gets a device code from the Node instead", async () => {
+  const nameless = harness([], { interactive: false });
+  assert.equal(await nameless.run(["--json", "login", "codex"]), 64);
+  assert.match(nameless.stderr.join(""), /Pass --name/u);
+  assert.deepEqual(nameless.methods(), []);
+  const session = harness([], { interactive: false });
+  assert.equal(
+    await session.run(["--json", "login", "codex", "--name", "codex-1"]),
+    0,
+  );
+  assert.deepEqual(session.methods(), ["list", "create", "signin"]);
+  const signin = session.calls.find((call) => call.method === "signin")
+    ?.input as Record<string, unknown>;
+  assert.equal(signin.flow, "device-code");
+  const printed = JSON.parse(session.stdout.join(""));
+  assert.equal(printed.result.command, "connection.login.start");
+  assert.equal(printed.result.result.login.userCode, "ABCD-EFGH");
+  const claude = harness([], { interactive: false });
+  assert.notEqual(
+    await claude.run(["--json", "login", "claude", "--name", "claude-1"]),
+    0,
+  );
+  assert.match(claude.stderr.join(""), /signs in from a terminal/u);
+});
+
+void test("login refuses another vendor's account and the normal vendor login", async () => {
+  const wrong = harness([account({ name: "claude-1" })]);
+  assert.notEqual(
+    await wrong.run(["login", "claude", "--name", "claude-1"]),
+    0,
+  );
+  assert.ok(!wrong.methods().includes("vendor-login"));
+  const system = harness([
+    account({ configRoot: { kind: "system-default" }, name: "codex-default" }),
+  ]);
+  assert.notEqual(
+    await system.run(["login", "codex", "--name", "codex-default"]),
+    0,
+  );
+  assert.ok(!system.methods().includes("vendor-login"));
+  assert.notEqual(await system.run(["login", "gemini"]), 0);
+});
+
+void test("without a terminal, plain login lists accounts and agent providers", async () => {
+  const session = harness([account()], { interactive: false });
+  assert.equal(await session.run(["--json", "login"]), 0);
+  const printed = (
+    JSON.parse(session.stdout.join("")) as {
+      readonly result: {
+        readonly accounts: readonly { readonly name: string }[];
+        readonly agentProviders: readonly MaiaAgentProvider[];
+        readonly availableProviders: readonly string[];
+        readonly command: string;
+      };
+    }
+  ).result;
+  assert.equal(printed.command, "login.list");
+  assert.deepEqual(
+    printed.accounts.map((item) => item.name),
+    ["codex-1"],
+  );
+  assert.equal(JSON.stringify(printed.accounts).includes("/private/"), false);
+  assert.deepEqual(
+    printed.agentProviders.map((item) => item.id),
+    ["vercel-ai-gateway", "xai"],
+  );
+  assert.deepEqual(printed.availableProviders, ["anthropic"]);
+  const text = harness([], { interactive: false });
+  assert.equal(await text.run(["login"]), 0);
+  assert.match(text.stdout.join(""), /Worker accounts: none yet\./u);
+  assert.match(
+    text.stdout.join(""),
+    /Vercel AI Gateway \(vercel-ai-gateway\) {2}API key {2}signed in with API key/u,
+  );
+  assert.match(text.stdout.join(""), /Other model providers: anthropic/u);
+});
+
+void test("a model provider signs in at a terminal or with a key on stdin", async () => {
+  const agent = harness([], { interactive: false });
+  assert.notEqual(await agent.run(["--json", "login", "anthropic"]), 0);
+  assert.match(agent.stderr.join(""), /Anthropic signs in at a terminal/u);
+  assert.ok(!agent.methods().includes("agent-login"));
+  const terminal = harness([], { answers: ["2", "sk-test"] });
+  assert.equal(await terminal.run(["login", "anthropic"]), 0);
+  assert.deepEqual(
+    terminal.calls.find((call) => call.method === "agent-login")?.input,
+    ["anthropic", "api_key", "sk-test"],
+  );
+  assert.ok(terminal.calls.some((call) => call.method === "secret"));
+  assert.equal(
+    terminal.stdout.join(""),
+    "anthropic stored in Maia auth.json\n",
+  );
+});
+
+void test("the login menu adds accounts from the keyboard until quit", async () => {
+  const session = harness([], { answers: ["1", "", "1", "codex-work", "q"] });
+  assert.equal(await session.run(["login"]), 0);
+  const created = session.calls
+    .filter((call) => call.method === "create")
+    .map((call) => (call.input as { readonly name: string }).name);
+  assert.deepEqual(created, ["codex-1", "codex-work"]);
+  const prompts = session.calls
+    .filter((call) => call.method === "prompt")
+    .map((call) => call.input);
+  assert.deepEqual(prompts, [
+    "> ",
+    "Name [codex-1]: ",
+    "> ",
+    "Name [codex-2]: ",
+    "> ",
+  ]);
+  assert.match(session.stderr.join(""), /Worker accounts: none yet\./u);
+  assert.match(session.stderr.join(""), /1\) Add a Codex account/u);
+  assert.equal(session.stdout.join(""), "");
+});
+
+void test("the login menu signs the Maia agent in to a model provider", async () => {
+  const session = harness([], { answers: ["4", "1", "2", "sk-test", "q"] });
+  assert.equal(await session.run(["login"]), 0);
+  assert.deepEqual(
+    session.calls.find((call) => call.method === "agent-login")?.input,
+    ["anthropic", "api_key", "sk-test"],
+  );
+  const prompts = session.calls
+    .filter((call) => call.method === "prompt")
+    .map((call) => call.input);
+  assert.deepEqual(prompts, [
+    "> ",
+    "Provider (number or id): ",
+    "Sign Anthropic in with: ",
+    "API key: ",
+    "> ",
+  ]);
+  const shown = session.stderr.join("");
+  assert.match(shown, /4\) Sign the Maia agent in to a model provider/u);
+  assert.match(
+    shown,
+    /1\) Anthropic \(anthropic\) {2}subscription or API key/u,
+  );
+  assert.match(shown, /The Maia agent is signed in to Anthropic\./u);
+  assert.equal(session.stdout.join(""), "");
+});
+
+void test("Ctrl-C or an unknown choice cancels a step instead of answering it", async () => {
+  const name = harness([], { answers: ["1"] });
+  assert.equal(await name.run(["login"]), 0);
+  assert.ok(!name.methods().includes("create"));
+  assert.match(name.stderr.join(""), /Sign-in cancelled\./u);
+  const choice = harness([], { answers: ["zzz"] });
+  assert.notEqual(await choice.run(["login", "anthropic"]), 0);
+  assert.match(choice.stderr.join(""), /Choose a number from 1 to 2\./u);
+  assert.ok(!choice.methods().includes("agent-login"));
+  const key = harness([], { answers: ["2"] });
+  assert.notEqual(await key.run(["login", "anthropic"]), 0);
+  assert.match(key.stderr.join(""), /Sign-in cancelled\./u);
+});
+
+void test("a key on stdin never replaces a subscription", async () => {
+  const session = harness([], { interactive: false });
+  assert.equal(
+    await session.run(["--json", "login", "xai", "--api-key-stdin"]),
+    64,
+  );
+  assert.match(
+    session.stderr.join(""),
+    /xAI is signed in with a subscription/u,
+  );
+  assert.ok(!session.methods().includes("agent-login"));
+  const key = harness([], { interactive: false });
+  assert.equal(
+    await key.run(["--json", "login", "vercel-ai-gateway", "--api-key-stdin"]),
+    0,
+  );
+  assert.deepEqual(
+    key.calls.find((call) => call.method === "agent-login")?.input,
+    ["vercel-ai-gateway", "api_key", "sk-stdin"],
+  );
+});
+
+void test("login reads the target after options and refuses a profile for providers", async () => {
+  const session = harness([]);
+  assert.equal(await session.run(["login", "--name", "codex-9", "codex"]), 0);
+  const created = session.calls.find((call) => call.method === "create")
+    ?.input as undefined | { readonly name: string };
+  assert.equal(created?.name, "codex-9");
+  const profile = harness([]);
+  assert.equal(
+    await profile.run(["--profile", "dev", "login", "anthropic"]),
+    64,
+  );
+  assert.match(profile.stderr.join(""), /run without --profile/u);
+});
+
+void test("a provider's raw failure never reaches the output", async () => {
+  const session = harness([], {
+    answers: ["2"],
+    loginFailure: new Error('refresh failed: {"access":"sk-secret"}'),
+  });
+  assert.notEqual(await session.run(["login", "anthropic"]), 0);
+  const output = session.stderr.join("") + session.stdout.join("");
+  assert.match(output, /The Anthropic sign-in did not complete\./u);
+  assert.equal(output.includes("sk-secret"), false);
+});
+
+void test("the menu signs model providers in while the Node is down", async () => {
+  const session = harness([], {
+    answers: ["4", "vercel-ai-gateway", "vck-test", "q"],
+    nodeDown: true,
+  });
+  assert.equal(await session.run(["login"]), 0);
+  assert.match(
+    session.stderr.join(""),
+    /Worker accounts are unavailable: Maia Node is not running\./u,
+  );
+  assert.equal(session.stderr.join("").includes("none yet"), false);
+  assert.deepEqual(
+    session.calls.find((call) => call.method === "agent-login")?.input,
+    ["vercel-ai-gateway", "api_key", "vck-test"],
+  );
+});

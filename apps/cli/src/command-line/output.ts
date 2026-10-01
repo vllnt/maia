@@ -99,6 +99,11 @@ import {
   formatInteractionResult,
   isInteractionResult,
 } from "../interaction/output.js";
+import {
+  type CliLoginListResult,
+  formatLoginList,
+  isLoginListResult,
+} from "../login/output.js";
 import type {
   CliCompactDelivery,
   CliCompactQuestion,
@@ -158,6 +163,7 @@ import type {
   CliHelpResult,
 } from "./help.js";
 import { HELP_USAGE } from "./help.js";
+import type { PromptOptions } from "./prompt.js";
 import type { BoundedStdinRequest } from "./stdin.js";
 
 const EXIT_DATA_NOT_FOUND = 66;
@@ -170,6 +176,13 @@ const EXIT_OUTCOME_UNKNOWN = 76;
 const EXIT_PERMISSION = 77;
 
 export type CliIo = {
+  /** A person is at the terminal and can answer prompts. */
+  readonly interactive?: boolean;
+  /** Asks one question; `undefined` when input ended or the question was withdrawn. */
+  readonly prompt?: (
+    question: string,
+    options?: PromptOptions,
+  ) => Promise<string | undefined>;
   readonly stderr: (text: string) => void;
   readonly stdin?: (request: BoundedStdinRequest) => Promise<string>;
   readonly stdout: (text: string) => void;
@@ -662,6 +675,7 @@ export type CliSuccessResult =
   | CliHelpResult
   | CliIntegrationResult
   | CliInteractionResult
+  | CliLoginListResult
   | CliLoginResult
   | CliMonitorResult
   | CliOrchestrationResult
@@ -1121,6 +1135,7 @@ type CliNodeSuccessResult = Exclude<
   | CliContainerResult
   | CliHelpResult
   | CliInteractionResult
+  | CliLoginListResult
   | CliLoginResult
   | CliPresentationResult
   | CliProjectMetadataResult
@@ -1555,6 +1570,7 @@ const formatHumanSuccess = (result: CliSuccessResult): string => {
   if (isContainerResult(result)) return formatContainerResult(result);
   if (isInteractionResult(result)) return formatInteractionResult(result);
   if (isConnectionResult(result)) return formatConnectionResult(result);
+  if (isLoginListResult(result)) return formatLoginList(result);
   if (result.command === "help") return formatHumanHelp(result);
   if (result.command === "status") {
     if (!isHumanStatusResult(result)) {

@@ -21,7 +21,6 @@ import {
 import { runReceiptCommand } from "../command-receipt/command.js";
 import { runContextCommand } from "../context/commands.js";
 import type { CliNodeOperations } from "../local-node/client.js";
-import { runLoginCommand } from "../login/commands.js";
 import { runOrchestrationCommand } from "../orchestration/commands.js";
 import {
   runExecutionCommand,
@@ -130,7 +129,10 @@ const PRODUCT_COMMANDS = {
     import("../interaction/commands.js").then((module) =>
       module.runInteractionCommand(tokens, context),
     ),
-  login: runLoginCommand,
+  login: (tokens: readonly string[], context: CommandContext) =>
+    import("../login/commands.js").then((module) =>
+      module.runLoginCommand(tokens, context),
+    ),
   mcp: (tokens: readonly string[], context: CommandContext) =>
     import("../mcp/index.js").then((module) =>
       module.runMcpCommand(tokens, context),
@@ -238,6 +240,7 @@ const NODE_BACKED_COMMANDS = new Set([
   "execution",
   "integration",
   "interaction",
+  "login",
   "mcp",
   "monitor",
   "presentation",
@@ -272,6 +275,17 @@ const resolveInvocationDependencies = (
   return typeof source === "function" ? source(parsed.profile) : source;
 };
 
+const commandContext = (
+  input: CliInvocation,
+  parsed: ParsedArguments,
+): CommandContext => ({
+  dependencies: resolveInvocationDependencies(input.dependencies, parsed),
+  io: input.io,
+  json: parsed.json,
+  ...(parsed.profile === undefined ? {} : { profile: parsed.profile }),
+  version: input.version,
+});
+
 const executeCli = async (input: CliInvocation): Promise<number> => {
   const invocation = parseInvocation(input);
   if (!invocation.ok) return invocation.exitCode;
@@ -280,15 +294,10 @@ const executeCli = async (input: CliInvocation): Promise<number> => {
     json: invocation.parsed.json,
   };
   try {
-    const context = {
-      dependencies: resolveInvocationDependencies(
-        input.dependencies,
-        invocation.parsed,
-      ),
-      ...errorContext,
-      version: input.version,
-    };
-    return await runCommand(invocation.parsed.tokens, context);
+    return await runCommand(
+      invocation.parsed.tokens,
+      commandContext(input, invocation.parsed),
+    );
   } catch (error) {
     return error instanceof CliArgumentError
       ? reportError(createArgumentError(error.message), errorContext)

@@ -57,7 +57,7 @@ const validAuth = (auth: Record<string, unknown>): auth is OAuthRecord =>
   hasExactKeys(auth, ["access", "accountId", "expires", "refresh", "type"]) &&
   auth.type === "oauth" &&
   isBoundedString(auth.access, 32 * 1024) &&
-  isBoundedString(auth.refresh, 32 * 1024) &&
+  (auth.refresh === "" || isBoundedString(auth.refresh, 32 * 1024)) &&
   isBoundedString(auth.accountId, 512) &&
   typeof auth.expires === "number" &&
   Number.isSafeInteger(auth.expires) &&

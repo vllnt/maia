@@ -39,10 +39,14 @@ const DESTINATION_KEYS = [
 ];
 const CATALOG_KEYS = ["destinations", "schemaVersion", "writes"];
 const SKILL_FRONTMATTER_KEYS = ["description", "name"];
+/** CLI commands outside the Node operation registry: the agent, help, sign-in and version. */
 const BUILTIN_COMMANDS = new Set([
   "agent",
   "agent extension",
   "help",
+  "login",
+  "login claude",
+  "login codex",
   "version",
 ]);
 const PLANNED_VERBS = [

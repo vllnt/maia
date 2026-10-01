@@ -166,7 +166,7 @@ describe("provider pool store from Maia auth.json", () => {
     });
   });
 
-  it("rejects unknown credential types and more than 16 providers", async () => {
+  it("rejects unknown credential types and more than 16 subscription pools", async () => {
     const target = await fixture();
     await writeFile(
       target.path,
@@ -192,5 +192,29 @@ describe("provider pool store from Maia auth.json", () => {
     await expect(
       Effect.runPromise(makeProviderPoolStore(target.userRoot).list),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
+  });
+
+  it("projects an access-only subscription beside many API-key providers", async () => {
+    const target = await fixture();
+    const keys = Array.from({ length: 40 }, (_, index) => [
+      `provider${String(index)}`,
+      { key: "key", type: "api_key" },
+    ]);
+    const openrouter = {
+      access: "private-access",
+      expires: Number.MAX_SAFE_INTEGER,
+      refresh: "",
+      type: "oauth",
+    };
+    await writeFile(
+      target.path,
+      JSON.stringify(Object.fromEntries([...keys, ["openrouter", openrouter]])),
+      { mode: 0o600 },
+    );
+    const pools = await Effect.runPromise(
+      makeProviderPoolStore(target.userRoot).list,
+    );
+    expect(pools.map((pool) => pool.providerId)).toEqual(["openrouter"]);
+    expect(pools[0]?.credentials[0]?.auth.refresh).toBe("");
   });
 });

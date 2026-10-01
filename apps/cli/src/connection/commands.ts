@@ -15,7 +15,6 @@ import type { CommandContext } from "../command-line/context.js";
 import { reportError, writeSuccess } from "../command-line/output.js";
 import type { CliNodeResult } from "../local-node/client.js";
 
-import { addConnection } from "./add.js";
 import {
   readConnectionCapacity,
   readConnectionCreate,
@@ -258,7 +257,6 @@ const signInOperations = (
   rest: readonly string[],
   context: CommandContext,
 ) => {
-  if (action === "add") return addConnection(rest, context);
   if (action === "login") return login(rest, context);
   return action === "signin"
     ? signInThroughNode(rest, context)

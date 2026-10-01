@@ -101,33 +101,6 @@ export const readConnectionCapacity = (tokens: readonly string[]) => {
     ...readSessionLimit(requireOption(parsed.options, "--max-sessions")),
   };
 };
-export const CONNECTION_ADD_USAGE =
-  "maia connection add <claude|codex> --name <name> [--max-sessions <1..16>] [--device-code]";
-const VENDOR_EXECUTORS: ReadonlyMap<string, "claude-code" | "codex-cli"> =
-  new Map([
-    ["claude", "claude-code"],
-    ["codex", "codex-cli"],
-  ]);
-
-/** `add` signs a new or existing account in; the vendor word picks the executor. */
-export const readConnectionAdd = (tokens: readonly string[]) => {
-  const parsed = parseOptions(
-    tokens,
-    new Set(["--max-sessions", "--name"]),
-    new Set(["--device-code"]),
-  );
-  requirePositionals(parsed.positionals, 1, CONNECTION_ADD_USAGE);
-  const executor = VENDOR_EXECUTORS.get(parsed.positionals[0] ?? "");
-  if (executor === undefined)
-    throw new CliArgumentError(`Usage: ${CONNECTION_ADD_USAGE}`);
-  return {
-    deviceCode: parsed.flags.has("--device-code"),
-    executor,
-    name: requireOption(parsed.options, "--name"),
-    ...readSessionLimit(parsed.options.get("--max-sessions")),
-  };
-};
-
 export const CONNECTION_USAGE_USAGE =
   "maia connection usage <connection-id> [--refresh]";
 export const readConnectionUsage = (tokens: readonly string[]) => {

@@ -1,47 +1,178 @@
+import { Effect } from "effect";
+
 import {
   CliArgumentError,
   parseOptions,
   requirePositionals,
 } from "../command-line/arguments.js";
 import type { CommandContext } from "../command-line/context.js";
-import { writeSuccess } from "../command-line/output.js";
+import { reportError, writeSuccess } from "../command-line/output.js";
+import {
+  callNode,
+  ConnectionNodeError,
+  redactConnection,
+} from "../connection/index.js";
 
-const LOGIN_USAGE = "maia login vercel-ai-gateway --api-key-stdin";
+import { listAgentProviders, signInAgentProvider } from "./agent-provider.js";
+import { loginFailureMessage } from "./failure.js";
+import { runLoginMenu } from "./menu.js";
+import {
+  signInHere,
+  signInThroughNode,
+  writeSignedIn,
+} from "./vendor-account.js";
+import { readVendorLogin } from "./vendor-input.js";
 
-const parseLoginArguments = (
-  tokens: readonly string[],
-  supportedProvider: string,
-) => {
-  const parsed = parseOptions(tokens, new Set(), new Set(["--api-key-stdin"]));
-  requirePositionals(parsed.positionals, 1, LOGIN_USAGE);
-  const providerId = parsed.positionals[0];
-  if (providerId !== supportedProvider) {
-    throw new CliArgumentError(
-      "Usage: maia login vercel-ai-gateway --api-key-stdin. OAuth providers use maia agent /login.",
-    );
-  }
-  if (!parsed.flags.has("--api-key-stdin")) {
-    throw new CliArgumentError("Option '--api-key-stdin' is required.");
-  }
-  return providerId;
-};
+const PROVIDER_LOGIN_USAGE = "maia login <model-provider> [--api-key-stdin]";
 
-export const runLoginCommand = async (
+/** A person at a terminal signs in here; `--json`, agents and scripts go through the Node or stdin. */
+const atTerminal = (context: CommandContext): boolean =>
+  context.io.interactive === true && !context.json;
+
+const parsed = <TValue>(read: () => TValue) =>
+  Effect.try({
+    catch: (error) =>
+      error instanceof CliArgumentError
+        ? error
+        : new CliArgumentError("Invalid login input."),
+    try: read,
+  });
+
+/** Without a terminal, `maia login` lists worker accounts and the agent's model providers. */
+const listLogins = (context: CommandContext) =>
+  Effect.all([
+    callNode(context.dependencies.listConnections, (list) =>
+      list({ limit: 100 }),
+    ),
+    listAgentProviders(context),
+  ]).pipe(
+    Effect.map(([accounts, providers]) => {
+      writeSuccess(
+        {
+          accounts: accounts.items.map(redactConnection),
+          agentProviders: providers.filter((item) => item.stored !== undefined),
+          availableProviders: providers
+            .filter((item) => item.stored === undefined)
+            .map((item) => item.id),
+          command: "login.list",
+        },
+        context.json,
+        context.io,
+      );
+      return 0;
+    }),
+  );
+
+/** Without a terminal a retry must reach the same account, so it needs the name. */
+const readAgentVendorLogin = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const { VERCEL_AI_GATEWAY_PROVIDER, writeMaiaApiKeyCredential } =
-    await import("@maiaos/agent");
-  const providerId = parseLoginArguments(tokens, VERCEL_AI_GATEWAY_PROVIDER);
-  if (context.io.stdin === undefined) {
-    throw new CliArgumentError("Standard input is unavailable.");
-  }
-  const key = await context.io.stdin({
-    label: "API key",
-    maxBytes: 8 * 1024,
-    maxChunks: 8,
-  });
-  await writeMaiaApiKeyCredential({ key, providerId });
-  writeSuccess({ command: "login", providerId }, context.json, context.io);
-  return 0;
+) => {
+  const input = readVendorLogin(tokens);
+  if (!atTerminal(context) && input.name === undefined)
+    throw new CliArgumentError(
+      "Pass --name: without a terminal, running the command again must reach the same account.",
+    );
+  return input;
 };
+
+const vendorLogin = (tokens: readonly string[], context: CommandContext) =>
+  parsed(() => readAgentVendorLogin(tokens, context)).pipe(
+    Effect.flatMap((input) =>
+      atTerminal(context)
+        ? signInHere(context, input).pipe(
+            Effect.map((connection) => writeSignedIn(context, connection)),
+          )
+        : signInThroughNode(context, input),
+    ),
+  );
+
+const readProviderLogin = (
+  tokens: readonly string[],
+  context: CommandContext,
+) => {
+  const options = parseOptions(tokens, new Set(), new Set(["--api-key-stdin"]));
+  requirePositionals(options.positionals, 1, PROVIDER_LOGIN_USAGE);
+  if (context.profile !== undefined)
+    throw new CliArgumentError(
+      "Model providers belong to the Maia agent, not a Node profile: run without --profile.",
+    );
+  return {
+    keyFromStdin: options.flags.has("--api-key-stdin"),
+    providerId: options.positionals[0] ?? "",
+  };
+};
+
+const providerLogin = (tokens: readonly string[], context: CommandContext) =>
+  parsed(() => readProviderLogin(tokens, context)).pipe(
+    Effect.flatMap((input) =>
+      signInAgentProvider(context, {
+        ...input,
+        atTerminal: atTerminal(context),
+      }),
+    ),
+    Effect.map((provider) => {
+      writeSuccess(
+        { command: "login", providerId: provider.id },
+        context.json,
+        context.io,
+      );
+      return 0;
+    }),
+  );
+
+/** The first word that is not an option or an option's value: `--name x codex` targets codex. */
+const loginTarget = (tokens: readonly string[]): string | undefined =>
+  parseOptions(
+    tokens,
+    new Set(["--max-sessions", "--name"]),
+    new Set(["--api-key-stdin", "--device-code"]),
+  ).positionals[0];
+
+const login = (tokens: readonly string[], context: CommandContext) => {
+  const target = tokens.length === 0 ? undefined : loginTarget(tokens);
+  if (target === undefined && tokens.length > 0)
+    return Effect.fail(
+      new CliArgumentError(
+        "Usage: maia login [<claude|codex|model-provider>] [options].",
+      ),
+    );
+  if (target === undefined)
+    return atTerminal(context) ? runLoginMenu(context) : listLogins(context);
+  return target === "claude" || target === "codex"
+    ? vendorLogin(tokens, context)
+    : providerLogin(tokens, context);
+};
+
+const reportFailure = (error: unknown, context: CommandContext): number => {
+  if (error instanceof ConnectionNodeError)
+    return reportError(error.error, context);
+  return reportError(
+    {
+      code:
+        error instanceof CliArgumentError
+          ? "invalid_argument"
+          : "internal_error",
+      message: loginFailureMessage(error),
+      retryable: false,
+    },
+    context,
+  );
+};
+
+/**
+ * `maia login`, the one sign-in: worker accounts for Claude Code and Codex
+ * (any number per vendor, owned by Maia Node) and the Maia agent's model
+ * providers through Pi (one credential per provider).
+ */
+export const runLoginCommand = (
+  tokens: readonly string[],
+  context: CommandContext,
+): Promise<number> =>
+  Effect.runPromise(
+    login(tokens, context).pipe(
+      Effect.catch((error: unknown) =>
+        Effect.sync(() => reportFailure(error, context)),
+      ),
+    ),
+  );

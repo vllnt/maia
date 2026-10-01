@@ -91,7 +91,7 @@ Use the repository-pinned Node and pnpm versions.
 ```sh
 pnpm install
 pnpm dev:cli
-maia agent login
+maia login
 pnpm check:quality
 pnpm test
 ```

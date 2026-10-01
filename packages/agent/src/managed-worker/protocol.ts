@@ -184,6 +184,10 @@ const invalidProviderCredential = () =>
 const providerToken = (value: unknown, label: string): string =>
   requireText(value, label, MANAGED_PI_WORKER_MAX_CREDENTIAL_TOKEN_BYTES);
 
+/** OpenRouter's subscription stores an access key with an empty refresh token. */
+const refreshToken = (value: unknown): string =>
+  value === "" ? value : providerToken(value, "provider refresh token");
+
 const parseProviderAuth = (
   value: Record<string, unknown>,
 ): MaiaAgentProviderCredential["auth"] => {
@@ -206,7 +210,7 @@ const parseProviderAuth = (
     access: providerToken(value.access, "provider access token"),
     accountId: requireText(value.accountId, "provider account id", 512),
     expires: value.expires,
-    refresh: providerToken(value.refresh, "provider refresh token"),
+    refresh: refreshToken(value.refresh),
     type: "oauth",
   };
 };

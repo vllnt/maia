@@ -7,8 +7,6 @@ export {
   MAX_MAIA_API_KEY_BYTES,
   MAX_MAIA_AUTH_PROVIDERS,
   parseMaiaAuthFile,
-  VERCEL_AI_GATEWAY_PROVIDER,
-  writeMaiaApiKeyCredential,
 } from "./auth/index.js";
 export {
   type DestructiveCommandInput,
@@ -21,6 +19,15 @@ export {
   resolveMaiaAuthPath,
   resolveMaiaHome,
 } from "./home/index.js";
+export {
+  listMaiaAgentProviders,
+  loginMaiaAgentProvider,
+  type MaiaAgentProvider,
+  MaiaLoginError,
+  type MaiaLoginInteraction,
+  type MaiaLoginQuestion,
+  type MaiaProviderAuthType,
+} from "./login/index.js";
 export {
   encodeManagedPiWorkerCommand,
   MANAGED_PI_WORKER_MAX_HISTORY_BYTES,

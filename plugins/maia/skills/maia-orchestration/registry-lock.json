@@ -24,6 +24,7 @@
     "planned": [],
     "sourceCandidatesReleaseDisabled": [
       "connection list",
+      "connection usage",
       "session resume",
       "session start",
       "session stop",
@@ -33,5 +34,5 @@
       "turn wait"
     ]
   },
-  "claimsDigest": "42e965dbd323e18c3c4461becc91e844fe33b3877cf3c73097687e2544674d55"
+  "claimsDigest": "594de55304a4dc18e166346bbba07fe12cdb4af682b34b1dbd8941e43b4bdd25"
 }

@@ -11,6 +11,7 @@ import {
   AGENT_HELP_USAGE,
   HELP_USAGE,
   helpUsageAvailability,
+  LOGIN_HELP_USAGE,
   MCP_HELP_USAGE,
   RECOVERY_HELP_USAGE,
 } from "./help.js";
@@ -185,7 +186,6 @@ const inventoryRows = [
     "connection.create",
     "createConnection",
     "maia [--json] [--profile <name>] connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]",
-    "maia [--json] [--profile <name>] connection add <claude|codex> --name <name> [--max-sessions <1..16>] [--device-code]",
   ],
   [
     1,
@@ -869,6 +869,7 @@ void test("help registry availability matches the executable operation inventory
     "maia [--json] version",
     ...RECOVERY_HELP_USAGE,
     ...MCP_HELP_USAGE,
+    ...LOGIN_HELP_USAGE,
   ]);
   const rows = CLI_NODE_OPERATION_INVENTORY.flatMap((entry) =>
     "usage" in entry

@@ -118,6 +118,36 @@ void test("accepts only a model-bound bounded OAuth credential", () => {
   );
 });
 
+void test("accepts an access-only subscription credential", () => {
+  const credential = {
+    auth: {
+      access: "private-access",
+      accountId: "openrouter",
+      expires: Number.MAX_SAFE_INTEGER,
+      refresh: "",
+      type: "oauth",
+    },
+    providerId: "openrouter",
+  } as const;
+  const command = parseManagedPiWorkerCommand(
+    JSON.stringify({
+      agentDirectory: "/private/agent",
+      history: [],
+      model: "openrouter/auto",
+      protocolVersion: 1,
+      providerCredential: credential,
+      requestId: "request-openrouter",
+      sessionId: "session-openrouter",
+      type: "initialize",
+      workingDirectory: "/workspace",
+    }),
+  );
+  assert.deepEqual(
+    command.type === "initialize" ? command.providerCredential : undefined,
+    credential,
+  );
+});
+
 void test("rejects excess fields, unsupported versions, and oversized records", () => {
   assert.throws(
     () =>

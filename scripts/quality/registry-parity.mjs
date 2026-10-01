@@ -8,12 +8,12 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 126;
+export const EXPECTED_HELP_USAGE_COUNT = 128;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 24;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 102;
-export const EXPECTED_HELP_FAMILY_COUNT = 22;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 104;
+export const EXPECTED_HELP_FAMILY_COUNT = 23;
 export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:3ebc8913b9dd305f35c46b2edc1ecfcb63b2adb97e47186cc3f58ab0f30bbc97";
+  "sha256:8f3e05e296dd60f136440e4638b807c4c18f1030e5a7486fc78cca3b843303ee";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 export const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
@@ -1005,6 +1005,7 @@ const isHelpOnlyUsage = (usage) =>
   usage === "maia [--json] version" ||
   usage === "maia [--json] recovery" ||
   usage === "maia [--json] [--profile <name>] mcp" ||
+  usage.startsWith("maia [--json] [--profile <name>] login") ||
   usage.startsWith("maia agent");
 
 /** @param {ReadonlyArray<string>} left @param {ReadonlyArray<string>} right */

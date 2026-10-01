@@ -444,14 +444,51 @@ There is no `rules` command. `AGENTS.md` appears through context inspection and 
 
 ### Login, Connections, and models
 
-Implemented today, Node-free: `maia login vercel-ai-gateway --api-key-stdin`
-writes the Pi provider id `vercel-ai-gateway` into `~/.maia/auth.json` and does
-not print the key. OAuth providers still use `maia agent` `/login`. The
-connection/model commands below remain target grammar.
+`maia login` is the one sign-in (source candidate). It covers two kinds of
+credentials:
+
+- **Worker accounts** for Codex CLI and Claude Code. Maia Node owns them, and
+  a vendor can have any number of named accounts.
+- **Model providers for the Maia agent**, from Pi's catalog. Maia stores one
+  credential per provider in `~/.maia/auth.json` (or `$MAIA_HOME/auth.json`),
+  so a second sign-in to a provider replaces the first.
 
 ```text
-maia login vercel-ai-gateway --api-key-stdin
-maia login <openai-codex|openai-api|cursor-cloud> --name <connection-name> [--api-key-stdin]
+maia login
+maia login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..16>]
+maia login <model-provider> [--api-key-stdin]
+```
+
+At a terminal, `maia login` lists both kinds and offers a keyboard menu: add a
+Codex account, add a Claude Code account, sign a worker account in again, or
+sign the Maia agent in to a model provider. Ctrl-C or Ctrl-D cancels the
+current step. Without a terminal, or with `--json`, it prints the same list
+(`login.list`: `accounts`, the signed-in `agentProviders` and the ids of the
+`availableProviders`) and changes nothing.
+
+`maia login claude|codex` proposes the next free name (`codex-1`, `codex-2`,
+…) unless `--name` gives one, creates the Maia-managed account, runs the
+vendor's own sign-in for its private root and shows its usage. An existing
+Maia-managed name signs that account in again. Without a terminal or with
+`--json`, `login codex` needs `--name`, so a retry reaches the same account; it
+asks the Node for a device code and prints the link and code to open. Claude
+Code signs in only from a terminal.
+
+`maia login <model-provider>` runs Pi's own sign-in for that provider, such as
+`vercel-ai-gateway`, `anthropic`, `openai-codex` or `github-copilot`. A
+provider that offers both asks for a subscription (OAuth) or an API key; keys
+never echo. A subscription prints the sign-in link and also accepts the pasted
+code or redirect URL, so it works without a browser on the machine.
+`--api-key-stdin` reads the key from standard input for agents and scripts and
+never prints it; it never replaces a stored subscription. Maia refuses an
+empty or multi-line key, and removes again a credential its own parser cannot
+read. Errors show Maia's own message, never the provider's raw error. Model
+providers belong to the Maia agent, so `--profile` does not apply to them.
+`maia agent login` remains Pi's interactive `/login`.
+
+The connection/model commands below remain target grammar.
+
+```text
 maia logout <connection-id> --expected-revision <n> [--command-id <id>]
 
 maia connection list [--capability <model-inference|agent-execution|realtime-voice>] [--limit <1..100>] [--after <cursor>]
@@ -470,7 +507,6 @@ accounts whose login stays in the vendor's own config root
 ([decision record](../maia-swarm/external-executors.md)).
 
 ```text
-maia connection add <claude|codex> --name <name> [--max-sessions <1..16>] [--device-code]
 maia connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]
 maia connection list [--limit <1..100>] [--after <cursor>]
 maia connection show <connection-id>
@@ -482,10 +518,8 @@ maia connection usage <connection-id> [--refresh]
 maia connection signin <connection-id> [--device-code] [--command-id <id>]
 ```
 
-`connection add` is the onboarding path: it creates a Maia-managed account when
-the name is new (or reuses the account with that name), runs the vendor's own
-sign-in for that account's private root in this terminal, and shows the account.
-Run it again to sign the same account in again.
+`maia login <claude|codex>` is the onboarding path for these accounts; the
+`connection` commands manage them afterwards.
 
 Sign-in works without a browser on the machine. Maia treats a shell as headless
 when it runs over SSH (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is set) or,

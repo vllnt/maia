@@ -6,6 +6,14 @@ export { runConnectionCommand, type VendorLogin } from "./commands.js";
 export { runVendorLogin, vendorEnvironment } from "./login.js";
 export {
   type CliConnectionResult,
+  describeConnection,
   formatConnectionResult,
   isConnectionResult,
+  redactConnection,
+  redactConnectionResult,
 } from "./output.js";
+export {
+  callNode,
+  ConnectionNodeError,
+  findConnectionByName,
+} from "./resolve.js";

@@ -6,7 +6,7 @@ export type MaiaAgentProviderCredential = {
 };
 
 export const createMemoryCredentials = (
-  credential: MaiaAgentProviderCredential | undefined,
+  credential?: MaiaAgentProviderCredential,
 ): CredentialStore => {
   const data = new Map<string, Credential>(
     credential === undefined ? [] : [[credential.providerId, credential.auth]],

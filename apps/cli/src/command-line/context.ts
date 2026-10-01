@@ -88,6 +88,7 @@ import type { VendorLogin } from "../connection/commands.js";
 import type { ContainerCliDependencies } from "../container/client.js";
 import type { IntegrationCliDependencies } from "../integration/client.js";
 import type { InteractionCliDependencies } from "../interaction/client.js";
+import type { AgentProviderAccess } from "../login/agent-provider.js";
 import type { McpCliDependencies } from "../mcp/index.js";
 import type {
   acknowledgeRunDelivery,
@@ -166,6 +167,8 @@ export type CliDependencies = Partial<
   readonly acquireTerminalController: (
     input: Parameters<typeof acquireTerminalController>[0],
   ) => Promise<CliNodeResult<LiveTerminalControllerAcquireResult>>;
+  /** The Maia agent's model-provider sign-in; defaults to `@maiaos/agent`. */
+  readonly agentProviders?: AgentProviderAccess;
   readonly applyExecutionRelocation?: (
     input: ApplyExecutionRelocationInput,
   ) => Promise<CliNodeResult<ExecutionRelocationApplyResult>>;
@@ -426,5 +429,7 @@ export type CommandContext = {
   readonly dependencies: CliDependencies;
   readonly io: CliIo;
   readonly json: boolean;
+  /** The Node profile that `--profile` selected, if any. */
+  readonly profile?: string;
   readonly version: string;
 };

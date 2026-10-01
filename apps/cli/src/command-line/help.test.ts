@@ -15,6 +15,7 @@ import {
   HELP_FAMILY_NAMES,
   HELP_USAGE,
   helpUsageAvailability,
+  LOGIN_HELP_USAGE,
   MCP_HELP_USAGE,
   parseHelpFamily,
   RECOVERY_HELP_USAGE,
@@ -29,7 +30,7 @@ const CLI_BIN_PATH = fileURLToPath(
 );
 const PROCESS_MAX_BUFFER_BYTES = 65_536;
 const PROCESS_TIMEOUT_MS = 5000;
-const HELP_INDEX_BUDGET_BYTES = 2368;
+const HELP_INDEX_BUDGET_BYTES = 2496;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
 const HELP_SESSION_FAMILY_BUDGET_BYTES = 3072;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
@@ -37,7 +38,7 @@ const HELP_RUN_FAMILY_BUDGET_BYTES = 2560;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const HELP_ERROR_BUDGET_BYTES = 768;
 const STABLE_REGISTRY_DIGEST =
-  "sha256:3ebc8913b9dd305f35c46b2edc1ecfcb63b2adb97e47186cc3f58ab0f30bbc97";
+  "sha256:8f3e05e296dd60f136440e4638b807c4c18f1030e5a7486fc78cca3b843303ee";
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "renew",
@@ -73,13 +74,14 @@ const familyBudget = (family: string): number => {
 };
 
 void test("keeps the canonical usage rows in HELP_USAGE order", () => {
-  assert.equal(HELP_USAGE.length, 126);
+  assert.equal(HELP_USAGE.length, 128);
   assert.deepEqual(HELP_USAGE, [
     ...AGENT_HELP_USAGE,
     ...CLI_NODE_OPERATION_USAGE,
     "maia [--json] version",
     ...RECOVERY_HELP_USAGE,
     ...MCP_HELP_USAGE,
+    ...LOGIN_HELP_USAGE,
   ]);
   assert.equal(new Set(HELP_USAGE).size, HELP_USAGE.length);
 });
@@ -103,7 +105,7 @@ void test("classifies every usage from the executable node-operation registry", 
     ),
   );
 
-  assert.equal(inventoryByUsage.size, 119);
+  assert.equal(inventoryByUsage.size, 118);
   assert.deepEqual(
     HELP_USAGE.map((usage) => helpUsageAvailability(usage)),
     HELP_USAGE.map((usage) => {
@@ -115,6 +117,8 @@ void test("classifies every usage from the executable node-operation registry", 
         return "implemented";
       }
       if ((MCP_HELP_USAGE as readonly string[]).includes(usage))
+        return "source_implemented_candidate";
+      if ((LOGIN_HELP_USAGE as readonly string[]).includes(usage))
         return "source_implemented_candidate";
       const classification = inventoryByUsage.get(usage);
       assert.ok(
@@ -172,7 +176,7 @@ void test("projects a classified JSON index without a usage dump", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    126,
+    128,
   );
   assert.equal(
     result.commands.find((command) => command.name === "agent")

@@ -222,19 +222,27 @@ mutation permission. Built disposable checks cover empty/populated pages,
 catalog mismatch, credential rejection and cleanup; renderer, multi-client and
 release qualification remain separate.
 
-## Vendor accounts (source candidate)
+## Sign-in (source candidate)
 
 ```sh
-maia connection add claude --name claude-1
-maia connection add codex --name codex-1 [--device-code]
-maia connection list
-maia connection usage claude-1 [--refresh]
+maia login
+maia login codex [--name codex-2] [--device-code]
+maia login claude
+maia login vercel-ai-gateway
+printf '%s' "$KEY" | maia --json login vercel-ai-gateway --api-key-stdin
+maia connection usage codex-1 [--refresh]
 ```
 
-`add` creates a Maia-managed account for a new name, runs the vendor's own
-sign-in for that account's private root, and prints the account; running it
-again signs the same account in again. Maia never reads or stores the vendor
-credential. On a server or over SSH there is no browser to open: Codex then
+`maia login` is the one sign-in. At a terminal it lists the Node's worker
+accounts and the Maia agent's model providers, then offers a keyboard menu.
+`login codex` and `login claude` add a worker account: Maia proposes the next
+free name, creates the account, runs the vendor's own sign-in for its private
+root and shows its usage; an existing name signs that account in again. Maia
+never reads or stores the vendor credential. Any other target is a model
+provider from Pi's catalog: Pi's own subscription or API-key sign-in stores one
+credential per provider in Maia's `auth.json`. Agents and scripts use `--json`:
+`login codex --name <name>` then returns a device code to relay, and
+`--api-key-stdin` takes a key a person supplied. On a server or over SSH there is no browser to open: Codex then
 signs in with a device code and Claude Code with a link plus a code you paste
 back, both from any other device. `list` and `usage` show each account's plan, 5-hour and weekly
 windows and reset credits. Connection commands accept an account name wherever
@@ -277,7 +285,7 @@ pnpm --filter @maiaos/cli lint
 pnpm --filter @maiaos/cli typecheck
 pnpm --filter @maiaos/cli test
 pnpm dev:cli
-maia login vercel-ai-gateway --api-key-stdin
+maia login
 ```
 
 `pnpm dev:cli` puts `maia` on `PATH` via `~/.local/bin/maia` and rebuilds when CLI, Agent, SDK, or protocol source is newer than the artifact.

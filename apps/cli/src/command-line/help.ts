@@ -25,6 +25,7 @@ export const HELP_FAMILY_NAMES = [
   "connection",
   "integration",
   "mcp",
+  "login",
 ] as const;
 
 export type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -89,7 +90,8 @@ type HelpFamily =
   | 18
   | 19
   | 20
-  | 21;
+  | 21
+  | 22;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -117,6 +119,13 @@ export const RECOVERY_HELP_USAGE = ["maia [--json] recovery"] as const;
 
 /** One server that projects the coordinator tool registry, not one Node operation. */
 export const MCP_HELP_USAGE = ["maia [--json] [--profile <name>] mcp"] as const;
+
+/** One sign-in: Node worker accounts through the vendor's own login, and the Maia agent's Pi model providers. */
+export const LOGIN_HELP_USAGE = [
+  "maia [--json] [--profile <name>] login",
+  "maia [--json] [--profile <name>] login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..16>]",
+  "maia [--json] [--profile <name>] login <model-provider> [--api-key-stdin]",
+] as const;
 
 const HELP_USAGE_ROWS = [
   [
@@ -160,11 +169,6 @@ const HELP_USAGE_ROWS = [
     candidate,
     19,
     `connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>]${commandIdOption}`,
-  ],
-  [
-    candidate,
-    19,
-    "connection add <claude|codex> --name <name> [--max-sessions <1..16>] [--device-code]",
   ],
   [candidate, 19, `connection list${pageOptions}`],
   [candidate, 19, "connection show <connection-id>"],
@@ -487,6 +491,13 @@ const HELP_USAGE_ROWS = [
   [implemented, 9, "version"],
   [implemented, 15, "recovery"],
   [candidate, 21, "mcp"],
+  [candidate, 22, "login"],
+  [
+    candidate,
+    22,
+    "login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..16>]",
+  ],
+  [candidate, 22, "login <model-provider> [--api-key-stdin]"],
 ] as const satisfies readonly HelpUsageSource[];
 
 const fullUsage = (tail: string): string => {
@@ -523,6 +534,7 @@ const HELP_SUMMARIES = [
   "Executor accounts.",
   "Approve vendor executables.",
   "Coordinator MCP server.",
+  "Worker accounts and model providers.",
 ] as const;
 
 export const createHelpRegistryDigest = (

@@ -89,6 +89,8 @@ describe("connection usage service", () => {
         }),
       ),
     );
-    expect(failure.message).toContain("maia connection add claude");
+    expect(failure.message).toContain(
+      `maia login claude --name ${claude.name}`,
+    );
   });
 });

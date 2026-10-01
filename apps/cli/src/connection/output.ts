@@ -39,7 +39,7 @@ export type RedactedConnectionResult =
   | RedactedSingle<ConnectionUsageShowResult>
   | {
       readonly connection: RedactedConnection;
-      readonly method: "connection.add" | "connection.login";
+      readonly method: "connection.login";
     };
 export type CliConnectionResult = {
   readonly command: RedactedConnectionResult["method"];
@@ -95,7 +95,7 @@ export const describeUsage = (usage: ConnectionUsage): string => {
   return parts.length === 0 ? "no usage windows" : parts.join(", ");
 };
 
-const describe = (connection: RedactedConnection): string => {
+export const describeConnection = (connection: RedactedConnection): string => {
   const limited =
     connection.limitedUntil === null
       ? ""
@@ -113,7 +113,6 @@ const describeLogin = (login: ConnectionLoginStartResult["login"]): string =>
     : `Open ${login.authUrl} before ${login.expiresAt}.`;
 
 const prefixFor = (method: RedactedConnectionResult["method"]): string => {
-  if (method === "connection.add") return "Added and signed in: ";
   return method === "connection.login" ? "Signed in: " : "";
 };
 
@@ -121,7 +120,7 @@ export const formatConnectionResult = ({
   result,
 }: CliConnectionResult): string => {
   if (result.method === "connection.list") {
-    const lines = result.items.map(describe);
+    const lines = result.items.map(describeConnection);
     if (result.nextCursor !== undefined)
       lines.push(`next: --after ${result.nextCursor}`);
     return `${lines.length === 0 ? "No connections." : lines.join("\n")}\n`;
@@ -131,5 +130,5 @@ export const formatConnectionResult = ({
     result.method === "connection.login.start"
       ? `\n${describeLogin(result.login)}`
       : "";
-  return `${prefix}${describe(result.connection)}${login}\n`;
+  return `${prefix}${describeConnection(result.connection)}${login}\n`;
 };

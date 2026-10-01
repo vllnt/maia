@@ -1,14 +1,11 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
-
-import { resolveMaiaAuthPath } from "../home/index.js";
-
-export const VERCEL_AI_GATEWAY_PROVIDER = "vercel-ai-gateway";
 export const MAX_MAIA_API_KEY_BYTES = 8 * 1024;
-export const MAX_MAIA_AUTH_PROVIDERS = 16;
+/** Pi's catalog lists about 40 providers; Maia keeps one credential per provider. */
+export const MAX_MAIA_AUTH_PROVIDERS = 64;
 export const MAX_MAIA_OAUTH_TOKEN_BYTES = 32 * 1024;
+const MAX_MAIA_PROVIDER_ENV_ENTRIES = 16;
 
 const identifierPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u;
+const environmentNamePattern = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
 export type MaiaOAuthCredential = {
   readonly access: string;
@@ -18,8 +15,10 @@ export type MaiaOAuthCredential = {
   readonly type: "oauth";
 };
 
+/** Pi stores a key, provider environment values (such as a region), both, or neither for ambient credentials. */
 export type MaiaApiKeyCredential = {
-  readonly key: string;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly key?: string;
   readonly type: "api_key";
 };
 
@@ -51,13 +50,18 @@ export const assertMaiaApiKey = (key: string): string => {
   return trimmed;
 };
 
+/** A token that may be empty: OpenRouter's subscription stores no refresh token. */
+const isOptionalToken = (value: unknown): value is string =>
+  typeof value === "string" &&
+  Buffer.byteLength(value, "utf8") <= MAX_MAIA_OAUTH_TOKEN_BYTES;
+
 const parseOAuthCredential = (
   value: Record<string, unknown>,
 ): MaiaOAuthCredential => {
   if (
     value.type !== "oauth" ||
     !isBoundedString(value.access, MAX_MAIA_OAUTH_TOKEN_BYTES) ||
-    !isBoundedString(value.refresh, MAX_MAIA_OAUTH_TOKEN_BYTES) ||
+    !isOptionalToken(value.refresh) ||
     typeof value.expires !== "number" ||
     !Number.isSafeInteger(value.expires) ||
     value.expires < 0 ||
@@ -74,15 +78,50 @@ const parseOAuthCredential = (
   };
 };
 
+const providerSetting = ([name, setting]: [string, unknown]): [
+  string,
+  string,
+][] =>
+  environmentNamePattern.test(name) &&
+  isBoundedString(setting, MAX_MAIA_API_KEY_BYTES)
+    ? [[name, setting]]
+    : [];
+
+const parseProviderEnvironment = (
+  value: unknown,
+): Readonly<Record<string, string>> => {
+  const entries = isRecord(value) ? Object.entries(value) : [];
+  const settings = entries.flatMap(providerSetting);
+  if (
+    !isRecord(value) ||
+    entries.length > MAX_MAIA_PROVIDER_ENV_ENTRIES ||
+    settings.length !== entries.length
+  ) {
+    throw new TypeError("Maia auth.json contains invalid provider settings.");
+  }
+  return Object.fromEntries(settings);
+};
+
 const parseApiKeyCredential = (
   value: Record<string, unknown>,
 ): MaiaApiKeyCredential => {
-  if (value.type !== "api_key" || typeof value.key !== "string") {
+  if (
+    value.type !== "api_key" ||
+    (value.key !== undefined && typeof value.key !== "string")
+  ) {
     throw new TypeError(
       "Maia auth.json contains an invalid API key credential.",
     );
   }
-  return { key: assertMaiaApiKey(value.key), type: "api_key" };
+  return {
+    ...(value.env === undefined
+      ? {}
+      : { env: parseProviderEnvironment(value.env) }),
+    ...(typeof value.key === "string"
+      ? { key: assertMaiaApiKey(value.key) }
+      : {}),
+    type: "api_key",
+  };
 };
 
 export const parseMaiaAuthFile = (text: string): MaiaAuthFile => {
@@ -117,33 +156,3 @@ export const parseMaiaAuthFile = (text: string): MaiaAuthFile => {
 export const isMaiaOAuthCredential = (
   value: MaiaProviderCredential,
 ): value is MaiaOAuthCredential => value.type === "oauth";
-
-const readAuthObject = async (
-  authPath: string,
-): Promise<Record<string, unknown>> => {
-  try {
-    const parsed: unknown = JSON.parse(await readFile(authPath, "utf8"));
-    if (!isRecord(parsed)) {
-      throw new TypeError("Maia auth.json must contain an object.");
-    }
-    return parsed;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
-    throw error;
-  }
-};
-
-export const writeMaiaApiKeyCredential = async (input: {
-  readonly environment?: NodeJS.ProcessEnv;
-  readonly key: string;
-  readonly providerId: string;
-}): Promise<string> => {
-  const key = assertMaiaApiKey(input.key);
-  const authPath = resolveMaiaAuthPath(input.environment ?? process.env);
-  const current = await readAuthObject(authPath);
-  current[input.providerId] = { key, type: "api_key" };
-  await mkdir(dirname(authPath), { mode: 0o700, recursive: true });
-  await writeFile(authPath, `${JSON.stringify(current)}\n`, { mode: 0o600 });
-  await chmod(authPath, 0o600);
-  return authPath;
-};

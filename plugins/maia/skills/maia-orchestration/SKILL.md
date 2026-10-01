@@ -57,9 +57,31 @@ present when the outcome is unknown. Differences from the CLI:
   `maia --json session observe` show what already runs. List results carry
   `nextCursor` when more items exist: pass it back as `--after <cursor>`.
 
-A person approves executables and signs accounts in; if no usable Connection
-exists, stop and ask the user. Never run the integration or login commands
-yourself.
+A person approves executables; never run `integration` commands yourself. If
+no usable Connection exists, ask the user whether to add one.
+
+## Add an account (when the user asks)
+
+`maia --json login` lists the Node's worker accounts (`result.accounts`), the
+Maia agent's signed-in model providers (`result.agentProviders`) and the ids of
+the others (`result.availableProviders`). It changes nothing.
+
+- Codex: `maia --json login codex --name <name>` (pick a name no account in the
+  list uses, such as `codex-2`) creates the account and returns
+  `result.result.login` with `verificationUrl` and `userCode`. Give both to the
+  user, who signs in on any device, then confirm with
+  `maia --json connection usage <name> --refresh`. The code expires after 15
+  minutes; the same command with the same name returns a new code for the same
+  account.
+- Claude Code signs in only at a terminal: ask the user to run
+  `maia login claude` there.
+- A model-provider key the user gives you:
+  `printf '%s' "$KEY" | maia --json login <provider> --api-key-stdin`. It
+  replaces that provider's stored key and never a subscription. A subscription
+  needs the user at a terminal: `maia login <provider>`.
+
+Never invent, print or store a credential yourself, and never sign in to an
+account the user did not ask for.
 
 ## 2. Spawn a worker
 

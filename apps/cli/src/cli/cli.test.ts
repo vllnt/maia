@@ -14,6 +14,7 @@ import {
   AGENT_HELP_USAGE,
   createHelpIndex,
   HELP_USAGE,
+  LOGIN_HELP_USAGE,
   MCP_HELP_USAGE,
   RECOVERY_HELP_USAGE,
 } from "../command-line/help.js";
@@ -163,6 +164,7 @@ void test("keeps built help exhaustive with the public protocol and SDK registri
     "maia [--json] version",
     ...RECOVERY_HELP_USAGE,
     ...MCP_HELP_USAGE,
+    ...LOGIN_HELP_USAGE,
   ]);
   assert.equal(
     output.result.registryDigest,

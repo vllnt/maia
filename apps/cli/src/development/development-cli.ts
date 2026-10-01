@@ -4,6 +4,7 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { runMaiaBootstrap } from "../bootstrap/run.js";
+import { promptLine, terminalIsInteractive } from "../command-line/prompt.js";
 import { readBoundedStdin } from "../command-line/stdin.js";
 
 const packageDirectory = dirname(fileURLToPath(import.meta.url));
@@ -25,6 +26,8 @@ const readPackageVersion = (): string => {
 };
 
 const io = {
+  interactive: terminalIsInteractive(),
+  prompt: promptLine,
   stderr(text: string) {
     process.stderr.write(text);
   },

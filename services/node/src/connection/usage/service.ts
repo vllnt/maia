@@ -257,7 +257,7 @@ export const makeConnectionUsageService = (
       : Effect.fail(
           makeNodeRuntimeError(
             "configuration_invalid",
-            "A Claude Code account signs in with 'claude auth login' for its own root: run 'maia connection add claude'.",
+            `A Claude Code account signs in with 'claude auth login' for its own root: run 'maia login claude --name ${connection.name}' at a terminal.`,
           ),
         ),
 });
