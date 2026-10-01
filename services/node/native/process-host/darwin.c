@@ -79,6 +79,8 @@ typedef struct {
   size_t pending_input_offset;
   size_t pending_input_length;
   bool input_close_requested;
+  /* The target closed its input; later input frames are discarded. */
+  bool input_dropped;
   bool target_exit_observed;
   bool terminal_sent;
   bool cleanup_sent;
@@ -1357,6 +1359,14 @@ static int maia_handle_frame(maia_host *host, const maia_frame *frame) {
         host->target_stdin >= 0) {
       return maia_append_input(host, frame);
     }
+    if (frame->type == MAIA_MESSAGE_STDIN_DATA && host->input_dropped &&
+        !host->input_close_requested) {
+      return frame->payload_length > 0U &&
+                     frame->payload_length <=
+                         host->launch.maximum_data_chunk_bytes
+                 ? 0
+                 : -1;
+    }
     if (frame->type == MAIA_MESSAGE_STDIN_CLOSE &&
         !host->launch.interactive_terminal && frame->payload_length == 0U &&
         !host->input_close_requested) {
@@ -1467,6 +1477,7 @@ static int maia_write_target_input(maia_host *host) {
       /* The target closed its input: drop what it will never read. */
       host->pending_input_offset = 0U;
       host->pending_input_length = 0U;
+      host->input_dropped = true;
       maia_close_descriptor(&host->target_stdin);
       return 0;
     }

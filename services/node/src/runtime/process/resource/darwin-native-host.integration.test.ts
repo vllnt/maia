@@ -592,6 +592,51 @@ describeDarwin("darwin-arm64 native process host", () => {
     });
   });
 
+  it("drops input sent after the target closed stdin without failing the run", async () => {
+    const chunk = Buffer.from("x".repeat(1024));
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        NativeProcessHostAdapter.use((adapter) =>
+          Effect.gen(function* () {
+            const process_ = yield* adapter.launch({
+              registerPrepared: () =>
+                Effect.succeed({ treeId: "darwin_native_closed_input" }),
+              request: request(["close-input"]),
+              targetTriple: "darwin-arm64",
+            });
+            const stdout = yield* collectText(process_.standardOutput).pipe(
+              Effect.forkChild,
+            );
+            const input = process_.standardInput;
+            if (input === undefined) {
+              return yield* Effect.die("The stdin pipe was not created.");
+            }
+            // The first writes fill the pipe; later ones meet the closed end.
+            yield* Effect.forEach(
+              Array.from({ length: 8 }, () => chunk),
+              (data) =>
+                input
+                  .write(data)
+                  .pipe(Effect.andThen(Effect.sleep("25 millis"))),
+              { discard: true },
+            );
+            const cleanup = yield* process_.terminate;
+            return {
+              cleanup,
+              exit: yield* process_.exit,
+              stdout: yield* Fiber.join(stdout),
+            };
+          }),
+        ),
+      ).pipe(Effect.provide(adapterLayer())),
+    );
+    expect(result).toEqual({
+      cleanup: { proof: "cooperative_group_complete", state: "clean" },
+      exit: { code: 0, signal: noSignal, state: "exited" },
+      stdout: "input-closed\n",
+    });
+  });
+
   it("terminates a cooperative leader, child, and grandchild with no survivors", async () => {
     const pidFile = join(fixture.root, "cooperative-tree.pids");
     const result = await Effect.runPromise(
