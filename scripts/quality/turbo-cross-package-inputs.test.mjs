@@ -61,7 +61,7 @@ void test("declares the repository files the Desktop foundation test reads", () 
 
 void test("declares the CLI guidance the protocol voice test reads", () => {
   const reads = relativeReads(
-    "packages/protocol/src/voice/orchestrator-tool.test.ts",
+    "packages/protocol/src/voice/orchestrator.test.ts",
   ).filter((path) => path.startsWith("apps/"));
   assert.ok(reads.length > 0);
   reads.forEach((path) => {
