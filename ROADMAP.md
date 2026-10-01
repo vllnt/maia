@@ -889,6 +889,25 @@ are targets to measure, not observations.
 
 ## Later boundaries, not prerequisites for the first portfolio journey
 
+### Direction: an organization's agent hub
+
+Maia is the coordination hub for any agent and harness. An organization runs a
+Maia Node that people's agents (Claude Code, Codex, Pi, external A2A agents)
+connect to; they delegate to each other through it with Node-stamped identity,
+grants, human approvals and receipts. v1 stays focused on one user's swarms,
+and every v1 slice keeps this path open: a generic principal model in S18
+(human, Session, external peer), principal- and grant-based messaging in S17,
+the Run ledger and receipts as the audit trail, A2A ingress after S17, and no
+network exposure before remote authentication (MN0). The designs already exist
+in [team Workspaces and control Nodes](./docs/team-workspaces-and-control-nodes.md)
+and the [Node identity and tenancy model](./docs/maia-node/architecture.md#identity-authentication-and-tenancy).
+
+Not built yet, and required before an organization deployment: person identity
+(SSO/OIDC), authenticated remote access, isolation between people on a shared
+Node (separate OS users or containers; today's containment bounds the process
+tree, not the user), a cross-person delegation and consent policy, agent
+discovery, per-person quotas, and federation between organizations.
+
 - **Team and independent Control Nodes:** verified owner/device identity precedes
   grants and machine enrollment; full invitations, roles, per-user Project grants
   and per-client context then precede cross-domain client pairing. Keep separate
