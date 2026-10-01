@@ -7,6 +7,8 @@ import {
   VoiceInputCaptureError,
 } from "../features/voice/voice-input-capture";
 
+import { requestDesktopMicrophonePermission } from "./desktop/desktop-microphone-permission";
+
 const releaseMediaStream = (stream: MediaStream): Effect.Effect<void> => {
   let released = false;
   return Effect.sync(() => {
@@ -26,15 +28,11 @@ const captureError = (error: unknown): VoiceInputCaptureError =>
   );
 
 const requestOsMicrophonePermission = async (): Promise<void> => {
-  if (!("__TAURI_INTERNALS__" in globalThis)) return;
-  const { invoke } = await import("@tauri-apps/api/core");
-  const result = await invoke<{ readonly state?: string }>(
-    "microphone_permission",
-  );
-  if (result.state === "denied") {
+  const permission = await requestDesktopMicrophonePermission();
+  if (permission === "denied") {
     throw new DOMException("Microphone permission denied.", "NotAllowedError");
   }
-  if (result.state !== "authorized") {
+  if (permission === "unavailable") {
     throw new VoiceInputCaptureError("unavailable");
   }
 };

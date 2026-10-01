@@ -275,7 +275,7 @@ This demo does not qualify an automation runtime or change confirmation safeguar
   hydration plus loading, unavailable, error, and ready presentation;
 - `src/features/terminal/`: retained Effect-owned terminal port, lifecycle,
   polling, bounded renderer, and tests;
-- [`src/platform/desktop/`](./src/platform/desktop/README.md): the four bounded
+- [`src/platform/desktop/`](./src/platform/desktop/README.md): the bounded
   Desktop adapters and their tests, colocated with this sole consumer rather
   than a separate package;
 - `src/platform/platform-node-status-client.web.tsx`: dedicated bounded
@@ -284,7 +284,8 @@ This demo does not qualify an automation runtime or change confirmation safeguar
   adapter plus SDK-backed Workspace/orchestrator requests and fail-closed Pi
   session relay;
 - `src/platform/platform-voice-input.web.ts`: scoped browser-media capture used
-  only after the Desktop capability gate; the native counterpart fails closed
+  only after the Desktop capability gate, which requests OS microphone
+  permission through the Desktop adapter; the native counterpart fails closed
   until mobile audio and transport are qualified;
 - `src/platform/platform-terminal-client.web.tsx`: retained Tauri-only terminal
   transport edge;

@@ -61,6 +61,11 @@ The voice adapter maps native errors to a small Maia-owned vocabulary and never
 returns raw native detail. Neither adapter logs request envelopes, terminal
 content, tokens, or credentials.
 
+`desktop-microphone-permission.ts` owns the `microphone_permission` command used
+by the web voice-input projection before browser capture. It returns only
+`authorized`, `denied`, `unavailable`, or `not_required` outside the Desktop
+host, and imports the Tauri API on first use.
+
 Only the exact `node.status` read, the 13 active terminal methods, the two
 Workspace context methods, the two internal voice-orchestrator methods, the
 three bounded voice Pi relay methods, and one token-minting command can traverse

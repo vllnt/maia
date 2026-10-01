@@ -165,7 +165,12 @@ const desktopProjections = new Set([
   path.join(sourceDirectory, "platform/platform-managed-session.web.ts"),
   path.join(sourceDirectory, "platform/platform-portfolio.web.ts"),
   path.join(sourceDirectory, "platform/platform-interaction.web.ts"),
+  path.join(sourceDirectory, "platform/platform-voice-input.web.ts"),
 ]);
+// Static `from` clauses and dynamic `import()` calls both cross the Desktop edge.
+const desktopOnlyImport =
+  /(?:from\s+|import\s*\(\s*)["'](?:@tauri-apps\/|@maiaos\/sdk)/u;
+const desktopAdapterImport = /(?:from\s+|import\s*\(\s*)["'][^"']*\/desktop\//u;
 
 /** @param {Array<[string, string]>} sources */
 function assertTerminalImportOwners(sources) {
@@ -181,10 +186,9 @@ function assertTerminalImportOwners(sources) {
   sources.forEach(([file, source]) => {
     assert.doesNotMatch(source, /@maiaos\/sdk\/node/u, file);
     if (file.startsWith(desktopBoundary)) return;
-    assert.doesNotMatch(source, /from\s+["']@tauri-apps\//u, file);
-    assert.doesNotMatch(source, /from\s+["']@maiaos\/sdk/u, file);
+    assert.doesNotMatch(source, desktopOnlyImport, file);
     if (!desktopProjections.has(file)) {
-      assert.doesNotMatch(source, /from\s+["'][^"']*\/desktop\//u, file);
+      assert.doesNotMatch(source, desktopAdapterImport, file);
     }
   });
 }
