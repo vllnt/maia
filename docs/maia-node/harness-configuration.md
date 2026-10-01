@@ -78,6 +78,54 @@ meaning. Emit the smallest file set that covers each harness once
 (`.agents/skills` covers Codex, Pi and Cursor; `.claude/skills` covers Claude)
 and check that no harness loads one Skill twice.
 
+## Skills: installer and discovery
+
+Approved by the owner on 1 October 2026.
+
+**Installer: the `skills` CLI** (`vercel-labs/skills`, MIT, skills.sh). It
+keeps the per-agent skills paths for Claude Code, Codex, Cursor, Pi and about
+75 other agents, which is the part of this design that changes most often.
+Maia runs it through `npx` with an exact pinned version, never `latest`:
+
+```text
+DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 \
+  npx --yes skills@<pinned> add <source> --skill <name> -a <agent>... [-g] --copy -y
+```
+
+- Only `config.apply` runs it; `.maia` stays the source of truth (which
+  skills, from where, which version, which scope and harnesses). After each
+  run Maia checks the installed digests against the CLI's lock files
+  (`skills-lock.json` per project, `.skill-lock.json` per user) and records
+  them in its manifest; `config.drift` compares the same digests.
+- The pin moves only to a release older than the repository's 7-day
+  dependency age, through a reviewed change. Telemetry is always off and
+  copies are always used (`--copy`).
+- It covers shared and orchestrator-only Skills. Worker-only Skills are
+  still injected at launch, and MCP, instructions and permissions still go
+  through Maia's own adapters.
+- Before the first release, verify and pin with tests: it never overwrites a
+  hand-written Skill of the same name; exit codes and a machine-readable
+  `list`; no Skill is loaded twice when both `.agents/skills` and
+  `.claude/skills` exist (Cursor reads both); behavior offline and on Windows.
+  A missing network or npm cache fails `config.apply` with a stated reason.
+
+**Discovery fallback to `.agents/skills`.** Maia's own agent loads Skills in
+this order, the first name found winning (as Pi does), and reports shadowed
+names:
+
+1. `<project>/.maia/skills` (pinned);
+2. `.agents/skills` from the working directory up to the repository root;
+3. `~/.maia/skills`;
+4. `~/.agents/skills`.
+
+Fallback Skills are not pinned, so they load only in a Project the user has
+marked trusted, a decision recorded once. Each Session receipt lists the
+Skills it loaded with their digests, and `config.import` can pin a fallback
+Skill into `.maia`. Worker Sessions keep the Skills resolved at launch.
+Because Codex, Pi, Cursor and the `skills` CLI already use `.agents/skills`,
+Maia projects Skills separately only for harnesses that do not read it, such
+as Claude Code (`.claude/skills`).
+
 ## Ownership rules
 
 1. **Manifest.** Per machine: harness, scope, path, kind (file, directory,
