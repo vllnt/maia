@@ -52,6 +52,6 @@ probes own their own exact executable validation and process authority.
 
 No file here is exported from `@maiaos/node`, registered as a node handler, or a
 public/release-qualified surface. See [the parent boundary](../README.md),
-[architecture](../../../../README.md#architecture),
-[execution](../../../../README.md#execution), and
-[ADR-009](../../../../README.md#adr-009).
+the [architecture](../../../../../ARCHITECTURE.md), the
+[Node architecture](../../../../../docs/maia-node/architecture.md), and the
+[process-tier decision](../../../../../docs/decisions.md#d-018).

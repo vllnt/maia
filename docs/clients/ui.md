@@ -4,7 +4,8 @@ Status: user-approved target, not implemented. The mounted shell differs: a
 navigation sidebar with read-only portfolio lists, one single-session chat and a
 toggle inspector ([current implementation](./architecture.md#current-implementation)).
 Exposing coordinator chats needs R3 owner and history admission; the UI ships
-with R9/R9a.
+with R9/R9a. Whether worker and ordinary-Session chats appear in this shell is
+an open owner question ([decision](../decisions.md#d-053)).
 
 This document owns the app layout, scope switching and exposed conversations.
 The [presentation runtime](./presentation-runtime.md) owns rendering and data

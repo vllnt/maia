@@ -12,5 +12,5 @@ limits, or ephemeral terminal identifiers in this tree.
 Navigate with `rg --files .agents`. The
 [repository rules](../AGENTS.md) govern product engineering constraints, the
 [documentation index](../AGENTS.md#documentation-map) routes canonical documentation, and
-the [orchestration specification](../services/README.md#orchestration) owns Maia's
+the [orchestration specification](../docs/maia-swarm/coordination.md) owns Maia's
 product orchestration model; `.agents` does not replace any of them.
