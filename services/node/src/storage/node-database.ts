@@ -1931,6 +1931,33 @@ const makeEmergencyHoldOperations = (
     stop: stopSessionForHold,
   });
 
+/** Each bounded context's storage operations over the one Node connection. */
+const makeContextOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+  paths: ResolvedProfilePaths,
+) => ({
+  ...makeIntegrationAuthorizationOperations(database, semaphore),
+  ...makePiRpcAuthorizationDatabaseOperations(database, semaphore),
+  ...makeExecutionDatabaseOperations(database, semaphore),
+  ...makePlacementDatabaseOperations(database, semaphore),
+  ...makeProjectWorkspaceDatabaseOperations(database, semaphore),
+  ...makeEmergencyHoldOperations(database, semaphore),
+  ...makeInteractionDatabaseOperations(database, semaphore),
+  ...makeConnectionDatabaseOperations({
+    accountsDirectory: join(paths.stateDirectory, "accounts"),
+    database,
+    semaphore,
+  }),
+  ...makeOrchestrationOperations(database, semaphore),
+  ...makeSessionOperations(database, semaphore),
+  ...makeSessionLifecycleDatabaseOperations(database, semaphore),
+  ...makeAgentPermissionDatabaseOperations(database, semaphore),
+  ...makeVoicePiRelayDatabaseOperations(database, semaphore),
+  ...makeTerminalOperations(database, semaphore),
+  ...makeLiveTerminalStorageOperations(database, semaphore),
+});
+
 const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
@@ -1941,25 +1968,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   const observation = yield* acquireObservationCommits(database);
   return {
     ...resourceCore({ database, paths, schemaVersion, semaphore }, observation),
-    ...makeIntegrationAuthorizationOperations(database, semaphore),
-    ...makePiRpcAuthorizationDatabaseOperations(database, semaphore),
-    ...makeExecutionDatabaseOperations(database, semaphore),
-    ...makePlacementDatabaseOperations(database, semaphore),
-    ...makeProjectWorkspaceDatabaseOperations(database, semaphore),
-    ...makeEmergencyHoldOperations(database, semaphore),
-    ...makeInteractionDatabaseOperations(database, semaphore),
-    ...makeConnectionDatabaseOperations({
-      accountsDirectory: join(paths.stateDirectory, "accounts"),
-      database,
-      semaphore,
-    }),
-    ...makeOrchestrationOperations(database, semaphore),
-    ...makeSessionOperations(database, semaphore),
-    ...makeSessionLifecycleDatabaseOperations(database, semaphore),
-    ...makeAgentPermissionDatabaseOperations(database, semaphore),
-    ...makeVoicePiRelayDatabaseOperations(database, semaphore),
-    ...makeTerminalOperations(database, semaphore),
-    ...makeLiveTerminalStorageOperations(database, semaphore),
+    ...makeContextOperations(database, semaphore, paths),
   } satisfies NodeDatabaseResource;
 });
 
