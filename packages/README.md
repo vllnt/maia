@@ -1,23 +1,35 @@
 # Packages
 
-- [`agent`](./agent/README.md) — official Pi-based `maia agent` runtime.
-- [`protocol`](./protocol/README.md) — operation registry, schemas, errors, events, and receipts.
-- [`sdk`](./sdk/README.md) — typed clients for the protocol.
-- [`client-core`](./client-core/README.md) — reusable client projections.
+Shared libraries of Maia OS. Each package has one clear owner and is extracted
+only when at least two real consumers need it.
+
+| Package                                  | npm                | What it is                                                      |
+| ---------------------------------------- | ------------------ | --------------------------------------------------------------- |
+| [`protocol`](./protocol/README.md)       | `@maiaos/protocol` | Operation registry, Effect schemas, errors, events and receipts |
+| [`sdk`](./sdk/README.md)                 | `@maiaos/sdk`      | Typed TypeScript client for Maia Node                           |
+| [`agent`](./agent/README.md)             | `@maiaos/agent`    | `maia agent` and the managed worker on the official Pi SDK      |
+| [`client-core`](./client-core/README.md) | private            | Platform-neutral client use cases between renderers and the SDK |
 
 Desktop platform adapters live with their only consumer in
 [`apps/client/src/platform/desktop`](../apps/client/src/platform/desktop/README.md).
-Bounded observability lives with its only consumer in
-[`services/node/src/telemetry`](../services/node/src/telemetry/README.md).
+Effect is the default runtime for application logic. See
+[`ARCHITECTURE.md`](../ARCHITECTURE.md).
 
-Packages remain cohesive and are extracted only for real consumers. Effect is the default application runtime. See [`ARCHITECTURE.md`](../ARCHITECTURE.md).
+## Development
+
+Run a package's checks with its filter, for example:
+
+```sh
+pnpm --filter @maiaos/sdk build
+pnpm --filter @maiaos/sdk test
+```
+
+The [development guide](../docs/development.md) covers setup, worktrees and the
+repository gates.
 
 ## Source organization
 
-The [scope-first source organization contract and remediation plan](../docs/source-organization.md)
-own folder boundaries, export-only indexes, colocated tests, platform exceptions,
-ESLint enforcement and incremental migration acceptance. It applies within the
-existing packages; it does not add package layers or change runtime authority.
-[R0a in the roadmap](../ROADMAP.md#r0a--scope-first-organization-and-architecture-remediation)
-sequences the work. Existing layout errors remain visible until migrated; a
-source-present implementation is not automatically verified or release-qualified.
+The [scope-first source organization contract](../docs/source-organization.md)
+owns folder boundaries, export-only indexes, colocated tests and ESLint
+enforcement within the existing packages. A source-present implementation is
+not automatically verified or release-qualified.

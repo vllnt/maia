@@ -14,6 +14,10 @@ and want one place to start them, send them work, wait for their results, watch
 their health and stop them, with durable history and a receipt for every
 change.
 
+The longer-term direction is a coordination hub through which any agent or
+harness communicates with any other. Version 1 focuses on one person's swarms,
+built so that path stays open; see [Direction](#direction-an-agent-hub).
+
 > **Pre-release.** "Implemented" below means built and tested in this
 > repository as a source candidate, not release-qualified. Packages are
 > published to npm only under the `canary` dist-tag. Run Maia from a source
@@ -27,7 +31,7 @@ change.
 | Worker Sessions for Claude Code (Agent SDK) and Codex (`codex app-server`), read-only in a Maia-created Git worktree                    | Implemented (source candidate) |
 | `maia login`: one sign-in for worker accounts and model providers; `session create --executor` picks the account with most usage left   | Implemented (source candidate) |
 | Fan-out and join: `session create`, `start`, `stop`, `resume`, `observe`; `turn send`, `wait`, `interrupt`                              | Implemented (source candidate) |
-| `maia mcp`: 20 coordinator tools generated from the protocol registry; the `maia` Claude Code plugin and its `maia-orchestration` Skill | Implemented (source candidate) |
+| `maia mcp`: 21 coordinator tools generated from the protocol registry; the `maia` Claude Code plugin and its `maia-orchestration` Skill | Implemented (source candidate) |
 | `maia agent`: Maia's own interactive coding agent on the official Pi SDK                                                                | Implemented (source candidate) |
 | Native process hosts: macOS (cooperative), Linux (cgroup v2 with Landlock and seccomp), Windows (Job Object)                            | Implemented (source candidate) |
 | Desktop app (Tauri) and shared Expo client: live Session list and Node status; not packaged or signed                                   | Implemented (source candidate) |
@@ -36,6 +40,7 @@ change.
 | Run ledger (S19), agent messaging (S17), roles and guards (S18), emergency hold (S20)                                                   | Planned                        |
 | Coding workers with write access and review (S5); one harness configurator for Claude Code, Codex, Pi and Cursor (S13); Skills (S22)    | Planned                        |
 | Fleet setup over SSH (S14); release channels, installer and `maia update` (RL0–RL5); Maia Agent as a Node worker                        | Planned                        |
+| Organization agent hub: team Workspaces, principals and grants, A2A interop, Control and Execution Nodes                                | Designed, planned              |
 
 The [roadmap](./ROADMAP.md#v1-external-brain-and-vendor-executors) tracks each
 slice and its acceptance criteria.
@@ -165,6 +170,33 @@ gates, remote dev deployment, CI and troubleshooting.
 [`ARCHITECTURE.md`](./ARCHITECTURE.md) describes ownership, layers and trust
 boundaries; the [swarm coordination design](./docs/maia-swarm/coordination.md)
 describes the planned primitives and Skills.
+
+## Direction: an agent hub
+
+Maia is built to become the hub through which any agent or harness
+communicates with and delegates to any other. An organization runs a Maia Node;
+people's agents (Claude Code, Codex, Pi and external A2A agents) connect to it,
+and every request carries a Node-stamped identity and passes through grants,
+approvals and receipts. Version 1 delivers one person's swarms on the same
+contracts, so this path stays open. None of the items below is implemented yet.
+
+- **Team Workspaces and Control Nodes** (designed): a Control Node owns durable
+  truth for a team Workspace, starting from an explicit first-owner bootstrap.
+  See [team Workspaces and Control Nodes](./docs/team-workspaces-and-control-nodes.md).
+- **Principals and grants** (designed): every request resolves a server-created
+  principal with explicit Project grants; callers can never claim identity,
+  operator rights or grants. See
+  [identity, authentication and tenancy](./docs/maia-node/architecture.md#identity-authentication-and-tenancy).
+- **A2A interop** (planned): A2A v1 is the external agent boundary. Each
+  accepted A2A task maps to one durable Maia task, and peers never receive
+  worker leases or mutation authority.
+- **Multi-Node and Execution Nodes** (planned): one Control Node places work on
+  enrolled Execution Nodes, such as your computer and a VPS, through one-time
+  pairing and Node-issued certificates; tailnet reachability never replaces
+  Maia authentication.
+
+The roadmap tracks this as
+[Direction: an organization's agent hub](./ROADMAP.md#direction-an-organizations-agent-hub).
 
 ## Safety
 
