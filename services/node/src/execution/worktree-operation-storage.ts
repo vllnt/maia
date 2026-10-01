@@ -43,6 +43,7 @@ import {
   LOCAL_WORKTREE_PROFILE_ID,
   MAX_EXECUTION_WORKTREE_PATH_BYTES,
 } from "@maiaos/protocol/execution-candidate";
+import { LOCAL_WORKTREE_VARIANT } from "@maiaos/protocol/execution-candidate";
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
@@ -264,7 +265,7 @@ export const showExecutionWorktreeStatus = (
     latestOperation: readLatestOperation(database, workspaceId),
     method: "execution.worktree.status",
     trust: "trusted_worktree",
-    variant: "local-worktree",
+    variant: LOCAL_WORKTREE_VARIANT,
     workspace,
   });
 };

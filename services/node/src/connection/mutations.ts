@@ -13,6 +13,7 @@ import {
   type ConnectionStateSetParameters,
   connectionStateSetResultSchema,
 } from "@maiaos/protocol";
+import { CONNECTION_SCHEMA_VERSION } from "@maiaos/protocol";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
 import { makeNodeRuntimeError } from "../runtime/errors.js";
@@ -83,7 +84,7 @@ const creationRecord = (
       input.maxConcurrentSessions ?? DEFAULT_CONNECTION_SESSIONS,
     name: input.name,
     revision: "1",
-    schemaVersion: "maia.connection/v1",
+    schemaVersion: CONNECTION_SCHEMA_VERSION,
     state: "enabled",
     updatedAt: context.now,
   });

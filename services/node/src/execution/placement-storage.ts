@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
+import { LOCAL_DEFAULT_POLICY_ID } from "@maiaos/protocol";
 import {
   type AttemptPlacement,
   type AttemptPlacementCreateParameters,
@@ -370,7 +371,7 @@ const resolveSelection = (
     return resolvePolicySelection(database, binding.policyId, "workspace");
   return resolvePolicySelection(
     database,
-    "placement_policy_local_default",
+    LOCAL_DEFAULT_POLICY_ID,
     "node-default",
   );
 };

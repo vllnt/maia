@@ -24,6 +24,7 @@ import {
   NODE_API_WEBSOCKET_PROTOCOL,
   nodeApiHttpRequestSchema,
 } from "@maiaos/protocol";
+import { INVOCATION_ATTACHMENT_CREDENTIAL_BYTES } from "@maiaos/protocol/invocation-context-candidate";
 import {
   Cause,
   Context,
@@ -63,7 +64,6 @@ const MAX_CONNECTIONS = 10;
 // Observations must leave two connection slots for HTTP operations.
 const MAX_OBSERVATIONS = MAX_CONNECTIONS - 2;
 const MAX_NON_CONTROL = MAX_CONNECTIONS - 1;
-const INVOCATION_CREDENTIAL_BYTES = 32;
 const BEARER_PREFIX = "Bearer ";
 // Preserve a leading BOM for JSON rejection; never replace malformed bytes.
 const bodyDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -180,7 +180,7 @@ const invocationCredential = (
   }
   const bytes = Buffer.from(encoded, "base64url");
   if (
-    bytes.byteLength !== INVOCATION_CREDENTIAL_BYTES ||
+    bytes.byteLength !== INVOCATION_ATTACHMENT_CREDENTIAL_BYTES ||
     bytes.toString("base64url") !== encoded
   ) {
     bytes.fill(0);

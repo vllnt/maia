@@ -5,6 +5,7 @@ import type {
   ExecutionCommandRunParameters,
   ExecutionCommandRunResult,
 } from "@maiaos/protocol/execution-candidate";
+import { MAX_EXECUTION_COMMAND_OUTPUT_BYTES } from "@maiaos/protocol/execution-candidate";
 import { Context, Effect, Exit, Layer, Stream } from "effect";
 
 import type { RepositoryInspector } from "../project-workspace/repository/inspector.js";
@@ -25,7 +26,6 @@ import type { ExecutionCommandClaim } from "./operation-storage.js";
 import { executionCommandRunRequestDigest } from "./request-digest.js";
 
 const EXECUTION_COMMAND_DEADLINE_MS = 5000;
-const EXECUTION_COMMAND_MAX_OUTPUT_BYTES = 64 * 1024;
 const nullValue: null = JSON.parse("null");
 
 const executionCommandLimits = {
@@ -38,7 +38,7 @@ const executionCommandLimits = {
 const executionCommandStreamLimits = {
   maximumDataChunkBytes: 16 * 1024,
   maximumPendingInputBytes: 1024,
-  maximumPendingOutputBytes: EXECUTION_COMMAND_MAX_OUTPUT_BYTES,
+  maximumPendingOutputBytes: MAX_EXECUTION_COMMAND_OUTPUT_BYTES,
 } as const;
 
 const executionCommandEnvironment = (): NodeJS.ProcessEnv => {
@@ -94,7 +94,7 @@ const collectProcessOutput = Effect.fn("ExecutionCommand.collectOutput")(
       (): OutputAccumulator => ({ stderr: [], stdout: [], totalBytes: 0 }),
       (accumulator, chunk) => {
         const totalBytes = accumulator.totalBytes + chunk.bytes.byteLength;
-        if (totalBytes > EXECUTION_COMMAND_MAX_OUTPUT_BYTES) {
+        if (totalBytes > MAX_EXECUTION_COMMAND_OUTPUT_BYTES) {
           return Effect.fail(outputLimitError());
         }
         accumulator.totalBytes = totalBytes;

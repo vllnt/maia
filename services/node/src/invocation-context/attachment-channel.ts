@@ -4,6 +4,7 @@ import type {
   InvocationSessionAttachment,
   InvocationSessionAttachmentIssue,
 } from "@maiaos/protocol/invocation-context-candidate";
+import { INVOCATION_ATTACHMENT_CREDENTIAL_BYTES } from "@maiaos/protocol/invocation-context-candidate";
 import { Context, Effect, Layer } from "effect";
 
 import {
@@ -13,7 +14,6 @@ import {
 import type { ProcessResourceOwner } from "../runtime/process/resource/contract.js";
 import { invocationAttachmentProcessOwnerId } from "../runtime/process/resource/invocation-attachment-launch.js";
 
-const CREDENTIAL_BYTES = 32;
 type HandleAuthority = {
   readonly attachmentOwnerId: string;
   readonly credential: Uint8Array;
@@ -102,7 +102,7 @@ const issueProtected = Effect.fn("InvocationAttachment.issue")(function* (
   yield* verifyIssueBinding(input);
   const processOwnerId = invocationAttachmentProcessOwnerId(input.owner);
   yield* store.verifyOwner(processOwnerId);
-  const credential = randomBytes(CREDENTIAL_BYTES);
+  const credential = randomBytes(INVOCATION_ATTACHMENT_CREDENTIAL_BYTES);
   const attachment = yield* store.issue({
     allowedActions: input.allowedActions,
     credentialDigest: digestCredential(credential),

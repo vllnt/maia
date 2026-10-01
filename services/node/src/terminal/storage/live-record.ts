@@ -6,6 +6,7 @@ import {
   type LiveTerminalSession,
   liveTerminalSessionSchema,
 } from "@maiaos/protocol";
+import { LIVE_TERMINAL_SCHEMA_VERSION } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
@@ -176,7 +177,7 @@ export const liveTerminalSessionFromRow = (
     mutationHead: row.mutationHead,
     projectId: row.projectId,
     revision: row.revision,
-    schemaVersion: "maia.terminal-session/v1alpha1",
+    schemaVersion: LIVE_TERMINAL_SCHEMA_VERSION,
     state: row.state,
     updatedAt: row.updatedAt,
     viewport: { columns: row.columns, rows: row.rows },

@@ -5,6 +5,7 @@ import {
   connectionSchema,
   connectionUsageSchema,
 } from "@maiaos/protocol";
+import { CONNECTION_SCHEMA_VERSION } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors.js";
@@ -67,7 +68,7 @@ const projectRow = (row: typeof connectionRowSchema.Type): Connection =>
     maxConcurrentSessions: row.maxConcurrentSessions,
     name: row.name,
     revision: String(row.revision),
-    schemaVersion: "maia.connection/v1",
+    schemaVersion: CONNECTION_SCHEMA_VERSION,
     state: row.state,
     updatedAt: row.updatedAt,
     ...(row.usageJson === null

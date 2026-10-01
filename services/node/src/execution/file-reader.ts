@@ -8,6 +8,7 @@ import type {
   ExecutionFileReadParameters,
   ExecutionFileReadResult,
 } from "@maiaos/protocol/execution-candidate";
+import { MAX_EXECUTION_FILE_READ_BYTES } from "@maiaos/protocol/execution-candidate";
 import { Context, Effect, Exit, Layer } from "effect";
 
 import type { RepositoryInspector } from "../project-workspace/repository/inspector.js";
@@ -22,7 +23,6 @@ import type { ExecutionInstanceLaunchIdentity } from "./instance-storage.js";
 import { executionFileReadRequestDigest } from "./request-digest.js";
 
 const FILE_READ_DEADLINE_MS = 3000;
-const FILE_READ_MAX_BYTES = 64 * 1024;
 
 class FileReadPolicyError extends Error {
   readonly failure: ExecutionFileReadFailure;
@@ -132,9 +132,9 @@ const readOpened = async (
   handle: Awaited<ReturnType<typeof open>>,
   signal: AbortSignal,
 ): Promise<Uint8Array> => {
-  const bytes = Buffer.alloc(FILE_READ_MAX_BYTES + 1);
+  const bytes = Buffer.alloc(MAX_EXECUTION_FILE_READ_BYTES + 1);
   const length = await readChunk({ bytes, handle, offset: 0, signal });
-  if (length > FILE_READ_MAX_BYTES) {
+  if (length > MAX_EXECUTION_FILE_READ_BYTES) {
     throw policyError("file_too_large", "The file exceeds its read bound.");
   }
   return bytes.subarray(0, length);
@@ -178,7 +178,7 @@ const readStableFile = async (
 ): Promise<Uint8Array> => {
   const path = resolveTarget(identity.rootPath, relativePath);
   const before = await verifyComponent(identity.rootPath, path.segments, 0);
-  if (before.size > BigInt(FILE_READ_MAX_BYTES)) {
+  if (before.size > BigInt(MAX_EXECUTION_FILE_READ_BYTES)) {
     throw policyError("file_too_large", "The file exceeds its read bound.");
   }
   const canonicalRoot = await realpath(identity.rootPath);

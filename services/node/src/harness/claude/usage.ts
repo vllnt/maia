@@ -1,9 +1,12 @@
-import { type ConnectionUsage, connectionUsageSchema } from "@maiaos/protocol";
+import {
+  type ConnectionUsage,
+  connectionUsageSchema,
+  MAX_CONNECTION_USAGE_WINDOWS,
+} from "@maiaos/protocol";
 import { Option, Schema } from "effect";
 
 const SESSION_MINUTES = 5 * 60;
 const WEEK_MINUTES = 7 * 24 * 60;
-const MAXIMUM_WINDOWS = 8;
 
 /** One plan window as the Agent SDK's usage answer reports it (0–100 percent). */
 const windowSchema = Schema.Struct({
@@ -103,7 +106,7 @@ const planWindows = (
       seen.add(window.id);
       return [window];
     })
-    .slice(0, MAXIMUM_WINDOWS);
+    .slice(0, MAX_CONNECTION_USAGE_WINDOWS);
 };
 
 const unsupported = (checkedAt: string, plan: string | undefined) =>
