@@ -171,7 +171,7 @@ const desktopProjections = new Set([
 const desktopOnlyImport =
   /(?:from\s+|import\s*\(\s*)["'](?:@tauri-apps\/|@maiaos\/sdk)/u;
 const desktopAdapterImport =
-  /(?:from\s+|import\s*\(\s*)["']\.{1,2}\/(?:[^"']*\/)?desktop(?:\/[^"']*)?["']/u;
+  /(?:from\s+|import\s*\(\s*)["'](?:[^"']*\/desktop\/|\.{1,2}\/(?:[^"']*\/)?desktop["'])/u;
 
 /** @param {Array<[string, string]>} sources */
 function assertTerminalImportOwners(sources) {
