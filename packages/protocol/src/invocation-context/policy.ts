@@ -7,3 +7,4 @@ export const INVOCATION_CONTEXT_ERROR_NODE_UNAVAILABLE =
   "node_context_unavailable" as const;
 export const INVOCATION_CONTEXT_ERROR_OVERRIDE_FORBIDDEN =
   "context_override_forbidden" as const;
+export const INVOCATION_ATTACHMENT_CREDENTIAL_BYTES = 32;

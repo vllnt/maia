@@ -3,7 +3,7 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/runtime-schema-effect
 
 import { invocationAttachmentLocalIpcChannelEffectSchema } from "./attachment-channel-effect-schema.js";
 
-export { INVOCATION_ATTACHMENT_CREDENTIAL_BYTES } from "./attachment-channel-effect-schema.js";
+export { INVOCATION_ATTACHMENT_CREDENTIAL_BYTES } from "./policy.js";
 
 export const invocationAttachmentLocalIpcChannelSchema =
   makeEffectRuntimeSchema(invocationAttachmentLocalIpcChannelEffectSchema);

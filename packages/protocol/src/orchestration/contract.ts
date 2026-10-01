@@ -250,6 +250,5 @@ export type OrchestrationResult =
   | OrchestrationTaskListResult
   | OrchestrationTaskShowResult;
 
-export * from "./canonical.js";
 export * from "./policy.js";
 export * from "./version.js";

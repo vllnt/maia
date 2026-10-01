@@ -1,10 +1,13 @@
 export {
   canonicalOrchestrationRunCreateParametersJson,
   canonicalOrchestrationTaskGraphJson,
+  inspectOrchestrationRunCreateAdmission,
+  type OrchestrationRunCreateAdmission,
+} from "./canonical.js";
+export {
   DEFAULT_ORCHESTRATION_CHECK_PAGE_SIZE,
   DEFAULT_ORCHESTRATION_LIST_PAGE_SIZE,
   DEFAULT_ORCHESTRATION_TASK_LIST_PAGE_SIZE,
-  inspectOrchestrationRunCreateAdmission,
   MAX_ORCHESTRATION_CHECK_PAGE_SIZE,
   MAX_ORCHESTRATION_CHECK_RESULT_BYTES,
   MAX_ORCHESTRATION_DAG_DEPTH,
@@ -79,7 +82,6 @@ export {
   orchestrationQuestionSchema,
   type OrchestrationResult,
   type OrchestrationRun,
-  type OrchestrationRunCreateAdmission,
   type OrchestrationRunCreateParameters,
   orchestrationRunCreateParametersSchema,
   type OrchestrationRunCreateResult,

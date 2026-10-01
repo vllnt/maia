@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-export const INVOCATION_ATTACHMENT_CREDENTIAL_BYTES = 32;
+import { INVOCATION_ATTACHMENT_CREDENTIAL_BYTES } from "./policy.js";
 
 const invocationAttachmentLocalIpcCredentialEffectSchema =
   Schema.Uint8ArrayFromHex.check(

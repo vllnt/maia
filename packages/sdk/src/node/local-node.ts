@@ -25,6 +25,7 @@ import {
   type SessionMessageSendParameters,
   type SessionMessageSendResult,
 } from "@maiaos/protocol";
+import { INVOCATION_ATTACHMENT_CREDENTIAL_BYTES } from "@maiaos/protocol/invocation-context-candidate";
 import {
   type LocalNodeProfileLocation,
   resolveCurrentLocalNodeProfileLocation,
@@ -36,7 +37,6 @@ import { MaiaClientError } from "../request/index.js";
 
 import { createNodeApiClient, type NodeApiConnection } from "./node-api.js";
 
-const INVOCATION_ATTACHMENT_CREDENTIAL_BYTES = 32;
 const INVOCATION_ATTACHMENT_DESCRIPTOR = 3;
 const INVOCATION_ATTACHMENT_READ_DEADLINE = "1 second";
 const MAX_CREDENTIAL_FILE_BYTES = LOCAL_NODE_TOKEN_LENGTH + 1;
