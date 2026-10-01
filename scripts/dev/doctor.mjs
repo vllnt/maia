@@ -15,6 +15,7 @@ import {
   repositoryRoot,
   supportsNodeVersion,
 } from "./environment.mjs";
+import { readIsolation } from "./isolation.mjs";
 
 /**
  * @typedef {Readonly<{
@@ -223,7 +224,7 @@ const checkLinuxDesktopPlatform = (root) => {
   );
   return check({
     detail: missing.join(", "),
-    fix: "Install the Linux packages listed in packages/README.md#development.",
+    fix: "Install the Linux packages listed in docs/development.md#troubleshooting.",
     name: "Linux Desktop system libraries",
     passed: missing.length === 0,
   });
@@ -288,6 +289,29 @@ const checkGeneratedPaths = (root) => {
   });
 };
 
+/** @param {string} root @returns {CheckResult} */
+const checkIsolation = (root) => {
+  try {
+    const isolation = readIsolation(root);
+    return check({
+      detail:
+        isolation === undefined
+          ? "none; your real ~/.maia applies"
+          : `profile ${isolation.profile}, MAIA_HOME ${isolation.maiaHome}`,
+      fix: "",
+      name: "dev worktree isolation",
+      passed: true,
+    });
+  } catch (error) {
+    return check({
+      detail: error instanceof Error ? error.message : String(error),
+      fix: "Recreate this worktree with pnpm dev:worktree.",
+      name: "dev worktree isolation",
+      passed: false,
+    });
+  }
+};
+
 /** @param {Readonly<{ root?: string }>} [options] @returns {ReadonlyArray<CheckResult>} */
 export const diagnoseRepository = ({ root = repositoryRoot } = {}) => [
   checkRepository(root),
@@ -302,6 +326,7 @@ export const diagnoseRepository = ({ root = repositoryRoot } = {}) => [
   ...checkHooks(root),
   checkGeneratedPaths(root),
   checkMaiaCliPath(root),
+  checkIsolation(root),
 ];
 
 /** @param {ReadonlyArray<CheckResult>} results */

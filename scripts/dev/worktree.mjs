@@ -1,0 +1,455 @@
+import { spawnSync } from "node:child_process";
+import console from "node:console";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
+import process from "node:process";
+
+import { runRepositoryGit } from "../lib/process.mjs";
+
+import {
+  expectedPnpmVersion,
+  installedPnpmVersion,
+  isDirectRun,
+  readManifest,
+  repositoryRoot,
+  supportsNodeVersion,
+} from "./environment.mjs";
+import {
+  assertWorktreeName,
+  createProfileName,
+  developmentProfilePattern,
+  nodeState,
+  profileDirectories,
+  readIsolation,
+  writeIsolation,
+} from "./isolation.mjs";
+
+/**
+ * `pnpm dev:worktree` creates, lists and removes development worktrees. Each
+ * one gets its own branch, its own Maia profile and MAIA_HOME (isolation.mjs),
+ * dependencies linked from the shared pnpm store, and a Turborepo cache shared
+ * with the other dev worktrees.
+ */
+
+/** @typedef {import("./isolation.mjs").Isolation} Isolation */
+/** @typedef {import("./isolation.mjs").ProfileDirectories} ProfileDirectories */
+/** @typedef {Readonly<{ branch?: string; isolation?: Isolation; path: string }>} WorktreeEntry */
+
+const usage = `Usage:
+  pnpm dev:worktree create <name> [--base <ref>] [--branch <branch>] [--path <dir>]
+  pnpm dev:worktree list
+  pnpm dev:worktree remove <name> [--force]`;
+
+/** @param {string} root @param {ReadonlyArray<string>} arguments_ */
+const git = (root, arguments_) =>
+  runRepositoryGit({ arguments: arguments_, cwd: root });
+
+/** @param {string} root @param {ReadonlyArray<string>} arguments_ */
+const gitChecked = (root, arguments_) => {
+  const result = git(root, arguments_);
+  if (result.status !== 0) {
+    throw new Error(
+      `git ${arguments_.join(" ")} failed:\n${(result.stderr || result.stdout).trim()}`,
+    );
+  }
+  return result.stdout.trim();
+};
+
+/** @param {string} root @returns {ReadonlyArray<WorktreeEntry>} */
+export const listWorktrees = (root) =>
+  gitChecked(root, ["worktree", "list", "--porcelain", "-z"])
+    .split("\0\0")
+    .filter((block) => block.length > 0)
+    .map((block) => {
+      const fields = block.split("\0");
+      const path = fields.find((field) => field.startsWith("worktree "));
+      const branch = fields.find((field) => field.startsWith("branch "));
+      if (path === undefined) throw new Error("git worktree list is invalid.");
+      const location = path.slice("worktree ".length);
+      const isolation = (() => {
+        try {
+          return readIsolation(location);
+        } catch {
+          return;
+        }
+      })();
+      return {
+        ...(branch === undefined
+          ? {}
+          : { branch: branch.slice("branch refs/heads/".length) }),
+        ...(isolation === undefined ? {} : { isolation }),
+        path: location,
+      };
+    });
+
+/**
+ * Where worktrees share Turborepo cache entries. Entries are content-addressed
+ * and a corrupt or concurrently written entry is a cache miss, so sharing is
+ * safe; MAIA_DEV_TURBO_CACHE overrides the location.
+ * @param {Readonly<NodeJS.ProcessEnv>} environment
+ */
+export const sharedTurboCacheDirectory = (environment) => {
+  const override = environment.MAIA_DEV_TURBO_CACHE;
+  if (override !== undefined && override !== "") {
+    if (!isAbsolute(override)) {
+      throw new Error("MAIA_DEV_TURBO_CACHE must be an absolute path.");
+    }
+    return override;
+  }
+  if (process.platform === "darwin") {
+    return join(homedir(), "Library", "Caches", "maia-os", "turbo");
+  }
+  const cacheHome = environment.XDG_CACHE_HOME;
+  return join(
+    cacheHome !== undefined && isAbsolute(cacheHome)
+      ? cacheHome
+      : join(homedir(), ".cache"),
+    "maia-os",
+    "turbo",
+  );
+};
+
+/** @param {string} worktree @param {string} shared */
+export const linkTurboCache = (worktree, shared) => {
+  mkdirSync(shared, { mode: 0o700, recursive: true });
+  mkdirSync(join(worktree, ".cache"), { recursive: true });
+  const link = join(worktree, ".cache", "turbo");
+  if (!existsSync(link)) symlinkSync(shared, link, "dir");
+  return link;
+};
+
+/** @param {string} worktree */
+const installDependencies = (worktree) => {
+  /** @param {ReadonlyArray<string>} extra */
+  const install = (extra) =>
+    spawnSync(
+      "pnpm",
+      ["install", "--frozen-lockfile", "--ignore-scripts", ...extra],
+      { cwd: worktree, stdio: "inherit" },
+    ).status;
+  if (install(["--offline"]) === 0) return;
+  console.warn("The shared pnpm store lacks a package; retrying online.");
+  if (install(["--prefer-offline"]) !== 0) {
+    throw new Error(`pnpm install failed in ${worktree}.`);
+  }
+};
+
+/** @param {string} root */
+const assertToolchain = (root) => {
+  const expected = expectedPnpmVersion(readManifest(root));
+  const actual = installedPnpmVersion(root);
+  if (!supportsNodeVersion(process.versions.node)) {
+    throw new Error(
+      `Node 24.19.0 is required; found ${process.versions.node}.`,
+    );
+  }
+  if (actual !== expected) {
+    throw new Error(`pnpm ${expected} is required; found ${actual}.`);
+  }
+};
+
+/**
+ * @typedef {Readonly<{
+ *   base?: string;
+ *   branch?: string;
+ *   environment: Readonly<NodeJS.ProcessEnv>;
+ *   install?: (worktree: string) => void;
+ *   name: string;
+ *   path?: string;
+ *   root: string;
+ * }>} CreateOptions
+ */
+
+/** @param {string} root @param {string} name */
+const defaultWorktreePath = (root, name) => {
+  const main = listWorktrees(root)[0]?.path ?? root;
+  return join(dirname(main), `${basename(main)}-worktrees`, name);
+};
+
+/** @param {string} root @param {string} branch */
+const branchExists = (root, branch) =>
+  git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])
+    .status === 0;
+
+/** @param {CreateOptions} options */
+const planCreation = ({ branch, name, path, root }) => {
+  assertWorktreeName(name);
+  const location = resolve(path ?? defaultWorktreePath(root, name));
+  const target = branch ?? `wt/${name}`;
+  if (listWorktrees(root).some(({ isolation }) => isolation?.name === name)) {
+    throw new Error(
+      `A dev worktree named "${name}" already exists; pick another name or remove it with pnpm dev:worktree remove ${name}.`,
+    );
+  }
+  if (existsSync(location)) {
+    throw new Error(`${location} already exists; pass --path or another name.`);
+  }
+  if (branch === undefined && branchExists(root, target)) {
+    throw new Error(
+      `Branch ${target} already exists; pass --branch ${target} to check it out or pick another name.`,
+    );
+  }
+  return { create: !branchExists(root, target), location, target };
+};
+
+/** @param {CreateOptions} options */
+export const createWorktree = (options) => {
+  const {
+    base = "HEAD",
+    environment,
+    install = installDependencies,
+    name,
+    root,
+  } = options;
+  const plan = planCreation(options);
+  gitChecked(root, [
+    "worktree",
+    "add",
+    ...(plan.create
+      ? ["-b", plan.target, plan.location, base]
+      : [plan.location, plan.target]),
+  ]);
+  try {
+    linkTurboCache(plan.location, sharedTurboCacheDirectory(environment));
+    const isolation = writeIsolation(plan.location, {
+      name,
+      profile: createProfileName(name),
+    });
+    install(plan.location);
+    return { branch: plan.target, isolation, path: plan.location };
+  } catch (error) {
+    git(root, ["worktree", "remove", "--force", plan.location]);
+    if (plan.create) git(root, ["branch", "-D", plan.target]);
+    throw error;
+  }
+};
+
+/**
+ * A removable directory must be a real directory owned by this user and named
+ * after the profile hash.
+ * @param {string} path @param {string} hash
+ */
+const isOwnedProfileDirectory = (path, hash) => {
+  if (!existsSync(path) || basename(path) !== hash) return false;
+  const metadata = lstatSync(path);
+  return (
+    metadata.isDirectory() &&
+    !metadata.isSymbolicLink() &&
+    (typeof process.getuid !== "function" || metadata.uid === process.getuid())
+  );
+};
+
+/**
+ * Deletes the dev profile's Node state, observability and runtime
+ * directories, which live outside the worktree until the single-home layout
+ * moves them into MAIA_HOME.
+ * @param {ProfileDirectories} directories
+ */
+const removeProfileState = (directories) =>
+  [directories.state, directories.observability, directories.runtime]
+    .filter((path) => isOwnedProfileDirectory(path, directories.hash))
+    .map((path) => {
+      rmSync(path, { force: true, recursive: true });
+      return path;
+    });
+
+/** @param {string} path @param {string} directory */
+const isInside = (path, directory) => {
+  const relation = relative(realpathSync(directory), realpathSync(path));
+  return !relation.startsWith("..") && !isAbsolute(relation);
+};
+
+/**
+ * @param {Readonly<{ directories: ProfileDirectories; force: boolean; isolation: Isolation; path: string }>} input
+ */
+const assertRemovable = ({ directories, force, isolation, path }) => {
+  if (isInside(process.cwd(), path)) {
+    throw new Error(`Leave ${path} before removing it.`);
+  }
+  const node = nodeState(directories.runtime);
+  if (node.state === "running") {
+    throw new Error(
+      `The dev Node for ${isolation.profile} still runs (pid ${String(node.pid)}); stop it first.`,
+    );
+  }
+  if (node.state === "unknown" && !force) {
+    throw new Error(
+      `The dev Node lock for ${isolation.profile} remains (starting or crashed); stop the Node or pass --force.`,
+    );
+  }
+  if (gitChecked(path, ["status", "--porcelain"]).length > 0 && !force) {
+    throw new Error(
+      `${path} has uncommitted changes; commit them or pass --force to discard them.`,
+    );
+  }
+};
+
+/**
+ * @param {Readonly<{
+ *   force: boolean;
+ *   locate?: (profile: string) => ProfileDirectories;
+ *   name: string;
+ *   root: string;
+ * }>} options
+ */
+export const removeWorktree = ({
+  force,
+  locate = (profile) => profileDirectories(profile, process.env),
+  name,
+  root,
+}) => {
+  assertWorktreeName(name);
+  const entry = listWorktrees(root)
+    .slice(1)
+    .find(({ isolation }) => isolation?.name === name);
+  if (entry?.isolation === undefined) {
+    throw new Error(
+      `No dev worktree named "${name}"; pnpm dev:worktree list shows them.`,
+    );
+  }
+  const { branch, isolation, path } = entry;
+  if (!developmentProfilePattern.test(isolation.profile)) {
+    throw new Error(`${path} has no dev profile; remove it with git worktree.`);
+  }
+  const directories = locate(isolation.profile);
+  assertRemovable({ directories, force, isolation, path });
+  gitChecked(root, ["worktree", "remove", "--force", path]);
+  return { branch, path, removed: removeProfileState(directories) };
+};
+
+/** @typedef {Readonly<{ base?: string; branch?: string; path?: string }>} CreateFlags */
+
+/**
+ * @typedef {Readonly<
+ *   | { command: "list" }
+ *   | { command: "create"; name: string; options: CreateFlags }
+ *   | { command: "remove"; force: boolean; name: string }
+ * >} WorktreeCommand
+ */
+
+/**
+ * @param {ReadonlyArray<string>} tokens @param {CreateFlags} parsed
+ * @returns {CreateFlags}
+ */
+const parseCreateOptions = (tokens, parsed) => {
+  const [token, value, ...rest] = tokens;
+  if (token === undefined) return parsed;
+  if (
+    (token === "--base" || token === "--branch" || token === "--path") &&
+    value !== undefined &&
+    !value.startsWith("--")
+  ) {
+    return parseCreateOptions(rest, { ...parsed, [token.slice(2)]: value });
+  }
+  throw new Error(`Unknown or incomplete option: ${token}\n${usage}`);
+};
+
+/** @param {ReadonlyArray<string>} arguments_ @returns {WorktreeCommand} */
+export const parseWorktreeArguments = (arguments_) => {
+  const [command, name, ...rest] = arguments_;
+  if (command === "list" && name === undefined) return { command };
+  if (command === "create" && name !== undefined) {
+    return {
+      command,
+      name: assertWorktreeName(name),
+      options: parseCreateOptions(rest, {}),
+    };
+  }
+  if (
+    command === "remove" &&
+    name !== undefined &&
+    rest.length <= 1 &&
+    rest.every((token) => token === "--force")
+  ) {
+    return {
+      command,
+      force: rest.length === 1,
+      name: assertWorktreeName(name),
+    };
+  }
+  throw new Error(usage);
+};
+
+/** @param {string} root */
+const printList = (root) => {
+  const entries = listWorktrees(root).flatMap(({ branch, isolation, path }) =>
+    isolation === undefined ? [] : [{ branch, isolation, path }],
+  );
+  if (entries.length === 0) {
+    console.info(
+      "No dev worktrees. Create one with pnpm dev:worktree create <name>.",
+    );
+  }
+  entries.forEach(({ branch, isolation, path }) => {
+    const node = nodeState(
+      profileDirectories(isolation.profile, process.env).runtime,
+    );
+    console.info(
+      `${isolation.name}\t${branch ?? "(detached)"}\t${isolation.profile}\tnode ${node.state}\t${path}`,
+    );
+  });
+};
+
+/** @param {string} root @param {string} name @param {boolean} force */
+const runRemove = (root, name, force) => {
+  const result = removeWorktree({ force, name, root });
+  console.info(`Removed ${result.path}.`);
+  result.removed.forEach((path) => {
+    console.info(`Removed dev Node data ${path}.`);
+  });
+  console.info(
+    `Branch ${result.branch ?? "(none)"} is kept; delete it with git branch -d once merged.`,
+  );
+};
+
+/** @param {string} root @param {string} name @param {CreateFlags} options */
+const runCreate = (root, name, options) => {
+  assertToolchain(root);
+  const created = createWorktree({
+    ...options,
+    environment: process.env,
+    name,
+    root,
+  });
+  console.info(`Created ${created.path} on branch ${created.branch}.
+  Maia profile: ${created.isolation.profile}
+  MAIA_HOME:    ${created.isolation.maiaHome}
+Next:
+  cd ${created.path}
+  pnpm dev:node            # build and run this worktree's Node
+  pnpm maia status         # in another terminal; reaches that Node
+  pnpm check:changed       # fast gate for this branch`);
+};
+
+/** @param {ReadonlyArray<string>} arguments_ @param {string} root */
+const runWorktreeCommand = (arguments_, root) => {
+  const parsed = parseWorktreeArguments(arguments_);
+  if (parsed.command === "list") printList(root);
+  else if (parsed.command === "remove") {
+    runRemove(root, parsed.name, parsed.force);
+  } else runCreate(root, parsed.name, parsed.options);
+};
+
+if (isDirectRun(import.meta.url)) {
+  try {
+    runWorktreeCommand(process.argv.slice(2), repositoryRoot);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}

@@ -15,6 +15,11 @@ import {
   repositoryRoot,
   supportsNodeVersion,
 } from "./environment.mjs";
+import {
+  isolatedEnvironment,
+  readIsolation,
+  withDevelopmentProfile,
+} from "./isolation.mjs";
 
 /** @param {ReadonlyArray<string>} arguments_ @param {NodeJS.ProcessEnv} environment */
 const run = (arguments_, environment) => {
@@ -38,13 +43,27 @@ const delegate = (root) =>
     [DEVELOPMENT_ROOT_VARIABLE]: root,
   });
 
+/**
+ * A dev worktree's isolation (see isolation.mjs) gives the CLI that
+ * worktree's MAIA_HOME and dev Node profile.
+ */
 const runOwnCli = () => {
   if (cliNeedsRebuild(repositoryRoot)) rebuildCli(repositoryRoot);
   const artifact = cliArtifactPath(repositoryRoot);
   if (!existsSync(artifact)) {
     throw new Error("The Maia CLI artifact is missing after rebuild.");
   }
-  return run([artifact, ...process.argv.slice(2)], process.env);
+  const isolation = readIsolation(repositoryRoot);
+  const arguments_ = process.argv.slice(2);
+  return run(
+    [
+      artifact,
+      ...(isolation === undefined
+        ? arguments_
+        : withDevelopmentProfile(arguments_, isolation.profile)),
+    ],
+    isolatedEnvironment(isolation, process.env),
+  );
 };
 
 if (isDirectRun(import.meta.url)) {
