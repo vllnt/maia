@@ -3,7 +3,7 @@ import test from "node:test";
 
 import type { NodeStatusSnapshot } from "@maiaos/client-core/node-status";
 
-import { nodeStatusIndicatorModel } from "./node-status-model.ts";
+import { nodeStatusIndicatorModel } from "./model.ts";
 
 const snapshot = {
   lifecycle: "ready",

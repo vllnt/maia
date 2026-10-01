@@ -1,3 +1,3 @@
-export { NodeStatusClientProvider } from "./node-status-client-provider";
-export { nodeStatusIndicatorModel } from "./node-status-model";
+export { NodeStatusClientProvider } from "./client-provider";
+export { nodeStatusIndicatorModel } from "./model";
 export { useNodeStatus } from "./use-node-status";

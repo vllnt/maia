@@ -58,9 +58,6 @@
       "services/node/src/runtime/process/resource/integration-authorization/types.ts": 1
     },
     "maia-source/no-stutter": {
-      "apps/client/src/features/node-status/node-status-client-provider.tsx": 1,
-      "apps/client/src/features/node-status/node-status-model.test.ts": 1,
-      "apps/client/src/features/node-status/node-status-model.ts": 1,
       "apps/site/components/documentation/documentation-article.tsx": 1,
       "apps/site/components/documentation/documentation-nav.tsx": 1,
       "apps/site/components/home/home-foundation.tsx": 1,

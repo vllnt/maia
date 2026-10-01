@@ -6,7 +6,7 @@ import type {
 } from "@maiaos/client-core/node-status";
 import { Effect } from "effect";
 
-import { useNodeStatusClient } from "./node-status-client-provider";
+import { useNodeStatusClient } from "./client-provider";
 
 export type NodeStatusViewState =
   | { readonly snapshot: NodeStatusSnapshot; readonly state: "ready" }
