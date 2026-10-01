@@ -54,9 +54,9 @@ at a canary build.
   `codex app-server` or Claude Code through the Claude Agent SDK, in a
   Maia-created Git worktree. Workers are read-only today. A Session is bound to
   one account Connection; when the caller names only the executor kind, the
-  Node picks the eligible account with the most usage left. The Node caps
-  concurrent Sessions at 8, and each account at 16, until scale qualification
-  raises these limits.
+  Node picks the eligible account with the most usage left. At most 8 Sessions
+  run at once on a Node; each account allows 2 by default (1–16, set with
+  `maia login <claude|codex> --max-sessions` or `maia connection limit`).
 - **Accounts.** A Connection is a named Codex or Claude Code account, either a
   Maia-managed account root or the system default login. The vendor CLI keeps
   custody of the credential; Maia never reads it. Vendor usage-limit signals
@@ -65,12 +65,14 @@ at a canary build.
   limits and cleanup proof (cooperative, not a sandbox). On Linux a helper puts
   each process tree in its own cgroup v2 directory and confines it with
   Landlock and seccomp; it needs a systemd user unit with `Delegate=yes` and
-  Linux 6.12 or later, and it bounds the tree, not the user. Windows has a Job
-  Object host. All three are source candidates; a host without qualified
-  process authority fails closed.
-- **Mutations.** Consequential changes follow preview, explicit confirmation,
-  compare-and-set or idempotency, and a receipt. Replaying a command ID returns
-  the first result instead of acting twice.
+  Linux 6.12 or later, and it bounds the tree, not the user. Both are source
+  candidates. A Windows Job Object helper exists in source but is unqualified:
+  Windows is unsupported in v1 and fails with `platform_unsupported`. A host
+  without qualified process authority fails closed.
+- **Mutations.** Every mutation checks a revision or command ID and returns a
+  receipt; replaying a command ID returns the first result instead of acting
+  twice. Project and container metadata, agent permissions, integration plans
+  and the voice relay also need a preview and an explicit confirmation.
 - **Model providers.** `provider.pool.list` reads the owner-only `auth.json`
   that `maia login` writes. The managed Pi worker leases one credential in
   memory per Session and releases it after a cleanup proof.

@@ -19,9 +19,9 @@ harness communicates with any other. Version 1 focuses on one person's swarms,
 built so that path stays open; see [Direction](#direction-an-agent-hub).
 
 > **Pre-release.** "Implemented" below means built and tested in this
-> repository as a source candidate, not release-qualified. Packages are
-> published to npm only under the `canary` dist-tag. Run Maia from a source
-> checkout.
+> repository as a source candidate, not release-qualified. Only canary builds
+> are published to npm, and npm's `latest` tag also points at one. Run Maia from
+> a source checkout.
 
 ## Status
 
@@ -33,7 +33,7 @@ built so that path stays open; see [Direction](#direction-an-agent-hub).
 | Fan-out and join: `session create`, `start`, `stop`, `resume`, `observe`; `turn send`, `wait`, `interrupt`                              | Implemented (source candidate) |
 | `maia mcp`: 21 coordinator tools generated from the protocol registry; the `maia` Claude Code plugin and its `maia-orchestration` Skill | Implemented (source candidate) |
 | `maia agent`: Maia's own interactive coding agent on the official Pi SDK                                                                | Implemented (source candidate) |
-| Native process hosts: macOS (cooperative), Linux (cgroup v2 with Landlock and seccomp), Windows (Job Object)                            | Implemented (source candidate) |
+| Native process hosts: macOS (cooperative) and Linux (cgroup v2 with Landlock and seccomp); Windows is unsupported in v1                 | Implemented (source candidate) |
 | Desktop app (Tauri) and shared Expo client: live Session list and Node status; not packaged or signed                                   | Implemented (source candidate) |
 | Advisory port and lock leases for agents sharing one machine (S16)                                                                      | In progress                    |
 | Live Session streaming and `maia session attach` (S12); host and agent observability (S15)                                              | Planned                        |
@@ -201,13 +201,15 @@ The roadmap tracks this as
 ## Safety
 
 - Workers are read-only today. Codex runs under a Maia permission profile and
-  Claude Code under a path-checking hook; both deny reads of other folders and
-  of other accounts' credentials.
+  Claude Code under a path-checking hook, which deny reads of other folders and
+  of other accounts' credentials. A macOS spike qualified both; neither is a
+  sandbox, and Codex can still reach `/tmp`.
 - A process host bounds a worker's process tree, not the user: workers run as
   your operating-system user. A worktree is not a sandbox.
-- Consequential mutations follow preview, explicit confirmation,
-  compare-and-set or idempotency, and a receipt. Only a person approves vendor
-  executables, signs accounts in and confirms.
+- Every mutation checks a revision or command ID and returns a receipt.
+  Project and container metadata, agent permissions, integration plans and the
+  voice relay also need a preview and an explicit confirmation. Only a person
+  approves vendor executables, signs accounts in and confirms.
 - Secrets, runtime databases, credentials and transcripts are never versioned.
 
 [`SECURITY.md`](./SECURITY.md) has the reporting policy and security
