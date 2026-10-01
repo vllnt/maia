@@ -1,7 +1,10 @@
 import { spawnSync } from "node:child_process";
 import process from "node:process";
 
-import { isolatedGitFixtureEnvironment } from "./git-fixture-environment.mjs";
+import {
+  gitFixtureLocalEnvironmentVariables,
+  isolatedGitFixtureEnvironment,
+} from "./git-fixture-environment.mjs";
 
 /**
  * @typedef {Readonly<{
@@ -81,3 +84,23 @@ export const runChecked = (options) => {
 /** @param {IsolatedGitOptions} options */
 export const runIsolatedGit = (options) =>
   runChecked({ ...options, command: "git", isolatedGit: true });
+
+/**
+ * Git hooks export repository locators such as GIT_DIR; dropping them makes
+ * Git act on the repository at `cwd` while keeping the user's Git
+ * configuration.
+ */
+const unlocatedGitEnvironment = Object.fromEntries(
+  gitFixtureLocalEnvironmentVariables.map((name) => [name, undefined]),
+);
+
+/**
+ * Runs Git for the repository at `cwd` and returns its result.
+ * @param {IsolatedGitOptions} options
+ */
+export const runRepositoryGit = (options) =>
+  runCommand({
+    ...options,
+    command: "git",
+    environment: { ...options.environment, ...unlocatedGitEnvironment },
+  });

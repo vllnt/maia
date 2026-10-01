@@ -1,0 +1,497 @@
+import { spawnSync } from "node:child_process";
+import console from "node:console";
+import { appendFileSync, readFileSync } from "node:fs";
+import { join, matchesGlob } from "node:path";
+import process from "node:process";
+
+import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { runCommand, runRepositoryGit } from "../lib/process.mjs";
+
+/**
+ * Decides which workspace packages a change can affect, so pull requests and
+ * the local fast gate run Turborepo tasks for those packages and their
+ * dependents. A path inside package X selects X, plus every package whose
+ * task declares that path as a `$TURBO_ROOT$` input in turbo.json. Any other
+ * path except documentation (root configuration, tooling, workflows,
+ * lockfile) widens the scope to every package, and so does a missing base or
+ * a Git failure. Pushes to main and plain local runs always use the full
+ * scope.
+ */
+
+/** @typedef {Readonly<{ name: string; path: string }>} WorkspacePackage */
+/** @typedef {Readonly<{ glob: string; packageName?: string }>} RootInput */
+
+/**
+ * @typedef {Readonly<
+ *   | { kind: "all"; reason: string }
+ *   | { kind: "none"; reason: string }
+ *   | { kind: "packages"; names: ReadonlyArray<string>; reason: string }
+ * >} ChangeScope
+ */
+
+/** @typedef {Readonly<{ all: true } | { all: false; names: ReadonlyArray<string> }>} PackageSelection */
+
+/**
+ * @typedef {Readonly<{
+ *   base?: string;
+ *   exclude: ReadonlyArray<string>;
+ *   githubOutput: boolean;
+ *   include: ReadonlyArray<string>;
+ * }>} OwnOptions
+ */
+
+/**
+ * @typedef {OwnOptions & Readonly<{
+ *   mode: "plan" | "turbo";
+ *   turboArguments: ReadonlyArray<string>;
+ * }>} ScopeOptions
+ */
+
+/** @typedef {Readonly<{ error: string } | { paths: ReadonlyArray<string> }>} ChangedPaths */
+
+const turboRootPrefix = "$TURBO_ROOT$/";
+const packageNamePattern =
+  /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u;
+const maximumChangedPaths = 20_000;
+const telemetryVariable = "TURBO_TELEMETRY_DISABLED";
+/** The repository pin; it also serves fixture workspaces in tests. */
+const turboExecutable = join(repositoryRoot, "node_modules", ".bin", "turbo");
+const usage = `Usage:
+  change-scope.mjs [--base <ref>] [--include <package>]... [--exclude <package>]... turbo <turbo arguments>
+  change-scope.mjs [--base <ref>] [--include <package>]... [--exclude <package>]... [--github-output] plan`;
+
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+const isRecord = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Paths that feed no package task; the static checks still cover them. @param {string} path */
+export const isDocumentationPath = (path) =>
+  path.startsWith("docs/") || (!path.includes("/") && path.endsWith(".md"));
+
+/** @param {string} path @param {ReadonlyArray<WorkspacePackage>} packages */
+const owningPackage = (path, packages) =>
+  packages.find((candidate) => path.startsWith(`${candidate.path}/`));
+
+/** @param {string} key @param {unknown} task @returns {ReadonlyArray<RootInput>} */
+const taskRootInputs = (key, task) => {
+  const inputs = isRecord(task) ? task.inputs : undefined;
+  const separator = key.lastIndexOf("#");
+  const owner = separator > 0 ? { packageName: key.slice(0, separator) } : {};
+  return Array.isArray(inputs)
+    ? inputs.flatMap((input) =>
+        typeof input === "string" && input.startsWith(turboRootPrefix)
+          ? [{ glob: input.slice(turboRootPrefix.length), ...owner }]
+          : [],
+      )
+    : [];
+};
+
+/**
+ * Root-relative task inputs declared in turbo.json. A task key without a
+ * package (`lint`) applies to every package.
+ * @param {unknown} configuration
+ * @returns {ReadonlyArray<RootInput>}
+ */
+export const readRootInputs = (configuration) => {
+  const tasks = isRecord(configuration) ? configuration.tasks : undefined;
+  if (!isRecord(tasks)) {
+    throw new TypeError("turbo.json must declare a tasks object.");
+  }
+  return Object.entries(tasks).flatMap(([key, task]) =>
+    taskRootInputs(key, task),
+  );
+};
+
+/**
+ * @param {string} path
+ * @param {Readonly<{ packages: ReadonlyArray<WorkspacePackage>; rootInputs: ReadonlyArray<RootInput> }>} context
+ * @returns {Readonly<{ global: string } | { names: ReadonlyArray<string> }>}
+ */
+const attributePath = (path, { packages, rootInputs }) => {
+  const owner = owningPackage(path, packages);
+  if (owner === undefined) {
+    return isDocumentationPath(path)
+      ? { names: [] }
+      : { global: `${path} is outside every workspace package` };
+  }
+  const inputs = rootInputs.filter(({ glob }) => matchesGlob(path, glob));
+  if (inputs.some(({ packageName }) => packageName === undefined)) {
+    return { global: `${path} is a root input of every package's task` };
+  }
+  return {
+    names: [
+      owner.name,
+      ...inputs.flatMap(({ packageName }) =>
+        packageName === undefined ? [] : [packageName],
+      ),
+    ],
+  };
+};
+
+/**
+ * Maps changed paths to the packages that own them, before dependents are
+ * added. A pure function: tests need neither Git nor Turborepo.
+ * @param {Readonly<{
+ *   changedPaths: ReadonlyArray<string>;
+ *   packages: ReadonlyArray<WorkspacePackage>;
+ *   rootInputs: ReadonlyArray<RootInput>;
+ * }>} input
+ * @returns {ChangeScope}
+ */
+export const classifyChanges = ({ changedPaths, packages, rootInputs }) => {
+  const attributions = changedPaths.map((path) =>
+    attributePath(path, { packages, rootInputs }),
+  );
+  const global = attributions.find((entry) => "global" in entry);
+  if (global !== undefined && "global" in global) {
+    return { kind: "all", reason: global.global };
+  }
+  const names = [
+    ...new Set(
+      attributions.flatMap((entry) => ("names" in entry ? entry.names : [])),
+    ),
+  ].toSorted();
+  const count = String(changedPaths.length);
+  return names.length === 0
+    ? { kind: "none", reason: `${count} changed path(s) touch no package` }
+    : {
+        kind: "packages",
+        names,
+        reason: `${count} changed path(s) touch ${names.join(", ")}`,
+      };
+};
+
+/** @param {ChangeScope} scope @param {ReadonlyArray<string>} allNames */
+const scopeCandidates = (scope, allNames) => {
+  if (scope.kind === "all") return allNames;
+  return scope.kind === "packages" ? scope.names : [];
+};
+
+/**
+ * @param {ChangeScope} scope
+ * @param {Readonly<{ allNames: ReadonlyArray<string>; exclude: ReadonlyArray<string>; include: ReadonlyArray<string> }>} selection
+ * @returns {PackageSelection}
+ */
+export const selectPackages = (scope, { allNames, exclude, include }) =>
+  scope.kind === "all" && include.length === 0 && exclude.length === 0
+    ? { all: true }
+    : {
+        all: false,
+        names: scopeCandidates(scope, allNames).filter(
+          (name) =>
+            (include.length === 0 || include.includes(name)) &&
+            !exclude.includes(name),
+        ),
+      };
+
+/**
+ * Inserts package filters before Turborepo's own `--` pass-through marker.
+ * @param {ReadonlyArray<string>} turboArguments
+ * @param {PackageSelection} selection
+ */
+export const filteredTurboArguments = (turboArguments, selection) => {
+  const filters = selection.all
+    ? []
+    : selection.names.map((name) => `--filter=${name}`);
+  const marker = turboArguments.indexOf("--");
+  return marker === -1
+    ? [...turboArguments, ...filters]
+    : [
+        ...turboArguments.slice(0, marker),
+        ...filters,
+        ...turboArguments.slice(marker),
+      ];
+};
+
+/** @param {string} value @param {string} name */
+const requirePackageName = (value, name) => {
+  if (!packageNamePattern.test(value)) {
+    throw new Error(`${name} must be a workspace package name.`);
+  }
+  return value;
+};
+
+/**
+ * Options come first; the first `plan` or `turbo` word ends them, and every
+ * token after `turbo` goes to Turborepo unchanged.
+ * @param {ReadonlyArray<string>} tokens
+ * @param {OwnOptions} parsed
+ * @returns {ScopeOptions}
+ */
+const parseTokens = (tokens, parsed) => {
+  const [token, value, ...rest] = tokens;
+  if (token === "plan" && value === undefined) {
+    return { ...parsed, mode: token, turboArguments: [] };
+  }
+  if (token === "turbo" && value !== undefined) {
+    return { ...parsed, mode: token, turboArguments: tokens.slice(1) };
+  }
+  if (token === "--github-output") {
+    return parseTokens(tokens.slice(1), { ...parsed, githubOutput: true });
+  }
+  if (value === undefined || value.startsWith("--")) {
+    throw new Error(usage);
+  }
+  if (token === "--base") return parseTokens(rest, { ...parsed, base: value });
+  if (token === "--include" || token === "--exclude") {
+    const key = token === "--include" ? "include" : "exclude";
+    return parseTokens(rest, {
+      ...parsed,
+      [key]: [...parsed[key], requirePackageName(value, token)],
+    });
+  }
+  throw new Error(usage);
+};
+
+/** @param {ReadonlyArray<string>} arguments_ @returns {ScopeOptions} */
+export const parseScopeArguments = (arguments_) =>
+  parseTokens(arguments_, { exclude: [], githubOutput: false, include: [] });
+
+/** @param {string} root @param {ReadonlyArray<string>} arguments_ */
+export const runGit = (root, arguments_) =>
+  runRepositoryGit({
+    arguments: arguments_,
+    cwd: root,
+    maximumBufferBytes: 64 * 1024 * 1024,
+  });
+
+/** @param {string} output */
+const nulSeparated = (output) =>
+  output.split("\0").filter((path) => path.length > 0);
+
+/**
+ * Committed, staged, unstaged and untracked changes since the merge base
+ * with an explicit base.
+ * @param {string} root @param {string} base
+ * @returns {ChangedPaths}
+ */
+export const localChangedPaths = (root, base) => {
+  const mergeBase = runGit(root, ["merge-base", base, "HEAD"]);
+  if (mergeBase.status !== 0) {
+    return { error: `no merge base between ${base} and HEAD` };
+  }
+  const diff = runGit(root, [
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "-z",
+    mergeBase.stdout.trim(),
+  ]);
+  const untracked = runGit(root, [
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+    "-z",
+  ]);
+  return diff.status === 0 && untracked.status === 0
+    ? {
+        paths: [
+          ...nulSeparated(diff.stdout),
+          ...nulSeparated(untracked.stdout),
+        ],
+      }
+    : { error: "git could not list the changed paths" };
+};
+
+/**
+ * A pull-request checkout is the merge commit; its first parent is the base
+ * branch tip, so the diff against that parent shows the pull request.
+ * @param {string} root
+ * @returns {ChangedPaths}
+ */
+const pullRequestChangedPaths = (root) => {
+  const parents = runGit(root, [
+    "rev-list",
+    "--parents",
+    "--max-count=1",
+    "HEAD",
+  ]);
+  if (parents.status !== 0 || parents.stdout.trim().split(" ").length !== 3) {
+    return {
+      error:
+        "HEAD is not a pull-request merge commit with both parents fetched (use fetch-depth: 2)",
+    };
+  }
+  const diff = runGit(root, [
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "-z",
+    "HEAD^1",
+    "HEAD",
+  ]);
+  return diff.status === 0
+    ? { paths: nulSeparated(diff.stdout) }
+    : { error: "git could not diff the pull request" };
+};
+
+/** @param {unknown} item @returns {WorkspacePackage} */
+const workspacePackage = (item) => {
+  const name = isRecord(item) ? item.name : undefined;
+  const path = isRecord(item) ? item.path : undefined;
+  if (typeof name !== "string" || typeof path !== "string") {
+    throw new TypeError("turbo ls returned an invalid package entry.");
+  }
+  return {
+    name: requirePackageName(name, "turbo ls"),
+    path: path.replaceAll("\\", "/"),
+  };
+};
+
+/**
+ * Workspace packages that match the filters; no filter lists every package.
+ * @param {string} root @param {ReadonlyArray<string>} filters
+ * @returns {ReadonlyArray<WorkspacePackage>}
+ */
+export const listWorkspacePackages = (root, filters) => {
+  const result = runCommand({
+    arguments: ["ls", ...filters, "--output=json"],
+    command: turboExecutable,
+    cwd: root,
+    environment: { [telemetryVariable]: "1" },
+    maximumBufferBytes: 16 * 1024 * 1024,
+  });
+  if (result.status !== 0) {
+    throw new Error(
+      `turbo ls failed; run pnpm install first.\n${result.stderr.trim()}`,
+    );
+  }
+  const parsed = /** @type {unknown} */ (
+    JSON.parse(result.stdout.slice(result.stdout.indexOf("{")))
+  );
+  const packages = isRecord(parsed) ? parsed.packages : undefined;
+  const items = isRecord(packages) ? packages.items : undefined;
+  if (!Array.isArray(items)) {
+    throw new TypeError("turbo ls returned no package list.");
+  }
+  return items.map((item) => workspacePackage(item));
+};
+
+/**
+ * @param {string} root @param {ReadonlyArray<string>} changedPaths
+ * @returns {ChangeScope}
+ */
+export const scopeForPaths = (root, changedPaths) => {
+  if (changedPaths.length > maximumChangedPaths) {
+    return { kind: "all", reason: "too many changed paths to attribute" };
+  }
+  const scope = classifyChanges({
+    changedPaths,
+    packages: listWorkspacePackages(root, []),
+    rootInputs: readRootInputs(
+      JSON.parse(readFileSync(join(root, "turbo.json"), "utf8")),
+    ),
+  });
+  if (scope.kind !== "packages") return scope;
+  const dependents = listWorkspacePackages(
+    root,
+    scope.names.map((name) => `--filter=...${name}`),
+  );
+  return { ...scope, names: dependents.map(({ name }) => name) };
+};
+
+/**
+ * @param {Readonly<{ base?: string; environment: Readonly<NodeJS.ProcessEnv>; root: string }>} input
+ * @returns {ChangeScope}
+ */
+export const resolveChangeScope = ({ base, environment, root }) => {
+  const pullRequest = environment.GITHUB_EVENT_NAME === "pull_request";
+  if (base === undefined && !pullRequest) {
+    return { kind: "all", reason: "full run outside a pull request" };
+  }
+  const changes =
+    base === undefined
+      ? pullRequestChangedPaths(root)
+      : localChangedPaths(root, base);
+  return "error" in changes
+    ? { kind: "all", reason: `${changes.error}; running everything` }
+    : scopeForPaths(root, changes.paths);
+};
+
+/** @param {ChangeScope} scope */
+export const describeScope = (scope) => {
+  if (scope.kind === "packages") {
+    return `affected packages ${scope.names.join(", ")} (${scope.reason})`;
+  }
+  return `${scope.kind === "all" ? "every package" : "no package"} (${scope.reason})`;
+};
+
+/** @param {Readonly<{ options: ScopeOptions; root: string; scope: ChangeScope }>} input */
+const selectionFor = ({ options, root, scope }) =>
+  selectPackages(scope, {
+    allNames: listWorkspacePackages(root, []).map(({ name }) => name),
+    exclude: options.exclude,
+    include: options.include,
+  });
+
+/** @param {Readonly<{ options: ScopeOptions; root: string; scope: ChangeScope }>} input */
+const runScopedTurbo = (input) => {
+  const selection = selectionFor(input);
+  const command = input.options.turboArguments.join(" ");
+  if (!selection.all && selection.names.length === 0) {
+    console.info(`Skipping turbo ${command}: no selected package changed.`);
+    return 0;
+  }
+  const result = spawnSync(
+    turboExecutable,
+    filteredTurboArguments(input.options.turboArguments, selection),
+    { cwd: input.root, stdio: "inherit" },
+  );
+  if (result.error) throw result.error;
+  return result.status ?? 1;
+};
+
+/**
+ * @param {Readonly<{ options: ScopeOptions; root: string; scope: ChangeScope }>} input
+ * @param {Readonly<NodeJS.ProcessEnv>} environment
+ */
+const reportPlan = (input, environment) => {
+  const selection = selectionFor(input);
+  const run = selection.all || selection.names.length > 0;
+  console.info(
+    JSON.stringify({
+      packages: selection.all ? "all" : selection.names,
+      run,
+      scope: input.scope.kind,
+    }),
+  );
+  const outputPath = environment.GITHUB_OUTPUT;
+  if (input.options.githubOutput && outputPath !== undefined) {
+    appendFileSync(
+      outputPath,
+      `run=${String(run)}\nscope=${input.scope.kind}\n`,
+    );
+  }
+  return 0;
+};
+
+/**
+ * @param {Readonly<{ arguments_: ReadonlyArray<string>; environment: Readonly<NodeJS.ProcessEnv>; root: string }>} input
+ * @returns {number} the exit code
+ */
+export const runChangeScope = ({ arguments_, environment, root }) => {
+  const options = parseScopeArguments(arguments_);
+  const scope = resolveChangeScope({
+    ...(options.base === undefined ? {} : { base: options.base }),
+    environment,
+    root,
+  });
+  console.info(`Change scope: ${describeScope(scope)}`);
+  const input = { options, root, scope };
+  return options.mode === "turbo"
+    ? runScopedTurbo(input)
+    : reportPlan(input, environment);
+};
+
+if (isDirectRun(import.meta.url)) {
+  try {
+    process.exitCode = runChangeScope({
+      arguments_: process.argv.slice(2),
+      environment: process.env,
+      root: repositoryRoot,
+    });
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}

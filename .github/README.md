@@ -9,13 +9,17 @@ logic. They use least-privilege permissions, immutable third-party action and
 container references, bounded timeouts, and explicit artifact retention. CI is
 evidence for the exact commit and runner it executes, not a release claim.
 
-The CI quality job seeds one exact-revision Turborepo cache. Package tests and
+The CI quality job seeds one exact-revision Turborepo cache. Package tests
+(sharded: tooling and most packages, then the Node tests in two halves) and
 client renderer E2E retain their separate status checks, wait for that exact
 same-workflow build, and restore its outputs before rerunning their own test
 gates. This avoids racing duplicate builds without treating CI cache entries as
-release artifacts. Obsolete runs for the same pull request or main ref are
-cancelled; the separate publish workflow is never included in that cancellation
-scope and never consumes CI build outputs.
+release artifacts. Pushes to main run every package; pull requests run the
+packages their changes can affect, as `scripts/quality/change-scope.mjs`
+decides, and E2E runs when the client renderer is among them. Obsolete runs
+for the same pull request or main ref are cancelled; the separate publish
+workflow is never included in that cancellation scope and never consumes CI
+build outputs.
 
 Navigate from a workflow to the root script it invokes, then to the owning
 tooling test or component README. From the repository root, run
@@ -24,6 +28,6 @@ workflow runs the authoritative quality and package-test commands plus the
 client renderer E2E gate.
 
 Canonical CI, dependency, and local-command details live in the
-[development guide](../packages/README.md#development), with security and evidence rules
+[development guide](../docs/development.md), with security and evidence rules
 in [AGENTS.md](../AGENTS.md) and documentation routing in
 [documentation index](../AGENTS.md#documentation-map).

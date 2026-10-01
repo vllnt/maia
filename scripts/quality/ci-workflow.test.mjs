@@ -9,9 +9,16 @@ const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflow = /** @type {Record<string, unknown>} */ (
   parse(readFileSync(`${repositoryRoot}/.github/workflows/ci.yml`, "utf8"))
 );
+const rootManifest = /** @type {{ scripts: Record<string, string> }} */ (
+  JSON.parse(readFileSync(`${repositoryRoot}/package.json`, "utf8"))
+);
 const cacheAction = "actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809";
 const exactCacheKey =
   "turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}";
+const scopeScript = "node scripts/quality/change-scope.mjs";
+
+/** Every CI job, in workflow order. */
+const workflowJobs = ["quality", "test", "client-e2e"];
 
 /** @param {unknown} value @returns {Record<string, unknown>} */
 const requireRecord = (value) => {
@@ -51,6 +58,14 @@ const cacheConfiguration = (job) => {
   return requireRecord(step.with);
 };
 
+/** @returns {ReadonlyArray<Record<string, unknown>>} */
+const testShards = () => {
+  const strategy = requireRecord(workflowJob("test").strategy);
+  const matrix = requireRecord(strategy.matrix);
+  assert.ok(Array.isArray(matrix.include));
+  return matrix.include.map(requireRecord);
+};
+
 void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", () => {
   const triggers = requireRecord(workflow.on);
   assert.deepEqual(Object.keys(triggers), ["pull_request", "push"]);
@@ -73,7 +88,7 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
     }),
     [
       ["Format, lint, typecheck, build", "ubuntu-latest"],
-      ["Package tests", "ubuntu-latest"],
+      ["Package tests (${{ matrix.shard }})", "ubuntu-latest"],
       ["Client renderer E2E", "ubuntu-latest"],
     ],
   );
@@ -103,8 +118,73 @@ void test("shares one exact-revision Turbo cache after the quality build", () =>
   );
   assert.equal(
     workflowStep(packageTests, "Run package tests").run,
-    "pnpm test",
+    "${{ matrix.command }}",
   );
+});
+
+void test("keeps the pull-request merge commit's base parent for change scoping", () => {
+  workflowJobs.forEach((name) => {
+    const checkout = requireRecord(
+      workflowStep(workflowJob(name), "Check out source").with,
+    );
+    assert.equal(checkout["fetch-depth"], 2, name);
+    assert.equal(checkout["persist-credentials"], false, name);
+  });
+  assert.match(
+    rootManifest.scripts["check:quality"] ?? "",
+    /^pnpm check:static && node scripts\/quality\/change-scope\.mjs turbo run lint typecheck build /u,
+  );
+});
+
+void test("test shards together run exactly the pnpm test gate", () => {
+  assert.equal(
+    rootManifest.scripts.test,
+    "pnpm test:tooling && turbo run test --concurrency=8",
+  );
+  const strategy = requireRecord(workflowJob("test").strategy);
+  assert.equal(strategy["fail-fast"], false);
+  const commands = testShards().map(({ command }) => String(command));
+  assert.deepEqual(commands[0]?.split(" && "), [
+    "pnpm test:tooling",
+    `${scopeScript} --exclude @maiaos/node turbo run test --concurrency=8`,
+  ]);
+  const nodeShards = commands.slice(1);
+  assert.ok(nodeShards.length > 0);
+  nodeShards.forEach((command, index) => {
+    assert.equal(
+      command,
+      `${scopeScript} --include @maiaos/node turbo run test -- --shard=${String(index + 1)}/${String(nodeShards.length)}`,
+    );
+  });
+  assert.equal(
+    new Set(testShards().map(({ shard }) => shard)).size,
+    commands.length,
+  );
+});
+
+void test("runs E2E work when the client renderer is in the change scope", () => {
+  const clientE2e = workflowJob("client-e2e");
+  const scope = workflowStep(
+    clientE2e,
+    "Decide whether the client renderer changed",
+  );
+  assert.equal(scope.id, "scope");
+  assert.equal(
+    scope.run,
+    `${scopeScript} --include @maiaos/client --github-output plan`,
+  );
+  const guarded = [
+    "Restore Playwright browsers",
+    "Install Playwright browsers",
+    "Restore exact client build and run E2E",
+  ];
+  guarded.forEach((name) => {
+    assert.equal(
+      workflowStep(clientE2e, name).if,
+      "steps.scope.outputs.run == 'true'",
+    );
+  });
+  assert.equal(workflowStep(clientE2e, guarded[0] ?? "").uses, cacheAction);
 });
 
 void test("materializes the quality job's exact client build before E2E", () => {

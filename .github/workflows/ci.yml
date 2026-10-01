@@ -18,6 +18,10 @@ env:
   DO_NOT_TRACK: "1"
   TURBO_TELEMETRY_DISABLED: "1"
 
+# Pushes to main run every check. Pull requests run Turborepo tasks for the
+# packages they change and their dependents (scripts/quality/change-scope.mjs);
+# root, tooling and workflow changes still run everything. Every job checks
+# out two commits so a pull request's merge commit keeps its base parent.
 jobs:
   quality:
     name: Format, lint, typecheck, build
@@ -27,6 +31,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
           set-safe-directory: false
       - name: Install pnpm
@@ -54,14 +59,25 @@ jobs:
         run: pnpm check:quality
 
   test:
-    name: Package tests
+    name: Package tests (${{ matrix.shard }})
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: tooling and packages
+            command: pnpm test:tooling && node scripts/quality/change-scope.mjs --exclude @maiaos/node turbo run test --concurrency=8
+          - shard: node 1/2
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=1/2
+          - shard: node 2/2
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=2/2
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
           set-safe-directory: false
       - name: Install pnpm
@@ -86,7 +102,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Run package tests
-        run: pnpm test
+        run: ${{ matrix.command }}
 
   client-e2e:
     name: Client renderer E2E
@@ -97,6 +113,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
           set-safe-directory: false
       - name: Install pnpm
@@ -120,9 +137,20 @@ jobs:
             turbo-${{ runner.os }}-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Decide whether the client renderer changed
+        id: scope
+        run: node scripts/quality/change-scope.mjs --include @maiaos/client --github-output plan
+      - name: Restore Playwright browsers
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          path: ~/.cache/ms-playwright
       - name: Install Playwright browsers
+        if: steps.scope.outputs.run == 'true'
         run: pnpm --filter @maiaos/client exec playwright install --with-deps chromium webkit
       - name: Restore exact client build and run E2E
+        if: steps.scope.outputs.run == 'true'
         run: |
           pnpm exec turbo run build --filter=@maiaos/client
           pnpm --filter @maiaos/client exec playwright test
