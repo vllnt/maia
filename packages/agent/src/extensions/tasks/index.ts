@@ -1,1 +1,1 @@
-export { makeTasksExtension } from "./tasks-extension.js";
+export { makeTasksExtension } from "./extension.js";

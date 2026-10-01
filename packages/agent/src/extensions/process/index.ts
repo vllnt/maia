@@ -1,1 +1,1 @@
-export { processExtension } from "./process-extension.js";
+export { processExtension } from "./extension.js";

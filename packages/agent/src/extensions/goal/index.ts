@@ -1,1 +1,1 @@
-export { makeGoalExtension } from "./goal-extension.js";
+export { makeGoalExtension } from "./extension.js";

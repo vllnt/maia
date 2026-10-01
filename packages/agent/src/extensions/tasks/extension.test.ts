@@ -11,7 +11,7 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 
-import { makeTasksExtension } from "./tasks-extension.js";
+import { makeTasksExtension } from "./extension.js";
 
 const captureTool = (factory: (pi: ExtensionAPI) => void): ToolDefinition => {
   let definition: ToolDefinition | undefined;
