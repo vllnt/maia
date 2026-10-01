@@ -85,11 +85,19 @@ account the user did not ask for.
 
 ## 2. Spawn a worker
 
-1. `maia --json session create <workspace-id> --connection <connection-id> --command-id <id>`
-   returns `sessionId` in state `idle` at revision `1`.
+1. `maia --json session create <workspace-id> --executor <codex-cli|claude-code> --command-id <id>`
+   lets the Node pick the account: enabled, signed in, outside its limit
+   window, not used up, with a free slot, and the least used by its 5-hour and
+   weekly windows. `result.result.executor.connectionId` names the account it
+   chose. Use `--connection <connection-id>` instead to pin one account. It
+   returns `sessionId` in state `idle` at revision `1`. Exit 75 means every
+   account of that kind is busy, limited or used up (the message says when the
+   first frees up); exit 70 saying "disabled or signed out" means a person must
+   sign an account in.
 2. `maia --json session start <session-id> --expected-revision 1 --command-id <id>`
-   admits it (state `starting`). Admission fails with exit 75 when the Node,
-   the account's slots or its limit window are full.
+   right after creating it admits it (state `starting`). Admission fails with
+   exit 75 when the Node, the account's slots or its limit window are full; the
+   Session stays on its account, so create a new one with a new command id.
 3. Re-read `maia --json session show <session-id>` every 2 seconds (at most
    60 seconds) until `result.result.session.state` is `running`. `failed`
    means the launch did not succeed; read `session events` for the reason.

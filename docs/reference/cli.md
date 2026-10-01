@@ -1901,7 +1901,7 @@ maia project list [--limit <1..100>] [--after <cursor>]
 maia project show <project-id>
 maia receipt list [--limit <1..32>] [--after <cursor>] [--actor <actor-id>] [--method <method>] [--since <recorded-at>] [--until <recorded-at>]
 maia receipt show <command-id>
-maia session create <workspace-id> [--command-id <id>] [--connection <connection-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]
+maia session create <workspace-id> [--command-id <id>] [--connection <connection-id> | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]
 maia session events <session-id> [--limit <1..32>] [--after <session-cursor>]
 maia session list --project <project-id> [--limit <1..100>] [--after <cursor>]
 maia session observe [<session-id>...] [--stall-after <10..86400 seconds>]
@@ -1914,6 +1914,24 @@ maia recovery
 ```
 
 `maia recovery` is a local, model-free installation check routed by the executable before importing the normal product CLI. It verifies bootstrap execution, the exact Node runtime, the product CLI payload, and the Agent harness payload. It loads no Project configuration or Agent extensions, starts no Node, makes no model call, and performs no repair mutation; failure directs the operator to reinstall a signed release.
+
+`session create --executor <codex-cli|claude-code>` lets the Node pick the
+account for a vendor executor Session (source candidate). It skips accounts that
+are disabled, signed out, inside a limit window, used up (a live 5-hour or
+weekly window at 100%) or out of free slots. Among the rest it binds the one
+with the lowest share used across its live 5-hour and weekly windows (an
+account without a usage snapshot counts as unused), then the one with the most
+free slots, then by name, so it fills the least-used account first. Sessions
+created in the last 10 minutes and not started yet hold their slot for this
+choice. Create and start a Session back to back: the binding is final, because
+a vendor thread lives in the account's own root, and a start that finds the
+account full fails with exit 75, so create a new Session with a new command id.
+The `session.created` event and the result's `executor` name the account. When
+every account is busy, limited or used up the command fails with exit 75 and
+names when the first one frees up. When every account is disabled or signed
+out it fails with exit 70 and asks for a sign-in or a usage refresh. With no
+account of that kind it fails with exit 66. `--connection`, `--executor` and
+the Agent definition flags are mutually exclusive.
 
 Session creation's three Agent definition flags are all-or-none. Key and version
 are exact protocol string tokens (not numeric versions); digest must be `sha256:`

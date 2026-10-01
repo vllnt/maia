@@ -71,10 +71,15 @@ const sessionBaseFields = {
   workspaceRevision: revisionEffectSchema,
 } as const;
 
+export const sessionExecutorKindEffectSchema = Schema.Literals([
+  "claude-code",
+  "codex-cli",
+]);
+
 /** Creation binds a vendor executor Session to one named account, once. */
 export const sessionExecutorEffectSchema = Schema.Struct({
   connectionId: protocolIdentifierEffectSchema,
-  kind: Schema.Literals(["claude-code", "codex-cli"]),
+  kind: sessionExecutorKindEffectSchema,
 });
 
 export const sessionEffectSchema = Schema.Struct({
@@ -94,6 +99,8 @@ const emptyPayloadEffectSchema = Schema.Record(Schema.String, Schema.Never);
 
 const createdPayloadEffectSchema = Schema.Struct({
   agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
+  /** The account the Session binds to, named or picked by the Node. */
+  executor: Schema.optional(sessionExecutorEffectSchema),
   projectId: protocolIdentifierEffectSchema,
   workspaceId: protocolIdentifierEffectSchema,
   workspaceRevision: revisionEffectSchema,
@@ -195,15 +202,26 @@ const sessionCreateBaseFields = {
   workspaceId: protocolIdentifierEffectSchema,
 } as const;
 
+/**
+ * A Session runs on a named account (`connectionId`), on the account the Node
+ * picks for an executor kind (`executor`), or as a Maia agent, optionally from
+ * an Agent definition: at most one of the three.
+ */
 export const sessionCreateParametersEffectSchema = Schema.Struct({
   ...sessionCreateBaseFields,
   connectionId: Schema.optional(protocolIdentifierEffectSchema),
   definitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
+  executor: Schema.optional(sessionExecutorKindEffectSchema),
 }).check(
   Schema.makeFilter(
     (value) =>
-      value.connectionId === undefined || value.definitionRef === undefined,
-    { expected: "either an executor connection or an Agent definition" },
+      [value.connectionId, value.definitionRef, value.executor].filter(
+        (selection) => selection !== undefined,
+      ).length <= 1,
+    {
+      expected:
+        "at most one of an executor connection, an executor kind or an Agent definition",
+    },
   ),
 );
 

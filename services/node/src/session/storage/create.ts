@@ -32,6 +32,7 @@ import {
   requireBindableConnection,
   type SessionExecutor,
 } from "./executor-binding.js";
+import { selectExecutorConnection } from "./executor-selection.js";
 import { createSessionMailbox } from "./mailbox.js";
 import {
   projectPersistedSession,
@@ -132,6 +133,9 @@ const makeSessionCreateCommand = (input: {
     ...(input.session.agentDefinitionRef === undefined
       ? {}
       : { agentDefinitionRef: input.session.agentDefinitionRef }),
+    ...(input.session.executor === undefined
+      ? {}
+      : { executor: input.session.executor }),
     projectId: input.session.projectId,
     ...sessionRuntimeProfile(input.session),
     workspaceId: input.session.workspaceId,
@@ -268,20 +272,34 @@ export const persistSessionDefinition = (
     .run(sessionId, JSON.stringify(snapshot));
 };
 
+/** A named account, or the account the Node picks for an executor kind. */
+const executorFor = (
+  database: DatabaseSync,
+  parameters: SessionCreateParameters,
+  recordedAt: string,
+): { readonly executor?: SessionExecutor } => {
+  if (parameters.connectionId !== undefined)
+    return {
+      executor: requireBindableConnection(database, parameters.connectionId),
+    };
+  return parameters.executor === undefined
+    ? {}
+    : {
+        executor: selectExecutorConnection(
+          database,
+          parameters.executor,
+          recordedAt,
+        ),
+      };
+};
+
 const prepareSession = (
   database: DatabaseSync,
   parameters: SessionCreateParameters,
   recordedAt: string,
 ): StoredSession =>
   makeSession({
-    ...(parameters.connectionId === undefined
-      ? {}
-      : {
-          executor: requireBindableConnection(
-            database,
-            parameters.connectionId,
-          ),
-        }),
+    ...executorFor(database, parameters, recordedAt),
     parameters,
     recordedAt,
     workspace: readWorkspaceSnapshot(database, parameters.workspaceId),

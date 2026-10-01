@@ -79,7 +79,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      'Create a Session in a Workspace. Set connectionId to bind a Claude Code or Codex account; expectedRevision is "0". Choose a unique commandId and reuse it to retry.',
+      'Create a Session in a Workspace. Set executor ("codex-cli" or "claude-code") to let the Node pick the account with the most usage left, or connectionId to bind one account; expectedRevision is "0". Choose a unique commandId and reuse it to retry.',
     operation: "session.create",
   },
   {

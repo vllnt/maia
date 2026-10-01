@@ -42,6 +42,8 @@ export type CreateSessionInput = {
   readonly commandId?: string;
   readonly connectionId?: string;
   readonly definitionRef?: SessionCreateParameters["definitionRef"];
+  /** The Node picks the account with the most usage left for this kind. */
+  readonly executor?: SessionCreateParameters["executor"];
   readonly workspaceId: string;
 };
 
@@ -87,6 +89,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
         ...(input.definitionRef === undefined
           ? {}
           : { definitionRef: input.definitionRef }),
+        ...(input.executor === undefined ? {} : { executor: input.executor }),
         workspaceId: input.workspaceId,
       },
       sessionCreateParametersSchema,

@@ -413,6 +413,7 @@ type CliSessionResult =
       readonly command: "session.create";
       readonly result: {
         readonly delivery: SessionCreateResult["delivery"];
+        readonly executor?: SessionCreateResult["session"]["executor"];
         readonly receipt: SessionCreateResult["receipt"];
         readonly sessionId: string;
         readonly state: SessionCreateResult["session"]["state"];
@@ -965,7 +966,9 @@ const formatSessionSuccess = (result: CliSessionResult): string => {
     case "session.agent-permission.confirm":
       return `${result.result.receipt.receiptId}\t${result.result.delivery}\n`;
     case "session.create":
-      return `${result.result.sessionId}\n`;
+      return result.result.executor === undefined
+        ? `${result.result.sessionId}\n`
+        : `${result.result.sessionId}\t${result.result.executor.connectionId}\n`;
     case "session.events":
       return formatSessionEvents(result.result.items);
     case "session.inbox.ack":

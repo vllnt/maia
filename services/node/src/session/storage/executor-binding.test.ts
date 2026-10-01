@@ -104,15 +104,17 @@ const createSession = (
   input: {
     readonly commandId: string;
     readonly connectionId?: string;
+    readonly executor?: "claude-code" | "codex-cli";
     readonly workspaceId: string;
   },
 ) => {
-  const { commandId, connectionId, workspaceId } = input;
+  const { commandId, connectionId, executor, workspaceId } = input;
   const parameters = {
     commandId,
     expectedRevision: "0" as const,
     workspaceId,
     ...(connectionId === undefined ? {} : { connectionId }),
+    ...(executor === undefined ? {} : { executor }),
   };
   return run(
     database.createSession({
@@ -162,7 +164,124 @@ const withDatabase = async (
   }
 };
 
+const autoCreate = (
+  database: NodeDatabaseResource,
+  workspaceId: string,
+  commandId: string,
+) => createSession(database, { commandId, executor: "codex-cli", workspaceId });
+
 describe("vendor executor Session bindings", () => {
+  it("binds an executor kind to the least used free account, once", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const busy = await createConnection(database, { name: "codex-busy" });
+      const light = await createConnection(database, { name: "codex-light" });
+      const signedOut = await createConnection(database, {
+        name: "codex-out",
+      });
+      const at = new Date().toISOString();
+      await run(
+        database.recordConnectionUsage(busy.connectionId, {
+          checkedAt: at,
+          windows: [{ id: "secondary", kind: "weekly", usedPercent: 80 }],
+        }),
+      );
+      await run(
+        database.recordConnectionUsage(light.connectionId, {
+          checkedAt: at,
+          windows: [{ id: "secondary", kind: "weekly", usedPercent: 10 }],
+        }),
+      );
+      await run(
+        database.recordConnectionUsage(signedOut.connectionId, {
+          checkedAt: at,
+          unavailable: { reason: "signed_out" },
+          windows: [],
+        }),
+      );
+      const first = await autoCreate(database, workspaceId, "command_auto_1");
+      expect(first.session.executor?.connectionId).toBe(light.connectionId);
+      const replay = await autoCreate(database, workspaceId, "command_auto_1");
+      expect(replay.delivery).toBe("duplicate");
+      expect(replay.session).toEqual(first.session);
+      const second = await autoCreate(database, workspaceId, "command_auto_2");
+      expect(second.session.executor?.connectionId).toBe(busy.connectionId);
+      await expect(
+        autoCreate(database, workspaceId, "command_auto_3"),
+      ).rejects.toMatchObject({ code: "saturated", retryable: true });
+      await expect(
+        createSession(database, {
+          commandId: "command_auto_claude",
+          executor: "claude-code",
+          workspaceId,
+        }),
+      ).rejects.toMatchObject({
+        code: "resource_not_found",
+        message: expect.stringContaining("maia login claude"),
+      });
+    });
+  });
+
+  it("counts started Sessions and refuses accounts that need a person", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const first = await createConnection(database, { name: "codex-a" });
+      const second = await createConnection(database, { name: "codex-b" });
+      const created = await autoCreate(database, workspaceId, "command_run_1");
+      expect(created.session.executor?.connectionId).toBe(first.connectionId);
+      await startSession(database, created.session.id, "command_run_start");
+      const next = await autoCreate(database, workspaceId, "command_run_2");
+      expect(next.session.executor?.connectionId).toBe(second.connectionId);
+      const events = await run(
+        database.listSessionEvents({
+          afterSessionCursor: "0",
+          limit: 2,
+          sessionId: next.session.id,
+        }),
+      );
+      expect(events.items[0]?.payload).toMatchObject({
+        executor: { connectionId: second.connectionId, kind: "codex-cli" },
+      });
+    });
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const account = await createConnection(database, { name: "codex-off" });
+      await run(
+        database.recordConnectionUsage(account.connectionId, {
+          checkedAt: new Date().toISOString(),
+          unavailable: { reason: "signed_out" },
+          windows: [],
+        }),
+      );
+      await expect(
+        autoCreate(database, workspaceId, "command_off"),
+      ).rejects.toMatchObject({
+        code: "configuration_invalid",
+        message: expect.stringContaining("--refresh"),
+        retryable: false,
+      });
+    });
+  });
+
+  it("names the first limit window when every account is limited", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const limited = await createConnection(database, { name: "codex-lim" });
+      await run(
+        database.recordConnectionLimit({
+          connectionId: limited.connectionId,
+          limitedUntil: "2099-01-01T00:00:00.000Z",
+        }),
+      );
+      await expect(
+        autoCreate(database, workspaceId, "command_auto_limited"),
+      ).rejects.toMatchObject({
+        code: "saturated",
+        message: expect.stringContaining("2099-01-01T00:00:00.000Z"),
+      });
+    });
+  });
+
   it("binds a Session to an enabled account and projects the executor", async () => {
     await withDatabase(async (database) => {
       const workspaceId = await registerWorkspace(database);

@@ -347,6 +347,103 @@ void test("preserves pinned selection and returned definition metadata", async (
   assert.deepEqual(capture.stderr, []);
 });
 
+void test("lets the Node pick the account for an executor kind", async () => {
+  const capture = createIo();
+  const executor = {
+    connectionId: "connection_codex_2",
+    kind: "codex-cli",
+  } as const;
+  const cli = makeCli(
+    makeDependencies({
+      createSession: (input) => {
+        assert.deepEqual(input, {
+          commandId: receipt.commandId,
+          executor: "codex-cli",
+          workspaceId: session.workspaceId,
+        });
+        return Promise.resolve({
+          ok: true,
+          value: {
+            delivery: "new",
+            method: "session.create",
+            receipt,
+            session: { ...session, executor },
+          },
+        });
+      },
+    }),
+  );
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "create",
+        session.workspaceId,
+        "--command-id",
+        receipt.commandId,
+        "--executor",
+        "codex-cli",
+        "--json",
+      ],
+      "0.0.0",
+      capture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(
+    JSON.parse(capture.stdout.join("")).result.result.executor,
+    executor,
+  );
+  const text = createIo();
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "create",
+        session.workspaceId,
+        "--command-id",
+        receipt.commandId,
+        "--executor",
+        "codex-cli",
+      ],
+      "0.0.0",
+      text.io,
+    ),
+    0,
+  );
+  assert.equal(text.stdout.join(""), `${session.id}\tconnection_codex_2\n`);
+  await Effect.runPromise(
+    Effect.forEach(
+      [
+        ["--executor", "gemini-cli"],
+        ["--executor", "codex-cli", "--connection", "connection_01"],
+        [
+          "--executor",
+          "codex-cli",
+          ...[
+            ["--agent-definition", definitionRef.key],
+            ["--agent-definition-version", definitionRef.version],
+            ["--agent-definition-digest", definitionRef.contentDigest],
+          ].flat(),
+        ],
+      ],
+      (options) =>
+        Effect.gen(function* () {
+          const refused = createIo();
+          const exitCode = yield* Effect.promise(() =>
+            makeCli(makeDependencies())(
+              ["session", "create", session.workspaceId, ...options, "--json"],
+              "0.0.0",
+              refused.io,
+            ),
+          );
+          assert.equal(exitCode, 64);
+          assert.deepEqual(refused.stdout, []);
+        }),
+    ),
+  );
+});
+
 void test("rejects partial, malformed, duplicate, and unknown selection flags before transport", async () => {
   const flags = [
     ["--agent-definition", definitionRef.key],

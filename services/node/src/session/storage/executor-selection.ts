@@ -1,0 +1,185 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import type { Connection } from "@maiaos/protocol";
+import { Schema } from "effect";
+
+import { listStoredExecutorConnections } from "../../connection/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
+
+import type { SessionExecutor } from "./executor-binding.js";
+
+/**
+ * Minutes an unstarted Session keeps its account's slot while the Node picks
+ * accounts, so a burst of creates spreads across accounts.
+ */
+export const PENDING_START_MINUTES = 10;
+
+export type ExecutorCandidate = {
+  readonly connection: Connection;
+  /** Sessions holding a slot: active runtimes plus recent unstarted Sessions. */
+  readonly load: number;
+};
+
+/**
+ * The highest share of a live 5-hour or weekly window the vendor reported.
+ * A window past its reset counts as unused, and so does an account Maia has
+ * no usage snapshot for yet.
+ */
+const liveWindows = (connection: Connection, now: string) =>
+  (connection.usage?.windows ?? []).filter(
+    (window) =>
+      window.kind !== "other" &&
+      (window.resetsAt === undefined || window.resetsAt > now),
+  );
+
+export const usagePressure = (connection: Connection, now: string): number =>
+  Math.max(
+    0,
+    ...liveWindows(connection, now).map((window) => window.usedPercent),
+  );
+
+/** Why an account cannot take a new Session now; waiting clears the first three. */
+export type ExecutorExclusion =
+  "disabled" | "exhausted" | "full" | "limited" | "signed_out";
+
+export const executorExclusion = (
+  candidate: ExecutorCandidate,
+  now: string,
+): ExecutorExclusion | undefined => {
+  const { connection, load } = candidate;
+  if (connection.state !== "enabled") return "disabled";
+  if (connection.usage?.unavailable?.reason === "signed_out")
+    return "signed_out";
+  if (connection.limitedUntil !== null && connection.limitedUntil > now)
+    return "limited";
+  if (usagePressure(connection, now) >= 100) return "exhausted";
+  return load < connection.maxConcurrentSessions ? undefined : "full";
+};
+
+/** Code-unit order, independent of the host locale. */
+const byName = (left: string, right: string): number => {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+};
+
+const freeSlots = (candidate: ExecutorCandidate): number =>
+  candidate.connection.maxConcurrentSessions - candidate.load;
+
+/**
+ * Least used first, then most free slots, then name: the same state always
+ * picks the same account.
+ */
+export const pickExecutorCandidate = (
+  candidates: readonly ExecutorCandidate[],
+  now: string,
+): ExecutorCandidate | undefined =>
+  candidates
+    .filter((candidate) => executorExclusion(candidate, now) === undefined)
+    .toSorted(
+      (left, right) =>
+        usagePressure(left.connection, now) -
+          usagePressure(right.connection, now) ||
+        freeSlots(right) - freeSlots(left) ||
+        byName(left.connection.name, right.connection.name),
+    )[0];
+
+const countSchema = Schema.Struct({ value: Schema.Number });
+const decodeCount = Schema.decodeUnknownSync(countSchema);
+
+const pendingSince = (recordedAt: string): string =>
+  new Date(
+    Date.parse(recordedAt) - PENDING_START_MINUTES * 60_000,
+  ).toISOString();
+
+const selectionLoad = (
+  database: DatabaseSync,
+  connectionId: string,
+  recordedAt: string,
+): number =>
+  decodeCount(
+    database
+      .prepare(
+        `SELECT count(*) AS value FROM session_executor_bindings AS binding
+         JOIN sessions USING (session_id)
+         LEFT JOIN session_runtime_activations AS activation USING (session_id)
+         WHERE binding.connection_id = ?
+           AND (activation.status IN ('queued', 'launching', 'recovering', 'ready')
+             OR (activation.session_id IS NULL AND sessions.state = 'idle'
+               AND binding.created_at >= ?))`,
+      )
+      .get(connectionId, pendingSince(recordedAt)),
+  ).value;
+
+const vendorCommand = (kind: SessionExecutor["kind"]): string =>
+  kind === "codex-cli" ? "codex" : "claude";
+
+/** The earliest moment a limited or exhausted account frees up again. */
+const firstRelease = (
+  candidates: readonly ExecutorCandidate[],
+  now: string,
+): string | undefined =>
+  candidates
+    .flatMap((candidate) => [
+      ...(candidate.connection.limitedUntil === null
+        ? []
+        : [candidate.connection.limitedUntil]),
+      ...liveWindows(candidate.connection, now)
+        .filter((window) => window.usedPercent >= 100)
+        .flatMap((window) =>
+          window.resetsAt === undefined ? [] : [window.resetsAt],
+        ),
+    ])
+    .filter((moment) => moment > now)
+    .toSorted()[0];
+
+const waitingClears = new Set<ExecutorExclusion>([
+  "exhausted",
+  "full",
+  "limited",
+]);
+
+const noCandidate = (
+  kind: SessionExecutor["kind"],
+  candidates: readonly ExecutorCandidate[],
+  now: string,
+) => {
+  const vendor = vendorCommand(kind);
+  if (candidates.length === 0)
+    return makeNodeRuntimeError(
+      "resource_not_found",
+      `No ${kind} account exists: add one with 'maia login ${vendor}'.`,
+    );
+  const reasons = candidates.map((candidate) =>
+    executorExclusion(candidate, now),
+  );
+  if (
+    !reasons.some((reason) => reason !== undefined && waitingClears.has(reason))
+  )
+    return makeNodeRuntimeError(
+      "configuration_invalid",
+      `Every ${kind} account is disabled or signed out: sign one in with 'maia login ${vendor} --name <name>', or reread its usage with 'maia connection usage <name> --refresh'.`,
+    );
+  const release = firstRelease(candidates, now);
+  return makeNodeRuntimeError(
+    "saturated",
+    `Every ${kind} account is busy, limited or used up${release === undefined ? "" : `; the first frees up at ${release}`}.`,
+    true,
+  );
+};
+
+/** Picks the account a new executor Session binds to; fails closed when none can take it. */
+export const selectExecutorConnection = (
+  database: DatabaseSync,
+  kind: SessionExecutor["kind"],
+  recordedAt: string,
+): SessionExecutor => {
+  const candidates = listStoredExecutorConnections(database, kind).map(
+    (connection) => ({
+      connection,
+      load: selectionLoad(database, connection.connectionId, recordedAt),
+    }),
+  );
+  const chosen = pickExecutorCandidate(candidates, recordedAt);
+  if (chosen === undefined) throw noCandidate(kind, candidates, recordedAt);
+  return { connectionId: chosen.connection.connectionId, kind };
+};

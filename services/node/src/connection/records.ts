@@ -117,3 +117,16 @@ export const readStoredConnection = (
   database: DatabaseSync,
   connectionId: string,
 ): Connection => requireStoredConnection(database, connectionId).connection;
+
+/** Every account of one executor kind, oldest first, with its usage snapshot. */
+export const listStoredExecutorConnections = (
+  database: DatabaseSync,
+  executor: Connection["executor"],
+): readonly Connection[] =>
+  database
+    .prepare(
+      `SELECT ${connectionColumns} FROM ${connectionTable}
+       WHERE connections.executor = ? ORDER BY connections.sequence`,
+    )
+    .all(executor)
+    .map((row) => decodeStoredConnection(row).connection);

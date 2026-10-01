@@ -97,7 +97,10 @@ const requireMatchingCreatedEvent = (
   if (
     event.payload.projectId === session.projectId &&
     event.payload.workspaceId === session.workspaceId &&
-    event.payload.workspaceRevision === session.workspaceRevision
+    event.payload.workspaceRevision === session.workspaceRevision &&
+    (event.payload.executor === undefined ||
+      (event.payload.executor.connectionId === session.executor?.connectionId &&
+        event.payload.executor.kind === session.executor.kind))
   ) {
     return;
   }

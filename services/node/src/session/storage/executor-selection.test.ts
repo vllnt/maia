@@ -1,0 +1,137 @@
+import type { Connection } from "@maiaos/protocol";
+import { describe, expect, it } from "vitest";
+
+import {
+  type ExecutorCandidate,
+  executorExclusion,
+  pickExecutorCandidate,
+  usagePressure,
+} from "./executor-selection.js";
+
+const now = "2026-10-01T12:00:00.000Z";
+const nil = JSON.parse("null") as null;
+
+const account = (
+  name: string,
+  overrides: Partial<Connection> = {},
+): Connection => ({
+  configRoot: { kind: "maia-managed", path: `/private/${name}` },
+  connectionId: `connection_${name.replaceAll("-", "_")}`,
+  createdAt: now,
+  executor: "codex-cli",
+  limitedUntil: nil,
+  maxConcurrentSessions: 2,
+  name,
+  revision: "1",
+  schemaVersion: "maia.connection/v1",
+  state: "enabled",
+  updatedAt: now,
+  ...overrides,
+});
+
+const withUsage = (
+  name: string,
+  windows: NonNullable<Connection["usage"]>["windows"],
+): Connection => account(name, { usage: { checkedAt: now, windows } });
+
+const candidate = (connection: Connection, load = 0): ExecutorCandidate => ({
+  connection,
+  load,
+});
+
+describe("executor account selection", () => {
+  it("measures the fullest live 5-hour or weekly window", () => {
+    expect(
+      usagePressure(
+        withUsage("codex-1", [
+          { id: "primary", kind: "session", usedPercent: 30 },
+          { id: "secondary", kind: "weekly", usedPercent: 70 },
+          { id: "model", kind: "other", usedPercent: 99 },
+        ]),
+        now,
+      ),
+    ).toBe(70);
+    expect(
+      usagePressure(
+        withUsage("codex-2", [
+          {
+            id: "secondary",
+            kind: "weekly",
+            resetsAt: "2026-10-01T11:00:00.000Z",
+            usedPercent: 95,
+          },
+        ]),
+        now,
+      ),
+    ).toBe(0);
+    expect(usagePressure(account("codex-3"), now)).toBe(0);
+  });
+
+  it("picks the least used account, then the most free slots, then the name", () => {
+    const busy = withUsage("codex-busy", [
+      { id: "secondary", kind: "weekly", usedPercent: 80 },
+    ]);
+    const light = withUsage("codex-light", [
+      { id: "secondary", kind: "weekly", usedPercent: 10 },
+    ]);
+    expect(
+      pickExecutorCandidate([candidate(busy), candidate(light)], now)
+        ?.connection.name,
+    ).toBe("codex-light");
+    expect(
+      pickExecutorCandidate(
+        [candidate(account("codex-b"), 1), candidate(account("codex-a"), 1)],
+        now,
+      )?.connection.name,
+    ).toBe("codex-a");
+    expect(
+      pickExecutorCandidate(
+        [candidate(account("codex-a"), 1), candidate(account("codex-b"))],
+        now,
+      )?.connection.name,
+    ).toBe("codex-b");
+  });
+
+  it("skips disabled, limited, signed-out and full accounts", () => {
+    const skipped = [
+      candidate(account("disabled", { state: "disabled" })),
+      candidate(
+        account("limited", { limitedUntil: "2026-10-01T13:00:00.000Z" }),
+      ),
+      candidate(
+        account("signed-out", {
+          usage: {
+            checkedAt: now,
+            unavailable: { reason: "signed_out" },
+            windows: [],
+          },
+        }),
+      ),
+      candidate(account("full"), 2),
+      candidate(
+        withUsage("used-up", [
+          {
+            id: "primary",
+            kind: "session",
+            resetsAt: "2026-10-01T14:00:00.000Z",
+            usedPercent: 100,
+          },
+        ]),
+      ),
+    ];
+    expect(skipped.map((item) => executorExclusion(item, now))).toEqual([
+      "disabled",
+      "limited",
+      "signed_out",
+      "full",
+      "exhausted",
+    ]);
+    expect(pickExecutorCandidate(skipped, now)).toBeUndefined();
+    const expired = candidate(
+      account("expired", { limitedUntil: "2026-10-01T11:00:00.000Z" }),
+    );
+    expect(
+      pickExecutorCandidate([...skipped, expired], now)?.connection.name,
+    ).toBe("expired");
+  });
+});

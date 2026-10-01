@@ -24,6 +24,8 @@ maia workspace select <workspace-id> <project-id> <repository-id> --expected-act
 maia session create <workspace-id> --json
 ```
 
+`maia session create --executor <codex-cli|claude-code>` lets the Node bind the
+account with the most usage left, and `--connection <connection-id>` pins one.
 `maia session create` also accepts the all-or-none pinned selection
 `--agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>`.
 Version is an exact string token, not a number; digest is `sha256:` followed by

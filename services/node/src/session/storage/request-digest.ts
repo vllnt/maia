@@ -6,6 +6,17 @@ import type {
   SessionStartParameters,
 } from "@maiaos/protocol";
 
+/** A named account, an executor kind the Node resolves, or a Maia agent. */
+const selectionDigestPart = (
+  parameters: SessionCreateParameters,
+): readonly string[] | string => {
+  if (parameters.connectionId !== undefined)
+    return ["executor", parameters.connectionId];
+  return parameters.executor === undefined
+    ? "pi"
+    : ["executor-kind", parameters.executor];
+};
+
 export const sessionCreateRequestDigest = (
   parameters: SessionCreateParameters,
 ): string =>
@@ -15,9 +26,7 @@ export const sessionCreateRequestDigest = (
         "session.create",
         parameters.commandId,
         parameters.expectedRevision,
-        parameters.connectionId === undefined
-          ? "pi"
-          : ["executor", parameters.connectionId],
+        selectionDigestPart(parameters),
         parameters.workspaceId,
         ...(parameters.definitionRef === undefined
           ? []

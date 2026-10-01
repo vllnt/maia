@@ -82,6 +82,33 @@ describe("Session Agent definition pins", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("lets the Node pick the account for an executor kind", () => {
+    const parameters = {
+      commandId: "command_auto",
+      executor: "codex-cli",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    expect(sessionCreateParametersSchema.parse(parameters)).toEqual(parameters);
+    expect(
+      [
+        { executor: "gemini-cli" },
+        { connectionId: "connection_01" },
+        {
+          definitionRef: {
+            contentDigest: "a".repeat(64),
+            key: "research",
+            version: "1",
+          },
+        },
+      ].map(
+        (extra) =>
+          sessionCreateParametersSchema.safeParse({ ...parameters, ...extra })
+            .success,
+      ),
+    ).toEqual([false, false, false]);
+  });
 });
 
 describe("Session mailbox protocol", () => {

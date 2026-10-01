@@ -36,6 +36,7 @@ const SESSION_CREATE_USAGE = "maia session create <workspace-id>";
 const SESSION_CREATE_OPTIONS = new Set([
   "--command-id",
   "--connection",
+  "--executor",
   "--agent-definition",
   "--agent-definition-version",
   "--agent-definition-digest",
@@ -87,17 +88,34 @@ const readSessionCreateOptions = (
   }
   const commandId = parsed.options.get("--command-id");
   const connectionId = parsed.options.get("--connection");
+  const executor = readExecutorKind(parsed.options.get("--executor"));
   const input = {
     ...(commandId === undefined ? {} : { commandId }),
     ...(connectionId === undefined ? {} : { connectionId }),
+    ...(executor === undefined ? {} : { executor }),
     workspaceId,
   };
   const definition = readDefinitionSelection(parsed.options, input);
-  if (connectionId !== undefined && definition.definitionRef !== undefined)
+  if (
+    [connectionId, executor, definition.definitionRef].filter(
+      (selection) => selection !== undefined,
+    ).length > 1
+  )
     throw new CliArgumentError(
-      "Options '--connection' and '--agent-definition' cannot be combined.",
+      "Use one of '--connection', '--executor' or '--agent-definition'.",
     );
   return { ...input, ...definition };
+};
+
+/** `--executor` lets the Node pick the account with the most usage left. */
+const readExecutorKind = (
+  value: string | undefined,
+): CreateSessionInput["executor"] => {
+  if (value === undefined || value === "codex-cli" || value === "claude-code")
+    return value;
+  throw new CliArgumentError(
+    "Option '--executor' must be codex-cli or claude-code.",
+  );
 };
 
 const readDefinitionSelection = (
