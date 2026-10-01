@@ -26,6 +26,8 @@ import {
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
+import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
+
 import { NodeApiServer, type NodeApiServerInput } from "./node-api-server.js";
 
 const token = Buffer.alloc(32, 9).toString("base64url");
@@ -78,6 +80,7 @@ const makeJournal = Effect.gen(function* () {
             return rows;
           })
         : Effect.succeed([]),
+    observationCommits: quietObservationCommits,
     readEventJournalSnapshot: () =>
       Ref.update(snapshots, (count) => count + 1).pipe(
         Effect.andThen(Ref.get(head)),

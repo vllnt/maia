@@ -22,7 +22,7 @@ import {
   type NodeApiObservationSubscribe,
   nodeApiObservationSubscribeSchema,
 } from "@maiaos/protocol";
-import { Effect, Ref, Schema } from "effect";
+import { Clock, Duration, Effect, Ref, Schema } from "effect";
 
 import type { NodeDatabaseResource } from "../storage/node-database.js";
 
@@ -59,7 +59,7 @@ export type NodeApiObservationInput = {
   readonly cursorSigningKey: Uint8Array;
   readonly database: Pick<
     NodeDatabaseResource,
-    "listObservationRecords" | "readEventJournalSnapshot"
+    "listObservationRecords" | "observationCommits" | "readEventJournalSnapshot"
   >;
   readonly instanceId: string;
   readonly localCredential: string;
@@ -430,13 +430,24 @@ const matchesScope = (
         scope.aggregateType === event.aggregateType),
   );
 
+// The heartbeat proves liveness and publishes filtered progress. Each one falls
+// due one interval after the last frame; wakes for filtered commits leave that
+// deadline in place.
+type StreamStep = {
+  readonly heartbeatDueAt: number;
+  readonly position: ObservationPosition;
+};
+
+const heartbeatDeadline = Clock.currentTimeMillis.pipe(
+  Effect.map((now) => now + NODE_API_OBSERVATION_HEARTBEAT_MS),
+);
+
 const sendHeartbeatFrame = Effect.fn("NodeApiObservation.sendHeartbeat")(
   function* (
     session: ObservationSession,
     progress: ObservationProgress,
     position: ObservationPosition,
   ) {
-    yield* Effect.sleep(NODE_API_OBSERVATION_HEARTBEAT_MS);
     const sequence = position.sequence + 1n;
     yield* sendFrame(session.socket, {
       checkpoint: checkpoint(session, position.eventCursor),
@@ -491,27 +502,81 @@ const sendEventFrame = Effect.fn("NodeApiObservation.sendEvents")(function* (
   return next;
 });
 
+// An idle reader waits for the next journal commit, not for the heartbeat. The
+// wake carries no records; the loop re-reads SQLite from its own cursor.
+type IdleInput = {
+  readonly generation: number;
+  readonly progress: ObservationProgress;
+  readonly step: StreamStep;
+};
+
+const awaitCommitOrHeartbeat = Effect.fn("NodeApiObservation.awaitCommit")(
+  function* (
+    session: ObservationSession,
+    { generation, progress, step }: IdleInput,
+  ): Effect.fn.Return<StreamStep, NodeRuntimeError> {
+    const remaining = step.heartbeatDueAt - (yield* Clock.currentTimeMillis);
+    // A due heartbeat goes first, so a stream of wakes cannot starve it.
+    const committed =
+      remaining > 0 &&
+      (yield* session.input.database.observationCommits
+        .awaitAfter(generation)
+        .pipe(
+          Effect.as(true),
+          Effect.timeoutOrElse({
+            duration: Duration.millis(remaining),
+            orElse: () => Effect.succeed(false),
+          }),
+        ));
+    // A closing peer gets no more reads; its close ends the session.
+    if (committed) {
+      return websocketClosed(session.socket) ? yield* Effect.never : step;
+    }
+    const position = yield* sendHeartbeatFrame(
+      session,
+      progress,
+      step.position,
+    );
+    return { heartbeatDueAt: yield* heartbeatDeadline, position };
+  },
+);
+
 const sendEventPage = Effect.fn("NodeApiObservation.sendEventPage")(function* (
   session: ObservationSession,
   progress: ObservationProgress,
-  position: ObservationPosition,
-): Effect.fn.Return<ObservationPosition, NodeRuntimeError> {
+  step: StreamStep,
+): Effect.fn.Return<StreamStep, NodeRuntimeError> {
+  // Read the generation first: a commit this page misses then ends the wait.
+  const generation =
+    yield* session.input.database.observationCommits.generation;
   const events = yield* session.input.database.listObservationRecords({
-    afterCursor: position.eventCursor,
+    afterCursor: step.position.eventCursor,
     limit: session.maxBatchRecords,
   });
-  return yield* events.length === 0
-    ? sendHeartbeatFrame(session, progress, position)
-    : sendEventFrame(session, { events, position, progress });
+  if (events.length === 0) {
+    return yield* awaitCommitOrHeartbeat(session, {
+      generation,
+      progress,
+      step,
+    });
+  }
+  const position = yield* sendEventFrame(session, {
+    events,
+    position: step.position,
+    progress,
+  });
+  return position.sequence === step.position.sequence
+    ? { ...step, position }
+    : { heartbeatDueAt: yield* heartbeatDeadline, position };
 });
 
 const streamEvents = (
   session: ObservationSession,
   progress: ObservationProgress,
-  position: ObservationPosition,
+  step: StreamStep,
 ): Effect.Effect<never, NodeRuntimeError> =>
   Effect.suspend(() =>
-    sendEventPage(session, progress, position).pipe(
+    sendEventPage(session, progress, step).pipe(
       Effect.flatMap((next) => streamEvents(session, progress, next)),
     ),
   );
@@ -747,7 +812,10 @@ const runObservationStream = Effect.fn("NodeApiObservation.stream")(function* (
     sequence: 0n,
   });
   const stream = Effect.raceFirst(
-    streamEvents(session, progress, { eventCursor, sequence: 0n }),
+    streamEvents(session, progress, {
+      heartbeatDueAt: yield* heartbeatDeadline,
+      position: { eventCursor, sequence: 0n },
+    }),
     heartbeatGuard(session),
   );
   yield* stream.pipe(

@@ -26,6 +26,7 @@ import {
   describeNodeLifecycle,
   nodeLifecycleMachine,
 } from "../lifecycle/index.js";
+import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
 
 import { NODE_API_MAX_CONNECTIONS, NodeApiServer } from "./node-api-server.js";
 import {
@@ -136,6 +137,7 @@ const acquireFixture = Effect.gen(function* () {
       database: {
         listObservationRecords: () =>
           Effect.die(new Error("Unexpected journal read.")),
+        observationCommits: quietObservationCommits,
         readEventJournalSnapshot: () =>
           Effect.die(new Error("Unexpected journal snapshot.")),
       },

@@ -7,6 +7,8 @@ import { Cause, Deferred, Effect, Exit, Fiber, Ref, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
+import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
+
 import { NodeApiServer, type NodeApiServerInput } from "./node-api-server.js";
 
 const token = Buffer.alloc(32, 40).toString("base64url");
@@ -29,6 +31,7 @@ const input = (): NodeApiServerInput => ({
   cursorSigningKey,
   database: {
     listObservationRecords: () => Effect.succeed([]),
+    observationCommits: quietObservationCommits,
     readEventJournalSnapshot: (identities) =>
       Effect.succeed({
         aggregates: identities.map((identity) => ({

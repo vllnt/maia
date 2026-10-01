@@ -25,6 +25,7 @@ import {
   applyMigrations,
   LATEST_SCHEMA_VERSION,
 } from "../storage/migrations.js";
+import { makeObservationCommitSignal } from "../storage/observation-commits.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../storage/sqlite-integer.js";
 import { wrapStoreRead } from "../storage/store-effect.js";
 
@@ -65,6 +66,8 @@ const acquireFixture = Effect.gen(function* () {
   const beforePage = yield* Ref.make<
     (cursor: string) => Effect.Effect<void, NodeRuntimeError>
   >(() => Effect.void);
+  // The production commit signal: fixture appends wake idle readers at once.
+  const observationCommits = yield* makeObservationCommitSignal(database);
   const port: NodeApiServerInput["database"] = {
     listObservationRecords: (input) =>
       Ref.get(beforePage).pipe(
@@ -82,6 +85,7 @@ const acquireFixture = Effect.gen(function* () {
           ]),
         ),
       ),
+    observationCommits,
     readEventJournalSnapshot: (identities) =>
       wrapStoreRead(() => readEventJournalSnapshot(database, identities)),
   };
@@ -254,6 +258,106 @@ const prunePrefix = (database: DatabaseSync, cursor: bigint) =>
       .prepare("DELETE FROM domain_events WHERE global_sequence <= ?")
       .run(cursor);
   });
+
+// Appends while observation reads stay denied private journal columns.
+const appendWhileObserved = (
+  database: DatabaseSync,
+  aggregateIds: readonly string[],
+) =>
+  Effect.sync(() => {
+    database.setAuthorizer(() => constants.SQLITE_OK);
+  }).pipe(
+    Effect.andThen(appendEvents(database, aggregateIds)),
+    Effect.ensuring(denyPrivateReads(database)),
+  );
+
+// Resolves once the reader has finished a page read at `afterCursor` with the
+// given result. A later commit then reaches it through the commit wake alone.
+const awaitPageRead = (fixture: Fixture, expected: PageRead) =>
+  Ref.get(fixture.reads).pipe(
+    Effect.tap(() => Effect.yieldNow),
+    Effect.repeat({
+      until: (pages) =>
+        pages.some(
+          (page) =>
+            page.afterCursor === expected.afterCursor &&
+            page.cursors.join(",") === expected.cursors.join(","),
+        ),
+    }),
+  );
+
+describe("Node API live commit wake through the SDK", () => {
+  it("wakes an idle reader at commit and keeps the heartbeat deadline", () =>
+    withFixture((fixture) =>
+      Effect.gen(function* () {
+        const snapshot = requireSnapshot(
+          yield* readFrames(fixture.origin, { count: 1 }),
+        );
+        yield* denyPrivateReads(fixture.database);
+        yield* Ref.set(fixture.reads, []);
+        const received = yield* Ref.make<readonly NodeApiObservationFrame[]>(
+          [],
+        );
+        const reading = yield* readFrames(fixture.origin, {
+          afterCursor: snapshot.checkpoint.cursor,
+          count: 2,
+          onFrame: (frame) =>
+            Ref.update(received, (frames) => [...frames, frame]),
+        }).pipe(Effect.forkChild);
+        yield* awaitPageRead(fixture, {
+          afterCursor: "0",
+          cursors: [],
+          limit: batchSize,
+        });
+        // The Effect test clock stays frozen, so the commit alone can wake it.
+        yield* appendWhileObserved(fixture.database, ["session_one"]);
+        yield* Ref.get(received).pipe(
+          Effect.tap(() => Effect.yieldNow),
+          Effect.repeat({ until: (frames) => frames.length > 0 }),
+        );
+        expect(requireEvents(yield* Ref.get(received))[0]).toMatchObject({
+          checkpoint: { eventCursor: "1" },
+          data: { records: [{ aggregateId: "session_one", eventCursor: "1" }] },
+          sequence: "1",
+        });
+        // A filtered commit wakes the reader but cannot defer the heartbeat,
+        // which still falls due 5 s after the event frame.
+        yield* TestClock.adjust(NODE_API_OBSERVATION_HEARTBEAT_MS - 2000);
+        yield* appendWhileObserved(fixture.database, ["session_other"]);
+        yield* awaitPageRead(fixture, {
+          afterCursor: "1",
+          cursors: ["2"],
+          limit: batchSize,
+        });
+        yield* TestClock.adjust(1999);
+        expect(yield* Ref.get(received)).toHaveLength(1);
+        yield* TestClock.adjust(1);
+        const frames = yield* Fiber.join(reading);
+        expectIdentity(frames);
+        expect(frames.map((frame) => frame.kind)).toEqual([
+          "event",
+          "heartbeat",
+        ]);
+        expect(frames[1]).toMatchObject({
+          checkpoint: { eventCursor: "2" },
+          sequence: "2",
+          terminal: false,
+        });
+        expect((yield* Ref.get(fixture.reads)).slice(0, 2)).toEqual([
+          { afterCursor: "0", cursors: [], limit: batchSize },
+          { afterCursor: "0", cursors: ["1"], limit: batchSize },
+        ]);
+      }).pipe(
+        Effect.raceFirst(
+          TestClock.withLive(Effect.sleep("3 seconds")).pipe(
+            Effect.andThen(
+              Effect.fail(new Error("Commit wake fixture timed out.")),
+            ),
+          ),
+        ),
+      ),
+    ));
+});
 
 describe("Node API filtered-page heartbeat checkpoints through the SDK", () => {
   it("publishes filtered progress at the heartbeat deadline and resumes from that signed cursor", () =>

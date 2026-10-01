@@ -35,6 +35,8 @@ import {
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
+import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
+
 import { makeNodeRuntimeError } from "./errors.js";
 import {
   decodeEarlyResponse,
@@ -70,6 +72,7 @@ const input = (): NodeApiServerInput => ({
   cursorSigningKey,
   database: {
     listObservationRecords: () => Effect.succeed([]),
+    observationCommits: quietObservationCommits,
     readEventJournalSnapshot: (identities) =>
       Effect.succeed({
         aggregates: identities.map((identity) => ({
@@ -1014,6 +1017,7 @@ describe("Node API co-written upgrade observation input", () => {
                       ),
                     ),
                   ),
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: (identities) =>
                   Ref.update(reads, (value) => value + 1).pipe(
                     Effect.andThen(
@@ -1291,6 +1295,7 @@ describe("Node API failed executor socket ownership", () => {
               ...baseline,
               database: {
                 listObservationRecords: () => forbiddenRead,
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: () => forbiddenRead,
               },
               executeRequest: (request, credential) => {
@@ -1522,6 +1527,7 @@ describe("Node API native Expect handling", () => {
               ...input(),
               database: {
                 listObservationRecords: () => forbiddenRead,
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: () => forbiddenRead,
               },
               executeRequest: (request, credential) =>
@@ -1663,6 +1669,7 @@ describe("Node API native handshake rejection lifetime", () => {
                       input().database.listObservationRecords(parameters),
                     ),
                   ),
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: (identities) =>
                   Ref.update(snapshots, (count) => count + 1).pipe(
                     Effect.andThen(
@@ -2548,6 +2555,7 @@ describe.each(["snapshot", "events"] as const)(
                           : Effect.never,
                       ),
                     ),
+                  observationCommits: quietObservationCommits,
                   readEventJournalSnapshot: (identities) =>
                     Ref.update(snapshots, (count) => count + 1).pipe(
                       Effect.andThen(
@@ -2671,6 +2679,7 @@ describe("Node API unacknowledged observation closes", () => {
               ...input(),
               database: {
                 listObservationRecords: () => readFailure,
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot:
                   failure === "snapshot"
                     ? () => readFailure
@@ -2723,6 +2732,7 @@ describe("Node API unacknowledged observation closes", () => {
               ...input(),
               database: {
                 listObservationRecords: () => blocked,
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot:
                   stage === "snapshot"
                     ? () => blocked
@@ -2931,6 +2941,7 @@ describe("Node API bounded control-frame integration", () => {
               ...input(),
               database: {
                 listObservationRecords: () => blocked,
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: (identities) =>
                   stage === "snapshot"
                     ? blocked
@@ -3282,6 +3293,7 @@ describe("Node API observation admission reserve", () => {
               ...input(),
               database: {
                 ...input().database,
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: () =>
                   Ref.updateAndGet(observed, (count) => count + 1).pipe(
                     Effect.tap((count) =>
@@ -3456,6 +3468,7 @@ describe("Node API pre-subscription failure identity", () => {
                   Ref.update(eventReads, (count) => count + 1).pipe(
                     Effect.as([]),
                   ),
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: (identities) =>
                   Ref.update(reads, (count) => count + 1).pipe(
                     Effect.andThen(
@@ -3856,6 +3869,7 @@ describe("Node API bounded observation reconnect churn", () => {
                       ),
                     );
                   }),
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: (identities) =>
                   Ref.update(snapshots, (count) => count + 1).pipe(
                     Effect.andThen(
@@ -3928,6 +3942,7 @@ const fragmentationInput = Effect.gen(function* () {
             limit === 1 ? Deferred.succeed(interrupted, true) : Effect.void,
           ),
         ),
+      observationCommits: quietObservationCommits,
       readEventJournalSnapshot: (identities) =>
         Ref.update(snapshots, (count) => count + 1).pipe(
           Effect.andThen(input().database.readEventJournalSnapshot(identities)),
@@ -4395,6 +4410,7 @@ describe("Node API observation peer ownership", () => {
             ...input(),
             database: {
               ...input().database,
+              observationCommits: quietObservationCommits,
               readEventJournalSnapshot: () =>
                 Ref.updateAndGet(started, (count) => count + 1).pipe(
                   Effect.tap((count) =>
@@ -4460,6 +4476,7 @@ describe("Node API observation peer ownership", () => {
                   stage === "events"
                     ? () => blockedRead
                     : input().database.listObservationRecords,
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot:
                   stage === "snapshot"
                     ? () => blockedRead
@@ -4493,6 +4510,7 @@ const makeRecoveryInput = (
                   true,
                 ),
               ),
+        observationCommits: quietObservationCommits,
         readEventJournalSnapshot: () =>
           Ref.updateAndGet(snapshots, (count) => count + 1).pipe(
             Effect.flatMap((count) =>
@@ -4529,6 +4547,7 @@ const initializationSeed = () =>
     ...failingJournalInput(),
     database: {
       ...failingJournalInput().database,
+      observationCommits: quietObservationCommits,
       readEventJournalSnapshot: () =>
         Effect.succeed({
           aggregates: [],
@@ -4624,6 +4643,7 @@ describe("Node API initialization failure evidence", () => {
                       "Unexpected replay after initialization failure.",
                     ),
                   ),
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: () =>
                   Ref.updateAndGet(reads, (count) => count + 1).pipe(
                     Effect.flatMap((count) =>
@@ -4703,6 +4723,7 @@ describe("Node API terminal recovery", () => {
                       ),
                     ),
                   ),
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: () =>
                   Ref.updateAndGet(reads, (count) => count + 1).pipe(
                     Effect.map((count) => ({
@@ -5041,6 +5062,7 @@ describe("Node API retained-history resume", () => {
                       ),
                     ),
                   ),
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: () =>
                   Ref.update(boundsReads, (count) => count + 1).pipe(
                     Effect.as({
@@ -5124,6 +5146,7 @@ describe("Node API retained-history resume", () => {
               ...input(),
               database: {
                 listObservationRecords: () => failRead,
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: () => failRead,
               },
             },
@@ -5171,6 +5194,7 @@ describe("Node API resume evidence failure", () => {
               database: {
                 listObservationRecords: () =>
                   Ref.update(reads, (count) => count + 1).pipe(Effect.as([])),
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: () =>
                   Effect.succeed({
                     aggregates: [],
@@ -5262,6 +5286,7 @@ describe("Node API resume evidence failure", () => {
               database: {
                 listObservationRecords: () =>
                   Ref.update(reads, (count) => count + 1).pipe(Effect.as([])),
+                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: () => bounds,
               },
             },
@@ -5469,6 +5494,7 @@ describe("Node API signed-cursor recovery", () => {
                     ),
                   );
                 }),
+              observationCommits: quietObservationCommits,
               readEventJournalSnapshot: (identities) =>
                 Effect.succeed({
                   aggregates: identities.map((identity) => ({
@@ -5542,6 +5568,7 @@ const isolationJournal = Effect.gen(function* () {
           ),
         );
       }),
+    observationCommits: quietObservationCommits,
     readEventJournalSnapshot: (identities) =>
       Effect.gen(function* () {
         if (identities.length > 0) {
@@ -6707,6 +6734,7 @@ describe("Node API server", () => {
                     "Fixture read failed.",
                   ),
                 ),
+              observationCommits: quietObservationCommits,
               readEventJournalSnapshot:
                 failureStage === "snapshot"
                   ? () =>

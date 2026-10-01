@@ -13,6 +13,8 @@ import { Deferred, Effect, Fiber, Metric, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
+import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
+
 import { serveNodeApiObservation } from "./node-api-observation.js";
 import { makeNodeApiObservationWebSocket } from "./node-api-observation-close.js";
 import { nodeApiObservationByteAdmissionError } from "./node-api-observation-write.js";
@@ -229,6 +231,7 @@ const beginAuthenticationClose = (fixture: Fixture) =>
       database: {
         listObservationRecords: () =>
           Effect.die(new Error("Unexpected unauthenticated journal read.")),
+        observationCommits: quietObservationCommits,
         readEventJournalSnapshot: () =>
           Effect.die(new Error("Unexpected unauthenticated snapshot read.")),
       },

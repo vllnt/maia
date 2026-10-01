@@ -48,6 +48,7 @@ import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
 import { applyMigrations, configureDatabase } from "../storage/migrations.js";
 import type { NodeDatabaseResource } from "../storage/node-database.js";
+import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
 
 import { createSessionMailbox } from "./storage/mailbox.js";
 import { makeSessionMailboxDatabaseOperations } from "./storage/mailbox-operations.js";
@@ -356,6 +357,7 @@ const runAttachedCommand = async (input: {
             database: {
               listObservationRecords: () =>
                 Effect.die(new Error("Unexpected observation read.")),
+              observationCommits: quietObservationCommits,
               readEventJournalSnapshot: () =>
                 Effect.die(new Error("Unexpected observation snapshot.")),
             },

@@ -72,7 +72,7 @@ export type NodeApiServerInput = {
   readonly cursorSigningKey: Uint8Array;
   readonly database: Pick<
     NodeDatabaseResource,
-    "listObservationRecords" | "readEventJournalSnapshot"
+    "listObservationRecords" | "observationCommits" | "readEventJournalSnapshot"
   >;
   readonly executeRequest: LocalNodeRequestExecutor;
   readonly instanceId: string;

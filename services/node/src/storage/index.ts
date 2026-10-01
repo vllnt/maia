@@ -29,6 +29,10 @@ export {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "./node-database.js";
+export {
+  makeObservationCommitSignal,
+  type ObservationCommitSignal,
+} from "./observation-commits.js";
 export { sqlitePolicy } from "./policy.js";
 export {
   advanceSignedSqliteInteger,

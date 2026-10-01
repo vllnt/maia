@@ -10,6 +10,8 @@ import { Deferred, Effect, Metric, Ref, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
+import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
+
 import { NodeApiServer } from "./node-api-server.js";
 
 const token = Buffer.alloc(32, 23).toString("base64url");
@@ -62,6 +64,7 @@ const acquireFixture = Effect.gen(function* () {
     database: {
       listObservationRecords: () =>
         Effect.die(new Error("Unexpected observation read.")),
+      observationCommits: quietObservationCommits,
       readEventJournalSnapshot: () =>
         Effect.die(new Error("Unexpected snapshot read.")),
     },

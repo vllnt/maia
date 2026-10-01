@@ -24,6 +24,8 @@ import {
   Stream,
 } from "effect";
 
+import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
+
 import { NodeApiServer } from "./node-api-server.js";
 import {
   makeLocalNodeRequestExecutor,
@@ -94,6 +96,7 @@ const makeJournal = (signals: Signals) => ({
       Effect.andThen(Effect.never),
       Effect.onInterrupt(() => Deferred.succeed(signals.pageInterrupted, true)),
     ),
+  observationCommits: quietObservationCommits,
   readEventJournalSnapshot: () =>
     Effect.succeed({
       aggregates: [],
