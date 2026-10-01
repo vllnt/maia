@@ -93,6 +93,9 @@ src/
   narrow interface to the feature and use Expo platform resolution or explicit
   composition to select the implementation; do not scatter `Platform.OS`,
   `window`, or Tauri detection through UI components.
+- Every route loads `src/platform/index.ts` at startup, so it exports only the
+  ports a mounted feature uses. The live-terminal client adapter stays out of
+  it until the terminal is mounted.
 - Client-side business behavior never moves into a platform adapter merely to
   share it. Platform adapters translate capabilities; feature models decide how
   portable presentation state changes.
@@ -163,10 +166,10 @@ src/
   with a fixture or ambient process bridge.
 - Terminal renderer: keep the DOM/native emulator behind a feature-owned
   platform adapter, feed its visual options from the active Tamagui theme, and
-  enforce `renderer/policy.ts`. Only active pane tabs mount renderers;
-  hidden tabs detach rendering without closing the node terminal. Recreate an
-  over-limit renderer from a bounded authoritative snapshot rather than
-  retaining unbounded client history or silently discarding node output.
+  enforce `features/terminal/renderer/policy.ts`. Only active pane tabs mount
+  renderers; hidden tabs detach rendering without closing the node terminal.
+  Recreate an over-limit renderer from a bounded authoritative snapshot rather
+  than retaining unbounded client history or silently discarding node output.
 
 ## UI and state rules
 
