@@ -485,7 +485,17 @@ maia connection signin <connection-id> [--device-code] [--command-id <id>]
 `connection add` is the onboarding path: it creates a Maia-managed account when
 the name is new (or reuses the account with that name), runs the vendor's own
 sign-in for that account's private root in this terminal, and shows the account.
-Run it again to sign the same account in again. Each Claude Code account keeps
+Run it again to sign the same account in again.
+
+Sign-in works without a browser on the machine. Maia treats a shell as headless
+when it runs over SSH (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is set) or,
+on Linux and BSD, without `DISPLAY` or `WAYLAND_DISPLAY`. Headless, Codex signs
+in with its device code (`--device-code` forces it anywhere): open the printed
+link on any device and enter the code. Claude Code prints a sign-in link and
+waits for the code that page shows; paste it back into the terminal.
+`connection signin` follows the same rule for the code the Node returns.
+
+Each Claude Code account keeps
 its own login: Claude stores one Keychain entry per `CLAUDE_CONFIG_DIR`. Every
 command that takes `<connection-id>` also accepts the account's name.
 

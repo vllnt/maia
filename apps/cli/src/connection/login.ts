@@ -44,15 +44,56 @@ export const vendorLoginArguments = (
     : vendor.loginArguments;
 };
 
+/**
+ * A browser the vendor opens here reaches the person when they sit at this
+ * machine: never over SSH, nor on Linux or BSD without a display.
+ */
+export const hasLocalBrowser = (
+  environment: Readonly<NodeJS.ProcessEnv>,
+  platform: NodeJS.Platform,
+): boolean => {
+  if (
+    environment.SSH_CONNECTION !== undefined ||
+    environment.SSH_CLIENT !== undefined ||
+    environment.SSH_TTY !== undefined
+  )
+    return false;
+  if (platform === "darwin" || platform === "win32") return true;
+  return (
+    environment.DISPLAY !== undefined ||
+    environment.WAYLAND_DISPLAY !== undefined
+  );
+};
+
+/** Without a local browser, Codex signs in with its device code. */
+export const effectiveLoginOptions = (
+  options: VendorLoginOptions,
+  localBrowser: boolean,
+): VendorLoginOptions => ({
+  deviceCode: options.deviceCode || !localBrowser,
+});
+
+/** What the person does when the vendor cannot open a browser for them. */
+export const headlessLoginHint = (executor: Connection["executor"]): string =>
+  executor === "codex-cli"
+    ? "No browser on this machine: open the link below on any device and enter the code."
+    : "No browser on this machine: open the link Claude prints on any device, sign in, then paste the code here.";
+
 /** Runs the vendor's own interactive sign-in; Maia never sees the credential. */
 export const runVendorLogin = (
   connection: Connection,
   options: VendorLoginOptions,
 ): Promise<number> =>
   new Promise((resolve, reject) => {
+    const localBrowser = hasLocalBrowser(process.env, process.platform);
+    if (!localBrowser)
+      process.stderr.write(`${headlessLoginHint(connection.executor)}\n`);
     const child = spawn(
       vendorFor(connection.executor).command,
-      vendorLoginArguments(connection, options),
+      vendorLoginArguments(
+        connection,
+        effectiveLoginOptions(options, localBrowser),
+      ),
       {
         env: vendorEnvironment(connection, process.env),
         stdio: "inherit",

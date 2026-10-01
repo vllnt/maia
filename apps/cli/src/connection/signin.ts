@@ -5,6 +5,7 @@ import type { CommandContext } from "../command-line/context.js";
 import { writeSuccess } from "../command-line/output.js";
 
 import { readConnectionSignin } from "./input.js";
+import { hasLocalBrowser } from "./login.js";
 import { redactConnectionResult } from "./output.js";
 import { callNode, resolveConnectionId } from "./resolve.js";
 
@@ -31,7 +32,11 @@ const startSignin = (context: CommandContext, input: SigninInput) =>
         commandId: input.commandId,
         connectionId,
         expectedRevision: shown.connection.revision,
-        flow: input.flow,
+        flow:
+          input.flow === "device-code" ||
+          !hasLocalBrowser(process.env, process.platform)
+            ? "device-code"
+            : "browser",
       }),
     );
   });

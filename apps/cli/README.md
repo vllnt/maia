@@ -234,7 +234,9 @@ maia connection usage claude-1 [--refresh]
 `add` creates a Maia-managed account for a new name, runs the vendor's own
 sign-in for that account's private root, and prints the account; running it
 again signs the same account in again. Maia never reads or stores the vendor
-credential. `list` and `usage` show each account's plan, 5-hour and weekly
+credential. On a server or over SSH there is no browser to open: Codex then
+signs in with a device code and Claude Code with a link plus a code you paste
+back, both from any other device. `list` and `usage` show each account's plan, 5-hour and weekly
 windows and reset credits. Connection commands accept an account name wherever
 they take a connection id. See [`docs/reference/cli.md`](../../docs/reference/cli.md).
 
