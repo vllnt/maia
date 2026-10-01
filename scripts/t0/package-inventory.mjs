@@ -761,11 +761,14 @@ const publishMetadataInvalid = (id, manifest) => {
     manifest.publishExecutableFiles.some(
       (path, index) => path !== expectedExecutableFiles[index],
     );
+  // The Node package ships its executable and no exports; the rest export.
+  const unexpectedExports =
+    id === "@maiaos/node" ? manifest.hasExports : !manifest.hasExports;
   return (
     manifest.private ||
     manifest.publishAccess !== "public" ||
     !manifest.filesDeclared ||
-    !manifest.hasExports ||
+    unexpectedExports ||
     manifest.enginesNode !== "24.19.0" ||
     manifest.packageManager !== REQUIRED_PACKAGE_MANAGER ||
     unexpectedBin ||

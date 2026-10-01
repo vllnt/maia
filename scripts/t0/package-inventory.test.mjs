@@ -121,7 +121,9 @@ const packageBin = (id) => {
 const publicManifest = (id, version) => ({
   ...(packageBin(id) === undefined ? {} : { bin: packageBin(id) }),
   engines: { node: "24.19.0" },
-  exports: Object.fromEntries([[".", "./index.js"]]),
+  ...(id === "@maiaos/node"
+    ? {}
+    : { exports: Object.fromEntries([[".", "./index.js"]]) }),
   files: ["README.md"],
   name: id,
   packageManager: "pnpm@11.20.0",
@@ -298,6 +300,30 @@ const assertNodeExecutableMetadataRequired = (root) => {
   const inventory = collectPrepared(root);
   assert.ok(
     packageRow(inventory, "@maiaos/node")?.reasons.includes(
+      "publish_metadata_invalid",
+    ),
+  );
+};
+
+/** @param {string} root */
+const assertNodeLibraryExportRejected = (root) => {
+  writePublicPackages(root);
+  const manifest = {
+    ...publicManifest("@maiaos/node", "0.0.0"),
+    exports: Object.fromEntries([[".", "./index.js"]]),
+  };
+  writeFileSync(
+    join(root, "services/node/package.json"),
+    `${JSON.stringify(manifest)}\n`,
+  );
+  const inventory = collectPrepared(root);
+  assert.ok(
+    packageRow(inventory, "@maiaos/node")?.reasons.includes(
+      "publish_metadata_invalid",
+    ),
+  );
+  assert.ok(
+    !packageRow(inventory, "@maiaos/cli")?.reasons.includes(
       "publish_metadata_invalid",
     ),
   );
@@ -636,6 +662,10 @@ void test("records 0.0.0 beside required 0.1.0 and @maiaos-only names", () => {
 
 void test("requires the node helper executable-file pack declaration", () => {
   withTemporary(assertNodeExecutableMetadataRequired);
+});
+
+void test("rejects a library export on the executable-only node package", () => {
+  withTemporary(assertNodeLibraryExportRejected);
 });
 
 void test("does not follow package.json or package-directory symlinks", () => {

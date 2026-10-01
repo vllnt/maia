@@ -3,20 +3,13 @@
   "version": "0.0.0",
   "packageManager": "pnpm@11.20.0",
   "type": "module",
-  "sideEffects": false,
-  "types": "./dist/index.d.ts",
   "bin": {
     "maia-node": "./dist/bin/maia-node.mjs"
   },
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "default": "./dist/index.js"
-    }
-  },
   "files": [
-    "dist",
+    "dist/bin",
+    "!dist/bin/*.d.ts",
+    "!dist/bin/*.d.ts.map",
     "README.md"
   ],
   "publishConfig": {

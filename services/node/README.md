@@ -1626,4 +1626,9 @@ pnpm --filter @maiaos/node typecheck
 pnpm --filter @maiaos/node test
 ```
 
+The npm package has no library export. It ships only the `maia-node`
+executable artifacts in `dist/bin`: the bundle and its source map, build
+metafile, notices, SBOM, release manifest and native process host. The rest of
+the `tsc` output in `dist/` serves the build scripts and tests.
+
 Tests use deterministic clocks, identifiers, transports, and resource layers where practical. Production behavior is claimed only when observed at its real boundary.

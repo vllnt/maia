@@ -812,7 +812,7 @@ const agentEntryPoints = Object.freeze(
   ]),
 );
 
-/** @param {string} id @returns {{ bin?: Record<string, string>; exports: Record<string, unknown> }} */
+/** @param {string} id @returns {{ bin?: Record<string, string>; exports?: Record<string, unknown> }} */
 const expectedPackedEntryPoints = (id) => {
   if (id === "@maiaos/protocol") return { exports: protocolEntryPoints };
   if (id === "@maiaos/telemetry") return { exports: telemetryEntryPoints };
@@ -825,10 +825,14 @@ const expectedPackedEntryPoints = (id) => {
       exports: agentEntryPoints,
     };
   }
-  let bin;
+  // The Node package ships its executable and no library export.
   if (id === "@maiaos/node") {
-    bin = Object.fromEntries([["maia-node", "./dist/bin/maia-node.mjs"]]);
-  } else if (id === "@maiaos/cli") {
+    return {
+      bin: Object.fromEntries([["maia-node", "./dist/bin/maia-node.mjs"]]),
+    };
+  }
+  let bin;
+  if (id === "@maiaos/cli") {
     bin = { maia: "./dist/bin/maia.mjs" };
   }
   return {
@@ -904,13 +908,16 @@ const assertPackedArchive = ({
 /** @param {readonly TarEntry[]} entries @param {string} expectedId @param {string} tarballName */
 const assertPackedArchivePaths = (entries, expectedId, tarballName) => {
   const allowGuidance = expectedId === "@maiaos/cli";
+  const distribution =
+    expectedId === "@maiaos/node" ? "package/dist/bin" : "package/dist";
   entries.forEach(({ path }) => {
     const allowed =
       path === "package" ||
       path === "package/package.json" ||
       path === "package/README.md" ||
       path === "package/dist" ||
-      path.startsWith("package/dist/") ||
+      path === distribution ||
+      path.startsWith(`${distribution}/`) ||
       (allowGuidance &&
         (path === "package/guidance" || path.startsWith("package/guidance/")));
     if (!allowed) {

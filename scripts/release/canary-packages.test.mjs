@@ -41,6 +41,7 @@ const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const canaryVersion = "0.1.0-canary.61321b2.42.1";
 const sdkPackage = "@maiaos/sdk";
 const protocolPackage = "@maiaos/protocol";
+const nodePackage = "@maiaos/node";
 /** @param {(root: string) => void} run */
 const withTemporary = (run) => {
   const root = mkdtempSync(join(tmpdir(), "maia-canary-packages-"));
@@ -177,7 +178,7 @@ const baseManifest = (id, dependencySpecifier = "workspace:*") => ({
       ? Object.fromEntries([[sdkPackage, dependencySpecifier]])
       : {},
   engines: { node: "24.19.0" },
-  exports: packageExports(id),
+  ...(id === nodePackage ? {} : { exports: packageExports(id) }),
   name: id,
   packageManager: "pnpm@11.20.0",
   publishConfig: { access: "public" },
@@ -205,6 +206,7 @@ const writeCommonFixtureFiles = (packageDirectory, id) => {
   writeFileSync(join(packageDirectory, "README.md"), `${id}\n`, "utf8");
   const distributionDirectory = join(packageDirectory, "dist");
   mkdirSync(distributionDirectory);
+  if (id === nodePackage) return distributionDirectory;
   writeFileSync(
     join(distributionDirectory, "index.js"),
     "export {};\n",
@@ -828,6 +830,42 @@ void test("rejects a non-executable required archive entry", () => {
     assert.throws(
       () => verifyStableNpmTarballs({ directory }),
       /is not mode 755/u,
+    );
+  });
+});
+
+void test("rejects library files in the executable-only Node archive", () => {
+  withTemporary((directory) => {
+    makeStableTarballs(directory, (id) =>
+      id === nodePackage
+        ? (packageDirectory) => {
+            writeFileSync(
+              join(packageDirectory, "dist/index.js"),
+              "export {};\n",
+            );
+          }
+        : undefined,
+    );
+    assert.throws(
+      () => verifyStableNpmTarballs({ directory }),
+      /unexpected path package\/dist\/index\.js/u,
+    );
+  });
+});
+
+void test("rejects a library export in the Node manifest", () => {
+  withTemporary((directory) => {
+    PUBLIC_NPM_PACKAGES.forEach(({ id }) => {
+      const manifest = /** @type {JsonObject} */ ({
+        ...baseManifest(id, STABLE_NPM_VERSION),
+        version: STABLE_NPM_VERSION,
+      });
+      if (id === nodePackage) manifest.exports = packageExports(id);
+      createTarball(directory, id, { manifest });
+    });
+    assert.throws(
+      () => verifyStableNpmTarballs({ directory }),
+      /maiaos-node-0\.1\.0\.tgz has the wrong exports or bin contract/u,
     );
   });
 });
