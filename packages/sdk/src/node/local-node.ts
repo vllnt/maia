@@ -35,7 +35,7 @@ import * as Effect from "effect/Effect";
 import type { LocalNodeClient } from "../client/index.js";
 import { MaiaClientError } from "../request/index.js";
 
-import { createNodeApiClient, type NodeApiConnection } from "./api.js";
+import { createNodeApiClient, type NodeApiConnection } from "./transport.js";
 
 const INVOCATION_ATTACHMENT_DESCRIPTOR = 3;
 const INVOCATION_ATTACHMENT_READ_DEADLINE = "1 second";
