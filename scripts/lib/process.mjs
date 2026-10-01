@@ -86,6 +86,23 @@ export const runIsolatedGit = (options) =>
   runChecked({ ...options, command: "git", isolatedGit: true });
 
 /**
+ * Initializes a fixture repository with a fixed identity, because CI runners
+ * have no global Git identity and fixtures never read the user's.
+ * @param {string} root
+ */
+export const initializeFixtureRepository = (root) => {
+  runIsolatedGit({ arguments: ["init", "--quiet"], cwd: root });
+  runIsolatedGit({
+    arguments: ["config", "user.email", "tooling-test@example.invalid"],
+    cwd: root,
+  });
+  runIsolatedGit({
+    arguments: ["config", "user.name", "Maia tooling test"],
+    cwd: root,
+  });
+};
+
+/**
  * Git hooks export repository locators such as GIT_DIR; dropping them makes
  * Git act on the repository at `cwd` while keeping the user's Git
  * configuration.

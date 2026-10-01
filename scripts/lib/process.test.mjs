@@ -14,7 +14,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { runChecked, runCommand, runIsolatedGit } from "./process.mjs";
+import {
+  initializeFixtureRepository,
+  runChecked,
+  runCommand,
+  runIsolatedGit,
+} from "./process.mjs";
 
 /** @param {string} path */
 const sha256File = (path) =>
@@ -23,15 +28,7 @@ const sha256File = (path) =>
 /** @param {string} root */
 const initializeIsolatedRepository = (root) => {
   mkdirSync(root);
-  runIsolatedGit({ arguments: ["init", "--quiet"], cwd: root });
-  runIsolatedGit({
-    arguments: ["config", "user.email", "tooling-test@example.invalid"],
-    cwd: root,
-  });
-  runIsolatedGit({
-    arguments: ["config", "user.name", "Maia tooling test"],
-    cwd: root,
-  });
+  initializeFixtureRepository(root);
   writeFileSync(join(root, "README.md"), "fixture\n");
   runIsolatedGit({ arguments: ["add", "README.md"], cwd: root });
   runIsolatedGit({

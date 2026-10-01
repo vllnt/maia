@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { runIsolatedGit } from "../lib/process.mjs";
+import {
+  initializeFixtureRepository,
+  runIsolatedGit,
+} from "../lib/process.mjs";
 
 import { describeInstallation, ensureHooks } from "./install.mjs";
 
@@ -20,7 +23,7 @@ const createBase = (context) => {
 /** @param {string} root */
 const createRepository = (root) => {
   mkdirSync(root, { recursive: true });
-  runIsolatedGit({ arguments: ["init", "--quiet"], cwd: root });
+  initializeFixtureRepository(root);
   return root;
 };
 

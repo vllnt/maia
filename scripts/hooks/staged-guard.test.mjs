@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { runIsolatedGit } from "../lib/process.mjs";
+import {
+  initializeFixtureRepository,
+  runIsolatedGit,
+} from "../lib/process.mjs";
 
 import { stagedPaths } from "./staged-files.mjs";
 import {
@@ -26,7 +29,7 @@ const fixtures = {
 
 const createRepository = () => {
   const root = mkdtempSync(join(tmpdir(), "maia-staged-guard-"));
-  runIsolatedGit({ arguments: ["init", "--quiet"], cwd: root });
+  initializeFixtureRepository(root);
   return root;
 };
 

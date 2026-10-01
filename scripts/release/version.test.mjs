@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { runIsolatedGit } from "../lib/process.mjs";
+import {
+  initializeFixtureRepository,
+  runIsolatedGit,
+} from "../lib/process.mjs";
 
 import {
   applyBump,
@@ -87,16 +90,7 @@ const tag = (root, tag) =>
 /** A repository released as v0.3.0, with one fix and two canaries since. */
 const releasedRepository = () => {
   const root = mkdtempSync(join(tmpdir(), "maia-version-"));
-  runIsolatedGit({ arguments: ["init", "--quiet"], cwd: root });
-  // CI runners have no global Git identity.
-  runIsolatedGit({
-    arguments: ["config", "user.email", "tooling-test@example.invalid"],
-    cwd: root,
-  });
-  runIsolatedGit({
-    arguments: ["config", "user.name", "Maia tooling test"],
-    cwd: root,
-  });
+  initializeFixtureRepository(root);
   writeFileSync(join(root, "version.txt"), "0.3.0\n");
   commit(root, "feat: first release");
   tag(root, "v0.3.0");

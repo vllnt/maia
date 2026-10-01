@@ -13,7 +13,11 @@ import process from "node:process";
 import test from "node:test";
 
 import { gitFixtureInjectedEnvironmentEntries } from "../lib/git-fixture-environment.mjs";
-import { runCommand, runIsolatedGit } from "../lib/process.mjs";
+import {
+  initializeFixtureRepository,
+  runCommand,
+  runIsolatedGit,
+} from "../lib/process.mjs";
 
 import { checkStagedFiles, formatFix } from "./pre-commit.mjs";
 
@@ -46,7 +50,7 @@ const stage = (root, paths) => {
 /** A repository with a package that CI does not lint and an empty baseline. */
 const createRepository = () => {
   const root = mkdtempSync(join(tmpdir(), "maia-pre-commit-"));
-  runIsolatedGit({ arguments: ["init", "--quiet"], cwd: root });
+  initializeFixtureRepository(root);
   put(root, "package.json", '{ "name": "fixture", "private": true }\n');
   put(
     root,
