@@ -19,6 +19,7 @@ import {
 } from "node:path";
 import process from "node:process";
 
+import { describeInstallation, ensureHooks } from "../hooks/install.mjs";
 import { runRepositoryGit } from "../lib/process.mjs";
 
 import {
@@ -142,11 +143,14 @@ const installDependencies = (worktree) => {
       ["install", "--frozen-lockfile", "--ignore-scripts", ...extra],
       { cwd: worktree, stdio: "inherit" },
     ).status;
-  if (install(["--offline"]) === 0) return;
-  console.warn("The shared pnpm store lacks a package; retrying online.");
-  if (install(["--prefer-offline"]) !== 0) {
-    throw new Error(`pnpm install failed in ${worktree}.`);
+  if (install(["--offline"]) !== 0) {
+    console.warn("The shared pnpm store lacks a package; retrying online.");
+    if (install(["--prefer-offline"]) !== 0) {
+      throw new Error(`pnpm install failed in ${worktree}.`);
+    }
   }
+  const hooks = describeInstallation(ensureHooks({ root: worktree }));
+  if (hooks !== "") console.info(hooks);
 };
 
 /** @param {string} root */

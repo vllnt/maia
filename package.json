@@ -25,6 +25,7 @@
     "dev:setup": "node scripts/dev/setup.mjs",
     "dev:worktree": "node scripts/dev/worktree.mjs",
     "maia": "node scripts/dev/maia.mjs",
+    "prepare": "node scripts/hooks/install.mjs",
     "format": "prettier --write --ignore-unknown \"*.{cjs,cts,js,json,jsonc,md,mjs,mts,ts,tsx,txt,yaml,yml}\" \".github/**/*\" \"scripts/**/*\" \"{apps,packages,services}/**/*\"",
     "format:check": "prettier --check --ignore-unknown \"*.{cjs,cts,js,json,jsonc,md,mjs,mts,ts,tsx,txt,yaml,yml}\" \".github/**/*\" \"scripts/**/*\" \"{apps,packages,services}/**/*\"",
     "lint": "pnpm lint:policy && pnpm lint:documentation && eslint scripts --max-warnings 0 && turbo run lint --concurrency=8",

@@ -1,13 +1,14 @@
 # Git Hooks
 
 `.githooks/` contains the small executable wrappers installed as this
-repository's local Git hooks. Wrappers resolve the worktree root and delegate
-to repository-owned commands; substantive validation belongs in `scripts/` or
-root package scripts so hooks and CI share the same behavior.
+repository's local Git hooks: `pre-commit`, `commit-msg` and `pre-push`. Each
+wrapper resolves the worktree root and runs `scripts/hooks/run.mjs` with its
+hook name; substantive validation belongs in `scripts/` or root package
+scripts so hooks and CI share the same behavior.
 
-Expected children are executable POSIX hook names such as `pre-commit` and
-`pre-push`, without generated state, credentials, or user-global
-configuration. `pnpm dev:setup` configures the repository-local relative
+Expected children are executable POSIX hook names, without generated state,
+credentials, or user-global configuration. `pnpm install`, `pnpm dev:setup`
+and `pnpm dev:worktree create` configure the repository-local relative
 `core.hooksPath`, including linked worktrees.
 
 Read a wrapper together with its delegated implementation under

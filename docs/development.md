@@ -31,6 +31,37 @@ everything. `--base <ref>` picks another base and `--dry-run` prints the plan.
 Package tests get a throwaway `MAIA_HOME`, and Vitest runs a third of the CPU
 cores' worth of workers (at least two, the CI setting).
 
+## Git hooks
+
+`pnpm install` (its `prepare` script), `pnpm dev:setup` and
+`pnpm dev:worktree create` set this clone's `core.hooksPath` to `.githooks/`,
+so every linked worktree of the clone uses the hooks. They change the clone's
+local Git configuration, never the global one. `pnpm install` keeps a hooks
+path you set yourself; `pnpm dev:setup` replaces it. `pnpm dev:doctor`
+reports hooks that are off and prints the fix.
+
+| Hook         | What it checks                                                                                                                                                                    | Measured time                                                                               |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the lint policy (English only included), Prettier, and ESLint on the files CI lints. | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it |
+| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                              | under 0.1 s                                                                                 |
+| `pre-push`   | `pnpm check:changed`; a push of deletions or tags skips it.                                                                                                                       | 1.5 s docs, about 2 minutes for a Node change                                               |
+
+- **Prettier** checks what is staged and never rewrites files: rewriting and
+  re-staging would also stage the hunks you left out with `git add -p`. A
+  failure prints the `prettier --write` and `git add` command to run.
+- **ESLint** lints fully staged files through a content cache in
+  `.cache/eslint/` (an unchanged file is not linted again) and partially
+  staged files from the index. Typed rules need the workspace packages a file
+  imports to be built, so before `pnpm build` the hook skips those files with
+  a note; pre-push and CI lint them.
+- **Output** is one line on success, with the time of any step over a second,
+  and each problem with its fix on failure.
+
+To skip the hooks once, use `git commit --no-verify` or `git push --no-verify`;
+`MAIA_SKIP_HOOKS=1` skips every hook for one command, for example
+`MAIA_SKIP_HOOKS=1 git rebase main`. CI runs every pre-commit and pre-push
+check again; only the hook checks commit messages.
+
 ## Parallel worktrees
 
 One command gives a person or an agent an isolated checkout:
@@ -125,6 +156,9 @@ workflow; see [release](./release.md).
 ## Troubleshooting
 
 - **`dev:doctor` fails "repository-local hooks path":** run `pnpm dev:setup`.
+- **A hook says the dependencies are not installed, or a Git client cannot
+  find `node`:** run `pnpm dev:setup`; the hooks run `node` from the `PATH`
+  that Git sees, so a desktop Git client needs Node on its `PATH`.
 - **`dev:worktree create` cannot install offline:** it retries online; a lockfile
   change needs network access once.
 - **`dev:worktree remove` reports a remaining lock:** the dev Node crashed or is
