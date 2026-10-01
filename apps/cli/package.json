@@ -1,6 +1,29 @@
 {
   "name": "@maiaos/cli",
   "version": "0.0.0",
+  "description": "The maia CLI and MCP server: start, drive, observe and stop swarms of Claude Code and Codex agents from a terminal, a script or another agent.",
+  "keywords": [
+    "maia",
+    "maiaos",
+    "cli",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-agents",
+    "coding-agents",
+    "multi-agent",
+    "agent-orchestration",
+    "claude-code",
+    "codex",
+    "typescript"
+  ],
+  "homepage": "https://github.com/maiaos/maiaos/tree/main/apps/cli#readme",
+  "bugs": "https://github.com/maiaos/maiaos/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maiaos/maiaos.git",
+    "directory": "apps/cli"
+  },
   "packageManager": "pnpm@11.20.0",
   "type": "module",
   "sideEffects": false,

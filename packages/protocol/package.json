@@ -1,6 +1,28 @@
 {
   "name": "@maiaos/protocol",
   "version": "0.0.0",
+  "description": "Operation registry and Effect Schema contracts for Maia OS: operation IDs, envelopes, errors, receipts and MCP tool definitions for AI coding agents.",
+  "keywords": [
+    "maia",
+    "maiaos",
+    "ai-agents",
+    "coding-agents",
+    "multi-agent",
+    "agent-orchestration",
+    "protocol",
+    "schema",
+    "effect",
+    "effect-schema",
+    "mcp",
+    "typescript"
+  ],
+  "homepage": "https://github.com/maiaos/maiaos/tree/main/packages/protocol#readme",
+  "bugs": "https://github.com/maiaos/maiaos/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maiaos/maiaos.git",
+    "directory": "packages/protocol"
+  },
   "packageManager": "pnpm@11.20.0",
   "type": "module",
   "sideEffects": false,

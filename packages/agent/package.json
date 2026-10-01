@@ -1,6 +1,26 @@
 {
   "name": "@maiaos/agent",
   "version": "0.0.0",
+  "description": "Maia's AI coding agent (maia agent) and managed worker, built on the official Pi coding-agent SDK.",
+  "keywords": [
+    "maia",
+    "maiaos",
+    "ai-agent",
+    "coding-agent",
+    "pi",
+    "pi-coding-agent",
+    "cli",
+    "llm",
+    "typescript",
+    "effect"
+  ],
+  "homepage": "https://github.com/maiaos/maiaos/tree/main/packages/agent#readme",
+  "bugs": "https://github.com/maiaos/maiaos/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maiaos/maiaos.git",
+    "directory": "packages/agent"
+  },
   "packageManager": "pnpm@11.20.0",
   "type": "module",
   "sideEffects": false,

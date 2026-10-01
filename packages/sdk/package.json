@@ -1,6 +1,27 @@
 {
   "name": "@maiaos/sdk",
   "version": "0.0.0",
+  "description": "TypeScript SDK for Maia Node: typed, validated calls to create and drive AI coding agent Sessions (Claude Code, Codex), wait for turns and read receipts.",
+  "keywords": [
+    "maia",
+    "maiaos",
+    "ai-agents",
+    "coding-agents",
+    "multi-agent",
+    "agent-orchestration",
+    "sdk",
+    "typescript",
+    "claude-code",
+    "codex",
+    "effect"
+  ],
+  "homepage": "https://github.com/maiaos/maiaos/tree/main/packages/sdk#readme",
+  "bugs": "https://github.com/maiaos/maiaos/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maiaos/maiaos.git",
+    "directory": "packages/sdk"
+  },
   "packageManager": "pnpm@11.20.0",
   "type": "module",
   "sideEffects": false,

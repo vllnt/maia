@@ -1,6 +1,27 @@
 {
   "name": "@maiaos/node",
   "version": "0.0.0",
+  "description": "Maia Node: the local authority that owns Sessions, worker accounts, durable state, events and receipts for swarms of AI coding agents.",
+  "keywords": [
+    "maia",
+    "maiaos",
+    "ai-agents",
+    "coding-agents",
+    "multi-agent",
+    "agent-orchestration",
+    "claude-code",
+    "codex",
+    "sqlite",
+    "effect",
+    "typescript"
+  ],
+  "homepage": "https://github.com/maiaos/maiaos/tree/main/services/node#readme",
+  "bugs": "https://github.com/maiaos/maiaos/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maiaos/maiaos.git",
+    "directory": "services/node"
+  },
   "packageManager": "pnpm@11.20.0",
   "type": "module",
   "bin": {
