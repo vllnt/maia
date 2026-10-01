@@ -16,12 +16,13 @@ pnpm dev:cli      # optional: installs ~/.local/bin/maia for this checkout
 
 ## Daily loop
 
-| Command              | What it does                                                                                       |
-| -------------------- | -------------------------------------------------------------------------------------------------- |
-| `pnpm maia <args>`   | Runs this checkout's CLI and rebuilds it when its source is newer.                                 |
-| `pnpm check:changed` | Fast gate: only the checks your changes since `origin/main` can affect. The pre-push hook runs it. |
-| `pnpm check`         | Full gate: `check:quality` (format, policy, lint, typecheck, build) plus `pnpm test`.              |
-| `pnpm build`         | Builds every package through the Turborepo cache.                                                  |
+| Command              | What it does                                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| `pnpm maia <args>`   | Runs this checkout's CLI and rebuilds it when its source is newer.                              |
+| `pnpm check:changed` | Fast gate: only the checks your changes since `origin/main` can affect, tests included.         |
+| `pnpm check:quality` | Format, policy, lint, typecheck, build, through the Turborepo cache. The pre-push hook runs it. |
+| `pnpm check`         | Full gate: `check:quality` plus `pnpm test`.                                                    |
+| `pnpm build`         | Builds every package through the Turborepo cache.                                               |
 
 `pnpm check:changed` maps each changed file to its package, adds the packages
 that depend on it, and runs lint, typecheck, build and test for those only.
@@ -44,7 +45,7 @@ reports hooks that are off and prints the fix.
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the lint policy (English only included), Prettier, and ESLint on the files CI lints. | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it |
 | `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                              | under 0.1 s                                                                                 |
-| `pre-push`   | `pnpm check:changed`; a push of deletions or tags skips it.                                                                                                                       | 1.5 s docs, about 2 minutes for a Node change                                               |
+| `pre-push`   | `pnpm check:quality`; tests stay in CI and `pnpm check:changed`. A push of deletions or tags skips it.                                                                            | 20 s when the Turborepo cache has every package, 85 s with none                             |
 
 - **Prettier** checks what is staged and never rewrites files: rewriting and
   re-staging would also stage the hunks you left out with `git add -p`. A

@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import process from "node:process";
 
 import { repositoryRoot } from "../dev/environment.mjs";
@@ -9,9 +8,10 @@ import { gitFixtureLocalEnvironmentVariables } from "../lib/git-fixture-environm
 import { runHook, timeStep } from "./hook.mjs";
 
 /**
- * Before a push, runs the fast gate (`pnpm check:changed`): the checks that
- * the changes since origin/main can affect. A push of deletions, tags or
- * nothing skips the gate.
+ * Before a push, runs the quality gate (`pnpm check:quality`): format, the
+ * lint and documentation policies, and lint, typecheck and build through the
+ * Turborepo cache, so unchanged packages are cache hits. Tests stay in CI and
+ * `pnpm check:changed`. A push of deletions, tags or nothing skips the gate.
  */
 
 /**
@@ -77,23 +77,19 @@ export const unlocatedEnvironment = (environment) =>
     ),
   );
 
-const fastGateStep = () =>
-  timeStep("Fast gate (pnpm check:changed)", () => {
-    const result = spawnSync(
-      process.execPath,
-      [join(repositoryRoot, "scripts", "quality", "check-changed.mjs")],
-      {
-        cwd: repositoryRoot,
-        env: unlocatedEnvironment(process.env),
-        stdio: ["ignore", "inherit", "inherit"],
-      },
-    );
+const qualityGateStep = () =>
+  timeStep("Quality gate (pnpm check:quality)", () => {
+    const result = spawnSync("pnpm", ["check:quality"], {
+      cwd: repositoryRoot,
+      env: unlocatedEnvironment(process.env),
+      stdio: ["ignore", "inherit", "inherit"],
+    });
     if (result.error) throw result.error;
     return Promise.resolve(
       result.status === 0
         ? { problems: [] }
         : {
-            fix: "fix the failing check above, commit, and push again; pnpm check:changed reruns it",
+            fix: "fix the failing check above, commit, and push again; pnpm check:quality reruns it",
             problems: ["a check failed; its output is above"],
           },
     );
@@ -106,7 +102,7 @@ export const runPrePush = () =>
       return { steps: [], summary: "nothing to check (deletions or tags)" };
     }
     return {
-      steps: [await fastGateStep()],
-      summary: "fast gate passed",
+      steps: [await qualityGateStep()],
+      summary: "quality gate passed",
     };
   });
