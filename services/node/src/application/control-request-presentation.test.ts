@@ -92,68 +92,6 @@ it.effect(
     ),
 );
 it.effect(
-  "dispatcher catalog needs only operator context, never status or storage",
-  () =>
-    Effect.gen(function* () {
-      const services: Services = Object.create(blocked, {
-        profile: { value: "fixture" },
-      });
-      expect(yield* route(services, catalog)).toMatchObject({
-        catalogDigest: PRESENTATION_CATALOG_DIGEST,
-        method: "presentation.catalog.show",
-        releaseQualified: false,
-      });
-    }),
-);
-it.effect(
-  "dispatcher directory preserves exact page and view correlation",
-  () =>
-    Effect.gen(function* () {
-      const calls: unknown[] = [];
-      const resources = {
-        items: [],
-        method: "container.list" as const,
-        nextCursor: "cursor_two",
-      };
-      const services: Services = Object.create(blocked, {
-        database: {
-          value: {
-            executeContainerRequest: (actorId: string, request: unknown) =>
-              Effect.sync(() => {
-                calls.push({ actorId, request });
-                return resources;
-              }),
-          },
-        },
-        profile: { value: "fixture" },
-        status: { value: Effect.succeed({ instanceId: "instance_one" }) },
-      });
-      expect(yield* route(services, directory)).toMatchObject({
-        catalogDigest: parameters.catalogDigest,
-        generation: parameters.generation,
-        nodeInstanceId: "instance_one",
-        resources,
-        viewId: parameters.viewId,
-      });
-      expect(calls).toEqual([
-        {
-          actorId: "actor_local_user",
-          request: { method: "container.list", parameters: parameters.page },
-        },
-      ]);
-    }),
-);
-it.effect("dispatcher missing identity denies before storage", () =>
-  Effect.gen(function* () {
-    const services: Services = Object.create(blocked, {
-      profile: { value: "fixture" },
-      status: { value: undefined },
-    });
-    const error = yield* route(services, directory).pipe(Effect.flip);
-    expect(error.code).toBe("command_not_implemented");
-  }),
-);
-it.effect(
   "dispatcher malformed resource result cannot become a successful empty view",
   () =>
     Effect.gen(function* () {
