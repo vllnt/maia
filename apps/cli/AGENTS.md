@@ -1,7 +1,9 @@
 # `@maiaos/cli` rules
 
 Follow the root [AGENTS.md](../../AGENTS.md). This application is a thin,
-agent-efficient product client of `@maiaos/sdk`, never a second backend.
+agent-efficient product client of `@maiaos/sdk`, never a second backend. Read
+the [CLI README](./README.md) and the
+[CLI reference](../../docs/reference/cli.md) before changing commands.
 
 - Node-facing commands use only public SDK entry points. Do not open IPC,
   credentials, descriptors, SQLite, Git, PTYs, runtimes, or desktop APIs here.

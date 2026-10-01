@@ -1,6 +1,9 @@
-# Protocol rules
+# `@maiaos/protocol` rules
 
-These rules apply to `@maiaos/protocol` in addition to the repository root rules.
+Follow the root [AGENTS.md](../../AGENTS.md) and these narrower rules. Read the
+[protocol README](./README.md) and the
+[normative contracts](../../docs/reference/contracts.md) before changing a
+public schema.
 
 - Organize source by protocol concept (`envelope`, `capability`, `local-node`,
   `configuration`), never by declaration kind. Do not add `common`,

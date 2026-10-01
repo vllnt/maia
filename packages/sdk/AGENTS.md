@@ -1,6 +1,7 @@
-# SDK rules
+# `@maiaos/sdk` rules
 
-These rules apply to `@maiaos/sdk` in addition to the repository root rules.
+Follow the root [AGENTS.md](../../AGENTS.md) and these narrower rules. Read the
+[SDK README](./README.md) before changing a public entry point.
 
 - The root export stays platform- and transport-neutral. Node filesystem,
   process, and socket imports belong only in the explicit `@maiaos/sdk/node`
@@ -37,6 +38,6 @@ These rules apply to `@maiaos/sdk` in addition to the repository root rules.
   platform errors in public messages. Schema-invalid raw requests use ordinary
   admission and fail before external I/O so they cannot starve lifecycle
   control.
-- Prove Node adapters with real Unix sockets or Windows named pipes and with the
-  exact built Maia node. In-memory transports prove only the neutral client
-  contract, not local IPC compatibility.
+- Prove Node adapters against the real authenticated loopback HTTP/WebSocket
+  Node API of the exact built Maia node. In-memory transports prove only the
+  neutral client contract, not Node transport compatibility.

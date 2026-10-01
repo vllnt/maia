@@ -1,9 +1,11 @@
-# `@maiaos/client` agent guidance
+# `@maiaos/client` rules
 
-Follow the root [AGENTS.md](../../AGENTS.md), the accepted architecture, and
-[source-organization rules](../../packages/README.md#source-organization). This package is
-the universal Expo product renderer; it is a rebuildable projection of the
-Maia node, never a second authority.
+Follow the root [AGENTS.md](../../AGENTS.md) and the
+[source organization contract](../../docs/source-organization.md). This package
+is the universal Expo product renderer: a rebuildable projection of Maia Node,
+never a second authority. Read the [client README](./README.md), the
+[client architecture](../../docs/clients/architecture.md) and the
+[decision log](../../docs/decisions.md) before changing its scope.
 
 ## Ownership boundary
 
@@ -149,11 +151,11 @@ src/
   `@tamagui/core` visuals plus the shared React Native interaction boundary,
   give it a real consumer, and test focus, activation, disabled state, and
   accessibility projection.
-- Tab or pane behavior: no pane model is mounted; the
-  [modular layout proposal](../../docs/clients/workspace-layout.md) governs a
-  future one. Start from a declarative bounded model and pure reducer, add an
-  XState transition only for a real competing interaction lifecycle, then
-  connect a small feature-owned view and deterministic tests.
+- Tab or pane behavior: no pane model is mounted or planned
+  ([UI target](../../docs/clients/ui.md)). A future one starts from a
+  declarative bounded model and pure reducer, adds an XState transition only
+  for a real competing interaction lifecycle, then connects a small
+  feature-owned view and deterministic tests.
 - Terminal adapter: implement the typed Effect-backed terminal client port at
   the platform/SDK edge. Do not import it into design primitives, bypass the
   observer/controller lease and receipt rules, or replace unavailable authority
