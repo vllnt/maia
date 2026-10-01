@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  COORDINATOR_ABSENT_LABEL,
-  coordinatorResourceLabel,
-} from "./coordinator-copy.ts";
+import { COORDINATOR_ABSENT_LABEL, coordinatorResourceLabel } from "./copy.ts";
 
 void test("resource labels preserve exact identifiers and explain their type", () => {
   assert.equal(

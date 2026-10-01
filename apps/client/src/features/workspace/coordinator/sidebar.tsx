@@ -5,16 +5,12 @@ import {
   InteractiveFrame,
   ScrollSurface,
   semanticLabelProps,
-} from "../../ui/atoms";
-import { nodeStatusIndicatorModel } from "../node-status/node-status-model";
-import { useNodeStatus } from "../node-status/use-node-status";
+} from "../../../ui/atoms";
+import { nodeStatusIndicatorModel, useNodeStatus } from "../../node-status";
+import { PortfolioBrowser } from "../portfolio";
 
-import {
-  COORDINATOR_ABSENT_LABEL,
-  coordinatorResourceLabel,
-} from "./coordinator-copy";
-import { PortfolioBrowser } from "./portfolio-browser";
-import { workspaceSidebarPolicy } from "./workspace-shell-model";
+import { COORDINATOR_ABSENT_LABEL, coordinatorResourceLabel } from "./copy";
+import { workspaceSidebarPolicy } from "./shell-model";
 
 const SidebarFrame = styled(View, {
   backgroundColor: "$sidebar",

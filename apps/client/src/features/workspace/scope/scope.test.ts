@@ -7,8 +7,8 @@ const source = async (relativePath: string): Promise<string> =>
 
 void test("route hydrates and selects only through one authoritative scope boundary", async () => {
   const [route, boundary] = await Promise.all([
-    source("../../app/index.tsx"),
-    source("./workspace-scope-boundary.tsx"),
+    source("../../../app/index.tsx"),
+    source("./boundary.tsx"),
   ]);
 
   assert.match(route, /<WorkspaceScopeBoundary\s*\/>/u);
@@ -26,8 +26,8 @@ void test("route hydrates and selects only through one authoritative scope bound
 
 void test("ready scope key and exact Node prompt reach the realtime mount and config", async () => {
   const [cockpit, gateway] = await Promise.all([
-    source("../voice/voice-session-cockpit.tsx"),
-    source("../voice/gateway-realtime-session.web.tsx"),
+    source("../../voice/voice-session-cockpit.tsx"),
+    source("../../voice/gateway-realtime-session.web.tsx"),
   ]);
 
   assert.match(cockpit, /key=\{`\$\{scope\.key\}\/realtime\//u);

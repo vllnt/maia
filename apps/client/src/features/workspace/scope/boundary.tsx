@@ -12,18 +12,17 @@ import type {
 } from "@maiaos/client-core/workspace-scope";
 import { Effect } from "effect";
 
-import { browserErrorClipboardLayer } from "../../platform/error-clipboard";
-import { StatusPanel } from "../../ui/molecules";
-import { useSingleSessionClient } from "../voice/single-session-client-provider";
-import { VoiceSessionCockpit } from "../voice/voice-session-cockpit";
+import { browserErrorClipboardLayer } from "../../../platform/error-clipboard";
+import { StatusPanel } from "../../../ui/molecules";
+import { useSingleSessionClient, VoiceSessionCockpit } from "../../voice";
+import { CoordinatorShell } from "../coordinator";
 
-import { CoordinatorShell } from "./coordinator-shell";
 import {
   isCurrentWorkspaceScopeLoad,
   projectWorkspaceScopeFailure,
   type WorkspaceScopeBoundaryState,
   workspaceScopeErrorBody,
-} from "./workspace-scope-boundary-model";
+} from "./boundary-model";
 
 let commandSequence = 0;
 

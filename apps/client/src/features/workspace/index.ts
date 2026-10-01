@@ -1,2 +1,2 @@
-export { WorkspaceFocusSwitcher } from "./workspace-focus-switcher";
-export { WorkspaceScopeBoundary } from "./workspace-scope-boundary";
+export { WorkspaceFocusSwitcher } from "./coordinator";
+export { WorkspaceScopeBoundary } from "./scope";

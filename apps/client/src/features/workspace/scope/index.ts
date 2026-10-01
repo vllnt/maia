@@ -1,0 +1,1 @@
+export { WorkspaceScopeBoundary } from "./boundary";

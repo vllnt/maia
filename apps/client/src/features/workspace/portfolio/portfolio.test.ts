@@ -8,7 +8,7 @@ void test("portfolio browsing cannot acquire conversation or execution selection
   Effect.runPromise(
     Effect.gen(function* () {
       const sources = yield* Effect.forEach(
-        ["portfolio-browser.tsx", "portfolio-page.ts"],
+        ["browser.tsx", "page.ts"],
         (name) =>
           Effect.tryPromise({
             catch: (error) => error,

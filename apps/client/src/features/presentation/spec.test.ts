@@ -74,14 +74,14 @@ void test("mounted directory pins its authored registry and leaves the route rec
       assert.match(source, /admitDirectory\(input\)/u);
       const browser = yield* Effect.promise(() =>
         readFile(
-          new URL("../workspace/portfolio-browser.tsx", import.meta.url),
+          new URL("../workspace/portfolio/browser.tsx", import.meta.url),
           "utf8",
         ),
       );
       assert.match(browser, /<WorkspaceDirectory/u);
       const legacy = yield* Effect.promise(() =>
         readFile(
-          new URL("../workspace/portfolio-page.ts", import.meta.url),
+          new URL("../workspace/portfolio/page.ts", import.meta.url),
           "utf8",
         ),
       );

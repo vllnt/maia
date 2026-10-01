@@ -4,10 +4,14 @@ import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { styled, Text, View } from "@tamagui/core";
 import { useWindowDimensions } from "react-native";
 
-import { Button, semanticLabelProps } from "../../ui/atoms";
-import { ScopedModal as Modal } from "../../ui/molecules";
+import { Button, semanticLabelProps } from "../../../ui/atoms";
+import { ScopedModal as Modal } from "../../../ui/molecules";
+import {
+  initialDemoAutomations,
+  reduceDemoAutomations,
+} from "../demo-automations";
 
-import { CoordinatorInspector } from "./coordinator-inspector";
+import { CoordinatorInspector } from "./inspector";
 import {
   type CoordinatorChromeState,
   type CoordinatorDensity,
@@ -17,12 +21,8 @@ import {
   type InspectorTabId,
   projectCoordinatorDensity,
   reduceCoordinatorChrome,
-} from "./coordinator-layout-model";
-import { CoordinatorSidebar } from "./coordinator-sidebar";
-import {
-  initialDemoAutomations,
-  reduceDemoAutomations,
-} from "./demo-automations-model";
+} from "./layout-model";
+import { CoordinatorSidebar } from "./sidebar";
 
 const ShellRow = styled(View, {
   flex: 1,

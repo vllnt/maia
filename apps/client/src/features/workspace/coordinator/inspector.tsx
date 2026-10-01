@@ -1,20 +1,17 @@
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { styled, Text, View } from "@tamagui/core";
 
-import { Button, ScrollSurface, semanticLabelProps } from "../../ui/atoms";
-
+import { Button, ScrollSurface, semanticLabelProps } from "../../../ui/atoms";
 import {
-  COORDINATOR_ABSENT_LABEL,
-  coordinatorResourceLabel,
-} from "./coordinator-copy";
-import type { InspectorTabId } from "./coordinator-layout-model";
-import { DemoAutomations } from "./demo-automations";
-import {
+  DemoAutomations,
   type DemoAutomationsAction,
   type DemoAutomationsState,
   demoScopeKey,
-} from "./demo-automations-model";
-import { workspaceSidebarPolicy } from "./workspace-shell-model";
+} from "../demo-automations";
+
+import { COORDINATOR_ABSENT_LABEL, coordinatorResourceLabel } from "./copy";
+import type { InspectorTabId } from "./layout-model";
+import { workspaceSidebarPolicy } from "./shell-model";
 
 const InspectorFrame = styled(View, {
   backgroundColor: "$background",

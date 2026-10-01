@@ -9,7 +9,7 @@ import {
   demoScopeKey,
   initialDemoAutomations,
   reduceDemoAutomations,
-} from "./demo-automations-model.ts";
+} from "./model.ts";
 
 const scope = {
   authority: { method: "workspace.context.show" },

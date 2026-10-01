@@ -18,7 +18,7 @@ import {
 } from "../../ui/atoms";
 import { useErrorCopy } from "../../ui/molecules";
 import type { ColorTokens } from "../../ui/theme";
-import { WorkspaceFocusSwitcher } from "../workspace/workspace-focus-switcher";
+import { WorkspaceFocusSwitcher } from "../workspace/coordinator";
 
 import {
   ManagedSessionSelector,

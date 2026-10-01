@@ -3,17 +3,20 @@ import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "@tamagui/core";
 import { Effect, Fiber } from "effect";
 
-import { createPlatformPortfolioService } from "../../platform/platform-portfolio";
-import { Button, InteractiveFrame } from "../../ui/atoms";
-import { useOwnedInteractions } from "../interaction/interaction-owner";
-import { InteractionPanel } from "../interaction/interaction-panel";
-import { ProjectList, SessionList, WorkspaceDirectory } from "../presentation";
+import { createPlatformPortfolioService } from "../../../platform";
+import { Button, InteractiveFrame } from "../../../ui/atoms";
+import { InteractionPanel, useOwnedInteractions } from "../../interaction";
+import {
+  ProjectList,
+  SessionList,
+  WorkspaceDirectory,
+} from "../../presentation";
 
 import {
   loadPortfolioPage,
   type PortfolioPage,
   type PortfolioSelection,
-} from "./portfolio-page";
+} from "./page";
 
 const usePortfolio = (selection: PortfolioSelection) => {
   const service = useMemo(() => createPlatformPortfolioService(), []);

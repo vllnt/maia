@@ -42,7 +42,7 @@ void test("the route owns recovery above scope reloads and responsive portfolio 
   Effect.runPromise(
     Effect.gen(function* () {
       const route = yield* source("../../app/index.tsx");
-      const portfolio = yield* source("../workspace/portfolio-browser.tsx");
+      const portfolio = yield* source("../workspace/portfolio/browser.tsx");
       const owner = yield* source("interaction-owner.tsx");
       assert.match(
         route,

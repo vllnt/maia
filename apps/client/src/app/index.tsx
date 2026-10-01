@@ -5,7 +5,7 @@ import {
 } from "expo-router";
 
 import { InteractionOwnerProvider } from "../features/interaction/interaction-owner";
-import { WorkspaceScopeBoundary } from "../features/workspace/workspace-scope-boundary";
+import { WorkspaceScopeBoundary } from "../features/workspace";
 import { ApplicationShell, StatusPanel } from "../ui/molecules";
 
 export default function IndexRoute() {

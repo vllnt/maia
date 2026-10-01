@@ -8,7 +8,7 @@ import {
   createCoordinatorChromeState,
   projectCoordinatorDensity,
   reduceCoordinatorChrome,
-} from "./coordinator-layout-model.ts";
+} from "./layout-model.ts";
 
 void test("wide panes do not become open drawers when resized", () => {
   assert.equal(projectCoordinatorDensity(COORDINATOR_WIDE_MIN_WIDTH), "wide");

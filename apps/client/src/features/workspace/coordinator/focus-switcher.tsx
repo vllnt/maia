@@ -9,7 +9,7 @@ import {
   Heading,
   ScrollSurface,
   semanticLabelProps,
-} from "../../ui/atoms";
+} from "../../../ui/atoms";
 
 const SwitcherSummary = styled(View, {
   alignItems: "center",

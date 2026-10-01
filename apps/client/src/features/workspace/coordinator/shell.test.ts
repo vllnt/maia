@@ -7,10 +7,10 @@ const source = async (name: string): Promise<string> =>
 
 void test("coordinator chrome stays a portable client projection", async () => {
   const [shell, sidebar, inspector, model] = await Promise.all([
-    source("coordinator-shell.tsx"),
-    source("coordinator-sidebar.tsx"),
-    source("coordinator-inspector.tsx"),
-    source("coordinator-layout-model.ts"),
+    source("shell.tsx"),
+    source("sidebar.tsx"),
+    source("inspector.tsx"),
+    source("layout-model.ts"),
   ]);
   const combined = [shell, sidebar, inspector].join("\n");
   assert.doesNotMatch(combined, /workspace-fixture|prototypeFixture/u);

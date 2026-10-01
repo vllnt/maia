@@ -8,12 +8,12 @@ import {
   ClipboardUnavailable,
   copyDisplayedError,
   ErrorClipboard,
-} from "../../platform/error-clipboard/index.ts";
+} from "../../../platform/error-clipboard/index.ts";
 
 import {
   isCurrentWorkspaceScopeLoad,
   projectWorkspaceScopeFailure,
-} from "./workspace-scope-boundary-model.ts";
+} from "./boundary-model.ts";
 
 void test("copy uses exactly the displayed safe text and reports failure honestly", () =>
   Effect.runPromise(

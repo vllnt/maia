@@ -3,7 +3,7 @@ import { type ComponentRef, useEffect, useRef } from "react";
 import { styled, Text, useTheme, View } from "@tamagui/core";
 import type * as ReactNative from "react-native";
 
-import { Button, TextField } from "../../ui/atoms";
+import { Button, TextField } from "../../../ui/atoms";
 
 import {
   demoAutomationRows,
@@ -11,7 +11,7 @@ import {
   type DemoAutomationsState,
   type DemoDraft,
   demoFieldLimits,
-} from "./demo-automations-model";
+} from "./model";
 
 const Copy = styled(Text, {
   color: "$mutedForeground",
