@@ -10,6 +10,7 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -198,6 +199,26 @@ void test("reports a failed host check even when the archive outgrows the pipe",
     assert.equal(
       existsSync(join(fixture.sandbox, "host", "maia-dev", "releases")),
       false,
+    );
+  } finally {
+    rmSync(fixture.sandbox, { force: true, recursive: true });
+  }
+});
+
+void test("fails, and returns, when ssh is not installed", async () => {
+  const fixture = createFixture();
+  const tarOnly = join(fixture.sandbox, "tar-only");
+  try {
+    mkdirSync(tarOnly);
+    symlinkSync("/usr/bin/tar", join(tarOnly, "tar"));
+    await assert.rejects(
+      deploy({
+        environment: { ...process.env, ["PATH"]: tarOnly },
+        options: { directory: "maia-dev", dryRun: false, host: "box" },
+        release: releaseAt(1),
+        root: fixture.root,
+      }),
+      /ENOENT/u,
     );
   } finally {
     rmSync(fixture.sandbox, { force: true, recursive: true });

@@ -88,6 +88,10 @@ void test("matches directory inputs including dotfiles, like Turborepo", () => {
   assert.equal(matchesRootInput("a/b/c/d.md", "a/b/**"), true);
   assert.equal(matchesRootInput("a/bc/d.md", "a/b/**"), false);
   assert.equal(
+    matchesRootInput("packages/x/src/a.ts", "packages/*/src/**"),
+    true,
+  );
+  assert.equal(
     matchesRootInput("eslint.config.mjs", "eslint.config.mjs"),
     true,
   );

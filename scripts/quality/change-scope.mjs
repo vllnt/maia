@@ -74,10 +74,12 @@ export const isDocumentationPath = (path) =>
  * Turborepo; `path.matchesGlob` alone skips dot segments.
  * @param {string} path @param {string} glob
  */
-export const matchesRootInput = (path, glob) =>
-  glob.endsWith("/**")
-    ? path.startsWith(glob.slice(0, -2))
+export const matchesRootInput = (path, glob) => {
+  const directory = glob.endsWith("/**") ? glob.slice(0, -2) : undefined;
+  return directory !== undefined && !/[*?[\]{}]/u.test(directory)
+    ? path.startsWith(directory)
     : matchesGlob(path, glob);
+};
 
 /** @param {string} path @param {ReadonlyArray<WorkspacePackage>} packages */
 const owningPackage = (path, packages) =>

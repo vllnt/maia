@@ -175,9 +175,42 @@ const releaseName = (root, revision) => {
 };
 
 /**
+ * Waits for the host, then for tar. tar is always stopped at the end, so a
+ * host that stops reading (or an ssh that cannot start) never leaves it
+ * blocked on a full pipe.
+ * @param {Readonly<{ archive: import("node:child_process").ChildProcess; host: string; remote: import("node:child_process").ChildProcess }>} input
+ */
+const awaitTransfer = async ({ archive, host, remote }) => {
+  /** @type {{ failure?: string }} */
+  const archiveState = {};
+  const archiveExit = once(archive, "exit");
+  archiveExit.catch((/** @type {unknown} */ error) => {
+    archiveState.failure = error instanceof Error ? error.message : "unknown";
+    remote.kill();
+  });
+  try {
+    const [remoteCode] = /** @type {[number | null]} */ (
+      await once(remote, "exit")
+    );
+    if (archiveState.failure !== undefined) {
+      throw new Error(`tar could not start: ${archiveState.failure}`);
+    }
+    if (remoteCode !== 0) {
+      throw new Error(
+        `The remote build on ${host} failed (exit ${String(remoteCode)}).`,
+      );
+    }
+    const [archiveCode] = /** @type {[number | null]} */ (await archiveExit);
+    if (archiveCode !== 0) throw new Error("tar could not archive the files.");
+  } finally {
+    archive.kill();
+  }
+};
+
+/**
  * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; files: ReadonlyArray<string>; host: string; root: string; script: string }>} input
  */
-const streamToHost = async ({ environment, files, host, root, script }) => {
+const streamToHost = ({ environment, files, host, root, script }) => {
   const archive = spawn("tar", ["-czf", "-", "--null", "-T", "-"], {
     cwd: root,
     env: environment,
@@ -187,23 +220,12 @@ const streamToHost = async ({ environment, files, host, root, script }) => {
     env: environment,
     stdio: ["pipe", "inherit", "inherit"],
   });
-  const archiveExit = once(archive, "exit");
   remote.stdin.on("error", () => {
     /* The host stops reading when a check fails; its exit code reports why. */
   });
   archive.stdout.pipe(remote.stdin);
   archive.stdin.end(`${files.join("\0")}\0`);
-  const [remoteCode] = /** @type {[number | null]} */ (
-    await once(remote, "exit")
-  );
-  if (remoteCode !== 0) archive.kill();
-  const [archiveCode] = /** @type {[number | null]} */ (await archiveExit);
-  if (remoteCode !== 0) {
-    throw new Error(
-      `The remote build on ${host} failed (exit ${String(remoteCode)}).`,
-    );
-  }
-  if (archiveCode !== 0) throw new Error("tar could not archive the files.");
+  return awaitTransfer({ archive, host, remote });
 };
 
 /**
