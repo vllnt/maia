@@ -66,15 +66,7 @@ import type {
   TurnShowResult,
   TurnTokenUsage,
 } from "@maiaos/protocol";
-import {
-  Context,
-  DateTime,
-  Effect,
-  Exit,
-  Layer,
-  Scope,
-  Semaphore,
-} from "effect";
+import { Context, DateTime, Effect, Layer, Semaphore } from "effect";
 
 import {
   type AgentPermissionDatabaseOperations,
@@ -292,7 +284,8 @@ import {
   verifyIntegrity,
 } from "./migrations.js";
 import {
-  makeObservationCommitSignal,
+  acquireObservationCommits,
+  type ObservationCommitResource,
   type ObservationCommitSignal,
 } from "./observation-commits.js";
 import {
@@ -1888,14 +1881,18 @@ type ResourceCoreInput = {
   readonly semaphore: Semaphore.Semaphore;
 };
 
-type ObservationResource = {
-  readonly observationCommits: ObservationCommitSignal;
-  readonly observationScope: Scope.Closeable;
-};
+// Stop waking readers before the connection closes.
+const releaseResource = (
+  input: ResourceCoreInput,
+  observation: ObservationCommitResource,
+) =>
+  observation.close.pipe(
+    Effect.andThen(releaseDatabase(input.database, input.paths.databasePath)),
+  );
 
 const resourceCore = (
   input: ResourceCoreInput,
-  observation: ObservationResource,
+  observation: ObservationCommitResource,
 ) => ({
   commit: makeCommit(input.database, input.semaphore),
   findCommand: makeCommandReader(input.database),
@@ -1916,15 +1913,12 @@ const resourceCore = (
       semaphore: input.semaphore,
       store,
     }),
-  observationCommits: observation.observationCommits,
+  observationCommits: observation.signal,
   readEventJournalSnapshot: makeEventJournalSnapshotReader(
     input.database,
     input.semaphore,
   ),
-  // Stop waking readers before the connection closes.
-  release: Scope.close(observation.observationScope, Exit.void).pipe(
-    Effect.andThen(releaseDatabase(input.database, input.paths.databasePath)),
-  ),
+  release: releaseResource(input, observation),
 });
 
 /** Session storage stays the owner of each stop an emergency hold makes. */
@@ -1937,21 +1931,6 @@ const makeEmergencyHoldOperations = (
     stop: stopSessionForHold,
   });
 
-const makeObservationCommits = Effect.fn("NodeDatabase.makeObservationCommits")(
-  function* (
-    database: DatabaseSync,
-  ): Effect.fn.Return<ObservationResource, NodeRuntimeError> {
-    const observationScope = yield* Scope.make();
-    const observationCommits = yield* makeObservationCommitSignal(
-      database,
-    ).pipe(
-      Scope.provide(observationScope),
-      Effect.onError(() => Scope.close(observationScope, Exit.void)),
-    );
-    return { observationCommits, observationScope };
-  },
-);
-
 const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
@@ -1959,7 +1938,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
 ) {
   const semaphore = yield* Semaphore.make(1);
   yield* recoverNodeRuntimeStorage(database, schemaVersion);
-  const observation = yield* makeObservationCommits(database);
+  const observation = yield* acquireObservationCommits(database);
   return {
     ...resourceCore({ database, paths, schemaVersion, semaphore }, observation),
     ...makeIntegrationAuthorizationOperations(database, semaphore),

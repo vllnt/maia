@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { Deferred, Effect, Metric, Queue, Ref, type Scope } from "effect";
+import { Deferred, Effect, Exit, Metric, Queue, Ref, Scope } from "effect";
 
 import {
   asNodeRuntimeError,
@@ -152,3 +152,27 @@ export const makeObservationCommitSignal = Effect.fn("ObservationCommits.make")(
     };
   },
 );
+
+/** The signal and the scope that owns it, for an owner without a Scope. */
+export type ObservationCommitResource = {
+  /** Interrupts the pump and drops the trigger. */
+  readonly close: Effect.Effect<void>;
+  readonly signal: ObservationCommitSignal;
+};
+
+/**
+ * Installs the signal in its own scope. The Node database resource closes it
+ * before the connection, so no reader wakes on a closing journal.
+ */
+export const acquireObservationCommits = Effect.fn(
+  "ObservationCommits.acquire",
+)(function* (
+  database: DatabaseSync,
+): Effect.fn.Return<ObservationCommitResource, NodeRuntimeError> {
+  const scope = yield* Scope.make();
+  const signal = yield* makeObservationCommitSignal(database).pipe(
+    Scope.provide(scope),
+    Effect.onError(() => Scope.close(scope, Exit.void)),
+  );
+  return { close: Scope.close(scope, Exit.void), signal };
+});

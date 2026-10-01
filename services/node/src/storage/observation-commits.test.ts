@@ -403,7 +403,7 @@ describe("observation commit writers", () => {
           "runtime/process/resource/integration-authorization-manager.ts",
           // Opens a migration backup without write access to verify it.
           "storage/database-files.ts",
-          // The Node resource connection; installs the commit signal.
+          // The Node resource connection; acquires the commit signal.
           "storage/node-database.ts",
         ]);
         expect(
@@ -435,7 +435,7 @@ describe("observation commit writers", () => {
         const resource = sources.find(
           ({ path }) => path === "storage/node-database.ts",
         );
-        expect(resource?.text).toContain("makeObservationCommitSignal(");
+        expect(resource?.text).toContain("acquireObservationCommits(database)");
       }),
     ));
 });
