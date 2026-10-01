@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { createConnection } from "node:net";
 
@@ -17,8 +17,6 @@ import {
   NODE_API_WEBSOCKET_PROTOCOL,
   type NodeApiObservationFrame,
   nodeApiObservationFrameSchema,
-  type NodeApiObservationSubscribe,
-  nodeApiObservationSubscribeSchema,
 } from "@maiaos/protocol";
 import { createNodeApiClient } from "@maiaos/sdk/node";
 import {
@@ -44,15 +42,24 @@ import {
   earlyServerFrames,
 } from "./node-api-early-wire.test-support.js";
 import {
+  cursorForgedWithBearer,
+  cursorSigningKey,
+  instanceId,
+  nextClose,
+  nextFrame,
+  openWebSocket,
+  subscribe,
+  type SubscribeOptions,
+  subscriptionText,
+  token,
+} from "./node-api-observation-socket.test-support.js";
+import {
   NODE_API_MAX_CONNECTIONS,
   NodeApiServer,
   type NodeApiServerInput,
 } from "./node-api-server.js";
 import { localNodeErrorResponse } from "./node-request-executor.js";
 
-const token = randomBytes(32).toString("base64url");
-const cursorSigningKey = randomBytes(32);
-const instanceId = "instance_node_api_server_test";
 const observationCapacity = 8;
 const nonControlCapacity = 9;
 
@@ -137,108 +144,6 @@ const post = (
     method: "POST",
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
-};
-
-const openWebSocket = (
-  origin: string,
-  autoPong = true,
-): Promise<NodeWS.WebSocket> =>
-  new Promise((resolve, reject) => {
-    const socket = new NodeWS.WebSocket(
-      `${origin.replace(/^http:/u, "ws:")}/api/v1/observations`,
-      NODE_API_WEBSOCKET_PROTOCOL,
-      { autoPong },
-    );
-    socket.once("error", reject);
-    socket.once("open", () => {
-      socket.off("error", reject);
-      resolve(socket);
-    });
-  });
-
-const nextClose = (
-  socket: NodeWS.WebSocket,
-): Promise<{ readonly code: number; readonly reason: string }> =>
-  new Promise((resolve) => {
-    socket.once("close", (code, reason) => {
-      resolve({ code, reason: reason.toString() });
-    });
-  });
-
-const nextFrame = (
-  socket: NodeWS.WebSocket,
-): Promise<NodeApiObservationFrame> =>
-  new Promise((resolve, reject) => {
-    socket.once("error", reject);
-    socket.once("message", (data, binary) => {
-      socket.off("error", reject);
-      try {
-        if (binary) throw new TypeError("Expected a text frame.");
-        resolve(
-          nodeApiObservationFrameSchema.parse(
-            JSON.parse(data.toString()) as unknown,
-          ),
-        );
-      } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)));
-      }
-    });
-  });
-
-const cursorForgedWithBearer = (): string => {
-  const payload = Buffer.from(
-    JSON.stringify({
-      eventCursor: "0",
-      instanceId,
-      policyRevision: "0",
-      principalId: "principal_local",
-      scopeDigest: `sha256:${"a".repeat(64)}`,
-      version: 1,
-    }),
-    "utf8",
-  ).toString("base64url");
-  const signature = createHmac("sha256", token)
-    .update(payload)
-    .digest("base64url");
-  return `scur_${Buffer.from(`${payload}.${signature}`, "utf8").toString("base64url")}`;
-};
-
-type SubscribeOptions = {
-  readonly afterCursor?: string;
-  readonly credential?: string;
-  readonly maxBatchRecords?: number;
-  readonly messageId?: string;
-  readonly scopes?: NodeApiObservationSubscribe["parameters"]["scopes"];
-};
-
-const subscriptionText = (overrides: SubscribeOptions = {}) => {
-  const value: NodeApiObservationSubscribe =
-    nodeApiObservationSubscribeSchema.parse({
-      authentication: {
-        scheme: "maia.node.bearer/v1",
-        token: overrides.credential ?? token,
-      },
-      kind: "subscribe",
-      messageId: overrides.messageId ?? "observation_request_01",
-      operationId: "observe.events",
-      parameters: {
-        ...(overrides.afterCursor === undefined
-          ? {}
-          : { afterCursor: overrides.afterCursor }),
-        maxBatchRecords: overrides.maxBatchRecords ?? 8,
-        scopes: overrides.scopes ?? [{ instanceId, kind: "node" }],
-      },
-      protocolVersion: MAIA_PROTOCOL_VERSION,
-      schemaVersion: NODE_API_SCHEMA_VERSION,
-    });
-  return JSON.stringify(value);
-};
-
-const subscribe = (
-  socket: NodeWS.WebSocket,
-  overrides: SubscribeOptions = {},
-) => {
-  socket.send(subscriptionText(overrides));
 };
 
 const sendMalformedUpgrade = (origin: string): Promise<void> => {
@@ -3293,7 +3198,6 @@ describe("Node API observation admission reserve", () => {
               ...input(),
               database: {
                 ...input().database,
-                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: () =>
                   Ref.updateAndGet(observed, (count) => count + 1).pipe(
                     Effect.tap((count) =>
@@ -3468,7 +3372,6 @@ describe("Node API pre-subscription failure identity", () => {
                   Ref.update(eventReads, (count) => count + 1).pipe(
                     Effect.as([]),
                   ),
-                observationCommits: quietObservationCommits,
                 readEventJournalSnapshot: (identities) =>
                   Ref.update(reads, (count) => count + 1).pipe(
                     Effect.andThen(
@@ -4410,7 +4313,6 @@ describe("Node API observation peer ownership", () => {
             ...input(),
             database: {
               ...input().database,
-              observationCommits: quietObservationCommits,
               readEventJournalSnapshot: () =>
                 Ref.updateAndGet(started, (count) => count + 1).pipe(
                   Effect.tap((count) =>
@@ -4547,7 +4449,6 @@ const initializationSeed = () =>
     ...failingJournalInput(),
     database: {
       ...failingJournalInput().database,
-      observationCommits: quietObservationCommits,
       readEventJournalSnapshot: () =>
         Effect.succeed({
           aggregates: [],
