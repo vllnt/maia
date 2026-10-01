@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { HELP_FAMILY_NAMES } from "../command-line/help.js";
+import { HELP_FAMILY_NAMES } from "../command-line/index.js";
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 
 const unexpected = (): Promise<never> =>

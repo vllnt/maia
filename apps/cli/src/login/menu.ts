@@ -2,8 +2,10 @@ import type { MaiaAgentProvider } from "@maiaos/agent";
 import type { Connection } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import { CliArgumentError } from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
+import {
+  CliArgumentError,
+  type CommandContext,
+} from "../command-line/index.js";
 import {
   callNode,
   describeConnection,

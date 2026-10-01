@@ -4,8 +4,8 @@ import {
   readExpectedRevision,
   readPageSize,
   requirePositionals,
-} from "../command-line/arguments.js";
-import { newCliIdentifier } from "../local-node/client.js";
+} from "../command-line/index.js";
+import { newCliIdentifier } from "../local-node/index.js";
 
 export const CONNECTION_CREATE_USAGE =
   "maia connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]";

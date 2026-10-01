@@ -9,20 +9,20 @@ import { fileURLToPath } from "node:url";
 import { createLocalNodeClient } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import { parseArguments } from "../command-line/arguments.js";
 import {
   AGENT_HELP_USAGE,
   createHelpIndex,
   HELP_USAGE,
   LOGIN_HELP_USAGE,
   MCP_HELP_USAGE,
+  parseArguments,
   RECOVERY_HELP_USAGE,
-} from "../command-line/help.js";
+  reportError,
+} from "../command-line/index.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_OPERATION_USAGE,
 } from "../command-line/node-operation-registry.test.js";
-import { reportError } from "../command-line/output.js";
 import { type CliDependencies, type CliIo, makeCli, runCli } from "../index.js";
 
 const CLI_BIN_PATH = fileURLToPath(

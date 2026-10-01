@@ -4,8 +4,8 @@ import {
   readExpectedRevision,
   readPageSize,
   requirePositionals,
-} from "../command-line/arguments.js";
-import { newCliIdentifier } from "../local-node/client.js";
+} from "../command-line/index.js";
+import { newCliIdentifier } from "../local-node/index.js";
 
 export const PORT_LEASE_USAGE =
   "maia port lease --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>] [--command-id <id>]";

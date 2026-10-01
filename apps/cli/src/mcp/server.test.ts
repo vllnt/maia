@@ -19,7 +19,7 @@ import {
 } from "effect";
 import * as Stdio from "effect/Stdio";
 
-import { makeCliNodeOperations } from "../local-node/client.js";
+import { makeCliNodeOperations } from "../local-node/index.js";
 
 import {
   coordinatorMcpLayer,

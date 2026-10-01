@@ -7,7 +7,7 @@ import { Cause, Context, Effect, Exit, Layer, Logger } from "effect";
 import type { Stdio } from "effect/Stdio";
 import { McpProtocol, McpSchema, McpServer } from "effect/unstable/ai";
 
-import type { CliNodeOperations, CliNodeResult } from "../local-node/client.js";
+import type { CliNodeOperations, CliNodeResult } from "../local-node/index.js";
 
 import { COORDINATOR_CALLS, type CoordinatorCall } from "./calls.js";
 

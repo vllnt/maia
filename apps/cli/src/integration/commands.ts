@@ -1,17 +1,15 @@
 import {
   CliArgumentError,
+  type CommandContext,
   parseOptions,
-  requirePositionals,
-} from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import {
   reportError,
+  requirePositionals,
   writeIntegrationApplyResult,
   writeIntegrationPlanResult,
   writeIntegrationRemoveResult,
   writeIntegrationStatusResult,
-} from "../command-line/output.js";
-import { newCliIdentifier } from "../local-node/client.js";
+} from "../command-line/index.js";
+import { newCliIdentifier } from "../local-node/index.js";
 
 const INTEGRATION_USAGE =
   "maia integration <codex|claude-code> <plan|status|apply <plan-id>|remove> [--command-id <id>]";

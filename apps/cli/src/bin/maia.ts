@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 
-import { runMaiaBootstrap } from "../bootstrap/run.js";
-import { promptLine, terminalIsInteractive } from "../command-line/prompt.js";
-import { readBoundedStdin } from "../command-line/stdin.js";
+import { runMaiaBootstrap } from "../bootstrap/index.js";
+import {
+  promptLine,
+  readBoundedStdin,
+  terminalIsInteractive,
+} from "../command-line/input/index.js";
 
 declare const MAIA_CLI_NODE_VERSION: string;
 declare const MAIA_CLI_VERSION: string;

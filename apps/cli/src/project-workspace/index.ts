@@ -1,7 +1,6 @@
 export {
   type AttachRepositoryInput,
   type AttachWorkspaceMembershipInput,
-  type CliMutationRecovery,
   type CliNodeResult,
   type ConfigureWorkspaceExecutionInput,
   type CreateExecutionCheckpointInput,
@@ -26,8 +25,3 @@ export {
   makeProjectMetadataClient,
   type ProjectMetadataCliDependencies,
 } from "./metadata-client.js";
-export {
-  type CliProjectMetadataResult,
-  formatProjectMetadataResult,
-  isProjectMetadataResult,
-} from "./output/index.js";

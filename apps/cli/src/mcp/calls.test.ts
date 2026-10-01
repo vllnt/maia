@@ -11,7 +11,7 @@ import type { DiscoveredNodeApiConnection } from "@maiaos/sdk/node";
 import {
   type CliNodeOperations,
   makeCliNodeOperations,
-} from "../local-node/client.js";
+} from "../local-node/index.js";
 
 import { COORDINATOR_CALLS } from "./calls.js";
 

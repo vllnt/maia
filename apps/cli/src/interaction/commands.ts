@@ -8,10 +8,13 @@ import {
 } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import { CliArgumentError } from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import { reportError, writeSuccess } from "../command-line/output.js";
-import type { CliNodeResult } from "../local-node/client.js";
+import {
+  CliArgumentError,
+  type CommandContext,
+  reportError,
+  writeSuccess,
+} from "../command-line/index.js";
+import type { CliNodeResult } from "../local-node/index.js";
 
 import {
   invalidInteractionInput,

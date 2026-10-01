@@ -11,7 +11,7 @@ import {
   interactionShowParametersSchema,
 } from "@maiaos/sdk";
 
-import type { CliNodeOperations } from "../local-node/client.js";
+import type { CliNodeOperations } from "../local-node/index.js";
 
 const readClient = (node: CliNodeOperations) => ({
   listInteractions: (input: InteractionListParameters) =>

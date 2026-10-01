@@ -79,12 +79,12 @@ import {
   type CliNodeOperations,
   type CliNodeResult,
   newCliIdentifier,
-} from "../local-node/client.js";
+} from "../local-node/index.js";
 
 export type {
   CliMutationRecovery,
   CliNodeResult,
-} from "../local-node/client.js";
+} from "../local-node/index.js";
 
 type OptionalCommand<TValue> = TValue extends unknown
   ? Omit<TValue, "commandId"> & { readonly commandId?: string }

@@ -7,11 +7,11 @@ import {
 
 import {
   CliArgumentError,
+  type CommandContext,
   parseOptions,
   requirePositionals,
-} from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import { writeNodeResult } from "../command-line/output.js";
+  writeNodeResult,
+} from "../command-line/index.js";
 
 import {
   readTerminalColumns,

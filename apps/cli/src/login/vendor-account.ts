@@ -1,9 +1,11 @@
 import type { Connection } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import { CliArgumentError } from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import { writeSuccess } from "../command-line/output.js";
+import {
+  CliArgumentError,
+  type CommandContext,
+  writeSuccess,
+} from "../command-line/index.js";
 import {
   callNode,
   ConnectionNodeError,
@@ -12,7 +14,7 @@ import {
   redactConnectionResult,
   runVendorLogin,
 } from "../connection/index.js";
-import { newCliIdentifier } from "../local-node/client.js";
+import { newCliIdentifier } from "../local-node/index.js";
 
 import { safeLoginError } from "./failure.js";
 import { nextFreeName, type VendorLoginInput } from "./vendor-input.js";

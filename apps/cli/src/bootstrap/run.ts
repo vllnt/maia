@@ -1,4 +1,4 @@
-import type { CliIo } from "../command-line/output.js";
+import type { CliIo } from "../command-line/index.js";
 
 type AgentModule = {
   readonly runMaiaAgent?: (

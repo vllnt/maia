@@ -1,8 +1,10 @@
 import { Effect } from "effect";
 
-import { CliArgumentError } from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import { writeSuccess } from "../command-line/output.js";
+import {
+  CliArgumentError,
+  type CommandContext,
+  writeSuccess,
+} from "../command-line/index.js";
 
 import { readConnectionSignin } from "./input.js";
 import { hasLocalBrowser } from "./login.js";

@@ -9,7 +9,7 @@ import {
   portLeaseRenewParametersSchema,
 } from "@maiaos/sdk";
 
-import type { CliNodeOperations } from "../local-node/client.js";
+import type { CliNodeOperations } from "../local-node/index.js";
 
 /** Lease changes carry their command id, so an unknown outcome names what to reconcile. */
 const mutationClient = (node: CliNodeOperations) => ({

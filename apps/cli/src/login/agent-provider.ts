@@ -6,8 +6,10 @@ import type {
 } from "@maiaos/agent";
 import { Effect } from "effect";
 
-import { CliArgumentError } from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
+import {
+  CliArgumentError,
+  type CommandContext,
+} from "../command-line/index.js";
 
 import { safeLoginError } from "./failure.js";
 

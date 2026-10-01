@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { CliArgumentError } from "./arguments.js";
+import { CliArgumentError } from "./input/index.js";
 
 export const HELP_FAMILY_NAMES = [
   "context",

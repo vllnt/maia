@@ -83,16 +83,18 @@ import type {
   WorkspaceShowResult,
 } from "@maiaos/sdk";
 
-import type { ConnectionCliDependencies } from "../connection/client.js";
-import type { VendorLogin } from "../connection/commands.js";
-import type { ContainerCliDependencies } from "../container/client.js";
-import type { HoldCliDependencies } from "../hold/client.js";
-import type { IntegrationCliDependencies } from "../integration/client.js";
-import type { InteractionCliDependencies } from "../interaction/client.js";
-import type { AgentProviderAccess } from "../login/agent-provider.js";
+import type {
+  ConnectionCliDependencies,
+  VendorLogin,
+} from "../connection/index.js";
+import type { ContainerCliDependencies } from "../container/index.js";
+import type { HoldCliDependencies } from "../hold/index.js";
+import type { IntegrationCliDependencies } from "../integration/index.js";
+import type { InteractionCliDependencies } from "../interaction/index.js";
+import type { AgentProviderAccess } from "../login/index.js";
 import type { McpCliDependencies } from "../mcp/index.js";
-import type { makeOrchestrationClient } from "../orchestration/client.js";
-import type { PortLeaseCliDependencies } from "../port-lease/client.js";
+import type { makeOrchestrationClient } from "../orchestration/index.js";
+import type { PortLeaseCliDependencies } from "../port-lease/index.js";
 import type { PresentationCliDependencies } from "../presentation/index.js";
 import type {
   AttachRepositoryInput,
@@ -103,6 +105,7 @@ import type {
   CreateExecutionPlacementInput,
   CreateExecutionWorktreeInput,
   ImportExecutionWorktreeInput,
+  ProjectMetadataCliDependencies,
   ReadExecutionFileInput,
   ReconcileExecutionWorktreeInput,
   RecordProjectContextInput,
@@ -110,27 +113,24 @@ import type {
   RemoveExecutionWorktreeInput,
   RunExecutionCommandInput,
   SelectWorkspaceInput,
-} from "../project-workspace/client.js";
-import type { ProjectMetadataCliDependencies } from "../project-workspace/metadata-client.js";
-import type {
-  CreateSessionInput,
-  makeSessionClient,
-  StartSessionInput,
-} from "../session/client.js";
+} from "../project-workspace/index.js";
 import type {
   ApplyExecutionRelocationInput,
+  CreateSessionInput,
+  makeSessionClient,
   PlanExecutionRelocationInput,
   ReconcileExecutionRelocationInput,
-} from "../session/relocate-client.js";
+  StartSessionInput,
+} from "../session/index.js";
 import type {
   CreateTerminalInput,
   makeTerminalClient,
-} from "../terminal/client.js";
+} from "../terminal/index.js";
 import type {
   InterruptTurnInput,
   SendTurnInput,
   WaitTurnsInput,
-} from "../turn/client.js";
+} from "../turn/index.js";
 
 import type { CliIo } from "./output.js";
 

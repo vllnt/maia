@@ -1,17 +1,3 @@
-export {
-  argumentsAreBounded,
-  CliArgumentError,
-  parseArguments,
-  type ParsedArguments,
-  type ParsedOptions,
-  parseOptions,
-  readCursor,
-  readExpectedRevision,
-  readPageSize,
-  readRevisionOption,
-  requireNoArguments,
-  requirePositionals,
-} from "./arguments.js";
 export { type CliDependencies, type CommandContext } from "./context.js";
 export {
   AGENT_HELP_USAGE,
@@ -24,6 +10,21 @@ export {
   parseHelpFamily,
   RECOVERY_HELP_USAGE,
 } from "./help.js";
+export {
+  argumentsAreBounded,
+  CliArgumentError,
+  parseArguments,
+  type ParsedArguments,
+  type ParsedOptions,
+  parseOptions,
+  readBoundedStdin,
+  readCursor,
+  readExpectedRevision,
+  readPageSize,
+  readRevisionOption,
+  requireNoArguments,
+  requirePositionals,
+} from "./input/index.js";
 export {
   type CliErrorOutput,
   type CliHelpResult,
@@ -66,5 +67,3 @@ export {
   writeTaskShowResult,
   writeTurnWaitResult,
 } from "./output.js";
-export { promptLine, terminalIsInteractive } from "./prompt.js";
-export { readBoundedStdin } from "./stdin.js";

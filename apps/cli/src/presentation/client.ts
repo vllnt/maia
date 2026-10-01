@@ -13,7 +13,7 @@ import {
   type PresentationSessionListResult,
 } from "@maiaos/sdk";
 
-import type { CliNodeOperations, CliNodeResult } from "../local-node/client.js";
+import type { CliNodeOperations, CliNodeResult } from "../local-node/index.js";
 
 export type PresentationCliDependencies = {
   readonly showPresentationCatalog: (

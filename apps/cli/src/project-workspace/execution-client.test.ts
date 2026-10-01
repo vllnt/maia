@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { makeCliNodeOperations } from "../local-node/client.js";
+import { makeCliNodeOperations } from "../local-node/index.js";
 
 import { makeProjectWorkspaceClient } from "./client.js";
 

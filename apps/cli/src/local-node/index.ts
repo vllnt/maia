@@ -6,5 +6,6 @@ export {
   makeCliNodeOperations,
   newCliIdentifier,
   outcomeCanBeAmbiguous,
+  type ParameterSchema,
   runLazyNodeDependency,
 } from "./client.js";

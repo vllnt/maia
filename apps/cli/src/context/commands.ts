@@ -1,9 +1,9 @@
 import {
   CliArgumentError,
+  type CommandContext,
   requireNoArguments,
-} from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import { writeCurrentContextResult } from "../command-line/output.js";
+  writeCurrentContextResult,
+} from "../command-line/index.js";
 
 export const runContextCommand = (
   tokens: readonly string[],

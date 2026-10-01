@@ -8,7 +8,7 @@ import {
   makeCliNodeOperations,
   outcomeCanBeAmbiguous,
   runLazyNodeDependency,
-} from "../local-node/client.js";
+} from "../local-node/index.js";
 
 import { makeProjectWorkspaceClient } from "./client.js";
 

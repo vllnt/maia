@@ -1,11 +1,11 @@
 import {
   CliArgumentError,
+  type CommandContext,
   parseOptions,
   readRevisionOption,
   requirePositionals,
-} from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import { writeNodeResult } from "../command-line/output.js";
+  writeNodeResult,
+} from "../command-line/index.js";
 
 const worktreeCommandId = (options: ReadonlyMap<string, string>) => {
   const commandId = options.get("--command-id");

@@ -1,7 +1,10 @@
 import type { ProtocolError } from "@maiaos/sdk";
 
-import type { CommandContext } from "../command-line/context.js";
-import { reportError, writeStatusResult } from "../command-line/output.js";
+import {
+  type CommandContext,
+  reportError,
+  writeStatusResult,
+} from "../command-line/index.js";
 
 const createUnavailableError = (): ProtocolError => ({
   code: "node_unavailable",

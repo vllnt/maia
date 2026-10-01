@@ -8,7 +8,7 @@ import type {
 } from "@maiaos/sdk";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
-import type { CliNodeOperations } from "../local-node/client.js";
+import type { CliNodeOperations } from "../local-node/index.js";
 
 import { makeTurnClient } from "./client.js";
 

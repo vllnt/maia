@@ -4,7 +4,7 @@ import test from "node:test";
 import type { ReceiptListResult } from "@maiaos/sdk";
 import { receiptListResultSchema } from "@maiaos/sdk";
 
-import { formatReceiptList } from "../command-line/output.js";
+import { formatReceiptList } from "../command-line/index.js";
 
 import {
   projectReceiptListItem,

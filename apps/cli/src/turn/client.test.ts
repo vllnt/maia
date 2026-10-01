@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { makeCliNodeOperations } from "../local-node/client.js";
+import { makeCliNodeOperations } from "../local-node/index.js";
 
 import { makeTurnClient } from "./client.js";
 

@@ -9,15 +9,13 @@ import {
 
 import {
   CliArgumentError,
+  type CommandContext,
   parseOptions,
   readExpectedRevision,
   requirePositionals,
-} from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import {
   writeNodeResult,
   writeTurnWaitResult,
-} from "../command-line/output.js";
+} from "../command-line/index.js";
 
 import type { WaitTurnsInput } from "./client.js";
 

@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import {
   type CliNodeResult,
   makeCliNodeOperations,
-} from "../local-node/client.js";
+} from "../local-node/index.js";
 
 import { makeContainerClient } from "./client.js";
 

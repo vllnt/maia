@@ -111,20 +111,18 @@ import {
   formatLoginList,
   isLoginListResult,
 } from "../login/output/index.js";
-import type {
-  CliCompactDelivery,
-  CliCompactQuestion,
-  CliDispatchSettleResult,
-  CliDispatchShowDispatch,
-  CliInboxAckResult,
-  CliQuestionCancelResult,
-  CliQuestionOpenResult,
-  CliQuestionReplyResult,
-  CliRunCreateResult,
-  CliRunListResult,
-  CliRunShowResult,
-} from "../orchestration/output/index.js";
 import {
+  type CliCompactDelivery,
+  type CliCompactQuestion,
+  type CliDispatchSettleResult,
+  type CliDispatchShowDispatch,
+  type CliInboxAckResult,
+  type CliQuestionCancelResult,
+  type CliQuestionOpenResult,
+  type CliQuestionReplyResult,
+  type CliRunCreateResult,
+  type CliRunListResult,
+  type CliRunShowResult,
   projectDispatchSettleResult,
   projectDispatchShowDispatch,
   projectInboxAckResult,
@@ -151,8 +149,10 @@ import {
   isProjectMetadataResult,
 } from "../project-workspace/output/index.js";
 import { formatSessionObservation } from "../session/output/index.js";
-import type { CliCompactStatusResult } from "../status/output/index.js";
-import { projectStatusResult } from "../status/output/index.js";
+import {
+  type CliCompactStatusResult,
+  projectStatusResult,
+} from "../status/output/index.js";
 import type {
   CliLiveTerminal,
   CliOutputAudience,
@@ -171,8 +171,7 @@ import type {
   CliHelpResult,
 } from "./help.js";
 import { HELP_USAGE } from "./help.js";
-import type { PromptOptions } from "./prompt.js";
-import type { BoundedStdinRequest } from "./stdin.js";
+import type { BoundedStdinRequest, PromptOptions } from "./input/index.js";
 
 const EXIT_DATA_NOT_FOUND = 66;
 const EXIT_USAGE = 64;

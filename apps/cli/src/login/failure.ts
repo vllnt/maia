@@ -1,4 +1,4 @@
-import { CliArgumentError } from "../command-line/arguments.js";
+import { CliArgumentError } from "../command-line/index.js";
 import { ConnectionNodeError } from "../connection/index.js";
 
 /** The agent's `MaiaLoginError` uses this name; Maia's own fixed messages reuse it. */

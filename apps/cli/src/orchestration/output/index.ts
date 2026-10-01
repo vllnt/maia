@@ -1,9 +1,6 @@
 export {
-  type CliCompactAggregate,
   type CliCompactDelivery,
-  type CliCompactMailbox,
   type CliCompactQuestion,
-  type CliCompactReceipt,
   type CliDispatchSettleResult,
   type CliDispatchShowDispatch,
   type CliInboxAckResult,
@@ -15,9 +12,6 @@ export {
   projectDispatchSettleResult,
   projectDispatchShowDispatch,
   projectInboxAckResult,
-  projectOrchestrationAggregate,
-  projectOrchestrationDelivery,
-  projectOrchestrationReceipt,
   projectQuestionCancelResult,
   projectQuestionOpenResult,
   projectQuestionReplyResult,
@@ -25,8 +19,6 @@ export {
   projectRunShowResult,
 } from "./compact-aggregate.js";
 export {
-  type CliRunListItem,
   type CliRunListResult,
-  projectRunListItem,
   projectRunListResult,
 } from "./compact-run-list.js";

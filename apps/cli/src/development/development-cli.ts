@@ -3,9 +3,12 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { runMaiaBootstrap } from "../bootstrap/run.js";
-import { promptLine, terminalIsInteractive } from "../command-line/prompt.js";
-import { readBoundedStdin } from "../command-line/stdin.js";
+import { runMaiaBootstrap } from "../bootstrap/index.js";
+import {
+  promptLine,
+  readBoundedStdin,
+  terminalIsInteractive,
+} from "../command-line/input/index.js";
 
 const packageDirectory = dirname(fileURLToPath(import.meta.url));
 

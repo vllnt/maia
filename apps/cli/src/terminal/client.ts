@@ -41,7 +41,7 @@ import {
   type CliNodeOperations,
   type CliNodeResult,
   newCliIdentifier,
-} from "../local-node/client.js";
+} from "../local-node/index.js";
 
 export type CreateTerminalInput =
   | {

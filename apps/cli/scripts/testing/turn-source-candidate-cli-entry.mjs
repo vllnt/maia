@@ -2,7 +2,7 @@
 
 import process from "node:process";
 
-import { readBoundedStdin } from "../../src/command-line/stdin.js";
+import { readBoundedStdin } from "../../src/command-line/input/stdin.js";
 import { runCli } from "../../src/index.js";
 
 const io = {
@@ -10,7 +10,7 @@ const io = {
   stderr(text) {
     process.stderr.write(text);
   },
-  /** @param {import("../../src/command-line/stdin.js").BoundedStdinRequest} request */
+  /** @param {import("../../src/command-line/input/stdin.js").BoundedStdinRequest} request */
   stdin(request) {
     return readBoundedStdin(process.stdin, request);
   },

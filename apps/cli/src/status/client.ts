@@ -3,7 +3,7 @@ import type {
   MonitorBootstrapCreateResult,
 } from "@maiaos/sdk";
 
-import type { CliNodeOperations, CliNodeResult } from "../local-node/client.js";
+import type { CliNodeOperations, CliNodeResult } from "../local-node/index.js";
 
 export const makeStatusClient = (node: CliNodeOperations) => ({
   createMonitorBootstrap: (): Promise<

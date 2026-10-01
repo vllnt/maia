@@ -1,9 +1,11 @@
 import type { Connection, ProtocolError } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import { CliArgumentError } from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import type { CliNodeResult } from "../local-node/client.js";
+import {
+  CliArgumentError,
+  type CommandContext,
+} from "../command-line/index.js";
+import type { CliNodeResult } from "../local-node/index.js";
 
 const PAGE_SIZE = 100;
 const MAXIMUM_PAGES = 10;

@@ -6,7 +6,7 @@ import type {
   OrchestrationInboxCheckResult,
 } from "@maiaos/sdk";
 
-import { readBoundedStdin } from "../command-line/stdin.js";
+import { readBoundedStdin } from "../command-line/index.js";
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 
 const unexpected = (): Promise<never> =>

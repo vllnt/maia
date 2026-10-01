@@ -11,7 +11,7 @@ import {
   holdReleasePreviewParametersSchema,
 } from "@maiaos/sdk";
 
-import type { CliNodeOperations } from "../local-node/client.js";
+import type { CliNodeOperations } from "../local-node/index.js";
 
 const makeHoldConfirmationClient = (node: CliNodeOperations) => ({
   confirmHoldPlace: (input: HoldPlaceConfirmParameters) =>

@@ -3,38 +3,22 @@ import type { ProtocolError } from "@maiaos/sdk";
 import {
   argumentsAreBounded,
   CliArgumentError,
+  type CliDependencies,
+  type CliIo,
+  type CommandContext,
+  createHelpResult,
   parseArguments,
   type ParsedArguments,
-  requireNoArguments,
-} from "../command-line/arguments.js";
-import type {
-  CliDependencies,
-  CommandContext,
-} from "../command-line/context.js";
-import { createHelpResult } from "../command-line/help.js";
-import {
-  type CliIo,
   reportError,
+  requireNoArguments,
   writeNodeResult,
   writeSuccess,
-} from "../command-line/output.js";
-import { runReceiptCommand } from "../command-receipt/command.js";
-import { runContextCommand } from "../context/commands.js";
-import type { CliNodeOperations } from "../local-node/client.js";
-import { runOrchestrationCommand } from "../orchestration/commands.js";
-import {
-  runExecutionCommand,
-  runProjectCommand,
-  runWorkspaceCommand,
-} from "../project-workspace/commands.js";
-import { runProviderCommand } from "../provider/commands.js";
-import { runSessionCommand } from "../session/commands.js";
-import { runStatusCommand } from "../status/command.js";
-import { runTerminalCommand } from "../terminal/commands.js";
-import { runTurnCommand } from "../turn/commands.js";
+} from "../command-line/index.js";
+import { runReceiptCommand } from "../command-receipt/index.js";
+import type { CliNodeOperations } from "../local-node/index.js";
 
-export type { CliDependencies } from "../command-line/context.js";
 export type {
+  CliDependencies,
   CliErrorOutput,
   CliHelpResult,
   CliIo,
@@ -42,7 +26,7 @@ export type {
   CliSuccessOutput,
   CliSuccessResult,
   CliVersionResult,
-} from "../command-line/output.js";
+} from "../command-line/index.js";
 
 const HELP_ALIASES = new Set(["help", "--help", "-h"]);
 const VERSION_ALIASES = new Set(["version", "--version", "-v"]);
@@ -109,32 +93,48 @@ const runMonitorCommand = (
   );
 };
 
+const runStatus = (
+  rest: readonly string[],
+  context: CommandContext,
+): Promise<number> => {
+  requireNoArguments(rest, "Status");
+  return import("../status/index.js").then((module) =>
+    module.runStatusCommand(context),
+  );
+};
+
 const PRODUCT_COMMANDS = {
   agent: runAgentCommand,
   connection: (tokens: readonly string[], context: CommandContext) =>
-    import("../connection/commands.js").then((module) =>
+    import("../connection/index.js").then((module) =>
       module.runConnectionCommand(tokens, context),
     ),
   container: (tokens: readonly string[], context: CommandContext) =>
-    import("../container/commands.js").then((module) =>
+    import("../container/index.js").then((module) =>
       module.runContainerCommand(tokens, context),
     ),
-  context: runContextCommand,
-  execution: runExecutionCommand,
+  context: (tokens: readonly string[], context: CommandContext) =>
+    import("../context/index.js").then((module) =>
+      module.runContextCommand(tokens, context),
+    ),
+  execution: (tokens: readonly string[], context: CommandContext) =>
+    import("../project-workspace/index.js").then((module) =>
+      module.runExecutionCommand(tokens, context),
+    ),
   hold: (tokens: readonly string[], context: CommandContext) =>
-    import("../hold/commands.js").then((module) =>
+    import("../hold/index.js").then((module) =>
       module.runHoldCommand(tokens, context),
     ),
   integration: (tokens: readonly string[], context: CommandContext) =>
-    import("../integration/commands.js").then((module) =>
+    import("../integration/index.js").then((module) =>
       module.runIntegrationCommand(tokens, context),
     ),
   interaction: (tokens: readonly string[], context: CommandContext) =>
-    import("../interaction/commands.js").then((module) =>
+    import("../interaction/index.js").then((module) =>
       module.runInteractionCommand(tokens, context),
     ),
   login: (tokens: readonly string[], context: CommandContext) =>
-    import("../login/commands.js").then((module) =>
+    import("../login/index.js").then((module) =>
       module.runLoginCommand(tokens, context),
     ),
   mcp: (tokens: readonly string[], context: CommandContext) =>
@@ -142,21 +142,42 @@ const PRODUCT_COMMANDS = {
       module.runMcpCommand(tokens, context),
     ),
   port: (tokens: readonly string[], context: CommandContext) =>
-    import("../port-lease/commands.js").then((module) =>
+    import("../port-lease/index.js").then((module) =>
       module.runPortCommand(tokens, context),
     ),
   presentation: (tokens: readonly string[], context: CommandContext) =>
     import("../presentation/index.js").then((module) =>
       module.runPresentationCommand(tokens, context),
     ),
-  project: runProjectCommand,
-  provider: runProviderCommand,
+  project: (tokens: readonly string[], context: CommandContext) =>
+    import("../project-workspace/index.js").then((module) =>
+      module.runProjectCommand(tokens, context),
+    ),
+  provider: (tokens: readonly string[], context: CommandContext) =>
+    import("../provider/index.js").then((module) =>
+      module.runProviderCommand(tokens, context),
+    ),
   receipt: runReceiptCommand,
-  run: runOrchestrationCommand,
-  session: runSessionCommand,
-  terminal: runTerminalCommand,
-  turn: runTurnCommand,
-  workspace: runWorkspaceCommand,
+  run: (tokens: readonly string[], context: CommandContext) =>
+    import("../orchestration/index.js").then((module) =>
+      module.runOrchestrationCommand(tokens, context),
+    ),
+  session: (tokens: readonly string[], context: CommandContext) =>
+    import("../session/index.js").then((module) =>
+      module.runSessionCommand(tokens, context),
+    ),
+  terminal: (tokens: readonly string[], context: CommandContext) =>
+    import("../terminal/index.js").then((module) =>
+      module.runTerminalCommand(tokens, context),
+    ),
+  turn: (tokens: readonly string[], context: CommandContext) =>
+    import("../turn/index.js").then((module) =>
+      module.runTurnCommand(tokens, context),
+    ),
+  workspace: (tokens: readonly string[], context: CommandContext) =>
+    import("../project-workspace/index.js").then((module) =>
+      module.runWorkspaceCommand(tokens, context),
+    ),
 } as const;
 
 const runCommand = (
@@ -167,10 +188,7 @@ const runCommand = (
   if (command === undefined || HELP_ALIASES.has(command))
     return runHelpCommand(rest, context);
   if (VERSION_ALIASES.has(command)) return runVersionCommand(rest, context);
-  if (command === "status") {
-    requireNoArguments(rest, "Status");
-    return runStatusCommand(context);
-  }
+  if (command === "status") return runStatus(rest, context);
   if (command === "monitor") return runMonitorCommand(rest, context);
   const product = PRODUCT_COMMANDS[command as keyof typeof PRODUCT_COMMANDS] as
     (typeof PRODUCT_COMMANDS)[keyof typeof PRODUCT_COMMANDS] | undefined;
@@ -336,22 +354,22 @@ export const makeCli =
       version,
     });
 
-const loadProjectWorkspace = () => import("../project-workspace/client.js");
-const loadProvider = () => import("../provider/client.js");
-const loadOrchestration = () => import("../orchestration/client.js");
-const loadSession = () => import("../session/client.js");
-const loadTerminal = () => import("../terminal/client.js");
-const loadTurn = () => import("../turn/client.js");
-const loadStatus = () => import("../status/client.js");
-const loadContext = () => import("../context/client.js");
-const loadContainer = () => import("../container/client.js");
-const loadHold = () => import("../hold/client.js");
-const loadInteraction = () => import("../interaction/client.js");
-const loadConnection = () => import("../connection/client.js");
-const loadIntegration = () => import("../integration/client.js");
+const loadProjectWorkspace = () => import("../project-workspace/index.js");
+const loadProvider = () => import("../provider/index.js");
+const loadOrchestration = () => import("../orchestration/index.js");
+const loadSession = () => import("../session/index.js");
+const loadTerminal = () => import("../terminal/index.js");
+const loadTurn = () => import("../turn/index.js");
+const loadStatus = () => import("../status/index.js");
+const loadContext = () => import("../context/index.js");
+const loadContainer = () => import("../container/index.js");
+const loadHold = () => import("../hold/index.js");
+const loadInteraction = () => import("../interaction/index.js");
+const loadConnection = () => import("../connection/index.js");
+const loadIntegration = () => import("../integration/index.js");
 const loadPresentation = () => import("../presentation/index.js");
 const loadMcp = () => import("../mcp/index.js");
-const loadPortLease = () => import("../port-lease/client.js");
+const loadPortLease = () => import("../port-lease/index.js");
 
 /* eslint-disable max-params -- The four inputs are the lazy binding contract. */
 const lazyDependencies = <
@@ -370,7 +388,7 @@ const lazyDependencies = <
     names.map((name) => [
       name,
       (...arguments_: unknown[]) =>
-        import("../local-node/client.js").then((module) =>
+        import("../local-node/index.js").then((module) =>
           module.runLazyNodeDependency({
             arguments_,
             loadClient: load,
@@ -469,7 +487,7 @@ const makeDefaultCliDependencies = (
     profile,
   ),
   ...lazyDependencies(
-    () => import("../project-workspace/metadata-client.js"),
+    () => import("../project-workspace/index.js"),
     (module, node) => module.makeProjectMetadataClient(node),
     [
       "previewProjectCreate",

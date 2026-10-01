@@ -2,7 +2,7 @@ import {
   CliArgumentError,
   parseOptions,
   requirePositionals,
-} from "../command-line/arguments.js";
+} from "../command-line/index.js";
 
 export type Vendor = "claude" | "codex";
 export type VendorExecutor = "claude-code" | "codex-cli";

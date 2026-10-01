@@ -4,11 +4,11 @@ import { Effect } from "effect";
 
 import {
   CliArgumentError,
+  type CommandContext,
   parseOptions,
   readPageSize,
   requirePositionals,
-} from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
+} from "../command-line/index.js";
 
 export const invalidInteractionInput = () =>
   new CliArgumentError(

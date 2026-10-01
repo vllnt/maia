@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 
 import { type CliIo, runCli } from "../index.js";
 
-import { CliArgumentError } from "./arguments.js";
 import {
   AGENT_HELP_USAGE,
   createHelpFamily,
@@ -20,6 +19,7 @@ import {
   parseHelpFamily,
   RECOVERY_HELP_USAGE,
 } from "./help.js";
+import { CliArgumentError } from "./input/index.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_OPERATION_USAGE,

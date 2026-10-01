@@ -4,7 +4,7 @@ import {
   invocationContextShowParametersSchema,
 } from "@maiaos/sdk";
 
-import type { CliNodeOperations, CliNodeResult } from "../local-node/client.js";
+import type { CliNodeOperations, CliNodeResult } from "../local-node/index.js";
 
 const mapUnavailableContext = <TValue>(
   result: CliNodeResult<TValue>,

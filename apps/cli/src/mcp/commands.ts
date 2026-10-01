@@ -1,6 +1,8 @@
-import { requireNoArguments } from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import type { CliNodeOperations } from "../local-node/client.js";
+import {
+  type CommandContext,
+  requireNoArguments,
+} from "../command-line/index.js";
+import type { CliNodeOperations } from "../local-node/index.js";
 
 export type McpCliDependencies = {
   readonly serveMcp: (version: string) => Promise<number>;

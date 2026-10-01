@@ -8,13 +8,14 @@ import { Effect } from "effect";
 
 import {
   CliArgumentError,
+  type CommandContext,
   parseOptions,
+  reportError,
   requireNoArguments,
   requirePositionals,
-} from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import { reportError, writeSuccess } from "../command-line/output.js";
-import type { CliNodeResult } from "../local-node/client.js";
+  writeSuccess,
+} from "../command-line/index.js";
+import type { CliNodeResult } from "../local-node/index.js";
 
 import type { PresentationResult } from "./output/index.js";
 

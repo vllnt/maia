@@ -3,8 +3,7 @@ import test from "node:test";
 
 import type { ReceiptListParameters, ReceiptListResult } from "@maiaos/sdk";
 
-import type { CliDependencies } from "../command-line/context.js";
-import type { CliIo } from "../command-line/output.js";
+import type { CliDependencies, CliIo } from "../command-line/index.js";
 
 import { runReceiptCommand } from "./command.js";
 

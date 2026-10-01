@@ -37,7 +37,7 @@ import {
   type CliNodeResult,
   invalidNodeInput,
   type ParameterSchema,
-} from "../local-node/client.js";
+} from "../local-node/index.js";
 
 /** One coordinator tool call: check the arguments, then run one SDK operation. */
 export type CoordinatorCall = (

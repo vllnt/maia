@@ -5,7 +5,7 @@ import { createLocalNodeClient, MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect, Ref } from "effect";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
-import { makeCliNodeOperations } from "../local-node/client.js";
+import { makeCliNodeOperations } from "../local-node/index.js";
 
 import { makePortLeaseClient } from "./client.js";
 

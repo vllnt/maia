@@ -19,14 +19,14 @@ import { Effect } from "effect";
 
 import {
   CliArgumentError,
+  type CommandContext,
   parseOptions,
   readCursor,
   readExpectedRevision,
   readPageSize,
   requirePositionals,
-} from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import { writeNodeResult } from "../command-line/output.js";
+  writeNodeResult,
+} from "../command-line/index.js";
 
 import { runAgentPermissionCommand } from "./agent-permission.js";
 import type { CreateSessionInput, StartSessionInput } from "./client.js";

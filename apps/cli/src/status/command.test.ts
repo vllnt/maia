@@ -5,8 +5,7 @@ import test from "node:test";
 import type { LocalNodeStatusResult } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import type { CliDependencies } from "../command-line/context.js";
-import type { CliIo } from "../command-line/output.js";
+import type { CliDependencies, CliIo } from "../command-line/index.js";
 import { makeCli } from "../index.js";
 
 import { runStatusCommand } from "./command.js";

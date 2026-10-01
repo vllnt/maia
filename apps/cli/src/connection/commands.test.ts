@@ -9,7 +9,7 @@ import {
 import { Effect, Ref } from "effect";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
-import { makeCliNodeOperations } from "../local-node/client.js";
+import { makeCliNodeOperations } from "../local-node/index.js";
 
 import { makeConnectionClient } from "./client.js";
 import { vendorEnvironment, vendorLoginArguments } from "./login.js";

@@ -7,14 +7,12 @@ import {
 
 import {
   CliArgumentError,
+  type CommandContext,
   parseOptions,
   readCursor,
   readExpectedRevision,
   readPageSize,
   requirePositionals,
-} from "../command-line/arguments.js";
-import type { CommandContext } from "../command-line/context.js";
-import {
   writeDispatchSettleResult,
   writeDispatchShowResult,
   writeInboxAckResult,
@@ -27,7 +25,7 @@ import {
   writeRunShowResult,
   writeTaskListResult,
   writeTaskShowResult,
-} from "../command-line/output.js";
+} from "../command-line/index.js";
 
 type Parsed = ReturnType<typeof parseOptions>;
 

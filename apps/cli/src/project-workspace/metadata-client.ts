@@ -9,7 +9,7 @@ import {
   projectRenamePreviewParametersSchema,
 } from "@maiaos/sdk";
 
-import type { CliNodeOperations } from "../local-node/client.js";
+import type { CliNodeOperations } from "../local-node/index.js";
 
 // eslint-disable-next-line max-lines-per-function -- Four explicit SDK bindings share one invocation-owned connector.
 export const makeProjectMetadataClient = (node: CliNodeOperations) => ({

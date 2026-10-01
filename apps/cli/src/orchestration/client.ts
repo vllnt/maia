@@ -35,7 +35,7 @@ import {
   type CliNodeResult,
   invalidNodeInput,
   newCliIdentifier,
-} from "../local-node/client.js";
+} from "../local-node/index.js";
 
 type MutationInput = { readonly commandId?: string };
 type CreateRunInput = {
