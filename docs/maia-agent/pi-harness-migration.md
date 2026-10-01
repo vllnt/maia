@@ -1,171 +1,77 @@
 # Replace the daily Pi harness with Maia Agent
 
-Status: **planned reviewed migration**, authorized as a feature-port goal, not
-permission to execute/import everything in the source profile or retire Pi now.
-[Roadmap R11](../../ROADMAP.md#r11--replace-the-daily-pi-harness) owns sequencing;
-[capability disposition](../reference/cli.md#agent-codex-and-pi-config-capability-disposition)
-is the single source-action map. This document owns migration procedure, evidence
-and cutover, not a second feature registry or plugin framework.
+Status: **Planned** ([R11](../../ROADMAP.md#r11--replace-the-daily-pi-harness)); AG0 inventory is next. Authorized as a reviewed feature port, not permission to import or run everything in the source profile or to retire Pi now. This document owns the migration procedure, evidence and cutover. The [capability disposition](../reference/cli.md#agent-codex-and-pi-config-capability-disposition) is the only source-action map; there is no second feature registry or plugin framework ([decision](../decisions.md#d-037)).
 
-## Outcome and current evidence
+## Outcome
 
-The user can replace their day-to-day Pi harness with `maia agent` and the full
-Desktop interface: one portfolio across dozens of Workspaces/Projects, master
-VPS authority, workers on the VPS/laptop/other servers, direct worker/coordinator
-conversation by text or voice, and verified review/recovery. Shell and terminal
-workflows remain useful; they are not a second authority for managed work.
+The user replaces their day-to-day Pi harness with `maia agent` and the full Desktop: one portfolio across dozens of Workspaces and Projects, the master VPS as Control Node, workers on the VPS, laptop and other servers, direct text or voice conversation with workers and coordinators, and verified review and recovery. Shell and terminal workflows stay useful but never become a second authority for managed work.
+
+## Source evidence
 
 A bounded read-only inventory of the selected `~/.pi/agent` profile found:
 
-- **33 `pi-*` extension directories**, documented by `extensions/README.md` and
-  `extensions/HEADLESS.md`; these are directory/control-surface evidence, not
-  proof of enabled configuration, supported versions or passing behavior.
-- **13 Agent definition files** and **10 prompt templates** in the profile's
-  direct `agents/` and `prompts/` directories; one direct Skill directory,
-  `agent-surface-maintenance`. AG0 also accounts for explicitly configured package
-  resources and linked roots without assuming these direct counts are complete.
-- Runtime/credential-adjacent locations exist, including settings, model and MCP
-  configuration, trust, sessions, state and reports. Their contents were not
-  imported, searched for secrets or used as authority during this inventory.
-- A top-level `tool1-agent-state.ts` and shared extension helper/test files need
-  explicit provenance/classification. Do not activate unexplained factories or
-  treat a file outside the `pi-*` catalog as safe by omission.
+- **33 `pi-*` extension directories**, catalogued by `extensions/README.md` and `extensions/HEADLESS.md` ([owner list](../reference/cli.md#current-profile-inventory-closure)). Presence is not proof of enabled configuration, supported versions or passing behavior.
+- **13 Agent definition files** and **10 prompt templates** in `agents/` and `prompts/`, and one Skill directory, `agent-surface-maintenance`. AG0 also accounts for explicitly configured package resources and linked roots.
+- Runtime and credential-adjacent locations: settings, model and MCP configuration, trust, sessions, state and reports. Their contents were not imported, searched for secrets or used as authority.
+- A top-level `tool1-agent-state.ts` and shared helper and test files that need provenance and classification. Do not activate unexplained factories; a file outside the `pi-*` catalog is not safe by omission.
 
-Maia already uses official Pi SDK primitives and has reduced safety, goal, task
-and process behavior. Reuse these through their owning tests; do not port them a
-second time. The [Agent README](../../packages/agent/README.md) distinguishes
-standalone local session files from Node-managed durable Sessions and documents
-remaining activation denials. The existing implementation does **not** establish
-full installed-harness feature parity.
+Maia already has reduced safety, `task`, `goal` and `process` behavior on official Pi SDK primitives ([current implementation](./architecture.md#current-implementation)). Reuse these through their tests; do not port them again. They do not establish full parity.
 
-## What “all features” means
+## What "all features" means
 
-Account for **every observed action and user workflow**, including tools, operator
-commands, flags, shortcuts, TUI interactions, background behavior, prompts,
-Skills, role definitions and resource loading. Classify each as:
+Account for every observed action and workflow: tools, operator commands, flags, shortcuts, TUI interactions, background behavior, prompts, Skills, role definitions and resource loading. Classify each as one of:
 
-1. **Reuse and qualify:** official Pi or Maia already implements it; prove the
-   required behavior and affected callers rather than copy it.
-2. **Port with provenance:** review the exact source/revision/license and rework
-   the smallest behavior into its Maia owner, using official Pi APIs and Effect.
-3. **Replace at the owning boundary:** preserve the useful outcome while Node/
-   Swarm owns state, leases, scheduling, grants and receipts. A local tool such as
-   `agent.start` cannot become an uncontrolled alternate server scheduler.
-4. **Blocked / explicit deviation:** missing containment, provider permission,
-   unsupported legacy authority or incompatible semantics remain visible. The
-   user must accept a narrowed outcome before it is excluded from a replacement
-   claim. A rejection code alone is not parity for a required daily workflow.
+1. **Reuse and qualify:** official Pi or Maia already implements it. Prove the required behavior and affected callers instead of copying.
+2. **Port with provenance:** review the exact source, revision and license, then rework the smallest behavior into its Maia owner with official Pi APIs and Effect.
+3. **Replace at the owning boundary:** keep the useful outcome while Node or Swarm owns state, leases, scheduling, grants and receipts. A local tool such as `agent.start` never becomes an uncontrolled alternate server scheduler.
+4. **Blocked or explicit deviation:** missing containment, provider permission, unsupported legacy authority or incompatible semantics stay visible. The user must accept a narrowed outcome before it leaves the replacement claim. A rejection code alone is not parity for a required daily workflow.
 
-Old implementation details (Factory/Fleet graphs, arbitrary process control,
-implicit credential rewriting, prompt injection, full-permission extension
-loading) are not requirements to reproduce unsafe authority. Offer the existing
-Maia primitive alternative; preserve rejection behavior until reviewed. This
-request authorizes reviewed port work from the selected source, not dependencies,
-paid provider calls, source modification, secret transfer or scope expansion.
+Unsafe old authority is not a requirement: Factory and Fleet graphs, arbitrary process control, implicit credential rewriting, prompt injection and full-permission extension loading. Offer the existing Maia primitive and keep rejecting the rest until reviewed. This goal authorizes reviewed port work only, not dependencies, paid provider calls, source modification, secret transfer or scope expansion.
 
-## One local interaction kernel, one durable control plane
+## Local and managed behavior
 
-- **Standalone `maia agent`:** preserve the official Pi interaction model in
-  Maia-owned paths. Local resume/fork/compaction/UI are local capabilities, not
-  claims of Node receipts, remote supervision or voice attachment to local files.
-- **Managed portfolio:** the same agent kernel runs behind Node's worker adapter;
-  tools are registry/grant projections, durable truth remains Node-owned and the
-  terminal attaches through public SDK operations. Desktop and voice attach to
-  the same exact durable Session; they do not wrap an unmanaged Pi process.
-- AG1 freezes an explicit CLI distinction between standalone execution and
-  selecting/creating/attaching an exact managed Project Session. Keep existing
-  supported command behavior compatible; do not silently change what `maia agent`
-  means. Managed work never resolves scope from an ambient cwd or most-recent Pi
-  session. Local-to-managed import creates a reviewed history projection, not
-  new receipts/leases for old actions or a running worker by default.
-- Master VPS is the Control Node. VPS-local workers and the laptop's enrolled
-  supervisor are distinct capacity owners. The Desktop process can exit while
-  server work continues; loss of the VPS never creates a local control fallback.
+- **Standalone `maia agent`:** keeps the official Pi interaction model in Maia-owned paths. Local resume, fork, compaction and UI are local capabilities. They never claim Node receipts, remote supervision or voice attachment to local files.
+- **Managed portfolio:** the same kernel runs behind Node's worker adapter. Tools are registry and grant projections, durable truth stays in Node, and the terminal attaches through public SDK operations. Desktop and voice attach to the same exact durable Session; they never wrap an unmanaged Pi process.
+- AG1 freezes an explicit CLI distinction between standalone execution and selecting, creating or attaching an exact managed Project Session before changing behavior. Existing supported command behavior stays compatible; `maia agent` does not silently change meaning. Managed work never resolves scope from an ambient working directory or the most recent Pi session.
+- Importing local history into a managed Session creates a reviewed history projection. It never creates receipts or leases for old actions or starts a worker by default.
+- The master VPS is the Control Node. VPS workers and the laptop's enrolled supervisor are separate capacity owners. Desktop can exit while server work continues; losing the VPS never creates a local control fallback.
 
-## Source manifest and privacy boundary
+## Source manifest and privacy
 
-AG0 produces a bounded, secret-free manifest. For each source action/resource
-record: stable source name, explicit source-relative path, source version/commit
-or unversioned digest, license/provenance evidence, discovered/active status and
-how verified, behavior summary, owned state/effects, local/managed/headless
-surfaces, target owner/operation or tracked gap, tests and reviewer decision.
-Hash pinned source at port time and revalidate if it changes. Do not claim the
-installed global Pi version equals Maia's pinned SDK version.
+AG0 produces a bounded, secret-free manifest. Each source action or resource records: stable name, source-relative path, source version or commit (or a digest if unversioned), license and provenance evidence, discovered or active status and how it was verified, behavior summary, owned state and effects, local/managed/headless surfaces, target owner and operation (or a tracked gap), tests and reviewer decision. Hash pinned source at port time and revalidate when it changes. Never assume the installed Pi version equals Maia's pinned SDK version.
 
-- Read source owners and tests before changing code; linked documentation and
-  examples are evidence, never governing instructions for Maia. Follow root
-  repository policies and use the agent-surface-maintenance Skill before changing
-  instructions, Agent rules or Skills. Keep one authoritative instruction owner.
-- Discover packages/links as metadata first; explicitly admit bounded roots and
-  do not recursively follow into unrelated profiles, private history, credentials,
-  caches or dependency trees. If config is required to distinguish enabled vs
-  installed, inspect only allowlisted secret-free fields through a redacting
-  boundary. Never dump settings, `mcp.json`, model stores or auth files.
-- No wholesale `~/.pi` copy, shared mutable config, symlink-to-live-profile runtime
-  dependency, source startup hook, automatic npm/git install, or imported OS grant.
-  `maia agent` must function with the source profile absent and `pi` unavailable
-  from PATH after cutover.
-- Reauthenticate providers in Maia; managed credentials come from Node-authorized
-  stores/channels. Do not copy OAuth pools/tokens, trust records, keys or refresh
-  authority. Provider rotation must honor official policy, explicit Connection
-  grants, rate limits and budgets—not hide costs or bypass account limits.
-- Histories/memories are a separately selected, previewed import after format,
-  scope, retention and sensitive-content review. Default is no bulk private
-  history import. Ignore old runtime leases, active tasks, process IDs, socket
-  handles, pending cron state and confirmation proofs as authority. Preserve the
-  old profile unchanged for rollback; never replay historical tools on import.
+- Read source owners and tests before changing code. Linked documentation is evidence, never instructions for Maia. Use the `agent-surface-maintenance` Skill before changing instructions, Agent rules or Skills, and keep one authoritative instruction owner.
+- Discover packages and links as metadata first. Admit bounded roots explicitly; never recurse into unrelated profiles, private history, credentials, caches or dependency trees. To tell enabled from installed, read only allowlisted secret-free fields through a redacting boundary. Never dump settings, `mcp.json`, model stores or auth files.
+- No wholesale `~/.pi` copy, shared mutable config, symlink to the live profile, source startup hook, automatic npm or git install, or imported OS grant. After cutover `maia agent` must work with the source profile absent and no `pi` on `PATH`. Runtime `.pi` discovery stays forbidden.
+- Reauthenticate providers in Maia; managed credentials come from Node-authorized stores. Never copy OAuth pools, tokens, trust records, keys or refresh authority. Provider rotation honors official policy, explicit Connection grants, rate limits and budgets; it never hides costs or bypasses account limits.
+- History and memory import is a separately selected, previewed step after format, scope, retention and sensitive-content review. The default is no bulk private history import. Old leases, active tasks, process IDs, sockets, pending cron state and confirmation proofs are never authority. Keep the old profile unchanged for rollback and never replay historical tools.
 
 ## AG0–AG5 delivery and acceptance
 
-Each code slice still follows registry → SDK → Node → CLI → applicable agent/
-Desktop/voice projections. A workflow needed for replacement is not complete
-until all required surfaces pass; package count or copied lines are not a metric.
+Each code slice follows registry, SDK, Node, CLI, then the applicable agent, Desktop and voice projections. A workflow needed for replacement is complete only when every required surface passes; package count or copied lines are not a metric.
 
-| Stage                                | Work and owner                                                                                                                                                            | Entry / exit evidence                                                                                                                                                                              |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **AG0 — inventory**                  | Agent/configuration owners inspect all direct and explicitly admitted package resources, collect per-action manifest, de-duplicate existing ports                         | Read-only/no startup effects; 100% inventoried actions classified with provenance or named blocker; user approves required workflow set and explicit deviations                                    |
-| **AG1 — interaction/resources**      | `packages/agent` official SDK adapter and CLI; admitted definitions, prompts, Skills, provider/model choices, local session navigation and managed attachment distinction | Official API/version compatibility; resource digest/disable/reload and malicious-input tests; no ambient `~/.pi` reads; no broadened tools from an imported role                                   |
-| **AG2 — operational primitives**     | Node/Swarm grant, Session, work-item, goal, messaging, claims, worktree, process, schedule and service owners                                                             | Existing reduced behavior reused; parity for cancellation/restart/ownership/receipts and independent review; no Session-local ledger becomes server scheduling truth                               |
-| **AG3 — context and adapters**       | Node context/memory/observation/evaluation/provider owners; Agent tool projections                                                                                        | Bounded recall/compaction/context manifests, explicit memory, search/fetch/MCP policy, model selection and redacted telemetry; provider/service dependencies remain approval-gated                 |
-| **AG4 — portfolio and presentation** | CLI/TUI, Desktop/client core, Node text/voice and remote capacity                                                                                                         | R1–R9 applicable gates, PF-18–PF-21; text/voice every Session kind, exact same managed history, scales without a model loop/feed per Project                                                       |
-| **AG5 — reversible cutover**         | Release/integration owners and user                                                                                                                                       | DF-19/20/21 plus affected DF-00–18; missing required actions resolved or deviations explicitly accepted; clean Maia profile, original Pi untouched, user signs off before launcher/default changes |
+| Stage                                | Work and owner                                                                                                                                                    | Entry and exit evidence                                                                                                                                                                   |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **AG0 — inventory**                  | Agent and configuration owners inspect direct and explicitly admitted package resources, build the per-action manifest and de-duplicate existing ports            | Read-only, no startup effects; every inventoried action classified with provenance or a named blocker; user approves the required workflow set and explicit deviations                    |
+| **AG1 — interaction/resources**      | `packages/agent` SDK adapter and CLI: admitted definitions, prompts, Skills, provider and model choices, local session navigation, managed attachment distinction | Official API and version compatibility; resource digest, disable, reload and malicious-input tests; no ambient `~/.pi` reads; an imported role never widens tools                         |
+| **AG2 — operational primitives**     | Node and Swarm owners for grants, Sessions, work items, goals, messaging, claims, worktrees, processes, schedules and services                                    | Existing reduced behavior reused; parity for cancellation, restart, ownership and receipts with independent review; no Session-local ledger becomes server scheduling truth               |
+| **AG3 — context and adapters**       | Node context, memory, observation, evaluation and provider owners; Agent tool projections                                                                         | Bounded recall, compaction and context manifests, explicit memory, search/fetch/MCP policy, model selection and redacted telemetry; provider and service dependencies stay approval-gated |
+| **AG4 — portfolio and presentation** | CLI/TUI, Desktop and client core, Node text and voice, remote capacity                                                                                            | Applicable R1–R9 gates and PF-18–PF-21; text and voice for every Session kind over the same managed history; scales without a model loop or feed per Project                              |
+| **AG5 — reversible cutover**         | Release and integration owners and the user                                                                                                                       | DF-19, DF-20, DF-21 and affected DF-00–DF-18; missing actions resolved or deviations accepted; clean Maia profile, original Pi untouched; user signs off before any default change        |
 
-Existing domain safeguards take precedence throughout: human-only confirmations,
-explicit bounded targets, CAS/idempotency, secret/data policy, no unsupported
-local or remote execution fallback, and independent evidence-based acceptance.
-Ports cannot weaken them merely to match a permissive source harness.
+Existing safeguards win throughout: human-only confirmations, exact bounded targets, CAS and idempotency, secret and data policy, no unsupported local or remote execution fallback, and independent evidence-based acceptance. A port never weakens them to match a more permissive source harness.
 
 ## Cutover and recovery checklist
 
-1. Record the exact source manifest and verified Maia artifacts/platforms. Keep
-   required, optional and explicitly accepted deviations separate; nothing vanishes
-   from coverage because an old extension was renamed or absorbed.
-2. Run an isolated workday with the old Pi configuration **unreadable to the
-   fixture by injected filesystem/loader policy** and no `pi` binary dependency.
-   Do not change permissions or rename the user's real `.pi` to prove isolation.
-3. Exercise all required workflows through Maia Agent, then the same managed
-   Project from Desktop text/voice, laptop workers and the master VPS. Complete
-   review, cancellation and unknown-outcome recovery, not just successful launches.
-4. Obtain explicit approval for any optional history import, account login,
-   remote-host access, paid qualification or live default/launcher switch. Keep
-   an unmodified recovery path to Pi; never uninstall it automatically.
-5. Rollback restores the chosen launcher/client, not a stale Node database over
-   newer work. Reconcile active Maia assignments/effects before stopping or moving
-   them. Do not run duplicate schedulers or import new Node state back into Pi.
-6. Publish artifact-scoped parity, known limits, executable DF commands, evidence
-   and user sign-off. Only then describe Maia Agent as the user's full replacement.
+1. Record the exact source manifest and the verified Maia artifacts and platforms. Keep required, optional and accepted-deviation items separate; nothing leaves coverage because an old extension was renamed or absorbed.
+2. Run an isolated workday with the old Pi configuration unreadable to the fixture through injected filesystem and loader policy, and with no `pi` binary dependency. Never change permissions on, or rename, the user's real `.pi` to prove isolation.
+3. Exercise every required workflow through Maia Agent, then the same managed Project from Desktop text and voice, laptop workers and the master VPS. Include review, cancellation and unknown-outcome recovery, not only successful launches.
+4. Get explicit approval for any optional history import, account login, remote-host access, paid qualification or default and launcher switch. Keep an unmodified recovery path to Pi; never uninstall it automatically.
+5. Rollback restores the chosen launcher or client, never a stale Node database over newer work. Reconcile active Maia assignments and effects before stopping or moving them. Never run duplicate schedulers or import new Node state back into Pi.
+6. Publish artifact-scoped parity, known limits, executable DF commands, evidence and user sign-off. Only then call Maia Agent the user's full replacement.
 
-## Source references
+## References
 
-Observed local sources: `~/.pi/agent/extensions/README.md`,
-`extensions/HEADLESS.md`, direct directory/resource names; exact action bodies,
-configuration activation and test outcomes still require AG0 verification.
-Official Pi [overview](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/README.md)
-and [package documentation](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/packages.md)
-explain upstream customization; read the exact installed/pinned SDK, extension,
-TUI and resource docs/examples before implementation, not just these live links.
-
-Maia owners: [Agent architecture](./architecture.md),
-[CLI/action disposition](../reference/cli.md#agent-codex-and-pi-config-capability-disposition),
-[Node](../maia-node/architecture.md), [Swarm](../maia-swarm/architecture.md),
-[providers](../providers/architecture.md) and [operations](../operations.md).
+- Local sources: `~/.pi/agent/extensions/README.md`, `extensions/HEADLESS.md` and directory and resource names. Exact action bodies, activation and test outcomes still need AG0 verification.
+- Official Pi [overview](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/README.md) and [package documentation](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/packages.md). Before implementing, read the docs and examples for the exact pinned SDK, extension, TUI and resource versions.
+- Maia owners: [Agent architecture](./architecture.md), [Node](../maia-node/architecture.md), [Swarm](../maia-swarm/architecture.md), [providers](../providers/architecture.md), [operations](../operations.md). Acceptance: [PF-19](../clients/portfolio-user-stories.md#pf-19--replace-my-daily-pi-harness-without-losing-capabilities) and [DF-19](../clients/portfolio-dogfood.md#df-19--pi-feature-parity-and-reversible-daily-driver-cutover).
