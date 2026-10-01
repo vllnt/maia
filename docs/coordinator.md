@@ -1,20 +1,18 @@
-# Maia Coordinator
+# Maia coordinator
 
-Status: Phase 0 source slice. Later phases are a plan, not implementation.
+Status: Project context notes are implemented; autonomous coordinators are
+planned (ROADMAP R3, R4, R8, R9a, R10).
 
-Coordinator is Node-owned Project work. CLI and `@maiaos/sdk` are the
-interface. Desktop, mobile, and voice only project those operations. There is
-no standalone web control app and no second scheduler.
+Coordinator work is Node-owned. The CLI and `@maiaos/sdk` are the interface;
+Desktop, mobile and voice only project those operations. There is no
+standalone web control app and no second scheduler.
 
-## Implemented today
+## Implemented: Project context notes
 
-- `project.context.record`
-- `project.context.list`
-- `project.context.show`
-
-These persist user-authored notes that outlive Sessions. Authenticated CLI
+`project.context.record`, `project.context.list` and `project.context.show`
+persist user-authored notes that outlive Sessions. The authenticated CLI
 `--body-stdin` is the confirmation. Notes are not Workspace rules, not `.maia`
-intent, and not the project page.
+intent and not the Project page.
 
 ```text
 maia project context record <project-id> --body-stdin [--command-id <id>]
@@ -22,22 +20,20 @@ maia project context list <project-id> [--limit <1..100>] [--after <cursor>]
 maia project context show <note-id>
 ```
 
-## Target architecture and delivery owners
+## Planned: scoped coordinators
 
-The Phase 0 notes above do not establish autonomous coordinator availability.
-Maia, Workspace and Project coordinators share one scoped implementation with
-LLM + Jev; their owners, context, grants and budgets differ. Execution workers
-remain LLM-only. Canonical decisions and acceptance live in:
+Maia, Workspace and Project coordinators share one scoped implementation
+(LLM + Jev) with separate owners, context, grants and budgets; execution
+workers stay LLM-only ([decision](./decisions.md#d-005)).
+The contracts live in:
 
 - [Swarm routing and feedback](./maia-swarm/architecture.md#router-first-execution-and-attention):
-  roles, bounded plans, parallel work, acknowledgements and attention policy.
+  roles, bounded plans, parallel work, acknowledgements and attention.
 - [Node context and journals](./maia-node/architecture.md#session-context-graphs-and-linked-journal-views):
-  authoritative records, scoped context preparation and linked input/execution views.
-- [Presentation runtime](./clients/presentation-runtime.md): SDK-driven json-render
-  views, independent client focus and admitted text/voice delivery, not arbitrary HTML.
-- [Roadmap](../ROADMAP.md): R3 coordinator ownership/execution, R4 learning,
-  R8 admitted routines, R9a presentation and R10 evaluation/routing qualification.
+  authoritative records, scoped context preparation and linked journals.
+- [Presentation runtime](./clients/presentation-runtime.md): SDK-driven
+  json-render views and admitted text and voice delivery.
 
-These replace the earlier parallel page/listener/harness-selection phase proposal.
-New operations or backend choices require the normal protocol-first delivery;
-this index neither registers them nor duplicates their implementation sequence.
+Today an external brain (Claude Code or Codex) coordinates workers through the
+public CLI, MCP and the `maia-orchestration` Skill
+([coordination](./maia-swarm/coordination.md)).
