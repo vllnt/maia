@@ -1,20 +1,8 @@
-import assert from "node:assert/strict";
-import test from "node:test";
-
 import type {
   LocalNodeClient,
   localNodeRequestPayloadSchema,
 } from "@maiaos/sdk";
 import type { VoiceOrchestratorClient } from "@maiaos/sdk/voice-orchestrator";
-
-import {
-  AGENT_HELP_USAGE,
-  HELP_USAGE,
-  helpUsageAvailability,
-  LOGIN_HELP_USAGE,
-  MCP_HELP_USAGE,
-  RECOVERY_HELP_USAGE,
-} from "./help.js";
 
 type LocalNodeProtocolMethod = ReturnType<
   typeof localNodeRequestPayloadSchema.parse
@@ -915,36 +903,3 @@ export const CLI_NODE_OPERATION_INVENTORY: readonly CliNodeOperationInventoryEnt
 export const CLI_NODE_OPERATION_USAGE = CLI_NODE_OPERATION_INVENTORY.flatMap(
   (entry) => ("usage" in entry ? [entry.usage, ...entry.additionalUsages] : []),
 );
-
-void test("help registry availability matches the executable operation inventory", () => {
-  assert.deepEqual(HELP_USAGE, [
-    ...AGENT_HELP_USAGE,
-    ...CLI_NODE_OPERATION_USAGE,
-    "maia [--json] version",
-    ...RECOVERY_HELP_USAGE,
-    ...MCP_HELP_USAGE,
-    ...LOGIN_HELP_USAGE,
-  ]);
-  const rows = CLI_NODE_OPERATION_INVENTORY.flatMap((entry) =>
-    "usage" in entry
-      ? [
-          { classification: entry.classification, usage: entry.usage },
-          ...entry.additionalUsages.map((usage, index) => ({
-            classification:
-              entry.additionalUsageClassifications[index] ??
-              entry.classification,
-            usage,
-          })),
-        ]
-      : [],
-  );
-  assert.deepEqual(
-    rows.map((entry) => helpUsageAvailability(entry.usage)),
-    rows.map((entry) =>
-      entry.classification === "callable_foundation"
-        ? "implemented"
-        : "source_implemented_candidate",
-    ),
-  );
-  assert.equal(helpUsageAvailability("maia [--json] version"), "implemented");
-});

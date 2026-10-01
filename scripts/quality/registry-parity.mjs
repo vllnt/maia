@@ -47,7 +47,7 @@ const SOURCE_PATHS = {
   desktopBridge: "apps/desktop/src-tauri/src/terminal_bridge.rs",
   feature: "packages/protocol/src/voice/feature.ts",
   help: "apps/cli/src/command-line/help.ts",
-  inventory: "apps/cli/src/command-line/node-operation-registry.test.ts",
+  inventory: "apps/cli/src/testing/node-operation-registry.ts",
   methods: "packages/protocol/src/local-node/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
   portfolioFeature: "packages/protocol/src/container/portfolio-feature.ts",

@@ -1,1 +1,1 @@
-export { runDevelopmentCli } from "./development-cli.js";
+export { runDevelopmentCli } from "./cli.js";

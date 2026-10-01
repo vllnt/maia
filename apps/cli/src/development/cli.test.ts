@@ -4,9 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-const DEVELOPMENT_CLI_PATH = fileURLToPath(
-  new URL("development-cli.js", import.meta.url),
-);
+const DEVELOPMENT_CLI_PATH = fileURLToPath(new URL("cli.js", import.meta.url));
 const PACKAGE_VERSION = (
   JSON.parse(
     readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
@@ -46,7 +44,7 @@ void test("reports usage failures through the bootstrap exit code", () => {
 
 void test("does not run when imported as a module", async () => {
   const previousExitCode = process.exitCode;
-  const module = await import("./development-cli.js");
+  const module = await import("./cli.js");
 
   assert.equal(typeof module.runDevelopmentCli, "function");
   assert.equal(process.exitCode, previousExitCode);

@@ -5,5 +5,10 @@
     "removeComments": true,
     "stripInternal": true
   },
-  "exclude": ["src/**/*.test.ts", "src/bin/**", "src/*/index.ts"]
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/testing/**",
+    "src/bin/**",
+    "src/*/index.ts"
+  ]
 }

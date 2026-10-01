@@ -61,8 +61,6 @@
       "services/node/src/runtime/process/resource/integration-authorization/types.ts": 1
     },
     "maia-source/no-stutter": {
-      "apps/cli/src/development/development-cli.test.ts": 1,
-      "apps/cli/src/development/development-cli.ts": 1,
       "apps/client/src/features/interaction/interaction-architecture.test.ts": 1,
       "apps/client/src/features/interaction/interaction-card.tsx": 1,
       "apps/client/src/features/interaction/interaction-dialog.tsx": 1,
@@ -202,7 +200,6 @@
       "services/node/src/terminal/storage/live-controller-*": 5
     },
     "maia-source/scope-entry-imports": {
-      "apps/cli/src/cli/cli.test.ts": 1,
       "apps/client/src/app/_layout.tsx": 3,
       "apps/client/src/app/+not-found.tsx": 2,
       "apps/client/src/app/index.tsx": 4,
@@ -743,13 +740,6 @@
       "services/node/src/voice/testing/managed-worker.ts": 2
     },
     "maia-source/test-pairing": {
-      "apps/cli/src/bin/pack-contents.test.ts": 1,
-      "apps/cli/src/command-line/node-operation-registry.test.ts": 1,
-      "apps/cli/src/login/accounts.test.ts": 1,
-      "apps/cli/src/project-workspace/execution-client.test.ts": 1,
-      "apps/cli/src/project-workspace/execution-commands.test.ts": 1,
-      "apps/cli/src/session/lifecycle.test.ts": 1,
-      "apps/cli/src/turn/wait.test.ts": 1,
       "apps/client/src/features/interaction/interaction-architecture.test.ts": 1,
       "apps/client/src/features/voice/conversation-presentation.test.ts": 1,
       "apps/client/src/features/voice/voice-platform-architecture.test.ts": 1,

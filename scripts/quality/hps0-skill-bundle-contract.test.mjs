@@ -31,10 +31,7 @@ import {
 
 const fixtureRoot = hps0FixtureRoot(repositoryRoot);
 const registrySource = readFileSync(
-  join(
-    repositoryRoot,
-    "apps/cli/src/command-line/node-operation-registry.test.ts",
-  ),
+  join(repositoryRoot, "apps/cli/src/testing/node-operation-registry.ts"),
   "utf8",
 );
 const inventory = parseRegistryInventory(registrySource);

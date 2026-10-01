@@ -4,6 +4,10 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { type CliIo, runCli } from "../index.js";
+import {
+  CLI_NODE_OPERATION_INVENTORY,
+  CLI_NODE_OPERATION_USAGE,
+} from "../testing/node-operation-registry.js";
 
 import {
   AGENT_HELP_USAGE,
@@ -20,10 +24,6 @@ import {
   RECOVERY_HELP_USAGE,
 } from "./help.js";
 import { CliArgumentError } from "./input/index.js";
-import {
-  CLI_NODE_OPERATION_INVENTORY,
-  CLI_NODE_OPERATION_USAGE,
-} from "./node-operation-registry.test.js";
 
 const CLI_BIN_PATH = fileURLToPath(
   new URL("../../dist/bin/maia.mjs", import.meta.url),
@@ -399,4 +399,37 @@ void test("built CLI help index and family union stay exhaustive", () => {
   });
   assert.equal(union.length, HELP_USAGE.length);
   assert.deepEqual(union.toSorted(), [...HELP_USAGE].toSorted());
+});
+
+void test("help registry availability matches the executable operation inventory", () => {
+  assert.deepEqual(HELP_USAGE, [
+    ...AGENT_HELP_USAGE,
+    ...CLI_NODE_OPERATION_USAGE,
+    "maia [--json] version",
+    ...RECOVERY_HELP_USAGE,
+    ...MCP_HELP_USAGE,
+    ...LOGIN_HELP_USAGE,
+  ]);
+  const rows = CLI_NODE_OPERATION_INVENTORY.flatMap((entry) =>
+    "usage" in entry
+      ? [
+          { classification: entry.classification, usage: entry.usage },
+          ...entry.additionalUsages.map((usage, index) => ({
+            classification:
+              entry.additionalUsageClassifications[index] ??
+              entry.classification,
+            usage,
+          })),
+        ]
+      : [],
+  );
+  assert.deepEqual(
+    rows.map((entry) => helpUsageAvailability(entry.usage)),
+    rows.map((entry) =>
+      entry.classification === "callable_foundation"
+        ? "implemented"
+        : "source_implemented_candidate",
+    ),
+  );
+  assert.equal(helpUsageAvailability("maia [--json] version"), "implemented");
 });

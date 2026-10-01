@@ -40,7 +40,7 @@ const BUILD_PROJECTS = [
 ];
 
 const DIST_ENTRYPOINTS = [
-  "apps/cli/dist/development/development-cli.js",
+  "apps/cli/dist/development/cli.js",
   "packages/agent/dist/index.js",
   "packages/protocol/dist/index.js",
   "packages/sdk/dist/index.js",
@@ -48,7 +48,7 @@ const DIST_ENTRYPOINTS = [
 
 /** @param {string} root */
 export const cliArtifactPath = (root) =>
-  join(root, "apps/cli/dist/development/development-cli.js");
+  join(root, "apps/cli/dist/development/cli.js");
 
 /** @param {string} root */
 export const cliLauncherPath = (root) => join(root, "scripts/dev/maia.mjs");

@@ -18,6 +18,8 @@ const {
   registerProject,
 } = makeProjectWorkspaceClient(makeCliNodeOperations());
 const { runNodeOperation } = makeCliNodeOperations();
+const { configureWorkspaceExecution, showWorkspaceExecution } =
+  makeProjectWorkspaceClient(makeCliNodeOperations());
 
 void test("keeps mutation recovery only for explicit unknown outcomes", () => {
   const remote = new MaiaClientError("remote_error", "remote failure", {
@@ -148,4 +150,18 @@ void test("rejects invalid mutation input before local-node discovery", async ()
       delete process.env.MAIA_CLI_TEST_RUNTIME_ROOT;
     else process.env.MAIA_CLI_TEST_RUNTIME_ROOT = previousRoot;
   }
+});
+
+void test("rejects malformed execution input before node discovery", async () => {
+  const invalidShow = await showWorkspaceExecution("bad workspace");
+  const invalidConfigure = await configureWorkspaceExecution({
+    expectedRevision: "9223372036854775808",
+    operation: "clear",
+    workspaceId: "workspace_01",
+  });
+
+  assert.equal(invalidShow.ok, false);
+  assert.equal(invalidShow.error.code, "invalid_argument");
+  assert.equal(invalidConfigure.ok, false);
+  assert.equal(invalidConfigure.error.code, "invalid_argument");
 });

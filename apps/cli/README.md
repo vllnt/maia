@@ -161,7 +161,7 @@ pnpm --filter @maiaos/cli test
 ```
 
 The release entry is a standalone, tree-shaken executable with a 256 KiB hard
-ceiling; `src/bin/pack-contents.test.ts` locks the packed contents and size.
+ceiling; `src/bin/maia.test.ts` locks the packed contents and size.
 
 ## Documentation
 

@@ -70,8 +70,8 @@ void test("declares the CLI guidance the protocol voice test reads", () => {
 });
 
 void test("declares the skill fixtures the CLI pack test reads", () => {
-  const reads = relativeReads("apps/cli/src/bin/pack-contents.test.ts").filter(
-    (path) => path.startsWith("scripts/"),
+  const reads = relativeReads("apps/cli/src/bin/maia.test.ts").filter((path) =>
+    path.startsWith("scripts/"),
   );
   assert.ok(reads.length > 0);
   reads.forEach((path) => {

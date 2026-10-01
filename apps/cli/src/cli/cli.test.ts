@@ -19,11 +19,11 @@ import {
   RECOVERY_HELP_USAGE,
   reportError,
 } from "../command-line/index.js";
+import { type CliDependencies, type CliIo, makeCli, runCli } from "../index.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_OPERATION_USAGE,
-} from "../command-line/node-operation-registry.test.js";
-import { type CliDependencies, type CliIo, makeCli, runCli } from "../index.js";
+} from "../testing/node-operation-registry.js";
 
 const CLI_BIN_PATH = fileURLToPath(
   new URL("../../dist/bin/maia.mjs", import.meta.url),
