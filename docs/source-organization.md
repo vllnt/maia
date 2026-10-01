@@ -190,12 +190,14 @@ Create these only with the work that needs them. `container.*` and execution
   central. Never split an atomic write for folder symmetry, never change
   historical migration contents, and never make a runtime scope request-scoped
   because its handler moved.
-- **Client:** keep `app/`, `features/`, `platform/` and `ui/`. Split large
-  features by behavior, for example `features/workspace/` into `shell/`,
-  `navigation/`, `selection/` and `inspector/`, and `features/voice/` into
-  `capture/`, `connection/` and `managed-turn/`. Platform APIs and provider
-  adapters stay at the platform edge. Reuse the Tamagui design system
-  ([decision](./decisions.md#d-054)).
+- **Client:** done in SO6c. It keeps `app/`, `features/`, `platform/` and
+  `ui/`; large features are split by behavior (`features/voice/` into
+  `capture/`, `connection/`, `realtime/`, `managed-turn/`, `session/` and
+  `cockpit/`; `features/workspace/` into `coordinator/`, `demo-automations/`,
+  `portfolio/` and `scope/`; `features/terminal/` into `client/`, `output/`,
+  `renderer/` and `session/`), and the design foundation lives in
+  `ui/theme/`. Platform APIs and provider adapters stay at the platform edge.
+  Reuse the Tamagui design system ([decision](./decisions.md#d-054)).
 - **Client core:** add `observation/` with its vertical slice. Recovery stores
   are bounded, ephemeral and owned above the component they serve; they never
   become server truth.
