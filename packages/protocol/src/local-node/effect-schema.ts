@@ -49,6 +49,8 @@ import {
   orchestrationRequestPayloadEffectSchema,
   orchestrationSuccessResultEffectSchema,
 } from "../orchestration/effect-schema.js";
+import { portLeaseRequestEffectSchema } from "../port-lease/effect-schema.js";
+import { portLeaseResultEffectSchema } from "../port-lease/result-effect-schema.js";
 import {
   presentationRequestEffectSchema,
   presentationResultEffectSchema,
@@ -144,6 +146,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
     parameters: receiptListParametersEffectSchema,
   }),
   orchestrationRequestPayloadEffectSchema,
+  portLeaseRequestEffectSchema,
   projectWorkspaceRequestPayloadEffectSchema,
   providerRequestPayloadEffectSchema,
   runtimeRequestPayloadEffectSchema,
@@ -392,6 +395,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof receiptGetResultEffectSchema,
   typeof receiptListResultEffectSchema,
   typeof orchestrationSuccessResultEffectSchema,
+  typeof portLeaseResultEffectSchema,
   typeof projectWorkspaceSuccessResultEffectSchema,
   typeof providerPoolListResultEffectSchema,
   typeof runtimeProbeResultEffectSchema,
@@ -420,6 +424,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     receiptGetResultEffectSchema,
     receiptListResultEffectSchema,
     orchestrationSuccessResultEffectSchema,
+    portLeaseResultEffectSchema,
     projectWorkspaceSuccessResultEffectSchema,
     providerPoolListResultEffectSchema,
     runtimeProbeResultEffectSchema,

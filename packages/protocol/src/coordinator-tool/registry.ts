@@ -134,6 +134,27 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
+      "Lease 1-8 free TCP ports from this Node's range for a Session (sessionId) or for yourself. Leases are advisory and expire unless renewed; a bind probe proves each port free when granted. preferred is honored when it is inside the range and free. Choose a unique commandId and reuse it to retry.",
+    operation: "port.lease.acquire",
+  },
+  {
+    description:
+      "Extend a port lease by its time to live at the lease's current revision.",
+    operation: "port.lease.renew",
+  },
+  {
+    description:
+      "Release a port lease; releasing a lease that already ended succeeds and frees nothing more.",
+    operation: "port.lease.release",
+  },
+  {
+    description:
+      "List active port leases, optionally for one Session, with whether a process listens on each port now and the Node's range. Next page: afterCursor set to the result nextCursor.",
+    operation: "port.lease.list",
+    readOnly: true,
+  },
+  {
+    description:
       "Show the receipt of a command id; use it before retrying after an unknown outcome.",
     operation: "receipt.get",
     readOnly: true,

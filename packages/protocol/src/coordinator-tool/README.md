@@ -3,9 +3,9 @@
 `coordinatorToolDefinitions()` lists the Node operations an external
 coordinator (Claude Code or Codex acting as the brain) may call as MCP tools:
 `node.status`, `project.list`/`show`, `workspace.list`/`show`,
-`connection.list`/`show`, `session.list`/`show`/`create`/`start`/`observe`/
-`events.list`/`stop`/`resume`, `turn.send`/`show`/`wait`/`interrupt` and
-`receipt.get`. `COORDINATOR_TOOL_OPERATIONS` is the same list as method IDs.
+`connection.list`/`show`/`usage.show`, `session.list`/`show`/`create`/`start`/
+`observe`/`events.list`/`stop`/`resume`, `turn.send`/`show`/`wait`/`interrupt`,
+`port.lease.acquire`/`renew`/`release`/`list` and `receipt.get`. `COORDINATOR_TOOL_OPERATIONS` is the same list as method IDs.
 
 Each definition carries the tool name (`.` and `-` become `_`, so
 `session.events.list` is `session_events_list`), a description, `readOnly` and

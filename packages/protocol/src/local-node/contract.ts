@@ -123,6 +123,16 @@ import type {
   OrchestrationTaskShowParameters,
 } from "../orchestration/contract.js";
 import type {
+  PortLeaseAcquireParameters,
+  PortLeaseAcquireResult,
+  PortLeaseListParameters,
+  PortLeaseListResult,
+  PortLeaseReleaseParameters,
+  PortLeaseReleaseResult,
+  PortLeaseRenewParameters,
+  PortLeaseRenewResult,
+} from "../port-lease/contract.js";
+import type {
   PresentationCatalogParameters,
   PresentationCatalogResult,
   PresentationDirectoryParameters,
@@ -418,6 +428,10 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"node.shutdown", Readonly<Record<string, never>>>
   | LocalNodeRequest<"node.status", Readonly<Record<string, never>>>
+  | LocalNodeRequest<"port.lease.acquire", PortLeaseAcquireParameters>
+  | LocalNodeRequest<"port.lease.list", PortLeaseListParameters>
+  | LocalNodeRequest<"port.lease.release", PortLeaseReleaseParameters>
+  | LocalNodeRequest<"port.lease.renew", PortLeaseRenewParameters>
   | LocalNodeRequest<"presentation.catalog.show", PresentationCatalogParameters>
   | LocalNodeRequest<
       "presentation.project-list.show",
@@ -695,6 +709,10 @@ export type LocalNodeSuccessResult =
   | LocalNodeStatusResult
   | MonitorBootstrapCreateResult
   | OrchestrationResult
+  | PortLeaseAcquireResult
+  | PortLeaseListResult
+  | PortLeaseReleaseResult
+  | PortLeaseRenewResult
   | PresentationCatalogResult
   | PresentationDirectoryResult
   | PresentationProjectListResult
