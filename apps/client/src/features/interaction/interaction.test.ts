@@ -14,10 +14,10 @@ void test("interaction features consume client-core, never native or execution a
     Effect.gen(function* () {
       const files = yield* Effect.forEach(
         [
-          "interaction-card.tsx",
-          "interaction-panel.tsx",
-          "interaction-drafts.ts",
-          "interaction-owner.tsx",
+          "card.tsx",
+          "panel.tsx",
+          "drafts.ts",
+          "owner.tsx",
           "use-interaction.ts",
         ],
         source,
@@ -41,7 +41,7 @@ void test("the route owns recovery above scope reloads and responsive portfolio 
     Effect.gen(function* () {
       const route = yield* source("../../app/index.tsx");
       const portfolio = yield* source("../workspace/portfolio/browser.tsx");
-      const owner = yield* source("interaction-owner.tsx");
+      const owner = yield* source("owner.tsx");
       assert.match(
         route,
         /<InteractionOwnerProvider>\s*<WorkspaceScopeBoundary\s*\/>\s*<\/InteractionOwnerProvider>/u,

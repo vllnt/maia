@@ -7,7 +7,7 @@ import { getVariable, Text, useTheme, View } from "@tamagui/core";
 import { Button, TextField } from "../../ui/atoms";
 import { type as typeTokens } from "../../ui/theme";
 
-import { hasDraft, toggleOption } from "./interaction-drafts";
+import { hasDraft, toggleOption } from "./drafts";
 
 type Props = {
   readonly answer: InteractionAnswer;

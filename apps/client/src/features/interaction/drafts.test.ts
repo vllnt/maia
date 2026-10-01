@@ -7,7 +7,7 @@ import {
   type InteractionDrafts,
   toggleOption,
   updateDraft,
-} from "./interaction-drafts.ts";
+} from "./drafts.ts";
 
 void test("question drafts preserve literal text and explicit frozen-option choices", () => {
   const initial: InteractionDrafts = new Map();

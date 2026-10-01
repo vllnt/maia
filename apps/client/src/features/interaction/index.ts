@@ -1,5 +1,2 @@
-export {
-  InteractionOwnerProvider,
-  useOwnedInteractions,
-} from "./interaction-owner";
-export { InteractionPanel } from "./interaction-panel";
+export { InteractionOwnerProvider, useOwnedInteractions } from "./owner";
+export { InteractionPanel } from "./panel";

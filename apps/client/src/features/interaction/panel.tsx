@@ -10,13 +10,9 @@ import { Text, View } from "@tamagui/core";
 
 import { Button } from "../../ui/atoms";
 
-import { InteractionCard } from "./interaction-card";
-import { InteractionDialog } from "./interaction-dialog";
-import {
-  draftFor,
-  type InteractionDrafts,
-  updateDraft,
-} from "./interaction-drafts";
+import { InteractionCard } from "./card";
+import { InteractionDialog } from "./dialog";
+import { draftFor, type InteractionDrafts, updateDraft } from "./drafts";
 import { useInteractionView } from "./use-interaction";
 
 type RecordsProps = {

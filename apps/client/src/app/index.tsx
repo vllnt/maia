@@ -1,10 +1,7 @@
-import {
-  type ErrorBoundaryProps,
-  Stack,
-  type SuspenseFallbackProps,
-} from "expo-router";
+import type { ErrorBoundaryProps, SuspenseFallbackProps } from "expo-router";
+import { Stack } from "expo-router";
 
-import { InteractionOwnerProvider } from "../features/interaction/interaction-owner";
+import { InteractionOwnerProvider } from "../features/interaction";
 import { WorkspaceScopeBoundary } from "../features/workspace";
 import { ApplicationShell, StatusPanel } from "../ui/molecules";
 
