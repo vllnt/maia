@@ -21,8 +21,6 @@ export type CodexRuntimeProbeService = {
 };
 
 const MAX_TEST_DRIVER_PATH_BYTES = 4096;
-const MAX_TEST_MCP_SERVERS = 16;
-const TEST_MCP_SERVER_NAME_PATTERN = /^[0-9A-Za-z_-]{1,64}$/u;
 const TEST_CODEX_CONTAINMENT_PREFIX_ARGUMENTS = [
   "--disable",
   "shell_snapshot",
@@ -32,28 +30,6 @@ const testCodexExecutable = (): string | undefined =>
   process.env.MAIA_NODE_TEST_MODE === "1"
     ? process.env.MAIA_NODE_TEST_CODEX_EXECUTABLE
     : undefined;
-
-const testCodexPrefixArguments = (): readonly string[] => {
-  const raw = process.env.MAIA_NODE_TEST_CODEX_DISABLED_MCP_SERVERS;
-  if (process.env.MAIA_NODE_TEST_MODE !== "1") return [];
-  if (raw === undefined) return TEST_CODEX_CONTAINMENT_PREFIX_ARGUMENTS;
-  const names = raw.split(",");
-  if (
-    names.length === 0 ||
-    names.length > MAX_TEST_MCP_SERVERS ||
-    new Set(names).size !== names.length ||
-    names.some((name) => !TEST_MCP_SERVER_NAME_PATTERN.test(name))
-  ) {
-    throw makeNodeRuntimeError(
-      "internal_error",
-      "The disabled Codex test MCP server set is invalid.",
-    );
-  }
-  return [
-    ...TEST_CODEX_CONTAINMENT_PREFIX_ARGUMENTS,
-    ...names.flatMap((name) => ["-c", `mcp_servers.${name}.enabled=false`]),
-  ];
-};
 
 type RuntimeProbeInput = {
   readonly commandId: string;
@@ -87,7 +63,6 @@ const testCodexCommand = (
 ): CodexCommand => ({
   executable,
   prefixArguments,
-  testCleanupBarrier: process.env.MAIA_NODE_TEST_CODEX_CLEANUP_BARRIER === "1",
   workingDirectory,
 });
 
@@ -107,7 +82,7 @@ const resolveCodexCommand = (workingDirectory: string): CodexCommand => {
     requireTestPath(executable, "executable");
     return testCodexCommand(
       executable,
-      testCodexPrefixArguments(),
+      TEST_CODEX_CONTAINMENT_PREFIX_ARGUMENTS,
       workingDirectory,
     );
   }
@@ -128,9 +103,6 @@ const codexProbeOptions = (
   testAllowUnsupportedPlatform:
     process.env.MAIA_NODE_TEST_MODE === "1" &&
     process.env.MAIA_NODE_TEST_CODEX_DRIVER !== undefined,
-  ...(command.testCleanupBarrier === undefined
-    ? {}
-    : { testCleanupBarrier: command.testCleanupBarrier }),
   version: input.maiaVersion,
   workingDirectory: input.workingDirectory,
 });

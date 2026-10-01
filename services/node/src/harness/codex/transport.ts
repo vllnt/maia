@@ -1,6 +1,3 @@
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
-
 import { Effect, Queue, SchemaError, type Scope, Stream } from "effect";
 
 import {
@@ -56,7 +53,6 @@ export type CodexCommand = {
   readonly executable: string;
   readonly handleCleanupFailure?: CleanupFailureHandler;
   readonly prefixArguments: readonly string[];
-  readonly testCleanupBarrier?: boolean;
   readonly workingDirectory: string;
 };
 
@@ -73,7 +69,6 @@ export type CodexOwnedProcess = {
   readonly handleCleanupFailure: CleanupFailureHandler;
   readonly process: ManagedOrdinaryProcess;
   readonly transport: CodexJsonLineTransport;
-  readonly writeCleanupBarrier: () => Effect.Effect<void, NodeRuntimeError>;
 };
 
 export type CodexHandshakeResult = CodexInitializeResult & {
@@ -131,30 +126,6 @@ const makeCleanupFailureHandler = (
     });
 };
 
-const makeTestCleanupBarrier = (
-  command: CodexCommand,
-  treeId: string,
-): (() => Effect.Effect<void, NodeRuntimeError>) => {
-  let started = false;
-  return () => {
-    if (command.testCleanupBarrier !== true || started) return Effect.void;
-    started = true;
-    return Effect.tryPromise({
-      catch: () =>
-        makeNodeRuntimeError(
-          "transport_failed",
-          "The Codex cleanup test barrier could not be written.",
-        ),
-      try: () =>
-        writeFile(
-          join(command.workingDirectory, `codex-cleanup-${treeId}.barrier`),
-          "acknowledged\n",
-          { encoding: "utf8", flag: "wx", mode: 0o600 },
-        ),
-    });
-  };
-};
-
 export class ProcessObserver<TValue> {
   readonly #resume: (effect: Effect.Effect<TValue, CodexProbeFailure>) => void;
   #settled = false;
@@ -190,7 +161,6 @@ const releaseOwned = Effect.fn("CodexProbe.releaseProcess")(function* (
     yield* owned.handleCleanupFailure(failure);
     return yield* Effect.fail(failure);
   }
-  yield* owned.writeCleanupBarrier();
 });
 
 export type CodexTransportFailureReason =
@@ -830,7 +800,6 @@ const acquireCodexAppServerProcess = Effect.fn(
     handleCleanupFailure: makeCleanupFailureHandler(command),
     process: process_,
     transport,
-    writeCleanupBarrier: makeTestCleanupBarrier(command, process_.treeId),
   };
   yield* Effect.addFinalizer(() => releaseOwned(owned).pipe(Effect.orDie));
   return owned;
@@ -896,7 +865,6 @@ export const acquireCodexSessionProcess = Effect.fn(
     }),
     process: process_,
     transport,
-    writeCleanupBarrier: () => Effect.void,
   };
   yield* Effect.addFinalizer(() => releaseOwned(owned).pipe(Effect.orDie));
   return owned;

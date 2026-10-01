@@ -35,7 +35,6 @@ type CodexProbeOptions = {
   readonly prefixArguments?: readonly string[];
   /** Private real-boundary override for the Windows test fixture. */
   readonly testAllowUnsupportedPlatform?: boolean;
-  readonly testCleanupBarrier?: boolean;
   readonly version?: string;
   readonly workingDirectory: string;
 };
@@ -184,9 +183,6 @@ const makeCodexCommand = (options: CodexProbeOptions): CodexCommand =>
       ? {}
       : { handleCleanupFailure: options.handleCleanupFailure }),
     prefixArguments: options.prefixArguments ?? [],
-    ...(options.testCleanupBarrier === undefined
-      ? {}
-      : { testCleanupBarrier: options.testCleanupBarrier }),
     workingDirectory: options.workingDirectory,
   }) satisfies CodexCommand;
 
