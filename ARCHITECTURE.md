@@ -305,7 +305,7 @@ The server owns durable identifiers and revisions. Client caches are projections
 
 The node binds to loopback by default. Tailnet reachability does not replace authentication or authorization, and Funnel is not enabled by default.
 
-`@maiaos/agent` builds one official-Pi worker process with a bounded, versioned NDJSON protocol, explicit resource loading, in-memory Pi state, idempotent request handling, and interruption acknowledgment. Node session code targets that managed-Pi service exclusively. Dormant Codex and Pi RPC Session runtimes and the unused installed-harness version detector have been removed. Separately registered probes, integration authorization, filesystem inventory, process-authority compatibility, and durable legacy readers remain outside the Session lifecycle.
+`@maiaos/agent` builds one official-Pi worker process with a bounded, versioned NDJSON protocol, explicit resource loading, in-memory Pi state, idempotent request handling, and interruption acknowledgment. Node Sessions activate two kinds of runtime: that managed-Pi service, and vendor executor Sessions (`claude-code`, `codex-cli`) bound to one named account Connection, which the Node picks by usage when the caller names only the executor kind. Other legacy Session runtimes fail closed. The unused installed-harness version detector has been removed. Separately registered probes, integration authorization, filesystem inventory, process-authority compatibility, and durable legacy readers remain outside the Session lifecycle.
 
 ## Verification
 
