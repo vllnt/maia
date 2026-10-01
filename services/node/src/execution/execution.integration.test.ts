@@ -22,7 +22,7 @@ import {
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
 import * as Predicate from "effect/Predicate";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { createOrchestrationRun } from "../orchestration/storage.js";
 import { configureDatabase } from "../storage/migrations.js";
@@ -37,8 +37,17 @@ const CLI_BIN_PATH = fileURLToPath(
 );
 const PROCESS_DEADLINE_MS = 8000;
 const PROCESS_MAX_OUTPUT_BYTES = 64 * 1024;
+/**
+ * Each test starts the built Node up to three times and runs the built CLI
+ * between starts. Off macOS every start verifies the managed Pi worker and
+ * hashes its interpreter, so one test takes up to about 16 s on a Linux host;
+ * each step keeps its own deadline.
+ */
+const BUILT_NODE_TEST_TIMEOUT_MS = 30_000;
 const children = new Set<ChildProcess>();
 const roots = new Set<string>();
+
+vi.setConfig({ testTimeout: BUILT_NODE_TEST_TIMEOUT_MS });
 
 type RunningNode = {
   readonly child: ChildProcess;
@@ -1089,7 +1098,6 @@ child.once("exit", (code) => { if (code === 0) process.stdout.write("ok\\n"); el
     });
     expect(await waitForExit(restarted.child)).toBe(0);
   },
-  15_000,
 );
 
 it("reads one bounded registered file with denial and restart replay", async () => {
@@ -1249,7 +1257,7 @@ it("reads one bounded registered file with denial and restart replay", async () 
     messageId: "request_file_read_restart_shutdown",
   });
   expect(await waitForExit(restarted.child)).toBe(0);
-}, 15_000);
+});
 
 it("projects one folder-bound instance after execution selection", async () => {
   const node = await startNode();
@@ -1363,4 +1371,4 @@ it("projects one folder-bound instance after execution selection", async () => {
     messageId: "request_execution_instance_restart_shutdown",
   });
   expect(await waitForExit(restarted.child)).toBe(0);
-}, 15_000);
+});

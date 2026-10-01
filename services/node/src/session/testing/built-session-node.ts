@@ -78,7 +78,12 @@ const BUILT_SESSION_FORCE_KILL_AFTER_MS = 200;
 const BUILT_SESSION_STREAM_SETTLE_MS = 200;
 const BUILT_SESSION_POST_KILL_WAIT_MS = 200;
 export const BUILT_SESSION_CLEANUP_DEADLINE_MS = 400;
-const BUILT_SESSION_STARTUP_BOUND_MS = 2000;
+/**
+ * Spawn to readiness or start failure. Off macOS the Node verifies the managed
+ * Pi worker and hashes its interpreter before readiness, which alone takes
+ * about half a second on an idle Linux host and more on a shared CI runner.
+ */
+const BUILT_SESSION_STARTUP_BOUND_MS = BUILT_SESSION_OPERATION_DEADLINE_MS;
 const BUILT_SESSION_SHUTDOWN_SIGNAL_MS = 1600;
 const BUILT_SESSION_SHUTDOWN_BOUND_MS =
   BUILT_SESSION_SHUTDOWN_SIGNAL_MS +
