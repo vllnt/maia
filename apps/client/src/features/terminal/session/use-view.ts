@@ -6,7 +6,7 @@ import {
   terminalSessionMachine,
   type TerminalSessionViewEvent,
   type TerminalSessionViewState,
-} from "./terminal-session-machine";
+} from "./machine";
 
 export function useTerminalSessionView() {
   const actor = useRef<ReturnType<typeof createActor> | undefined>(undefined);

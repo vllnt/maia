@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createTerminalOutputQueue } from "./terminal-output-queue.ts";
-import { terminalRendererPolicy } from "./terminal-renderer-policy.ts";
+import { createTerminalOutputQueue } from "./output-queue.ts";
+import { terminalRendererPolicy } from "./policy.ts";
 
 void test("xterm backlog accepts a complete batch or rejects it without a partial enqueue", () => {
   const writes: Uint8Array[] = [];

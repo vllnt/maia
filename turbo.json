@@ -138,7 +138,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/apps/client/app.config.ts",
         "$TURBO_ROOT$/apps/client/package.json",
-        "$TURBO_ROOT$/apps/client/src/features/terminal/terminal-client-port.ts",
+        "$TURBO_ROOT$/apps/client/src/features/terminal/client/port.ts",
         "$TURBO_ROOT$/apps/client/src/platform/desktop/**",
         "$TURBO_ROOT$/packages/protocol/src/**",
         "$TURBO_ROOT$/packages/sdk/src/**"

@@ -3,7 +3,7 @@ import { Effect, Semaphore } from "effect";
 import type {
   LiveTerminalControllerLease,
   LiveTerminalSession,
-} from "./terminal-client-port.ts";
+} from "../client/index.ts";
 
 export type TerminalViewport = {
   readonly columns: number;

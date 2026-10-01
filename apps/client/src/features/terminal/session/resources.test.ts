@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { Effect } from "effect";
 
-import { terminalMutationAuthority } from "./terminal-session-command.ts";
+import { terminalMutationAuthority } from "./command.ts";
 import {
   createTerminalSessionResources,
   isCurrentTerminalGeneration,
@@ -12,7 +12,7 @@ import {
   resetTerminalSessionResources,
   revokeTerminalSessionAuthority,
   serializeTerminalMutation,
-} from "./terminal-session-resources.ts";
+} from "./resources.ts";
 
 void test("terminal mutation admission is bounded before serialized dispatch", () => {
   const resources = createTerminalSessionResources();

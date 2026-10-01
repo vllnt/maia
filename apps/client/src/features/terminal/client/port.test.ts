@@ -8,8 +8,8 @@ import {
   MaiaClientError,
   makeTerminalClientService,
   timeoutReasonForTerminalOperation,
-} from "./terminal-client-port.ts";
-import { unavailableTerminalClient } from "./terminal-unavailable-adapter.ts";
+} from "./port.ts";
+import { unavailableTerminalClient } from "./unavailable-adapter.ts";
 
 void test("the terminal port exposes only active terminal methods", () => {
   assert.deepEqual(Object.keys(unavailableTerminalClient).sort(), [

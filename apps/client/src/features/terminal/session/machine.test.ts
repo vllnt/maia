@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { createActor } from "xstate";
 
-import { terminalSessionMachine } from "./terminal-session-machine.ts";
+import { terminalSessionMachine } from "./machine.ts";
 
 void test("terminal interaction lifecycle fails closed across offline and stale states", () => {
   const actor = createActor(terminalSessionMachine).start();

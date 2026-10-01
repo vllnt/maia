@@ -2,20 +2,20 @@ import { useCallback, useMemo, useRef, useState } from "react";
 
 import { Effect } from "effect";
 
-import { useTerminalClientService } from "./terminal-client-provider";
-import type { TerminalSessionRecoveryReason } from "./terminal-session-recovery";
+import { useTerminalClientService } from "./client-provider";
+import type { TerminalSessionRecoveryReason } from "./recovery";
 import {
   createTerminalSessionResources,
   type TerminalSessionResourceRef,
-} from "./terminal-session-resources";
+} from "./resources";
 import {
   type RunTerminalEffect,
   useTerminalSessionConnection,
-} from "./use-terminal-session-connection";
-import { useTerminalSessionController } from "./use-terminal-session-controller";
-import { useTerminalSessionMutations } from "./use-terminal-session-mutations";
-import { useTerminalSessionProjection } from "./use-terminal-session-projection";
-import { useTerminalSessionView } from "./use-terminal-session-view";
+} from "./use-connection";
+import { useTerminalSessionController } from "./use-controller";
+import { useTerminalSessionMutations } from "./use-mutations";
+import { useTerminalSessionProjection } from "./use-projection";
+import { useTerminalSessionView } from "./use-view";
 
 const useTerminalEffectRunner = (): RunTerminalEffect => {
   return useCallback(
@@ -135,4 +135,4 @@ export function useTerminalSession(input: TerminalSessionInput) {
   };
 }
 
-export { type TerminalOutputBatch } from "./terminal-session-output";
+export { type TerminalOutputBatch } from "../output";

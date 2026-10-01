@@ -1,8 +1,8 @@
-import type { TerminalSessionViewEvent } from "./terminal-session-machine";
+import type { TerminalSessionViewEvent } from "./machine";
 import {
   revokeTerminalSessionAuthority,
   type TerminalSessionResourceRef,
-} from "./terminal-session-resources";
+} from "./resources";
 
 export type TerminalSessionRecoveryReason =
   | "event-resync-required"

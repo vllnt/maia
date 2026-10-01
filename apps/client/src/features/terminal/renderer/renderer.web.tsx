@@ -2,10 +2,10 @@ import { lazy, Suspense } from "react";
 
 import { Text, View } from "@tamagui/core";
 
-import type { TerminalRendererProps } from "./terminal-renderer";
+import type { TerminalRendererProps } from "./renderer";
 
 const LazyTerminalXtermRenderer = lazy(async () => {
-  const module = await import("./terminal-xterm-renderer.web");
+  const module = await import("./xterm-renderer.web");
   return { default: module.TerminalXtermRenderer };
 });
 

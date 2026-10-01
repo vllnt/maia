@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { TerminalClientProvider } from "../features/terminal/terminal-client-provider";
+import { TerminalClientProvider } from "../features/terminal";
 
 import { createDesktopTerminalPlatform } from "./desktop/desktop-terminal";
 

@@ -1,4 +1,4 @@
-import { terminalErrorReason } from "./terminal-session-command.ts";
+import { terminalErrorReason } from "./command.ts";
 
 export type TerminalErrorContext =
   "binding" | "connection" | "controller" | "mutation";

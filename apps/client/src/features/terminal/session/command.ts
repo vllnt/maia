@@ -1,8 +1,9 @@
 import type {
   LiveTerminalControllerLease,
   LiveTerminalSession,
-} from "./terminal-client-port.ts";
-import type { TerminalSessionResources } from "./terminal-session-resources";
+} from "../client/index.ts";
+
+import type { TerminalSessionResources } from "./resources";
 
 export type TerminalMutationAuthority = {
   readonly lease: LiveTerminalControllerLease;

@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 
-import type { TerminalClientService } from "./terminal-client-port";
+import type { TerminalClientService } from "../client";
 export type TerminalClientAvailability = "desktop-local" | "unavailable";
 
 type TerminalClientContextValue = {

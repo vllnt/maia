@@ -55,7 +55,7 @@ function assertSourceArchitecture([file, source]) {
     );
   }
   if (
-    /(?:-machine|-model|-registry|terminal-client-|terminal-unavailable-adapter)\.(?:ts|tsx)$/u.test(
+    /(?:(?:^|[/-])(?:machine|model|registry)|\/features\/terminal\/client\/[^/]+|\/features\/terminal\/session\/client-provider)\.(?:ts|tsx)$/u.test(
       file,
     )
   ) {
@@ -179,7 +179,7 @@ function assertTerminalImportOwners(sources) {
       : [],
   );
   assert.deepEqual(xtermOwners, [
-    "src/features/terminal/terminal-xterm-renderer.web.tsx",
+    "src/features/terminal/renderer/xterm-renderer.web.tsx",
   ]);
   const desktopBoundary = `${path.join(sourceDirectory, "platform/desktop")}${path.sep}`;
   sources.forEach(([file, source]) => {
@@ -239,19 +239,19 @@ void test("the dependency-gated shell contains no eager terminal emulator", asyn
   const sources = await readClientSources();
   assertTerminalImportOwners(sources);
   const lazyBoundary = sources.find(([file]) =>
-    file.endsWith("src/features/terminal/terminal-renderer.web.tsx"),
+    file.endsWith("src/features/terminal/renderer/renderer.web.tsx"),
   );
   assert.ok(lazyBoundary !== undefined);
   assert.match(
     lazyBoundary[1],
-    /lazy\(async \(\) => \{\s+const module = await import\("\.\/terminal-xterm-renderer\.web"\)/u,
+    /lazy\(async \(\) => \{\s+const module = await import\("\.\/xterm-renderer\.web"\)/u,
   );
 });
 
 void test("terminal renderer owns teardown without a redundant client runtime", async () => {
   const [renderer, provider] = await Promise.all([
-    readClientSource("src/features/terminal/terminal-xterm-renderer.web.tsx"),
-    readClientSource("src/features/terminal/terminal-client-provider.tsx"),
+    readClientSource("src/features/terminal/renderer/xterm-renderer.web.tsx"),
+    readClientSource("src/features/terminal/session/client-provider.tsx"),
   ]);
   assertRendererTeardown(renderer);
   assert.match(provider, /readonly service: TerminalClientService/u);
@@ -261,9 +261,9 @@ void test("terminal renderer owns teardown without a redundant client runtime", 
 void test("the WebKit renderer keeps the three Effect boundaries on the verified untraced API", async () => {
   const boundaries = await Promise.all(
     [
-      "src/features/terminal/use-terminal-session-connection.ts",
-      "src/features/terminal/use-terminal-session-controller.ts",
-      "src/features/terminal/use-terminal-session-mutations.ts",
+      "src/features/terminal/session/use-connection.ts",
+      "src/features/terminal/session/use-controller.ts",
+      "src/features/terminal/session/use-mutations.ts",
     ].map(readClientSource),
   );
   boundaries.forEach((source) => {

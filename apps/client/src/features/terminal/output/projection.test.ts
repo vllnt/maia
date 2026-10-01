@@ -4,13 +4,14 @@ import test from "node:test";
 import type {
   LiveTerminalControllerAcquireResult,
   TerminalEvent,
-} from "./terminal-client-port.ts";
+} from "../client/index.ts";
+
 import {
   acquiredTerminalRevision,
   cursorStateAfterTerminalEventGap,
   findTerminalEventGap,
   terminalGapRecoveryGuidance,
-} from "./terminal-session-projection.ts";
+} from "./projection.ts";
 
 void test("controller acquire advances the next mutation fence from its receipt", () => {
   const acquired = {

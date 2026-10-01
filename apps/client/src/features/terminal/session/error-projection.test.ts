@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TerminalClientError } from "./terminal-client-port.ts";
-import { projectTerminalOperatorError } from "./terminal-error-projection.ts";
+import { TerminalClientError } from "../client/index.ts";
+
+import { projectTerminalOperatorError } from "./error-projection.ts";
 
 void test("terminal operator errors use a stable Maia-owned vocabulary", () => {
   const secret = "/Users/private/.maia/node.json token=super-secret";

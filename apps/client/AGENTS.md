@@ -163,7 +163,7 @@ src/
   with a fixture or ambient process bridge.
 - Terminal renderer: keep the DOM/native emulator behind a feature-owned
   platform adapter, feed its visual options from the active Tamagui theme, and
-  enforce `terminal-renderer-policy.ts`. Only active pane tabs mount renderers;
+  enforce `renderer/policy.ts`. Only active pane tabs mount renderers;
   hidden tabs detach rendering without closing the node terminal. Recreate an
   over-limit renderer from a bounded authoritative snapshot rather than
   retaining unbounded client history or silently discarding node output.

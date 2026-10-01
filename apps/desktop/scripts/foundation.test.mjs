@@ -363,9 +363,7 @@ void test("keeps Tauri imports at the platform edge of the shared Expo renderer"
   assert.match(adapters.nodeStatus, /service: unavailableNodeStatusClient/u);
   assert.match(adapters.terminal, /service: unavailableTerminalClient/u);
   assert.doesNotMatch(
-    readRepositorySource(
-      "apps/client/src/features/terminal/terminal-client-port.ts",
-    ),
+    readRepositorySource("apps/client/src/features/terminal/client/port.ts"),
     /@tauri-apps|node:|from "(?:fs|net|path)"/u,
   );
   assert.match(

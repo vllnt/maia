@@ -4,7 +4,7 @@ import {
   MAX_TERMINAL_ROWS,
   MIN_TERMINAL_COLUMNS,
   MIN_TERMINAL_ROWS,
-} from "./terminal-client-port.ts";
+} from "../client/index.ts";
 
 export const terminalRendererPolicy = {
   maximumMountedTerminals: 1,

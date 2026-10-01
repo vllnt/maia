@@ -8,11 +8,12 @@ import {
   MAX_TERMINAL_ROWS,
   MIN_TERMINAL_COLUMNS,
   MIN_TERMINAL_ROWS,
-} from "./terminal-client-port";
-import { createTerminalOutputQueue } from "./terminal-output-queue";
-import type { TerminalRendererProps } from "./terminal-renderer";
-import { terminalRendererPolicy } from "./terminal-renderer-policy";
-import { acquireTerminalXtermStyles } from "./terminal-xterm-styles";
+} from "../client";
+
+import { createTerminalOutputQueue } from "./output-queue";
+import { terminalRendererPolicy } from "./policy";
+import type { TerminalRendererProps } from "./renderer";
+import { acquireTerminalXtermStyles } from "./xterm-styles";
 
 type RendererResource = {
   readonly enqueue: (chunks: readonly Uint8Array[]) => boolean;

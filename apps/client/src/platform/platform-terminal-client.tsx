@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 
-import { TerminalClientProvider } from "../features/terminal/terminal-client-provider";
-import { unavailableTerminalClient } from "../features/terminal/terminal-unavailable-adapter";
+import {
+  TerminalClientProvider,
+  unavailableTerminalClient,
+} from "../features/terminal";
 
 export function PlatformTerminalClientProvider({
   children,

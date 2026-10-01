@@ -1,7 +1,7 @@
 import type {
   LiveTerminalControllerAcquireResult,
   TerminalEvent,
-} from "./terminal-client-port.ts";
+} from "../client/index.ts";
 
 type TerminalGapEvent = Extract<TerminalEvent, { readonly type: "gap" }>;
 

@@ -8,26 +8,27 @@ import type {
   LiveTerminalControllerRequestShowResult,
   LiveTerminalSession,
   TerminalClientService,
-} from "./terminal-client-port";
-import { projectTerminalOperatorError } from "./terminal-error-projection";
+} from "../client";
+import { acquiredTerminalRevision } from "../output";
+
 import {
   terminalCommandId,
   terminalControllerParameters,
   terminalErrorReason,
   terminalResultAcknowledged,
-} from "./terminal-session-command";
-import type { TerminalSessionViewEvent } from "./terminal-session-machine";
-import { acquiredTerminalRevision } from "./terminal-session-projection";
+} from "./command";
+import { projectTerminalOperatorError } from "./error-projection";
+import type { TerminalSessionViewEvent } from "./machine";
 import {
   fenceTerminalSession,
   type TerminalSessionRecoveryReason,
-} from "./terminal-session-recovery";
+} from "./recovery";
 import {
   isCurrentTerminalGeneration,
   serializeTerminalMutation,
   type TerminalSessionResourceRef,
-} from "./terminal-session-resources";
-import type { RunTerminalEffect } from "./use-terminal-session-connection";
+} from "./resources";
+import type { RunTerminalEffect } from "./use-connection";
 
 const controllerLeaseMs = 30_000;
 type ControllerRequest =

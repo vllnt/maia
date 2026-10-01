@@ -5,41 +5,36 @@ import { Effect } from "effect";
 import type {
   LiveTerminalSession,
   TerminalChunk,
+  TerminalClientError,
+  TerminalClientService,
   TerminalEventsListResult,
   TerminalReadResult,
   TerminalShowResult,
-} from "./terminal-client-port";
-import type {
-  TerminalClientError,
-  TerminalClientService,
-} from "./terminal-client-port";
-import { projectTerminalOperatorError } from "./terminal-error-projection";
+} from "../client";
+import {
+  advanceTerminalOutputCursor,
+  decodeTerminalBase64,
+  findTerminalEventGap,
+  terminalGapRecoveryGuidance,
+  terminalLineFeedCount,
+  type TerminalOutputBatch,
+} from "../output";
 import {
   inspectTerminalRendererRetention,
   isTerminalRendererOutputBatchAllowed,
-} from "./terminal-renderer-policy";
-import {
-  decodeTerminalBase64,
-  terminalLineFeedCount,
-} from "./terminal-session-codec";
-import type { TerminalSessionViewEvent } from "./terminal-session-machine";
-import {
-  advanceTerminalOutputCursor,
-  type TerminalOutputBatch,
-} from "./terminal-session-output";
-import {
-  findTerminalEventGap,
-  terminalGapRecoveryGuidance,
-} from "./terminal-session-projection";
+} from "../renderer";
+
+import { projectTerminalOperatorError } from "./error-projection";
+import type { TerminalSessionViewEvent } from "./machine";
 import {
   fenceTerminalSession,
   type TerminalSessionRecoveryReason,
-} from "./terminal-session-recovery";
+} from "./recovery";
 import {
   isCurrentTerminalGeneration,
   resetTerminalSessionResources,
   type TerminalSessionResourceRef,
-} from "./terminal-session-resources";
+} from "./resources";
 
 const pollIntervalMs = 200;
 const pollPageSize = 8;

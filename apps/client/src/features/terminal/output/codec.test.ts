@@ -5,7 +5,7 @@ import {
   decodeTerminalBase64,
   encodeTerminalBase64,
   terminalLineFeedCount,
-} from "./terminal-session-codec.ts";
+} from "./codec.ts";
 
 void test("terminal base64 conversion preserves every byte value", () => {
   const bytes = Uint8Array.from({ length: 256 }, (_, index) => index);

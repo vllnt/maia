@@ -1,8 +1,7 @@
 import { Text, View } from "@tamagui/core";
 
-import type { ColorTokens } from "../../ui/theme";
-
-import type { TerminalOutputBatch } from "./use-terminal-session";
+import type { ColorTokens } from "../../../ui/theme";
+import type { TerminalOutputBatch } from "../output";
 
 export type TerminalRendererProps = {
   readonly colors: ColorTokens;

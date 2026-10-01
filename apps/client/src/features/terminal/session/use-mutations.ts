@@ -2,21 +2,21 @@ import { useCallback } from "react";
 
 import { DateTime, Effect } from "effect";
 
-import type {
-  LiveTerminalCloseResult,
-  LiveTerminalResizeResult,
-  LiveTerminalSession,
-  LiveTerminalSignalResult,
-  LiveTerminalWriteResult,
-  TerminalClientService,
-} from "./terminal-client-port";
-import { MAX_TERMINAL_INPUT_SEQUENCE } from "./terminal-client-port";
-import { projectTerminalOperatorError } from "./terminal-error-projection";
+import {
+  type LiveTerminalCloseResult,
+  type LiveTerminalResizeResult,
+  type LiveTerminalSession,
+  type LiveTerminalSignalResult,
+  type LiveTerminalWriteResult,
+  MAX_TERMINAL_INPUT_SEQUENCE,
+  type TerminalClientService,
+} from "../client";
+import { encodeTerminalBase64 } from "../output";
 import {
   isTerminalRendererWriteChunkAllowed,
   isTerminalViewportAllowed,
-} from "./terminal-renderer-policy";
-import { encodeTerminalBase64 } from "./terminal-session-codec";
+} from "../renderer";
+
 import {
   terminalCommandId,
   terminalControllerParameters,
@@ -24,13 +24,14 @@ import {
   type TerminalMutationAuthority,
   terminalMutationAuthority,
   terminalResultAcknowledged,
-} from "./terminal-session-command";
-import type { TerminalSessionViewEvent } from "./terminal-session-machine";
+} from "./command";
+import { projectTerminalOperatorError } from "./error-projection";
+import type { TerminalSessionViewEvent } from "./machine";
 import {
   fenceTerminalSession,
   markTerminalSessionStale,
   type TerminalSessionRecoveryReason,
-} from "./terminal-session-recovery";
+} from "./recovery";
 import {
   isCurrentTerminalGeneration,
   releaseTerminalMutationReservation,
@@ -40,8 +41,8 @@ import {
   type TerminalSessionResources,
   type TerminalViewport,
   updateTerminalMutationRevision,
-} from "./terminal-session-resources";
-import type { RunTerminalEffect } from "./use-terminal-session-connection";
+} from "./resources";
+import type { RunTerminalEffect } from "./use-connection";
 
 type TerminalMutationResult =
   | LiveTerminalCloseResult

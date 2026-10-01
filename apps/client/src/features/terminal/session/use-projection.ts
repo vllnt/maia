@@ -5,7 +5,7 @@ import {
   useState,
 } from "react";
 
-import type { TerminalOutputBatch } from "./terminal-session-output";
+import type { TerminalOutputBatch } from "../output";
 
 type TaggedProjection = {
   readonly detail?: string;

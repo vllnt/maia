@@ -1,4 +1,4 @@
-import { isTerminalRendererOutputBatchAllowed } from "./terminal-renderer-policy.ts";
+import { isTerminalRendererOutputBatchAllowed } from "./policy.ts";
 
 export type TerminalOutputWriter = {
   readonly write: (chunk: Uint8Array, onWritten: () => void) => void;
