@@ -939,7 +939,7 @@ test("@desktop-webkit voice token denial stays credential-free and fail closed",
       (Reflect.get(window, "__MAIA_NATIVE_METHODS__") as string[]).toSorted(),
     ),
   ).toEqual([
-    "container.list",
+    "presentation.catalog.show",
     "session.list",
     "workspace.context.show",
     "workspace.context.show",
@@ -993,7 +993,7 @@ test("@desktop-webkit lazy Realtime uses only the ephemeral token and pinned URL
       (Reflect.get(window, "__MAIA_NATIVE_METHODS__") as string[]).toSorted(),
     ),
   ).toEqual([
-    "container.list",
+    "presentation.catalog.show",
     "session.list",
     "voice.orchestrator.context.show",
     "workspace.context.show",
