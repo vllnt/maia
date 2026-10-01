@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
-import { SESSION_EVENT_SCHEMA_VERSION } from "../session/version.js";
 import { recordedAtEffectSchema } from "../temporal/index.js";
 
 import {
@@ -36,9 +35,6 @@ const turnResponseTextEffectSchema = Schema.String.check(
     (value) => utf8.encode(value).byteLength <= MAX_TURN_RESPONSE_BYTES,
     { expected: "turn response encoded as at most 32768 UTF-8 bytes" },
   ),
-);
-const digestEffectSchema = Schema.String.check(
-  Schema.isPattern(/^[a-f0-9]{64}$/u),
 );
 const tokenCountEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0),
@@ -119,77 +115,6 @@ export const turnEffectSchema = Schema.Union([
   failedTurnEffectSchema,
   unknownTurnEffectSchema,
   interruptedTurnEffectSchema,
-]);
-
-const sessionTurnEventBaseFields = {
-  commandId: protocolIdentifierEffectSchema,
-  globalCursor: aggregateRevisionEffectSchema,
-  recordedAt: recordedAtEffectSchema,
-  schemaVersion: Schema.Literal(SESSION_EVENT_SCHEMA_VERSION),
-  sessionCursor: aggregateRevisionEffectSchema,
-  sessionId: protocolIdentifierEffectSchema,
-} as const;
-const turnEventPayload = (fields: Readonly<Record<string, Schema.Top>>) =>
-  Schema.Struct({
-    ...fields,
-    turnId: protocolIdentifierEffectSchema,
-  });
-
-export const turnQueuedEventEffectSchema = Schema.Struct({
-  ...sessionTurnEventBaseFields,
-  eventType: Schema.Literal("turn.queued"),
-  payload: turnEventPayload({
-    inputDigest: digestEffectSchema,
-  }),
-});
-export const turnDispatchingEventEffectSchema = Schema.Struct({
-  ...sessionTurnEventBaseFields,
-  eventType: Schema.Literal("turn.dispatching"),
-  payload: turnEventPayload({}),
-});
-export const turnStartedEventEffectSchema = Schema.Struct({
-  ...sessionTurnEventBaseFields,
-  eventType: Schema.Literal("turn.started"),
-  payload: turnEventPayload({}),
-});
-export const turnCompletedEventEffectSchema = Schema.Struct({
-  ...sessionTurnEventBaseFields,
-  eventType: Schema.Literal("turn.completed"),
-  payload: turnEventPayload({
-    outputDigest: digestEffectSchema,
-    tokenUsage: Schema.optional(turnTokenUsageEffectSchema),
-  }),
-});
-export const turnInterruptedEventEffectSchema = Schema.Struct({
-  ...sessionTurnEventBaseFields,
-  eventType: Schema.Literal("turn.interrupted"),
-  payload: turnEventPayload({}),
-});
-export const turnFailedEventEffectSchema = Schema.Struct({
-  ...sessionTurnEventBaseFields,
-  eventType: Schema.Literal("turn.failed"),
-  payload: turnEventPayload({
-    reason: Schema.Literals([
-      "approval_required",
-      "output_limit_exceeded",
-      "protocol_invalid",
-      "repository_changed",
-      "runtime_exited",
-      "runtime_failed",
-      "turn_deadline_exceeded",
-      "turn_rejected",
-    ]),
-    state: Schema.Literals(["failed", "outcome-unknown"]),
-  }),
-});
-
-export const sessionTurnEventEffectSchema = Schema.Union([
-  turnQueuedEventEffectSchema,
-  turnDispatchingEventEffectSchema,
-  turnStartedEventEffectSchema,
-  turnCompletedEventEffectSchema,
-  turnInterruptedEventEffectSchema,
-  turnFailedEventEffectSchema,
 ]);
 
 export const turnInterruptParametersEffectSchema = Schema.Struct({

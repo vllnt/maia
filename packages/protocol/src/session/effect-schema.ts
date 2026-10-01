@@ -6,7 +6,6 @@ import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js"
 import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
 import { recordedAtEffectSchema } from "../temporal/index.js";
-import { sessionTurnEventEffectSchema } from "../turn/effect-schema.js";
 
 import {
   sessionObserveParametersEffectSchema,
@@ -17,6 +16,7 @@ import {
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
 } from "./policy.js";
+import { sessionTurnEventEffectSchema } from "./turn-event-effect-schema.js";
 import {
   SESSION_EVENT_SCHEMA_VERSION,
   SESSION_SCHEMA_VERSION,
