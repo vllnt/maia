@@ -2,7 +2,7 @@
 
 This runbook is the entry point for the first npm registration of `@maiaos/agent`. Use this dedicated agent-only path before enabling either broader canary publisher. The script only permits an explicit canary version and the npm `canary` tag. It has no stable, `latest`, promotion, or multi-package operation.
 
-After that first registration, the manual and automatic canary paths prepare and verify an exact seven-package closure: the stable six plus `@maiaos/agent`, published before Node and CLI. The stable preparation and local stable-artifact path deliberately remain the original six-package policy and fail closed while Node or CLI references the canary-only agent package. The automatic workflow is not a first-registration path, and neither broader canary path replaces the stricter agent-only checks in this script.
+After that first registration, the manual and automatic canary paths prepare and verify an exact five-package closure: the stable packages except the retired `@maiaos/local-ipc`, plus `@maiaos/agent`, published before Node and CLI. The stable preparation and local stable-artifact path deliberately keep the stable package policy and fail closed while Node or CLI references the canary-only agent package. The automatic workflow is not a first-registration path, and neither broader canary path replaces the stricter agent-only checks in this script.
 
 The script does not qualify a release, establish provenance, build source, install dependencies, log in, discover credentials, or read the normal npm home configuration. Preparation requires an already-built and separately qualified `packages/agent/dist` tree.
 

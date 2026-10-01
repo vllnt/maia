@@ -107,7 +107,6 @@ jobs:
           mkdir -p "$ARTIFACT_DIRECTORY"
           for DIRECTORY in \
             packages/protocol \
-            packages/telemetry \
             packages/sdk \
             packages/agent \
             services/node \
@@ -191,10 +190,9 @@ jobs:
           ARTIFACT_DIRECTORY="$GITHUB_WORKSPACE/.artifacts/npm-canary"
           shopt -s nullglob
           TARBALLS=("$ARTIFACT_DIRECTORY"/*.tgz)
-          test "${#TARBALLS[@]}" -eq 6
+          test "${#TARBALLS[@]}" -eq 5
           PACKAGES=(
             maiaos-protocol
-            maiaos-telemetry
             maiaos-sdk
             maiaos-agent
             maiaos-node
@@ -279,7 +277,6 @@ jobs:
             "node",
             "protocol",
             "sdk",
-            "telemetry",
           ];
           for (const name of packageNames) {
             const manifest = JSON.parse(

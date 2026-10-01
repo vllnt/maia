@@ -111,7 +111,8 @@ This directory contains Maia's highest-authority local service. Follow the root
 
 - Use Effect for non-trivial I/O workflows, typed failures, scoped resources,
   cancellation, retry/timeout policy, services, and telemetry.
-- Use the exact pinned Effect v4 prerelease and `@maiaos/telemetry`; do not add a
+- Use the exact pinned Effect v4 prerelease and the
+  [`src/telemetry`](./src/telemetry/README.md) scope and its rules; do not add a
   parallel logger, tracer, metric registry, Promise runner, or signal handler.
 - Process entry uses `NodeRuntime.runMain`. Runtime resources use Effect scopes,
   and named `Effect.fn` boundaries must remain useful in local traces.

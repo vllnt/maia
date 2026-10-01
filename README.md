@@ -80,7 +80,7 @@ Project extension code runs with the agent process's operating-system permission
 - [`docs/operations.md`](./docs/operations.md) — deployment, SQLite, identity, backup/restore, observability, SLOs, retention, and qualification.
 - [`SECURITY.md`](./SECURITY.md) — reporting, security invariants, incident handling, and support scope.
 - [`apps/`](./apps/README.md) — CLI and graphical clients.
-- [`packages/`](./packages/README.md) — protocol, SDK, local IPC, telemetry, and agent harness.
+- [`packages/`](./packages/README.md) — protocol, SDK, local IPC, and agent harness.
 - [`services/`](./services/README.md) — Maia node and future workers.
 - [`.maia/maia.json`](./.maia/maia.json) — current transitional Agent resource manifest; the target shared user/Project configuration is documented in [`ARCHITECTURE.md`](./ARCHITECTURE.md#shared-maia-configuration).
 

@@ -45,8 +45,8 @@ existing state after a hardening change).
 
 ## Versions and channels
 
-All public packages (`@maiaos/protocol`, `telemetry`, `sdk`, `agent`, `node`,
-`cli`, the platform packages below) and the desktop app share **one version**.
+All public packages (`@maiaos/protocol`, `sdk`, `agent`, `node`, `cli`, the
+platform packages below) and the desktop app share **one version**.
 The repository holds the base version in `version.txt`; CI derives every
 pre-release version from it and never commits those.
 

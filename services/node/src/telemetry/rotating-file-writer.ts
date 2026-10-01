@@ -3,10 +3,9 @@ import { open, rename, rm } from "node:fs/promises";
 
 import { Effect } from "effect";
 
-import type { TelemetryWriter } from "../observability/index.js";
-
 import { makeBoundedPhysicalBatchWriter } from "./physical-batch-writer.js";
 import { makePhysicalFileDropBuffer } from "./physical-file-drop-buffer.js";
+import type { TelemetryWriter } from "./telemetry-layer.js";
 
 const ARCHIVE_COUNT = 4;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;

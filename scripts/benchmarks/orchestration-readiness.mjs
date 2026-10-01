@@ -42,7 +42,6 @@ const expectedMaiaPackages = [
   { file: "maiaos-node-0.1.0.tgz", id: "@maiaos/node" },
   { file: "maiaos-protocol-0.1.0.tgz", id: "@maiaos/protocol" },
   { file: "maiaos-sdk-0.1.0.tgz", id: "@maiaos/sdk" },
-  { file: "maiaos-telemetry-0.1.0.tgz", id: "@maiaos/telemetry" },
 ];
 
 export const READ_ONLY_REQUEST_KINDS = Object.freeze([

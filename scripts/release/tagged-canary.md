@@ -26,7 +26,7 @@ this procedure does not change it.
 
 ## Retired package guard
 
-The six-package canary closure excludes retired `@maiaos/local-ipc`;
+The five-package canary closure excludes retired `@maiaos/local-ipc`;
 SDK and Node no longer depend on it. Preflight still rejects any reintroduced
 retired package or dependency. The obsolete workspace package has been
 removed; historical stable-only inventories remain unchanged while stable

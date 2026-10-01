@@ -1,19 +1,11 @@
-# `@maiaos/telemetry`
+# Node telemetry
 
-> **Publication status:** Source-implemented candidate, canary-only. npm
-> canaries use the `canary` dist-tag for installation evidence and remain
-> `releaseQualified: false`. No stable version is released. npm automatically
-> creates a `latest` tag on first publication even with `--tag canary`; that tag
-> points only to an unqualified canary and is not a stable-release claim.
+The Effect v4-native observability facade for Maia Node. It replaces the
+previous `@vllnt/logger` adapter; Maia does not retain that external dependency.
+It was the separate `@maiaos/telemetry` package until Maia Node became its only
+consumer; it is no longer published.
 
-The Effect v4-native observability facade for Maia applications, services, and
-packages. It replaces the previous `@vllnt/logger` adapter; Maia does not retain
-that external dependency.
-
-The source manifest remains `0.0.0`; release tooling prepares an exact canary
-version only in an isolated pack copy.
-
-The portable export provides one scoped layer that records:
+`telemetry-layer.ts` provides one scoped layer that records:
 
 - structured Effect logs;
 - named Effect spans, including outcome, duration, hierarchy, attributes, and
@@ -25,7 +17,7 @@ redacted by key. Logs and traces pass through byte- and count-bounded dropping
 Effect queues; saturation is summarized, writer calls are time-bounded, and a
 sink defect cannot fail the product scope. A writer is injected so the same
 instrumentation can target a local file, stderr, a desktop live view, or a
-future consented exporter without changing package code.
+future consented exporter without changing this scope.
 
 Exporter delivery runs with Effect tracing disabled to prevent recursive
 self-observation. The Node file adapter registers each accepted batch with its
@@ -52,7 +44,7 @@ Effect v4 descriptors cache the hooks resolved from their first registry.
 Metric names and attributes are static, and frequency inputs are finite typed
 enums with preregistered words rather than user-controlled strings.
 
-The portable root does not reference Node globals. `@maiaos/telemetry/node`
+`telemetry-layer.ts` does not reference Node globals. `rotating-file-writer.ts`
 supplies the Node stderr adapter and a serialized, rotating file writer capped
 at five 5 MiB files per profile. It enforces mode `0600` on POSIX and uses
 no-follow where Node exposes that flag.
@@ -65,11 +57,11 @@ API cannot express.
 
 ## Target Node streaming integration
 
-This package supplies diagnostic emitters; it is not the authoritative event
+This scope supplies diagnostic emitters; it is not the authoritative event
 store or application streaming server. Domain transitions, receipts, effects,
 final messages, and usage are committed through Maia Node's operation/event
-transaction. `@maiaos/telemetry` cannot downgrade those records into a dropping
-log queue or claim that a log line proves a transition.
+transaction. Telemetry cannot downgrade those records into a dropping log queue
+or claim that a log line proves a transition.
 
 The target Node adapter offers redacted diagnostic records to
 `ObservationIngress` in batches. Each process owns one bounded queue, coalesces
@@ -85,7 +77,28 @@ checkpointed observation partitions and cannot sit on the product execution
 path.
 
 Remote telemetry is deliberately not implemented. See
-[the target live observability contract](../../docs/operations.md#live-observability-contract)
+[the target live observability contract](../../../../docs/operations.md#live-observability-contract)
 for the mandatory unsampled evidence edges, live projections, retention,
-health, and qualification gates. This package is the instrumentation and sink
+health, and qualification gates. This scope is the instrumentation and sink
 boundary; Maia Node remains the authority for correlated lifecycle evidence.
+
+## Rules
+
+- Keep `telemetry-layer.ts` free of Node built-ins; Node filesystem behavior
+  belongs in `rotating-file-writer.ts` and its private writers.
+- Use Effect v4 logger, tracer, metric, scope, batching, and concurrency APIs.
+  Do not add `@vllnt/logger`, another logging facade, or an unbounded queue.
+- Local collection is the default authority. Remote export is absent until an
+  explicit consent, redaction, revocation, retry, and cost contract exists.
+- Redact secret-like keys; bound ingestion, each container, total traversal,
+  total string data, and encoded bytes; keep record schemas versioned; and
+  never record credential values, prompts, file contents, or command output by
+  default.
+- Allocate a fresh Effect metric registry for each telemetry scope. Create
+  metric descriptors through a per-registry factory or scoped service because
+  Effect v4 descriptors cache their first registry hooks; do not reuse a
+  module-scoped descriptor across runtime scopes. Metric names and attributes
+  must be static; frequency inputs must be finite typed enums with
+  preregistered words, never arbitrary or user-controlled strings.
+- File writers must be private, serialized, rotated, bounded, and non-fatal to
+  the product workflow. Tests must prove scope-final flushing and redaction.

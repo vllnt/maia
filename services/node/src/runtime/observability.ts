@@ -2,12 +2,14 @@ import { watch } from "node:fs";
 import { access, realpath, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import { combineTelemetryWriters, makeTelemetryLayer } from "@maiaos/telemetry";
-import {
-  makeRotatingFileTelemetryRuntime,
-  stderrTelemetryWriter,
-} from "@maiaos/telemetry/node";
 import { Effect, Metric } from "effect";
+
+import {
+  combineTelemetryWriters,
+  makeRotatingFileTelemetryRuntime,
+  makeTelemetryLayer,
+  stderrTelemetryWriter,
+} from "../telemetry/index.js";
 
 import type { NodeRuntimeErrorCode } from "./errors.js";
 

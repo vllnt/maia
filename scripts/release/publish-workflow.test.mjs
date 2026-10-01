@@ -85,7 +85,7 @@ const assertInstalledLifecycleCommand = (command) => {
   assert.match(command, /\.\/node_modules\/\.bin\/maia-node --version/u);
   assert.match(
     command,
-    /\[\s*"agent",\s*"cli",\s*"node",\s*"protocol",\s*"sdk",\s*"telemetry",?\s*\]/u,
+    /\[\s*"agent",\s*"cli",\s*"node",\s*"protocol",\s*"sdk",?\s*\]/u,
   );
   assert.match(command, /XDG_RUNTIME_DIR/u);
   assert.match(command, /installed-canary-lifecycle\.mjs/u);
@@ -284,7 +284,7 @@ void test("fails on the retired release closure before any build or publish", ()
   );
 });
 
-void test("builds the explicit six-package canary without widening stable", () => {
+void test("builds the explicit five-package canary without widening stable", () => {
   const workflow = readWorkflow(".github/workflows/publish.yml");
   const canary = workflowJob(workflow, "canary");
   assert.deepEqual(
@@ -301,7 +301,12 @@ void test("builds the explicit six-package canary without widening stable", () =
     source,
     /packages\/sdk \\\n\s+packages\/agent \\\n\s+services\/node/u,
   );
-  assert.match(source, /test "\$\{#TARBALLS\[@\]\}" -eq 6/u);
+  assert.match(
+    source,
+    /packages\/protocol \\\n\s+packages\/sdk \\\n\s+packages\/agent/u,
+  );
+  assert.match(source, /test "\$\{#TARBALLS\[@\]\}" -eq 5/u);
+  assert.doesNotMatch(source, /packages\/telemetry|maiaos-telemetry/u);
   assert.doesNotMatch(source, /actions\/cache|pnpm check/u);
 });
 

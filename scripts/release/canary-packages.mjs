@@ -33,7 +33,6 @@ export const REQUIRED_PNPM_VERSION = "11.20.0";
 export const PUBLIC_NPM_PACKAGES = Object.freeze([
   Object.freeze({ directory: "packages/local-ipc", id: "@maiaos/local-ipc" }),
   Object.freeze({ directory: "packages/protocol", id: "@maiaos/protocol" }),
-  Object.freeze({ directory: "packages/telemetry", id: "@maiaos/telemetry" }),
   Object.freeze({ directory: "packages/sdk", id: "@maiaos/sdk" }),
   Object.freeze({ directory: "services/node", id: "@maiaos/node" }),
   Object.freeze({ directory: "apps/cli", id: "@maiaos/cli" }),
@@ -765,15 +764,6 @@ const protocolEntryPoints = Object.freeze(
     ],
   ]),
 );
-const telemetryEntryPoints = Object.freeze(
-  Object.fromEntries([
-    [".", { import: "./dist/index.js", types: "./dist/index.d.ts" }],
-    [
-      "./node",
-      { import: "./dist/node/index.js", types: "./dist/node/index.d.ts" },
-    ],
-  ]),
-);
 const sdkEntryPoints = Object.freeze(
   Object.fromEntries([
     [".", mainEntryPoint],
@@ -815,7 +805,6 @@ const agentEntryPoints = Object.freeze(
 /** @param {string} id @returns {{ bin?: Record<string, string>; exports?: Record<string, unknown> }} */
 const expectedPackedEntryPoints = (id) => {
   if (id === "@maiaos/protocol") return { exports: protocolEntryPoints };
-  if (id === "@maiaos/telemetry") return { exports: telemetryEntryPoints };
   if (id === "@maiaos/sdk") return { exports: sdkEntryPoints };
   if (id === "@maiaos/agent") {
     return {

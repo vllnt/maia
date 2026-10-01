@@ -32,7 +32,6 @@ export const ARTIFACT_IDS = /** @type {const} */ ([
   "@maiaos/node",
   "@maiaos/protocol",
   "@maiaos/sdk",
-  "@maiaos/telemetry",
   "maia-cli-standalone",
   "maia-node-standalone",
 ]);
@@ -76,11 +75,6 @@ export const PACKED_PACKAGES = /** @type {const} */ ([
     id: "@maiaos/sdk",
     tarball: "maiaos-sdk-0.1.0.tgz",
   },
-  {
-    directory: "packages/telemetry",
-    id: "@maiaos/telemetry",
-    tarball: "maiaos-telemetry-0.1.0.tgz",
-  },
 ]);
 
 export const STANDALONE_ARTIFACTS = /** @type {const} */ ([
@@ -108,7 +102,6 @@ export const PUBLIC_PACKAGE_IDS = /** @type {const} */ ([
   "@maiaos/node",
   "@maiaos/protocol",
   "@maiaos/sdk",
-  "@maiaos/telemetry",
 ]);
 
 export const PUBLIC_PACKAGE_BINARIES = /** @type {const} */ ([
@@ -403,7 +396,6 @@ export const packageInventoryPackagesSchema = Schema.Tuple([
   packageInventoryRowSchemaFor("@maiaos/node"),
   packageInventoryRowSchemaFor("@maiaos/protocol"),
   packageInventoryRowSchemaFor("@maiaos/sdk"),
-  packageInventoryRowSchemaFor("@maiaos/telemetry"),
 ]);
 
 export const packageInventoryOutcomeSchema = Schema.Struct({

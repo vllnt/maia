@@ -130,10 +130,6 @@
     {
       "file": "maiaos-sdk-0.1.0.tgz",
       "id": "@maiaos/sdk"
-    },
-    {
-      "file": "maiaos-telemetry-0.1.0.tgz",
-      "id": "@maiaos/telemetry"
     }
   ],
   "schemaVersion": "maia.benchmark/orchestration-readiness-catalog-v1"

@@ -410,7 +410,7 @@ const assertSpawnFailures = (root) => {
     runNpmPack: packForDirectory("packages/sdk", spawnErrorResult),
   });
   const malformed = collectIsolated(root, {
-    runNpmPack: packForDirectory("packages/telemetry", () => ({
+    runNpmPack: packForDirectory("services/node", () => ({
       status: 0,
       stderr: "",
       stdout: "{not-json",
@@ -418,7 +418,7 @@ const assertSpawnFailures = (root) => {
   });
   assert.equal(packReason(timeout, "@maiaos/protocol"), "timeout");
   assert.equal(packReason(spawnError, "@maiaos/sdk"), "spawn_error");
-  assert.equal(packReason(malformed, "@maiaos/telemetry"), "malformed_json");
+  assert.equal(packReason(malformed, "@maiaos/node"), "malformed_json");
 };
 
 /** @param {string} root */
@@ -844,8 +844,8 @@ const assertIntermediateSymlinkRejected = (root) => {
   rmSync(outside, { force: true, recursive: true });
   assert.equal(packReason(inventory, "@maiaos/protocol"), "manifest_invalid");
   assert.equal(packReason(inventory, "@maiaos/sdk"), "manifest_invalid");
-  assert.equal(packReason(inventory, "@maiaos/telemetry"), "manifest_invalid");
   assert.notEqual(packReason(inventory, "@maiaos/cli"), "manifest_invalid");
+  assert.notEqual(packReason(inventory, "@maiaos/node"), "manifest_invalid");
 };
 
 /** @param {NodeJS.ProcessEnv} environment @param {string} cache @param {string} logs */

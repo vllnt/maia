@@ -127,9 +127,6 @@
       "cache": false,
       "dependsOn": ["build"]
     },
-    "@maiaos/telemetry#test": {
-      "dependsOn": ["build"]
-    },
     "@maiaos/desktop#test": {
       "dependsOn": ["build"],
       "inputs": [

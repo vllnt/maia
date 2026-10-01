@@ -18,15 +18,14 @@ import {
 
 const expectedPackageNames = Object.freeze([
   "@maiaos/protocol",
-  "@maiaos/telemetry",
   "@maiaos/sdk",
   "@maiaos/agent",
   "@maiaos/node",
   "@maiaos/cli",
 ]);
 
-void test("freezes the exact six-package canary publication order", () => {
-  assert.equal(MANUAL_CANARY_PACKAGE_NAMES.length, 6);
+void test("freezes the exact five-package canary publication order", () => {
+  assert.equal(MANUAL_CANARY_PACKAGE_NAMES.length, 5);
   assert.deepEqual(MANUAL_CANARY_PACKAGE_NAMES, expectedPackageNames);
 });
 
@@ -235,12 +234,12 @@ void test("plans canary publication and exact-byte resume", () => {
   }));
   const existing = Object.fromEntries([
     ["@maiaos/protocol", undefined],
-    ["@maiaos/telemetry", "sha512-@maiaos/telemetry"],
+    ["@maiaos/sdk", "sha512-@maiaos/sdk"],
   ]);
   assert.deepEqual(makePublicationPlan(tarballs, existing), [
     { id: "@maiaos/protocol", state: "publish", version },
     {
-      id: "@maiaos/telemetry",
+      id: "@maiaos/sdk",
       state: "already-published-exact",
       version,
     },

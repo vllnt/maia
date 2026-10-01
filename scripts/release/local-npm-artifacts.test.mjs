@@ -44,7 +44,6 @@ import {
 const expectedPackageIds = Object.freeze([
   "@maiaos/local-ipc",
   "@maiaos/protocol",
-  "@maiaos/telemetry",
   "@maiaos/sdk",
   "@maiaos/node",
   "@maiaos/cli",
@@ -75,7 +74,7 @@ void test("exposes only the non-publishing local create command", () => {
   });
 });
 
-void test("derives the current six-package identity without local-node drift", () => {
+void test("derives the current five-package identity without local-node drift", () => {
   assert.deepEqual(LOCAL_NPM_PACKAGE_IDS, expectedPackageIds);
   assert.ok(!LOCAL_NPM_PACKAGE_IDS.includes("@maiaos/local-node"));
 });
@@ -232,7 +231,7 @@ void test("verifies transitive Maia packages inside the pnpm virtual store", () 
           installRoot,
           "node_modules",
           ".pnpm",
-          "maia-3",
+          "maia-2",
           "node_modules",
           "@maiaos",
           "sdk",
@@ -356,7 +355,6 @@ const sourceRuntimeLock = () => ({
       },
     ],
     ["packages/sdk", {}],
-    ["packages/telemetry", {}],
     ["services/node", {}],
   ]),
   packages: Object.fromEntries([

@@ -167,7 +167,6 @@ different responsibilities, not four implementations of answer authorization.
 | `apps/client`          | Rendering, local presentation state and explicit platform adapters                                | Direct Node transport/storage, model-controlled authority               |
 | `apps/desktop`         | Native host capabilities and platform transport/lifecycle adapters                                | Business-operation implementation                                       |
 | `packages/agent`       | Official worker integration and admitted resource/operation ports                                 | Independent task truth or ambient authority                             |
-| `packages/telemetry`   | Existing bounded observability capabilities                                                       | Another state store or unrestricted content logging                     |
 
 Product requests follow public SDK operations to Node. Rendering and pure local
 selection may remain ordinary TypeScript; Effect owns non-trivial request,
@@ -293,7 +292,8 @@ json-render does not introduce another token system or remove authored accessibl
 components. The CLI keeps command-family scopes and a dependency-light help path.
 Move root command composition into named modules, not into export-only indexes.
 Worker and telemetry code follow the same owned-scope convention without adding
-new package boundaries. Script/tooling scopes may use export-only `index.mjs`;
+new package boundaries; telemetry is the Node's `src/telemetry` scope, owned by
+its only consumer. Script/tooling scopes may use export-only `index.mjs`;
 the production source-layout rule's exact coverage is described below.
 
 ## Remediation inventory

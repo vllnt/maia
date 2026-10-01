@@ -288,7 +288,7 @@ const createReportFixture = (context) => {
   return { paths, root };
 };
 
-void test("loads the frozen B0 through B7 catalog and exact six-package closure", () => {
+void test("loads the frozen B0 through B7 catalog and exact five-package closure", () => {
   assert.deepEqual(
     catalog.cases.map(({ id }) => id),
     ["B0", "B1", "B2", "B3", "B4", "B5", "B6", "B7"],
@@ -299,7 +299,6 @@ void test("loads the frozen B0 through B7 catalog and exact six-package closure"
     "@maiaos/node",
     "@maiaos/protocol",
     "@maiaos/sdk",
-    "@maiaos/telemetry",
   ]);
 });
 
@@ -445,7 +444,7 @@ const assertSymlinkedArtifactIsRejected = (root, directory, revision) => {
   );
 };
 
-void test("verifies all six release artifacts and rejects a symlinked tarball", (context) => {
+void test("verifies all five release artifacts and rejects a symlinked tarball", (context) => {
   const root = mkdtempSync(join(tmpdir(), "maia-readiness-artifacts-"));
   context.after(() => {
     rmSync(root, { force: true, recursive: true });
@@ -460,7 +459,7 @@ void test("verifies all six release artifacts and rejects a symlinked tarball", 
   assert.equal(observed.status, "observed");
   assert.ok("matchesSourceRevision" in observed);
   assert.equal(observed.matchesSourceRevision, true);
-  assert.equal(observed.packages.length, 6);
+  assert.equal(observed.packages.length, 5);
 
   assertSymlinkedArtifactIsRejected(root, directory, revision);
 });

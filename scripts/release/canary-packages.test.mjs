@@ -111,9 +111,9 @@ const sdkModules = [
   { modulePath: "voice/voice-pi-relay-contract", subpath: "voice-pi-relay" },
 ];
 
-/** @param {string} name @param {boolean} [includeDefault] */
-const namedEntry = (name, includeDefault = true) => ({
-  ...(includeDefault ? { default: `./dist/${name}.js` } : {}),
+/** @param {string} name */
+const namedEntry = (name) => ({
+  default: `./dist/${name}.js`,
   import: `./dist/${name}.js`,
   types: `./dist/${name}.d.ts`,
 });
@@ -137,9 +137,6 @@ const packageSubpathExports = (id) => {
   const entries = [];
   if (id === "@maiaos/protocol")
     entries.push(...moduleExports(protocolModules));
-  if (id === "@maiaos/telemetry") {
-    entries.push(["./node", namedEntry("node/index", false)]);
-  }
   if (id === "@maiaos/sdk") entries.push(...moduleExports(sdkModules));
   if (id === "@maiaos/agent") {
     entries.push(
@@ -160,9 +157,7 @@ const packageExports = (id) =>
     [
       ".",
       {
-        ...(id === "@maiaos/telemetry" || id === "@maiaos/agent"
-          ? {}
-          : { default: "./dist/index.js" }),
+        ...(id === "@maiaos/agent" ? {} : { default: "./dist/index.js" }),
         import: "./dist/index.js",
         types: "./dist/index.d.ts",
       },
@@ -289,9 +284,6 @@ const writePackageFixtureFiles = (packageDirectory, id) => {
     protocolModules.forEach(({ modulePath }) => {
       writeFixtureModule(distributionDirectory, modulePath);
     });
-  }
-  if (id === "@maiaos/telemetry") {
-    writeFixtureModule(distributionDirectory, "node/index");
   }
   if (id === "@maiaos/sdk") {
     sdkModules.forEach(({ modulePath }) => {
@@ -496,7 +488,6 @@ void test("keeps stable packages unchanged and excludes retired local IPC only f
     [
       "@maiaos/local-ipc",
       "@maiaos/protocol",
-      "@maiaos/telemetry",
       "@maiaos/sdk",
       "@maiaos/node",
       "@maiaos/cli",
@@ -506,7 +497,6 @@ void test("keeps stable packages unchanged and excludes retired local IPC only f
     CANARY_PACKAGES.map(({ id }) => id),
     [
       "@maiaos/protocol",
-      "@maiaos/telemetry",
       "@maiaos/sdk",
       "@maiaos/agent",
       "@maiaos/node",
@@ -561,7 +551,7 @@ void test("accepts tagged and manual canary versions and rejects stable versions
   });
 });
 
-void test("prepares the exact stable six-package closure without weakening canaries", () => {
+void test("prepares the exact stable five-package closure without weakening canaries", () => {
   withTemporary((root) => {
     createRepositoryFixture(root);
     const prepared = prepareStableNpmPackages({ root });
@@ -789,7 +779,7 @@ void test("rejects sensitive packed guidance", () => {
   });
 });
 
-void test("accepts the six current canary package READMEs", () => {
+void test("accepts the five current canary package READMEs", () => {
   CANARY_PACKAGES.forEach(({ directory, id }) => {
     assertPublicMarkdown(
       readFileSync(join(repositoryRoot, directory, "README.md"), "utf8"),
