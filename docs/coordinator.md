@@ -23,8 +23,8 @@ maia project context show <note-id>
 ## Planned: scoped coordinators
 
 Maia, Workspace and Project coordinators share one scoped implementation
-(LLM + Jev) with separate owners, context, grants and budgets; execution
-workers stay LLM-only ([decision](./decisions.md#d-005)).
+(LLM + Jev) with separate owners, context, grants and budgets
+([decision](./decisions.md#d-005)); execution workers stay LLM-only.
 The contracts live in:
 
 - [Swarm routing and feedback](./maia-swarm/architecture.md#router-first-execution-and-attention):

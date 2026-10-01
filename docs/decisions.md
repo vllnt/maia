@@ -15,7 +15,7 @@ accounts (D-014–D-025); orchestration and CLI (D-026–D-034); agent, context
 and retention (D-035–D-038); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
-(D-057–D-059).
+(D-057–D-059); execution authorizations (D-060).
 
 <a id="d-001"></a>
 
@@ -336,7 +336,10 @@ release and compatibility (D-042–D-044); telemetry and voice data
   chooses. Hard containment applies where the platform proves it. macOS
   exceptions are cooperative tiers for exact vouched official binaries
   (`cooperative_multi_pgid` for Codex and Claude Code, `vouched_runtime` for
-  Git), each stating its assumptions and lack of survivor guarantee.
+  Git), each stating its assumptions and lack of survivor guarantee. Managed
+  execution stays read-only, and unsandboxed tools run only in explicit local
+  foreground mode, until a qualified OS containment adapter passes escape and
+  fault qualification (architecture register, 2026-09-02).
 - **Why:** Maia must not claim containment it cannot prove.
 - **Rejected:** caller-selected tiers, numeric PID/PGID signalling fallback,
   treating missing measurements as zero or as an allow.
@@ -409,8 +412,9 @@ release and compatibility (D-042–D-044); telemetry and voice data
 
 - **Decision:** a `connectionPool` belongs to one Workspace or Project, in
   `single` or `rotate` mode. A Project pool overrides its Workspace pool; no
-  default crosses Workspaces. Rotation is explicit, recorded and happens only
-  at Session admission; later turns stay on the Session's account.
+  default crosses Workspaces. Rotation is explicit, recorded, opt-in and
+  happens only at Session admission; later turns stay on the Session's
+  account.
 - **Why:** account choice must follow scope grants.
 - **Rejected:** global defaults; switching accounts mid-Session.
 - **Consequences:** planned S2. Its original rotate order ("fewest active
@@ -434,14 +438,15 @@ release and compatibility (D-042–D-044); telemetry and voice data
 
 <a id="d-024"></a>
 
-## D-024 Cursor Cloud as a hosted executor (2026-09-02) — status: superseded by D-014
+## D-024 Cursor Cloud as a hosted executor (2026-09-02) — status: pending owner
 
 - **Decision (2026-09-02):** Cursor Cloud would be a complete external Agent
   Session executor through its SDK, never a model provider.
-- **Why superseded:** v1 workers are Codex and Claude Code (D-014), and the
-  roadmap no longer plans a Cursor executor. The rule "a hosted coding agent is
-  an executor, never a model provider" stays in the providers contract. Owner
-  to confirm the drop.
+- **Open:** v1 workers are Codex and Claude Code (D-014), and the roadmap no
+  longer plans a Cursor executor, so its design was removed from the docs. The
+  rule "a hosted coding agent is an executor, never a model provider" stays in
+  the providers contract. The owner should confirm the drop (then mark this
+  entry superseded by D-014).
 - **Links:** [providers](./providers/architecture.md).
 
 <a id="d-025"></a>
@@ -584,7 +589,13 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   `requestId`, `ok`, `data`, `meta`, `receipt`, `error`) and exit codes 0–8
   across CLI, SDK, HTTP and tools; CLI families converge on one Agent Session
   vocabulary; no command is silently redefined; `maia monitor` becomes an
-  alias of `observe health --watch`.
+  alias of `observe health --watch`. Its migration table mapped `context show`
+  to `context inspect|lint|explain`, `provider list` to `connection list` plus
+  `model list`, made `workspace` an internal Project projection and `run`,
+  `turn`, dispatch, `execution` and terminal leases internal records, and kept
+  `session`, `receipt`, `project`, `status`, `monitor` and `version`; any
+  migration needs a compatibility mapping, deprecation output and contract
+  tests.
 - **Why:** the same operation data on every surface.
 - **Consequences, as built:** the CLI writes `{ok, result}` to stdout and
   `{ok:false, error}` to stderr with sysexits codes (64–77); `maia monitor`
@@ -708,6 +719,8 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 
 - **Decision:** the `typesafe-ai` Skill, installed through the `skills` CLI
   into the main checkout, was removed by owner decision.
+- **Why:** owner decision relayed with this documentation pass; no further
+  reason was recorded.
 - **Consequences:** it was never committed, so no repository change was
   needed.
 
@@ -716,7 +729,7 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 ## D-042 One home `~/.maia` with versions inside (2026-10-01) — status: accepted
 
 - **Decision:** everything Maia keeps for a user lives in `~/.maia` (or
-  `MAIA_HOME`): installed versions, `current`, profiles, runtime sockets and
+  `MAIA_HOME`): installed versions, `current`, profiles, runtime files and
   cache. Services run an exact version, never `current`. A development or test
   install is another version and profile in the same home. An automatic,
   backed-up, lock-protected migration moves the split state, observability and
@@ -987,3 +1000,19 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 - **Consequences:** every package was migrated on 2026-09-29; legacy
   lint-policy findings sit in a shrink-only baseline.
 - **Links:** [source organization](./source-organization.md).
+
+<a id="d-060"></a>
+
+## D-060 Bounded W-1b execution authorization (2026-08-13) — status: pending owner
+
+- **Decision (2026-08-13):** the execution gate authorized W0–W2, W2.5, W3,
+  W4a (Vercel Sandbox) and W4e (the owned master VPS) and only their required
+  real-condition evidence. Other providers, W5, production deployment, broad
+  spend, destructive cleanup beyond exact disposable test resources and
+  safety bypasses stayed outside it. Permission was not implementation,
+  proof, enablement or release qualification.
+- **Open:** the current roadmap no longer names W slices; its execution work is
+  S9, S10, S14 and MN0–MN5. Until the owner retires or restates this
+  authorization, its exclusions remain the limit for remote execution work.
+- **Links:** [roadmap](../ROADMAP.md#multi-server-worker-execution-within-one-control-domain),
+  [Node rules](../services/node/AGENTS.md#processes-and-containment).

@@ -92,7 +92,7 @@ profiles, runtime files) is specified in [release](./docs/release.md)
 
 ```text
 ~/.maia/
-  config.jsonc          machine-local defaults (Administrator Agent, capacity, timezone, Connection refs)
+  config.jsonc          machine-local defaults (Maia coordinator Agent, capacity, timezone, Connection refs)
   projects.jsonc        Project inventory: stable Project ID -> exact root on this machine
   agents/<agent-id>/agent.jsonc
   skills/<skill-id>/SKILL.md
@@ -108,7 +108,7 @@ profiles, runtime files) is specified in [release](./docs/release.md)
   payloads or ordinary trace exports.
 - Both files are candidates, not hot-applied truth. Validation produces a
   resolved snapshot and diagnostics; admission applies one exact digest with
-  revision compare-and-set and a receipt. Path, capacity, Administrator,
+  revision compare-and-set and a receipt. Path, capacity, Maia coordinator,
   authority, Connection or provider changes need preview and confirmation.
   Missing entries never delete Projects. Relocation is blocked while a Project
   owns live assignments or unresolved effects. A restart reloads the last
