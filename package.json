@@ -13,6 +13,7 @@
     "build": "turbo run build --concurrency=8",
     "build:desktop": "pnpm --filter @maiaos/desktop build:native",
     "check": "pnpm check:quality && pnpm test",
+    "check:changed": "node scripts/quality/check-changed.mjs",
     "check:quality": "pnpm check:static && node scripts/quality/change-scope.mjs turbo run lint typecheck build --concurrency=8",
     "check:static": "pnpm format:check && pnpm lint:policy && pnpm lint:documentation && eslint scripts --max-warnings 0 && pnpm typecheck:tooling",
     "check:desktop": "pnpm --filter @maiaos/desktop check:native",
