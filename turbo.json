@@ -101,6 +101,7 @@
       "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/dev/environment.mjs",
         "$TURBO_ROOT$/scripts/quality/verify-protocol-public-declarations.mjs"
       ],
       "outputs": ["dist/**"]
@@ -128,6 +129,13 @@
     "test": {
       "dependsOn": ["build"]
     },
+    "@maiaos/cli#test": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/fixtures/maia-core-skills/**"
+      ]
+    },
     "@maiaos/node#test": {
       "cache": false,
       "dependsOn": ["build"]
@@ -139,7 +147,9 @@
       "dependsOn": ["build"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/client/app.config.ts",
         "$TURBO_ROOT$/apps/client/package.json",
+        "$TURBO_ROOT$/apps/client/src/features/terminal/terminal-client-port.ts",
         "$TURBO_ROOT$/apps/client/src/platform/desktop/**",
         "$TURBO_ROOT$/packages/protocol/src/**",
         "$TURBO_ROOT$/packages/sdk/src/**"

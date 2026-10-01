@@ -19,6 +19,7 @@ import { runIsolatedGit } from "../lib/process.mjs";
 import {
   classifyChanges,
   filteredTurboArguments,
+  matchesRootInput,
   parseScopeArguments,
   readRootInputs,
   resolveChangeScope,
@@ -80,6 +81,16 @@ void test("a declared root input of another package's task adds that package", (
     "@maiaos/cli",
     "@maiaos/protocol",
   ]);
+});
+
+void test("matches directory inputs including dotfiles, like Turborepo", () => {
+  assert.equal(matchesRootInput("a/b/.hidden", "a/b/**"), true);
+  assert.equal(matchesRootInput("a/b/c/d.md", "a/b/**"), true);
+  assert.equal(matchesRootInput("a/bc/d.md", "a/b/**"), false);
+  assert.equal(
+    matchesRootInput("eslint.config.mjs", "eslint.config.mjs"),
+    true,
+  );
 });
 
 void test("reads root inputs from the repository Turbo configuration", () => {

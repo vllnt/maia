@@ -68,6 +68,17 @@ const isRecord = (value) =>
 export const isDocumentationPath = (path) =>
   path.startsWith("docs/") || (!path.includes("/") && path.endsWith(".md"));
 
+/**
+ * Whether a repository path matches a `$TURBO_ROOT$` input glob. A trailing
+ * `/**` covers every file below the directory, dotfiles included, as in
+ * Turborepo; `path.matchesGlob` alone skips dot segments.
+ * @param {string} path @param {string} glob
+ */
+export const matchesRootInput = (path, glob) =>
+  glob.endsWith("/**")
+    ? path.startsWith(glob.slice(0, -2))
+    : matchesGlob(path, glob);
+
 /** @param {string} path @param {ReadonlyArray<WorkspacePackage>} packages */
 const owningPackage = (path, packages) =>
   packages.find((candidate) => path.startsWith(`${candidate.path}/`));
@@ -114,7 +125,7 @@ const attributePath = (path, { packages, rootInputs }) => {
       ? { names: [] }
       : { global: `${path} is outside every workspace package` };
   }
-  const inputs = rootInputs.filter(({ glob }) => matchesGlob(path, glob));
+  const inputs = rootInputs.filter(({ glob }) => matchesRootInput(path, glob));
   if (inputs.some(({ packageName }) => packageName === undefined)) {
     return { global: `${path} is a root input of every package's task` };
   }
