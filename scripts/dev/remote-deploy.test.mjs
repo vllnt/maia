@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import console from "node:console";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -129,7 +130,7 @@ const createFixture = () => {
   const tools = {
     node: "#!/bin/sh\necho v24.19.0\n",
     pnpm: `#!/bin/sh\n[ "$1" = --version ] && { echo 11.20.0; exit 0; }\necho "$*" >> ${JSON.stringify(join(sandbox, "pnpm.log"))}\n`,
-    ssh: '#!/bin/sh\n[ "$1" = -- ] || exit 2\nshift 2\nexec sh -c "$1"\n',
+    ssh: '#!/bin/sh\n[ "$1" = -- ] || exit 2\nshift 2\nexec sh -c "$*"\n',
   };
   Object.entries(tools).forEach(([name, body]) => {
     writeFileSync(join(bin, name), body);
@@ -137,6 +138,9 @@ const createFixture = () => {
   });
   return { bin, root, sandbox };
 };
+
+/** @param {number} second */
+const releaseAt = (second) => `20261001T00000${String(second)}Z-0123456789ab`;
 
 /**
  * @param {Readonly<{ bin: string; root: string; sandbox: string }>} fixture
@@ -163,13 +167,17 @@ const deployRelease = ({ bin, root, sandbox }, release) => {
 const assertHostLayout = (sandbox) => {
   const directory = join(sandbox, "host", "maia-dev");
   const current = join(directory, "current");
-  assert.equal(readlinkSync(current), "releases/r4");
-  assert.equal(readFileSync(join(current, "src", "kept.txt"), "utf8"), "r4\n");
+  assert.equal(readlinkSync(current), `releases/${releaseAt(4)}`);
+  assert.equal(
+    readFileSync(join(current, "src", "kept.txt"), "utf8"),
+    `${releaseAt(4)}\n`,
+  );
   assert.equal(existsSync(join(current, "untracked.txt")), false);
   assert.deepEqual(readdirSync(join(directory, "releases")).toSorted(), [
-    "r2",
-    "r3",
-    "r4",
+    releaseAt(2),
+    releaseAt(3),
+    releaseAt(4),
+    "unrelated",
   ]);
   assert.match(
     readFileSync(join(sandbox, "pnpm.log"), "utf8"),
@@ -177,15 +185,14 @@ const assertHostLayout = (sandbox) => {
   );
 };
 
-void test("stops before unpacking when the host lacks the pinned Node", async (context) => {
-  context.mock.method(console, "error", (/** @type {string} */ message) => {
-    assert.equal(typeof message, "string");
-  });
+void test("reports a failed host check even when the archive outgrows the pipe", async () => {
   const fixture = createFixture();
   try {
     writeFileSync(join(fixture.bin, "node"), "#!/bin/sh\necho v20.0.0\n");
+    writeFileSync(join(fixture.root, "src", "large.bin"), randomBytes(4 << 20));
+    runIsolatedGit({ arguments: ["add", "src/large.bin"], cwd: fixture.root });
     await assert.rejects(
-      deployRelease(fixture, "r1"),
+      deployRelease(fixture, releaseAt(1)),
       /remote build on box failed \(exit 69\)/u,
     );
     assert.equal(
@@ -204,17 +211,21 @@ void test("ships tracked files to a fresh release, builds it and keeps three", a
     messages.push(message);
   });
   const fixture = createFixture();
+  const releases = join(fixture.sandbox, "host", "maia-dev", "releases");
   try {
     assert.deepEqual(trackedFiles(fixture.root).toSorted(), [
       "package.json",
       "src/kept.txt",
     ]);
-    await deployRelease(fixture, "r1");
-    await deployRelease(fixture, "r2");
-    await deployRelease(fixture, "r3");
-    await deployRelease(fixture, "r4");
+    mkdirSync(join(releases, "unrelated"), { recursive: true });
+    mkdirSync(join(releases, `${releaseAt(0)}.partial`));
+    await deployRelease(fixture, releaseAt(1));
+    await deployRelease(fixture, releaseAt(2));
+    await deployRelease(fixture, releaseAt(3));
+    await deployRelease(fixture, releaseAt(4));
     assertHostLayout(fixture.sandbox);
     assert.match(messages.join("\n"), /--profile dev-remote/u);
+    await assert.rejects(deployRelease(fixture, releaseAt(4)), /exit 1/u);
   } finally {
     rmSync(fixture.sandbox, { force: true, recursive: true });
   }

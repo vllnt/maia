@@ -31,6 +31,8 @@ const usage =
 const hostPattern = /^(?!-)[A-Za-z0-9._@-]{1,253}$/u;
 const directoryPattern = /^(?!-)[A-Za-z0-9._/~-]{1,200}$/u;
 const keptReleases = 3;
+/** `<UTC time>Z-<12 hex>` with an optional `-dirty`; the host prunes nothing else. */
+const releasePattern = "[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}(-dirty)?";
 
 /** @param {ReadonlyArray<string>} arguments_ @returns {DeployOptions} */
 export const parseDeployArguments = (arguments_) => {
@@ -82,6 +84,28 @@ export const remoteDirectoryWord = (directory) => {
   return `"$HOME"/${shellQuote(relativeToHome)}`;
 };
 
+/** Unpacks the archive on stdin into a new release and enters it. */
+const unpackRelease = () => [
+  'target="$base/releases/$release"',
+  '[ ! -e "$target" ] || { echo "The host already has release $release." >&2; exit 1; }',
+  'mkdir -p "$base/releases"',
+  'mkdir -p -m 700 "$base/maia-home"',
+  'rm -rf "$target.partial"',
+  'mkdir -p "$target.partial"',
+  'tar -xzf - -C "$target.partial"',
+  'mv "$target.partial" "$target"',
+  'cd "$target"',
+];
+
+/**
+ * Keeps the newest release directories, touching nothing else in releases/
+ * except leftovers of interrupted unpacks.
+ */
+const pruneReleases = () => [
+  `ls -1 "$base/releases" | grep -Ex '${releasePattern}' | grep -vx "$release" | sort -r | tail -n +${String(keptReleases)} | while read -r old; do rm -rf "$base/releases/$old"; done`,
+  `find "$base/releases" -maxdepth 1 -name '*.partial' -exec rm -rf {} +`,
+];
+
 /**
  * The script the host runs: check the pinned toolchain, unpack into a fresh
  * release, install, build, switch `current` and prune. The archive has no
@@ -104,18 +128,11 @@ export const remoteScript = ({
     ...toolchainChecks(nodeVersion, pnpmVersion),
     `base=${remoteDirectoryWord(directory)}`,
     `release=${shellQuote(release)}`,
-    'target="$base/releases/$release"',
-    'mkdir -p "$base/releases"',
-    'mkdir -p -m 700 "$base/maia-home"',
-    'rm -rf "$target.partial"',
-    'mkdir -p "$target.partial"',
-    'tar -xzf - -C "$target.partial"',
-    'mv "$target.partial" "$target"',
-    'cd "$target"',
+    ...unpackRelease(),
     "pnpm install --frozen-lockfile --ignore-scripts",
     `GITHUB_SHA=${shellQuote(revision)} pnpm exec turbo run build --filter=@maiaos/node --filter=@maiaos/cli --output-logs=errors-only`,
     'ln -sfn "releases/$release" "$base/current"',
-    `ls -1 "$base/releases" | grep -v '\\.partial$' | sort -r | tail -n +${String(keptReleases + 1)} | while read -r old; do rm -rf "$base/releases/$old"; done`,
+    ...pruneReleases(),
     'echo "Built $release in $base/current"',
   ].join("\n");
 };
@@ -166,22 +183,27 @@ const streamToHost = async ({ environment, files, host, root, script }) => {
     env: environment,
     stdio: ["pipe", "pipe", "inherit"],
   });
-  const remote = spawn("ssh", ["--", host, script], {
+  const remote = spawn("ssh", ["--", host, "sh", "-c", shellQuote(script)], {
     env: environment,
     stdio: ["pipe", "inherit", "inherit"],
   });
+  const archiveExit = once(archive, "exit");
+  remote.stdin.on("error", () => {
+    /* The host stops reading when a check fails; its exit code reports why. */
+  });
   archive.stdout.pipe(remote.stdin);
   archive.stdin.end(`${files.join("\0")}\0`);
-  const [[archiveCode], [remoteCode]] = await Promise.all([
-    once(archive, "exit"),
-    once(remote, "exit"),
-  ]);
-  if (archiveCode !== 0) throw new Error("tar could not archive the files.");
+  const [remoteCode] = /** @type {[number | null]} */ (
+    await once(remote, "exit")
+  );
+  if (remoteCode !== 0) archive.kill();
+  const [archiveCode] = /** @type {[number | null]} */ (await archiveExit);
   if (remoteCode !== 0) {
     throw new Error(
       `The remote build on ${host} failed (exit ${String(remoteCode)}).`,
     );
   }
+  if (archiveCode !== 0) throw new Error("tar could not archive the files.");
 };
 
 /**
@@ -192,6 +214,9 @@ export const deploy = async ({ environment, options, release: name, root }) => {
   const manifest = readManifest(root);
   const revision = sourceRevision(root);
   const release = name ?? releaseName(root, revision);
+  if (!new RegExp(`^${releasePattern}$`, "u").test(release)) {
+    throw new Error(`Invalid release name ${release}.`);
+  }
   const files = trackedFiles(root);
   const script = remoteScript({
     directory: options.directory,
