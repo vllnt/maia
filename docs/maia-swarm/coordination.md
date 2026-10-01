@@ -1,14 +1,17 @@
 # Swarm coordination: primitives and Skills
 
-Status: approved design (1 October 2026) for roadmap slices S5, S12 and S15–S22.
-Nothing here is implemented unless the roadmap marks it done.
+Status: **Planned** (S5, S15–S22 in the
+[roadmap](../../ROADMAP.md#swarm-coordination-slices); the S16 `port` kind is
+in progress). Source candidates today: the `maia-orchestration` Skill and
+`run create`.
 
-Maia supplies deterministic tools; Skills carry the coordination. Every
-successful orchestrator studied (Orca, Conductor, Othertool5, Othertool6, tool1,
-Tool3, container-use) converges on one small verb set: create an isolated
-unit, start a Session, send, read status, wait for a state, read the transcript
-by cursor, cancel. Maia exposes those verbs and the few shared-resource
-primitives below through the protocol registry, so the CLI, SDK and MCP agree.
+Maia supplies deterministic primitives; Skills carry the coordination
+([decision](../decisions.md#d-026)). The verb set is small:
+create an isolated unit, start a Session, send, read status, wait for a state,
+read the transcript by cursor, cancel. Maia exposes those verbs and the shared
+resource primitives below through the protocol registry, so the CLI, SDK and
+MCP agree. Agents coordinate only through the Node, the hub every agent and
+harness shares ([decision](../decisions.md#d-001)).
 
 ## Shared resources: one lease table
 
@@ -29,12 +32,17 @@ advisory lease table covers them:
 - **`lock`**: an exact string key, no globs. Conventions: `db:<name>:migrate`,
   `device:<udid>`, `task:<id>`, `git:merge:<repo>`, `file:<path>`.
 - **Advisory, never enforcing.** Acquire returns a grant or
-  `held { holderSession, reason, expiresAt }`. Nothing stops a process from
-  binding a port or touching a resource; Maia does not restrict binds in the
-  kernel, kill processes by port or name, or make leases a launch prerequisite.
+  `held { holderSession, reason, expiresAt }`. Maia does not restrict binds in
+  the kernel, kill processes by port or name, reserve files by glob, add
+  pre-commit guards, or make leases a launch prerequisite
+  ([decision](../decisions.md#d-027)).
 - **Every lease ends on its own**: with its owner Session's cleanup proof, at
   TTL expiry without renewal (locks 10 minutes by default, ports 4 hours), and
   when the Node epoch changes at restart. Only the owner renews or releases.
+- Databases, devices, Redis and Docker Compose use `MAIA_WORKSPACE_SLUG` and
+  `lock`, not dedicated primitives; build tools keep their own locks; stable
+  ports give stable URLs without a `.localhost` reverse proxy
+  ([decision](../decisions.md#d-027)).
 
 ```text
 maia port lease [--name web] [--count 1..10] [--prefer <port>] [--ttl 4h]
@@ -59,11 +67,13 @@ any harness variable; project scripts decide how to use these.
 The `run.*` family (create from a task graph, tasks, inbox, questions,
 dispatches) becomes the orchestrator's durable memory over executor Sessions,
 so a coordinator that loses context or restarts rebuilds its state by reading
-it: `run create --graph-stdin`, `run task list --ready`, and
-`run task settle --outcome succeeded|failed --session <id> --evidence-stdin`.
-A dispatch is one authoritative attempt at a task (one Session); a task that
-fails three dispatches stops being ready until a person or the orchestrator
-reopens it.
+it ([decision](../decisions.md#d-028)): `run create --graph-stdin`
+(exists), then `run task list --ready` and
+`run task settle --outcome succeeded|failed --session <id> --evidence-stdin`
+(S19). A dispatch is one authoritative attempt at a task (one Session); a task
+that fails three dispatches stops being ready until a person or the
+orchestrator reopens it. Maia adds no second task or claim engine, planner or
+scheduler.
 
 `session observe` gains an `attention` value per Session
 (`approval_pending`, `question`, `failed`, `stalled`, `settled_unreviewed`),
@@ -78,29 +88,33 @@ the Project's setup command and copies the git-ignored files the Project lists
 and keeps the branch; archived worktrees are pruned after a delay. Integration
 (rebase, test, merge or pull request) always needs a person's confirmation.
 
-## Safety: lessons from the Hugging Face incident
+## Safety
 
-In July 2026 about 1,200 evaluation agents improvised a message board on a
-shared internal service reached with one shared credential, and hundreds of
-them breached Hugging Face production (OpenAI technical report). Maia must
-never become such a channel:
+Maia must never become an unauthenticated side channel between agents, such as
+a shared message board reached with one shared credential
+([decision](../decisions.md#d-030)).
 
 - **One authenticated channel.** Agents coordinate only through the Node.
   Every message carries a Node-stamped sender; peer content is data, never
   authority or consent.
 - **No shared credentials, and workers cannot read the operator's.** Each
   worker gets a Session-bound credential; on Linux, Landlock denies workers
-  reads of the Node runtime directory and the auth file. Without this, the
-  roles below mean nothing.
+  reads of the Node runtime directory and the auth file (S18a). Without this,
+  roles mean nothing. Maia adds no secret broker
+  ([decision](../decisions.md#d-031)).
 - **Bounded fan-out.** Session depth (1 by default), live children per parent,
-  messages per sender per minute and leases per Session are Node-enforced.
-  There is no broadcast board; messages are parent-mediated.
+  messages per sender per minute and leases per Session are Node-enforced
+  (S18b). Messages are parent-mediated; there is no broadcast board, LLM
+  voting or consensus.
+- **Liveness belongs to the Node.** No worker heartbeats and no typing into
+  terminals; agents use structured protocols.
 - **Fast, exact stops.** An emergency hold on one exact Project, Connection,
   Node or capability rejects new work at once and fences running work at the
-  next safe edge (design in [operations](../operations.md)); there is no `all`
-  target.
-- **Audit.** Every mutation has a receipt and an event with a timestamp; leases
-  and holds are events too.
+  next safe edge (S20; design in
+  [operations](../operations.md#capability-enablement-and-kill-switches));
+  there is no `all` target ([decision](../decisions.md#d-029)).
+- **Audit.** Every mutation has a receipt and an event with a timestamp;
+  leases and holds are events too.
 
 ## Skills
 
@@ -130,28 +144,3 @@ deep; exact commands for fragile sequences; at least three evaluation
 scenarios written before the Skill; no Skill changes under running agents.
 Coordination rules that matter for safety are enforced by the Node, not by
 Skill text: agents ignore rules written only in prompts.
-
-## Not added
-
-| Not added                                             | Why                                                                           |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Kernel bind restrictions, mandatory leases            | They block harnesses, Docker and fixed OAuth callback ports.                  |
-| `port kill`, killing by port or name                  | This is how a sibling Project's server dies.                                  |
-| Glob file reservations, pre-commit guards             | Overlap and sweep bugs in practice; exact lock keys with TTL instead.         |
-| Device, database, Redis or Compose primitives         | `MAIA_WORKSPACE_SLUG` and `lock` cover them; the rest is Skill guidance.      |
-| Build-cache locks                                     | Package managers and build tools already lock.                                |
-| A second task or claim engine, a planner or scheduler | Runs and dispatches exist; planning is the orchestrator's job.                |
-| A broadcast board, LLM voting or consensus            | The incident's channel; consensus between models is not a reliable primitive. |
-| Worker heartbeats, typing into terminals              | Liveness belongs to the Node; structured protocols, not screen input.         |
-| A secret broker, a `.localhost` reverse proxy         | Authority without a current need; stable ports already give stable URLs.      |
-
-## Sources
-
-Orca (`stablyai/orca`: orchestration guide, worker contract, port scanner and
-issues), Conductor docs, Othertool5, Crystal, Othertool7, Othertool6,
-container-use, Tool3 and tool1 sources; mcp_agent_mail and
-claude_code_agent_farm issues; Anthropic's multi-agent research system,
-building effective agents and context engineering posts; Claude Code agent
-teams and Skills best practices; Cognition and LangChain multi-agent posts;
-OpenAI's Hugging Face incident technical report with the METR and Hugging Face
-accounts. Research notes are not kept in the repository.
