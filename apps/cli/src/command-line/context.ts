@@ -86,6 +86,7 @@ import type {
 import type { ConnectionCliDependencies } from "../connection/client.js";
 import type { VendorLogin } from "../connection/commands.js";
 import type { ContainerCliDependencies } from "../container/client.js";
+import type { HoldCliDependencies } from "../hold/client.js";
 import type { IntegrationCliDependencies } from "../integration/client.js";
 import type { InteractionCliDependencies } from "../interaction/client.js";
 import type { AgentProviderAccess } from "../login/agent-provider.js";
@@ -140,6 +141,7 @@ type TerminalClient = ReturnType<typeof makeTerminalClient>;
 export type CliDependencies = Partial<
   ConnectionCliDependencies &
     ContainerCliDependencies &
+    HoldCliDependencies &
     IntegrationCliDependencies &
     PresentationCliDependencies &
     McpCliDependencies &

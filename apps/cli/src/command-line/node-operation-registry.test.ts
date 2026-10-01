@@ -153,6 +153,36 @@ const inventoryRows = [
   ],
   [
     1,
+    "hold.list",
+    "listHolds",
+    "maia [--json] [--profile <name>] hold list [--state <active|released>] [--limit <1..100>] [--after <cursor>]",
+  ],
+  [
+    1,
+    "hold.place.preview",
+    "previewHoldPlace",
+    "maia [--json] [--profile <name>] hold place-preview --input-stdin",
+  ],
+  [
+    1,
+    "hold.place.confirm",
+    "confirmHoldPlace",
+    "maia [--json] [--profile <name>] hold place-confirm --input-stdin",
+  ],
+  [
+    1,
+    "hold.release.preview",
+    "previewHoldRelease",
+    "maia [--json] [--profile <name>] hold release-preview --input-stdin",
+  ],
+  [
+    1,
+    "hold.release.confirm",
+    "confirmHoldRelease",
+    "maia [--json] [--profile <name>] hold release-confirm --input-stdin",
+  ],
+  [
+    1,
     "interaction.create",
     "createInteraction",
     "maia [--json] [--profile <name>] interaction create --input-stdin",

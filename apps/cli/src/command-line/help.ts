@@ -27,6 +27,7 @@ export const HELP_FAMILY_NAMES = [
   "mcp",
   "login",
   "port",
+  "hold",
 ] as const;
 
 export type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -93,7 +94,8 @@ type HelpFamily =
   | 20
   | 21
   | 22
-  | 23;
+  | 23
+  | 24;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -158,6 +160,11 @@ const HELP_USAGE_ROWS = [
   [candidate, 16, "container create-confirm --input-stdin"],
   [candidate, 16, "container rename-preview --input-stdin"],
   [candidate, 16, "container rename-confirm --input-stdin"],
+  [candidate, 24, `hold list [--state <active|released>]${pageOptions}`],
+  [candidate, 24, "hold place-preview --input-stdin"],
+  [candidate, 24, "hold place-confirm --input-stdin"],
+  [candidate, 24, "hold release-preview --input-stdin"],
+  [candidate, 24, "hold release-confirm --input-stdin"],
   [candidate, 17, "interaction create --input-stdin"],
   [
     candidate,
@@ -550,6 +557,7 @@ const HELP_SUMMARIES = [
   "Coordinator MCP server.",
   "Worker accounts and model providers.",
   "Advisory port leases.",
+  "Emergency holds.",
 ] as const;
 
 export const createHelpRegistryDigest = (

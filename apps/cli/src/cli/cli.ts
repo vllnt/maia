@@ -121,6 +121,10 @@ const PRODUCT_COMMANDS = {
     ),
   context: runContextCommand,
   execution: runExecutionCommand,
+  hold: (tokens: readonly string[], context: CommandContext) =>
+    import("../hold/commands.js").then((module) =>
+      module.runHoldCommand(tokens, context),
+    ),
   integration: (tokens: readonly string[], context: CommandContext) =>
     import("../integration/commands.js").then((module) =>
       module.runIntegrationCommand(tokens, context),
@@ -242,6 +246,7 @@ const NODE_BACKED_COMMANDS = new Set([
   "container",
   "context",
   "execution",
+  "hold",
   "integration",
   "interaction",
   "login",
@@ -340,6 +345,7 @@ const loadTurn = () => import("../turn/client.js");
 const loadStatus = () => import("../status/client.js");
 const loadContext = () => import("../context/client.js");
 const loadContainer = () => import("../container/client.js");
+const loadHold = () => import("../hold/client.js");
 const loadInteraction = () => import("../interaction/client.js");
 const loadConnection = () => import("../connection/client.js");
 const loadIntegration = () => import("../integration/client.js");
@@ -447,6 +453,18 @@ const makeDefaultCliDependencies = (
       "confirmContainerCreate",
       "previewContainerRename",
       "confirmContainerRename",
+    ],
+    profile,
+  ),
+  ...lazyDependencies(
+    loadHold,
+    (module, node) => module.makeHoldClient(node),
+    [
+      "listHolds",
+      "previewHoldPlace",
+      "confirmHoldPlace",
+      "previewHoldRelease",
+      "confirmHoldRelease",
     ],
     profile,
   ),

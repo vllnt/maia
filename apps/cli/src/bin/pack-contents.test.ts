@@ -40,7 +40,7 @@ const MAX_SKILL_BYTES = 64 * 1024;
 const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for S4c: the coordinator MCP server bundles Effect's MCP, RPC and
 // HTTP modules (about 65 KB packed), loaded when `maia mcp` runs, not at startup.
-const APPROVED_PACKED_BYTES = 288_815;
+const APPROVED_PACKED_BYTES = 295_706;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes.
 const SLICE_ENTRY_DELTA = 98;
@@ -258,7 +258,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 132);
+  assert.equal(HELP_USAGE.length, 137);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -274,7 +274,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    132,
+    137,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

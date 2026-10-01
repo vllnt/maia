@@ -8,10 +8,10 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 132;
+export const EXPECTED_HELP_USAGE_COUNT = 137;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 24;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 108;
-export const EXPECTED_HELP_FAMILY_COUNT = 24;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 113;
+export const EXPECTED_HELP_FAMILY_COUNT = 25;
 export const EXPECTED_REGISTRY_DIGEST =
   "sha256:4d62dfce60bfe44b9917e0108733c806f85a0a0ac097fff3fe4ea256f5b2c183";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
@@ -56,6 +56,7 @@ const SOURCE_PATHS = {
   sdkConnection: "packages/sdk/src/connection/connection.ts",
   sdkContainer: "packages/sdk/src/container/container.ts",
   sdkFeatureBindings: "packages/sdk/src/feature-bindings/feature-bindings.ts",
+  sdkHold: "packages/sdk/src/hold/hold.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
   sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
   sdkPresentation: "packages/sdk/src/presentation/client.ts",
@@ -311,6 +312,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkAgentPermission: RequiredSource;
  *   sdkContainer: RequiredSource;
  *   sdkConnection: RequiredSource;
+ *   sdkHold: RequiredSource;
  *   sdkInteraction: RequiredSource;
  *   sdkPortLease: RequiredSource;
  *   sdkPresentation: RequiredSource;
@@ -1740,6 +1742,7 @@ const loadRegistrySources = (root) => {
     sdkConnection: read(SOURCE_PATHS.sdkConnection),
     sdkContainer: read(SOURCE_PATHS.sdkContainer),
     sdkFeatureBindings: read(SOURCE_PATHS.sdkFeatureBindings),
+    sdkHold: read(SOURCE_PATHS.sdkHold),
     sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
     sdkPortLease: read(SOURCE_PATHS.sdkPortLease),
     sdkPresentation: read(SOURCE_PATHS.sdkPresentation),
@@ -1769,6 +1772,7 @@ const requiredSourceFindings = (sources) =>
     sources.sdkAgentPermission,
     sources.sdkConnection,
     sources.sdkContainer,
+    sources.sdkHold,
     sources.sdkInteraction,
     sources.sdkPortLease,
     sources.sdkPresentation,
@@ -1797,6 +1801,7 @@ const sourcesAreComplete = (sources) =>
   sources.sdkAgentPermission.content !== false &&
   sources.sdkConnection.content !== false &&
   sources.sdkContainer.content !== false &&
+  sources.sdkHold.content !== false &&
   sources.sdkInteraction.content !== false &&
   sources.sdkPortLease.content !== false &&
   sources.sdkPresentation.content !== false &&
@@ -1888,6 +1893,7 @@ const parseAllSdkOperations = (required) => {
     [required.sdkAgentPermission, "AgentPermissionClient"],
     [required.sdkConnection, "ConnectionClient"],
     [required.sdkContainer, "ContainerClient"],
+    [required.sdkHold, "HoldClient"],
     [required.sdkInteraction, "InteractionClient"],
     [required.sdkPortLease, "PortLeaseClient"],
     [required.sdkPresentation, "PresentationClient"],

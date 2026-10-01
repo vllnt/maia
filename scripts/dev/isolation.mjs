@@ -36,6 +36,7 @@ export const nodeBackedCommands = Object.freeze([
   "container",
   "context",
   "execution",
+  "hold",
   "integration",
   "interaction",
   "login",

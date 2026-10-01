@@ -93,6 +93,11 @@ import {
   isContainerResult,
 } from "../container/output.js";
 import {
+  type CliHoldResult,
+  formatHoldResult,
+  isHoldResult,
+} from "../hold/output.js";
+import {
   type CliInteractionResult,
   formatInteractionResult,
   isInteractionResult,
@@ -642,6 +647,7 @@ export type CliSuccessResult =
   | CliContainerResult
   | CliContextResult
   | CliHelpResult
+  | CliHoldResult
   | CliIntegrationResult
   | CliInteractionResult
   | CliLoginListResult
@@ -1079,6 +1085,7 @@ type CliNodeSuccessResult = Exclude<
   | CliConnectionResult
   | CliContainerResult
   | CliHelpResult
+  | CliHoldResult
   | CliInteractionResult
   | CliLoginListResult
   | CliLoginResult
@@ -1510,6 +1517,7 @@ const formatHumanSuccess = (result: CliSuccessResult): string => {
   if (isProjectMetadataResult(result))
     return formatProjectMetadataResult(result);
   if (isContainerResult(result)) return formatContainerResult(result);
+  if (isHoldResult(result)) return formatHoldResult(result);
   if (isInteractionResult(result)) return formatInteractionResult(result);
   if (isConnectionResult(result)) return formatConnectionResult(result);
   if (isPortLeaseResult(result)) return formatPortLeaseResult(result);
@@ -1604,7 +1612,8 @@ export const reportError = (
   if (error.code === "context_override_forbidden") return EXIT_PERMISSION;
   if (error.code === "deadline_exceeded") return EXIT_DEADLINE;
   if (error.code === "outcome_unknown") return EXIT_OUTCOME_UNKNOWN;
-  if (error.code === "saturated") return EXIT_TEMPORARY;
+  if (error.code === "saturated" || error.code === "held")
+    return EXIT_TEMPORARY;
   if (error.retryable) return EXIT_TEMPORARY;
   return EXIT_SOFTWARE;
 };
