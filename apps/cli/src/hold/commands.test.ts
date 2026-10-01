@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 import type { CliNodeResult } from "../local-node/client.js";
 
-import type { HoldResult } from "./output.js";
+import type { HoldResult } from "./output/index.js";
 
 const at = "2026-10-01T00:00:00.000Z";
 const later = "2026-10-01T00:05:00.000Z";

@@ -10,7 +10,10 @@ import type { CliIo } from "../command-line/output.js";
 import { makeCli } from "../index.js";
 
 import { runStatusCommand } from "./command.js";
-import { projectStatusResult, sumObservationWarningTrees } from "./compact.js";
+import {
+  projectStatusResult,
+  sumObservationWarningTrees,
+} from "./output/index.js";
 
 const NODE_STATUS = {
   instanceId: "instance_cli_status_01",

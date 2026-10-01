@@ -14,19 +14,19 @@ import { writeNodeResult } from "../command-line/output.js";
 import { readTerminalColumns, readTerminalRows } from "./arguments.js";
 import type { CreateTerminalInput } from "./client.js";
 import {
-  projectTerminalEventsResult,
-  projectTerminalListResult,
-  projectTerminalReadResult,
-  projectTerminalShowResult,
-  terminalOutputAudience,
-} from "./compact-list.js";
-import {
   runTerminalClose,
   runTerminalControllerCommand,
   runTerminalInputCommand,
   runTerminalResize,
   runTerminalSignal,
 } from "./control-commands.js";
+import {
+  projectTerminalEventsResult,
+  projectTerminalListResult,
+  projectTerminalReadResult,
+  projectTerminalShowResult,
+  terminalOutputAudience,
+} from "./output/index.js";
 
 type UnavailableTerminalCreateResult = Extract<
   TerminalCreateResult,

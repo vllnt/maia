@@ -19,7 +19,7 @@ import {
   readInteractionList,
   readInteractionShow,
 } from "./input.js";
-import type { InteractionResult } from "./output.js";
+import type { InteractionResult } from "./output/index.js";
 
 type Input = Effect.Effect<unknown, CliArgumentError>;
 type Operation<TParameters, TResult extends InteractionResult> = {

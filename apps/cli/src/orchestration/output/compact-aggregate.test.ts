@@ -18,7 +18,7 @@ import {
   formatQuestionOpen,
   formatRunCreate,
   formatRunShow,
-} from "../command-line/output.js";
+} from "../../command-line/index.js";
 
 import {
   projectDispatchSettleResult,

@@ -7,4 +7,4 @@ export {
   type CliContainerResult,
   formatContainerResult,
   isContainerResult,
-} from "./output.js";
+} from "./output/index.js";

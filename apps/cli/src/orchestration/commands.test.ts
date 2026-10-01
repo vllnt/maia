@@ -1832,7 +1832,7 @@ const compactAggregate = {
 };
 
 void test("wires run show through the shared compact projector", async () => {
-  const { projectRunShowResult } = await import("./compact-aggregate.js");
+  const { projectRunShowResult } = await import("./output/index.js");
   const value = { aggregate: compactAggregate, method: "run.show" as const };
   const cli = makeCli(
     makeDependencies({

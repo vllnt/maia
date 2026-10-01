@@ -4,4 +4,4 @@ export {
   type CliHoldResult,
   formatHoldResult,
   isHoldResult,
-} from "./output.js";
+} from "./output/index.js";

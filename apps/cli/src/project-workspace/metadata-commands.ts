@@ -16,7 +16,7 @@ import type { CommandContext } from "../command-line/context.js";
 import { reportError, writeSuccess } from "../command-line/output.js";
 import type { CliNodeResult } from "../local-node/client.js";
 
-import type { ProjectMetadataResult } from "./metadata-output.js";
+import type { ProjectMetadataResult } from "./output/index.js";
 
 type Parser<T> = { readonly parse: (input: unknown) => T };
 const invalidInput = () =>

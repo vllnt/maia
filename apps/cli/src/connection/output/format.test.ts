@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { describeUsage } from "./output.js";
+import { describeUsage } from "./format.js";
 
 const at = "2026-10-01T03:06:09.825Z";
 

@@ -3,7 +3,7 @@ import type { MaiaAgentProvider, MaiaProviderAuthType } from "@maiaos/agent";
 import {
   describeConnection,
   type RedactedConnection,
-} from "../connection/output.js";
+} from "../../connection/output/index.js";
 
 /** Everything `maia login` signs in: Node worker accounts and the Maia agent's model providers. */
 export type CliLoginListResult = {

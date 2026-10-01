@@ -4,7 +4,7 @@ import test from "node:test";
 import type { OrchestrationRun, OrchestrationRunListResult } from "@maiaos/sdk";
 import { orchestrationRunListResultSchema } from "@maiaos/sdk";
 
-import { formatRunList } from "../command-line/output.js";
+import { formatRunList } from "../../command-line/index.js";
 
 import {
   projectRunListItem,

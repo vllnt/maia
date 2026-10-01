@@ -29,7 +29,7 @@ import {
   type ConnectionResult,
   redactConnection,
   redactConnectionResult,
-} from "./output.js";
+} from "./output/index.js";
 import { ConnectionNodeError, resolveConnectionId } from "./resolve.js";
 import { signInThroughNode } from "./signin.js";
 

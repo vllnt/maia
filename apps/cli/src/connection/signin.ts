@@ -6,7 +6,7 @@ import { writeSuccess } from "../command-line/output.js";
 
 import { readConnectionSignin } from "./input.js";
 import { hasLocalBrowser } from "./login.js";
-import { redactConnectionResult } from "./output.js";
+import { redactConnectionResult } from "./output/index.js";
 import { callNode, resolveConnectionId } from "./resolve.js";
 
 type SigninInput = ReturnType<typeof readConnectionSignin>;

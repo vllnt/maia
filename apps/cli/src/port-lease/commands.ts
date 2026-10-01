@@ -9,7 +9,7 @@ import {
   readPortRelease,
   readPortRenew,
 } from "./input.js";
-import type { PortLeaseCliResult } from "./output.js";
+import type { PortLeaseCliResult } from "./output/index.js";
 
 const run = async <TInput>(
   operation:

@@ -38,11 +38,11 @@ const CLASSIFICATIONS = [
 ];
 
 const SOURCE_PATHS = {
-  compactAggregate: "apps/cli/src/orchestration/compact-aggregate.ts",
+  compactAggregate: "apps/cli/src/orchestration/output/compact-aggregate.ts",
   compactReceipt: "apps/cli/src/command-receipt/compact-list.ts",
-  compactRunList: "apps/cli/src/orchestration/compact-run-list.ts",
-  compactStatus: "apps/cli/src/status/compact.ts",
-  compactTerminal: "apps/cli/src/terminal/compact-list.ts",
+  compactRunList: "apps/cli/src/orchestration/output/compact-run-list.ts",
+  compactStatus: "apps/cli/src/status/output/compact.ts",
+  compactTerminal: "apps/cli/src/terminal/output/compact-list.ts",
   contract: "packages/protocol/src/local-node/contract.ts",
   desktopBridge: "apps/desktop/src-tauri/src/terminal_bridge.rs",
   feature: "packages/protocol/src/voice/feature.ts",

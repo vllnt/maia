@@ -81,32 +81,36 @@ import type {
   WorkspaceShowResult,
 } from "@maiaos/sdk";
 
-import type { CliReceiptListResult } from "../command-receipt/compact-list.js";
+import type { CliReceiptListResult } from "../command-receipt/index.js";
 import {
   type CliConnectionResult,
   formatConnectionResult,
   isConnectionResult,
-} from "../connection/output.js";
+} from "../connection/output/index.js";
 import {
   type CliContainerResult,
   formatContainerResult,
   isContainerResult,
-} from "../container/output.js";
+} from "../container/output/index.js";
 import {
   type CliHoldResult,
   formatHoldResult,
   isHoldResult,
-} from "../hold/output.js";
+} from "../hold/output/index.js";
 import {
   type CliInteractionResult,
   formatInteractionResult,
   isInteractionResult,
-} from "../interaction/output.js";
+} from "../interaction/output/index.js";
+import type {
+  CliMutationRecovery,
+  CliNodeResult,
+} from "../local-node/index.js";
 import {
   type CliLoginListResult,
   formatLoginList,
   isLoginListResult,
-} from "../login/output.js";
+} from "../login/output/index.js";
 import type {
   CliCompactDelivery,
   CliCompactQuestion,
@@ -117,8 +121,9 @@ import type {
   CliQuestionOpenResult,
   CliQuestionReplyResult,
   CliRunCreateResult,
+  CliRunListResult,
   CliRunShowResult,
-} from "../orchestration/compact-aggregate.js";
+} from "../orchestration/output/index.js";
 import {
   projectDispatchSettleResult,
   projectDispatchShowDispatch,
@@ -127,32 +132,27 @@ import {
   projectQuestionOpenResult,
   projectQuestionReplyResult,
   projectRunCreateResult,
+  projectRunListResult,
   projectRunShowResult,
-} from "../orchestration/compact-aggregate.js";
-import type { CliRunListResult } from "../orchestration/compact-run-list.js";
-import { projectRunListResult } from "../orchestration/compact-run-list.js";
+} from "../orchestration/output/index.js";
 import {
   type CliPortLeaseResult,
   formatPortLeaseResult,
   isPortLeaseResult,
-} from "../port-lease/output.js";
+} from "../port-lease/output/index.js";
 import {
   type CliPresentationResult,
   formatPresentationResult,
   isPresentationResult,
 } from "../presentation/output/index.js";
-import type {
-  CliMutationRecovery,
-  CliNodeResult,
-} from "../project-workspace/client.js";
 import {
   type CliProjectMetadataResult,
   formatProjectMetadataResult,
   isProjectMetadataResult,
-} from "../project-workspace/metadata-output.js";
-import { formatSessionObservation } from "../session/observe-output.js";
-import type { CliCompactStatusResult } from "../status/compact.js";
-import { projectStatusResult } from "../status/compact.js";
+} from "../project-workspace/output/index.js";
+import { formatSessionObservation } from "../session/output/index.js";
+import type { CliCompactStatusResult } from "../status/output/index.js";
+import { projectStatusResult } from "../status/output/index.js";
 import type {
   CliLiveTerminal,
   CliOutputAudience,
@@ -163,7 +163,7 @@ import type {
   CliTerminalReadResult,
   CliTerminalShowResult,
   CliTerminalShowTerminal,
-} from "../terminal/compact-list.js";
+} from "../terminal/output/index.js";
 
 import type {
   CliHelpFamilyResult,
@@ -217,7 +217,7 @@ export type CliStatusResult = {
   readonly node: LocalNodeStatusResult;
 };
 
-export type { CliCompactStatusResult } from "../status/compact.js";
+export type { CliCompactStatusResult } from "../status/output/index.js";
 
 type CliContextResult = {
   readonly actorId: InvocationContextShowResult["actorId"];

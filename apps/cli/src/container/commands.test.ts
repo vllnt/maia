@@ -8,7 +8,7 @@ import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 import type { CliNodeResult } from "../local-node/client.js";
 
 import type { ContainerCliDependencies } from "./client.js";
-import type { ContainerResult } from "./output.js";
+import type { ContainerResult } from "./output/index.js";
 
 const at = "2026-08-21T00:00:00.000Z";
 const container = {

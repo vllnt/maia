@@ -1,0 +1,16 @@
+export {
+  type CliLiveTerminal,
+  type CliOutputAudience,
+  type CliTerminalEvent,
+  type CliTerminalEventsResult,
+  type CliTerminalListItem,
+  type CliTerminalListResult,
+  type CliTerminalReadResult,
+  type CliTerminalShowResult,
+  type CliTerminalShowTerminal,
+  projectTerminalEventsResult,
+  projectTerminalListResult,
+  projectTerminalReadResult,
+  projectTerminalShowResult,
+  terminalOutputAudience,
+} from "./compact-list.js";

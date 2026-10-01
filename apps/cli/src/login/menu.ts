@@ -16,7 +16,7 @@ import {
   describeAgentProvider,
   formatAccounts,
   formatSignedInProviders,
-} from "./output.js";
+} from "./output/index.js";
 import { signInHere } from "./vendor-account.js";
 import {
   nextFreeName,

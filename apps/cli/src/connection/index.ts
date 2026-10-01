@@ -11,7 +11,7 @@ export {
   isConnectionResult,
   redactConnection,
   redactConnectionResult,
-} from "./output.js";
+} from "./output/index.js";
 export {
   callNode,
   ConnectionNodeError,

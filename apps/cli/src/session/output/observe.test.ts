@@ -3,9 +3,9 @@ import test from "node:test";
 
 import type { SessionObserveResult } from "@maiaos/sdk";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+import { type CliDependencies, type CliIo, makeCli } from "../../index.js";
 
-import { formatDuration, formatSessionObservation } from "./observe-output.js";
+import { formatDuration, formatSessionObservation } from "./observe.js";
 
 const observed: SessionObserveResult = {
   items: [

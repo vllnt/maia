@@ -13,7 +13,17 @@ export {
   requirePositionals,
 } from "./arguments.js";
 export { type CliDependencies, type CommandContext } from "./context.js";
-export { createHelpResult } from "./help.js";
+export {
+  AGENT_HELP_USAGE,
+  createHelpIndex,
+  createHelpResult,
+  HELP_FAMILY_NAMES,
+  HELP_USAGE,
+  LOGIN_HELP_USAGE,
+  MCP_HELP_USAGE,
+  parseHelpFamily,
+  RECOVERY_HELP_USAGE,
+} from "./help.js";
 export {
   type CliErrorOutput,
   type CliHelpResult,
@@ -22,12 +32,27 @@ export {
   type CliSuccessOutput,
   type CliSuccessResult,
   type CliVersionResult,
+  formatInboxAck,
+  formatQuestionCancel,
+  formatQuestionOpen,
+  formatReceiptList,
+  formatRunCreate,
+  formatRunList,
+  formatRunShow,
+  formatTerminalEvents,
+  formatTerminalList,
+  formatTerminalRead,
+  formatTerminalShow,
   reportError,
   writeCurrentContextResult,
   writeDispatchSettleResult,
   writeDispatchShowResult,
   writeInboxAckResult,
   writeInboxCheckResult,
+  writeIntegrationApplyResult,
+  writeIntegrationPlanResult,
+  writeIntegrationRemoveResult,
+  writeIntegrationStatusResult,
   writeNodeResult,
   writeQuestionCancelResult,
   writeQuestionOpenResult,
@@ -39,5 +64,7 @@ export {
   writeSuccess,
   writeTaskListResult,
   writeTaskShowResult,
+  writeTurnWaitResult,
 } from "./output.js";
+export { promptLine, terminalIsInteractive } from "./prompt.js";
 export { readBoundedStdin } from "./stdin.js";

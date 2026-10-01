@@ -7,4 +7,4 @@ export {
   type CliPortLeaseResult,
   formatPortLeaseResult,
   isPortLeaseResult,
-} from "./output.js";
+} from "./output/index.js";

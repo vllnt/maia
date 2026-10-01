@@ -30,4 +30,4 @@ export {
   type CliProjectMetadataResult,
   formatProjectMetadataResult,
   isProjectMetadataResult,
-} from "./metadata-output.js";
+} from "./output/index.js";

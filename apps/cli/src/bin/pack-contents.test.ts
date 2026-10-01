@@ -40,23 +40,26 @@ const MAX_SKILL_BYTES = 64 * 1024;
 const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for S4c: the coordinator MCP server bundles Effect's MCP, RPC and
 // HTTP modules (about 65 KB packed), loaded when `maia mcp` runs, not at startup.
-const APPROVED_PACKED_BYTES = 297_585;
+const APPROVED_PACKED_BYTES = 299_557;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes.
 const SLICE_ENTRY_DELTA = 104;
+// R0a source organization: the scope entry files (index.js and index.d.ts)
+// that cross-scope imports load add 26 entries and 72 standalone bytes.
+const SCOPE_ENTRY_DELTA = 26;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 297_585;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 916_804;
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 299_557;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 921_969;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 const STANDALONE_CEILING_BYTES = 256 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 258_472;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 258_544;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "94805f44a38f0d0a3c7ba1d9479efbd0abcb1b2bcb6a2a57e9ef4f4e545530fa";
+  "97ed24ab68f686fa29fadd726377b5272022a15bdaf383bbc0706d93df2ae642";
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
 const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
@@ -236,7 +239,10 @@ void test("keeps current product pack growth under the review trigger", () => {
   assert.equal(inventory.unpackedSize, CURRENT_PRODUCT_UNPACKED_BYTES);
   assert.equal(
     inventory.entryCount,
-    APPROVED_ENTRY_COUNT + SLICE_ENTRY_DELTA - OMITTED_BUILD_ENTRY_COUNT,
+    APPROVED_ENTRY_COUNT +
+      SLICE_ENTRY_DELTA +
+      SCOPE_ENTRY_DELTA -
+      OMITTED_BUILD_ENTRY_COUNT,
   );
 });
 

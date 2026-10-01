@@ -10,4 +10,4 @@ export {
   type CliTerminalReadResult,
   type CliTerminalShowResult,
   type CliTerminalShowTerminal,
-} from "./compact-list.js";
+} from "./output/index.js";

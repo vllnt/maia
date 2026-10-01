@@ -7,4 +7,4 @@ export {
   type CliInteractionResult,
   formatInteractionResult,
   isInteractionResult,
-} from "./output.js";
+} from "./output/index.js";

@@ -19,8 +19,5 @@ export {
   projectQuestionReplyResult,
   projectRunCreateResult,
   projectRunShowResult,
-} from "./compact-aggregate.js";
-export {
-  type CliRunListResult,
-  projectRunListResult,
-} from "./compact-run-list.js";
+} from "./output/index.js";
+export { type CliRunListResult, projectRunListResult } from "./output/index.js";
