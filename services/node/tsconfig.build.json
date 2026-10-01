@@ -6,6 +6,7 @@
   "exclude": [
     "src/**/*.test.ts",
     "src/**/*.test-support.ts",
+    "src/**/testing/**",
     "src/harness/codex/codex-app-server-0.147-oracle.ts",
     "src/runtime/process/resource/darwin-native-host.integration-support.ts"
   ]
