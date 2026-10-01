@@ -938,5 +938,4 @@ handwritten projections cannot be labelled generated.
   checkpoint atomicity, restart replay, diagnostic coalescing and gaps,
   slow-consumer disconnect, cursor expiry and reset, policy-revision changes,
   content-grant denial, Node epoch change, loopback WebSocket and remote WSS
-  schema equivalence, and compatibility-IPC parity while the older local
-  transport remains.
+  and schema equivalence.

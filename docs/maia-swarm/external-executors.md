@@ -100,7 +100,7 @@ process belongs to Maia's process manager
   and hands the user its device code, or stores a model-provider key from
   stdin; the person finishes every vendor sign-in, and Claude Code signs in
   only at a terminal.
-- The plugin's `.mcp.json` starts `maia mcp`, an MCP server over stdio. Its 21
+- The plugin's `.mcp.json` starts `maia mcp`, an MCP server over stdio. Its
   tools are generated from the protocol's coordinator tool registry
   (`packages/protocol/src/coordinator-tool/registry.ts`): each tool is one Node
   operation with the wire parameters as JSON arguments, so the brain needs no

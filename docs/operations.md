@@ -345,7 +345,7 @@ execution; the enablement record is defined in the
 
 - Default `disabled`: remote Node enrollment, A2A ingress, MCP, web egress,
   voice tool proposals, external executors, unsandboxed process execution and
-  telemetry export. The baseline is local IPC, bounded workspace reads and
+  telemetry export. The baseline is the authenticated loopback Node API, bounded workspace reads and
   redacted local evidence.
 - An enablement is exact-scoped and expiring. A Project may narrow a user or
   Node enablement, never broaden it. Enable, extend, disable and revoke use
@@ -492,7 +492,7 @@ integrity, retention, backup and restore status.
 
 Clients use snapshot-then-events: a snapshot carries its watermark, events
 start at the next sequence, and a cursor gap returns a typed reset and a new
-snapshot. Local IPC and tailnet WSS carry the same framed protocol; an HTTP
+snapshot. The loopback WebSocket and tailnet WSS carry the same framed protocol; an HTTP
 snapshot plus SSE projection may exist but cannot change the schema or cursor.
 Authorization is checked at open, snapshot, replay and each policy revision; a
 revoked grant ends the stream and its old cursor cannot resume. Target command

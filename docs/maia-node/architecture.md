@@ -119,7 +119,7 @@ interface RequestContextV1 {
   readonly requestId: string;
   readonly actorId: string;
   readonly principalId: string;
-  readonly transport: "local-ipc" | "loopback-http" | "remote-https";
+  readonly transport: "loopback-http" | "remote-https";
   readonly clientSessionId: string;
   readonly deviceId: string | null;
   readonly operator: boolean;

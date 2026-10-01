@@ -281,7 +281,7 @@ Vendor executor Sessions (S3, S4a, S4c, S6).
   settled, and never returns turn text (`turn show --include-content` does).
 - `session agent-permission` previews and confirms a human-only Agent grant
   ([README](../../apps/cli/README.md)); it enables no bound worker.
-- `maia mcp` serves the 21 coordinator tools of the protocol registry over
+- `maia mcp` serves the coordinator tools of the protocol registry over
   stdio for Claude Code or Codex, with no human-only operation
   ([details](../maia-swarm/external-executors.md#coordinator-plugin-and-maia-mcp)).
 

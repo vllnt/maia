@@ -10,8 +10,10 @@ the [CLI README](./README.md) and the
 - Group commands by bounded product context and colocate their tests. Keep
   `src/index.ts` as dependency-light command composition, not a registry of
   parsing, formatting, transport, and domain implementations.
-- Desktop owns the current local node lifecycle. Read/probe commands may attach
-  to that node; they must not spawn, stop, replace, or adopt it implicitly.
+- The CLI never owns the Node lifecycle. The operator starts the Node
+  (`maia-node --desktop`, for example through `pnpm dev:node`); Desktop does
+  not spawn it either. Read and probe commands attach to a running Node; they
+  must not spawn, stop, replace, or adopt it implicitly.
 - Keep help/version on the dependency-light path. Load Node/Effect operational
   modules only for commands that need them, and measure cold-process latency
   before adding eager imports. JSON `help` is the classified command index;

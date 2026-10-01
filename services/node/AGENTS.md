@@ -13,8 +13,8 @@ the [Node architecture](../../docs/maia-node/architecture.md),
 ## Boundaries
 
 - Clients use `@maiaos/sdk`. They never read Node storage or supervise agent
-  runtimes. Desktop may own the local process lifecycle; product authority
-  stays in this process.
+  runtimes. Whoever starts the process (today the operator runs
+  `maia-node --desktop`), product authority stays in this process.
 - Runtime adapters and model-authored work execute out of process. Never import
   the Pi SDK, UI code, Tauri APIs or provider credentials here.
 - Keep SQLite, transports, runtimes, clocks, identity and service installation
