@@ -11,7 +11,7 @@
     "build": "EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1 EXPO_UNSTABLE_TREE_SHAKING=1 expo export --platform web --output-dir dist && node scripts/voice-export-architecture.test.mjs",
     "dev": "expo start --web",
     "lint": "eslint . --max-warnings 0",
-    "test": "node --test --test-concurrency=2 scripts/design-system-architecture.test.mjs scripts/serve-export.test.mjs scripts/effect-context-transform.test.ts src/features/interaction/*.test.ts src/features/node-status/*.test.ts src/features/presentation/*.test.ts src/features/terminal/*.test.ts src/features/voice/*.test.ts src/features/workspace/*.test.ts src/platform/*.test.ts src/platform/desktop/*.test.ts src/platform/presentation/*.test.ts src/ui/*.test.ts src/ui/atoms/*.test.ts src/ui/molecules/*.test.ts",
+    "test": "node --test --test-concurrency=2 scripts/design-system-architecture.test.mjs scripts/serve-export.test.mjs scripts/effect-context-transform.test.ts \"src/**/*.test.ts\"",
     "test:e2e": "pnpm build && playwright test",
     "typecheck": "tsc --noEmit && tsc --project scripts/tsconfig.json --noEmit"
   },

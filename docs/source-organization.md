@@ -322,15 +322,14 @@ Closed already: lint-cache inputs (`turbo.json` lint tasks include the root
 config, `scripts/eslint/source-organization/**` and the baseline, tested by
 `scripts/quality/turbo-lint-inputs.test.mjs`), framework routes at any depth
 (rule fixtures for nested Expo and Next routes), recursive test discovery in
-`packages/agent`, `packages/client-core` and `packages/sdk`, rule fixtures that fail on
-ignored, unlinted or unparsable files, and `scope-entry-imports` for scope
-entries and test-support imports. Open gaps:
+`packages/agent`, `packages/client-core`, `packages/sdk` and `apps/client`, rule
+fixtures that fail on ignored, unlinted or unparsable files, and
+`scope-entry-imports` for scope entries and test-support imports. Open gaps:
 
-1. **Test discovery.** The CLI and SDK runners collect `.test-dist/**`
-   recursively, but the client runner lists folders explicitly, so a new nested
-   test folder is silently skipped. **Acceptance:** each package's normal
-   runner collects newly nested tests, and an isolated failing nested sentinel
-   returns nonzero. Built-artifact and E2E runners stay separate.
+1. **Test discovery.** Closed for the package runners: the CLI and SDK
+   runners collect `.test-dist/**` recursively, and the client runner collects
+   `src/**/*.test.ts`, where an isolated failing nested sentinel returned
+   nonzero. Built-artifact and E2E runners stay separate.
 2. **Dependency boundaries.** Self-index and parent-index imports and
    cross-package `src/` or `dist/` access are not checked yet. **Acceptance:** positive and negative
    fixtures across import and re-export forms. Cycles and browser/native
