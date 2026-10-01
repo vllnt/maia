@@ -14,10 +14,7 @@ import {
   InteractionError,
   type InteractionService,
 } from "./interaction.js";
-import {
-  type InteractionViewState,
-  makeInteractionOwner,
-} from "./interaction-view.js";
+import { type InteractionViewState, makeInteractionOwner } from "./view.js";
 
 const observe = (state: InteractionViewState) => {
   assert.ok(state.recovery.length <= 8);

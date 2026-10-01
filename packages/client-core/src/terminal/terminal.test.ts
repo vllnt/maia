@@ -9,7 +9,7 @@ import {
   scanLatestTerminal,
   timeoutReasonForTerminalOperation,
 } from "./terminal.js";
-import { unavailableTerminalClient } from "./terminal-unavailable.js";
+import { unavailableTerminalClient } from "./unavailable.js";
 
 void test("the terminal service exposes only the active public methods", () => {
   assert.deepEqual(Object.keys(unavailableTerminalClient).sort(), [

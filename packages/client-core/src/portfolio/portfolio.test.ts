@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createLocalNodeClient, MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
+import {
+  createLocalNodeClient,
+  MAIA_PROTOCOL_VERSION,
+  MaiaClientError,
+} from "@maiaos/sdk";
 import { Deferred, Effect, Fiber } from "effect";
 
 import {
@@ -25,6 +29,17 @@ const target = {
   containerRevision: "1",
   projectId: project.id,
   projectRevision: "1",
+};
+const session = {
+  createdAt: at,
+  id: "session_01",
+  projectId: project.id,
+  revision: "1",
+  schemaVersion: 4,
+  state: "idle",
+  updatedAt: at,
+  workspaceId: "workspace_01",
+  workspaceRevision: "1",
 };
 const envelope = (messageId: string, result: unknown) => ({
   correlationId: messageId,
@@ -152,5 +167,93 @@ void test("interruption reaches the SDK signal", () =>
       yield* Deferred.await(entered);
       yield* Fiber.interrupt(fiber);
       assert.equal(signal?.aborted, true);
+    }),
+  ));
+void test("Session detail preserves execution Workspace identity without selecting it", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const reads = service((method) =>
+        method === "container.show"
+          ? { container, method, projects: [project] }
+          : { method, session },
+      );
+      assert.equal(
+        (yield* reads.session(target, session.id)).session.workspaceId,
+        "workspace_01",
+      );
+    }),
+  ));
+void test("membership revision changes during Session reads fail closed", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      let shows = 0;
+      const reads = service((method) => {
+        if (method !== "container.show") return { items: [session], method };
+        shows += 1;
+        return {
+          container: { ...container, revision: String(shows) },
+          method,
+          projects: [project],
+        };
+      });
+      assert.equal(
+        (yield* Effect.flip(reads.sessions(target))).reason,
+        "scope_mismatch",
+      );
+    }),
+  ));
+void test("cross-Project Session responses fail closed", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const reads = service((method) =>
+        method === "container.show"
+          ? { container, method, projects: [project] }
+          : { items: [{ ...session, projectId: "project_other" }], method },
+      );
+      assert.equal(
+        (yield* Effect.flip(reads.sessions(target))).reason,
+        "scope_mismatch",
+      );
+    }),
+  ));
+void test("native authentication denial is distinct from offline", () =>
+  Effect.runPromise(
+    Effect.forEach(
+      ["transport_failure", "invalid_request"] as const,
+      (code) =>
+        Effect.gen(function* () {
+          const reads = makePortfolioService(
+            createLocalNodeClient({
+              request: () =>
+                Effect.runPromise(
+                  Effect.fail(
+                    new MaiaClientError(code, "private diagnostic", {
+                      cause: { reason: "credential_invalid" },
+                    }),
+                  ),
+                ),
+            }),
+          );
+          assert.equal(
+            (yield* Effect.flip(reads.containers())).reason,
+            "denied",
+          );
+        }),
+      { discard: true },
+    ),
+  ));
+
+void test("transport failures are safe and never project raw diagnostics", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const reads = makePortfolioService(
+        createLocalNodeClient({
+          request: () =>
+            Effect.runPromise(Effect.fail(new Error("private diagnostic"))),
+        }),
+      );
+      const failure = yield* Effect.flip(reads.containers());
+      assert.equal(failure.reason, "offline");
+      assert.ok(!failure.message.includes("private"));
     }),
   ));

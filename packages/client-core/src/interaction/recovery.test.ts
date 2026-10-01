@@ -9,7 +9,7 @@ import {
   type InteractionErrorReason,
   type InteractionService,
 } from "./interaction.js";
-import { makeInteractionRecovery } from "./interaction-recovery.js";
+import { makeInteractionRecovery } from "./recovery.js";
 
 const target = { projectId: "project_01", sessionId: "session_01" };
 const nil = JSON.parse("null") as null;

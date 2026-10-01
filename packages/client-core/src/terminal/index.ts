@@ -46,4 +46,4 @@ export {
   TerminalClientError,
   timeoutReasonForTerminalOperation,
 } from "./terminal.js";
-export { unavailableTerminalClient } from "./terminal-unavailable.js";
+export { unavailableTerminalClient } from "./unavailable.js";

@@ -16,7 +16,7 @@ import {
   type InteractionRecovery,
   type InteractionRecoveryEntry,
   makeInteractionRecovery,
-} from "./interaction-recovery.js";
+} from "./recovery.js";
 
 export type InteractionViewState = {
   readonly busy: boolean;

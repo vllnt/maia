@@ -10,8 +10,8 @@
       "import": "./dist/index.js"
     },
     "./interaction-view": {
-      "types": "./dist/interaction/interaction-view.d.ts",
-      "import": "./dist/interaction/interaction-view.js"
+      "types": "./dist/interaction/view.d.ts",
+      "import": "./dist/interaction/view.js"
     },
     "./interaction": {
       "types": "./dist/interaction/interaction.d.ts",
@@ -34,8 +34,8 @@
       "import": "./dist/terminal/terminal.js"
     },
     "./terminal-unavailable": {
-      "types": "./dist/terminal/terminal-unavailable.d.ts",
-      "import": "./dist/terminal/terminal-unavailable.js"
+      "types": "./dist/terminal/unavailable.d.ts",
+      "import": "./dist/terminal/unavailable.js"
     },
     "./single-session": {
       "types": "./dist/single-session/index.d.ts",
@@ -56,7 +56,7 @@
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json",
     "lint": "eslint src --max-warnings 0",
-    "test": "node -e \"require('node:fs').rmSync('.test-dist',{force:true,recursive:true})\" && tsc --project tsconfig.test.json && node --test --test-concurrency=2 --enable-source-maps .test-dist/*/*.test.js",
+    "test": "node -e \"require('node:fs').rmSync('.test-dist',{force:true,recursive:true})\" && tsc --project tsconfig.test.json && node --test --test-concurrency=2 --enable-source-maps \".test-dist/**/*.test.js\"",
     "typecheck": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {

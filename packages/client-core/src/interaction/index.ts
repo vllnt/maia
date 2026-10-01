@@ -18,5 +18,5 @@ export type {
   InteractionOwner,
   InteractionView,
   InteractionViewState,
-} from "./interaction-view.js";
-export { makeInteractionOwner } from "./interaction-view.js";
+} from "./view.js";
+export { makeInteractionOwner } from "./view.js";
