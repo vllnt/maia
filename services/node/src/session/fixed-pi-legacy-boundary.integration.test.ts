@@ -252,7 +252,6 @@ describeFixedPiLegacyBoundaryBuiltSession(
         const node = await startBuiltSessionNode({
           codexDriver: driverPath,
           root,
-          turnSourceCandidateTestEntries: true,
         });
 
         await Promise.all(

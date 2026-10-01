@@ -6,10 +6,7 @@ import { PassThrough } from "node:stream";
 
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
-import { BuiltSessionAuthorityFailure } from "./built-session-execution-failure.js";
-import { inspectBuiltSessionStrongProvider } from "./built-session-execution-policy.js";
 import {
-  assertUnqualifiedBuiltSessionStart,
   buildTurnSourceCandidateTestCli,
   BUILT_SESSION_CLEANUP_DEADLINE_MS,
   BUILT_SESSION_MAX_OUTPUT_BYTES,
@@ -25,7 +22,6 @@ import {
   inspectOwnedBuiltSessionTemporary,
   listBuiltSessionTemporaryOccupants,
   listOwnedBuiltSessionTemporaries,
-  redactBuiltSessionDiagnostic,
   releaseOwnedBuiltSessionTemporary,
   removeOwnedBuiltSessionTemporary,
   retainOwnedBuiltSessionTemporary,
@@ -163,24 +159,7 @@ describe("built session pipe capture", () => {
   });
 });
 
-describe("built session node authority", () => {
-  it("rejects start before any helper or built node exists", async () => {
-    const status = inspectBuiltSessionStrongProvider();
-    expect(status.available).toBe(false);
-    expect(status.name).toBe("linux-delegated-cgroup-v2");
-    await assertUnqualifiedBuiltSessionStart();
-    await expect(startBuiltSessionNode()).rejects.toBeInstanceOf(
-      BuiltSessionAuthorityFailure,
-    );
-    await expect(
-      startBuiltSessionNode({ turnSourceCandidateTestEntries: false }),
-    ).rejects.toMatchObject({
-      helpersCreated: 0,
-      reason: "platform_unsupported",
-      targetsCreated: 0,
-    });
-  });
-
+describe("built session test CLI", () => {
   it(
     "builds a CLI that reaches turn routing without a listening node",
     { timeout: 20_000 },
@@ -200,8 +179,6 @@ describe("built session node authority", () => {
             readStderr: () => "",
             root,
             runtimeDirectory: root,
-            sessionAuthorityId: "session_unused",
-            turnSourceCandidateStarted: true,
           },
           ["turn", "show", "turn_unreached", "--json"],
         );
@@ -216,68 +193,6 @@ describe("built session node authority", () => {
       }
     },
   );
-
-  it("rejects CLI execution before a target exists and does not fence an unused root", async () => {
-    const unused = "/tmp/maia-unused-built-session-root";
-    await expect(
-      runBuiltSessionCli(
-        {
-          child: {
-            exitCode: 0,
-            signalCode: undefined,
-          } as unknown as ChildProcess,
-          cliBinPath: unused,
-          nodeBinPath: unused,
-          readStderr: () => "",
-          root: unused,
-          runtimeDirectory: unused,
-          sessionAuthorityId: "session_unused",
-        },
-        ["status"],
-      ),
-    ).rejects.toThrow(/platform_unsupported/);
-  });
-
-  it("redacts quoted JSON, headers, passwords, and causes from diagnostics", () => {
-    const jsonSecret = "json-secret-token";
-    const password = "hunter2-password";
-    const bearer = "bearer-secret-value";
-    const multiline = "multiline-secret-value";
-    expect(
-      redactBuiltSessionDiagnostic(`{"token":"${jsonSecret}"}`),
-    ).not.toContain(jsonSecret);
-    expect(
-      redactBuiltSessionDiagnostic(`{"TOKEN":"${jsonSecret}"}`),
-    ).not.toContain(jsonSecret);
-    expect(
-      redactBuiltSessionDiagnostic(`Authorization: Bearer ${bearer}`),
-    ).not.toContain(bearer);
-    expect(redactBuiltSessionDiagnostic(`password=${password}`)).not.toContain(
-      password,
-    );
-    expect(
-      redactBuiltSessionDiagnostic(`password:\n  ${multiline}`),
-    ).not.toContain(multiline);
-    const caused = new Error(`token=${jsonSecret}`);
-    caused.cause = { authorization: `Bearer ${bearer}`, password };
-    const rendered = redactBuiltSessionDiagnostic(
-      `${caused.message}\ncause:\n${JSON.stringify(caused.cause)}`,
-    );
-    expect(rendered).not.toContain(jsonSecret);
-    expect(rendered).not.toContain(password);
-    expect(rendered).not.toContain(bearer);
-    expect(rendered).toContain("[redacted]");
-  });
-
-  it("composes multi-call budgets above the Vitest default", () => {
-    expect(
-      builtSessionTestBudgetMs({
-        cliCalls: 11,
-        shutdowns: 3,
-        startups: 3,
-      }),
-    ).toBeGreaterThan(5000);
-  });
 });
 
 describe("built session readiness observation", () => {
@@ -505,9 +420,7 @@ describe("built session owned temp lifecycle", () => {
       }),
     },
     async () => {
-      const node = await startBuiltSessionNode({
-        turnSourceCandidateTestEntries: true,
-      });
+      const node = await startBuiltSessionNode();
       try {
         expect(basename(node.root).startsWith("m-s-")).toBe(true);
         expect(inspectOwnedBuiltSessionTemporary(node.root)).toMatchObject({
@@ -533,12 +446,9 @@ describe("built session owned temp lifecycle", () => {
     async () => {
       const root = await createOwnedBuiltSessionRuntime();
       try {
-        await expect(
-          startBuiltSessionNode({
-            root,
-            turnSourceCandidateTestEntries: true,
-          }),
-        ).rejects.toThrow(/path_invalid|too long|exited/i);
+        await expect(startBuiltSessionNode({ root })).rejects.toThrow(
+          /path_invalid|too long|exited/i,
+        );
         expect(inspectOwnedBuiltSessionTemporary(root)).toMatchObject({
           removed: false,
         });

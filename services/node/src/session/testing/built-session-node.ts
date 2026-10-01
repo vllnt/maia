@@ -1,5 +1,4 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { type ChildProcess, spawn } from "node:child_process";
 import {
   access,
   copyFile,
@@ -17,10 +16,9 @@ import {
   nodeApiReadyRecordSchema,
 } from "@maiaos/protocol";
 import { connectNodeApi } from "@maiaos/sdk/node";
-import { Effect } from "effect";
 import * as Predicate from "effect/Predicate";
 import { build } from "esbuild";
-import { afterAll, afterEach, describe, it } from "vitest";
+import { afterAll, afterEach, describe } from "vitest";
 
 import {
   embeddedManagedPiWorkerDefines,
@@ -39,15 +37,6 @@ import {
   createBoundedCapture,
   snapshotCapture,
 } from "./built-session-bounded-capture.js";
-import {
-  runSupervisedCli,
-  SupervisedCliFailure,
-} from "./built-session-cli-supervisor.js";
-import { BuiltSessionAuthorityFailure } from "./built-session-execution-failure.js";
-import {
-  BUILT_SESSION_STRONG_PROVIDER_NAME,
-  inspectBuiltSessionStrongProvider,
-} from "./built-session-execution-policy.js";
 import {
   assertOwnedBuiltSessionRoot,
   createOwnedBuiltSessionRoot,
@@ -84,72 +73,40 @@ export const BUILT_SESSION_NODE_BIN_PATH = builtArtifactPath(
   "MAIA_BUILT_SESSION_NODE_BIN_PATH",
   fileURLToPath(new URL("../../../dist/bin/maia-node.mjs", import.meta.url)),
 );
-export const BUILT_SESSION_CLI_BIN_PATH = builtArtifactPath(
-  "MAIA_BUILT_SESSION_CLI_BIN_PATH",
-  fileURLToPath(
-    new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
-  ),
-);
-export const BUILT_SESSION_OPERATION_DEADLINE_MS = 8000;
-export const BUILT_SESSION_FORCE_KILL_AFTER_MS = 200;
-export const BUILT_SESSION_STREAM_SETTLE_MS = 200;
-export const BUILT_SESSION_POST_KILL_WAIT_MS = 200;
+const BUILT_SESSION_OPERATION_DEADLINE_MS = 8000;
+const BUILT_SESSION_FORCE_KILL_AFTER_MS = 200;
+const BUILT_SESSION_STREAM_SETTLE_MS = 200;
+const BUILT_SESSION_POST_KILL_WAIT_MS = 200;
 export const BUILT_SESSION_CLEANUP_DEADLINE_MS = 400;
-export const BUILT_SESSION_STARTUP_BOUND_MS = 2000;
-export const BUILT_SESSION_SHUTDOWN_SIGNAL_MS = 1600;
-export const BUILT_SESSION_SHUTDOWN_BOUND_MS =
+const BUILT_SESSION_STARTUP_BOUND_MS = 2000;
+const BUILT_SESSION_SHUTDOWN_SIGNAL_MS = 1600;
+const BUILT_SESSION_SHUTDOWN_BOUND_MS =
   BUILT_SESSION_SHUTDOWN_SIGNAL_MS +
   BUILT_SESSION_FORCE_KILL_AFTER_MS +
   BUILT_SESSION_STREAM_SETTLE_MS;
-export const BUILT_SESSION_CLEANUP_BOUND_MS = 800;
+const BUILT_SESSION_CLEANUP_BOUND_MS = 800;
 export const BUILT_SESSION_MAX_OUTPUT_BYTES = 64 * 1024;
-export const BUILT_SESSION_PROCESS_DEADLINE_MS =
-  BUILT_SESSION_OPERATION_DEADLINE_MS;
-export const BUILT_SESSION_GIT_COMMAND_BOUND_MS = 8000;
-export const BUILT_SESSION_BARRIER_WAIT_BOUND_MS = 8000;
-export const BUILT_SESSION_SDK_CALL_BOUND_MS =
-  BUILT_SESSION_OPERATION_DEADLINE_MS;
-export const BUILT_SESSION_GIT_REPOSITORY_COMMANDS = 5;
-export const BUILT_SESSION_IDLE_SESSION_CLI_CALLS = 2;
 const PROCESS_DEADLINE_MS = BUILT_SESSION_OPERATION_DEADLINE_MS;
 const PROCESS_MAX_OUTPUT_BYTES = BUILT_SESSION_MAX_OUTPUT_BYTES;
-export const BUILT_SESSION_CLI_BOUND_MS =
+const BUILT_SESSION_CLI_BOUND_MS =
   BUILT_SESSION_OPERATION_DEADLINE_MS +
   BUILT_SESSION_FORCE_KILL_AFTER_MS +
   BUILT_SESSION_POST_KILL_WAIT_MS +
   BUILT_SESSION_STREAM_SETTLE_MS;
 
 export type BuiltSessionTestBudgetCounts = {
-  readonly barrierWaits?: number;
   readonly cliCalls: number;
-  readonly crashWaits?: number;
-  readonly extraMilliseconds?: number;
-  readonly gitCommands?: number;
-  readonly idleSessions?: number;
-  readonly sdkCalls?: number;
   readonly shutdowns: number;
   readonly startups: number;
 };
 
 export const builtSessionTestBudgetMs = (
   counts: BuiltSessionTestBudgetCounts,
-): number => {
-  const idleSessions = counts.idleSessions ?? 0;
-  return (
-    counts.startups * BUILT_SESSION_STARTUP_BOUND_MS +
-    counts.shutdowns * BUILT_SESSION_SHUTDOWN_BOUND_MS +
-    (counts.cliCalls + idleSessions * BUILT_SESSION_IDLE_SESSION_CLI_CALLS) *
-      BUILT_SESSION_CLI_BOUND_MS +
-    ((counts.gitCommands ?? 0) +
-      idleSessions * BUILT_SESSION_GIT_REPOSITORY_COMMANDS) *
-      BUILT_SESSION_GIT_COMMAND_BOUND_MS +
-    (counts.barrierWaits ?? 0) * BUILT_SESSION_BARRIER_WAIT_BOUND_MS +
-    (counts.sdkCalls ?? 0) * BUILT_SESSION_SDK_CALL_BOUND_MS +
-    (counts.crashWaits ?? 0) * BUILT_SESSION_STREAM_SETTLE_MS +
-    (counts.extraMilliseconds ?? 0) +
-    BUILT_SESSION_CLEANUP_BOUND_MS
-  );
-};
+): number =>
+  counts.startups * BUILT_SESSION_STARTUP_BOUND_MS +
+  counts.shutdowns * BUILT_SESSION_SHUTDOWN_BOUND_MS +
+  counts.cliCalls * BUILT_SESSION_CLI_BOUND_MS +
+  BUILT_SESSION_CLEANUP_BOUND_MS;
 
 export type BuiltSessionNode = {
   readonly child: ChildProcess;
@@ -158,8 +115,6 @@ export type BuiltSessionNode = {
   readonly readStderr: () => string;
   readonly root: string;
   readonly runtimeDirectory: string;
-  readonly sessionAuthorityId: string;
-  readonly turnSourceCandidateStarted?: boolean;
 };
 
 export type BuiltProcessOutput = {
@@ -187,16 +142,6 @@ export const withSessionTestDeadline = async <TValue>(
   }
 };
 
-export const mapSequentially = async <TItem, TResult>(
-  items: readonly TItem[],
-  mapper: (item: TItem) => Promise<TResult>,
-): Promise<readonly TResult[]> => {
-  if (items.length === 0) return [];
-  const [head, ...tail] = items;
-  if (head === undefined) return [];
-  return [await mapper(head), ...(await mapSequentially(tail, mapper))];
-};
-
 const parseReadinessRecord = (line: string): NodeApiReadyRecord =>
   nodeApiReadyRecordSchema.parse(JSON.parse(line) as unknown);
 
@@ -222,105 +167,6 @@ export const attachBuiltSessionPipeDrain = (
 ): (() => string) => {
   const capture = captureBuiltSessionPipe(stream);
   return () => capture().text;
-};
-
-const SENSITIVE_DIAGNOSTIC_KEY =
-  /^(authorization|bearer|credential|password|secret|token)$/iu;
-
-const DIAGNOSTIC_BEARER_PATTERN = /Bearer\s+\S+/giu;
-const DIAGNOSTIC_FIELD_PATTERN =
-  /["']?(?:authorization|bearer|credential|password|secret|token)["']?\s*[:=][ \t]*["']?(?:\\.|[^\\"'}\s,])+["']?/giu;
-const DIAGNOSTIC_MULTILINE_PATTERN =
-  /["']?(?:authorization|bearer|credential|password|secret|token)["']?\s*[:=][ \t]*\n[ \t]*\S+/giu;
-const DIAGNOSTIC_MARKER_PATTERN = /MAIA_TEST_SECRET_[A-Za-z0-9+/=_-]+/gu;
-
-const redactDiagnosticText = (text: string): string =>
-  text
-    .replaceAll(DIAGNOSTIC_BEARER_PATTERN, "[redacted]")
-    .replaceAll(DIAGNOSTIC_FIELD_PATTERN, "[redacted]")
-    .replaceAll(DIAGNOSTIC_MULTILINE_PATTERN, "[redacted]")
-    .replaceAll(DIAGNOSTIC_MARKER_PATTERN, "[redacted]");
-
-const redactDiagnosticValue = (value: unknown, key?: string): unknown => {
-  if (key !== undefined && SENSITIVE_DIAGNOSTIC_KEY.test(key)) {
-    return "[redacted]";
-  }
-  if (typeof value === "string") return redactDiagnosticText(value);
-  if (Array.isArray(value)) {
-    return value.map((entry) => redactDiagnosticValue(entry));
-  }
-  if (!Predicate.isObject(value)) return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([entryKey, entryValue]) => [
-      entryKey,
-      redactDiagnosticValue(entryValue, entryKey),
-    ]),
-  );
-};
-
-export const redactBuiltSessionDiagnostic = (text: string): string => {
-  const trimmed = text.trim();
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    try {
-      return JSON.stringify(redactDiagnosticValue(JSON.parse(trimmed)));
-    } catch {
-      // Fall through to the text fallback for mixed diagnostic blobs.
-    }
-  }
-  return redactDiagnosticText(text);
-};
-
-const redactDiagnosticCause = (
-  cause: unknown,
-  seen = new Set<unknown>(),
-): string => {
-  if (cause === undefined || cause === null || seen.has(cause)) return "";
-  seen.add(cause);
-  if (typeof cause === "string") return redactBuiltSessionDiagnostic(cause);
-  if (cause instanceof Error) {
-    const nested = redactDiagnosticCause(cause.cause, seen);
-    return nested === ""
-      ? redactBuiltSessionDiagnostic(cause.message)
-      : `${redactBuiltSessionDiagnostic(cause.message)}\ncause:\n${nested}`;
-  }
-  if (Predicate.isObject(cause)) {
-    try {
-      return JSON.stringify(redactDiagnosticValue(cause));
-    } catch {
-      return redactBuiltSessionDiagnostic(String(cause));
-    }
-  }
-  return redactBuiltSessionDiagnostic(String(cause));
-};
-
-const describeUnixSocket = (path: string): string => {
-  if (!existsSync(path)) return "missing";
-  const probe = spawnSync(
-    process.execPath,
-    [
-      "-e",
-      "const n=require('node:net');const s=n.createConnection(process.argv[1]);const t=setTimeout(()=>{s.destroy();process.exit(2)},200);s.once('connect',()=>{clearTimeout(t);s.end();process.exit(0)});s.once('error',()=>{clearTimeout(t);process.exit(1)});",
-      path,
-    ],
-    { encoding: "utf8", timeout: 400 },
-  );
-  if (probe.status === 0) return "accepts";
-  if (probe.status === 1) return "refused";
-  return "stale";
-};
-
-export const describeBuiltSessionNode = (node: BuiltSessionNode): string => {
-  const exit = node.child.exitCode;
-  const signal = node.child.signalCode;
-  const stderr = redactBuiltSessionDiagnostic(node.readStderr());
-  const sockets = `sockets node=${describeUnixSocket(join(node.runtimeDirectory, "node.sock"))} control=${describeUnixSocket(join(node.runtimeDirectory, "control.sock"))}`;
-  if (signal !== null) {
-    return `maia-node exited by ${signal}\n${sockets}\n${stderr}`;
-  }
-  if (exit === null) {
-    return `maia-node still running\n${sockets}\n${stderr}`;
-  }
-  return `maia-node exited ${String(exit)}\n${sockets}\n${stderr}`;
 };
 
 const hasExited = (child: ChildProcess): boolean =>
@@ -492,16 +338,8 @@ export const waitForBuiltSessionReadiness = async (
 };
 
 type StartBuiltSessionNodeOptions = {
-  readonly activationBarrier?: boolean;
   readonly codexDriver?: string;
-  readonly dropMutationResponse?: boolean;
-  readonly integrationAuthorization?: boolean;
-  readonly reconcileAdmissionBarrier?: boolean;
-  readonly reconciliationBarrier?: boolean;
   readonly root?: string;
-  readonly startupDelayMilliseconds?: number;
-  readonly turnBarrier?: boolean;
-  readonly turnSourceCandidateTestEntries?: boolean;
 };
 
 const TEST_CLI_ENTRY_PATH = fileURLToPath(
@@ -516,9 +354,6 @@ const TEST_NODE_ENTRY_PATH = fileURLToPath(
     import.meta.url,
   ),
 );
-
-const TURN_SOURCE_CANDIDATE_STARTED_SESSION_AUTHORITY_ID =
-  "session_turn_source_candidate";
 
 let testExecutableBuild:
   | Promise<{
@@ -694,60 +529,6 @@ const turnSourceCandidateTestExecutables = (): Promise<{
   return testExecutableBuild;
 };
 
-const rejectUnqualifiedBuiltSessionStart = (): Promise<BuiltSessionNode> => {
-  const status = inspectBuiltSessionStrongProvider();
-  return Promise.reject(
-    new BuiltSessionAuthorityFailure({
-      helpersCreated: 0,
-      message: status.message,
-      reason: "platform_unsupported",
-      targetsCreated: 0,
-    }),
-  );
-};
-
-const makeCodexProbeTestEnvironment = (
-  options: StartBuiltSessionNodeOptions,
-): NodeJS.ProcessEnv =>
-  options.codexDriver === undefined
-    ? {}
-    : { ["MAIA_NODE_TEST_CODEX_DRIVER"]: options.codexDriver };
-
-const makeSessionTestEnvironment = (
-  options: StartBuiltSessionNodeOptions,
-): NodeJS.ProcessEnv => ({
-  ...(options.activationBarrier
-    ? { ["MAIA_NODE_TEST_SESSION_ACTIVATION_BARRIER"]: "1" }
-    : {}),
-  ...(options.dropMutationResponse
-    ? { ["MAIA_NODE_TEST_DROP_MUTATION_RESPONSE"]: "1" }
-    : {}),
-  ...(options.integrationAuthorization
-    ? { ["MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION"]: "1" }
-    : {}),
-  ...(options.reconcileAdmissionBarrier
-    ? { ["MAIA_NODE_TEST_RECONCILE_BARRIER"]: "1" }
-    : {}),
-  ...(options.reconciliationBarrier
-    ? { ["MAIA_NODE_TEST_SESSION_RECONCILIATION_BARRIER"]: "1" }
-    : {}),
-  ...(options.turnBarrier
-    ? { ["MAIA_NODE_TEST_SESSION_TURN_BARRIER"]: "1" }
-    : {}),
-});
-
-const makeNodeEnvironment = (
-  root: string,
-  options: StartBuiltSessionNodeOptions,
-): NodeJS.ProcessEnv => ({
-  ...process.env,
-  ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
-  ["MAIA_NODE_TEST_MODE"]: "1",
-  ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
-  ...makeCodexProbeTestEnvironment(options),
-  ...makeSessionTestEnvironment(options),
-});
-
 const resolveRuntimeDirectory = async (root: string): Promise<string> => {
   const entries = await readdir(root, { withFileTypes: true });
   const candidates = entries
@@ -771,6 +552,19 @@ const resolveRuntimeDirectory = async (root: string): Promise<string> => {
   }
   return matches[0];
 };
+
+const makeNodeEnvironment = (
+  root: string,
+  options: StartBuiltSessionNodeOptions,
+): NodeJS.ProcessEnv => ({
+  ...process.env,
+  ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
+  ["MAIA_NODE_TEST_MODE"]: "1",
+  ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
+  ...(options.codexDriver === undefined
+    ? {}
+    : { ["MAIA_NODE_TEST_CODEX_DRIVER"]: options.codexDriver }),
+});
 
 const spawnTurnSourceCandidateNode = (
   root: string,
@@ -800,18 +594,6 @@ const waitForExit = (child: ChildProcess): Promise<null | number> => {
     child.once("exit", resolve);
   });
 };
-
-const rejectUnavailableBuiltSessionLifecycle = (
-  action: "crash" | "exit",
-): Promise<null | number> =>
-  Promise.reject(
-    new Error(
-      `node ${action} cleanup remained unknown because strong built-session execution is unavailable.`,
-    ),
-  );
-
-const isTurnSourceCandidateStarted = (node: BuiltSessionNode): boolean =>
-  node.turnSourceCandidateStarted === true;
 
 const killIfStillRunning = (child: ChildProcess): void => {
   if (child.exitCode === null && child.signalCode === null) {
@@ -866,13 +648,12 @@ const startedTurnSourceCandidateNode = async (
     readStderr,
     root,
     runtimeDirectory: await resolveRuntimeDirectory(root),
-    sessionAuthorityId: TURN_SOURCE_CANDIDATE_STARTED_SESSION_AUTHORITY_ID,
-    turnSourceCandidateStarted: true,
   };
 };
 
-const startTurnSourceCandidateBuiltSession = async (
-  options: StartBuiltSessionNodeOptions,
+/** Starts the turn-source-candidate test Node in an owned temporary root. */
+export const startBuiltSessionNode = async (
+  options: StartBuiltSessionNodeOptions = {},
 ): Promise<BuiltSessionNode> => {
   const createdRoot =
     options.root === undefined
@@ -908,100 +689,12 @@ export const disposeTurnSourceCandidateTestExecutables =
     testExecutableBuild = undefined;
   };
 
-export const startBuiltSessionNode = (
-  options: StartBuiltSessionNodeOptions = {},
-): Promise<BuiltSessionNode> =>
-  options.turnSourceCandidateTestEntries === true
-    ? startTurnSourceCandidateBuiltSession(options)
-    : rejectUnqualifiedBuiltSessionStart();
-
-export const crashBuiltSessionNode = (
-  node: BuiltSessionNode,
-): Promise<null | number> => {
-  if (!isTurnSourceCandidateStarted(node)) {
-    return rejectUnavailableBuiltSessionLifecycle("crash");
-  }
-  node.child.kill("SIGKILL");
-  return withSessionTestDeadline(
-    waitForExit(node.child),
-    BUILT_SESSION_CLEANUP_BOUND_MS,
-    "node crash",
-  );
-};
-
 const sessionCliEnvironment = (
   node: BuiltSessionNode,
 ): Record<string, string | undefined> => ({
   ...process.env,
   ["MAIA_CLI_TEST_MODE"]: "1",
   ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
-});
-
-type SessionCliRunOptions = {
-  readonly deadlineMilliseconds?: number;
-  readonly input?: string;
-  readonly programPath?: string;
-  readonly signal?: AbortSignal;
-};
-
-const supervisedCliErrorMessage = (
-  node: BuiltSessionNode,
-  cause: SupervisedCliFailure,
-): string => {
-  const cleanup = redactDiagnosticCause(cause.cleanupCause);
-  const nested = redactDiagnosticCause(cause.cause);
-  const suffix = [
-    cleanup === "" ? "" : `\ncleanup cause:\n${cleanup}`,
-    nested === "" ? "" : `\ncause:\n${nested}`,
-  ].join("");
-  return redactBuiltSessionDiagnostic(
-    `${cause.reason}: ${cause.message}\ncli stdout:\n${cause.stdout}\ncli stderr:\n${cause.stderr}${suffix}\n${describeBuiltSessionNode(node)}`,
-  );
-};
-
-const toCliError = (node: BuiltSessionNode, cause: unknown): Error => {
-  if (cause instanceof SupervisedCliFailure) {
-    return new Error(supervisedCliErrorMessage(node, cause));
-  }
-  const message = cause instanceof Error ? cause.message : String(cause);
-  if (/interrupt/i.test(message)) {
-    return new Error(
-      redactBuiltSessionDiagnostic(
-        `cancelled: The built CLI was cancelled.\n${describeBuiltSessionNode(node)}`,
-      ),
-    );
-  }
-  if (cause instanceof Error) {
-    const nested = redactDiagnosticCause(cause.cause);
-    return new Error(
-      redactBuiltSessionDiagnostic(
-        nested === "" ? cause.message : `${cause.message}\ncause:\n${nested}`,
-      ),
-    );
-  }
-  return new Error("The built CLI failed.");
-};
-
-const sessionCliRequest = (
-  node: BuiltSessionNode,
-  cliArguments: readonly string[],
-  options: SessionCliRunOptions,
-) => ({
-  abortSignal: options.signal,
-  cliArguments:
-    options.programPath === undefined
-      ? [node.cliBinPath, ...cliArguments]
-      : cliArguments,
-  deadlineMilliseconds: options.deadlineMilliseconds ?? PROCESS_DEADLINE_MS,
-  environment: sessionCliEnvironment(node),
-  forceKillAfterMilliseconds: BUILT_SESSION_FORCE_KILL_AFTER_MS,
-  maxOutputBytes: PROCESS_MAX_OUTPUT_BYTES,
-  postKillWaitMilliseconds: BUILT_SESSION_POST_KILL_WAIT_MS,
-  program: options.programPath ?? process.execPath,
-  rootPath: node.root,
-  sessionAuthorityId: node.sessionAuthorityId,
-  stdin: options.input,
-  streamSettleMilliseconds: BUILT_SESSION_STREAM_SETTLE_MS,
 });
 
 const waitForSpawnedCli = (
@@ -1023,27 +716,19 @@ const waitForSpawnedCli = (
     });
   });
 
-const runDirectTurnSourceCandidateCli = async (
+export const runBuiltSessionCli = async (
   node: BuiltSessionNode,
   cliArguments: readonly string[],
-  options: SessionCliRunOptions = {},
+  input?: string,
 ): Promise<BuiltProcessOutput> => {
-  const program = options.programPath ?? process.execPath;
-  const argv =
-    options.programPath === undefined
-      ? [node.cliBinPath, ...cliArguments]
-      : [...cliArguments];
-  const child = spawn(program, argv, {
+  const child = spawn(process.execPath, [node.cliBinPath, ...cliArguments], {
     env: sessionCliEnvironment(node),
     stdio: ["pipe", "pipe", "pipe"],
   });
   const readStdout = attachBuiltSessionPipeDrain(child.stdout);
   const readStderr = attachBuiltSessionPipeDrain(child.stderr);
-  child.stdin?.end(options.input);
-  await waitForSpawnedCli(
-    child,
-    options.deadlineMilliseconds ?? PROCESS_DEADLINE_MS,
-  );
+  child.stdin?.end(input);
+  await waitForSpawnedCli(child, PROCESS_DEADLINE_MS);
   if (child.signalCode !== null) {
     throw new Error(`The built CLI exited by ${child.signalCode}.`);
   }
@@ -1053,50 +738,6 @@ const runDirectTurnSourceCandidateCli = async (
     stdout: readStdout(),
   };
 };
-
-const runSessionCliPromise = (
-  node: BuiltSessionNode,
-  cliArguments: readonly string[],
-  options: SessionCliRunOptions = {},
-): Promise<BuiltProcessOutput> => {
-  if (isTurnSourceCandidateStarted(node)) {
-    return runDirectTurnSourceCandidateCli(node, cliArguments, options);
-  }
-  return Effect.runPromise(
-    runSupervisedCli(sessionCliRequest(node, cliArguments, options)),
-  ).then(
-    (output) => output,
-    (error: unknown) => {
-      throw toCliError(node, error);
-    },
-  );
-};
-
-export const runBuiltSessionCliWithDeadline = (
-  node: BuiltSessionNode,
-  arguments_: readonly string[],
-  options: {
-    readonly deadlineMilliseconds: number;
-    readonly input?: string;
-    readonly programPath?: string;
-    readonly signal?: AbortSignal;
-  },
-): Promise<BuiltProcessOutput> =>
-  runSessionCliPromise(node, arguments_, options);
-
-export const runBuiltSessionCliAsync = (
-  node: BuiltSessionNode,
-  arguments_: readonly string[],
-  input?: string,
-): Promise<BuiltProcessOutput> =>
-  runSessionCliPromise(node, arguments_, { input });
-
-export const runBuiltSessionCli = (
-  node: BuiltSessionNode,
-  arguments_: readonly string[],
-  input?: string,
-): Promise<BuiltProcessOutput> =>
-  runBuiltSessionCliAsync(node, arguments_, input);
 
 export const parseBuiltSessionResult = (output: string): unknown => {
   const envelope = JSON.parse(output.trim()) as unknown;
@@ -1123,9 +764,6 @@ const requestBuiltSessionShutdown = async (
 export const shutdownBuiltSessionNode = async (
   node: BuiltSessionNode,
 ): Promise<null | number> => {
-  if (!isTurnSourceCandidateStarted(node)) {
-    return rejectUnavailableBuiltSessionLifecycle("exit");
-  }
   await requestBuiltSessionShutdown(node);
   const code = await withSessionTestDeadline(
     waitForExit(node.child),
@@ -1133,36 +771,6 @@ export const shutdownBuiltSessionNode = async (
     "node exit",
   );
   return code === null && node.child.signalCode !== null ? 0 : code;
-};
-
-export const assertUnqualifiedBuiltSessionStart = async (): Promise<void> => {
-  try {
-    await startBuiltSessionNode();
-  } catch (error) {
-    if (!(error instanceof BuiltSessionAuthorityFailure)) throw error;
-    if (error.reason !== "platform_unsupported") throw error;
-    if (error.helpersCreated !== 0 || error.targetsCreated !== 0) {
-      throw new Error("An unqualified start created a helper or target.");
-    }
-    return;
-  }
-  throw new Error("Expected platform_unsupported before target creation.");
-};
-
-export const describeStrongBuiltSession = (
-  name: string,
-  suite: () => void,
-): void => {
-  const status = inspectBuiltSessionStrongProvider();
-  describe(`${name} [unqualified ${status.platform}]`, () => {
-    it(`returns platform_unsupported before helper or target (${BUILT_SESSION_STRONG_PROVIDER_NAME} unavailable)`, async () => {
-      await assertUnqualifiedBuiltSessionStart();
-    });
-  });
-  describe.skipIf(!status.available)(
-    `${name} [requires ${BUILT_SESSION_STRONG_PROVIDER_NAME}]`,
-    suite,
-  );
 };
 
 export const describeFixedPiLegacyBoundaryBuiltSession = (
@@ -1183,24 +791,16 @@ export const describeFixedPiLegacyBoundaryBuiltSession = (
   });
 };
 
+export { utf8ValidPrefixLength } from "./built-session-bounded-capture.js";
 export {
-  decodeBoundedUtf8,
-  utf8ValidPrefixLength,
-} from "./built-session-bounded-capture.js";
-export {
-  assertOwnedBuiltSessionRoot,
   BuiltSessionTemporaryLifecycleFailure,
   createOwnedBuiltSessionRoot,
   createOwnedBuiltSessionRuntime,
   createOwnedTurnTestBinariesDirectory,
-  disposeFinishedOwnedBuiltSessionRoots,
   disposeFinishedOwnedBuiltSessionTemporaries,
   inspectOwnedBuiltSessionTemporary,
-  isBuiltSessionTemporaryName,
   listBuiltSessionTemporaryOccupants,
   listOwnedBuiltSessionTemporaries,
-  reapOwnedBuiltSessionRoot,
-  reapOwnedBuiltSessionRoots,
   releaseOwnedBuiltSessionTemporary,
   removeOwnedBuiltSessionTemporary,
   retainOwnedBuiltSessionTemporary,
