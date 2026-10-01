@@ -12,6 +12,9 @@ void test("accepts kebab-case folders, route segments and generic folders left t
       "apps/site/app/llms.txt/route.ts",
       "apps/site/app/docs/[slug]/page.tsx",
       "apps/client/src/app/(tabs)/[[...rest]]/index.tsx",
+      "apps/site/app/docs/[slug-name]/[page_id]/page.tsx",
+      "apps/site/app/@modal/(.)photo/(..)(..)share/page.tsx",
+      "apps/site/app/_components/hero/page.tsx",
       "packages/example/src/__tests__/value.test.ts",
     ].forEach((file) => {
       put(root, file);

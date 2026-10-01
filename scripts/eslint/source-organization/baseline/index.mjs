@@ -2,7 +2,7 @@ export {
   baselinePath,
   baselineSection,
   compareWithBaseline,
-  makeBaselineLookup,
+  makeBaselineReader,
   parseBaseline,
   readBaseline,
   serializeBaseline,

@@ -1,14 +1,14 @@
 import { posix } from "node:path";
 
-import ts from "typescript";
-
-import { policyLink } from "../policy/index.mjs";
+import { policyLink, sourceOrganizationPolicy } from "../policy/index.mjs";
 import {
   fileKey,
   parseFileName,
   sourceLocation,
   violation,
 } from "../source-file/index.mjs";
+
+import { moduleReferences } from "./module-references.mjs";
 
 /**
  * @typedef {import("../source-file/source-file.mjs").FileSystem} FileSystem
@@ -18,6 +18,7 @@ import {
  * @typedef {import("../source-file/violation.mjs").SourceRule} SourceRule
  * @typedef {import("../source-file/violation.mjs").Violation} Violation
  * @typedef {Readonly<{ directory: string; stem: string }>} ImportTarget
+ * @typedef {import("./module-references.mjs").ModuleReference} ModuleReference
  */
 
 const codeExtension = /\.(?:[cm]?[jt]sx?)$/u;
@@ -97,12 +98,41 @@ const entryFor = (specifier) => {
   return codeExtension.test(specifier) ? `${folder}/index.js` : folder;
 };
 
-/** @param {RuleInput} input @param {ts.FileReference} reference @returns {ReadonlyArray<Report>} */
+/** Relative specifiers and the policy's workspace aliases resolve to a path. @param {SourceFile} source @param {string} specifier */
+const targetOf = (source, specifier) => {
+  if (specifier.startsWith("."))
+    return posix.normalize(posix.join(source.directory, specifier));
+  const aliases =
+    sourceOrganizationPolicy.importAliases[source.workspace] ?? {};
+  const alias = Object.keys(aliases).find((prefix) =>
+    specifier.startsWith(prefix),
+  );
+  return alias === undefined
+    ? undefined
+    : posix.normalize(
+        posix.join(
+          source.sourceRoot,
+          aliases[alias] ?? ".",
+          specifier.slice(alias.length),
+        ),
+      );
+};
+
+/** @param {string} path @param {string} target @param {FileSystem} fileSystem */
+const isAsset = (path, target, fileSystem) =>
+  assetExtension.test(path) ||
+  (!codeExtension.test(path) && fileSystem.stat(target) === "file");
+
+/** @param {RuleInput} input @param {ModuleReference} reference @returns {ReadonlyArray<Report>} */
 const inspectReference = ({ fileSystem, source, text }, reference) => {
-  const specifier = reference.fileName;
-  if (!specifier.startsWith(".") || assetExtension.test(specifier)) return [];
-  const target = posix.normalize(posix.join(source.directory, specifier));
-  if (sourceLocation(target)?.workspace !== source.workspace) return [];
+  const specifier = reference.specifier.replace(/[?#].*$/u, "");
+  const target = targetOf(source, specifier);
+  if (
+    target === undefined ||
+    sourceLocation(target)?.workspace !== source.workspace ||
+    isAsset(specifier, target, fileSystem)
+  )
+    return [];
   const messageId = classify(
     source,
     resolveTarget(specifier, target, fileSystem),
@@ -113,7 +143,7 @@ const inspectReference = ({ fileSystem, source, text }, reference) => {
       data: { entry: entryFor(specifier), specifier },
       loc: {
         end: positionOf(text, reference.end),
-        start: positionOf(text, reference.pos),
+        start: positionOf(text, reference.start),
       },
       messageId,
     },
@@ -124,16 +154,16 @@ const inspectReference = ({ fileSystem, source, text }, reference) => {
 const check = (input) =>
   violation(
     fileKey(input.source),
-    ts
-      .preProcessFile(input.text, true, true)
-      .importedFiles.flatMap((reference) => inspectReference(input, reference)),
+    moduleReferences(input.text, input.source.filename).flatMap((reference) =>
+      inspectReference(input, reference),
+    ),
   );
 
 /** @type {SourceRule} */
 export const scopeEntryImports = {
   check,
   description:
-    "A relative import that leaves its scope targets the other scope's index, not a private file.",
+    "An import that leaves its scope, relative or through a workspace alias, targets the other scope's index, not a private file.",
   messages: {
     entry: `Import {{specifier}} through its scope entry {{entry}} and export what you need from that index.ts; private files stay inside their scope (${policyLink("imports")}).`,
     fixture: `Fixture {{specifier}} belongs to another scope; move it to the testing/ folder of the nearest scope both share (${policyLink("tests")}).`,

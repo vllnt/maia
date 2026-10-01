@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { describeSourceFile, diskFileSystem } from "../source-file/index.mjs";
 import { checkFile, put, putAll, withFixture } from "../testing/fixture.mjs";
 
 import { scopeEntryImports } from "./scope-entry-imports.mjs";
@@ -113,11 +114,66 @@ void test("every import form counts, comments and strings do not", () =>
         'import "../session/turn.js";',
         'const lazy = () => import("../session/turn.js");',
         'const legacy = require("../session/turn.js");',
+        'export * as turns from "../session/turn.js";',
+        'export type * as views from "../session/view.js";',
+        'import turnModule = require("../session/turn.js");',
+        'type Turn2 = import("../session/turn.js").Turn;',
         '// import { hidden } from "../session/turn.js";',
         'const text = "../session/turn.js";',
       ].join("\n"),
     );
-    assert.equal(checkFile(scopeEntryImports, { file, root })[0]?.count, 5);
+    assert.equal(checkFile(scopeEntryImports, { file, root })[0]?.count, 9);
+  }));
+
+void test("reports span the specifier literal, quotes included", () =>
+  withFixture((root) => {
+    prepareScopes(root);
+    const file = `${source}/voice/capture.ts`;
+    put(root, file, 'import { turn } from "../session/turn.js";\n');
+    const described = describeSourceFile(`${root}/${file}`);
+    assert.ok(described);
+    const [violation] = scopeEntryImports.check({
+      fileSystem: diskFileSystem,
+      source: described,
+      text: 'import { turn } from "../session/turn.js";\n',
+    });
+    assert.deepEqual(violation?.reports[0]?.loc, {
+      end: { column: 41, line: 1 },
+      start: { column: 21, line: 1 },
+    });
+  }));
+
+void test("assets, queries and existing non-code files are not scope imports", () =>
+  withFixture((root) => {
+    prepareScopes(root);
+    put(root, `${source}/assets/model.glb`, "binary");
+    assert.deepEqual(
+      importsOf(root, `${source}/voice/capture.ts`, [
+        "../assets/model.glb",
+        "../assets/logo.svg?raw",
+        "../session/data.json",
+      ]),
+      [],
+    );
+  }));
+
+void test("the site's @/ alias resolves like a relative import", () =>
+  withFixture((root) => {
+    putAll(root, [
+      "apps/site/lib/catalog/index.ts",
+      "apps/site/lib/catalog/entries.ts",
+    ]);
+    const [violation] = importsOf(root, "apps/site/app/docs/page.tsx", [
+      "@/lib/catalog",
+      "@/lib/catalog/index.ts",
+      "@/lib/catalog/entries",
+      "@/components/missing",
+    ]);
+    assert.equal(violation?.count, 2);
+    assert.match(
+      violation.messages[0] ?? "",
+      /^Import @\/lib\/catalog\/entries through its scope entry @\/lib\/catalog /u,
+    );
   }));
 
 /** @type {ReadonlyArray<readonly [string, ReadonlyArray<string>, string]>} */

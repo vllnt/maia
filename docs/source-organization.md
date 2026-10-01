@@ -223,7 +223,7 @@ names the fix and an anchor of this document.
 | `prefix-cluster`      | siblings that share their first two kebab words                                                             |
 | `max-depth`           | folder levels below the source root                                                                         |
 | `test-pairing`        | a test beside the file it verifies, or the scope-wide test                                                  |
-| `scope-entry-imports` | relative imports that leave a scope target its index; test support stays with tests                         |
+| `scope-entry-imports` | relative and `@/` alias imports that leave a scope target its index; test support stays with tests          |
 
 Rules run per file, so the pre-commit hook can lint one staged file; directory
 rules read that file's on-disk siblings. An unreadable directory is an error that
@@ -234,7 +234,8 @@ no baseline entry can suppress.
 Each exemption covers only the rules named, never neighboring helpers:
 
 - **Expo:** `index.tsx`, `_layout.tsx` and `+not-found.tsx` at any depth under
-  `apps/client/src/app/`.
+  `apps/client/src/app/`. Other Expo route names, such as `[id].tsx`, need an
+  explicit admission in the rule, its fixtures and this list.
 - **Site:** the `.js`, `.jsx`, `.ts` and `.tsx` forms of `page`, `layout`,
   `template`, `loading`, `error`, `global-error`, `not-found`, `default`,
   `route`, `robots`, `sitemap`, `manifest`, `opengraph-image`, `twitter-image`,
@@ -242,7 +243,8 @@ Each exemption covers only the rules named, never neighboring helpers:
   `apps/site/src/app/`.
 - Route files need no index or test, do not count toward folder size and do not
   stutter. Route segments are not generic folders and may use `(group)`,
-  `[param]`, `[...rest]` and dotted names such as `llms.txt`.
+  `[param]`, `[...rest]`, `@slot`, `_private`, `(.)intercepted` and dotted
+  names such as `llms.txt`.
 - **Bootstrap:** direct non-test files in a workspace's `src/bin/` need no index
   or test.
 - **Fixtures:** direct non-test files in a scope's `testing/` (including
@@ -269,7 +271,8 @@ count, so a new violation fails at once. `pnpm lint:policy` (part of
 and fails when a violation is missing from the baseline or an entry exceeds its
 current count; a tooling test runs the same check. After a migration, run
 `node scripts/eslint/source-organization/audit/audit.mjs --prune`, which lowers or
-removes entries and never adds one, and commit the smaller file.
+removes entries and never adds one (it refuses while a directory is unreadable),
+and commit the smaller file.
 
 Limits: the rules check names, paths, siblings and import specifiers. They do
 not prove that a scope is meaningful, a test covers its sibling, an
@@ -327,8 +330,8 @@ entries and test-support imports. Open gaps:
    test folder is silently skipped. **Acceptance:** each package's normal
    runner collects newly nested tests, and an isolated failing nested sentinel
    returns nonzero. Built-artifact and E2E runners stay separate.
-2. **Dependency boundaries.** Self-index imports and cross-package `src/` or
-   `dist/` access are not checked yet. **Acceptance:** positive and negative
+2. **Dependency boundaries.** Self-index and parent-index imports and
+   cross-package `src/` or `dist/` access are not checked yet. **Acceptance:** positive and negative
    fixtures across import and re-export forms. Cycles and browser/native
    isolation fail the owning graph or build checks.
 3. **Config-policy agreement.** The root and client configs keep local rule

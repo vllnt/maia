@@ -24,12 +24,19 @@ import {
   cachedFileSystem,
   describeSourceFile,
   diskFileSystem,
+  fileKey,
 } from "../source-file/index.mjs";
 
 /**
  * @typedef {import("../baseline/baseline.mjs").Occurrences} Occurrences
  * @typedef {import("../source-file/source-file.mjs").FileSystem} FileSystem
  */
+
+/** A path keyed as ESLint keys it, so nested trees such as third-party/x/packages/y/src do not count. @param {string} path */
+const isWorkspaceSource = (path) => {
+  const source = describeSourceFile(path);
+  return source !== undefined && fileKey(source) === path;
+};
 
 /** Tracked and untracked, non-ignored source files that ESLint lints. @param {string} root */
 export const listSourcePaths = (root) =>
@@ -42,7 +49,7 @@ export const listSourcePaths = (root) =>
     .filter(
       (path) =>
         path.length > 0 &&
-        describeSourceFile(path) !== undefined &&
+        isWorkspaceSource(path) &&
         existsSync(resolve(root, path)),
     );
 
@@ -109,15 +116,23 @@ export const checkSourceOrganizationBaseline = ({
 /**
  * Lowers or removes baseline entries that the tree no longer needs; it never
  * adds or raises one, so new violations still fail.
- * @param {Readonly<{ paths?: ReadonlyArray<string>; root: string }>} options
+ * @param {Readonly<{ fileSystem?: FileSystem; paths?: ReadonlyArray<string>; root: string }>} options
  */
 export const pruneSourceOrganizationBaseline = ({
+  fileSystem,
   root,
   paths = listSourcePaths(root),
 }) => {
   const file = resolve(root, baselinePath);
   const baseline = readBaseline(file, ruleIds);
-  const { occurrences } = scanSourceOrganization({ paths, root });
+  const { occurrences, unreadable } = scanSourceOrganization({
+    ...(fileSystem === undefined ? {} : { fileSystem }),
+    paths,
+    root,
+  });
+  // An unreadable directory hides violations; pruning then would drop entries.
+  if (unreadable.length > 0)
+    throw new Error(`Refusing to prune:\n${unreadable.join("\n")}`);
   const document = /** @type {Record<string, unknown>} */ (
     JSON.parse(readFileSync(file, "utf8"))
   );

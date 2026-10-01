@@ -140,8 +140,10 @@ void test("files outside the configured repository never use its baseline", () =
 void test("a missing or malformed baseline fails lint closed", () =>
   withFixture(async (root) => {
     const file = prepareViolations(root);
+    const clean = join(root, `${scope}/orders.test.js`);
     const missing = join(root, baselinePath);
     await assert.rejects(ruleMessages(lint(root, missing), file), /ENOENT/u);
+    await assert.rejects(ruleMessages(lint(root, missing), clean), /ENOENT/u);
     writeBaseline(root, { [`${pluginName}/unknown`]: {} });
     await assert.rejects(
       ruleMessages(lint(root, missing), file),

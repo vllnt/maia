@@ -8,7 +8,7 @@ import { withFixture } from "../testing/fixture.mjs";
 import {
   baselinePath,
   compareWithBaseline,
-  makeBaselineLookup,
+  makeBaselineReader,
   parseBaseline,
   serializeBaseline,
   shrinkBaseline,
@@ -124,13 +124,13 @@ void test("serialization is sorted and the summary counts entries by rule and wo
   assert.ok(summary.includes("  packages/sdk: 1 entries, 1 occurrences"));
 });
 
-void test("the lookup reloads a changed file and fails closed without one", () =>
+void test("the reader reloads a changed file and fails closed without one", () =>
   withFixture((root) => {
     const file = join(root, "baseline.json");
-    const allows = makeBaselineLookup(file, rules);
-    assert.throws(() => allows("maia-source/no-stutter", "a.ts", 1), /ENOENT/u);
+    const current = makeBaselineReader(file, rules);
+    assert.throws(() => current(), /ENOENT/u);
     writeFileSync(file, JSON.stringify({ sourceOrganization: {} }));
-    assert.equal(allows("maia-source/no-stutter", "a.ts", 1), false);
+    assert.equal(current().size, 0);
     writeFileSync(
       file,
       JSON.stringify({
@@ -138,6 +138,5 @@ void test("the lookup reloads a changed file and fails closed without one", () =
       }),
     );
     utimesSync(file, new Date(), new Date(Date.now() + 60_000));
-    assert.equal(allows("maia-source/no-stutter", "a.ts", 2), true);
-    assert.equal(allows("maia-source/no-stutter", "a.ts", 3), false);
+    assert.equal(current().get("maia-source/no-stutter")?.get("a.ts"), 2);
   }));

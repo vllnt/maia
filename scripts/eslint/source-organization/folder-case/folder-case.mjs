@@ -9,9 +9,12 @@ import { isRouteSegment, scopeKey, violation } from "../source-file/index.mjs";
  */
 
 const kebabCase = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
-/** Expo and Next URL segments: (group), [param], [...rest], [[...optional]] and dotted names. */
+/**
+ * Expo and Next URL segments: (group), [param], [...rest], [[...optional]],
+ * @slot, _private, (.)intercepted and dotted names such as llms.txt.
+ */
 const routeSegment =
-  /^(?:\([a-z0-9-]+\)|\[{1,2}(?:\.{3})?[A-Za-z0-9]+\]{1,2}|[a-z0-9]+(?:[.-][a-z0-9]+)*)$/u;
+  /^(?:\([a-z0-9-]+\)|(?:\(\.{1,3}\))+[a-z0-9]+(?:-[a-z0-9]+)*|\[{1,2}(?:\.{3})?[A-Za-z0-9_-]+\]{1,2}|[@_][a-z0-9]+(?:-[a-z0-9]+)*|[a-z0-9]+(?:[.-][a-z0-9]+)*)$/u;
 const genericFolders = new Set(sourceOrganizationPolicy.genericFolderNames);
 
 /** @param {string} name */

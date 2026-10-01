@@ -1,7 +1,7 @@
 import { dirname, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { baselinePath, makeBaselineLookup } from "../baseline/index.mjs";
+import { baselinePath, makeBaselineReader } from "../baseline/index.mjs";
 import { folderCase } from "../folder-case/index.mjs";
 import { folderSize } from "../folder-size/index.mjs";
 import { genericFile } from "../generic-file/index.mjs";
@@ -17,8 +17,11 @@ import { testPairing } from "../test-pairing/index.mjs";
  * @typedef {import("../source-file/source-file.mjs").SourceFile} SourceFile
  * @typedef {import("../source-file/violation.mjs").Report} Report
  * @typedef {import("../source-file/violation.mjs").SourceRule} SourceRule
- * @typedef {(ruleId: string, key: string, count: number) => boolean} BaselineLookup
+ * @typedef {import("../baseline/baseline.mjs").Occurrences} Occurrences
  */
+
+/** @type {Occurrences} */
+const noBaseline = new Map();
 
 export const pluginName = "maia-source";
 
@@ -58,31 +61,44 @@ const emit = (context, node, { data, loc, messageId }) => {
 };
 
 /**
+ * @typedef {Readonly<{ currentBaseline: () => Occurrences; root: string }>} RuleOptions
+ */
+
+/**
  * @param {SourceRule} rule
- * @param {Readonly<{ allows: BaselineLookup; root: string }>} options
+ * @param {RuleOptions & Readonly<{ context: import("eslint").Rule.RuleContext; node: import("eslint").AST.Program }>} input
+ */
+const lintProgram = (rule, { context, currentBaseline, node, root }) => {
+  const source = describeSourceFile(context.physicalFilename);
+  if (!source) return;
+  // Read for every repository file, so a broken baseline fails even clean files.
+  const baseline = inRepository(source, root) ? currentBaseline() : noBaseline;
+  const recorded = baseline.get(ruleId(rule));
+  rule
+    .check({
+      fileSystem: diskFileSystem,
+      source,
+      text: context.sourceCode.text,
+    })
+    .filter(
+      ({ count, key, suppressible }) =>
+        !(suppressible && (recorded?.get(key) ?? 0) >= count),
+    )
+    .forEach(({ reports }) => {
+      reports.forEach((report) => {
+        emit(context, node, report);
+      });
+    });
+};
+
+/**
+ * @param {SourceRule} rule @param {RuleOptions} options
  * @returns {import("eslint").Rule.RuleModule}
  */
-const toEslintRule = (rule, { allows, root }) => ({
+const toEslintRule = (rule, options) => ({
   create: (context) => ({
     ["Program"]: (node) => {
-      const source = describeSourceFile(context.physicalFilename);
-      if (!source) return;
-      const baselined = inRepository(source, root);
-      rule
-        .check({
-          fileSystem: diskFileSystem,
-          source,
-          text: context.sourceCode.text,
-        })
-        .filter(
-          ({ count, key, suppressible }) =>
-            !(suppressible && baselined && allows(ruleId(rule), key, count)),
-        )
-        .forEach(({ reports }) => {
-          reports.forEach((report) => {
-            emit(context, node, report);
-          });
-        });
+      lintProgram(rule, { ...options, context, node });
     },
   }),
   meta: {
@@ -100,11 +116,11 @@ const toEslintRule = (rule, { allows, root }) => ({
  * @returns {import("eslint").Linter.Config}
  */
 export const makeSourceOrganization = ({ baselineFile, root }) => {
-  /** @type {BaselineLookup} */
-  const allows =
+  /** @type {() => Occurrences} */
+  const currentBaseline =
     baselineFile === undefined
-      ? () => false
-      : makeBaselineLookup(baselineFile, ruleIds);
+      ? () => noBaseline
+      : makeBaselineReader(baselineFile, ruleIds);
   return {
     files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
     plugins: {
@@ -112,7 +128,7 @@ export const makeSourceOrganization = ({ baselineFile, root }) => {
         rules: Object.fromEntries(
           sourceRules.map((rule) => [
             rule.name,
-            toEslintRule(rule, { allows, root }),
+            toEslintRule(rule, { currentBaseline, root }),
           ]),
         ),
       },

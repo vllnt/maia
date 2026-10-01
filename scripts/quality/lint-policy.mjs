@@ -16,7 +16,7 @@ import {
 } from "yaml";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { checkSourceOrganizationBaseline } from "../eslint/source-organization/index.mjs";
+import { checkSourceOrganizationBaseline } from "../eslint/source-organization/audit/index.mjs";
 import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 

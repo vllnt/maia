@@ -3,7 +3,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-import { baselinePath, baselineSection } from "../baseline/index.mjs";
+import { ESLint } from "eslint";
+
+import {
+  baselinePath,
+  baselineSection,
+  serializeBaseline,
+} from "../baseline/index.mjs";
+import { makeSourceOrganization } from "../plugin/index.mjs";
 import { put, putAll, withFixture } from "../testing/fixture.mjs";
 
 import {
@@ -105,6 +112,76 @@ void test("pruning drops resolved entries, keeps other findings and never record
       },
       findings: ["kept.ts: lint-policy finding"],
     });
+  }));
+
+void test("pruning refuses to write while a directory is unreadable", () =>
+  withFixture((root) => {
+    prepare(root);
+    writeBaseline(root, recorded);
+    const before = readFileSync(join(root, baselinePath), "utf8");
+    assert.throws(
+      () =>
+        pruneSourceOrganizationBaseline({
+          fileSystem: {
+            readDirectory: () => {
+              throw new Error("EACCES");
+            },
+            stat: () => "directory",
+          },
+          paths: files,
+          root,
+        }),
+      /Refusing to prune/u,
+    );
+    assert.equal(readFileSync(join(root, baselinePath), "utf8"), before);
+  }));
+
+const parityFiles = [
+  ...files,
+  "packages/example/src/ledger/index.ts",
+  "packages/example/src/ledger/entry.ts",
+  "packages/example/src/ledger/entry.test.ts",
+];
+
+/** @param {string} root @param {string} baselineFile */
+const lintedRules = async (root, baselineFile) => {
+  const eslint = new ESLint({
+    cwd: root,
+    overrideConfig: [makeSourceOrganization({ baselineFile, root })],
+    overrideConfigFile: true,
+  });
+  const results = await eslint.lintFiles(
+    parityFiles.map((file) => join(root, file)),
+  );
+  return results.flatMap(({ messages }) =>
+    messages.map(({ ruleId }) => ruleId),
+  );
+};
+
+void test("a baseline written from the scan silences ESLint exactly", () =>
+  withFixture(async (root) => {
+    prepare(root, parityFiles);
+    put(
+      root,
+      `${scope}/orders-reader.ts`,
+      'export { a } from "../ledger/entry.js";\nexport { b } from "../ledger/entry.js";\n',
+    );
+    const { occurrences } = scanSourceOrganization({
+      paths: parityFiles,
+      root,
+    });
+    const section = serializeBaseline(occurrences);
+    writeBaseline(root, section);
+    const file = join(root, baselinePath);
+    assert.deepEqual(await lintedRules(root, file), []);
+    writeBaseline(root, {
+      ...section,
+      ["maia-source/scope-entry-imports"]: { [`${scope}/orders-reader.ts`]: 1 },
+    });
+    assert.deepEqual(await lintedRules(root, file), [
+      "maia-source/scope-entry-imports",
+      "maia-source/scope-entry-imports",
+    ]);
   }));
 
 void test("the repository matches its shrink-only source-organization baseline", () => {

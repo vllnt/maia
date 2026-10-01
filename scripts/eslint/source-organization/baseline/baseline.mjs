@@ -61,17 +61,17 @@ export const readBaseline = (file, ruleIds) =>
  * Reloads the baseline when the file changes, so a long-lived ESLint process
  * stays current. A missing or malformed file throws: lint fails closed.
  * @param {string} file @param {ReadonlySet<string>} ruleIds
- * @returns {(ruleId: string, key: string, count: number) => boolean}
+ * @returns {() => Occurrences}
  */
-export const makeBaselineLookup = (file, ruleIds) => {
+export const makeBaselineReader = (file, ruleIds) => {
   /** @type {{ baseline: Occurrences; signature: string } | undefined} */
   let cache;
-  return (ruleId, key, count) => {
+  return () => {
     const metadata = statSync(file);
     const signature = `${String(metadata.mtimeMs)}:${String(metadata.size)}`;
     if (cache?.signature !== signature)
       cache = { baseline: readBaseline(file, ruleIds), signature };
-    return (cache.baseline.get(ruleId)?.get(key) ?? 0) >= count;
+    return cache.baseline;
   };
 };
 
