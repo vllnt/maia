@@ -1,117 +1,220 @@
 # Maia OS
 
-Maia OS is a local-first control plane for durable AI work. It provides typed operations, a JSON-first CLI, a loopback node, receipts, sessions, turns, workspaces, terminals, and orchestration records.
+[![CI](https://github.com/maiaos/maiaos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/maiaos/maiaos/actions/workflows/ci.yml)
 
-The repository is pre-release. Help output classifies callable foundation operations separately from source-implemented candidates; source presence is not a release claim.
+Maia OS is a primitive-first coordination layer for swarms of AI coding agents.
+One Maia Node per machine is the single source of truth for Sessions, turns,
+accounts, events and receipts. Claude Code, Codex or a person drives it through
+deterministic tools: the `maia` CLI, the `@maiaos/sdk` TypeScript SDK and the
+`maia mcp` MCP server. Multi-agent orchestration lives in Skills, not in a
+hidden planner.
 
-## Agent harness
+Maia is for developers who run several Claude Code and Codex sessions at once
+and want one place to start them, send them work, wait for their results, watch
+their health and stop them, with durable history and a receipt for every
+change.
 
-`maia agent` is Pi rebranded for Maia. It is built on the official [`@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) SDK and keeps the standalone Pi interaction and extension model under the `maia agent` command; it never invokes or requires an installed `pi` executable.
+> **Pre-release.** "Implemented" below means built and tested in this
+> repository as a source candidate, not release-qualified. Packages are
+> published to npm only under the `canary` dist-tag. Run Maia from a source
+> checkout.
 
-Extend Maia Agent the same way as standalone Pi: an extension may register model tools, interactive slash commands, CLI flags, shortcuts, renderers, providers, and lifecycle hooks. Maia does not create a parallel plugin API or a growing set of product-specific feature flags. Maia-owned extensions use the upstream Pi extension API, while Maia continues to own configuration paths, durable control-plane state, authorization, and receipts. It never reads or modifies ambient `~/.pi` state.
+## Status
 
-Local `maia agent` uses Pi SDK `InteractiveMode`. A planned `maia session attach`
-(not implemented yet) will use a small Pi TUI renderer for turns, tools, health,
-detach, and reconnect. Node remains the source of the live causal timeline, so
-the same observability API can power mobile, desktop, and voice without making
-the TUI an authority. The proposed Maia Swarm orchestrates the same Maia Agent runtime; it is not another
-agent harness.
+| Capability                                                                                                                              | Status                         |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| Maia Node: SQLite state, authenticated loopback HTTP API, ordered events, receipts and restart recovery                                 | Implemented (source candidate) |
+| Worker Sessions for Claude Code (Agent SDK) and Codex (`codex app-server`), read-only in a Maia-created Git worktree                    | Implemented (source candidate) |
+| `maia login`: one sign-in for worker accounts and model providers; `session create --executor` picks the account with most usage left   | Implemented (source candidate) |
+| Fan-out and join: `session create`, `start`, `stop`, `resume`, `observe`; `turn send`, `wait`, `interrupt`                              | Implemented (source candidate) |
+| `maia mcp`: 20 coordinator tools generated from the protocol registry; the `maia` Claude Code plugin and its `maia-orchestration` Skill | Implemented (source candidate) |
+| `maia agent`: Maia's own interactive coding agent on the official Pi SDK                                                                | Implemented (source candidate) |
+| Native process hosts: macOS (cooperative), Linux (cgroup v2 with Landlock and seccomp), Windows (Job Object)                            | Implemented (source candidate) |
+| Desktop app (Tauri) and shared Expo client: live Session list and Node status; not packaged or signed                                   | Implemented (source candidate) |
+| Advisory port and lock leases for agents sharing one machine (S16)                                                                      | In progress                    |
+| Live Session streaming and `maia session attach` (S12); host and agent observability (S15)                                              | Planned                        |
+| Run ledger (S19), agent messaging (S17), roles and guards (S18), emergency hold (S20)                                                   | Planned                        |
+| Coding workers with write access and review (S5); one harness configurator for Claude Code, Codex, Pi and Cursor (S13); Skills (S22)    | Planned                        |
+| Fleet setup over SSH (S14); release channels, installer and `maia update` (RL0–RL5); Maia Agent as a Node worker                        | Planned                        |
 
-The Control Node is also the single streaming server for Agent, Swarm, Node,
-provider, voice, A2A, security, and storage observations. Sessions are
-observable automatically. Applications open one authorized aggregate feed,
-while bounded batching, logical partitions, shared fan-out, resumable cursors,
-and processor checkpoints keep subscribers and bulk processing off worker and
-provider execution paths.
+The [roadmap](./ROADMAP.md#v1-external-brain-and-vendor-executors) tracks each
+slice and its acceptance criteria.
 
-The graphical product is desktop-first and voice-first. One Expo application
-supplies shared client behavior; Tauri hosts its local web export for macOS,
-while Expo native builds target iOS and Android. The web export is not a
-standalone product application. The desktop and mobile cockpit keeps one
-infinite 2D Swarm Canvas visible, with exact focus, live evidence, and voice
-control; an optional 3D renderer must preserve the same contracts and pass
-separate scale and accessibility gates.
+## Quick start
 
-The harness:
+You need Node.js 24.19.0, pnpm 11.20.0, macOS or Linux, and Claude Code or the
+Codex CLI for workers.
 
-- stores its user state under `~/.maia/agent` or `MAIA_AGENT_HOME`;
-- loads settings and resources only from explicit Maia-owned paths;
-- loads reviewed Maia built-ins before project extensions;
-- loads only project resources explicitly listed and digest-pinned in `.maia/maia.json`;
-- reads applicable `AGENTS.md` files without treating them as authority grants.
+### 1. Set up a checkout
 
 ```sh
-maia agent
-maia agent -e .maia/agent/extensions/review.ts --review-mode strict
-maia agent -ne
-maia agent --continue
-maia agent --print --no-session -- "Explain this repository"
-maia agent --json-events --no-session -- "Review the current diff"
-maia agent extension digest .maia/agent/extensions/example
-maia recovery
+git clone https://github.com/maiaos/maiaos.git
+cd maiaos
+pnpm dev:setup    # frozen install, Desktop Rust toolchain, Git hooks
+pnpm dev:doctor   # checks the toolchain, hooks, CLI shim and dev isolation
+pnpm dev:cli      # installs ~/.local/bin/maia for this checkout
 ```
 
-`maia agent -ne` (or `--no-extensions`) has Pi's standalone meaning: skip discovered executable extensions; explicit `-e`/`--extension` inputs may still load. Reviewed Maia kernel capabilities, Skills, and repository instructions remain available. `maia recovery` is a model-free installation check routed before the full CLI payload; it does not start Maia Node, load Agent extensions, inspect Project configuration, or call a model.
+### 2. Run a Node in an isolated worktree
 
-Project extension code runs with the agent process's operating-system permissions. Review it before pinning its digest. Extensions cannot bypass Maia server-side operation authorization, confirmation, compare-and-set, idempotency, or receipts.
+`pnpm dev:node` runs only in a dev worktree, which has its own Maia profile and
+`MAIA_HOME`, so it never reads or writes your real `~/.maia`.
 
-## Current foundation
+```sh
+pnpm dev:worktree create try-maia
+cd ../maiaos-worktrees/try-maia
+pnpm dev:node     # builds this worktree's Node and runs it in the foreground
+```
 
-| Area                                                                                     | Current state                                                  |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Protocol registry and Effect schemas                                                     | Implemented foundation                                         |
-| `maia` help, status, project, workspace, session, receipt, and selected local operations | Implemented foundation                                         |
-| First-party official Pi `maia agent` harness                                             | Implemented foundation                                         |
-| Loopback local node, SQLite state, IPC, receipts, and projections                        | Implemented foundation                                         |
-| Runs, workers, A2A, voice, Maia Swarm, and graphical clients                             | Candidate or planned; see `ROADMAP.md`                         |
-| Managed node-to-Pi worker activation                                                     | Planned; legacy runtime selection is not a CLI product surface |
+### 3. Sign in and check
+
+In a second terminal, in the same worktree (`maia` runs the checkout around
+your working directory; `pnpm maia <args>` works without installing):
+
+```sh
+maia status                          # the Node reports ready
+maia login                           # lists worker accounts and model providers
+maia login claude                    # or: maia login codex
+maia integration claude-code plan    # a person approves the vendor executable
+maia integration claude-code apply <plan-id>   # same for: integration codex
+maia project add <path-to-repository>   # returns a projectId and a workspaceId
+```
+
+Maia never reads or stores the vendor credential: `maia login claude` and
+`maia login codex` run the vendor's own sign-in for a Maia-managed account
+root.
+
+### 4. Drive Maia from Claude Code
+
+The [`maia` plugin](./plugins/maia) gives Claude Code the `maia-orchestration`
+Skill and starts `maia mcp` as an MCP server. From the worktree:
+
+```sh
+claude --plugin-dir plugins/maia
+```
+
+Or add the repository as a plugin marketplace inside Claude Code:
+
+```text
+/plugin marketplace add /path/to/maiaos
+/plugin install maia@maiaos
+```
+
+Then ask, for example: "Use Maia to start two Claude Code workers on this
+Project, ask each one to review a different package, and report both answers."
+The Skill creates the Sessions, sends one turn to each, joins them with
+`turn wait` and reads the results. The same loop works from a shell:
+
+```sh
+maia --json session create <workspace-id> --executor claude-code --command-id create-1
+maia --json session start <session-id> --expected-revision 1 --command-id start-1
+printf '%s' "Summarize this repository" |
+  maia --json turn send <session-id> --prompt-stdin --expected-revision <revision> --command-id send-1
+maia --json turn wait <turn-id> --timeout 600
+maia --json turn show <turn-id> --include-content
+```
+
+### 5. Work in parallel worktrees
+
+Each dev worktree has its own branch, Maia profile, `MAIA_HOME` and Node, so
+several people or agents can work side by side:
+
+```sh
+pnpm dev:worktree create fix-login   # from HEAD; --base, --branch, --path
+pnpm dev:worktree list               # every dev worktree and its Node state
+pnpm check:changed                   # fast gate for your changes
+pnpm dev:worktree remove fix-login   # from outside the worktree
+```
+
+The [development guide](./docs/development.md) covers the daily loop, local
+gates, remote dev deployment, CI and troubleshooting.
+
+## How it works
+
+```text
+  Claude Code or Codex (brain)            a person
+  maia plugin: Skill + MCP tools          terminal or Desktop app
+         │                                       │
+     maia mcp           maia CLI         Desktop (Tauri) and Expo client
+         └──────────────────┼────────────────────┘
+                       @maiaos/sdk   (operations from @maiaos/protocol)
+                            │  authenticated loopback HTTP
+                  Maia Node: one per machine
+                  validation · state · events · receipts · accounts
+                            │  native process host
+             ┌──────────────┴──────────────┐
+     Claude Code worker             Codex worker
+     (Agent SDK)                    (codex app-server)
+     one Git worktree and one named account per Session
+```
+
+- **One authority.** Maia Node (one per machine and profile) alone validates, authorizes, stores, executes,
+  orders events and writes receipts. It binds to loopback and requires its own
+  credential.
+- **Deterministic tools.** The CLI, SDK and MCP server expose the same
+  operations, generated from or checked against
+  [`packages/protocol`](./packages/protocol/README.md). A consequential change
+  carries a revision and a command ID, and leaves a receipt, so a retry never
+  acts twice.
+- **Orchestration in Skills.** A brain combines create, start, send, wait,
+  observe, interrupt, stop and resume. Maia adds no hidden planner or agent
+  loop.
+- **Clients are projections.** The Desktop app and the Expo client render Node
+  state; cached client state never overrides the Node.
+
+[`ARCHITECTURE.md`](./ARCHITECTURE.md) describes ownership, layers and trust
+boundaries; the [swarm coordination design](./docs/maia-swarm/coordination.md)
+describes the planned primitives and Skills.
+
+## Safety
+
+- Workers are read-only today. Codex runs under a Maia permission profile and
+  Claude Code under a path-checking hook; both deny reads of other folders and
+  of other accounts' credentials.
+- A process host bounds a worker's process tree, not the user: workers run as
+  your operating-system user. A worktree is not a sandbox.
+- Consequential mutations follow preview, explicit confirmation,
+  compare-and-set or idempotency, and a receipt. Only a person approves vendor
+  executables, signs accounts in and confirms.
+- Secrets, runtime databases, credentials and transcripts are never versioned.
+
+[`SECURITY.md`](./SECURITY.md) has the reporting policy and security
+invariants.
 
 ## Repository map
 
-- [`ARCHITECTURE.md`](./ARCHITECTURE.md) — ownership, trust boundaries, and invariants.
-- [`ROADMAP.md`](./ROADMAP.md) — implemented, candidate, blocked, and planned work.
-- [`docs/maia-agent/architecture.md`](./docs/maia-agent/architecture.md) — Pi SDK kernel, configuration, prompt/context compiler, and Agent boundaries.
-- [`docs/maia-node/architecture.md`](./docs/maia-node/architecture.md) — durable Sessions, workers, state, recovery, traces, and evaluations.
-- [`docs/maia-swarm/architecture.md`](./docs/maia-swarm/architecture.md) — Projects, teams, Routines, peer Sessions, queues, scale, and voice routing.
-- [`docs/providers/architecture.md`](./docs/providers/architecture.md) — Login, named Connections, models, Cursor, and Realtime voice adapters.
-- [`docs/clients/architecture.md`](./docs/clients/architecture.md) — desktop-first Expo/Tauri and mobile architecture, voice cockpit, Swarm Canvas, streaming, and delivery gates.
-- [`docs/reference/contracts.md`](./docs/reference/contracts.md) — normative IDs, schemas, versioning, operations, events, receipts, worker, and generation contracts.
-- [`docs/reference/cli.md`](./docs/reference/cli.md) — target CLI/model-tool grammar, JSON contracts, overlap checks, and current-command migration.
-- [`docs/operations.md`](./docs/operations.md) — deployment, SQLite, identity, backup/restore, observability, SLOs, retention, and qualification.
-- [`SECURITY.md`](./SECURITY.md) — reporting, security invariants, incident handling, and support scope.
-- [`apps/`](./apps/README.md) — CLI and graphical clients.
-- [`packages/`](./packages/README.md) — protocol, SDK, local IPC, and agent harness.
-- [`services/`](./services/README.md) — Maia node and future workers.
-- [`.maia/maia.json`](./.maia/maia.json) — current transitional Agent resource manifest; the target shared user/Project configuration is documented in [`ARCHITECTURE.md`](./ARCHITECTURE.md#shared-maia-configuration).
+| Path                                                       | What it is                                                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------- |
+| [`apps/cli`](./apps/cli/README.md)                         | `@maiaos/cli`: the `maia` command, MCP server and first complete client     |
+| [`apps/desktop`](./apps/desktop/README.md)                 | Tauri desktop app hosting the shared client                                 |
+| [`apps/client`](./apps/client/README.md)                   | Shared Expo application for Desktop, iOS and Android                        |
+| [`apps/site`](./apps/site/README.md)                       | Public documentation and marketing site                                     |
+| [`packages/protocol`](./packages/protocol/README.md)       | `@maiaos/protocol`: operation registry, Effect schemas, errors, receipts    |
+| [`packages/sdk`](./packages/sdk/README.md)                 | `@maiaos/sdk`: typed TypeScript client for Maia Node                        |
+| [`packages/agent`](./packages/agent/README.md)             | `@maiaos/agent`: `maia agent` and the managed worker on the official Pi SDK |
+| [`packages/client-core`](./packages/client-core/README.md) | Platform-neutral client use cases between renderers and the SDK             |
+| [`services/node`](./services/node/README.md)               | `@maiaos/node`: Maia Node, the local authority                              |
+| [`plugins/maia`](./plugins/maia)                           | Claude Code plugin: `maia-orchestration` Skill and `maia mcp`               |
 
-## Development
+## Documentation
 
-Use the repository-pinned Node and pnpm versions. The
-[development guide](./docs/development.md) covers setup, the daily loop,
-isolated parallel worktrees, local gates, CI and troubleshooting.
+- [Documentation index](./docs/README.md)
+- [Roadmap](./ROADMAP.md): what is implemented, in progress and planned
+- [Development guide](./docs/development.md): setup, worktrees, gates and CI
+- [Release, update and compatibility](./docs/release.md): channels and the
+  planned installer
+- [External brain and vendor executors](./docs/maia-swarm/external-executors.md):
+  v1 decisions and evidence
+- [CLI reference](./docs/reference/cli.md) and
+  [normative contracts](./docs/reference/contracts.md)
+- [Security policy](./SECURITY.md)
 
-```sh
-pnpm dev:setup
-pnpm dev:cli
-maia login
-pnpm check:changed   # fast gate for your changes; pnpm check runs everything
-pnpm dev:worktree create <name>   # isolated worktree with its own Maia profile
-```
+## Contributing
 
-`pnpm dev:cli` installs `~/.local/bin/maia` for this worktree and rebuilds the CLI when source is newer. `pnpm maia -- help` runs the same launcher without installing. A previous `maia` binary is renamed to `maia.pre-maiaos`.
-
-The shared TypeScript baseline is `@vllnt/typescript`; ESLint extends `@vllnt/eslint-config` and allows zero warnings. Effect is the default runtime for application and service logic.
-
-## Security posture
-
-The complete reporting and incident policy is in [`SECURITY.md`](./SECURITY.md).
-
-- The node binds to loopback by default.
-- Secrets, runtime databases, credentials, recordings, and transcripts are not versioned project intent.
-- Consequential mutations use preview, explicit confirmation, compare-and-set or idempotency, and receipts.
-- Missing identity, policy, revision, ownership, or evidence fails closed.
-- A worktree is not a sandbox, and Pi does not provide one implicitly.
+Read [`AGENTS.md`](./AGENTS.md) and the
+[development guide](./docs/development.md) first. Commits follow Conventional
+Commits, and `pnpm check:changed` runs the checks your change can affect.
 
 ## License
 
-Pre-release repository; package licenses are recorded in generated release artifacts and third-party notices.
+No license has been published yet. All rights reserved.
