@@ -1,9 +1,8 @@
 # Swarm coordination: primitives and Skills
 
 Status: **Planned** (S5, S15–S22 in the
-[roadmap](../../ROADMAP.md#swarm-coordination-slices); the S16 `port` kind is
-in progress). Source candidates today: the `maia-orchestration` Skill and
-`run create`.
+[roadmap](../../ROADMAP.md#swarm-coordination-slices)). Source candidates
+today: S16 port leases, the `maia-orchestration` Skill and `run create`.
 
 Maia supplies deterministic primitives; Skills carry the coordination
 ([decision](../decisions.md#d-026)). The verb set is small:
@@ -16,51 +15,64 @@ harness shares ([decision](../decisions.md#d-001)).
 ## Shared resources: one lease table
 
 Agents on one machine collide on ports, databases, devices and merges. One
-advisory lease table covers them:
+advisory lease table covers them, with two kinds: `port` (source candidate
+since S16 wave 1) and `lock` (planned, S16 wave 2). Leases are advisory: the
+Node never restricts binds in the kernel, kills processes by port or name,
+reserves files by glob, adds pre-commit guards or makes a lease a launch
+prerequisite ([decision](../decisions.md#d-027)).
+
+### Port leases (source candidate)
 
 ```text
-{ leaseId, kind: port | lock, key, ownerSession, name?, reason?,
-  grantedAt, expiresAt, nodeEpoch }
+maia port lease --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>]
+maia port renew <lease-id> --expected-revision <revision>
+maia port release <lease-id>
+maia port list [--session <session-id>] [--limit <1..100>] [--after <cursor>]
 ```
 
-- **`port`**: the Node allocates. It first tries a stable preferred port derived
-  from the Project, worktree and name (stable URLs), then scans its range, skips
-  ports browsers block, and grants a port only when a TCP connect to 127.0.0.1
-  and `::1` is refused, a bind on 127.0.0.1 succeeds, and (where available) the
+- The Node allocates 1 to 8 TCP ports from its range (`MAIA_PORT_RANGE`,
+  default `41000-41999`) for an exact Session or, without `--session`, for the
+  caller. `--preferred` is a hint honored inside the range; ports browsers
+  block are skipped.
+- A port is granted only when a TCP connect to `127.0.0.1` and `::1` is
+  refused, an exclusive bind on `127.0.0.1` succeeds and, where available, the
   listening-socket table does not list it. A bind probe alone reports busy
   ports as free on macOS, because Node.js sets `SO_REUSEADDR`.
-- **`lock`**: an exact string key, no globs. Conventions: `db:<name>:migrate`,
-  `device:<udid>`, `task:<id>`, `git:merge:<repo>`, `file:<path>`.
-- **Advisory, never enforcing.** Acquire returns a grant or
-  `held { holderSession, reason, expiresAt }`. Maia does not restrict binds in
-  the kernel, kill processes by port or name, reserve files by glob, add
-  pre-commit guards, or make leases a launch prerequisite
-  ([decision](../decisions.md#d-027)).
-- **Every lease ends on its own**: with its owner Session's cleanup proof, at
-  TTL expiry without renewal (locks 10 minutes by default, ports 4 hours), and
-  when the Node epoch changes at restart. Only the owner renews or releases.
+- A lease lasts 15 minutes and is renewable at its exact revision. It also
+  ends when its Session stops or fails, and leases are reconciled at Node
+  start. `release` is idempotent.
+- Codex and Claude Code Sessions that hold leases at launch get
+  `MAIA_PORTS=<port>,<port>`; nothing else in their environment changes, and
+  Maia never overrides `PORT` or any harness variable.
+- `list` reports, per port, whether something listens on it now. The MCP tools
+  `port_lease_acquire`, `port_lease_renew`, `port_lease_release` and
+  `port_lease_list` mirror the commands. Typed failures:
+  `port_pool_exhausted` (retryable), `port_lease_not_found`,
+  `port_lease_expired`, `port_lease_conflict`.
+
+### Planned (S16 wave 2, S15)
+
+- **`lock` kind:** an exact string key, no globs. Conventions:
+  `db:<name>:migrate`, `device:<udid>`, `task:<id>`, `git:merge:<repo>`,
+  `file:<path>`. Acquire returns a grant or
+  `held { holderSession, reason, expiresAt }`; locks last 10 minutes by default
+  and end with their owner Session's cleanup, at expiry and when the Node epoch
+  changes. Only the owner renews or releases.
+
+  ```text
+  maia lock acquire <key> [--ttl 10m] [--reason <text>] [--wait 60s]
+  ```
+
+- **Launch variables:** `MAIA_SESSION_ID`, `MAIA_WORKSPACE_SLUG` (lower case,
+  digits, `-` and `_`, valid as a Docker Compose project name), `MAIA_PORT`,
+  `MAIA_PORTS` for Pi Sessions, and a stable preferred port derived from the
+  Project, worktree and name.
+- **Listener attribution (S15):** `maia port list` joins listening sockets with
+  leases and process trees: port, interface, process, command, Session, and how
+  it was attributed (lease, tree, working directory or none).
 - Databases, devices, Redis and Docker Compose use `MAIA_WORKSPACE_SLUG` and
   `lock`, not dedicated primitives; build tools keep their own locks; stable
-  ports give stable URLs without a `.localhost` reverse proxy
-  ([decision](../decisions.md#d-027)).
-
-```text
-maia port lease [--name web] [--count 1..10] [--prefer <port>] [--ttl 4h]
-maia lock acquire <key> [--ttl 10m] [--reason <text>] [--wait 60s]
-maia lease renew <lease-id> [--ttl <duration>]
-maia lease release <lease-id>
-maia lease list [--kind port|lock] [--mine | --session <id>]
-maia port list [--port <n>] [--unleased]
-```
-
-`maia port list` joins listening sockets with leases and process trees: port,
-interface, process, command, Session, and how it was attributed (lease, tree,
-working directory or none).
-
-At launch, a Session receives `MAIA_SESSION_ID`, `MAIA_WORKSPACE_SLUG` (lower
-case, digits, `-` and `_`, valid as a Docker Compose project name) and, when it
-holds port leases, `MAIA_PORTS` and `MAIA_PORT`. Maia never overrides `PORT` or
-any harness variable; project scripts decide how to use these.
+  ports give stable URLs without a `.localhost` reverse proxy.
 
 ## Orchestrator memory: the Run ledger
 
