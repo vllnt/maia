@@ -1386,6 +1386,8 @@ describe("voice Pi relay application", () => {
     ).resolves.toMatchObject({ phase: "prepared" });
   });
 
+  // Fills all 1,024 pending previews: about 0.5 s on a laptop, over 6 s on a
+  // loaded CI runner.
   it("bounds pending previews and preserves acknowledged relay history", async () => {
     if (database === undefined || paths === undefined) throw new Error("setup");
     const authority = await prepareRunningPiSession(database);
@@ -1468,7 +1470,7 @@ describe("voice Pi relay application", () => {
     } finally {
       stored.close();
     }
-  });
+  }, 30_000);
 
   it("projects an unconsumed proof as expired without exposing private data", async () => {
     if (database === undefined || paths === undefined) throw new Error("setup");
