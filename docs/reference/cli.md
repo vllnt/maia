@@ -224,7 +224,7 @@ catalog itself is planned with R10
 
 - `maia login` is the one sign-in ([decision](../decisions.md#d-020);
   credential rules in [Providers](../providers/architecture.md#one-sign-in),
-  examples in the [README](../../apps/cli/README.md#sign-in-source-candidate)).
+  examples in the [README](../../apps/cli/README.md#sign-in)).
   At a terminal it lists worker accounts and model providers and offers a
   menu; without a terminal or with `--json` it prints the list and changes
   nothing.
@@ -369,10 +369,10 @@ Candidates for R0, R1 and R1a.
 - Preview/confirm pairs take strict JSON on stdin (8 KiB, 32 chunks). Confirm
   repeats the preview input plus its `inputDigest` and `proof`. Inputs and
   rules:
-  [containers](../../apps/cli/README.md#workspace-container-commands-source-candidate),
-  [Project metadata](../../apps/cli/README.md#confirmed-project-metadata-source-candidate).
+  [containers](../clients/workspace-hierarchy-delivery.md),
+  [Project metadata](../clients/workspace-hierarchy-delivery.md#project-metadata-protocolsdk-handoff-candidate).
 - `presentation` reads return catalog-bound view specifications
-  ([README](../../apps/cli/README.md#authored-presentation-reads-source-candidate)).
+  ([presentation runtime](../clients/presentation-runtime.md)).
 - `interaction` records an external question and its answer (128 KiB, 32
   chunks per input); an answer is data, never approval to act
   ([README](../../apps/cli/README.md#external-questions-and-recorded-answers-source-candidate),
