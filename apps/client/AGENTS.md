@@ -177,7 +177,7 @@ src/
   page hierarchy. The Swarm Canvas is a rebuildable projection and never a
   workflow graph or authority source.
 - Use XState for interaction lifecycles with meaningful guarded states, such as
-  pointer drag/preview/drop and resize ownership. Keep pure layout-tree
+  the terminal session's connection and controller lifecycle. Keep pure layout-tree
   transformations as synchronous domain logic rather than hiding them in
   machine actions.
 - Use Effect at real SDK, cache, subscription, stream, cancellation, retry,

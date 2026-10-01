@@ -122,8 +122,8 @@ here.
 
 Validation is atomic: reject the whole proposal and retain the last valid layout
 on a stale revision, unknown field/view, duplicate ID, invalid active tab,
-non-finite weight or exceeded bound. Preserve the existing four-pane/sixteen-tab
-limits; a binary tree with four leaves needs at most seven nodes and depth three.
+non-finite weight or exceeded bound. Keep the four-pane/sixteen-tab limits the
+removed prototype used; a binary tree with four leaves needs at most seven nodes and depth three.
 Bound serialized input size before parsing. Weights must sum to one and respect
 minimum pane sizes; zoom/focus must identify a present pane. A smaller viewport
 may project fewer visible panes without destroying the stored tree.
