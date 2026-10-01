@@ -40,26 +40,26 @@ const MAX_SKILL_BYTES = 64 * 1024;
 const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for S4c: the coordinator MCP server bundles Effect's MCP, RPC and
 // HTTP modules (about 65 KB packed), loaded when `maia mcp` runs, not at startup.
-const APPROVED_PACKED_BYTES = 302_025;
+const APPROVED_PACKED_BYTES = 302_392;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes.
 const SLICE_ENTRY_DELTA = 104;
 // R0a source organization: the scope entry files (index.js and index.d.ts)
-// that cross-scope imports load add 60 entries and 592 standalone bytes.
+// that cross-scope imports load add 60 entries and 988 standalone bytes.
 const SCOPE_ENTRY_DELTA = 60;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 302_025;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 929_177;
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 302_392;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 929_318;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 const STANDALONE_CEILING_BYTES = 256 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 259_064;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 259_460;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "c68eeb8dd8318a253fc73ec612a7df5f973fc607c663c550555fc771c4455e0e";
+  "5133f95d2a0730bd7096c82f21f7b1b031a60cb6af427c0d4568598364aa2a33";
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
 const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
