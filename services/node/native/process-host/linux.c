@@ -75,6 +75,19 @@
 #define MAIA_MAX_CGROUP_DEPTH 8
 /* Signal scoping (kernel 6.12) keeps a target from signalling its supervisors. */
 #define MAIA_LANDLOCK_SCOPED_ABI 6L
+/*
+ * Landlock's ruleset attribute grows by appending fields, and the kernel reads
+ * the size it is given. Defining the ABI 6 layout here keeps the build
+ * independent of the kernel headers installed (CI runners ship older ones);
+ * the runtime ABI check above still refuses kernels without scoping.
+ */
+typedef struct {
+  __u64 handled_access_fs;
+  __u64 handled_access_net;
+  __u64 scoped;
+} maia_landlock_ruleset_attr;
+#define MAIA_LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET (1ULL << 0U)
+#define MAIA_LANDLOCK_SCOPE_SIGNAL (1ULL << 1U)
 
 #if defined(__x86_64__)
 #define MAIA_LINUX_TARGET MAIA_TARGET_LINUX_X64
@@ -108,8 +121,14 @@ typedef struct {
   /* Kept open and re-read in place: the loop reads both every 100 ms. */
   int tree_cpu_stat;
   int tree_events;
-  /* Opened before START: a target cannot chmod the kill switch away. */
+  /*
+   * Opened before START and read through pread: a target can chmod cgroup
+   * files it owns, but not take away a descriptor the helper holds.
+   */
   int tree_kill;
+  int tree_memory_max;
+  int tree_pids_max;
+  int tree_procs;
   /* Close-on-exec: a byte means the child failed before exec. */
   int target_exec_status;
   /* The approved target as prepared; START refuses a changed file. */
@@ -421,6 +440,21 @@ static int maia_read_keyed_u64_fd(int descriptor, const char *key,
              : maia_parse_keyed_u64(text, key, value);
 }
 
+static int maia_read_u64_fd(int descriptor, uint64_t *value) {
+  char text[64];
+  if (descriptor < 0 || maia_pread_text(descriptor, text, sizeof(text)) != 0) {
+    return -1;
+  }
+  char *end = NULL;
+  errno = 0;
+  const unsigned long long parsed = strtoull(text, &end, 10);
+  if (errno != 0 || end == text || (*end != '\n' && *end != '\0')) {
+    return -1;
+  }
+  *value = (uint64_t)parsed;
+  return 0;
+}
+
 static bool maia_words_contain(const char *words, const char *word) {
   const size_t length = strlen(word);
   for (const char *cursor = words; *cursor != '\0';) {
@@ -438,6 +472,13 @@ static bool maia_words_contain(const char *words, const char *word) {
     cursor = end;
   }
   return false;
+}
+
+static void maia_restore_mode(int directory, const char *name, mode_t mode) {
+  /* Best effort: a failure surfaces as the create or rmdir that follows. */
+  const int restored = name == NULL ? fchmod(directory, mode)
+                                    : fchmodat(directory, name, mode, 0);
+  (void)restored;
 }
 
 /*
@@ -477,7 +518,12 @@ static int maia_open_parent_cgroup(char *parent_path, size_t capacity) {
     return -1;
   }
   memcpy(parent_path, path, path_length + 1U);
-  const int parent = open(full, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  int parent = open(full, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (parent < 0 && errno == EACCES) {
+    /* A worker removed the parent's modes; its owner can restore them. */
+    maia_restore_mode(AT_FDCWD, full, 0755);
+    parent = open(full, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  }
   struct stat metadata;
   if (parent >= 0 &&
       (fstat(parent, &metadata) != 0 || metadata.st_uid != geteuid())) {
@@ -552,6 +598,9 @@ static void maia_close_tree_descriptors(maia_host *host) {
   maia_close_descriptor(&host->tree_cpu_stat);
   maia_close_descriptor(&host->tree_events);
   maia_close_descriptor(&host->tree_kill);
+  maia_close_descriptor(&host->tree_memory_max);
+  maia_close_descriptor(&host->tree_pids_max);
+  maia_close_descriptor(&host->tree_procs);
   maia_close_descriptor(&host->tree_cgroup);
 }
 
@@ -583,6 +632,21 @@ static int maia_name_tree(maia_host *host) {
   return 0;
 }
 
+/*
+ * A worker owns the delegated parent's files like the Node does, and Landlock
+ * does not mediate chmod. Restore the modes systemd delegates with, so a
+ * worker that changed them cannot stop later launches or cleanups.
+ */
+static void maia_repair_parent(int parent) {
+  maia_restore_mode(parent, NULL, 0755);
+  static const char *const files[] = {"cgroup.procs", "cgroup.subtree_control",
+                                      "cgroup.threads"};
+  for (size_t index = 0U; index < sizeof(files) / sizeof(files[0]);
+       index += 1U) {
+    maia_restore_mode(parent, files[index], 0644);
+  }
+}
+
 static int maia_create_tree_cgroup(maia_host *host) {
   char parent_path[MAIA_MAX_PATH_BYTES + 8U];
   host->parent_cgroup =
@@ -598,6 +662,7 @@ static int maia_create_tree_cgroup(maia_host *host) {
   }
   (void)snprintf(host->tree_path, sizeof(host->tree_path), "%s/%s",
                  parent_path, host->tree_name);
+  maia_repair_parent(host->parent_cgroup);
   if (mkdirat(host->parent_cgroup, host->tree_name, 0755) != 0) {
     host->prepare_diagnostic = "cgroup_create_failed";
     return -1;
@@ -628,18 +693,27 @@ static int maia_create_tree_cgroup(maia_host *host) {
       (errno != ENOENT || maia_swap_active())) {
     return maia_abandon_tree(host, "memory_swap_limit_unavailable");
   }
+  /* Under contention the Node and the helpers win over worker trees. */
+  (void)maia_write_text_at(host->tree_cgroup, "cpu.weight", "50");
   host->tree_cpu_stat =
       openat(host->tree_cgroup, "cpu.stat", O_RDONLY | O_CLOEXEC);
   host->tree_events =
       openat(host->tree_cgroup, "cgroup.events", O_RDONLY | O_CLOEXEC);
-  if (host->tree_cpu_stat < 0 || host->tree_events < 0) {
+  host->tree_memory_max =
+      openat(host->tree_cgroup, "memory.max", O_RDONLY | O_CLOEXEC);
+  host->tree_pids_max =
+      openat(host->tree_cgroup, "pids.max", O_RDONLY | O_CLOEXEC);
+  host->tree_procs =
+      openat(host->tree_cgroup, "cgroup.procs", O_RDONLY | O_CLOEXEC);
+  if (host->tree_cpu_stat < 0 || host->tree_events < 0 ||
+      host->tree_memory_max < 0 || host->tree_pids_max < 0 ||
+      host->tree_procs < 0) {
     return maia_abandon_tree(host, "cgroup_accounting_unavailable");
   }
   /* The kernel rounds memory.max to pages; later checks compare to this. */
-  if (maia_read_u64_at(host->tree_cgroup, "memory.max",
-                       &host->applied_memory_max) != 0 ||
-      maia_read_u64_at(host->tree_cgroup, "pids.max",
-                       &host->applied_pids_max) != 0) {
+  if (maia_read_u64_fd(host->tree_memory_max, &host->applied_memory_max) !=
+          0 ||
+      maia_read_u64_fd(host->tree_pids_max, &host->applied_pids_max) != 0) {
     return maia_abandon_tree(host, "cgroup_limits_unavailable");
   }
   return 0;
@@ -672,28 +746,27 @@ static int maia_write_kill(int kill_descriptor) {
  */
 static int maia_count_tree_processes(const maia_host *host,
                                      uint64_t stop_after, uint64_t *count) {
-  const int descriptor =
-      openat(host->tree_cgroup, "cgroup.procs", O_RDONLY | O_CLOEXEC);
-  if (descriptor < 0) {
+  if (host->tree_procs < 0) {
     return -1;
   }
   char buffer[4096];
   uint64_t processes = 0U;
+  off_t offset = 0;
   ssize_t bytes = 0;
   while (processes < stop_after &&
-         (bytes = read(descriptor, buffer, sizeof(buffer))) != 0) {
+         (bytes = pread(host->tree_procs, buffer, sizeof(buffer), offset)) !=
+             0) {
     if (bytes < 0 && errno == EINTR) {
       continue;
     }
     if (bytes < 0) {
-      (void)close(descriptor);
       return -1;
     }
+    offset += (off_t)bytes;
     for (ssize_t index = 0; index < bytes; index += 1) {
       processes += buffer[index] == '\n' ? 1U : 0U;
     }
   }
-  (void)close(descriptor);
   *count = processes;
   return 0;
 }
@@ -714,8 +787,8 @@ static void maia_kill_tree(maia_host *host) {
 static bool maia_containment_holds(const maia_host *host) {
   uint64_t memory_max = 0U;
   uint64_t pids_max = 0U;
-  if (maia_read_u64_at(host->tree_cgroup, "memory.max", &memory_max) != 0 ||
-      maia_read_u64_at(host->tree_cgroup, "pids.max", &pids_max) != 0 ||
+  if (maia_read_u64_fd(host->tree_memory_max, &memory_max) != 0 ||
+      maia_read_u64_fd(host->tree_pids_max, &pids_max) != 0 ||
       memory_max != host->applied_memory_max ||
       pids_max != host->applied_pids_max) {
     return false;
@@ -742,6 +815,7 @@ static int maia_remove_tree(maia_host *host) {
   if (host->tree_cgroup >= 0) {
     maia_remove_cgroup_children(host->tree_cgroup, 0);
   }
+  maia_restore_mode(host->parent_cgroup, NULL, 0755);
   if (unlinkat(host->parent_cgroup, host->tree_name, AT_REMOVEDIR) != 0) {
     return -1;
   }
@@ -821,6 +895,7 @@ static _Noreturn void maia_run_reaper(const maia_reaper_plan *plan) {
   }
   maia_remove_cgroup_children(plan->tree, 0);
   (void)close(plan->tree);
+  maia_restore_mode(plan->parent, NULL, 0755);
   (void)unlinkat(plan->parent, plan->name, AT_REMOVEDIR);
   _exit(0);
 }
@@ -960,11 +1035,11 @@ static int maia_build_landlock_ruleset(maia_host *host) {
     return -1;
   }
   const __u64 rights = maia_landlock_write_rights(abi);
-  struct landlock_ruleset_attr attributes;
+  maia_landlock_ruleset_attr attributes;
   memset(&attributes, 0, sizeof(attributes));
   attributes.handled_access_fs = rights;
   attributes.scoped =
-      LANDLOCK_SCOPE_SIGNAL | LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET;
+      MAIA_LANDLOCK_SCOPE_SIGNAL | MAIA_LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET;
   const long ruleset = syscall(SYS_landlock_create_ruleset, &attributes,
                                sizeof(attributes), 0U);
   if (ruleset < 0) {
@@ -1012,9 +1087,10 @@ static int maia_build_landlock_ruleset(maia_host *host) {
  * Docker's default profile, so libc falls back to clone, which cannot name a
  * cgroup. Resource limits, scheduling policy and priority stay changeable for
  * the caller only: on the helper, the reaper or the Node they would let a
- * target kill or starve its supervisors. CPU affinity stays open: libraries
- * pin their own threads by thread id, and a pinned helper still gets its
- * fair share of that CPU.
+ * target kill or starve its supervisors. The cost: a library that changes
+ * one of its own threads by thread id (pthread_setschedparam, per-thread
+ * niceness) gets EPERM. CPU affinity stays open: libraries pin their own
+ * threads by thread id, and a pinned helper still gets its fair share.
  */
 static struct sock_filter maia_target_filter[] = {
     BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)),
@@ -1039,6 +1115,18 @@ static struct sock_filter maia_target_filter[] = {
 
 /* --- target ------------------------------------------------------------- */
 
+/* Any write to the file since prepare moves its modification times. */
+static bool maia_same_target(const struct stat *then) {
+  struct stat now;
+  return fstat(MAIA_TARGET_ARTIFACT_FD, &now) == 0 &&
+         now.st_size == then->st_size &&
+         now.st_mtim.tv_sec == then->st_mtim.tv_sec &&
+         now.st_mtim.tv_nsec == then->st_mtim.tv_nsec &&
+         now.st_ctim.tv_sec == then->st_ctim.tv_sec &&
+         now.st_ctim.tv_nsec == then->st_ctim.tv_nsec;
+}
+
+
 typedef struct {
   int gate;
   int input;
@@ -1049,6 +1137,7 @@ typedef struct {
   int exec_status;
   pid_t parent;
   const maia_launch *launch;
+  const struct stat *identity;
 } maia_child_plan;
 
 /* Tells the helper which step failed before exec, then exits. */
@@ -1112,6 +1201,10 @@ static _Noreturn void maia_run_child(const maia_child_plan *plan) {
    * A script fails with ENOENT because its interpreter needs a path; that
    * path runs after one more identity check.
    */
+  /* START checked the file; this narrows the window to the exec itself. */
+  if (!maia_same_target(plan->identity)) {
+    maia_child_failed(plan, 3U, 124);
+  }
   execveat(MAIA_TARGET_ARTIFACT_FD, "", plan->launch->arguments,
            plan->launch->environment, AT_EMPTY_PATH);
   if (errno == ENOENT && maia_validate_target_artifact(plan->launch) == 0) {
@@ -1181,6 +1274,7 @@ static int maia_spawn_target(maia_host *host) {
       .working_directory = working_directory,
       .landlock_ruleset = host->landlock_ruleset,
       .exec_status = status_pipe[1],
+      .identity = &host->target_identity,
       .parent = getpid(),
       .launch = &host->launch,
   };
@@ -1214,6 +1308,7 @@ static int maia_spawn_target(maia_host *host) {
   maia_close_descriptor(&working_directory);
   if (maia_set_nonblocking(host->target_stdout) != 0 ||
       maia_set_nonblocking(host->target_stderr) != 0 ||
+      maia_set_nonblocking(host->target_exec_status) != 0 ||
       (host->target_stdin >= 0 &&
        maia_set_nonblocking(host->target_stdin) != 0)) {
     host->prepare_diagnostic = "target_pipe_setup_failed";
@@ -1470,21 +1565,9 @@ static int maia_queue_started(maia_host *host) {
                             sizeof(payload));
 }
 
-/* Any write to the file since prepare moves its modification times. */
-static bool maia_target_unchanged(const maia_host *host) {
-  struct stat now;
-  const struct stat *then = &host->target_identity;
-  return fstat(MAIA_TARGET_ARTIFACT_FD, &now) == 0 &&
-         now.st_size == then->st_size &&
-         now.st_mtim.tv_sec == then->st_mtim.tv_sec &&
-         now.st_mtim.tv_nsec == then->st_mtim.tv_nsec &&
-         now.st_ctim.tv_sec == then->st_ctim.tv_sec &&
-         now.st_ctim.tv_nsec == then->st_ctim.tv_nsec;
-}
-
 static int maia_start(maia_host *host) {
   if (maia_validate_target_artifact(&host->launch) != 0 ||
-      !maia_target_unchanged(host)) {
+      !maia_same_target(&host->target_identity)) {
     host->prepare_diagnostic = "target_identity_changed";
     return -1;
   }
@@ -1947,6 +2030,9 @@ static int maia_prepare_helper(maia_host *host) {
   host->tree_cpu_stat = -1;
   host->tree_events = -1;
   host->tree_kill = -1;
+  host->tree_memory_max = -1;
+  host->tree_pids_max = -1;
+  host->tree_procs = -1;
   host->target_exec_status = -1;
   host->landlock_ruleset = -1;
   host->reaper_pipe = -1;

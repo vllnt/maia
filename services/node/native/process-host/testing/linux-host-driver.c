@@ -738,6 +738,83 @@ static int scenario_threads(driver *state, const char *target,
   return expect_clean(state) != 0 ? 1 : finish(state, 0);
 }
 
+/* Runs one more short target to completion with its own helper. */
+static int run_fresh_launch(driver *state, const char *target,
+                            const char *work) {
+  const char *const arguments[] = {"descriptors"};
+  if (spawn_helper(state, getenv("DRIVER_HELPER"), target) != 0 ||
+      send_launch(state, target, arguments, 1U, work, &roomy) != 0 ||
+      start(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("a launch after the neighbor's chmod did not run");
+  }
+  return expect_clean(state);
+}
+
+/*
+ * One worker removes the modes of a sibling tree and of the shared parent.
+ * The sibling keeps running and ends cleanly, and a later launch still
+ * starts: the helpers hold their cgroup descriptors and repair the parent.
+ */
+static int scenario_neighbors(driver *first, const char *target,
+                              const char *work) {
+  char pids[512];
+  (void)snprintf(pids, sizeof(pids), "%s/pids", work);
+  const char *const tree_arguments[] = {"tree", pids};
+  const char *const hostile_arguments[] = {"chmod-neighbors"};
+  driver *second = calloc(1U, sizeof(*second));
+  driver *third = calloc(1U, sizeof(*third));
+  int result = 0;
+  if (second == NULL || third == NULL ||
+      send_launch(first, target, tree_arguments, 2U, work, &roomy) != 0 ||
+      start(first) != 0 || wait_for_file(pids, 5000) != 0 ||
+      spawn_helper(second, getenv("DRIVER_HELPER"), target) != 0 ||
+      send_launch(second, target, hostile_arguments, 1U, work, &roomy) != 0 ||
+      start(second) != 0) {
+    result = fail("neighbors start");
+  }
+  const uint64_t deadline = now_milliseconds() + 5000U;
+  while (result == 0 && strstr(second->stdout_text, "neighbors:") == NULL &&
+         now_milliseconds() < deadline) {
+    (void)pump(second, is_cleaned, 100);
+  }
+  long changed = 0;
+  const char *found = strstr(second->stdout_text, "neighbors:");
+  if (result == 0 && (found == NULL ||
+                      sscanf(found, "neighbors:%ld", &changed) != 1 ||
+                      changed < 1)) {
+    result = fail("the neighbor changed no sibling tree");
+  }
+  /* More than one containment check of the first tree runs meanwhile. */
+  if (result == 0) {
+    (void)pump(first, is_cleaned, 1500);
+    if (first->cleaned || first->failed) {
+      (void)fprintf(stderr, "failure=%s\n", first->failure);
+      result = fail("a neighbor's chmod ended another tree");
+    }
+  }
+  if (result == 0) {
+    result = run_fresh_launch(third, target, work);
+  }
+  if (result == 0 &&
+      (terminate(first) != 0 ||
+       pump(first, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+       expect_clean(first) != 0 || terminate(second) != 0 ||
+       pump(second, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+       expect_clean(second) != 0)) {
+    result = fail("the trees did not end cleanly after the chmod");
+  }
+  if (result == 0) {
+    result = finish(third, 0) != 0 || finish(first, 0) != 0 ||
+                     finish(second, 0) != 0
+                 ? 1
+                 : 0;
+  }
+  free(second);
+  free(third);
+  return result;
+}
+
 /*
  * A target whose exec fails after START (a script whose interpreter does not
  * exist) is reported as a failure, not as a program that exited.
@@ -839,6 +916,8 @@ int main(int argument_count, char **arguments) {
     result = scenario_malformed(state, target, work);
   } else if (strcmp(scenario, "breakout") == 0) {
     result = scenario_breakout(state, target, work);
+  } else if (strcmp(scenario, "neighbors") == 0) {
+    result = scenario_neighbors(state, target, work);
   } else if (strcmp(scenario, "threads") == 0) {
     result = scenario_threads(state, target, work);
   } else if (strcmp(scenario, "input-closed") == 0) {

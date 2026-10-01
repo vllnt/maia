@@ -444,7 +444,8 @@ static bool reach_abstract_socket(const char *name) {
  * weaken its helper and take away its kill switch. Prints a bitmask of what
  * succeeded; 0 means contained. Termination must still end it cleanly.
  */
-static int breakout(const char *socket_name) {
+/* Fills the target's own tree cgroup directory and its delegated parent. */
+static int tree_and_parent(char tree[4300], char parent[4300]) {
   char text[4200];
   const int descriptor = open("/proc/self/cgroup", O_RDONLY | O_CLOEXEC);
   const ssize_t length =
@@ -453,23 +454,69 @@ static int breakout(const char *socket_name) {
     (void)close(descriptor);
   }
   if (length <= 4) {
-    return 40;
+    return -1;
   }
   text[length] = '\0';
   char *newline = strchr(text, '\n');
   if (newline != NULL) {
     *newline = '\0';
   }
+  (void)snprintf(tree, 4300, "/sys/fs/cgroup%s", text + 3);
+  (void)snprintf(parent, 4300, "%s", tree);
+  char *slash = strrchr(parent, '/');
+  if (slash == NULL) {
+    return -1;
+  }
+  *slash = '\0';
+  return 0;
+}
+
+/*
+ * A hostile neighbor: removes every mode from the sibling trees, from the
+ * shared parent's cgroup.procs and from the parent itself, then waits. The
+ * other trees must keep running and later launches must still start.
+ */
+static int chmod_neighbors(void) {
+  char tree[4300];
+  char parent[4300];
+  if (tree_and_parent(tree, parent) != 0) {
+    return 46;
+  }
+  DIR *directory = opendir(parent);
+  if (directory == NULL) {
+    return 47;
+  }
+  const char *own = strrchr(tree, '/');
+  long changed = 0;
+  char path[8700];
+  for (struct dirent *entry = readdir(directory); entry != NULL;
+       entry = readdir(directory)) {
+    if (entry->d_type == DT_DIR &&
+        strncmp(entry->d_name, "maia-tree-", 10U) == 0 &&
+        (own == NULL || strcmp(entry->d_name, own + 1) != 0)) {
+      (void)snprintf(path, sizeof(path), "%s/%s", parent, entry->d_name);
+      changed += chmod(path, 0) == 0 ? 1 : 0;
+    }
+  }
+  (void)closedir(directory);
+  (void)snprintf(path, sizeof(path), "%s/cgroup.procs", parent);
+  (void)chmod(path, 0);
+  (void)chmod(parent, 0);
+  char output[64];
+  const int size = snprintf(output, sizeof(output), "neighbors:%ld\n", changed);
+  if (size <= 0 || write(STDOUT_FILENO, output, (size_t)size) != size) {
+    return 48;
+  }
+  return wait_for_stop();
+}
+
+static int breakout(const char *socket_name) {
   char tree[4300];
   char parent[4300];
   char path[4500];
-  (void)snprintf(tree, sizeof(tree), "/sys/fs/cgroup%s", text + 3);
-  (void)snprintf(parent, sizeof(parent), "%s", tree);
-  char *slash = strrchr(parent, '/');
-  if (slash == NULL) {
-    return 41;
+  if (tree_and_parent(tree, parent) != 0) {
+    return 40;
   }
-  *slash = '\0';
   unsigned int escaped = 0U;
   (void)snprintf(path, sizeof(path), "%s/memory.max", tree);
   escaped |= write_quietly(path, "max") == 0 ? 1U : 0U;
@@ -547,6 +594,9 @@ int main(int argument_count, char **arguments) {
 #if defined(__linux__)
   if (strcmp(arguments[1], "breakout") == 0 && argument_count == 3) {
     return breakout(arguments[2]);
+  }
+  if (strcmp(arguments[1], "chmod-neighbors") == 0) {
+    return chmod_neighbors();
   }
 #endif
   if (strcmp(arguments[1], "fork-many") == 0 && argument_count == 3) {

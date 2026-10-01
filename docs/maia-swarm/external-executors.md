@@ -252,8 +252,7 @@ Inspected read-only on 30 September 2026 over the tailnet (`vps-master`):
 - The Linux process host (`services/node/native/process-host/linux.c`, source
   candidate, not release-qualified) runs every tree under hard containment:
   one cgroup v2 directory per tree, a sibling of the Node's own cgroup inside
-  the delegated subtree. The kernel enforces the memory limit and caps the
-  tree at 64 tasks per allowed process (threads included); the helper counts
+  the delegated subtree. The kernel enforces the memory limit and caps the tree at 64 tasks per allowed process, at most 8,192 (threads included); the helper counts
   processes, as macOS does, and enforces that count, CPU and wall time.
   `cgroup.kill` stops the tree, and an empty, removed cgroup is the
   `linux_cgroup_empty` cleanup proof. A
@@ -291,13 +290,16 @@ Inspected read-only on 30 September 2026 over the tailnet (`vps-master`):
   API token), write outside `/sys` (shell startup files, systemd user units,
   Git hooks, other executables that run later), and ask a user service
   (`systemd-run --user` over the session bus) to start a program outside the
-  tree. The cleanup proof covers tree membership only. Closing this needs a
+  tree. The cleanup proof covers tree membership only. Workers on one Node are
+  not isolated from each other either: one can pin another's CPUs or raise the
+  Node's OOM score. A worker that removes the modes of sibling trees or the
+  shared parent no longer stops them: helpers hold their cgroup descriptors
+  and restore the delegated modes before each launch and removal. Closing this needs a
   per-executor filesystem allowlist and, for full isolation, a separate
   worker account; neither is in v1.
 - On the VPS (Linux 6.17, 1 October 2026) a Node built there reported
   `hard_containment; hard limits enforced` and attached a Git project through
-  the helper. `testing/run-linux-host-checks.sh` passes all 17 scenarios on
-  the release and AddressSanitizer builds. The hostile `breakout` target tries
+  the helper. `testing/run-linux-host-checks.sh` passes all 17 lifecycle scenarios on the release and AddressSanitizer builds. The hostile `breakout` target tries
   to raise its limits, create a sibling cgroup, move itself out, `clone3`
   into another cgroup, signal its helper, `prlimit` its helper, open the
   helper's pipes, reach an outside abstract socket and `chmod` its kill
