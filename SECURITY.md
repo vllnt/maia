@@ -1,91 +1,99 @@
 # Maia security policy
 
-## Status and supported versions
-
-Maia is pre-release software. Only the current `main` revision is eligible for
-security fixes; source-candidate and canary packages are not production support
-claims. Remote Node enrollment, A2A ingress, external executors, voice tool
-proposals, and telemetry export remain unqualified until their documented
-security and release gates pass.
+Status: pre-release. Only the current `main` revision receives security fixes;
+source-candidate and canary packages carry no production support claim.
 
 ## Reporting
 
-Do not disclose a suspected vulnerability, credential, transcript, artifact,
-or exploit in a public issue or discussion.
+Do not disclose a suspected vulnerability, credential, transcript, artifact or
+exploit in a public issue or discussion.
 
-Repository collaborators should create a private draft advisory under
-`maiaos/maiaos` **Security -> Advisories**. Include the affected revision and
-component, prerequisites, exact reproduction, impact, evidence with secrets
-removed, and any suggested mitigation. If the advisory channel is unavailable,
-contact a repository owner through an existing private channel and share only a
-request for a secure reporting path until one is provided.
+Repository collaborators create a private draft advisory under `maiaos/maiaos`
+**Security -> Advisories**. Include the affected revision and component,
+prerequisites, exact reproduction, impact, evidence with secrets removed and
+any suggested mitigation. If the advisory channel is unavailable, contact a
+repository owner through an existing private channel and ask only for a secure
+reporting path until one is provided.
 
-The initial response target is three business days. Triage assigns severity,
-affected versions and identities, containment owner, evidence-retention hold,
-rotation requirements, fix owner, validation owner, and disclosure decision.
-No response-time target is a remediation guarantee.
+The first response target is three business days. Triage assigns severity,
+affected versions and identities, containment owner, evidence hold, rotation
+needs, fix and validation owners, and the disclosure decision. A response
+target is not a remediation guarantee.
 
-## Security invariants
+## Supported scope
 
-- The Maia server is the durable authority; clients, prompts, workers, peers,
-  providers, repositories, and telemetry exports are untrusted inputs.
-- Consequential mutations use exact targets, preview, authenticated
-  confirmation, compare-and-set, idempotency, and durable receipts.
-- Secrets are never stored in Project configuration, argv, environment, logs,
-  traces, receipts, artifacts, prompts, crash reports, or backups.
-- Managed execution fails closed without a qualified containment profile.
-- Coordinator ownership is a target security boundary: Maia sees its admitted
-  Workspace directory/summaries; a Workspace sees only its own Projects; a Project
-  cannot discover siblings. Human or system-service grants are not inherited by
-  brains. Cross-owner work is parent-mediated with explicit disclosure rights,
-  not direct sibling bridges. See the [ownership contract](./docs/maia-swarm/architecture.md#coordinator-ownership-and-visibility).
-- Scope filtering precedes catalogs, search, graph traversal, counts, pagination,
-  error/audit projection, model export and cache reuse. Separate histories, tool
-  projections, provider contexts and credentials are required. Jev judgments
-  cannot widen scope, confirm a mutation or certify execution.
-- Distinct prompts, Sessions, processes or worktrees are not full isolation.
-  [Node isolation](./docs/maia-node/architecture.md#coordinator-owner-isolation)
-  remains unqualified until owner-disclosure and exact OS containment gates pass.
-- Loopback is the default bind; tailnet reachability still requires Maia mTLS,
-  authentication, authorization, revision, and revocation checks.
-- Every authoritative lifecycle edge has required redacted evidence. Missing or
-  corrupt evidence blocks consequential admission.
-- Applications and processors stream only through Node-owned authorized
-  projections. Workers/providers never expose client sockets; cursors are bound
-  to actor, device, filter, policy revision, Node epoch, and expiry.
-- Raw voice audio, hidden model reasoning, and policy-forbidden content are not
-  retained as observability data.
+In scope today: the local Maia Node, the `maia` CLI and its `maia mcp` server,
+the Desktop app built from source, and Codex CLI and Claude Code executor
+workers. Not yet supported or qualified: remote Node access and enrollment,
+A2A ingress, external MCP ingress, telemetry export, voice tool proposals and
+any deployment beyond loopback. Do not expose a Node outside `127.0.0.1`.
 
-The detailed threat boundaries, secret ceremonies, incident runbooks, fault
-matrix, backup/restore rules, and capability kill switches are normative in
-[`docs/operations.md`](./docs/operations.md). Domain-specific rules are in the
-[Agent](./docs/maia-agent/architecture.md),
-[Node](./docs/maia-node/architecture.md),
-[Swarm](./docs/maia-swarm/architecture.md), and
-[provider/voice](./docs/providers/architecture.md) architectures.
+## Guarantees today
+
+- **Loopback only.** The Node listens on `127.0.0.1`, checks the exact Host,
+  rejects browser-origin requests and authenticates a bearer token before
+  reading a request body. The token sits in an owner-only (`0600`) file in an
+  owner-only (`0700`) profile directory and changes at every restart.
+- **Credentials.** Model-provider credentials live in `$MAIA_HOME/auth.json`;
+  the Node accepts that file only as an owner-only regular file (`0600`, no
+  symbolic link, one hard link). Worker-account credentials stay in the vendor
+  CLI's own config root; Maia never reads them. `maia login` never accepts an
+  API key as a command argument.
+- **Workers.** Executor Sessions run only a human-approved executable whose
+  path and SHA-256 were recorded. Codex runs under Maia's read-only permission
+  profile with network, user MCP servers and out-of-profile features disabled;
+  Claude Code runs with Read, Grep and Glob confined to the worktree and no
+  settings, hooks or MCP. Neither gets interactive approvals: Codex approval
+  requests are declined. On Linux, workers run under the cgroup v2 process host
+  with Landlock, and launch fails closed without it.
+- **Coordinator surface.** `maia mcp` exposes no account changes, executable
+  approval, confirmations or interaction answers. Of the human-only
+  operations it exposes only `turn.send`.
+- **Mutations.** Connection and integration changes require an authenticated
+  operator without an Invocation attachment, an expected revision or command
+  ID, and a receipt.
+- **Voice.** Maia stores no raw audio. The renderer gets a 60-second Gateway
+  client token, never the Gateway key.
+
+## Known limits
+
+- No managed secret store yet ([secrets](./docs/providers/architecture.md#secrets)):
+  `auth.json` is plain JSON protected by file mode; on macOS the Pi RPC
+  worker path writes a per-Session copy of a leased OAuth credential that is
+  not removed afterwards; `maia agent login` writes `auth.json` without Maia's
+  key checks; Desktop voice reads `AI_GATEWAY_API_KEY` from its environment or
+  `auth.json` without the Node's file checks.
+- Containment bounds a worker's process tree, not its OS user. Separate
+  prompts, Sessions, processes or worktrees are not full isolation between
+  coordinator owners ([Node isolation](./docs/maia-node/architecture.md#coordinator-owner-isolation)).
+- Session-bound worker credentials and guards (S18), emergency hold and kill
+  switches (S20), and remote authentication (MN0–MN1) are planned, not built.
+
+The threat boundaries, secret handling, kill switches, backup and incident
+runbooks are in [operations](./docs/operations.md); credentials and sign-in
+are in [providers](./docs/providers/architecture.md).
 
 ## Handling a report
 
 1. Preserve immutable evidence and suspend destructive retention for the exact
    affected scope.
-2. Revoke the exact Connection, peer, device, Node, Project, or capability;
+2. Revoke the exact Connection, peer, device, Node, Project or capability;
    never use an unresolved broad target.
 3. Fence active assignments and reconcile in-flight external effects before
    retrying work.
-4. Rotate compromised credentials and signing/encryption keys through their
-   owning backend; do not copy old secrets into diagnostic files.
+4. Rotate compromised credentials and keys through their owning backend; never
+   copy old secrets into diagnostic files.
 5. Reproduce on an isolated fixture, add a failing test at the lowest useful
-   boundary, implement the smallest fix, and run the complete affected fault
-   and contract matrix.
-6. Produce a signed release-evidence bundle and validate recovery/rollback
-   before restoring capability.
-7. Coordinate disclosure only after affected users can remediate.
+   boundary, make the smallest fix and run the affected fault and contract
+   tests.
+6. Validate recovery and rollback before restoring the capability.
+7. Disclose only after affected users can remediate.
 
 ## Out of scope
 
-Reports that rely solely on an explicitly documented pre-release non-goal are
-not vulnerabilities unless they demonstrate a boundary escape, authority
-bypass, secret exposure, cross-scope access, evidence loss, or a misleading
-security claim. Social engineering, denial of service against third-party
-providers, and testing infrastructure not owned or explicitly authorized by
-the reporter are prohibited.
+Reports that rely only on a documented pre-release non-goal are not
+vulnerabilities unless they show a boundary escape, authority bypass, secret
+exposure, cross-scope access, evidence loss or a misleading security claim.
+Social engineering, denial of service against third-party providers, and
+testing infrastructure the reporter does not own or is not authorized to test
+are prohibited.
