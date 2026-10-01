@@ -1,8 +1,8 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
+import { makeEffectRuntimeSchema } from "./effect.js";
 import { createRuntimeSchema } from "./runtime-schema.js";
-import { makeEffectRuntimeSchema } from "./runtime-schema-effect.js";
 
 describe("runtime schema facade", () => {
   it("turns a throwing parser into parse and non-throwing safeParse", () => {

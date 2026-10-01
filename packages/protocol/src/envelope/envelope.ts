@@ -1,10 +1,10 @@
+import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
 import {
   createRuntimeSchema,
   type InferRuntimeSchema,
   type RuntimeParser,
   type RuntimeSchema,
 } from "../runtime-schema/runtime-schema.js";
-import { makeEffectRuntimeSchema } from "../runtime-schema/runtime-schema-effect.js";
 
 import {
   protocolEnvelopeEffectSchema,
@@ -16,7 +16,7 @@ import {
   protocolRequestEnvelopeEffectSchema,
   protocolSuccessEnvelopeEffectSchema,
   protocolVersionEffectSchema,
-} from "./envelope-effect-schema.js";
+} from "./effect-schema.js";
 
 export const protocolVersionSchema = makeEffectRuntimeSchema(
   protocolVersionEffectSchema,
@@ -134,4 +134,4 @@ export const protocolErrorEnvelopeSchema = makeEffectRuntimeSchema(
   protocolErrorEnvelopeEffectSchema,
 );
 
-export { MAIA_PROTOCOL_VERSION } from "./envelope-policy.js";
+export { MAIA_PROTOCOL_VERSION } from "./policy.js";

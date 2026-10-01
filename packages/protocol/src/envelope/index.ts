@@ -1,4 +1,10 @@
 export {
+  protocolErrorEffectSchema,
+  protocolErrorEnvelopeEffectSchema,
+  protocolIdentifierEffectSchema,
+  protocolVersionEffectSchema,
+} from "./effect-schema.js";
+export {
   createProtocolEnvelopeSchema,
   createRequestEnvelopeSchema,
   createSuccessEnvelopeSchema,
@@ -18,9 +24,3 @@ export {
   type ProtocolVersion,
   protocolVersionSchema,
 } from "./envelope.js";
-export {
-  protocolErrorEffectSchema,
-  protocolErrorEnvelopeEffectSchema,
-  protocolIdentifierEffectSchema,
-  protocolVersionEffectSchema,
-} from "./envelope-effect-schema.js";

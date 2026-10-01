@@ -1,5 +1,5 @@
+import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
 import type { InferRuntimeSchema } from "../runtime-schema/runtime-schema.js";
-import { makeEffectRuntimeSchema } from "../runtime-schema/runtime-schema-effect.js";
 
 import { invocationAttachmentLocalIpcChannelEffectSchema } from "./attachment-channel-effect-schema.js";
 

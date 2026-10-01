@@ -39,9 +39,9 @@
       "default": "./dist/agent/definition.js"
     },
     "./feature-registry": {
-      "types": "./dist/feature/feature-registry.d.ts",
-      "import": "./dist/feature/feature-registry.js",
-      "default": "./dist/feature/feature-registry.js"
+      "types": "./dist/feature/index.d.ts",
+      "import": "./dist/feature/index.js",
+      "default": "./dist/feature/index.js"
     },
     "./node-profile": {
       "types": "./dist/local-node/node-profile.d.ts",
@@ -49,24 +49,24 @@
       "default": "./dist/local-node/node-profile.js"
     },
     "./voice-orchestrator": {
-      "types": "./dist/voice/voice-orchestrator.d.ts",
-      "import": "./dist/voice/voice-orchestrator.js",
-      "default": "./dist/voice/voice-orchestrator.js"
+      "types": "./dist/voice/orchestrator.d.ts",
+      "import": "./dist/voice/orchestrator.js",
+      "default": "./dist/voice/orchestrator.js"
     },
     "./voice-pi-relay": {
-      "types": "./dist/voice/voice-pi-relay.d.ts",
-      "import": "./dist/voice/voice-pi-relay.js",
-      "default": "./dist/voice/voice-pi-relay.js"
+      "types": "./dist/voice/pi-relay.d.ts",
+      "import": "./dist/voice/pi-relay.js",
+      "default": "./dist/voice/pi-relay.js"
     },
     "./execution-candidate": {
-      "types": "./dist/execution/execution-candidate.d.ts",
-      "import": "./dist/execution/execution-candidate.js",
-      "default": "./dist/execution/execution-candidate.js"
+      "types": "./dist/execution/candidate.d.ts",
+      "import": "./dist/execution/candidate.js",
+      "default": "./dist/execution/candidate.js"
     },
     "./invocation-context-candidate": {
-      "types": "./dist/invocation-context/invocation-context-candidate.d.ts",
-      "import": "./dist/invocation-context/invocation-context-candidate.js",
-      "default": "./dist/invocation-context/invocation-context-candidate.js"
+      "types": "./dist/invocation-context/candidate.d.ts",
+      "import": "./dist/invocation-context/candidate.js",
+      "default": "./dist/invocation-context/candidate.js"
     }
   },
   "files": [
@@ -80,7 +80,7 @@
     "node": "24.19.0"
   },
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node ../../scripts/quality/verify-protocol-public-declarations.mjs packages/protocol/dist/index.d.ts && node ../../scripts/quality/verify-protocol-public-declarations.mjs packages/protocol/dist/feature/feature-registry.d.ts packages/protocol/dist",
+    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node ../../scripts/quality/verify-protocol-public-declarations.mjs packages/protocol/dist/index.d.ts && node ../../scripts/quality/verify-protocol-public-declarations.mjs packages/protocol/dist/feature/index.d.ts packages/protocol/dist",
     "lint": "eslint src --max-warnings 0",
     "test": "vitest run --maxWorkers=2 src",
     "typecheck": "tsc --project tsconfig.json --noEmit"

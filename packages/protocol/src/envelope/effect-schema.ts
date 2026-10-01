@@ -4,7 +4,7 @@ import {
   MAIA_PROTOCOL_VERSION,
   PROTOCOL_ERROR_CODE_PATTERN,
   PROTOCOL_IDENTIFIER_PATTERN,
-} from "./envelope-policy.js";
+} from "./policy.js";
 
 export const protocolVersionEffectSchema = Schema.Literal(
   MAIA_PROTOCOL_VERSION,

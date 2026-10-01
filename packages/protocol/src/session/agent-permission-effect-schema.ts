@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import { agentDefinitionReferenceEffectSchema } from "../agent/reference-effect-schema.js";
 import { aggregateRevisionEffectSchema } from "../aggregate/revision-effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
-import { protocolIdentifierEffectSchema } from "../envelope/envelope-effect-schema.js";
+import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
 import {
   LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,

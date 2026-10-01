@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { aggregateRevisionEffectSchema } from "../aggregate/revision-effect-schema.js";
-import { protocolIdentifierEffectSchema as id } from "../envelope/envelope-effect-schema.js";
+import { protocolIdentifierEffectSchema as id } from "../envelope/effect-schema.js";
 import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
 
 export const PORT_LEASE_SCHEMA_VERSION = "maia.port-lease/v1";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { makeEffectRuntimeSchema } from "../runtime-schema/runtime-schema-effect.js";
+import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
 
 import { recordedAtEffectSchema } from "./recorded-at.js";
 

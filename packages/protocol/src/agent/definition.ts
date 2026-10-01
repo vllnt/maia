@@ -1,8 +1,8 @@
 import * as Schema from "effect/Schema";
 
 import { LOCAL_NODE_REQUEST_METHODS } from "../local-node/methods.js";
+import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
 import type { InferRuntimeSchema } from "../runtime-schema/runtime-schema.js";
-import { makeEffectRuntimeSchema } from "../runtime-schema/runtime-schema-effect.js";
 
 import { agentDefinitionReferenceEffectSchema } from "./reference-effect-schema.js";
 

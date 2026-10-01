@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
-import { protocolIdentifierEffectSchema as id } from "../envelope/envelope-effect-schema.js";
+import { protocolIdentifierEffectSchema as id } from "../envelope/effect-schema.js";
 
 import {
   MAX_PORT_LEASE_PAGE_SIZE,

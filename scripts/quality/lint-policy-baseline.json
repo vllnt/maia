@@ -58,14 +58,6 @@
       "services/node/src/runtime/process/resource/integration-authorization/types.ts": 1
     },
     "maia-source/no-stutter": {
-      "packages/protocol/src/envelope/envelope-effect-schema.ts": 1,
-      "packages/protocol/src/envelope/envelope-policy.ts": 1,
-      "packages/protocol/src/execution/execution-candidate.ts": 1,
-      "packages/protocol/src/feature/feature-registry.ts": 1,
-      "packages/protocol/src/invocation-context/invocation-context-candidate.ts": 1,
-      "packages/protocol/src/runtime-schema/runtime-schema-effect.ts": 1,
-      "packages/protocol/src/voice/voice-orchestrator.ts": 1,
-      "packages/protocol/src/voice/voice-pi-relay.ts": 1,
       "services/node/src/harness/pi-rpc/authorization/authorization-store.ts": 1,
       "services/node/src/session/session-mailbox-attached.integration.test.ts": 1,
       "services/node/src/telemetry/telemetry-layer.test.ts": 1,

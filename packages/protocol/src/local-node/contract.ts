@@ -181,11 +181,11 @@ import type {
   RuntimeProbeParameters,
   RuntimeProbeResult,
 } from "../runtime/contract.js";
+import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
 import type {
   InferRuntimeSchema,
   RuntimeSchema,
 } from "../runtime-schema/runtime-schema.js";
-import { makeEffectRuntimeSchema } from "../runtime-schema/runtime-schema-effect.js";
 import type {
   AgentPermissionConfirmParameters,
   AgentPermissionConfirmResult,

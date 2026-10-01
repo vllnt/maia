@@ -7,7 +7,7 @@ import {
   executionFileReadResultSchema,
   MAX_EXECUTION_FILE_READ_BYTES,
   MAX_EXECUTION_FILE_RELATIVE_PATH_BYTES,
-} from "./execution-candidate.js";
+} from "./candidate.js";
 
 const parameters = {
   commandId: "command_file_read",

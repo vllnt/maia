@@ -1,3 +1,4 @@
+export { makeEffectRuntimeSchema } from "./effect.js";
 export {
   createRuntimeSchema,
   type InferRuntimeSchema,
@@ -7,4 +8,3 @@ export {
   type RuntimeSchemaResult,
   type RuntimeSchemaSuccess,
 } from "./runtime-schema.js";
-export { makeEffectRuntimeSchema } from "./runtime-schema-effect.js";
