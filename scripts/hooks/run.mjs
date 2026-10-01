@@ -17,6 +17,10 @@ import { skipHint } from "./hook.mjs";
 
 /** @type {Readonly<Record<string, () => Promise<HookRunner>>>} */
 const hookModules = {
+  ["commit-msg"]: async () => {
+    const hook = await import("./commit-message.mjs");
+    return hook.runCommitMessage;
+  },
   ["pre-commit"]: async () => {
     const hook = await import("./pre-commit.mjs");
     return hook.runPreCommit;

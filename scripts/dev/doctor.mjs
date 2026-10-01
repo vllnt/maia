@@ -247,21 +247,21 @@ const checkHooks = (root) => {
     "--get",
     "core.hooksPath",
   ]);
-  const hookNames = ["pre-commit", "pre-push"];
+  const hookNames = ["commit-msg", "pre-commit", "pre-push"];
   const executable = hookNames.every((name) => {
     const path = resolve(root, ".githooks", name);
     return existsSync(path) && (statSync(path).mode & constants.S_IXUSR) !== 0;
   });
   return [
     check({
-      detail: configured.stdout.trim(),
-      fix: "Run pnpm dev:setup to configure the relative hooks path.",
+      detail: configured.stdout.trim() || "not set; hooks do not run",
+      fix: "Run pnpm dev:setup to set this clone's core.hooksPath to .githooks.",
       name: "repository-local hooks path",
       passed:
         configured.status === 0 && configured.stdout.trim() === ".githooks",
     }),
     check({
-      fix: "Restore executable mode on .githooks/pre-commit and .githooks/pre-push.",
+      fix: `Restore executable mode: chmod +x ${hookNames.map((name) => `.githooks/${name}`).join(" ")}`,
       name: "hook executability",
       passed: process.platform === "win32" || executable,
     }),

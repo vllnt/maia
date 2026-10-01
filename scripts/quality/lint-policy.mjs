@@ -863,16 +863,23 @@ const isEnglishTextPath = (path) =>
   !englishPolicyOwnFiles.has(path) &&
   (sourcePattern.test(path) || englishTextPattern.test(path));
 
-/** Source, docs and data stay in English (AGENTS.md). @param {PolicyEntry} entry */
-const inspectEnglishOnly = ({ content, path }) => {
-  if (!isEnglishTextPath(path)) return [];
-  const french = [
+/**
+ * Words of a text that English never uses, sorted; empty for English text.
+ * @param {string} content
+ */
+export const findFrenchWords = (content) =>
+  [
     ...new Set(
       (content.match(textWordPattern) ?? [])
         .map((word) => word.toLowerCase().replaceAll("’", "'"))
         .filter((word) => frenchOnlyWords.has(word)),
     ),
   ].sort();
+
+/** Source, docs and data stay in English (AGENTS.md). @param {PolicyEntry} entry */
+const inspectEnglishOnly = ({ content, path }) => {
+  if (!isEnglishTextPath(path)) return [];
+  const french = findFrenchWords(content);
   return french.length === 0
     ? []
     : [finding(path, `English only; French words: ${french.join(", ")}`)];
