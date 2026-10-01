@@ -15,7 +15,7 @@ accounts (D-014–D-025); orchestration and CLI (D-026–D-034); agent, context
 and retention (D-035–D-038); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
-(D-057–D-059, D-061); execution authorizations (D-060).
+(D-057–D-059, D-061, D-062); execution authorizations (D-060).
 
 <a id="d-001"></a>
 
@@ -1041,3 +1041,30 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   new or stale entries; each migration prunes its entries.
 - **Links:** [source organization](./source-organization.md#eslint-enforcement),
   [roadmap](../ROADMAP.md#r0a--scope-first-organization-and-architecture-remediation).
+
+<a id="d-062"></a>
+
+## D-062 Protocol scopes share Effect Schema through a private entry (2026-10-02) — status: accepted
+
+- **Decision:** amends D-061 for `packages/protocol` only. A protocol scope
+  keeps its transport-neutral `index.ts` and may add one private
+  `effect-schema.ts` entry. Protocol modules and tests import another scope's
+  Effect Schema values through that entry; no `index.ts`, the package entry
+  included, imports one. The exception lives in the source-organization policy
+  object and the `scope-entry-imports` rule, with rejecting fixtures.
+- **Why:** the package entry imports every scope index, so every index is part
+  of the public declaration graph, which must never reach `effect`. Effect
+  schemas compose those of other scopes, and the version and limit constants
+  they enforce are public too, so a single entry per scope either leaks Effect
+  into public declarations or closes a cycle.
+- **Rejected:** separate `policy/` and `effect-schema/` sub-scopes in every
+  concept (about 38 folders, each with a test, organized by declaration kind);
+  a declaration verifier that follows only re-exported names (consumer
+  programs would still load Effect declarations); keeping the imports in the
+  baseline.
+- **Consequences:** scopes with no public surface, `aggregate/` and
+  `temporal/`, keep their Effect schema behind `index.ts`, which nothing
+  public imports. `verify-protocol-public-declarations` keeps proving that the
+  public entries load no `effect` declaration.
+- **Links:** [source organization](./source-organization.md#protocol-effect-schema-entries),
+  [protocol rules](../packages/protocol/AGENTS.md), [D-061](#d-061).

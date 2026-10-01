@@ -91,6 +91,15 @@ export type { InteractionClient } from "./client.js";
 - A temporary forwarder for a moved private path needs an exact consumer, a
   removal condition and an owner.
 
+### Protocol Effect Schema entries
+
+In `packages/protocol` a scope may add one private entry, `effect-schema.ts`,
+beside its transport-neutral `index.ts` ([D-062](./decisions.md#d-062)).
+Protocol modules and tests import another scope's Effect Schema values through
+it; no `index.ts`, the package entry included, imports one, so the public
+declaration graph never reaches `effect`. The policy object names the only
+workspace that has this entry.
+
 ## Tests and fixtures
 
 - A test sits beside the file it verifies: `x.test.ts`, `x.spec.ts` or

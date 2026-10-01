@@ -176,6 +176,77 @@ void test("the site's @/ alias resolves like a relative import", () =>
     );
   }));
 
+const protocol = "packages/protocol/src";
+
+/** @param {string} root */
+const prepareProtocol = (root) => {
+  putAll(root, [
+    `${protocol}/index.ts`,
+    `${protocol}/envelope/index.ts`,
+    `${protocol}/envelope/envelope.ts`,
+    `${protocol}/envelope/effect-schema.ts`,
+    `${protocol}/envelope/policy.ts`,
+    `${protocol}/session/index.ts`,
+    `${protocol}/session/contract.ts`,
+    `${protocol}/session/effect-schema.ts`,
+  ]);
+};
+
+void test("protocol modules and tests share Effect Schema values through effect-schema.ts", () =>
+  withFixture((root) => {
+    prepareProtocol(root);
+    [
+      [`${protocol}/session/effect-schema.ts`, "../envelope/effect-schema.js"],
+      [`${protocol}/session/contract.ts`, "../envelope/effect-schema.js"],
+      [`${protocol}/session/contract.ts`, "./effect-schema.js"],
+      [`${protocol}/session/contract.test.ts`, "../envelope/effect-schema.js"],
+      [`${protocol}/index.test.ts`, "./envelope/effect-schema.js"],
+    ].forEach(([file = "", specifier = ""]) => {
+      assert.deepEqual(importsOf(root, file, [specifier]), [], file);
+    });
+  }));
+
+void test("a protocol public entry never imports an Effect Schema entry", () =>
+  withFixture((root) => {
+    prepareProtocol(root);
+    const [scopeIndex] = importsOf(root, `${protocol}/session/index.ts`, [
+      "../envelope/effect-schema.js",
+      "./effect-schema.js",
+      "./contract.js",
+    ]);
+    assert.equal(scopeIndex?.count, 2);
+    assert.equal(
+      scopeIndex.messages[0],
+      "A public entry must not import the private Effect Schema entry ../envelope/effect-schema.js; export only transport-neutral contracts from index.ts so that public declarations never reach effect (docs/source-organization.md#protocol-effect-schema-entries).",
+    );
+    assert.equal(
+      importsOf(root, `${protocol}/index.ts`, [
+        "./envelope/effect-schema.js",
+      ])[0]?.count,
+      1,
+    );
+  }));
+
+void test("other protocol files stay private, and other workspaces have no Effect Schema entry", () =>
+  withFixture((root) => {
+    prepareProtocol(root);
+    put(root, `${source}/session/effect-schema.ts`);
+    const [privateFile] = importsOf(root, `${protocol}/session/contract.ts`, [
+      "../envelope/policy.js",
+    ]);
+    assert.equal(
+      privateFile?.messages[0],
+      "Import ../envelope/policy.js through its scope entry ../envelope/index.js, or an Effect Schema value through the scope's private entry ../envelope/effect-schema.js, and export what you need from there; private files stay inside their scope (docs/source-organization.md#protocol-effect-schema-entries).",
+    );
+    const [otherWorkspace] = importsOf(root, `${source}/voice/capture.ts`, [
+      "../session/effect-schema.js",
+    ]);
+    assert.match(
+      otherWorkspace?.messages[0] ?? "",
+      /^Import \.\.\/session\/effect-schema\.js through its scope entry \.\.\/session\/index\.js and export/u,
+    );
+  }));
+
 /** @type {ReadonlyArray<readonly [string, ReadonlyArray<string>, string]>} */
 const supportCases = [
   [
