@@ -1586,6 +1586,12 @@ const writeError = (
   context.io.stderr(`maia: ${error.message}\n${recoveryHint}${usage}`);
 };
 
+/** `held` is the protocol's HOLD_ADMISSION_ERROR_CODE; a literal keeps the SDK out of startup. */
+const TEMPORARY_ERROR_CODES: ReadonlySet<string> = new Set([
+  "held",
+  "saturated",
+]);
+
 export const reportError = (
   error: ProtocolError,
   context: ErrorContext,
@@ -1612,9 +1618,7 @@ export const reportError = (
   if (error.code === "context_override_forbidden") return EXIT_PERMISSION;
   if (error.code === "deadline_exceeded") return EXIT_DEADLINE;
   if (error.code === "outcome_unknown") return EXIT_OUTCOME_UNKNOWN;
-  /* `held` is the protocol's HOLD_ADMISSION_ERROR_CODE; a literal keeps the SDK out of startup. */
-  if (error.code === "saturated" || error.code === "held")
-    return EXIT_TEMPORARY;
+  if (TEMPORARY_ERROR_CODES.has(error.code)) return EXIT_TEMPORARY;
   if (error.retryable) return EXIT_TEMPORARY;
   return EXIT_SOFTWARE;
 };

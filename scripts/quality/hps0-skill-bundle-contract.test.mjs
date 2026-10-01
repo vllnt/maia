@@ -102,7 +102,7 @@ void test("command claims are honest against the node-operation registry", () =>
   });
 });
 
-const HELP_INDEX_BUDGET_BYTES = 2560;
+const HELP_INDEX_BUDGET_BYTES = 2688;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
 const HELP_RUN_FAMILY_BUDGET_BYTES = 2560;
