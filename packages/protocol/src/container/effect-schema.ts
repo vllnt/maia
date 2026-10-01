@@ -1,10 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
-import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
-import { displayNameEffectSchema } from "../project-workspace/effect-schema.js";
-import { recordedAtEffectSchema } from "../temporal/index.js";
+import {
+  aggregateRevisionEffectSchema,
+  displayNameEffectSchema,
+  protocolIdentifierEffectSchema,
+  recordedAtEffectSchema,
+} from "../envelope/effect-schema.js";
 
 import { containerIdentifierEffectSchema as id } from "./identity-effect-schema.js";
 const revision = aggregateRevisionEffectSchema.check(
@@ -186,3 +188,5 @@ export const containerResultEffectSchema = Schema.Union([
   containerRenamePreviewResultEffectSchema,
   containerRenameConfirmResultEffectSchema,
 ]);
+
+export { containerIdentifierEffectSchema } from "./identity-effect-schema.js";

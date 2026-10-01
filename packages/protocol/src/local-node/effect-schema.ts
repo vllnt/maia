@@ -1,6 +1,5 @@
 import * as Schema from "effect/Schema";
 
-import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import {
   receiptGetParametersEffectSchema,
   receiptGetResultEffectSchema,
@@ -16,6 +15,7 @@ import {
   containerResultEffectSchema,
 } from "../container/effect-schema.js";
 import {
+  aggregateRevisionEffectSchema,
   protocolErrorEffectSchema,
   protocolErrorEnvelopeEffectSchema,
   protocolIdentifierEffectSchema,

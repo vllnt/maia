@@ -1,8 +1,10 @@
 import * as JsonSchema from "effect/JsonSchema";
 import * as Schema from "effect/Schema";
 
-import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
-import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
+import {
+  aggregateRevisionEffectSchema,
+  protocolIdentifierEffectSchema,
+} from "../envelope/effect-schema.js";
 
 import {
   voiceManagedTurnPreviewResultEffectSchema,

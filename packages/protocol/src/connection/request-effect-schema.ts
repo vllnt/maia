@@ -1,8 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
-import { protocolIdentifierEffectSchema as id } from "../envelope/effect-schema.js";
-import { recordedAtEffectSchema } from "../temporal/index.js";
+import {
+  aggregateRevisionEffectSchema,
+  protocolIdentifierEffectSchema as id,
+  recordedAtEffectSchema,
+} from "../envelope/effect-schema.js";
 
 export const CONNECTION_SCHEMA_VERSION = "maia.connection/v1";
 export const MAX_CONNECTION_PAGE_SIZE = 100;

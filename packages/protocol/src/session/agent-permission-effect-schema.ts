@@ -1,14 +1,16 @@
 import * as Schema from "effect/Schema";
 
 import { agentDefinitionReferenceEffectSchema } from "../agent/effect-schema.js";
-import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
-import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
+import {
+  aggregateRevisionEffectSchema,
+  protocolIdentifierEffectSchema,
+  recordedAtEffectSchema,
+} from "../envelope/effect-schema.js";
 import {
   LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
 } from "../local-node/policy/index.js";
-import { recordedAtEffectSchema } from "../temporal/index.js";
 
 const operationIds = Schema.Array(
   Schema.Literals(LOCAL_NODE_REQUEST_METHODS),

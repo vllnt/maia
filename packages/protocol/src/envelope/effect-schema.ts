@@ -69,3 +69,7 @@ export const protocolErrorEnvelopeEffectSchema = Schema.Struct({
   }),
   protocolVersion: protocolVersionEffectSchema,
 });
+
+export { displayNameEffectSchema } from "./display-name-effect-schema.js";
+export { recordedAtEffectSchema } from "./recorded-at.js";
+export { aggregateRevisionEffectSchema } from "./revision-effect-schema.js";

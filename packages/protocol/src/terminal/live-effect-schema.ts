@@ -1,8 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
-import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
-import { recordedAtEffectSchema } from "../temporal/index.js";
+import {
+  aggregateRevisionEffectSchema,
+  protocolIdentifierEffectSchema,
+  recordedAtEffectSchema,
+} from "../envelope/effect-schema.js";
 
 import {
   LIVE_TERMINAL_CREATE_FAILURE_CLEANUP_POLICY,

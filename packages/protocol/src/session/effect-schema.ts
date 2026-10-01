@@ -1,11 +1,13 @@
 import * as Schema from "effect/Schema";
 
 import { agentDefinitionReferenceEffectSchema } from "../agent/effect-schema.js";
-import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
-import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
+import {
+  aggregateRevisionEffectSchema,
+  protocolIdentifierEffectSchema,
+  recordedAtEffectSchema,
+} from "../envelope/effect-schema.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
-import { recordedAtEffectSchema } from "../temporal/index.js";
 
 import {
   sessionObserveParametersEffectSchema,

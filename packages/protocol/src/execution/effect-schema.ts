@@ -1,8 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
-import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
+import {
+  aggregateRevisionEffectSchema,
+  protocolIdentifierEffectSchema,
+} from "../envelope/effect-schema.js";
 import { workspaceEffectSchema } from "../project-workspace/effect-schema.js";
 
 import {

@@ -76,7 +76,6 @@
       "packages/protocol/src/feature/registry.test.ts": 1,
       "packages/protocol/src/feature/registry.ts": 3,
       "packages/protocol/src/local-node/effect-schema.ts": 2,
-      "packages/protocol/src/project-workspace/effect-schema.ts": 1,
       "packages/protocol/src/voice/feature.ts": 1,
       "services/node/src/admin-monitor/application-projection.ts": 1,
       "services/node/src/admin-monitor/application-reads.ts": 9,

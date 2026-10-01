@@ -1,10 +1,13 @@
 import * as Schema from "effect/Schema";
 
-import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
-import { containerIdentifierEffectSchema } from "../container/identity-effect-schema.js";
-import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
-import { recordedAtEffectSchema } from "../temporal/index.js";
+import { containerIdentifierEffectSchema } from "../container/effect-schema.js";
+import {
+  aggregateRevisionEffectSchema,
+  displayNameEffectSchema,
+  protocolIdentifierEffectSchema,
+  recordedAtEffectSchema,
+} from "../envelope/effect-schema.js";
 
 import {
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
@@ -19,34 +22,13 @@ import {
   WORKSPACE_SCHEMA_VERSION,
   WORKSPACE_SYSTEM_PROMPT_INPUT_SCHEMA_VERSION,
 } from "./version.js";
-
-const MAX_DISPLAY_NAME_CHARACTERS = 128;
 const MAX_PATH_CHARACTERS = 4096;
 const MAX_PAGE_SIZE = 100;
 const utf8 = new TextEncoder();
 
-const isSafeDisplayName = (value: string): boolean =>
-  Array.from(value, (character) => {
-    const point = character.codePointAt(0);
-    return (
-      point !== undefined &&
-      point > 31 &&
-      (point < 127 || point > 159) &&
-      point !== 8232 &&
-      point !== 8233
-    );
-  }).every(Boolean);
-
 const revisionEffectSchema = aggregateRevisionEffectSchema;
 const persistedRevisionEffectSchema = revisionEffectSchema.check(
   Schema.isPattern(/^[1-9]\d*$/u),
-);
-
-export const displayNameEffectSchema = Schema.Trim.check(
-  Schema.isLengthBetween(1, MAX_DISPLAY_NAME_CHARACTERS),
-  Schema.makeFilter(isSafeDisplayName, {
-    expected: "a display name without terminal or line controls",
-  }),
 );
 
 const localPathEffectSchema = Schema.String.check(
