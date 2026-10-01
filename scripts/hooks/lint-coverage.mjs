@@ -10,9 +10,47 @@ import { dirname, join, normalize, relative } from "node:path";
 
 /** @typedef {(directory: string) => string | undefined} LintScriptReader */
 
+/** ESLint options whose value is the next word. */
+const valueOptions = new Set([
+  "--cache-location",
+  "--cache-strategy",
+  "--config",
+  "--env",
+  "--ext",
+  "--format",
+  "--global",
+  "--ignore-path",
+  "--ignore-pattern",
+  "--max-warnings",
+  "--output-file",
+  "--parser",
+  "--parser-options",
+  "--plugin",
+  "--rule",
+  "--rulesdir",
+  "-c",
+  "-f",
+  "-o",
+]);
+
 /**
- * The directories an npm script passes to ESLint. Targets come before the
- * first option, as in every lint script here; a bare `eslint` lints `.`.
+ * A target as a directory: quotes and trailing slashes dropped, a glob cut
+ * back to the directory before its first pattern segment.
+ * @param {string} token
+ */
+const targetDirectory = (token) => {
+  const segments = token.replaceAll(/^["']|["']$/gu, "").split("/");
+  const firstPattern = segments.findIndex((segment) => /[*?[{]/u.test(segment));
+  const kept = (
+    firstPattern === -1 ? segments : segments.slice(0, firstPattern)
+  )
+    .filter((segment) => segment.length > 0)
+    .join("/");
+  return kept.length === 0 ? "." : kept;
+};
+
+/**
+ * The directories an npm script passes to ESLint; a bare `eslint` lints `.`.
  * @param {string} script
  * @returns {ReadonlyArray<string>}
  */
@@ -23,9 +61,13 @@ export const eslintTargets = (script) =>
       (token) => token === "eslint" || token.endsWith("/eslint"),
     );
     if (index === -1) return [];
-    const rest = tokens.slice(index + 1);
-    const end = rest.findIndex((token) => token.startsWith("-"));
-    const targets = end === -1 ? rest : rest.slice(0, end);
+    const targets = tokens
+      .slice(index + 1)
+      .filter(
+        (token, position, rest) =>
+          !token.startsWith("-") && !valueOptions.has(rest[position - 1] ?? ""),
+      )
+      .map((token) => targetDirectory(token));
     return targets.length === 0 ? ["."] : targets;
   });
 

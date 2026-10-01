@@ -48,7 +48,10 @@ reports hooks that are off and prints the fix.
 
 - **Prettier** checks what is staged and never rewrites files: rewriting and
   re-staging would also stage the hunks you left out with `git add -p`. A
-  failure prints the `prettier --write` and `git add` command to run.
+  failure prints the command to run: `prettier --write` then `git add`, or
+  `git add -p` for a partially staged file.
+- **Merges:** while a merge concludes, the hook checks the files that differ
+  from both parents, not everything the merged branch brought in.
 - **ESLint** lints fully staged files through a content cache in
   `.cache/eslint/` (an unchanged file is not linted again) and partially
   staged files from the index. Typed rules need the workspace packages a file

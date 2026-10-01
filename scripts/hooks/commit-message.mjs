@@ -28,7 +28,8 @@ const subjectPattern = new RegExp(
   `^(?:${commitTypes.join("|")})(?:\\([^()\\s]+\\))?!?: \\S`,
   "u",
 );
-const gitSubjectPattern = /^(?:Merge |Revert "|(?:amend|fixup|squash)! )/u;
+const gitSubjectPattern =
+  /^(?:Merge |Reapply "|Revert "|(?:amend|fixup|squash)! )/u;
 const scissorsPattern = /^# -{24} >8 -{24}$/mu;
 
 /**

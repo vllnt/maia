@@ -41,20 +41,59 @@ const configNames = [
   "eslint.config.ts",
 ];
 
-/** @param {string} path */
-const quote = (path) => (/^[\w./@-]+$/u.test(path) ? path : `'${path}'`);
+/** A path as one POSIX shell word. @param {string} path */
+export const quote = (path) =>
+  /^[\w./@-]+$/u.test(path)
+    ? path
+    : `'${path.replaceAll("'", String.raw`'\''`)}'`;
 
-/** Paths whose working copy differs from the index. @param {string} root */
-const unstagedPaths = (root) =>
-  new Set(
-    runChecked({
-      arguments: ["diff", "--name-only", "--no-renames", "-z"],
-      command: "git",
-      cwd: root,
-    })
-      .split("\0")
-      .filter((path) => path.length > 0),
-  );
+/**
+ * The given paths whose working copy differs from the index.
+ * @param {string} root @param {ReadonlyArray<string>} paths
+ * @returns {ReadonlySet<string>}
+ */
+const unstagedPaths = (root, paths) =>
+  paths.length === 0
+    ? new Set()
+    : new Set(
+        runChecked({
+          arguments: [
+            "--literal-pathspecs",
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            "--",
+            ...paths,
+          ],
+          command: "git",
+          cwd: root,
+        })
+          .split("\0")
+          .filter((path) => path.length > 0),
+      );
+
+/**
+ * Formatting fixes that stage the formatting alone: a partially staged
+ * file goes through `git add -p`, so the hunks left out stay unstaged.
+ * @param {ReadonlyArray<string>} paths @param {ReadonlySet<string>} partial
+ */
+export const formatFix = (paths, partial) => {
+  const whole = paths.filter((path) => !partial.has(path)).map(quote);
+  const split = paths.filter((path) => partial.has(path)).map(quote);
+  return [
+    ...(whole.length === 0
+      ? []
+      : [
+          `pnpm exec prettier --write ${whole.join(" ")} && git add ${whole.join(" ")}`,
+        ]),
+    ...(split.length === 0
+      ? []
+      : [
+          `pnpm exec prettier --write ${split.join(" ")}, then git add -p ${split.join(" ")} to stage the formatting without your unstaged hunks`,
+        ]),
+  ].join("; ");
+};
 
 /**
  * New lint-policy findings in the staged files; the staged read bounds file
@@ -74,8 +113,11 @@ const lintPolicyStep = (root) =>
     Promise.resolve({ problems: checkStagedLintPolicy(root) }),
   );
 
-/** @param {string} root @param {ReadonlyArray<StagedEntry>} entries */
-const formatStep = (root, entries) =>
+/**
+ * @param {string} root @param {ReadonlyArray<StagedEntry>} entries
+ * @param {ReadonlySet<string>} partial
+ */
+const formatStep = (root, entries, partial) =>
   timeStep("Prettier", async () => {
     const prettier = await import("prettier");
     const failures = await Promise.all(
@@ -92,13 +134,9 @@ const formatStep = (root, entries) =>
       }),
     );
     const problems = failures.flat();
-    const paths = problems.map(quote).join(" ");
     return problems.length === 0
       ? { problems }
-      : {
-          fix: `pnpm exec prettier --write ${paths} && git add ${paths}`,
-          problems,
-        };
+      : { fix: formatFix(problems, partial), problems };
   });
 
 /** The directory whose ESLint configuration applies. @param {string} root @param {string} path */
@@ -194,10 +232,12 @@ const lintableEntries = (root, entries) => {
   );
 };
 
-/** @param {string} root @param {ReadonlyArray<StagedEntry>} entries */
-const lintStep = (root, entries) =>
+/**
+ * @param {string} root @param {ReadonlyArray<StagedEntry>} entries
+ * @param {ReadonlySet<string>} partial
+ */
+const lintStep = (root, entries, partial) =>
   timeStep("ESLint", async () => {
-    const partial = unstagedPaths(root);
     const { lintable, notes } = lintableEntries(root, entries);
     const groups = Map.groupBy(lintable, ({ path }) => lintRoot(root, path));
     const outputs = await Promise.all(
@@ -233,6 +273,10 @@ export const checkStagedFiles = async (root) => {
   const entries = readStagedFiles(root, {
     include: (path) => isFormatCheckedPath(path) || linted.has(path),
   });
+  const partial = unstagedPaths(
+    root,
+    entries.map(({ path }) => path),
+  );
   // One step at a time, so each time is its own: ESLint's type checking
   // blocks the event loop and would inflate a step running beside it.
   const guard = await timeStep("Staged content guard", () =>
@@ -242,10 +286,12 @@ export const checkStagedFiles = async (root) => {
   const format = await formatStep(
     root,
     entries.filter(({ path }) => isFormatCheckedPath(path)),
+    partial,
   );
   const lint = await lintStep(
     root,
     entries.filter(({ path }) => linted.has(path)),
+    partial,
   );
   return {
     steps: [guard, policy, format, lint],

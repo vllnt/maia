@@ -76,7 +76,15 @@ void test("missing dependencies or an unknown hook fail with the fix", async (co
     load,
     root: createRoot(context, true),
   });
-  assert.deepEqual([missing, unknown], [1, 1]);
+  const oldNode = await runGitHook({
+    arguments_: ["pre-commit"],
+    environment: {},
+    load,
+    nodeVersion: "20.11.0",
+    root: createRoot(context, true),
+  });
+  assert.deepEqual([missing, unknown, oldNode], [1, 1, 1]);
   assert.match(errors[0] ?? "", /run pnpm dev:setup[\s\S]*--no-verify/u);
   assert.equal(errors[1], 'Unknown Git hook "post-merge".');
+  assert.match(errors[2] ?? "", /Git runs Node 20\.11\.0 from its PATH/u);
 });

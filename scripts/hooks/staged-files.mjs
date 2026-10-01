@@ -1,6 +1,6 @@
 import { isAbsolute, normalize, sep } from "node:path";
 
-import { runChecked } from "../lib/process.mjs";
+import { runChecked, runCommand } from "../lib/process.mjs";
 
 const defaultMaximumBytes = 2 * 1024 * 1024;
 const defaultMaximumFiles = 200;
@@ -56,16 +56,42 @@ const readIndexEntry = ({ path, root }) => ({
   path,
 });
 
-/** Added, copied, modified and renamed paths in the index. @param {string} root */
-export const stagedPaths = (root) =>
+/** @param {string} root @param {ReadonlyArray<string>} against */
+const changedInIndex = (root, against) =>
   runChecked({
-    arguments: ["diff", "--cached", "--diff-filter=ACMR", "--name-only", "-z"],
+    arguments: [
+      "diff",
+      "--cached",
+      "--diff-filter=ACMR",
+      "--name-only",
+      "-z",
+      ...against,
+    ],
     command: "git",
     cwd: root,
+    maximumBufferBytes: 16 * 1024 * 1024,
   })
     .split("\0")
-    .filter((path) => path.length > 0)
-    .map(validatePath);
+    .filter((path) => path.length > 0);
+
+/**
+ * Added, copied, modified and renamed paths in the index. While a merge
+ * concludes, the paths that differ from both parents: the rest is what
+ * the merged branch already brought in.
+ * @param {string} root
+ */
+export const stagedPaths = (root) => {
+  const staged = changedInIndex(root, []);
+  const merging =
+    runCommand({
+      arguments: ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"],
+      command: "git",
+      cwd: root,
+    }).status === 0;
+  if (!merging) return staged.map(validatePath);
+  const resolved = new Set(changedInIndex(root, ["MERGE_HEAD"]));
+  return staged.filter((path) => resolved.has(path)).map(validatePath);
+};
 
 /** @param {ReadonlyArray<Readonly<{ path: string; size: number }>>} files */
 const totalSize = (files) => files.reduce((total, { size }) => total + size, 0);

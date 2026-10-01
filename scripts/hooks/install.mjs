@@ -1,4 +1,5 @@
 import console from "node:console";
+import { realpathSync } from "node:fs";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
@@ -39,6 +40,32 @@ const gitValue = ({ arguments: arguments_, isolatedGit, root }) => {
 };
 
 /**
+ * Why installing here would be wrong, or "": CI needs no hooks; under a
+ * running Git command, or in a directory inside another repository, the
+ * write could reach the wrong repository.
+ * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; isolatedGit: boolean; root: string }>} input
+ */
+const skipReason = ({ environment, isolatedGit, root }) => {
+  if (environment.CI !== undefined && environment.CI !== "") {
+    return "CI needs no Git hooks";
+  }
+  if (
+    environment.GIT_DIR !== undefined ||
+    environment.GIT_WORK_TREE !== undefined
+  ) {
+    return "a Git command is running";
+  }
+  const topLevel = gitValue({
+    arguments: ["rev-parse", "--show-toplevel"],
+    isolatedGit,
+    root,
+  });
+  return topLevel === "" || realpathSync(topLevel) !== realpathSync(root)
+    ? "not a Git checkout of its own"
+    : "";
+};
+
+/**
  * @param {Readonly<{ environment?: Readonly<NodeJS.ProcessEnv>; isolatedGit?: boolean; root: string }>} input
  * @returns {HookInstallation}
  */
@@ -47,17 +74,9 @@ export const ensureHooks = ({
   isolatedGit = false,
   root,
 }) => {
-  if (environment.CI !== undefined && environment.CI !== "") {
-    return { reason: "CI needs no Git hooks", status: "skipped" };
-  }
+  const reason = skipReason({ environment, isolatedGit, root });
+  if (reason !== "") return { reason, status: "skipped" };
   const query = { isolatedGit, root };
-  const insideWorkTree = gitValue({
-    ...query,
-    arguments: ["rev-parse", "--is-inside-work-tree"],
-  });
-  if (insideWorkTree !== "true") {
-    return { reason: "not a Git checkout", status: "skipped" };
-  }
   const configured = gitValue({
     ...query,
     arguments: ["config", "--get", "core.hooksPath"],

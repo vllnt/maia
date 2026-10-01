@@ -62,20 +62,29 @@ void test("keeps a hooks path someone chose", (context) => {
   assert.match(describeInstallation(installation), /pnpm dev:setup/u);
 });
 
-void test("skips CI and directories outside Git", (context) => {
+void test("skips CI, running Git commands and checkouts inside another repository", (context) => {
   const base = createBase(context);
   const root = createRepository(join(base, "repository"));
   assert.deepEqual(ensure(root, { ["CI"]: "true" }), {
     reason: "CI needs no Git hooks",
     status: "skipped",
   });
+  assert.deepEqual(ensure(root, { ["GIT_DIR"]: join(base, "other.git") }), {
+    reason: "a Git command is running",
+    status: "skipped",
+  });
   assert.throws(() => hooksPath(root));
   const plain = join(base, "plain");
   mkdirSync(plain);
-  assert.deepEqual(ensure(plain), {
-    reason: "not a Git checkout",
-    status: "skipped",
+  const nested = join(root, "unpacked");
+  mkdirSync(nested);
+  [plain, nested].forEach((directory) => {
+    assert.deepEqual(ensure(directory), {
+      reason: "not a Git checkout of its own",
+      status: "skipped",
+    });
   });
+  assert.throws(() => hooksPath(root));
 });
 
 void test("a linked worktree enables the hooks for the whole clone", (context) => {

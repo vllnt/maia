@@ -10,8 +10,8 @@ import { runHook, timeStep } from "./hook.mjs";
 
 /**
  * Before a push, runs the fast gate (`pnpm check:changed`): the checks that
- * the changes since origin/main can affect. A push of deletions or tags has
- * nothing to check.
+ * the changes since origin/main can affect. A push of deletions, tags or
+ * nothing skips the gate.
  */
 
 /**
@@ -47,19 +47,27 @@ export const pushesCommits = (updates) =>
       !/^0+$/u.test(localSha) && !remoteRef.startsWith("refs/tags/"),
   );
 
-/** Standard input, or nothing when Git gave none. */
+/**
+ * Whether to run the gate. A read error runs it: an unknown push must not
+ * pass unchecked.
+ * @param {string | Error} input
+ */
+export const gateNeeded = (input) =>
+  input instanceof Error || pushesCommits(parseRefUpdates(input));
+
+/** Standard input, or the error that kept Git's ref list from us. */
 const readStandardInput = () => {
   try {
     return readFileSync(0, "utf8");
-  } catch {
-    return "";
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
   }
 };
 
 /**
- * Git exports repository locators such as GIT_DIR to hooks. The gate's
- * package tests create their own fixture repositories, so the locators must
- * not reach them; Git still finds this repository from the working directory.
+ * Git exports repository locators such as GIT_DIR to hooks. Tools the gate
+ * runs may create their own fixture repositories, so the locators must not
+ * reach them; Git still finds this repository from the working directory.
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  */
 export const unlocatedEnvironment = (environment) =>
@@ -94,7 +102,7 @@ const fastGateStep = () =>
 /** @type {import("./run.mjs").HookRunner} */
 export const runPrePush = () =>
   runHook("pre-push", async () => {
-    if (!pushesCommits(parseRefUpdates(readStandardInput()))) {
+    if (!gateNeeded(readStandardInput())) {
       return { steps: [], summary: "nothing to check (deletions or tags)" };
     }
     return {

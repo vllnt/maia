@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -12,9 +13,16 @@ import process from "node:process";
 import test from "node:test";
 
 import { gitFixtureInjectedEnvironmentEntries } from "../lib/git-fixture-environment.mjs";
-import { runIsolatedGit } from "../lib/process.mjs";
+import { runCommand, runIsolatedGit } from "../lib/process.mjs";
 
-import { checkStagedFiles } from "./pre-commit.mjs";
+import { checkStagedFiles, formatFix } from "./pre-commit.mjs";
+
+const identity = {
+  ["GIT_AUTHOR_EMAIL"]: "tooling-test@example.invalid",
+  ["GIT_AUTHOR_NAME"]: "Maia tooling test",
+  ["GIT_COMMITTER_EMAIL"]: "tooling-test@example.invalid",
+  ["GIT_COMMITTER_NAME"]: "Maia tooling test",
+};
 
 /** The hook runs Git with the user's configuration; keep it out of fixtures. */
 Object.assign(
@@ -97,7 +105,7 @@ void test("reports every failing check of a commit at once", async (context) => 
   );
   assert.equal(
     found[1]?.fix,
-    "pnpm exec prettier --write data.json && git add data.json",
+    "pnpm exec prettier --write data.json, then git add -p data.json to stage the formatting without your unstaged hunks",
   );
 });
 
@@ -122,4 +130,115 @@ void test("skips ESLint, with a note, where workspace dependencies are unbuilt",
   assert.deepEqual(lint?.notes, [
     "skipped 1 file(s) in pkgs/a: build b first (pnpm build); pre-push and CI lint them",
   ]);
+});
+
+const goodSource = "export const value = 1;\n";
+const badSource = "var value = 1;\nexport { value };\n";
+
+/** A repository whose lint script and ESLint configuration cover `src/`. */
+const createLintedRepository = () => {
+  const root = createRepository();
+  put(
+    root,
+    "package.json",
+    '{ "name": "fixture", "private": true, "scripts": { "lint": "eslint src" } }\n',
+  );
+  put(
+    root,
+    "eslint.config.mjs",
+    'export default [{ files: ["**/*.js"], rules: { "no-var": "error" } }];\n',
+  );
+  return root;
+};
+
+/** ESLint's report on the index, "" when it passes. @param {string} root */
+const eslintOutput = async (root) => {
+  const outcome = await checkStagedFiles(root);
+  const lint = outcome.steps.find(({ name }) => name === "ESLint");
+  return (lint?.problems ?? []).join("\n");
+};
+
+void test("ESLint lints what is staged, through its cache", async (context) => {
+  const root = createLintedRepository();
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  put(root, "src/a.js", badSource);
+  stage(root, ["src/a.js"]);
+  assert.match(await eslintOutput(root), /no-var/u);
+
+  put(root, "src/a.js", goodSource);
+  stage(root, ["src/a.js"]);
+  assert.equal(await eslintOutput(root), "");
+  assert.equal(await eslintOutput(root), "");
+  assert.equal(readdirSync(join(root, ".cache", "eslint")).length, 1);
+
+  put(root, "src/a.js", badSource);
+  assert.equal(await eslintOutput(root), "", "unstaged change ignored");
+  stage(root, ["src/a.js"]);
+  put(root, "src/a.js", goodSource);
+  assert.match(
+    await eslintOutput(root),
+    /no-var/u,
+    "partially staged file linted from the index",
+  );
+});
+
+/** @param {string} root @param {string} message */
+const commitStaged = (root, message) => {
+  runIsolatedGit({
+    arguments: ["commit", "--quiet", "--no-verify", "--message", message],
+    cwd: root,
+    environment: identity,
+  });
+};
+
+/**
+ * Leaves a merge of `feature` into the default branch stopped on a
+ * conflict in notes.md; `feature` also brings an unformatted file.
+ * @param {string} root
+ */
+const startConflictedMerge = (root) => {
+  put(root, "notes.md", "# Notes\n\nBase.\n");
+  stage(root, ["package.json", "notes.md", "scripts"]);
+  commitStaged(root, "base");
+  runIsolatedGit({
+    arguments: ["switch", "--quiet", "-c", "feature"],
+    cwd: root,
+  });
+  put(root, "notes.md", "# Notes\n\nFeature.\n");
+  put(root, "incoming.json", '{"unformatted":true}\n');
+  stage(root, ["notes.md", "incoming.json"]);
+  commitStaged(root, "feature");
+  runIsolatedGit({ arguments: ["switch", "--quiet", "-"], cwd: root });
+  put(root, "notes.md", "# Notes\n\nMain.\n");
+  stage(root, ["notes.md"]);
+  commitStaged(root, "main");
+  runCommand({
+    arguments: ["merge", "--quiet", "--no-edit", "feature"],
+    command: "git",
+    cwd: root,
+    environment: identity,
+    isolatedGit: true,
+  });
+};
+
+void test("a merge checks the files that differ from both parents", async (context) => {
+  const root = createRepository();
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  startConflictedMerge(root);
+  put(root, "notes.md", "# Notes\n\nBoth.\n");
+  stage(root, ["notes.md"]);
+  const outcome = await checkStagedFiles(root);
+  assert.deepEqual(failures(outcome), []);
+  assert.equal(outcome.summary, "1 staged file(s) passed");
+});
+
+void test("a formatting fix keeps unstaged hunks out of the commit", () => {
+  assert.equal(
+    formatFix(["a.ts", "it's.md"], new Set(["it's.md"])),
+    String.raw`pnpm exec prettier --write a.ts && git add a.ts; pnpm exec prettier --write 'it'\''s.md', then git add -p 'it'\''s.md' to stage the formatting without your unstaged hunks`,
+  );
 });

@@ -34,6 +34,13 @@ void test("reads the directories a lint script passes to ESLint", () => {
   );
   assert.deepEqual(eslintTargets("node_modules/.bin/eslint --fix"), ["."]);
   assert.deepEqual(eslintTargets("tsc --noEmit"), []);
+  assert.deepEqual(
+    eslintTargets(
+      "eslint --max-warnings 0 -c eslint.config.mjs src/ 'lib/**/*.ts'",
+    ),
+    ["src", "lib"],
+  );
+  assert.deepEqual(eslintTargets('eslint "**/*.mjs" --cache'), ["."]);
 });
 
 void test("lints a staged file exactly when CI lints it", () => {

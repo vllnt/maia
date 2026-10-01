@@ -13,6 +13,7 @@ import {
   findSecrets,
   maximumStagedFileBytes,
   parseAddedLines,
+  unquotePath,
 } from "./staged-guard.mjs";
 
 /** Token-shaped fixtures, built at runtime so this file holds none. */
@@ -113,4 +114,51 @@ void test("guards added secrets and files over 1 MiB except the lockfile", (cont
     "config.ts:1 adds what looks like an AWS access key",
   ]);
   assert.match(result.fix ?? "", /git restore --staged/u);
+});
+
+void test("a line that starts with ++ stays content of its file", () => {
+  const diff = [
+    "diff --git a/notes.md b/notes.md",
+    "--- a/notes.md",
+    "+++ b/notes.md",
+    "@@ -0,0 +1,2 @@",
+    "+++ b/elsewhere",
+    `+TOKEN=${fixtures.github}`,
+  ].join("\n");
+  assert.deepEqual(
+    parseAddedLines(diff).map(({ line, path }) => [path, line]),
+    [
+      ["notes.md", 1],
+      ["notes.md", 2],
+    ],
+  );
+  assert.throws(
+    () => parseAddedLines("diff --git x y\n@@ -0,0 +1 @@\n+orphan"),
+    /Could not tell which file/u,
+  );
+});
+
+void test("undoes Git's quoting of unusual paths", () => {
+  assert.equal(unquotePath("plain/path.ts"), "plain/path.ts");
+  assert.equal(unquotePath(String.raw`"caf\303\251 \"x\".md"`), 'café "x".md');
+  assert.equal(unquotePath(String.raw`"tab\there"`), "tab\there");
+});
+
+void test("user diff prefixes cannot hide a staged secret", (context) => {
+  [
+    ["diff.noprefix", "true"],
+    ["diff.mnemonicPrefix", "true"],
+  ].forEach(([key = "", value = ""]) => {
+    const root = createRepository();
+    context.after(() => {
+      rmSync(root, { force: true, recursive: true });
+    });
+    runIsolatedGit({ arguments: ["config", key, value], cwd: root });
+    stage(root, "config.ts", `export const key = "${fixtures.aws}";\n`);
+    assert.deepEqual(
+      checkStagedGuard({ paths: stagedPaths(root), root }).problems,
+      ["config.ts:1 adds what looks like an AWS access key"],
+      key,
+    );
+  });
 });

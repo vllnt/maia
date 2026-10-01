@@ -149,8 +149,13 @@ const installDependencies = (worktree) => {
       throw new Error(`pnpm install failed in ${worktree}.`);
     }
   }
-  const hooks = describeInstallation(ensureHooks({ root: worktree }));
-  if (hooks !== "") console.info(hooks);
+  try {
+    const hooks = describeInstallation(ensureHooks({ root: worktree }));
+    if (hooks !== "") console.info(hooks);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.warn(`Git hooks not enabled (${detail}); run pnpm dev:setup.`);
+  }
 };
 
 /** @param {string} root */

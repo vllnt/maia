@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  gateNeeded,
   parseRefUpdates,
   pushesCommits,
   unlocatedEnvironment,
@@ -47,7 +48,14 @@ void test("checks a push that updates a branch, not deletions or tags", () => {
   assert.equal(pushesCommits([]), false);
 });
 
-void test("keeps Git's repository locators away from the fast gate", () => {
+void test("runs the gate when Git's input cannot be read", () => {
+  assert.equal(gateNeeded(new Error("EAGAIN")), true);
+  assert.equal(gateNeeded(""), false);
+  assert.equal(gateNeeded(`(delete) ${zero} refs/heads/x ${commit}\n`), false);
+  assert.equal(gateNeeded(`HEAD ${commit} refs/heads/x ${zero}\n`), true);
+});
+
+void test("keeps Git's repository locators away from the gate", () => {
   assert.deepEqual(
     unlocatedEnvironment({
       ["GIT_DIR"]: "/repo/.git",

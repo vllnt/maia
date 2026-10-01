@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+
 import { runChecked } from "../lib/process.mjs";
 
 /**
@@ -43,43 +45,98 @@ const maximumDiffBytes = 64 * 1024 * 1024;
  * @typedef {Readonly<{ line: number; path: string; text: string }>} AddedLine
  */
 
-/** @param {string} header */
-const headerPath = (header) => {
-  const path = header.slice("+++ b/".length);
-  return path.startsWith('"') && path.endsWith('"') ? path.slice(1, -1) : path;
+/**
+ * @typedef {Readonly<{
+ *   header: boolean;
+ *   lines: ReadonlyArray<AddedLine>;
+ *   next: number;
+ *   path: string;
+ * }>} DiffState
+ */
+
+const escapedBytes = /** @type {Readonly<Record<string, number>>} */ ({
+  ['"']: 34,
+  ["\\"]: 92,
+  a: 7,
+  b: 8,
+  f: 12,
+  n: 10,
+  r: 13,
+  t: 9,
+  v: 11,
+});
+
+/**
+ * A diff header path, with Git's C-style quoting undone.
+ * @param {string} path
+ */
+export const unquotePath = (path) => {
+  if (!(path.length > 1 && path.startsWith('"') && path.endsWith('"'))) {
+    return path;
+  }
+  const tokens = path.slice(1, -1).match(/\\[0-7]{3}|\\.|[^\\]+/gu) ?? [];
+  return Buffer.concat(
+    tokens.map((token) => {
+      if (!token.startsWith("\\")) return Buffer.from(token, "utf8");
+      const code = /^\\[0-7]{3}$/u.test(token)
+        ? Number.parseInt(token.slice(1), 8)
+        : (escapedBytes[token.slice(1)] ?? token.codePointAt(1) ?? 0);
+      return Buffer.from([code]);
+    }),
+  ).toString("utf8");
+};
+
+const hunkPattern = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/u;
+
+/** @param {DiffState} state @param {string} text @returns {DiffState} */
+const readHeaderLine = (state, text) => {
+  if (text.startsWith("+++ ")) {
+    return {
+      ...state,
+      path: text.startsWith("+++ b/") ? unquotePath(text.slice(6)) : "",
+    };
+  }
+  const hunk = hunkPattern.exec(text);
+  return hunk ? { ...state, header: false, next: Number(hunk[1]) } : state;
+};
+
+/** @param {DiffState} state @param {string} text @returns {DiffState} */
+const readHunkLine = (state, text) => {
+  const hunk = hunkPattern.exec(text);
+  if (hunk) return { ...state, next: Number(hunk[1]) };
+  if (!text.startsWith("+")) return state;
+  if (state.path === "") {
+    throw new Error("Could not tell which file a staged line belongs to.");
+  }
+  return {
+    ...state,
+    lines: [
+      ...state.lines,
+      { line: state.next, path: state.path, text: text.slice(1) },
+    ],
+    next: state.next + 1,
+  };
 };
 
 /**
- * Added lines from `git diff --cached -U0`, with their new line numbers.
+ * Added lines from `git diff --cached -U0 --src-prefix=a/ --dst-prefix=b/`,
+ * with their new line numbers. A file's `+++` header counts before its
+ * first hunk, so an added line that starts with `++` stays content.
  * @param {string} diff
  * @returns {ReadonlyArray<AddedLine>}
  */
 export const parseAddedLines = (diff) =>
   diff.split("\n").reduce(
+    /** @param {DiffState} state @returns {DiffState} */
     (state, text) => {
-      if (text.startsWith("+++ ")) {
-        return {
-          ...state,
-          path: text.startsWith("+++ b/") ? headerPath(text) : "",
-        };
+      if (text.startsWith("diff --git ")) {
+        return { ...state, header: true, path: "" };
       }
-      const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/u.exec(text);
-      if (hunk) return { ...state, next: Number(hunk[1]) };
-      if (!text.startsWith("+") || state.path === "") return state;
-      return {
-        ...state,
-        lines: [
-          ...state.lines,
-          { line: state.next, path: state.path, text: text.slice(1) },
-        ],
-        next: state.next + 1,
-      };
+      return state.header
+        ? readHeaderLine(state, text)
+        : readHunkLine(state, text);
     },
-    {
-      /** @type {ReadonlyArray<AddedLine>} */ lines: [],
-      next: 0,
-      path: "",
-    },
+    { header: false, lines: [], next: 0, path: "" },
   ).lines;
 
 /** @param {ReadonlyArray<AddedLine>} lines @returns {ReadonlyArray<string>} */
@@ -91,7 +148,11 @@ export const findSecrets = (lines) =>
       : [`${path}:${String(line)} adds what looks like ${match.label}`];
   });
 
-/** @param {string} root */
+/**
+ * Explicit prefixes override `diff.noprefix` and `diff.mnemonicPrefix`, and
+ * `--no-textconv` keeps a diff driver from rewriting the content.
+ * @param {string} root
+ */
 const stagedAddedLines = (root) =>
   parseAddedLines(
     runChecked({
@@ -101,8 +162,11 @@ const stagedAddedLines = (root) =>
         "diff",
         "--cached",
         "--diff-filter=ACMR",
+        "--dst-prefix=b/",
         "--no-color",
         "--no-ext-diff",
+        "--no-textconv",
+        "--src-prefix=a/",
         "--unified=0",
       ],
       command: "git",
@@ -143,14 +207,17 @@ export const findLargeFiles = (root, paths) => {
  * @returns {Readonly<{ fix?: string; problems: ReadonlyArray<string> }>}
  */
 export const checkStagedGuard = ({ paths, root }) => {
+  const checked = new Set(paths);
   const problems = [
     ...findLargeFiles(root, paths),
-    ...findSecrets(stagedAddedLines(root)),
+    ...findSecrets(
+      stagedAddedLines(root).filter(({ path }) => checked.has(path)),
+    ),
   ];
   return problems.length === 0
     ? { problems }
     : {
-        fix: "unstage the file (git restore --staged <path>) and move the secret to your environment; a test fixture can build the value at runtime",
+        fix: "unstage the file (git restore --staged <path>); keep secrets in your environment, and build a test fixture's value at runtime",
         problems,
       };
 };

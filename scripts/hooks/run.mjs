@@ -15,6 +15,21 @@ import { skipHint } from "./hook.mjs";
 
 /** @typedef {(arguments_: ReadonlyArray<string>) => Promise<number>} HookRunner */
 
+const minimumNodeMajor = 24;
+
+/**
+ * What keeps the hooks from running here, or "".
+ * @param {Readonly<{ nodeVersion: string; root: string }>} context
+ */
+const setupProblem = ({ nodeVersion, root }) => {
+  if (Number(nodeVersion.split(".", 1)[0]) < minimumNodeMajor) {
+    return `Git runs Node ${nodeVersion} from its PATH; the hooks need Node ${String(minimumNodeMajor)} (.node-version).`;
+  }
+  return existsSync(resolve(root, "node_modules", ".modules.yaml"))
+    ? ""
+    : "dependencies are not installed; run pnpm dev:setup.";
+};
+
 /** @type {Readonly<Record<string, () => Promise<HookRunner>>>} */
 const hookModules = {
   ["commit-msg"]: async () => {
@@ -36,6 +51,7 @@ const hookModules = {
  *   arguments_: ReadonlyArray<string>;
  *   environment: Readonly<NodeJS.ProcessEnv>;
  *   load?: Readonly<Record<string, () => Promise<HookRunner>>>;
+ *   nodeVersion?: string;
  *   root: string;
  * }>} input
  * @returns {Promise<number>} the exit code
@@ -44,6 +60,7 @@ export const runGitHook = async ({
   arguments_,
   environment,
   load = hookModules,
+  nodeVersion = process.versions.node,
   root,
 }) => {
   const [hook = "", ...rest] = arguments_;
@@ -56,10 +73,9 @@ export const runGitHook = async ({
     console.error(`${hook}: skipped because MAIA_SKIP_HOOKS=1.`);
     return 0;
   }
-  if (!existsSync(resolve(root, "node_modules", ".modules.yaml"))) {
-    console.error(
-      `${hook}: dependencies are not installed; run pnpm dev:setup.\n${skipHint(hook)}`,
-    );
+  const problem = setupProblem({ nodeVersion, root });
+  if (problem !== "") {
+    console.error(`${hook}: ${problem}\n${skipHint(hook)}`);
     return 1;
   }
   return (await loader())(rest);
