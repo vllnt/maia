@@ -490,6 +490,61 @@ load arbitrary processor modules. The initial implementations remain in the
 Control Node process and use the existing SQLite/JSONL/artifact boundaries.
 They can move out of process only behind the same contracts and replay tests.
 
+### Live Session item stream
+
+Status (1 October 2026): **planned, not implemented.** Today the three
+harnesses keep only a turn's final text (at most 32 KiB) and drop deltas;
+`observe.events` pushes change signals without content and re-checks every
+5 seconds when idle; no attach operation exists. This section is the target
+for roadmap slice S12; `ObservationIngress`, `StreamBroker` and attachments
+above are its implementation owners.
+
+**One vocabulary for every harness.** `packages/protocol` defines Session →
+Turn → Item. Item kinds: `message`, `reasoning`, `tool_call`, `command`,
+`file_change`, `approval_request`, `error`, `usage`. Durable events are
+`turn.started`, `item.started`, `item.completed` and `turn.completed`;
+`item.delta` (appended text or tool output) is ephemeral. Every record carries
+the Session, item, owner sequence and the Node `epoch`. Harness-specific data
+goes in a namespaced `extension` field that older clients decode as unknown.
+
+**Adapters live in the Node, harnesses stay unmodified.** One adapter per
+harness reads that harness's public interface (Codex app-server notifications,
+Claude Agent SDK partial messages and tool events, Pi RPC `message_update` and
+tool events) and emits the vocabulary above. Adding a harness means adding an
+adapter with recorded fixtures: real vendor streams replayed into the adapter
+must produce the expected records, and one shared test checks ordering
+(`started` → `delta` → `completed`) for every adapter. Maia's own managed Pi
+worker may emit the vocabulary directly.
+
+**One writer, two lanes.** A per-Session ingest assigns the owner sequence.
+The live lane publishes to an in-memory PubSub, coalescing deltas every
+33–50 ms and keeping each open item's current text, so a late viewer sees a
+partial answer at once. The durable lane commits finished items and
+checkpoints about every 400 ms in batched transactions, never one row per
+token. Live delivery does not wait for the durable commit.
+
+**Attach order.** Subscribe to the live lane first, then replay from the
+client's cursor, or send a snapshot when the gap exceeds 1,000 records or
+8 MiB, then send `synchronized`, then live records; the client drops
+duplicates by sequence. A changed `epoch` means the Node restarted and the
+client resynchronizes. Open approval requests are delivered again on every
+attach. A slow subscriber gets `resync` instead of slowing the producer or
+other viewers. One controller holds input and approvals; any number of
+viewers observe. `sessions.watch` carries only state and activity for
+dashboards; full item streams go to attached Sessions only.
+
+**Clients.** The SDK exposes `attachSession()` as an async iterable over the
+same frames on every transport (local WebSocket, the Desktop relay, an SSH
+stdio bridge to a remote Node). One pure reducer in `packages/client-core`
+turns records into view state for the CLI (`maia session attach`), Desktop and
+mobile alike.
+
+**Latency budget (to be measured, not yet observed).** Local, harness output
+to rendered client: p50 30–40 ms, p95 under 100 ms (coalescing window,
+loopback, one frame of rendering). Remote over SSH: add one-way network
+latency. A CI benchmark with a synthetic harness (1 and 100 Sessions)
+timestamps ingest and render and fails above the local p95 budget.
+
 ### Ephemeral client attachments
 
 A client attachment connects one authenticated renderer to one durable Agent Session. It is not part of the Session aggregate and does not own model execution, worker leases, inbox state, or lifecycle.
