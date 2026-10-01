@@ -1,2 +1,4 @@
-export { createDesktopManagedSessionReads as createPlatformManagedSessionReads } from "./desktop";
-export { createDesktopManagedTurnService as createPlatformManagedTurnService } from "./desktop";
+export {
+  createDesktopManagedSessionReads as createPlatformManagedSessionReads,
+  createDesktopManagedTurnService as createPlatformManagedTurnService,
+} from "./desktop";
