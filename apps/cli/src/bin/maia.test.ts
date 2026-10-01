@@ -25,6 +25,9 @@ const CLI_BIN_PATH = fileURLToPath(
 const PACKAGE_MANIFEST_PATH = fileURLToPath(
   new URL("../../package.json", import.meta.url),
 );
+const CLI_METAFILE_PATH = fileURLToPath(
+  new URL("../../dist/bin/maia.meta.json", import.meta.url),
+);
 
 const SKILL_COPIES = [
   {
@@ -86,6 +89,40 @@ type PackInventory = {
   readonly size: number;
   readonly unpackedSize: number;
 };
+
+type BundleInput = {
+  readonly imports: readonly {
+    readonly external?: boolean;
+    readonly kind: string;
+    readonly path: string;
+  }[];
+};
+
+type BundleInputs = Readonly<Record<string, BundleInput>>;
+
+/** Modules a bundle entry evaluates before any dynamic import resolves. */
+const staticClosure = (
+  inputs: BundleInputs,
+  entry: string,
+  seen: ReadonlySet<string> = new Set(),
+): ReadonlySet<string> => {
+  const input = inputs[entry];
+  if (seen.has(entry) || input === undefined) return seen;
+  return input.imports
+    .filter(
+      (item) => item.kind === "import-statement" && item.external !== true,
+    )
+    .reduce<ReadonlySet<string>>(
+      (visited, item) => staticClosure(inputs, item.path, visited),
+      new Set([...seen, entry]),
+    );
+};
+
+/** Node clients, local Node discovery and the SDK Node transport. */
+const isNodeOperationModule = (path: string): boolean =>
+  /^src\/[^/]+\/client\.ts$/u.test(path) ||
+  path.startsWith("src/local-node/") ||
+  path.includes("/sdk/dist/node/");
 
 const sha256 = (bytes: Buffer): string =>
   createHash("sha256").update(bytes).digest("hex");
@@ -258,6 +295,24 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
       standaloneText.includes(fragment),
+    ),
+    [],
+  );
+});
+
+void test("keeps Node clients off the startup and help paths", () => {
+  const { inputs } = JSON.parse(readFileSync(CLI_METAFILE_PATH, "utf8")) as {
+    readonly inputs: BundleInputs;
+  };
+  const startup = [...staticClosure(inputs, "src/bin/maia.ts")];
+  const help = [...staticClosure(inputs, "src/index.ts")];
+  assert.ok(startup.includes("src/command-line/input/stdin.ts"));
+  assert.ok(help.includes("src/command-line/help.ts"));
+  assert.deepEqual([...startup, ...help].filter(isNodeOperationModule), []);
+  assert.deepEqual(
+    startup.filter(
+      (path) =>
+        path.includes("/sdk/dist/") || path === "src/command-line/output.ts",
     ),
     [],
   );
