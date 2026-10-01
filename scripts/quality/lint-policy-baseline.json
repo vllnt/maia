@@ -38,7 +38,6 @@
     "services/node/src/runtime/node-api-upgrade-rejection.test.ts: inline ESLint configuration comments are forbidden",
     "services/node/src/storage/node-database.test.ts: workspace source exceeds the 64 KiB policy limit",
     "services/node/src/storage/node-database.ts: workspace source exceeds the 64 KiB policy limit",
-    "services/node/src/team-workspace/testing/bootstrap-fd3-child.ts: inline ESLint configuration comments are forbidden",
     "services/node/src/voice/application.test.ts: workspace source exceeds the 64 KiB policy limit"
   ],
   "schemaVersion": 1

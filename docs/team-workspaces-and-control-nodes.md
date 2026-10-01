@@ -1,10 +1,11 @@
 # Team Workspace first-owner bootstrap
 
-> **Status:** Task 42 canary design plus a module-local protocol schema
-> prototype. Nothing here is registered, callable, persisted, or release
-> qualified. It adds no listener, credential, key, dependency, remote identity
-> provider, or runtime extension. The existing execution `Workspace` remains
-> unchanged.
+> **Status:** Task 42 canary design; not implemented. The unregistered Node
+> bootstrap prototype and its module-local protocol schemas were removed and
+> remain recoverable from git history at commit `c5effa3`. Nothing here is
+> registered, callable, persisted, or release qualified. It adds no listener,
+> credential, key, dependency, remote identity provider, or runtime extension.
+> The existing execution `Workspace` remains unchanged.
 
 This document defines only the smallest prerequisite for a team Workspace: one
 empty local Control Node can create its first User, local Device, CLI client
@@ -38,10 +39,9 @@ new, bootstrap-only inherited channel owned by the local launcher:
 
 1. `maia node bootstrap --profile <name>` starts an otherwise ordinary empty
    local Node with a private child-process pipe inherited as file descriptor 3.
-   The launcher composition must transfer exclusive ownership of its readable
-   endpoint to the confirmation reader; that composition remains unimplemented.
-   The reader uses Effect's Node readable adapter, not uncancellable raw file
-   reads or a named FIFO. No path, descriptor number, or pipe bytes enter a
+   The launcher must transfer exclusive ownership of its readable endpoint to
+   the confirmation reader. The reader should use Effect's Node readable
+   adapter, not uncancellable raw file reads or a named FIFO. No path, descriptor number, or pipe bytes enter a
    protocol request or result.
 2. Preview uses the ordinary loopback request transport. The CLI prints the
    exact reserved identities, names, Node epoch, digest, and expiry.
@@ -57,11 +57,10 @@ The pipe accepts one strict JSON record of at most 4 KiB of UTF-8 bytes,
 terminated by EOF, with a five-minute read deadline and no additional frames.
 EOF without a record, extra bytes, invalid UTF-8, an invalid inherited channel,
 launcher exit, timeout, Node restart, or any ownership-state change must close
-that channel and dispose the pending preview. The scoped reader destroys its
-owned readable and awaits closure; it clears its frame buffers. This does not
+that channel and dispose the pending preview. The scoped reader must destroy its
+owned readable, await closure, and clear its frame buffers. This does not
 claim zeroization of immutable decoded strings or Node's internal buffers.
-Successful apply must permanently disable bootstrap for that profile state;
-preview/apply handlers are not implemented yet.
+Successful apply must permanently disable bootstrap for that profile state.
 
 The confirmation record is an internal channel frame, not a third operation or
 a general IPC protocol. It conveys explicit approval separately from the
@@ -102,7 +101,7 @@ mapping before remote or additional-device access exists.
 
 ## Exact internal protocol: two operations
 
-These are module-local canary contracts. They must not enter the public request
+These are proposed module-local canary contracts. They must not enter the public request
 registry until protocol, SDK, Node handler, CLI, receipt, event, authorization,
 and contract parity land in one complete release-disabled vertical slice.
 
@@ -196,8 +195,7 @@ projection. After an unknown transport outcome, the CLI uses existing
 `receipt.get(commandId)` on the same profile; its stored result contains that
 same bounded projection. If no receipt exists and the Node remains unowned with
 the same live preview and unread inherited confirmation, apply may be retried with
-the same command and binding values. The internal consume prototype invalidates
-its store after every admitted attempt; it does not implement durable retry. An owned Node
+the same command and binding values. An owned Node
 without the matching receipt is `bootstrap_integrity_failed`, never permission
 to bootstrap again.
 
@@ -246,8 +244,8 @@ The minimum implementation gate is:
 7. **P1 — strict schema:** caller-supplied IDs, role, authority, credential, proof,
    path, UID, profile, timestamp, or unknown fields are rejected.
 
-The module-local protocol prototype should retain exactly three bootstrap test
-groups: valid preview/apply shapes; rejection of caller authority and malformed
+The future module-local protocol schemas should have exactly three bootstrap
+test groups: valid preview/apply shapes; rejection of caller authority and malformed
 bindings; and apply-result/receipt/owner relationship checks. Real authority,
 transaction, concurrency, and disposal evidence belongs to the later Node and
 CLI boundary tests, not schema tests.
@@ -256,7 +254,7 @@ CLI boundary tests, not schema tests.
 
 One canary-only change should implement just this contract in repository order:
 
-1. finish the two module-local Effect schemas and their three strict contract
+1. add the two module-local Effect schemas and their three strict contract
    test groups;
 2. register both release-disabled internal methods with risk, confirmation,
    receipt, error, and CLI-only exposure metadata;
@@ -270,5 +268,4 @@ One canary-only change should implement just this contract in repository order:
 Do not add invitations, member administration, grants, remote transport,
 Keychain, Desktop/mobile projection, dynamic registry loading, or another
 operation in this slice. Until all five steps and their parity checks land
-together, the schemas remain an uncallable prototype and no bootstrap or team
-Workspace capability may be claimed.
+together, no bootstrap or team Workspace capability may be claimed.

@@ -292,98 +292,14 @@ can reconcile an exact consumed receipt after expiry. No public protocol/SDK/UI
 exposure, native allowlist change, or release qualification is added. Previews continue to report
 `turnSendSupported: false` until that complete operation slice exists.
 
-## Staged launcher metadata authority
+## Team Workspace bootstrap
 
-`bootstrap-launcher-authority.ts` supplies an internal Effect layer for one exact
-trusted startup profile and fixed Node epoch. POSIX UID and no-follow metadata
-must identify a directory with mode 0700; real path, device, inode, UID, and mode
-are bound initially and rechecked around each SQLite ownership read and ID
-reservation. The borrowed commit store validates the full staged aggregate;
-missing DDL is unavailable, malformed ownership is inconsistent, never unowned.
-IDs use injected crypto-random UUIDs with existing Node prefixes (there is no
-shared `NodeIds` service in this checkout). Windows fails closed.
+Not implemented. The unregistered first-owner bootstrap prototype (launcher
+metadata authority, preview store, confirmation reader and staged commit store)
+was removed; it remains recoverable from git history at commit `c5effa3`. The
+[design](../../docs/team-workspaces-and-control-nodes.md) is retained.
 
-This is a metadata guard, not an acquired-lock capability or live launcher.
-Disposable tests construct it after acquiring the existing process-owned profile
-lock and hold that scope throughout. Future startup composition must do the same;
-the adapter does not reacquire a running process's lock. It certifies neither
-ancestor privacy nor freedom from same-account mutation between samples. No live
-migration, startup wiring, keys, public operation, or release qualification exists.
-
-## Staged internal first-owner commit
-
-`src/team-workspace/bootstrap-commit-store.ts` borrows a Node-owned SQLite
-connection through an Effect service. Its opt-in DDL is not in live migrations.
-One explicit revision-zero singleton becomes revision one with a strict versioned
-JSON identity/membership snapshot, exact prepared intent, owner binding, and
-internal commit record. It issues no credentials and writes no public receipt or
-domain event. Full registered receipt/event integration remains deferred; this
-record is not the prototype public apply result and is not available through
-`receipt.get`. Device expiry is an explicit trusted policy input, not a generated
-credential or an inferred lifetime. Node epoch and local-owner authentication kind
-are preserved in the prepared preview; memberships use exact composite IDs.
-
-Disposable real-SQLite tests cover rollback on a trigger's failed insert,
-separate-connection Effect contenders, close/reopen exact replay, conflicts,
-expiry, and malformed/missing persisted state. These contenders run on one JS
-thread, not simultaneously blocked native writers. The injected Effect clock is
-sampled after `BEGIN IMMEDIATE` acquires its lock. Future trusted composition must
-hold the same exclusive profile-ownership critical section from OS/profile and
-confirmation revalidation through commit; prepared data is not authority.
-`bootstrap-composition.integration.test.ts` composes preview consumption, private
-owner/epoch revalidation, and this commit against disposable SQLite while holding
-the existing process-owned instance lock in one parent Effect scope. The reader's
-child scope closes on success and rejection without releasing that lock. Tests
-use the native UID/lstat/random-ID metadata layer with exact startup profile/epoch,
-an owned Node Readable byte/EOF fixture, and fresh SQLite-backed ownership reads.
-They cover strict-frame rejection, wrong approval, expiry, chmod/rename between
-preview and consume, post-consume chmod rejection, trigger rollback, and a fresh
-preview rejecting committed ownership. Reader/lock cleanup is checked; inherited
-TTY/FD3 provenance and a live launcher are not. Device expiry remains test policy,
-not a product lifetime default.
-
-The actual `InstanceLock` capability is process-lifetime acquire/release, not an
-exclusive OS-metadata mutation guard. No new application service or ownership flag
-is introduced: the composition remains test-only until a trusted launcher can own
-the same profile resource and supply metadata-stable authority through commit.
-Store-level duplicate records do not provide application response-loss recovery;
-consume is one-shot and the internal record is not a public receipt.
-No live composition, real-profile migration, public operation, SDK, CLI, launcher,
-receipt recovery, or release qualification is added by this staged store.
-
-## Internal first-owner preview prototype
-
-`src/team-workspace/bootstrap-preview.ts` implements an unregistered, scoped
-Node preview store: strict module-local protocol input, Node-reserved IDs,
-v1 sorted-key SHA-256 intent binding (including preview ID), a fixed two-minute
-Effect-clock deadline, and one pending preview. Initial authority acquisition and
-whole preview creation each have that same fixed two-minute bound; initial
-acquisition times out as `bootstrap_authority_unavailable`, creation as
-`bootstrap_preview_expired`. Preview expiry starts before its first authority
-read. Timed-out or interrupted preview creation releases admission without
-permanently invalidating the store. Expiry is also checked before publication
-and on operations; there is no expiry worker. Preview and consume share one
-fail-fast semaphore permit: contention returns `idempotency_conflict` without
-queuing work or invalidating an active consume. Ownership or profile/epoch changes observed on a
-request invalidate the instance; scope closure drops pending material. Restart
-creates a fresh store. No durable state, receipt, credential, or owner is created.
-
-The injected `BootstrapLauncherAuthority` is a trusted composition port, not
-proof that ownership was verified. The staged metadata adapter above implements OS/profile revalidation and ID
-reservation; exclusive per-profile launcher composition, confirmation
-channel ownership, public atomic apply, and receipt recovery remain
-unimplemented. Internal `consume` integrates the injected confirmation reader
-under the preview semaphore and permanently invalidates the service on every
-admitted attempt, including failure or interruption. It accepts strict prototype
-apply input, checks exact intent and digest, and bounds confirmation
-and authority revalidation by the remaining preview TTL. The reader's enclosing
-scope owns channel closure. Successful consumption returns copied prepared data
-only, not a receipt or authority token. A future database commit must revalidate
-the same owner state and compare-and-set revision zero atomically; preparation
-does not establish commit atomicity. There is no bearer fallback or real-home read. The internal
-result uses the exact module-local protocol preview type, with no special partial
-shape or secret token. Inherited confirmation evidence remains Node-private. Public protocol/SDK/CLI registration
-must wait for a complete apply slice; this is not a callable bootstrap feature.
+## Runtime authority
 
 The Maia node is the local durable authority. It owns SQLite state, the authenticated loopback HTTP/WebSocket API, operation validation, event order, receipts, projections, process ownership, and restart reconciliation.
 
@@ -1700,27 +1616,6 @@ bytes, 3.93%). This replaces the 1.25 MiB ceiling that a current-toolchain
 foundation rebuild had already exceeded; that reconstruction is not evidence
 of historical CI output. The 200 ms authenticated-readiness budget and every
 other timing threshold remain unchanged.
-
-## Bootstrap confirmation reader
-
-The bootstrap confirmation reader consumes exactly one strict UTF-8 JSON frame
-through EOF from an approved, ownership-transferred inherited Node `Readable`.
-On Darwin, a child `stdio: "pipe"` endpoint is a Unix-domain socket, not a
-FIFO; Node does not probe FD 3, accept files/FIFOs, open a listener, or create a
-network protocol at this boundary. EOF, the 4 KiB maximum, deadline, preview
-binding, and scope closure are enforced before a confirmation is accepted.
-
-`bootstrap-confirmation-reader.fd3.integration.test.ts` bundles the current reader
-with the existing esbuild dependency and launches an intentional Node 24 child.
-Its test-only fixture constructs `net.Socket({ fd: 3, readable: true, writable:
-false })`; no production import opens FD 3. Real fourth-stdio-pipe tests cover a
-valid EOF frame, absent/file channels, wrong/truncated/extra/oversized/empty
-frames, and SIGTERM interruption with the writer open. Output is bounded to
-secret-free outcome markers; parent timeout kills and awaits child closure.
-The suite targets Linux/Darwin and explicitly skips unsupported platforms,
-including Windows. This is reader evidence, not launcher ownership, controlling
-TTY confirmation, public operation/receipt wiring, or bootstrap authorization;
-those compositions remain unimplemented. Managed Session FD 3 is unchanged.
 
 ## Development
 

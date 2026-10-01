@@ -45,15 +45,8 @@ The implemented surface is intentionally small: the alpha protocol version,
 generic request/response/event envelope metadata, structured response errors,
 a bounded list of versioned capability descriptors, the versioned file-first
 configuration document schema, and the strict desktop-local Node API discovery
-descriptor. A module-local Task 42 prototype additionally validates one exact,
-versioned active User, Device, client registration, team Workspace, User
-membership, Device membership, and active-context scope. The prototype uses
-`teamWorkspaceId` and a `team-workspace` kind so it cannot decode or reinterpret
-the legacy execution `Workspace` or its Project/repository membership. It is
-not exported from the package root, registers no operation, models no
-membership collection or authorization decision, and has no SDK, Node, CLI,
-Desktop, mobile, storage, credential, invitation, or remote-transport runtime.
-The wider team Workspace proposal remains unimplemented.
+descriptor. The [team Workspace bootstrap proposal](../../docs/team-workspaces-and-control-nodes.md)
+remains unimplemented; its module-local schema prototype was removed.
 
 The package exports validated configuration identifiers, includes, runtime
 preferences, capability requests, opaque secret references,
