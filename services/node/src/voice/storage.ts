@@ -26,6 +26,8 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors.js";
+import { requireSessionAdmission } from "../session/storage/hold-admission.js";
+import { readSession } from "../session/storage/session-record.js";
 import { turnSendRequestDigest } from "../session/turn/storage/request-digest.js";
 import { sendAuthorizedTurn } from "../session/turn/storage/send.js";
 import {
@@ -1157,6 +1159,7 @@ const prepareNewVoicePiRelay = (input: {
       preview,
       "The Pi runtime Session changed after relay preview.",
     );
+    requireSessionAdmission(database, readSession(database, preview.sessionId));
     insertPreparedRelay({ command, database, preview, recordedAt });
     consumePreview({
       commandId: parameters.commandId,

@@ -27,6 +27,7 @@ import {
 } from "../../../storage/journal.js";
 import { advanceSignedSqliteInteger } from "../../../storage/sqlite-integer.js";
 import { sessionRuntimePolicy } from "../../runtime/policy.js";
+import { requireSessionAdmission } from "../../storage/hold-admission.js";
 import type { StoredSession } from "../../storage/persisted-session.js";
 import { sessionRuntimeProfile } from "../../storage/runtime-profile.js";
 import {
@@ -113,6 +114,7 @@ const requireReadySession = (
   recordedAt: string,
 ): StoredSession => {
   const session = requireRunningSession(database, parameters);
+  requireSessionAdmission(database, session);
   requireReadyActivation(database, session.id);
   requireAvailableAccount(database, session, recordedAt);
   return session;

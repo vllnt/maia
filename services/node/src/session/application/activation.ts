@@ -320,16 +320,31 @@ const recoverExpectedActivationFailure = (
   return Effect.fail(error);
 };
 
-const scheduleRecoverableActivation = Effect.fn(
-  "Session.scheduleRecoverableActivation",
-)((
+/**
+ * Recovery never resumes held work: the activation of a Session on a held
+ * Project or account fails closed, and a person resumes it after release.
+ */
+const failHeldRecovery = Effect.fn("Session.failHeldRecovery")(function* (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
-) => {
+) {
+  const hold = yield* services.database.findSessionHold(activation.sessionId);
+  if (hold === undefined) return false;
+  yield* failRuntimeRecovery(services, activation, "activation_failed");
+  return true;
+});
+
+const scheduleRecoverableActivation = Effect.fn(
+  "Session.scheduleRecoverableActivation",
+)(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) {
+  if (yield* failHeldRecovery(services, activation)) return;
   const activate = isActivatable(activation)
     ? activateValidatedSession(services, activation)
     : failRuntimeRecovery(services, activation, "activation_failed");
-  return activate.pipe(
+  yield* activate.pipe(
     Effect.catch((error) =>
       recoverExpectedActivationFailure(services, activation, error),
     ),
@@ -435,6 +450,16 @@ const scheduleRecoverableActivations = Effect.fn(
   );
 });
 
+const scheduleQueuedRecovery = Effect.fn("Session.scheduleQueuedRecovery")(
+  function* (
+    services: SessionActivationServices,
+    activation: SessionRuntimeActivation,
+  ) {
+    if (yield* failHeldRecovery(services, activation)) return;
+    yield* scheduleNewSessionActivation(services, activation.sessionId);
+  },
+);
+
 const scheduleQueuedActivations = Effect.fn(
   "Session.scheduleQueuedActivations",
 )(function* (services: SessionActivationServices) {
@@ -446,7 +471,7 @@ const scheduleQueuedActivations = Effect.fn(
     queued,
     (activation) =>
       isActivatable(activation)
-        ? scheduleNewSessionActivation(services, activation.sessionId)
+        ? scheduleQueuedRecovery(services, activation)
         : failRuntimeRecovery(services, activation, "activation_failed"),
     { discard: true },
   );

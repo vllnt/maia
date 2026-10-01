@@ -11,6 +11,7 @@ import { RepositoryInspector } from "../../project-workspace/repository/inspecto
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
 import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
+import { migrationFortyFourSql } from "../../storage/migration-forty-four.js";
 import { sessionExecutorBindingsTableSql } from "../../storage/migration-thirty-nine.js";
 import { migrationThirtyOneSql } from "../../storage/migration-thirty-one.js";
 import {
@@ -438,7 +439,9 @@ describe("session activation application recovery", () => {
           });
           // Current readers require this relation while seeding pre-v29 identities.
           fixtureSchema.exec(
-            migrationThirtyOneSql + sessionExecutorBindingsTableSql,
+            migrationThirtyOneSql +
+              sessionExecutorBindingsTableSql +
+              migrationFortyFourSql,
           );
         } finally {
           fixtureSchema.close();
@@ -474,6 +477,9 @@ describe("session activation application recovery", () => {
     raw.exec(`
       DROP TABLE session_agent_definitions;
       DROP TABLE session_executor_bindings;
+      DROP TABLE hold_previews;
+      DROP TABLE hold_targets;
+      DROP TABLE holds;
       PRAGMA foreign_keys = OFF;
       UPDATE sessions SET runtime = 'codex', profile = 'codex'
       WHERE session_id = '${created.session.id}';

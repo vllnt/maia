@@ -88,6 +88,11 @@ import {
 } from "../execution/placement-database-operations.js";
 import { recoverPiRpcAuthorizationStorage } from "../harness/pi-rpc/authorization/index.js";
 import {
+  type ActiveHoldMatch,
+  type HoldDatabaseOperations,
+  makeHoldDatabaseOperations,
+} from "../hold/index.js";
+import {
   type InteractionDatabaseOperations,
   makeInteractionDatabaseOperations,
 } from "../interaction/database-operations.js";
@@ -148,6 +153,11 @@ import {
   type CreateSessionInput,
 } from "../session/storage/create.js";
 import { listSessionEvents } from "../session/storage/events.js";
+import {
+  findSessionHold,
+  listHoldFenceSessions,
+} from "../session/storage/hold-admission.js";
+import { stopSessionForHold } from "../session/storage/lifecycle-command.js";
 import {
   makeSessionLifecycleDatabaseOperations,
   type SessionLifecycleDatabaseOperations,
@@ -300,6 +310,7 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
   ConnectionDatabaseOperations &
   SessionLifecycleDatabaseOperations &
   ExecutionDatabaseOperations &
+  HoldDatabaseOperations &
   InteractionDatabaseOperations &
   PiRpcAuthorizationDatabaseOperations &
   PlacementDatabaseOperations &
@@ -442,6 +453,10 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
       readonly method: string;
       readonly requestDigest: string;
     }) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
+    /** The active hold on a Session's Project or account; recovery skips held work. */
+    readonly findSessionHold: (
+      sessionId: string,
+    ) => Effect.Effect<ActiveHoldMatch | undefined, NodeRuntimeError>;
     readonly getReceipt: (
       commandId: string,
     ) => Effect.Effect<ReceiptGetResult, NodeRuntimeError>;
@@ -1268,6 +1283,7 @@ type SessionLedgerOperations = Pick<
   | "acknowledgeSessionDelivery"
   | "checkSessionInbox"
   | "createSession"
+  | "findSessionHold"
   | "listManagedPiHistory"
   | "listSessionEvents"
   | "listSessions"
@@ -1281,6 +1297,8 @@ type SessionLedgerOperations = Pick<
 >;
 
 const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
+  findSessionHold: (sessionId: string) =>
+    wrapSessionRead(() => findSessionHold(database, sessionId)),
   listManagedPiHistory: (sessionId: string) =>
     wrapSessionRead(() => listManagedPiHistory(database, sessionId)),
   listSessionEvents: (input: SessionEventsListParameters) =>
@@ -1884,6 +1902,16 @@ const resourceCore = (input: ResourceCoreInput) => ({
   release: releaseDatabase(input.database, input.paths.databasePath),
 });
 
+/** Session storage stays the owner of each stop an emergency hold makes. */
+const makeEmergencyHoldOperations = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): HoldDatabaseOperations =>
+  makeHoldDatabaseOperations(database, semaphore, {
+    list: listHoldFenceSessions,
+    stop: stopSessionForHold,
+  });
+
 const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
@@ -1898,6 +1926,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
     ...makeExecutionDatabaseOperations(database, semaphore),
     ...makePlacementDatabaseOperations(database, semaphore),
     ...makeProjectWorkspaceDatabaseOperations(database, semaphore),
+    ...makeEmergencyHoldOperations(database, semaphore),
     ...makeInteractionDatabaseOperations(database, semaphore),
     ...makeConnectionDatabaseOperations({
       accountsDirectory: join(paths.stateDirectory, "accounts"),

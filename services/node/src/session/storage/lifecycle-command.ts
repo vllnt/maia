@@ -17,6 +17,7 @@ import {
   NodeRuntimeError,
 } from "../../runtime/errors.js";
 import {
+  appendFollowUpEventWithMutation,
   commitCommandInCurrentTransaction,
   findPersistedCommand,
   type PersistedCommand,
@@ -256,6 +257,59 @@ export const stopSession = (
         commitStop(database, input, recordedAt),
     ),
   );
+
+const HOLD_FENCED_STATES = new Set<Session["state"]>([
+  "recovering",
+  "running",
+  "starting",
+]);
+
+type HoldStopInput = {
+  readonly commandId: string;
+  readonly holdId: string;
+  readonly sessionId: string;
+};
+
+const holdStopEvent = (input: HoldStopInput, next: StoredSession) => ({
+  aggregateId: input.sessionId,
+  aggregateType: SESSION_AGGREGATE_TYPE,
+  commandId: input.commandId,
+  eventPayloadJson: JSON.stringify({
+    ...sessionRuntimeProfile(next),
+    holdId: input.holdId,
+  }),
+  eventType: "session.stopped",
+  expectedRevision: BigInt(next.revision) - 1n,
+});
+
+/**
+ * Stops one Session for an emergency hold inside the hold's open transaction:
+ * queued turns fail, in-flight turns settle outcome-unknown, and the Session's
+ * stop event cites the hold's command, whose receipt covers every stop.
+ */
+export const stopSessionForHold = (
+  database: DatabaseSync,
+  input: HoldStopInput,
+  recordedAt: string,
+): void => {
+  const { sessionId } = input;
+  if (!HOLD_FENCED_STATES.has(readSession(database, sessionId).state))
+    throw conflict("The session stopped running before the hold.");
+  failPendingSessionTurnsForStop(database, sessionId, recordedAt);
+  const next = nextSession(readSession(database, sessionId), {
+    recordedAt,
+    state: "stopped",
+  });
+  appendFollowUpEventWithMutation({
+    database,
+    event: holdStopEvent(input, next),
+    mutate: () => {
+      updateSessionState(database, next, recordedAt);
+      markActivationStopped(database, sessionId, recordedAt);
+    },
+    recordedAt,
+  });
+};
 
 const requireResumableActivation = (
   database: DatabaseSync,

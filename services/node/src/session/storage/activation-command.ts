@@ -26,6 +26,7 @@ import { sessionRuntimePolicy } from "../runtime/policy.js";
 
 import type { SessionPiProviderSelection } from "./activation-record.js";
 import { requireExecutorCapacity } from "./executor-capacity.js";
+import { requireSessionAdmission } from "./hold-admission.js";
 import {
   projectPersistedSession,
   projectStoredSession,
@@ -273,12 +274,13 @@ type CommitSessionStartInput = {
   readonly recordedAt: string;
 };
 
-/** Resume admits a runtime again, so it passes the same capacity checks. */
+/** Resume admits a runtime again, so it passes the same hold and capacity checks. */
 export const requireStartCapacity = (
   database: DatabaseSync,
   session: StoredSession,
   recordedAt: string,
 ): void => {
+  requireSessionAdmission(database, session);
   requireActivationCapacity(database);
   if (session.executor !== undefined)
     requireExecutorCapacity(database, session.executor, recordedAt);

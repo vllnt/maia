@@ -1,0 +1,77 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import type { HoldSession, HoldTarget } from "@maiaos/protocol";
+import { Schema } from "effect";
+
+import {
+  type ActiveHoldMatch,
+  findActiveHold,
+  requireAdmission,
+} from "../../hold/index.js";
+
+import type { StoredSession } from "./persisted-session.js";
+import { readSession } from "./session-record.js";
+
+/** The Project and account a Session's work runs under. */
+const subjectOf = (session: Pick<StoredSession, "executor" | "projectId">) => ({
+  ...(session.executor === undefined
+    ? {}
+    : { connectionId: session.executor.connectionId }),
+  projectId: session.projectId,
+});
+
+/** Rejects new work for a Session while a hold names its Project or account. */
+export const requireSessionAdmission = (
+  database: DatabaseSync,
+  session: Pick<StoredSession, "executor" | "projectId">,
+): void => {
+  requireAdmission(database, subjectOf(session));
+};
+
+/** The active hold on a stored Session's Project or account, if any. */
+export const findSessionHold = (
+  database: DatabaseSync,
+  sessionId: string,
+): ActiveHoldMatch | undefined =>
+  findActiveHold(database, subjectOf(readSession(database, sessionId)));
+
+const fenceRowSchema = Schema.Struct({
+  connectionId: Schema.NullOr(Schema.String),
+  projectId: Schema.String,
+  sessionId: Schema.String,
+  state: Schema.Literals(["recovering", "running", "starting"]),
+});
+const decodeFenceRow = Schema.decodeUnknownSync(fenceRowSchema);
+
+const idsOf = (
+  targets: readonly HoldTarget[],
+  kind: HoldTarget["kind"],
+): string =>
+  JSON.stringify(
+    targets.filter((target) => target.kind === kind).map((target) => target.id),
+  );
+
+/** Sessions with a live or launching runtime on a held Project or account, oldest first. */
+export const listHoldFenceSessions = (
+  database: DatabaseSync,
+  targets: readonly HoldTarget[],
+  limit: number,
+): readonly HoldSession[] =>
+  database
+    .prepare(
+      `SELECT sessions.session_id AS sessionId, workspaces.project_id AS projectId,
+         binding.connection_id AS connectionId, sessions.state AS state
+       FROM sessions
+       JOIN workspaces ON workspaces.workspace_id = sessions.workspace_id
+       LEFT JOIN session_executor_bindings AS binding
+         ON binding.session_id = sessions.session_id
+       WHERE sessions.state IN ('starting', 'running', 'recovering')
+         AND (workspaces.project_id IN (SELECT value FROM json_each(?))
+           OR binding.connection_id IN (SELECT value FROM json_each(?)))
+       ORDER BY sessions.sequence LIMIT ?`,
+    )
+    .all(idsOf(targets, "project"), idsOf(targets, "connection"), limit)
+    .map((row) => {
+      const { connectionId, ...value } = decodeFenceRow(row);
+      return connectionId === null ? value : { ...value, connectionId };
+    });

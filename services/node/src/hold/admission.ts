@@ -1,0 +1,70 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { HOLD_ADMISSION_ERROR_CODE } from "@maiaos/protocol";
+import { Schema } from "effect";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors.js";
+
+/** The exact Project and account (Connection) a new piece of work would use. */
+export type HoldSubject = {
+  readonly connectionId?: string;
+  readonly projectId?: string;
+};
+
+export type ActiveHoldMatch = {
+  readonly holdId: string;
+  readonly kind: "connection" | "project";
+  readonly targetId: string;
+};
+
+const matchSchema = Schema.Struct({
+  holdId: Schema.String,
+  kind: Schema.Literals(["connection", "project"]),
+  targetId: Schema.String,
+});
+const decodeMatch = Schema.decodeUnknownSync(matchSchema);
+
+/**
+ * The oldest active hold on the subject's Project or account. Target IDs are
+ * never empty, so an absent Project or account matches no row.
+ */
+export const findActiveHold = (
+  database: DatabaseSync,
+  subject: HoldSubject,
+): ActiveHoldMatch | undefined => {
+  const row = database
+    .prepare(
+      `SELECT holds.hold_id AS holdId, hold_targets.target_kind AS kind,
+         hold_targets.target_id AS targetId
+       FROM hold_targets JOIN holds ON holds.hold_id = hold_targets.hold_id
+       WHERE holds.state = 'active' AND (
+         (hold_targets.target_kind = 'project' AND hold_targets.target_id = ?)
+         OR (hold_targets.target_kind = 'connection' AND hold_targets.target_id = ?)
+       )
+       ORDER BY holds.sequence, hold_targets.position LIMIT 1`,
+    )
+    .get(subject.projectId ?? "", subject.connectionId ?? "");
+  return row === undefined ? undefined : decodeMatch(row);
+};
+
+/** The typed rejection names the hold and the exact target it holds. */
+export const heldError = (match: ActiveHoldMatch): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    HOLD_ADMISSION_ERROR_CODE,
+    `${match.kind === "project" ? "Project" : "Account"} ${match.targetId} is held by ${match.holdId}; release the hold to admit new work.`,
+  );
+
+/**
+ * Rejects new work on a held Project or account. Callers run it inside the
+ * transaction that admits the work, so a committed hold is never missed.
+ */
+export const requireAdmission = (
+  database: DatabaseSync,
+  subject: HoldSubject,
+): void => {
+  const match = findActiveHold(database, subject);
+  if (match !== undefined) throw heldError(match);
+};

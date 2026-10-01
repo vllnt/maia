@@ -55,6 +55,7 @@ import {
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
+import { requireAdmission } from "../hold/index.js";
 import { makeNodeRuntimeError, NodeRuntimeError } from "../runtime/errors.js";
 import {
   commitCommandWithMutation,
@@ -1267,7 +1268,30 @@ const makeRunCreateCommand = (
     requestDigest: input.requestDigest,
   });
 
+const workspaceProjectSchema = Schema.Struct({ projectId: Schema.String });
+
+/** A held Project admits no new Run dispatch. */
+const requireRunAdmission = (
+  database: DatabaseSync,
+  workspaceId: string,
+): void => {
+  const row = database
+    .prepare(
+      "SELECT project_id AS projectId FROM workspaces WHERE workspace_id = ?",
+    )
+    .get(workspaceId);
+  if (row === undefined)
+    throw makeNodeRuntimeError(
+      "resource_not_found",
+      "The workspace was not found.",
+    );
+  requireAdmission(database, {
+    projectId: Schema.decodeUnknownSync(workspaceProjectSchema)(row).projectId,
+  });
+};
+
 const mutateRunCreation = (input: RunRecordInput): void => {
+  requireRunAdmission(input.database, input.parameters.workspaceId);
   insertRunRecords(input);
   const dispatchTask = input.parameters.graph.tasks.find(
     (task) => task.clientKey === input.parameters.graph.dispatchTaskKey,

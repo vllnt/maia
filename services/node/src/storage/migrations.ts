@@ -18,6 +18,7 @@ import { migrationEighteenSql } from "./migration-eighteen.js";
 import { migrationElevenSql } from "./migration-eleven.js";
 import { migrationFifteenSql } from "./migration-fifteen.js";
 import { migrationFortySql } from "./migration-forty.js";
+import { migrationFortyFourSql } from "./migration-forty-four.js";
 import { migrationFortyOneSql } from "./migration-forty-one.js";
 import { migrationFortyThreeSql } from "./migration-forty-three.js";
 import { migrationFortyTwoSql } from "./migration-forty-two.js";
@@ -954,6 +955,12 @@ const migrations: readonly Migration[] = [
     name: "advisory-leases",
     sql: migrationFortyThreeSql,
     version: 43,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyFourSql),
+    name: "emergency-holds",
+    sql: migrationFortyFourSql,
+    version: 44,
   },
 ];
 

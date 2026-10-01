@@ -27,6 +27,7 @@ import {
   persistSessionDefinition,
   requireDefinitionSnapshot,
 } from "./create.js";
+import { requireSessionAdmission } from "./hold-admission.js";
 import { createSessionMailbox } from "./mailbox.js";
 import {
   projectPersistedSession,
@@ -199,6 +200,7 @@ const persistChildSession = (
   input: SpawnCommitInput,
 ): void => {
   const { child, definitionSnapshot, parameters, recordedAt } = input;
+  requireSessionAdmission(database, child);
   insertChildSession(database, child);
   persistSessionDefinition(database, child.id, definitionSnapshot);
   createSessionMailbox(database, {

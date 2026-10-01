@@ -317,7 +317,7 @@ const activationServices = (services: SessionRequestServices) => ({
 
 /** The runtime service hosting a Session, when this node runs one for it. */
 const runtimeFor = (
-  services: SessionRequestServices,
+  services: Pick<SessionRequestServices, "executors" | "pi">,
   session: {
     readonly executor?: { readonly kind: "claude-code" | "codex-cli" };
   },
@@ -348,6 +348,21 @@ const stopSessionRequest = Effect.fn("Session.stop")(function* (
   if (stop !== undefined) yield* stop(result.session.id);
   return result;
 });
+
+/**
+ * Ends the live runtime of a Session whose durable stop already committed, as
+ * an emergency hold does; answers whether the runtime ended in time.
+ */
+export const endStoppedSessionRuntime = Effect.fn("Session.endStoppedRuntime")(
+  function* (
+    services: Pick<SessionRequestServices, "database" | "executors" | "pi">,
+    sessionId: string,
+  ) {
+    const { session } = yield* services.database.showSession(sessionId);
+    const stop = runtimeFor(services, session)?.stopSession;
+    return stop === undefined ? true : yield* stop(session.id);
+  },
+);
 
 const RESUMABLE_SESSION_STATES = new Set<Session["state"]>([
   "failed",

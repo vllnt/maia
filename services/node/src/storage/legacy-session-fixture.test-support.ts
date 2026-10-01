@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 
+import { migrationFortyFourSql } from "./migration-forty-four.js";
 import { migrationThirtyFiveSql } from "./migration-thirty-five.js";
 import { sessionExecutorBindingsTableSql } from "./migration-thirty-nine.js";
 import { migrationThirtyOneSql } from "./migration-thirty-one.js";
@@ -25,7 +26,8 @@ export const prepareLegacySessionFixture = (path: string) =>
     path,
     migrationThirtyOneSql +
       migrationThirtyFiveSql +
-      sessionExecutorBindingsTableSql,
+      sessionExecutorBindingsTableSql +
+      migrationFortyFourSql,
   );
 
 // Restore the historical shape so the real startup migrations remain under test.
@@ -44,5 +46,8 @@ export const restoreLegacySessionFixture = (path: string) =>
     DROP TABLE container_previews;
     DROP TABLE containers;
     DELETE FROM aggregate_revisions WHERE aggregate_type = 'container';
+    DROP TABLE hold_previews;
+    DROP TABLE hold_targets;
+    DROP TABLE holds;
   `,
   );

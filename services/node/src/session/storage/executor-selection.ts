@@ -4,6 +4,7 @@ import type { Connection } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { listStoredExecutorConnections } from "../../connection/index.js";
+import { findActiveHold, heldError } from "../../hold/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
 
 import type { SessionExecutor } from "./executor-binding.js";
@@ -167,18 +168,32 @@ const noCandidate = (
   );
 };
 
+/** A hold on an account keeps new Sessions off it; when every account has one, the error names it. */
+const unheldConnections = (
+  database: DatabaseSync,
+  kind: SessionExecutor["kind"],
+): readonly Connection[] => {
+  const connections = listStoredExecutorConnections(database, kind);
+  const holds = connections.map((connection) =>
+    findActiveHold(database, { connectionId: connection.connectionId }),
+  );
+  const firstHold = holds.find((hold) => hold !== undefined);
+  const unheld = connections.filter((_, index) => holds[index] === undefined);
+  if (unheld.length === 0 && firstHold !== undefined)
+    throw heldError(firstHold);
+  return unheld;
+};
+
 /** Picks the account a new executor Session binds to; fails closed when none can take it. */
 export const selectExecutorConnection = (
   database: DatabaseSync,
   kind: SessionExecutor["kind"],
   recordedAt: string,
 ): SessionExecutor => {
-  const candidates = listStoredExecutorConnections(database, kind).map(
-    (connection) => ({
-      connection,
-      load: selectionLoad(database, connection.connectionId, recordedAt),
-    }),
-  );
+  const candidates = unheldConnections(database, kind).map((connection) => ({
+    connection,
+    load: selectionLoad(database, connection.connectionId, recordedAt),
+  }));
   const chosen = pickExecutorCandidate(candidates, recordedAt);
   if (chosen === undefined) throw noCandidate(kind, candidates, recordedAt);
   return { connectionId: chosen.connection.connectionId, kind };

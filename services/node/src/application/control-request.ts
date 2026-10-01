@@ -39,6 +39,11 @@ import type { ExecutorRuntimes } from "../harness/conversation/index.js";
 import type { InstalledHarnessScannerService } from "../harness/installed/scan.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/service.js";
 import { makePiRpcRuntimeProbeService } from "../harness/pi-rpc/runtime-probe.js";
+import {
+  executeHoldRequest,
+  type HoldRequest,
+  isHoldRequest,
+} from "../hold/index.js";
 import type { IntegrationAuthorizationApplication } from "../integration-authorization/application.js";
 import { executeIntegrationAuthorizationRequest } from "../integration-authorization/requests.js";
 import { executeInteractionRequest } from "../interaction/application.js";
@@ -77,7 +82,10 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract.js";
-import { executeSessionRequest } from "../session/application/requests.js";
+import {
+  endStoppedSessionRuntime,
+  executeSessionRequest,
+} from "../session/application/requests.js";
 import {
   sessionInboxAckRequestDigest,
   sessionMessageRequestDigest,
@@ -635,6 +643,20 @@ const executeProviderControlRequest = (
       )
     : executeProviderRequest(services.providerPools, request);
 
+/** A `stop` hold ends the runtimes of the Sessions its transaction stopped. */
+const executeHoldControlRequest = (
+  services: ControlServices,
+  request: HoldRequest,
+) =>
+  executeHoldRequest(
+    {
+      database: services.database,
+      endSessionRuntime: (sessionId) =>
+        endStoppedSessionRuntime(services, sessionId),
+    },
+    request,
+  );
+
 type InfrastructureRequest = Extract<
   Exclude<
     RegistryControlRequest,
@@ -646,6 +668,7 @@ type InfrastructureRequest = Extract<
   {
     readonly method:
       | `container.${string}`
+      | `hold.${string}`
       | `project.${string}`
       | `receipt.${string}`
       | `session.${string}`
@@ -666,6 +689,8 @@ const executeInfrastructureRequest = Effect.fn(
 > {
   if (isSessionRequest(request))
     return yield* executeSessionControlRequest(services, request);
+  if (isHoldRequest(request))
+    return yield* executeHoldControlRequest(services, request);
   if (isSessionMailboxRequest(request))
     return yield* rejectSessionMailboxRequest();
   if (isTerminalRequest(request))

@@ -1106,6 +1106,38 @@ describe("voice Pi relay application", () => {
     expect(stored.phase).toBe("acknowledged");
   });
 
+  it("refuses to relay to a Session on a held Project", async () => {
+    if (database === undefined || paths === undefined) throw new Error("setup");
+    const authority = await prepareRunningPiSession(database);
+    await storePreview(database, authority, "command_voice_relay_held");
+    const holdId = `hold_${"f".repeat(32)}`;
+    const writer = new DatabaseSync(paths.databasePath);
+    try {
+      writer.exec(`
+        INSERT INTO holds(hold_id, reason, running, state, revision, created_at, updated_at)
+        VALUES ('${holdId}', 'Drill', 'keep', 'active', 1,
+          '2026-08-10T08:00:00.000Z', '2026-08-10T08:00:00.000Z');
+        INSERT INTO hold_targets(hold_id, target_kind, target_id, position)
+        VALUES ('${holdId}', 'project', '${authority.projectId}', 0);
+      `);
+    } finally {
+      writer.close();
+    }
+    const request = requestFor(authority, "command_voice_relay_held");
+    await expect(
+      Effect.runPromise(
+        database.prepareVoicePiRelay({
+          actorId,
+          parameters: request.parameters,
+          requestDigest: voicePiRelayRequestDigest(request.parameters),
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "held",
+      message: expect.stringContaining(holdId),
+    });
+  });
+
   it("rejects a running Pi Session bound to an older Workspace revision", async () => {
     if (database === undefined) throw new Error("setup");
     const authority = await prepareRunningPiSession(database);

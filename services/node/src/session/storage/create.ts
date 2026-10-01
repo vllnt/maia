@@ -33,6 +33,7 @@ import {
   type SessionExecutor,
 } from "./executor-binding.js";
 import { selectExecutorConnection } from "./executor-selection.js";
+import { requireSessionAdmission } from "./hold-admission.js";
 import { createSessionMailbox } from "./mailbox.js";
 import {
   projectPersistedSession,
@@ -217,6 +218,7 @@ const persistSessionAndMailbox = (
   recordedAt: string,
 ): void => {
   requireUnchangedWorkspace(database, session);
+  requireSessionAdmission(database, session);
   // The deferred foreign key lets the binding admit the reserved runtime pair.
   if (session.executor !== undefined)
     insertSessionExecutorBinding(database, {

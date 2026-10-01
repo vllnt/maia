@@ -1,4 +1,5 @@
 import {
+  HOLD_ADMISSION_ERROR_CODE,
   INTERACTION_EXPIRED_ERROR_CODE,
   PORT_LEASE_ERROR_CODES,
 } from "@maiaos/protocol";
@@ -16,6 +17,7 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   "deadline_exceeded",
   "frame_invalid",
   "frame_too_large",
+  HOLD_ADMISSION_ERROR_CODE,
   "internal_error",
   INTERACTION_EXPIRED_ERROR_CODE,
   "mailbox_saturated",

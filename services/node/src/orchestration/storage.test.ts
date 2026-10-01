@@ -221,6 +221,32 @@ describe("local-v1 orchestration storage", () => {
       .run(targetTerminalId, deletedAt ?? "", recordedAt, recordedAt);
   };
 
+  test("rejects a Run dispatch on a held Project and admits it after release", () => {
+    const holdId = `hold_${"e".repeat(32)}`;
+    database.exec(`
+      INSERT INTO holds(hold_id, reason, running, state, revision, created_at, updated_at)
+      VALUES ('${holdId}', 'Drill', 'keep', 'active', 1, '${recordedAt}', '${recordedAt}');
+      INSERT INTO hold_targets(hold_id, target_kind, target_id, position)
+      VALUES ('${holdId}', 'project', 'project_01', 0);
+    `);
+    assert.throws(
+      () => createRun("command_run_held"),
+      (error: unknown) =>
+        error instanceof NodeRuntimeError &&
+        error.code === "held" &&
+        error.message.includes(holdId),
+    );
+    assert.equal(
+      database.prepare("SELECT count(*) AS value FROM orchestration_runs").get()
+        ?.value,
+      0,
+    );
+    database.exec(
+      `UPDATE holds SET state = 'released', revision = 2 WHERE hold_id = '${holdId}'`,
+    );
+    assert.equal(createRun("command_run_released").delivery, "new");
+  });
+
   test("redelivers pending mail, acknowledges once, and emits no second acknowledgement event for a new idempotent command", () => {
     const created = createRun();
     const dispatch = created.aggregate.dispatch;
