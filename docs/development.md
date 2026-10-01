@@ -118,8 +118,9 @@ whose task declares the path as a `$TURBO_ROOT$` input in `turbo.json`. Any
 other path except `docs/` and root Markdown selects every package. A
 documentation-only change runs the quality job alone; format and the lint and
 documentation policies always run. Jobs restore the pnpm store and the
-Turborepo cache, so unchanged packages are cache hits. Publishing is a
-separate workflow; see [release](./release.md).
+Turborepo cache, so unchanged packages are cache hits, and the E2E job saves
+the Playwright browsers right after installing them. Publishing is a separate
+workflow; see [release](./release.md).
 
 ## Troubleshooting
 

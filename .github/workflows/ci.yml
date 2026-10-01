@@ -212,13 +212,24 @@ jobs:
             turbo-${{ runner.os }}-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      # Saved right after the install, so a failing E2E run still keeps the
+      # browsers for the next one.
       - name: Restore Playwright browsers
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        id: playwright-cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           path: ~/.cache/ms-playwright
+          restore-keys: |
+            playwright-${{ runner.os }}-
       - name: Install Playwright browsers
         run: pnpm --filter @maiaos/client exec playwright install --with-deps chromium webkit
+      - name: Save Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          path: ~/.cache/ms-playwright
       - name: Restore exact client build and run E2E
         run: |
           pnpm exec turbo run build --filter=@maiaos/client

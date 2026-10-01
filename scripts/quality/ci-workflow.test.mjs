@@ -257,12 +257,34 @@ void test("test shards together run exactly the pnpm test gate", () => {
   assert.equal(new Set(shards).size, shards.length);
 });
 
-void test("restores Playwright browsers before installing them", () => {
-  const restore = workflowStep(
-    workflowJob("client-e2e"),
-    "Restore Playwright browsers",
+void test("keeps Playwright browsers even when E2E fails", () => {
+  const clientE2e = workflowJob("client-e2e");
+  const restore = workflowStep(clientE2e, "Restore Playwright browsers");
+  const save = workflowStep(clientE2e, "Save Playwright browsers");
+  assert.equal(
+    restore.uses,
+    "actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809",
   );
-  assert.equal(restore.uses, cacheAction);
+  assert.equal(
+    save.uses,
+    "actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809",
+  );
+  assert.equal(
+    save.if,
+    `steps.${String(restore.id)}.outputs.cache-hit != 'true'`,
+  );
+  const restoreWith = requireRecord(restore.with);
+  const saveWith = requireRecord(save.with);
+  assert.equal(saveWith.key, restoreWith.key);
+  assert.equal(saveWith.path, restoreWith.path);
+  assert.equal(restoreWith["restore-keys"], "playwright-${{ runner.os }}-\n");
+  const names = workflowSteps(clientE2e).map(({ name }) => name);
+  assert.deepEqual(names.slice(names.indexOf("Restore Playwright browsers")), [
+    "Restore Playwright browsers",
+    "Install Playwright browsers",
+    "Save Playwright browsers",
+    "Restore exact client build and run E2E",
+  ]);
 });
 
 void test("materializes the quality job's exact client build before E2E", () => {
