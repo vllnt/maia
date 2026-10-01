@@ -1,13 +1,4 @@
-export {
-  acknowledgeRunDelivery,
-  cancelRunQuestion,
-  checkRunInbox,
-  createRun,
-  makeOrchestrationClient,
-  openRunQuestion,
-  replyRunQuestion,
-  settleRunDispatchTerminal,
-} from "./client.js";
+export { makeOrchestrationClient } from "./client.js";
 export { runOrchestrationCommand } from "./commands.js";
 export {
   type CliCompactDelivery,

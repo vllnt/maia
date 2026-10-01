@@ -15,7 +15,6 @@ import {
 import {
   type CliNodeOperations,
   type CliNodeResult,
-  makeCliNodeOperations,
   newCliIdentifier,
 } from "../local-node/client.js";
 
@@ -93,10 +92,3 @@ export const makeRelocateClient = (node: CliNodeOperations) => {
     showExecutionRelocation,
   };
 };
-
-export const {
-  applyExecutionRelocation,
-  planExecutionRelocation,
-  reconcileExecutionRelocation,
-  showExecutionRelocation,
-} = makeRelocateClient(makeCliNodeOperations());

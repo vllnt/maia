@@ -4,11 +4,7 @@ import {
   invocationContextShowParametersSchema,
 } from "@maiaos/sdk";
 
-import {
-  type CliNodeOperations,
-  type CliNodeResult,
-  makeCliNodeOperations,
-} from "../local-node/client.js";
+import type { CliNodeOperations, CliNodeResult } from "../local-node/client.js";
 
 const mapUnavailableContext = <TValue>(
   result: CliNodeResult<TValue>,
@@ -44,6 +40,3 @@ export const makeContextClient = (node: CliNodeOperations) => ({
       )
       .then(mapUnavailableContext),
 });
-
-export const { showAttachedCurrentContext, showCurrentContext } =
-  makeContextClient(makeCliNodeOperations());

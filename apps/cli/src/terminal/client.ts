@@ -40,7 +40,6 @@ import {
 import {
   type CliNodeOperations,
   type CliNodeResult,
-  makeCliNodeOperations,
   newCliIdentifier,
 } from "../local-node/client.js";
 
@@ -257,19 +256,3 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
     writeTerminalInput,
   };
 };
-
-export const {
-  acquireTerminalController,
-  closeTerminal,
-  createTerminal,
-  listTerminalEvents,
-  listTerminals,
-  readTerminal,
-  releaseTerminalController,
-  requestTerminalController,
-  resizeTerminal,
-  showTerminal,
-  showTerminalControllerRequest,
-  signalTerminal,
-  writeTerminalInput,
-} = makeTerminalClient(makeCliNodeOperations());

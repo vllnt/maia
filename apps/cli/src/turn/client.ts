@@ -17,7 +17,6 @@ import { Effect } from "effect";
 import {
   type CliNodeOperations,
   type CliNodeResult,
-  makeCliNodeOperations,
   newCliIdentifier,
 } from "../local-node/client.js";
 
@@ -120,7 +119,3 @@ export const makeTurnClient = (node: CliNodeOperations) => {
 
   return { interruptTurn, sendTurn, showTurn, waitTurns };
 };
-
-export const { interruptTurn, sendTurn, showTurn, waitTurns } = makeTurnClient(
-  makeCliNodeOperations(),
-);

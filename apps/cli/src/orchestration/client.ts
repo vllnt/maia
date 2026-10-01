@@ -34,7 +34,6 @@ import {
   type CliNodeOperations,
   type CliNodeResult,
   invalidNodeInput,
-  makeCliNodeOperations,
   newCliIdentifier,
 } from "../local-node/client.js";
 
@@ -254,18 +253,3 @@ export const makeOrchestrationClient = (node: CliNodeOperations) => {
     showTask,
   };
 };
-
-export const {
-  acknowledgeRunDelivery,
-  cancelRunQuestion,
-  checkRunInbox,
-  createRun,
-  listRuns,
-  listTasks,
-  openRunQuestion,
-  replyRunQuestion,
-  settleRunDispatchTerminal,
-  showDispatch,
-  showRun,
-  showTask,
-} = makeOrchestrationClient(makeCliNodeOperations());

@@ -338,18 +338,3 @@ export const runLazyNodeDependency = <TModule, TClient>(
       }),
     ),
   );
-
-const defaultCliNodeOperations = makeCliNodeOperations();
-
-export const connectCliLocalNode = async (
-  signal: AbortSignal,
-): Promise<DiscoveredNodeApiConnection> => {
-  const { connectNodeApi } = await import("@maiaos/sdk/node");
-  return connectNodeApi({ ...resolveCliDiscoveryOptions(), signal });
-};
-
-export const runNodeOperation = defaultCliNodeOperations.runNodeOperation;
-export const runNodeClientOperation =
-  defaultCliNodeOperations.runNodeClientOperation;
-export const runValidatedNodeOperation =
-  defaultCliNodeOperations.runValidatedNodeOperation;

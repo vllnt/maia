@@ -1,9 +1,6 @@
 export {
-  acknowledgeAttachedSessionDelivery,
-  checkAttachedSessionInbox,
   type CreateSessionInput,
   makeSessionClient,
-  sendAttachedSessionMessage,
   type StartSessionInput,
 } from "./client.js";
 export { runSessionCommand } from "./commands.js";

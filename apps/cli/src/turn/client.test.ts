@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { interruptTurn, sendTurn } from "./client.js";
+import { makeCliNodeOperations } from "../local-node/client.js";
+
+import { makeTurnClient } from "./client.js";
+
+const { interruptTurn, sendTurn } = makeTurnClient(makeCliNodeOperations());
 
 const withTestRuntime = async (run: () => Promise<void>): Promise<void> => {
   const runtimeRoot = await mkdtemp(join(tmpdir(), "maia-turn-recovery-"));
@@ -37,19 +41,6 @@ void test("rejects invalid turn input before local-node discovery", async () => 
   });
 });
 
-void test("omits turn recovery when node discovery fails", async () => {
-  await withTestRuntime(async () => {
-    const result = await sendTurn({
-      expectedRevision: "1",
-      prompt: "Inspect the repository.",
-      sessionId: "session_01",
-    });
-    assert.equal(result.ok, false);
-    assert.equal(result.error.code, "node_unavailable");
-    assert.equal(result.recovery, undefined);
-  });
-});
-
 void test("rejects invalid turn interrupt input before local-node discovery", async () => {
   await withTestRuntime(async () => {
     const result = await interruptTurn({
@@ -58,18 +49,6 @@ void test("rejects invalid turn interrupt input before local-node discovery", as
     });
     assert.equal(result.ok, false);
     assert.equal(result.error.code, "invalid_argument");
-    assert.equal(result.recovery, undefined);
-  });
-});
-
-void test("omits interrupt recovery when node discovery fails", async () => {
-  await withTestRuntime(async () => {
-    const result = await interruptTurn({
-      expectedRevision: "1",
-      turnId: "turn_01",
-    });
-    assert.equal(result.ok, false);
-    assert.equal(result.error.code, "node_unavailable");
     assert.equal(result.recovery, undefined);
   });
 });

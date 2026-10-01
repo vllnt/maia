@@ -1,15 +1,4 @@
-export {
-  acquireTerminalController,
-  closeTerminal,
-  type CreateTerminalInput,
-  makeTerminalClient,
-  releaseTerminalController,
-  requestTerminalController,
-  resizeTerminal,
-  showTerminalControllerRequest,
-  signalTerminal,
-  writeTerminalInput,
-} from "./client.js";
+export { type CreateTerminalInput, makeTerminalClient } from "./client.js";
 export { runTerminalCommand } from "./commands.js";
 export {
   type CliLiveTerminal,

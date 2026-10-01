@@ -78,9 +78,7 @@ import {
 import {
   type CliNodeOperations,
   type CliNodeResult,
-  makeCliNodeOperations,
   newCliIdentifier,
-  outcomeCanBeAmbiguous,
 } from "../local-node/client.js";
 
 export type {
@@ -143,10 +141,6 @@ export type ConfigureWorkspaceExecutionInput =
       Extract<WorkspaceExecutionConfigureParameters, { operation: "set" }>,
       "commandId"
     > & { readonly commandId?: string });
-
-export const projectWorkspaceClientInternals = {
-  outcomeCanBeAmbiguous,
-} as const;
 
 // eslint-disable-next-line max-lines-per-function -- Mechanical binding keeps every Node operation on one explicit invocation connector.
 export const makeProjectWorkspaceClient = (node: CliNodeOperations) => {
@@ -539,35 +533,3 @@ export const makeProjectWorkspaceClient = (node: CliNodeOperations) => {
     showWorkspaceExecution,
   };
 };
-
-export const {
-  attachWorkspaceMembership,
-  attachWorkspaceRepository,
-  configureWorkspaceExecution,
-  createExecutionCheckpoint,
-  createExecutionPlacement,
-  createExecutionWorktree,
-  getReceipt,
-  importExecutionWorktree,
-  listProjectContext,
-  listProjects,
-  listReceipts,
-  listWorkspaces,
-  planExecutionWorktreeRemove,
-  readExecutionCatalog,
-  readExecutionFile,
-  reconcileExecutionWorktree,
-  recordProjectContext,
-  registerProject,
-  removeExecutionWorktree,
-  runExecutionCommand,
-  selectWorkspace,
-  showExecutionCheckpoint,
-  showExecutionPlacement,
-  showExecutionWorktreeStatus,
-  showProject,
-  showProjectContext,
-  showWorkspace,
-  showWorkspaceContext,
-  showWorkspaceExecution,
-} = makeProjectWorkspaceClient(makeCliNodeOperations());

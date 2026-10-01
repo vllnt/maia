@@ -90,15 +90,7 @@ import type { IntegrationCliDependencies } from "../integration/client.js";
 import type { InteractionCliDependencies } from "../interaction/client.js";
 import type { AgentProviderAccess } from "../login/agent-provider.js";
 import type { McpCliDependencies } from "../mcp/index.js";
-import type {
-  acknowledgeRunDelivery,
-  cancelRunQuestion,
-  checkRunInbox,
-  createRun,
-  openRunQuestion,
-  replyRunQuestion,
-  settleRunDispatchTerminal,
-} from "../orchestration/client.js";
+import type { makeOrchestrationClient } from "../orchestration/client.js";
 import type { PresentationCliDependencies } from "../presentation/index.js";
 import type {
   AttachRepositoryInput,
@@ -119,10 +111,8 @@ import type {
 } from "../project-workspace/client.js";
 import type { ProjectMetadataCliDependencies } from "../project-workspace/metadata-client.js";
 import type {
-  acknowledgeAttachedSessionDelivery,
-  checkAttachedSessionInbox,
   CreateSessionInput,
-  sendAttachedSessionMessage,
+  makeSessionClient,
   StartSessionInput,
 } from "../session/client.js";
 import type {
@@ -131,15 +121,8 @@ import type {
   ReconcileExecutionRelocationInput,
 } from "../session/relocate-client.js";
 import type {
-  acquireTerminalController,
-  closeTerminal,
   CreateTerminalInput,
-  releaseTerminalController,
-  requestTerminalController,
-  resizeTerminal,
-  showTerminalControllerRequest,
-  signalTerminal,
-  writeTerminalInput,
+  makeTerminalClient,
 } from "../terminal/client.js";
 import type {
   InterruptTurnInput,
@@ -148,6 +131,10 @@ import type {
 } from "../turn/client.js";
 
 import type { CliIo } from "./output.js";
+
+type OrchestrationClient = ReturnType<typeof makeOrchestrationClient>;
+type SessionClient = ReturnType<typeof makeSessionClient>;
+type TerminalClient = ReturnType<typeof makeTerminalClient>;
 
 export type CliDependencies = Partial<
   ConnectionCliDependencies &
@@ -159,13 +146,13 @@ export type CliDependencies = Partial<
     ProjectMetadataCliDependencies
 > & {
   readonly acknowledgeAttachedSessionDelivery?: (
-    input: Parameters<typeof acknowledgeAttachedSessionDelivery>[0],
+    input: Parameters<SessionClient["acknowledgeAttachedSessionDelivery"]>[0],
   ) => Promise<CliNodeResult<SessionInboxAckResult>>;
   readonly acknowledgeRunDelivery: (
-    input: Parameters<typeof acknowledgeRunDelivery>[0],
+    input: Parameters<OrchestrationClient["acknowledgeRunDelivery"]>[0],
   ) => Promise<CliNodeResult<OrchestrationInboxAckResult>>;
   readonly acquireTerminalController: (
-    input: Parameters<typeof acquireTerminalController>[0],
+    input: Parameters<TerminalClient["acquireTerminalController"]>[0],
   ) => Promise<CliNodeResult<LiveTerminalControllerAcquireResult>>;
   /** The Maia agent's model-provider sign-in; defaults to `@maiaos/agent`. */
   readonly agentProviders?: AgentProviderAccess;
@@ -179,16 +166,16 @@ export type CliDependencies = Partial<
     input: AttachRepositoryInput,
   ) => Promise<CliNodeResult<WorkspaceRepositoryAttachResult>>;
   readonly cancelRunQuestion: (
-    input: Parameters<typeof cancelRunQuestion>[0],
+    input: Parameters<OrchestrationClient["cancelRunQuestion"]>[0],
   ) => Promise<CliNodeResult<OrchestrationQuestionCancelResult>>;
   readonly checkAttachedSessionInbox?: (
-    input: Parameters<typeof checkAttachedSessionInbox>[0],
+    input: Parameters<SessionClient["checkAttachedSessionInbox"]>[0],
   ) => Promise<CliNodeResult<SessionInboxCheckResult>>;
   readonly checkRunInbox: (
-    input: Parameters<typeof checkRunInbox>[0],
+    input: Parameters<OrchestrationClient["checkRunInbox"]>[0],
   ) => Promise<CliNodeResult<OrchestrationInboxCheckResult>>;
   readonly closeTerminal: (
-    input: Parameters<typeof closeTerminal>[0],
+    input: Parameters<TerminalClient["closeTerminal"]>[0],
   ) => Promise<CliNodeResult<LiveTerminalCloseResult>>;
   readonly configureWorkspaceExecution?: (
     input: ConfigureWorkspaceExecutionInput,
@@ -209,7 +196,7 @@ export type CliDependencies = Partial<
     CliNodeResult<MonitorBootstrapCreateResult>
   >;
   readonly createRun: (
-    input: Parameters<typeof createRun>[0],
+    input: Parameters<OrchestrationClient["createRun"]>[0],
   ) => Promise<CliNodeResult<OrchestrationRunCreateResult>>;
   readonly createSession: (
     input: CreateSessionInput,
@@ -281,7 +268,7 @@ export type CliDependencies = Partial<
     readonly stallAfterSeconds?: number;
   }) => Promise<CliNodeResult<SessionObserveResult>>;
   readonly openRunQuestion: (
-    input: Parameters<typeof openRunQuestion>[0],
+    input: Parameters<OrchestrationClient["openRunQuestion"]>[0],
   ) => Promise<CliNodeResult<OrchestrationQuestionOpenResult>>;
   readonly planExecutionRelocation?: (
     input: PlanExecutionRelocationInput,
@@ -317,19 +304,19 @@ export type CliDependencies = Partial<
     input: RegisterProjectInput,
   ) => Promise<CliNodeResult<ProjectRegisterResult>>;
   readonly releaseTerminalController: (
-    input: Parameters<typeof releaseTerminalController>[0],
+    input: Parameters<TerminalClient["releaseTerminalController"]>[0],
   ) => Promise<CliNodeResult<LiveTerminalControllerReleaseResult>>;
   readonly removeExecutionWorktree?: (
     input: RemoveExecutionWorktreeInput,
   ) => Promise<CliNodeResult<ExecutionWorktreeRemoveApplyResult>>;
   readonly replyRunQuestion: (
-    input: Parameters<typeof replyRunQuestion>[0],
+    input: Parameters<OrchestrationClient["replyRunQuestion"]>[0],
   ) => Promise<CliNodeResult<OrchestrationQuestionReplyResult>>;
   readonly requestTerminalController: (
-    input: Parameters<typeof requestTerminalController>[0],
+    input: Parameters<TerminalClient["requestTerminalController"]>[0],
   ) => Promise<CliNodeResult<LiveTerminalControllerRequestResult>>;
   readonly resizeTerminal: (
-    input: Parameters<typeof resizeTerminal>[0],
+    input: Parameters<TerminalClient["resizeTerminal"]>[0],
   ) => Promise<CliNodeResult<LiveTerminalResizeResult>>;
   readonly resumeSession?: (
     input: StartSessionInput,
@@ -346,13 +333,13 @@ export type CliDependencies = Partial<
     input: SelectWorkspaceInput,
   ) => Promise<CliNodeResult<WorkspaceSelectResult>>;
   readonly sendAttachedSessionMessage?: (
-    input: Parameters<typeof sendAttachedSessionMessage>[0],
+    input: Parameters<SessionClient["sendAttachedSessionMessage"]>[0],
   ) => Promise<CliNodeResult<SessionMessageSendResult>>;
   readonly sendTurn: (
     input: SendTurnInput,
   ) => Promise<CliNodeResult<TurnSendResult>>;
   readonly settleRunDispatchTerminal: (
-    input: Parameters<typeof settleRunDispatchTerminal>[0],
+    input: Parameters<OrchestrationClient["settleRunDispatchTerminal"]>[0],
   ) => Promise<CliNodeResult<OrchestrationDispatchSettleTerminalResult>>;
   readonly showAttachedCurrentContext?: () => Promise<
     CliNodeResult<InvocationContextShowResult>
@@ -396,7 +383,7 @@ export type CliDependencies = Partial<
     terminalId: string,
   ) => Promise<CliNodeResult<TerminalShowResult>>;
   readonly showTerminalControllerRequest: (
-    input: Parameters<typeof showTerminalControllerRequest>[0],
+    input: Parameters<TerminalClient["showTerminalControllerRequest"]>[0],
   ) => Promise<CliNodeResult<LiveTerminalControllerRequestShowResult>>;
   readonly showTurn: (turnId: string) => Promise<CliNodeResult<TurnShowResult>>;
   readonly showWorkspace: (
@@ -409,7 +396,7 @@ export type CliDependencies = Partial<
     workspaceId: string,
   ) => Promise<CliNodeResult<WorkspaceExecutionShowResult>>;
   readonly signalTerminal: (
-    input: Parameters<typeof signalTerminal>[0],
+    input: Parameters<TerminalClient["signalTerminal"]>[0],
   ) => Promise<CliNodeResult<LiveTerminalSignalResult>>;
   readonly startSession: (
     input: StartSessionInput,
@@ -421,7 +408,7 @@ export type CliDependencies = Partial<
     input: WaitTurnsInput,
   ) => Promise<CliNodeResult<TurnWaitResult>>;
   readonly writeTerminalInput: (
-    input: Parameters<typeof writeTerminalInput>[0],
+    input: Parameters<TerminalClient["writeTerminalInput"]>[0],
   ) => Promise<CliNodeResult<LiveTerminalWriteResult>>;
 };
 

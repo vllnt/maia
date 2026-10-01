@@ -31,7 +31,6 @@ import {
 import {
   type CliNodeOperations,
   type CliNodeResult,
-  makeCliNodeOperations,
   newCliIdentifier,
 } from "../local-node/client.js";
 
@@ -268,25 +267,3 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     ...makeAgentPermissionCliClient(node),
   };
 };
-
-export const {
-  acknowledgeAttachedSessionDelivery,
-  checkAttachedSessionInbox,
-  createSession,
-  listSessionEvents,
-  listSessions,
-  observeSessions,
-  resumeSession,
-  sendAttachedSessionMessage,
-  showSession,
-  spawnSession,
-  startSession,
-  stopSession,
-} = makeSessionClient(makeCliNodeOperations());
-
-export {
-  applyExecutionRelocation,
-  planExecutionRelocation,
-  reconcileExecutionRelocation,
-  showExecutionRelocation,
-} from "./relocate-client.js";

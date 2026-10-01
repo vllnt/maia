@@ -18,7 +18,6 @@ import type {
   ExecutionWorktreeRemoveApplyResult,
   ExecutionWorktreeRemovePlanResult,
   ExecutionWorktreeStatusResult,
-  InstalledHarnessListResult,
   IntegrationApplyClaudeCodeResult,
   IntegrationApplyCodexResult,
   IntegrationApplyPiRpcResult,
@@ -56,7 +55,6 @@ import type {
   ProtocolError,
   ProviderPoolListResult,
   ReceiptGetResult,
-  RuntimeProbeResult,
   SessionCreateResult,
   SessionEventsListResult,
   SessionInboxAckResult,
@@ -320,20 +318,6 @@ type CliReceiptResult =
       readonly result: ReceiptGetResult;
     };
 
-type InstalledHarnessInventoryItem =
-  InstalledHarnessListResult["items"][number];
-
-// CLI JSON omits schema-v1 invariants: displayName, method, schemaVersion,
-// selected, authorized, and detected.
-type CliRuntimeListItem = {
-  readonly harnessId: InstalledHarnessInventoryItem["harnessId"];
-  readonly reason?: Extract<
-    InstalledHarnessInventoryItem,
-    { readonly detected: false }
-  >["reason"];
-  readonly status: InstalledHarnessInventoryItem["status"];
-};
-
 type CliIntegrationApplyResult =
   | IntegrationApplyClaudeCodeResult
   | IntegrationApplyCodexResult
@@ -368,27 +352,6 @@ type CliIntegrationResult =
       readonly command: "integration.status";
       readonly result: CliIntegrationStatusResult;
     };
-
-type CliRuntimeResult =
-  | {
-      readonly command: "runtime.list";
-      readonly items: readonly CliRuntimeListItem[];
-    }
-  | {
-      readonly command: "runtime.probe";
-      readonly result: RuntimeProbeResult;
-    };
-
-const projectRuntimeListItem = (
-  item: InstalledHarnessInventoryItem,
-): CliRuntimeListItem =>
-  item.detected
-    ? { harnessId: item.harnessId, status: item.status }
-    : {
-        harnessId: item.harnessId,
-        reason: item.reason,
-        status: item.status,
-      };
 
 type CliSessionInboxCheckDelivery = {
   readonly attemptCount: number;
@@ -685,7 +648,6 @@ export type CliSuccessResult =
   | CliProjectResult
   | CliProviderResult
   | CliReceiptResult
-  | CliRuntimeResult
   | CliSessionResult
   | CliStatusResult
   | CliTerminalResult
@@ -863,30 +825,6 @@ const formatIntegration = (result: CliIntegrationResult): string => {
   }
 };
 
-const formatRuntimeList = (items: readonly CliRuntimeListItem[]): string =>
-  formatRows(
-    items,
-    (item) => {
-      const reason = item.reason;
-      return reason === undefined
-        ? `${item.harnessId}\t${item.status}`
-        : `${item.harnessId}\t${item.status}\t${reason}`;
-    },
-    true,
-  );
-
-const formatRuntimeProbe = (result: RuntimeProbeResult): string => {
-  const runtime = result.adapter === "pi-rpc" ? "pi-rpc" : "codex";
-  if (result.status === "ready") {
-    return `${runtime}\tready\t${result.executableVersion}\t${String(result.handshakeMilliseconds)}ms\n`;
-  }
-  const version =
-    result.status === "incompatible" && result.executableVersion !== undefined
-      ? `\t${result.executableVersion}`
-      : "";
-  return `${runtime}\t${result.status}\t${result.reason}${version}\n`;
-};
-
 const isTerminalControl = (character: string): boolean => {
   const point = character.codePointAt(0);
   return (
@@ -906,9 +844,7 @@ const formatTerminalCell = (value: string): string =>
 const formatRows = <TValue>(
   items: readonly TValue[],
   format: (value: TValue) => string,
-  newlineWhenEmpty = false,
-): string =>
-  `${items.map(format).join("\n")}${items.length > 0 || newlineWhenEmpty ? "\n" : ""}`;
+): string => `${items.map(format).join("\n")}${items.length > 0 ? "\n" : ""}`;
 
 const tab = (values: readonly unknown[]): string => values.join("\t");
 
@@ -1555,10 +1491,6 @@ const formatNodeSuccess = (result: CliNodeSuccessResult): string => {
       return formatReceiptList(result);
     case "receipt.show":
       return `${result.result.receipt.receiptId}\t${result.result.receipt.state}\t${result.result.receipt.target.type}:${result.result.receipt.target.id}\n`;
-    case "runtime.list":
-      return formatRuntimeList(result.items);
-    case "runtime.probe":
-      return formatRuntimeProbe(result.result);
   }
 };
 
@@ -1863,15 +1795,6 @@ export const writeIntegrationStatusResult = (
     result: value,
   }));
 
-export const writeRuntimeListResult = (
-  result: CliNodeResult<InstalledHarnessListResult>,
-  context: OutputContext,
-): number =>
-  writeNodeResult(result, context, (value) => ({
-    command: "runtime.list",
-    items: value.items.map(projectRuntimeListItem),
-  }));
-
 /** A wait that ends before its turns settle exits as a deadline. */
 export const writeTurnWaitResult = (
   result: CliNodeResult<TurnWaitResult>,
@@ -1882,18 +1805,4 @@ export const writeTurnWaitResult = (
     result: value,
   }));
   return result.ok && !result.value.satisfied ? EXIT_DEADLINE : exitCode;
-};
-
-export const writeRuntimeProbeResult = (
-  result: CliNodeResult<RuntimeProbeResult>,
-  context: OutputContext,
-): number => {
-  const exitCode = writeNodeResult(result, context, (value) => ({
-    command: "runtime.probe",
-    result: value,
-  }));
-  if (!result.ok || result.value.status === "ready") return exitCode;
-  return result.value.status === "unavailable"
-    ? EXIT_UNAVAILABLE
-    : EXIT_SOFTWARE;
 };

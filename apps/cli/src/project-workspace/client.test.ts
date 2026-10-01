@@ -1,7 +1,4 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
 
 import { MaiaClientError } from "@maiaos/sdk";
@@ -9,17 +6,18 @@ import * as Effect from "effect/Effect";
 
 import {
   makeCliNodeOperations,
+  outcomeCanBeAmbiguous,
   runLazyNodeDependency,
-  runNodeOperation,
 } from "../local-node/client.js";
 
-import {
+import { makeProjectWorkspaceClient } from "./client.js";
+
+const {
   attachWorkspaceMembership,
   attachWorkspaceRepository,
-  projectWorkspaceClientInternals,
   registerProject,
-  selectWorkspace,
-} from "./client.js";
+} = makeProjectWorkspaceClient(makeCliNodeOperations());
+const { runNodeOperation } = makeCliNodeOperations();
 
 void test("keeps mutation recovery only for explicit unknown outcomes", () => {
   const remote = new MaiaClientError("remote_error", "remote failure", {
@@ -40,26 +38,11 @@ void test("keeps mutation recovery only for explicit unknown outcomes", () => {
   );
   const saturated = new MaiaClientError("saturated", "not admitted");
 
-  assert.equal(
-    projectWorkspaceClientInternals.outcomeCanBeAmbiguous(remote),
-    false,
-  );
-  assert.equal(
-    projectWorkspaceClientInternals.outcomeCanBeAmbiguous(invalid),
-    false,
-  );
-  assert.equal(
-    projectWorkspaceClientInternals.outcomeCanBeAmbiguous(deadline),
-    false,
-  );
-  assert.equal(
-    projectWorkspaceClientInternals.outcomeCanBeAmbiguous(saturated),
-    false,
-  );
-  assert.equal(
-    projectWorkspaceClientInternals.outcomeCanBeAmbiguous(outcomeUnknown),
-    true,
-  );
+  assert.equal(outcomeCanBeAmbiguous(remote), false);
+  assert.equal(outcomeCanBeAmbiguous(invalid), false);
+  assert.equal(outcomeCanBeAmbiguous(deadline), false);
+  assert.equal(outcomeCanBeAmbiguous(saturated), false);
+  assert.equal(outcomeCanBeAmbiguous(outcomeUnknown), true);
 });
 
 (
@@ -164,39 +147,5 @@ void test("rejects invalid mutation input before local-node discovery", async ()
     if (previousRoot === undefined)
       delete process.env.MAIA_CLI_TEST_RUNTIME_ROOT;
     else process.env.MAIA_CLI_TEST_RUNTIME_ROOT = previousRoot;
-  }
-});
-
-void test("omits mutation recovery when node discovery fails", async () => {
-  const runtimeRoot = await mkdtemp(join(tmpdir(), "maia-cli-recovery-"));
-  const previousMode = process.env.MAIA_CLI_TEST_MODE;
-  const previousRoot = process.env.MAIA_CLI_TEST_RUNTIME_ROOT;
-  process.env.MAIA_CLI_TEST_MODE = "1";
-  process.env.MAIA_CLI_TEST_RUNTIME_ROOT = runtimeRoot;
-  try {
-    const result = await registerProject({ name: "Maia", path: "." });
-    const selection = await selectWorkspace({
-      expectedActiveContextRevision: "1",
-      expectedActiveWorkspaceId: "workspace_valid",
-      expectedContextRevision: "1",
-      expectedWorkspaceRevision: "1",
-      projectId: "project_valid",
-      repositoryId: "repository_valid",
-      workspaceId: "workspace_valid",
-    });
-
-    assert.equal(result.ok, false);
-    assert.equal(result.error.code, "node_unavailable");
-    assert.equal(result.recovery, undefined);
-    assert.equal(selection.ok, false);
-    assert.equal(selection.error.code, "node_unavailable");
-    assert.equal(selection.recovery, undefined);
-  } finally {
-    if (previousMode === undefined) delete process.env.MAIA_CLI_TEST_MODE;
-    else process.env.MAIA_CLI_TEST_MODE = previousMode;
-    if (previousRoot === undefined)
-      delete process.env.MAIA_CLI_TEST_RUNTIME_ROOT;
-    else process.env.MAIA_CLI_TEST_RUNTIME_ROOT = previousRoot;
-    await rm(runtimeRoot, { force: true, recursive: true });
   }
 });

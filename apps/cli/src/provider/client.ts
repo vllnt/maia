@@ -1,11 +1,7 @@
 import type { ProviderPoolListResult } from "@maiaos/sdk";
 import { providerPoolListParametersSchema } from "@maiaos/sdk";
 
-import {
-  type CliNodeOperations,
-  type CliNodeResult,
-  makeCliNodeOperations,
-} from "../local-node/client.js";
+import type { CliNodeOperations, CliNodeResult } from "../local-node/client.js";
 
 export const makeProviderClient = (node: CliNodeOperations) => ({
   listProviderPools: (): Promise<CliNodeResult<ProviderPoolListResult>> =>
@@ -16,7 +12,3 @@ export const makeProviderClient = (node: CliNodeOperations) => ({
         client.listProviderPools(parameters, options),
     ),
 });
-
-export const { listProviderPools } = makeProviderClient(
-  makeCliNodeOperations(),
-);
