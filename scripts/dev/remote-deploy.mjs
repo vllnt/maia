@@ -70,33 +70,50 @@ const toolchainChecks = (nodeVersion, pnpmVersion) => [
 ];
 
 /**
+ * The remote directory as a shell word: relative paths are relative to the
+ * SSH login directory, the home.
+ * @param {string} directory
+ */
+export const remoteDirectoryWord = (directory) => {
+  if (directory.startsWith("/")) return shellQuote(directory);
+  const relativeToHome = directory.startsWith("~/")
+    ? directory.slice(2)
+    : directory;
+  return `"$HOME"/${shellQuote(relativeToHome)}`;
+};
+
+/**
  * The script the host runs: check the pinned toolchain, unpack into a fresh
- * release, install, build, switch `current` and prune.
- * @param {Readonly<{ directory: string; nodeVersion: string; pnpmVersion: string; release: string }>} input
+ * release, install, build, switch `current` and prune. The archive has no
+ * Git metadata, so the build takes the source revision from GITHUB_SHA, the
+ * same override CI uses.
+ * @param {Readonly<{ directory: string; nodeVersion: string; pnpmVersion: string; release: string; revision: string }>} input
  */
 export const remoteScript = ({
   directory,
   nodeVersion,
   pnpmVersion,
   release,
+  revision,
 }) => {
-  const base = directory.startsWith("~/")
-    ? `"$HOME"/${shellQuote(directory.slice(2))}`
-    : shellQuote(directory);
+  if (!/^[0-9a-f]{40}$/u.test(revision)) {
+    throw new Error("The source revision must be a full commit hash.");
+  }
   return [
     "set -eu",
     ...toolchainChecks(nodeVersion, pnpmVersion),
-    `base=${base}`,
+    `base=${remoteDirectoryWord(directory)}`,
     `release=${shellQuote(release)}`,
     'target="$base/releases/$release"',
     'mkdir -p "$base/releases"',
+    'mkdir -p -m 700 "$base/maia-home"',
     'rm -rf "$target.partial"',
     'mkdir -p "$target.partial"',
     'tar -xzf - -C "$target.partial"',
     'mv "$target.partial" "$target"',
     'cd "$target"',
     "pnpm install --frozen-lockfile --ignore-scripts",
-    "pnpm exec turbo run build --filter=@maiaos/node --filter=@maiaos/cli --output-logs=errors-only",
+    `GITHUB_SHA=${shellQuote(revision)} pnpm exec turbo run build --filter=@maiaos/node --filter=@maiaos/cli --output-logs=errors-only`,
     'ln -sfn "releases/$release" "$base/current"',
     `ls -1 "$base/releases" | grep -v '\\.partial$' | sort -r | tail -n +${String(keptReleases + 1)} | while read -r old; do rm -rf "$base/releases/$old"; done`,
     'echo "Built $release in $base/current"',
@@ -125,16 +142,19 @@ export const trackedFiles = (root) => {
 };
 
 /** @param {string} root */
-const releaseName = (root) => {
-  const revision = runRepositoryGit({
-    arguments: ["rev-parse", "--short=12", "HEAD"],
+const sourceRevision = (root) =>
+  runRepositoryGit({
+    arguments: ["rev-parse", "HEAD"],
     cwd: root,
   }).stdout.trim();
+
+/** @param {string} root @param {string} revision */
+const releaseName = (root, revision) => {
   const dirty =
     runRepositoryGit({ arguments: ["status", "--porcelain"], cwd: root }).stdout
       .length > 0;
   const stamp = new Date().toISOString().replaceAll(/[-:]/gu, "").slice(0, 15);
-  return `${stamp}Z-${revision}${dirty ? "-dirty" : ""}`;
+  return `${stamp}Z-${revision.slice(0, 12)}${dirty ? "-dirty" : ""}`;
 };
 
 /**
@@ -170,13 +190,15 @@ const streamToHost = async ({ environment, files, host, root, script }) => {
  */
 export const deploy = async ({ environment, options, release: name, root }) => {
   const manifest = readManifest(root);
-  const release = name ?? releaseName(root);
+  const revision = sourceRevision(root);
+  const release = name ?? releaseName(root, revision);
   const files = trackedFiles(root);
   const script = remoteScript({
     directory: options.directory,
     nodeVersion: manifest.engines.node,
     pnpmVersion: manifest.packageManager.slice("pnpm@".length),
     release,
+    revision,
   });
   console.info(
     `Release ${release}: ${String(files.length)} tracked file(s) to ${options.host}:${options.directory}/releases/${release}`,
@@ -186,8 +208,9 @@ export const deploy = async ({ environment, options, release: name, root }) => {
     return release;
   }
   await streamToHost({ environment, files, host: options.host, root, script });
+  const base = remoteDirectoryWord(options.directory);
   console.info(
-    `Run the dev Node on ${options.host} without touching its real ~/.maia:\n  ssh ${options.host}\n  cd ${options.directory}/current && MAIA_HOME="$PWD/../../maia-home" node services/node/dist/bin/maia-node.mjs --desktop --profile dev-remote`,
+    `Run the dev Node on ${options.host} without touching its real ~/.maia:\n  ssh ${options.host}\n  cd ${base}/current && MAIA_HOME=${base}/maia-home node services/node/dist/bin/maia-node.mjs --desktop --profile dev-remote`,
   );
   return release;
 };

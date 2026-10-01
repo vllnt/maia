@@ -21,6 +21,7 @@ import { runIsolatedGit } from "../lib/process.mjs";
 import {
   deploy,
   parseDeployArguments,
+  remoteDirectoryWord,
   remoteScript,
   trackedFiles,
 } from "./remote-deploy.mjs";
@@ -52,28 +53,50 @@ void test("accepts SSH hosts and remote directories but not options or escapes",
   });
 });
 
-void test("quotes the release and home-relative directory in the host script", () => {
+const revision = "0123456789abcdef0123456789abcdef01234567";
+
+void test("quotes the release, revision and directory in the host script", () => {
   const script = remoteScript({
     directory: "~/maia's",
     nodeVersion: "24.19.0",
     pnpmVersion: "11.20.0",
     release: "r1",
+    revision,
   });
   assert.match(script, /^base="\$HOME"\/'maia'\\''s'$/mu);
   assert.match(script, /^release='r1'$/mu);
+  assert.match(
+    script,
+    new RegExp(`^GITHUB_SHA='${revision}' pnpm exec turbo`, "mu"),
+  );
   assert.ok(
     script.indexOf("pnpm_version") < script.indexOf("tar -xzf"),
     "the toolchain check runs before unpacking",
   );
 });
 
-/** A fixture checkout plus fake ssh, node and pnpm that run the host side locally. */
-const createFixture = () => {
-  const sandbox = mkdtempSync(join(tmpdir(), "maia-remote-deploy-"));
-  const root = join(sandbox, "checkout");
-  const bin = join(sandbox, "bin");
+void test("resolves remote directories from the home and needs a full revision", () => {
+  assert.equal(remoteDirectoryWord("maia-dev"), `"$HOME"/'maia-dev'`);
+  assert.equal(remoteDirectoryWord("/srv/maia"), "'/srv/maia'");
+  assert.throws(
+    () =>
+      remoteScript({
+        directory: "d",
+        nodeVersion: "1",
+        pnpmVersion: "1",
+        release: "r",
+        revision: "HEAD",
+      }),
+    /full commit hash/u,
+  );
+});
+
+/**
+ * A committed checkout with one deleted tracked file and one untracked file.
+ * @param {string} root
+ */
+const initializeCheckout = (root) => {
   mkdirSync(join(root, "src"), { recursive: true });
-  mkdirSync(bin);
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({
@@ -83,10 +106,26 @@ const createFixture = () => {
   );
   writeFileSync(join(root, "src", "kept.txt"), "kept\n");
   writeFileSync(join(root, "deleted.txt"), "deleted\n");
-  runIsolatedGit({ arguments: ["init", "--quiet"], cwd: root });
-  runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+  [
+    ["init", "--quiet"],
+    ["config", "user.email", "tooling-test@example.invalid"],
+    ["config", "user.name", "Maia tooling test"],
+    ["add", "--all"],
+    ["commit", "--quiet", "--message", "fixture"],
+  ].forEach((arguments_) => {
+    runIsolatedGit({ arguments: arguments_, cwd: root });
+  });
   rmSync(join(root, "deleted.txt"));
   writeFileSync(join(root, "untracked.txt"), "untracked\n");
+};
+
+/** A fixture checkout plus fake ssh, node and pnpm that run the host side locally. */
+const createFixture = () => {
+  const sandbox = mkdtempSync(join(tmpdir(), "maia-remote-deploy-"));
+  const root = join(sandbox, "checkout");
+  const bin = join(sandbox, "bin");
+  initializeCheckout(root);
+  mkdirSync(bin);
   const tools = {
     node: "#!/bin/sh\necho v24.19.0\n",
     pnpm: `#!/bin/sh\n[ "$1" = --version ] && { echo 11.20.0; exit 0; }\necho "$*" >> ${JSON.stringify(join(sandbox, "pnpm.log"))}\n`,
