@@ -58,7 +58,8 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
 - Distinguish implemented behavior from a proposal. Never claim a runtime,
   command, API, security property or test result that was not observed. Status
   labels: **Implemented** (shipped through the public surface and release
-  gates), **Source candidate** (code exists, qualification pending),
+  gates), **Source candidate** (source-implemented candidate: code exists,
+  qualification pending),
   **Planned**, **Unsupported**, **Deprecated**.
 - Do not add a dependency, service, hosted product or protocol extension
   without explicit approval and a documented reason.
@@ -89,11 +90,11 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
 - Compose a small set of primitives through explicit operations: versioned
   rules, Skills, routines/schedules, tasks, messages, reads, previews, trusted
   confirmations and receipts. Add an extension point only when a concrete
-  feature cannot compose them. No hidden planning, intent inference,
-  heavyweight workflow engines or application-specific orchestration
-  frameworks.
-- Simplify internals, never authentication, confirmation, resource ownership or
-  verification. Skip qualification work that repeats unchanged evidence without
+  feature cannot compose them; extensibility does not require dynamic plugins
+  or a framework in advance. No hidden planning, intent inference, heavyweight
+  workflow engines or application-specific orchestration frameworks.
+- Keep safety guarantees and supported behavior explicit. Simplify internals,
+  never authentication, confirmation, resource ownership or verification. Skip qualification work that repeats unchanged evidence without
   a decision it can change.
 - Static registries and mechanical parity checks come first. Defer runtime
   extension loading until provenance, compatibility, capability scoping,
@@ -136,15 +137,15 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
   typed operations and never owns business authority.
 - Never implement a business operation directly in a voice prompt, React
   component, Tauri command, Expo module, mobile adapter or A2A handler.
-- An operation is incomplete until its protocol entry, SDK method, Node
-  handler, receipt policy, contract tests and the CLI, agent, voice, Desktop or
-  mobile projections it actually needs agree.
+- An operation is incomplete until its protocol entry with risk and exposure
+  policy, SDK method, Node handler, receipt policy, contract tests and the CLI,
+  agent, voice, Desktop or mobile projections it actually needs agree.
 
 ## Authority and state
 
 - Maia Node alone registers capabilities and owns validation, authorization,
-  runtime identity, prompts and tool projections, durable tasks, runs,
-  Sessions, leases, execution, receipts, event order and authoritative
+  durable state, runtime identity, prompts and tool projections, durable tasks,
+  runs, Sessions, leases, execution, receipts, event order and authoritative
   projections.
 - Clients are replaceable projections. Cached client state never overwrites
   newer server state or invents health, permissions or lifecycle state.

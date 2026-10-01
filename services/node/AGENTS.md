@@ -63,7 +63,11 @@ the [Node architecture](../../docs/maia-node/architecture.md),
   work.
 - Missing hard-containment or platform evidence fails closed. Source tests do
   not grant release, npm provenance, clean-host or Desktop/native
-  qualification.
+  qualification. Retained process-authority candidates stay release-disabled;
+  removing old Session adapters does not enable them. Historical Codex Session
+  qualification records apply only to their exact revisions and artifacts and
+  never authorize managed-Pi execution. The bounded execution authorization of
+  2026-08-13 is recorded in the [decision log](../../docs/decisions.md#d-060).
 
 ## Effect and XState
 
