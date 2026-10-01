@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
-import { makeEffectRuntimeSchema } from "./effect-schema.js";
+import { makeEffectRuntimeSchema } from "./effect-adapter.js";
 import { createRuntimeSchema } from "./runtime-schema.js";
 
 describe("runtime schema facade", () => {
