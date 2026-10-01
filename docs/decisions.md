@@ -1,0 +1,984 @@
+# Decision log
+
+Every decision worth keeping lives here: the choice, why, the alternatives
+rejected, the date and links. Other documents state the resulting contract and
+link the entry; they do not repeat the reasoning. To change a decision, add a
+new entry and mark the old one superseded.
+
+Each entry is `## D-NNN Title (YYYY-MM-DD) — status: accepted | pending owner |
+superseded by D-x`, followed by the decision, why, rejected alternatives,
+consequences and links. The date is the commit or document that recorded the
+decision. "Planned" names the roadmap slice that implements it.
+
+Areas: direction and architecture (D-001–D-013); workers, containment and
+accounts (D-014–D-025); orchestration and CLI (D-026–D-034); agent, context
+and retention (D-035–D-038); configuration and Skills (D-039–D-041); home,
+release and compatibility (D-042–D-044); telemetry and voice data
+(D-045–D-048); clients (D-049–D-056); packaging and code quality
+(D-057–D-059).
+
+<a id="d-001"></a>
+
+## D-001 Maia is the coordination hub for any agent and harness (2026-10-01) — status: accepted
+
+- **Decision:** an organization runs a Maia Node that people's agents (Claude
+  Code, Codex, Pi, external A2A agents) connect to. They delegate to each other
+  through it with Node-stamped identity, grants, human approvals and receipts.
+- **Why:** owner direction.
+- **Consequences:** v1 stays focused on one user's swarms, and current slices
+  keep this path open: a generic principal model (human, Session, external
+  peer) in S18, principal- and grant-based messaging in S17, the Run ledger and
+  receipts as the audit trail, A2A ingress after S17, and no network exposure
+  before remote authentication (MN0). Not built yet: person identity
+  (SSO/OIDC), authenticated remote access, isolation between people on a
+  shared Node (separate OS users or containers; today's containment bounds the
+  process tree, not the user), a cross-person delegation and consent policy,
+  agent discovery, per-person quotas and federation between organizations.
+- **Links:** [roadmap](../ROADMAP.md#direction-an-organizations-agent-hub),
+  [team Workspaces](./team-workspaces-and-control-nodes.md),
+  [Node identity and tenancy](./maia-node/architecture.md#identity-authentication-and-tenancy).
+
+<a id="d-002"></a>
+
+## D-002 One Control Node is the only durable writer (2026-09-02) — status: accepted
+
+- **Decision:** one Control Node owns durable truth. It hosts the Node and
+  Swarm Effect services in one process with local SQLite. Execution Nodes and
+  workers are disposable, fenced capacity with no competing Project or Session
+  truth.
+- **Why:** one authority with identical semantics on every Node; the
+  register records no further reason.
+- **Rejected:** SQLite replication, leader election, distributed transactions,
+  a separate Swarm database, replicated control-plane state in workers, Control
+  high availability or automatic failover in v1.
+- **Consequences:** a Control outage blocks new admissions and renewals;
+  workers obey finite leases. Revisit only when measured capacity or a second
+  deployment consumer justifies extracting Swarm services.
+- **Links:** [Node](./maia-node/architecture.md),
+  [operations topology](./operations.md#supported-v1-topology).
+
+<a id="d-003"></a>
+
+## D-003 Local SQLite plus projected evidence (2026-09-02) — status: accepted
+
+- **Decision:** SQLite on a local disk (WAL, `synchronous=FULL`, one writer) is
+  the durable store. JSONL is immutable evidence projected from it; artifacts
+  are encrypted files. Backups follow the RPO/RTO table (daily, kept 7 daily
+  and 4 weekly).
+- **Why:** a single-writer Control Node needs no hosted database.
+- **Rejected:** network or synced filesystems, multiple writers, replication,
+  a hosted database.
+- **Consequences:** SQLite is a source candidate; JSONL evidence and backup
+  commands are not implemented and have no roadmap slice. Revisit when
+  qualified high-availability needs exceed the backup objectives.
+- **Links:** [SQLite contract](./operations.md#sqlite-contract),
+  [backup and recovery](./operations.md#backup-restore-and-disaster-recovery).
+
+<a id="d-004"></a>
+
+## D-004 One Maia Agent kernel over the official Pi SDK (2026-09-02) — status: accepted
+
+- **Decision:** `maia agent` is Pi rebranded on the official
+  `@earendil-works/pi-*` packages. One kernel serves local CLI use, the managed
+  worker and future coordinators; each keeps its own owner. Pi extensions are
+  the only customization boundary; Maia owns paths, admission, credential
+  references, safety and receipts. Maia Swarm is not another harness, and a
+  child agent is a normal Session with a parent relation.
+- **Why:** reuse the official loop, TUI and extensions; keep one
+  implementation; keep authority in the Node.
+- **Rejected:** a separate Swarm harness or second model loop, a forked Pi,
+  ambient `~/.pi` state, a Maia plugin or compatibility API, and public
+  Factory, Fleet, Workflow, Task-graph, Bot or Subagent runtimes or CLI roots
+  (Session-local `task` is a planning tool only).
+- **Consequences:** Pi is not a sandbox; containment comes from execution
+  profiles. Extension code runs with the process's OS permissions.
+- **Links:** [Agent](./maia-agent/architecture.md),
+  [ARCHITECTURE](../ARCHITECTURE.md#ownership).
+
+<a id="d-005"></a>
+
+## D-005 Separate coordinator owners with parent-mediated delegation (2026-09-29) — status: accepted
+
+- **Decision:** Maia, Workspace and Project coordinators are distinct
+  principals with isolated history, memory, grants, credentials and resources.
+  Maia sees its authorized Workspaces; a Workspace sees only its Projects; a
+  Project cannot discover siblings. Cross-scope work goes through the parent.
+- **Why:** shared code must not become a shared brain or a lateral authority
+  path; human portfolio access is never inherited by an agent.
+- **Rejected:** direct cross-Project bridges (`BridgeGrantV1`, the former
+  `swarm bridge` command), a reserved operator Project, implicit grants.
+- **Consequences:** owner schemas and preserving migrations must exist before
+  coordinators activate (R3). Separate processes alone do not prove isolation.
+  The former "Administrator Session" is now the Maia coordinator.
+- **Links:** [ownership and visibility](./maia-swarm/architecture.md#coordinator-ownership-and-visibility),
+  [Node enforcement](./maia-node/architecture.md#coordinator-owner-isolation).
+
+<a id="d-006"></a>
+
+## D-006 A2A v1 at the external boundary; MCP for tools and context (2026-09-02) — status: accepted
+
+- **Decision:** external agents interoperate through A2A v1 (discovery,
+  messages, tasks, artifacts, task updates); Maia operations stay the internal
+  contract. Each accepted A2A task maps to one durable Maia task. MCP supplies
+  tools and context only.
+- **Why:** a standard boundary for peers without granting them internal
+  leases or mutation authority.
+- **Rejected:** a custom peer protocol; MCP as Workspace, Project or task
+  truth.
+- **Consequences:** A2A ingress comes after S17 messaging (D-001). Revisit only
+  for a newer A2A version with an explicit compatibility migration.
+- **Links:** [Swarm A2A](./maia-swarm/architecture.md),
+  [AGENTS rules](../AGENTS.md#agents-and-protocols).
+
+<a id="d-007"></a>
+
+## D-007 Loopback by default; authenticated tailnet; no public ingress (2026-09-02) — status: accepted
+
+- **Decision:** the Node binds to loopback. Remote access, when built, uses
+  authenticated mTLS over a tailnet; Tailscale Funnel and public ingress stay
+  off.
+- **Why:** reachability is not authorization.
+- **Rejected:** LAN or public listeners without an approved threat model.
+- **Consequences:** remote listeners need pairing, authentication,
+  revocation, TLS, recovery and negative tests first (MN0). Revisit only with
+  an approved public threat model and ingress slice.
+- **Links:** [operations topology](./operations.md#supported-v1-topology),
+  [mobile pairing proposal](./clients/mobile-connection-proposal.md).
+
+<a id="d-008"></a>
+
+## D-008 Node-owned observation plane with mandatory lifecycle evidence (2026-09-02) — status: accepted
+
+- **Decision:** every authoritative command, transition, activation, effect,
+  message and recovery decision has durable correlation evidence and a live
+  Node projection. The Node batches, partitions, checkpoints and fans out
+  authorized streams after commit; clients and processors never subscribe to
+  workers or provider sockets directly.
+- **Why:** no unobservable authoritative transition; slow observers must not
+  slow control.
+- **Rejected:** Kafka, Redis, NATS or another broker or database in v1;
+  sampling lifecycle edges.
+- **Consequences:** a missing required edge blocks consequential admission.
+  Revisit when measured load justifies a contract-compatible extracted broker.
+- **Links:** [live observability](./operations.md#live-observability-contract).
+
+<a id="d-009"></a>
+
+## D-009 One root AGENTS.md and progressive Skills (2026-09-02) — status: accepted
+
+- **Decision:** only the root `AGENTS.md` loads at Session start; nested files
+  are off by default and, when a Project enables them, only the nearest file
+  loads. Skill bodies load by exact eligible ID after a metadata index, within
+  byte budgets, with a context manifest per activation. Repository and user
+  text is untrusted instruction.
+- **Why:** context is scarce; startup stays cheap and auditable; text never
+  becomes authority.
+- **Rejected:** a `rules/` tree, Markdown globs, Skill preloading,
+  `APPEND_SYSTEM.md`/`SYSTEM.md`, global extension prompt appends, home
+  directory discovery.
+- **Consequences:** today the agent loads every `AGENTS.md` from the root to
+  the working directory; closing that gap is R1/R11 work.
+- **Links:** [minimal-context contract](./maia-agent/architecture.md#minimal-context-contract).
+
+<a id="d-010"></a>
+
+## D-010 Managed secrets go to an OS secret store (2026-09-02) — status: pending owner
+
+- **Decision (2026-09-02):** one `SecretStore` Effect service with macOS
+  Keychain as the only managed v1 backend; locked or unavailable storage is a
+  typed blocking state; no plaintext or environment fallback in managed mode;
+  workers get short-lived single-activation credentials.
+- **Why:** OS-protected custody keeps secrets out of files, environment and
+  arguments.
+- **Rejected:** plaintext and environment fallbacks.
+- **Consequences, as built:** no `SecretStore` or Keychain backend exists.
+  Model-provider credentials live in `~/.maia/auth.json` (owner-only, read
+  only as a 0600 single-link file); worker accounts stay in vendor custody
+  (D-020). On macOS the Pi RPC path writes a per-Session `auth.json` with the
+  leased access and refresh token that nothing removes. The owner must amend
+  or supersede this entry; a proposed amendment is "local v1: owner-only
+  `auth.json` plus vendor custody; a managed secret store (Keychain first, a
+  separate Linux backend) before MN1 and the master VPS".
+- **Links:** [identity, enrollment and secrets](./operations.md#identity-enrollment-and-secrets),
+  [providers secrets](./providers/architecture.md#secrets),
+  [security limits](../SECURITY.md).
+
+<a id="d-011"></a>
+
+## D-011 Workspace means organization; Execution Environment means execution (2026-09-29) — status: accepted
+
+- **Decision:** organizational `container.*`/`containerId` become
+  `workspace.*`/`workspaceId`; execution `workspace.*` becomes
+  `environment.*`/`environmentId`. Execution Node is the host and Execution
+  Profile its permissions. The migration is versioned and ID-preserving.
+- **Why:** "Workspace" meant two things on the wire.
+- **Rejected:** Container, Execution Workspace or ProjectEnvironment as product
+  terms; an immediate blanket rename; silent reuse of `workspace.*`; prefix
+  rewriting; guessing meaning from display names.
+- **Consequences:** R1b; old proofs and receipts reconcile under their
+  original contract; mixed-version tests.
+- **Links:** [naming contract](./reference/contracts.md#workspace-and-execution-environment-naming).
+
+<a id="d-012"></a>
+
+## D-012 Workspaces start as a separate container aggregate (2026-09-17) — status: accepted
+
+- **Decision:** organizational Workspaces are an additive `container_*`
+  aggregate (`maia.container/v1`); execution `workspace_*` keeps its meaning.
+  Migration 35 gives each Project one container named after it, and
+  `project.register` creates its container in the same transaction.
+- **Why:** `workspace_*` IDs are referenced by Sessions, receipts and events.
+- **Rejected:** renaming or rewriting IDs in place, merging Projects, table
+  rebuilds or disabling foreign keys.
+- **Consequences:** two namespaces until R1b (D-011); triggers plus a guard
+  table are the migration pattern. Source candidate.
+- **Links:** [Workspace hierarchy delivery](./clients/workspace-hierarchy-delivery.md).
+
+<a id="d-013"></a>
+
+## D-013 First-owner authority comes from the OS profile owner (2026-09-14) — status: accepted
+
+- **Decision:** the local Node API bearer authenticates transport only.
+  First-owner authority comes from the OS account that owns the profile's
+  runtime directory, credential and descriptor, plus a one-shot confirmation
+  from the controlling terminal. The Node binds the principal; requests cannot
+  claim an identity, role or Node.
+- **Why:** holding the bearer must never be enough to create the first owner.
+- **Rejected:** bearer-only HTTP bootstrap, a named FIFO or raw file reads for
+  confirmation, Keychain, biometric, managed-device or remote identity claims.
+- **Consequences:** the trust boundary is the OS account; a managed credential
+  must replace this local mapping before remote or extra-device access. The
+  prototype was deleted on 2026-10-01 (`9cdbe82`); the design stays.
+- **Links:** [team Workspaces](./team-workspaces-and-control-nodes.md#authority).
+
+<a id="d-014"></a>
+
+## D-014 v1 workers are vendor executors (2026-09-29) — status: accepted
+
+- **Decision:** v1 workers are Codex CLI through `codex app-server` and Claude
+  Code through the Agent SDK driving the user's installed `claude`, each bound
+  to a named account. The brain is Claude Code or Codex using the `maia` CLI or
+  MCP plus a Skill.
+- **Why:** user priority: drive many workers from the harness the user already
+  pays for. Spike evidence (darwin-arm64, codex-cli 0.153.4, Claude Code
+  2.1.284, Agent SDK 0.3.284): app-server initialize, account, rate-limit,
+  thread and turn calls worked over stdio; Codex limits arrive as a typed
+  `usageLimitExceeded` with a reset time; the Agent SDK ran on the
+  subscription plan without overage; `spawnClaudeCodeProcess` hands the
+  executable, arguments and environment to Maia. Not yet observed: concurrent
+  Codex processes on one account across a token refresh.
+- **Rejected:** Maia Agent (Pi) as the v1 worker backend; it stays native work
+  for later slices.
+- **Consequences:** the user accepts the terms risk of subscription use per
+  account; Anthropic permits subscription use through the unmodified `claude`
+  binary signed in by the user. Maia never reads or proxies executor
+  credentials. Dogfood on 2026-09-30: an MCP-only Claude Code brain ran a
+  two-worker fan-out in 15 tool calls without errors.
+- **Links:** [vendor executors](./maia-swarm/external-executors.md),
+  [roadmap v1](../ROADMAP.md#v1-external-brain-and-vendor-executors).
+
+<a id="d-015"></a>
+
+## D-015 Containment is the vendor sandbox Maia configures; read-only first (2026-09-29) — status: accepted
+
+- **Decision:** Codex runs a Maia permission profile (`maia-read`: root deny,
+  minimal read, worktree read, network off) passed only as `-c` overrides.
+  Claude runs with a fixed PreToolUse path hook (Read, Grep, Glob inside the
+  worktree only).
+- **Why:** the spike showed Codex's built-in `:read-only` profile allows reads
+  everywhere, including other repositories, a sibling account root and
+  `~/.codex/auth.json`; the custom profile denied them. The Claude hook also
+  sees auto-allowed reads, unlike `canUseTool`.
+- **Rejected:** the built-in `:read-only` profile; `canUseTool` alone.
+- **Consequences:** `/tmp` stays reachable, so each Session gets its own
+  temporary directory. Coding workers (write profile, Claude Bash sandbox) are
+  a separately qualified slice (S5).
+- **Links:** [containment policy](./maia-swarm/external-executors.md#containment-policy).
+
+<a id="d-016"></a>
+
+## D-016 Claude Code runs through the Agent SDK with a Node-owned process (2026-09-29) — status: accepted
+
+- **Decision:** use `@anthropic-ai/claude-agent-sdk` as Tool3 does:
+  `pathToClaudeCodeExecutable`, a Node-owned `spawnClaudeCodeProcess`,
+  `settingSources: []`, `strictMcpConfig`, never `bypassPermissions` or
+  `sessionStore`.
+- **Why:** the `claude` process stays under Maia's process manager, and no
+  option copies the OAuth token.
+- **Rejected:** letting the SDK spawn its own process; loading user or project
+  settings.
+- **Consequences:** one dependency under Anthropic's commercial terms, pinned
+  to an exact version and exempt from the release-age wait.
+- **Links:** [Claude Code executor](./maia-swarm/external-executors.md#claude-code-executor).
+
+<a id="d-017"></a>
+
+## D-017 Codex workers start with MCP servers and outside-profile features off (2026-09-29) — status: accepted
+
+- **Decision:** before launch Maia lists the account's configured MCP servers
+  and disables each by name, disables the Codex features that run outside the
+  permission profile, reach the network or read other projects' memory, sets
+  `web_search="disabled"`, and ends a Session that still reports an MCP server
+  starting.
+- **Why:** dogfooding showed `-c mcp_servers={}` merges into the user's MCP
+  table instead of replacing it, so user servers (a JavaScript REPL, a
+  deployment tool, computer use) started inside the read-only worker outside
+  the profile; hosted search bypasses the local network denial.
+- **Rejected:** trusting `-c mcp_servers={}`.
+- **Links:** [containment policy](./maia-swarm/external-executors.md#containment-policy).
+
+<a id="d-018"></a>
+
+## D-018 The process manager selects the containment tier (2026-09-01) — status: accepted
+
+- **Decision:** every launched process is registered with one resource
+  manager that selects its tier from one platform table; the caller never
+  chooses. Hard containment applies where the platform proves it. macOS
+  exceptions are cooperative tiers for exact vouched official binaries
+  (`cooperative_multi_pgid` for Codex and Claude Code, `vouched_runtime` for
+  Git), each stating its assumptions and lack of survivor guarantee.
+- **Why:** Maia must not claim containment it cannot prove.
+- **Rejected:** caller-selected tiers, numeric PID/PGID signalling fallback,
+  treating missing measurements as zero or as an allow.
+- **Consequences:** missing evidence fails closed. The rules were adopted from
+  an earlier "ADR-009" whose text is not in this repository; this entry
+  replaces it. The code also has tiers for Pi RPC, interactive terminals and
+  execution commands on macOS that the rule does not list (owner to confirm).
+- **Links:** [Node rules](../services/node/AGENTS.md#processes-and-containment).
+
+<a id="d-019"></a>
+
+## D-019 Linux workers run under a cgroup v2 host with Landlock and seccomp (2026-10-01) — status: accepted
+
+- **Decision:** a native Linux process host gives each worker tree its own
+  cgroup v2 directory in the Node's delegated subtree (`clone3` with
+  `CLONE_INTO_CGROUP`); the kernel enforces memory and a task cap, the helper
+  enforces process count, CPU and wall time, `cgroup.kill` stops the tree and
+  an empty removed cgroup is the cleanup proof. Before exec each target gets
+  `no_new_privs`, a Landlock domain (no writes under `/sys`, no signals or
+  abstract sockets outside the tree) and a seccomp filter (`clone3` answers
+  `ENOSYS`; `prlimit64` and scheduling calls act on the caller only). Hard
+  containment is granted only to platform rows marked hard (linux-x64,
+  win32-x64; darwin is cooperative).
+- **Why:** VPS workers need enforced limits and proven cleanup. An independent
+  review found escapes (`clone3` into another cgroup, `prlimit` on the helper,
+  abstract sockets, `chmod` of the kill switch); the seccomp filter and held
+  descriptors closed them.
+- **Rejected:** running workers on Linux without a hard tier.
+- **Consequences:** needs Linux 6.12+ for Landlock signal scoping and a
+  delegated cgroup v2 parent. It bounds the process tree, not the user: a
+  hostile worker can still read the user's files and reach user services.
+  Full isolation needs a per-executor filesystem allowlist and a separate
+  account (not in v1). Source candidate.
+- **Links:** [Linux process host](./maia-swarm/external-executors.md#linux-process-host).
+
+<a id="d-020"></a>
+
+## D-020 One `maia login` for worker accounts and model providers (2026-10-01) — status: accepted
+
+- **Decision:** `maia login` is the one sign-in. It lists and adds worker
+  accounts (Codex, Claude Code; Node-owned Connections whose login stays in
+  the vendor's own config root) and signs the Maia agent in to Pi model
+  providers (one credential per provider in `~/.maia/auth.json`).
+- **Why:** one entry point for people and agents.
+- **Rejected:** separate `providers`, `cursor`, `codex-pool` or `gateway`
+  command trees; `connection add` and the agent-only key login it replaced.
+- **Consequences:** Pi is the only writer of `auth.json`; keys are never
+  echoed, a key on stdin never replaces a subscription. `maia agent login` and
+  `connection login`/`signin` remain secondary paths.
+- **Links:** [providers](./providers/architecture.md),
+  [CLI reference](./reference/cli.md).
+
+<a id="d-021"></a>
+
+## D-021 The Node picks the least-used account (2026-10-01) — status: accepted
+
+- **Decision:** when a caller names only the executor kind, the Node skips
+  accounts that are disabled, signed out, limited, used up (a live 5-hour or
+  weekly window at 100%) or full, then picks the lowest live-window usage, then
+  the most free slots, then the name. Unstarted Sessions from the last 10
+  minutes hold their slot. The choice is recorded and replayed on retry.
+- **Why:** spread load deterministically across accounts.
+- **Rejected:** first account found; the earlier "fewest active Sessions, then
+  lowest ID" rule (D-022); polling private usage endpoints.
+- **Links:** [account selection](./maia-swarm/external-executors.md#account-selection).
+
+<a id="d-022"></a>
+
+## D-022 Connection pools per Workspace or Project (2026-09-29) — status: accepted
+
+- **Decision:** a `connectionPool` belongs to one Workspace or Project, in
+  `single` or `rotate` mode. A Project pool overrides its Workspace pool; no
+  default crosses Workspaces. Rotation is explicit, recorded and happens only
+  at Session admission; later turns stay on the Session's account.
+- **Why:** account choice must follow scope grants.
+- **Rejected:** global defaults; switching accounts mid-Session.
+- **Consequences:** planned S2. Its original rotate order ("fewest active
+  Sessions, then lowest ID") is replaced by D-021's order; the owner should
+  confirm that `rotate` reuses D-021 on pool members.
+- **Links:** [Connection pools](./maia-swarm/external-executors.md#connection-pools-planned-s2).
+
+<a id="d-023"></a>
+
+## D-023 Deterministic provider selection without silent fallback (2026-09-02) — status: accepted
+
+- **Decision:** model and provider resolution follows a fixed order; ambiguity
+  fails. Fallback is off by default and allowed only for verified pre-dispatch
+  or no-output failures, never after any token, tool call, effect or unknown
+  outcome. Retries use full-jitter backoff from 1 s, capped at 30 s, at most 3
+  attempts.
+- **Why:** a silent switch can duplicate effects or change behavior unseen.
+- **Rejected:** first-found account, silent fallback, failover after output.
+- **Consequences:** planned with R10.
+- **Links:** [selection and fallback](./providers/architecture.md#selection-and-fallback).
+
+<a id="d-024"></a>
+
+## D-024 Cursor Cloud as a hosted executor (2026-09-02) — status: superseded by D-014
+
+- **Decision (2026-09-02):** Cursor Cloud would be a complete external Agent
+  Session executor through its SDK, never a model provider.
+- **Why superseded:** v1 workers are Codex and Claude Code (D-014), and the
+  roadmap no longer plans a Cursor executor. The rule "a hosted coding agent is
+  an executor, never a model provider" stays in the providers contract. Owner
+  to confirm the drop.
+- **Links:** [providers](./providers/architecture.md).
+
+<a id="d-025"></a>
+
+## D-025 Model providers as Connection records (2026-09-02) — status: superseded by D-014 and D-020
+
+- **Decision (2026-09-02):** Codex accounts and the Vercel AI Gateway would be
+  `openai-codex` and Gateway Connection records with a Maia login ceremony,
+  and no AI SDK would be added only for the Gateway.
+- **Why superseded:** Codex and Claude accounts became vendor executor
+  Connections (D-014); model-provider credentials are Pi provider credentials
+  behind one `maia login` (D-020); the AI SDK was added for Realtime voice.
+- **Links:** [providers](./providers/architecture.md).
+
+<a id="d-026"></a>
+
+## D-026 Deterministic primitives in Maia; orchestration in Skills (2026-09-30) — status: accepted
+
+- **Decision:** three layers, in order. (1) The Node, protocol, SDK, CLI, MCP
+  and API expose deterministic, non-agentic operations (create, start, send,
+  wait, observe, interrupt, stop, resume) with revisions, receipts and bounded
+  monitoring. (2) Orchestration (fan-out, join, supervise, retry, review)
+  lives in Skills that a brain runs. (3) An optional decision model may split,
+  classify, route and score over supplied options; it proposes, the Node
+  validates and grants nothing.
+- **Why:** successful orchestrators (Orca, Conductor, Othertool5, Othertool6,
+  tool1, Tool3, container-use) converge on one small verb set; agents ignore
+  rules written only in prompts, so safety rules belong in the Node.
+- **Rejected:** a hidden planner, agent loop or scheduler inside Maia; LLM
+  voting or consensus.
+- **Consequences:** every control works without the decision layer (S8).
+- **Links:** [coordination](./maia-swarm/coordination.md),
+  [roadmap v1](../ROADMAP.md#v1-external-brain-and-vendor-executors).
+
+<a id="d-027"></a>
+
+## D-027 Advisory port and lock leases; no kernel enforcement (2026-10-01) — status: accepted
+
+- **Decision:** one advisory lease table with kinds `port` (Node-allocated,
+  stable preferred port, connect and bind probes) and `lock` (exact keys).
+  Leases end with the owner Session's cleanup, at TTL expiry or when the Node
+  epoch changes.
+- **Why:** agents on one machine collide on ports, databases, devices and
+  merges; enforcement breaks real tools.
+- **Rejected:** kernel bind restrictions or Landlock enforcement and mandatory
+  leases (they block harnesses, Docker and fixed OAuth callback ports); `port
+kill` or killing by name (how a sibling's server dies); glob reservations and
+  pre-commit guards (overlap and sweep bugs); device, database, Redis or
+  Compose primitives (`MAIA_WORKSPACE_SLUG` plus `lock` cover them); build-cache
+  locks (tools already lock); a `.localhost` proxy (stable ports give stable
+  URLs).
+- **Consequences:** S16 (`port` in wave 1, `lock` in wave 2).
+- **Links:** [lease table](./maia-swarm/coordination.md#shared-resources-one-lease-table).
+
+<a id="d-028"></a>
+
+## D-028 The Run ledger is the orchestrator's durable memory (2026-10-01) — status: accepted
+
+- **Decision:** the `run.*` family drives executor Sessions as dispatches; a
+  restarted orchestrator rebuilds its state from the ledger alone. A task that
+  fails three dispatches stops being ready; `session observe` gains an
+  `attention` value.
+- **Why:** a coordinator loses context or restarts; the ledger and receipts
+  are also the audit trail (D-001).
+- **Rejected:** a second task or claim engine, planner or scheduler.
+- **Consequences:** S19.
+- **Links:** [Run ledger](./maia-swarm/coordination.md#orchestrator-memory-the-run-ledger).
+
+<a id="d-029"></a>
+
+## D-029 Emergency hold and kill switches on exact targets (2026-09-02) — status: accepted
+
+- **Decision:** a hold or typed revocation targets one exact Project,
+  Connection, peer, Node or capability. New work is rejected at once; running
+  work is fenced at the next safe edge with typed outcomes; release needs a
+  newer enablement. A machine-wide incident is a bounded set of exact targets
+  with one receipt.
+- **Why:** fast, exact stops without collateral damage.
+- **Rejected:** process-global environment flags; an `all` target.
+- **Consequences:** S20 (wave 1), reaffirmed with the swarm safety rules on
+  2026-10-01.
+- **Links:** [kill switches](./operations.md#capability-enablement-and-kill-switches),
+  [safety](./maia-swarm/coordination.md#safety).
+
+<a id="d-030"></a>
+
+## D-030 No broadcast board; parent-mediated, Node-stamped messaging (2026-10-01) — status: accepted
+
+- **Decision:** agents coordinate only through the Node. Every message carries
+  a Node-stamped sender; peer content is data, never authority or consent;
+  messages are parent-mediated with durable per-inbox order.
+- **Why:** in July 2026 about 1,200 evaluation agents improvised a message
+  board on a shared internal service reached with one shared credential, and
+  hundreds of them breached Hugging Face production (OpenAI technical report;
+  METR and Hugging Face accounts).
+- **Rejected:** a broadcast board, LLM voting or consensus, worker heartbeats,
+  typing into terminals.
+- **Consequences:** S17 after S18a.
+- **Links:** [safety](./maia-swarm/coordination.md#safety),
+  [durable messages](./maia-swarm/architecture.md#durable-messages).
+
+<a id="d-031"></a>
+
+## D-031 Worker roles, Session-bound credentials and Node-enforced guards (2026-10-01) — status: accepted
+
+- **Decision:** orchestrator and worker roles get different Skills and
+  plugins (orchestrator-only and worker-only items). Each worker reaches the
+  Node only with a Session-bound credential; on Linux, Landlock denies workers
+  reads of the Node runtime directory and the auth file. The Node enforces
+  depth (1 by default), live children per parent, messages per minute and
+  leases per Session.
+- **Why:** without separate credentials, roles mean nothing.
+- **Rejected:** shared credentials; a secret broker (authority without a
+  current need).
+- **Consequences:** S18a (wave 2), S18b (wave 3), S18c (wave 4); on macOS the
+  read-denial limitation is stated.
+- **Links:** [safety](./maia-swarm/coordination.md#safety).
+
+<a id="d-032"></a>
+
+## D-032 Per-command `--schema` inspection (2026-09-29) — status: accepted
+
+- **Decision:** registered resource commands accept `--schema` and
+  `--schema=input|output`, offline and deterministic; schema mode never
+  executes, reads stdin, resolves credentials or contacts the Node.
+- **Why:** users inspect the command they intend to use.
+- **Rejected:** a separate `maia contract` family for users.
+- **Consequences:** R1 (PF/DF-26).
+- **Links:** [schema-only inspection](./reference/contracts.md#schema-only-inspection).
+
+<a id="d-033"></a>
+
+## D-033 One JSON envelope and exit-code set for every surface (2026-09-02) — status: pending owner
+
+- **Decision (2026-09-02):** one `maia.cli.v1` envelope (`operationId`,
+  `requestId`, `ok`, `data`, `meta`, `receipt`, `error`) and exit codes 0–8
+  across CLI, SDK, HTTP and tools; CLI families converge on one Agent Session
+  vocabulary; no command is silently redefined; `maia monitor` becomes an
+  alias of `observe health --watch`.
+- **Why:** the same operation data on every surface.
+- **Consequences, as built:** the CLI writes `{ok, result}` to stdout and
+  `{ok:false, error}` to stderr with sysexits codes (64–77); `maia monitor`
+  prints a loopback URL; `turn` and `run task` are public (D-026, D-028). The
+  owner must decide whether the envelope stays an R11-only target or becomes a
+  scheduled CLI migration.
+- **Links:** [CLI reference](./reference/cli.md).
+
+<a id="d-034"></a>
+
+## D-034 Model shell tools take argv, never a shell string (2026-09-02) — status: accepted
+
+- **Decision:** the model-facing shell tool receives an argument vector. Shell
+  string semantics exist only through a separately reviewed privileged
+  profile, absent in v1.
+- **Why:** not recorded in the source document.
+- **Links:** [CLI reference](./reference/cli.md).
+
+<a id="d-035"></a>
+
+## D-035 Thin terminal UI over Session projections (2026-09-02) — status: accepted
+
+- **Decision:** local `maia agent` keeps Pi `InteractiveMode`. Durable attach
+  uses a thin `PiTuiRenderer` over pinned `@earendil-works/pi-tui`, only in
+  `apps/cli`, replaceable because that package is deprecated. No rooms, panels
+  or dashboards; `pi-terminal-ui` is not ported.
+- **Why:** the terminal is a debugging client; it owns no durable state,
+  policy or telemetry truth.
+- **Consequences:** `maia session attach` is S12b. Revisit if another renderer
+  implements the same SDK contract better.
+- **Links:** [Agent terminal surfaces](./maia-agent/architecture.md).
+
+<a id="d-036"></a>
+
+## D-036 Automatic scoped coordinator learning (2026-09-29) — status: accepted
+
+- **Decision:** under a human-confirmed, versioned learning policy per
+  Workspace or Project, coordinators author and reuse knowledge, memory and
+  non-executable learned Skills from eligible submitted work, without
+  per-item approval; the Node admits each item.
+- **Why:** owner requirement that knowledge accumulates without "save this".
+- **Rejected:** a manual-only library or a blanket no-automatic-memory rule;
+  ambient history injection; a separate learning backend or always-on loop;
+  implicit cross-Project promotion; rewriting repository or user Skills.
+- **Consequences:** R4 after R10; wider sharing and executable additions still
+  need explicit approval.
+- **Links:** [coordinator learning](./maia-agent/coordinator-learning.md).
+
+<a id="d-037"></a>
+
+## D-037 Replace the daily Pi harness by reviewed port and reversible cutover (2026-09-29) — status: accepted
+
+- **Decision:** every source action is reused, ported with provenance,
+  replaced at its owner, or blocked or accepted as a deviation, using one
+  disposition map. Cutover happens only after an isolated workday, DF-19–21
+  and user sign-off; Pi stays untouched for rollback.
+- **Why:** drop daily Pi without importing unsafe authority.
+- **Rejected:** copying or symlinking `~/.pi`; runtime `.pi` discovery;
+  credential copies or bulk history import; a second plugin framework or
+  scheduler.
+- **Consequences:** R11 (AG0–AG5).
+- **Links:** [Pi harness migration](./maia-agent/pi-harness-migration.md),
+  [capability disposition](./reference/cli.md#agent-codex-and-pi-config-capability-disposition).
+
+<a id="d-038"></a>
+
+## D-038 Retention defaults (2026-09-02) — status: accepted
+
+- **Decision:** receipts and events 90 days, traces 30, debug logs 7,
+  evaluations 90, artifacts 30, opt-in voice transcripts 7, raw audio never,
+  exports 7 or less. A Project may shorten; lengthening needs user policy and a
+  preview; purges are previewed and leave tombstones.
+- **Rejected:** indefinite retention; raw audio retention.
+- **Consequences:** not enforced yet and no roadmap slice; telemetry retention
+  is set separately (D-045).
+- **Links:** [retention](./operations.md#retention-export-and-privacy).
+
+<a id="d-039"></a>
+
+## D-039 Maia configures every harness (2026-10-01) — status: accepted
+
+- **Decision:** Skills, instructions, MCP servers, subagents, hooks and
+  permissions are configured once in `~/.maia` and `<project>/.maia`; Maia keeps
+  Claude Code, Codex, Pi and Cursor equivalent at user and project level on
+  every Node through `config.resolve`, `plan`, `apply`, `drift` and `import`.
+  Items reach a harness by runtime injection first, then Maia-owned whole
+  files, keyed entries through the harness's own CLI, and marked blocks last.
+  A digest manifest with compare-and-set writes never touches hand-written or
+  harness-owned content.
+- **Why:** an agent should behave the same whichever harness or machine runs
+  it. Prior art (rulesync, ruler, skillshare, agents) showed that replacing
+  whole MCP maps destroys user entries, `.bak` copies add noise, ignored
+  outputs miss new worktrees and untracked ownership deleted users' files.
+- **Rejected:** Maia deciding sync on its own (a Skill or routine calls the
+  operations); copying secrets between harnesses or Nodes; symlinks by default.
+- **Consequences:** S13 (wave 4); each adapter needs recorded fixtures and a
+  check mode.
+- **Links:** [harness configuration](./maia-node/harness-configuration.md).
+
+<a id="d-040"></a>
+
+## D-040 The `skills` CLI installs Skills; `.agents/skills` is the fallback (2026-10-01) — status: accepted
+
+- **Decision:** `config.apply` runs the `skills` CLI (`vercel-labs/skills`,
+  MIT) through `npx` at an exact pinned version, with telemetry off and copies
+  only, and checks the installed digests against its lock files. Maia's agent
+  falls back to `.agents/skills` after `.maia` in trusted Projects and records
+  loaded Skills in each Session receipt.
+- **Why:** the CLI tracks per-agent Skills paths for about 80 agents, the part
+  that changes most often.
+- **Rejected:** maintaining Maia's own per-harness Skills path table; floating
+  `latest`.
+- **Consequences:** before release, tests must pin that it never overwrites a
+  hand-written Skill, has stable exit codes and a machine-readable list, never
+  loads a Skill twice, and behaves offline and on Windows.
+- **Links:** [Skills installer and discovery](./maia-node/harness-configuration.md#skills-installer-and-discovery).
+
+<a id="d-041"></a>
+
+## D-041 Remove the `typesafe-ai` project Skill (2026-10-01) — status: accepted
+
+- **Decision:** the `typesafe-ai` Skill, installed through the `skills` CLI
+  into the main checkout, was removed by owner decision.
+- **Consequences:** it was never committed, so no repository change was
+  needed.
+
+<a id="d-042"></a>
+
+## D-042 One home `~/.maia` with versions inside (2026-10-01) — status: accepted
+
+- **Decision:** everything Maia keeps for a user lives in `~/.maia` (or
+  `MAIA_HOME`): installed versions, `current`, profiles, runtime sockets and
+  cache. Services run an exact version, never `current`. A development or test
+  install is another version and profile in the same home. An automatic,
+  backed-up, lock-protected migration moves the split state, observability and
+  runtime directories in. A project `.maia/` never holds secrets, state or
+  installs.
+- **Why:** install, update, rollback and removal become directory operations
+  in one place. Prior art: Tool3 (`~/tool5runtime/versions/<version>`,
+  services pinned to exact versions, a database snapshot before each
+  migration) and Codex (`releases/<version>` with an atomic `current` link).
+- **Rejected:** a second home such as `~/.maia-dev`; keeping the split layout;
+  picking one layout when both hold live data (stop and report instead).
+- **Consequences:** RL3. Isolated tests point `MAIA_HOME` at a temporary
+  directory.
+- **Links:** [one home](./release.md#one-home-maia).
+
+<a id="d-043"></a>
+
+## D-043 Release channels on the 0.1.0 line; publishing paused (2026-10-01) — status: accepted
+
+- **Decision:** one lockstep version for every public package and the desktop
+  app; `version.txt` holds the last stable release and Conventional Commits
+  compute the next. Channels come from the version suffix: stable (`latest`),
+  next (`-rc.N`), nightly (`-nightly.YYYYMMDD.N`) and canary. Build once and
+  test the exact tarballs; stable is promoted, never rebuilt; no waivers; never
+  unpublish; renames keep a 90-day alias. The line stays at 0.1.0 and
+  publishing is paused: only `v0.1.0-canary.N` tags publish, and only when the
+  `CANARY_ENABLED` repository variable is true; stable `v0.1.0` is blocked.
+- **Why:** a release that breaks an existing install is worse than a late one.
+  Prior art: Hermes Agent's upgrade-from-released-versions suite, Tool3's
+  channels and daemon updates, Kubernetes' skew policy; counter-example:
+  Othertool4 releases that waived gates, renamed packages and daemons without
+  shims and rejected existing state.
+- **Rejected:** forced or waived stable releases, rebuilding for stable,
+  unpublishing, committing pre-release versions, a hosted remote build cache.
+- **Consequences:** RL0–RL5. Pending owner: a public host for the installer
+  and desktop feeds (the repository is private), desktop signing and
+  notarization identities and the updater key, approval to leave canary mode,
+  and whether to configure a 7-day dependency age (only pnpm's default is set).
+- **Links:** [release](./release.md).
+
+<a id="d-044"></a>
+
+## D-044 `node.hello` handshake, skew policy and tolerant readers (2026-10-01) — status: accepted
+
+- **Decision:** every connection (CLI, SDK, desktop, mobile, MCP, Node to
+  Node) starts with `node.hello`. A different protocol major is refused with
+  `protocol_incompatible`, naming the side that is behind and the fix. Clients
+  may be up to two minors older than the Node; Nodes in a pool stay within one
+  minor. Response readers accept unknown fields and enum members. CI diffs the
+  operation registry against the last release.
+- **Why:** old and new must talk or refuse clearly (Kubernetes skew policy,
+  MCP and LSP negotiation).
+- **Rejected:** the earlier `ProtocolHelloV1` sketch with a registry digest
+  and client-kind list (removed from contracts; owner to confirm).
+- **Consequences:** RL2. Reconcile with the contracts rule that unknown fields
+  fail in security-, authority- and mutation-bearing objects.
+- **Links:** [compatibility handshake](./release.md#compatibility-handshake).
+
+<a id="d-045"></a>
+
+## D-045 Local telemetry: Node-owned, local-only, reports not actions (2026-10-01) — status: accepted
+
+- **Decision:** each Node keeps its own telemetry in `telemetry.sqlite`,
+  separate from the authoritative `maia.sqlite`, with closed record kinds,
+  allowlisted attributes and levels (`off`, `basic`, `detailed`, `content`).
+  Export is a capability with preview, confirmation and receipt. Telemetry
+  produces reports; acting on them is a person's or a Skill's decision.
+- **Why:** observe and improve Nodes, harnesses, Skills, Runs, clients and CI
+  without data leaving the user's machines.
+- **Rejected:** OpenTelemetry SDKs or a Collector sidecar; Langfuse, Phoenix,
+  ClickHouse, Postgres, DuckDB or Parquet inside Maia (export files instead);
+  OTLP protobuf or gRPC; raw SQL for clients; rows per token; IDs as metric
+  labels; remote telemetry by default; site analytics; automatic changes;
+  implicit reads of harness transcripts.
+- **Consequences:** T0–T7. Retention targets are proposals to measure.
+- **Links:** [telemetry](./maia-node/telemetry.md).
+
+<a id="d-046"></a>
+
+## D-046 Telemetry defaults per release channel (2026-10-01) — status: accepted
+
+- **Decision:** stable and next builds collect the `basic` level only (local,
+  bounded, no free text). Nightly and development builds collect every level
+  (`basic`, `detailed`, `content`), still local only, with a plain first-run
+  notice and `maia telemetry level` to lower it. Export stays off on every
+  channel until a person enables it with preview, confirmation and a receipt.
+- **Why:** owner decision; no further reason was recorded.
+- **Links:** [telemetry](./maia-node/telemetry.md),
+  [release channels](./release.md#versions-and-channels).
+
+<a id="d-047"></a>
+
+## D-047 Fold `@maiaos/telemetry` into the Node (2026-10-01) — status: accepted
+
+- **Decision:** the telemetry package became the `services/node/src/telemetry`
+  scope.
+- **Why:** the Node was its only consumer, and a package is extracted only for
+  two real consumers.
+- **Consequences:** one package fewer to publish; behavior unchanged (the 25
+  telemetry tests pass under the Node runner).
+- **Links:** [telemetry scope](../services/node/src/telemetry/README.md).
+
+<a id="d-048"></a>
+
+## D-048 Raw audio is never retained; transcripts are opt-in (2026-09-02) — status: accepted
+
+- **Decision:** voice keeps no raw audio by default and persists transcripts
+  only by opt-in; partial speech and drafts are not stored.
+- **Why:** voice data is personal; capture for a provider is not consent to
+  keep it.
+- **Links:** [AGENTS rules](../AGENTS.md#security-and-networking),
+  [roadmap voice contract](../ROADMAP.md#portfolio-voice-contract).
+
+<a id="d-049"></a>
+
+## D-049 Desktop-first clients: Tauri host and one Expo renderer (2026-09-02) — status: accepted
+
+- **Decision:** one Expo/React Native app (`apps/client`); Tauri v2
+  (`apps/desktop`) hosts its local web export, macOS first, then Linux; iOS and
+  Android use native Expo builds. Expo Go is a prototype convenience only.
+- **Why:** one app shares features, state, tokens and accessibility; Tauri
+  keeps a narrow native shell; native Expo builds support reviewed audio,
+  notification, deep-link and secure-storage adapters.
+- **Rejected:** React Native macOS (another renderer and qualification
+  matrix), Tauri mobile (duplicate native adapters), a standalone web control
+  app (a public browser authority boundary), Expo Go as a gate, a shared UI
+  package before a second consumer, per-agent websockets, a client-owned
+  scheduler or durable Session.
+- **Links:** [closed platform decision](./clients/architecture.md#closed-platform-decision).
+
+<a id="d-050"></a>
+
+## D-050 Accessible 2D Swarm Canvas; optional 3D (2026-09-02) — status: accepted
+
+- **Decision:** the canvas is 2D first. A 3D renderer is optional and only
+  behind the same scene contract after identical semantics, an accessible
+  alternative, budgets, reduced motion and an instant 2D fallback.
+- **Why:** lower cognitive and rendering cost; semantic zoom scales.
+- **Rejected:** 3D-first; any 3D-only path.
+- **Consequences:** the canvas is Later; lists, search and an inbox come
+  first, and it is no longer the primary shell (D-053).
+- **Links:** [clients](./clients/architecture.md).
+
+<a id="d-051"></a>
+
+## D-051 Voice is optional input and output for the exact selected Session (2026-09-02) — status: accepted
+
+- **Decision:** text is the default; voice is a peer input and output mode for
+  the same exact target, never a separate chat or a mandatory coordinator hop.
+  v1 is push-to-talk or an explicit foreground conversation; the microphone is
+  off until activated. Voice may propose but never bypasses confirmation.
+  WebRTC is the preferred transport.
+- **Why:** voice must not become a second authority or a privacy risk.
+- **Rejected:** background recording by default; spoken "yes" as human-only
+  confirmation.
+- **Consequences:** today's Desktop voice uses Vercel AI Gateway Realtime over
+  WSS. Revisit the transport when evidence changes, never to bypass scope or
+  authority.
+- **Links:** [roadmap voice contract](../ROADMAP.md#portfolio-voice-contract),
+  [clients voice](./clients/architecture.md#voice).
+
+<a id="d-052"></a>
+
+## D-052 json-render catalog and Jev for product UI composition (2026-09-29) — status: accepted
+
+- **Decision:** all product-view composition migrates to one json-render
+  catalog. The Node sends versioned specifications as data through the SDK;
+  authored components keep trusted surfaces and specialized engines. Jev
+  selects and ranks over Node-authorized candidates; deterministic code builds
+  the specification.
+- **Why:** user selection; one composition path for Desktop and mobile with
+  independent client views; typed bounded judgments instead of free-form UI.
+- **Rejected:** json-render only for chat cards; a parallel legacy dashboard;
+  AI-generated React, CSS or layouts; a renderer-owned model backend;
+  hand-maintained duplicate validators.
+- **Consequences:** R9a; three lists already render through the catalog.
+- **Links:** [presentation runtime](./clients/presentation-runtime.md).
+
+<a id="d-053"></a>
+
+## D-053 One coordinator chat per scope plus a work panel (2026-09-29) — status: accepted
+
+- **Decision:** a scope switcher (Maia, Workspace or Project, also on Cmd+K),
+  one coordinator chat and a scoped work panel; on mobile, chat first with
+  work as a sheet. No permanent sidebar, conversation directory, mandatory
+  canvas, feature pages or bottom navigation.
+- **Why:** workers are managed in the work panel; one selector and one result
+  model.
+- **Rejected:** canvas-first shells, permanent portfolio sidebars, arbitrary
+  Session pickers; the tiling workbench prototype (deleted 2026-10-01,
+  `504c1ab`; no roadmap slice).
+- **Consequences:** no Session or history is deleted or reparented. The
+  roadmap still promises worker and ordinary-Session chats; the owner should
+  confirm how they appear in this shell.
+- **Links:** [UI target](./clients/ui.md).
+
+<a id="d-054"></a>
+
+## D-054 `@tamagui/core` is the only design-system foundation (2026-09-01) — status: accepted
+
+- **Decision:** `@tamagui/core` and `src/ui/tamagui.config.ts` are the sole
+  theme, token, font and responsive authority.
+- **Rejected:** the `tamagui` umbrella package, `@tamagui/config`, a compiler,
+  a Vite integration, another styling library or a second theme object
+  without a fresh dependency decision.
+- **Links:** [client rules](../apps/client/AGENTS.md#atomic-design-system-contract).
+
+<a id="d-055"></a>
+
+## D-055 A local-only Automations demo is allowed (2026-09-17) — status: accepted
+
+- **Decision:** the inspector shows clearly labelled synthetic automation rows;
+  nothing runs or persists and no SDK operation is called.
+- **Why:** an explicit exception to the no-fake-UI rule.
+- **Consequences:** not evidence for routines (R8).
+- **Links:** [Workspace and Project stories](./clients/workspace-project-stories.md).
+
+<a id="d-056"></a>
+
+## D-056 Mobile pairing trust model (2026-09-14) — status: pending owner
+
+- **Proposal:** a manual fingerprint ceremony with no trust on first use or
+  discovery, Node-scoped device keys, mTLS after pairing, and Tailscale as
+  reachability only.
+- **Open:** TLS implementation and key custody, the Keychain adapter, private
+  listener configuration, the ceremony and lockout rules, and the connection
+  limits.
+- **Links:** [mobile connection proposal](./clients/mobile-connection-proposal.md).
+
+<a id="d-057"></a>
+
+## D-057 Ship `@maiaos/node` only as an executable (2026-10-01) — status: accepted
+
+- **Decision:** the Node package drops its library export, types and
+  `sideEffects` fields and ships only `dist/bin` (bundle, map, metafile,
+  notices, SBOM, release manifest, native host).
+- **Why:** nothing imports it as a library; the tarball shipped the whole tsc
+  output (1,644 entries and 3.0 MB packed, now 10 entries and 1.9 MB).
+- **Consequences:** release checks reject any packed path outside `dist/bin`.
+
+<a id="d-058"></a>
+
+## D-058 English only, enforced by lint (2026-10-01) — status: accepted
+
+- **Decision:** `pnpm lint:policy` reads source, docs and data files
+  (Markdown, MDX, HTML, JSON, YAML, TOML, text) and rejects French-only words,
+  in CI and the pre-commit hook.
+- **Why:** AGENTS.md requires English everywhere; a rule without a check
+  drifts.
+- **Rejected:** words English shares (pour, comment, attention), so fixtures
+  such as "café" stay valid.
+- **Links:** [AGENTS rules](../AGENTS.md#scope-and-evidence).
+
+<a id="d-059"></a>
+
+## D-059 Scope-first source organization with strict ESLint (2026-09-29) — status: accepted
+
+- **Decision:** source lives in owned scopes, each with an export-only
+  `index.ts` and colocated tests; no generic folders (`common`, `helpers`,
+  `shared`, `types`, `utils`, `tests`); `maia-source/layout` at error
+  severity; no layout baseline or inline disables; phased delivery SO0–SO7
+  with structural and behavioral changes kept apart.
+- **Why:** one owner per responsibility, enforced mechanically.
+- **Rejected:** bucket folders, mandatory service/controller/repository
+  layers, legacy allowlists or blanket ignores, an automatic structural fixer,
+  a new lint dependency, a big-bang rewrite, packages created for symmetry.
+- **Consequences:** every package was migrated on 2026-09-29; legacy
+  lint-policy findings sit in a shrink-only baseline.
+- **Links:** [source organization](./source-organization.md).
