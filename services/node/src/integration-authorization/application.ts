@@ -32,6 +32,7 @@ import {
   processResourceManagerRevokeCodexAuthorization,
   processResourceManagerRevokeIntegrationAuthorization,
 } from "../runtime/process/resource/internal-spawn.js";
+import { currentNativeHostPlatform } from "../runtime/process/resource/native-host-platform.js";
 import type { NodeDatabaseResource } from "../storage/node-database.js";
 
 import {
@@ -161,10 +162,11 @@ const integrationUnavailable = (label: string): NodeRuntimeError =>
     `The closed-catalog ${label} integration target is unavailable.`,
   );
 
-export const requireDarwinIntegrationAuthorization = (
+/** The platform table says where a person can approve vendor executables. */
+export const requirePlatformIntegrationAuthorization = (
   label: string,
 ): Effect.Effect<void, NodeRuntimeError> =>
-  process.platform === "darwin"
+  currentNativeHostPlatform()?.vendorIntegrations === true
     ? Effect.void
     : Effect.fail(
         makeNodeRuntimeError(

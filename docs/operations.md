@@ -104,7 +104,12 @@ Tailscale Funnel and unauthenticated TCP are never enabled by default.
 ## Process and filesystem contract
 
 On macOS the first qualified service manager is `launchd`. Linux `systemd`
-support requires the same contract and its own clean-host evidence. Windows is
+support requires the same contract and its own clean-host evidence. A Linux
+Node runs as a systemd user unit with `Delegate=yes` and
+`DelegateSubgroup=node` (with lingering enabled for the user), so its process
+host can create one cgroup v2 directory per worker tree next to the Node's own
+cgroup. It needs Linux 6.12 or later for Landlock signal scoping; on an older
+kernel every worker launch fails with `landlock_unavailable`. Windows is
 unsupported in v1 and fails with `platform_unsupported` rather than silently
 dropping containment controls.
 

@@ -17,7 +17,10 @@ import type {
   ProcessResourceManagerHealth,
   ProcessResourceManagerService,
 } from "./contract.js";
-import { processHostCapabilityBit } from "./host-protocol-contract.js";
+import {
+  PROCESS_HOST_REQUIRED_TARGET_LIMIT_BITMAP,
+  processHostCapabilityBit,
+} from "./host-protocol-contract.js";
 import {
   type ProcessResourceManagerAuthorizedSpawn,
   processResourceManagerAuthorizedSpawn,
@@ -55,6 +58,7 @@ type FakeHarness = {
   readonly calls: Ref.Ref<number>;
   readonly controls: FakeControl[];
   readonly events: string[];
+  readonly hardLimits: { enabled: boolean };
   readonly prepared: Deferred.Deferred<true>;
   readonly selectedTiers: string[];
   readonly terminations: Ref.Ref<number>;
@@ -351,6 +355,7 @@ const completeProcess = (
   );
 
 type MakeFakeControlInput = {
+  readonly capabilityBitmap: bigint;
   readonly outcome: ProcessCleanupOutcome;
   readonly snapshotValue?: number;
   readonly terminations: Ref.Ref<number>;
@@ -369,7 +374,7 @@ const makeFakeControl = Effect.fn("NativeManagerTest.makeProcess")(function* (
   return {
     complete,
     process: {
-      capabilityBitmap: processHostCapabilityBit.targetWallTimeLimit,
+      capabilityBitmap: input.capabilityBitmap,
       cleanup: Deferred.await(cleanup),
       exit: Deferred.await(exit),
       latestSnapshot: Effect.succeed(
@@ -401,6 +406,7 @@ type LaunchFakeInput = {
   readonly calls: Ref.Ref<number>;
   readonly controls: FakeControl[];
   readonly events: string[];
+  readonly hardLimits: { enabled: boolean };
   readonly outcome: ProcessCleanupOutcome;
   readonly prepared: Deferred.Deferred<true>;
   readonly selectedTiers: string[];
@@ -419,8 +425,12 @@ const launchFake = Effect.fn("NativeManagerTest.launchFake")(function* (
   if (input.behavior === "fail_before_registration") {
     return yield* Effect.fail(testError());
   }
+  const capabilityBitmap = input.hardLimits.enabled
+    ? PROCESS_HOST_REQUIRED_TARGET_LIMIT_BITMAP |
+      processHostCapabilityBit.survivorCleanup
+    : processHostCapabilityBit.targetWallTimeLimit;
   const registration = yield* launch.registerPrepared({
-    capabilityBitmap: processHostCapabilityBit.targetWallTimeLimit,
+    capabilityBitmap,
     selectedTier: launch.request.selectedTier,
     targetTriple: launch.targetTriple,
   });
@@ -434,6 +444,7 @@ const launchFake = Effect.fn("NativeManagerTest.launchFake")(function* (
   }
   input.events.push("started");
   const control = yield* makeFakeControl({
+    capabilityBitmap,
     outcome: input.outcome,
     ...(input.snapshotValue === undefined
       ? {}
@@ -457,6 +468,7 @@ const makeFakeHarness = Effect.fn("NativeManagerTest.makeHarness")(function* (
     calls: yield* Ref.make(0),
     controls: [],
     events: [],
+    hardLimits: { enabled: false },
     outcome,
     prepared: yield* Deferred.make<true>(),
     selectedTiers: [],
@@ -472,6 +484,8 @@ const makeFakeHarness = Effect.fn("NativeManagerTest.makeHarness")(function* (
     calls: input.calls,
     controls: input.controls,
     events: input.events,
+    /** Opt in to a host that reports every hard limit, as cgroup v2 does. */
+    hardLimits: input.hardLimits,
     prepared: input.prepared,
     selectedTiers: input.selectedTiers,
     terminations: input.terminations,
@@ -593,6 +607,56 @@ describe("native ProcessResourceManager integration", () => {
       "vouched_runtime",
       "cooperative_multi_pgid",
       "cooperative_multi_pgid",
+    ]);
+  });
+
+  it("runs every owner under hard containment on a Linux host", async () => {
+    const selectedTiers = await Effect.runPromise(
+      Effect.gen(function* () {
+        const harness = yield* makeFakeHarness();
+        harness.hardLimits.enabled = true;
+        return yield* withManager(
+          harness,
+          (manager) =>
+            Effect.gen(function* () {
+              const git = yield* manager.spawn(request());
+              yield* terminateManaged(git);
+              const codexHooks = codexAuthorizationHooks();
+              const codex = yield* spawnCodex(
+                manager,
+                {
+                  ...request(),
+                  executable: codexHooks.vouchTarget.executablePath,
+                  owner: {
+                    commandId: "command_linux_codex",
+                    kind: "codex-session",
+                    sessionId: "session_linux_codex",
+                    workspaceId: "workspace_linux_codex",
+                  },
+                },
+                codexHooks,
+              );
+              yield* terminateManaged(codex);
+              const claudeCode = yield* spawnAuthorized(
+                manager,
+                claudeCodeRequest(),
+                { claudeCode: claudeCodeAuthorizationHooks() },
+              );
+              yield* terminateManaged(claudeCode);
+              return harness.selectedTiers;
+            }),
+          {
+            runtimeIdentity: { architecture: "x64", platform: "linux" },
+            targetTriple: "linux-x64",
+          },
+        );
+      }),
+    );
+
+    expect(selectedTiers).toEqual([
+      "hard_containment",
+      "hard_containment",
+      "hard_containment",
     ]);
   });
 

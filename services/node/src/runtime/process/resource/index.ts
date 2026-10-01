@@ -16,8 +16,6 @@ export {
   type ResourceValue,
   type VendorLaunchAuthorization,
 } from "./contract.js";
-export { makeDarwinNativeProcessHostBootstrap } from "./darwin-native-host-bootstrap.js";
-export { makeDarwinCompatibilitySourceCandidateLayer } from "./darwin-source-candidate-layer.js";
 export {
   type DarwinVouchedTargetExpectation,
   type DarwinVouchedTargetLease,
@@ -68,6 +66,12 @@ export {
   type NativeProcessHostProcess,
 } from "./native-host-contract.js";
 export {
+  currentNativeHostPlatform,
+  type NativeHostPlatform,
+  nativeHostPlatformFor,
+  nativeHostPlatformForTarget,
+} from "./native-host-platform.js";
+export {
   embeddedNativeProcessHostDefines,
   type NativeProcessHostReleaseIdentity,
   readEmbeddedNativeProcessHostReleaseIdentity,
@@ -75,6 +79,8 @@ export {
 } from "./native-host-release-identity.js";
 export { makeNativeProcessResourceManager } from "./native-manager.js";
 export { validateProcessLaunch } from "./policy.js";
+export { makePosixNativeProcessHostBootstrap } from "./posix-native-host-bootstrap.js";
+export { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 export { ProcessResourceManager } from "./service.js";
 export { makeTestRuntimeProcessResourceLayer } from "./test-runtime-layer.js";
 export { makeWindowsSourceCandidateLayer } from "./windows-source-candidate-layer.js";

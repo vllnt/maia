@@ -29,14 +29,15 @@ import type {
   NativeProcessHostHelperExit,
   NativeProcessHostTransport,
 } from "./native-host-bootstrap.js";
+import { nativeHostPlatformForTarget } from "./native-host-platform.js";
 import {
   vendorLaunchAuthorization,
   vendorLaunchIntegrations,
 } from "./vendor-launch.js";
 
-type DarwinHelper = ChildProcessByStdio<Writable, Readable, null>;
+type PosixHelper = ChildProcessByStdio<Writable, Readable, null>;
 
-export type DarwinNativeProcessHostOptions = {
+export type PosixNativeProcessHostOptions = {
   readonly targets: readonly DarwinVouchedTargetExpectation[];
 };
 
@@ -49,22 +50,24 @@ const bootstrapError = (message: string): NodeRuntimeError =>
 // uncaught exception when the helper wins a shutdown race.
 const observeHelperInputError = (): void => undefined;
 
-const requireDarwinHost = (
+/** macOS and Linux helpers share this bootstrap; the table names which apply. */
+const requirePosixHost = (
   artifact: NativeProcessHostArtifactLease,
 ): Effect.Effect<void, NodeRuntimeError> =>
-  process.platform === "darwin" &&
-  process.arch === "arm64" &&
-  artifact.targetTriple === "darwin-arm64"
+  nativeHostPlatformForTarget(artifact.targetTriple, {
+    architecture: process.arch,
+    platform: process.platform,
+  })?.posixHelper === true
     ? Effect.void
     : Effect.fail(
         makeNodeRuntimeError(
           "transport_failed",
-          "The darwin-arm64 native process host is unavailable.",
+          `The ${artifact.targetTriple} native process host is unavailable.`,
         ),
       );
 
 const removeSpawnListeners = (
-  child: DarwinHelper,
+  child: PosixHelper,
   onError: () => void,
   onSpawn: () => void,
 ): void => {
@@ -72,7 +75,7 @@ const removeSpawnListeners = (
   child.off("spawn", onSpawn);
 };
 
-const killHelper = (child: DarwinHelper): void => {
+const killHelper = (child: PosixHelper): void => {
   if (child.exitCode === null && child.signalCode === null) {
     child.kill("SIGKILL");
   }
@@ -107,7 +110,7 @@ type SpawnHelperInput = {
   readonly targetDescriptor: number;
 };
 
-const spawnChild = (input: SpawnHelperInput): DarwinHelper =>
+const spawnChild = (input: SpawnHelperInput): PosixHelper =>
   spawn(input.artifact.path, [], {
     detached: input.detached,
     env: {},
@@ -120,11 +123,11 @@ const spawnChild = (input: SpawnHelperInput): DarwinHelper =>
       input.targetDescriptor,
       input.attachmentDescriptor ?? "ignore",
     ],
-  }) as DarwinHelper;
+  }) as PosixHelper;
 
 const spawnHelper = (
   input: SpawnHelperInput,
-): Effect.Effect<DarwinHelper, NodeRuntimeError> =>
+): Effect.Effect<PosixHelper, NodeRuntimeError> =>
   Effect.callback((resume) => {
     const child = spawnChild(input);
     child.stdin.on("error", observeHelperInputError);
@@ -147,7 +150,7 @@ const spawnHelper = (
   });
 
 const helperExit = (
-  child: DarwinHelper,
+  child: PosixHelper,
 ): Effect.Effect<NativeProcessHostHelperExit, NodeRuntimeError> =>
   Effect.callback((resume) => {
     if (child.exitCode !== null || child.signalCode !== null) {
@@ -175,7 +178,7 @@ const helperExit = (
   });
 
 const writeHelper = (
-  child: DarwinHelper,
+  child: PosixHelper,
   bytes: Uint8Array,
 ): Effect.Effect<void, NodeRuntimeError> =>
   Effect.callback((resume) => {
@@ -192,12 +195,12 @@ type ListenerResume = (effect: Effect.Effect<void, NodeRuntimeError>) => void;
 
 class SerializedHelperListener {
   readonly #accept: (chunk: Uint8Array) => void;
-  readonly #child: DarwinHelper;
+  readonly #child: PosixHelper;
   #listening = true;
   readonly #resume: ListenerResume;
 
   constructor(
-    child: DarwinHelper,
+    child: PosixHelper,
     accept: (chunk: Uint8Array) => void,
     resume: ListenerResume,
   ) {
@@ -260,7 +263,7 @@ class SerializedHelperListener {
 }
 
 const listenHelper = (
-  child: DarwinHelper,
+  child: PosixHelper,
   accept: (chunk: Uint8Array) => void,
 ): Effect.Effect<void, NodeRuntimeError> =>
   Effect.callback((resume) => {
@@ -271,7 +274,7 @@ const listenHelper = (
     });
   });
 
-const helperTransport = (child: DarwinHelper): NativeProcessHostTransport => ({
+const helperTransport = (child: PosixHelper): NativeProcessHostTransport => ({
   abortHelper: Effect.sync(() => {
     killHelper(child);
   }),
@@ -325,7 +328,7 @@ const piRpcLaunchTarget = (
 
 const resolvedTargets = (
   authorization: ProcessLaunchAuthorization | undefined,
-  options: DarwinNativeProcessHostOptions,
+  options: PosixNativeProcessHostOptions,
 ): readonly DarwinVouchedTargetExpectation[] => {
   const target =
     vendorLaunchTarget(authorization) ?? piRpcLaunchTarget(authorization);
@@ -335,7 +338,7 @@ const resolvedTargets = (
 type VouchedHelperInput = {
   readonly artifact: NativeProcessHostArtifactLease;
   readonly authorization?: ProcessLaunchAuthorization;
-  readonly options: DarwinNativeProcessHostOptions;
+  readonly options: PosixNativeProcessHostOptions;
   readonly request: RegisteredProcessResourceLaunchRequest;
 };
 
@@ -377,7 +380,7 @@ const spawnVouchedHelper = (input: VouchedHelperInput) =>
 const openHelper = Effect.fnUntraced(function* (
   input: VouchedHelperInput,
 ): Effect.fn.Return<NativeProcessHostTransport, NodeRuntimeError, Scope.Scope> {
-  yield* requireDarwinHost(input.artifact);
+  yield* requirePosixHost(input.artifact);
   const child = yield* Effect.acquireRelease(
     spawnVouchedHelper(input),
     (helper) =>
@@ -391,8 +394,8 @@ const openHelper = Effect.fnUntraced(function* (
   return helperTransport(child);
 });
 
-export const makeDarwinNativeProcessHostBootstrap = (
-  options: DarwinNativeProcessHostOptions,
+export const makePosixNativeProcessHostBootstrap = (
+  options: PosixNativeProcessHostOptions,
 ): NativeProcessHostBootstrap => ({
   open: (artifact, request, authorization) =>
     openHelper({ artifact, authorization, options, request }),

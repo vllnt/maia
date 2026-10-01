@@ -75,7 +75,6 @@ import {
   waitForTargetProcessCount,
   withinTestDeadline,
 } from "./darwin-native-host.integration-support.js";
-import { makeDarwinNativeProcessHostBootstrap } from "./darwin-native-host-bootstrap.js";
 import type { DarwinVouchedTargetExpectation } from "./darwin-vouch-policy.js";
 import {
   decodeProcessHostMessage,
@@ -105,6 +104,7 @@ import {
 } from "./native-host-adapter.js";
 import { openNativeProcessHostArtifact } from "./native-host-artifact.js";
 import { ProcessHostFrameParser } from "./native-host-frame-parser.js";
+import { makePosixNativeProcessHostBootstrap } from "./posix-native-host-bootstrap.js";
 import { ProcessResourceManager } from "./service.js";
 
 const g2ReleaseOnly = g2ReleaseManifestInput === undefined ? it.skip : it;
@@ -254,7 +254,7 @@ describeDarwin("darwin-arm64 native process host", () => {
     const consumerLayer = Layer.mergeAll(
       ProcessResourceManager.configuredNativeLayer({
         artifact: fixture.artifact,
-        bootstrap: makeDarwinNativeProcessHostBootstrap({
+        bootstrap: makePosixNativeProcessHostBootstrap({
           targets: [git, codex],
         }),
       }),
@@ -1213,7 +1213,7 @@ describeDarwin("darwin-arm64 native process host", () => {
                 Effect.provide(
                   nativeProcessHostAdapterLayer({
                     artifact: fixture.artifact,
-                    bootstrap: makeDarwinNativeProcessHostBootstrap({
+                    bootstrap: makePosixNativeProcessHostBootstrap({
                       targets: [testCase.target],
                     }),
                   }),
@@ -1242,7 +1242,7 @@ describeDarwin("darwin-arm64 native process host", () => {
           const artifact = yield* openNativeProcessHostArtifact(
             fixture.artifact,
           );
-          const transport = yield* makeDarwinNativeProcessHostBootstrap({
+          const transport = yield* makePosixNativeProcessHostBootstrap({
             targets: [fixture.target],
           }).open(artifact, launchRequest);
           yield* transport.write(
@@ -1502,7 +1502,7 @@ describeDarwin("darwin-arm64 native process host", () => {
           const artifact = yield* openNativeProcessHostArtifact(
             fixture.artifact,
           );
-          const transport = yield* makeDarwinNativeProcessHostBootstrap({
+          const transport = yield* makePosixNativeProcessHostBootstrap({
             targets: [fixture.target],
           }).open(artifact, launchRequest);
           const nonce = randomBytes(32);
@@ -1634,7 +1634,7 @@ describeDarwin("darwin-arm64 native process host", () => {
               const artifact = yield* openNativeProcessHostArtifact(
                 fixture.artifact,
               );
-              const transport = yield* makeDarwinNativeProcessHostBootstrap({
+              const transport = yield* makePosixNativeProcessHostBootstrap({
                 targets: [fixture.target],
               }).open(artifact, request(["descriptors"]));
               yield* transport.write(frame);

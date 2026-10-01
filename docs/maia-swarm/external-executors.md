@@ -249,10 +249,41 @@ Inspected read-only on 30 September 2026 over the tailnet (`vps-master`):
   builds, a headless browser and containers. New workers compete with them.
 - Claude Code 2.1.285 and Pi 0.87.1 in `~/.local/bin`; Node v26.7.0 in the
   login shell (Maia pins 24.19.0); Codex CLI absent.
-- Maia's native process host exists for macOS and Windows only. The Linux
-  target (`linux_cgroup`) is declared but has no implementation, so a Linux
-  Node cannot launch or measure a worker today. It needs a cgroup v2 host with
-  a delegated subtree before any VPS worker runs.
+- The Linux process host (`services/node/native/process-host/linux.c`, source
+  candidate, not release-qualified) runs every tree under hard containment:
+  one cgroup v2 directory per tree, a sibling of the Node's own cgroup inside
+  the delegated subtree. The kernel enforces the memory limit and caps the
+  tree at 64 tasks per allowed process (threads included); the helper counts
+  processes, as macOS does, and enforces that count, CPU and wall time.
+  `cgroup.kill` stops the tree, and an empty, removed cgroup is the
+  `linux_cgroup_empty` cleanup proof. A
+  separate reaper process removes the tree if the helper dies. The Node must
+  run in a systemd user unit with `Delegate=yes` and `DelegateSubgroup=node`;
+  outside such a unit the helper fails closed with
+  `cgroup_delegation_unavailable`.
+- The cgroup files belong to the user that runs the worker, so the helper
+  confines each target before it runs: `no_new_privs` and a Landlock domain
+  that denies writes anywhere under `/sys` (its limits, `cgroup.procs`,
+  sibling cgroups) and signals to any process outside the tree. The helper is
+  not dumpable, so a target cannot open its control pipes through `/proc`,
+  and once a second the helper checks that the limits and the leader's cgroup
+  are unchanged, failing the run as `containment_lost` otherwise. This needs
+  Landlock signal scoping (Linux 6.12 or later); on an older kernel the helper
+  refuses every launch with `landlock_unavailable`.
+- Known limit: confinement covers the tree, not other services of the same
+  user. A worker that asks an existing user service to start a program (for
+  example `systemd-run --user` over the session bus) starts it outside the
+  tree and its limits. Closing that needs a separate worker account and is not
+  planned for v1.
+- On the VPS (Linux 6.17, 1 October 2026) a Node built there reported
+  `hard_containment; hard limits enforced` and attached a Git project through
+  the helper. `testing/run-linux-host-checks.sh` passed all 15 scenarios on
+  the release and AddressSanitizer builds, including a target that tries to
+  raise its limits, leave its cgroup, signal its helper and open the helper's
+  pipes (all refused); a target that closes its input while the Node still
+  sends some (before the fix the helper spun at 97% CPU); and one process with
+  40 threads under a two-process limit (before the fix `pids.max` counted
+  threads, so a Node.js worker with about a dozen threads could not start).
 
 Order: Linux process host → an independent VPS Node that the Mac brain drives
 through `maia mcp` over SSH (no new network listener; the VPS Node stays on

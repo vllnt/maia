@@ -27,6 +27,7 @@ import type {
   VendorLaunchAuthorization,
 } from "./contract.js";
 import {
+  hardContainmentProcessResourceCapability,
   macosCooperativeProcessResourceCapability,
   projectProcessResourceManagerHealth,
   projectProcessResourceObservations,
@@ -58,6 +59,10 @@ import type {
   NativeProcessHostPrepared,
   NativeProcessHostProcess,
 } from "./native-host-contract.js";
+import {
+  hardContainmentTarget,
+  nativeHostPlatformForTarget,
+} from "./native-host-platform.js";
 import {
   type NativeManagedLifecycle,
   projectNativeHostSamplingDiagnostics,
@@ -208,14 +213,10 @@ const isQualifiedRuntime = (
   targetTriple: ProcessHostTargetTriple,
   runtimeIdentity: NativeManagerRuntimeIdentity,
 ): boolean =>
-  (targetTriple === "darwin-arm64" &&
-    runtimeIdentity.platform === "darwin" &&
-    runtimeIdentity.architecture === "arm64") ||
-  (targetTriple === "win32-x64" &&
-    runtimeIdentity.platform === "win32" &&
-    runtimeIdentity.architecture === "x64");
+  nativeHostPlatformForTarget(targetTriple, runtimeIdentity) !== undefined;
 
-const selectedTierFor = (
+/** The macOS compatibility tier of each owner; hard platforms override it. */
+const cooperativeTierFor = (
   request: ProcessResourceLaunchRequest,
 ): RegisteredProcessResourceLaunchRequest["selectedTier"] => {
   switch (request.owner.kind) {
@@ -235,6 +236,14 @@ const selectedTierFor = (
       return "hard_containment";
   }
 };
+
+const selectedTierFor = (
+  request: ProcessResourceLaunchRequest,
+  targetTriple: ProcessHostTargetTriple,
+): RegisteredProcessResourceLaunchRequest["selectedTier"] =>
+  hardContainmentTarget(targetTriple)
+    ? "hard_containment"
+    : cooperativeTierFor(request);
 
 const validVendorAuthorization = (
   vendor: VendorLaunchAuthorization,
@@ -456,7 +465,7 @@ const selectNormalizedLaunch = (
       : { authorization: selection.authorization }),
     request: {
       ...request,
-      selectedTier: selectedTierFor(request),
+      selectedTier: selectedTierFor(request, targetTriple),
     },
     state: "valid",
   };
@@ -1381,7 +1390,9 @@ const managerHealth = Effect.fn("ProcessResourceManager.nativeHealth")(
       admissionUsedTrees: accounting.admissionUsedTrees,
       admissionWarningAvailableTrees:
         processResourcePolicy.admissionWarningAvailableTrees,
-      capability: macosCooperativeProcessResourceCapability,
+      capability: hardContainmentTarget(state.targetTriple)
+        ? hardContainmentProcessResourceCapability
+        : macosCooperativeProcessResourceCapability,
       cleanupUnknownTrees: accounting.cleanupUnknownTrees,
       fencedTrees: accounting.fencedTrees,
       observations: projectProcessResourceObservations(observations),

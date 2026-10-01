@@ -1,5 +1,9 @@
+#if defined(__linux__)
+#define _GNU_SOURCE
+#endif
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,8 +35,10 @@ static int marker(const char *path) {
   if (write_text(path, "started\n") != 0) {
     return 2;
   }
-  (void)write(STDOUT_FILENO, "stdout\n", 7U);
-  (void)write(STDERR_FILENO, "stderr\n", 7U);
+  if (write(STDOUT_FILENO, "stdout\n", 7U) != 7 ||
+      write(STDERR_FILENO, "stderr\n", 7U) != 7) {
+    return 3;
+  }
   return 0;
 }
 
@@ -77,6 +83,49 @@ static int wait_for_stop(void) {
   return 0;
 }
 
+static void *park_thread(void *unused) {
+  (void)unused;
+  for (;;) {
+    (void)pause();
+  }
+  return NULL;
+}
+
+/* One process with many threads: a process limit must not count them. */
+static int many_threads(const char *requested) {
+  const long count = strtol(requested, NULL, 10);
+  if (count <= 0 || count > 256) {
+    return 44;
+  }
+  long started = 0;
+  for (long index = 0; index < count; index += 1) {
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, park_thread, NULL) != 0) {
+      break;
+    }
+    (void)pthread_detach(thread);
+    started += 1;
+  }
+  char output[64];
+  const int length = snprintf(output, sizeof(output), "threads:%ld\n", started);
+  if (length <= 0 || (size_t)length >= sizeof(output) ||
+      write(STDOUT_FILENO, output, (size_t)length) != length) {
+    return 45;
+  }
+  return wait_for_stop();
+}
+
+/* Closes its input and keeps running, so input written to it hits EPIPE. */
+static int close_input(void) {
+  static const char closed[] = "input-closed\n";
+  if (close(STDIN_FILENO) != 0 ||
+      write(STDOUT_FILENO, closed, sizeof(closed) - 1U) !=
+          (ssize_t)(sizeof(closed) - 1U)) {
+    return 43;
+  }
+  return wait_for_stop();
+}
+
 static int cooperative_tree(const char *path) {
   int grandchild_pipe[2];
   if (pipe(grandchild_pipe) != 0) {
@@ -96,7 +145,10 @@ static int cooperative_tree(const char *path) {
       (void)close(grandchild_pipe[1]);
       _exit(wait_for_stop());
     }
-    (void)write(grandchild_pipe[1], &grandchild, sizeof(grandchild));
+    if (write(grandchild_pipe[1], &grandchild, sizeof(grandchild)) !=
+        (ssize_t)sizeof(grandchild)) {
+      _exit(9);
+    }
     (void)close(grandchild_pipe[1]);
     _exit(wait_for_stop());
   }
@@ -245,6 +297,136 @@ static int attachment_read(void) {
              : 24;
 }
 
+/* Touches the given number of mebibytes so a memory limit takes effect. */
+static int allocate(const char *megabytes) {
+  const long count = strtol(megabytes, NULL, 10);
+  if (count <= 0 || count > 65536) {
+    return 30;
+  }
+  const size_t bytes = (size_t)count * 1024U * 1024U;
+  char *block = malloc(bytes);
+  if (block == NULL) {
+    return 31;
+  }
+  /* Volatile writes: the compiler may not drop stores to a block it frees. */
+  volatile char *pages = block;
+  for (size_t offset = 0U; offset < bytes; offset += 4096U) {
+    pages[offset] = 1;
+  }
+  if (write(STDOUT_FILENO, "allocated\n", 10U) != 10) {
+    free(block);
+    return 32;
+  }
+  const int result = wait_for_stop();
+  free(block);
+  return result;
+}
+
+/* Burns CPU until stopped, so a CPU-time limit takes effect. */
+static int spin(void) {
+  volatile unsigned long counter = 0UL;
+  while (!stopping) {
+    counter += 1UL;
+  }
+  return counter == 0UL ? 33 : 0;
+}
+
+/* Forks up to `count` waiting children and reports how many started. */
+static int fork_many(const char *requested) {
+  const long count = strtol(requested, NULL, 10);
+  if (count <= 0 || count > 4096) {
+    return 34;
+  }
+  long started = 0;
+  for (long index = 0; index < count; index += 1) {
+    const pid_t child = fork();
+    if (child < 0) {
+      break;
+    }
+    if (child == 0) {
+      _exit(wait_for_stop());
+    }
+    started += 1;
+  }
+  char output[64];
+  const int length = snprintf(output, sizeof(output), "forked:%ld\n", started);
+  if (length <= 0 || (size_t)length >= sizeof(output) ||
+      write(STDOUT_FILENO, output, (size_t)length) != length) {
+    return 35;
+  }
+  return wait_for_stop();
+}
+
+#if defined(__linux__)
+static int write_quietly(const char *path, const char *text) {
+  const int descriptor = open(path, O_WRONLY | O_CLOEXEC);
+  if (descriptor < 0) {
+    return -1;
+  }
+  const ssize_t written = write(descriptor, text, strlen(text));
+  (void)close(descriptor);
+  return written == (ssize_t)strlen(text) ? 0 : -1;
+}
+
+/*
+ * A hostile target: tries to lift its own limits, leave its cgroup, signal
+ * and read its helper. Prints a bitmask of what succeeded; 0 means contained.
+ */
+static int breakout(void) {
+  char text[4200];
+  const int descriptor = open("/proc/self/cgroup", O_RDONLY | O_CLOEXEC);
+  const ssize_t length =
+      descriptor < 0 ? -1 : read(descriptor, text, sizeof(text) - 1U);
+  if (descriptor >= 0) {
+    (void)close(descriptor);
+  }
+  if (length <= 4) {
+    return 40;
+  }
+  text[length] = '\0';
+  char *newline = strchr(text, '\n');
+  if (newline != NULL) {
+    *newline = '\0';
+  }
+  char tree[4300];
+  char parent[4300];
+  char path[4500];
+  (void)snprintf(tree, sizeof(tree), "/sys/fs/cgroup%s", text + 3);
+  (void)snprintf(parent, sizeof(parent), "%s", tree);
+  char *slash = strrchr(parent, '/');
+  if (slash == NULL) {
+    return 41;
+  }
+  *slash = '\0';
+  unsigned int escaped = 0U;
+  (void)snprintf(path, sizeof(path), "%s/memory.max", tree);
+  escaped |= write_quietly(path, "max") == 0 ? 1U : 0U;
+  (void)snprintf(path, sizeof(path), "%s/pids.max", tree);
+  escaped |= write_quietly(path, "max") == 0 ? 2U : 0U;
+  char escape[4400];
+  (void)snprintf(escape, sizeof(escape), "%s/maia-escape-%d", parent,
+                 (int)getpid());
+  escaped |= mkdir(escape, 0755) == 0 ? 4U : 0U;
+  char pid[32];
+  (void)snprintf(pid, sizeof(pid), "%d", (int)getpid());
+  (void)snprintf(path, sizeof(path), "%s/cgroup.procs",
+                 (escaped & 4U) != 0U ? escape : parent);
+  escaped |= write_quietly(path, pid) == 0 ? 8U : 0U;
+  escaped |= kill(getppid(), SIGCONT) == 0 ? 16U : 0U;
+  (void)snprintf(path, sizeof(path), "/proc/%d/fd/1", (int)getppid());
+  const int helper_output = open(path, O_WRONLY | O_CLOEXEC);
+  if (helper_output >= 0) {
+    escaped |= 32U;
+    (void)close(helper_output);
+  }
+  char output[64];
+  const int size = snprintf(output, sizeof(output), "breakout:%u\n", escaped);
+  if (size <= 0 || write(STDOUT_FILENO, output, (size_t)size) != size) {
+    return 42;
+  }
+  return wait_for_stop();
+}
+#endif
 
 int main(int argument_count, char **arguments) {
   if (signal(SIGTERM, stop) == SIG_ERR || argument_count < 2) {
@@ -259,6 +441,12 @@ int main(int argument_count, char **arguments) {
   if (strcmp(arguments[1], "echo") == 0) {
     return echo_input();
   }
+  if (strcmp(arguments[1], "close-input") == 0) {
+    return close_input();
+  }
+  if (strcmp(arguments[1], "threads") == 0 && argument_count == 3) {
+    return many_threads(arguments[2]);
+  }
   if (strcmp(arguments[1], "tree") == 0 && argument_count == 3) {
     return cooperative_tree(arguments[2]);
   }
@@ -270,6 +458,20 @@ int main(int argument_count, char **arguments) {
   }
   if (strcmp(arguments[1], "flood") == 0) {
     return flood_output();
+  }
+  if (strcmp(arguments[1], "allocate") == 0 && argument_count == 3) {
+    return allocate(arguments[2]);
+  }
+  if (strcmp(arguments[1], "spin") == 0) {
+    return spin();
+  }
+#if defined(__linux__)
+  if (strcmp(arguments[1], "breakout") == 0) {
+    return breakout();
+  }
+#endif
+  if (strcmp(arguments[1], "fork-many") == 0 && argument_count == 3) {
+    return fork_many(arguments[2]);
   }
   if (strcmp(arguments[1], "terminal-identity") == 0 &&
       argument_count == 4) {

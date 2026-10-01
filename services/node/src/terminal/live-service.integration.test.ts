@@ -11,9 +11,9 @@ import { Effect, Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
-import { makeDarwinNativeProcessHostBootstrap } from "../runtime/process/resource/darwin-native-host-bootstrap.js";
 import type { DarwinVouchedTargetExpectation } from "../runtime/process/resource/darwin-vouch-policy.js";
 import type { NativeProcessHostArtifactExpectation } from "../runtime/process/resource/native-host-artifact.js";
+import { makePosixNativeProcessHostBootstrap } from "../runtime/process/resource/posix-native-host-bootstrap.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
 import { seedSessionTestProject } from "../session/storage/testing/database.js";
@@ -85,7 +85,13 @@ const seedWorkspace = async (
   repositoryRoot: string,
 ): Promise<void> => {
   const root = await realpath(repositoryRoot);
-  const gitCommonDirectory = await realpath(join(root, ".git"));
+  // In a linked worktree `.git` is a file, so ask Git for the common directory.
+  const { stdout } = await execFilePromise(
+    "git",
+    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    { cwd: root, encoding: "utf8" },
+  );
+  const gitCommonDirectory = await realpath(stdout.trim());
   const [rootMetadata, gitMetadata] = await Promise.all([
     lstat(root, { bigint: true }),
     lstat(gitCommonDirectory, { bigint: true }),
@@ -182,7 +188,7 @@ describeDarwin("macOS live Terminal node foundation", () => {
     const paths = profilePaths(testRoot);
     const managerLayer = ProcessResourceManager.configuredNativeLayer({
       artifact: fixture.artifact,
-      bootstrap: makeDarwinNativeProcessHostBootstrap({
+      bootstrap: makePosixNativeProcessHostBootstrap({
         targets: [fixture.target],
       }),
     });

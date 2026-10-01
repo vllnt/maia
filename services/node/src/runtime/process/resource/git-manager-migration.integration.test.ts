@@ -12,7 +12,7 @@ import {
   fixture,
   supportsDarwinHost,
 } from "./darwin-native-host.integration-support.js";
-import { makeDarwinCompatibilitySourceCandidateLayer } from "./darwin-source-candidate-layer.js";
+import { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 import { ProcessResourceManager } from "./service.js";
 
 const describeDarwin = supportsDarwinHost ? describe : describe.skip;
@@ -51,7 +51,7 @@ describeDarwin("Git ProcessResourceManager migration", () => {
     const nested = await realpath(await mkdtemp(join(root, "nested-")));
     await symlink(root, link);
 
-    const sourceLayer = makeDarwinCompatibilitySourceCandidateLayer({
+    const sourceLayer = makePosixSourceCandidateLayer({
       identity: {
         basename: fixture.artifact.basename,
         protocolVersion: fixture.artifact.protocolVersion,

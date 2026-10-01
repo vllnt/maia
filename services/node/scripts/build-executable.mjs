@@ -12,6 +12,10 @@ import {
   releaseIdentityOf,
 } from "../dist/runtime/process/resource/managed-pi-artifact.js";
 
+import {
+  buildLinuxProcessHost,
+  linuxProcessHostTarget,
+} from "./build-linux-process-host.mjs";
 import { buildDarwinProcessHost } from "./build-process-host.mjs";
 import { buildWindowsProcessHost } from "./build-windows-process-host.mjs";
 
@@ -28,7 +32,7 @@ const managedWorkerReleaseIdentity = releaseIdentityOf(
 const localNativeTarget = () => {
   if (platform() === "darwin" && arch() === "arm64") return "darwin-arm64";
   if (platform() === "win32" && arch() === "x64") return "win32-x64";
-  return;
+  return linuxProcessHostTarget();
 };
 const nativeTarget = localNativeTarget();
 const processHostBasename =
@@ -49,6 +53,7 @@ const missingNpmReleaseEvidence = [
 const missingDarwinReleaseEvidence = [
   "macos-hardened-runtime-helper-signature",
 ];
+const missingLinuxReleaseEvidence = ["linux-helper-release-signature"];
 const missingWindowsReleaseEvidence = [
   "windows-application-authenticode-signature",
   "windows-helper-authenticode-signature",
@@ -65,13 +70,25 @@ const buildNativeProcessHost = async () => {
   if (nativeTarget === "win32-x64") {
     return buildWindowsProcessHost(processHostPath);
   }
+  if (nativeTarget === "linux-x64") {
+    return buildLinuxProcessHost(processHostPath);
+  }
   return;
 };
 const nativeBuildMetadata = await buildNativeProcessHost();
-const nativeMissingReleaseEvidence =
-  nativeTarget === "win32-x64"
-    ? missingWindowsReleaseEvidence
-    : missingDarwinReleaseEvidence;
+const nativeMissingReleaseEvidence = {
+  ["darwin-arm64"]: missingDarwinReleaseEvidence,
+  ["linux-x64"]: missingLinuxReleaseEvidence,
+  ["win32-x64"]: missingWindowsReleaseEvidence,
+}[nativeTarget ?? "darwin-arm64"];
+const nativeRuntimeNotice = {
+  ["darwin-arm64"]:
+    "No third-party compiler or runtime payload is bundled; the helper dynamically links only the Apple platform libraries recorded above.",
+  ["linux-x64"]:
+    "No third-party compiler or runtime payload is bundled; the helper dynamically links only the system C library recorded above.",
+  ["win32-x64"]:
+    "The source-only Windows candidate is linked with the static MSVC runtime; its redistribution/license review, signatures, protected installation, and real-boundary matrix remain explicitly unqualified. Dynamic system libraries are recorded above.",
+};
 const nativeArtifacts =
   nativeBuildMetadata === undefined
     ? []
@@ -80,10 +97,7 @@ const nativeArtifacts =
           artifactPath: processHostPath,
           buildMetadataPath: `${processHostPath}.build.json`,
           missingReleaseEvidence: nativeMissingReleaseEvidence,
-          runtimeNotice:
-            nativeTarget === "win32-x64"
-              ? "The source-only Windows candidate is linked with the static MSVC runtime; its redistribution/license review, signatures, protected installation, and real-boundary matrix remain explicitly unqualified. Dynamic system libraries are recorded above."
-              : "No third-party compiler or runtime payload is bundled; the helper dynamically links only the Apple platform libraries recorded above.",
+          runtimeNotice: nativeRuntimeNotice[nativeTarget ?? "darwin-arm64"],
         },
       ];
 

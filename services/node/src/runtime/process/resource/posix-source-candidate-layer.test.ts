@@ -7,8 +7,8 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { ProcessResourceLaunchRequest } from "./contract.js";
-import { makeDarwinCompatibilitySourceCandidateLayer } from "./darwin-source-candidate-layer.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "./host-protocol-contract.js";
+import { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 import { ProcessResourceManager } from "./service.js";
 
 const describeDarwinArm64 =
@@ -77,7 +77,7 @@ describeDarwinArm64("Darwin H2 process-resource source candidate", () => {
     const fixture = await makeFixture();
     const productMarker = join(fixture.root, "product-started.txt");
     try {
-      const layer = makeDarwinCompatibilitySourceCandidateLayer({
+      const layer = makePosixSourceCandidateLayer({
         identity: fixture.identity,
         nodeExecutablePath: fixture.nodeExecutablePath,
       });
@@ -115,7 +115,7 @@ describeDarwinArm64("Darwin H2 process-resource source candidate", () => {
       });
       if (observed.launch._tag === "Failure") {
         expect(observed.launch.failure.message).toBe(
-          "The requested executable is not admitted by the macOS vouch policy.",
+          "The requested executable is not admitted by the vouch policy.",
         );
       }
       expect(observed.activeCount).toBe(0);
@@ -144,9 +144,7 @@ describeDarwinArm64("Darwin H2 process-resource source candidate", () => {
   ] as const)("fails the layer for a %s", async (_name, sourceInput) => {
     const fixture = await makeFixture();
     try {
-      const layer = makeDarwinCompatibilitySourceCandidateLayer(
-        sourceInput(fixture),
-      );
+      const layer = makePosixSourceCandidateLayer(sourceInput(fixture));
       const result = await Effect.runPromise(
         Effect.result(
           Effect.scoped(

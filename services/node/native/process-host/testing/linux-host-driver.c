@@ -1,0 +1,800 @@
+#define _GNU_SOURCE
+#include "../protocol.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/landlock.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+/*
+ * Drives the real Linux process host over its control protocol, one scenario
+ * per run: `linux-host-driver <helper> <target> <scenario> <work-directory>`.
+ * Run it inside a delegated cgroup (systemd-run --user -p Delegate=yes
+ * -p DelegateSubgroup=driver), except `no-delegation`. Each scenario checks
+ * the frames the helper sends, that every process of the tree is gone, and
+ * that the helper removed its tree cgroup. Exit 0 means the scenario held.
+ * `linux-host-driver landlock-abi` prints the kernel's Landlock ABI version.
+ */
+
+#define DRIVER_TIMEOUT_MILLISECONDS 15000
+#define PROOF_LINUX_CGROUP_EMPTY 3U
+
+typedef struct {
+  pid_t helper;
+  int control;
+  int events;
+  uint8_t nonce[MAIA_NONCE_BYTES];
+  uint8_t buffer[MAIA_FRAME_HEADER_BYTES + MAIA_MAX_PAYLOAD_BYTES];
+  size_t length;
+  char stdout_text[4096];
+  size_t stdout_length;
+  uint16_t prepared_target;
+  uint16_t prepared_tier;
+  bool started;
+  bool exited;
+  uint16_t exit_kind;
+  uint16_t exit_signal;
+  uint32_t exit_code;
+  bool failed;
+  char failure[MAIA_MAX_DIAGNOSTIC_BYTES + 1U];
+  bool cleaned;
+  uint16_t proof;
+} driver;
+
+typedef struct {
+  uint64_t cpu_milliseconds;
+  uint64_t memory_bytes;
+  uint32_t processes;
+  uint64_t wall_milliseconds;
+  bool pipe_input;
+} limits;
+
+static int fail(const char *message) {
+  (void)fprintf(stderr, "FAIL: %s\n", message);
+  return 1;
+}
+
+static uint64_t now_milliseconds(void) {
+  struct timespec value;
+  (void)clock_gettime(CLOCK_MONOTONIC, &value);
+  return (uint64_t)value.tv_sec * 1000ULL + (uint64_t)value.tv_nsec / 1000000ULL;
+}
+
+static void put_u16(uint8_t *bytes, size_t *length, uint16_t value) {
+  maia_write_u16(bytes + *length, value);
+  *length += 2U;
+}
+
+static void put_u32(uint8_t *bytes, size_t *length, uint32_t value) {
+  maia_write_u32(bytes + *length, value);
+  *length += 4U;
+}
+
+static void put_u64(uint8_t *bytes, size_t *length, uint64_t value) {
+  maia_write_u64(bytes + *length, value);
+  *length += 8U;
+}
+
+static void put_string(uint8_t *bytes, size_t *length, const char *text,
+                       bool short_length) {
+  const size_t size = strlen(text);
+  if (short_length) {
+    put_u16(bytes, length, (uint16_t)size);
+  } else {
+    put_u32(bytes, length, (uint32_t)size);
+  }
+  memcpy(bytes + *length, text, size);
+  *length += size;
+}
+
+static int send_frame(driver *state, uint16_t type, const uint8_t *payload,
+                      size_t payload_length) {
+  uint8_t frame[MAIA_FRAME_HEADER_BYTES + 4096U];
+  if (payload_length > 4096U) {
+    return -1;
+  }
+  memcpy(frame, "MAIAPH03", 8U);
+  maia_write_u16(frame + 8U, MAIA_PROTOCOL_VERSION);
+  maia_write_u16(frame + 10U, type);
+  maia_write_u32(frame + 12U, (uint32_t)payload_length);
+  memcpy(frame + 16U, state->nonce, MAIA_NONCE_BYTES);
+  if (payload_length > 0U) {
+    memcpy(frame + MAIA_FRAME_HEADER_BYTES, payload, payload_length);
+  }
+  const size_t total = MAIA_FRAME_HEADER_BYTES + payload_length;
+  return write(state->control, frame, total) == (ssize_t)total ? 0 : -1;
+}
+
+static int send_launch(driver *state, const char *target,
+                       const char *const *arguments, size_t argument_count,
+                       const char *directory, const limits *bounds) {
+  uint8_t payload[4096];
+  size_t length = 0U;
+  put_u16(payload, &length, MAIA_TARGET_LINUX_X64);
+  put_u16(payload, &length, MAIA_TIER_HARD_CONTAINMENT);
+  put_u64(payload, &length, bounds->cpu_milliseconds);
+  put_u64(payload, &length, bounds->memory_bytes);
+  put_u32(payload, &length, bounds->processes);
+  put_u64(payload, &length, bounds->wall_milliseconds);
+  put_u16(payload, &length, bounds->pipe_input ? 1U : 0U);
+  put_u16(payload, &length, 0U);
+  put_string(payload, &length, target, false);
+  put_string(payload, &length, directory, false);
+  put_u16(payload, &length, (uint16_t)argument_count);
+  for (size_t index = 0U; index < argument_count; index += 1U) {
+    put_string(payload, &length, arguments[index], false);
+  }
+  put_u16(payload, &length, 1U);
+  put_string(payload, &length, "PATH", true);
+  put_string(payload, &length, "/usr/bin:/bin", false);
+  put_u32(payload, &length, 16384U);
+  put_u32(payload, &length, 65536U);
+  put_u32(payload, &length, 262144U);
+  return send_frame(state, MAIA_MESSAGE_LAUNCH, payload, length);
+}
+
+static void handle_frame(driver *state, uint16_t type, const uint8_t *payload,
+                         uint32_t length) {
+  if (type == MAIA_MESSAGE_PREPARED && length >= 4U) {
+    state->prepared_target = maia_read_u16(payload);
+    state->prepared_tier = maia_read_u16(payload + 2U);
+  } else if (type == MAIA_MESSAGE_STARTED) {
+    state->started = true;
+  } else if (type == MAIA_MESSAGE_STDOUT_DATA &&
+             state->stdout_length + length < sizeof(state->stdout_text)) {
+    memcpy(state->stdout_text + state->stdout_length, payload, length);
+    state->stdout_length += length;
+    state->stdout_text[state->stdout_length] = '\0';
+  } else if (type == MAIA_MESSAGE_EXIT && length == 8U) {
+    state->exited = true;
+    state->exit_kind = maia_read_u16(payload);
+    state->exit_signal = maia_read_u16(payload + 2U);
+    state->exit_code = maia_read_u32(payload + 4U);
+  } else if (type == MAIA_MESSAGE_FAILED && length >= 6U) {
+    state->failed = true;
+    const uint16_t size = maia_read_u16(payload + 4U);
+    memcpy(state->failure, payload + 6U,
+           size > MAIA_MAX_DIAGNOSTIC_BYTES ? MAIA_MAX_DIAGNOSTIC_BYTES : size);
+  } else if (type == MAIA_MESSAGE_CLEANUP && length == 2U) {
+    state->cleaned = true;
+    state->proof = maia_read_u16(payload);
+  }
+}
+
+/* Reads frames until `until` holds or the deadline passes. */
+static int pump(driver *state, bool (*until)(const driver *), int milliseconds) {
+  const uint64_t deadline = now_milliseconds() + (uint64_t)milliseconds;
+  while (!until(state)) {
+    const uint64_t now = now_milliseconds();
+    if (now >= deadline) {
+      return -1;
+    }
+    struct pollfd descriptor = {.fd = state->events, .events = POLLIN};
+    const int ready = poll(&descriptor, 1U, (int)(deadline - now));
+    if (ready <= 0) {
+      continue;
+    }
+    const ssize_t bytes =
+        read(state->events, state->buffer + state->length,
+             sizeof(state->buffer) - state->length);
+    if (bytes <= 0) {
+      return until(state) ? 0 : -1;
+    }
+    state->length += (size_t)bytes;
+    while (state->length >= MAIA_FRAME_HEADER_BYTES) {
+      const uint32_t payload = maia_read_u32(state->buffer + 12U);
+      const size_t total = MAIA_FRAME_HEADER_BYTES + payload;
+      if (state->length < total) {
+        break;
+      }
+      handle_frame(state, maia_read_u16(state->buffer + 10U),
+                   state->buffer + MAIA_FRAME_HEADER_BYTES, payload);
+      memmove(state->buffer, state->buffer + total, state->length - total);
+      state->length -= total;
+    }
+  }
+  return 0;
+}
+
+static bool is_prepared(const driver *state) {
+  return state->prepared_target != 0U || state->failed;
+}
+static bool is_started(const driver *state) {
+  return state->started || state->failed;
+}
+static bool is_cleaned(const driver *state) { return state->cleaned; }
+
+static int spawn_helper(driver *state, const char *helper, const char *target) {
+  int control[2];
+  int events[2];
+  if (pipe2(control, O_CLOEXEC) != 0 || pipe2(events, O_CLOEXEC) != 0) {
+    return -1;
+  }
+  for (size_t index = 0U; index < MAIA_NONCE_BYTES; index += 1U) {
+    state->nonce[index] = (uint8_t)(rand() & 0xFF);
+  }
+  state->helper = fork();
+  if (state->helper < 0) {
+    return -1;
+  }
+  if (state->helper == 0) {
+    const int helper_file = open(helper, O_RDONLY | O_CLOEXEC);
+    const int target_file = open(target, O_RDONLY | O_CLOEXEC);
+    if (helper_file < 0 || target_file < 0 ||
+        dup2(control[0], STDIN_FILENO) < 0 ||
+        dup2(events[1], STDOUT_FILENO) < 0 || dup2(helper_file, 3) < 0 ||
+        dup2(target_file, 4) < 0) {
+      _exit(120);
+    }
+    char *const arguments[] = {(char *)helper, NULL};
+    /* The Node passes an empty environment; sanitizer runs add their options. */
+    static char sanitizer[1024];
+    const char *options = getenv("ASAN_OPTIONS");
+    char *environment[] = {NULL, NULL};
+    if (options != NULL) {
+      (void)snprintf(sanitizer, sizeof(sanitizer), "ASAN_OPTIONS=%s", options);
+      environment[0] = sanitizer;
+    }
+    execve(helper, arguments, environment);
+    _exit(121);
+  }
+  (void)close(control[0]);
+  (void)close(events[1]);
+  state->control = control[1];
+  state->events = events[0];
+  return 0;
+}
+
+/* No `maia-tree-*` cgroup may remain next to the driver's own cgroup. */
+static int trees_remaining(void) {
+  char text[4096];
+  const int descriptor = open("/proc/self/cgroup", O_RDONLY | O_CLOEXEC);
+  if (descriptor < 0) {
+    return -1;
+  }
+  const ssize_t bytes = read(descriptor, text, sizeof(text) - 1U);
+  (void)close(descriptor);
+  if (bytes <= 4) {
+    return -1;
+  }
+  text[bytes] = '\0';
+  char *newline = strchr(text, '\n');
+  if (newline != NULL) {
+    *newline = '\0';
+  }
+  char *slash = strrchr(text + 3, '/');
+  if (slash == NULL) {
+    return -1;
+  }
+  *slash = '\0';
+  char parent[4200];
+  (void)snprintf(parent, sizeof(parent), "/sys/fs/cgroup%s", text + 3);
+  DIR *directory = opendir(parent);
+  if (directory == NULL) {
+    return -1;
+  }
+  int remaining = 0;
+  for (struct dirent *entry = readdir(directory); entry != NULL;
+       entry = readdir(directory)) {
+    if (strncmp(entry->d_name, "maia-tree-", 10U) == 0) {
+      remaining += 1;
+    }
+  }
+  (void)closedir(directory);
+  return remaining;
+}
+
+/*
+ * A process still runs unless it is gone or a zombie: an orphaned tree member
+ * that died is reparented to the service manager and stays a zombie until it
+ * is reaped, after it has already left its cgroup.
+ */
+static bool process_runs(long pid) {
+  char path[64];
+  char text[512];
+  (void)snprintf(path, sizeof(path), "/proc/%ld/stat", pid);
+  FILE *file = fopen(path, "r");
+  if (file == NULL) {
+    return false;
+  }
+  const size_t length = fread(text, 1U, sizeof(text) - 1U, file);
+  (void)fclose(file);
+  text[length] = '\0';
+  const char *end = strrchr(text, ')');
+  return end != NULL && end[1] == ' ' && end[2] != 'Z' && end[2] != 'X';
+}
+
+/* Every pid listed in `path` (one per line) must have stopped running. */
+static int pids_alive(const char *path) {
+  FILE *file = fopen(path, "r");
+  if (file == NULL) {
+    return -1;
+  }
+  int alive = 0;
+  long pid = 0;
+  while (fscanf(file, "%ld", &pid) == 1) {
+    if (pid > 0 && process_runs(pid)) {
+      alive += 1;
+    }
+  }
+  (void)fclose(file);
+  return alive;
+}
+
+static bool file_exists(const char *path) {
+  struct stat metadata;
+  return stat(path, &metadata) == 0 && metadata.st_size > 0;
+}
+
+static int wait_for_file(const char *path, int milliseconds) {
+  const uint64_t deadline = now_milliseconds() + (uint64_t)milliseconds;
+  while (!file_exists(path)) {
+    if (now_milliseconds() >= deadline) {
+      return -1;
+    }
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 20000000L};
+    (void)nanosleep(&pause, NULL);
+  }
+  return 0;
+}
+
+static int finish(driver *state, int expected_helper_status) {
+  (void)close(state->control);
+  int status = 0;
+  if (waitpid(state->helper, &status, 0) != state->helper) {
+    return fail("helper not reaped");
+  }
+  (void)close(state->events);
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != expected_helper_status) {
+    (void)fprintf(stderr, "helper status %d\n", status);
+    return fail("helper exit status");
+  }
+  return trees_remaining() == 0 ? 0 : fail("a tree cgroup remains");
+}
+
+static int expect_clean(const driver *state) {
+  if (!state->cleaned || state->proof != PROOF_LINUX_CGROUP_EMPTY) {
+    (void)fprintf(stderr, "cleaned=%d proof=%u failure=%s\n", state->cleaned,
+                  state->proof, state->failure);
+    return fail("cleanup proof is not linux_cgroup_empty");
+  }
+  return 0;
+}
+
+static int start(driver *state) {
+  if (pump(state, is_prepared, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      state->failed) {
+    (void)fprintf(stderr, "failure=%s\n", state->failure);
+    return fail("not prepared");
+  }
+  if (state->prepared_target != MAIA_TARGET_LINUX_X64 ||
+      state->prepared_tier != MAIA_TIER_HARD_CONTAINMENT) {
+    return fail("prepared target or tier");
+  }
+  if (send_frame(state, MAIA_MESSAGE_START, NULL, 0U) != 0 ||
+      pump(state, is_started, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      !state->started) {
+    return fail("not started");
+  }
+  return 0;
+}
+
+static int terminate(driver *state) {
+  const uint8_t reason[2] = {0U, 5U};
+  return send_frame(state, MAIA_MESSAGE_TERMINATE, reason, sizeof(reason));
+}
+
+static const limits roomy = {.cpu_milliseconds = 60000U,
+                             .memory_bytes = 512ULL * 1024ULL * 1024ULL,
+                             .processes = 64U,
+                             .wall_milliseconds = 60000U,
+                             .pipe_input = false};
+
+static int scenario_exit(driver *state, const char *target, const char *work) {
+  char marker[512];
+  (void)snprintf(marker, sizeof(marker), "%s/marker", work);
+  const char *const arguments[] = {"marker", marker};
+  if (send_launch(state, target, arguments, 2U, work, &roomy) != 0 ||
+      start(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("marker run");
+  }
+  if (!state->exited || state->exit_kind != 1U || state->exit_code != 0U ||
+      strstr(state->stdout_text, "stdout") == NULL || !file_exists(marker)) {
+    return fail("marker exit, output or file");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+static int scenario_descriptors(driver *state, const char *target,
+                                const char *work) {
+  const char *const arguments[] = {"descriptors"};
+  if (send_launch(state, target, arguments, 1U, work, &roomy) != 0 ||
+      start(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("descriptors run");
+  }
+  if (strcmp(state->stdout_text, "0,1,2\n") != 0) {
+    (void)fprintf(stderr, "descriptors: %s", state->stdout_text);
+    return fail("the target inherited more than fds 0-2");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+static int scenario_tree(driver *state, const char *target, const char *work,
+                         bool close_control) {
+  char pids[512];
+  (void)snprintf(pids, sizeof(pids), "%s/pids", work);
+  const char *const arguments[] = {"tree", pids};
+  if (send_launch(state, target, arguments, 2U, work, &roomy) != 0 ||
+      start(state) != 0 || wait_for_file(pids, 5000) != 0) {
+    return fail("tree start");
+  }
+  if (close_control) {
+    const int result = finish(state, 0);
+    return result != 0 ? result
+           : pids_alive(pids) == 0 ? 0
+                                   : fail("tree survived control EOF");
+  }
+  if (terminate(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("terminate");
+  }
+  if (!state->exited || state->exit_kind != 0U || state->exit_signal != 4U) {
+    return fail("the leader did not end by SIGKILL");
+  }
+  if (expect_clean(state) != 0 || pids_alive(pids) != 0) {
+    return fail("a tree process survived");
+  }
+  return finish(state, 0);
+}
+
+static int scenario_limit(driver *state, const char *target, const char *work,
+                          const char *mode) {
+  limits bounds = roomy;
+  const char *arguments[2] = {mode, NULL};
+  size_t count = 1U;
+  if (strcmp(mode, "allocate") == 0) {
+    bounds.memory_bytes = 64ULL * 1024ULL * 1024ULL;
+    arguments[1] = "256";
+    count = 2U;
+  } else if (strcmp(mode, "spin") == 0) {
+    bounds.cpu_milliseconds = 500U;
+  } else if (strcmp(mode, "echo") == 0) {
+    bounds.wall_milliseconds = 500U;
+    bounds.pipe_input = true;
+  } else {
+    bounds.processes = 8U;
+    arguments[1] = "32";
+    count = 2U;
+  }
+  if (send_launch(state, target, arguments, count, work, &bounds) != 0 ||
+      start(state) != 0) {
+    return fail("limit start");
+  }
+  /* Forking past the process limit ends the tree without a terminate. */
+  if (pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("limit not enforced");
+  }
+  if (!state->exited || state->exit_kind != 0U || state->exit_signal != 4U) {
+    (void)fprintf(stderr, "exit kind=%u signal=%u code=%u\n", state->exit_kind,
+                  state->exit_signal, state->exit_code);
+    return fail("the limit did not end the tree by SIGKILL");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+static int scenario_malformed(driver *state, const char *target,
+                              const char *work) {
+  const char *const arguments[] = {"echo"};
+  limits bounds = roomy;
+  bounds.pipe_input = true;
+  if (send_launch(state, target, arguments, 1U, work, &bounds) != 0 ||
+      start(state) != 0) {
+    return fail("malformed start");
+  }
+  const uint8_t garbage[64] = {0};
+  if (write(state->control, garbage, sizeof(garbage)) != (ssize_t)sizeof(garbage) ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("malformed frame not handled");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+static int scenario_helper_death(driver *state, const char *target,
+                                 const char *work) {
+  char pids[512];
+  (void)snprintf(pids, sizeof(pids), "%s/pids", work);
+  const char *const arguments[] = {"tree", pids};
+  if (send_launch(state, target, arguments, 2U, work, &roomy) != 0 ||
+      start(state) != 0 || wait_for_file(pids, 5000) != 0) {
+    return fail("helper-death start");
+  }
+  (void)kill(state->helper, SIGKILL);
+  (void)waitpid(state->helper, NULL, 0);
+  const uint64_t deadline = now_milliseconds() + 8000U;
+  while ((pids_alive(pids) != 0 || trees_remaining() != 0) &&
+         now_milliseconds() < deadline) {
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 50000000L};
+    (void)nanosleep(&pause, NULL);
+  }
+  (void)close(state->control);
+  (void)close(state->events);
+  if (pids_alive(pids) != 0) {
+    return fail("the tree outlived its helper");
+  }
+  return trees_remaining() == 0 ? 0 : fail("the reaper left the cgroup");
+}
+
+static int scenario_replaced(driver *state, const char *target,
+                             const char *work) {
+  char copy[512];
+  char swapped[512];
+  (void)snprintf(copy, sizeof(copy), "%s/target-copy", work);
+  (void)snprintf(swapped, sizeof(swapped), "%s/target-swap", work);
+  char command[4096];
+  (void)snprintf(command, sizeof(command),
+                 "cp '%s' '%s' && cp '%s' '%s' && chmod 0700 '%s' '%s'", target,
+                 copy, target, swapped, copy, swapped);
+  if (system(command) != 0) {
+    return fail("copy target");
+  }
+  if (spawn_helper(state, getenv("DRIVER_HELPER"), copy) != 0) {
+    return fail("spawn helper");
+  }
+  const char *const arguments[] = {"descriptors"};
+  if (send_launch(state, copy, arguments, 1U, work, &roomy) != 0 ||
+      pump(state, is_prepared, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+      state->failed || rename(swapped, copy) != 0 ||
+      send_frame(state, MAIA_MESSAGE_START, NULL, 0U) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("replaced run");
+  }
+  if (!state->failed || strstr(state->failure, "target_identity") == NULL) {
+    (void)fprintf(stderr, "failure=%s output=%s\n", state->failure,
+                  state->stdout_text);
+    return fail("a replaced target was started");
+  }
+  return finish(state, 0);
+}
+
+/*
+ * The target tries to lift its limits, leave its cgroup and reach its helper.
+ * Every attempt must fail, and termination must still end it.
+ */
+static int scenario_breakout(driver *state, const char *target,
+                             const char *work) {
+  const char *const arguments[] = {"breakout"};
+  if (send_launch(state, target, arguments, 1U, work, &roomy) != 0 ||
+      start(state) != 0) {
+    return fail("breakout start");
+  }
+  const uint64_t deadline = now_milliseconds() + 5000U;
+  while (strstr(state->stdout_text, "breakout:") == NULL &&
+         now_milliseconds() < deadline) {
+    (void)pump(state, is_cleaned, 100);
+  }
+  unsigned int escaped = 999U;
+  const char *found = strstr(state->stdout_text, "breakout:");
+  if (found == NULL || sscanf(found, "breakout:%u", &escaped) != 1) {
+    return fail("the breakout target did not report");
+  }
+  if (terminate(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("terminate after breakout");
+  }
+  if (escaped != 0U) {
+    (void)fprintf(stderr, "breakout mask %u (1 memory.max, 2 pids.max, "
+                          "4 sibling cgroup, 8 moved out, 16 signalled "
+                          "helper, 32 opened helper pipe)\n",
+                  escaped);
+    return fail("the target escaped its containment");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/* Total CPU time of a process in clock ticks, or -1. */
+static long process_cpu_ticks(pid_t pid) {
+  char path[64];
+  char text[1024];
+  (void)snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+  const int descriptor = open(path, O_RDONLY | O_CLOEXEC);
+  const ssize_t length =
+      descriptor < 0 ? -1 : read(descriptor, text, sizeof(text) - 1U);
+  if (descriptor >= 0) {
+    (void)close(descriptor);
+  }
+  if (length <= 0) {
+    return -1;
+  }
+  text[length] = '\0';
+  const char *fields = strrchr(text, ')');
+  unsigned long user = 0UL;
+  unsigned long system = 0UL;
+  /* After the command name: state, then 10 fields before utime and stime. */
+  if (fields == NULL ||
+      sscanf(fields + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %lu %lu",
+             &user, &system) != 2) {
+    return -1;
+  }
+  return (long)(user + system);
+}
+
+/*
+ * The target closes its input; input sent afterwards must be dropped without
+ * the helper spinning on EPIPE, and the run must still end cleanly.
+ */
+static int scenario_input_closed(driver *state, const char *target,
+                                 const char *work) {
+  const char *const arguments[] = {"close-input"};
+  limits bounds = roomy;
+  bounds.pipe_input = true;
+  if (send_launch(state, target, arguments, 1U, work, &bounds) != 0 ||
+      start(state) != 0) {
+    return fail("input-closed start");
+  }
+  const uint64_t deadline = now_milliseconds() + 5000U;
+  while (strstr(state->stdout_text, "input-closed") == NULL &&
+         now_milliseconds() < deadline) {
+    (void)pump(state, is_cleaned, 100);
+  }
+  const long before = process_cpu_ticks(state->helper);
+  uint8_t chunk[1024];
+  memset(chunk, 'x', sizeof(chunk));
+  for (int frame = 0; frame < 8; frame += 1) {
+    if (send_frame(state, MAIA_MESSAGE_STDIN_DATA, chunk, sizeof(chunk)) != 0) {
+      return fail("send input");
+    }
+  }
+  (void)pump(state, is_cleaned, 1000);
+  const long after = process_cpu_ticks(state->helper);
+  if (state->cleaned || before < 0 || after < 0) {
+    (void)fprintf(stderr, "failure=%s\n", state->failure);
+    return fail("the helper did not survive input to a closed target");
+  }
+  const long ticks_per_second = sysconf(_SC_CLK_TCK);
+  if (after - before > ticks_per_second / 5L) {
+    (void)fprintf(stderr, "helper used %ld ticks in 1 s\n", after - before);
+    return fail("the helper spun on a closed target input");
+  }
+  if (terminate(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("terminate after closed input");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A process limit counts processes, not threads: one process with 40 threads
+ * runs under a limit of 2 processes until it is terminated.
+ */
+static int scenario_threads(driver *state, const char *target,
+                            const char *work) {
+  const char *const arguments[] = {"threads", "40"};
+  limits bounds = roomy;
+  bounds.processes = 2U;
+  if (send_launch(state, target, arguments, 2U, work, &bounds) != 0 ||
+      start(state) != 0) {
+    return fail("threads start");
+  }
+  const uint64_t deadline = now_milliseconds() + 5000U;
+  while (strstr(state->stdout_text, "threads:") == NULL &&
+         now_milliseconds() < deadline && !state->cleaned) {
+    (void)pump(state, is_cleaned, 100);
+  }
+  /* Give the helper several process-count checks before judging. */
+  (void)pump(state, is_cleaned, 500);
+  long threads = -1;
+  const char *found = strstr(state->stdout_text, "threads:");
+  if (state->cleaned || found == NULL ||
+      sscanf(found, "threads:%ld", &threads) != 1 || threads != 40) {
+    (void)fprintf(stderr, "output=%s failure=%s\n", state->stdout_text,
+                  state->failure);
+    return fail("threads counted against the process limit");
+  }
+  if (terminate(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("terminate after threads");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A launch the helper must refuse before it creates anything: the failure
+ * names the reason, and the cleanup proof stays clean because no process ran.
+ */
+static int scenario_refused(driver *state, const char *target,
+                            const char *work, const char *diagnostic) {
+  const char *const arguments[] = {"descriptors"};
+  if (send_launch(state, target, arguments, 1U, work, &roomy) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("refused launch did not finish");
+  }
+  if (!state->failed || strcmp(state->failure, diagnostic) != 0 ||
+      state->prepared_target != 0U) {
+    (void)fprintf(stderr, "failure=%s expected=%s\n", state->failure,
+                  diagnostic);
+    return fail("the launch was not refused for the expected reason");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+static int print_landlock_abi(void) {
+  const long abi = syscall(SYS_landlock_create_ruleset, NULL, 0U,
+                           LANDLOCK_CREATE_RULESET_VERSION);
+  (void)printf("%ld\n", abi < 0 ? 0L : abi);
+  return 0;
+}
+
+int main(int argument_count, char **arguments) {
+  if (argument_count == 2 && strcmp(arguments[1], "landlock-abi") == 0) {
+    return print_landlock_abi();
+  }
+  if (argument_count != 5) {
+    return fail("usage: linux-host-driver <helper> <target> <scenario> <work>");
+  }
+  const char *helper = arguments[1];
+  const char *target = arguments[2];
+  const char *scenario = arguments[3];
+  const char *work = arguments[4];
+  srand((unsigned int)getpid());
+  (void)setenv("DRIVER_HELPER", helper, 1);
+  driver *state = calloc(1U, sizeof(*state));
+  if (state == NULL) {
+    return fail("allocation");
+  }
+  int result = 0;
+  if (strcmp(scenario, "replaced") == 0) {
+    result = scenario_replaced(state, target, work);
+  } else if (spawn_helper(state, helper, target) != 0) {
+    result = fail("spawn helper");
+  } else if (strcmp(scenario, "exit") == 0) {
+    result = scenario_exit(state, target, work);
+  } else if (strcmp(scenario, "descriptors") == 0) {
+    result = scenario_descriptors(state, target, work);
+  } else if (strcmp(scenario, "terminate") == 0) {
+    result = scenario_tree(state, target, work, false);
+  } else if (strcmp(scenario, "control-eof") == 0) {
+    result = scenario_tree(state, target, work, true);
+  } else if (strcmp(scenario, "memory") == 0) {
+    result = scenario_limit(state, target, work, "allocate");
+  } else if (strcmp(scenario, "cpu") == 0) {
+    result = scenario_limit(state, target, work, "spin");
+  } else if (strcmp(scenario, "wall") == 0) {
+    result = scenario_limit(state, target, work, "echo");
+  } else if (strcmp(scenario, "processes") == 0) {
+    result = scenario_limit(state, target, work, "fork-many");
+  } else if (strcmp(scenario, "malformed") == 0) {
+    result = scenario_malformed(state, target, work);
+  } else if (strcmp(scenario, "breakout") == 0) {
+    result = scenario_breakout(state, target, work);
+  } else if (strcmp(scenario, "threads") == 0) {
+    result = scenario_threads(state, target, work);
+  } else if (strcmp(scenario, "input-closed") == 0) {
+    result = scenario_input_closed(state, target, work);
+  } else if (strcmp(scenario, "no-delegation") == 0) {
+    result = scenario_refused(state, target, work,
+                              "cgroup_delegation_unavailable");
+  } else if (strcmp(scenario, "landlock-refused") == 0) {
+    result = scenario_refused(state, target, work, "landlock_unavailable");
+  } else if (strcmp(scenario, "helper-death") == 0) {
+    result = scenario_helper_death(state, target, work);
+  } else {
+    result = fail("unknown scenario");
+  }
+  free(state);
+  if (result == 0) {
+    (void)printf("PASS %s\n", scenario);
+  }
+  return result;
+}

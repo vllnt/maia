@@ -83,7 +83,7 @@ type TargetIdentity = {
 const vouchError = (): NodeRuntimeError =>
   makeNodeRuntimeError(
     "transport_failed",
-    "The requested executable is not admitted by the macOS vouch policy.",
+    "The requested executable is not admitted by the vouch policy.",
   );
 
 const identityOf = (metadata: BigIntStats): TargetIdentity => ({
@@ -152,12 +152,20 @@ const tierMatchesExpectation = (
 ): boolean => {
   switch (expectation.adapter) {
     case "git":
-      return request.selectedTier === "vouched_runtime";
+      return (
+        request.selectedTier === "vouched_runtime" ||
+        request.selectedTier === "hard_containment"
+      );
     case "terminal":
       return request.selectedTier === "local_user_interactive_terminal";
     case "claude-code":
     case "codex":
-      return request.selectedTier === "cooperative_multi_pgid";
+      // Hard containment (Linux cgroup v2) is strictly stronger than the
+      // macOS cooperative tier that vouches these vendor adapters.
+      return (
+        request.selectedTier === "cooperative_multi_pgid" ||
+        request.selectedTier === "hard_containment"
+      );
     case "pi-rpc":
       return request.selectedTier === "cooperative_pi_rpc_conversation";
   }
@@ -384,7 +392,7 @@ export const inspectDarwinVouchedTarget = Effect.fn(
       asNodeRuntimeError(
         error,
         "transport_failed",
-        "The requested executable is not admitted by the macOS vouch policy.",
+        "The requested executable is not admitted by the vouch policy.",
       ),
     try: (signal) => inspectTargetCandidate(path, signal),
   });
@@ -399,7 +407,7 @@ const retainExpectation = Effect.fnUntraced(function* (
         asNodeRuntimeError(
           error,
           "transport_failed",
-          "The requested executable is not admitted by the macOS vouch policy.",
+          "The requested executable is not admitted by the vouch policy.",
         ),
       try: (signal) => inspectTarget(expectation, signal),
     }),
@@ -460,7 +468,7 @@ export const verifyRetainedDarwinVouchedTargetPath = (
     throw asNodeRuntimeError(
       error,
       "transport_failed",
-      "The requested executable is not admitted by the macOS vouch policy.",
+      "The requested executable is not admitted by the vouch policy.",
     );
   }
 };

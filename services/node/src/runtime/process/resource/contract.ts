@@ -225,6 +225,14 @@ export type ProcessResourceManagerHealth = {
   };
   readonly capability:
     | {
+        readonly hardLimitEnforcement: "enforced";
+        readonly metricSampling: "host_sampled";
+        readonly mode: "hard_containment";
+        readonly observedPressureTermination: "disabled";
+        readonly releaseQualified: false;
+        readonly sourceCandidate: true;
+      }
+    | {
         readonly hardLimitEnforcement: "unavailable";
         readonly metricSampling: "host_sampled";
         readonly mode: "macos_cooperative";

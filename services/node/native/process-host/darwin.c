@@ -1461,7 +1461,14 @@ static int maia_write_target_input(maia_host *host) {
         }
         return 0;
       }
-      return errno != EPIPE ? -1 : 0;
+      if (errno != EPIPE) {
+        return -1;
+      }
+      /* The target closed its input: drop what it will never read. */
+      host->pending_input_offset = 0U;
+      host->pending_input_length = 0U;
+      maia_close_descriptor(&host->target_stdin);
+      return 0;
     }
   }
   if (host->input_close_requested && host->pending_input_length == 0U) {

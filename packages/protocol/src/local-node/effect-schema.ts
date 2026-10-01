@@ -195,6 +195,15 @@ const processResourceCountEffectSchema = Schema.Int.check(
 );
 
 const processResourceCapabilityEffectSchema = Schema.Union([
+  /** The kernel bounds every process tree (Linux cgroup v2, Windows Job Object). */
+  Schema.Struct({
+    hardLimitEnforcement: Schema.Literal("enforced"),
+    metricSampling: Schema.Literal("host_sampled"),
+    mode: Schema.Literal("hard_containment"),
+    observedPressureTermination: Schema.Literal("disabled"),
+    releaseQualified: Schema.Literal(false),
+    sourceCandidate: Schema.Literal(true),
+  }),
   Schema.Struct({
     hardLimitEnforcement: Schema.Literal("unavailable"),
     metricSampling: Schema.Literal("host_sampled"),

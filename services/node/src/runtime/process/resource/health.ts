@@ -44,6 +44,16 @@ export const macosCooperativeProcessResourceCapability = {
   sourceCandidate: true,
 } as const satisfies HealthCapability;
 
+/** A native host whose kernel enforces every tree limit; still not release-qualified. */
+export const hardContainmentProcessResourceCapability = {
+  hardLimitEnforcement: "enforced",
+  metricSampling: "host_sampled",
+  mode: "hard_containment",
+  observedPressureTermination: "disabled",
+  releaseQualified: false,
+  sourceCandidate: true,
+} as const satisfies HealthCapability;
+
 type Escalation = Pick<
   ProcessResourceManagerHealth,
   "nextStep" | "pressure"

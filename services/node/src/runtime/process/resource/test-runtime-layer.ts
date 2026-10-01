@@ -12,10 +12,10 @@ import type {
   ProcessOwnerKind,
   ProcessResourceLaunchRequest,
 } from "./contract.js";
-import { makeDarwinNativeProcessHostBootstrap } from "./darwin-native-host-bootstrap.js";
 import type { DarwinVouchedTargetExpectation } from "./darwin-vouch-policy.js";
 import type { NativeProcessHostReleaseIdentity } from "./native-host-release-identity.js";
 import { normalizeProcessLaunch, processResourcePolicy } from "./policy.js";
+import { makePosixNativeProcessHostBootstrap } from "./posix-native-host-bootstrap.js";
 import { ProcessResourceManager } from "./service.js";
 import { makeTestProcessResourceManager } from "./testing.js";
 
@@ -422,7 +422,7 @@ const makeConfiguredTestLayer = Effect.fn("TestProcessRuntime.configuredLayer")(
         sha256: input.identity.sha256,
         targetTriple: input.identity.targetTriple,
       },
-      bootstrap: makeDarwinNativeProcessHostBootstrap({ targets }),
+      bootstrap: makePosixNativeProcessHostBootstrap({ targets }),
     });
   },
 );

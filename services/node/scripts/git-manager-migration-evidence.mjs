@@ -80,7 +80,7 @@ const requiredTests = [
     gate: "native-output-pressure",
   },
   {
-    file: "src/runtime/process/resource/darwin-source-candidate-layer.test.ts",
+    file: "src/runtime/process/resource/posix-source-candidate-layer.test.ts",
     fullName:
       "Darwin H2 process-resource source candidate verifies the helper and denies a non-Git target before helper launch",
     gate: "non-git-default-deny",

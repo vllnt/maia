@@ -114,10 +114,11 @@ import {
   recordTransition,
   type StartupPhase,
 } from "../runtime/observability.js";
-import { makeDarwinCompatibilitySourceCandidateLayer } from "../runtime/process/resource/darwin-source-candidate-layer.js";
 import { withCodexIntegrationAuthorization } from "../runtime/process/resource/integration-authorization-manager.js";
 import { readEmbeddedManagedPiWorkerReleaseIdentity } from "../runtime/process/resource/managed-pi-artifact.js";
+import { nativeHostPlatformForTarget } from "../runtime/process/resource/native-host-platform.js";
 import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host-release-identity.js";
+import { makePosixSourceCandidateLayer } from "../runtime/process/resource/posix-source-candidate-layer.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import { makeTestRuntimeProcessResourceLayer } from "../runtime/process/resource/test-runtime-layer.js";
 import { makeWindowsSourceCandidateLayer } from "../runtime/process/resource/windows-source-candidate-layer.js";
@@ -284,16 +285,10 @@ const productionProcessResourceLayer = (
   if (identity === undefined || nodeExecutablePath === undefined) {
     return ProcessResourceManager.layer;
   }
-  if (identity.targetTriple === "darwin-arm64") {
-    return makeDarwinCompatibilitySourceCandidateLayer({
-      identity,
-      nodeExecutablePath,
-    });
-  }
   if (identity.targetTriple === "win32-x64") {
     return makeWindowsSourceCandidateLayer({ identity, nodeExecutablePath });
   }
-  return ProcessResourceManager.layer;
+  return makePosixSourceCandidateLayer({ identity, nodeExecutablePath });
 };
 
 const processResourceLayer = (options: InternalRunDesktopNodeOptions) => {
@@ -718,9 +713,20 @@ type LocalResourceRequirements =
   | RepositoryInspector
   | Scope.Scope;
 
+const vendorIntegrationsSupported = (input: RuntimeInput): boolean => {
+  const identity = input.options.nativeProcessHostIdentity;
+  return (
+    identity !== undefined &&
+    nativeHostPlatformForTarget(identity.targetTriple, {
+      architecture: process.arch,
+      platform: process.platform,
+    })?.vendorIntegrations === true
+  );
+};
+
 const codexAuthorizationEnabled = (input: RuntimeInput): boolean =>
   (input.options.runtimeRootOverride === undefined &&
-    input.options.nativeProcessHostIdentity?.targetTriple === "darwin-arm64") ||
+    vendorIntegrationsSupported(input)) ||
   (process.env.MAIA_NODE_TEST_MODE === "1" &&
     process.env.MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION === "1");
 

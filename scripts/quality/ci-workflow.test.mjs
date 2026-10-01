@@ -20,6 +20,14 @@ const requireRecord = (value) => {
   return /** @type {Record<string, unknown>} */ (value);
 };
 
+/** Every CI job, in workflow order. */
+const workflowJobs = [
+  "quality",
+  "test",
+  "client-e2e",
+  "native-host-linux",
+  "native-host-macos",
+];
 /** @param {string} name */
 const workflowJob = (name) => requireRecord(requireRecord(workflow.jobs)[name]);
 
@@ -57,11 +65,7 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
   );
   assert.deepEqual(requireRecord(workflow.permissions), { contents: "read" });
 
-  assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), [
-    "quality",
-    "test",
-    "client-e2e",
-  ]);
+  assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), workflowJobs);
   assert.deepEqual(
     ["quality", "test", "client-e2e"].map((name) => {
       const job = workflowJob(name);
@@ -117,4 +121,28 @@ void test("materializes the quality job's exact client build before E2E", () => 
   assert.match(command, /turbo run build --filter=@maiaos\/client/u);
   assert.match(command, /@maiaos\/client exec playwright test/u);
   assert.doesNotMatch(command, /test:e2e/u);
+});
+
+void test("checks both native process hosts on their own operating systems", () => {
+  const linux = workflowJob("native-host-linux");
+  const macos = workflowJob("native-host-macos");
+  assert.equal(linux["runs-on"], "ubuntu-latest");
+  assert.equal(macos["runs-on"], "macos-15");
+  assert.equal(linux.needs, undefined);
+  assert.equal(macos.needs, undefined);
+  assert.match(
+    /** @type {string} */ (
+      workflowStep(
+        linux,
+        "Build, analyze, fuzz and run every lifecycle scenario",
+      ).run
+    ),
+    /run-linux-host-checks\.sh/u,
+  );
+  assert.match(
+    /** @type {string} */ (
+      workflowStep(macos, "Run process-resource tests").run
+    ),
+    /vitest run src\/runtime\/process\/resource/u,
+  );
 });

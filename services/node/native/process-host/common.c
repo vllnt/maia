@@ -8,7 +8,11 @@
 #include <bcrypt.h>
 #include <windows.h>
 #else
+#if defined(__APPLE__)
 #include <CommonCrypto/CommonDigest.h>
+#else
+#include "sha256.h"
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -733,6 +737,15 @@ int maia_prepared_receipt(const uint8_t nonce[MAIA_NONCE_BYTES],
   }
   free(object);
   return status >= 0 ? 0 : -1;
+#elif !defined(__APPLE__)
+  maia_sha256_context context;
+  maia_sha256_init(&context);
+  maia_sha256_update(&context, maia_receipt_domain,
+                     sizeof(maia_receipt_domain) - 1U);
+  maia_sha256_update(&context, nonce, MAIA_NONCE_BYTES);
+  maia_sha256_update(&context, payload, payload_length);
+  maia_sha256_final(&context, output);
+  return 0;
 #else
   CC_SHA256_CTX context;
   if (CC_SHA256_Init(&context) != 1 ||
@@ -785,6 +798,12 @@ int maia_sha256(const uint8_t *bytes, size_t length,
   }
   free(object);
   return status >= 0 ? 0 : -1;
+#elif !defined(__APPLE__)
+  maia_sha256_context context;
+  maia_sha256_init(&context);
+  maia_sha256_update(&context, bytes, length);
+  maia_sha256_final(&context, output);
+  return 0;
 #else
   if (length > (size_t)UINT32_MAX) {
     return -1;

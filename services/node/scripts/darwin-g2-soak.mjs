@@ -35,8 +35,8 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
 } from "../dist/runtime/errors.js";
-import { makeDarwinNativeProcessHostBootstrap } from "../dist/runtime/process/resource/darwin-native-host-bootstrap.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "../dist/runtime/process/resource/host-protocol-contract.js";
+import { makePosixNativeProcessHostBootstrap } from "../dist/runtime/process/resource/posix-native-host-bootstrap.js";
 import { ProcessResourceManager } from "../dist/runtime/process/resource/service.js";
 
 import { buildDarwinProcessHostFixture } from "./build-process-host.mjs";
@@ -880,7 +880,7 @@ const qualify = (result) => {
 
 const managerLayer = ProcessResourceManager.configuredNativeLayer({
   artifact,
-  bootstrap: makeDarwinNativeProcessHostBootstrap({ targets: [target] }),
+  bootstrap: makePosixNativeProcessHostBootstrap({ targets: [target] }),
 });
 const pidFiles = Array.from({ length: treeCount }, (_, index) =>
   join(fixtureRoot, `tree-${String(index)}.pids`),

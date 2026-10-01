@@ -19,10 +19,10 @@ import type {
   ProcessResourceManagerService,
   RegisteredProcessResourceLaunchRequest,
 } from "./contract.js";
-import { makeDarwinNativeProcessHostBootstrap } from "./darwin-native-host-bootstrap.js";
 import type { DarwinVouchedTargetExpectation } from "./darwin-vouch-policy.js";
 import { nativeProcessHostAdapterLayer } from "./native-host-adapter.js";
 import type { NativeProcessHostArtifactExpectation } from "./native-host-artifact.js";
+import { makePosixNativeProcessHostBootstrap } from "./posix-native-host-bootstrap.js";
 import { ProcessResourceManager } from "./service.js";
 
 export const execFilePromise = promisify(execFile);
@@ -600,7 +600,7 @@ export const readPids = (path: string): Effect.Effect<readonly number[]> =>
 export const adapterLayer = () =>
   nativeProcessHostAdapterLayer({
     artifact: fixture.artifact,
-    bootstrap: makeDarwinNativeProcessHostBootstrap({
+    bootstrap: makePosixNativeProcessHostBootstrap({
       targets: [fixture.target],
     }),
   });
@@ -608,7 +608,7 @@ export const adapterLayer = () =>
 export const managerLayer = () =>
   ProcessResourceManager.configuredNativeLayer({
     artifact: fixture.artifact,
-    bootstrap: makeDarwinNativeProcessHostBootstrap({
+    bootstrap: makePosixNativeProcessHostBootstrap({
       targets: [fixture.target],
     }),
   });
@@ -618,7 +618,7 @@ export const managerLayerFor = (
 ) =>
   ProcessResourceManager.configuredNativeLayer({
     artifact: fixture.artifact,
-    bootstrap: makeDarwinNativeProcessHostBootstrap({ targets }),
+    bootstrap: makePosixNativeProcessHostBootstrap({ targets }),
   });
 
 export const terminalManagerLayer = () =>

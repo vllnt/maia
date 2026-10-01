@@ -32,7 +32,7 @@ import {
   type IntegrationAuthorizationApplication,
   planVendorIntegration,
   removeVendorIntegration,
-  requireDarwinIntegrationAuthorization,
+  requirePlatformIntegrationAuthorization,
   type ShownVendorIntegration,
   showVendorIntegration,
   type VendorIntegrationApplication,
@@ -312,7 +312,7 @@ const executeVendorRequest = Effect.fn(
   envelopeCommandId: string,
 ): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
   const vendor = vendorRequestsFor(request);
-  yield* requireDarwinIntegrationAuthorization(vendor.application.label);
+  yield* requirePlatformIntegrationAuthorization(vendor.application.label);
   const digest = requestDigest(request);
   if (isApplyRequest(request))
     return yield* executeApplyRequest(application, vendor, {
