@@ -188,7 +188,10 @@ Runtime state, Session/task/goal records, events, receipts, traces, transcripts,
 
 The currently implemented `maia agent` foundation creates Pi services explicitly:
 
-- auth and model configuration come from `~/.maia/agent`;
+- provider credentials come from `~/.maia/auth.json`, the default model from
+  `~/.maia/config.toml`, and Pi's agent directory is `~/.maia/agent`
+  (`MAIA_HOME` moves all three; `MAIA_AGENT_HOME` moves only the agent
+  directory);
 - settings are host-owned and loaded only from explicit Maia paths;
 - built-in extensions are inline reviewed factories;
 - project extension and skill paths come only from `.maia/maia.json`;
