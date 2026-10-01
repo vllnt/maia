@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createRuntimeSchema } from "../runtime-schema/runtime-schema.js";
+import { createRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
   createProtocolEnvelopeSchema,

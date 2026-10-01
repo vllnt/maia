@@ -3,7 +3,7 @@ import type {
   ReceiptGetResult,
   ReceiptListParameters,
   ReceiptListResult,
-} from "../command-receipt/contract.js";
+} from "../command-receipt/index.js";
 import type {
   ConnectionCapacitySetParameters,
   ConnectionCapacitySetResult,
@@ -19,7 +19,7 @@ import type {
   ConnectionStateSetResult,
   ConnectionUsageShowParameters,
   ConnectionUsageShowResult,
-} from "../connection/contract.js";
+} from "../connection/index.js";
 import type {
   ContainerCreateConfirmParameters,
   ContainerCreateConfirmResult,
@@ -33,25 +33,18 @@ import type {
   ContainerRenamePreviewResult,
   ContainerShowParameters,
   ContainerShowResult,
-} from "../container/contract.js";
+} from "../container/index.js";
 import type {
   ProtocolEnvelope,
   ProtocolError,
   ProtocolRequestEnvelope,
-} from "../envelope/envelope.js";
+} from "../envelope/index.js";
 import type {
   ExecutionCatalogGetParameters,
-  ExecutionResult,
-  WorkspaceExecutionConfigureParameters,
-  WorkspaceExecutionShowParameters,
-} from "../execution/contract.js";
-import type { ExecutionFileReadParameters } from "../execution/file-operation-contract.js";
-import type { ExecutionCommandRunParameters } from "../execution/operation-contract.js";
-import type {
+  ExecutionCommandRunParameters,
+  ExecutionFileReadParameters,
   ExecutionPlacementCreateParameters,
   ExecutionPlacementShowParameters,
-} from "../execution/placement-contract.js";
-import type {
   ExecutionRelocationApplyParameters,
   ExecutionRelocationApplyResult,
   ExecutionRelocationPlanParameters,
@@ -60,8 +53,7 @@ import type {
   ExecutionRelocationReconcileResult,
   ExecutionRelocationShowParameters,
   ExecutionRelocationShowResult,
-} from "../execution/relocation-operation-contract.js";
-import type {
+  ExecutionResult,
   ExecutionWorktreeCheckpointCreateParameters,
   ExecutionWorktreeCheckpointShowParameters,
   ExecutionWorktreeCreateParameters,
@@ -71,11 +63,13 @@ import type {
   ExecutionWorktreeRemovePlanParameters,
   ExecutionWorktreeStatusParameters,
   ExecutionWorktreeSuccessResult,
-} from "../execution/worktree-operation-contract.js";
+  WorkspaceExecutionConfigureParameters,
+  WorkspaceExecutionShowParameters,
+} from "../execution/index.js";
 import type {
   InstalledHarnessListParameters,
   InstalledHarnessListResult,
-} from "../harness/installed/contract.js";
+} from "../harness/installed/index.js";
 import type {
   HoldListParameters,
   HoldListResult,
@@ -87,7 +81,7 @@ import type {
   HoldReleaseConfirmResult,
   HoldReleasePreviewParameters,
   HoldReleasePreviewResult,
-} from "../hold/contract.js";
+} from "../hold/index.js";
 import type {
   IntegrationApplyClaudeCodeParameters,
   IntegrationApplyCodexParameters,
@@ -102,7 +96,7 @@ import type {
   IntegrationStatusClaudeCodeParameters,
   IntegrationStatusCodexParameters,
   IntegrationStatusPiRpcParameters,
-} from "../integration-authorization/contract.js";
+} from "../integration-authorization/index.js";
 import type {
   InteractionCancelParameters,
   InteractionCancelResult,
@@ -114,11 +108,11 @@ import type {
   InteractionRespondResult,
   InteractionShowParameters,
   InteractionShowResult,
-} from "../interaction/contract.js";
+} from "../interaction/index.js";
 import type {
   InvocationContextResult,
   InvocationContextShowParameters,
-} from "../invocation-context/contract.js";
+} from "../invocation-context/index.js";
 import type {
   OrchestrationDispatchSettleTerminalParameters,
   OrchestrationDispatchShowParameters,
@@ -133,7 +127,7 @@ import type {
   OrchestrationRunShowParameters,
   OrchestrationTaskListParameters,
   OrchestrationTaskShowParameters,
-} from "../orchestration/contract.js";
+} from "../orchestration/index.js";
 import type {
   PortLeaseAcquireParameters,
   PortLeaseAcquireResult,
@@ -143,7 +137,7 @@ import type {
   PortLeaseReleaseResult,
   PortLeaseRenewParameters,
   PortLeaseRenewResult,
-} from "../port-lease/contract.js";
+} from "../port-lease/index.js";
 import type {
   PresentationCatalogParameters,
   PresentationCatalogResult,
@@ -172,20 +166,20 @@ import type {
   WorkspaceRepositoryAttachParameters,
   WorkspaceSelectParameters,
   WorkspaceShowParameters,
-} from "../project-workspace/contract.js";
+} from "../project-workspace/index.js";
 import type {
   ProviderPoolListParameters,
   ProviderPoolListResult,
-} from "../provider/contract.js";
+} from "../provider/index.js";
 import type {
   RuntimeProbeParameters,
   RuntimeProbeResult,
-} from "../runtime/contract.js";
+} from "../runtime/index.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
 import type {
   InferRuntimeSchema,
   RuntimeSchema,
-} from "../runtime-schema/runtime-schema.js";
+} from "../runtime-schema/index.js";
 import type {
   AgentPermissionConfirmParameters,
   AgentPermissionConfirmResult,
@@ -204,15 +198,7 @@ import type {
   SessionSpawnParameters,
   SessionStartParameters,
   SessionStopParameters,
-} from "../session/contract.js";
-import type {
-  TerminalCreateParameters,
-  TerminalEventsListParameters,
-  TerminalListParameters,
-  TerminalReadParameters,
-  TerminalResult,
-  TerminalShowParameters,
-} from "../terminal/contract.js";
+} from "../session/index.js";
 import type {
   LiveTerminalCloseParameters,
   LiveTerminalControllerAcquireParameters,
@@ -230,14 +216,20 @@ import type {
   LiveTerminalRestartParameters,
   LiveTerminalSignalParameters,
   LiveTerminalWriteParameters,
-} from "../terminal/live-contract.js";
+  TerminalCreateParameters,
+  TerminalEventsListParameters,
+  TerminalListParameters,
+  TerminalReadParameters,
+  TerminalResult,
+  TerminalShowParameters,
+} from "../terminal/index.js";
 import type {
   TurnInterruptParameters,
   TurnResult,
   TurnSendParameters,
   TurnShowParameters,
   TurnWaitParameters,
-} from "../turn/contract.js";
+} from "../turn/index.js";
 import type {
   VoiceManagedTurnConfirmParameters,
   VoiceManagedTurnPreviewParameters,
@@ -252,7 +244,7 @@ import type {
   VoicePiRelayReconcileParameters,
   VoicePiRelayReconcileResult,
   VoicePiRelayResult,
-} from "../voice/contract.js";
+} from "../voice/index.js";
 
 import {
   localNodeInvocationAuthenticationEffectSchema,

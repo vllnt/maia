@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
-} from "../local-node/contract.js";
-import { LOCAL_NODE_METHOD_EXPOSURE } from "../local-node/methods.js";
+} from "../local-node/index.js";
 
 import {
   agentPermissionConfirmParametersSchema,

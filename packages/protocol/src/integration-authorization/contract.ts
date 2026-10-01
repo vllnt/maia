@@ -1,5 +1,5 @@
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
-import type { InferRuntimeSchema } from "../runtime-schema/runtime-schema.js";
+import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
   claudeCodeIntegrationAuthorizationEffectSchema,
@@ -254,7 +254,7 @@ export type IntegrationAuthorizationResult =
   | IntegrationStatusCodexResult
   | IntegrationStatusPiRpcResult;
 
-export { type CommandReceipt } from "../command-receipt/contract.js";
+export type { CommandReceipt } from "../command-receipt/index.js";
 export {
   MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES,
   MAX_INTEGRATION_AUTHORIZATION_STATUS_RESULT_BYTES,

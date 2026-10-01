@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
-import type { InferRuntimeSchema } from "../runtime-schema/runtime-schema.js";
+import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 const MAX_CAPABILITY_COUNT = 256;
 

@@ -3,7 +3,7 @@ export {
   capabilityDescriptorSchema,
   capabilityListSchema,
   capabilityNameSchema,
-} from "./capability/capability.js";
+} from "./capability/index.js";
 export {
   COMMAND_RECEIPT_SCHEMA_VERSION,
   type CommandReceipt,
@@ -23,7 +23,7 @@ export {
   receiptListParametersSchema,
   type ReceiptListResult,
   receiptListResultSchema,
-} from "./command-receipt/contract.js";
+} from "./command-receipt/index.js";
 export {
   configIdentifierSchema,
   configIncludePathSchema,
@@ -37,7 +37,7 @@ export {
   maiaConfigVersionSchema,
   type SecretReference,
   secretReferenceSchema,
-} from "./configuration/configuration.js";
+} from "./configuration/index.js";
 export {
   type Connection,
   CONNECTION_SCHEMA_VERSION,
@@ -77,7 +77,7 @@ export {
   MAX_CONNECTION_PAGE_SIZE,
   MAX_CONNECTION_SESSIONS,
   MAX_CONNECTION_USAGE_WINDOWS,
-} from "./connection/contract.js";
+} from "./connection/index.js";
 export {
   type Container,
   type ContainerCreateConfirmParameters,
@@ -107,7 +107,7 @@ export {
   containerShowParametersSchema,
   type ContainerShowResult,
   containerShowResultSchema,
-} from "./container/contract.js";
+} from "./container/index.js";
 export {
   COORDINATOR_TOOL_OPERATIONS,
   type CoordinatorToolDefinition,
@@ -134,7 +134,7 @@ export {
   protocolSuccessEnvelopeSchema,
   type ProtocolVersion,
   protocolVersionSchema,
-} from "./envelope/envelope.js";
+} from "./envelope/index.js";
 export {
   EXECUTION_SCHEMA_VERSION,
   type ExecutionCatalogGetParameters,
@@ -167,7 +167,7 @@ export {
   workspaceExecutionShowParametersSchema,
   type WorkspaceExecutionShowResult,
   workspaceExecutionShowResultSchema,
-} from "./execution/contract.js";
+} from "./execution/index.js";
 export {
   INSTALLED_HARNESS_LIST_SCHEMA_VERSION,
   type InstalledHarnessDisplayName,
@@ -179,7 +179,7 @@ export {
   installedHarnessListParametersSchema,
   type InstalledHarnessListResult,
   installedHarnessListResultSchema,
-} from "./harness/installed/contract.js";
+} from "./harness/installed/index.js";
 export {
   type Hold,
   HOLD_ADMISSION_ERROR_CODE,
@@ -212,7 +212,7 @@ export {
   MAX_HOLD_PAGE_SIZE,
   MAX_HOLD_SESSIONS,
   MAX_HOLD_TARGETS,
-} from "./hold/contract.js";
+} from "./hold/index.js";
 export {
   type ClaudeCodeIntegrationAuthorization,
   claudeCodeIntegrationAuthorizationSchema,
@@ -280,7 +280,7 @@ export {
   piRpcIntegrationAuthorizationSchema,
   type PiRpcIntegrationAuthorizationStatusItem,
   piRpcIntegrationAuthorizationStatusItemSchema,
-} from "./integration-authorization/contract.js";
+} from "./integration-authorization/index.js";
 export {
   type Interaction,
   INTERACTION_EXPIRED_ERROR_CODE,
@@ -310,7 +310,7 @@ export {
   type InteractionShowResult,
   interactionShowResultSchema,
   MAX_INTERACTION_RESULT_BYTES,
-} from "./interaction/contract.js";
+} from "./interaction/index.js";
 export {
   INVOCATION_CONTEXT_ACTOR_LOCAL_USER,
   INVOCATION_CONTEXT_ALLOWED_ACTION_SHOW,
@@ -325,7 +325,7 @@ export {
   invocationContextShowResultSchema,
   MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS,
   MAX_INVOCATION_CONTEXT_PROJECTION_BYTES,
-} from "./invocation-context/contract.js";
+} from "./invocation-context/index.js";
 export {
   LOCAL_NODE_MAX_UNIX_SOCKET_PATH_BYTES,
   LOCAL_NODE_TOKEN_LENGTH,
@@ -337,6 +337,7 @@ export {
   localNodeRequestChannel,
   type LocalNodeRequestEnvelope,
   localNodeRequestEnvelopeSchema,
+  type LocalNodeRequestMethod,
   type LocalNodeRequestPayload,
   localNodeRequestPayloadSchema,
   type LocalNodeResponseEnvelope,
@@ -410,18 +411,14 @@ export {
   type NodeApiReadyRecord,
   nodeApiReadyRecordSchema,
   type NodeApiStreamOperationId,
-} from "./local-node/contract.js";
-export type { LocalNodeRequestMethod } from "./local-node/methods.js";
+} from "./local-node/index.js";
 export {
   canonicalOrchestrationRunCreateParametersJson,
   canonicalOrchestrationTaskGraphJson,
-  inspectOrchestrationRunCreateAdmission,
-  type OrchestrationRunCreateAdmission,
-} from "./orchestration/canonical.js";
-export {
   DEFAULT_ORCHESTRATION_CHECK_PAGE_SIZE,
   DEFAULT_ORCHESTRATION_LIST_PAGE_SIZE,
   DEFAULT_ORCHESTRATION_TASK_LIST_PAGE_SIZE,
+  inspectOrchestrationRunCreateAdmission,
   MAX_ORCHESTRATION_CHECK_PAGE_SIZE,
   MAX_ORCHESTRATION_CHECK_RESULT_BYTES,
   MAX_ORCHESTRATION_DAG_DEPTH,
@@ -496,6 +493,7 @@ export {
   orchestrationQuestionSchema,
   type OrchestrationResult,
   type OrchestrationRun,
+  type OrchestrationRunCreateAdmission,
   type OrchestrationRunCreateParameters,
   orchestrationRunCreateParametersSchema,
   type OrchestrationRunCreateResult,
@@ -525,7 +523,7 @@ export {
   orchestrationTaskShowResultSchema,
   type OrchestrationTaskSummary,
   orchestrationTaskSummarySchema,
-} from "./orchestration/contract.js";
+} from "./orchestration/index.js";
 export {
   MAX_PORT_LEASE_COUNT,
   MAX_PORT_LEASE_PAGE_SIZE,
@@ -555,7 +553,7 @@ export {
   type PortLeaseRenewResult,
   portLeaseRenewResultSchema,
   portLeaseSchema,
-} from "./port-lease/contract.js";
+} from "./port-lease/index.js";
 export type {
   PresentationCatalogParameters,
   PresentationCatalogResult,
@@ -679,7 +677,7 @@ export {
   workspaceSystemPromptInputSchema,
   type WorkspaceSystemPromptMember,
   workspaceSystemPromptMemberSchema,
-} from "./project-workspace/contract.js";
+} from "./project-workspace/index.js";
 export {
   MAX_PROVIDER_CREDENTIALS_PER_POOL,
   MAX_PROVIDER_POOL_LIST_RESULT_BYTES,
@@ -691,7 +689,7 @@ export {
   providerPoolListResultSchema,
   type ProviderPoolSummary,
   providerPoolSummarySchema,
-} from "./provider/contract.js";
+} from "./provider/index.js";
 export {
   type PiRpcRuntimeProbeParameters,
   type PiRpcRuntimeProbeResult,
@@ -700,7 +698,7 @@ export {
   runtimeProbeParametersSchema,
   type RuntimeProbeResult,
   runtimeProbeResultSchema,
-} from "./runtime/contract.js";
+} from "./runtime/index.js";
 export {
   createRuntimeSchema,
   type InferRuntimeSchema,
@@ -709,7 +707,7 @@ export {
   type RuntimeSchemaFailure,
   type RuntimeSchemaResult,
   type RuntimeSchemaSuccess,
-} from "./runtime-schema/runtime-schema.js";
+} from "./runtime-schema/index.js";
 export {
   type AgentPermissionConfirmParameters,
   agentPermissionConfirmParametersSchema,
@@ -796,43 +794,7 @@ export {
   sessionStopParametersSchema,
   type SessionStopResult,
   sessionStopResultSchema,
-} from "./session/contract.js";
-export {
-  MAX_TERMINAL_CHUNK_BYTES,
-  MAX_TERMINAL_CHUNK_PAGE_SIZE,
-  MAX_TERMINAL_EVENT_PAGE_SIZE,
-  MAX_TERMINAL_PAGE_SIZE,
-  type Terminal,
-  TERMINAL_CHUNK_SCHEMA_VERSION,
-  TERMINAL_EVENT_SCHEMA_VERSION,
-  TERMINAL_SCHEMA_VERSION,
-  type TerminalChunk,
-  terminalChunkSchema,
-  type TerminalCreateParameters,
-  terminalCreateParametersSchema,
-  type TerminalCreateResult,
-  terminalCreateResultSchema,
-  type TerminalEvent,
-  terminalEventSchema,
-  type TerminalEventsListParameters,
-  terminalEventsListParametersSchema,
-  type TerminalEventsListResult,
-  terminalEventsListResultSchema,
-  type TerminalListParameters,
-  terminalListParametersSchema,
-  type TerminalListResult,
-  terminalListResultSchema,
-  type TerminalReadParameters,
-  terminalReadParametersSchema,
-  type TerminalReadResult,
-  terminalReadResultSchema,
-  type TerminalResult,
-  terminalSchema,
-  type TerminalShowParameters,
-  terminalShowParametersSchema,
-  type TerminalShowResult,
-  terminalShowResultSchema,
-} from "./terminal/contract.js";
+} from "./session/index.js";
 export {
   LIVE_TERMINAL_CREATE_FAILURE_CLEANUP_POLICY,
   LIVE_TERMINAL_EVENT_SCHEMA_VERSION,
@@ -938,12 +900,15 @@ export {
   MAX_LIVE_TERMINALS,
   MAX_RETAINED_INACTIVE_TERMINALS,
   MAX_TERMINAL_ACTIVE_LONG_POLLS_GLOBAL,
+  MAX_TERMINAL_CHUNK_BYTES,
+  MAX_TERMINAL_CHUNK_PAGE_SIZE,
   MAX_TERMINAL_CLOSE_WAIT_MS,
   MAX_TERMINAL_COLUMNS,
   MAX_TERMINAL_CONTROLLER_LEASE_MS,
   MAX_TERMINAL_CONTROLLER_REQUESTS_GLOBAL,
   MAX_TERMINAL_CONTROLLER_REQUESTS_PER_TERMINAL,
   MAX_TERMINAL_DURABLE_SCROLLBACK_BYTES_GLOBAL,
+  MAX_TERMINAL_EVENT_PAGE_SIZE,
   MAX_TERMINAL_GENERATION,
   MAX_TERMINAL_INPUT_CHUNK_BYTES,
   MAX_TERMINAL_INPUT_SEQUENCE,
@@ -961,6 +926,7 @@ export {
   MAX_TERMINAL_OBSERVERS_PER_TERMINAL,
   MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
   MAX_TERMINAL_OUTPUT_WRITERS_PER_TERMINAL,
+  MAX_TERMINAL_PAGE_SIZE,
   MAX_TERMINAL_RESPONSE_BYTES,
   MAX_TERMINAL_ROWS,
   MAX_TERMINAL_SCROLLBACK_BYTES,
@@ -971,13 +937,43 @@ export {
   MIN_TERMINAL_CONTROLLER_LEASE_MS,
   MIN_TERMINAL_OBSERVER_LEASE_MS,
   MIN_TERMINAL_ROWS,
+  type Terminal,
+  TERMINAL_CHUNK_SCHEMA_VERSION,
   TERMINAL_CONTROLLER_FAIRNESS,
   TERMINAL_CONTROLLER_REQUEST_EXPIRY_MS,
+  TERMINAL_EVENT_SCHEMA_VERSION,
   TERMINAL_HISTORY_RETENTION_MS,
   TERMINAL_OBSERVER_ORPHAN_RECLAIM_MS,
   TERMINAL_OBSERVER_RENEWAL,
   TERMINAL_REVOCATION_POLICY_REVISION,
-} from "./terminal/live-contract.js";
+  TERMINAL_SCHEMA_VERSION,
+  type TerminalChunk,
+  terminalChunkSchema,
+  type TerminalCreateParameters,
+  terminalCreateParametersSchema,
+  type TerminalCreateResult,
+  terminalCreateResultSchema,
+  type TerminalEvent,
+  terminalEventSchema,
+  type TerminalEventsListParameters,
+  terminalEventsListParametersSchema,
+  type TerminalEventsListResult,
+  terminalEventsListResultSchema,
+  type TerminalListParameters,
+  terminalListParametersSchema,
+  type TerminalListResult,
+  terminalListResultSchema,
+  type TerminalReadParameters,
+  terminalReadParametersSchema,
+  type TerminalReadResult,
+  terminalReadResultSchema,
+  type TerminalResult,
+  terminalSchema,
+  type TerminalShowParameters,
+  terminalShowParametersSchema,
+  type TerminalShowResult,
+  terminalShowResultSchema,
+} from "./terminal/index.js";
 export {
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_RESPONSE_BYTES,
@@ -1007,7 +1003,7 @@ export {
   turnWaitParametersSchema,
   type TurnWaitResult,
   turnWaitResultSchema,
-} from "./turn/contract.js";
+} from "./turn/index.js";
 export {
   MAX_VOICE_PI_RELAY_BODY_BYTES,
   VOICE_PI_RELAY_PROOF_TTL_MS,
@@ -1024,4 +1020,4 @@ export {
   voicePiRelayReconcileResultSchema,
   type VoicePiRelayResult,
   voicePiRelayResultSchema,
-} from "./voice/contract.js";
+} from "./voice/index.js";

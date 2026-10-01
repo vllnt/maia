@@ -1,14 +1,7 @@
 export {
-  protocolErrorEffectSchema,
-  protocolErrorEnvelopeEffectSchema,
-  protocolIdentifierEffectSchema,
-  protocolVersionEffectSchema,
-} from "./effect-schema.js";
-export {
   createProtocolEnvelopeSchema,
   createRequestEnvelopeSchema,
   createSuccessEnvelopeSchema,
-  MAIA_PROTOCOL_VERSION,
   type ProtocolEnvelope,
   type ProtocolError,
   protocolErrorCodeSchema,
@@ -24,3 +17,4 @@ export {
   type ProtocolVersion,
   protocolVersionSchema,
 } from "./envelope.js";
+export { MAIA_PROTOCOL_VERSION } from "./policy.js";

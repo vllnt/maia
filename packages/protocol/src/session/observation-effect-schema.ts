@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
-import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
+import { recordedAtEffectSchema } from "../temporal/index.js";
 
 import {
   MAX_SESSION_OBSERVE_IDS,

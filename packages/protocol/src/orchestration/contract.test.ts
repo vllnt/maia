@@ -2,12 +2,12 @@ import { Buffer } from "node:buffer";
 
 import { describe, expect, it } from "vitest";
 
-import { COMMAND_RECEIPT_SCHEMA_VERSION } from "../command-receipt/version.js";
+import { COMMAND_RECEIPT_SCHEMA_VERSION } from "../command-receipt/index.js";
 import {
   localNodeRequestChannel,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
-} from "../local-node/contract.js";
+} from "../local-node/index.js";
 
 import {
   orchestrationAggregateSchema,

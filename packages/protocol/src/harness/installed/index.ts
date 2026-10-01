@@ -1,5 +1,4 @@
 export {
-  INSTALLED_HARNESS_LIST_SCHEMA_VERSION,
   type InstalledHarnessDisplayName,
   type InstalledHarnessId,
   type InstalledHarnessInventoryItem,
@@ -10,7 +9,4 @@ export {
   type InstalledHarnessListResult,
   installedHarnessListResultSchema,
 } from "./contract.js";
-export {
-  installedHarnessListResultEffectSchema,
-  installedHarnessRequestPayloadEffectSchema,
-} from "./effect-schema.js";
+export { INSTALLED_HARNESS_LIST_SCHEMA_VERSION } from "./version.js";

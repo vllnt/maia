@@ -28,5 +28,3 @@ export {
   interactionShowResultSchema,
   MAX_INTERACTION_RESULT_BYTES,
 } from "./contract.js";
-export { interactionRequestEffectSchema } from "./effect-schema.js";
-export { interactionResultEffectSchema } from "./result-effect-schema.js";

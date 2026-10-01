@@ -1,8 +1,8 @@
 import * as Schema from "effect/Schema";
 
-import { aggregateRevisionEffectSchema } from "../aggregate/revision-effect-schema.js";
+import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import { protocolIdentifierEffectSchema as id } from "../envelope/effect-schema.js";
-import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
+import { recordedAtEffectSchema } from "../temporal/index.js";
 
 export const interactionRevisionEffectSchema =
   aggregateRevisionEffectSchema.check(Schema.isPattern(/^[1-9]\d*$/u));

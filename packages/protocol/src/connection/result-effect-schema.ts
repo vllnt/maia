@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { protocolIdentifierEffectSchema as id } from "../envelope/effect-schema.js";
-import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
+import { recordedAtEffectSchema } from "../temporal/index.js";
 
 import {
   connectionEffectSchema,

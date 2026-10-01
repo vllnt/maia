@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
-} from "../local-node/contract.js";
+} from "../local-node/index.js";
 
 import {
   MAX_TURN_WAIT_IDS,

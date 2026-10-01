@@ -1,9 +1,9 @@
 import * as Schema from "effect/Schema";
 
-import { aggregateRevisionEffectSchema } from "../aggregate/revision-effect-schema.js";
+import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
-import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
+import { recordedAtEffectSchema } from "../temporal/index.js";
 
 import { MAX_VOICE_PI_RELAY_BODY_BYTES } from "./policy.js";
 import { VOICE_SCHEMA_VERSION } from "./version.js";

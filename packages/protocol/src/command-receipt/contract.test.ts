@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { localNodeRequestPayloadSchema } from "../local-node/contract.js";
+import { localNodeRequestPayloadSchema } from "../local-node/index.js";
 
 import {
   COMMAND_RECEIPT_SCHEMA_VERSION,

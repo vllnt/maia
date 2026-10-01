@@ -31,7 +31,3 @@ export {
   MAX_HOLD_SESSIONS,
   MAX_HOLD_TARGETS,
 } from "./contract.js";
-export {
-  holdRequestEffectSchema,
-  holdResultEffectSchema,
-} from "./effect-schema.js";

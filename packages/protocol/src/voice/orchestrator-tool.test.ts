@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 import { test } from "vitest";
 
-import { localNodeRequestPayloadSchema } from "../local-node/contract.js";
+import { localNodeRequestPayloadSchema } from "../local-node/index.js";
 
 import {
   MAX_VOICE_ORCHESTRATOR_TOOL_OUTPUT_BYTES,

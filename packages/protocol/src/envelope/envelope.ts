@@ -4,7 +4,7 @@ import {
   type InferRuntimeSchema,
   type RuntimeParser,
   type RuntimeSchema,
-} from "../runtime-schema/runtime-schema.js";
+} from "../runtime-schema/index.js";
 
 import {
   protocolEnvelopeEffectSchema,

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   RECEIPT_LIST_FILTER_METHODS,
   RECEIPT_LIST_NON_FILTER_METHODS,
-} from "../command-receipt/policy.js";
+} from "../command-receipt/index.js";
 
 import {
   localNodeOperationErrorCodeSchema,

@@ -28,6 +28,10 @@ public schema.
 - `src/index.ts` is the curated public package surface only. Source modules
   import the semantic module they need and never use the package entrypoint as
   an internal dependency.
+- A scope `index.ts` that the package entry or a contract imports is a
+  transport-neutral entry: it never re-exports an Effect Schema value or the
+  Effect adapter, because every declaration it reaches becomes part of the
+  public declaration graph that must not import `effect`.
 - Protocol wire values and public facade types remain transport-neutral. Raw
   Effect Schema composition stays private; do not import Effect runtime
   services, XState, Node built-ins, client adapters, storage implementations,

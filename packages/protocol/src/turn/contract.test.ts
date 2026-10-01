@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { sessionEventSchema } from "../session/contract.js";
+import { sessionEventSchema } from "../session/index.js";
 
 import {
   MAX_TURN_INPUT_BYTES,

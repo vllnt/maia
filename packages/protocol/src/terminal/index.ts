@@ -1,12 +1,5 @@
 export {
-  MAX_TERMINAL_CHUNK_BYTES,
-  MAX_TERMINAL_CHUNK_PAGE_SIZE,
-  MAX_TERMINAL_EVENT_PAGE_SIZE,
-  MAX_TERMINAL_PAGE_SIZE,
   type Terminal,
-  TERMINAL_CHUNK_SCHEMA_VERSION,
-  TERMINAL_EVENT_SCHEMA_VERSION,
-  TERMINAL_SCHEMA_VERSION,
   type TerminalChunk,
   terminalChunkSchema,
   type TerminalCreateParameters,
@@ -35,15 +28,8 @@ export {
   terminalShowResultSchema,
 } from "./contract.js";
 export {
-  terminalRequestPayloadEffectSchema,
-  terminalSuccessResultEffectSchema,
-} from "./effect-schema.js";
-export {
   LIVE_TERMINAL_CREATE_FAILURE_CLEANUP_POLICY,
-  LIVE_TERMINAL_EVENT_SCHEMA_VERSION,
-  LIVE_TERMINAL_MUTATION_SCHEMA_VERSION,
   LIVE_TERMINAL_RESTART_POLICY,
-  LIVE_TERMINAL_SCHEMA_VERSION,
   LIVE_TERMINAL_STATE_CHANGED_EDGES,
   type LiveTerminalCleanup,
   liveTerminalCleanupSchema,
@@ -183,3 +169,19 @@ export {
   TERMINAL_OBSERVER_RENEWAL,
   TERMINAL_REVOCATION_POLICY_REVISION,
 } from "./live-contract.js";
+export {
+  LIVE_TERMINAL_EVENT_SCHEMA_VERSION,
+  LIVE_TERMINAL_MUTATION_SCHEMA_VERSION,
+  LIVE_TERMINAL_SCHEMA_VERSION,
+} from "./live-version.js";
+export {
+  MAX_TERMINAL_CHUNK_BYTES,
+  MAX_TERMINAL_CHUNK_PAGE_SIZE,
+  MAX_TERMINAL_EVENT_PAGE_SIZE,
+  MAX_TERMINAL_PAGE_SIZE,
+} from "./policy.js";
+export {
+  TERMINAL_CHUNK_SCHEMA_VERSION,
+  TERMINAL_EVENT_SCHEMA_VERSION,
+  TERMINAL_SCHEMA_VERSION,
+} from "./version.js";

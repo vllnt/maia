@@ -12,9 +12,11 @@ const maximumGraphBytes = 2 * 1024 * 1024;
 // Approved presentation catalog, contract and index add three files to the
 // 66-file container/R1a graph; the coordinator tool registry and its index add
 // two more (S4c); the port lease contract (S16) and the emergency hold
-// contract (S20) add one each. Byte ceilings and runtime-leakage checks remain
-// unchanged.
-const maximumGraphFiles = 73;
+// contract (S20) add one each. Routing the package entry and contract imports
+// through scope indexes (source organization SO6d) adds 23 re-exporting index
+// declarations and no implementation declaration. Byte ceilings and
+// runtime-leakage checks remain unchanged.
+const maximumGraphFiles = 96;
 const forbiddenRuntimePattern = /^(?:(?:effect|zod)(?:\/|$)|@effect\/)/u;
 
 /** @param {string} path */

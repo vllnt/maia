@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   RECEIPT_LIST_FILTER_METHODS,
   RECEIPT_LIST_NON_FILTER_METHODS,
-} from "../command-receipt/policy.js";
-import { localNodeRequestPayloadSchema } from "../local-node/contract.js";
-import { LOCAL_NODE_METHOD_EXPOSURE } from "../local-node/methods.js";
+} from "../command-receipt/index.js";
+import {
+  LOCAL_NODE_METHOD_EXPOSURE,
+  localNodeRequestPayloadSchema,
+} from "../local-node/index.js";
 
 import {
   connectionCapacitySetParametersSchema as capacitySet,

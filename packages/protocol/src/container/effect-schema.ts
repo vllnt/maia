@@ -1,10 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { aggregateRevisionEffectSchema } from "../aggregate/revision-effect-schema.js";
+import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
 import { displayNameEffectSchema } from "../project-workspace/effect-schema.js";
-import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
+import { recordedAtEffectSchema } from "../temporal/index.js";
 
 import { containerIdentifierEffectSchema as id } from "./identity-effect-schema.js";
 const revision = aggregateRevisionEffectSchema.check(

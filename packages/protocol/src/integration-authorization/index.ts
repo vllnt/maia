@@ -3,7 +3,6 @@ export {
   claudeCodeIntegrationAuthorizationSchema,
   type ClaudeCodeIntegrationAuthorizationStatusItem,
   claudeCodeIntegrationAuthorizationStatusItemSchema,
-  INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
   type IntegrationApplyClaudeCodeParameters,
   integrationApplyClaudeCodeParametersSchema,
   type IntegrationApplyClaudeCodeResult,
@@ -57,16 +56,15 @@ export {
   integrationStatusPiRpcParametersSchema,
   type IntegrationStatusPiRpcResult,
   integrationStatusPiRpcResultSchema,
-  MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES,
-  MAX_INTEGRATION_AUTHORIZATION_STATUS_RESULT_BYTES,
-  MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS,
-  MAX_PI_RPC_PACKAGE_CLOSURE_ENTRIES,
   type PiRpcIntegrationAuthorization,
   piRpcIntegrationAuthorizationSchema,
   type PiRpcIntegrationAuthorizationStatusItem,
   piRpcIntegrationAuthorizationStatusItemSchema,
 } from "./contract.js";
 export {
-  integrationAuthorizationRequestPayloadEffectSchema,
-  integrationAuthorizationSuccessResultEffectSchema,
-} from "./effect-schema.js";
+  MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES,
+  MAX_INTEGRATION_AUTHORIZATION_STATUS_RESULT_BYTES,
+  MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS,
+  MAX_PI_RPC_PACKAGE_CLOSURE_ENTRIES,
+} from "./policy.js";
+export { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";

@@ -1,5 +1,5 @@
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
-import type { InferRuntimeSchema } from "../runtime-schema/runtime-schema.js";
+import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
   projectContextListParametersEffectSchema,
@@ -332,7 +332,7 @@ export type ProjectWorkspaceResult =
   | WorkspaceRepositoryAttachResult
   | WorkspaceShowResult;
 
-export { type CommandReceipt } from "../command-receipt/contract.js";
+export type { CommandReceipt } from "../command-receipt/index.js";
 export {
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
   MAX_PROJECT_CONTEXT_NOTES_PER_PROJECT,

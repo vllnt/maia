@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MAIA_PROTOCOL_VERSION } from "../envelope/envelope.js";
+import { MAIA_PROTOCOL_VERSION } from "../envelope/index.js";
 
 import {
   MAX_NODE_API_OBSERVATION_BATCH_RECORDS,

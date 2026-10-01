@@ -3,16 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   RECEIPT_LIST_FILTER_METHODS,
   RECEIPT_LIST_NON_FILTER_METHODS,
-} from "../command-receipt/policy.js";
-import {
-  localNodeRequestChannel,
-  localNodeRequestPayloadSchema,
-} from "../local-node/contract.js";
+} from "../command-receipt/index.js";
 import {
   AGENT_REQUEST_OPERATION_IDS,
   LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
-} from "../local-node/methods.js";
+  localNodeRequestChannel,
+  localNodeRequestPayloadSchema,
+} from "../local-node/index.js";
 
 const mutation = {
   commandId: "command_01",

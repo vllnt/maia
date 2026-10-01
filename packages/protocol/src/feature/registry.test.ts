@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { PORTFOLIO_FEATURE } from "../container/portfolio-feature.js";
-import { LOCAL_NODE_REQUEST_METHODS } from "../local-node/methods.js";
+import { LOCAL_NODE_REQUEST_METHODS } from "../local-node/index.js";
 import {
   VOICE_ORCHESTRATOR_ASK_AUTHORITY,
   VOICE_ORCHESTRATOR_OPERATION_BINDINGS,
-} from "../voice/policy.js";
+} from "../voice/index.js";
 
 import {
   isMaiaFeatureNodeHandlerMethod,

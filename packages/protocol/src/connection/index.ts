@@ -38,5 +38,3 @@ export {
   MAX_CONNECTION_SESSIONS,
   MAX_CONNECTION_USAGE_WINDOWS,
 } from "./contract.js";
-export { connectionRequestEffectSchema } from "./effect-schema.js";
-export { connectionResultEffectSchema } from "./result-effect-schema.js";

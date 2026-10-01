@@ -1,7 +1,7 @@
 import * as JsonSchema from "effect/JsonSchema";
 import * as Schema from "effect/Schema";
 
-import { aggregateRevisionEffectSchema } from "../aggregate/revision-effect-schema.js";
+import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
 
 import {

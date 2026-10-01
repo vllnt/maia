@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
-} from "../local-node/methods.js";
+} from "../local-node/index.js";
 
 import {
   requestParametersEffectSchemas,

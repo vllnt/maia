@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { COMMAND_RECEIPT_SCHEMA_VERSION } from "../command-receipt/version.js";
+import { COMMAND_RECEIPT_SCHEMA_VERSION } from "../command-receipt/index.js";
 
 import {
   attemptPlacementCreateParametersSchema,

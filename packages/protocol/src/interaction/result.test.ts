@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { localNodeSuccessResultSchema } from "../local-node/contract.js";
+import { localNodeSuccessResultSchema } from "../local-node/index.js";
 
 import {
   interactionCancelResultSchema as cancel,

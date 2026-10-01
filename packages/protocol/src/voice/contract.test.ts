@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { MAIA_PROTOCOL_VERSION } from "../envelope/envelope.js";
+import { MAIA_PROTOCOL_VERSION } from "../envelope/index.js";
 import {
   localNodeRequestChannel,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
-} from "../local-node/contract.js";
+} from "../local-node/index.js";
 
 import {
   MAX_VOICE_PI_RELAY_BODY_BYTES,

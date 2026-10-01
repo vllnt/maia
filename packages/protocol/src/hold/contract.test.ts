@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { receiptListParametersSchema } from "../command-receipt/contract.js";
-import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/registry.js";
+import { receiptListParametersSchema } from "../command-receipt/index.js";
+import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
 import {
+  LOCAL_NODE_METHOD_EXPOSURE,
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
-} from "../local-node/contract.js";
-import { LOCAL_NODE_METHOD_EXPOSURE } from "../local-node/methods.js";
+} from "../local-node/index.js";
 
 import {
   holdListParametersSchema,

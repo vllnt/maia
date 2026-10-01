@@ -1,5 +1,5 @@
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
-import type { RuntimeSchema } from "../runtime-schema/runtime-schema.js";
+import type { RuntimeSchema } from "../runtime-schema/index.js";
 
 import {
   liveTerminalCleanupEffectSchema,
