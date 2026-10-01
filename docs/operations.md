@@ -417,7 +417,7 @@ tools and voice do not.
 - **Release.** Release is previewed and confirmed against the hold revision;
   it restores admission at once. The released hold stays as evidence. Sessions
   a hold stopped stay stopped until a person resumes them.
-- **Durability.** Schema v43 stores holds, their targets and private previews.
+- **Durability.** Schema v44 stores holds, their targets and private previews.
   Holds survive a Node restart, and recovery never resumes held work: the
   activation of a Session on a held target fails closed instead of
   relaunching.
@@ -436,8 +436,8 @@ a `stop` hold from preview to confirmed receipt with every running runtime
 ended took p95 2.4 to 4.4 ms, and 140 ms in that loaded run, against the 2 s
 target. Over the authenticated Node API with the built Node
 (`services/node/src/application/built-cli-hold.integration.test.ts`, 20
-trials), a Session creation after the hold's receipt was rejected in p95
-2.9 ms.
+trials per run, five runs), a Session creation after the hold's receipt was
+rejected in p95 2.3 to 3.3 ms.
 
 Deferred, each for a stated reason:
 
