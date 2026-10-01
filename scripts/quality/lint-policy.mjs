@@ -894,12 +894,60 @@ export const checkLintPolicy = ({
       : readWorkingEntries(root),
   );
 
+const baselinePath = "scripts/quality/lint-policy-baseline.json";
+
+/**
+ * Legacy findings that predate the policy (tracked by roadmap R0a). The list
+ * can shrink and never grow: a new finding fails, and so does a listed finding
+ * that no longer occurs, until someone deletes its line from the baseline.
+ * @param {ReadonlyArray<string>} findings
+ * @param {ReadonlyArray<string>} baseline
+ * @param {Readonly<{ partial: boolean }>} options `partial` (staged runs) skips the stale check.
+ * @returns {Array<string>}
+ */
+export const applyLintPolicyBaseline = (findings, baseline, { partial }) => {
+  const known = new Set(baseline);
+  const current = new Set(findings);
+  return [
+    ...findings.filter((finding) => !known.has(finding)),
+    ...(partial
+      ? []
+      : baseline
+          .filter((finding) => !current.has(finding))
+          .map(
+            (finding) =>
+              `${baselinePath}: remove the resolved legacy finding "${finding}"`,
+          )),
+  ];
+};
+
+/** @param {string} root @returns {Array<string>} */
+export const readLintPolicyBaseline = (root) => {
+  /** @type {unknown} */
+  const parsed = JSON.parse(readFileSync(resolve(root, baselinePath), "utf8"));
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("findings" in parsed) ||
+    !Array.isArray(parsed.findings) ||
+    !parsed.findings.every((finding) => typeof finding === "string")
+  ) {
+    throw new Error(`${baselinePath} must hold a findings array of strings.`);
+  }
+  return parsed.findings;
+};
+
 const run = () => {
   const arguments_ = process.argv.slice(2);
   if (arguments_.some((argument) => argument !== "--staged")) {
     throw new Error("Usage: lint-policy.mjs [--staged]");
   }
-  const findings = checkLintPolicy({ staged: arguments_.includes("--staged") });
+  const staged = arguments_.includes("--staged");
+  const findings = applyLintPolicyBaseline(
+    checkLintPolicy({ staged }),
+    readLintPolicyBaseline(repositoryRoot),
+    { partial: staged },
+  );
   findings.forEach((message) => {
     console.error(message);
   });

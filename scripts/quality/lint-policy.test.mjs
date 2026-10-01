@@ -755,3 +755,28 @@ void test("accepts shared profiles and strict lint scripts", () => {
   ]);
   assert.deepEqual(findings, []);
 });
+
+void test("the legacy baseline only shrinks", async () => {
+  const { applyLintPolicyBaseline } = await import("./lint-policy.mjs");
+  const baseline = ["a.ts: old finding", "b.ts: old finding"];
+  assert.deepEqual(
+    applyLintPolicyBaseline(baseline, baseline, { partial: false }),
+    [],
+  );
+  assert.deepEqual(
+    applyLintPolicyBaseline([...baseline, "c.ts: new finding"], baseline, {
+      partial: false,
+    }),
+    ["c.ts: new finding"],
+  );
+  assert.match(
+    applyLintPolicyBaseline(["a.ts: old finding"], baseline, {
+      partial: false,
+    })[0] ?? "",
+    /remove the resolved legacy finding "b\.ts: old finding"/u,
+  );
+  assert.deepEqual(
+    applyLintPolicyBaseline(["a.ts: old finding"], baseline, { partial: true }),
+    [],
+  );
+});
