@@ -1,4 +1,4 @@
-import type { LocalNodeRequestMethod } from "../local-node/methods.js";
+import type { LocalNodeRequestMethod } from "../local-node/policy/index.js";
 
 import {
   inputSchemaFor,

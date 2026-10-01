@@ -9,7 +9,7 @@ registry and a complete vertical slice do.
 
 1. `packages/protocol` owns the executable Effect schemas and the operation
    registry. Today the registry is the method list in
-   `packages/protocol/src/local-node/methods.ts` plus feature descriptors
+   `packages/protocol/src/local-node/policy/methods.ts` plus feature descriptors
    (`maia.feature-registry/v1`, `packages/protocol/src/feature/`) that carry
    risk, idempotency, confirmation, receipt and projection metadata.
 2. This document owns cross-domain invariants, schema requirements, versioning

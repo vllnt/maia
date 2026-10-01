@@ -7,7 +7,7 @@ import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
 import {
   LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
-} from "../local-node/methods.js";
+} from "../local-node/policy/index.js";
 import { recordedAtEffectSchema } from "../temporal/index.js";
 
 const operationIds = Schema.Array(

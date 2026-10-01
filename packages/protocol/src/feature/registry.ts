@@ -1,5 +1,5 @@
 import { PORTFOLIO_FEATURE } from "../container/portfolio-feature.js";
-import type { LocalNodeRequestMethod } from "../local-node/methods.js";
+import type { LocalNodeRequestMethod } from "../local-node/policy/index.js";
 import { VOICE_FEATURE } from "../voice/feature.js";
 
 import type {

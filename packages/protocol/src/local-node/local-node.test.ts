@@ -24,7 +24,7 @@ import {
 import {
   LOCAL_NODE_CONTROL_REQUEST_METHODS,
   LOCAL_NODE_REQUEST_METHODS,
-} from "./methods.js";
+} from "./policy/index.js";
 
 const token = "a".repeat(43);
 const cursor = `scur_${"b".repeat(43)}`;

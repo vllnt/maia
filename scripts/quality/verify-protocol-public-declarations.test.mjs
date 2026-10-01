@@ -112,21 +112,21 @@ void test("rejects Effect type-reference directives and scoped packages", () => 
   });
 });
 
-void test("accepts 96 public declarations and rejects a 97th", () => {
+void test("accepts 97 public declarations and rejects a 98th", () => {
   withDeclarationGraph((root) => {
     const distribution = join(root, "dist");
     const entry = join(distribution, "index.d.ts");
-    const imports = Array.from({ length: 96 }, (_, index) => {
+    const imports = Array.from({ length: 97 }, (_, index) => {
       const name = `contract-${String(index)}`;
       writeFileSync(join(distribution, `${name}.d.ts`), "export {};\n");
       return `export * from "./${name}.js";\n`;
     });
-    writeFileSync(entry, imports.slice(0, 95).join(""));
+    writeFileSync(entry, imports.slice(0, 96).join(""));
     assert.deepEqual(inspectProtocolPublicDeclarations(entry), []);
 
     writeFileSync(entry, imports.join(""));
     assert.deepEqual(inspectProtocolPublicDeclarations(entry), [
-      "public declaration graph exceeds 96 files",
+      "public declaration graph exceeds 97 files",
     ]);
   });
 });

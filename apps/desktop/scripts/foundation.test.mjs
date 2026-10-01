@@ -161,7 +161,7 @@ const REVIEWED_RENDERER_LOCAL_NODE_METHODS = [
 
 void test("managed result read reuses registered read-only SDK operation and bounded Node output", () => {
   const methods = readRepositorySource(
-    "packages/protocol/src/local-node/methods.ts",
+    "packages/protocol/src/local-node/policy/methods.ts",
   );
   const policy = readRepositorySource(
     "packages/protocol/src/command-receipt/policy.ts",

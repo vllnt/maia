@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
+import { MAIA_FEATURE_OPERATIONS } from "../../feature/index.js";
 
 import {
   AGENT_REQUEST_OPERATION_IDS,

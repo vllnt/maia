@@ -48,7 +48,7 @@ const SOURCE_PATHS = {
   feature: "packages/protocol/src/voice/feature.ts",
   help: "apps/cli/src/command-line/help.ts",
   inventory: "apps/cli/src/testing/node-operation-registry.ts",
-  methods: "packages/protocol/src/local-node/methods.ts",
+  methods: "packages/protocol/src/local-node/policy/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
   portfolioFeature: "packages/protocol/src/container/portfolio-feature.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",

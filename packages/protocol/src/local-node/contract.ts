@@ -274,7 +274,7 @@ import {
   LOCAL_NODE_CONTROL_REQUEST_METHODS,
   LOCAL_NODE_REQUEST_METHODS,
   type LocalNodeRequestMethod,
-} from "./methods.js";
+} from "./policy/index.js";
 
 export const localNodeLifecycleSchema = makeEffectRuntimeSchema(
   localNodeLifecycleEffectSchema,
@@ -875,15 +875,6 @@ export type NodeApiObservationFrame = InferRuntimeSchema<
 >;
 
 export {
-  NODE_API_HTTP_OPERATION_IDS,
-  NODE_API_OPERATION_REGISTRY,
-  NODE_API_STREAM_OPERATION_IDS,
-  type NodeApiOperationExposure,
-  nodeApiOperationExposure,
-  type NodeApiOperationId,
-  type NodeApiStreamOperationId,
-} from "./methods.js";
-export {
   LOCAL_NODE_MAX_UNIX_SOCKET_PATH_BYTES,
   LOCAL_NODE_TOKEN_LENGTH,
   MAX_LOCAL_NODE_FRAME_BYTES,
@@ -899,6 +890,7 @@ export {
   NODE_API_AUTHORIZATION_HEADER,
   NODE_API_CONNECTION_DESCRIPTOR_VERSION,
   NODE_API_HTTP_METHOD,
+  NODE_API_HTTP_OPERATION_IDS,
   NODE_API_INVOCATION_CREDENTIAL_HEADER,
   NODE_API_JSON_CONTENT_TYPE,
   NODE_API_LOOPBACK_HOST,
@@ -908,8 +900,14 @@ export {
   NODE_API_OBSERVATION_QUEUE_BYTES,
   NODE_API_OBSERVATION_QUEUE_RECORDS,
   NODE_API_OPERATION_PATH,
+  NODE_API_OPERATION_REGISTRY,
   NODE_API_SCHEMA_VERSION,
   NODE_API_SIGNED_CURSOR_BINDINGS,
+  NODE_API_STREAM_OPERATION_IDS,
   NODE_API_WEBSOCKET_CLOSE_CODES,
   NODE_API_WEBSOCKET_PROTOCOL,
-} from "./policy.js";
+  type NodeApiOperationExposure,
+  nodeApiOperationExposure,
+  type NodeApiOperationId,
+  type NodeApiStreamOperationId,
+} from "./policy/index.js";
