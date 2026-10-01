@@ -88,14 +88,19 @@ export const unquotePath = (path) => {
 
 const hunkPattern = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/u;
 
+/**
+ * The new path of a `+++` header. Git ends the header with a tab when the
+ * name has a space, and quotes the whole `"b/..."` for unusual names.
+ * @param {string} header
+ */
+export const headerPath = (header) => {
+  const name = unquotePath(header.slice(4).replace(/\t$/u, ""));
+  return name.startsWith("b/") ? name.slice(2) : "";
+};
+
 /** @param {DiffState} state @param {string} text @returns {DiffState} */
 const readHeaderLine = (state, text) => {
-  if (text.startsWith("+++ ")) {
-    return {
-      ...state,
-      path: text.startsWith("+++ b/") ? unquotePath(text.slice(6)) : "",
-    };
-  }
+  if (text.startsWith("+++ ")) return { ...state, path: headerPath(text) };
   const hunk = hunkPattern.exec(text);
   return hunk ? { ...state, header: false, next: Number(hunk[1]) } : state;
 };

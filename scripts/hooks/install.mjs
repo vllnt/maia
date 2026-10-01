@@ -22,6 +22,7 @@ import { runCommand, runRepositoryGit } from "../lib/process.mjs";
  */
 
 const hooksPath = ".githooks";
+const runningGitReason = "a Git command is running";
 
 /**
  * A Git value for the repository at `root`, or "" when Git fails.
@@ -53,7 +54,7 @@ const skipReason = ({ environment, isolatedGit, root }) => {
     environment.GIT_DIR !== undefined ||
     environment.GIT_WORK_TREE !== undefined
   ) {
-    return "a Git command is running";
+    return runningGitReason;
   }
   const topLevel = gitValue({
     arguments: ["rev-parse", "--show-toplevel"],
@@ -97,7 +98,10 @@ export const describeInstallation = (installation) => {
   if (installation.status === "kept") {
     return `Git hooks not enabled: ${installation.reason}. Run pnpm dev:setup to use .githooks.`;
   }
-  return "";
+  return installation.status === "skipped" &&
+    installation.reason === runningGitReason
+    ? `Git hooks not enabled: ${runningGitReason}. Run pnpm dev:setup once it ends.`
+    : "";
 };
 
 if (isDirectRun(import.meta.url)) {

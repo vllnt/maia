@@ -105,7 +105,7 @@ void test("reports every failing check of a commit at once", async (context) => 
   );
   assert.equal(
     found[1]?.fix,
-    "pnpm exec prettier --write data.json, then git add -p data.json to stage the formatting without your unstaged hunks",
+    "pnpm exec prettier --write data.json && git add -p data.json",
   );
 });
 
@@ -239,6 +239,6 @@ void test("a merge checks the files that differ from both parents", async (conte
 void test("a formatting fix keeps unstaged hunks out of the commit", () => {
   assert.equal(
     formatFix(["a.ts", "it's.md"], new Set(["it's.md"])),
-    String.raw`pnpm exec prettier --write a.ts && git add a.ts; pnpm exec prettier --write 'it'\''s.md', then git add -p 'it'\''s.md' to stage the formatting without your unstaged hunks`,
+    String.raw`pnpm exec prettier --write a.ts && git add a.ts; pnpm exec prettier --write 'it'\''s.md' && git add -p 'it'\''s.md'`,
   );
 });

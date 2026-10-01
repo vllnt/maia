@@ -45,6 +45,13 @@ void test("enables the hooks once, then leaves them alone", (context) => {
     /core\.hooksPath=\.githooks/u,
   );
   assert.equal(describeInstallation({ status: "installed" }), "");
+  assert.equal(
+    describeInstallation({
+      reason: "CI needs no Git hooks",
+      status: "skipped",
+    }),
+    "",
+  );
 });
 
 void test("keeps a hooks path someone chose", (context) => {
@@ -69,10 +76,12 @@ void test("skips CI, running Git commands and checkouts inside another repositor
     reason: "CI needs no Git hooks",
     status: "skipped",
   });
-  assert.deepEqual(ensure(root, { ["GIT_DIR"]: join(base, "other.git") }), {
+  const underGit = ensure(root, { ["GIT_DIR"]: join(base, "other.git") });
+  assert.deepEqual(underGit, {
     reason: "a Git command is running",
     status: "skipped",
   });
+  assert.match(describeInstallation(underGit), /pnpm dev:setup once it ends/u);
   assert.throws(() => hooksPath(root));
   const plain = join(base, "plain");
   mkdirSync(plain);

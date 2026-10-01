@@ -58,6 +58,8 @@ reports hooks that are off and prints the fix.
   staged files from the index. Typed rules need the workspace packages a file
   imports to be built, so before `pnpm build` the hook skips those files with
   a note; pre-push and CI lint them.
+- **pre-push** checks the working tree, not only the pushed commits, so
+  uncommitted files take part, as in `pnpm check:quality`.
 - **Output** is one line on success, with the time of any step over a second,
   and each problem with its fix on failure.
 

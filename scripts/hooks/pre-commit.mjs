@@ -90,7 +90,7 @@ export const formatFix = (paths, partial) => {
     ...(split.length === 0
       ? []
       : [
-          `pnpm exec prettier --write ${split.join(" ")}, then git add -p ${split.join(" ")} to stage the formatting without your unstaged hunks`,
+          `pnpm exec prettier --write ${split.join(" ")} && git add -p ${split.join(" ")}`,
         ]),
   ].join("; ");
 };

@@ -11,6 +11,7 @@ import { stagedPaths } from "./staged-files.mjs";
 import {
   checkStagedGuard,
   findSecrets,
+  headerPath,
   maximumStagedFileBytes,
   parseAddedLines,
   unquotePath,
@@ -138,10 +139,30 @@ void test("a line that starts with ++ stays content of its file", () => {
   );
 });
 
-void test("undoes Git's quoting of unusual paths", () => {
+void test("reads header paths with spaces, quotes and escapes", () => {
   assert.equal(unquotePath("plain/path.ts"), "plain/path.ts");
   assert.equal(unquotePath(String.raw`"caf\303\251 \"x\".md"`), 'café "x".md');
   assert.equal(unquotePath(String.raw`"tab\there"`), "tab\there");
+  assert.equal(headerPath("+++ b/src/a.ts"), "src/a.ts");
+  assert.equal(headerPath("+++ b/my file.txt\t"), "my file.txt");
+  assert.equal(headerPath(String.raw`+++ "b/q\"t.txt"`), 'q"t.txt');
+  assert.equal(headerPath("+++ /dev/null"), "");
+});
+
+void test("scans files whose names Git pads or quotes", (context) => {
+  const root = createRepository();
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  stage(root, "my file.txt", `TOKEN=${fixtures.aws}\n`);
+  stage(root, 'q"t.txt', `TOKEN=${fixtures.github}\n`);
+  assert.deepEqual(
+    checkStagedGuard({ paths: stagedPaths(root), root }).problems,
+    [
+      "my file.txt:1 adds what looks like an AWS access key",
+      'q"t.txt:1 adds what looks like a GitHub token',
+    ],
+  );
 });
 
 void test("user diff prefixes cannot hide a staged secret", (context) => {
