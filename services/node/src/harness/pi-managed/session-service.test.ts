@@ -456,6 +456,96 @@ describe("managed Pi session scheduler", () => {
     );
   });
 
+  it("stops a live activation and ends its worker within the stop deadline", async () => {
+    const root = await privateRoot();
+    let claimed = false;
+
+    const outcome = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const running = yield* Deferred.make<string>();
+          const released = yield* Deferred.make<true>();
+          const worker = fakeWorker([]);
+          const busyWorker: ManagedPiWorkerSession = {
+            ...worker,
+            openRequest: (command) =>
+              command.type === "prompt"
+                ? Effect.succeed({
+                    close: Effect.void,
+                    next: Effect.suspend(() =>
+                      Deferred.isDone(running).pipe(
+                        Effect.flatMap((started) =>
+                          started
+                            ? Effect.never
+                            : Effect.succeed({
+                                requestId: command.requestId,
+                                turnId: command.turnId,
+                                type: "turn.started" as const,
+                              }),
+                        ),
+                      ),
+                    ),
+                  })
+                : worker.openRequest(command),
+          };
+          const service = yield* makePiManagedRuntimeService(
+            {
+              artifact,
+              database: {
+                listManagedPiHistory: () => Effect.succeed([]),
+              } as unknown as NodeDatabaseResource,
+              manager: unusedManager,
+              providerLeases: providerLeases(),
+            },
+            {
+              openWorkerForTest: () =>
+                Effect.acquireRelease(Effect.succeed(busyWorker), () =>
+                  Deferred.succeed(released, true),
+                ),
+            },
+          );
+          yield* service.activateSession({
+            activationAttemptId: "launching:attempt_stop",
+            commandId: "command_stop",
+            nodePrivateRoot: root,
+            onFailed: () => Effect.void,
+            onStarted: () => Effect.void,
+            provider,
+            request: { kind: "start" },
+            sessionId: "session_managed",
+            turns: {
+              beforeDispatch: () => Effect.void,
+              claimNext: () =>
+                Effect.sync(() => {
+                  if (claimed) return;
+                  claimed = true;
+                  return queuedTurn;
+                }),
+              onCompleted: () =>
+                Effect.die(new Error("stopped turn completed")),
+              onFailed: () => Effect.void,
+              onInterrupted: () => Effect.void,
+              onStarted: ({ runtimeTurnId }) =>
+                Deferred.succeed(running, runtimeTurnId).pipe(Effect.asVoid),
+            },
+            workingDirectory: root,
+            workspaceId: "workspace_managed",
+          });
+          yield* Deferred.await(running).pipe(Effect.timeout("2 seconds"));
+          const stop = service.stopSession;
+          if (stop === undefined) return yield* Effect.die("no stop port");
+          const ended = yield* stop("session_managed");
+          return {
+            again: yield* stop("session_managed"),
+            ended,
+            released: yield* Deferred.isDone(released),
+          };
+        }),
+      ),
+    );
+    expect(outcome).toEqual({ again: true, ended: true, released: true });
+  });
+
   it("uses a distinct acquisition replay identity for each durable activation claim", async () => {
     const root = await privateRoot();
     const calls: string[] = [];

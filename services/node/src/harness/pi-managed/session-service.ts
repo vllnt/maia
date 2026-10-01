@@ -10,7 +10,9 @@ import {
   Deferred,
   Duration,
   Effect,
+  Fiber,
   FiberSet,
+  Option,
   Queue,
   type Scope,
   Semaphore,
@@ -145,6 +147,8 @@ type LiveTurn = {
 type ManagedPiWorkerOpener = typeof acquireManagedPiWorkerSession;
 
 type SchedulerState = {
+  /** The fiber that owns each live activation; interrupting it ends the worker. */
+  readonly activations: Map<string, Fiber.Fiber<unknown, NodeRuntimeErrorType>>;
   readonly active: Set<string>;
   readonly admission: Semaphore.Semaphore;
   readonly artifact: ResolvedManagedPiWorkerArtifact;
@@ -797,6 +801,7 @@ const cleanupManagedActivation = Effect.fn("ManagedPi.cleanupActivation")(
     state.wakeups.delete(activation.sessionId);
     state.liveTurns.delete(activation.sessionId);
     state.active.delete(activation.sessionId);
+    state.activations.delete(activation.sessionId);
     yield* state.sharedAdmission.release(activation.sessionId);
     if (wake !== undefined) yield* Queue.shutdown(wake);
   },
@@ -830,9 +835,36 @@ const schedule = (
       if (state.active.has(activation.sessionId)) return;
       if (!(yield* state.sharedAdmission.admit(activation.sessionId))) return;
       state.active.add(activation.sessionId);
-      yield* FiberSet.run(state.fibers, managedActivation(state, activation));
+      const fiber = yield* FiberSet.run(
+        state.fibers,
+        managedActivation(state, activation),
+      );
+      if (state.active.has(activation.sessionId))
+        state.activations.set(activation.sessionId, fiber);
     }),
   );
+
+/** How long a stop waits for the worker's teardown before it answers. */
+const STOP_TEARDOWN_DEADLINE = Duration.seconds(3);
+
+/**
+ * Ends one live Session's worker: interrupting its activation fiber closes
+ * the activation scope, which ends the worker and releases its lease. Answers
+ * whether it ended in time; a slower teardown continues after the deadline.
+ */
+const stopSession = (
+  state: SchedulerState,
+  sessionId: string,
+): Effect.Effect<boolean> =>
+  Effect.suspend(() => {
+    const fiber = state.activations.get(sessionId);
+    return fiber === undefined
+      ? Effect.succeed(true)
+      : Fiber.interrupt(fiber).pipe(
+          Effect.timeoutOption(STOP_TEARDOWN_DEADLINE),
+          Effect.map(Option.isSome),
+        );
+  });
 
 const wake = Effect.fn("ManagedPi.wake")(function* (
   wakeups: Map<string, Queue.Queue<boolean>>,
@@ -958,6 +990,7 @@ const makeSchedulerState = Effect.fn("ManagedPi.makeSchedulerState")(function* (
   fibers: FiberSet.FiberSet<unknown, NodeRuntimeErrorType>,
 ) {
   return {
+    activations: new Map<string, Fiber.Fiber<unknown, NodeRuntimeErrorType>>(),
     active: new Set<string>(),
     admission: yield* Semaphore.make(1),
     artifact: application.artifact,
@@ -989,6 +1022,7 @@ export const makePiManagedRuntimeService = Effect.fn(
   return {
     activateSession: (activation) => schedule(state, activation),
     interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
+    stopSession: (sessionId) => stopSession(state, sessionId),
     wakeSession: (sessionId) => wake(state.wakeups, sessionId),
   };
 });
