@@ -11,7 +11,4 @@ export {
   type TransportRequestOptions,
   verifiedMutation,
 } from "./maia-client.js";
-export type {
-  LocalNodeRequester,
-  LocalNodeRequestOptions,
-} from "./request-options.js";
+export type { LocalNodeRequester, LocalNodeRequestOptions } from "./options.js";

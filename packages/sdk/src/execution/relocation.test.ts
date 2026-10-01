@@ -12,7 +12,7 @@ import {
 import { createLocalNodeClient, MaiaClientError } from "../index.js";
 import type { LocalNodeRequester } from "../request/index.js";
 
-import { makeExecutionRelocationClient } from "./execution-relocation.js";
+import { makeExecutionRelocationClient } from "./relocation.js";
 
 type RecordedRequest = {
   readonly messageId: string;

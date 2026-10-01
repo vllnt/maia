@@ -11,11 +11,8 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { localNodeRequestPayloadParser } from "./request-envelope-schema.js";
-import type {
-  LocalNodeRequester,
-  LocalNodeRequestOptions,
-} from "./request-options.js";
+import { localNodeRequestPayloadParser } from "./envelope-schema.js";
+import type { LocalNodeRequester, LocalNodeRequestOptions } from "./options.js";
 
 export type CancellationSignal = AbortSignal;
 

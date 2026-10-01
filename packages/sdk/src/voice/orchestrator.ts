@@ -20,7 +20,7 @@ import {
   MAX_VOICE_ORCHESTRATOR_TOOL_REQUEST_BYTES,
 } from "@maiaos/protocol/voice-orchestrator";
 
-import { voiceWire } from "./voice-wire-schema.js";
+import { voiceWire } from "./wire-schema.js";
 
 export type VoiceOrchestratorRequestOptions = {
   readonly messageId: string;

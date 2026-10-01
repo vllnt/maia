@@ -768,11 +768,8 @@ const sdkEntryPoints = Object.freeze(
   Object.fromEntries([
     [".", mainEntryPoint],
     ["./node", protocolEntryPoint("node/index")],
-    [
-      "./voice-orchestrator",
-      protocolEntryPoint("voice/voice-orchestrator-contract"),
-    ],
-    ["./voice-pi-relay", protocolEntryPoint("voice/voice-pi-relay-contract")],
+    ["./voice-orchestrator", protocolEntryPoint("voice/orchestrator-contract")],
+    ["./voice-pi-relay", protocolEntryPoint("voice/pi-relay-contract")],
   ]),
 );
 const agentEntryPoints = Object.freeze(

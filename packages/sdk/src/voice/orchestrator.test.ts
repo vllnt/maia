@@ -12,8 +12,8 @@ import { Effect } from "effect";
 import {
   createVoiceOrchestratorClient,
   type VoiceOrchestratorTransport,
-} from "./voice-orchestrator.js";
-import { voiceWire } from "./voice-wire-schema.js";
+} from "./orchestrator.js";
+import { voiceWire } from "./wire-schema.js";
 
 void test("voice SDK uses canonical strict protocol validation", () => {
   Effect.runSync(

@@ -12,7 +12,7 @@ import { Effect } from "effect";
 
 import { MaiaClientError } from "../index.js";
 
-import { createNodeApiClient } from "./node-api.js";
+import { createNodeApiClient } from "./api.js";
 
 const messageId = "request_http_rejection";
 const remoteError = {

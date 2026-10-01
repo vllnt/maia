@@ -5,7 +5,7 @@ import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
 
 import { MaiaClientError } from "../index.js";
 
-import { createVoicePiRelayClient } from "./voice-pi-relay.js";
+import { createVoicePiRelayClient } from "./pi-relay.js";
 
 void test("voice Pi preview, relay, and reconcile forward exact authority", async () => {
   const previewParameters = {

@@ -2,7 +2,7 @@ export type { MaiaTransport } from "../request/index.js";
 export {
   createVoicePiRelayClient,
   type VoicePiRelayClient,
-} from "./voice-pi-relay.js";
+} from "./pi-relay.js";
 export type {
   VoicePiRelayParameters,
   VoicePiRelayPreviewParameters,

@@ -1,0 +1,821 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  createLocalNodeClient,
+  type LocalNodeClient,
+  MAIA_PROTOCOL_VERSION,
+  MaiaClientError,
+} from "../index.js";
+
+const claudeCodeIdentity = {
+  integration: "claude-code",
+  releaseQualified: false,
+  schemaVersion: 1,
+} as const;
+const claudeCodeAuthorization = {
+  adapterVersion: "claude-agent-sdk-v1",
+  executableSha256: "c".repeat(64),
+  ownerKinds: ["claude-code-session"],
+  planDigest: "d".repeat(64),
+  planId: "plan_claude_code_01",
+  revision: "1",
+  sandboxPolicyRevision: "adr-009-claude-read-v1",
+  vouchPolicyRevision: "adr-009-claude-vouch-v1",
+} as const;
+const claudeCodeReceipt = (method: string) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId: "command_claude",
+  createdAt: "2026-09-29T12:00:00.000Z",
+  eventCursor: "1",
+  method,
+  receiptId: "receipt_claude",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "claude-code", type: "integration-authorization" },
+  updatedAt: "2026-09-29T12:00:00.000Z",
+});
+
+const claudeCodeResults = new Map<string, unknown>([
+  [
+    "integration.apply.claude-code",
+    {
+      ...claudeCodeIdentity,
+      authorization: { ...claudeCodeAuthorization, state: "active" },
+      delivery: "new",
+      method: "integration.apply.claude-code",
+      outcome: "applied",
+      receipt: claudeCodeReceipt("integration.apply.claude-code"),
+    },
+  ],
+  [
+    "integration.plan.claude-code",
+    {
+      ...claudeCodeIdentity,
+      method: "integration.plan.claude-code",
+      plan: {
+        createdAt: "2026-09-29T12:00:00.000Z",
+        expiresAt: "2026-09-29T12:05:00.000Z",
+        integration: "claude-code",
+        planBytes: 540,
+        planDigest: claudeCodeAuthorization.planDigest,
+        planId: claudeCodeAuthorization.planId,
+        target: {
+          adapter: "claude-code",
+          adapterVersion: claudeCodeAuthorization.adapterVersion,
+          executableIdentity: { device: "1", inode: "2", sizeBytes: "3" },
+          executablePath: "/state/integrations/claude-code/claude",
+          executableSha256: claudeCodeAuthorization.executableSha256,
+          ownerKinds: ["claude-code-session"],
+          sandboxPolicyRevision: claudeCodeAuthorization.sandboxPolicyRevision,
+          vouchPolicyRevision: claudeCodeAuthorization.vouchPolicyRevision,
+        },
+      },
+    },
+  ],
+  [
+    "integration.remove.claude-code",
+    {
+      ...claudeCodeIdentity,
+      authorization: { ...claudeCodeAuthorization, state: "revoked" },
+      delivery: "new",
+      invalidatedIssuedPermits: 0,
+      method: "integration.remove.claude-code",
+      outcome: "revoked",
+      receipt: claudeCodeReceipt("integration.remove.claude-code"),
+      remainingUnsettledPermits: 0,
+    },
+  ],
+  [
+    "integration.status.claude-code",
+    {
+      ...claudeCodeIdentity,
+      items: [
+        {
+          authorizationAvailable: false,
+          nextAction: "plan_and_apply",
+          reason: "no_authorization",
+        },
+      ],
+      method: "integration.status.claude-code",
+    },
+  ],
+]);
+
+void test("routes the four Claude Code authorization operations", async () => {
+  const methods: string[] = [];
+  const client = createLocalNodeClient({
+    request(envelope) {
+      const { method } = envelope.payload as { readonly method: string };
+      methods.push(method);
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: `response_${String(methods.length)}`,
+        payload: { ok: true, result: claudeCodeResults.get(method) },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+  const plan = await client.planClaudeCodeIntegration(
+    { integration: "claude-code" },
+    { messageId: "request_plan" },
+  );
+  const applied = await client.applyClaudeCodeIntegration(
+    { commandId: "command_claude", planId: plan.plan.planId },
+    { messageId: "request_apply" },
+  );
+  await client.statusClaudeCodeIntegration(
+    { integration: "claude-code" },
+    { messageId: "request_status" },
+  );
+  await client.removeClaudeCodeIntegration(
+    { commandId: "command_claude", integration: "claude-code" },
+    { messageId: "request_remove" },
+  );
+  assert.deepEqual(methods, [
+    "integration.plan.claude-code",
+    "integration.apply.claude-code",
+    "integration.status.claude-code",
+    "integration.remove.claude-code",
+  ]);
+  assert.deepEqual(applied.authorization.ownerKinds, ["claude-code-session"]);
+});
+
+void test("routes typed initial execution placement operations", async () => {
+  const methods: string[] = [];
+  const recordedAt = "2026-08-21T00:00:00.000Z";
+  const placement = {
+    authority: { reason: "local_provider_unbound", status: "unavailable" },
+    createdAt: recordedAt,
+    fencingEpoch: "1",
+    id: "placement_01",
+    instanceId: "exec_01",
+    instanceRevision: "1",
+    kind: "session",
+    lease: {
+      reason: "worker_lease_unimplemented",
+      status: "unavailable",
+    },
+    profileId: "execution_profile_local_host",
+    profileRevision: "1",
+    revision: "1",
+    schemaVersion: "maia.execution-placement/v1alpha1",
+    selection: {
+      id: "placement_policy_local_default",
+      kind: "policy",
+      revision: "1",
+      source: "node-default",
+    },
+    sessionId: "session_01",
+    sessionRevision: "1",
+    state: "current",
+    updatedAt: recordedAt,
+    workspaceId: "workspace_01",
+    workspaceRevision: "2",
+  } as const;
+  const client = createLocalNodeClient({
+    request(envelope) {
+      const method = (envelope.payload as { readonly method: string }).method;
+      methods.push(method);
+      const result =
+        method === "execution.placement.create"
+          ? {
+              delivery: "new",
+              method,
+              placement,
+              receipt: {
+                actorId: "actor_local_user",
+                aggregateRevision: "1",
+                commandId: "command_place",
+                createdAt: recordedAt,
+                eventCursor: "1",
+                method,
+                receiptId: "receipt_place",
+                schemaVersion: 1,
+                state: "succeeded",
+                target: {
+                  id: placement.id,
+                  type: "execution-placement",
+                },
+                updatedAt: recordedAt,
+              },
+            }
+          : { method, placement };
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: `response_${String(methods.length)}`,
+        payload: { ok: true, result },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+  await client.createExecutionPlacement(
+    {
+      commandId: "command_place",
+      expectedFencingEpoch: "0",
+      expectedInstanceRevision: "1",
+      expectedPlacementRevision: "0",
+      expectedSessionRevision: "1",
+      expectedWorkspaceRevision: "2",
+      instanceId: "exec_01",
+      sessionId: "session_01",
+    },
+    { messageId: "request_create" },
+  );
+  await client.showExecutionPlacement(
+    { kind: "session", ownerId: "session_01" },
+    { messageId: "request_show" },
+  );
+  await assert.rejects(
+    client.showExecutionPlacement(
+      { kind: "session", ownerId: "session_other" },
+      { messageId: "request_show_mismatch" },
+    ),
+    { code: "invalid_response" },
+  );
+  await assert.rejects(
+    client.createExecutionPlacement(
+      {
+        commandId: "command_place_snapshot_mismatch",
+        expectedFencingEpoch: "0",
+        expectedInstanceRevision: "1",
+        expectedPlacementRevision: "0",
+        expectedSessionRevision: "1",
+        expectedWorkspaceRevision: "3",
+        instanceId: "exec_01",
+        sessionId: "session_01",
+      },
+      { messageId: "request_create_snapshot_mismatch" },
+    ),
+    { code: "invalid_response" },
+  );
+  assert.deepEqual(methods, [
+    "execution.placement.create",
+    "execution.placement.show",
+    "execution.placement.show",
+    "execution.placement.create",
+  ]);
+});
+
+const recordedAt = "2026-08-22T00:00:00.000Z";
+const head = "a".repeat(40);
+const workspace = {
+  createdAt: recordedAt,
+  id: "workspace_worktree",
+  kind: "git-worktree",
+  name: "worktree-test",
+  projectId: "project_worktree",
+  revision: "2",
+  schemaVersion: 1,
+  state: "ready",
+  updatedAt: recordedAt,
+} as const;
+const checkout = {
+  baseRevision: head,
+  branch: "maia/workspace_worktree",
+  createdAt: recordedAt,
+  dirty: false,
+  headRevision: head,
+  id: "checkout_worktree",
+  locationId: "location_worktree",
+  mode: "git-worktree",
+  ownership: {
+    cleanup: "plan-required",
+    creationReceiptId: "receipt_worktree_create",
+    kind: "maia-created",
+  },
+  repositoryId: "repository_worktree",
+  revision: "2",
+  role: "primary",
+  schemaVersion: 1,
+  state: "ready",
+  updatedAt: recordedAt,
+  workspaceId: workspace.id,
+} as const;
+const operation = {
+  checkoutId: checkout.id,
+  cleanup: "clean",
+  commandId: "command_worktree_create",
+  id: "operation_worktree",
+  instanceId: "exec_worktree",
+  kind: "create",
+  repositoryId: checkout.repositoryId,
+  revision: "3",
+  schemaVersion: "maia.execution-worktree/v1alpha1",
+  state: "succeeded",
+  workspaceId: workspace.id,
+  workspaceRevision: workspace.revision,
+} as const;
+const receipt = (
+  commandId: string,
+  method: string,
+  targetId: string = workspace.id,
+) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: workspace.revision,
+  commandId,
+  createdAt: recordedAt,
+  eventCursor: "2",
+  method,
+  receiptId: `receipt_${commandId}`,
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: targetId, type: "workspace" },
+  updatedAt: recordedAt,
+});
+const checkpoint = {
+  byteLength: 100,
+  contentDigest: `sha256:${"b".repeat(64)}`,
+  createdAt: recordedAt,
+  id: "checkpoint_worktree",
+  instanceId: "exec_worktree",
+  kind: "clean-git",
+  repositoryId: checkout.repositoryId,
+  revision: "1",
+  schemaVersion: "maia.execution-worktree/v1alpha1",
+  sourceRevision: head,
+  workspaceId: workspace.id,
+} as const;
+
+const resultFor = (method: string): unknown => {
+  switch (method) {
+    case "execution.worktree.create":
+      return {
+        checkout,
+        delivery: "new",
+        method,
+        operation,
+        receipt: receipt(operation.commandId, method),
+        workspace,
+      };
+    case "execution.worktree.import": {
+      const commandId = "command_worktree_import";
+      return {
+        checkout: {
+          ...checkout,
+          ownership: { cleanup: "unregister-only", kind: "imported" },
+        },
+        delivery: "new",
+        method,
+        operation: { ...operation, commandId, kind: "import" },
+        receipt: receipt(commandId, method),
+        workspace,
+      };
+    }
+    case "execution.worktree.status":
+      return {
+        checkout,
+        instance: {
+          id: checkpoint.instanceId,
+          profileId: "execution_profile_local_worktree",
+          providerId: "provider_local_host",
+          revision: "2",
+          schemaVersion: "maia.execution/v1alpha1",
+          state: "folder-bound",
+          trust: "trusted_worktree",
+          workspaceId: workspace.id,
+        },
+        latestOperation: operation,
+        method,
+        trust: "trusted_worktree",
+        variant: "local-worktree",
+        workspace,
+      };
+    case "execution.worktree.reconcile": {
+      const commandId = "command_worktree_reconcile";
+      return {
+        delivery: "new",
+        method,
+        operation,
+        receipt: receipt(commandId, method),
+      };
+    }
+    case "execution.worktree.remove.plan":
+      return {
+        method,
+        plan: {
+          blockers: [],
+          checkoutId: checkout.id,
+          checkoutRevision: checkout.revision,
+          digest: `sha256:${"c".repeat(64)}`,
+          eligible: true,
+          id: "plan_worktree",
+          instanceId: checkpoint.instanceId,
+          instanceRevision: "2",
+          workspaceId: workspace.id,
+          workspaceRevision: workspace.revision,
+        },
+      };
+    case "execution.worktree.remove.apply": {
+      const commandId = "command_worktree_remove";
+      return {
+        delivery: "new",
+        method,
+        operation: { ...operation, commandId, kind: "remove" },
+        receipt: receipt(commandId, method),
+      };
+    }
+    case "execution.checkpoint.create": {
+      const commandId = "command_checkpoint_create";
+      return {
+        checkpoint,
+        delivery: "new",
+        method,
+        operation: {
+          checkpointId: checkpoint.id,
+          commandId,
+          id: "operation_checkpoint",
+          instanceId: checkpoint.instanceId,
+          instanceRevision: "2",
+          repositoryId: checkpoint.repositoryId,
+          revision: "3",
+          schemaVersion: "maia.execution-worktree/v1alpha1",
+          state: "succeeded",
+          workspaceId: workspace.id,
+        },
+        receipt: {
+          ...receipt(commandId, method, checkpoint.instanceId),
+          aggregateRevision: "2",
+          target: { id: checkpoint.instanceId, type: "execution_instance" },
+        },
+      };
+    }
+    case "execution.checkpoint.show":
+      return { checkpoint, method };
+    default:
+      throw new Error(`Unexpected method ${method}`);
+  }
+};
+
+const makeClient = (methods: string[]): LocalNodeClient =>
+  createLocalNodeClient({
+    request(envelope) {
+      const method = (envelope.payload as { readonly method: string }).method;
+      methods.push(method);
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: `response_${String(methods.length)}`,
+        payload: { ok: true, result: resultFor(method) },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+
+void test("routes all typed W2 worktree operations and validates request identity", async () => {
+  const methods: string[] = [];
+  const client = makeClient(methods);
+  await client.createExecutionWorktree(
+    {
+      baseRevision: head,
+      commandId: operation.commandId,
+      expectedProjectRevision: "1",
+      kind: "git-worktree",
+      projectId: workspace.projectId,
+      repositoryId: checkout.repositoryId,
+    },
+    { messageId: "request_create" },
+  );
+  await client.importExecutionWorktree(
+    {
+      commandId: "command_worktree_import",
+      expectedProjectRevision: "1",
+      kind: "git-worktree",
+      projectId: workspace.projectId,
+      repositoryId: checkout.repositoryId,
+      rootPath: "/tmp/worktree",
+    },
+    { messageId: "request_import" },
+  );
+  await client.showExecutionWorktreeStatus(
+    { workspaceId: workspace.id },
+    { messageId: "request_status" },
+  );
+  await client.reconcileExecutionWorktree(
+    {
+      commandId: "command_worktree_reconcile",
+      expectedOperationRevision: operation.revision,
+      operationId: operation.id,
+    },
+    { messageId: "request_reconcile" },
+  );
+  const plan = await client.planExecutionWorktreeRemove(
+    { workspaceId: workspace.id },
+    { messageId: "request_plan" },
+  );
+  await client.removeExecutionWorktree(
+    {
+      commandId: "command_worktree_remove",
+      expectedWorkspaceRevision: workspace.revision,
+      planDigest: plan.plan.digest,
+      planId: plan.plan.id,
+      workspaceId: workspace.id,
+    },
+    { messageId: "request_remove" },
+  );
+  await client.createExecutionCheckpoint(
+    {
+      commandId: "command_checkpoint_create",
+      expectedInstanceRevision: "2",
+      instanceId: checkpoint.instanceId,
+    },
+    { messageId: "request_checkpoint_create" },
+  );
+  await client.showExecutionCheckpoint(
+    { checkpointId: checkpoint.id },
+    { messageId: "request_checkpoint_show" },
+  );
+  assert.deepEqual(methods, [
+    "execution.worktree.create",
+    "execution.worktree.import",
+    "execution.worktree.status",
+    "execution.worktree.reconcile",
+    "execution.worktree.remove.plan",
+    "execution.worktree.remove.apply",
+    "execution.checkpoint.create",
+    "execution.checkpoint.show",
+  ]);
+});
+
+void test("rejects a worktree status response for another workspace", async () => {
+  const client = makeClient([]);
+  await assert.rejects(
+    client.showExecutionWorktreeStatus(
+      { workspaceId: "workspace_other" },
+      { messageId: "request_status_mismatch" },
+    ),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "invalid_response",
+  );
+});
+
+const digestFixture = (character: string): string => character.repeat(64);
+
+const receiptFixture = (
+  method: "integration.apply.pi-rpc" | "integration.remove.pi-rpc",
+) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId: method.endsWith("apply.pi-rpc")
+    ? "command_apply"
+    : "command_remove",
+  createdAt: "2026-08-17T12:00:00.000Z",
+  eventCursor: "1",
+  method,
+  receiptId: method.endsWith("apply.pi-rpc")
+    ? "receipt_apply"
+    : "receipt_remove",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "authorization_pi_rpc_1", type: "integration-authorization" },
+  updatedAt: "2026-08-17T12:00:00.000Z",
+});
+
+void test("preserves the request-scoped no-model Pi RPC probe result", async () => {
+  let observedParameters: unknown;
+  const client = createLocalNodeClient({
+    request(envelope) {
+      observedParameters = (
+        envelope.payload as { readonly parameters: unknown }
+      ).parameters;
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_pi_runtime_probe",
+        payload: {
+          ok: true,
+          result: {
+            adapter: "pi-rpc",
+            authority: {
+              modelTurn: false,
+              ownerKind: "pi-rpc-probe",
+              prompt: false,
+              scope: "request",
+              session: false,
+              tools: false,
+              workspace: false,
+            },
+            automaticCompactionEnabled: false,
+            automaticRetryEnabled: false,
+            executableVersion: "0.52.9",
+            handshakeMilliseconds: 12,
+            method: "runtime.probe",
+            operations: ["set_auto_retry", "set_auto_compaction", "get_state"],
+            platform: { family: "unix", os: "macos" },
+            releaseQualified: false,
+            runtime: "pi",
+            schemaVersion: 1,
+            status: "ready",
+            transport: "stdio-jsonl",
+          },
+        },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+
+  const result = await client.probeRuntime(
+    { runtime: "pi-rpc" },
+    { messageId: "request_pi_runtime_probe" },
+  );
+
+  assert.deepEqual(observedParameters, { runtime: "pi-rpc" });
+  assert.equal(result.adapter, "pi-rpc");
+  if (result.adapter !== "pi-rpc") throw new Error("Expected Pi RPC result.");
+  assert.deepEqual(result.authority, {
+    modelTurn: false,
+    ownerKind: "pi-rpc-probe",
+    prompt: false,
+    scope: "request",
+    session: false,
+    tools: false,
+    workspace: false,
+  });
+});
+
+void test("routes and validates all typed Pi RPC integration operations", async () => {
+  const observed: { readonly method: string; readonly parameters: unknown }[] =
+    [];
+  const authorizationIdentity = {
+    adapterVersion: "pi-rpc-adapter-v1",
+    conversationPolicyRevision: "pi-probe-v1",
+    entryFileIdentity: {
+      device: "16777234",
+      inode: "223456789",
+      sizeBytes: "65536",
+    },
+    entrySha256: digestFixture("b"),
+    interpreterArchitecture: "arm64",
+    interpreterFileIdentity: {
+      device: "16777234",
+      inode: "123456789",
+      sizeBytes: "104857600",
+    },
+    interpreterSha256: digestFixture("c"),
+    interpreterVersion: "24.19.0",
+    ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
+    packageClosureBytes: "1048576",
+    packageClosureEntries: 128,
+    packageClosureSha256: digestFixture("a"),
+    packageManifestSha256: digestFixture("d"),
+    packageName: "@mariozechner/pi-coding-agent",
+    packageVersion: "0.52.9",
+    planDigest: digestFixture("e"),
+    planId: "plan_pi_rpc_01",
+    revision: "1",
+    vouchPolicyRevision: "vouch-v1",
+  } as const;
+  const authorization = { ...authorizationIdentity, state: "active" } as const;
+  const results: ReadonlyMap<string, unknown> = new Map([
+    [
+      "integration.apply.pi-rpc",
+      {
+        authorization,
+        delivery: "new",
+        integration: "pi-rpc",
+        method: "integration.apply.pi-rpc",
+        outcome: "applied",
+        receipt: receiptFixture("integration.apply.pi-rpc"),
+        releaseQualified: false,
+        schemaVersion: 1,
+      },
+    ],
+    [
+      "integration.plan.pi-rpc",
+      {
+        integration: "pi-rpc",
+        method: "integration.plan.pi-rpc",
+        plan: {
+          createdAt: "2026-08-17T12:00:00.000Z",
+          expiresAt: "2026-08-17T12:05:00.000Z",
+          integration: "pi-rpc",
+          planBytes: 1536,
+          planDigest: digestFixture("e"),
+          planId: "plan_pi_rpc_01",
+          target: {
+            adapter: "pi-rpc",
+            adapterVersion: "pi-rpc-adapter-v1",
+            conversationPolicyRevision: "pi-probe-v1",
+            entry: {
+              identity: authorizationIdentity.entryFileIdentity,
+              path: "/opt/maia/pi/dist/cli.js",
+              sha256: digestFixture("b"),
+            },
+            interpreter: {
+              architecture: "arm64",
+              identity: authorizationIdentity.interpreterFileIdentity,
+              path: "/opt/homebrew/opt/node@24/bin/node",
+              sha256: digestFixture("c"),
+              version: "24.19.0",
+            },
+            ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
+            packageClosure: {
+              closureSha256: digestFixture("a"),
+              entryCount: 128,
+              manifestFormat: "maia.pi-package-closure/v1",
+              manifestSha256: digestFixture("d"),
+              packageName: "@mariozechner/pi-coding-agent",
+              packageRoot: "/opt/maia/pi",
+              packageVersion: "0.52.9",
+              totalBytes: "1048576",
+            },
+            vouchPolicyRevision: "vouch-v1",
+          },
+        },
+        releaseQualified: false,
+        schemaVersion: 1,
+      },
+    ],
+    [
+      "integration.remove.pi-rpc",
+      {
+        authorization: { ...authorizationIdentity, state: "revoked" },
+        delivery: "new",
+        integration: "pi-rpc",
+        invalidatedIssuedPermits: 0,
+        method: "integration.remove.pi-rpc",
+        outcome: "revoked",
+        receipt: receiptFixture("integration.remove.pi-rpc"),
+        releaseQualified: false,
+        remainingUnsettledPermits: 0,
+        schemaVersion: 1,
+      },
+    ],
+    [
+      "integration.status.pi-rpc",
+      {
+        integration: "pi-rpc",
+        items: [
+          {
+            authorizationAvailable: false,
+            nextAction: "plan_and_apply",
+            reason: "no_authorization",
+          },
+        ],
+        method: "integration.status.pi-rpc",
+        releaseQualified: false,
+        schemaVersion: 1,
+      },
+    ],
+  ] as const);
+  const client = createLocalNodeClient({
+    request(envelope) {
+      const payload = envelope.payload as {
+        readonly method: string;
+        readonly parameters: unknown;
+      };
+      observed.push(payload);
+      const result = results.get(payload.method);
+      if (result === undefined) throw new Error("Unexpected Pi RPC method.");
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: `response_${String(observed.length)}`,
+        payload: { ok: true, result },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+
+  const plan = await client.planPiRpcIntegration(
+    { integration: "pi-rpc" },
+    { messageId: "request_pi_plan" },
+  );
+  const applied = await client.applyPiRpcIntegration(
+    { commandId: "command_apply", planId: "plan_pi_rpc_01" },
+    { messageId: "request_pi_apply" },
+  );
+  const status = await client.statusPiRpcIntegration(
+    { integration: "pi-rpc" },
+    { messageId: "request_pi_status" },
+  );
+  const removed = await client.removePiRpcIntegration(
+    { commandId: "command_remove", integration: "pi-rpc" },
+    { messageId: "request_pi_remove" },
+  );
+
+  assert.deepEqual(
+    observed.map(({ method }) => method),
+    [
+      "integration.plan.pi-rpc",
+      "integration.apply.pi-rpc",
+      "integration.status.pi-rpc",
+      "integration.remove.pi-rpc",
+    ],
+  );
+  assert.equal(plan.plan.target.interpreter.version, "24.19.0");
+  assert.equal(
+    plan.plan.target.packageClosure.manifestFormat,
+    "maia.pi-package-closure/v1",
+  );
+  assert.equal(applied.authorization.ownerKinds[0], "pi-rpc-probe");
+  assert.deepEqual(applied.authorization.ownerKinds, [
+    "pi-rpc-probe",
+    "pi-rpc-session",
+  ]);
+  assert.equal(status.items[0]?.authorizationAvailable, false);
+  assert.equal(removed.outcome, "revoked");
+});

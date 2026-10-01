@@ -17,7 +17,7 @@ import {
   type MaiaTransport,
 } from "../request/index.js";
 
-import { voiceWire } from "./voice-wire-schema.js";
+import { voiceWire } from "./wire-schema.js";
 
 export type VoicePiRelayClient = {
   readonly previewVoiceToPi: (

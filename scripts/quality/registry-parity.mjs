@@ -63,11 +63,11 @@ const SOURCE_PATHS = {
   sdkProjectWorkspace:
     "packages/sdk/src/project-workspace/project-workspace.ts",
   sdkProviderPool: "packages/sdk/src/provider-pool/provider-pool.ts",
-  sdkRelocation: "packages/sdk/src/execution/execution-relocation.ts",
-  sdkSessionMailbox: "packages/sdk/src/session/session-mailbox.ts",
-  sdkVoiceManagedTurn: "packages/sdk/src/voice/voice-managed-turn.ts",
-  sdkVoiceOrchestrator: "packages/sdk/src/voice/voice-orchestrator.ts",
-  sdkVoicePiRelay: "packages/sdk/src/voice/voice-pi-relay.ts",
+  sdkRelocation: "packages/sdk/src/execution/relocation.ts",
+  sdkSessionMailbox: "packages/sdk/src/session/mailbox.ts",
+  sdkVoiceManagedTurn: "packages/sdk/src/voice/managed-turn.ts",
+  sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
+  sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
 

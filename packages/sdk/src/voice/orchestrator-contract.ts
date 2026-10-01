@@ -5,7 +5,7 @@ export {
   type VoiceOrchestratorClientErrorCode,
   type VoiceOrchestratorRequestOptions,
   type VoiceOrchestratorTransport,
-} from "./voice-orchestrator.js";
+} from "./orchestrator.js";
 export type {
   VoiceOrchestratorContextShowParameters,
   VoiceOrchestratorContextShowResult,
