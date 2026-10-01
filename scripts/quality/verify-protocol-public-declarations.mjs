@@ -16,8 +16,11 @@ const maximumGraphBytes = 2 * 1024 * 1024;
 // through scope indexes (source organization SO6d) adds 28 re-exporting index
 // declarations, including the local-node policy scope and the execution
 // catalog, placement, relocation and worktree scopes, and no implementation
-// declaration. Byte ceilings and runtime-leakage checks remain unchanged.
-const maximumGraphFiles = 101;
+// declaration. The feature registry reaches the voice and container feature
+// descriptors through those scopes' entries, so its graph (107 files) now
+// sets the shared ceiling. Byte ceilings and runtime-leakage checks remain
+// unchanged.
+const maximumGraphFiles = 107;
 const forbiddenRuntimePattern = /^(?:(?:effect|zod)(?:\/|$)|@effect\/)/u;
 
 /** @param {string} path */

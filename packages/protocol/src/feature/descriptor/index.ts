@@ -1,0 +1,12 @@
+export {
+  defineMaiaFeature,
+  MAIA_FEATURE_REGISTRY_SCHEMA_VERSION,
+  type MaiaFeatureDescriptor,
+  type MaiaFeatureExposurePolicy,
+  type MaiaFeatureOperationDescriptor,
+  type MaiaFeaturePrimitive,
+  type MaiaFeatureRiskPolicy,
+  type MaiaFeatureSdkBinding,
+  type MaiaFeatureSourceReference,
+  type MaiaFeatureVoiceActionBinding,
+} from "./descriptor.js";

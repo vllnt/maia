@@ -1,17 +1,17 @@
-import { PORTFOLIO_FEATURE } from "../container/portfolio-feature.js";
+import { PORTFOLIO_FEATURE } from "../container/index.js";
 import type { LocalNodeRequestMethod } from "../local-node/policy/index.js";
-import { VOICE_FEATURE } from "../voice/feature.js";
+import { VOICE_FEATURE } from "../voice/index.js";
 
 import type {
   MaiaFeatureDescriptor,
   MaiaFeatureSdkBinding,
-} from "./descriptor.js";
+} from "./descriptor/index.js";
 
 export {
   VOICE_FEATURE,
   VOICE_FEATURE_OPERATIONS,
   VOICE_FEATURE_SCHEMA_VERSION,
-} from "../voice/feature.js";
+} from "../voice/index.js";
 export {
   defineMaiaFeature,
   MAIA_FEATURE_REGISTRY_SCHEMA_VERSION,
@@ -23,7 +23,7 @@ export {
   type MaiaFeatureSdkBinding,
   type MaiaFeatureSourceReference,
   type MaiaFeatureVoiceActionBinding,
-} from "./descriptor.js";
+} from "./descriptor/index.js";
 
 export const MAIA_FEATURE_REGISTRY = [
   VOICE_FEATURE,

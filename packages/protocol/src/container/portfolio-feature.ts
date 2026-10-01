@@ -1,7 +1,7 @@
 import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
-} from "../feature/descriptor.js";
+} from "../feature/descriptor/index.js";
 
 /** Portfolio read projections grant no resource authority. */
 export const PORTFOLIO_FEATURE_OPERATIONS = [

@@ -71,10 +71,6 @@
       "services/node/src/terminal/storage/live-controller-*": 5
     },
     "maia-source/scope-entry-imports": {
-      "packages/protocol/src/container/portfolio-feature.ts": 1,
-      "packages/protocol/src/feature/registry.test.ts": 1,
-      "packages/protocol/src/feature/registry.ts": 3,
-      "packages/protocol/src/voice/feature.ts": 1,
       "services/node/src/admin-monitor/application-projection.ts": 1,
       "services/node/src/admin-monitor/application-reads.ts": 9,
       "services/node/src/admin-monitor/housekeeping.ts": 1,

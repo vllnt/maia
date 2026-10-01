@@ -8,6 +8,11 @@ export type {
   VoiceOrchestratorToolCallResult,
 } from "./contract.js";
 export {
+  VOICE_FEATURE,
+  VOICE_FEATURE_OPERATIONS,
+  VOICE_FEATURE_SCHEMA_VERSION,
+} from "./feature.js";
+export {
   MAX_VOICE_PI_RELAY_BODY_BYTES,
   VOICE_ORCHESTRATOR_ASK_AUTHORITY,
   VOICE_ORCHESTRATOR_OPERATION_BINDINGS,

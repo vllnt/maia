@@ -1,7 +1,7 @@
 import {
   defineMaiaFeature,
   type MaiaFeatureOperationDescriptor,
-} from "../feature/descriptor.js";
+} from "../feature/descriptor/index.js";
 
 import {
   VOICE_ORCHESTRATOR_REVIEWED_SKILL,

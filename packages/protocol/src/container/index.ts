@@ -28,3 +28,4 @@ export {
   type ContainerShowResult,
   containerShowResultSchema,
 } from "./contract.js";
+export { PORTFOLIO_FEATURE } from "./portfolio-feature.js";
