@@ -1,1 +1,2 @@
-export { sourceOrganization } from "./rules.mjs";
+export { sourceOrganization } from "./plugin/index.mjs";
+export { sourceOrganizationPolicy } from "./policy/index.mjs";

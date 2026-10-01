@@ -6,9 +6,10 @@ import test from "node:test";
 
 import { ESLint } from "eslint";
 
-import { repositoryRoot } from "../../dev/environment.mjs";
+import { repositoryRoot } from "../../../dev/environment.mjs";
+import { sourceOrganization } from "../plugin/index.mjs";
 
-import { exportOnly, sourceLocation, sourceOrganization } from "./rules.mjs";
+import { exportOnly } from "./layout.mjs";
 
 /** @param {string} root @param {string} file @param {string} [content] */
 const put = (root, file, content = "export const value = 1;\n") => {
@@ -82,35 +83,6 @@ void test("fixture helper rejects ignored and malformed sources", async () => {
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
-});
-
-void test("architecture config is additive, with no ignores, language or shared-rule overrides", () => {
-  assert.deepEqual(Object.keys(sourceOrganization).sort(), [
-    "files",
-    "plugins",
-    "rules",
-  ]);
-  assert.deepEqual(sourceOrganization.rules, {
-    ["maia-source/layout"]: "error",
-  });
-  assert.deepEqual(Object.keys(sourceOrganization.plugins ?? {}), [
-    "maia-source",
-  ]);
-});
-
-void test("normalizes Windows and absolute workspace paths without matching unrelated paths", () => {
-  assert.deepEqual(
-    sourceLocation("C:\\repo\\packages\\sdk\\src\\scope\\index.ts"),
-    {
-      file: "scope/index.ts",
-      workspace: "packages/sdk",
-    },
-  );
-  assert.deepEqual(sourceLocation("/repo/apps/site/lib/catalog.ts"), {
-    file: "lib/catalog.ts",
-    workspace: "apps/site",
-  });
-  assert.equal(sourceLocation("/repo/vendor/src/value.ts"), undefined);
 });
 
 void test("indexes accept explicit value and type re-exports, not executable or wildcard statements", () => {

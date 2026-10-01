@@ -1,0 +1,143 @@
+import { posix } from "node:path";
+
+import ts from "typescript";
+
+import { policyLink } from "../policy/index.mjs";
+import {
+  fileKey,
+  parseFileName,
+  sourceLocation,
+  violation,
+} from "../source-file/index.mjs";
+
+/**
+ * @typedef {import("../source-file/source-file.mjs").FileSystem} FileSystem
+ * @typedef {import("../source-file/source-file.mjs").SourceFile} SourceFile
+ * @typedef {import("../source-file/violation.mjs").Report} Report
+ * @typedef {import("../source-file/violation.mjs").RuleInput} RuleInput
+ * @typedef {import("../source-file/violation.mjs").SourceRule} SourceRule
+ * @typedef {import("../source-file/violation.mjs").Violation} Violation
+ * @typedef {Readonly<{ directory: string; stem: string }>} ImportTarget
+ */
+
+const codeExtension = /\.(?:[cm]?[jt]sx?)$/u;
+const assetExtension =
+  /\.(?:avif|css|gif|html|ico|jpe?g|json|md|mdx|mp3|mp4|otf|png|scss|sql|svg|ttf|txt|wasm|wav|webp|woff2?|ya?ml)$/iu;
+const moduleExtensions = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+];
+
+/** @param {string} specifier */
+const isDirectorySpecifier = (specifier) =>
+  specifier.endsWith("/") || /(?:^|\/)\.{1,2}$/u.test(specifier);
+
+/** @param {string} target @param {FileSystem} fileSystem */
+const isExtensionlessDirectory = (target, fileSystem) =>
+  !moduleExtensions.some(
+    (extension) => fileSystem.stat(`${target}${extension}`) === "file",
+  ) && fileSystem.stat(target) === "directory";
+
+/** @param {string} specifier @param {string} target @param {FileSystem} fileSystem @returns {ImportTarget} */
+const resolveTarget = (specifier, target, fileSystem) => {
+  if (
+    isDirectorySpecifier(specifier) ||
+    (!codeExtension.test(specifier) &&
+      isExtensionlessDirectory(target, fileSystem))
+  )
+    return { directory: target, stem: "index" };
+  const basename = posix.basename(target);
+  const file = codeExtension.test(basename) ? basename : `${basename}.ts`;
+  return {
+    directory: posix.dirname(target),
+    stem: parseFileName(file)?.stem ?? basename,
+  };
+};
+
+/** A testing/ folder belongs to the scope that contains it. @param {string} directory */
+const owningScope = (directory) =>
+  posix.basename(directory) === "testing"
+    ? posix.dirname(directory)
+    : directory;
+
+/** @param {string} scope @param {string} ancestor */
+const isWithin = (scope, ancestor) =>
+  scope === ancestor || scope.startsWith(`${ancestor}/`);
+
+/** @param {SourceFile} source @param {ImportTarget} target @returns {string | undefined} */
+const classify = (source, target) => {
+  const importer = owningScope(source.directory);
+  const owner = owningScope(target.directory);
+  if (posix.basename(target.directory) !== "testing")
+    return owner === importer || target.stem === "index" ? undefined : "entry";
+  const testCode =
+    source.name.test || posix.basename(source.directory) === "testing";
+  if (!testCode) return "testSupport";
+  return isWithin(importer, owner) ? undefined : "fixture";
+};
+
+/** @param {string} text @param {number} position */
+const positionOf = (text, position) => {
+  const before = text.slice(0, position);
+  return {
+    column: position - (before.lastIndexOf("\n") + 1),
+    line: before.split("\n").length,
+  };
+};
+
+/** @param {string} specifier */
+const entryFor = (specifier) => {
+  const folder = posix.dirname(specifier);
+  return codeExtension.test(specifier) ? `${folder}/index.js` : folder;
+};
+
+/** @param {RuleInput} input @param {ts.FileReference} reference @returns {ReadonlyArray<Report>} */
+const inspectReference = ({ fileSystem, source, text }, reference) => {
+  const specifier = reference.fileName;
+  if (!specifier.startsWith(".") || assetExtension.test(specifier)) return [];
+  const target = posix.normalize(posix.join(source.directory, specifier));
+  if (sourceLocation(target)?.workspace !== source.workspace) return [];
+  const messageId = classify(
+    source,
+    resolveTarget(specifier, target, fileSystem),
+  );
+  if (messageId === undefined) return [];
+  return [
+    {
+      data: { entry: entryFor(specifier), specifier },
+      loc: {
+        end: positionOf(text, reference.end),
+        start: positionOf(text, reference.pos),
+      },
+      messageId,
+    },
+  ];
+};
+
+/** @param {RuleInput} input @returns {ReadonlyArray<Violation>} */
+const check = (input) =>
+  violation(
+    fileKey(input.source),
+    ts
+      .preProcessFile(input.text, true, true)
+      .importedFiles.flatMap((reference) => inspectReference(input, reference)),
+  );
+
+/** @type {SourceRule} */
+export const scopeEntryImports = {
+  check,
+  description:
+    "A relative import that leaves its scope targets the other scope's index, not a private file.",
+  messages: {
+    entry: `Import {{specifier}} through its scope entry {{entry}} and export what you need from that index.ts; private files stay inside their scope (${policyLink("imports")}).`,
+    fixture: `Fixture {{specifier}} belongs to another scope; move it to the testing/ folder of the nearest scope both share (${policyLink("tests")}).`,
+    testSupport: `Production code must not import test support {{specifier}}; move the shared code into a production scope (${policyLink("tests")}).`,
+  },
+  name: "scope-entry-imports",
+};
