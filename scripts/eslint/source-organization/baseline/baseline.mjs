@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 
 import { policyLink } from "../policy/index.mjs";
@@ -73,6 +74,19 @@ export const makeBaselineReader = (file, ruleIds) => {
       cache = { baseline: readBaseline(file, ruleIds), signature };
     return cache.baseline;
   };
+};
+
+/**
+ * Content digest for ESLint's cache key, so a cached result expires with the
+ * baseline that suppressed it. An unreadable file still fails at lint.
+ * @param {string} file
+ */
+export const baselineDigest = (file) => {
+  try {
+    return createHash("sha256").update(readFileSync(file)).digest("hex");
+  } catch {
+    return "unreadable";
+  }
 };
 
 /** @param {Occurrences} occurrences */

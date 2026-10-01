@@ -1,4 +1,5 @@
 export {
+  baselineDigest,
   baselinePath,
   baselineSection,
   compareWithBaseline,

@@ -74,6 +74,10 @@ void test("the config is additive: every rule at error, no ignores or overrides"
     "files",
     "plugins",
     "rules",
+    "settings",
+  ]);
+  assert.deepEqual(Object.keys(sourceOrganization.settings ?? {}), [
+    pluginName,
   ]);
   assert.deepEqual(Object.keys(sourceOrganization.plugins ?? {}), [pluginName]);
   assert.deepEqual(
@@ -149,6 +153,40 @@ void test("a missing or malformed baseline fails lint closed", () =>
       ruleMessages(lint(root, missing), file),
       /unknown rule/u,
     );
+  }));
+
+/** @param {string} root @param {string} baselineFile @param {string} file */
+const cachedRules = async (root, baselineFile, file) => {
+  const eslint = new ESLint({
+    cache: true,
+    cacheLocation: join(root, ".eslintcache"),
+    cacheStrategy: "content",
+    cwd: root,
+    overrideConfig: [makeSourceOrganization({ baselineFile, root })],
+    overrideConfigFile: true,
+  });
+  const [result] = await eslint.lintFiles([file]);
+  return (result?.messages ?? []).map(({ ruleId: id }) => id ?? "");
+};
+
+void test("a baseline change invalidates ESLint's content cache", () =>
+  withFixture(async (root) => {
+    const file = prepareViolations(root);
+    const recorded = writeBaseline(root, {
+      [`${pluginName}/no-stutter`]: { [`${scope}/orders-reader.js`]: 1 },
+      [`${pluginName}/scope-entry-imports`]: {
+        [`${scope}/orders-reader.js`]: 2,
+      },
+    });
+    assert.deepEqual(await cachedRules(root, recorded, file), []);
+    writeBaseline(root, {
+      [`${pluginName}/scope-entry-imports`]: {
+        [`${scope}/orders-reader.js`]: 2,
+      },
+    });
+    assert.deepEqual(await cachedRules(root, recorded, file), [
+      `${pluginName}/no-stutter`,
+    ]);
   }));
 
 void test("a single staged text is checked against its on-disk siblings", () =>

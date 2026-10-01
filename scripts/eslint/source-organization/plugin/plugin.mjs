@@ -1,7 +1,11 @@
 import { dirname, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { baselinePath, makeBaselineReader } from "../baseline/index.mjs";
+import {
+  baselineDigest,
+  baselinePath,
+  makeBaselineReader,
+} from "../baseline/index.mjs";
 import { folderCase } from "../folder-case/index.mjs";
 import { folderSize } from "../folder-size/index.mjs";
 import { genericFile } from "../generic-file/index.mjs";
@@ -136,6 +140,13 @@ export const makeSourceOrganization = ({ baselineFile, root }) => {
     rules: Object.fromEntries(
       sourceRules.map((rule) => [ruleId(rule), /** @type {const} */ ("error")]),
     ),
+    // ESLint hashes settings into its cache key, so a baseline change re-lints.
+    settings: {
+      [pluginName]: {
+        baseline:
+          baselineFile === undefined ? "none" : baselineDigest(baselineFile),
+      },
+    },
   };
 };
 

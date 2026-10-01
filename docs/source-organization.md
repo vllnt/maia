@@ -266,7 +266,8 @@ sources. Do not disable the rules inline, downgrade them or ignore source trees.
 `scripts/quality/lint-policy-baseline.json` holds the lint-policy findings that
 predate the policy and, under `sourceOrganization`, each legacy `(rule, path)`
 with its occurrence count. ESLint suppresses a violation only up to its recorded
-count, so a new violation fails at once. `pnpm lint:policy` (part of
+count, so a new violation fails at once; the config carries the baseline's
+digest in its settings, so cached lint results expire when the baseline changes. `pnpm lint:policy` (part of
 `pnpm check:quality`) scans the tree, prints the counts per rule and workspace,
 and fails when a violation is missing from the baseline or an entry exceeds its
 current count; a tooling test runs the same check. After a migration, run
