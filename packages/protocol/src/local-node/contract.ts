@@ -175,7 +175,7 @@ import type {
   RuntimeProbeParameters,
   RuntimeProbeResult,
 } from "../runtime/index.js";
-import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
+import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type {
   InferRuntimeSchema,
   RuntimeSchema,

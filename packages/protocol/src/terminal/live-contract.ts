@@ -1,4 +1,4 @@
-import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
+import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { RuntimeSchema } from "../runtime-schema/index.js";
 
 import {

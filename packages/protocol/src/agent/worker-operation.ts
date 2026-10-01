@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
-import { makeEffectRuntimeSchema } from "../runtime-schema/effect.js";
+import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 import { sessionShowResultEffectSchema } from "../session/effect-schema.js";
 
