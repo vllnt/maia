@@ -1,8 +1,7 @@
 # Local telemetry
 
-Status: proposed design (1 October 2026) for roadmap slices T0–T7. The
+Status: approved design (1 October 2026) for roadmap slices T0–T7. The
 diagnostics stream described under "Today" exists; everything else is planned.
-Defaults marked "proposed" wait for the owner's confirmation.
 
 ## Goal
 
@@ -63,12 +62,16 @@ the Node stamps identity from the bearer token.
 | `detailed` | harness OpenTelemetry events, debug spans                                      | off                |
 | `content`  | redacted prompts and tool details, per Project and time-boxed                  | off                |
 
+Nightly and development builds collect every level so the people building
+Maia see everything; the data still never leaves the machine. Their first run
+says so plainly and shows how to lower the level (`maia telemetry level`).
+
 Export is a capability, off by default, with preview, confirmation and receipt
 for one destination: an OTLP-JSON-lines file that standard tools read, or a
 push to an endpoint the user names. Another user's data reaches you only as an
 exported, consented aggregate.
 
-**Retention** (proposed): diagnostics 7 days and at most 25 MiB; 1-minute
+**Retention**: diagnostics 7 days and at most 25 MiB; 1-minute
 metrics 7 days, then hourly for 90 days; events 30 days; CI 90 days; content 7
 days; the whole store capped at 1 GiB, oldest first, each eviction recorded.
 

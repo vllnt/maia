@@ -872,8 +872,9 @@ new packages, provider calls or production activation.
 
 Design: [local telemetry](./docs/maia-node/telemetry.md). Data stays on each
 Node; export is an explicit capability; telemetry produces reports, never
-automatic changes. Proposed defaults (`basic` on, `detailed`, `content` and
-export off) wait for the owner's confirmation. Storage and CPU figures below
+automatic changes. Defaults: `basic` on for stable and next; every level on for nightly and
+development builds, with a first-run notice; export always off until a person
+enables it. Storage and CPU figures below
 are targets to measure, not observations.
 
 | Slice | Deliverable                                                                                                                                                                                                                   | Acceptance                                                                                                                                                                                                                                  |
