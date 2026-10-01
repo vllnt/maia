@@ -16,12 +16,6 @@ import type { NodeDatabaseResource } from "../../storage/node-database.js";
 import { sessionRuntimePolicy } from "../runtime/policy.js";
 import type { SessionRuntimeActivation } from "../storage/activation.js";
 
-import {
-  writeSessionActivationBarrier,
-  writeSessionTurnBarrier,
-  writeSessionTurnRunningBarrier,
-} from "./testing/activation-barrier.js";
-
 export type SessionActivationRuntime = {
   readonly maiaVersion: string;
   readonly runtimeDirectory: string;
@@ -61,15 +55,6 @@ const resumeRequest = Effect.fn("Session.resumeRequest")(function* (
   };
 });
 
-const activationBarrier = (
-  services: SessionActivationServices,
-  activation: SessionRuntimeActivation,
-) =>
-  writeSessionActivationBarrier(
-    services.runtime.runtimeDirectory,
-    activation.sessionId,
-  );
-
 const failRuntimeRecovery = Effect.fn("Session.failRuntimeRecovery")(function* (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
@@ -80,7 +65,6 @@ const failRuntimeRecovery = Effect.fn("Session.failRuntimeRecovery")(function* (
     sessionId: activation.sessionId,
   });
   yield* services.database.failPendingSessionTurns(activation.sessionId);
-  yield* activationBarrier(services, activation);
 });
 
 const makeActivationFailureCallback =
@@ -96,15 +80,7 @@ const makeActivationStartedCallback =
         ...binding,
         sessionId: activation.sessionId,
       })
-      .pipe(Effect.andThen(activationBarrier(services, activation)));
-
-const turnBarrier = (services: SessionActivationServices, turnId: string) =>
-  writeSessionTurnBarrier(services.runtime.runtimeDirectory, turnId);
-
-const turnRunningBarrier = (
-  services: SessionActivationServices,
-  turnId: string,
-) => writeSessionTurnRunningBarrier(services.runtime.runtimeDirectory, turnId);
+      .pipe(Effect.asVoid);
 
 const makePiTurnOperations = (
   services: SessionActivationServices,
@@ -113,24 +89,12 @@ const makePiTurnOperations = (
   beforeDispatch: () => revalidateActivationRepository(services, activation),
   claimNext: () => services.database.claimNextQueuedTurn(activation.sessionId),
   onCompleted: (input) =>
-    services.database
-      .completeTurn(input)
-      .pipe(Effect.andThen(turnBarrier(services, input.turnId)), Effect.asVoid),
-  onFailed: (input) =>
-    services.database
-      .failTurn(input)
-      .pipe(Effect.andThen(turnBarrier(services, input.turnId)), Effect.asVoid),
+    services.database.completeTurn(input).pipe(Effect.asVoid),
+  onFailed: (input) => services.database.failTurn(input).pipe(Effect.asVoid),
   onInterrupted: (turnId) =>
-    services.database
-      .settleRuntimeTurnInterrupt(turnId)
-      .pipe(Effect.andThen(turnBarrier(services, turnId)), Effect.asVoid),
+    services.database.settleRuntimeTurnInterrupt(turnId).pipe(Effect.asVoid),
   onStarted: (input) =>
-    services.database
-      .markTurnRunning(input)
-      .pipe(
-        Effect.andThen(turnRunningBarrier(services, input.turnId)),
-        Effect.asVoid,
-      ),
+    services.database.markTurnRunning(input).pipe(Effect.asVoid),
 });
 
 const revalidateActivationRepository = (
@@ -327,7 +291,6 @@ const failRepositoryRecovery = Effect.fn("Session.failRepositoryRecovery")(
       reason: "activation_failed",
       sessionId: activation.sessionId,
     });
-    yield* activationBarrier(services, activation);
   },
 );
 

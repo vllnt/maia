@@ -130,7 +130,6 @@ import {
   reconcileSessionActivations,
   type SessionActivationServices,
 } from "../session/application/activation.js";
-import { writeSessionReconciliationBarrier } from "../session/application/testing/activation-barrier.js";
 import { makeSessionRuntimeAdmission } from "../session/runtime/admission.js";
 import {
   type DatabaseHealth,
@@ -1166,7 +1165,6 @@ const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
     listenNodeApi(input, prerequisites),
   );
   const nodeApiInput = { ...input, nodeApi: resources.nodeApi };
-  yield* writeSessionReconciliationBarrier(input.paths.runtimeDirectory);
   yield* waitAtTestStartupBarrier(input.paths);
   if (yield* Deferred.isDone(input.context.stopped)) return;
   yield* publishReadiness(nodeApiInput);

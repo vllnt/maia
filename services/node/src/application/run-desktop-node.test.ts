@@ -243,9 +243,6 @@ skipWindows(
       await expectMissing(location.endpointAddress);
       await expectMissing(location.controlEndpointAddress);
       await expectMissing(location.connectionDescriptorPath);
-      await expectMissing(
-        join(location.runtimeDirectory, "session-reconciliation.barrier"),
-      );
       await expectNoListener(location.endpointAddress);
       await expectNoListener(location.controlEndpointAddress);
       expect(stdout).toBe("");
@@ -361,9 +358,6 @@ skipWindows(
       await expectMissing(location.connectionDescriptorPath);
       await expectMissing(location.lockPath);
       await expectMissing(location.credentialPath);
-      await expectMissing(
-        join(location.runtimeDirectory, "session-reconciliation.barrier"),
-      );
       await expectNoListener(location.endpointAddress);
       await expectNoListener(location.controlEndpointAddress);
     } finally {
