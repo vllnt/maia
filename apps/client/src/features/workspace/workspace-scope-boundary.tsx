@@ -13,7 +13,7 @@ import type {
 import { Effect } from "effect";
 
 import { browserErrorClipboardLayer } from "../../platform/error-clipboard";
-import { StatusPanel } from "../../ui/molecules/status-panel";
+import { StatusPanel } from "../../ui/molecules";
 import { useSingleSessionClient } from "../voice/single-session-client-provider";
 import { VoiceSessionCockpit } from "../voice/voice-session-cockpit";
 

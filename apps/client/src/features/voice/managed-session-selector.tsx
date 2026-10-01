@@ -10,10 +10,12 @@ import {
   createPlatformManagedSessionReads,
   createPlatformManagedTurnService,
 } from "../../platform/platform-managed-session";
-import { Button } from "../../ui/atoms/button";
-import { ScrollSurface } from "../../ui/atoms/scroll-surface";
-import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
-import { TextField } from "../../ui/atoms/text-field";
+import {
+  Button,
+  ScrollSurface,
+  semanticLabelProps,
+  TextField,
+} from "../../ui/atoms";
 
 import type { GatewayRealtimeSessionProps } from "./gateway-realtime-session.types";
 import {

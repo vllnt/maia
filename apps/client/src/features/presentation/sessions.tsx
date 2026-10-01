@@ -27,8 +27,7 @@ import {
 } from "@maiaos/client-core/presentation";
 import { Text, View } from "@tamagui/core";
 
-import { Badge } from "../../ui/atoms/badge";
-import { Button } from "../../ui/atoms/button";
+import { Badge, Button } from "../../ui/atoms";
 
 import { describeSessionRuntime } from "./session-runtime";
 import { useCollection } from "./use-collection";

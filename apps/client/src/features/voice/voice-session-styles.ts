@@ -5,7 +5,7 @@ import {
   radius,
   space,
   type as typeTokens,
-} from "../../ui/tokens";
+} from "../../ui/theme";
 
 import type { VoiceCockpitLayout } from "./voice-cockpit-layout";
 

@@ -4,10 +4,12 @@ import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { styled, Text, View } from "@tamagui/core";
 import { Modal } from "react-native";
 
-import { Button } from "../../ui/atoms/button";
-import { Heading } from "../../ui/atoms/heading";
-import { ScrollSurface } from "../../ui/atoms/scroll-surface";
-import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
+import {
+  Button,
+  Heading,
+  ScrollSurface,
+  semanticLabelProps,
+} from "../../ui/atoms";
 
 const SwitcherSummary = styled(View, {
   alignItems: "center",

@@ -8,7 +8,7 @@ const scriptsDirectory = path.dirname(fileURLToPath(import.meta.url));
 const clientDirectory = path.dirname(scriptsDirectory);
 const repositoryDirectory = path.resolve(clientDirectory, "../..");
 const sourceDirectory = path.join(clientDirectory, "src");
-const configPath = path.join(sourceDirectory, "ui/tamagui.config.ts");
+const configPath = path.join(sourceDirectory, "ui/theme/tamagui.config.ts");
 
 /**
  * @param {string} directory
@@ -290,7 +290,7 @@ void test("one typed config owns design values and feature models stay presentat
   assertReactNativeBoundaryOwners(sources);
 
   const compatibilityFacade = await readFile(
-    path.join(sourceDirectory, "ui/tokens.ts"),
+    path.join(sourceDirectory, "ui/theme/tokens.ts"),
     "utf8",
   );
   assert.match(compatibilityFacade, /from "\.\/tamagui\.config";/u);

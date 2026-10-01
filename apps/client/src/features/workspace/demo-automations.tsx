@@ -3,8 +3,7 @@ import { type ComponentRef, useEffect, useRef } from "react";
 import { styled, Text, useTheme, View } from "@tamagui/core";
 import type * as ReactNative from "react-native";
 
-import { Button } from "../../ui/atoms/button";
-import { TextField } from "../../ui/atoms/text-field";
+import { Button, TextField } from "../../ui/atoms";
 
 import {
   demoAutomationRows,

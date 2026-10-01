@@ -1,9 +1,11 @@
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { styled, Text, View } from "@tamagui/core";
 
-import { InteractiveFrame } from "../../ui/atoms/interactive-frame";
-import { ScrollSurface } from "../../ui/atoms/scroll-surface";
-import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
+import {
+  InteractiveFrame,
+  ScrollSurface,
+  semanticLabelProps,
+} from "../../ui/atoms";
 import { nodeStatusIndicatorModel } from "../node-status/node-status-model";
 import { useNodeStatus } from "../node-status/use-node-status";
 

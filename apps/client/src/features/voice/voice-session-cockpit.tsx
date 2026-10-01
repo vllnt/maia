@@ -4,7 +4,7 @@ import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { View } from "@tamagui/core";
 import { useWindowDimensions } from "react-native";
 
-import { useMaiaThemeColors } from "../../ui/design-system-provider";
+import { useMaiaThemeColors } from "../../ui/theme";
 
 import type { GatewayRealtimeSessionProps } from "./gateway-realtime-session.types";
 import { useManagedSessionSelection } from "./managed-session-selector";

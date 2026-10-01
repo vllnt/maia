@@ -1,7 +1,7 @@
 import { styled, View } from "@tamagui/core";
 import type { ReactNode } from "react";
 
-import { semanticLabelProps } from "../atoms/semantic-accessibility";
+import { semanticLabelProps } from "../atoms";
 
 const ShellFrame = styled(View, {
   backgroundColor: "$background",

@@ -4,8 +4,7 @@ import { Text, View } from "@tamagui/core";
 import { Effect, Fiber } from "effect";
 
 import { createPlatformPortfolioService } from "../../platform/platform-portfolio";
-import { Button } from "../../ui/atoms/button";
-import { InteractiveFrame } from "../../ui/atoms/interactive-frame";
+import { Button, InteractiveFrame } from "../../ui/atoms";
 import { useOwnedInteractions } from "../interaction/interaction-owner";
 import { InteractionPanel } from "../interaction/interaction-panel";
 import { ProjectList, SessionList, WorkspaceDirectory } from "../presentation";

@@ -2,7 +2,7 @@ import { getVariable, styled, Text, useTheme, View } from "@tamagui/core";
 import type { ComponentType, ReactNode } from "react";
 import type { StyleProp, TextStyle, ViewStyle } from "react-native";
 
-import { icon } from "../tamagui.config";
+import { icon } from "../theme";
 
 import {
   InteractiveFrame,

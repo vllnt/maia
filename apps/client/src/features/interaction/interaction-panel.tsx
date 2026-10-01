@@ -8,7 +8,7 @@ import type {
 } from "@maiaos/client-core/interaction-view";
 import { Text, View } from "@tamagui/core";
 
-import { Button } from "../../ui/atoms/button";
+import { Button } from "../../ui/atoms";
 
 import { InteractionCard } from "./interaction-card";
 import { InteractionDialog } from "./interaction-dialog";

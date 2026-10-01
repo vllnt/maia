@@ -8,14 +8,16 @@ import { Modal, type TextInput as NativeTextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { browserErrorClipboardLayer } from "../../platform/error-clipboard";
-import { Button } from "../../ui/atoms/button";
-import { Heading } from "../../ui/atoms/heading";
-import { IconButton } from "../../ui/atoms/icon-button";
-import { ScrollSurface as ScrollView } from "../../ui/atoms/scroll-surface";
-import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
-import { TextField } from "../../ui/atoms/text-field";
-import { useErrorCopy } from "../../ui/molecules/status-panel";
-import type { ColorTokens } from "../../ui/tokens";
+import {
+  Button,
+  Heading,
+  IconButton,
+  ScrollSurface as ScrollView,
+  semanticLabelProps,
+  TextField,
+} from "../../ui/atoms";
+import { useErrorCopy } from "../../ui/molecules";
+import type { ColorTokens } from "../../ui/theme";
 import { WorkspaceFocusSwitcher } from "../workspace/workspace-focus-switcher";
 
 import {

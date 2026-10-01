@@ -37,9 +37,10 @@ src/
 │   ├── native/                  # iOS/Android implementations of client ports
 │   └── use-*.{ts,web.ts}        # paired adapters when Expo resolution owns selection
 ├── ui/
-│   ├── tamagui.config.ts        # sole theme/token/font/responsive design authority
-│   ├── design-system-provider.tsx # universal Tamagui provider composition
-│   ├── tokens.ts                # compatibility re-export during source migration
+│   ├── theme/
+│   │   ├── tamagui.config.ts    # sole theme/token/font/responsive design authority
+│   │   ├── design-system-provider.tsx # universal Tamagui provider composition
+│   │   └── tokens.ts            # compatibility re-export during source migration
 │   ├── atoms/                   # indivisible accessible controls with no product policy
 │   ├── molecules/               # proven compositions reused by multiple contexts
 │   └── hooks/                   # cross-feature presentation hooks only
@@ -102,7 +103,7 @@ src/
 
 ## Atomic design-system contract
 
-- `@tamagui/core` and `src/ui/tamagui.config.ts` are the mandatory and sole
+- `@tamagui/core` and `src/ui/theme/tamagui.config.ts` are the mandatory and sole
   design-system foundation. Do not add the `tamagui` umbrella package,
   `@tamagui/config`, a compiler, a Vite integration, another styling library,
   or a second theme/token object without a fresh dependency-admission decision.

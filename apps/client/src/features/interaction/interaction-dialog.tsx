@@ -1,11 +1,13 @@
 import { View } from "@tamagui/core";
 import type { ReactNode } from "react";
 
-import { Button } from "../../ui/atoms/button";
-import { Heading } from "../../ui/atoms/heading";
-import { ScrollSurface } from "../../ui/atoms/scroll-surface";
-import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
-import { ScopedModal as Modal } from "../../ui/molecules/scoped-modal";
+import {
+  Button,
+  Heading,
+  ScrollSurface,
+  semanticLabelProps,
+} from "../../ui/atoms";
+import { ScopedModal as Modal } from "../../ui/molecules";
 
 /** A bounded reading surface, not a new conversation or execution target. */
 export function InteractionDialog({

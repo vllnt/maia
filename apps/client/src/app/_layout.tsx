@@ -5,7 +5,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { PlatformNodeStatusClientProvider } from "../platform/platform-node-status-client";
 import { PlatformSingleSessionClientProvider } from "../platform/platform-single-session-client";
-import { MaiaDesignSystemProvider } from "../ui/design-system-provider";
+import { MaiaDesignSystemProvider } from "../ui/theme";
 
 export default function RootLayout() {
   return (

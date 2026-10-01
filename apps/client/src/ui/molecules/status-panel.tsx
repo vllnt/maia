@@ -8,13 +8,13 @@ import {
   copyDisplayedError,
   type ErrorClipboard,
 } from "../../platform/error-clipboard";
-import { Button } from "../atoms/button";
-import { Heading } from "../atoms/heading";
 import {
+  Button,
+  Heading,
   presentationStateAccessibility,
   type PresentationStateKind,
-} from "../atoms/presentation-state-accessibility";
-import { icon } from "../tokens";
+} from "../atoms";
+import { icon } from "../theme";
 
 const PanelViewport = styled(View, {
   alignItems: "center",

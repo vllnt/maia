@@ -1,7 +1,6 @@
 import { router, Stack } from "expo-router";
 
-import { ApplicationShell } from "../ui/molecules/application-shell";
-import { StatusPanel } from "../ui/molecules/status-panel";
+import { ApplicationShell, StatusPanel } from "../ui/molecules";
 
 export default function NotFoundRoute() {
   return (

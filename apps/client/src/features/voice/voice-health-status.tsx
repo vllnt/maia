@@ -1,6 +1,6 @@
 import { Text } from "@tamagui/core";
 
-import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
+import { semanticLabelProps } from "../../ui/atoms";
 
 import type { VoiceHealth } from "./voice-health";
 

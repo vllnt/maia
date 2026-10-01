@@ -24,7 +24,7 @@ import {
 } from "@maiaos/client-core/presentation";
 import { Text, View } from "@tamagui/core";
 
-import { Button } from "../../ui/atoms/button";
+import { Button } from "../../ui/atoms";
 
 import { useCollection } from "./use-collection";
 

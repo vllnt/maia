@@ -4,9 +4,8 @@ import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { styled, Text, View } from "@tamagui/core";
 import { useWindowDimensions } from "react-native";
 
-import { Button } from "../../ui/atoms/button";
-import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
-import { ScopedModal as Modal } from "../../ui/molecules/scoped-modal";
+import { Button, semanticLabelProps } from "../../ui/atoms";
+import { ScopedModal as Modal } from "../../ui/molecules";
 
 import { CoordinatorInspector } from "./coordinator-inspector";
 import {

@@ -4,9 +4,8 @@ import type {
 } from "@maiaos/client-core/interaction";
 import { getVariable, Text, useTheme, View } from "@tamagui/core";
 
-import { Button } from "../../ui/atoms/button";
-import { TextField } from "../../ui/atoms/text-field";
-import { type as typeTokens } from "../../ui/tamagui.config";
+import { Button, TextField } from "../../ui/atoms";
+import { type as typeTokens } from "../../ui/theme";
 
 import { hasDraft, toggleOption } from "./interaction-drafts";
 

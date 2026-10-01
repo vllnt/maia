@@ -1,9 +1,7 @@
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { styled, Text, View } from "@tamagui/core";
 
-import { Button } from "../../ui/atoms/button";
-import { ScrollSurface } from "../../ui/atoms/scroll-surface";
-import { semanticLabelProps } from "../../ui/atoms/semantic-accessibility";
+import { Button, ScrollSurface, semanticLabelProps } from "../../ui/atoms";
 
 import {
   COORDINATOR_ABSENT_LABEL,

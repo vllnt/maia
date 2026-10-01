@@ -23,7 +23,7 @@ void test("managed text is mounted before optional voice and advanced controls",
 
 void test("system appearance is independent of window width", () => {
   const provider = readFileSync(
-    new URL("../../ui/design-system-provider.tsx", import.meta.url),
+    new URL("../../ui/theme/design-system-provider.tsx", import.meta.url),
     "utf8",
   );
   assert.ok(!provider.includes("useWindowDimensions"));
