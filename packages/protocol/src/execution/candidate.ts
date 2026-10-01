@@ -47,7 +47,7 @@ export {
   type SessionPlacementCreateResult,
   sessionPlacementCreateResultSchema,
   sessionPlacementSchema,
-} from "./placement-contract.js";
+} from "./placement/index.js";
 export {
   EXECUTION_RELOCATION_SCHEMA_VERSION,
   type ExecutionRelocationApplyParameters,
@@ -76,7 +76,7 @@ export {
   executionRelocationShowResultSchema,
   MAX_EXECUTION_RELOCATION_BLOCKERS,
   MAX_EXECUTION_RELOCATION_CHECKPOINT_BYTES,
-} from "./relocation-operation-contract.js";
+} from "./relocation/index.js";
 export {
   EXECUTION_WORKTREE_SCHEMA_VERSION,
   type ExecutionWorktreeCheckpoint,
@@ -133,4 +133,4 @@ export {
   MAX_EXECUTION_WORKTREE_CHECKPOINT_BYTES,
   MAX_EXECUTION_WORKTREE_PATH_BYTES,
   MAX_EXECUTION_WORKTREE_REMOVE_BLOCKERS,
-} from "./worktree-operation-contract.js";
+} from "./worktree/index.js";

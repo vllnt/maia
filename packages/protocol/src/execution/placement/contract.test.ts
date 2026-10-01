@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { COMMAND_RECEIPT_SCHEMA_VERSION } from "../command-receipt/index.js";
+import { COMMAND_RECEIPT_SCHEMA_VERSION } from "../../command-receipt/index.js";
 
 import {
   attemptPlacementCreateParametersSchema,
@@ -9,7 +9,7 @@ import {
   sessionPlacementCreateParametersSchema,
   sessionPlacementCreateResultSchema,
   sessionPlacementSchema,
-} from "./placement-contract.js";
+} from "./contract.js";
 
 const common = {
   authority: { reason: "local_provider_unbound", status: "unavailable" },

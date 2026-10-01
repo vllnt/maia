@@ -1,17 +1,20 @@
 import * as Schema from "effect/Schema";
 
-import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { commandReceiptEffectSchema } from "../../command-receipt/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
-} from "../envelope/effect-schema.js";
+} from "../../envelope/effect-schema.js";
 import {
   workspaceCheckoutEffectSchema,
   workspaceEffectSchema,
-} from "../project-workspace/effect-schema.js";
+} from "../../project-workspace/effect-schema.js";
+import {
+  EXECUTION_SCHEMA_VERSION,
+  LOCAL_HOST_PROVIDER_ID,
+} from "../catalog/index.js";
 
-import { EXECUTION_SCHEMA_VERSION, LOCAL_HOST_PROVIDER_ID } from "./version.js";
 import {
   EXECUTION_WORKTREE_SCHEMA_VERSION,
   LOCAL_WORKTREE_PROFILE_ID,
@@ -20,7 +23,7 @@ import {
   MAX_EXECUTION_WORKTREE_CHECKPOINT_BYTES,
   MAX_EXECUTION_WORKTREE_PATH_BYTES,
   MAX_EXECUTION_WORKTREE_REMOVE_BLOCKERS,
-} from "./worktree-operation-version.js";
+} from "./version.js";
 
 const utf8Bytes = (value: string): number =>
   new TextEncoder().encode(value).byteLength;

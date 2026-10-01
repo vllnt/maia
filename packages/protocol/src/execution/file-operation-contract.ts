@@ -28,9 +28,9 @@ export type ExecutionFileReadResult = InferRuntimeSchema<
   typeof executionFileReadResultSchema
 >;
 
+export { EXECUTION_SCHEMA_VERSION } from "./catalog/index.js";
 export {
   MAX_EXECUTION_FILE_PATH_SEGMENTS,
   MAX_EXECUTION_FILE_READ_BYTES,
   MAX_EXECUTION_FILE_RELATIVE_PATH_BYTES,
 } from "./file-operation-version.js";
-export { EXECUTION_SCHEMA_VERSION } from "./version.js";

@@ -22,17 +22,13 @@ import {
   protocolVersionEffectSchema,
 } from "../envelope/effect-schema.js";
 import {
-  executionRequestPayloadEffectSchema,
-  executionSuccessResultEffectSchema,
-} from "../execution/effect-schema.js";
-import {
   executionRelocationRequestPayloadEffectSchema,
   executionRelocationSuccessResultEffectSchema,
-} from "../execution/relocation-operation-effect-schema.js";
-import {
+  executionRequestPayloadEffectSchema,
+  executionSuccessResultEffectSchema,
   executionWorktreeRequestPayloadEffectSchema,
   executionWorktreeSuccessResultEffectSchema,
-} from "../execution/worktree-operation-effect-schema.js";
+} from "../execution/effect-schema.js";
 import {
   installedHarnessListResultEffectSchema,
   installedHarnessRequestPayloadEffectSchema,

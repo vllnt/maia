@@ -1,5 +1,5 @@
-import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema/index.js";
+import { makeEffectRuntimeSchema } from "../../runtime-schema/effect-schema.js";
+import type { InferRuntimeSchema } from "../../runtime-schema/index.js";
 
 import {
   attemptPlacementCreateParametersEffectSchema,
@@ -13,7 +13,7 @@ import {
   sessionPlacementCreateParametersEffectSchema,
   sessionPlacementCreateResultEffectSchema,
   sessionPlacementEffectSchema,
-} from "./placement-effect-schema.js";
+} from "./effect-schema.js";
 
 export const sessionPlacementSchema = makeEffectRuntimeSchema(
   sessionPlacementEffectSchema,
@@ -92,4 +92,4 @@ export type AttemptPlacementCreateResult = InferRuntimeSchema<
   typeof attemptPlacementCreateResultSchema
 >;
 
-export { EXECUTION_PLACEMENT_SCHEMA_VERSION } from "./placement-version.js";
+export { EXECUTION_PLACEMENT_SCHEMA_VERSION } from "./version.js";

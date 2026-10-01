@@ -1,13 +1,13 @@
 import * as Schema from "effect/Schema";
 
-import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { commandReceiptEffectSchema } from "../../command-receipt/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
-} from "../envelope/effect-schema.js";
+} from "../../envelope/effect-schema.js";
 
-import { EXECUTION_PLACEMENT_SCHEMA_VERSION } from "./placement-version.js";
+import { EXECUTION_PLACEMENT_SCHEMA_VERSION } from "./version.js";
 
 const revisionEffectSchema = aggregateRevisionEffectSchema;
 const unavailableAuthorityEffectSchema = Schema.Struct({

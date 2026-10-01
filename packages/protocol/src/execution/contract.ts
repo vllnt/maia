@@ -21,7 +21,7 @@ import type { ExecutionCommandRunResult } from "./operation-contract.js";
 import type {
   ExecutionPlacementCreateResult,
   ExecutionPlacementShowResult,
-} from "./placement-contract.js";
+} from "./placement/index.js";
 
 export const executionProviderDescriptorSchema = makeEffectRuntimeSchema(
   executionProviderDescriptorEffectSchema,
@@ -125,4 +125,4 @@ export {
   LOCAL_DEFAULT_POLICY_ID,
   LOCAL_HOST_PROFILE_ID,
   LOCAL_HOST_PROVIDER_ID,
-} from "./version.js";
+} from "./catalog/index.js";

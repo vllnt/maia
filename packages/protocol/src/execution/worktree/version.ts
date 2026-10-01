@@ -1,7 +1,7 @@
 export const EXECUTION_WORKTREE_SCHEMA_VERSION =
   "maia.execution-worktree/v1alpha1";
 
-export { LOCAL_WORKTREE_PROFILE_ID } from "./version.js";
+export { LOCAL_WORKTREE_PROFILE_ID } from "../catalog/index.js";
 export const LOCAL_WORKTREE_VARIANT = "local-worktree";
 
 export const MAX_EXECUTION_WORKTREE_PATH_BYTES = 4096;

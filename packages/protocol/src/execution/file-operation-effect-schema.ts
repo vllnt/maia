@@ -6,12 +6,12 @@ import {
   protocolIdentifierEffectSchema,
 } from "../envelope/effect-schema.js";
 
+import { EXECUTION_SCHEMA_VERSION } from "./catalog/index.js";
 import {
   MAX_EXECUTION_FILE_PATH_SEGMENTS,
   MAX_EXECUTION_FILE_READ_BYTES,
   MAX_EXECUTION_FILE_RELATIVE_PATH_BYTES,
 } from "./file-operation-version.js";
-import { EXECUTION_SCHEMA_VERSION } from "./version.js";
 
 const utf8Bytes = (value: string): number =>
   new TextEncoder().encode(value).byteLength;

@@ -1,18 +1,18 @@
 import * as Schema from "effect/Schema";
 
-import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { commandReceiptEffectSchema } from "../../command-receipt/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
-} from "../envelope/effect-schema.js";
+} from "../../envelope/effect-schema.js";
+import { LOCAL_HOST_PROFILE_ID } from "../catalog/index.js";
 
 import {
   EXECUTION_RELOCATION_SCHEMA_VERSION,
   MAX_EXECUTION_RELOCATION_BLOCKERS,
   MAX_EXECUTION_RELOCATION_CHECKPOINT_BYTES,
-} from "./relocation-operation-version.js";
-import { LOCAL_HOST_PROFILE_ID } from "./version.js";
+} from "./version.js";
 
 const revisionEffectSchema = aggregateRevisionEffectSchema;
 const sha256DigestEffectSchema = Schema.String.check(

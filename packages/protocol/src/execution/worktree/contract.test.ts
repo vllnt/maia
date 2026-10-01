@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   EXECUTION_SCHEMA_VERSION,
   LOCAL_HOST_PROVIDER_ID,
-} from "./contract.js";
+} from "../catalog/index.js";
+
 import {
   EXECUTION_WORKTREE_SCHEMA_VERSION,
   executionWorktreeCheckpointCreateResultSchema,
@@ -13,7 +14,7 @@ import {
   executionWorktreeRemovePlanResultSchema,
   executionWorktreeStatusResultSchema,
   LOCAL_WORKTREE_PROFILE_ID,
-} from "./worktree-operation-contract.js";
+} from "./contract.js";
 
 const recordedAt = "2026-08-22T00:00:00.000Z";
 const workspace = {

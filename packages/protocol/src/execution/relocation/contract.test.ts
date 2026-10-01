@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { LOCAL_HOST_PROFILE_ID } from "./contract.js";
+import { LOCAL_HOST_PROFILE_ID } from "../catalog/index.js";
+
 import {
   EXECUTION_RELOCATION_SCHEMA_VERSION,
   executionRelocationApplyResultSchema,
   executionRelocationPlanParametersSchema,
   executionRelocationPlanResultSchema,
-} from "./relocation-operation-contract.js";
+} from "./contract.js";
 
 const recordedAt = "2026-08-22T01:00:00.000Z";
 const digest = `sha256:${"a".repeat(64)}`;

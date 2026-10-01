@@ -1,5 +1,5 @@
-import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema/index.js";
+import { makeEffectRuntimeSchema } from "../../runtime-schema/effect-schema.js";
+import type { InferRuntimeSchema } from "../../runtime-schema/index.js";
 
 import {
   executionRelocationApplyParametersEffectSchema,
@@ -14,7 +14,7 @@ import {
   executionRelocationReconcileResultEffectSchema,
   executionRelocationShowParametersEffectSchema,
   executionRelocationShowResultEffectSchema,
-} from "./relocation-operation-effect-schema.js";
+} from "./effect-schema.js";
 
 export const executionRelocationBlockerSchema = makeEffectRuntimeSchema(
   executionRelocationBlockerEffectSchema,
@@ -103,4 +103,4 @@ export {
   EXECUTION_RELOCATION_SCHEMA_VERSION,
   MAX_EXECUTION_RELOCATION_BLOCKERS,
   MAX_EXECUTION_RELOCATION_CHECKPOINT_BYTES,
-} from "./relocation-operation-version.js";
+} from "./version.js";

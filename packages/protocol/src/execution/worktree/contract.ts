@@ -1,5 +1,5 @@
-import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema/index.js";
+import { makeEffectRuntimeSchema } from "../../runtime-schema/effect-schema.js";
+import type { InferRuntimeSchema } from "../../runtime-schema/index.js";
 
 import {
   executionWorktreeCheckpointCreateParametersEffectSchema,
@@ -26,7 +26,7 @@ import {
   executionWorktreeStatusParametersEffectSchema,
   executionWorktreeStatusResultEffectSchema,
   executionWorktreeSuccessResultEffectSchema,
-} from "./worktree-operation-effect-schema.js";
+} from "./effect-schema.js";
 
 export const executionWorktreeInstanceSchema = makeEffectRuntimeSchema(
   executionWorktreeInstanceEffectSchema,
@@ -185,4 +185,4 @@ export {
   MAX_EXECUTION_WORKTREE_CHECKPOINT_BYTES,
   MAX_EXECUTION_WORKTREE_PATH_BYTES,
   MAX_EXECUTION_WORKTREE_REMOVE_BLOCKERS,
-} from "./worktree-operation-version.js";
+} from "./version.js";

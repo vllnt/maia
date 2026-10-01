@@ -28,6 +28,7 @@ export type ExecutionCommandRunResult = InferRuntimeSchema<
   typeof executionCommandRunResultSchema
 >;
 
+export { EXECUTION_SCHEMA_VERSION } from "./catalog/index.js";
 export {
   MAX_EXECUTION_COMMAND_ARGUMENT_BYTES,
   MAX_EXECUTION_COMMAND_ARGUMENTS,
@@ -35,4 +36,3 @@ export {
   MAX_EXECUTION_COMMAND_PATH_BYTES,
   MAX_EXECUTION_COMMAND_TOTAL_ARGUMENT_BYTES,
 } from "./operation-version.js";
-export { EXECUTION_SCHEMA_VERSION } from "./version.js";

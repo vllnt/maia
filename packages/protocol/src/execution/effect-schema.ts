@@ -8,6 +8,12 @@ import {
 import { workspaceEffectSchema } from "../project-workspace/effect-schema.js";
 
 import {
+  EXECUTION_SCHEMA_VERSION,
+  LOCAL_DEFAULT_POLICY_ID,
+  LOCAL_HOST_PROFILE_ID,
+  LOCAL_HOST_PROVIDER_ID,
+} from "./catalog/index.js";
+import {
   executionFileReadParametersEffectSchema,
   executionFileReadResultEffectSchema,
 } from "./file-operation-effect-schema.js";
@@ -20,13 +26,7 @@ import {
   executionPlacementCreateResultEffectSchema,
   executionPlacementShowParametersEffectSchema,
   executionPlacementShowResultEffectSchema,
-} from "./placement-effect-schema.js";
-import {
-  EXECUTION_SCHEMA_VERSION,
-  LOCAL_DEFAULT_POLICY_ID,
-  LOCAL_HOST_PROFILE_ID,
-  LOCAL_HOST_PROVIDER_ID,
-} from "./version.js";
+} from "./placement/effect-schema.js";
 
 const revisionEffectSchema = aggregateRevisionEffectSchema;
 export const executionProviderDescriptorEffectSchema = Schema.Struct({
@@ -253,3 +253,11 @@ export const executionSuccessResultEffectSchema = Schema.Union([
   workspaceExecutionShowResultEffectSchema,
   workspaceExecutionConfigureResultEffectSchema,
 ]);
+export {
+  executionRelocationRequestPayloadEffectSchema,
+  executionRelocationSuccessResultEffectSchema,
+} from "./relocation/effect-schema.js";
+export {
+  executionWorktreeRequestPayloadEffectSchema,
+  executionWorktreeSuccessResultEffectSchema,
+} from "./worktree/effect-schema.js";
