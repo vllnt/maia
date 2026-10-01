@@ -369,6 +369,78 @@ Connection, peer, Node or capability. There is no `all` target. A machine-wide
 incident is a set of separately previewed exact targets in one bounded target
 set and one receipt.
 
+### Emergency holds: implemented today (source candidate)
+
+The local Node implements the hold for exact Projects and accounts
+(Connections) through five human-only operations: `hold.place.preview`,
+`hold.place.confirm`, `hold.release.preview`, `hold.release.confirm` and
+`hold.list`. The CLI and SDK expose them; the coordinator MCP server, Agent
+tools and voice do not.
+
+- **Targets.** One hold names 1 to 64 existing targets, each
+  `{ "kind": "project" | "connection", "id": ... }`. An unknown identifier
+  fails closed; there is no wildcard or `all`. A machine-wide incident is one
+  hold whose preview lists every Project and account by ID: one preview, one
+  confirmation, one receipt.
+- **Admission.** While a hold is active, every new admission on a target fails
+  with the typed error `held`, whose message names the hold and the target:
+  `session.create`, `session.spawn`, `session.start`, `session.resume`,
+  `turn.send` (including confirmed managed voice turns), `run.create` (Run
+  dispatch) and `voice.pi.relay`. The check runs inside the transaction that
+  admits the work, behind the Node's single writer, so no admission commits
+  after the hold's receipt. Automatic account selection skips held accounts;
+  when every account of that kind is held, creation fails with `held`. The CLI
+  exits 75. Exact replays of commands admitted before the hold still return
+  their original receipts.
+- **Running work.** `running: "keep"` leaves running work alone: holding never
+  stops work by inference, and turns admitted before the hold still run.
+  `running: "stop"` is the explicit stop: its preview lists the Sessions in
+  `starting`, `running` or `recovering` on the targets (at most 64), and the
+  confirmation binds that list. In the hold's transaction each Session still
+  running stops: queued turns fail `turn_rejected`, an in-flight turn settles
+  `outcome-unknown` (`runtime_exited`) for the existing reconciliation, the
+  activation stops, and the Session records `session.stopped` with the
+  `holdId`. After the commit the Node ends each live runtime, as `session.stop`
+  does. A Session that started after the preview makes the confirmation fail;
+  preview again.
+- **Release.** Release is previewed and confirmed against the hold revision;
+  it restores admission at once. The released hold stays as evidence. Sessions
+  a hold stopped stay stopped until a person resumes them.
+- **Durability.** Schema v43 stores holds, their targets and private previews.
+  Holds survive a Node restart, and recovery never resumes held work: the
+  activation of a Session on a held target fails closed (`activation_failed`)
+  instead of relaunching, and a person resumes it after the release.
+- **Evidence.** Each confirmation writes one receipt (target `hold`) and one
+  timestamped `hold.placed` or `hold.released` event; a stop adds one
+  `session.stopped` event per stopped Session, citing the hold's command.
+  Previews last 30 seconds, write nothing to the journal and never appear in
+  receipts.
+
+Measured on the developer Mac with the Node test harness (30 trials each,
+fake executor runtime): rejection of three new admissions (create, start,
+turn) after the hold's receipt, p95 2 to 33 ms depending on machine load
+against the 100 ms target; a `stop` hold from preview to confirmed receipt with
+every running runtime ended, p95 2 to 140 ms against the 2 s target.
+
+Deferred, each for a stated reason:
+
+- **Node targets.** The local Node has no durable Node identity until remote
+  enrollment (MN0) adds one; holding the single local Node is the same set of
+  admissions as holding all of its Projects, which a bounded target set
+  already expresses.
+- **Capability targets and `capability.revoke`.** No capability enablement
+  registry exists yet; a hold on a capability needs that registry's exact
+  capability IDs and enablement records.
+- **Peer targets.** A2A ingress is not implemented.
+- **Terminal policy-revision events on streams** wait for the observation
+  plane to carry policy revisions.
+- **Not admission paths.** Interactive terminals, `execution.command.run` and
+  attached Session mailboxes are person-driven or passive and do not start
+  agent work, so holds do not gate them. A `stop` hold does not settle
+  terminal-backed Run dispatches; settle those with `run dispatch
+settle-terminal`.
+- Hold expiry and Desktop or mobile projections.
+
 ## Live observability contract
 
 Today `domain_events` in `maia.sqlite` is the authoritative journal,
