@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { agentDefinitionReferenceEffectSchema } from "../agent/reference-effect-schema.js";
+import { agentDefinitionReferenceEffectSchema } from "../agent/effect-schema.js";
 import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
@@ -578,3 +578,12 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionStopResultEffectSchema,
   sessionResumeResultEffectSchema,
 ]);
+
+export {
+  agentPermissionRequestEffectSchema,
+  agentPermissionResultEffectSchema,
+} from "./agent-permission-effect-schema.js";
+export {
+  sessionObservationEffectSchema,
+  sessionObserveResultEffectSchema,
+} from "./observation-effect-schema.js";

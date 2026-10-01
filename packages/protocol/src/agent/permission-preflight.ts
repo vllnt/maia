@@ -5,7 +5,7 @@ import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
-import { agentDefinitionReferenceEffectSchema } from "./reference-effect-schema.js";
+import { agentDefinitionReferenceEffectSchema } from "./effect-schema.js";
 
 // Denial evidence, not a grant or an input accepted by a public operation.
 // A positive variant requires Node-owned issuance and a reviewed worker adapter.

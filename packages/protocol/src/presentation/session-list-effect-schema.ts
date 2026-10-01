@@ -5,11 +5,9 @@ import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
 import {
   sessionListParametersEffectSchema,
   sessionListResultEffectSchema,
-} from "../session/effect-schema.js";
-import {
   sessionObservationEffectSchema,
   sessionObserveResultEffectSchema,
-} from "../session/observation-effect-schema.js";
+} from "../session/effect-schema.js";
 
 import {
   PRESENTATION_CATALOG_DIGEST,

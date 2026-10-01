@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { agentDefinitionReferenceEffectSchema } from "../agent/reference-effect-schema.js";
+import { agentDefinitionReferenceEffectSchema } from "../agent/effect-schema.js";
 import { aggregateRevisionEffectSchema } from "../aggregate/index.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";

@@ -74,8 +74,6 @@ import {
 import {
   agentPermissionRequestEffectSchema,
   agentPermissionResultEffectSchema,
-} from "../session/agent-permission-effect-schema.js";
-import {
   sessionRequestPayloadEffectSchema,
   sessionSuccessResultEffectSchema,
 } from "../session/effect-schema.js";
