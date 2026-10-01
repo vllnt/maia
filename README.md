@@ -86,14 +86,16 @@ Project extension code runs with the agent process's operating-system permission
 
 ## Development
 
-Use the repository-pinned Node and pnpm versions.
+Use the repository-pinned Node and pnpm versions. The
+[development guide](./docs/development.md) covers setup, the daily loop,
+isolated parallel worktrees, local gates, CI and troubleshooting.
 
 ```sh
-pnpm install
+pnpm dev:setup
 pnpm dev:cli
 maia login
-pnpm check:quality
-pnpm test
+pnpm check:changed   # fast gate for your changes; pnpm check runs everything
+pnpm dev:worktree create <name>   # isolated worktree with its own Maia profile
 ```
 
 `pnpm dev:cli` installs `~/.local/bin/maia` for this worktree and rebuilds the CLI when source is newer. `pnpm maia -- help` runs the same launcher without installing. A previous `maia` binary is renamed to `maia.pre-maiaos`.

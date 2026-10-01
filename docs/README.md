@@ -4,6 +4,7 @@ Architecture documents describe target contracts and must not be read as
 implementation claims. Current source status is recorded in component READMEs
 and the [roadmap](../ROADMAP.md).
 
+- [Development: setup, parallel worktrees, local gates and CI](./development.md)
 - [Desktop and mobile clients](./clients/architecture.md)
 - [Mobile connection and pairing proposal](./clients/mobile-connection-proposal.md)
 - [Maia Node](./maia-node/architecture.md)

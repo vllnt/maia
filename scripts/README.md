@@ -17,6 +17,6 @@ colocated tests. From the repository root, verify this tree with
 `pnpm exec eslint scripts --max-warnings 0`; `pnpm lint:documentation` checks
 its required navigation coverage.
 
-The [development guide](../packages/README.md#development) owns contributor commands,
+The [development guide](../docs/development.md) owns contributor commands,
 [repository rules](../AGENTS.md) own engineering gates, and the
 [documentation index](../AGENTS.md#documentation-map) routes to canonical product sources.

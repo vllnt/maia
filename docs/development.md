@@ -1,0 +1,125 @@
+# Development
+
+How to set up a checkout, work in it, run several checkouts in parallel, and
+what CI runs. Commands run from the repository root.
+
+## Setup
+
+Install Node 24.19.0 (`.node-version`) and pnpm 11.20.0, then:
+
+```sh
+pnpm dev:setup    # frozen install, Desktop Rust toolchain, Git hooks
+pnpm dev:doctor   # checks the toolchain, hooks, CLI shim and dev isolation
+pnpm dev:cli      # optional: installs ~/.local/bin/maia for this checkout
+```
+
+## Daily loop
+
+| Command              | What it does                                                                                       |
+| -------------------- | -------------------------------------------------------------------------------------------------- |
+| `pnpm maia <args>`   | Runs this checkout's CLI and rebuilds it when its source is newer.                                 |
+| `pnpm check:changed` | Fast gate: only the checks your changes since `origin/main` can affect. The pre-push hook runs it. |
+| `pnpm check`         | Full gate: `check:quality` (format, policy, lint, typecheck, build) plus `pnpm test`.              |
+| `pnpm build`         | Builds every package through the Turborepo cache.                                                  |
+
+`pnpm check:changed` maps each changed file to its package, adds the packages
+that depend on it, and runs lint, typecheck, build and test for those only.
+Documentation changes run format and policy checks. A change outside the
+packages (root configuration, `scripts/`, workflows, the lockfile) runs
+everything. `--base <ref>` picks another base and `--dry-run` prints the plan.
+Package tests get a throwaway `MAIA_HOME`, and Vitest uses a third of the CPU
+cores instead of two.
+
+## Parallel worktrees
+
+One command gives a person or an agent an isolated checkout:
+
+```sh
+pnpm dev:worktree create fix-login            # from HEAD; --base, --branch, --path
+cd ../maiaos-worktrees/fix-login
+pnpm dev:node                                 # build and run this worktree's Node
+pnpm maia status                              # in another terminal: reaches that Node
+pnpm dev:worktree list                        # every dev worktree and its Node state
+pnpm dev:worktree remove fix-login            # from outside the worktree
+```
+
+Each dev worktree has:
+
+- its own branch (`wt/<name>` unless `--branch` names one);
+- dependencies hard-linked from the shared pnpm store (an offline install,
+  online only when the store lacks a package);
+- a Turborepo cache shared with the other dev worktrees through
+  `.cache/turbo`, a link to `~/Library/Caches/maia-os/turbo` on macOS or
+  `$XDG_CACHE_HOME/maia-os/turbo` (`MAIA_DEV_TURBO_CACHE` overrides it);
+- its own Maia profile `dev-<name>-<random>` and its own `MAIA_HOME` at
+  `.cache/dev/maia-home`, recorded in `.cache/dev/isolation.json`. `pnpm maia`
+  and `pnpm dev:node` apply both, so the worktree never reads or writes your
+  real `~/.maia` or reaches your default-profile Node. Run `pnpm maia login`
+  there if the worktree needs accounts.
+
+The profile gives the Node its own socket directory and database. Its HTTP
+API listens on an ephemeral loopback port, and the client E2E and Desktop dev
+servers derive their ports from the worktree path, so worktrees do not
+collide. The worktree's `MAIA_HOME` is a disposable development home, like
+the temporary one tests use, not a second user home: yours stays `~/.maia`.
+
+`remove` refuses while the worktree's Node runs, while its lock remains (pass
+`--force` after a crash), or while it has uncommitted changes (`--force`
+discards them). It deletes the worktree and the profile's Node data, which
+until the single-home layout lives in the OS state directory under the
+profile hash. It keeps the branch.
+
+The main checkout keeps its own `.cache/turbo`. To share the cache with your
+dev worktrees, replace that directory with a link to the shared one.
+
+## Dev deployment
+
+- **Local:** `pnpm dev:node` in a dev worktree builds the Node (cached) and runs
+  it in the foreground under the worktree's profile. Ctrl-C stops it.
+- **Remote:** `pnpm dev:remote <ssh-host> [--dir <path>] [--dry-run]` sends the
+  tracked files (`git ls-files`, working-tree content) to
+  `<path>/releases/<time>-<commit>` on the host, checks for Node 24.19.0 and
+  pnpm 11.20.0 there, installs the frozen lockfile, builds the Node and CLI,
+  points `<path>/current` at the release and keeps three releases. It never
+  starts or stops a Node; it prints the command to run one under a dev profile
+  and its own `MAIA_HOME`.
+
+## CI
+
+```text
+push to main: every package       pull request: changed packages + dependents
+                       │
+          quality: format, policy, lint, typecheck, build
+          (pnpm check:quality; saves the exact-commit Turborepo cache)
+                       │
+        ┌──────────────┼───────────────┬──────────────────┐
+  test: tooling +   test: Node 1/2   test: Node 2/2   client E2E (when the
+  other packages                                       client renderer changed)
+```
+
+The scope comes from `scripts/quality/change-scope.mjs`. A pull request is
+checked out as its merge commit with two commits of history; the diff against
+the first parent is the pull request. A path inside a package selects that
+package, its dependents, and any package whose task declares the path as a
+`$TURBO_ROOT$` input in `turbo.json`. Any other path except `docs/` and root
+Markdown selects every package, and so does a missing base. Pushes to main
+always run everything. Jobs restore the Turborepo cache from earlier runs, so
+unchanged packages are cache hits.
+
+## Troubleshooting
+
+- **`dev:doctor` fails "repository-local hooks path":** run `pnpm dev:setup`.
+- **`dev:worktree create` cannot install offline:** it retries online; a lockfile
+  change needs network access once.
+- **`dev:worktree remove` reports a remaining lock:** the dev Node crashed or is
+  starting; stop it, or pass `--force`.
+- **A check you expected did not run in `check:changed`:** run it with
+  `--dry-run` to see the scope, add the missing input to `turbo.json`, or run
+  `pnpm check`.
+- **Tests and `MAIA_HOME`:** Turborepo passes `MAIA_HOME` to tasks, so
+  `MAIA_HOME=$(mktemp -d) pnpm test` isolates package tests from `~/.maia`.
+- **Linux Desktop builds:** install the `webkit2gtk-4.1` and `openssl`
+  development packages.
+- **Shared cache and the site:** package outputs hold no absolute paths. The
+  site's Next.js standalone files do, so build the site with `--force` before
+  deploying it from a worktree.
