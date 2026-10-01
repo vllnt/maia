@@ -1,6 +1,5 @@
 import { constants, type Stats } from "node:fs";
 import { lstat, open, readFile, realpath } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
 import {
@@ -9,6 +8,7 @@ import {
   type MaiaOAuthCredential,
   parseMaiaAuthFile,
   parseMaiaUserToml,
+  resolveMaiaHome,
 } from "@maiaos/agent";
 import { Effect } from "effect";
 
@@ -181,8 +181,10 @@ const listAuthPools = async (userRootPath: string) => {
   );
 };
 
-export const defaultProviderPoolUserRoot = (): string =>
-  join(homedir(), ".maia");
+/** The Maia home `maia login` writes to: `MAIA_HOME`, else `~/.maia`. */
+export const defaultProviderPoolUserRoot = (
+  environment: NodeJS.ProcessEnv = process.env,
+): string => resolveMaiaHome(environment);
 
 export const makeProviderPoolStore = (
   userRootPath = defaultProviderPoolUserRoot(),

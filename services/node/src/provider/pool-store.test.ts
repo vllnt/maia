@@ -8,13 +8,16 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { makeProviderPoolStore } from "./pool-store.js";
+import {
+  defaultProviderPoolUserRoot,
+  makeProviderPoolStore,
+} from "./pool-store.js";
 
 const roots: string[] = [];
 
@@ -52,6 +55,13 @@ afterEach(async () => {
 });
 
 describe("provider pool store from Maia auth.json", () => {
+  it("reads the auth file from MAIA_HOME, where maia login writes it", () => {
+    expect(defaultProviderPoolUserRoot({ MAIA_HOME: "/srv/maia-home" })).toBe(
+      "/srv/maia-home",
+    );
+    expect(defaultProviderPoolUserRoot({})).toBe(join(homedir(), ".maia"));
+  });
+
   it("projects OAuth providers and ignores API keys", async () => {
     const target = await fixture();
     await writeFile(
