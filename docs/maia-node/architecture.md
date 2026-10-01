@@ -635,9 +635,11 @@ interface ObservationProcessor {
 
 Planned (S12). Today the three harnesses keep only a turn's final text
 (at most 32 KiB) and drop deltas; `observe.events` pushes change signals
-without content and re-checks every 5 seconds when idle; no attach operation
-exists. `ObservationIngress`, `StreamBroker` and the attachments below own the
-implementation.
+without content, and since S12a an idle reader wakes when a journal append
+commits instead of re-checking every 5 seconds, with the heartbeat kept for
+liveness ([measurements](../../services/node/README.md#development)); no attach
+operation exists. `ObservationIngress`, `StreamBroker` and the attachments
+below own the implementation.
 
 **One vocabulary for every harness.** `packages/protocol` defines Session →
 Turn → Item. Item kinds: `message`, `reasoning`, `tool_call`, `command`,

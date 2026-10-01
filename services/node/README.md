@@ -48,6 +48,12 @@ at a canary build.
   runtime directory. Unary operations use `POST /api/v1/operations`;
   observations use the `/api/v1/observations` WebSocket. A restart replaces the
   credential.
+- **Live observation (S12a).** `observe.events` replays committed journal rows
+  from SQLite, which stays the source of cursors and replay. An idle
+  subscriber wakes as soon as a journal append commits: a TEMP trigger on
+  `domain_events` signals every append on the Node's connection, and a burst
+  coalesces into one wake. The five-second heartbeat proves liveness and
+  publishes filtered progress.
 - **Profiles.** A profile has its own runtime directory, database and
   observability files. Each dev worktree runs its own profile and `MAIA_HOME`.
 - **Sessions and executors.** A Session runs one vendor executor, Codex through
@@ -107,7 +113,8 @@ Implemented as source candidates, not release-qualified:
   terminals on macOS, and the release-disabled voice orchestrator;
 - emergency holds on exact Projects and accounts (`hold.*`, S20).
 
-Planned: live Session item streaming (S12), host and agent observability
+Planned: live Session item streaming (S12; the S12a commit-woken observation
+lane is in source), host and agent observability
 (S15), advisory leases (S16, in progress), the Run ledger over executor
 Sessions (S19), Node and capability holds with `capability.revoke`, coding
 workers (S5), the installer and
@@ -139,7 +146,25 @@ pnpm --filter @maiaos/node lint
 pnpm --filter @maiaos/node typecheck
 pnpm --filter @maiaos/node test
 pnpm test:resource-diagnostic        # from the repository root
+pnpm --filter @maiaos/node test:observation-benchmark
 ```
+
+The observation benchmark commits through a real SQLite journal after seeded
+idle gaps of 0–3 s and times delivery to an SDK subscriber over loopback; it
+fails above a p95 of 50 ms and writes `.artifacts/benchmarks/`. Measured on an
+Apple M4 Pro (12 cores, macOS 27.2, Node 24.19.0) while parallel test runs
+loaded the machine (load average 5–32), 100 samples each:
+
+| Measure                                | Before S12a              | After S12a           |
+| -------------------------------------- | ------------------------ | -------------------- |
+| Commit to subscriber, p50 / p95 / max  | 3,410 / 4,874 / 4,957 ms | 1.9 / 4.7 / 19.8 ms  |
+| Idle CPU per 60 s, 8 subscribers       | 222 ms (165–279)         | 267 ms (207–334)     |
+| 10,000 commits, 142 forced resumptions | not measured             | none lost or doubled |
+
+The idle row is the median and range of six alternating runs each; the spread
+between runs is wider than the difference. The new wait races two Effect
+fibers where the old loop slept, about 60 µs per wait in a microbenchmark,
+roughly 6 ms of CPU per minute for eight idle subscribers.
 
 Tests use deterministic clocks, identifiers, transports and disposable SQLite.
 Package tests get a throwaway `MAIA_HOME`; never point a test at your real
