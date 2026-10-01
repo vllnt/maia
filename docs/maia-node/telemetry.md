@@ -1,7 +1,9 @@
 # Local telemetry
 
-Status: approved design (1 October 2026) for roadmap slices T0–T7. The
-diagnostics stream described under "Today" exists; everything else is planned.
+Status: source candidate today for the Node diagnostics stream described
+under "Today" only; everything else is planned (T0–T7).
+Decisions: [local telemetry design](../decisions.md#d-045),
+[defaults per release channel](../decisions.md#d-046).
 
 ## Goal
 
@@ -15,27 +17,28 @@ routing or configuration by itself.
 
 - Only Maia Node emits telemetry: Effect logs, spans and metric snapshots as
   NDJSON records (`maia.observability/v1alpha1`), written to stderr and to a
-  rotating file of at most 5 × 5 MiB in the profile's observability directory.
-  Nothing reads the file back; no protocol operation, CLI command or client
-  uses it.
+  rotating `events.ndjson` file of at most 5 × 5 MiB in the profile's
+  observability directory. Nothing reads the file back; no protocol operation,
+  CLI command or client uses it.
 - `domain_events` in `maia.sqlite` and the `observe.events` stream carry the
   authoritative journal; `session.observe` carries live activity and process
   usage.
-- No client, CI or harness telemetry is collected. Launch environments drop
-  every `OTEL_*` variable, and Maia's Pi worker uses a no-op OpenTelemetry
-  shim.
-- Turn token usage and cost are never stored, although the harnesses report
-  them (Claude's `total_cost_usd` is cumulative per Session, so a turn's cost
-  is a difference).
+- No client, CI or harness telemetry is collected. Harness launch environments
+  pass only an allowlist of variables, so every `OTEL_*` variable is dropped,
+  and Maia's managed Pi worker bundles a no-op OpenTelemetry shim.
+- Turn token usage and cost are never stored: the protocol and storage fields
+  exist, but no harness adapter fills them, although the harnesses report them
+  (Claude's `total_cost_usd` is cumulative per Session, so a turn's cost is a
+  difference).
 
 ## Design
 
-The Node owns telemetry in `services/node/src/telemetry/` (the former
-`@maiaos/telemetry` package). It is history, not authority: the control store
-(`maia.sqlite`) stays the source of truth, and telemetry lives in its own
-`telemetry.sqlite` per profile, so high-volume writes, retention and purges
-never touch authoritative state. Both use the `node:sqlite` engine the Node
-already uses; no new dependency.
+The Node owns telemetry in `services/node/src/telemetry/`
+([decision](../decisions.md#d-047)). It is history, not
+authority: the control store (`maia.sqlite`) stays the source of truth, and
+telemetry lives in its own `telemetry.sqlite` per profile, so high-volume
+writes, retention and purges never touch authoritative state. Both use the
+`node:sqlite` engine the Node already uses; no new dependency.
 
 | Signal                                     | How it is collected                                                  | Where it lives                           |
 | ------------------------------------------ | -------------------------------------------------------------------- | ---------------------------------------- |
@@ -55,25 +58,25 @@ the Node stamps identity from the bearer token.
 
 **Levels**, per profile; a Project may only narrow them:
 
-| Level      | Records                                                                        | Default (proposed) |
-| ---------- | ------------------------------------------------------------------------------ | ------------------ |
-| `off`      | warning and error diagnostics only                                             |                    |
-| `basic`    | metrics, usage, outcomes and timings; closed values and Maia ids, no free text | on                 |
-| `detailed` | harness OpenTelemetry events, debug spans                                      | off                |
-| `content`  | redacted prompts and tool details, per Project and time-boxed                  | off                |
+| Level      | Records                                                                        | Default (stable, next) |
+| ---------- | ------------------------------------------------------------------------------ | ---------------------- |
+| `off`      | warning and error diagnostics only                                             |                        |
+| `basic`    | metrics, usage, outcomes and timings; closed values and Maia ids, no free text | on                     |
+| `detailed` | harness OpenTelemetry events, debug spans                                      | off                    |
+| `content`  | redacted prompts and tool details, per Project and time-boxed                  | off                    |
 
 Nightly and development builds collect every level so the people building
 Maia see everything; the data still never leaves the machine. Their first run
 says so plainly and shows how to lower the level (`maia telemetry level`).
 
-Export is a capability, off by default, with preview, confirmation and receipt
-for one destination: an OTLP-JSON-lines file that standard tools read, or a
-push to an endpoint the user names. Another user's data reaches you only as an
-exported, consented aggregate.
+Export is a capability, off by default on every channel, with preview,
+confirmation and receipt for one destination: an OTLP-JSON-lines file that
+standard tools read, or a push to an endpoint the user names. Another user's
+data reaches you only as an exported, consented aggregate.
 
-**Retention**: diagnostics 7 days and at most 25 MiB; 1-minute
-metrics 7 days, then hourly for 90 days; events 30 days; CI 90 days; content 7
-days; the whole store capped at 1 GiB, oldest first, each eviction recorded.
+**Retention**: diagnostics 7 days and at most 25 MiB; 1-minute metrics 7 days,
+then hourly for 90 days; events 30 days; CI 90 days; content 7 days; the whole
+store capped at 1 GiB, oldest first, each eviction recorded.
 
 **Reads**: `telemetry.status`, `telemetry.query` over named views (`usage`,
 `skills`, `runs`, `harness`, `node`, `ci`, `regressions`) with closed group-by
@@ -96,19 +99,19 @@ enabled = false` (its default metrics go to OpenAI) and OTLP HTTP/JSON logs and
 traces to the Node in the Maia-managed `CODEX_HOME`; for Pi, an adapter on its
 `TelemetryContext` over the existing worker boundary. Content flags stay unset.
 
-## Not built
-
-OpenTelemetry SDKs or a Collector sidecar; Langfuse, Phoenix, ClickHouse,
-Postgres, DuckDB or Parquet inside Maia (export files for them instead); OTLP
-protobuf or gRPC; raw SQL for clients; rows per token; Project, Session or user
-ids as metric labels; remote telemetry by default; site analytics; automatic
-changes driven by telemetry; reading harness transcript directories implicitly.
+**Constraints**: no rows per token; no Project, Session or user ids as metric
+labels; no raw SQL for clients; OTLP over HTTP/JSON only (no protobuf or
+gRPC); no implicit reads of harness transcript directories. Also out of scope:
+OpenTelemetry SDKs or a Collector, analytics databases inside Maia, remote
+telemetry by default and automatic changes driven by telemetry
+([decision](../decisions.md#d-045)).
 
 ## Known issues to fix first (T0)
 
-The schema string is written in four places; two drop queues are stacked with
-different saturation messages; part of the file writer orchestrates with
-Promises beyond its boundary; every record is written twice (stderr and file);
-process-resource metric descriptors are declared at module scope, which can
-make them miss later telemetry registries; all 451 named spans are written
-unsampled; turn usage fields exist but are never filled.
+- the schema string `maia.observability/v1alpha1` is written in four places;
+- two stacked drop queues report saturation with different messages;
+- the physical batch writer orchestrates with Promises beyond its boundary;
+- every record is written twice (stderr and file);
+- process-resource metric descriptors are declared at module scope, so they
+  can miss later telemetry registries;
+- every named span is written; nothing is sampled.

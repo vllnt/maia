@@ -1,13 +1,20 @@
-# Maia Node Architecture and Implementation Plan
+# Maia Node architecture
 
-Status: normative target architecture over an implemented local Node
-foundation. Every section is ready for vertical-slice implementation but
-remains a target, not an implementation claim, until its operation, migration,
-and recovery evidence is observed.
+Status: source candidate today for the local Node foundation (the loopback
+HTTP/WebSocket operation API, the `maia.sqlite` journal, `observe.events`,
+`session.observe`, R1a interactions, Session-bound Invocation attachments and
+the [Session drivers](../../services/node/src/harness/README.md) for Codex,
+Claude Code and Pi). Everything else is planned, for R1, R3, R4, R10a/R10b,
+S12, S17/S18, MN0–MN5 and A2A ingress after S17; statements marked "today" are
+verified against the source.
 
 ## Outcome
 
-Maia Node is the durable local control plane and execution environment for Maia Agent Sessions. It is the sole persistence and enforcement owner for state, identity, authorization, worker processes, effect reconciliation, events, receipts, traces, evaluations, and recovery. It does not own the model loop, multi-Project scheduling decisions, or provider semantics.
+Maia Node is the durable control plane and execution environment for Maia
+Agent Sessions. It alone persists and enforces state, identity, authorization,
+worker processes, effect reconciliation, events, receipts, traces, evaluations
+and recovery. It does not own the model loop, multi-Project scheduling
+decisions or provider semantics.
 
 ```text
 CLI / SDK / Swarm / A2A
@@ -22,46 +29,62 @@ CLI / SDK / Swarm / A2A
  out-of-process Maia Agent worker
 ```
 
-The [Maia Agent](../maia-agent/architecture.md) package supplies the Pi SDK kernel and local CLI process. [Maia Swarm](../maia-swarm/architecture.md) decides Project/Routine admission, Session-tree, queue, budget, placement, and voice-routing policy, then invokes Node operations to persist and enforce those decisions. [Providers and Login](../providers/architecture.md) owns adapter semantics and credential lifecycle policy; Node persists safe Connection records and resolves secret handles at the execution boundary. [Desktop and mobile clients](../clients/architecture.md) consume Node-owned SDK projections and never become another authority or streaming server.
+Neighbors:
 
-The user and repository `.maia/` trees form the [shared Maia configuration](../../ARCHITECTURE.md#shared-maia-configuration). Node does not own or execute their prose directly; it persists exact admitted inventory/Project snapshots and exposes resolved bounded views to every component.
+- [Maia Agent](../maia-agent/architecture.md) supplies the Pi SDK kernel and
+  local CLI process.
+- [Maia Swarm](../maia-swarm/architecture.md) decides admission, Session trees,
+  queues, budgets, placement and voice routing, then calls Node operations to
+  persist and enforce those decisions.
+- [Providers and Login](../providers/architecture.md) owns adapter semantics
+  and credential policy; Node stores safe Connection records and resolves
+  secret handles at the execution boundary.
+- [Clients](../clients/architecture.md) consume Node-owned SDK projections and
+  never become an authority or streaming server.
+- The user and repository `.maia/` trees form the
+  [shared Maia configuration](../../ARCHITECTURE.md#shared-maia-configuration);
+  Node persists admitted snapshots and exposes bounded resolved views, not the
+  prose itself.
+- [Contracts](../reference/contracts.md) own cross-domain schemas, versions,
+  IDs, events, receipts, worker framing and artifacts.
+  [Operations](../operations.md) owns deployment, paths, SQLite, backup,
+  observability, SLOs, retention and incidents.
 
-Cross-domain schemas, version negotiation, IDs, events, receipts, worker
-framing, artifacts, and generation rules are normative in
-[Maia normative contracts](../reference/contracts.md). Deployment, SQLite,
-identity, backup/restore, observability, SLO, retention, and incident behavior
-are normative in [Maia operations](../operations.md).
+## Deployment
 
-## V1 deployment decision
-
-One Control Node is the sole durable writer. It hosts Node and Swarm Effect
-services in one process and owns local SQLite. Local or remote Execution Nodes
-are disposable fenced capacity and hold no competing Project/Session truth.
-There is no SQLite replication, leader election, distributed transaction, or
-separate Swarm database in v1. This decision is the only supported basis for
-the multi-Node sections below.
+One Control Node is the only durable writer: it runs Node and Swarm services in
+one process over local SQLite, and Execution Nodes are disposable fenced
+capacity with no competing Project or Session truth
+([decision](../decisions.md#d-002),
+[topology](../operations.md#supported-v1-topology)).
 
 ### Execution-only composition target
 
-Status: planned; no remote runtime or CLI startup flag is claimed here. The
-[roadmap MN0–MN5 sequence](../../ROADMAP.md#multi-server-worker-execution-within-one-control-domain)
-is the implementation order. Use the existing Maia Node executable with an
-explicit execution-only composition, not a new package or Control Node copy.
-It owns one local `WorkerProcessSupervisor` and the same narrow out-of-process
-Maia Agent adapter. It does not open Control SQLite, run Swarm planning, accept
-product-client mutations, or acquire business authority from cached assignments.
+Planned (MN0–MN5, in
+[roadmap order](../../ROADMAP.md#multi-server-worker-execution-within-one-control-domain));
+no remote runtime or startup flag exists today.
 
-The supervisor connects outbound over the existing authenticated HTTP/WebSocket
-transport to one pinned Control Node. Registry-owned machine operations deliver
-assignment reads, acknowledgements, renewals, control instructions, and evidence;
-notifications only trigger authoritative reads. Execution Nodes serve no inbound
-worker-control API. After reconnect or restart they reconcile the exact
-assignment/worker incarnation before launch. A finite locally enforced lease
-bounds disconnected execution; stale-event rejection alone is not containment.
-Local spool/checkpoint state is bounded recovery evidence, not a second ledger.
+- Reuse the Maia Node executable with an explicit execution-only composition;
+  no new package and no Control Node copy.
+- It owns one local `WorkerProcessSupervisor` and the same out-of-process Maia
+  Agent adapter. It never opens Control SQLite, runs Swarm planning, accepts
+  product-client mutations or takes business authority from cached
+  assignments.
+- It connects outbound over the existing authenticated HTTP/WebSocket
+  transport to one pinned Control Node and serves no inbound worker-control
+  API. Registry-owned machine operations carry assignment reads,
+  acknowledgements, renewals, control instructions and evidence;
+  notifications only trigger authoritative reads.
+- After reconnect or restart it reconciles the exact assignment and worker
+  incarnation before launch. A finite, locally enforced lease bounds
+  disconnected execution; rejecting stale events alone is not containment.
+- Local spool and checkpoint state is bounded recovery evidence, not a second
+  ledger.
+- MN0 freezes startup flags, wire schemas, TTL and skew bounds, and storage
+  limits with protocol, SDK and CLI tests before MN1.
+
 The [process layout](../operations.md#execution-only-process-target) owns its
-lifecycle and security boundaries. Startup flags, wire schemas, TTL/skew bounds,
-and storage limits are frozen with protocol/SDK/CLI tests in MN0 before MN1.
+lifecycle and security boundaries.
 
 ## Node ownership
 
@@ -69,18 +92,27 @@ and storage limits are frozen with protocol/SDK/CLI tests in MN0 before MN1.
 | -------------------------------------------------------------------- | ----------------------------------------- |
 | durable Agent Session aggregate and revisions                        | Agent definition semantics or prompt text |
 | activation/attempt/effect ledger                                     | provider model behavior                   |
-| authenticated local IPC/HTTP transport                               | Swarm scheduling priority                 |
+| authenticated local and remote operation transport                   | Swarm scheduling priority                 |
 | process and worker supervision                                       | external executor state truth             |
 | Connection public records, encrypted bindings, and secret resolution | provider-specific credential policy       |
 | ordered events, command receipts, trace outbox, JSONL evidence       | client caches as authority                |
 | evaluation runs and maintenance proposals                            | automatic semantic config rewrites        |
 | A2A ingress normalization                                            | A2A peer authority over internal leases   |
 
-`packages/protocol` is the sole public operation registry. Node repositories cannot expose an unregistered mutation. The exact CLI, model-tool, and JSON contracts are in [CLI and tool reference](../reference/cli.md).
+`packages/protocol` is the sole public operation registry. Node cannot expose
+an unregistered mutation. The exact CLI, model-tool and JSON contracts are in
+the [CLI and tool reference](../reference/cli.md).
 
 ## Identity, authentication, and tenancy
 
-Every request resolves a server-created context before operation decoding reaches a domain service:
+Maia's direction is to be the coordination hub where any agent or harness
+reaches others through a Node
+([decision](../decisions.md#d-001),
+[team Workspaces](../team-workspaces-and-control-nodes.md)). This identity
+model keeps that path open.
+
+Target: every request resolves a server-created context before operation
+decoding reaches a domain service:
 
 ```ts
 interface RequestContextV1 {
@@ -100,132 +132,169 @@ interface RequestContextV1 {
 }
 ```
 
-The caller cannot supply `actorId`, operator state, or Project grants as command input.
+The caller cannot supply `actorId`, operator state or Project grants as command
+input. Authorization is default-deny. Filtering happens before query,
+pagination, aggregation, sampling or export. Non-operators cannot omit Project
+scope as an implicit "all". Receipts, trace exports, evaluations, voice
+sessions and external dispatches bind actor and Project.
 
-The interface above sketches the client principal, not an Execution Node login.
-Before remote enrollment, MN0 must make the protocol-owned authenticated context
-an explicit client/machine discriminated union. A machine branch binds Control
-Node audience, Execution Node/device identity, certificate fingerprint,
-registration epoch, exact Project/capability grants, and revocation revision;
-these are resolved server-side, never supplied as trusted request claims.
-Machine operations accept only that branch and the exact assigned scope; a
-machine principal cannot obtain user/operator rights, issue human confirmation,
-or invoke arbitrary product operations. A machine device record is not a User
-Device membership, and certificate authentication is not the user's managed
-Keychain credential lifecycle.
+### Principals
+
+The interface above sketches the client principal. Principal kinds stay
+separate, and none inherits another's rights:
+
+- **Human client**: a person on an authenticated device and client Session.
+  Only humans answer questions and issue confirmations.
+- **Machine** (MN0): an enrolled Execution Node. Before remote enrollment, MN0
+  makes the protocol-owned context an explicit client/machine union. The
+  machine branch binds the Control Node audience, Execution Node/device
+  identity, certificate fingerprint, registration epoch, exact
+  Project/capability grants and revocation revision, all resolved server-side,
+  never trusted from request claims. It accepts only machine operations for its
+  exact assigned scope; it cannot gain user or operator rights, issue human
+  confirmation or call arbitrary product operations. A machine device record is
+  not User Device membership, and certificate authentication is not the user's
+  Keychain credential lifecycle.
+- **Session** (S18): a worker or coordinator Session acting through its
+  Session-bound credential ([decision](../decisions.md#d-031));
+  coordinators also follow [owner isolation](#coordinator-owner-isolation).
+- **External peer** (after S17): see [A2A ingress](#a2a-ingress).
 
 Enrollment requires the verified local owner and an authenticated, explicitly
-confirmed administrator operation. The current local profile bearer alone is
-not enrollment authority. Team invitations and cross-Control-Node clients may
-follow later, but the owner bootstrap, managed admin authorization, machine
-grants, revocation, and transport boundaries cannot be skipped.
+confirmed administrator operation; the local profile bearer alone is not
+enrollment authority. Team invitations and cross-Control-Node clients may come
+later, but owner bootstrap, managed admin authorization, machine grants,
+revocation and transport boundaries cannot be skipped. Pairing, certificates
+and rotation are in [operations](../operations.md#identity-enrollment-and-secrets).
 
-Current local source candidate:
+### Local transport today
 
-1. Node binds an ephemeral listener only to `127.0.0.1` and writes an
-   owner-private, versioned connection descriptor and bearer credential in its
+1. Node listens only on `127.0.0.1` with an ephemeral port and writes an
+   owner-private, versioned connection descriptor and bearer credential to its
    profile runtime directory.
-2. CLI and Node SDK discovery read those files through bounded no-follow
-   operations, then authenticate a `node.status` identity probe.
-3. Ordinary operations use the fixed `/api/v1/operations` HTTP endpoint.
-   Observations use `/api/v1/observations` with the
-   `maia.node.observations.v1` WebSocket subprotocol.
-4. Node validates exact Host authority, rejects browser Origin and ambient
-   credential headers, authenticates before reading a bounded body, and applies
-   operation authorization through the same registry-backed executor.
-5. Node restart replaces the credential and invalidates prior requests and
-   signed observation cursors. Compatibility local IPC remains only during
-   transport qualification.
+2. CLI and SDK discovery read those files with bounded no-follow reads, then
+   authenticate a `node.status` identity probe.
+3. Operations use `POST /api/v1/operations`. Observations use
+   `/api/v1/observations` with the `maia.node.observations.v1` WebSocket
+   subprotocol.
+4. Node checks the exact Host authority, rejects browser Origin and ambient
+   credential headers, authenticates before reading a bounded body and
+   authorizes through the registry-backed executor.
+5. A Node restart replaces the credential and invalidates prior requests and
+   signed observation cursors.
+6. Without more evidence the caller is the fixed local `client` principal
+   (`actor_local_user`). A process Node launches for a Session can instead
+   carry an Invocation attachment: a 32-byte credential read from an inherited
+   pipe and sent as the `x-maia-invocation-credential` header. Node resolves
+   it to a `session` principal bound to one Session and Workspace, a list of
+   allowed actions and an expiry (used by `context show --attached` and
+   `session inbox ... --attached`). S18a requires every worker Session to reach
+   the Node only with its own Session-bound credential.
 
-The later managed-client target replaces the profile bearer with a short-lived
-credential scoped to actor, device, client Session, endpoint audience, and
-capabilities and stores it in the OS Keychain. Revocation, client exit, Node
-restart policy, or expiry must invalidate that credential. This managed-client
-credential lifecycle is not implemented by the source candidate above.
+### Managed and remote transport target
 
-Loopback is a network boundary, not an authorization grant. Remote transport is
-disabled by default. The qualified tailnet profile uses one-time local-admin
-pairing, Node-generated keys, Control-Node-issued mTLS certificates, explicit
-Project/capability grants, short expiry, rotation, and immediate revocation.
-Tailscale identity is recorded as enrollment evidence but never replaces Maia
-auth. Funnel is not enabled. Exact enrollment and revocation behavior is in
-[Maia operations](../operations.md#identity-enrollment-and-secrets).
+The managed-client target replaces the profile bearer with a short-lived
+credential scoped to actor, device, client Session, endpoint audience and
+capabilities, stored in the OS Keychain. Revocation, client exit, Node restart
+policy or expiry invalidates it.
 
-Authorization is default-deny. Filtering occurs before query, pagination, aggregation, sampling, or export. Non-operators cannot omit Project scope as an implicit “all.” Receipts, trace exports, evaluations, voice sessions, and external dispatches bind actor and Project.
+Loopback is a network boundary, not an authorization grant. Remote transport
+(`remote-https`) is off by default. The tailnet profile uses one-time
+local-admin pairing, Node-generated keys, Control-Node-issued mTLS
+certificates, explicit Project/capability grants, short expiry, rotation and
+immediate revocation. Tailscale identity is enrollment evidence only, never
+Maia authentication, and Funnel is not enabled
+([decision](../decisions.md#d-007)).
+
+### A2A ingress
+
+Planned after S17 ([decision](../decisions.md#d-006)). An A2A peer is an
+external principal, never a worker or operator. Node authenticates the peer,
+normalizes the request and records:
+
+- `a2a_peers`: the admitted peer identity (Agent Card digest, grants,
+  revocation);
+- `a2a_tasks`: one internal task per accepted external task, unique by peer
+  and external task identity, linked to its Session and Project.
+
+Each accepted A2A task maps to one durable Maia task and keeps both
+identities; retries return the same mapping. Peers never receive worker
+leases, Connection secrets or mutation authority, and peer content is data,
+never consent. The [Swarm A2A boundary](../maia-swarm/architecture.md#a2a-boundary)
+owns admission, the v1 HTTP profile and status mapping.
 
 ## Coordinator owner isolation
 
 The [Swarm ownership contract](../maia-swarm/architecture.md#coordinator-ownership-and-visibility)
-is a discovery ceiling as well as an access rule: a Project sees no sibling
-Projects; a Workspace sees only its own Project directory, not other Workspaces;
-Maia sees its authorized Workspace directory and permitted summaries. Human
-portfolio and internal system-service permissions are separate principals, never
-ambient grants to a coordinator. Each brain has distinct durable context and
-activation ownership while Node remains the sole trusted persistence authority.
+sets discovery ceilings: a Project sees no sibling Projects; a Workspace sees
+only its own Project directory, not other Workspaces; Maia sees its authorized
+Workspace directory and permitted summaries. Human portfolio and internal
+system-service permissions are separate principals, never ambient grants to a
+coordinator. Each coordinator has its own durable context and activation
+ownership while Node stays the only persistence authority
+([decision](../decisions.md#d-005)).
 
-Before query, search, pagination, counting, aggregation, context assembly or
-provider export, resolve the exact authenticated principal, owner kind/identity,
-Session, policy revision and operation grant. Enforce the ceiling below every
-handler, including reflective catalogs, observations, errors and audit projections.
-Caller input, parent IDs, role names and UI focus cannot replace that binding.
-A Workspace's knowledge of a child does not grant the child's private history.
-Cross-owner requests use admitted parent-mediated delegation, not a direct peer
-bridge. Full lineage stays in protected Node records; recipient-visible receipts,
-references and summaries must not disclose inaccessible sibling identifiers.
+Node enforces the ceiling below every handler:
 
-Partition histories, memory/indexes, prompts, tool projections, provider sessions,
-evaluation records and any caches by their exact owner and effective policy.
-Cache reuse additionally requires current source grants, input/rubric/model
-identity and source revisions; no cross-owner deduplication may expose existence
-or return another owner's result. Recheck revocation at dispatch, result read,
-context load and export. Revoke an owner without changing a sibling's identity or
-resources. A foreign known ID and an absent ID must not produce distinguishable
-lookup details. Text supplied by a user may mention another scope, but it grants
-no discovery or access; already disclosed context cannot be retroactively erased.
+- Resolve the exact principal, owner kind and identity, Session, policy
+  revision and operation grant before query, search, pagination, counting,
+  aggregation, context assembly or provider export, including reflective
+  catalogs, observations, errors and audit projections. Caller input, parent
+  IDs, role names and UI focus cannot replace that binding.
+- Knowing a child does not grant its private history. Cross-owner requests use
+  admitted parent-mediated delegation, not a direct peer bridge. Full lineage
+  stays in protected Node records; recipient-visible receipts, references and
+  summaries never disclose inaccessible sibling identifiers.
+- Partition histories, memory and indexes, prompts, tool projections, provider
+  sessions, evaluation records and caches by exact owner and effective policy.
+  Cache reuse also requires current source grants and matching input, rubric,
+  model and source revisions; no cross-owner deduplication may expose
+  existence or return another owner's result.
+- Recheck revocation at dispatch, result read, context load and export.
+  Revoking one owner leaves siblings' identities and resources unchanged. A
+  foreign known ID and an absent ID produce indistinguishable lookup details.
+  Text that mentions another scope grants no discovery or access; already
+  disclosed context cannot be erased retroactively.
+- Runtime isolation needs private state and working directories, no inherited
+  provider credentials or ambient home access, scoped IPC and resource
+  supervision. Code-capable activations need the qualified OS containment
+  profile; separate prompts, processes, Pi Sessions or Git worktrees are not a
+  sandbox. Until denial, escape and revocation tests pass, report logical
+  scoping or a blocked profile, not full isolation.
 
-Runtime isolation also requires private state/working directories, no inherited
-provider credentials or ambient home access, scoped IPC and resource supervision.
-Code-capable activations require the separately qualified OS containment profile
-for filesystem, process and network access. Different prompts, processes, Pi
-Sessions or Git worktrees alone are not a sandbox. Until denial/escape and
-revocation tests pass, report logical scoping or a blocked profile, not full
-isolation. No new container/service dependency is approved by this contract.
-
-The Project-oriented request/Session sketches in this document are not schemas
-for global or Workspace owners. R3 must add the closed owner variants, uniqueness
-and migration/refusal behavior through Protocol → SDK → Node → CLI → Agent.
-Preserve existing Project identities and receipts; do not repurpose an existing
-Project as an all-powerful coordinator or silently migrate live state.
+The Project-oriented sketches in this document are not schemas for global or
+Workspace owners. R3 adds the closed owner variants, uniqueness and
+migration/refusal behavior
+([contract](../reference/contracts.md#coordinator-ownership-and-evaluation-extensions))
+through protocol, SDK, Node, CLI and Agent. Existing Project identities and
+receipts are preserved; no Project becomes an all-powerful coordinator and live
+state is never silently migrated.
 
 ## Durable native Agent Session
 
-An Agent Session is one stable Maia aggregate. Pi worker process IDs, Pi in-memory Session IDs, and provider request IDs are implementation references only.
+An Agent Session is one stable Maia aggregate. Pi worker process IDs, Pi
+in-memory Session IDs and provider request IDs are implementation references
+only.
 
-R3's [ordinary Workspace Session contract](../reference/contracts.md#ordinary-workspace-session-ownership)
-extends this same aggregate: an empty organizational Workspace can own multiple
-ordinary Sessions without a Project, repository or Execution Environment. Owner
-kind/identity and ordinary/coordinator designation are separate. Apply canonical
-home uniqueness only to designated home Sessions, not every Session sharing an
-owner/Agent definition. Creation persists conversation metadata only; reopening
-history does not activate a worker or restore an archived Session. Conversation
-continuation needs the admitted lifecycle and owner-aware configuration/context,
-provider/export/budget and supervised-runtime gates. Do not satisfy Project-only
-resolver assumptions with a fake Project, ambient directory or hidden environment.
-No shell/file/process tools follow from a conversation without execution grants.
+Today Sessions are Project-owned and use the states `idle`, `starting`,
+`running`, `waiting-approval`, `interrupted`, `recovering`, `stopping`,
+`stopped` and `failed`. The lifecycle below is the target; adopting it needs a
+versioned migration that preserves Session IDs, history, events and receipts.
 
-Partition Session-private history, provider state and context/cache entries by
-exact owner, Session and effective policy; only separately authorized shared
-knowledge is reusable. Enforce current grants on list/show/history/continuation
-and after reconnect or revocation. Restart, navigation, Project creation and
-parent-mediated delegation preserve the Workspace Session's identity and owner.
-Preserve existing Project Session wire bindings/history under the versioned
-migration; unsupported Workspace owners stay unavailable until R3 qualifies.
+R3 extends this aggregate to
+[Workspace-owned ordinary Sessions](../reference/contracts.md#ordinary-workspace-session-ownership):
+an empty Workspace can own several ordinary Sessions without a Project,
+repository or Execution Environment. Owner and ordinary/coordinator designation
+are separate, and home-Session uniqueness applies only to designated home
+Sessions. Creating or reopening a Session never activates a worker or restores
+an archived Session, and no shell, file or process tool follows from a
+conversation without execution grants.
 
-Required target fields include:
+Target fields:
 
-- Agent Session, exact owner kind/identity, Agent definition snapshot and optional
-  same-owner parent/root IDs; Project-owned Sessions require their Project ID;
-  global/Workspace variants remain blocked until the R3 protocol/storage extension;
+- Agent Session, exact owner kind and identity, Agent definition snapshot and
+  optional same-owner parent/root IDs; Project-owned Sessions require their
+  Project ID;
 - home/local/external mode and normalized lifecycle;
 - admitted config/context/Agent digest references;
 - revision and last event sequence;
@@ -234,7 +303,7 @@ Required target fields include:
 - budget and deadline projections;
 - timestamps and archive/tombstone metadata.
 
-Native durable Session lifecycle:
+Target lifecycle:
 
 ```text
 created -> queued -> starting -> running
@@ -250,17 +319,23 @@ completed|failed|cancelled -> archived
 
 Rules:
 
-- ordinary Sessions terminate; a Swarm home Session returns to `idle` after an activation;
+- ordinary Sessions terminate; a Swarm home Session returns to `idle` after an
+  activation;
 - `waiting` releases the worker lease while waiting for exact input;
 - `blocked` names a missing authority or external-state condition;
 - `outcome-unknown` always enters reconciliation before any retry;
-- `archived` is terminal and immutable in v1; v1 has no Session restore operation;
-- timeouts and process death are observations, not proof of semantic failure/cancellation;
-- every edge validates an expected aggregate revision and emits one ordered event.
+- `archived` is terminal and immutable in v1; v1 has no Session restore
+  operation;
+- timeouts and process death are observations, not proof of semantic failure
+  or cancellation;
+- every edge validates an expected aggregate revision and emits one ordered
+  event.
 
 ## Activations, attempts, and effects
 
-Each prompt or wake creates one semantic `activationId`. Infrastructure retries increment `attemptNumber`; they do not create a new Session or silently replay model work.
+Each prompt or wake creates one semantic `activationId`. Infrastructure retries
+increment `attemptNumber`; they do not create a new Session or silently replay
+model work.
 
 ```text
 admitted -> assigned -> starting -> running -> succeeded|failed|cancelled
@@ -268,22 +343,31 @@ assigned|starting|running -> outcome-unknown -> reconciling
 reconciling -> running|succeeded|failed|cancelled|blocked
 ```
 
-An activation freezes Session/config/context/Agent/instruction digests, attempt number, assignment revision, lease epoch, provider/model, budget reservation, deadline, and idempotency key. Every worker event echoes activation, attempt, and epoch.
+An activation freezes Session/config/context/Agent/instruction digests, attempt
+number, assignment revision, lease epoch, provider/model, budget reservation,
+deadline and idempotency key. Every worker event echoes activation, attempt and
+epoch.
 
 Consequential tool effects follow:
 
-1. transactionally persist authorization, normalized input digest, `effectId`, expected revisions, idempotency key, reservation, and outbox event;
+1. transactionally persist authorization, normalized input digest, `effectId`,
+   expected revisions, idempotency key, reservation and outbox event;
 2. dispatch only after a fenced worker assignment is valid;
 3. persist the receipt before returning the result to the model;
 4. on restart, replay a stored result when the receipt proves completion;
-5. execute an un-applied intent only when the operation contract proves it safe;
+5. execute an un-applied intent only when the operation contract proves it
+   safe;
 6. block an unknown effect until adapter- or operator-specific reconciliation.
 
-`effectId` is stable for `(activationId, modelToolCallId)`. Repeating a different input with the same identity is a conflict. Node never replays an effect merely because the worker process disappeared.
+`effectId` is stable for `(activationId, modelToolCallId)`. Repeating a
+different input with the same identity is a conflict. Node never replays an
+effect merely because the worker process disappeared.
 
 ### Effect-class recovery contract
 
-The protocol registry assigns every consequential operation one recovery class. “Exactly once” is claimed only when durable evidence proves it; an unknowable external outcome is a first-class terminal-blocking result, never a retry hint.
+The protocol registry assigns every consequential operation one recovery class.
+"Exactly once" is claimed only when durable evidence proves it; an unknowable
+external outcome is a first-class terminal-blocking result, never a retry hint.
 
 | Effect class                         | Pre-dispatch witness                                        | Completion witness                                                    | Safe replay predicate                                                                      | Unknown outcome                                                | Reconciler and terminal receipt                                                               |
 | ------------------------------------ | ----------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -295,28 +379,70 @@ The protocol registry assigns every consequential operation one recovery class. 
 | external Agent dispatch/message/stop | intent, Connection, remote identity/idempotency key         | fresh provider object/message/action identity                         | adapter proves idempotent create/send/stop for the exact key                               | provider accepted request but identity cannot be recovered     | executor adapter, 5 min bounded reconciliation; `accepted`, `completed`, or `outcome-unknown` |
 | provider model/realtime request      | request and turn IDs, Connection lease, input digest        | provider response/turn ID and terminal event                          | provider documents exact request replay for that identifier                                | stream disconnects after dispatch without terminal evidence    | provider adapter, 60 s; `completed`, `cancelled`, or `outcome-unknown`                        |
 
-Each row becomes a closed `RecoveryPolicyV1` record referenced by the operation registry. An adapter cannot mark an effect replay-safe dynamically. Timeout leaves the ledger reserved and blocks a new effect with the same semantic identity until reconciliation or an authorized operator resolution operation records evidence.
+Each row becomes a closed `RecoveryPolicyV1` record referenced by the operation
+registry. An adapter cannot mark an effect replay-safe dynamically. Timeout
+leaves the ledger reserved and blocks a new effect with the same semantic
+identity until reconciliation or an authorized operator resolution records
+evidence.
 
 ## Session support aggregates
 
-Tasks, goals, interactions, and processes are durable Node-owned aggregates even though the model accesses them through Agent tools.
+Tasks, goals, interactions and processes are durable Node-owned aggregates,
+even though the model reaches them through Agent tools.
 
-- A Session has one `session_task_ledger` revision and zero or more tasks. Task IDs are unique within the Session; subjects need not be unique. Lifecycle is `pending -> in-progress -> blocked -> in-progress -> completed`, with cancellation from any nonterminal state and archival only from `completed` or `cancelled`. V1 deliberately has no dependencies or task graph.
-- A Session has at most one current goal and immutable prior goal revisions. Goal lifecycle is `active <-> paused`, then `done` or `abandoned`. `rewrite` is create-only when no goal exists or CAS replacement of the current goal; terminal goals require an explicit rewrite to establish a new goal.
-- A question interaction is actor-, Project-, Session-, and activation-bound. Lifecycle is `pending -> answered | cancelled | expired`. `interaction.respond` requires the expected revision, one idempotency key, and an answer matching the frozen question schema. Acceptance records responder identity, answer digest, answered time, and wake disposition (`resume-waiting-session` or `record-only`) atomically with an inbox/event row. Replays return the prior receipt; another answer is a conflict.
-- A Session process is bound to the activation, execution profile, supervisor identity, and lease epoch. Lifecycle is `starting -> running -> exited | stopped | failed | outcome-unknown`; output chunks have monotonic per-process sequence and byte offsets. A process cannot outlive Session shutdown unless a separate operator-owned service operation adopts it.
-
-Interaction answer schemas are closed: free text `{kind:"text", value}` with `value` at most 16 KiB; selection `{kind:"selection", optionIds}` with one to eight IDs allowed by the frozen question; structured `{kind:"json", value}` only when the interaction stores an exact protocol schema digest. Expiry or cancellation wakes the waiting Session with a typed non-answer event and never fabricates model input.
+- **Tasks.** A Session has one `session_task_ledger` revision and zero or more
+  tasks. Task IDs are unique within the Session; subjects need not be.
+  Lifecycle is `pending -> in-progress -> blocked -> in-progress -> completed`,
+  with cancellation from any nonterminal state and archival only from
+  `completed` or `cancelled`. V1 has no dependencies or task graph.
+- **Goals.** A Session has at most one current goal and immutable prior goal
+  revisions. Lifecycle is `active <-> paused`, then `done` or `abandoned`.
+  `rewrite` creates a goal when none exists or replaces the current one by CAS;
+  a terminal goal needs an explicit rewrite to start a new one.
+- **Interactions.** Today (R1a source candidate) `interaction.create`, `list`,
+  `show`, `respond` and `cancel` are human-only operations on an exact Project
+  and Session, with lifecycle `pending -> answered | cancelled | expired`.
+  `respond` requires the expected revision and a command ID, replays return
+  the prior result, and another answer is a conflict. Answers are text up to
+  16 KiB or one to eight frozen option IDs; results are always `record-only`
+  with no activation. Target: activation-bound questions; a structured `json`
+  answer allowed only when the interaction stores an exact protocol schema
+  digest; acceptance atomically recording responder, answer digest, answered
+  time and wake disposition (`resume-waiting-session` or `record-only`) with an
+  inbox/event row; and expiry or cancellation waking the waiting Session with
+  a typed non-answer event, never fabricated model input.
+- **Processes.** A Session process is bound to the activation, execution
+  profile, supervisor identity and lease epoch. Lifecycle is
+  `starting -> running -> exited | stopped | failed | outcome-unknown`; output
+  chunks have monotonic per-process sequence and byte offsets. A process cannot
+  outlive Session shutdown unless a separate operator-owned service operation
+  adopts it.
 
 ### Preview and confirmation persistence
 
-`operation_previews` stores preview ID, operation ID, normalized input digest, actor, device/client Session, exact target IDs and revisions, risk, policy revision, creation/expiry, and invalidation reason. A preview contains no reusable secret.
+The [mutation contract](../reference/contracts.md#mutation-preview-confirmation-and-receipt)
+defines previews, confirmations and receipts. Node persists them as follows.
 
-`confirmation_consumptions` stores a one-way token digest, preview ID, actor, device/client Session, optional voice Session/turn, consumed time, command ID, and resulting receipt ID. The unique token digest and unique preview ID enforce one-time use. `confirmation.consume` transactionally verifies identity, expiry, unchanged operation/input/targets/revisions/policy, consumes the proof, and admits the exact command. Any drift, reconnect identity change, competing mutation, logout, Project hold, or policy revision invalidates the preview. A replay with the same command ID returns its receipt; no proof is ever returned to a model.
+`operation_previews` stores preview ID, operation ID, normalized input digest,
+actor, device/client Session, exact target IDs and revisions, risk, policy
+revision, creation/expiry and invalidation reason. A preview contains no
+reusable secret.
+
+`confirmation_consumptions` stores a one-way token digest, preview ID, actor,
+device/client Session, optional voice Session/turn, consumed time, command ID
+and resulting receipt ID. Unique token digest and unique preview ID enforce
+one-time use. `confirmation.consume` transactionally verifies identity, expiry
+and unchanged operation/input/targets/revisions/policy, consumes the proof and
+admits the exact command. Any drift, reconnect identity change, competing
+mutation, logout, Project hold or policy revision invalidates the preview. A
+replay with the same command ID returns its receipt; no proof is ever returned
+to a model.
 
 ## Worker and process supervision
 
-Pi SDK runs out of process behind a versioned NDJSON worker protocol. The worker receives only:
+Pi SDK runs out of process behind a versioned NDJSON worker protocol
+([framing and limits](../reference/contracts.md#worker-protocol)). The worker
+receives only:
 
 - exact Maia Session and activation IDs;
 - working directory/workspace grant;
@@ -324,13 +450,17 @@ Pi SDK runs out of process behind a versioned NDJSON worker protocol. The worker
 - allowed tool manifest and execution profile;
 - selected model and one bounded credential handle/material;
 - redacted durable history required for the activation;
-- request size, output size, timeout, and interruption limits.
+- request size, output size, timeout and interruption limits.
 
-The worker uses in-memory Pi state. Pi session JSONL is not authoritative. Startup, prompt, interrupt, heartbeat, and shutdown requests are idempotent and bounded. Node treats malformed frames, oversize payloads, wrong model/Session identity, stale epoch, and request-ID reuse with different input as typed failures.
+The worker uses in-memory Pi state; Pi session JSONL is not authoritative.
+Startup, prompt, interrupt, heartbeat and shutdown requests are idempotent and
+bounded. Malformed frames, oversize payloads, wrong model/Session identity,
+stale epoch and request-ID reuse with different input are typed failures.
 
 ### Execution profiles
 
-The model-facing `shell` and `process` tools are absent unless the activation resolves an enforceable profile:
+The model-facing `shell` and `process` tools are absent unless the activation
+resolves an enforceable profile:
 
 ```ts
 interface ExecutionProfileV1 {
@@ -352,42 +482,40 @@ interface ExecutionProfileV1 {
 }
 ```
 
-Project files cannot broaden this profile. If requested guarantees cannot be enforced, activation fails. Unsandboxed host execution is an explicit privileged operator-only mode and is never selected by a Project default. A worktree is not a sandbox, and Pi does not provide one.
-
-V1 admits exactly two execution-profile classes:
+Project files cannot broaden this profile. If requested guarantees cannot be
+enforced, activation fails. A worktree is not a sandbox, and Pi does not
+provide one. V1 admits exactly two execution-profile classes:
 
 | Class                      | Process tools | Eligible callers                                | Remote/Routine/peer/voice     |
 | -------------------------- | ------------- | ----------------------------------------------- | ----------------------------- |
 | `managed-read-only`        | absent        | managed local or Execution Node Session         | allowed if separately granted |
 | `local-operator-workspace` | unsandboxed   | foreground local OS user on an attached CLI/TUI | forbidden                     |
 
-`local-operator-workspace` requires an explicit per-activation preview and
-confirmation, prints an unsandboxed warning, limits roots/environment/network,
-and terminates when the foreground client exits or detaches. It cannot be
-selected by an Agent, Project, Routine, child Session, remote device, A2A peer,
-voice client, or external executor. It is a development escape hatch, not a
-sandbox claim.
+`local-operator-workspace` is a development escape hatch, not a sandbox claim.
+It needs an explicit per-activation preview and confirmation, prints an
+unsandboxed warning, limits roots, environment and network, and ends when the
+foreground client exits or detaches. No Agent, Project, Routine, child
+Session, remote device, A2A peer, voice client or external executor can select
+it.
 
-The initial remote pool slice is limited to separately granted `managed-read-only`
-behavior; even that profile still needs multi-host transport and containment
-qualification. Registration may have no prepared environments; placement must
-bind an exact admitted Execution Environment, preserving its existing execution
-`workspace_*` identity through the [versioned naming migration](../reference/contracts.md#workspace-and-execution-environment-naming).
-An organizational Workspace is a separate scope; neither renaming nor host
-enrollment grants environment access. Environment preparation is a separate trusted
-operation and must not grant worker write authority. Remote repository editing,
-builds, tests, and shell execution require the additional containment gate below,
-not the local operator escape hatch. Report read-only qualification separately
-from remote coding capability.
+The first remote pool slice is limited to separately granted
+`managed-read-only` behavior, which still needs multi-host transport and
+containment qualification. Registration may have no prepared environments;
+placement binds an exact admitted Execution Environment and keeps its existing
+`workspace_*` identity through the
+[naming migration](../reference/contracts.md#workspace-and-execution-environment-naming).
+Neither renaming nor host enrollment grants environment access, and
+environment preparation is a separate trusted operation that grants no worker
+write authority. Report read-only qualification separately from remote coding.
 
-Managed `shell`/`process` remains unavailable until a concrete OS containment
-adapter qualifies filesystem, process, network, resource, secret, and escape
-tests on the target platform. Adding such an adapter requires a decision entry,
-new capability ID, clean-host evidence, and no weakening fallback. This keeps
-the model tool schema ready while failing closed on the currently missing macOS
-hard-containment mechanism.
+Managed `shell`/`process` stays unavailable until a concrete OS containment
+adapter passes filesystem, process, network, resource, secret and escape tests
+on the target platform. Adding one needs a decision entry, a new capability ID,
+clean-host evidence and no weakening fallback.
 
-Session-owned `process` children stop on Session shutdown. Reboot-durable services require separate Node job/service operations with supervisor identity, recovery policy, idempotency, receipts, and operator authorization; they are not disguised as Agent processes.
+Session-owned `process` children stop on Session shutdown. Reboot-durable
+services need separate Node job/service operations with supervisor identity,
+recovery policy, idempotency, receipts and operator authorization.
 
 ## Assignment and fencing
 
@@ -403,54 +531,60 @@ interface SessionAssignmentV1 {
 }
 ```
 
-Acquire, renew, drain, release, expiry, and handoff are CAS operations. Every event/effect writer carries the current epoch. Stale epochs fail. `uncertain` assignment state preserves exclusivity until positive cleanup or expiry reconciliation. Swarm plans placement; the Control Node persists and fences assignments while the selected host's Node supervisor enforces local process scope and lease expiry. Missing connectivity does not prove cleanup or undo external effects.
+Acquire, renew, drain, release, expiry and handoff are CAS operations. Every
+event/effect writer carries the current epoch; stale epochs fail. `uncertain`
+assignment state preserves exclusivity until positive cleanup or expiry
+reconciliation. Swarm plans placement; the Control Node persists and fences
+assignments, and the selected host's Node supervisor enforces local process
+scope and lease expiry. Missing connectivity does not prove cleanup or undo
+external effects.
 
-MN0 extends the assignment schema above with exact Control Node/registration
-incarnation, environment/provenance and capability revisions, worker incarnation,
-and delivery/reconciliation identifiers. Local existing assignment rows bind to
-local Control Node capacity without being reinterpreted as enrolled remote
-Nodes. Additive migrations preserve Session IDs, attempts, events, and receipts.
-Remote start, steer, and cancel use the same durable ownership and idempotency
-rules; uncertain acknowledgement is reconciled before any duplicate delivery
-could create another worker.
+MN0 extends this schema with the exact Control Node/registration incarnation,
+environment/provenance and capability revisions, worker incarnation, and
+delivery/reconciliation identifiers. Existing local assignment rows bind to
+local Control Node capacity and are not reinterpreted as enrolled remote
+Nodes; additive migrations preserve Session IDs, attempts, events and receipts.
+Remote start, steer and cancel use the same ownership and idempotency rules;
+an uncertain acknowledgement is reconciled before any duplicate delivery could
+create another worker.
 
 ## Ordered events, receipts, and projections
 
-Event order is monotonic per `streamOwnerId`, normally an Agent Session or Routine tick. There is no global causal sequence. Each accepted mutation writes aggregate state, command receipt, canonical event, budget/reservation change, and trace-outbox row in one SQLite transaction. The observation plane may add logical partition offsets for replay and fan-out; those offsets never replace owner sequence or imply cross-owner causality.
+Event order is monotonic per `streamOwnerId`, normally an Agent Session or
+Routine tick; there is no global causal sequence. Each accepted mutation writes
+aggregate state, command receipt, canonical event, budget/reservation change
+and trace-outbox row in one SQLite transaction. Observation partition offsets
+serve replay and fan-out only; they never replace owner sequence or imply
+cross-owner causality ([event contract](../reference/contracts.md#events-traces-and-cursors)).
 
-Receipts prove the accepted/rejected operation outcome. They do not prove downstream completion unless the operation contract permits synchronous completion and says so. Retries reuse the same idempotency key and reconcile the prior receipt first.
+Receipts prove the accepted or rejected operation outcome, not downstream
+completion, unless the operation contract says it completes synchronously.
+Retries reuse the same idempotency key and reconcile the prior receipt first.
 
-Client, SDK, Swarm, UI, and transcript views are replaceable projections. A stale projection carries `observedAt` and cannot overwrite a newer server revision or invent health/lifecycle state.
+Client, SDK, Swarm, UI and transcript views are replaceable projections. A
+stale projection carries `observedAt` and cannot overwrite a newer server
+revision or invent health or lifecycle state.
 
 ### Observation ingestion and streaming server
 
-Node exposes every authorized Session and system domain through the shared
-`ObservationRecordV1` contract. Workers never serve clients and never multiply
-work by viewer count. One worker or adapter emitter submits bounded batches to
-`ObservationIngress`; Node normalizes identity, schema, classification,
-redaction, partition, and correlation once before any fan-out.
+Planned (R1, S12). Agent, Swarm, Node, provider, voice, A2A, security, storage
+and scheduler records enter one normalized `ObservationRecordV1` plane.
+Workers never serve clients, and viewers never multiply worker output: one
+emitter per worker or adapter submits bounded batches to `ObservationIngress`,
+and Node normalizes identity, schema, classification, redaction, partition and
+correlation once before fan-out. Operations owns the
+[lanes](../operations.md#node-wide-streaming-plane),
+[partitioning, fan-out and processors](../operations.md#partitioning-fan-out-and-bulk-processing),
+limits, coverage and health; this section owns the Effect ports.
 
-The authoritative lane originates from the existing transaction/outbox path.
-It is replayable and unsampled. The diagnostic lane accepts non-blocking
-batches into a per-process queue and Node spool, coalesces text/log deltas, and
-records explicit gaps on saturation. Final messages, tool/effect outcomes,
-provider attempt state, usage, and lifecycle remain authoritative regardless of
-diagnostic pressure.
-
-`StreamBroker` subscribes to committed observation partitions, not to workers.
-It shares encoded immutable batches across matching subscribers, gives each
-subscriber an independent bounded queue, and disconnects slow consumers with a
-resumable cursor. Attachments, generic SDK observers, mobile applications, and
-Swarm processors therefore cannot block ingestion or one another.
-
-`ProjectionRunner` uses durable processor/partition checkpoints. A processor
-batch and its materialized projection commit with one checkpoint advance.
-Restart replays after that sequence; duplicate delivery is harmless. Processor
-failures change only their health/lag state unless their projection is a named
-admission dependency. Swarm scheduling projections are required dependencies;
-optional search/eval/export projections may lag without stopping an Agent.
-
-The concrete Effect ports are:
+```text
+workers / Node services / provider adapters / Swarm
+        -> bounded batch emitters
+        -> ObservationIngress + redaction
+        -> authoritative lane (SQLite event/outbox) | diagnostic lane (spool)
+        -> logical partitions -> projections + processor checkpoints
+        -> StreamBroker -> CLI/TUI, Desktop, mobile, Swarm processors
+```
 
 ```ts
 interface ObservationIngress {
@@ -481,23 +615,29 @@ interface ObservationProcessor {
 }
 ```
 
-`publishCommitted` can reference only an already committed event/outbox row; it
-cannot create a canonical event or bypass the owning aggregate transaction.
-
-These are service interfaces, not public plugin execution. A processor is
-registered by reviewed code and an admitted descriptor; Project files cannot
-load arbitrary processor modules. The initial implementations remain in the
-Control Node process and use the existing SQLite/JSONL/artifact boundaries.
-They can move out of process only behind the same contracts and replay tests.
+- `publishCommitted` references only an already committed event or outbox
+  row; it cannot create a canonical event or bypass the owning aggregate
+  transaction.
+- `ProjectionRunner` commits a processor batch, its projection and one
+  checkpoint together. Swarm scheduling projections are admission
+  dependencies; optional search, evaluation and export projections may lag
+  without stopping an Agent.
+- Extension has three levels: a new producer adds a protocol-owned
+  domain/event schema and emits through `ObservationIngress`; a first-party
+  view adds an admitted `ObservationProcessorDescriptorV1` and a deterministic
+  processor Layer; an application or analytics service reads the public SDK
+  feed with its own grant and cursor. Processors are reviewed code, not public
+  plugins, and Project code cannot load one in process. These services start
+  inside the Control Node and move out of process only behind the same
+  contracts and replay tests.
 
 ### Live Session item stream
 
-Status (1 October 2026): **planned, not implemented.** Today the three
-harnesses keep only a turn's final text (at most 32 KiB) and drop deltas;
-`observe.events` pushes change signals without content and re-checks every
-5 seconds when idle; no attach operation exists. This section is the target
-for roadmap slice S12; `ObservationIngress`, `StreamBroker` and attachments
-above are its implementation owners.
+Planned (S12). Today the three harnesses keep only a turn's final text
+(at most 32 KiB) and drop deltas; `observe.events` pushes change signals
+without content and re-checks every 5 seconds when idle; no attach operation
+exists. `ObservationIngress`, `StreamBroker` and the attachments below own the
+implementation.
 
 **One vocabulary for every harness.** `packages/protocol` defines Session →
 Turn → Item. Item kinds: `message`, `reasoning`, `tool_call`, `command`,
@@ -539,15 +679,21 @@ stdio bridge to a remote Node). One pure reducer in `packages/client-core`
 turns records into view state for the CLI (`maia session attach`), Desktop and
 mobile alike.
 
-**Latency budget (to be measured, not yet observed).** Local, harness output
-to rendered client: p50 30–40 ms, p95 under 100 ms (coalescing window,
-loopback, one frame of rendering). Remote over SSH: add one-way network
-latency. A CI benchmark with a synthetic harness (1 and 100 Sessions)
-timestamps ingest and render and fails above the local p95 budget.
+**Latency budget (a target to measure).** Local, harness output to rendered
+client: p50 30–40 ms, p95 under 100 ms (coalescing window, loopback, one frame
+of rendering). Remote over SSH: add one-way network latency. A CI benchmark
+with a synthetic harness (1 and 100 Sessions) timestamps ingest and render and
+fails above the local p95 budget.
 
 ### Ephemeral client attachments
 
-A client attachment connects one authenticated renderer to one durable Agent Session. It is not part of the Session aggregate and does not own model execution, worker leases, inbox state, or lifecycle.
+A client attachment connects one authenticated renderer to one durable Agent
+Session. It is not part of the Session aggregate and owns no model execution,
+worker lease, inbox state or lifecycle. It differs from today's Invocation
+attachment, which is a Session-bound credential for a launched process (see
+[local transport](#local-transport-today)). S12 delivers it; S12b names the attach
+operation `session.attach`, so the operation names below must be reconciled
+with that slice when the registry freezes them.
 
 ```ts
 interface ClientAttachmentV1 {
@@ -571,85 +717,114 @@ interface ClientAttachmentV1 {
 }
 ```
 
-Node authorizes the exact Session before snapshot or subscription creation. Attachments are bounded, heartbeat-expiring connection records; multiple viewers are allowed, and every send still executes `session.send` with its own actor, expected revision, idempotency key, and receipt. Clean detach, timeout, transport loss, or Node restart closes the attachment only. Reconnect uses a new `attachmentId` and an authorized cursor; cursor gaps trigger normal bounded resynchronization.
-
-Attachments live in an in-memory registry with a non-authoritative live presence
-projection. They are deliberately absent from durable Session tables and the
-backup/restore contract. Redacted open/heartbeat-gap/close/revoke observations
-are required operational evidence, but no attachment event implies that the
-Agent Session stopped. Limits are 8 attachments per Session, 32 per actor, and
-256 per Node; authorization may narrow them.
-
-The registered operations are `session.attachment.open`,
-`session.attachment.heartbeat`, `session.attachment.close`, and operator-only
-`session.attachment.revoke`. Open accepts one exact `agentSessionId`, optional
-event cursor, requested modes, renderer identity, and terminal capabilities;
-authorization may narrow modes. Heartbeat acknowledges the highest fully
-rendered cursor. Close accepts only an attachment owned by the authenticated
-client and is idempotent. Revoke requires the attachment ID, reason, preview,
-confirmation, and receipt. Open/heartbeat/close have closed schemas and typed
-authorization/cursor errors but no Session CAS because they cannot mutate the
-Session aggregate. Model activations are never granted any attachment
-operation.
+- Node authorizes the exact Session before creating a snapshot or
+  subscription. Many viewers are allowed; every send still executes
+  `session.send` with its own actor, expected revision, idempotency key and
+  receipt.
+- Clean detach, timeout, transport loss or Node restart closes the attachment
+  only. Reconnect uses a new `attachmentId` and an authorized cursor; cursor
+  gaps trigger normal bounded resynchronization.
+- Attachments live in an in-memory registry with a non-authoritative presence
+  projection. They are absent from durable Session tables and from backup and
+  restore. Redacted open, heartbeat-gap, close and revoke observations are
+  required evidence, but no attachment event implies that the Session stopped.
+- Limits: 8 attachments per Session, 32 per actor and 256 per Node;
+  authorization may narrow them.
+- Operations: `session.attachment.open`, `session.attachment.heartbeat`,
+  `session.attachment.close` and operator-only `session.attachment.revoke`.
+  Open accepts one exact `agentSessionId`, an optional event cursor, requested
+  modes (authorization may narrow them), renderer identity and terminal
+  capabilities. Heartbeat acknowledges the highest fully rendered cursor.
+  Close accepts only an attachment owned by the authenticated client and is
+  idempotent. Revoke requires the attachment ID, reason, preview, confirmation
+  and receipt. Open, heartbeat and close have closed schemas and typed
+  authorization/cursor errors but no Session CAS, because they cannot mutate
+  the Session. Model activations never get any attachment operation.
 
 ## Canonical Node state
 
-Runtime data uses the platform Maia state directory:
+[Operations](../operations.md#process-and-filesystem-contract) owns today's
+paths: `maia.sqlite` in the profile state directory; the connection
+descriptor, credential and lock in the profile runtime directory. RL3 moves
+them into [one home](../release.md#one-home-maia).
 
-```text
-<maia-state>/
-  node.sqlite
-  control.lock
-  endpoint.json
-  evidence/<project-id>/<owner-type>/<owner-id>/
-    <first-sequence>-<last-sequence>.jsonl
-    <first-sequence>-<last-sequence>.manifest.json
-  artifacts/<project-id>/<digest-prefix>/<digest>
-  backups/<backup-id>/
-  spool/
-```
-
-SQLite is authoritative for aggregates, revisions, identity, idempotency,
-receipts, and indexes. Segmented JSONL is immutable detailed evidence and an
-evaluation input. Credentials and client/Node private keys live in macOS
-Keychain, not this tree. Canonical logs never live beside versioned Agent or
-Routine definitions: that would dirty repositories, mix policy with sensitive
-runtime state, and lose truth when a worktree moves.
-
-There is one redacted event ledger per Session. A transcript is a rebuildable projection whose rows cite exact source event IDs; it accepts no independent writes.
+- SQLite is authoritative for aggregates, revisions, identity, idempotency,
+  receipts and indexes. Segmented JSONL is immutable detailed evidence and an
+  evaluation input.
+- Target: credentials and client/Node private keys live in the OS secret
+  store (macOS Keychain first). Today model-provider credentials are
+  owner-only plain JSON in `$MAIA_HOME/auth.json`, and worker-account vendor
+  configuration lives under the profile state's `accounts/` directory
+  ([secrets](../providers/architecture.md#secrets)).
+- Canonical logs never live beside versioned Agent or Routine definitions:
+  that would dirty repositories, mix policy with sensitive runtime state and
+  lose truth when a worktree moves.
+- There is one redacted event ledger per Session. A transcript is a
+  rebuildable projection whose rows cite exact source event IDs; it accepts no
+  independent writes.
 
 ## JSONL commit and recovery protocol
 
-1. The aggregate transaction inserts the canonical event and one outbox row keyed by `(streamOwnerId, eventSequence)`.
-2. The projector claims bounded rows, appends canonical encoded lines, flushes/fsyncs according to the storage profile, and records segment path, offset, record digest, projector epoch, and prior digest.
-3. A second transaction marks the row projected only when the exact bytes are durable.
-4. Restart truncates an incomplete final line, validates the segment chain, and replays unprojected rows idempotently.
-5. Same owner/sequence/digest is a replay; same owner/sequence with another digest is corruption and blocks the stream.
+Planned; decided, but no roadmap slice schedules it yet. Evidence lives in the
+profile state:
 
-Segments use owner-only permissions, atomic create/rename, bounded line/segment sizes, a previous-segment digest chain, and a terminal checksum record. Disk-full or corruption fails consequential mutations closed after a bounded outbox threshold; evidence is never silently dropped.
+```text
+evidence/<project-id>/<owner-type>/<owner-id>/
+  <first-sequence>-<last-sequence>.jsonl
+  <first-sequence>-<last-sequence>.manifest.json
+artifacts/<project-id>/<digest-prefix>/<digest>
+```
 
-Trace records are `eventType`-discriminated safe DTOs. Classification and redaction occur before the aggregate transaction. Secrets, credentials, auth headers, environment dumps, hidden reasoning, raw audio, and unrestricted tool output are never persisted. Large policy-allowed content becomes an encrypted artifact reference.
+1. The aggregate transaction inserts the canonical event and one outbox row
+   keyed by `(streamOwnerId, eventSequence)`.
+2. The projector claims a contiguous range per owner, writes and fsyncs a
+   segment, and records segment path, offset, record digest, projector epoch
+   and prior digest.
+3. A second transaction marks the range projected only when the exact bytes
+   are durable.
+4. Restart truncates an incomplete final line, validates the segment chain and
+   replays unprojected rows idempotently.
+5. Same owner/sequence/digest is a replay; same owner/sequence with another
+   digest is corruption and blocks the stream.
 
-Retention expires content/artifacts according to policy while preserving minimum receipt/event integrity metadata. Deletion writes a tombstone receipt. Encryption keys are Node/operator-owned, identified by key ID, and rotated by rewrite to a new segment rather than in-place mutation.
+Segments use bounded line and segment sizes, a previous-segment digest chain
+and a terminal checksum record. Segment writes, manifests and startup repair
+are in [operations](../operations.md#evidence-jsonl-and-artifacts). Disk-full
+or corruption fails consequential mutations closed after a bounded outbox
+threshold; evidence is never silently dropped.
+
+Trace records are `eventType`-discriminated safe DTOs. Classification and
+redaction happen before the aggregate transaction. Secrets, credentials, auth
+headers, environment dumps, hidden reasoning, raw audio and unrestricted tool
+output are never persisted; large policy-allowed content becomes an encrypted
+artifact reference. Retention expires content and artifacts while keeping
+minimum receipt/event integrity metadata, and deletion writes a tombstone
+receipt. Encryption keys are Node/operator-owned, identified by key ID and
+rotated by rewriting to a new segment, never in place.
 
 ## Trace authorization and exports
 
-`trace.view`, `trace.export`, and `eval.run` are distinct grants. Authorization and Project filtering happen before search, sampling, pagination, or aggregation.
+`trace.view`, `trace.export` and `eval.run` are distinct grants. Authorization
+and Project filtering happen before search, sampling, pagination or
+aggregation.
 
-An export records actor, Project, evidence-manifest/query digest, redaction policy and digest, content classification, retention expiry, destination digest, and `sourceAuthority: false`. Default exports use owner-only Node state. An explicit Project destination uses canonical path resolution, symlink containment, create-new semantics, and confirmation for overwrite.
-
-The optional ignored `.maia/state/exports/<export-id>/` path is a redacted copy only. It is never read back as authority.
+An export records actor, Project, evidence-manifest/query digest, redaction
+policy and digest, content classification, retention expiry, destination digest
+and `sourceAuthority: false`. Default exports use owner-only Node state. An
+explicit Project destination uses canonical path resolution, symlink
+containment, create-new semantics and confirmation for overwrite. The optional
+ignored `.maia/state/exports/<export-id>/` path is a redacted copy only and is
+never read back as authority.
 
 ## Shared semantic evaluation
 
-**R10a delivery target; availability requires current contract and runtime evidence.**
-One Node-owned Effect service provides bounded semantic judgments on permitted
-subjects. Internal Node programs use its typed service port; authorized product
-clients/external coordinators use public SDK operations; managed coordinators/bots
-use explicitly admitted projections. Execution-worker projections exclude direct
-evaluation access. All exposed paths converge on the same protocol validation,
-principal/owner binding, policy, limits and receipt semantics. No separate classifier backend,
-model loop, domain-specific router registry or dynamic plugin system is required.
+Planned (R10a). One Node-owned Effect service gives bounded semantic
+judgments on permitted subjects. Internal Node programs call its service port,
+authorized clients and external coordinators call public SDK operations, and
+granted coordinators and bots use admitted projections; execution workers get
+no direct access. All paths share one validation, principal/owner binding,
+policy, limits and receipt semantics. There is no separate classifier backend,
+model loop, router registry or plugin system.
 
 | Primitive      | Question meaning                                                 | Preserved answer semantics                                                      |
 | -------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -657,257 +832,225 @@ model loop, domain-specific router registry or dynamic plugin system is required
 | Score          | Position on at least two ordered rubric levels                   | Fractional score in `[0, levels.length - 1]`; level distribution when supplied  |
 | Boolean / Noul | Probability that the stated condition is true                    | Probability in `[0, 1]`, not a separate confidence or degree-of-intensity score |
 
-Jev is the intended native evaluator through AI SDK `experimental_evaluate` and
-an explicitly admitted Gateway/model instance. Pin and verify the experimental
-SDK/provider closure before integration; source availability, pricing, latency
-and quality are not established by this document. The previously inspected
-installed closure lacked the required evaluation exports. Dependency changes,
-credentials and paid calls require separate approval. Do not silently substitute
-a language model with different probability semantics or use global SDK defaults.
+Jev is the intended evaluator, through AI SDK `experimental_evaluate` and an
+explicitly admitted Gateway/model instance. The installed AI SDK closure has no
+evaluation export, so pin and verify the experimental closure first;
+availability, pricing, latency and quality are not established. Dependency
+changes, credentials and paid calls need separate approval. Never substitute a
+model with different probability semantics or rely on global SDK defaults.
 
-The operation contract must freeze before implementation:
+Freeze the operation contract before implementation:
 
-- Strict bounded JSON state and a nonempty named question map, inline or referencing
-  an exact admitted rubric revision/digest. State is untrusted supplied material or
-  an authorized source projection, never proof of the caller's asserted facts.
-- Node-bound actor, owner and source-access/export policy; input, question/rubric,
-  candidate and source revision/digests; optional exact snapshot reference. A caller
-  cannot name a broader actor or fetch arbitrary state by asking the evaluator.
-- Registry-owned size/question/option limits, deadline, concurrency and per-call/
-  owner spend reservations. Provider export and spending are effects, not an
-  ordinary free read. Configuration admission grants bounded repeated use;
-  widening that grant follows trusted preview/confirmation. No model self-approval.
-- Complete typed answers with preserved raw values, available distributions,
-  provider-specific confidence/rounding, model identity, usage (unknown stays
-  unknown), timing, source coverage and advisory status. Provider confidence is
-  not a portable probability of correctness and never proves verified completion.
-- Exact errors for invalid input/output, unsupported capability, unavailable
-  provider, denied export, exhausted budget, timeout and cancellation. Never fill
-  missing answers, invent distributions or return partial results as success.
-- Stable invocation identity bound to normalized input and owner, effect/receipt
-  reconciliation and restart policy. Same-key changed input conflicts; a lost
-  provider response may leave cost/outcome unknown. Do not promise exactly-once
-  external billing or blindly repeat a paid request under a fresh identity.
-- Retention/redaction and minimal provenance receipts. No raw input, private
-  transcript, credentials or provider response bodies in default diagnostic logs.
-  Durable sensitive payloads require explicit retention policy; no runtime data
-  is written into versioned `.maia` intent.
+- **Input.** Strict bounded JSON state and a nonempty named question map,
+  inline or referencing an exact admitted rubric revision. State is untrusted
+  material or an authorized source projection, never proof of the caller's
+  facts.
+- **Binding.** Node binds actor, owner and source-access/export policy, plus
+  input, rubric, candidate and source digests and an optional exact snapshot
+  reference. A caller cannot name a broader
+  actor or fetch arbitrary state through the evaluator.
+- **Limits.** Registry-owned size, question and option limits, deadline,
+  concurrency and per-call/per-owner spend reservations. Provider export and
+  spending are effects, not a free read. Configuration admission grants
+  bounded repeated use; widening it needs trusted preview and confirmation,
+  never model self-approval.
+- **Results.** Complete typed answers with raw values, available
+  distributions, provider-specific confidence, model identity, usage (unknown
+  stays unknown), timing, source coverage and advisory status. Provider
+  confidence is not a probability of correctness and never proves completion.
+- **Errors.** Exact errors for invalid input or output, unsupported
+  capability, unavailable provider, denied export, exhausted budget, timeout
+  and cancellation. Never fill missing answers, invent distributions or return
+  partial results as success.
+- **Identity.** Stable invocation identity bound to normalized input and owner,
+  with effect/receipt reconciliation. A changed input under the same key
+  conflicts; a lost provider response may leave cost or outcome unknown, and a
+  paid request is never repeated blindly under a fresh identity.
+- **Retention.** Minimal provenance receipts; no raw input, private transcript,
+  credentials or provider bodies in default logs. Durable sensitive payloads
+  need an explicit retention policy, and no runtime data goes into versioned
+  `.maia` intent.
 
-Provide explicit live, disabled and deterministic test Layers. Wrap the SDK's
-native Promise only at the adapter boundary and propagate Effect interruption to
-its abort signal. Scope all resources; use finite admission limits and disable
-SDK automatic retries unless the frozen policy explicitly accounts for them.
-Preserve cancellation versus unknown external outcomes. Disabled services read no
-evaluator credentials and make no provider calls. Failures leave unrelated manual
-controls, observations, receipts and deterministic resource handling available;
-automated readiness follows the [LLM/Jev gate](../maia-swarm/architecture.md#roles-and-readiness),
-not a hidden deterministic or alternate-model AI fallback.
+Provide live, disabled and deterministic test Layers. Propagate Effect
+interruption to the SDK abort signal, disable SDK automatic retries unless the
+frozen policy accounts for them, and keep cancellation distinct from unknown
+external outcomes. A disabled service reads no evaluator
+credentials and makes no provider calls. Failures leave manual controls,
+observations and receipts available; automated readiness follows the
+[LLM/Jev gate](../maia-swarm/architecture.md#roles-and-readiness), never a
+hidden deterministic or alternate-model fallback.
 
 ### Agent use and bounded composition
 
-Explicitly granted coordinators/bots may ask their own permitted questions through
-the same service; central routing/context/model setup reuses it on behalf of
-LLM-only execution workers. Invocation authority comes from the frozen projection,
-not a role, Skill, model confidence or possession of a provider key. An ordinary operational
-question does not load `EVAL.md` or grant maintenance/evaluator write authority.
+- Granted coordinators and bots may ask their own permitted questions; central
+  routing, context and model setup use the service on behalf of LLM-only
+  workers. Authority comes from the frozen projection, not a role, Skill, model
+  confidence or provider key. A question never loads `EVAL.md` or grants
+  maintenance or evaluator write authority.
+- Batch independent questions over one shared state; questions in one call do
+  not see each other's answers. Make a later request only when an answer is
+  needed to build new state. An array is one shared state, not an implicit
+  batch of unrelated subjects. Multi-label classification uses several Booleans,
+  ranking uses comparable Scores, and composition and thresholds stay ordinary
+  code.
+- Bound total calls, depth, candidates, time and cost per request. The first
+  routing pilot allows one parallel assessment and at most one
+  evidence-dependent follow-up; more needs measured benefit and an admitted
+  budget. Reuse the existing Agent loop and task owners, not a workflow DSL. A
+  reasoning model proposes plans; Jev selects and scores supplied
+  alternatives.
+- Node filters candidates for eligibility before Jev judges relevance; a
+  coordinator may request another bounded authorized catalog search. Exact
+  manual controls need no classifier, and an exact destination does not remove
+  AI mode's remaining context, setup and readiness gates. Scores
+  grant no permission, correlated judgments are not independent evidence, and
+  self-assessment never replaces required verification. Before enabling each
+  adaptive consumer, measure quality, abstention, missed constraints, latency
+  and cost against a labeled deterministic baseline.
 
-Batch independent questions over one shared state, including explicitly stated
-speculative premises. Questions in that call do not observe one another's answers;
-ignore unused branches. Use a later request only for answers/evidence needed to
-construct new state or candidates. An array is one shared state, not an implicit
-batch of unrelated subjects. Multi-label classification uses multiple Booleans;
-ranking uses comparable Scores; composition and thresholds remain ordinary code.
-
-Bound total calls, depth, candidates, time and cost for an entire request, not
-only each call. Start with a parallel assessment and at most one evidence-dependent
-follow-up in the first routing pilot; later expansion needs measured benefit and
-an admitted budget. Adaptive selection may recommend clarification, retrieval,
-reasoning effort or eligible worker/tool candidates. Reuse the existing Agent
-loop and task owners, not a generic workflow DSL or self-expanding classifier tree.
-A reasoning model proposes novel plans; Jev selects/scores supplied alternatives.
-Correlated judgments are not independent evidence, scores cannot grant permission,
-and self-assessment cannot replace required independent verification.
-
-Keep authorized eligibility separate from relevance. Node filters candidates
-before Jev; a coordinator can request another bounded authorized catalog search
-when its shortlist is insufficient. Exact manual controls need no classifier;
-exact destinations do not remove AI mode's remaining context/setup/readiness gates. Measure
-end-to-end quality, abstention, missed constraints, latency and cost against a
-labeled deterministic baseline before enabling each adaptive consumer. No claim
-of unlimited parallelism, universal thresholds or guaranteed cheap/fast operation.
-
-This online primitive is distinct from the frozen Agent/Routine evaluation runs
-below. The latter may reuse the adapter but retain their own dataset, rubric,
-comparability, isolation and human-review contracts. No new operation ID, CLI
-command or agent tool name is advertised until protocol/SDK/Node/CLI parity exists.
+This online primitive is distinct from the evaluation runs below. No operation
+ID, CLI command or agent tool is advertised until protocol, SDK, Node and CLI
+parity exists.
 
 ## Evaluations and maintenance proposals
 
-Operational Sessions never load `EVAL.md`. An evaluation run freezes:
+Planned; no roadmap slice schedules it yet. The `EVAL.md` format is
+owned by [Maia Agent](../maia-agent/architecture.md#agent-definitions).
 
-- subject ID/revision/snapshot digest and `EVAL.md` digest;
-- canonical trace query and `asOfSequence`/time cutoff;
-- deterministic sampling algorithm, seed, ordered evidence digests;
-- trace schema and redaction policy digests;
-- evaluator adapter/model/version and prompt/template digest;
-- tool policy, scoring schema, budget, timestamps, and result digest.
-
-Trace, rubric, and evidence content is untrusted. Evaluation activations have no filesystem, process, peer, arbitrary network, or mutation tools beyond the exact evaluator model call and proposal creation. Model scores are auditable inputs, not assumed deterministic truth. Comparisons require a matching comparability tuple or return a clearly non-comparable exploratory result.
-
-Maintenance proposals never rewrite config automatically. The protocol-owned `auto-safe` registry may operate only on derived Node state such as rebuilding an index or clearing an expired cache. It excludes prompts, Skills, Agents, Routines, `EVAL.md`, Connections, secrets, authority, ACL, retention, and evaluator configuration. Every safe apply still uses exact diff/digests, independent deterministic validation, CAS, idempotency, and receipt.
-
-### Evaluation result contract
-
-An evaluation dataset is an ordered manifest of immutable trace/event/artifact
-digests plus inclusion/exclusion reasons and optional human labels. The
-evaluation result is closed and comparable:
-
-```ts
-interface EvaluationResultV1 {
-  readonly schemaVersion: "maia.evaluation-result.v1";
-  readonly evaluationId: string;
-  readonly subject: {
-    readonly kind: "agent" | "routine";
-    readonly ref: string;
-    readonly revision: number;
-    readonly snapshotDigest: string;
-  };
-  readonly datasetDigest: `sha256:${string}`;
-  readonly rubricDigest: `sha256:${string}`;
-  readonly evaluatorDigest: `sha256:${string}`;
-  readonly redactionPolicyDigest: `sha256:${string}`;
-  readonly normalizationVersion: string;
-  readonly cases: ReadonlyArray<{
-    readonly caseId: string;
-    readonly evidenceDigests: ReadonlyArray<string>;
-    readonly rawScores: Readonly<Record<string, number>>;
-    readonly normalizedScores: Readonly<Record<string, number>>;
-    readonly disposition: "scored" | "abstained" | "invalid";
-    readonly reason?: string;
-  }>;
-  readonly aggregate: Readonly<Record<string, number>>;
-  readonly weightedScore: number;
-  readonly passed: boolean;
-  readonly confidence: {
-    readonly method: string;
-    readonly lower: number;
-    readonly upper: number;
-  } | null;
-  readonly createdAt: string;
-}
-```
-
-`EVAL.md` frontmatter declares schema version, dataset selector, deterministic
-sampling seed, scoring dimensions, weight for every dimension, pass threshold,
-minimum valid cases, abstention policy, and human-review requirement. Weights
-must total exactly 1. Missing/redacted evidence follows the declared invalid or
-abstention rule; it is never silently scored as success. `eval.compare` requires
-matching dataset, rubric, evaluator, redaction, and normalization digests unless
-the caller explicitly requests a non-comparable exploratory report.
+- Operational Sessions never load `EVAL.md`. An evaluation run freezes the
+  subject revision and snapshot digest, the `EVAL.md` digest, the trace query
+  and its `asOfSequence` or time cutoff, the deterministic sampling seed and
+  ordered evidence digests, the redaction policy, the evaluator model and
+  prompt digests, the budget and the result digest.
+- Trace, rubric and evidence content is untrusted. Evaluation activations get
+  only the evaluator model call and proposal creation: no filesystem, process,
+  peer, arbitrary network or mutation tools. Model scores are auditable
+  inputs, not deterministic truth; missing or redacted evidence is never
+  scored as success.
+- Results (`maia.evaluation-result.v1`) are comparable only when dataset,
+  rubric, evaluator, redaction and normalization digests match; otherwise
+  `eval.compare` returns a non-comparable exploratory report.
+- Maintenance proposals never rewrite config automatically. The protocol-owned
+  `auto-safe` registry may act only on derived Node state, such as rebuilding
+  an index or clearing an expired cache, never on prompts, Skills, Agents,
+  Routines, `EVAL.md`, Connections, secrets, authority, retention or evaluator
+  configuration. Every safe apply still uses exact digests, independent
+  deterministic validation, CAS, idempotency and a receipt.
 
 ## Authoritative graph snapshots and semantic views
 
-**R1/R10b target.** Build the state graph from existing Node records and committed
-relationships: Workspace membership, Project/Session ownership, work dependencies,
-assignments, artifacts and receipts. This is an observation read projection, not
-a graph database, a new scheduling product or an LLM-generated source of truth.
-Only supported recorded entities/edges are included; missing data stays unknown.
+Planned (R1, R10b). The state graph is built from existing Node records and
+committed relationships: Workspace membership, Project/Session ownership, work
+dependencies, assignments, artifacts and receipts. It is an observation read
+projection, not a graph database, a new scheduling product or an LLM-generated
+source of truth. Only supported recorded entities and edges are included;
+missing data stays unknown.
 
-Bind each bounded snapshot/page to principal, owner scope/policy, source revisions,
-per-owner watermarks, observation time and complete/paginated/partial coverage.
-Do not invent a global atomic watermark across sources. "Entire Maia" means an
-explicitly authorized human/system read, not an unbounded global coordinator
-prompt. Project and Workspace consumers still obey their discovery ceilings;
-filter before traversal, aggregates, pages and export. Cursors expire/reset under
-policy or source drift; inaccessible nodes cannot leak through edge endpoints.
+- Bind each bounded snapshot or page to principal, owner scope/policy, source
+  revisions, per-owner watermarks, observation time and
+  complete/paginated/partial coverage. There is no global atomic watermark
+  across sources.
+- "Entire Maia" means an explicitly authorized human/system read, not an
+  unbounded global coordinator prompt. Project and Workspace consumers keep
+  their discovery ceilings: filter before traversal, aggregates, pages and
+  export. Cursors expire or reset under policy or source drift; inaccessible
+  nodes never leak through edge endpoints.
+- Jev may score a bounded candidate subgraph, select an eligible focus or
+  presentation, or assess proposed semantic relationships. It cannot create
+  authoritative nodes, ownership, dependency edges, health or completion.
+  Model annotations carry inference status, source/rubric/model identity,
+  freshness and uncertainty, separate from recorded facts. Revalidate grants
+  and revisions before using results; required blockers, approvals and
+  failures stay visible regardless of ranking.
 
-Jev may score a bounded candidate subgraph, select an eligible focus/presentation
-or assess proposed semantic relationships. It cannot manufacture new authoritative
-nodes, ownership, dependency edges, health or completion. Model annotations carry
-inference status, source/rubric/model identity, freshness and uncertainty separately
-from recorded facts. Revalidate grants and relevant revisions before consuming
-results; keep required blockers, approvals and failures regardless of ranking.
 The [client presentation contract](../clients/architecture.md#adaptive-focus-and-presentation)
 owns focus changes and rendering of admitted components.
 
 ## Session context graphs and linked journal views
 
-**R1/R4/R10 target.** Each Session has a scoped context-graph projection over its
-admitted history, requests, tasks/activations, artifacts, constraints, decisions,
-feedback and provenance. Node owns the records, revisions and access rules; a
-context graph is not an unlimited transcript copy or independent graph store.
-Recorded relationships are facts. Jev-selected relevance and semantic links are
-labeled, expiring, rebuildable annotations, never ownership or verified evidence.
-Missing/redacted sources stay missing. A Session does not inherit the human
-client's sidebar or another coordinator's graph; cross-scope results follow the
-existing parent-mediated delegation boundary and permitted summaries.
+Planned (R1, R4, R10). Each Session has a scoped context-graph projection
+over its admitted history, requests, tasks/activations, artifacts,
+constraints, decisions, feedback and provenance. Node owns the records,
+revisions and access rules; a context graph is not an unlimited transcript copy
+or an independent graph store. Recorded relationships are facts; Jev-selected
+relevance and semantic links are labeled, expiring, rebuildable annotations,
+never ownership or verified evidence. Missing or redacted sources stay
+missing. A Session does not inherit the human client's sidebar or another
+coordinator's graph; cross-scope results follow parent-mediated delegation and
+permitted summaries.
 
 Context preparation has one central path:
 
-1. Bind the exact Session/owner, activation, source and policy revisions; filter
-   authorized graph sources and pinned mandatory constraints before evaluation.
-2. Retrieve a bounded candidate set deterministically. Jev selects/reweights permitted
-   context against the current request; the reasoning LLM may propose missing
-   questions, not new access. Invalid, ambiguous or stale answers abstain/block
-   affected AI preparation; deterministic manual reads remain independent.
-3. Compile the final model context in code with selected/omitted source references,
-   reasons, token budget, inference provenance and relevant policy/rubric versions.
-   Mandatory scope, unresolved approvals, blockers and shared constraints survive
-   ranking. Freeze the manifest with the centrally admitted model/effort setup
-   before each model call; models do not receive an unbounded mutable graph.
-4. Revalidate source access, freshness and scope-sensitive caches at use/export.
-   Revocation fences late reads and writes without claiming provider-side erasure.
-   Update graph facts from committed events; retain semantic annotations only under
-   explicit policy. Learning into durable knowledge/Skills follows its separate
-   [learning contract](../maia-agent/coordinator-learning.md), not automatic graph promotion.
+1. Bind the exact Session/owner, activation, source and policy revisions;
+   filter authorized graph sources and pinned mandatory constraints before
+   evaluation.
+2. Retrieve a bounded candidate set deterministically. Jev selects and
+   reweights permitted context against the current request; the reasoning LLM
+   may propose missing questions, not new access. Invalid, ambiguous or stale
+   answers abstain or block affected AI preparation; deterministic manual reads
+   stay independent.
+3. Compile the final model context in code with selected and omitted source
+   references, reasons, token budget, inference provenance and policy/rubric
+   versions. Mandatory scope, unresolved approvals, blockers and shared
+   constraints survive ranking. Freeze the manifest with the centrally admitted
+   model/effort setup before each model call.
+4. Revalidate source access, freshness and scope-sensitive caches at use and
+   export. Revocation fences late reads and writes without claiming
+   provider-side erasure. Graph facts update from committed events; semantic
+   annotations are retained only under explicit policy. Learning into durable
+   knowledge or Skills follows the
+   [learning contract](../maia-agent/coordinator-learning.md), not automatic
+   graph promotion.
 
 A [client focus snapshot](../clients/presentation-runtime.md#client-focus-graphs-and-input-binding)
-is a separate ephemeral, device-bound input. It may name multiple open panels,
-selected resources and recent navigation, but never changes grants, command targets
-or authoritative Session facts. Bound size, age and scope before joining it to a
-routing/evaluation request. Never propagate another client's focus or a broad
-human view into a narrower coordinator context by default.
+is a separate, ephemeral, device-bound input that never changes grants,
+command targets or Session facts, and never carries another client's focus or
+a broad human view into a narrower coordinator context.
 
 ### One journal, linked input and execution views
 
-Reuse the authoritative Node journal and existing observations/outbox. The **input
-view** exposes accepted human requests and their routing/admission decisions; the
-**execution view** exposes internal task requests, handoffs, worker/operation events,
-results and feedback. They are linked queries/projections, not separate databases,
-transcript copies or authorities. Preserve actor/origin lane, owner/Session,
-request/message, branch, parent/causation/correlation, assignment/activation,
-operation/idempotency/receipt, relevant revisions and source sequence references.
-Only admitted supported fields become schema; no new public resource IDs are
-established by these names. Input and execution can be read together without
-reclassifying an internal follow-up as a new human instruction.
+Reuse the authoritative Node journal and existing observations/outbox. The
+**input view** shows accepted human requests and their routing/admission
+decisions; the **execution view** shows internal task requests, handoffs,
+worker/operation events, results and feedback. They are linked projections,
+not separate databases, transcript copies or authorities. Preserve
+actor/origin lane, owner/Session, request/message, branch,
+parent/causation/correlation, assignment/activation,
+operation/idempotency/receipt, relevant revisions and source sequence
+references. Only admitted fields become schema; these names reserve no public
+resource IDs. An internal follow-up is never reclassified as a new human
+instruction.
 
-The work queue derives pending execution and dependencies; the feedback queue
-derives pending user attention. Both checkpoint committed events and reconcile
-with owning records after gaps/restart. Journal every admitted branch transition,
-semantic decision provenance and feedback disposition, not raw tokens or audio.
-Keep ordered source cursors, finite retention/pagination, bounded queue bytes/items,
-visibility/retry/dead-letter policy and fair scope/client quotas. Unknown handoffs
-and effects are reconciled before replacement work; delivered feedback is not
-implicitly seen, read or explicitly acknowledged. A visibility timeout is not
-permission to repeat an external effect. Revalidation after restart includes exact
-identity, expiry, policy, target revisions and current source access.
+- The work queue derives pending execution and dependencies; the feedback queue
+  derives pending user attention. Both checkpoint committed events and
+  reconcile with owning records after gaps or restart.
+- Journal every admitted branch transition, semantic decision provenance and
+  feedback disposition, not raw tokens or audio. Keep ordered source cursors,
+  finite retention and pagination, bounded queue bytes/items,
+  visibility/retry/dead-letter policy and fair per-scope and per-client quotas.
+- Reconcile unknown handoffs and effects before replacement work. Delivered
+  feedback is not implicitly seen, read or acknowledged. A visibility timeout
+  is not permission to repeat an external effect. Revalidation after restart
+  covers exact identity, expiry, policy, target revisions and current source
+  access.
+- Persist only permitted payloads or minimal references/digests. Submitted
+  text follows Session retention; voice transcripts stay opt-in and raw audio
+  is not retained by default. Graphs, journals and evaluation caches must not
+  become transcript-retention backdoors, and expired ephemeral speech context
+  is not restored from hidden model logs. Retention and deletion apply to
+  projections and cache reuse as well as source records.
 
-Persist only permitted payloads or minimal references/digests. Submitted text follows
-Session retention; voice transcripts remain opt-in and raw audio is not retained by
-default. Graphs, journals and evaluation caches must not become transcript-retention
-backdoors. Expired ephemeral speech context is unavailable, not silently restored
-from hidden model logs. Sensitive-content retention and deletion apply to projections
-and cache reuse as well as source records. The [Swarm contract](../maia-swarm/architecture.md#journal-driven-acknowledgements-and-feedback)
-owns what to dispatch/show; Node records what actually happened.
+The [Swarm contract](../maia-swarm/architecture.md#journal-driven-acknowledgements-and-feedback)
+owns what to dispatch and show; Node records what actually happened.
 
 ## Live observability ownership
 
 Node is the only source of the causal Session timeline and system health
-projection. TUI, CLI, desktop, mobile, and voice consume
-`observe.snapshot`/`observe.events`; none reads worker stdout, JSONL files, or
-SQLite directly. The coverage invariant, required record classes, query family,
-metrics, retention, SLOs, and incident behavior are defined in
-[Maia operations](../operations.md#live-observability-contract).
+projection. TUI, CLI, Desktop, mobile and voice consume
+`observe.events` (and the planned `observe.snapshot`); none reads worker stdout, JSONL files or
+SQLite directly. The coverage invariant, record classes, queries, metrics,
+retention, SLOs and incident behavior are in
+[operations](../operations.md#live-observability-contract).
 
 For each turn a live observer can resolve, without content privileges:
 
@@ -917,87 +1060,45 @@ message -> Session revision -> activation -> attempt -> assignment/worker
         -> event watermark -> JSONL projection watermark
 ```
 
-If any required edge is missing, health is `blocked`, the timeline includes a
-stable diagnostic, and consequential admission pauses. Best-effort renderer or
+If a required edge is missing, health is `blocked`, the timeline includes a
+stable diagnostic and consequential admission pauses. Best-effort renderer or
 process logs can fail without hiding the authoritative transition because they
 are not part of this chain.
 
 ## Durable data model
 
-| Table                         | Keys/indexes                                                                    | Purpose                                 |
-| ----------------------------- | ------------------------------------------------------------------------------- | --------------------------------------- |
-| `actors`                      | PK actor; type/lifecycle indexes                                                | authenticated principal identity        |
-| `devices`                     | PK device; unique public-key fingerprint; actor/revocation indexes              | local/remote client identity            |
-| `authorization_grants`        | PK grant; actor/scope/capability/revision/expiry indexes                        | server-side authorization truth         |
-| `capability_enablements`      | PK enablement; capability/scope/status/expiry indexes                           | risk-bearing feature admission          |
-| `project_memberships`         | PK Project+actor; role/grant revision                                           | Project visibility and control          |
-| `config_snapshots`            | PK; unique digest                                                               | frozen resolved configuration evidence  |
-| `agent_definition_snapshots`  | PK; unique namespace/Agent/revision/digest                                      | immutable Agent definitions             |
-| `agent_sessions`              | PK Session; revision; Project/status/parent indexes; partial unique active home | public durable aggregate                |
-| `agent_session_relations`     | PK parent+child; unique child; root/Project indexes                             | acyclic lineage                         |
-| `session_activations`         | PK activation; unique Session+sequence                                          | semantic activation                     |
-| `activation_attempts`         | PK activation+attempt; assignment/epoch uniqueness                              | infrastructure attempts                 |
-| `effect_ledger`               | PK effect; unique activation+tool-call                                          | effect intent/outcome/recovery evidence |
-| `session_task_ledgers`        | PK Session; positive revision                                                   | task-ledger CAS boundary                |
-| `session_tasks`               | PK Session+task; lifecycle/archive indexes                                      | Session-local work records              |
-| `session_goals`               | PK goal; unique Session+goal revision; partial unique current per Session       | current and historical goal revisions   |
-| `interactions`                | PK interaction; Session/actor/lifecycle/expiry indexes                          | questions and authority waits           |
-| `interaction_responses`       | PK interaction; unique response idempotency key; answer digest                  | immutable accepted human answers        |
-| `operation_previews`          | PK preview; actor/target/expiry indexes; normalized input digest                | immutable confirmation candidate        |
-| `confirmation_consumptions`   | PK consumption; unique token digest and preview; command/receipt indexes        | one-time authorization evidence         |
-| `session_processes`           | PK process; Session/activation/lifecycle indexes; supervisor identity unique    | supervised background process state     |
-| `process_output_chunks`       | PK process+sequence; unique byte range; bounded retention index                 | ordered bounded process output          |
-| `agent_messages`              | PK message; sender idempotency unique; recipient/lifecycle indexes              | durable inbox                           |
-| `message_deliveries`          | PK delivery; message+recipient; claim/visibility/attempt indexes                | ack, retry, dead-letter                 |
-| `projects`                    | PK Project; revision; unique canonical root                                     | admission lifecycle                     |
-| `project_inventory_snapshots` | PK inventory digest; unique registry revision/source digest                     | applied user locator evidence           |
-| `routines` / `routine_ticks`  | PK; tick unique Routine+revision+scheduledAt                                    | scheduler evidence                      |
-| `session_assignments`         | PK Session+activation; active worker uniqueness                                 | fenced placement                        |
-| `node_registrations`          | PK Node; revision/epoch; heartbeat index                                        | capacity inventory                      |
-| `admission_queue`             | PK queue entry; unique activation; fairness/dequeue indexes                     | bounded scheduler input                 |
-| `budget_reservations`         | PK reservation; owner/scope/expiry/status indexes                               | atomic capacity and cost                |
-| `placement_plans`             | PK plan; Session/activation/revision indexes                                    | ranked placement evidence               |
-| `handoffs`                    | PK handoff; assignment/epoch/lifecycle indexes                                  | fenced drain and transfer               |
-| `connections_public`          | PK Connection; revision; unique name                                            | safe Connection projection              |
-| `connection_grants`           | PK Connection+actor/Project; capability/revision/expiry indexes                 | exact credential-use authority          |
-| `credential_leases`           | PK Connection+lease; expiry index                                               | refresh/active-use coordination         |
-| `provider_attempts`           | PK attempt; activation/effect/Connection/provider-state indexes                 | normalized provider evidence            |
-| `provider_usage_ledger`       | PK usage entry; unique provider request; reservation/settlement indexes         | tokens, spend, and budget settlement    |
-| `provider_circuit_state`      | PK Connection+adapter+capability; revision/expiry                               | bounded fallback/backoff state          |
-| `external_bindings`           | PK Session; unique adapter+remote identity                                      | external reconciliation                 |
-| `a2a_peers`                   | PK peer; unique identity/card digest; grant/revocation indexes                  | admitted external peer identity         |
-| `a2a_tasks`                   | PK internal task; unique peer+external task identity; Session/Project indexes   | A2A identity and update mapping         |
-| `voice_sessions`              | PK voice Session; actor/transport/lifecycle/expiry indexes                      | redacted realtime control lifecycle     |
-| `voice_turns`                 | PK voice Session+turn; proposal/confirmation/receipt indexes                    | causal voice turn and tool evidence     |
-| `ordered_events`              | PK owner+sequence; unique event ID; Project/type/time indexes                   | canonical event rows                    |
-| `trace_outbox`                | PK owner+sequence; projected/claim indexes                                      | JSONL projection                        |
-| `trace_segments`              | PK segment; unique owner+range; digest indexes                                  | evidence manifest                       |
-| `observation_partitions`      | PK topology+partition; next/committed/evidence watermarks                       | batch sequence allocation and health    |
-| `observation_spool_segments`  | PK segment; partition/range/digest/state indexes                                | bounded diagnostic batch persistence    |
-| `observation_processors`      | PK processor+version; schema/filter/criticality digests                         | admitted processor registry             |
-| `observation_checkpoints`     | PK processor+partition; sequence/projection revision                            | replayable bulk-consumer progress       |
-| `observation_saved_filters`   | PK filter; owner/revision/digest/expiry indexes                                 | bounded portfolio subscriptions         |
-| `trace_exports`               | PK export; actor/query/redaction/destination/expiry indexes                     | non-authoritative export lifecycle      |
-| `artifacts`                   | PK artifact; unique digest+Project; owner/expiry indexes                        | encrypted content metadata              |
-| `retention_jobs`              | PK job; policy/watermark/status indexes                                         | purge and tombstone evidence            |
-| `backups`                     | PK backup; unique manifest digest; status/time indexes                          | backup/restore evidence                 |
-| `evaluations`                 | PK evaluation; unique result digest; subject/time indexes                       | frozen eval run/result                  |
-| `maintenance_proposals`       | PK proposal; config/evidence digests; lifecycle/revision                        | advisory/safe actions                   |
-| `command_receipts`            | PK command/receipt; operation/actor/time indexes                                | mutation evidence                       |
+Target tables, grouped by area, with the keys that carry a contract (every
+table also has its primary key and lookup indexes). Today's schema is defined
+by the [migrations](../../services/node/src/storage/migrations.ts): some names
+already exist (`projects`, `interactions`, `command_receipts`), and other parts
+are built under different names (`sessions`, `session_turns`, `domain_events`,
+`interaction_resolutions`).
 
-Foreign keys preserve Project/Session/activation ownership. Normal domain operations archive or tombstone instead of cascading deletion. Every aggregate has a positive CAS revision and created/updated timestamps.
+| Area                      | Tables and contract keys                                                                                                                                                                                                                                               |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity and grants       | `actors`; `devices` (unique public-key fingerprint); `authorization_grants`; `capability_enablements`; `project_memberships` (Project+actor)                                                                                                                           |
+| Configuration             | `config_snapshots` (unique digest); `agent_definition_snapshots` (unique namespace/Agent/revision/digest); `projects` (unique canonical root); `project_inventory_snapshots` (unique registry revision/source digest)                                                  |
+| Sessions and activations  | `agent_sessions` (partial unique active home); `agent_session_relations` (unique child, acyclic lineage); `session_activations` (unique Session+sequence); `activation_attempts` (unique assignment/epoch); `effect_ledger` (unique activation+tool-call)              |
+| Session support           | `session_task_ledgers` (CAS boundary); `session_tasks`; `session_goals` (partial unique current goal); `interactions`; `interaction_responses` (unique idempotency key); `session_processes` (unique supervisor identity); `process_output_chunks` (unique byte range) |
+| Confirmation and receipts | `operation_previews`; `confirmation_consumptions` (unique token digest, unique preview); `command_receipts`                                                                                                                                                            |
+| Messaging                 | `agent_messages` (unique sender idempotency key); `message_deliveries` (claim, visibility, retry, dead-letter)                                                                                                                                                         |
+| Scheduling and placement  | `routines` / `routine_ticks` (unique Routine+revision+scheduledAt); `admission_queue` (unique activation); `budget_reservations`; `placement_plans`; `session_assignments` (one active worker); `node_registrations` (revision, epoch, heartbeat); `handoffs`          |
+| Connections and providers | `connections_public` (unique name); `connection_grants`; `credential_leases`; `provider_attempts`; `provider_usage_ledger` (unique provider request); `provider_circuit_state`; `external_bindings` (unique adapter+remote identity)                                   |
+| A2A and voice             | `a2a_peers` (unique identity/card digest); `a2a_tasks` (unique peer+external task identity); `voice_sessions`; `voice_turns`                                                                                                                                           |
+| Events and evidence       | `ordered_events` (owner+sequence, unique event ID); `trace_outbox` (owner+sequence); `trace_segments` (unique owner+range); `trace_exports`; `artifacts` (unique digest+Project); `retention_jobs`; `backups` (unique manifest digest)                                 |
+| Observation               | `observation_partitions` (next/committed/evidence watermarks); `observation_spool_segments`; `observation_processors` (processor+version); `observation_checkpoints` (processor+partition); `observation_saved_filters`                                                |
+| Evaluation                | `evaluations` (unique result digest); `maintenance_proposals`                                                                                                                                                                                                          |
 
-## Migration from the current foundation
+Foreign keys preserve Project/Session/activation ownership. Normal domain
+operations archive or tombstone instead of cascading deletion. Every aggregate
+has a positive CAS revision and created/updated timestamps.
 
-1. Inventory current schema version, `.maia/maia.json`, `~/.maia/agent`, Session/Turn/Run/Task/Dispatch/placement counts, open receipts, and transitional runtime identities; create a verified backup marker.
-2. Add target tables and migrations side by side without changing current writers.
-3. Backfill immutable snapshots and exact legacy-ID aliases. Existing Run/Task/Dispatch rows remain historical/internal projections; they are never silently reinterpreted as public Session-local tasks.
-4. Enable bounded dual-read validation only and compare aggregate/event/receipt projections.
-5. Cut over one protocol -> SDK -> CLI -> Node -> Pi worker vertical slice with a rollback reader marker.
-6. Emit machine-readable replacement diagnostics for legacy commands/config during a bounded compatibility window.
-7. Preserve legacy runtime-profile data and readers through packed-release, restart, backup, and restore tests; dormant Codex and Pi RPC activation implementations are already removed.
-
-No migration rewrites user source config, deletes durable state, or adds a dependency without an explicit operation, preview, exact diff, backup marker, CAS, and receipt.
+Target tables arrive through additive, versioned migrations. Existing rows,
+identities, events and receipts stay readable and are never silently
+reinterpreted (for example, existing Run/Task/Dispatch rows are not public
+Session-local tasks). No migration rewrites user source config, deletes durable
+state or adds a dependency without an explicit operation, preview, exact diff,
+backup marker, CAS and receipt.
 
 ## Effect service map
 
@@ -1027,56 +1128,36 @@ ConnectionLease
 A2AIngress
 ```
 
-Every capability is an Effect service with explicit `Layer`, typed errors, interruption, `Scope`, and deterministic test implementations for clock, IDs, filesystem, process, provider, secret store, and transport.
-
-## Repository implementation map
-
-| Slice                | Protocol                               | Node                                        | Worker/Agent               | SDK/CLI                                  | Tests/migration                                 |
-| -------------------- | -------------------------------------- | ------------------------------------------- | -------------------------- | ---------------------------------------- | ----------------------------------------------- |
-| authenticated status | request context/errors                 | loopback API auth layer                     | none                       | status client                            | wrong credential, authority, restart            |
-| one durable Session  | Session/activation/events/receipt      | repositories + supervisor                   | NDJSON worker              | session start/show/events                | migration, worker/Node crash                    |
-| consequential tool   | workspace/process operation            | effect ledger + authorization               | wrapped tool               | model result envelope                    | duplicate/replay/unknown outcome                |
-| observation plane    | observation/query/batch/cursor schemas | ingress + partitions + checkpoints + broker | bounded diagnostic batches | observe feed/pipeline + SDK subscription | burst, slow client, replay, gaps, policy revoke |
-| trace projection     | trace schemas/export ops               | outbox/projector/artifact                   | safe event payload         | trace CLI                                | partial line, disk full, tamper                 |
-| evaluation           | eval/proposal ops                      | frozen runner                               | evaluator-only activation  | eval/doctor CLI                          | injection, comparability, self-change denial    |
-| placement            | assignment/lease ops                   | fenced manager                              | epoch echo                 | Swarm projection                         | stale writer, handoff                           |
-
-## Delivery order
-
-1. Replace transitional production activation with the packaged official-Pi worker.
-2. Complete one durable native Session, activation, event, receipt, and restart-reconciliation slice.
-3. Wrap one read tool and one consequential tool through the registry/effect ledger.
-4. Add authenticated actor/Project request context to every existing Node surface.
-5. Add JSONL outbox projection, integrity verification, retention, and trace CLI.
-6. Add evaluation and proposal storage with evaluator isolation.
-7. Qualify fenced placement for Swarm and external adapters.
-
-## Verification matrix
-
-| Capability         | Unit | Contract                      | Migration                | Crash/fault                | Security                            | E2E             | Performance          |
-| ------------------ | ---- | ----------------------------- | ------------------------ | -------------------------- | ----------------------------------- | --------------- | -------------------- |
-| auth/authorization | yes  | actor/Project schemas         | credential bootstrap     | Node restart/expiry        | wrong actor/Project/replay          | CLI status/list | request p95          |
-| Session/effect     | yes  | operation/event/receipt       | legacy alias/backfill    | worker/Node kill each edge | stale epoch/unauthorized tool       | start/send/stop | activation/event p95 |
-| process profile    | yes  | tool + profile schemas        | n/a                      | process tree loss          | path/network/env escape             | bounded command | RSS/output limits    |
-| observation plane  | yes  | query/batch/cursor/checkpoint | observation tables/spool | queue/process/broker crash | cross-Project/content/cursor replay | feed/reconnect  | ingest/fan-out/lag   |
-| traces             | yes  | record/export schemas         | outbox tables            | partial write/disk full    | ACL/redaction/tamper                | verify/export   | append/query p95     |
-| evaluations        | yes  | frozen run/proposal           | eval tables              | evaluator disconnect       | poisoning/self-modification         | run/compare     | bounded sample       |
-
-Release tests use deterministic fake layers. Live provider tests are opt-in conformance tests unless a release environment explicitly supplies credentials.
+Every capability is an Effect service with explicit `Layer`, typed errors,
+interruption, `Scope` and deterministic test implementations for clock, IDs,
+filesystem, process, provider, secret store and transport.
 
 ## Acceptance gates
 
-- No unauthenticated, wrong-Project, expired, or replayed request reaches a domain service.
-- A worker or Node crash at every activation/effect edge either proves safe replay/completion or yields `outcome-unknown`; no consequential effect is repeated by inference.
-- Stale assignment epochs cannot append events, receipts, or trace rows.
-- Session identity and receipts survive disposable worker loss and Node restart.
+Each capability ships unit, contract, migration, crash/fault, security,
+end-to-end and performance tests. Release tests use deterministic fake layers;
+live provider tests are opt-in conformance tests unless a release environment
+explicitly supplies credentials.
+
+- No unauthenticated, wrong-Project, expired or replayed request reaches a
+  domain service.
+- A worker or Node crash at every activation/effect edge either proves safe
+  replay/completion or yields `outcome-unknown`; no consequential effect is
+  repeated by inference.
+- Stale assignment epochs cannot append events, receipts or trace rows.
+- Session identity and receipts survive disposable worker loss and Node
+  restart.
 - Required trace evidence is either durable or the mutation fails closed.
-- Any authorized Session is streamable without worker-side viewer state; adding
-  subscribers does not increase worker emission or provider-stream latency.
+- Any authorized Session is streamable without worker-side viewer state;
+  adding subscribers does not increase worker emission or provider-stream
+  latency.
 - Slow clients and optional processors are isolated; authoritative records are
   complete, diagnostic loss produces an explicit gap, and required processors
   recover from durable checkpoints before admission resumes.
-- Public DTOs contain no credentials, secret handles, raw provider bodies, hidden reasoning, environment dumps, or raw audio.
+- Public DTOs contain no credentials, secret handles, raw provider bodies,
+  hidden reasoning, environment dumps or raw audio.
 - Process tools are absent without an enforceable execution profile.
-- Evaluation/maintenance inputs cannot broaden their own authority or modify source configuration.
-- Protocol, SDK, CLI, Node, worker, event, JSONL, and documentation contracts agree mechanically.
+- Evaluation and maintenance inputs cannot broaden their own authority or
+  modify source configuration.
+- Protocol, SDK, CLI, Node, worker, event, JSONL and documentation contracts
+  agree mechanically.

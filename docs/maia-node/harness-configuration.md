@@ -1,8 +1,10 @@
 # Harness configuration
 
-Status: approved design (1 October 2026) for roadmap slices S13 and S18, not
-implemented. Facts about each harness come from the research recorded below
-and must be re-checked against each harness version when its adapter is built.
+Status: planned (S13 configurator, S18 role scopes); nothing here is
+implemented. Harness facts below must be re-checked against
+each harness version when its adapter is built. Decisions:
+[Maia configures every harness](../decisions.md#d-039),
+[`skills` CLI as installer](../decisions.md#d-040).
 
 ## Goal
 
@@ -11,9 +13,11 @@ permissions once in Maia. Maia keeps every harness it manages (Claude Code,
 Codex, Pi, Cursor, later others) equivalent at user and project level, on every
 Node, so an agent behaves the same whichever harness or machine runs it.
 
-Maia supplies operations, not decisions. Keeping environments in sync is a
-Skill or a scheduled routine that calls the operations below; the Node only
-applies explicit rules and never overwrites what a person wrote by hand.
+Maia supplies operations, not decisions
+([decision](../decisions.md#d-026)). Keeping environments in
+sync is a Skill or a scheduled routine that calls the operations below; the
+Node only applies explicit rules and never overwrites what a person wrote by
+hand.
 
 ## Sources, layers and scopes
 
@@ -80,12 +84,8 @@ and check that no harness loads one Skill twice.
 
 ## Skills: installer and discovery
 
-Approved by the owner on 1 October 2026.
-
-**Installer: the `skills` CLI** (`vercel-labs/skills`, MIT, skills.sh). It
-keeps the per-agent skills paths for Claude Code, Codex, Cursor, Pi and about
-75 other agents, which is the part of this design that changes most often.
-Maia runs it through `npx` with an exact pinned version, never `latest`:
+**Installer: the `skills` CLI** (`vercel-labs/skills`). Maia runs it through
+`npx` with an exact pinned version, never `latest`:
 
 ```text
 DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 \
@@ -97,9 +97,9 @@ DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 \
   run Maia checks the installed digests against the CLI's lock files
   (`skills-lock.json` per project, `.skill-lock.json` per user) and records
   them in its manifest; `config.drift` compares the same digests.
-- The pin moves only to a release older than the repository's 7-day
-  dependency age, through a reviewed change. Telemetry is always off and
-  copies are always used (`--copy`).
+- The pin moves only through a reviewed change, to a release that meets the
+  repository's minimum dependency age ([release process](../release.md)).
+  Telemetry is always off and copies are always used (`--copy`).
 - It covers shared and orchestrator-only Skills. Worker-only Skills are
   still injected at launch, and MCP, instructions and permissions still go
   through Maia's own adapters.
@@ -121,10 +121,9 @@ names:
 Fallback Skills are not pinned, so they load only in a Project the user has
 marked trusted, a decision recorded once. Each Session receipt lists the
 Skills it loaded with their digests, and `config.import` can pin a fallback
-Skill into `.maia`. Worker Sessions keep the Skills resolved at launch.
-Because Codex, Pi, Cursor and the `skills` CLI already use `.agents/skills`,
-Maia projects Skills separately only for harnesses that do not read it, such
-as Claude Code (`.claude/skills`).
+Skill into `.maia`. Worker Sessions keep the Skills resolved at launch. Maia
+projects Skills separately only for harnesses that do not read
+`.agents/skills`, such as Claude Code (`.claude/skills`).
 
 ## Ownership rules
 
@@ -144,6 +143,10 @@ as Claude Code (`.claude/skills`).
 7. **Copies, not symlinks**, by default (harness edit tools, Windows and
    approval prompts break on symlinks); directories are staged and renamed
    into place.
+8. **Merge, never replace.** Edit keyed entries; never rewrite a whole MCP map
+   or hooks list, and never leave `.bak` copies beside harness files. Each
+   adapter ships recorded fixtures of its harness's files and a `--check`
+   mode.
 
 ## Projects, git and Nodes
 
@@ -160,25 +163,12 @@ as Claude Code (`.claude/skills`).
   (`reloadPlugins`, `setMcpServers`, `config/mcpServer/reload`,
   `skills/list`); otherwise the change applies to the next Session.
 
-## Prior art and lessons
-
-rulesync, ruler, skillshare and agents generate many tools' configuration from
-one source. Their issues set the rules above: replacing a whole MCP map or
-hooks list destroys user entries; overwriting files with `.bak` copies creates
-noise; ignored outputs do not reach new worktrees; untracked ownership deleted
-users' own files until a digest manifest was added; and every harness format
-changes, so each adapter needs recorded fixtures and a `--check` mode.
-
 ## Unverified
 
-Cursor details (MCP precedence, live reload, de-duplication across skills
-directories), Codex hook reload and local plugin enabling, whether Claude
-follows symlinked skill directories, and the Gemini, othertool3 and Copilot
-surfaces. Each adapter re-verifies its harness before it ships.
+Each adapter re-verifies its harness before it ships. Open points:
 
-Sources: Claude Code docs (code.claude.com/docs: settings, memory, skills,
-mcp, sub-agents, hooks, permissions, agent-sdk, cli-reference), openai/codex
-`codex-rs` (config loader, skills host roots, app-server protocol), Codex docs
-(learn.chatgpt.com/docs), earendil-works/pi `packages/coding-agent/docs`,
-cursor.com/docs, agentskills.io/specification, and the rulesync, ruler,
-skillshare and agents repositories.
+- Cursor: MCP precedence, live reload, de-duplication across skills
+  directories.
+- Codex: hook reload and local plugin enabling.
+- Claude Code: whether it follows symlinked skill directories.
+- Gemini, othertool3 and Copilot surfaces.
