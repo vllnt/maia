@@ -1,8 +1,6 @@
 {
   "description": "Legacy lint-policy findings that predate the policy. This list may only shrink; roadmap R0a migrates them.",
   "findings": [
-    "apps/cli/src/bootstrap/trusted-confirmation.test.ts: inline ESLint configuration comments are forbidden",
-    "apps/cli/src/bootstrap/trusted-confirmation.ts: inline ESLint configuration comments are forbidden",
     "apps/cli/src/cli/cli.ts: inline ESLint configuration comments are forbidden",
     "apps/cli/src/container/client.ts: inline ESLint configuration comments are forbidden",
     "apps/cli/src/container/commands.ts: inline ESLint configuration comments are forbidden",

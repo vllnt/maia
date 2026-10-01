@@ -361,7 +361,8 @@ package's runner and framework owners. Extend existing capabilities; no new
 package, dependency, generic policy framework or production migration is implied.
 
 1. **Test discovery — package test scripts.** The CLI's explicit runner omitted
-   `src/bootstrap/trusted-confirmation.test.ts`, with no importing test found;
+   a colocated test (`src/bootstrap/trusted-confirmation.test.ts`, since removed
+   with its unused prototype), with no importing test found;
    client patterns select specific shallow folders, while the site's normal
    runner selects `tests/` rather than colocated source tests. Inspect imports as
    well as command arguments: the CLI operation-registry test is imported by
