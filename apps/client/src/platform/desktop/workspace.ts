@@ -7,7 +7,7 @@ import { createLocalNodeClient } from "@maiaos/sdk";
 import {
   type DesktopTerminalInvoke,
   makeDesktopTerminalTransport,
-} from "./desktop-terminal.ts";
+} from "./terminal.ts";
 
 /** Keeps Workspace authority in the node through the bounded Desktop SDK transport. */
 export const makeDesktopWorkspaceScopeService = (

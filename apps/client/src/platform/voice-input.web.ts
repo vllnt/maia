@@ -7,7 +7,7 @@ import {
   VoiceInputCaptureError,
 } from "../features/voice/capture";
 
-import { requestDesktopMicrophonePermission } from "./desktop/desktop-microphone-permission";
+import { requestDesktopMicrophonePermission } from "./desktop";
 
 const releaseMediaStream = (stream: MediaStream): Effect.Effect<void> => {
   let released = false;

@@ -9,7 +9,7 @@ import {
   desktopTerminalBridgePolicy,
   type DesktopTerminalInvoke,
   makeDesktopTerminalTransport,
-} from "./desktop-terminal.ts";
+} from "./terminal.ts";
 
 const effectPromise = <T>(value: T): Promise<T> =>
   Effect.runPromise(Effect.succeed(value));

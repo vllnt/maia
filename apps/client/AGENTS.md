@@ -35,7 +35,7 @@ src/
 ├── platform/
 │   ├── browser/                 # browser implementations of client ports
 │   ├── native/                  # iOS/Android implementations of client ports
-│   └── use-*.{ts,web.ts}        # paired adapters when Expo resolution owns selection
+│   └── <port>.{ts,web.ts}       # paired adapters when Expo resolution owns selection
 ├── ui/
 │   ├── theme/
 │   │   ├── tamagui.config.ts    # sole theme/token/font/responsive design authority

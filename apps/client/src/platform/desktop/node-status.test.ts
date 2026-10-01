@@ -8,7 +8,7 @@ import {
   type DesktopNodeStatusInvoke,
   makeDesktopNodeStatusPlatform,
   makeDesktopNodeStatusTransport,
-} from "./desktop-node-status.ts";
+} from "./node-status.ts";
 
 const unavailableMetric = {
   availableTrees: 0,

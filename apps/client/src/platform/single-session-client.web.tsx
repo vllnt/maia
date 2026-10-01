@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { SingleSessionClientProvider } from "../features/voice/session";
 
-import { createDesktopSingleSessionPlatform } from "./desktop/desktop-voice";
+import { createDesktopSingleSessionPlatform } from "./desktop";
 
 const platform = createDesktopSingleSessionPlatform();
 

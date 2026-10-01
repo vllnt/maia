@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-import { NodeStatusClientProvider } from "../features/node-status/node-status-client-provider";
+import { NodeStatusClientProvider } from "../features/node-status";
 
-import { createDesktopNodeStatusPlatform } from "./desktop/desktop-node-status";
+import { createDesktopNodeStatusPlatform } from "./desktop";
 
 const platform = createDesktopNodeStatusPlatform();
 

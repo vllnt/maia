@@ -5,18 +5,19 @@
 > not release-qualified.
 
 This directory owns reviewed host/native adapters for platform-neutral Maia
-client ports. Explicit `platform-*.web.ts` and `platform-*.web.tsx` projections
-select them; features and native-mobile projections do not import this boundary.
-`desktop-node-status.ts` composes the
+client ports. The explicit `.web.ts` and `.web.tsx` port projections in
+`src/platform` select them through this folder's `index.ts`; features and
+native-mobile projections do not import this boundary.
+`node-status.ts` composes the
 browser-safe public SDK with the dedicated Tauri `node_status` command and caps
 requests at 2 KiB and responses at 128 KiB. The renderer still supplies only
 the SDK-generated envelope: the native adapter validates the ordinary Node API
 v1 descriptor, adds its bearer, and sends the read over fixed authenticated
 numeric-loopback HTTP.
-`desktop-terminal.ts` composes the public SDK with the Tauri
-`terminal_request` and `terminal_cancel` commands. `desktop-workspace.ts` reuses
+`terminal.ts` composes the public SDK with the Tauri
+`terminal_request` and `terminal_cancel` commands. `workspace.ts` reuses
 that exact bounded SDK transport for Workspace context show/select; it adds no
-native command. `desktop-voice.ts` invokes
+native command. `voice.ts` invokes
 `voice_realtime_token`, validates the returned bounded short-lived setup
 through client-core, and exposes SDK-backed Workspace context, voice
 orchestrator, and Pi relay services on `SingleSessionPlatform`. All Node
@@ -25,7 +26,7 @@ bearer credential. This transport grants no mutation authority;
 `sessionAvailability` remains `unavailable`, so final relay dispatch stays
 disabled while Maia Node omits its external Pi adapter.
 
-`desktop-observation.ts` subscribes to the Node's `observe.events` stream
+`observation.ts` subscribes to the Node's `observe.events` stream
 through the native `observation_subscribe` relay. The renderer builds the
 subscribe message without a credential, validates every relayed frame with the
 protocol schema and its correlation id, and turns committed events and
@@ -33,7 +34,7 @@ snapshots into `NodeChanges` signals; a terminal frame ends the subscription
 and a relay loss fails it, so watchers resubscribe. Frames are change signals,
 never UI patches or resource data.
 
-`desktop-interaction.ts` adds the mounted record-only question candidate through
+`interaction.ts` adds the mounted record-only question candidate through
 client-core and the same public SDK transport. Its native projection admits only
 `interaction.list`, `interaction.show`, and `interaction.respond`, with exact
 bounded parameters; creation and cancellation remain CLI operations. The client
@@ -61,7 +62,7 @@ The voice adapter maps native errors to a small Maia-owned vocabulary and never
 returns raw native detail. Neither adapter logs request envelopes, terminal
 content, tokens, or credentials.
 
-`desktop-microphone-permission.ts` owns the `microphone_permission` command used
+`microphone-permission.ts` owns the `microphone_permission` command used
 by the web voice-input projection before browser capture. It returns only
 `authorized`, `denied`, `unavailable`, or `not_required` outside the Desktop
 host, and imports the Tauri API on first use.
@@ -71,7 +72,7 @@ Workspace context methods, the two internal voice-orchestrator methods, the
 three bounded voice Pi relay methods, and one token-minting command can traverse
 the native allowlist, alongside the read-only Session/portfolio projections and
 the three exact interaction methods described above.
-`desktop-managed-session.ts` reuses the public SDK and existing native transport
+`managed-session.ts` reuses the public SDK and existing native transport
 for bounded managed-history reads. It obtains the current Node Workspace context,
 queries its focus Project, filters other Workspaces, checks exact show identity,
 and rechecks context before returning. States are preserved without inferring

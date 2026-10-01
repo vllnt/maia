@@ -4,16 +4,13 @@ export {
   copyDisplayedError,
   ErrorClipboard,
 } from "./error-clipboard";
-export { createPlatformInteractionLayer } from "./platform-interaction";
-export { interactionActivity } from "./platform-interaction-activity";
+export { createPlatformInteractionLayer } from "./interaction";
+export { interactionActivity } from "./interaction-activity";
 export {
   createPlatformManagedSessionReads,
   createPlatformManagedTurnService,
-} from "./platform-managed-session";
-export { PlatformNodeStatusClientProvider } from "./platform-node-status-client";
-export { createPlatformPortfolioService } from "./platform-portfolio";
-export { PlatformSingleSessionClientProvider } from "./platform-single-session-client";
-export {
-  platformVoiceInputLayer,
-  runVoiceInputEffect,
-} from "./platform-voice-input";
+} from "./managed-session";
+export { PlatformNodeStatusClientProvider } from "./node-status-client";
+export { createPlatformPortfolioService } from "./portfolio";
+export { PlatformSingleSessionClientProvider } from "./single-session-client";
+export { platformVoiceInputLayer, runVoiceInputEffect } from "./voice-input";

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { TerminalClientProvider } from "../features/terminal";
 
-import { createDesktopTerminalPlatform } from "./desktop/desktop-terminal";
+import { createDesktopTerminalPlatform } from "./desktop";
 
 const platform = createDesktopTerminalPlatform();
 

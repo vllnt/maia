@@ -4,9 +4,11 @@ import test from "node:test";
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import type { DesktopTerminalInvoke } from "./desktop-terminal.ts";
-import { desktopTerminalBridgePolicy } from "./desktop-terminal.ts";
-import { makeDesktopWorkspaceScopeService } from "./desktop-workspace.ts";
+import {
+  desktopTerminalBridgePolicy,
+  type DesktopTerminalInvoke,
+} from "./terminal.ts";
+import { makeDesktopWorkspaceScopeService } from "./workspace.ts";
 
 const recordedAt = "2026-08-09T20:00:00.000Z";
 const workspace = {

@@ -7,7 +7,7 @@ import { createLocalNodeClient } from "@maiaos/sdk";
 import { invoke } from "@tauri-apps/api/core";
 import { Effect } from "effect";
 
-import { makeDesktopTerminalTransport } from "./desktop-terminal";
+import { makeDesktopTerminalTransport } from "./terminal";
 
 export const createDesktopInteractionLayer = () =>
   "__TAURI_INTERNALS__" in globalThis

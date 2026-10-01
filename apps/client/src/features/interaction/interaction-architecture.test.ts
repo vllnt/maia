@@ -28,9 +28,7 @@ void test("interaction features consume client-core, never native or execution a
       );
       assert.match(files[0] ?? "", /does not authorize any operation/u);
       assert.match(files[4] ?? "", /Fiber\.interrupt/u);
-      const adapter = yield* source(
-        "../../platform/desktop/desktop-interaction.ts",
-      );
+      const adapter = yield* source("../../platform/desktop/interaction.ts");
       assert.match(
         adapter,
         /createLocalNodeClient\(makeDesktopTerminalTransport\(invoke\)\)/u,

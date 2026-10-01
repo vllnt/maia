@@ -4,7 +4,7 @@ import {
 } from "@maiaos/client-core/node-status";
 import type { ReactNode } from "react";
 
-import { NodeStatusClientProvider } from "../features/node-status/node-status-client-provider";
+import { NodeStatusClientProvider } from "../features/node-status";
 
 const platform: NodeStatusPlatform = {
   availability: "unavailable",

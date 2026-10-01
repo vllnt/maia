@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import {
   type DesktopTerminalInvoke,
   makeDesktopTerminalTransport,
-} from "./desktop-terminal.ts";
+} from "./terminal.ts";
 
 type Client = ReturnType<typeof createLocalNodeClient>;
 type Context = Pick<

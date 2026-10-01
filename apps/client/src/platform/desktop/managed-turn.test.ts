@@ -15,8 +15,8 @@ import {
 import {
   makeDesktopManagedTurnAdapter,
   makeDesktopManagedTurnService,
-} from "./desktop-managed-turn.ts";
-import type { DesktopTerminalInvoke } from "./desktop-terminal.ts";
+} from "./managed-turn.ts";
+import type { DesktopTerminalInvoke } from "./terminal.ts";
 
 void test("captured managed voice stages native preview once and waits for trusted confirm", () =>
   Effect.runPromise(

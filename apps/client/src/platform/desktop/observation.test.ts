@@ -8,7 +8,7 @@ import {
   type ObservationRelayEvent,
   observationSubscribe,
   relayToQueue,
-} from "./desktop-observation.ts";
+} from "./observation.ts";
 
 const frame = (patch: Record<string, unknown>) => ({
   kind: "frame" as const,

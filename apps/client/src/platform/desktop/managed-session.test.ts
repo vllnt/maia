@@ -4,8 +4,8 @@ import test from "node:test";
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import { makeDesktopManagedSessionReads } from "./desktop-managed-session.ts";
-import type { DesktopTerminalInvoke } from "./desktop-terminal.ts";
+import { makeDesktopManagedSessionReads } from "./managed-session.ts";
+import type { DesktopTerminalInvoke } from "./terminal.ts";
 
 const at = "2026-08-09T20:00:00.000Z";
 const session = (

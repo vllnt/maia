@@ -5,13 +5,13 @@ import { InteractionApi } from "@maiaos/client-core/interaction";
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { Effect, Stream } from "effect";
 
-import { createPlatformInteractionLayer } from "./platform-interaction.ts";
-import { interactionActivity } from "./platform-interaction-activity.ts";
+import { createPlatformInteractionLayer } from "./interaction.ts";
+import { interactionActivity } from "./interaction-activity.ts";
 import {
   createPlatformManagedSessionReads,
   createPlatformManagedTurnService,
-} from "./platform-managed-session.ts";
-import { createPlatformPortfolioService } from "./platform-portfolio.ts";
+} from "./managed-session.ts";
+import { createPlatformPortfolioService } from "./portfolio.ts";
 
 const nativeWorkspaceScope = {
   context: { contextRevision: "1" },

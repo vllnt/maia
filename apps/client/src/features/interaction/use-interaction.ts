@@ -9,8 +9,10 @@ import {
 } from "@maiaos/client-core/interaction-view";
 import { Effect, Fiber, Stream } from "effect";
 
-import { createPlatformInteractionLayer } from "../../platform/platform-interaction";
-import { interactionActivity } from "../../platform/platform-interaction-activity";
+import {
+  createPlatformInteractionLayer,
+  interactionActivity,
+} from "../../platform";
 
 export const useInteractionOwner = () => {
   const [owner, setOwner] = useState<InteractionOwner>();

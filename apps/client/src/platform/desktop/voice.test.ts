@@ -18,7 +18,7 @@ import {
   type DesktopVoiceInvoke,
   makeDesktopRealtimeTokenService,
   makeDesktopSingleSessionPlatform,
-} from "./desktop-voice.ts";
+} from "./voice.ts";
 
 const validSetup = () => ({
   expiresAt: Math.floor(Date.now() / 1000) + 60,

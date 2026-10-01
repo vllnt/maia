@@ -110,17 +110,15 @@ const readRepositorySource = (relative) =>
 
 const readPlatformAdapters = () => ({
   nodeStatus: readRepositorySource(
-    "apps/client/src/platform/desktop/desktop-node-status.ts",
+    "apps/client/src/platform/desktop/node-status.ts",
   ),
   observation: readRepositorySource(
-    "apps/client/src/platform/desktop/desktop-observation.ts",
+    "apps/client/src/platform/desktop/observation.ts",
   ),
   terminal: readRepositorySource(
-    "apps/client/src/platform/desktop/desktop-terminal.ts",
+    "apps/client/src/platform/desktop/terminal.ts",
   ),
-  voice: readRepositorySource(
-    "apps/client/src/platform/desktop/desktop-voice.ts",
-  ),
+  voice: readRepositorySource("apps/client/src/platform/desktop/voice.ts"),
 });
 
 const REVIEWED_RENDERER_LOCAL_NODE_METHODS = [

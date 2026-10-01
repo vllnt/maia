@@ -19,8 +19,8 @@ import { Effect } from "effect";
 import {
   type DesktopTerminalInvoke,
   makeDesktopTerminalTransport,
-} from "./desktop-terminal.ts";
-import { makeDesktopWorkspaceScopeService } from "./desktop-workspace.ts";
+} from "./terminal.ts";
+import { makeDesktopWorkspaceScopeService } from "./workspace.ts";
 
 export const desktopVoiceBridgePolicy = {
   deadlineMs: 5500,

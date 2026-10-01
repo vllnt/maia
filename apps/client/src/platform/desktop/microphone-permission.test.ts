@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   type DesktopMicrophoneInvoke,
   makeDesktopMicrophonePermission,
-} from "./desktop-microphone-permission.ts";
+} from "./microphone-permission.ts";
 
 const answering =
   (state: unknown, commands: string[]): DesktopMicrophoneInvoke =>

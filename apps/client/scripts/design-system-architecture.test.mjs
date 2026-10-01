@@ -158,18 +158,20 @@ function assertRendererTeardown(source) {
 }
 
 const desktopProjections = new Set([
-  path.join(sourceDirectory, "platform/platform-node-status-client.web.tsx"),
-  path.join(sourceDirectory, "platform/platform-single-session-client.web.tsx"),
-  path.join(sourceDirectory, "platform/platform-terminal-client.web.tsx"),
-  path.join(sourceDirectory, "platform/platform-managed-session.web.ts"),
-  path.join(sourceDirectory, "platform/platform-portfolio.web.ts"),
-  path.join(sourceDirectory, "platform/platform-interaction.web.ts"),
-  path.join(sourceDirectory, "platform/platform-voice-input.web.ts"),
+  path.join(sourceDirectory, "platform/node-status-client.web.tsx"),
+  path.join(sourceDirectory, "platform/single-session-client.web.tsx"),
+  path.join(sourceDirectory, "platform/terminal-client.web.tsx"),
+  path.join(sourceDirectory, "platform/managed-session.web.ts"),
+  path.join(sourceDirectory, "platform/portfolio.web.ts"),
+  path.join(sourceDirectory, "platform/interaction.web.ts"),
+  path.join(sourceDirectory, "platform/voice-input.web.ts"),
+  path.join(sourceDirectory, "platform/presentation/service.web.ts"),
 ]);
 // Static `from` clauses and dynamic `import()` calls both cross the Desktop edge.
 const desktopOnlyImport =
   /(?:from\s+|import\s*\(\s*)["'](?:@tauri-apps\/|@maiaos\/sdk)/u;
-const desktopAdapterImport = /(?:from\s+|import\s*\(\s*)["'][^"']*\/desktop\//u;
+const desktopAdapterImport =
+  /(?:from\s+|import\s*\(\s*)["']\.{1,2}\/(?:[^"']*\/)?desktop(?:\/[^"']*)?["']/u;
 
 /** @param {Array<[string, string]>} sources */
 function assertTerminalImportOwners(sources) {

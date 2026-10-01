@@ -15,8 +15,8 @@ void test("shared voice behavior delegates capture to platform Effect adapters",
       const [controller, nativeCapture, webCapture] = yield* Effect.all(
         [
           source("./cockpit/use-controller.ts"),
-          source("../../platform/platform-voice-input.ts"),
-          source("../../platform/platform-voice-input.web.ts"),
+          source("../../platform/voice-input.ts"),
+          source("../../platform/voice-input.web.ts"),
         ],
         { concurrency: 3 },
       );

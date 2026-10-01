@@ -3,8 +3,10 @@ import "../styles/global.css";
 import { Stack } from "expo-router";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { PlatformNodeStatusClientProvider } from "../platform/platform-node-status-client";
-import { PlatformSingleSessionClientProvider } from "../platform/platform-single-session-client";
+import {
+  PlatformNodeStatusClientProvider,
+  PlatformSingleSessionClientProvider,
+} from "../platform";
 import { MaiaDesignSystemProvider } from "../ui/theme";
 
 export default function RootLayout() {

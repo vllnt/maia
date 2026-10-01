@@ -19,11 +19,11 @@ import type {
   ManagedTurnVoicePreparation,
 } from "../../features/voice/managed-turn/index.ts";
 
-import { makeDesktopManagedSessionReads } from "./desktop-managed-session.ts";
+import { makeDesktopManagedSessionReads } from "./managed-session.ts";
 import {
   type DesktopTerminalInvoke,
   makeDesktopTerminalTransport,
-} from "./desktop-terminal.ts";
+} from "./terminal.ts";
 
 type Client = ReturnType<typeof createLocalNodeClient>;
 type Context = Pick<
