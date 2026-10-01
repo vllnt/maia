@@ -83,12 +83,12 @@ Windows; see the
 [profile locator](../packages/protocol/src/local-node/profile-location.ts) and
 [ProfilePaths](../services/node/src/runtime/profile-paths.ts)):
 
-| Data                                                               | macOS                                                     | Linux                                                                         | Windows                                    |
-| ------------------------------------------------------------------ | --------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------ |
-| runtime: `connection.json`, `auth.token`, `instance.lock`, sockets | `$TMPDIR/maia-<uid>/<hash>`                               | `$XDG_RUNTIME_DIR/maia/<hash>`, else the temporary-directory form             | `%LOCALAPPDATA%/Maia/runtime/<hash>`       |
-| state: `maia.sqlite`, `accounts/`, `migration-backups/`            | `~/Library/Application Support/Maia/state/<hash>`         | `$XDG_STATE_HOME/maia/state/<hash>` (default `~/.local/state/maia/state/...`) | `%LOCALAPPDATA%/Maia/state/<hash>`         |
-| diagnostics: `events.ndjson`                                       | `~/Library/Application Support/Maia/observability/<hash>` | `$XDG_STATE_HOME/maia/observability/<hash>`                                   | `%LOCALAPPDATA%/Maia/observability/<hash>` |
-| agent: `auth.json`, `config.toml`, `agent/`                        | `~/.maia` (`MAIA_HOME`)                                   | `~/.maia` (`MAIA_HOME`)                                                       | `~/.maia` (`MAIA_HOME`)                    |
+| Data                                                      | macOS                                                     | Linux                                                                         | Windows                                    |
+| --------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------ |
+| runtime: `connection.json`, `auth.token`, `instance.lock` | `$TMPDIR/maia-<uid>/<hash>`                               | `$XDG_RUNTIME_DIR/maia/<hash>`, else the temporary-directory form             | `%LOCALAPPDATA%/Maia/runtime/<hash>`       |
+| state: `maia.sqlite`, `accounts/`, `migration-backups/`   | `~/Library/Application Support/Maia/state/<hash>`         | `$XDG_STATE_HOME/maia/state/<hash>` (default `~/.local/state/maia/state/...`) | `%LOCALAPPDATA%/Maia/state/<hash>`         |
+| diagnostics: `events.ndjson`                              | `~/Library/Application Support/Maia/observability/<hash>` | `$XDG_STATE_HOME/maia/observability/<hash>`                                   | `%LOCALAPPDATA%/Maia/observability/<hash>` |
+| agent: `auth.json`, `config.toml`, `agent/`               | `~/.maia` (`MAIA_HOME`)                                   | `~/.maia` (`MAIA_HOME`)                                                       | `~/.maia` (`MAIA_HOME`)                    |
 
 - Directories are `0700` and files `0600`, owned by the Node's OS user.
   Security-sensitive files are read without following symbolic links, and
@@ -110,7 +110,7 @@ Windows; see the
   leased OAuth credential under the state directory
   ([providers](./providers/architecture.md#one-sign-in)).
 - RL3 replaces this split with one home, `~/.maia`, holding versions,
-  profiles and sockets ([layout](./release.md#one-home-maia),
+  profiles and runtime files ([layout](./release.md#one-home-maia),
   [decision](./decisions.md#d-042)).
 
 Service registration is planned with RL3: a LaunchAgent on macOS and a
@@ -262,8 +262,8 @@ execution/<control-node-id>/<execution-node-id>/
   Private keys and repository or provider credentials belong in the qualified
   OS secret store, never in these files, argv, environment or logs. Neither
   layout gives a worker access to other runtime state or lets imports escape
-  approved roots. Sockets and temporary handles use the platform's private
-  runtime directory.
+  approved roots. Runtime files and temporary handles use the platform's
+  private runtime directory.
 - The process connects outbound to the pinned Control Node over the existing
   HTTP operation and WebSocket observation contracts on qualified tailnet mTLS.
   It exposes no inbound worker-control API. MN0 defines the
@@ -498,22 +498,9 @@ start at the next sequence, and a cursor gap returns a typed reset and a new
 snapshot. The loopback WebSocket and tailnet WSS carry the same framed protocol; an HTTP
 snapshot plus SSE projection may exist but cannot change the schema or cursor.
 Authorization is checked at open, snapshot, replay and each policy revision; a
-revoked grant ends the stream and its old cursor cannot resume. Target command
-surface (R1):
-
-```text
-maia observe health [--watch]
-maia observe feed [--domain <domain>] [--project <id>] [--session <id>] [--importance <authoritative|diagnostic>] [--follow]
-maia observe sessions [--project <id>] [--state <state>] [--watch]
-maia observe session <session-id> [--after <cursor>] [--follow]
-maia observe activations|effects [--project <id>] [--state <state>] [--watch]
-maia observe routines|queue|a2a [--project <id>] [--watch]
-maia observe nodes [--watch]
-maia observe providers [--connection <id>] [--watch]
-maia observe voice [--session <id>] [--watch]
-maia observe pipeline [--processor <id>] [--watch]
-maia observe trace verify [--project <id>] [--deep]
-```
+revoked grant ends the stream and its old cursor cannot resume. The target
+command surface (R1) is in the
+[CLI reference](./reference/cli.md#live-observability).
 
 Today `maia monitor` prints a loopback monitor URL with a short-lived token;
 the target makes it an alias of `maia observe health --watch`, never a second

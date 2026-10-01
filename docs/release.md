@@ -38,9 +38,9 @@ work.
 7. **One owner per daemon.** One installer owns one service label per profile.
    An update that changes code always restarts that service and then checks the
    version that actually runs.
-8. **Renames keep working.** A renamed command, flag, config key or operation
-   keeps an alias and a warning for at least 90 days, recorded with a
-   `removeAfter` date that CI enforces. New names are reserved before use.
+8. **Renames keep working.** Renames and removals follow the
+   [compatibility policy](./reference/contracts.md#version-and-compatibility-policy).
+   New names are reserved before use.
 
 ## Versions and channels
 
@@ -110,7 +110,7 @@ select the one for the running OS, as esbuild does.
 
 Planned for RL3 ([decision](./decisions.md#d-042)). Everything Maia keeps
 for a user lives in `~/.maia` (or `MAIA_HOME`) on every OS: installed versions,
-settings, accounts, each Node's state and its sockets. A project keeps its
+settings, accounts, each Node's state and its runtime files. A project keeps its
 versioned intent in its own `.maia/` folder.
 
 Today the files are split between `~/.maia` (agent credentials, settings
@@ -124,7 +124,7 @@ RL3 moves them into this layout:
 ~/.maia/                       mode 0700, on a local disk (SQLite WAL needs one)
   layout.json                  layout version; migrations run step by step
   config.toml                  user settings: channel, update policy
-  auth.json                    accounts and provider keys, 0600, shared by profiles
+  auth.json                    model-provider credentials, 0600, shared by profiles
   bin/maia                     the command on PATH; runs `current`
   current -> versions/<v>      the version new commands use
   versions/<v>/                one immutable install per version, marked complete
@@ -132,10 +132,11 @@ RL3 moves them into this layout:
   runtime/node-<v>/            the pinned Node.js runtime, shared by versions
   profiles/<name>/             one per Node profile (`default`, `linux-test`, ...)
     node.json                  this Node's active, previous and pending version
-    state/                     database, plus backups/<update-id>/ before migrations
+    state/                     database, worker-account roots (accounts/), migration-backups/,
+                               and backups/<update-id>/ before updates
     observability/             logs and events
     agent/                     the agent home (today `MAIA_AGENT_HOME`)
-  run/<hash>/                  sockets, instance lock, connection descriptor, token
+  run/<hash>/                  connection descriptor, bearer token, instance lock
   cache/                       safe to delete (CACHEDIR.TAG)
 
 <project>/.maia/               versioned intent: rules, Skills, routines (committed)
@@ -154,9 +155,9 @@ RL3 moves them into this layout:
   versions, and any version a live process runs; remove the rest after a
   successful update, under the install lock. A Node.js runtime goes when no kept
   version uses it.
-- **Sockets.** `run/<hash>/` holds the sockets while their paths fit the
-  100-byte limit; a longer `MAIA_HOME` falls back to `$TMPDIR/maia-<uid>/<hash>`.
-  A stale socket is removed only while holding the instance lock.
+- **Runtime files.** `run/<hash>/` holds the owner-only connection
+  descriptor, bearer token and instance lock; a stale descriptor or token is
+  replaced only while holding the instance lock.
 - **Project and user scope.** Settings in `<project>/.maia/` apply to that
   project and win over `~/.maia/config.toml`. A project `.maia/` never holds
   secrets, runtime state or installs. The home directory is never treated as a
@@ -200,7 +201,8 @@ Planned for RL4.
   channel. It lives in Node runtime configuration; changing it goes through
   preview, confirmation and a receipt. `auto` applies only when no Session is
   running; stable updates wait 3 days after release.
-- **Apply** (`maia update [--channel] [--version] [--yes]`):
+- **Apply** (`maia update [--channel] [--version]`, previewed and explicitly
+  confirmed like every consequential mutation):
   1. Install the target side by side in `~/.maia/versions/<version>/` and verify
      it (integrity, signatures, `maia --version`, `maia recovery`).
   2. Preflight: free disk for the database backup, service manager present, no
@@ -245,8 +247,8 @@ before any other operation. Protocol versioning rules are in
   still reject unknown fields
   ([contracts](./reference/contracts.md#version-and-compatibility-policy)).
 - **Registry diff in CI:** the operation registry is compared with the last
-  released snapshot. Additions require a minor bump; removals and incompatible
-  changes are refused within a major.
+  released snapshot under the
+  [compatibility policy](./reference/contracts.md#version-and-compatibility-policy).
 
 ## Desktop
 

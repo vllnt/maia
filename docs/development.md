@@ -61,7 +61,7 @@ Each dev worktree has:
   `pnpm maia login` there if the worktree needs accounts. `--base` must
   include this tooling.
 
-The profile gives the Node its own socket directory and database. Its HTTP
+The profile gives the Node its own runtime directory and database. Its HTTP
 API listens on an ephemeral loopback port, and the client E2E and Desktop dev
 servers derive their ports from the worktree path, so worktrees do not
 collide. The worktree's `MAIA_HOME` is a disposable development home, like

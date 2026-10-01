@@ -39,9 +39,14 @@ for persisted data; the compatibility matrix and release notes.
   policy and `protocol_incompatible` refusal
   ([decision](../decisions.md#d-044)).
 - An operation descriptor has `since`, `stability` and an optional
-  `replacementOperationId`. Removal needs one minor release of machine-readable
-  deprecation diagnostics during alpha and two after v1 stable; renames also
-  follow the [release principles](../release.md#principles).
+  `replacementOperationId`. A renamed or removed operation, command, flag or
+  config key keeps an alias with machine-readable deprecation diagnostics for
+  at least 90 days and at least one minor release during alpha (two after v1
+  stable), recorded with a `removeAfter` date that CI enforces.
+- CI compares the operation registry with the last released snapshot. An
+  addition needs a minor bump. During alpha a breaking change follows the rule
+  above and raises the minor; after 1.0, removals and incompatible changes are
+  refused within a major.
 - Unknown fields fail in security-, identity-, authority- and mutation-bearing
   objects. A read projection may ignore additive fields only when its schema
   marks them forward-compatible.
