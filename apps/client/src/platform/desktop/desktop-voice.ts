@@ -116,13 +116,6 @@ export const makeDesktopRealtimeTokenService = (
   issue: () => issueRealtimeToken(invokeNative),
 });
 
-export const makeDesktopVoicePiRelayService = (
-  invokeNative: DesktopTerminalInvoke,
-) =>
-  makeVoicePiRelayService(
-    createVoicePiRelayClient(makeDesktopTerminalTransport(invokeNative)),
-  );
-
 const tauriAvailable = (): boolean => "__TAURI_INTERNALS__" in globalThis;
 
 export const makeDesktopSingleSessionPlatform = (

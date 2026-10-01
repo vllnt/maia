@@ -17,7 +17,6 @@
   },
   "dependencies": {
     "@ai-sdk/gateway": "4.0.64",
-    "@ai-sdk/react": "4.0.82",
     "@expo/metro-runtime": "57.0.8",
     "@json-render/react-native": "0.20.0",
     "@maiaos/client-core": "workspace:*",

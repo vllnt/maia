@@ -330,8 +330,7 @@ command, permission, or network authority. Source-boundary tests restrict SDK
 and Tauri imports to `src/platform/desktop`; only the three `.web.tsx`
 projections select these adapters. Native mobile remains fail-closed.
 
-This slice directly pins `ai@7.0.79`, `@ai-sdk/react@4.0.82` and
-`@ai-sdk/gateway@4.0.64`. The Realtime adapter now uses the official `ai` public
+This slice directly pins `ai@7.0.79` and `@ai-sdk/gateway@4.0.64`. The Realtime adapter now uses the official `ai` public
 session class instead of the React hook so each activation owns its SDK state;
 Gateway supplies the model transport. Declaring `ai` directly is approved and
 changes no resolved package version. The locked peer graph resolves `zod@4.4.3`,
