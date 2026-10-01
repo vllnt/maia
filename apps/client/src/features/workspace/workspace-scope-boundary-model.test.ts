@@ -8,7 +8,7 @@ import {
   ClipboardUnavailable,
   copyDisplayedError,
   ErrorClipboard,
-} from "../../platform/error-clipboard.ts";
+} from "../../platform/error-clipboard/index.ts";
 
 import {
   isCurrentWorkspaceScopeLoad,
