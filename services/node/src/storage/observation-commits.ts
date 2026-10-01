@@ -80,7 +80,11 @@ const installAppendTrigger = (
       }).pipe(Effect.ignore),
   );
 
-const WAKE_OUTCOMES = ["published", "skipped_open_transaction"] as const;
+const WAKE_OUTCOMES = [
+  "published",
+  "skipped_closed",
+  "skipped_open_transaction",
+] as const;
 
 const recordWake = (outcome: (typeof WAKE_OUTCOMES)[number]) =>
   // Create the descriptor within the current Effect metric registry.
@@ -98,26 +102,32 @@ const advance = (current: Ref.Ref<Generation>) =>
       committed: next,
       value: generation.value + 1,
     }));
-    yield* Deferred.succeed(previous.committed, true);
     yield* recordWake("published");
+    yield* Deferred.succeed(previous.committed, true);
+  });
+
+// An open transaction here spans a yield. Waking a reader would show it
+// uncommitted rows on this connection, so the heartbeat re-read covers it. A
+// closed connection has nothing to read, and isTransaction would throw.
+const wakeAfterCommit = (
+  database: DatabaseSync,
+  current: Ref.Ref<Generation>,
+) =>
+  Effect.suspend(() => {
+    if (!database.isOpen) return recordWake("skipped_closed");
+    return database.isTransaction
+      ? recordWake("skipped_open_transaction")
+      : advance(current);
   });
 
 // One pump turns appends into wakes, after the appending transaction returned.
-// An open transaction here spans a yield. Waking a reader would show it
-// uncommitted rows on this connection, so the heartbeat re-read covers it.
 const pumpWakes = (
   database: DatabaseSync,
   appended: Queue.Queue<true>,
   current: Ref.Ref<Generation>,
 ) =>
   Queue.take(appended).pipe(
-    Effect.andThen(
-      Effect.suspend(() =>
-        database.isTransaction
-          ? recordWake("skipped_open_transaction")
-          : advance(current),
-      ),
-    ),
+    Effect.andThen(wakeAfterCommit(database, current)),
     Effect.forever,
   );
 

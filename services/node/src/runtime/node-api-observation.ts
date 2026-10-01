@@ -438,7 +438,12 @@ type StreamStep = {
   readonly position: ObservationPosition;
 };
 
-const heartbeatDeadline = Clock.currentTimeMillis.pipe(
+// Monotonic, so a wall-clock step cannot stretch or skip a heartbeat.
+const monotonicMillis = Clock.monotonicTimeNanos.pipe(
+  Effect.map((nanos) => Number(nanos / 1_000_000n)),
+);
+
+const heartbeatDeadline = monotonicMillis.pipe(
   Effect.map((now) => now + NODE_API_OBSERVATION_HEARTBEAT_MS),
 );
 
@@ -515,7 +520,7 @@ const awaitCommitOrHeartbeat = Effect.fn("NodeApiObservation.awaitCommit")(
     session: ObservationSession,
     { generation, progress, step }: IdleInput,
   ): Effect.fn.Return<StreamStep, NodeRuntimeError> {
-    const remaining = step.heartbeatDueAt - (yield* Clock.currentTimeMillis);
+    const remaining = step.heartbeatDueAt - (yield* monotonicMillis);
     // A due heartbeat goes first, so a stream of wakes cannot starve it.
     const committed =
       remaining > 0 &&

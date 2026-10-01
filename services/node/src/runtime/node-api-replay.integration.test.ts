@@ -168,6 +168,7 @@ const denyPrivateReads = (database: DatabaseSync) =>
 type ReadOptions = {
   readonly afterCursor?: string;
   readonly count: number;
+  readonly maxBatchRecords?: number;
   readonly onFrame?: (frame: NodeApiObservationFrame) => Effect.Effect<void>;
   readonly scopes?: readonly NodeApiObservationScope[];
 };
@@ -194,7 +195,7 @@ const readFrames = (origin: string, options: ReadOptions) =>
             ...(options.afterCursor === undefined
               ? {}
               : { afterCursor: options.afterCursor }),
-            maxBatchRecords: batchSize,
+            maxBatchRecords: options.maxBatchRecords ?? batchSize,
             scopes: options.scopes ?? scopes,
           },
           protocolVersion: MAIA_PROTOCOL_VERSION,
@@ -271,8 +272,9 @@ const appendWhileObserved = (
     Effect.ensuring(denyPrivateReads(database)),
   );
 
-// Resolves once the reader has finished a page read at `afterCursor` with the
-// given result. A later commit then reaches it through the commit wake alone.
+// Resolves once the reader has finished this exact page read. Its own limit
+// tells it apart from the closing snapshot stream. A later commit then reaches
+// it through the commit wake alone.
 const awaitPageRead = (fixture: Fixture, expected: PageRead) =>
   Ref.get(fixture.reads).pipe(
     Effect.tap(() => Effect.yieldNow),
@@ -281,12 +283,15 @@ const awaitPageRead = (fixture: Fixture, expected: PageRead) =>
         pages.some(
           (page) =>
             page.afterCursor === expected.afterCursor &&
+            page.limit === expected.limit &&
             page.cursors.join(",") === expected.cursors.join(","),
         ),
     }),
   );
 
 describe("Node API live commit wake through the SDK", () => {
+  const wakeBatchSize = batchSize - 1;
+
   it("wakes an idle reader at commit and keeps the heartbeat deadline", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
@@ -301,13 +306,14 @@ describe("Node API live commit wake through the SDK", () => {
         const reading = yield* readFrames(fixture.origin, {
           afterCursor: snapshot.checkpoint.cursor,
           count: 2,
+          maxBatchRecords: wakeBatchSize,
           onFrame: (frame) =>
             Ref.update(received, (frames) => [...frames, frame]),
         }).pipe(Effect.forkChild);
         yield* awaitPageRead(fixture, {
           afterCursor: "0",
           cursors: [],
-          limit: batchSize,
+          limit: wakeBatchSize,
         });
         // The Effect test clock stays frozen, so the commit alone can wake it.
         yield* appendWhileObserved(fixture.database, ["session_one"]);
@@ -327,7 +333,7 @@ describe("Node API live commit wake through the SDK", () => {
         yield* awaitPageRead(fixture, {
           afterCursor: "1",
           cursors: ["2"],
-          limit: batchSize,
+          limit: wakeBatchSize,
         });
         yield* TestClock.adjust(1999);
         expect(yield* Ref.get(received)).toHaveLength(1);
@@ -343,9 +349,13 @@ describe("Node API live commit wake through the SDK", () => {
           sequence: "2",
           terminal: false,
         });
-        expect((yield* Ref.get(fixture.reads)).slice(0, 2)).toEqual([
-          { afterCursor: "0", cursors: [], limit: batchSize },
-          { afterCursor: "0", cursors: ["1"], limit: batchSize },
+        expect(
+          (yield* Ref.get(fixture.reads))
+            .filter((page) => page.limit === wakeBatchSize)
+            .slice(0, 2),
+        ).toEqual([
+          { afterCursor: "0", cursors: [], limit: wakeBatchSize },
+          { afterCursor: "0", cursors: ["1"], limit: wakeBatchSize },
         ]);
       }).pipe(
         Effect.raceFirst(

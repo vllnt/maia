@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import { Deferred, Effect, Fiber, FileSystem, type Scope } from "effect";
+import { Deferred, Effect, FileSystem, Metric, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -92,16 +92,25 @@ const runSignal = <TValue, TError>(
     readonly database: DatabaseSync;
     readonly signal: ObservationCommitSignal;
   }) => Effect.Effect<TValue, TError, Scope.Scope>,
-) => Effect.runPromise(acquireSignal.pipe(Effect.flatMap(use), Effect.scoped));
+) =>
+  Effect.runPromise(
+    acquireSignal.pipe(
+      Effect.flatMap(use),
+      Effect.scoped,
+      Effect.provideService(Metric.MetricRegistry, new Map()),
+    ),
+  );
 
 // Starts a reader that waits past the current generation, as an idle stream does.
 const waitingReader = (signal: ObservationCommitSignal) =>
   Effect.gen(function* () {
     const seen = yield* signal.generation;
     const woken = yield* Deferred.make<true>();
-    const fiber = yield* signal
-      .awaitAfter(seen)
-      .pipe(Effect.andThen(Deferred.succeed(woken, true)), Effect.forkScoped);
+    const fiber = yield* signal.awaitAfter(seen).pipe(
+      Effect.andThen(Deferred.succeed(woken, true)),
+      // Waiting before the caller continues, as an idle stream is.
+      Effect.forkScoped({ startImmediately: true }),
+    );
     return { fiber, seen, woken };
   });
 
@@ -114,7 +123,25 @@ const expectWoken = (
     expect(yield* signal.generation).toBeGreaterThan(reader.seen);
   });
 
-const settle = Effect.sleep("25 millis");
+const wakeOutcome = (outcome: string) =>
+  Metric.snapshot.pipe(
+    Effect.map((snapshots) => {
+      const wakes = snapshots.find(
+        ({ id }) => id === "maia_node_observation_commit_wakes_total",
+      );
+      return wakes?.type === "Frequency"
+        ? (wakes.state.occurrences.get(outcome) ?? 0)
+        : 0;
+    }),
+  );
+
+// A deterministic barrier: the pump has handled `count` appends.
+const awaitWakes = (outcome: string, count: number) =>
+  wakeOutcome(outcome).pipe(
+    Effect.tap(() => Effect.yieldNow),
+    Effect.repeat({ until: (handled) => handled >= count }),
+    Effect.timeout(WAKE_DEADLINE),
+  );
 
 describe("observation commit signal", () => {
   it("wakes a waiting reader after the writer's transaction commits", () =>
@@ -148,8 +175,8 @@ describe("observation commit signal", () => {
             recordedAt,
           );
         });
-        // The signal turn runs while the transaction spans this yield.
-        yield* settle;
+        // The pump handles that append while the transaction spans this yield.
+        yield* awaitWakes("skipped_open_transaction", 1);
         expect(Deferred.isDoneUnsafe(reader.woken)).toBe(false);
         expect(yield* signal.generation).toBe(reader.seen);
         yield* Effect.sync(() => {
@@ -181,7 +208,7 @@ describe("observation commit signal", () => {
           );
         });
         yield* expectWoken(signal, reader);
-        yield* settle;
+        expect(yield* wakeOutcome("published")).toBe(1);
         expect(yield* signal.generation).toBe(reader.seen + 1);
       }),
     ));
@@ -215,9 +242,19 @@ describe("observation commit signal", () => {
             )
             .run();
         });
-        yield* settle;
+        // The pump would handle a mark from that write before this turn ends.
+        yield* Effect.yieldNow;
         expect(Deferred.isDoneUnsafe(reader.woken)).toBe(false);
-        yield* Fiber.interrupt(reader.fiber);
+        yield* Effect.sync(() =>
+          commitCommand(
+            database,
+            command(database, "command_signal_control"),
+            recordedAt,
+          ),
+        );
+        yield* expectWoken(signal, reader);
+        expect(yield* wakeOutcome("published")).toBe(1);
+        expect(yield* signal.generation).toBe(reader.seen + 1);
       }),
     ));
 
@@ -305,7 +342,7 @@ describe("observation commit signal", () => {
           ),
         );
         // Let that commit's wake pass, leaving `write` as the sole waker.
-        yield* settle;
+        yield* awaitWakes("published", 1);
         const reader = yield* waitingReader(signal);
         expect(reader.seen).toBe(1);
         yield* Effect.sync(() => {
@@ -386,7 +423,9 @@ const readProductionSources = Effect.gen(function* () {
 const opensConnection = (text: string): boolean =>
   /new\s+[\w.]*(?:DatabaseSync|databaseConstructor)\s*\(/u.test(text);
 const appendsJournal = (text: string): boolean =>
-  /INSERT\s+INTO\s+domain_events/iu.test(text);
+  /(?:INSERT(?:\s+OR\s+\w+)?|REPLACE)\s+INTO\s+["`[]?(?:main\.)?domain_events/iu.test(
+    text,
+  );
 
 describe("observation commit writers", () => {
   // The signal lives on the Node resource connection. A journal append on any
