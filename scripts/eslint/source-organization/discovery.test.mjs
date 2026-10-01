@@ -35,7 +35,7 @@ const toolingScript = () => {
   const script = manifest.scripts["test:tooling"];
   assert.equal(
     script,
-    'node --test --test-concurrency=2 "scripts/**/*.test.mjs"',
+    'node --test --test-concurrency=4 "scripts/**/*.test.mjs"',
   );
   return script;
 };
