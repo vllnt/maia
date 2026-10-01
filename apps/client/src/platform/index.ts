@@ -13,7 +13,6 @@ export {
 export { PlatformNodeStatusClientProvider } from "./platform-node-status-client";
 export { createPlatformPortfolioService } from "./platform-portfolio";
 export { PlatformSingleSessionClientProvider } from "./platform-single-session-client";
-export { PlatformTerminalClientProvider } from "./platform-terminal-client";
 export {
   platformVoiceInputLayer,
   runVoiceInputEffect,
