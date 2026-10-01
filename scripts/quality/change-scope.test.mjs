@@ -456,6 +456,15 @@ const pushEnvironment = {
     "owner/repo/.github/workflows/ci.yml@refs/heads/main",
 };
 
+/** A passing push run on main. @param {string} character @param {string} url */
+const passingRun = (character, url) => ({
+  ["conclusion"]: "success",
+  ["event"]: "push",
+  ["head_branch"]: "main",
+  ["head_sha"]: character.repeat(40),
+  ["html_url"]: url,
+});
+
 void test("finds the newest passing push run other than the commit under test", async () => {
   /** @type {Array<Readonly<{ token: string; url: string }>>} */
   const requests = [];
@@ -465,9 +474,12 @@ void test("finds the newest passing push run other than the commit under test", 
       requests.push({ token, url: url.href });
       return Promise.resolve({
         ["workflow_runs"]: [
-          { ["head_sha"]: "c".repeat(40), ["html_url"]: "rerun" },
-          { ["head_sha"]: "a".repeat(40), ["html_url"]: "https://run/1" },
-          { ["head_sha"]: "b".repeat(40), ["html_url"]: "https://run/2" },
+          passingRun("c", "rerun"),
+          { ...passingRun("d", "failed"), ["conclusion"]: "failure" },
+          { ...passingRun("e", "branch"), ["head_branch"]: "feature" },
+          { ...passingRun("f", "pull request"), ["event"]: "pull_request" },
+          passingRun("a", "https://run/1"),
+          passingRun("b", "https://run/2"),
         ],
       });
     },
@@ -536,9 +548,7 @@ void test("the base mode writes the base, or an empty one, to the workflow", asy
   await runBaseMode({
     environment,
     fetchJson: () =>
-      Promise.resolve({
-        ["workflow_runs"]: [{ ["head_sha"]: "a".repeat(40) }],
-      }),
+      Promise.resolve({ ["workflow_runs"]: [passingRun("a", "")] }),
     options,
   });
   await runBaseMode({

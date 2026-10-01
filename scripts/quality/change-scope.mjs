@@ -689,15 +689,23 @@ const greenRunsUrl = (environment) => {
     : runsUrl(environment, file, branch);
 };
 
-/** @param {unknown} body @param {string | undefined} current @returns {GreenBase} */
-const newestOtherRun = (body, current) => {
+/**
+ * The query already filters by branch, event and conclusion; each run is
+ * checked again so a changed API cannot widen the base.
+ * @param {unknown} body @param {Readonly<{ branch: string; current: string | undefined }>} expected
+ * @returns {GreenBase}
+ */
+const newestOtherRun = (body, { branch, current }) => {
   const runs = isRecord(body) ? body.workflow_runs : undefined;
   const run = Array.isArray(runs)
     ? runs.find(
         (candidate) =>
           isRecord(candidate) &&
           typeof candidate.head_sha === "string" &&
-          candidate.head_sha !== current,
+          candidate.head_sha !== current &&
+          candidate.conclusion === "success" &&
+          candidate.event === "push" &&
+          candidate.head_branch === branch,
       )
     : undefined;
   const sha = isRecord(run) ? run.head_sha : undefined;
@@ -729,7 +737,10 @@ export const findGreenBase = async ({ environment, fetchJson }) => {
     };
   }
   try {
-    return newestOtherRun(await fetchJson(url, token), environment.GITHUB_SHA);
+    return newestOtherRun(await fetchJson(url, token), {
+      branch: environment.GITHUB_REF_NAME ?? "",
+      current: environment.GITHUB_SHA,
+    });
   } catch (error) {
     return {
       reason: `the GitHub API failed: ${error instanceof Error ? error.message : String(error)}`,
