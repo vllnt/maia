@@ -293,7 +293,8 @@ until the owning migration closes; new violations fail at once.
 | **SO7 — presentation / Dependent**               | R9a owners qualify dependencies/catalogs, migrate deterministic product composition, then qualify Jev-backed AI mode after R10a.                                                                                                                                                                                                                                                                                                                                                       | PF/DF-27 view parity and PF/DF-28 isolation/fault/performance evidence. Trusted authored components, Effect Schema and provider-down operation remain required.                                     |
 
 Recommended order: SO1 and SO1a -> SO2 -> SO3 -> SO4 -> SO5 -> incremental SO6 -> SO7,
-with source-organization migrations in the SO6a-SO6g order (`services/node` last),
+with source-organization migrations in the SO6a-SO6g order (`services/node` last;
+SO6e and SO6f landed before SO6c and SO6d),
 and SO0 repeated for each admission. Harden test discovery and lint-cache inputs
 first, then staged validation, fixture safeguards and dependency/framework checks.
 SO1/SO1a may proceed together where their ownership is coordinated. Shared tooling

@@ -24,9 +24,11 @@ no current command changes meaning before then.
 
 1. `packages/protocol` owns every operation ID, schema, error, risk class,
    authority scope, event and receipt policy. Each CLI usage maps to one
-   registered operation; the inventory in
-   `apps/cli/src/testing/node-operation-registry.ts` checks the help registry
-   against the protocol registry.
+   registered operation. The test inventory in
+   `apps/cli/src/testing/node-operation-registry.ts` lists them;
+   `apps/cli/src/command-line/help.test.ts` checks the help registry against
+   it, and `scripts/quality/registry-parity.mjs` checks it against the
+   protocol registry.
 2. CLI, SDK, MCP, voice and model tools project the same operation-owned data.
 3. Lists are bounded and cursor-paginated: `--limit`, `--after <cursor>`, and
    `nextCursor` in the result. Cursors are opaque.
