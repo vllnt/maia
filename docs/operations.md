@@ -88,6 +88,7 @@ Windows; see the
 | runtime: `connection.json`, `auth.token`, `instance.lock`, sockets | `$TMPDIR/maia-<uid>/<hash>`                               | `$XDG_RUNTIME_DIR/maia/<hash>`, else the temporary-directory form             | `%LOCALAPPDATA%/Maia/runtime/<hash>`       |
 | state: `maia.sqlite`, `accounts/`, `migration-backups/`            | `~/Library/Application Support/Maia/state/<hash>`         | `$XDG_STATE_HOME/maia/state/<hash>` (default `~/.local/state/maia/state/...`) | `%LOCALAPPDATA%/Maia/state/<hash>`         |
 | diagnostics: `events.ndjson`                                       | `~/Library/Application Support/Maia/observability/<hash>` | `$XDG_STATE_HOME/maia/observability/<hash>`                                   | `%LOCALAPPDATA%/Maia/observability/<hash>` |
+| agent: `auth.json`, `config.toml`, `agent/`                        | `~/.maia` (`MAIA_HOME`)                                   | `~/.maia` (`MAIA_HOME`)                                                       | `~/.maia` (`MAIA_HOME`)                    |
 
 - Directories are `0700` and files `0600`, owned by the Node's OS user.
   Security-sensitive files are read without following symbolic links, and
@@ -96,8 +97,10 @@ Windows; see the
 - A second Node for the same profile fails with `already_running`. Node
   restart replaces the bearer token. The transport is described in the
   [Node identity section](./maia-node/architecture.md#identity-authentication-and-tenancy).
-- `runtimeRootOverride` co-locates all three in one directory; it does not
-  migrate existing state.
+- `runtimeRootOverride` co-locates the three profile locations in one
+  directory; it does not migrate existing state. `MAIA_AGENT_HOME` moves only
+  the agent directory. RL3 moves everything into one `~/.maia` home
+  ([release](./release.md#one-home-maia)).
 - Known gap: runtime profiles and configuration resolution are not joined at
   startup. `runDesktopNode` takes `profile` and `runtimeRootOverride` but no
   configuration root, so a runtime profile is not a resolved configuration

@@ -113,18 +113,10 @@ for a user lives in `~/.maia` (or `MAIA_HOME`) on every OS: installed versions,
 settings, accounts, each Node's state and its sockets. A project keeps its
 versioned intent in its own `.maia/` folder.
 
-Today the files are split:
-
-| What                                              | Where today                                                                                                                |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| accounts, agent settings, agent home              | `~/.maia/auth.json`, `~/.maia/config.toml`, `~/.maia/agent/` (`MAIA_AGENT_HOME` overrides the last)                        |
-| Node database                                     | `~/Library/Application Support/Maia/state/<profile-hash>/` on macOS; `$XDG_STATE_HOME/maia/state/<profile-hash>/` on Linux |
-| Node events (`events.ndjson`)                     | the same roots with `observability/` instead of `state/`                                                                   |
-| socket, connection descriptor, bearer token, lock | `$XDG_RUNTIME_DIR/maia/<profile-hash>/` on Linux when set, otherwise `$TMPDIR/maia-<uid>/<profile-hash>/`                  |
-
-(`$XDG_STATE_HOME` defaults to `~/.local/state`. Sources:
-`packages/agent/src/home/maia-home.ts`, `services/node/src/runtime/profile-paths.ts`,
-`packages/protocol/src/local-node/profile-location.ts`.)
+Today the files are split between `~/.maia` (agent credentials, settings
+and home) and per-profile OS state, observability and runtime directories; the
+[filesystem contract](./operations.md#process-and-filesystem-contract) lists
+them.
 
 RL3 moves them into this layout:
 
@@ -246,9 +238,12 @@ before any other operation. Protocol versioning rules are in
   be up to two minor versions older than the Node; Nodes in one pool stay within
   one minor of each other. Update order: remote Nodes, then the local Node, then
   clients.
-- **Tolerant readers:** response schemas accept unknown fields and unknown enum
-  members (they decode to an explicit `unknown`), so an additive change never
-  makes an older client report a healthy Node as unavailable.
+- **Tolerant readers:** read and handshake responses mark additive fields and
+  enum members forward-compatible (they decode to an explicit `unknown`), so an
+  additive change never makes an older client report a healthy Node as
+  unavailable. Security-, identity-, authority- and mutation-bearing objects
+  still reject unknown fields
+  ([contracts](./reference/contracts.md#version-and-compatibility-policy)).
 - **Registry diff in CI:** the operation registry is compared with the last
   released snapshot. Additions require a minor bump; removals and incompatible
   changes are refused within a major.

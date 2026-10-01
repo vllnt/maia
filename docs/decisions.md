@@ -493,7 +493,11 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   Compose primitives (`MAIA_WORKSPACE_SLUG` plus `lock` cover them); build-cache
   locks (tools already lock); a `.localhost` proxy (stable ports give stable
   URLs).
-- **Consequences:** S16 (`port` in wave 1, `lock` in wave 2).
+- **Consequences:** S16. The `port` kind shipped as a source candidate on
+  2026-10-01: 15-minute renewable leases from `MAIA_PORT_RANGE` (default
+  `41000-41999`), an explicit `--preferred` hint, and `MAIA_PORTS` injected
+  into Codex and Claude Code Sessions. The `lock` kind, the other launch
+  variables and a derived stable preferred port are wave 2.
 - **Links:** [lease table](./maia-swarm/coordination.md#shared-resources-one-lease-table).
 
 <a id="d-028"></a>
@@ -761,14 +765,15 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   Node) starts with `node.hello`. A different protocol major is refused with
   `protocol_incompatible`, naming the side that is behind and the fix. Clients
   may be up to two minors older than the Node; Nodes in a pool stay within one
-  minor. Response readers accept unknown fields and enum members. CI diffs the
-  operation registry against the last release.
+  minor. Read and handshake responses accept additive fields and enum members;
+  security-, identity-, authority- and mutation-bearing objects still reject
+  unknown fields. CI diffs the operation registry against the last release.
 - **Why:** old and new must talk or refuse clearly (Kubernetes skew policy,
   MCP and LSP negotiation).
 - **Rejected:** the earlier `ProtocolHelloV1` sketch with a registry digest
   and client-kind list (removed from contracts; owner to confirm).
-- **Consequences:** RL2. Reconcile with the contracts rule that unknown fields
-  fail in security-, authority- and mutation-bearing objects.
+- **Consequences:** RL2. Until the owner confirms the removal, contracts still
+  mention binding dispatch to a negotiated descriptor digest.
 - **Links:** [compatibility handshake](./release.md#compatibility-handshake).
 
 <a id="d-045"></a>
