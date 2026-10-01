@@ -59,6 +59,12 @@ if (parsed.success) console.log(MAIA_PROTOCOL_VERSION, parsed.data.limit);
   `http://127.0.0.1:<port>`; observations use the `/api/v1/observations`
   WebSocket with the `maia.node.observations.v1` subprotocol. The discovery
   descriptor admits only that loopback origin.
+- **Emergency holds.** The human-only `hold.place.preview`/`confirm`,
+  `hold.release.preview`/`confirm` and `hold.list` operations name 1–64 exact
+  Project or account targets (no wildcard). Work refused by a hold fails with
+  the error code `held` (`HOLD_ADMISSION_ERROR_CODE`), and `session.stopped`
+  may carry the `holdId` that stopped the Session; both additions are
+  backward compatible.
 - **Coordinator tools.** `coordinatorToolDefinitions()` returns the 21 MCP
   tools that `maia mcp` serves (`session_create`, `turn_send`, `turn_wait`,
   ...), with input schemas generated from the operation schemas.

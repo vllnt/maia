@@ -52,6 +52,7 @@ commands from source candidates; `maia help <family>` shows one family.
 | `session`, `turn`                         | Create, start, observe, stop and resume workers; send, wait and interrupt |
 | `receipt`                                 | Look up the outcome of any mutation by command ID                         |
 | `port`                                    | Advisory loopback port leases for Sessions sharing one machine            |
+| `hold`                                    | Emergency holds on exact Projects and accounts; release them              |
 | `interaction`                             | Record-only questions to a person                                         |
 | `run`, `terminal`, `execution`, `context` | Run records, live terminals, execution environments, invocation context   |
 | `presentation`, `provider`                | Read-only view specifications and model-provider pools                    |
@@ -67,17 +68,17 @@ Global options come first: `maia [--json] [--profile <name>] <command>`.
 A JSON result is `{ "ok": true, "result": { "command", "result" } }` on stdout
 or `{ "ok": false, "error": { "code", "message", "retryable" } }` on stderr.
 
-| Exit | Meaning                                    |
-| ---- | ------------------------------------------ |
-| 0    | Done                                       |
-| 64   | Invalid usage                              |
-| 66   | Unknown ID                                 |
-| 69   | Node unavailable                           |
-| 70   | Other failure: read the message            |
-| 74   | Deadline reached (for example `turn wait`) |
-| 75   | Retryable: revision changed, full, limited |
-| 76   | Outcome unknown: check `maia receipt show` |
-| 77   | Not permitted                              |
+| Exit | Meaning                                            |
+| ---- | -------------------------------------------------- |
+| 0    | Done                                               |
+| 64   | Invalid usage                                      |
+| 66   | Unknown ID                                         |
+| 69   | Node unavailable                                   |
+| 70   | Other failure: read the message                    |
+| 74   | Deadline reached (for example `turn wait`)         |
+| 75   | Retry later: revision changed, full, limited, held |
+| 76   | Outcome unknown: check `maia receipt show`         |
+| 77   | Not permitted                                      |
 
 Mutations take the current revision and a command ID you choose. Retry with
 the same command ID; the Node replays the first result instead of acting twice.
@@ -109,6 +110,23 @@ and answers are not exposed; the only human-only operation exposed is
 `turn.send`, which the coordinator sends as the operator's client. The
 [`maia` Claude Code plugin](../../plugins/maia)
 registers this server and ships the `maia-orchestration` Skill.
+
+## Emergency holds (source candidate)
+
+```sh
+maia --json hold place-preview --input-stdin   # {commandId, reason, running, targets}
+maia --json hold place-confirm --input-stdin   # the same input plus inputDigest and proof
+maia hold list --state active
+maia --json hold release-preview --input-stdin # {commandId, holdId, expectedRevision}
+maia --json hold release-confirm --input-stdin
+```
+
+A hold names exact Projects or accounts, for example
+`"targets": [{ "kind": "project", "id": "project_..." }]`; there is no `all`.
+`"running": "keep"` rejects new work; `"running": "stop"` also stops the
+Sessions the preview lists. Work refused by a hold exits 75 and names the
+hold. There is no automatic confirmation, and no coordinator tool can place
+or release a hold.
 
 ## External questions and recorded answers (source candidate)
 

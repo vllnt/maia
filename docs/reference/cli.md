@@ -120,7 +120,7 @@ to run.
 |   69 | Maia Node unavailable, or an unsupported Node.js runtime     |
 |   70 | other failure                                                |
 |   74 | deadline exceeded, or `turn wait` ended before turns settled |
-|   75 | temporary: saturated or retryable; try again later           |
+|   75 | temporary: saturated, held or retryable; try again later     |
 |   76 | outcome unknown: reconcile by command ID                     |
 |   77 | authentication failed or forbidden context override          |
 
@@ -314,6 +314,47 @@ Advisory port leases (S16 `port` kind).
   reports per port whether something listens on it now (`probes[].inUse`; an
   asterisk in text output). Typed failures: `port_pool_exhausted` (retryable),
   `port_lease_not_found`, `port_lease_expired`, `port_lease_conflict`.
+
+#### Emergency holds
+
+Emergency holds (S20) on exact Projects and accounts.
+
+```text
+… hold list [--state <active|released>] [--limit <1..100>] [--after <cursor>]
+… hold place-preview --input-stdin
+… hold place-confirm --input-stdin
+… hold release-preview --input-stdin
+… hold release-confirm --input-stdin
+```
+
+- One to one with `hold.list`, `hold.place.preview`, `hold.place.confirm`,
+  `hold.release.preview` and `hold.release.confirm`. All five are human-only:
+  no MCP tool, no automatic confirmation.
+- Place preview takes strict JSON `{ commandId, reason, running, targets }`
+  on stdin (8 KiB, 32 chunks). `targets` lists 1 to 64 exact, existing
+  `{ "kind": "project" | "connection", "id": ... }` entries; there is no
+  wildcard and no `all`. `reason` is a 1–128 character label. `running` is
+  `keep` (reject new work) or `stop` (also stop the Sessions running on the
+  targets). The preview returns the Node `holdId`, the Sessions now
+  `starting`, `running` or `recovering` on the targets, `inputDigest`, `proof`
+  and a 30-second expiry; for `stop` the digest binds that Session list.
+- Confirmation repeats the preview input plus `inputDigest` and `proof`, and
+  returns the hold, its receipt (target type `hold`), `stoppedSessionIds` and
+  the delivery status. It fails with exit 75 and places no hold when a Session
+  started on the targets after the preview. When a stopped runtime has not
+  ended within 3 seconds, it fails with retryable `saturated` (exit 75) although
+  the hold is placed; repeat the same confirmation to wait for it.
+- Release preview takes `{ commandId, holdId, expectedRevision }`;
+  confirmation adds `inputDigest` and `proof` and returns the released hold
+  (revision 2) with its receipt. A released hold stays listed as evidence;
+  Sessions it stopped stay stopped until `session resume`.
+- While a hold is active, `session create`, `session start`, `session resume`,
+  `turn send`, `run create`, Session spawn and the voice relay on a held target
+  fail with error code `held` and exit 75; the message names the hold and the
+  target. `session create --executor` skips held accounts. JSON preview output
+  carries the confirmation proof; human text omits it. Design, measurements
+  and deferred targets (Node, capability, peer):
+  [operations](../operations.md#emergency-holds-implemented-today-source-candidate).
 
 #### Messages and Runs
 

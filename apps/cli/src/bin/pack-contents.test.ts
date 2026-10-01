@@ -40,7 +40,7 @@ const MAX_SKILL_BYTES = 64 * 1024;
 const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for S4c: the coordinator MCP server bundles Effect's MCP, RPC and
 // HTTP modules (about 65 KB packed), loaded when `maia mcp` runs, not at startup.
-const APPROVED_PACKED_BYTES = 295_706;
+const APPROVED_PACKED_BYTES = 292_932;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes.
 const SLICE_ENTRY_DELTA = 98;

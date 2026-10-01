@@ -80,6 +80,14 @@ at a canary build.
   `[::1]` are refused and a loopback bind succeeds. Leases last 15 minutes
   unless renewed, and end with their Session, at expiry or at Node start.
   Codex and Claude Code Sessions that hold leases receive `MAIA_PORTS`.
+- **Emergency holds.** A person holds exact Projects or accounts with a
+  previewed, confirmed `hold.place`. Every new Session, start, resume, turn,
+  Run dispatch and voice relay on a held target fails with `held`, checked in
+  the transaction that admits it; account selection skips held accounts. A
+  `stop` hold also stops the Sessions running on its targets in the same
+  transaction, then ends their runtimes. Holds survive restarts, recovery never
+  resumes held work, and `hold.release` restores admission. See
+  [operations](../../docs/operations.md#emergency-holds-implemented-today-source-candidate).
 - **Model providers.** `provider.pool.list` reads the owner-only `auth.json`
   that `maia login` writes. The managed Pi worker leases one credential in
   memory per Session and releases it after a cleanup proof.
@@ -96,11 +104,13 @@ Implemented as source candidates, not release-qualified:
   observe, events; turns: send, wait, show, interrupt;
 - Connections, sign-in, usage and integration approval of vendor executables;
 - record-only external questions (`interaction.*`), presentation reads, live
-  terminals on macOS, and the release-disabled voice orchestrator.
+  terminals on macOS, and the release-disabled voice orchestrator;
+- emergency holds on exact Projects and accounts (`hold.*`, S20).
 
 Planned: live Session item streaming (S12), host and agent observability
 (S15), advisory leases (S16, in progress), the Run ledger over executor
-Sessions (S19), emergency hold (S20), coding workers (S5), the installer and
+Sessions (S19), Node and capability holds with `capability.revoke`, coding
+workers (S5), the installer and
 background service (RL3) and updates (RL4). The
 [roadmap](../../ROADMAP.md#v1-external-brain-and-vendor-executors) tracks each
 slice.

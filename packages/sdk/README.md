@@ -48,7 +48,10 @@ before it returns the client.
   example `createSession`, `startSession`, `sendTurn`, `waitTurns`,
   `observeSessions`, `stopSession`, `resumeSession`, `getReceipt`,
   `listConnections` and `showConnectionUsage`. Parameters and results are the
-  `@maiaos/protocol` types, validated on both sides.
+  `@maiaos/protocol` types, validated on both sides. Human-only methods such as
+  `previewHoldPlace`, `confirmHoldPlace`, `previewHoldRelease`,
+  `confirmHoldRelease` and `listHolds` check that the Node echoes the exact
+  binding they sent.
 - **Request options.** Every call takes `{ messageId, signal? }`. The
   `AbortSignal` cancels the request; a mutation cancelled after dispatch
   reports `outcome_unknown` instead of guessing.
