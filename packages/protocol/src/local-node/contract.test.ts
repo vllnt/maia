@@ -14,7 +14,7 @@ import {
   monitorBootstrapCreateResultSchema,
   nodeApiInvocationAuthenticationSchema,
 } from "./contract.js";
-import { LOCAL_NODE_REQUEST_METHODS } from "./policy/index.js";
+import { LOCAL_NODE_REQUEST_METHODS } from "./node-api/index.js";
 
 const unavailableObservations = {
   cpuTimeMilliseconds: {

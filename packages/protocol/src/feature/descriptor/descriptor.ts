@@ -1,4 +1,4 @@
-import type { LocalNodeRequestMethod } from "../../local-node/policy/index.js";
+import type { LocalNodeRequestMethod } from "../../local-node/node-api/index.js";
 
 export const MAIA_FEATURE_REGISTRY_SCHEMA_VERSION = "maia.feature-registry/v1";
 

@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { LOCAL_NODE_REQUEST_METHODS } from "../local-node/policy/index.js";
+import { LOCAL_NODE_REQUEST_METHODS } from "../local-node/node-api/index.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
@@ -9,7 +9,7 @@ import { agentDefinitionReferenceEffectSchema } from "./effect-schema.js";
 export {
   AGENT_REQUEST_OPERATION_IDS,
   LOCAL_NODE_METHOD_EXPOSURE,
-} from "../local-node/policy/index.js";
+} from "../local-node/node-api/index.js";
 export {
   type AgentPermissionPreflight,
   agentPermissionPreflightSchema,

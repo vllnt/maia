@@ -88,4 +88,4 @@ export {
   nodeApiOperationExposure,
   type NodeApiOperationId,
   type NodeApiStreamOperationId,
-} from "./policy/index.js";
+} from "./node-api/index.js";

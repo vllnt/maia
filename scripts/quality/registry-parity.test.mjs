@@ -713,7 +713,7 @@ void test("fail-closes extra, unknown, and oversized argv", () => {
 
 void test("fail-closes when a required registry source is a symlink", () => {
   withTemporary((root) => {
-    const directory = join(root, "packages/protocol/src/local-node/policy");
+    const directory = join(root, "packages/protocol/src/local-node/node-api");
     mkdirSync(directory, { recursive: true });
     const target = join(root, "methods-target.ts");
     writeFileSync(
@@ -726,7 +726,9 @@ void test("fail-closes when a required registry source is a symlink", () => {
     assert.equal(report.winClaim, false);
     assert.equal(
       findings.some((finding) =>
-        finding.includes("packages/protocol/src/local-node/policy/methods.ts"),
+        finding.includes(
+          "packages/protocol/src/local-node/node-api/methods.ts",
+        ),
       ),
       true,
     );
@@ -735,7 +737,7 @@ void test("fail-closes when a required registry source is a symlink", () => {
 
 void test("fail-closes when a required registry source exceeds the byte bound", () => {
   withTemporary((root) => {
-    const directory = join(root, "packages/protocol/src/local-node/policy");
+    const directory = join(root, "packages/protocol/src/local-node/node-api");
     mkdirSync(directory, { recursive: true });
     writeFileSync(
       join(directory, "methods.ts"),

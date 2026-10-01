@@ -10,7 +10,7 @@ import {
 import {
   LOCAL_NODE_METHOD_EXPOSURE,
   LOCAL_NODE_REQUEST_METHODS,
-} from "../local-node/policy/index.js";
+} from "../local-node/node-api/index.js";
 
 const operationIds = Schema.Array(
   Schema.Literals(LOCAL_NODE_REQUEST_METHODS),

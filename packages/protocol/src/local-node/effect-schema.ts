@@ -102,7 +102,7 @@ import {
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
   NODE_API_SCHEMA_VERSION,
-} from "./policy/index.js";
+} from "./node-api/index.js";
 
 export const localNodeLifecycleEffectSchema = Schema.Literals([
   "starting",

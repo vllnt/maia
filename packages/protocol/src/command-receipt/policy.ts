@@ -1,4 +1,4 @@
-import type { LocalNodeRequestMethod } from "../local-node/policy/index.js";
+import type { LocalNodeRequestMethod } from "../local-node/node-api/index.js";
 
 export const DEFAULT_RECEIPT_LIST_PAGE_SIZE = 8;
 export const MAX_RECEIPT_LIST_PAGE_SIZE = 32;

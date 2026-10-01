@@ -274,7 +274,7 @@ import {
   LOCAL_NODE_CONTROL_REQUEST_METHODS,
   LOCAL_NODE_REQUEST_METHODS,
   type LocalNodeRequestMethod,
-} from "./policy/index.js";
+} from "./node-api/index.js";
 
 export const localNodeLifecycleSchema = makeEffectRuntimeSchema(
   localNodeLifecycleEffectSchema,
@@ -910,4 +910,4 @@ export {
   nodeApiOperationExposure,
   type NodeApiOperationId,
   type NodeApiStreamOperationId,
-} from "./policy/index.js";
+} from "./node-api/index.js";

@@ -24,7 +24,7 @@
     "eslint.config.mjs: local rule overrides are forbidden",
     "packages/agent/src/managed-worker/main.ts: inline ESLint configuration comments are forbidden",
     "packages/protocol/src/interaction/request-effect-schema.ts: inline ESLint configuration comments are forbidden",
-    "packages/protocol/src/local-node/policy/methods.ts: inline ESLint configuration comments are forbidden",
+    "packages/protocol/src/local-node/node-api/methods.ts: inline ESLint configuration comments are forbidden",
     "services/node/src/application/built-cli-container.integration.test.ts: inline ESLint configuration comments are forbidden",
     "services/node/src/application/built-cli-project.integration.test.ts: inline ESLint configuration comments are forbidden",
     "services/node/src/harness/pi-managed/operation-port-process.integration.test.ts: inline ESLint configuration comments are forbidden",
