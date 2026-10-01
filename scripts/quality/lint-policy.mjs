@@ -32,6 +32,8 @@ const workspaceSourcePattern =
   /^(?:apps|packages|services)\/[^/]+\/src\/.*\.(?:[cm]?[jt]sx?)$/u;
 const clientRendererSourcePattern =
   /^apps\/client\/src\/.*\.(?:[cm]?[jt]sx?)$/u;
+const clientDesktopEdgeSourcePattern =
+  /^apps\/client\/src\/platform\/desktop\/.*\.(?:[cm]?[jt]sx?)$/u;
 const clientSharedUiSourcePattern =
   /^apps\/client\/src\/ui\/.*\.(?:[cm]?[jt]sx?)$/u;
 const immutableActionPattern = /^[^@\s]+@[0-9a-f]{40}$/u;
@@ -201,9 +203,20 @@ const isForbiddenClientRendererModule = (name) =>
   name.startsWith("@tauri-apps/") ||
   name.includes("/services/node");
 
+/**
+ * The Desktop edge owns the SDK transport and the Tauri bridge
+ * (apps/client/README.md, "Dependency admission").
+ * @param {string} name @param {string} path
+ */
+const isDesktopEdgeModule = (name, path) =>
+  clientDesktopEdgeSourcePattern.test(path) &&
+  (name === "@maiaos/sdk" ||
+    name.startsWith("@maiaos/sdk/") ||
+    name.startsWith("@tauri-apps/"));
+
 /** @param {string} name @param {string} path */
 const inspectClientModule = (name, path) => [
-  ...(isForbiddenClientRendererModule(name)
+  ...(isForbiddenClientRendererModule(name) && !isDesktopEdgeModule(name, path)
     ? [
         finding(
           path,

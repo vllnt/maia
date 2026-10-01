@@ -232,6 +232,31 @@ void test("rejects native authority and direct node transports in the client ren
   ]);
 });
 
+void test("admits the SDK and Tauri only at the Desktop edge", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: 'import { invoke } from "@tauri-apps/api/core";',
+      path: "apps/client/src/platform/desktop/native.ts",
+    },
+    {
+      content: 'import { connect } from "@maiaos/sdk";',
+      path: "apps/client/src/platform/desktop/node.ts",
+    },
+    {
+      content: 'import { readFile } from "node:fs/promises";',
+      path: "apps/client/src/platform/desktop/read.ts",
+    },
+    {
+      content: 'import { connect } from "@maiaos/sdk";',
+      path: "apps/client/src/platform/desktop-like/node.ts",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    "apps/client/src/platform/desktop/read.ts: client renderer must use client-core/platform ports instead of node:fs/promises",
+    "apps/client/src/platform/desktop-like/node.ts: client renderer must use client-core/platform ports instead of @maiaos/sdk",
+  ]);
+});
+
 void test("keeps Expo platform modules out of shared UI", () => {
   assert.deepEqual(
     inspectLintPolicy([
