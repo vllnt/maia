@@ -170,7 +170,9 @@ Project without ancestor model hops.
   consequential work, context compilation before a model call, observed
   handoff before its acknowledgement.
 - Node bounds each request's branches, depth, time, candidates, retries and
-  spend, and reconciles unknown effects instead of dispatching again.
+  spend, and reconciles unknown effects instead of dispatching again. Do not
+  mix private owners' histories to increase batching, and never claim
+  unlimited routes, requests or parallel workers.
 
 ### Work priority and separate message lanes
 
@@ -193,7 +195,10 @@ autonomous FIFO.
 
 Work dispatch and feedback use separate bounded queues; the
 [linked journal views](../maia-node/architecture.md#session-context-graphs-and-linked-journal-views)
-stay the record of truth and feedback is a projection.
+stay the record of truth and feedback is a projection. State, resource and
+mandatory-visibility updates bypass model latency; delivered, seen and
+acknowledged stay separate observations; an unknown handoff keeps its original
+identity.
 
 - Each accepted or queued branch and each confirmed handoff is recorded at
   once, and the acknowledgement fast lane reports that evidence ("two
@@ -391,8 +396,9 @@ delivery: available -> claimed -> processed
   cross-Workspace delivery and discovery are denied, siblings included;
   cross-owner work uses [parent-mediated delegation](#parent-mediated-delegation).
   Unknown and inaccessible targets look the same in lookups, errors, counters
-  and cursors. Revocation fences later reads and deliveries but cannot erase
-  delivered context.
+  and cursors. Any exception to this denial needs a new decision, never an
+  incidental tool grant. Revocation fences later reads, deliveries and exports
+  but cannot erase delivered context.
 - **Peer content is untrusted data at the recipient.** It never changes tool
   grants, confirmation policy, Connection choice or authority. Size, rate,
   cost and wake limits apply before persistence. Held, archived or terminal
@@ -716,6 +722,11 @@ S17 on the path to an
   and never repeats a decision from its own output.
 - Stale Node or worker epochs cannot append events or receipts, and external
   uncertainty never duplicates a create or send.
+- Parent-mediated delivery and held-Session recovery require exact separate
+  admission, disclosure rights and current revisions.
+- Hostile peer or A2A content cannot change grants, confirmation policy,
+  Connection choice or authority; peer delegation passes prompt-injection,
+  cycle and quota tests.
 - Speech cannot consume a confirmation; replay and correction fail closed.
 - No Swarm operation bypasses the registry, authorization, CAS, idempotency,
   events or receipts, and load tests meet the committed staged thresholds.

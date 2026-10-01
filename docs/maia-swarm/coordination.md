@@ -52,24 +52,35 @@ maia port list [--session <session-id>] [--limit <1..100>] [--after <cursor>]
 
 ### Planned (S16 wave 2, S15)
 
-- **`lock` kind:** an exact string key, no globs. Conventions:
-  `db:<name>:migrate`, `device:<udid>`, `task:<id>`, `git:merge:<repo>`,
-  `file:<path>`. Acquire returns a grant or
-  `held { holderSession, reason, expiresAt }`; locks last 10 minutes by default
-  and end with their owner Session's cleanup, at expiry and when the Node epoch
-  changes. Only the owner renews or releases.
+- **`lock` kind:** the same lease record as ports:
+
+  ```text
+  { leaseId, kind: port | lock, key, ownerSession, name?, reason?,
+    grantedAt, expiresAt, nodeEpoch }
+  ```
+
+  The key is an exact string, no globs. Conventions: `db:<name>:migrate`,
+  `device:<udid>`, `task:<id>`, `git:merge:<repo>`, `file:<path>`. Acquire
+  returns a grant or `held { holderSession, reason, expiresAt }`; `--wait`
+  returns within its bound. Locks last 10 minutes by default and end with
+  their owner Session's cleanup, at expiry without renewal and when the Node
+  epoch changes. Only the owner renews or releases.
 
   ```text
   maia lock acquire <key> [--ttl 10m] [--reason <text>] [--wait 60s]
+  maia lock renew <lease-id> [--ttl <duration>]
+  maia lock release <lease-id>
+  maia lock list [--mine | --session <session-id>]
   ```
 
 - **Launch variables:** `MAIA_SESSION_ID`, `MAIA_WORKSPACE_SLUG` (lower case,
   digits, `-` and `_`, valid as a Docker Compose project name), `MAIA_PORT`,
   `MAIA_PORTS` for Pi Sessions, and a stable preferred port derived from the
   Project, worktree and name.
-- **Listener attribution (S15):** `maia port list` joins listening sockets with
-  leases and process trees: port, interface, process, command, Session, and how
-  it was attributed (lease, tree, working directory or none).
+- **Listener attribution (S15):** `maia port list [--port <n>] [--unleased]`
+  joins listening sockets with leases and process trees: port, interface,
+  process, command, Session, and how it was attributed (lease, tree, working
+  directory or none).
 - Databases, devices, Redis and Docker Compose use `MAIA_WORKSPACE_SLUG` and
   `lock`, not dedicated primitives; build tools keep their own locks; stable
   ports give stable URLs without a `.localhost` reverse proxy.

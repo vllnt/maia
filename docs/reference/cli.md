@@ -432,7 +432,7 @@ The owner document holds the design; this table is the index.
 | S13     | `config.resolve`, `config.plan`, `config.apply`, `config.drift`, `config.import`                                                                                                      | [Harness configuration](../maia-node/harness-configuration.md#operations) ([decision](../decisions.md#d-039))          |
 | S14     | `node add <host>` over SSH                                                                                                                                                            | [ROADMAP S14](../../ROADMAP.md#v1-external-brain-and-vendor-executors)                                                 |
 | S15     | `port list` attribution of listening sockets to Sessions (`--port <n>`, `--unleased`); host and agent metrics                                                                         | [Shared resources](../maia-swarm/coordination.md#shared-resources-one-lease-table)                                     |
-| S16     | `lock` kind (wave 2): `lock acquire <key> [--ttl] [--reason] [--wait]`, with renew, release and list                                                                                  | [Shared resources](../maia-swarm/coordination.md#shared-resources-one-lease-table) ([decision](../decisions.md#d-027)) |
+| S16     | `lock` kind (wave 2): `lock acquire <key> [--ttl] [--reason] [--wait]`, `lock renew`, `lock release`, `lock list`                                                                     | [Shared resources](../maia-swarm/coordination.md#shared-resources-one-lease-table) ([decision](../decisions.md#d-027)) |
 | S17     | enables the registered `session message send`, `session inbox`, `run inbox` above                                                                                                     | [Safety](../maia-swarm/coordination.md#safety) ([decision](../decisions.md#d-030))                                     |
 | S19     | `run task list --ready`, `run task settle --outcome <succeeded\|failed> --session <id> --evidence-stdin`; `attention` field                                                           | [Run ledger](../maia-swarm/coordination.md#orchestrator-memory-the-run-ledger) ([decision](../decisions.md#d-028))     |
 | S20     | hold and release of one exact Project, Connection, Node or capability; `capability.revoke`                                                                                            | [Kill switches](../operations.md#capability-enablement-and-kill-switches) ([decision](../decisions.md#d-029))          |
@@ -1045,7 +1045,8 @@ actions
   trusted on-screen confirmation. The model receives a proof-free
   confirmation-required result; the trusted client confirms and the Node
   relays it (`voice.pi.relay`, reconciled by `voice.pi.relay.reconcile`).
-- `status` returns one bounded Node snapshot.
+- `status` returns one bounded Node snapshot. Agent output in it remains
+  untrusted data.
 
 A trusted Desktop projection may instead route `ask` through the managed-Agent
 preview (`voice.managed-turn.preview`, confirmed with
