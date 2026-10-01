@@ -1,10 +1,22 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { inspectProtocolPublicDeclarations } from "./verify-protocol-public-declarations.mjs";
+import { repositoryRoot } from "../dev/environment.mjs";
+
+import {
+  inspectProtocolPackage,
+  inspectProtocolPublicDeclarations,
+  maximumGraphFilesByExport,
+} from "./verify-protocol-public-declarations.mjs";
 
 /** @param {(root: string) => void} run */
 const withDeclarationGraph = (run) => {
@@ -112,22 +124,26 @@ void test("rejects Effect type-reference directives and scoped packages", () => 
   });
 });
 
-void test("accepts 116 public declarations and rejects a 117th", () => {
+void test("accepts a graph at its file ceiling and rejects one more file", () => {
   withDeclarationGraph((root) => {
     const distribution = join(root, "dist");
     const entry = join(distribution, "index.d.ts");
-    const imports = Array.from({ length: 116 }, (_, index) => {
+    const imports = Array.from({ length: 3 }, (_, index) => {
       const name = `contract-${String(index)}`;
       writeFileSync(join(distribution, `${name}.d.ts`), "export {};\n");
       return `export * from "./${name}.js";\n`;
     });
-    writeFileSync(entry, imports.slice(0, 115).join(""));
-    assert.deepEqual(inspectProtocolPublicDeclarations(entry), []);
+    writeFileSync(entry, imports.slice(0, 2).join(""));
+    assert.deepEqual(
+      inspectProtocolPublicDeclarations(entry, distribution, 3),
+      [],
+    );
 
     writeFileSync(entry, imports.join(""));
-    assert.deepEqual(inspectProtocolPublicDeclarations(entry), [
-      "public declaration graph exceeds 116 files",
-    ]);
+    assert.deepEqual(
+      inspectProtocolPublicDeclarations(entry, distribution, 3),
+      ["public declaration graph exceeds 3 files"],
+    );
   });
 });
 
@@ -150,7 +166,7 @@ void test("verifies a nested subpath entry against its distribution root", () =>
   withDeclarationGraph((root) => {
     const distribution = join(root, "dist");
     mkdirSync(join(distribution, "feature"));
-    const entry = join(distribution, "feature", "feature-registry.d.ts");
+    const entry = join(distribution, "feature", "index.d.ts");
     writeFileSync(entry, 'export * from "../voice.js";\n');
     writeFileSync(
       join(distribution, "voice.d.ts"),
@@ -158,7 +174,7 @@ void test("verifies a nested subpath entry against its distribution root", () =>
     );
 
     assert.deepEqual(inspectProtocolPublicDeclarations(entry), [
-      "feature-registry.d.ts: declaration import escapes its package root",
+      "index.d.ts: declaration import escapes its package root",
     ]);
     assert.deepEqual(inspectProtocolPublicDeclarations(entry, distribution), [
       "voice.d.ts: public declarations expose effect/Schema",
@@ -168,4 +184,82 @@ void test("verifies a nested subpath entry against its distribution root", () =>
       [`${entry}: declaration entry is outside its package root`],
     );
   });
+});
+
+/** @param {string} root @param {Readonly<Record<string, string>>} exports */
+const writePackage = (root, exports) => {
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({
+      exports: Object.fromEntries(
+        Object.entries(exports).map(([key, types]) => [key, { types }]),
+      ),
+    }),
+  );
+};
+
+void test("checks every package export against its own ceiling", () => {
+  withDeclarationGraph((root) => {
+    const distribution = join(root, "dist");
+    mkdirSync(join(distribution, "voice"));
+    writeFileSync(
+      join(distribution, "index.d.ts"),
+      'export * from "./a.js";\n',
+    );
+    writeFileSync(join(distribution, "a.d.ts"), "export {};\n");
+    writeFileSync(
+      join(distribution, "voice", "relay.d.ts"),
+      'export * from "../a.js";\n',
+    );
+    writePackage(root, {
+      ["."]: "./dist/index.d.ts",
+      ["./relay"]: "./dist/voice/relay.d.ts",
+      ["./unbounded"]: "./dist/a.d.ts",
+    });
+
+    assert.deepEqual(
+      inspectProtocolPackage(root, { ["."]: 2, ["./gone"]: 1, ["./relay"]: 1 }),
+      [
+        "./relay: public declaration graph exceeds 1 files",
+        "./unbounded: export has no declaration graph ceiling",
+        "./gone: ceiling names no package export",
+      ],
+    );
+  });
+});
+
+void test("rejects a scope entry that reaches Effect even when no export imports it", () => {
+  withDeclarationGraph((root) => {
+    const distribution = join(root, "dist");
+    mkdirSync(join(distribution, "session"));
+    writeFileSync(join(distribution, "index.d.ts"), "export {};\n");
+    writeFileSync(
+      join(distribution, "session", "index.d.ts"),
+      'export * from "./effect-schema.js";\n',
+    );
+    writeFileSync(
+      join(distribution, "session", "effect-schema.d.ts"),
+      'import type * as Schema from "effect/Schema";\nexport declare const schema: Schema.Schema<unknown>;\n',
+    );
+    writePackage(root, { ["."]: "./dist/index.d.ts" });
+
+    assert.deepEqual(inspectProtocolPackage(root, { ["."]: 1 }), [
+      "scope entry session/index.d.ts: session/effect-schema.d.ts: public declarations expose effect/Schema",
+    ]);
+  });
+});
+
+void test("sets a declaration ceiling for exactly the protocol package exports", () => {
+  const manifest = /** @type {{ exports: Record<string, unknown> }} */ (
+    JSON.parse(
+      readFileSync(
+        join(repositoryRoot, "packages/protocol/package.json"),
+        "utf8",
+      ),
+    )
+  );
+  assert.deepEqual(
+    Object.keys(maximumGraphFilesByExport).toSorted(),
+    Object.keys(manifest.exports).toSorted(),
+  );
 });

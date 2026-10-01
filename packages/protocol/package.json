@@ -80,7 +80,7 @@
     "node": "24.19.0"
   },
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node ../../scripts/quality/verify-protocol-public-declarations.mjs packages/protocol/dist/index.d.ts && node ../../scripts/quality/verify-protocol-public-declarations.mjs packages/protocol/dist/feature/index.d.ts packages/protocol/dist",
+    "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node ../../scripts/quality/verify-protocol-public-declarations.mjs --package packages/protocol",
     "lint": "eslint src --max-warnings 0",
     "test": "vitest run --maxWorkers=2 src",
     "typecheck": "tsc --project tsconfig.json --noEmit"

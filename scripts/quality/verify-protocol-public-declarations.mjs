@@ -1,6 +1,6 @@
 import console from "node:console";
-import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
 
 import ts from "typescript";
@@ -9,18 +9,28 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 const maximumDeclarationBytes = 256 * 1024;
 const maximumGraphBytes = 2 * 1024 * 1024;
-// Approved presentation catalog, contract and index add three files to the
-// 66-file container/R1a graph; the coordinator tool registry and its index add
-// two more (S4c); the port lease contract (S16) and the emergency hold
-// contract (S20) add one each. Routing the package entry and contract imports
-// through scope indexes (source organization SO6d) adds 28 re-exporting index
-// declarations, including the local-node policy scope and the execution
-// catalog, placement, relocation and worktree scopes, and no implementation
-// declaration. The feature registry reaches the voice and container feature
-// descriptors through those scopes' entries, so its graph (116 files) now
-// sets the shared ceiling. Byte ceilings and runtime-leakage checks remain
-// unchanged.
-const maximumGraphFiles = 116;
+/**
+ * Declaration files that each package export may reach, measured after source
+ * organization SO6d routed every public import through Effect-free scope
+ * entries (D-062). The package entry was 73 files before; its scope indexes
+ * and the per-family contract files account for the growth. The feature
+ * registry reaches the voice and container feature descriptors through those
+ * scopes' entries. Raise a ceiling together with its measured value and
+ * reason; a new export key needs its own ceiling.
+ */
+export const maximumGraphFilesByExport =
+  /** @type {Readonly<Record<string, number>>} */ (
+    Object.freeze({
+      ["."]: 112,
+      ["./agent-definition"]: 8,
+      ["./execution-candidate"]: 18,
+      ["./feature-registry"]: 116,
+      ["./invocation-context-candidate"]: 6,
+      ["./node-profile"]: 2,
+      ["./voice-orchestrator"]: 113,
+      ["./voice-pi-relay"]: 113,
+    })
+  );
 const forbiddenRuntimePattern = /^(?:(?:effect|zod)(?:\/|$)|@effect\/)/u;
 
 /** @param {string} path */
@@ -117,6 +127,7 @@ const readDeclaration = (root, current) => {
 
 /**
  * @typedef {Readonly<{
+ *   maximumFiles: number;
  *   pending: ReadonlyArray<string>;
  *   root: string;
  *   totalBytes: number;
@@ -129,16 +140,14 @@ const readDeclaration = (root, current) => {
  * @returns {ReadonlyArray<string>}
  */
 const inspectPendingDeclarations = (state) => {
-  const { pending, root, totalBytes, visited } = state;
+  const { maximumFiles, pending, root, totalBytes, visited } = state;
   const [current, ...remaining] = pending;
   if (current === undefined) return [];
   if (visited.has(current))
     return inspectPendingDeclarations({ ...state, pending: remaining });
   const nextVisited = new Set([...visited, current]);
-  if (nextVisited.size > maximumGraphFiles)
-    return [
-      `public declaration graph exceeds ${String(maximumGraphFiles)} files`,
-    ];
+  if (nextVisited.size > maximumFiles)
+    return [`public declaration graph exceeds ${String(maximumFiles)} files`];
   const result = readDeclaration(root, current);
   const nextTotalBytes = totalBytes + result.bytes;
   if (nextTotalBytes > maximumGraphBytes)
@@ -166,11 +175,13 @@ const inspectPendingDeclarations = (state) => {
  *
  * @param {string} entryPath
  * @param {string} [declarationRoot]
+ * @param {number} [maximumFiles]
  * @returns {ReadonlyArray<string>}
  */
 export const inspectProtocolPublicDeclarations = (
   entryPath,
   declarationRoot = dirname(resolve(entryPath)),
+  maximumFiles = Number.POSITIVE_INFINITY,
 ) => {
   const absoluteEntry = resolve(entryPath);
   const absoluteRoot = resolve(declarationRoot);
@@ -178,6 +189,7 @@ export const inspectProtocolPublicDeclarations = (
   if (entryRelative.startsWith("..") || isAbsolute(entryRelative))
     return [`${entryPath}: declaration entry is outside its package root`];
   return inspectPendingDeclarations({
+    maximumFiles,
     pending: [absoluteEntry],
     root: absoluteRoot,
     totalBytes: 0,
@@ -185,19 +197,80 @@ export const inspectProtocolPublicDeclarations = (
   });
 };
 
+/** Every scope entry (index.d.ts) below the distribution root. @param {string} directory @returns {ReadonlyArray<string>} */
+const scopeEntries = (directory) =>
+  readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return scopeEntries(path);
+    return entry.name === "index.d.ts" ? [path] : [];
+  });
+
+/** Scope entries whose declarations reach Effect or Zod. @param {string} distribution */
+const leakingScopeEntries = (distribution) => [
+  ...new Set(
+    scopeEntries(distribution).flatMap((entry) =>
+      inspectProtocolPublicDeclarations(entry, distribution)
+        .filter((finding) => finding.includes(": public declarations expose "))
+        .map(
+          (finding) =>
+            `scope entry ${relative(distribution, entry)}: ${finding}`,
+        ),
+    ),
+  ),
+];
+
+/**
+ * Verify every export of a built package against its ceiling, and every scope
+ * entry for Effect or Zod declarations: an index.ts never re-exports them, so
+ * a public entry can import any scope's index (D-062).
+ * @param {string} packageDirectory
+ * @param {Readonly<Record<string, number>>} [ceilings]
+ * @returns {ReadonlyArray<string>}
+ */
+export const inspectProtocolPackage = (
+  packageDirectory,
+  ceilings = maximumGraphFilesByExport,
+) => {
+  const manifest =
+    /** @type {{ exports: Record<string, { types: string }> }} */ (
+      JSON.parse(readFileSync(join(packageDirectory, "package.json"), "utf8"))
+    );
+  const distribution = join(packageDirectory, "dist");
+  const exportFindings = Object.entries(manifest.exports).flatMap(
+    ([key, target]) => {
+      const maximumFiles = ceilings[key];
+      if (maximumFiles === undefined)
+        return [`${key}: export has no declaration graph ceiling`];
+      return inspectProtocolPublicDeclarations(
+        join(packageDirectory, target.types),
+        distribution,
+        maximumFiles,
+      ).map((finding) => `${key}: ${finding}`);
+    },
+  );
+  const staleFindings = Object.keys(ceilings)
+    .filter((key) => !(key in manifest.exports))
+    .map((key) => `${key}: ceiling names no package export`);
+  return [
+    ...exportFindings,
+    ...staleFindings,
+    ...leakingScopeEntries(distribution),
+  ];
+};
+
 const run = () => {
-  const [entry, declarationRoot, ...unexpected] = process.argv.slice(2);
-  if (entry === undefined || unexpected.length > 0) {
+  const [flag, packageDirectory, ...unexpected] = process.argv.slice(2);
+  if (
+    flag !== "--package" ||
+    packageDirectory === undefined ||
+    unexpected.length > 0
+  ) {
     throw new Error(
-      "Usage: verify-protocol-public-declarations.mjs <dist/index.d.ts> [dist]",
+      "Usage: verify-protocol-public-declarations.mjs --package <package directory>",
     );
   }
-  const absoluteEntry = resolve(repositoryRoot, entry);
-  const findings = inspectProtocolPublicDeclarations(
-    absoluteEntry,
-    declarationRoot === undefined
-      ? dirname(absoluteEntry)
-      : resolve(repositoryRoot, declarationRoot),
+  const findings = inspectProtocolPackage(
+    resolve(repositoryRoot, packageDirectory),
   );
   findings.forEach((finding) => {
     console.error(finding);
