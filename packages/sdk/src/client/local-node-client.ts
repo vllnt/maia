@@ -240,6 +240,10 @@ import {
   makeInteractionClient,
 } from "../interaction/index.js";
 import {
+  makePortLeaseClient,
+  type PortLeaseClient,
+} from "../port-lease/index.js";
+import {
   makePresentationClient,
   type PresentationClient,
 } from "../presentation/index.js";
@@ -278,6 +282,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   ConnectionClient &
   ContainerClient &
   InteractionClient &
+  PortLeaseClient &
   SessionMailboxClient &
   VoicePiRelayClient &
   VoiceManagedTurnClient & {
@@ -1432,6 +1437,12 @@ const makeProjectNavigationOperations = (request: LocalNodeRequester) => ({
   ...makePresentationClient(request),
 });
 
+/** Node-owned host resources a client borrows: provider pools and TCP ports. */
+const makeNodeResourceOperations = (request: LocalNodeRequester) => ({
+  ...makePortLeaseClient(request),
+  ...makeProviderPoolClient(request),
+});
+
 // Operation composition keeps the public client surface mechanically auditable.
 const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeExecutionOperations(request),
@@ -1447,7 +1458,7 @@ const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeOrchestrationDispatchShowOperation(request),
   ...makeOrchestrationSettlementOperation(request),
   ...makeProjectNavigationOperations(request),
-  ...makeProviderPoolClient(request),
+  ...makeNodeResourceOperations(request),
   ...makeReceiptOperations(request),
   ...makeRuntimeOperations(request),
   ...makeSessionOperations(request),
