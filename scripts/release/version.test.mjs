@@ -88,6 +88,15 @@ const tag = (root, tag) =>
 const releasedRepository = () => {
   const root = mkdtempSync(join(tmpdir(), "maia-version-"));
   runIsolatedGit({ arguments: ["init", "--quiet"], cwd: root });
+  // CI runners have no global Git identity.
+  runIsolatedGit({
+    arguments: ["config", "user.email", "tooling-test@example.invalid"],
+    cwd: root,
+  });
+  runIsolatedGit({
+    arguments: ["config", "user.name", "Maia tooling test"],
+    cwd: root,
+  });
   writeFileSync(join(root, "version.txt"), "0.3.0\n");
   commit(root, "feat: first release");
   tag(root, "v0.3.0");
