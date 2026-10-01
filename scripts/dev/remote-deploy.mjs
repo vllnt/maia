@@ -1,0 +1,206 @@
+import { spawn } from "node:child_process";
+import console from "node:console";
+import { once } from "node:events";
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
+import process from "node:process";
+
+import { runRepositoryGit } from "../lib/process.mjs";
+
+import { isDirectRun, readManifest, repositoryRoot } from "./environment.mjs";
+
+/**
+ * `pnpm dev:remote <host>` copies this checkout's tracked files (`git
+ * ls-files`, as they are in the working tree) to a fresh release directory
+ * on an SSH host, installs the frozen dependencies there and builds the Node
+ * and CLI. `<dir>/current` then points at the new release, and the host keeps
+ * the newest three releases. It never starts or stops a Node on the host; it
+ * prints the command to run one under a dev profile and MAIA_HOME.
+ */
+
+/**
+ * @typedef {Readonly<{
+ *   directory: string;
+ *   dryRun: boolean;
+ *   host: string;
+ * }>} DeployOptions
+ */
+
+const usage =
+  "Usage: pnpm dev:remote <ssh-host> [--dir <remote directory>] [--dry-run]";
+const hostPattern = /^(?!-)[A-Za-z0-9._@-]{1,253}$/u;
+const directoryPattern = /^(?!-)[A-Za-z0-9._/~-]{1,200}$/u;
+const keptReleases = 3;
+
+/** @param {ReadonlyArray<string>} arguments_ @returns {DeployOptions} */
+export const parseDeployArguments = (arguments_) => {
+  const [host, ...rest] = arguments_;
+  const dryRun = rest.includes("--dry-run");
+  const options = rest.filter((token) => token !== "--dry-run");
+  const directory =
+    options[0] === "--dir" && options.length === 2 ? options[1] : undefined;
+  if (
+    host === undefined ||
+    !hostPattern.test(host) ||
+    (options.length > 0 && directory === undefined)
+  ) {
+    throw new Error(usage);
+  }
+  const target = directory ?? "maia-dev";
+  if (!directoryPattern.test(target) || target.split("/").includes("..")) {
+    throw new Error(
+      `Invalid remote directory "${target}": use letters, digits, ., _, -, / and ~ without "..".`,
+    );
+  }
+  return { directory: target, dryRun, host };
+};
+
+/** @param {string} value */
+const shellQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+
+/**
+ * Fails before unpacking when the host lacks the pinned toolchain.
+ * @param {string} nodeVersion @param {string} pnpmVersion
+ */
+const toolchainChecks = (nodeVersion, pnpmVersion) => [
+  "node_version=$(node --version 2>/dev/null || true)",
+  `[ "$node_version" = ${shellQuote(`v${nodeVersion}`)} ] || { echo "The host needs Node ${nodeVersion} on PATH; found \${node_version:-none}." >&2; exit 69; }`,
+  "pnpm_version=$(pnpm --version 2>/dev/null || true)",
+  `[ "$pnpm_version" = ${shellQuote(pnpmVersion)} ] || { echo "The host needs pnpm ${pnpmVersion} on PATH; found \${pnpm_version:-none}." >&2; exit 69; }`,
+];
+
+/**
+ * The script the host runs: check the pinned toolchain, unpack into a fresh
+ * release, install, build, switch `current` and prune.
+ * @param {Readonly<{ directory: string; nodeVersion: string; pnpmVersion: string; release: string }>} input
+ */
+export const remoteScript = ({
+  directory,
+  nodeVersion,
+  pnpmVersion,
+  release,
+}) => {
+  const base = directory.startsWith("~/")
+    ? `"$HOME"/${shellQuote(directory.slice(2))}`
+    : shellQuote(directory);
+  return [
+    "set -eu",
+    ...toolchainChecks(nodeVersion, pnpmVersion),
+    `base=${base}`,
+    `release=${shellQuote(release)}`,
+    'target="$base/releases/$release"',
+    'mkdir -p "$base/releases"',
+    'rm -rf "$target.partial"',
+    'mkdir -p "$target.partial"',
+    'tar -xzf - -C "$target.partial"',
+    'mv "$target.partial" "$target"',
+    'cd "$target"',
+    "pnpm install --frozen-lockfile --ignore-scripts",
+    "pnpm exec turbo run build --filter=@maiaos/node --filter=@maiaos/cli --output-logs=errors-only",
+    'ln -sfn "releases/$release" "$base/current"',
+    `ls -1 "$base/releases" | grep -v '\\.partial$' | sort -r | tail -n +${String(keptReleases + 1)} | while read -r old; do rm -rf "$base/releases/$old"; done`,
+    'echo "Built $release in $base/current"',
+  ].join("\n");
+};
+
+/** @param {string} root */
+export const trackedFiles = (root) => {
+  const result = runRepositoryGit({
+    arguments: ["ls-files", "-z", "--cached"],
+    cwd: root,
+    maximumBufferBytes: 64 * 1024 * 1024,
+  });
+  if (result.status !== 0) throw new Error("git ls-files failed.");
+  return result.stdout
+    .split("\0")
+    .filter((path) => path.length > 0)
+    .filter((path) => {
+      try {
+        lstatSync(join(root, path));
+        return true;
+      } catch {
+        return false;
+      }
+    });
+};
+
+/** @param {string} root */
+const releaseName = (root) => {
+  const revision = runRepositoryGit({
+    arguments: ["rev-parse", "--short=12", "HEAD"],
+    cwd: root,
+  }).stdout.trim();
+  const dirty =
+    runRepositoryGit({ arguments: ["status", "--porcelain"], cwd: root }).stdout
+      .length > 0;
+  const stamp = new Date().toISOString().replaceAll(/[-:]/gu, "").slice(0, 15);
+  return `${stamp}Z-${revision}${dirty ? "-dirty" : ""}`;
+};
+
+/**
+ * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; files: ReadonlyArray<string>; host: string; root: string; script: string }>} input
+ */
+const streamToHost = async ({ environment, files, host, root, script }) => {
+  const archive = spawn("tar", ["-czf", "-", "--null", "-T", "-"], {
+    cwd: root,
+    env: environment,
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const remote = spawn("ssh", ["--", host, script], {
+    env: environment,
+    stdio: ["pipe", "inherit", "inherit"],
+  });
+  archive.stdout.pipe(remote.stdin);
+  archive.stdin.end(`${files.join("\0")}\0`);
+  const [[archiveCode], [remoteCode]] = await Promise.all([
+    once(archive, "exit"),
+    once(remote, "exit"),
+  ]);
+  if (archiveCode !== 0) throw new Error("tar could not archive the files.");
+  if (remoteCode !== 0) {
+    throw new Error(
+      `The remote build on ${host} failed (exit ${String(remoteCode)}).`,
+    );
+  }
+};
+
+/**
+ * Release names start with a UTC timestamp, so they sort in creation order.
+ * @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; options: DeployOptions; release?: string; root: string }>} input
+ */
+export const deploy = async ({ environment, options, release: name, root }) => {
+  const manifest = readManifest(root);
+  const release = name ?? releaseName(root);
+  const files = trackedFiles(root);
+  const script = remoteScript({
+    directory: options.directory,
+    nodeVersion: manifest.engines.node,
+    pnpmVersion: manifest.packageManager.slice("pnpm@".length),
+    release,
+  });
+  console.info(
+    `Release ${release}: ${String(files.length)} tracked file(s) to ${options.host}:${options.directory}/releases/${release}`,
+  );
+  if (options.dryRun) {
+    console.info(`Dry run; the host would run:\n${script}`);
+    return release;
+  }
+  await streamToHost({ environment, files, host: options.host, root, script });
+  console.info(
+    `Run the dev Node on ${options.host} without touching its real ~/.maia:\n  ssh ${options.host}\n  cd ${options.directory}/current && MAIA_HOME="$PWD/../../maia-home" node services/node/dist/bin/maia-node.mjs --desktop --profile dev-remote`,
+  );
+  return release;
+};
+
+if (isDirectRun(import.meta.url)) {
+  try {
+    await deploy({
+      environment: process.env,
+      options: parseDeployArguments(process.argv.slice(2)),
+      root: repositoryRoot,
+    });
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}

@@ -21,6 +21,7 @@
     "dev:doctor": "node scripts/dev/doctor.mjs",
     "dev:desktop": "pnpm --filter @maiaos/desktop dev",
     "dev:node": "node scripts/dev/node.mjs",
+    "dev:remote": "node scripts/dev/remote-deploy.mjs",
     "dev:setup": "node scripts/dev/setup.mjs",
     "dev:worktree": "node scripts/dev/worktree.mjs",
     "maia": "node scripts/dev/maia.mjs",
