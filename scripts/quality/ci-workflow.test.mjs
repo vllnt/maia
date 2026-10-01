@@ -17,8 +17,8 @@ const exactCacheKey =
   "turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}";
 const scopeScript = "node scripts/quality/change-scope.mjs";
 
-/** Every CI job, in workflow order. */
-const workflowJobs = ["quality", "test", "client-e2e"];
+/** Jobs that run change-scope and so need the merge commit's base parent. */
+const scopedJobs = ["quality", "test", "client-e2e"];
 
 /** @param {unknown} value @returns {Record<string, unknown>} */
 const requireRecord = (value) => {
@@ -80,7 +80,11 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
   );
   assert.deepEqual(requireRecord(workflow.permissions), { contents: "read" });
 
-  assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), workflowJobs);
+  assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), [
+    "quality",
+    "test",
+    "client-e2e",
+  ]);
   assert.deepEqual(
     ["quality", "test", "client-e2e"].map((name) => {
       const job = workflowJob(name);
@@ -123,7 +127,7 @@ void test("shares one exact-revision Turbo cache after the quality build", () =>
 });
 
 void test("keeps the pull-request merge commit's base parent for change scoping", () => {
-  workflowJobs.forEach((name) => {
+  scopedJobs.forEach((name) => {
     const checkout = requireRecord(
       workflowStep(workflowJob(name), "Check out source").with,
     );
