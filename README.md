@@ -10,11 +10,11 @@ The repository is pre-release. Help output classifies callable foundation operat
 
 Extend Maia Agent the same way as standalone Pi: an extension may register model tools, interactive slash commands, CLI flags, shortcuts, renderers, providers, and lifecycle hooks. Maia does not create a parallel plugin API or a growing set of product-specific feature flags. Maia-owned extensions use the upstream Pi extension API, while Maia continues to own configuration paths, durable control-plane state, authorization, and receipts. It never reads or modifies ambient `~/.pi` state.
 
-Local `maia agent` uses Pi SDK `InteractiveMode`, and `maia session attach` uses
-a small Pi TUI renderer for turns, tools, health, detach, and reconnect. Node
-remains the source of the live causal timeline, so the same observability API
-can power mobile, desktop, and voice without making the TUI an authority. The
-proposed Maia Swarm orchestrates the same Maia Agent runtime; it is not another
+Local `maia agent` uses Pi SDK `InteractiveMode`. A planned `maia session attach`
+(not implemented yet) will use a small Pi TUI renderer for turns, tools, health,
+detach, and reconnect. Node remains the source of the live causal timeline, so
+the same observability API can power mobile, desktop, and voice without making
+the TUI an authority. The proposed Maia Swarm orchestrates the same Maia Agent runtime; it is not another
 agent harness.
 
 The Control Node is also the single streaming server for Agent, Swarm, Node,
