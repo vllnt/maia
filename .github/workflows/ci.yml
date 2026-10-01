@@ -27,6 +27,8 @@ jobs:
     name: Format, lint, typecheck, build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      node: ${{ steps.node-scope.outputs.run }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,6 +59,9 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Run quality check
         run: pnpm check:quality
+      - name: Decide whether the Node changed
+        id: node-scope
+        run: node scripts/quality/change-scope.mjs --include @maiaos/node --github-output plan
 
   test:
     name: Package tests (${{ matrix.shard }})
@@ -170,6 +175,9 @@ jobs:
 
   native-host-macos:
     name: macOS process host
+    # macOS minutes cost ten Linux minutes; pushes to main always run it.
+    needs: quality
+    if: needs.quality.outputs.node == 'true'
     runs-on: macos-15
     timeout-minutes: 20
     steps:

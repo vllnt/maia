@@ -80,11 +80,7 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
   );
   assert.deepEqual(requireRecord(workflow.permissions), { contents: "read" });
 
-  assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), [
-    "quality",
-    "test",
-    "client-e2e",
-  ]);
+  assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), workflowJobs);
   assert.deepEqual(
     ["quality", "test", "client-e2e"].map((name) => {
       const job = workflowJob(name);
@@ -207,13 +203,30 @@ void test("materializes the quality job's exact client build before E2E", () => 
   assert.doesNotMatch(command, /test:e2e/u);
 });
 
+void test("starts the macOS runner when the Node changed", () => {
+  // macOS minutes cost ten Linux minutes, so a pull request that leaves the
+  // Node and its dependencies untouched skips the job; main always runs it.
+  const macos = workflowJob("native-host-macos");
+  assert.equal(macos.needs, "quality");
+  assert.equal(macos.if, "needs.quality.outputs.node == 'true'");
+  const quality = workflowJob("quality");
+  assert.deepEqual(quality.outputs, {
+    node: "${{ steps.node-scope.outputs.run }}",
+  });
+  assert.match(
+    /** @type {string} */ (
+      workflowStep(quality, "Decide whether the Node changed").run
+    ),
+    /change-scope\.mjs --include @maiaos\/node --github-output plan/u,
+  );
+});
+
 void test("checks both native process hosts on their own operating systems", () => {
   const linux = workflowJob("native-host-linux");
   const macos = workflowJob("native-host-macos");
   assert.equal(linux["runs-on"], "ubuntu-latest");
   assert.equal(macos["runs-on"], "macos-15");
   assert.equal(linux.needs, undefined);
-  assert.equal(macos.needs, undefined);
   assert.match(
     /** @type {string} */ (
       workflowStep(
