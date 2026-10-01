@@ -26,8 +26,8 @@ void test("route hydrates and selects only through one authoritative scope bound
 
 void test("ready scope key and exact Node prompt reach the realtime mount and config", async () => {
   const [cockpit, gateway] = await Promise.all([
-    source("../../voice/voice-session-cockpit.tsx"),
-    source("../../voice/gateway-realtime-session.web.tsx"),
+    source("../../voice/cockpit/cockpit.tsx"),
+    source("../../voice/connection/gateway-session.web.tsx"),
   ]);
 
   assert.match(cockpit, /key=\{`\$\{scope\.key\}\/realtime\//u);

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { SingleSessionClientProvider } from "../features/voice/single-session-client-provider";
+import { SingleSessionClientProvider } from "../features/voice/session";
 
 import { createDesktopSingleSessionPlatform } from "./desktop/desktop-voice";
 

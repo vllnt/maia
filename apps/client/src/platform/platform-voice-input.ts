@@ -1,9 +1,6 @@
 import { Effect, type Fiber, Layer } from "effect";
 
-import {
-  VoiceInput,
-  VoiceInputCaptureError,
-} from "../features/voice/voice-input-capture";
+import { VoiceInput, VoiceInputCaptureError } from "../features/voice/capture";
 
 const platformVoiceInputService = VoiceInput.of({
   acquire: () => Effect.fail(new VoiceInputCaptureError("unavailable")),

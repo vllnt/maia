@@ -5,7 +5,7 @@ import {
   VoiceInput,
   type VoiceInputCapture,
   VoiceInputCaptureError,
-} from "../features/voice/voice-input-capture";
+} from "../features/voice/capture";
 
 import { requestDesktopMicrophonePermission } from "./desktop/desktop-microphone-permission";
 

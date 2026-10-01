@@ -17,7 +17,7 @@ import type {
   ManagedTurnPrepared,
   ManagedTurnService,
   ManagedTurnVoicePreparation,
-} from "../../features/voice/managed-turn-controller.ts";
+} from "../../features/voice/managed-turn/index.ts";
 
 import { makeDesktopManagedSessionReads } from "./desktop-managed-session.ts";
 import {

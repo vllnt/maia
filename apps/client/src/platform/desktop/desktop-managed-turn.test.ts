@@ -7,10 +7,10 @@ import { Effect, Layer } from "effect";
 
 import {
   makeManagedTurnController,
+  makeManagedVoiceRoute,
   ManagedTurnService,
   type ManagedTurnState,
-} from "../../features/voice/managed-turn-controller.ts";
-import { makeManagedVoiceRoute } from "../../features/voice/managed-voice-route.ts";
+} from "../../features/voice/managed-turn/index.ts";
 
 import {
   makeDesktopManagedTurnAdapter,

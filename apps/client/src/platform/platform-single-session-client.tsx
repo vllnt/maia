@@ -6,7 +6,7 @@ import {
 import { unavailableWorkspaceScopeService } from "@maiaos/client-core/workspace-scope";
 import type { ReactNode } from "react";
 
-import { SingleSessionClientProvider } from "../features/voice/single-session-client-provider";
+import { SingleSessionClientProvider } from "../features/voice/session";
 
 export function PlatformSingleSessionClientProvider({
   children,
