@@ -1,14 +1,35 @@
-import console from "node:console";
-import { existsSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
-import process from "node:process";
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { checkLintPolicy } from "../quality/lint-policy.mjs";
+import { repositoryRoot } from "../dev/environment.mjs";
+import { runChecked } from "../lib/process.mjs";
+import { isFormatCheckedPath } from "../quality/check-changed.mjs";
+import {
+  applyLintPolicyBaseline,
+  checkLintPolicy,
+  readLintPolicyBaseline,
+} from "../quality/lint-policy.mjs";
 
-import { readStagedFiles } from "./staged-files.mjs";
+import { runHook, timeStep } from "./hook.mjs";
+import {
+  isLintedInCi,
+  owningPackageDirectory,
+  packageLintScripts,
+  unbuiltDependencies,
+} from "./lint-coverage.mjs";
+import { readStagedFiles, stagedPaths } from "./staged-files.mjs";
+import { checkStagedGuard } from "./staged-guard.mjs";
 
-const prettierPattern = /\.(?:c?js|css|jsonc?|jsx|mjs|mts|scss|ts|tsx|ya?ml)$/u;
+/**
+ * Checks what a commit adds: the staged-content guard, the lint policy,
+ * Prettier and ESLint, each on the staged files the matching CI check covers.
+ * Prettier reads the index, so it sees a partially staged file as Git will
+ * commit it; ESLint lints fully staged files from disk through its cache and
+ * partially staged ones from the index.
+ */
+
+/** @typedef {import("./staged-files.mjs").StagedEntry} StagedEntry */
+
 const eslintPattern = /\.(?:[cm]?[jt]sx?)$/u;
 const configPattern = /(?:^|\/)eslint\.config\.(?:[cm]?[jt]s)$/u;
 const configNames = [
@@ -21,139 +42,217 @@ const configNames = [
 ];
 
 /** @param {string} path */
-const isRelevantPath = (path) =>
-  path !== "pnpm-lock.yaml" &&
-  (prettierPattern.test(path) || path === "llms.txt");
+const quote = (path) => (/^[\w./@-]+$/u.test(path) ? path : `'${path}'`);
+
+/** Paths whose working copy differs from the index. @param {string} root */
+const unstagedPaths = (root) =>
+  new Set(
+    runChecked({
+      arguments: ["diff", "--name-only", "--no-renames", "-z"],
+      command: "git",
+      cwd: root,
+    })
+      .split("\0")
+      .filter((path) => path.length > 0),
+  );
 
 /**
- * @typedef {Readonly<{
- *   content: string;
- *   path: string;
- * }>} StagedEntry
+ * New lint-policy findings in the staged files; the staged read bounds file
+ * sizes before any parsing.
+ * @param {string} root
  */
-
-/**
- * @typedef {Readonly<{
- *   eslint: import("eslint").ESLint;
- *   results: ReadonlyArray<import("eslint").ESLint.LintResult>;
- * }>} LintExecution
- */
+export const checkStagedLintPolicy = (root) =>
+  applyLintPolicyBaseline(
+    checkLintPolicy({ root, staged: true }),
+    readLintPolicyBaseline(root),
+    { partial: true },
+  );
 
 /** @param {string} root */
-export const readValidatedStagedEntries = (root) => {
-  const findings = checkLintPolicy({ root, staged: true });
-  if (findings.length > 0) throw new Error(findings.join("\n"));
-  return readStagedFiles(root, { include: isRelevantPath });
-};
-
-/** @param {ReadonlyArray<StagedEntry>} entries */
-const checkFormatting = async (entries) => {
-  const prettier = await import("prettier");
-  const candidates = entries.filter(({ path }) => prettierPattern.test(path));
-  const results = await Promise.all(
-    candidates.map(async ({ content, path }) => {
-      const filepath = resolve(repositoryRoot, path);
-      const file = await prettier.getFileInfo(filepath, {
-        ignorePath: resolve(repositoryRoot, ".prettierignore"),
-      });
-      if (file.ignored || !file.inferredParser) return [];
-      const configuration = (await prettier.resolveConfig(filepath)) ?? {};
-      const passed = await prettier.check(content, {
-        ...configuration,
-        filepath,
-      });
-      return passed ? [] : [path];
-    }),
+const lintPolicyStep = (root) =>
+  timeStep("Lint policy", () =>
+    Promise.resolve({ problems: checkStagedLintPolicy(root) }),
   );
-  const failures = results.flat();
-  if (failures.length > 0) {
-    throw new Error(`Prettier check failed:\n${failures.join("\n")}`);
-  }
-};
 
-/** @param {string} filePath */
-const lintRoot = (filePath) => {
-  /** @param {string} directory */
+/** @param {string} root @param {ReadonlyArray<StagedEntry>} entries */
+const formatStep = (root, entries) =>
+  timeStep("Prettier", async () => {
+    const prettier = await import("prettier");
+    const failures = await Promise.all(
+      entries.map(async ({ content, path }) => {
+        const filepath = resolve(root, path);
+        const file = await prettier.getFileInfo(filepath, {
+          ignorePath: resolve(root, ".prettierignore"),
+        });
+        if (file.ignored || !file.inferredParser) return [];
+        const options = (await prettier.resolveConfig(filepath)) ?? {};
+        return (await prettier.check(content, { ...options, filepath }))
+          ? []
+          : [path];
+      }),
+    );
+    const problems = failures.flat();
+    const paths = problems.map(quote).join(" ");
+    return problems.length === 0
+      ? { problems }
+      : {
+          fix: `pnpm exec prettier --write ${paths} && git add ${paths}`,
+          problems,
+        };
+  });
+
+/** The directory whose ESLint configuration applies. @param {string} root @param {string} path */
+const lintRoot = (root, path) => {
+  /** @param {string} directory @returns {string} */
   const findConfig = (directory) => {
     if (configNames.some((name) => existsSync(resolve(directory, name)))) {
       return directory;
     }
     const parent = dirname(directory);
-    const parentPath = relative(repositoryRoot, parent);
-    if (
-      parent === directory ||
+    const parentPath = relative(root, parent);
+    return parent === directory ||
       parentPath.startsWith("..") ||
       isAbsolute(parentPath)
-    ) {
-      return repositoryRoot;
-    }
-    return findConfig(parent);
+      ? root
+      : findConfig(parent);
   };
-  return findConfig(dirname(resolve(repositoryRoot, filePath)));
+  return findConfig(dirname(resolve(root, path)));
 };
 
-/** @param {ReadonlyArray<StagedEntry>} entries */
-const groupByLintRoot = (entries) =>
-  entries.reduce((groups, entry) => {
-    const root = lintRoot(entry.path);
-    groups.set(root, [...(groups.get(root) ?? []), entry]);
-    return groups;
-  }, /** @type {Map<string, ReadonlyArray<StagedEntry>>} */ (new Map()));
-
-/** @param {Readonly<[string, ReadonlyArray<StagedEntry>]>} group */
-const lintGroup = async ([cwd, entries]) => {
+/**
+ * One ESLint per configuration root, caching results by file content under
+ * `.cache/eslint/` so an unchanged file is not linted again.
+ * @param {string} root @param {string} cwd
+ */
+const createEslint = async (root, cwd) => {
   const eslintModule = await import("eslint");
-  const eslint = new eslintModule.ESLint({ cwd });
-  const results = await Promise.all(
-    entries.map(({ content, path }) =>
-      eslint.lintText(content, {
-        filePath: resolve(repositoryRoot, path),
-        warnIgnored: false,
-      }),
+  const cacheDirectory = join(root, ".cache", "eslint");
+  mkdirSync(cacheDirectory, { recursive: true });
+  return new eslintModule.ESLint({
+    cache: true,
+    cacheLocation: `${cacheDirectory}${sep}`,
+    cacheStrategy: "content",
+    cwd,
+    errorOnUnmatchedPattern: false,
+    warnIgnored: false,
+  });
+};
+
+/**
+ * @param {Readonly<{ entries: ReadonlyArray<StagedEntry>; lintRoot: string; partial: ReadonlySet<string>; root: string }>} group
+ */
+const lintGroup = async ({ entries, lintRoot: cwd, partial, root }) => {
+  const eslint = await createEslint(root, cwd);
+  const fromDisk = entries
+    .filter(({ path }) => !partial.has(path))
+    .map(({ path }) => resolve(root, path));
+  const fromIndex = await Promise.all(
+    entries
+      .filter(({ path }) => partial.has(path))
+      .map(({ content, path }) =>
+        eslint.lintText(content, { filePath: resolve(root, path) }),
+      ),
+  );
+  const results = [
+    ...(fromDisk.length > 0 ? await eslint.lintFiles(fromDisk) : []),
+    ...fromIndex.flat(),
+  ].filter(
+    ({ errorCount, fatalErrorCount, warningCount }) =>
+      errorCount + fatalErrorCount + warningCount > 0,
+  );
+  if (results.length === 0) return "";
+  const formatter = await eslint.loadFormatter("stylish");
+  return formatter.format(results);
+};
+
+/**
+ * Splits off the files whose package depends on an unbuilt workspace
+ * package, with a note for each such package.
+ * @param {string} root @param {ReadonlyArray<StagedEntry>} entries
+ */
+const lintableEntries = (root, entries) => {
+  const byPackage = Map.groupBy(entries, ({ path }) =>
+    owningPackageDirectory(root, path),
+  );
+  return [...byPackage].reduce(
+    (state, [directory, members]) => {
+      const unbuilt = unbuiltDependencies(root, directory);
+      return unbuilt.length === 0
+        ? { ...state, lintable: [...state.lintable, ...members] }
+        : {
+            ...state,
+            notes: [
+              ...state.notes,
+              `skipped ${String(members.length)} file(s) in ${directory || "."}: build ${unbuilt.join(", ")} first (pnpm build); pre-push and CI lint them`,
+            ],
+          };
+    },
+    {
+      /** @type {ReadonlyArray<StagedEntry>} */ lintable: [],
+      /** @type {ReadonlyArray<string>} */ notes: [],
+    },
+  );
+};
+
+/** @param {string} root @param {ReadonlyArray<StagedEntry>} entries */
+const lintStep = (root, entries) =>
+  timeStep("ESLint", async () => {
+    const partial = unstagedPaths(root);
+    const { lintable, notes } = lintableEntries(root, entries);
+    const groups = Map.groupBy(lintable, ({ path }) => lintRoot(root, path));
+    const outputs = await Promise.all(
+      [...groups].map(([cwd, members]) =>
+        lintGroup({ entries: members, lintRoot: cwd, partial, root }),
+      ),
+    );
+    const problems = outputs
+      .join("\n")
+      .split("\n")
+      .filter((line) => line.trim().length > 0);
+    return { notes, problems };
+  });
+
+/** @param {string} root @param {ReadonlyArray<string>} paths */
+const lintCandidates = (root, paths) => {
+  const readLintScript = packageLintScripts(root);
+  return new Set(
+    paths.filter(
+      (path) =>
+        eslintPattern.test(path) &&
+        !configPattern.test(path) &&
+        isLintedInCi(root, path, readLintScript),
     ),
   );
-  return { eslint, results: results.flat() };
 };
 
-/** @param {LintExecution} execution */
-const formatLintFailures = async ({ eslint, results }) => {
-  const failures = results.filter(
-    ({ errorCount, fatalErrorCount, warningCount }) =>
-      errorCount > 0 || fatalErrorCount > 0 || warningCount > 0,
+/** @param {string} root */
+export const checkStagedFiles = async (root) => {
+  const paths = stagedPaths(root);
+  if (paths.length === 0) return { steps: [], summary: "nothing staged" };
+  const linted = lintCandidates(root, paths);
+  const entries = readStagedFiles(root, {
+    include: (path) => isFormatCheckedPath(path) || linted.has(path),
+  });
+  // One step at a time, so each time is its own: ESLint's type checking
+  // blocks the event loop and would inflate a step running beside it.
+  const guard = await timeStep("Staged content guard", () =>
+    Promise.resolve(checkStagedGuard({ paths, root })),
   );
-  if (failures.length === 0) return "";
-  const formatter = await eslint.loadFormatter("stylish");
-  return formatter.format(failures);
-};
-
-/** @param {ReadonlyArray<StagedEntry>} entries */
-const checkLint = async (entries) => {
-  const candidates = entries.filter(
-    ({ path }) => eslintPattern.test(path) && !configPattern.test(path),
+  const policy = await lintPolicyStep(root);
+  const format = await formatStep(
+    root,
+    entries.filter(({ path }) => isFormatCheckedPath(path)),
   );
-  const groups = groupByLintRoot(candidates);
-  const executions = await Promise.all([...groups].map(lintGroup));
-  const outputs = await Promise.all(executions.map(formatLintFailures));
-  const message = outputs.filter((output) => output.length > 0).join("\n");
-  if (message.length > 0) throw new Error(message);
+  const lint = await lintStep(
+    root,
+    entries.filter(({ path }) => linted.has(path)),
+  );
+  return {
+    steps: [guard, policy, format, lint],
+    summary: `${String(paths.length)} staged file(s) passed`,
+  };
 };
 
-const run = async () => {
-  const entries = readValidatedStagedEntries(repositoryRoot);
-  if (entries.length === 0) {
-    console.info("No staged files require validation.");
-    return;
-  }
-  await checkFormatting(entries);
-  await checkLint(entries);
-  console.info(`Validated ${String(entries.length)} staged file(s).`);
-};
-
-if (isDirectRun(import.meta.url)) {
-  try {
-    await run();
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-  }
-}
+/** @type {import("./run.mjs").HookRunner} */
+export const runPreCommit = () =>
+  runHook("pre-commit", () => checkStagedFiles(repositoryRoot));

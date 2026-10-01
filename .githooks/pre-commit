@@ -3,4 +3,4 @@ set -eu
 
 repository_root=$(git rev-parse --show-toplevel)
 cd "$repository_root"
-exec node scripts/hooks/pre-commit.mjs
+exec node scripts/hooks/run.mjs pre-commit "$@"

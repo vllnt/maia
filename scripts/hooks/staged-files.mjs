@@ -56,8 +56,8 @@ const readIndexEntry = ({ path, root }) => ({
   path,
 });
 
-/** @param {string} root */
-const stagedPaths = (root) =>
+/** Added, copied, modified and renamed paths in the index. @param {string} root */
+export const stagedPaths = (root) =>
   runChecked({
     arguments: ["diff", "--cached", "--diff-filter=ACMR", "--name-only", "-z"],
     command: "git",

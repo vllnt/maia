@@ -44,6 +44,10 @@ const usage = "Usage: pnpm check:changed [--base <ref>] [--dry-run]";
 /** @param {string} root @param {string} name */
 const binary = (root, name) => join(root, "node_modules", ".bin", name);
 
+/** Files the fast gate and the pre-commit hook check with Prettier. @param {string} path */
+export const isFormatCheckedPath = (path) =>
+  path !== "pnpm-lock.yaml" && prettierPattern.test(path);
+
 /**
  * @param {ReadonlyArray<string>} arguments_
  * @returns {Readonly<{ base?: string; dryRun: boolean }>}
@@ -74,10 +78,7 @@ export const defaultBase = (root) =>
  */
 const formatStep = (root, changedPaths, scope) => {
   const paths = changedPaths.filter(
-    (path) =>
-      path !== "pnpm-lock.yaml" &&
-      prettierPattern.test(path) &&
-      existsSync(join(root, path)),
+    (path) => isFormatCheckedPath(path) && existsSync(join(root, path)),
   );
   return scope.kind === "all" || paths.length > maximumFormatPaths
     ? { arguments: ["format:check"], command: "pnpm", name: "format" }

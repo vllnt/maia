@@ -37,8 +37,8 @@ const runPolicyInBoundedChild = (root) => {
     join(repositoryRoot, "scripts", "hooks", "pre-commit.mjs"),
   ).href;
   const program = [
-    `import { readValidatedStagedEntries } from ${JSON.stringify(hookUrl)};`,
-    `try { readValidatedStagedEntries(${JSON.stringify(root)}); process.exitCode = 2; }`,
+    `import { checkStagedLintPolicy } from ${JSON.stringify(hookUrl)};`,
+    `try { checkStagedLintPolicy(${JSON.stringify(root)}); process.exitCode = 2; }`,
     'catch (error) { const message = error instanceof Error ? error.message : String(error); if (!message.includes("Staged file is too large")) throw error; process.stdout.write(message); }',
   ].join("\n");
   return runCommand({

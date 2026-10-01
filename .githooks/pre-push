@@ -3,4 +3,4 @@ set -eu
 
 repository_root=$(git rev-parse --show-toplevel)
 cd "$repository_root"
-exec pnpm check:changed
+exec node scripts/hooks/run.mjs pre-push "$@"
