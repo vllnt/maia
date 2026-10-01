@@ -2,13 +2,6 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
-  agentPermissionConfirmParametersEffectSchema,
-  agentPermissionConfirmResultEffectSchema,
-  agentPermissionGrantEffectSchema,
-  agentPermissionPreviewParametersEffectSchema,
-  agentPermissionPreviewResultEffectSchema,
-} from "./agent-permission-effect-schema.js";
-import {
   sessionCreateParametersEffectSchema,
   sessionCreateResultEffectSchema,
   sessionDeliveryEffectSchema,
@@ -26,53 +19,18 @@ import {
   sessionMessageEffectSchema,
   sessionMessageSendParametersEffectSchema,
   sessionMessageSendResultEffectSchema,
-  sessionResumeParametersEffectSchema,
-  sessionResumeResultEffectSchema,
   sessionShowParametersEffectSchema,
   sessionShowResultEffectSchema,
   sessionSpawnParametersEffectSchema,
   sessionSpawnResultEffectSchema,
   sessionStartParametersEffectSchema,
   sessionStartResultEffectSchema,
-  sessionStopParametersEffectSchema,
-  sessionStopResultEffectSchema,
 } from "./effect-schema.js";
-import {
-  sessionObservationEffectSchema,
-  sessionObserveParametersEffectSchema,
-  sessionObserveResultEffectSchema,
-} from "./observation-effect-schema.js";
-
-export const agentPermissionPreviewParametersSchema = makeEffectRuntimeSchema(
-  agentPermissionPreviewParametersEffectSchema,
-);
-export const agentPermissionConfirmParametersSchema = makeEffectRuntimeSchema(
-  agentPermissionConfirmParametersEffectSchema,
-);
-export const agentPermissionPreviewResultSchema = makeEffectRuntimeSchema(
-  agentPermissionPreviewResultEffectSchema,
-);
-export const agentPermissionConfirmResultSchema = makeEffectRuntimeSchema(
-  agentPermissionConfirmResultEffectSchema,
-);
-export const agentPermissionGrantSchema = makeEffectRuntimeSchema(
-  agentPermissionGrantEffectSchema,
-);
-export type AgentPermissionPreviewParameters = InferRuntimeSchema<
-  typeof agentPermissionPreviewParametersSchema
->;
-export type AgentPermissionConfirmParameters = InferRuntimeSchema<
-  typeof agentPermissionConfirmParametersSchema
->;
-export type AgentPermissionPreviewResult = InferRuntimeSchema<
-  typeof agentPermissionPreviewResultSchema
->;
-export type AgentPermissionConfirmResult = InferRuntimeSchema<
-  typeof agentPermissionConfirmResultSchema
->;
-export type AgentPermissionGrant = InferRuntimeSchema<
-  typeof agentPermissionGrantSchema
->;
+import type { SessionObserveResult } from "./observation-contract.js";
+import type {
+  SessionResumeResult,
+  SessionStopResult,
+} from "./stop-resume-contract.js";
 
 export const sessionSchema = makeEffectRuntimeSchema(sessionEffectSchema);
 export type Session = InferRuntimeSchema<typeof sessionSchema>;
@@ -221,55 +179,6 @@ export const sessionStartResultSchema = makeEffectRuntimeSchema(
 );
 export type SessionStartResult = InferRuntimeSchema<
   typeof sessionStartResultSchema
->;
-
-export const sessionObserveParametersSchema = makeEffectRuntimeSchema(
-  sessionObserveParametersEffectSchema,
-);
-export type SessionObserveParameters = InferRuntimeSchema<
-  typeof sessionObserveParametersSchema
->;
-
-export const sessionObservationSchema = makeEffectRuntimeSchema(
-  sessionObservationEffectSchema,
-);
-export type SessionObservation = InferRuntimeSchema<
-  typeof sessionObservationSchema
->;
-
-export const sessionObserveResultSchema = makeEffectRuntimeSchema(
-  sessionObserveResultEffectSchema,
-);
-export type SessionObserveResult = InferRuntimeSchema<
-  typeof sessionObserveResultSchema
->;
-
-export const sessionStopParametersSchema = makeEffectRuntimeSchema(
-  sessionStopParametersEffectSchema,
-);
-export type SessionStopParameters = InferRuntimeSchema<
-  typeof sessionStopParametersSchema
->;
-
-export const sessionStopResultSchema = makeEffectRuntimeSchema(
-  sessionStopResultEffectSchema,
-);
-export type SessionStopResult = InferRuntimeSchema<
-  typeof sessionStopResultSchema
->;
-
-export const sessionResumeParametersSchema = makeEffectRuntimeSchema(
-  sessionResumeParametersEffectSchema,
-);
-export type SessionResumeParameters = InferRuntimeSchema<
-  typeof sessionResumeParametersSchema
->;
-
-export const sessionResumeResultSchema = makeEffectRuntimeSchema(
-  sessionResumeResultEffectSchema,
-);
-export type SessionResumeResult = InferRuntimeSchema<
-  typeof sessionResumeResultSchema
 >;
 
 export type SessionResult =

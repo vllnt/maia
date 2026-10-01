@@ -9,16 +9,16 @@ import {
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
 
+import { MAX_VOICE_PI_RELAY_BODY_BYTES } from "./policy.js";
 import {
-  MAX_VOICE_PI_RELAY_BODY_BYTES,
-  VOICE_SCHEMA_VERSION,
   voicePiRelayParametersSchema,
   voicePiRelayPreviewParametersSchema,
   voicePiRelayPreviewResultSchema,
   voicePiRelayReconcileParametersSchema,
   voicePiRelayReconcileResultSchema,
   voicePiRelayResultSchema,
-} from "./contract.js";
+} from "./relay-contract.js";
+import { VOICE_SCHEMA_VERSION } from "./version.js";
 
 const previewParameters = {
   body: "Inspect the selected Workspace and report status.",

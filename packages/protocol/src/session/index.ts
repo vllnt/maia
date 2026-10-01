@@ -9,6 +9,8 @@ export {
   agentPermissionPreviewParametersSchema,
   type AgentPermissionPreviewResult,
   agentPermissionPreviewResultSchema,
+} from "./agent-permission-contract.js";
+export {
   type Session,
   type SessionCreateParameters,
   sessionCreateParametersSchema,
@@ -42,17 +44,7 @@ export {
   sessionMessageSendParametersSchema,
   type SessionMessageSendResult,
   sessionMessageSendResultSchema,
-  type SessionObservation,
-  sessionObservationSchema,
-  type SessionObserveParameters,
-  sessionObserveParametersSchema,
-  type SessionObserveResult,
-  sessionObserveResultSchema,
   type SessionResult,
-  type SessionResumeParameters,
-  sessionResumeParametersSchema,
-  type SessionResumeResult,
-  sessionResumeResultSchema,
   sessionSchema,
   type SessionShowParameters,
   sessionShowParametersSchema,
@@ -66,11 +58,15 @@ export {
   sessionStartParametersSchema,
   type SessionStartResult,
   sessionStartResultSchema,
-  type SessionStopParameters,
-  sessionStopParametersSchema,
-  type SessionStopResult,
-  sessionStopResultSchema,
 } from "./contract.js";
+export {
+  type SessionObservation,
+  sessionObservationSchema,
+  type SessionObserveParameters,
+  sessionObserveParametersSchema,
+  type SessionObserveResult,
+  sessionObserveResultSchema,
+} from "./observation-contract.js";
 export {
   DEFAULT_SESSION_INBOX_CHECK_LIMIT,
   DEFAULT_SESSION_STALL_AFTER_SECONDS,
@@ -84,6 +80,16 @@ export {
   MAX_SESSION_STALL_AFTER_SECONDS,
   MIN_SESSION_STALL_AFTER_SECONDS,
 } from "./policy.js";
+export {
+  type SessionResumeParameters,
+  sessionResumeParametersSchema,
+  type SessionResumeResult,
+  sessionResumeResultSchema,
+  type SessionStopParameters,
+  sessionStopParametersSchema,
+  type SessionStopResult,
+  sessionStopResultSchema,
+} from "./stop-resume-contract.js";
 export {
   LEGACY_SESSION_SCHEMA_VERSION,
   SESSION_EVENT_SCHEMA_VERSION,

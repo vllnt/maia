@@ -3,14 +3,13 @@ import { describe, expect, it } from "vitest";
 import { sessionEventSchema } from "../session/index.js";
 
 import {
-  MAX_TURN_INPUT_BYTES,
-  MAX_TURN_RESPONSE_BYTES,
   turnInterruptParametersSchema,
   turnInterruptResultSchema,
   turnSchema,
   turnSendParametersSchema,
   turnTokenUsageSchema,
 } from "./contract.js";
+import { MAX_TURN_INPUT_BYTES, MAX_TURN_RESPONSE_BYTES } from "./policy.js";
 
 const queuedTurn = {
   createdAt: "2026-08-10T08:00:00.000Z",

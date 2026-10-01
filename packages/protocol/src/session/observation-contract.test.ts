@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   sessionObserveParametersSchema,
   sessionObserveResultSchema,
-} from "./contract.js";
+} from "./observation-contract.js";
 
 const runtime = {
   activity: {

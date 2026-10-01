@@ -5,12 +5,11 @@ import {
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
 
+import { MAX_TURN_WAIT_IDS, MAX_TURN_WAIT_MILLISECONDS } from "./policy.js";
 import {
-  MAX_TURN_WAIT_IDS,
-  MAX_TURN_WAIT_MILLISECONDS,
   turnWaitParametersSchema,
   turnWaitResultSchema,
-} from "./contract.js";
+} from "./wait-contract.js";
 
 const settled = {
   id: "turn_01",

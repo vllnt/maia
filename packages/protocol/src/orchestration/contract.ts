@@ -82,12 +82,6 @@ export const orchestrationQuestionSchema = makeEffectRuntimeSchema(
 export type OrchestrationQuestion = InferRuntimeSchema<
   typeof orchestrationQuestionSchema
 >;
-export const orchestrationAggregateSchema = makeEffectRuntimeSchema(
-  effectSchemas.orchestrationAggregateEffectSchema,
-);
-export type OrchestrationAggregate = InferRuntimeSchema<
-  typeof orchestrationAggregateSchema
->;
 
 const make = makeEffectRuntimeSchema;
 export const orchestrationRunCreateParametersSchema = make(

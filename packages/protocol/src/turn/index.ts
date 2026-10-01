@@ -18,10 +18,6 @@ export {
   turnShowResultSchema,
   type TurnTokenUsage,
   turnTokenUsageSchema,
-  type TurnWaitParameters,
-  turnWaitParametersSchema,
-  type TurnWaitResult,
-  turnWaitResultSchema,
 } from "./contract.js";
 export {
   MAX_TURN_INPUT_BYTES,
@@ -30,3 +26,9 @@ export {
   MAX_TURN_WAIT_MILLISECONDS,
 } from "./policy.js";
 export { TURN_SCHEMA_VERSION } from "./version.js";
+export {
+  type TurnWaitParameters,
+  turnWaitParametersSchema,
+  type TurnWaitResult,
+  turnWaitResultSchema,
+} from "./wait-contract.js";

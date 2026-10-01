@@ -11,7 +11,7 @@ import {
   agentPermissionConfirmResultSchema,
   agentPermissionPreviewParametersSchema,
   agentPermissionPreviewResultSchema,
-} from "./contract.js";
+} from "./agent-permission-contract.js";
 
 const input = {
   commandId: "grant_01",

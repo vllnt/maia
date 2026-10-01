@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { orchestrationAggregateSchema } from "./contract.js";
+import { orchestrationAggregateSchema } from "./aggregate-contract.js";
 import { ORCHESTRATION_SCHEMA_VERSION } from "./version.js";
 
 const recordedAt = "2026-08-11T20:00:00.000Z";

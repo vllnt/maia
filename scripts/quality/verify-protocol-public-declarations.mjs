@@ -17,10 +17,10 @@ const maximumGraphBytes = 2 * 1024 * 1024;
 // declarations, including the local-node policy scope and the execution
 // catalog, placement, relocation and worktree scopes, and no implementation
 // declaration. The feature registry reaches the voice and container feature
-// descriptors through those scopes' entries, so its graph (109 files) now
+// descriptors through those scopes' entries, so its graph (116 files) now
 // sets the shared ceiling. Byte ceilings and runtime-leakage checks remain
 // unchanged.
-const maximumGraphFiles = 109;
+const maximumGraphFiles = 116;
 const forbiddenRuntimePattern = /^(?:(?:effect|zod)(?:\/|$)|@effect\/)/u;
 
 /** @param {string} path */

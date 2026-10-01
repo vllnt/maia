@@ -10,7 +10,7 @@ import {
   interactionRespondResultSchema as respond,
   interactionSchema as projection,
   interactionShowResultSchema as show,
-} from "./contract.js";
+} from "./result-contract.js";
 
 const nil = JSON.parse("null") as null;
 const digest = `sha256:${"a".repeat(64)}`;

@@ -13,34 +13,11 @@ import {
   voiceOrchestratorToolResultEffectSchema,
 } from "./effect-schema.js";
 import {
-  voiceManagedTurnConfirmParametersEffectSchema,
-  voiceManagedTurnPreviewParametersEffectSchema,
-  voiceManagedTurnPreviewResultEffectSchema,
-} from "./managed-turn-effect-schema.js";
-import {
   VOICE_ORCHESTRATOR_TOOL_DESCRIPTION,
   VOICE_ORCHESTRATOR_TOOL_NAME,
 } from "./policy.js";
 
 export { VOICE_MANAGED_TURN_SCHEMA_VERSION } from "./version.js";
-export const voiceManagedTurnPreviewParametersSchema = makeEffectRuntimeSchema(
-  voiceManagedTurnPreviewParametersEffectSchema,
-);
-export type VoiceManagedTurnPreviewParameters = InferRuntimeSchema<
-  typeof voiceManagedTurnPreviewParametersSchema
->;
-export const voiceManagedTurnConfirmParametersSchema = makeEffectRuntimeSchema(
-  voiceManagedTurnConfirmParametersEffectSchema,
-);
-export type VoiceManagedTurnConfirmParameters = InferRuntimeSchema<
-  typeof voiceManagedTurnConfirmParametersSchema
->;
-export const voiceManagedTurnPreviewResultSchema = makeEffectRuntimeSchema(
-  voiceManagedTurnPreviewResultEffectSchema,
-);
-export type VoiceManagedTurnPreviewResult = InferRuntimeSchema<
-  typeof voiceManagedTurnPreviewResultSchema
->;
 
 export const voiceOrchestratorToolParametersSchema = makeEffectRuntimeSchema(
   voiceOrchestratorToolParametersEffectSchema,

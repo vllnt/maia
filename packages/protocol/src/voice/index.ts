@@ -1,7 +1,4 @@
 export type {
-  VoiceManagedTurnConfirmParameters,
-  VoiceManagedTurnPreviewParameters,
-  VoiceManagedTurnPreviewResult,
   VoiceOrchestratorContextShowParameters,
   VoiceOrchestratorContextShowResult,
   VoiceOrchestratorToolCallParameters,
@@ -12,6 +9,11 @@ export {
   VOICE_FEATURE_OPERATIONS,
   VOICE_FEATURE_SCHEMA_VERSION,
 } from "./feature.js";
+export type {
+  VoiceManagedTurnConfirmParameters,
+  VoiceManagedTurnPreviewParameters,
+  VoiceManagedTurnPreviewResult,
+} from "./managed-turn-contract.js";
 export {
   MAX_VOICE_PI_RELAY_BODY_BYTES,
   VOICE_ORCHESTRATOR_ASK_AUTHORITY,

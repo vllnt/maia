@@ -22,7 +22,7 @@ import {
   voiceOrchestratorToolCallSchema,
   voiceOrchestratorToolParametersSchema,
   voiceOrchestratorToolResultSchema,
-} from "./contract.js";
+} from "./orchestrator.js";
 
 test("managed preview result has distinct authority and rejects proof and confirmation claims", () => {
   const result = {

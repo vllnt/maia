@@ -9,8 +9,8 @@ import {
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
 
+import { orchestrationAggregateSchema } from "./aggregate-contract.js";
 import {
-  orchestrationAggregateSchema,
   orchestrationDeliverySchema,
   orchestrationDispatchSchema,
   orchestrationDispatchSettleTerminalResultSchema,

@@ -5,12 +5,12 @@ import {
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
 
+import { sessionEventSchema } from "./contract.js";
 import {
-  sessionEventSchema,
   sessionResumeResultSchema,
   sessionStopParametersSchema,
   sessionStopResultSchema,
-} from "./contract.js";
+} from "./stop-resume-contract.js";
 
 const session = {
   createdAt: "2026-09-30T08:00:00.000Z",

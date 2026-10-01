@@ -13,7 +13,7 @@ import {
   voiceManagedTurnConfirmParametersSchema,
   voiceManagedTurnPreviewParametersSchema,
   voiceManagedTurnPreviewResultSchema,
-} from "./contract.js";
+} from "./managed-turn-contract.js";
 
 const parameters = {
   expectedSessionRevision: "1",
