@@ -56,9 +56,11 @@ afterEach(async () => {
 
 describe("provider pool store from Maia auth.json", () => {
   it("reads the auth file from MAIA_HOME, where maia login writes it", () => {
-    expect(defaultProviderPoolUserRoot({ MAIA_HOME: "/srv/maia-home" })).toBe(
-      "/srv/maia-home",
-    );
+    expect(
+      defaultProviderPoolUserRoot(
+        Object.fromEntries([["MAIA_HOME", "/srv/maia-home"]]),
+      ),
+    ).toBe("/srv/maia-home");
     expect(defaultProviderPoolUserRoot({})).toBe(join(homedir(), ".maia"));
   });
 
