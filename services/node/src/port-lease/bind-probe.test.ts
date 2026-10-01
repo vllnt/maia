@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:net";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { listeningPortsFromProcTable, probePortFree } from "./bind-probe.js";
+import { listeningPortsFromProcTable, systemPortProbe } from "./bind-probe.js";
 import {
   makeTestService,
   openPortLeaseDatabase,
@@ -47,27 +47,33 @@ const closeAll = () =>
 
 afterEach(closeAll);
 
-const probe = (port: number) => Effect.runPromise(probePortFree(port));
+const probe = (port: number) => Effect.runPromise(systemPortProbe.free(port));
+const listens = (port: number) =>
+  Effect.runPromise(systemPortProbe.listening(port));
 
 describe("bind probe", () => {
   it("finds a listener on the IPv4 loopback that wildcard binds miss", async () => {
     const port = await listenOn("127.0.0.1");
     if (port === undefined) throw new Error("No IPv4 loopback.");
     expect(await probe(port)).toBe(false);
+    expect(await listens(port)).toBe(true);
     await closeAll();
     expect(await probe(port)).toBe(true);
+    expect(await listens(port)).toBe(false);
   });
 
   it("finds a listener on the IPv6 loopback", async () => {
     const port = await listenOn("::1");
     if (port === undefined) return;
     expect(await probe(port)).toBe(false);
+    expect(await listens(port)).toBe(true);
   });
 
   it("finds a wildcard listener", async () => {
     const port = await listenOn("0.0.0.0");
     if (port === undefined) throw new Error("No IPv4 wildcard.");
     expect(await probe(port)).toBe(false);
+    expect(await listens(port)).toBe(true);
   });
 
   it("reads LISTEN rows from a Linux socket table", () => {
@@ -90,7 +96,7 @@ describe("grants with the real probe", () => {
         Effect.gen(function* () {
           const service = yield* makeTestService({
             database,
-            probe: probePortFree,
+            probe: systemPortProbe,
             range: { end: port, start: port },
           });
           return yield* service.execute(operator, {
@@ -107,7 +113,7 @@ describe("grants with the real probe", () => {
       Effect.gen(function* () {
         const service = yield* makeTestService({
           database,
-          probe: probePortFree,
+          probe: systemPortProbe,
           range: { end: port, start: port },
         });
         return yield* service.execute(operator, {

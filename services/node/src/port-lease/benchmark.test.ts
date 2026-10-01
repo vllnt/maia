@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { probePortFree } from "./bind-probe.js";
+import { systemPortProbe } from "./bind-probe.js";
 import type { PortLeaseResult } from "./contract.js";
 import {
   makeTestService,
@@ -61,7 +61,7 @@ describe("port lease acquire latency", () => {
           Effect.gen(function* () {
             const service = yield* makeTestService({
               database,
-              probe: probePortFree,
+              probe: systemPortProbe,
               range: { end: 41_999, start: 41_000 },
             });
             return yield* Effect.forEach(

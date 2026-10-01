@@ -8,7 +8,7 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors.js";
 
-import type { PortBindProbe } from "./bind-probe.js";
+import type { PortProbe } from "./bind-probe.js";
 import type {
   PortLeaseActor,
   PortLeaseRequest,
@@ -36,20 +36,25 @@ export type PortLeaseService = {
     actor: PortLeaseActor,
     request: PortLeaseRequest,
   ) => Effect.Effect<PortLeaseResult, NodeRuntimeError>;
-  readonly expire: Effect.Effect<number, NodeRuntimeError>;
   /** Ports a Session holds now, for its launch environment; never fails a launch. */
   readonly leasedPorts: (sessionId: string) => Effect.Effect<readonly number[]>;
   /** Node start: ends expired leases and leases of gone or ended Sessions. */
   readonly reconcileAtStart: Effect.Effect<void>;
   /** After a Session runtime's scope closed: ends its leases if the Session ended. */
   readonly releaseEndedSession: (sessionId: string) => Effect.Effect<void>;
-  /** Expires leases on the Effect clock until its scope closes. */
-  readonly runReconciliation: Effect.Effect<never>;
+  /**
+   * On the Effect clock until its scope closes: expires unrenewed leases and
+   * ends leases of ended Sessions that hold no runtime slot (`liveSessions`),
+   * for a Session that stopped without a live runtime to release them.
+   */
+  readonly runReconciliation: (
+    liveSessions: Effect.Effect<ReadonlySet<string>>,
+  ) => Effect.Effect<never>;
 };
 
 export type PortLeaseServiceInput = {
   readonly makeLeaseId?: () => string;
-  readonly probe: PortBindProbe;
+  readonly probe: PortProbe;
   /** Absent when the configured range is invalid; each request then names the variable to fix. */
   readonly range?: PortLeaseRange;
   readonly reconcileIntervalMilliseconds?: number;
@@ -61,6 +66,27 @@ type Context = Required<Omit<PortLeaseServiceInput, "range">> & {
   readonly acquireLock: Semaphore.Semaphore;
   readonly range?: PortLeaseRange;
 };
+
+const logged =
+  (event: string, sessionId?: string) =>
+  (error: NodeRuntimeError): Effect.Effect<void> =>
+    Effect.logWarning(
+      `maia.node.${event}`,
+      new Map<string, unknown>([
+        ["code", error.code],
+        ...(sessionId === undefined ? [] : [["sessionId", sessionId] as const]),
+      ]),
+    );
+
+/**
+ * Expiry before a request is housekeeping: when it cannot commit, the Node
+ * logs it and the request still runs, so one bad ending never blocks a release.
+ */
+const expireBestEffort = (context: Context): Effect.Effect<void> =>
+  context.store.expire.pipe(
+    Effect.asVoid,
+    Effect.catch(logged("port_lease_expiry_failed")),
+  );
 
 const requireRange = (
   range: PortLeaseRange | undefined,
@@ -101,7 +127,7 @@ type Selection = { readonly free: readonly number[]; readonly probed: number };
 
 /** Probes candidates in order until `count` of them bind freely or the probe budget runs out. */
 const selectFreePorts = (
-  probe: PortBindProbe,
+  probe: PortProbe,
   candidates: readonly number[],
   count: number,
 ): Effect.Effect<Selection> =>
@@ -111,7 +137,7 @@ const selectFreePorts = (
     (selection, port) =>
       selection.free.length >= count
         ? Effect.succeed(selection)
-        : probe(port).pipe(
+        : probe.free(port).pipe(
             Effect.map((free) => ({
               free: free ? [...selection.free, port] : selection.free,
               probed: selection.probed + 1,
@@ -146,7 +172,7 @@ const grantPorts = Effect.fn("PortLease.grantPorts")(function* (
   request: AcquireRequest,
 ) {
   const range = yield* requireRange(context.range);
-  yield* context.store.expire;
+  yield* expireBestEffort(context);
   const held = yield* context.store.heldPorts;
   const count = request.parameters.count ?? 1;
   const selection = yield* selectFreePorts(
@@ -183,9 +209,10 @@ const acquire = (
     }),
   );
 
-const probeLease = (probe: PortBindProbe, lease: PortLease) =>
+/** Observes without binding, so a read never races the holder's own bind. */
+const probeLease = (probe: PortProbe, lease: PortLease) =>
   Effect.forEach(lease.ports, (port) =>
-    probe(port).pipe(Effect.map((free) => ({ inUse: !free, port }))),
+    probe.listening(port).pipe(Effect.map((inUse) => ({ inUse, port }))),
   ).pipe(Effect.map((probes) => ({ lease, probes })));
 
 const list = Effect.fn("PortLease.list")(function* (
@@ -193,7 +220,7 @@ const list = Effect.fn("PortLease.list")(function* (
   request: ListRequest,
 ) {
   const range = yield* requireRange(context.range);
-  yield* context.store.expire;
+  yield* expireBestEffort(context);
   const page = yield* context.store.list(request.parameters);
   const items = yield* Effect.forEach(page.items, (lease) =>
     probeLease(context.probe, lease),
@@ -215,7 +242,7 @@ const execute =
     if (request.method === "port.lease.acquire")
       return acquire(context, actor, request);
     if (request.method === "port.lease.list") return list(context, request);
-    return context.store.expire.pipe(
+    return expireBestEffort(context).pipe(
       Effect.andThen(
         context.store.mutate({
           actor,
@@ -226,19 +253,8 @@ const execute =
     );
   };
 
-const logged =
-  (event: string, sessionId?: string) =>
-  (error: NodeRuntimeError): Effect.Effect<void> =>
-    Effect.logWarning(
-      `maia.node.${event}`,
-      new Map<string, unknown>([
-        ["code", error.code],
-        ...(sessionId === undefined ? [] : [["sessionId", sessionId] as const]),
-      ]),
-    );
-
 const leasedPorts = (context: Context) => (sessionId: string) =>
-  context.store.expire.pipe(
+  expireBestEffort(context).pipe(
     Effect.andThen(context.store.sessionPorts(sessionId)),
     Effect.catch((error) =>
       logged(
@@ -266,15 +282,17 @@ const automatic = (context: Context) => ({
         Effect.asVoid,
         Effect.catch(logged("port_lease_session_release_failed", sessionId)),
       ),
-  runReconciliation: context.store.expire.pipe(
-    Effect.catch((error) =>
-      logged("port_lease_expiry_failed")(error).pipe(Effect.as(0)),
+  runReconciliation: (liveSessions: Effect.Effect<ReadonlySet<string>>) =>
+    expireBestEffort(context).pipe(
+      Effect.andThen(liveSessions),
+      Effect.flatMap(context.store.releaseEndedSessions),
+      Effect.asVoid,
+      Effect.catch(logged("port_lease_session_sweep_failed")),
+      Effect.repeat(
+        Schedule.spaced(Duration.millis(context.reconcileIntervalMilliseconds)),
+      ),
+      Effect.andThen(Effect.never),
     ),
-    Effect.repeat(
-      Schedule.spaced(Duration.millis(context.reconcileIntervalMilliseconds)),
-    ),
-    Effect.andThen(Effect.never),
-  ),
 });
 
 export const makePortLeaseService = Effect.fn("PortLease.makeService")(
@@ -295,7 +313,6 @@ export const makePortLeaseService = Effect.fn("PortLease.makeService")(
     return {
       ...automatic(context),
       execute: execute(context),
-      expire: context.store.expire,
       leasedPorts: leasedPorts(context),
     } satisfies PortLeaseService;
   },

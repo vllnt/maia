@@ -1,5 +1,5 @@
 export { executePortLeaseRequest } from "./application.js";
-export { type PortBindProbe, probePortFree } from "./bind-probe.js";
+export { type PortProbe, systemPortProbe } from "./bind-probe.js";
 export { isPortLeaseRequest, type PortLeaseRequest } from "./contract.js";
 export { leasedPortsEnvironment, MAIA_PORTS_VARIABLE } from "./environment.js";
 export {

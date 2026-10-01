@@ -16,6 +16,7 @@ import {
   expirePortLeases,
   reconcilePortLeaseOwners,
   releaseEndedSessionPortLeases,
+  releaseEndedSessionsPortLeases,
 } from "./endings.js";
 import {
   acquirePortLease,
@@ -54,6 +55,9 @@ export type PortLeaseStore = {
   readonly reconcileOwners: Effect.Effect<number, NodeRuntimeError>;
   readonly releaseEndedSession: (
     sessionId: string,
+  ) => Effect.Effect<number, NodeRuntimeError>;
+  readonly releaseEndedSessions: (
+    liveSessions: ReadonlySet<string>,
   ) => Effect.Effect<number, NodeRuntimeError>;
   readonly replay: (
     actor: PortLeaseActor,
@@ -138,5 +142,9 @@ export const makePortLeaseStore = (input: StoreInput): PortLeaseStore => ({
   releaseEndedSession: (sessionId) =>
     write(input, (now) =>
       releaseEndedSessionPortLeases(input.database, sessionId, now),
+    ),
+  releaseEndedSessions: (liveSessions) =>
+    write(input, (now) =>
+      releaseEndedSessionsPortLeases(input.database, liveSessions, now),
     ),
 });

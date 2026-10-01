@@ -41,6 +41,8 @@ const list = (sessionId?: string): PortLeaseRequest => ({
   parameters: { limit: 100, ...(sessionId === undefined ? {} : { sessionId }) },
 });
 
+const noLiveSessions = Effect.sync((): ReadonlySet<string> => new Set());
+
 const leaseOf = (result: PortLeaseResult) => {
   if (result.method === "port.lease.list")
     throw new TypeError("expected a lease mutation");
@@ -309,7 +311,9 @@ describe("automatic endings", () => {
     Effect.gen(function* () {
       const { service } = yield* setup({ end: 41_000 });
       const lease = leaseOf(yield* service.execute(operator, acquire("c_1")));
-      const loop = yield* Effect.forkChild(service.runReconciliation);
+      const loop = yield* Effect.forkChild(
+        service.runReconciliation(noLiveSessions),
+      );
       yield* TestClock.adjust("59 seconds");
       expect(itemsOf(yield* service.execute(operator, list()))).toHaveLength(1);
       yield* TestClock.adjust("2 seconds");
@@ -333,7 +337,9 @@ describe("automatic endings", () => {
     Effect.gen(function* () {
       const { database, service } = yield* setup();
       yield* service.execute(operator, acquire("c_1"));
-      const loop = yield* Effect.forkChild(service.runReconciliation);
+      const loop = yield* Effect.forkChild(
+        service.runReconciliation(noLiveSessions),
+      );
       yield* TestClock.adjust("61 seconds");
       expect(
         database
@@ -385,15 +391,89 @@ describe("automatic endings", () => {
     }),
   );
 
-  it.effect("lists active leases with a bind probe per port", () =>
+  it.effect(
+    "lists active leases by observing each port, never binding it",
+    () =>
+      Effect.gen(function* () {
+        const { probe, service } = yield* setup({ busy: new Set([41_001]) });
+        yield* service.execute(operator, acquire("c_1"));
+        const granted = probe.probed.length;
+        const page = yield* service.execute(operator, list());
+        expect(page).toMatchObject({
+          items: [{ probes: [{ inUse: false, port: 41_000 }] }],
+          range: { end: 41_009, start: 41_000 },
+        });
+        expect(probe.probed).toHaveLength(granted);
+        expect(probe.observed).toEqual([41_000]);
+      }),
+  );
+
+  it.effect(
+    "sweeps leases of an ended Session that holds no runtime slot",
+    () =>
+      Effect.gen(function* () {
+        const { database, service } = yield* setup();
+        yield* service.execute(
+          operator,
+          acquire("c_1", { sessionId: "session_a" }),
+        );
+        yield* service.execute(
+          operator,
+          acquire("c_2", { sessionId: "session_b" }),
+        );
+        setSessionState(database, "session_a", "stopped");
+        setSessionState(database, "session_b", "failed");
+        const live = new Set(["session_b"]);
+        const loop = yield* Effect.forkChild(
+          service.runReconciliation(Effect.sync(() => live)),
+        );
+        yield* TestClock.adjust("1 second");
+        expect(yield* service.leasedPorts("session_a")).toEqual([]);
+        expect(yield* service.leasedPorts("session_b")).toEqual([41_001]);
+        live.clear();
+        yield* TestClock.adjust("1 second");
+        expect(yield* service.leasedPorts("session_b")).toEqual([]);
+        yield* Fiber.interrupt(loop);
+      }),
+  );
+
+  it.effect("a failing expiry never blocks a release", () =>
     Effect.gen(function* () {
-      const { service } = yield* setup({ busy: new Set([41_001]) });
-      yield* service.execute(operator, acquire("c_1"));
-      const page = yield* service.execute(operator, list());
-      expect(page).toMatchObject({
-        items: [{ probes: [{ inUse: false, port: 41_000 }] }],
-        range: { end: 41_009, start: 41_000 },
+      const { database, service } = yield* setup();
+      const lease = leaseOf(yield* service.execute(operator, acquire("c_1")));
+      database.exec(
+        "CREATE TRIGGER test_expiry_fails BEFORE UPDATE OF state ON leases WHEN NEW.state = 'expired' BEGIN SELECT RAISE(ABORT, 'expiry fails'); END",
+      );
+      yield* TestClock.adjust("61 seconds");
+      const released = leaseOf(
+        yield* service.execute(operator, release("c_2", lease.leaseId)),
+      );
+      expect(released).toMatchObject({
+        endReason: "owner_released",
+        state: "released",
       });
+    }),
+  );
+
+  it.effect("a clock stepping back never blocks a release or an expiry", () =>
+    Effect.gen(function* () {
+      const { service } = yield* setup();
+      const first = leaseOf(yield* service.execute(operator, acquire("c_1")));
+      const second = leaseOf(yield* service.execute(operator, acquire("c_2")));
+      yield* TestClock.adjust("30 seconds");
+      const renewed = leaseOf(
+        yield* service.execute(operator, renew("c_3", first.leaseId, "1")),
+      );
+      yield* TestClock.setTime(10_000);
+      const released = leaseOf(
+        yield* service.execute(operator, release("c_4", first.leaseId)),
+      );
+      expect(released.updatedAt).toBe(renewed.updatedAt);
+      yield* TestClock.setTime(70_000);
+      const expired = leaseOf(
+        yield* service.execute(operator, release("c_5", second.leaseId)),
+      );
+      expect(expired).toMatchObject({ endReason: "ttl_expired" });
     }),
   );
 });

@@ -66,10 +66,8 @@ const leaseColumns = `
   leases.granted_at AS grantedAt,
   leases.expires_at AS expiresAt,
   leases.updated_at AS updatedAt,
-  (SELECT group_concat(key, ',') FROM (
-    SELECT key FROM leases AS keyed
-    WHERE keyed.lease_id = leases.lease_id ORDER BY keyed.position
-  )) AS keys`;
+  (SELECT group_concat(keyed.key, ',' ORDER BY keyed.position)
+    FROM leases AS keyed WHERE keyed.lease_id = leases.lease_id) AS keys`;
 const portLeaseRows = `FROM leases WHERE leases.kind = '${PORT_LEASE_KIND}' AND leases.position = 0`;
 
 const project = (row: typeof leaseRowSchema.Type): StoredPortLease => ({

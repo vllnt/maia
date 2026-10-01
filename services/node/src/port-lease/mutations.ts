@@ -253,12 +253,13 @@ export const acquirePortLease = (
   });
 };
 
+/** The next revision; a clock that stepped back never moves `updatedAt` backward. */
 const advance = (lease: PortLease, change: Partial<PortLease>, now: string) =>
   portLeaseSchema.parse({
     ...lease,
     ...change,
     revision: (BigInt(lease.revision) + 1n).toString(),
-    updatedAt: now,
+    updatedAt: now > lease.updatedAt ? now : lease.updatedAt,
   });
 
 const requireRenewable = (lease: PortLease, request: RenewRequest): void => {
@@ -346,7 +347,10 @@ export const releasePortLease = (
     context.now,
   );
   return commit(context, {
-    eventType: "port.lease.released",
+    eventType:
+      lease.state === "active"
+        ? "port.lease.released"
+        : "port.lease.release.repeated",
     expectedRevision: BigInt(lease.revision),
     lease: next,
     mutate: () => {

@@ -8,6 +8,8 @@ import {
 import { sessionRuntimePolicy } from "./policy.js";
 
 export type SessionRuntimeAdmission = {
+  /** Sessions holding a runtime slot now: their activation scope is still open. */
+  readonly activeSessions: Effect.Effect<ReadonlySet<string>>;
   readonly admit: (
     sessionId: string,
   ) => Effect.Effect<boolean, NodeRuntimeError>;
@@ -48,6 +50,7 @@ export const makeSessionRuntimeAdmission = Effect.fn(
   const active = new Set<string>();
   const afterRelease = options.afterRelease ?? (() => Effect.void);
   return {
+    activeSessions: mutex.withPermit(Effect.sync(() => new Set(active))),
     admit: (sessionId) =>
       mutex.withPermit(Effect.suspend(() => admitInto(active, sessionId))),
     release: (sessionId) =>

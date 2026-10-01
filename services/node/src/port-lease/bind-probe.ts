@@ -3,8 +3,13 @@ import { connect, createServer } from "node:net";
 
 import { Duration, Effect, Option } from "effect";
 
-/** Answers whether nothing listens on a TCP port right now. It never fails. */
-export type PortBindProbe = (port: number) => Effect.Effect<boolean>;
+/** Bind-probe answers about one TCP port right now; neither ever fails. */
+export type PortProbe = {
+  /** Nothing listens on the port and a loopback bind succeeds: safe to grant. */
+  readonly free: (port: number) => Effect.Effect<boolean>;
+  /** Something accepts connections on the port; a read uses it, never a bind. */
+  readonly listening: (port: number) => Effect.Effect<boolean>;
+};
 
 /** A loopback connect answers at once; a listener with a full backlog may not. */
 const CONNECT_DEADLINE = Duration.millis(250);
@@ -101,17 +106,29 @@ const absentFromListenTables = (port: number): Effect.Effect<boolean> =>
       )
     : Effect.succeed(true);
 
-const checks: readonly ((port: number) => Effect.Effect<boolean>)[] = [
-  (port) => connectRefused(port, "127.0.0.1"),
-  (port) => connectRefused(port, "::1"),
-  loopbackBinds,
-  absentFromListenTables,
-];
+type Check = (port: number) => Effect.Effect<boolean>;
 
-/** The real probe: a port is free when every check agrees, stopping at the first that disagrees. */
-export const probePortFree: PortBindProbe = (port) =>
+/** True when every check passes, stopping at the first that fails. */
+const allPass = (checks: readonly Check[], port: number) =>
   Effect.reduce(
     checks,
     () => true,
-    (free, check) => (free ? check(port) : Effect.succeed(false)),
+    (passed, check) => (passed ? check(port) : Effect.succeed(false)),
   );
+
+/** Observation without a bind: nothing accepts on either loopback or listens in the kernel tables. */
+const observeChecks: readonly Check[] = [
+  (port) => connectRefused(port, "127.0.0.1"),
+  (port) => connectRefused(port, "::1"),
+  absentFromListenTables,
+];
+
+/**
+ * The system probe. A grant also binds the IPv4 loopback once; a read
+ * observes without binding, so polling a lease never races its holder.
+ */
+export const systemPortProbe: PortProbe = {
+  free: (port) => allPass([...observeChecks, loopbackBinds], port),
+  listening: (port) =>
+    allPass(observeChecks, port).pipe(Effect.map((idle) => !idle)),
+};

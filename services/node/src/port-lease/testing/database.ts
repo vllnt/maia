@@ -8,7 +8,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../storage/migrations.js";
-import type { PortBindProbe } from "../bind-probe.js";
+import type { PortProbe } from "../bind-probe.js";
 import type { PortLeaseActor } from "../contract.js";
 import type { PortLeaseRange } from "../policy.js";
 import { makePortLeaseService } from "../service.js";
@@ -59,20 +59,28 @@ export const setSessionState = (
     .run(state, sessionId);
 };
 
-/** Every port binds freely unless the test marks it busy. */
+/** Every port binds freely unless the test marks it busy; reads record no grant probe. */
 export const fakeProbe = (busy: ReadonlySet<number> = new Set()) => {
   const probed: number[] = [];
-  const probe: PortBindProbe = (port) =>
-    Effect.sync(() => {
-      probed.push(port);
-      return !busy.has(port);
-    }).pipe(Effect.tap(() => Effect.yieldNow));
-  return { probe, probed };
+  const observed: number[] = [];
+  const probe: PortProbe = {
+    free: (port) =>
+      Effect.sync(() => {
+        probed.push(port);
+        return !busy.has(port);
+      }).pipe(Effect.tap(() => Effect.yieldNow)),
+    listening: (port) =>
+      Effect.sync(() => {
+        observed.push(port);
+        return busy.has(port);
+      }),
+  };
+  return { observed, probe, probed };
 };
 
 export const makeTestService = (input: {
   readonly database: DatabaseSync;
-  readonly probe: PortBindProbe;
+  readonly probe: PortProbe;
   readonly range?: PortLeaseRange;
   readonly ttlMilliseconds?: number;
 }) =>

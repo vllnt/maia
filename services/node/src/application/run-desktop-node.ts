@@ -81,7 +81,7 @@ import {
   makePortLeaseService,
   parsePortLeaseRange,
   type PortLeaseService,
-  probePortFree,
+  systemPortProbe,
 } from "../port-lease/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { makeProviderPoolStore } from "../provider/pool-store.js";
@@ -823,13 +823,11 @@ const acquirePortLeases = Effect.fn("DesktopNode.acquirePortLeases")(function* (
   const range = parsePortLeaseRange(input.options.portLeaseRange);
   if (range === undefined)
     yield* Effect.logWarning("maia.node.port_lease_range_invalid");
-  const portLeases = yield* makePortLeaseService({
-    probe: probePortFree,
+  return yield* makePortLeaseService({
+    probe: systemPortProbe,
     ...(range === undefined ? {} : { range }),
     store: database.makePortLeaseStore(input.context.instanceId),
   });
-  yield* Effect.forkScoped(portLeases.runReconciliation);
-  return portLeases;
 });
 
 const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
@@ -845,6 +843,9 @@ const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
     const sessionAdmission = yield* makeSessionRuntimeAdmission({
       afterRelease: portLeases.releaseEndedSession,
     });
+    yield* Effect.forkScoped(
+      portLeases.runReconciliation(sessionAdmission.activeSessions),
+    );
     const processResources = yield* acquireAuthorizedProcessResources(
       input,
       baseManager,

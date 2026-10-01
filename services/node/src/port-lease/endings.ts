@@ -47,7 +47,7 @@ const endLease = (database: DatabaseSync, ending: Ending, now: string) => {
       database
         .prepare(
           `UPDATE leases SET state = ?, end_reason = ?,
-            revision = revision + 1, updated_at = ?
+            revision = revision + 1, updated_at = max(?, updated_at)
            WHERE lease_id = ? AND state = 'active'`,
         )
         .run(state, ending.reason, now, ending.stored.lease.leaseId);
@@ -108,10 +108,29 @@ export const releaseEndedSessionPortLeases = (
   );
 };
 
+/**
+ * Ends leases whose Session no longer exists or has ended, except for a
+ * Session that still holds a runtime slot: its release follows its cleanup.
+ */
+export const releaseEndedSessionsPortLeases = (
+  database: DatabaseSync,
+  liveSessions: ReadonlySet<string>,
+  now: string,
+): number =>
+  endAll(
+    database,
+    listOrphanedPortLeases(database).filter(
+      ({ stored }) =>
+        stored.lease.owner.kind !== "session" ||
+        !liveSessions.has(stored.lease.owner.sessionId),
+    ),
+    now,
+  );
+
 /** At Node start: expiry first, then leases whose Session no longer exists or has ended. */
 export const reconcilePortLeaseOwners = (
   database: DatabaseSync,
   now: string,
 ): number =>
   expirePortLeases(database, now) +
-  endAll(database, listOrphanedPortLeases(database), now);
+  releaseEndedSessionsPortLeases(database, new Set(), now);
