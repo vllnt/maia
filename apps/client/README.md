@@ -151,7 +151,9 @@ the node.
 
 The source-implemented terminal candidate remains under
 `src/features/terminal` and retains its Effect and Tauri boundaries, but it is
-not mounted by the current voice-slice route. iOS, Android, and ordinary
+not mounted by the current voice-slice route. It is kept for later Live Session
+streaming. The earlier unmounted workbench prototype (fixture data, panes,
+navigation and command launcher) was removed. iOS, Android, and ordinary
 browsers use truthful unavailable voice, session, and Workspace-context
 adapters. An unavailable Workspace context is visibly reported without hiding
 the bounded text proposal and confirmation surface; it cannot start scoped
@@ -183,7 +185,7 @@ This application owns:
 
 - Expo Router routes and product-client composition;
 - shared React Native presentation and accessible UI primitives;
-- client-side projections and fixture models used by the prototype;
+- client-side projections and presentation models;
 - platform-specific product behavior when web/native behavior genuinely
   differs.
 

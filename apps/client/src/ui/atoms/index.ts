@@ -7,7 +7,6 @@ export {
   type InteractiveFrameProps,
   type InteractiveFrameState,
 } from "./interactive-frame";
-export { Keycap } from "./keycap";
 export {
   presentationStateAccessibility,
   type PresentationStateKind,

@@ -90,7 +90,6 @@ function reactNativeValueImportOwners(sources, primitive) {
 /** @param {Array<[string, string]>} sources */
 function assertReactNativeBoundaryOwners(sources) {
   assert.deepEqual(reactNativeValueImportOwners(sources, "Pressable"), [
-    "src/features/workspace/workspace-pane-drag.tsx",
     "src/ui/atoms/interactive-frame.tsx",
   ]);
   assert.deepEqual(reactNativeValueImportOwners(sources, "ScrollView"), [
@@ -111,7 +110,7 @@ function assertReactDomBoundaryOwners(sources) {
         ? [path.relative(clientDirectory, file)]
         : [],
     ),
-    ["src/features/workspace/workspace-pane-drag.web.tsx"],
+    [],
   );
 }
 

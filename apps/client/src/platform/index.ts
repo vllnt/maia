@@ -18,4 +18,3 @@ export {
   platformVoiceInputLayer,
   runVoiceInputEffect,
 } from "./platform-voice-input";
-export { useWorkspaceCommandShortcut } from "./use-workspace-command-shortcut";

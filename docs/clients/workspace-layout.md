@@ -33,28 +33,24 @@ The Factory alpha Pencil canvas is a static design. It does not establish
 movable panes, persisted layouts or production bindings.
 
 This proposal remains available for a separately authorized production slice.
-If admitted, extend the existing client owner below rather than copying the old
-prototype or introducing a second layout engine.
+If admitted, build a single layout owner in the client's `features/workspace`
+scope.
 
-## Reuse the existing owner
+## No retained pane implementation
 
-The retained client candidate already has the relevant foundation:
+The client has no pane model. The unmounted workbench prototype (pane model,
+pointer interaction machine, drag adapters, command launcher and fixture data)
+was removed; it remains recoverable from git history at commit `c5effa3`. It
+bounded four panes, sixteen tabs and a minimum sibling weight of 0.2, with
+`agent`, `diff` and `terminal` tab kinds rather than the proposed
+Chat/Files/Browser catalog. Treat it as reference only, not as a candidate to
+restore wholesale.
 
-- `apps/client/src/features/workspace/workspace-pane-model.ts`: recursive binary
-  splits, tab moves/reordering, resize, focus, maximize and collapse; four panes,
-  sixteen tabs, minimum sibling weight 0.2; a version-2 JSON snapshot.
-- Its colocated tests cover bounded identities, navigation, split/drop behavior
-  and pane collapse. The current tab kinds are `agent`, `diff` and `terminal`, not
-  the proposed Chat/Files/Browser catalog.
-- `workspace-pane-interaction-machine.ts` and the pane drag adapters own existing
-  pointer interaction. Reuse their boundary; do not add another gesture manager.
-- The current app route does not mount this retained workbench candidate. Source
-  presence is not product delivery; see the [client README](../../apps/client/README.md).
-
-Extend this model and its renderer registration in the production slice. Do not
-copy the retained model into a second production engine. The current snapshot is
-an **observation**, not an import/authorization contract: its terminal tabs include
-bindings. An agent must not round-trip those bindings into mutation authority.
+The retained terminal feature (`apps/client/src/features/terminal/`) is the only
+part kept for later Live Session streaming; see the
+[client README](../../apps/client/README.md). A future layout snapshot is an
+**observation**, not an import/authorization contract: an agent must not
+round-trip view bindings into mutation authority.
 
 ## Separate three things
 
@@ -195,8 +191,8 @@ interactive product qualification. Sources were checked on 2026-09-21.
 1. Validate that movable panes solve a real user need beyond the simpler
    conversation-and-work experiment. The retired pane HTML and historical runs
    do not qualify a new candidate.
-2. If admitted, specify the bounded layout contract and extend the existing
-   client pane model, renderer catalog and protocol-to-client delivery path.
+2. If admitted, specify the bounded layout contract, then build the client pane
+   model, renderer catalog and protocol-to-client delivery path.
 3. Exercise pointer and keyboard movement, splits, resize, zoom, close/restore,
    stale and invalid input, narrow-screen projection, and unchanged scope and
    task authority. Review current-target screenshots and accessibility evidence.

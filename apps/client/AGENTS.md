@@ -134,11 +134,11 @@ src/
   without a regression. It must consume semantic theme/token values, contain
   no independent palette or component variants, document the implementation
   reason beside the exception, and remain outside the reusable design system.
-- React DOM synchronization is confined to the measured web pane drag/resize
-  adapter. Deliver no more than one resize mutation per animation frame, cancel
-  the scheduled frame on cancel/unmount, and keep the pure reducer and XState
-  lifecycle authoritative. Do not spread `react-dom` imports into shared atoms,
-  native code, feature models, or ordinary rendering.
+- No client source imports `react-dom`; it is only an Expo web framework peer.
+  Admit a direct import only for a measured web hot path inside one
+  feature-owned `.web` adapter, and update the design-system architecture test
+  with it. Never spread it into shared atoms, native code, feature models, or
+  ordinary rendering.
 
 ### Extension recipes
 
@@ -149,12 +149,11 @@ src/
   `@tamagui/core` visuals plus the shared React Native interaction boundary,
   give it a real consumer, and test focus, activation, disabled state, and
   accessibility projection.
-- Command: register one bounded action in
-  `features/workspace/workspace-command-registry.ts`; keep Cmd+K rendering and
-  search generic, then test registration, search, and the user journey.
-- Tab or pane behavior: extend the declarative bounded model and pure reducer
-  first, add an XState transition only for a real competing interaction
-  lifecycle, then connect a small feature-owned view and deterministic tests.
+- Tab or pane behavior: no pane model is mounted; the
+  [modular layout proposal](../../docs/clients/workspace-layout.md) governs a
+  future one. Start from a declarative bounded model and pure reducer, add an
+  XState transition only for a real competing interaction lifecycle, then
+  connect a small feature-owned view and deterministic tests.
 - Terminal adapter: implement the typed Effect-backed terminal client port at
   the platform/SDK edge. Do not import it into design primitives, bypass the
   observer/controller lease and receipt rules, or replace unavailable authority
