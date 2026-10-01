@@ -6,7 +6,6 @@ import {
 } from "../local-node/index.js";
 
 import {
-  INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
   integrationApplyPiRpcParametersSchema,
   integrationApplyPiRpcResultSchema,
   integrationPlanPiRpcParametersSchema,
@@ -15,10 +14,13 @@ import {
   integrationRemovePiRpcResultSchema,
   integrationStatusPiRpcParametersSchema,
   integrationStatusPiRpcResultSchema,
+  piRpcIntegrationAuthorizationSchema,
+} from "./pi-rpc-contract.js";
+import {
   MAX_INTEGRATION_AUTHORIZATION_STATUS_RESULT_BYTES,
   MAX_PI_RPC_PACKAGE_CLOSURE_ENTRIES,
-  piRpcIntegrationAuthorizationSchema,
-} from "./contract.js";
+} from "./policy.js";
+import { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";
 
 const adapterDigest = "a".repeat(64);
 const entryDigest = "b".repeat(64);

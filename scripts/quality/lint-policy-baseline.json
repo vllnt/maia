@@ -457,8 +457,6 @@
       "services/node/src/voice/testing/managed-worker.ts": 2
     },
     "maia-source/test-pairing": {
-      "packages/protocol/src/integration-authorization/claude-code-contract.test.ts": 1,
-      "packages/protocol/src/integration-authorization/pi-rpc-contract.test.ts": 1,
       "services/node/src/admin-monitor/browser-security.test.ts": 1,
       "services/node/src/admin-monitor/product.integration.test.ts": 1,
       "services/node/src/agent/built-permission-grants.integration.test.ts": 1,

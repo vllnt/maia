@@ -6,7 +6,6 @@ import {
 } from "../local-node/index.js";
 
 import {
-  INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
   integrationApplyCodexParametersSchema,
   integrationApplyCodexResultSchema,
   integrationAuthorizationSchema,
@@ -16,10 +15,13 @@ import {
   integrationRemoveCodexResultSchema,
   integrationStatusCodexParametersSchema,
   integrationStatusCodexResultSchema,
+} from "./contract.js";
+import {
   MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES,
   MAX_INTEGRATION_AUTHORIZATION_STATUS_RESULT_BYTES,
   MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS,
-} from "./contract.js";
+} from "./policy.js";
+import { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";
 
 const digest = "a".repeat(64);
 const planDigest = "b".repeat(64);

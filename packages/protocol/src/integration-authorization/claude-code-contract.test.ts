@@ -6,14 +6,14 @@ import {
 } from "../local-node/index.js";
 
 import {
-  INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
   integrationApplyClaudeCodeResultSchema,
   integrationPlanClaudeCodeParametersSchema,
   integrationPlanClaudeCodeResultSchema,
   integrationRemoveClaudeCodeParametersSchema,
   integrationRemoveClaudeCodeResultSchema,
   integrationStatusClaudeCodeResultSchema,
-} from "./contract.js";
+} from "./claude-code-contract.js";
+import { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";
 
 const digest = "c".repeat(64);
 const planDigest = "d".repeat(64);
