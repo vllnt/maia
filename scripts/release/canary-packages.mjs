@@ -750,17 +750,14 @@ const protocolEntryPoints = Object.freeze(
   Object.fromEntries([
     [".", mainEntryPoint],
     ["./agent-definition", protocolEntryPoint("agent/definition")],
-    ["./feature-registry", protocolEntryPoint("feature/feature-registry")],
+    ["./feature-registry", protocolEntryPoint("feature/index")],
     ["./node-profile", protocolEntryPoint("local-node/node-profile")],
-    ["./voice-orchestrator", protocolEntryPoint("voice/voice-orchestrator")],
-    ["./voice-pi-relay", protocolEntryPoint("voice/voice-pi-relay")],
-    [
-      "./execution-candidate",
-      protocolEntryPoint("execution/execution-candidate"),
-    ],
+    ["./voice-orchestrator", protocolEntryPoint("voice/orchestrator")],
+    ["./voice-pi-relay", protocolEntryPoint("voice/pi-relay")],
+    ["./execution-candidate", protocolEntryPoint("execution/candidate")],
     [
       "./invocation-context-candidate",
-      protocolEntryPoint("invocation-context/invocation-context-candidate"),
+      protocolEntryPoint("invocation-context/candidate"),
     ],
   ]),
 );
@@ -799,8 +796,12 @@ const agentEntryPoints = Object.freeze(
   ]),
 );
 
-/** @param {string} id @returns {{ bin?: Record<string, string>; exports?: Record<string, unknown> }} */
-const expectedPackedEntryPoints = (id) => {
+/**
+ * The export and bin contract each packed Maia package must declare; the
+ * package manifests in the repository declare the same.
+ * @param {string} id @returns {{ bin?: Record<string, string>; exports?: Record<string, unknown> }}
+ */
+export const expectedPackedEntryPoints = (id) => {
   if (id === "@maiaos/protocol") return { exports: protocolEntryPoints };
   if (id === "@maiaos/sdk") return { exports: sdkEntryPoints };
   if (id === "@maiaos/agent") {

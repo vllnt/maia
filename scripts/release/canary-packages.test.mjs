@@ -23,6 +23,7 @@ import {
   assertPublicMarkdown,
   CANARY_PACKAGES,
   canaryVersionFromEnvironment,
+  expectedPackedEntryPoints,
   inspectNpmTarball,
   prepareCanaryPackages,
   prepareNpmPackages,
@@ -88,16 +89,16 @@ const packageBinary = (id) => {
 /** @type {ReadonlyArray<FixtureModule>} */
 const protocolModules = [
   { modulePath: "agent/definition", subpath: "agent-definition" },
-  { modulePath: "feature/feature-registry", subpath: "feature-registry" },
+  { modulePath: "feature/index", subpath: "feature-registry" },
   { modulePath: "local-node/node-profile", subpath: "node-profile" },
-  { modulePath: "voice/voice-orchestrator", subpath: "voice-orchestrator" },
-  { modulePath: "voice/voice-pi-relay", subpath: "voice-pi-relay" },
+  { modulePath: "voice/orchestrator", subpath: "voice-orchestrator" },
+  { modulePath: "voice/pi-relay", subpath: "voice-pi-relay" },
   {
-    modulePath: "execution/execution-candidate",
+    modulePath: "execution/candidate",
     subpath: "execution-candidate",
   },
   {
-    modulePath: "invocation-context/invocation-context-candidate",
+    modulePath: "invocation-context/candidate",
     subpath: "invocation-context-candidate",
   },
 ];
@@ -953,5 +954,18 @@ void test("rejects lifecycle keys with non-string values", () => {
       () => verifyCanaryTarballs({ directory, version: canaryVersion }),
       /lifecycle script preprepare/u,
     );
+  });
+});
+
+void test("expects the export and bin contracts the canary package manifests declare", () => {
+  CANARY_PACKAGES.forEach(({ directory, id }) => {
+    const manifest = /** @type {JsonObject} */ (
+      JSON.parse(
+        readFileSync(join(repositoryRoot, directory, "package.json"), "utf8"),
+      )
+    );
+    const expected = expectedPackedEntryPoints(id);
+    assert.deepEqual(manifest.exports, expected.exports, `${id} exports`);
+    assert.deepEqual(manifest.bin, expected.bin, `${id} bin`);
   });
 });
