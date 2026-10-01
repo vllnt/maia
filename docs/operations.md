@@ -381,49 +381,63 @@ tools and voice do not.
   `{ "kind": "project" | "connection", "id": ... }`. An unknown identifier
   fails closed; there is no wildcard or `all`. A machine-wide incident is one
   hold whose preview lists every Project and account by ID: one preview, one
-  confirmation, one receipt.
-- **Admission.** While a hold is active, every new admission on a target fails
-  with the typed error `held`, whose message names the hold and the target:
-  `session.create`, `session.spawn`, `session.start`, `session.resume`,
-  `turn.send` (including confirmed managed voice turns), `run.create` (Run
-  dispatch) and `voice.pi.relay`. The check runs inside the transaction that
+  confirmation, one receipt. A Node with more than 64 Projects and accounts
+  needs one hold per 64 targets, each confirmed on its own.
+- **Admission.** While a hold is active, every new piece of agent work on a
+  target fails with the typed error `held`, whose message names the hold and
+  the target: `session.create`, `session.spawn`, `session.start`,
+  `session.resume`, `turn.send` (including confirmed managed voice turns),
+  `run.create` (Run dispatch) and the voice Pi relay, checked again when a
+  prepared relay is dispatched. Each check runs inside the transaction that
   admits the work, behind the Node's single writer, so no admission commits
   after the hold's receipt. Automatic account selection skips held accounts;
   when every account of that kind is held, creation fails with `held`. The CLI
   exits 75. Exact replays of commands admitted before the hold still return
-  their original receipts.
+  their original receipts, but held work never launches: an activation that a
+  start or resume queued before the hold fails closed (`activation_failed`)
+  instead of starting a runtime, and a person resumes the Session after the
+  release.
 - **Running work.** `running: "keep"` leaves running work alone: holding never
-  stops work by inference, and turns admitted before the hold still run.
+  stops work by inference, and turns already dispatched keep running.
   `running: "stop"` is the explicit stop: its preview lists the Sessions in
   `starting`, `running` or `recovering` on the targets (at most 64), and the
   confirmation binds that list. In the hold's transaction each Session still
   running stops: queued turns fail `turn_rejected`, an in-flight turn settles
   `outcome-unknown` (`runtime_exited`) for the existing reconciliation, the
   activation stops, and the Session records `session.stopped` with the
-  `holdId`. After the commit the Node ends each live Codex or Claude Code
-  runtime, as `session.stop` does. The managed Pi runtime has no stop port yet
-  (nor does `session.stop`): a Pi worker may finish its current model call, but
-  its turn and activation writes are refused because the Session is already
-  stopped. A Session that started after the preview makes the confirmation
-  fail; preview again.
+  `holdId`. After the commit the Node ends every stopped runtime (Codex,
+  Claude Code and the managed Pi worker), as `session.stop` does. When a
+  runtime has not ended within its 3-second teardown deadline, the
+  confirmation answers retryable `saturated` (exit 75) although the hold is
+  committed; repeating the same confirmation replays the receipt and waits
+  again, and it leaves alone a Session that a person resumed since. The stop
+  is atomic: a Session that started after the preview, or that cannot stop,
+  fails the whole confirmation and places no hold. Preview again, or place a
+  `keep` hold first and then stop Sessions one by one.
 - **Release.** Release is previewed and confirmed against the hold revision;
   it restores admission at once. The released hold stays as evidence. Sessions
   a hold stopped stay stopped until a person resumes them.
 - **Durability.** Schema v43 stores holds, their targets and private previews.
   Holds survive a Node restart, and recovery never resumes held work: the
-  activation of a Session on a held target fails closed (`activation_failed`)
-  instead of relaunching, and a person resumes it after the release.
+  activation of a Session on a held target fails closed instead of
+  relaunching.
 - **Evidence.** Each confirmation writes one receipt (target `hold`) and one
   timestamped `hold.placed` or `hold.released` event; a stop adds one
   `session.stopped` event per stopped Session, citing the hold's command.
   Previews last 30 seconds, write nothing to the journal and never appear in
   receipts.
 
-Measured on the developer Mac with the Node test harness (30 trials each,
-fake executor runtime): rejection of three new admissions (create, start,
-turn) after the hold's receipt, p95 2 to 33 ms depending on machine load
-against the 100 ms target; a `stop` hold from preview to confirmed receipt with
-every running runtime ended, p95 2 to 140 ms against the 2 s target.
+Measured on the developer Mac. In-process
+(`services/node/src/hold/application.test.ts`, 30 trials per run, real SQLite,
+fake executor runtime, six runs): rejecting three new admissions in turn
+(create, start, turn send) after the hold's receipt took p95 0.8 to 1.6 ms,
+and 32 ms in one run on a heavily loaded machine, against the 100 ms target;
+a `stop` hold from preview to confirmed receipt with every running runtime
+ended took p95 2.4 to 4.4 ms, and 140 ms in that loaded run, against the 2 s
+target. Over the authenticated Node API with the built Node
+(`services/node/src/application/built-cli-hold.integration.test.ts`, 20
+trials), a Session creation after the hold's receipt was rejected in p95
+2.9 ms.
 
 Deferred, each for a stated reason:
 
@@ -439,9 +453,9 @@ Deferred, each for a stated reason:
   plane to carry policy revisions.
 - **Not admission paths.** Interactive terminals, `execution.command.run` and
   attached Session mailboxes are person-driven or passive and do not start
-  agent work, so holds do not gate them. A `stop` hold does not settle
-  terminal-backed Run dispatches; settle those with `run dispatch
-settle-terminal`.
+  agent work today, so holds do not gate them; worker credentials (S18a) will
+  need them gated. A `stop` hold does not settle terminal-backed Run
+  dispatches; settle those with `run dispatch settle-terminal`.
 - Hold expiry and Desktop or mobile projections.
 
 ## Live observability contract

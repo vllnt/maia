@@ -63,8 +63,9 @@ if (parsed.success) console.log(MAIA_PROTOCOL_VERSION, parsed.data.limit);
   `hold.release.preview`/`confirm` and `hold.list` operations name 1–64 exact
   Project or account targets (no wildcard). Work refused by a hold fails with
   the error code `held` (`HOLD_ADMISSION_ERROR_CODE`), and `session.stopped`
-  may carry the `holdId` that stopped the Session; both additions are
-  backward compatible.
+  may carry the `holdId` that stopped the Session. Both are additions to
+  `v1alpha1`: a reader built before them rejects a `session.stopped` event
+  that names a hold.
 - **Coordinator tools.** `coordinatorToolDefinitions()` returns the 21 MCP
   tools that `maia mcp` serves (`session_create`, `turn_send`, `turn_wait`,
   ...), with input schemas generated from the operation schemas.
