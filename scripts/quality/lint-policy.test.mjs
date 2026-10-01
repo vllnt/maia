@@ -232,6 +232,32 @@ void test("rejects native authority and direct node transports in the client ren
   ]);
 });
 
+void test("keeps text English only", () => {
+  const findings = inspectLintPolicy([
+    {
+      content: "Le nœud est prêt, mais il faut aussi lancer le serveur.\n",
+      path: "docs/setup.md",
+    },
+    {
+      content: 'const label = "Voici le fichier utilisateur";\n',
+      path: "apps/cli/src/label.ts",
+    },
+    {
+      content:
+        "Pour the comment into the Bonjour resolver; pay attention to the café sample.\n",
+      path: "docs/english.md",
+    },
+    {
+      content: "aussi: true\n",
+      path: "pnpm-lock.yaml",
+    },
+  ]);
+  assert.deepEqual(findings, [
+    "docs/setup.md: English only; French words: aussi, mais, nœud",
+    "apps/cli/src/label.ts: English only; French words: fichier, utilisateur, voici",
+  ]);
+});
+
 void test("admits the SDK and Tauri only at the Desktop edge", () => {
   const findings = inspectLintPolicy([
     {

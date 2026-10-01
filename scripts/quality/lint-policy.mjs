@@ -36,6 +36,50 @@ const clientDesktopEdgeSourcePattern =
   /^apps\/client\/src\/platform\/desktop\/.*\.(?:[cm]?[jt]sx?)$/u;
 const clientSharedUiSourcePattern =
   /^apps\/client\/src\/ui\/.*\.(?:[cm]?[jt]sx?)$/u;
+const englishTextPattern = /\.(?:html|jsonc?|mdx?|toml|txt|ya?ml)$/u;
+/**
+ * French words that English never uses, so English text never trips them
+ * (English keeps "pour", "comment", "attention" and "Bonjour", the mDNS
+ * service).
+ */
+const frenchOnlyWords = new Set([
+  "alors",
+  "aussi",
+  "avec",
+  "c'est",
+  "cette",
+  "dans",
+  "déjà",
+  "donc",
+  "dossier",
+  "également",
+  "ensuite",
+  "erreur",
+  "être",
+  "fichier",
+  "lorsque",
+  "mais",
+  "maintenant",
+  "merci",
+  "noeud",
+  "notamment",
+  "nous",
+  "nœud",
+  "parce",
+  "pourquoi",
+  "projet",
+  "requête",
+  "réponse",
+  "sont",
+  "toujours",
+  "très",
+  "tâche",
+  "utilisateur",
+  "voici",
+  "vous",
+  "étape",
+]);
+const textWordPattern = /[\p{L}'’]+/gu;
 const immutableActionPattern = /^[^@\s]+@[0-9a-f]{40}$/u;
 const immutableContainerActionPattern =
   /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/u;
@@ -807,10 +851,38 @@ const inspectActionPolicy = ({ content, path }) => {
   );
 };
 
+/** This policy and its test hold the French word list itself. */
+const englishPolicyOwnFiles = new Set([
+  "pnpm-lock.yaml",
+  "scripts/quality/lint-policy.mjs",
+  "scripts/quality/lint-policy.test.mjs",
+]);
+
+/** @param {string} path */
+const isEnglishTextPath = (path) =>
+  !englishPolicyOwnFiles.has(path) &&
+  (sourcePattern.test(path) || englishTextPattern.test(path));
+
+/** Source, docs and data stay in English (AGENTS.md). @param {PolicyEntry} entry */
+const inspectEnglishOnly = ({ content, path }) => {
+  if (!isEnglishTextPath(path)) return [];
+  const french = [
+    ...new Set(
+      (content.match(textWordPattern) ?? [])
+        .map((word) => word.toLowerCase().replaceAll("’", "'"))
+        .filter((word) => frenchOnlyWords.has(word)),
+    ),
+  ].sort();
+  return french.length === 0
+    ? []
+    : [finding(path, `English only; French words: ${french.join(", ")}`)];
+};
+
 /** @param {ReadonlyArray<PolicyEntry>} entries @returns {ReadonlyArray<string>} */
 export const inspectLintPolicy = (entries) =>
   entries.flatMap((entry) => [
     ...inspectSource(entry),
+    ...inspectEnglishOnly(entry),
     ...inspectConfig(entry),
     ...inspectManifest(entry),
     ...inspectWorkspaceCatalog(entry),
@@ -819,6 +891,7 @@ export const inspectLintPolicy = (entries) =>
 
 /** @param {string} path */
 const isPolicyPath = (path) =>
+  isEnglishTextPath(path) ||
   sourcePattern.test(path) ||
   configPattern.test(path) ||
   workflowPattern.test(path) ||
