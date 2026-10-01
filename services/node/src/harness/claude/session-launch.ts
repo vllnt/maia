@@ -7,6 +7,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import type { Connection } from "@maiaos/protocol";
 
+import { leasedPortsEnvironment } from "../../port-lease/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -61,8 +62,11 @@ export const claudeSessionEnvironment = (input: {
   readonly base: Readonly<NodeJS.ProcessEnv>;
   readonly clientApp: string;
   readonly connection: Connection;
+  /** Ports the Session already leases, announced as `MAIA_PORTS`. */
+  readonly leasedPorts?: readonly number[];
 }): Record<string, string> =>
   Object.fromEntries([
+    ...Object.entries(leasedPortsEnvironment(input.leasedPorts ?? [])),
     ...inheritedKeys.flatMap((key) => {
       const value = input.base[key];
       return value === undefined ? [] : [[key, value] as const];

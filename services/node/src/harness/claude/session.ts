@@ -43,6 +43,10 @@ export type ClaudeQueryFunction = (input: {
 
 export type ClaudeExecutorDependencies = {
   readonly environment: Readonly<NodeJS.ProcessEnv>;
+  /** Ports the Session leases at launch; it never fails a launch. */
+  readonly leasedPorts?: (
+    sessionId: string,
+  ) => Effect.Effect<readonly number[]>;
   readonly maiaVersion: string;
   readonly manager: ProcessResourceManagerService;
   readonly query: ClaudeQueryFunction;
@@ -121,24 +125,36 @@ type Started = {
   readonly turns: ClaudeTurns;
 };
 
+/** Maia's planned variables, with `MAIA_PORTS` when the Session already leases ports. */
+const plannedEnvironment = Effect.fn("ClaudeSession.plannedEnvironment")(
+  function* (input: OpenInput, connection: Connection) {
+    const leasedPorts = yield* input.dependencies.leasedPorts?.(
+      input.activation.sessionId,
+    ) ?? Effect.succeed([]);
+    return claudeSessionEnvironment({
+      activation: input.activation,
+      base: input.dependencies.environment,
+      clientApp: `maia/${input.dependencies.maiaVersion}`,
+      connection,
+      leasedPorts,
+    });
+  },
+);
+
 /** Creates the SDK query; the SDK asks the bridge for its process at once. */
 const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
   input: OpenInput,
 ) {
   const connection = yield* requireClaudeConnection(input);
   const { executable } = yield* input.dependencies.resolveExecutable();
+  const environment = yield* plannedEnvironment(input, connection);
   const bridge = new ClaudeProcessBridge();
   const turns = new ClaudeTurns();
   const sessionUuid = sessionUuidFor(input.activation);
   const worktree = realpath(input.activation.workingDirectory);
   const options = claudeSessionOptions({
     activation: input.activation,
-    environment: claudeSessionEnvironment({
-      activation: input.activation,
-      base: input.dependencies.environment,
-      clientApp: `maia/${input.dependencies.maiaVersion}`,
-      connection,
-    }),
+    environment,
     executable,
     guard: turns.guard({
       realpath,

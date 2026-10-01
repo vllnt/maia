@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import type { Connection } from "@maiaos/protocol";
 
+import { leasedPortsEnvironment } from "../../port-lease/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import type { CodexSessionLaunch } from "./transport.js";
@@ -116,17 +117,22 @@ export const codexSessionLaunch = (input: {
   readonly connection: Connection;
   readonly disabledMcpServers: readonly string[];
   readonly executable: string;
+  /** Ports the Session already leases, announced as `MAIA_PORTS`. */
+  readonly leasedPorts?: readonly number[];
   readonly prefixArguments: readonly string[];
 }): CodexSessionLaunch => ({
   arguments_: appServerArguments(
     input.prefixArguments,
     input.disabledMcpServers,
   ),
-  environment: codexSessionEnvironment({
-    base: input.base,
-    connection: input.connection,
-    temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
-  }),
+  environment: {
+    ...codexSessionEnvironment({
+      base: input.base,
+      connection: input.connection,
+      temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
+    }),
+    ...leasedPortsEnvironment(input.leasedPorts ?? []),
+  },
   executable: input.executable,
   owner: {
     commandId: input.activation.commandId,

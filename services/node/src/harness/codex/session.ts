@@ -40,6 +40,10 @@ import { acquireCodexSessionProcess } from "./transport.js";
 
 export type CodexExecutorDependencies = {
   readonly environment: Readonly<NodeJS.ProcessEnv>;
+  /** Ports the Session leases at launch; it never fails a launch. */
+  readonly leasedPorts?: (
+    sessionId: string,
+  ) => Effect.Effect<readonly number[]>;
   readonly maiaVersion: string;
   readonly manager: ProcessResourceManagerService;
   readonly readConnection: (
@@ -317,6 +321,9 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
 ) {
   const connection = yield* requireCodexConnection(input);
   const resolved = yield* input.dependencies.resolveExecutable();
+  const leasedPorts = yield* input.dependencies.leasedPorts?.(
+    input.activation.sessionId,
+  ) ?? Effect.succeed([]);
   const launchFor: LaunchFor = (disabledMcpServers) =>
     codexSessionLaunch({
       activation: input.activation,
@@ -324,6 +331,7 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
       connection,
       disabledMcpServers,
       executable: resolved.executable,
+      leasedPorts,
       prefixArguments: resolved.prefixArguments,
     });
   const mcpServers = yield* discoverMcpServers(input, launchFor);

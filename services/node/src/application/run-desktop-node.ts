@@ -77,6 +77,12 @@ import {
   type NodeLifecycleEvent,
   nodeLifecycleMachine,
 } from "../lifecycle/index.js";
+import {
+  makePortLeaseService,
+  parsePortLeaseRange,
+  type PortLeaseService,
+  probePortFree,
+} from "../port-lease/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { makeProviderPoolStore } from "../provider/pool-store.js";
 import {
@@ -160,6 +166,8 @@ export type RunDesktopNodeOptions = {
   readonly io: DesktopNodeIo;
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
   readonly nodeExecutablePath?: string;
+  /** The raw `MAIA_PORT_RANGE` value; unset means the default range. */
+  readonly portLeaseRange?: string;
   readonly profile?: string;
   readonly runtimeRootOverride?: string;
   readonly version?: string;
@@ -210,6 +218,7 @@ type LocalRuntimeResources = {
   readonly monitor: AdminMonitorService;
   readonly nodeApi: NodeApiServerResource;
   readonly pi: PiManagedRuntimeService;
+  readonly portLeases: PortLeaseService;
   readonly providerPools: ProviderPoolService;
   readonly secret: LocalCredentialResource;
   readonly terminal: LiveTerminalRuntimeService;
@@ -594,6 +603,7 @@ type NodeApiResources = {
   readonly manager: ProcessResourceManager["Service"];
   readonly monitor: AdminMonitorService;
   readonly pi: PiManagedRuntimeService;
+  readonly portLeases: PortLeaseService;
   readonly providerPools: ProviderPoolService;
   readonly secret: LocalCredentialResource;
   readonly terminal: LiveTerminalRuntimeService;
@@ -625,6 +635,7 @@ const controlServices = (resources: NodeApiResources) =>
     manager: resources.manager,
     monitor: resources.monitor,
     pi: resources.pi,
+    portLeases: resources.portLeases,
     profile: resources.input.paths.profile,
     providerPools: resources.providerPools,
     runtimeDirectory: resources.input.paths.runtimeDirectory,
@@ -804,6 +815,23 @@ const acquireMonitor = Effect.fn("DesktopNode.acquireMonitor")(
     }),
 );
 
+/** Advisory port leases; an invalid range disables leasing, never the Node. */
+const acquirePortLeases = Effect.fn("DesktopNode.acquirePortLeases")(function* (
+  input: RuntimeInput,
+  database: NodeDatabaseResource,
+) {
+  const range = parsePortLeaseRange(input.options.portLeaseRange);
+  if (range === undefined)
+    yield* Effect.logWarning("maia.node.port_lease_range_invalid");
+  const portLeases = yield* makePortLeaseService({
+    probe: probePortFree,
+    ...(range === undefined ? {} : { range }),
+    store: database.makePortLeaseStore(input.context.instanceId),
+  });
+  yield* Effect.forkScoped(portLeases.runReconciliation);
+  return portLeases;
+});
+
 const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
   function* (input: RuntimeInput) {
     const { manager: baseManager, ...runtime } =
@@ -813,12 +841,22 @@ const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
       storage.database,
       runtime.inspector,
     );
-    const sessionAdmission = yield* makeSessionRuntimeAdmission();
+    const portLeases = yield* acquirePortLeases(input, storage.database);
+    const sessionAdmission = yield* makeSessionRuntimeAdmission({
+      afterRelease: portLeases.releaseEndedSession,
+    });
     const processResources = yield* acquireAuthorizedProcessResources(
       input,
       baseManager,
     );
-    return { execution, processResources, runtime, sessionAdmission, storage };
+    return {
+      execution,
+      portLeases,
+      processResources,
+      runtime,
+      sessionAdmission,
+      storage,
+    };
   },
 );
 
@@ -952,6 +990,7 @@ const acquirePiExtensions = Effect.fn("DesktopNode.acquirePiExtensions")(
 /** Vendor executor registry; each vendor adapter is one entry. */
 const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => ({
   environment: process.env,
+  leasedPorts: base.portLeases.leasedPorts,
   maiaVersion: input.options.version ?? "0.0.0",
   manager: base.processResources.manager,
   readConnection: base.storage.database.readConnection,
@@ -1071,6 +1110,7 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       ...base.storage,
       ...extensions,
       execution: base.execution,
+      portLeases: base.portLeases,
     };
   },
 );
@@ -1134,7 +1174,7 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
     input: RuntimeInput,
     resources: Pick<
       LocalRuntimeResources,
-      "database" | "executors" | "inspector" | "pi"
+      "database" | "executors" | "inspector" | "pi" | "portLeases"
     >,
   ): Effect.fn.Return<void, NodeRuntimeError, Scope.Scope> {
     yield* waitAtTestReconciliationAdmissionBarrier(input.paths);
@@ -1143,6 +1183,7 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
       sessionActivationServices(input, resources),
     );
     yield* Effect.logInfo("maia.node.session_activations_reconciled");
+    yield* resources.portLeases.reconcileAtStart;
   },
 );
 

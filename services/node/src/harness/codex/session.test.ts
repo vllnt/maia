@@ -22,7 +22,7 @@ import {
 const DRIVER_SOURCE = `
 import { appendFileSync, writeFileSync } from "node:fs";
 const [log, mode, ...argv] = process.argv.slice(2);
-writeFileSync(log + ".launch", JSON.stringify({ argv, cwd: process.cwd(), env: { CODEX_HOME: process.env.CODEX_HOME ?? null, TMPDIR: process.env.TMPDIR ?? null } }));
+writeFileSync(log + ".launch", JSON.stringify({ argv, cwd: process.cwd(), env: { CODEX_HOME: process.env.CODEX_HOME ?? null, TMPDIR: process.env.TMPDIR ?? null, ...(process.env.MAIA_PORTS === undefined ? {} : { MAIA_PORTS: process.env.MAIA_PORTS }), ...(process.env.PORT === undefined ? {} : { PORT: process.env.PORT }) } }));
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 let buffer = "";
 process.stdin.setEncoding("utf8");
@@ -342,6 +342,38 @@ describe("Codex app-server Session conversation", () => {
         id: "server_1",
       }),
     );
+  });
+
+  it("announces the Session's leased ports as MAIA_PORTS and leaves PORT alone", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const leased: string[] = [];
+    await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: activation(harness.root),
+          dependencies: {
+            ...dependencies,
+            environment: Object.fromEntries([
+              ...Object.entries(dependencies.environment),
+              ["PORT", "3000"],
+            ]),
+            leasedPorts: (sessionId) =>
+              Effect.sync(() => {
+                leased.push(sessionId);
+                return [41_001, 41_002];
+              }),
+          },
+        }),
+      ),
+    );
+    expect(leased).toEqual(["session_codex"]);
+    const launch = JSON.parse(
+      await readFile(`${harness.log}.launch`, "utf8"),
+    ) as { readonly env: Readonly<Record<string, unknown>> };
+    expect(launch.env).toMatchObject(
+      Object.fromEntries([["MAIA_PORTS", "41001,41002"]]),
+    );
+    expect(launch.env).not.toHaveProperty("PORT");
   });
 
   it("resumes the recorded thread after a restart", async () => {

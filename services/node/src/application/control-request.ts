@@ -53,6 +53,12 @@ import {
 } from "../invocation-context/application.js";
 import { executeOrchestrationRequest } from "../orchestration/application.js";
 import {
+  executePortLeaseRequest,
+  isPortLeaseRequest,
+  type PortLeaseRequest,
+  type PortLeaseService,
+} from "../port-lease/index.js";
+import {
   executePresentationRequest,
   isPresentationRequest,
 } from "../presentation/index.js";
@@ -193,6 +199,7 @@ type ControlServices = {
   readonly manager?: ProcessResourceManagerService;
   readonly monitor: AdminMonitorService;
   readonly pi?: PiManagedRuntimeService;
+  readonly portLeases?: PortLeaseService;
   readonly profile: string;
   readonly providerPools?: ProviderPoolService;
   readonly runtimeDirectory: string;
@@ -431,6 +438,7 @@ type RegistryControlRequest = Exclude<
       | `connection.${string}`
       | `integration.${string}`
       | `interaction.${string}`
+      | `port.lease.${string}`
       | `presentation.${string}`;
   }
 >;
@@ -833,6 +841,7 @@ type NonContextControlRequest = Exclude<
       | "context.show"
       | `connection.${string}`
       | `interaction.${string}`
+      | `port.lease.${string}`
       | `presentation.${string}`;
   }
 >;
@@ -865,15 +874,28 @@ const executeNonContextRequest = (
   return executeRegistryRequest(services, request);
 };
 
+type OperatorRecordRequest =
+  ConnectionRequest | InteractionRequest | PortLeaseRequest;
+
+const isOperatorRecordRequest = (
+  request: LocalControlRequest,
+): request is OperatorRecordRequest =>
+  isInteractionRequest(request) ||
+  isConnectionRequest(request) ||
+  isPortLeaseRequest(request);
+
 /** Operator record domains share one authentication gate before storage. */
 const executeOperatorRecordRequest = (
   services: ControlServices,
-  request: ConnectionRequest | InteractionRequest,
+  request: OperatorRecordRequest,
   invocationCredential?: Uint8Array,
-): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> =>
-  isConnectionRequest(request)
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
+  if (isPortLeaseRequest(request))
+    return executePortLeaseRequest(services, request, invocationCredential);
+  return isConnectionRequest(request)
     ? executeConnectionRequest(services, request, invocationCredential)
     : executeInteractionRequest(services, request, invocationCredential);
+};
 
 const normalizeCommandContext = (
   context: LocalControlCommandContext | string,
@@ -904,7 +926,7 @@ export const executeLocalControlRequest = Effect.fn(
       request,
       context.invocationCredential,
     );
-  if (isInteractionRequest(request) || isConnectionRequest(request))
+  if (isOperatorRecordRequest(request))
     return yield* executeOperatorRecordRequest(
       services,
       request,

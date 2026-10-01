@@ -108,6 +108,10 @@ import {
   showOrchestrationTask,
 } from "../orchestration/storage.js";
 import {
+  makePortLeaseStore,
+  type PortLeaseStore,
+} from "../port-lease/store.js";
+import {
   makeProjectWorkspaceDatabaseOperations,
   type ProjectWorkspaceDatabaseOperations,
 } from "../project-workspace/database-operations.js";
@@ -481,6 +485,7 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
     readonly listTerminals: (
       input: TerminalListParameters,
     ) => Effect.Effect<TerminalListResult, NodeRuntimeError>;
+    readonly makePortLeaseStore: (nodeEpoch: string) => PortLeaseStore;
     readonly makeProviderCredentialLeaseAuthority: (
       store: ProviderPoolStore,
     ) => ProviderCredentialLeaseAuthority;
@@ -1860,6 +1865,12 @@ const resourceCore = (input: ResourceCoreInput) => ({
   listEvents: makeEventReader(input.database),
   listObservationRecords: makeObservationRecordReader(input.database),
   listReceipts: makeReceiptLister(input.database),
+  makePortLeaseStore: (nodeEpoch: string) =>
+    makePortLeaseStore({
+      database: input.database,
+      nodeEpoch,
+      semaphore: input.semaphore,
+    }),
   makeProviderCredentialLeaseAuthority: (store: ProviderPoolStore) =>
     makeProviderCredentialLeaseAuthority({
       database: input.database,

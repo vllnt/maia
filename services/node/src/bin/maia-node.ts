@@ -38,6 +38,8 @@ const runtimeRootOverride =
     ? process.env.MAIA_NODE_TEST_RUNTIME_ROOT
     : undefined;
 
+const portLeaseRange = process.env.MAIA_PORT_RANGE;
+
 const runtime = readEmbeddedRuntime();
 if (process.versions.node === runtime.nodeVersion) {
   const nativeProcessHostIdentity =
@@ -50,6 +52,7 @@ if (process.versions.node === runtime.nodeVersion) {
           nativeProcessHostIdentity,
           nodeExecutablePath: fileURLToPath(import.meta.url),
         }),
+    ...(portLeaseRange === undefined ? {} : { portLeaseRange }),
     ...(runtimeRootOverride === undefined ? {} : { runtimeRootOverride }),
     version: runtime.version,
   }).pipe(

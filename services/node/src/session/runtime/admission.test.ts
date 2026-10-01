@@ -56,4 +56,24 @@ describe("mixed runtime session admission", () => {
       failure: { code: "saturated" },
     });
   });
+
+  it("runs the release hook after the slot is free, once per release", async () => {
+    const released: string[] = [];
+    const readmitted = await Effect.runPromise(
+      Effect.gen(function* () {
+        const admission = yield* makeSessionRuntimeAdmission({
+          afterRelease: (sessionId) =>
+            Effect.sync(() => {
+              released.push(sessionId);
+            }),
+        });
+        yield* admission.admit("session_a");
+        expect(released).toEqual([]);
+        yield* admission.release("session_a");
+        return yield* admission.admit("session_a");
+      }),
+    );
+    expect(released).toEqual(["session_a"]);
+    expect(readmitted).toBe(true);
+  });
 });

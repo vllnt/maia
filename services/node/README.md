@@ -73,6 +73,13 @@ at a canary build.
   receipt; replaying a command ID returns the first result instead of acting
   twice. Project and container metadata, agent permissions, integration plans
   and the voice relay also need a preview and an explicit confirmation.
+- **Port leases (S16).** `port.lease.acquire|renew|release|list` grant 1–8
+  loopback ports from `MAIA_PORT_RANGE` (default `41000-41999`) to a Session
+  or the operator. Leases are advisory: the Node never restricts a bind or
+  stops a process. A port is granted only when connects to `127.0.0.1` and
+  `[::1]` are refused and a loopback bind succeeds. Leases last 15 minutes
+  unless renewed, and end with their Session, at expiry or at Node start.
+  Codex and Claude Code Sessions that hold leases receive `MAIA_PORTS`.
 - **Model providers.** `provider.pool.list` reads the owner-only `auth.json`
   that `maia login` writes. The managed Pi worker leases one credential in
   memory per Session and releases it after a cleanup proof.

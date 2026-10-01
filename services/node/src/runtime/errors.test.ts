@@ -1,4 +1,7 @@
-import { INTERACTION_EXPIRED_ERROR_CODE } from "@maiaos/protocol";
+import {
+  INTERACTION_EXPIRED_ERROR_CODE,
+  PORT_LEASE_ERROR_CODES,
+} from "@maiaos/protocol";
 import { Schema } from "effect";
 import { expect, it } from "vitest";
 
@@ -24,4 +27,18 @@ it("retains the protocol-owned interaction expiry code across the storage error 
   expect(
     Schema.is(nodeRuntimeErrorCodeSchema)("interaction_wake_authorized"),
   ).toBe(false);
+});
+
+it("carries every protocol-owned port lease code across the storage error boundary", () => {
+  PORT_LEASE_ERROR_CODES.forEach((code) => {
+    expect(Schema.is(nodeRuntimeErrorCodeSchema)(code)).toBe(true);
+  });
+  const exhausted = makeNodeRuntimeError(
+    "port_pool_exhausted",
+    "No free port is left.",
+    true,
+  );
+  expect(
+    asNodeRuntimeError(exhausted, "storage_failed", "The operation failed."),
+  ).toBe(exhausted);
 });

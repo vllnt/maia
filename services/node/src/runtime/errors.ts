@@ -1,4 +1,7 @@
-import { INTERACTION_EXPIRED_ERROR_CODE } from "@maiaos/protocol";
+import {
+  INTERACTION_EXPIRED_ERROR_CODE,
+  PORT_LEASE_ERROR_CODES,
+} from "@maiaos/protocol";
 import { Schema } from "effect";
 
 export const nodeRuntimeErrorCodeSchema = Schema.Literals([
@@ -18,6 +21,7 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   "mailbox_saturated",
   "outcome_unknown",
   "path_invalid",
+  ...PORT_LEASE_ERROR_CODES,
   "resource_cleanup_failed",
   "repository_invalid",
   "repository_unavailable",

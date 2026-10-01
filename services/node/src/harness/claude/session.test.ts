@@ -281,6 +281,33 @@ describe("Claude Code Session conversation", () => {
     expect(Object.keys(launch.env)).not.toContain("ANTHROPIC_API_KEY");
   });
 
+  it("announces the Session's leased ports as MAIA_PORTS and leaves PORT alone", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: activation(context.root),
+          dependencies: {
+            ...context.dependencies,
+            environment: Object.fromEntries([
+              ...Object.entries(context.dependencies.environment),
+              ["PORT", "3000"],
+            ]),
+            leasedPorts: (sessionId) =>
+              Effect.succeed(sessionId === "session_claude" ? [41_003] : []),
+          },
+        }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+      ),
+    );
+    const launch = JSON.parse(await readFile(context.log, "utf8")) as {
+      readonly env: Record<string, string>;
+    };
+    expect(launch.env).toMatchObject(
+      Object.fromEntries([["MAIA_PORTS", "41003"]]),
+    );
+    expect(Object.keys(launch.env)).not.toContain("PORT");
+  });
+
   it("closes an idle Session whose message stream is still waiting", async () => {
     const { value } = await run({
       script: { subscriptionType: "Claude Max" },

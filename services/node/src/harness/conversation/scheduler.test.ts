@@ -5,6 +5,7 @@ import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { makeSessionRuntimeAdmission } from "../../session/runtime/admission.js";
 
 import type { ExecutorSessionActivationInput } from "./executor.js";
 import {
@@ -247,6 +248,46 @@ describe("shared Session conversation scheduler", () => {
     ]);
     expect(result.after).toEqual([]);
     expect(result.closed).toEqual(["conversation closed"]);
+  });
+
+  it("gives back the Session slot after its conversation scope closes", async () => {
+    const order = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const events: string[] = [];
+          const admission = yield* makeSessionRuntimeAdmission({
+            afterRelease: (sessionId) =>
+              Effect.sync(() => events.push(`slot released:${sessionId}`)),
+          });
+          const runtime =
+            yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+              {
+                executableVersion: "0.153.4",
+                openConversation: () =>
+                  Effect.gen(function* () {
+                    yield* Effect.addFinalizer(() =>
+                      Effect.sync(() => events.push("conversation closed")),
+                    );
+                    return conversation(() => Effect.never);
+                  }),
+                runtimeName: "test_executor",
+              },
+              { admission, requestIdFor: (turnId) => `executor.${turnId}` },
+            );
+          yield* runtime.activateSession(
+            activation(state, "activation.started"),
+          );
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          yield* runtime.stopSession("session_executor");
+          return events;
+        }),
+      ),
+    );
+    expect(order).toEqual([
+      "conversation closed",
+      "slot released:session_executor",
+    ]);
   });
 
   effectIt.effect(
