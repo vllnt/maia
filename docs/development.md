@@ -46,8 +46,9 @@ pnpm dev:worktree remove fix-login            # from outside the worktree
 Each dev worktree has:
 
 - its own branch (`wt/<name>` unless `--branch` names one);
-- dependencies hard-linked from the shared pnpm store (an offline install,
-  online only when the store lacks a package);
+- dependencies cloned from the shared pnpm store, or copied where the
+  filesystem cannot clone (an offline install, online only when the store
+  lacks a package);
 - a Turborepo cache shared with the other dev worktrees through
   `.cache/turbo`, a link to `~/Library/Caches/maia-os/turbo` on macOS or
   `$XDG_CACHE_HOME/maia-os/turbo` (`MAIA_DEV_TURBO_CACHE` overrides it);
@@ -127,6 +128,11 @@ unchanged packages are cache hits.
   `MAIA_HOME=$(mktemp -d) pnpm test` isolates package tests from `~/.maia`.
 - **Linux Desktop builds:** install the `webkit2gtk-4.1` and `openssl`
   development packages.
+- **Pi RPC tests fail with `invalid_request` on Linux:** the checkout's
+  `node_modules` predates `packageImportMethod: clone-or-copy` and still holds
+  hard links to the pnpm store, which the Node refuses for the bundled Pi.
+  `pnpm install` keeps an existing tree, so delete every `node_modules`
+  directory and install again once.
 - **Shared cache and the site:** package outputs hold no absolute paths. The
   site's Next.js standalone files do, so build the site with `--force` before
   deploying it from a worktree.

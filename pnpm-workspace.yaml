@@ -1,5 +1,9 @@
 autoInstallPeers: false
 engineStrict: true
+# The Node refuses a bundled Pi file with a second hard link, because its bytes
+# could change through the other name. pnpm hard-links store files where the
+# filesystem cannot clone them (ext4 on Linux), so clone or copy instead.
+packageImportMethod: clone-or-copy
 saveExact: true
 strictPeerDependencies: true
 
