@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { documentationPages } from "../catalog/index.ts";
 
-import { createLlmsResponse, llmsContentType, llmsText } from "./llms-text.ts";
+import { createLlmsResponse, llmsContentType, llmsText } from "./llms.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const siteOrigin = "https://maia-os.vllnt.com";
@@ -46,7 +46,7 @@ void test("static public llms.txt duplicate is absent", () => {
 void test("App Router llms route delegates to the package-backed response", () => {
   const route = readFileSync(resolve(root, "app/llms.txt/route.ts"), "utf8");
   const implementation = readFileSync(
-    resolve(root, "lib/llms/llms-text.ts"),
+    resolve(root, "lib/llms/llms.ts"),
     "utf8",
   );
   assert.match(route, /createLlmsResponse as GET/u);

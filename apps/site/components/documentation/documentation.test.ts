@@ -29,14 +29,14 @@ void test("static docs notices are semantic asides, not Callout alerts", () => {
 });
 
 void test("documentation nav lists the catalog and marks the current page", () => {
-  const nav = readSource("documentation-nav");
+  const nav = readSource("nav");
   assert.match(nav, /<nav aria-label="Documentation"/u);
   assert.match(nav, /documentationPages\.map/u);
   assert.match(nav, /aria-current=\{currentHref === page\.href/u);
 });
 
 void test("documentation article embeds structured data and sibling links", () => {
-  const article = readSource("documentation-article");
+  const article = readSource("article");
   assert.match(article, /serializeStructuredData\(structuredData\)/u);
   assert.match(article, /type="application\/ld\+json"/u);
   assert.match(article, /documentationSibling\(slug\)/u);

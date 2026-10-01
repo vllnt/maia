@@ -7,7 +7,7 @@ import {
   serializeStructuredData,
 } from "@/lib/metadata";
 
-import { DocumentationNav } from "./documentation-nav";
+import { DocumentationNav } from "./nav";
 
 type DocumentationArticleProperties = {
   readonly children: ReactNode;

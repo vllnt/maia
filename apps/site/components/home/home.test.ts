@@ -10,14 +10,14 @@ const readSource = (name: string): string =>
   readFileSync(resolve(scope, `${name}.tsx`), "utf8");
 
 void test("homepage exposes an honest pre-release status and clear actions", () => {
-  const hero = readSource("home-hero");
+  const hero = readSource("hero");
   assert.match(hero, /primaryAction\.label/u);
   assert.match(hero, /GitHubRepositoryLink/u);
   assert.doesNotMatch(hero, /Click here|Submit|Sign up to learn more/u);
 });
 
 void test("static release notice is an aside rather than an alert", () => {
-  const hero = readSource("home-hero");
+  const hero = readSource("hero");
   assert.match(hero, /<aside/u);
   assert.doesNotMatch(hero, /role="alert"/u);
   assert.doesNotMatch(hero, /\bBanner\b/u);
@@ -26,9 +26,9 @@ void test("static release notice is an aside rather than an alert", () => {
 void test("home sections are labelled landmarks with anchor targets", () => {
   (
     [
-      ["home-principles", "principles"],
-      ["home-foundation", "architecture"],
-      ["home-status", "status"],
+      ["principles", "principles"],
+      ["foundation", "architecture"],
+      ["status", "status"],
     ] as const
   ).forEach(([name, id]) => {
     const section = readSource(name);
@@ -40,7 +40,7 @@ void test("home sections are labelled landmarks with anchor targets", () => {
 
 void test("foundation pipeline renders the catalogued stages", () => {
   const pipeline = readSource("foundation-pipeline");
-  const foundation = readSource("home-foundation");
+  const foundation = readSource("foundation");
   assert.match(pipeline, /foundationStages\.map/u);
   assert.match(pipeline, /<ol aria-label="Foundation chain"/u);
   assert.match(foundation, /<FoundationPipeline \/>/u);

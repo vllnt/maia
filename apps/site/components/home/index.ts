@@ -1,4 +1,4 @@
-export { HomeFoundation } from "./home-foundation";
-export { HomeHero } from "./home-hero";
-export { HomePrinciples } from "./home-principles";
-export { HomeStatus } from "./home-status";
+export { HomeFoundation } from "./foundation";
+export { HomeHero } from "./hero";
+export { HomePrinciples } from "./principles";
+export { HomeStatus } from "./status";

@@ -1,1 +1,1 @@
-export { createLlmsResponse, llmsText } from "./llms-text.ts";
+export { createLlmsResponse, llmsText } from "./llms.ts";
