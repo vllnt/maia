@@ -1,113 +1,142 @@
-# Team Workspace first-owner bootstrap
+# Team Workspaces and control Nodes
 
-> **Status:** Task 42 canary design; not implemented. The unregistered Node
-> bootstrap prototype and its module-local protocol schemas were removed and
-> remain recoverable from git history at commit `c5effa3`. Nothing here is
-> registered, callable, persisted, or release qualified. It adds no listener,
-> credential, key, dependency, remote identity provider, or runtime extension.
-> The existing execution `Workspace` remains unchanged.
+Status: planned; nothing here is registered, callable or persisted. The
+first-owner bootstrap prototype (a Node scope and module-local protocol
+schemas) was deleted in commit `9cdbe82`; its parent commit still has it. This
+is the identity foundation of the
+[organization hub direction](../ROADMAP.md#direction-an-organizations-agent-hub)
+([decision](./decisions.md#d-001)) and the administrator
+bootstrap that MN0 depends on.
 
-This document defines only the smallest prerequisite for a team Workspace: one
-empty local Control Node can create its first User, local Device, CLI client
-registration, team Workspace, and owner membership after an explicit local
-confirmation. Invitations, additional members or Devices, grants, remote
-pairing, multiple Nodes, active-context selection, and execution-Workspace
-renaming are deferred.
+A **team Workspace** is the shared scope of an organization on its Control Node:
+the people (Users) who are members, the Devices and clients they use, and the
+grants that let their agents connect and delegate through that Node. One Control
+Node is the only durable writer ([decision](./decisions.md#d-002)).
+The team Workspace is a new aggregate (`kind: team-workspace`). It does not
+reuse the execution `Workspace` (`workspace_*`) or reinterpret the
+organizational `container_*` Workspace; see the
+[naming contract](./reference/contracts.md#workspace-and-execution-environment-naming).
 
-## Decision: authority comes from the OS profile owner
+## Delivery order
 
-The current local Node API bearer is transport authentication, not first-owner
-authority. Possessing it must never be sufficient to choose or create the first
-owner.
+Each step needs the one before it
+([roadmap](../ROADMAP.md#direction-an-organizations-agent-hub)):
 
-The canary reuses the narrower authority already enforced by local discovery:
-the current OS account owns the exact profile runtime directory and its private
-credential and descriptor; reads are bounded, no-follow, metadata-stable, and
-followed by an authenticated `node.status` identity probe. The Node binds the
-resulting local principal server-side. Requests cannot submit an OS identity,
-User ID, Device ID, role, Node ID, profile path, credential, or authority claim.
+1. **First owner:** an empty local Control Node creates its first User, local
+   Device, CLI client, team Workspace and owner membership (this document).
+2. **Grants and machine enrollment (MN0):** client and machine principals,
+   explicit grants and revocation, as specified in
+   [Node identity and tenancy](./maia-node/architecture.md#identity-authentication-and-tenancy).
+3. **Members:** invitations, roles, per-user Project grants and per-client
+   context.
+4. **Other Devices and Nodes:** cross-domain client pairing and clients that
+   talk to more than one Control Node.
 
-This is an OS-account trust boundary. An interactive terminal prompt provides
-an explicit operator ceremony, but it is not cryptographic proof of physical
-user presence. Stronger user-presence, Keychain, biometric, managed-device, and
-remote identity claims remain out of scope.
+Rules for clients of several Control Nodes:
 
-## One-shot confirmation channel
+- Keep a separate connection, credential, Node epoch and cache per Control Node.
+- Never federate authority between Nodes or retarget an open command when the
+  user switches Node.
+- Preserve legacy execution `workspace_*` identities through the R1b naming
+  migration.
 
-A bearer-only HTTP request cannot complete bootstrap. The canary requires a
-new, bootstrap-only inherited channel owned by the local launcher:
+Person identity (SSO/OIDC), authenticated remote access, isolation between
+people on a shared Node and cross-person delegation policy are also required
+before an organization deployment; the roadmap direction lists them.
 
-1. `maia node bootstrap --profile <name>` starts an otherwise ordinary empty
-   local Node with a private child-process pipe inherited as file descriptor 3.
-   The launcher must transfer exclusive ownership of its readable endpoint to
-   the confirmation reader. The reader should use Effect's Node readable
-   adapter, not uncancellable raw file reads or a named FIFO. No path, descriptor number, or pipe bytes enter a
-   protocol request or result.
+## First-owner bootstrap
+
+The smallest prerequisite: one empty local Control Node creates its first owner
+after an explicit local confirmation. Invitations, other members or Devices,
+grants, remote pairing, multiple Nodes, active-context selection and execution
+Workspace renaming are out of scope for this slice.
+
+### Authority
+
+The local Node API bearer is transport authentication only. Holding it never
+lets a caller choose or create the first owner. Authority comes from the OS
+account that owns the profile
+([decision](./decisions.md#d-013)):
+
+- The current OS account owns the exact profile runtime directory and its
+  private credential and descriptor. Reads are bounded, no-follow and
+  metadata-stable, followed by an authenticated `node.status` identity probe.
+- The Node binds the resulting local principal server-side. Requests cannot
+  submit an OS identity, User ID, Device ID, role, Node ID, profile path,
+  credential or authority claim.
+- This is an OS-account trust boundary. The terminal prompt is an explicit
+  operator ceremony, not proof of physical user presence. Keychain, biometric,
+  managed-device and remote identity claims are out of scope.
+
+### One-shot confirmation channel
+
+A bearer-only HTTP request cannot complete bootstrap. The local launcher owns a
+bootstrap-only inherited channel:
+
+1. `maia node bootstrap --profile <name>` starts an ordinary empty local Node
+   with a private child-process pipe inherited as file descriptor 3. The
+   launcher hands exclusive ownership of the readable end to the confirmation
+   reader, which uses Effect's Node readable adapter (not raw file reads or a
+   named FIFO). No path, descriptor number or pipe bytes enter a protocol
+   request or result.
 2. Preview uses the ordinary loopback request transport. The CLI prints the
-   exact reserved identities, names, Node epoch, digest, and expiry.
+   reserved identities, names, Node epoch, digest and expiry.
 3. The CLI opens its controlling terminal directly, refuses redirected or
-   unavailable input, and requires `YES <preview-id>`. It then writes one
-   bounded confirmation record containing the preview ID, input digest, command
-   ID, and Node epoch to the inherited pipe.
-4. Apply still uses the ordinary loopback transport, but the Node commits only
-   when the unexpired in-memory preview, apply request, and unread inherited
-   confirmation record match exactly.
+   missing input, and requires `YES <preview-id>`. It then writes one
+   confirmation record (preview ID, input digest, command ID, Node epoch) to the
+   pipe.
+4. Apply uses the ordinary loopback transport. The Node commits only when the
+   unexpired in-memory preview, the apply request and the unread confirmation
+   record match exactly.
 
-The pipe accepts one strict JSON record of at most 4 KiB of UTF-8 bytes,
-terminated by EOF, with a five-minute read deadline and no additional frames.
-EOF without a record, extra bytes, invalid UTF-8, an invalid inherited channel,
-launcher exit, timeout, Node restart, or any ownership-state change must close
-that channel and dispose the pending preview. The scoped reader must destroy its
-owned readable, await closure, and clear its frame buffers. This does not
-claim zeroization of immutable decoded strings or Node's internal buffers.
-Successful apply must permanently disable bootstrap for that profile state.
+Channel limits: one strict JSON record of at most 4 KiB of UTF-8, ended by EOF,
+read within five minutes, no further frames. EOF without a record, extra bytes,
+invalid UTF-8, an invalid channel, launcher exit, timeout, Node restart or any
+ownership change closes the channel and disposes the pending preview. The
+scoped reader destroys its readable, awaits closure and clears its frame
+buffers (this does not zeroize decoded strings or Node's internal buffers).
+Successful apply disables bootstrap for that profile permanently.
 
-The confirmation record is an internal channel frame, not a third operation or
-a general IPC protocol. It conveys explicit approval separately from the
-bearer, but does not upgrade the ceremony into cryptographic user-presence
-proof.
+The confirmation record is an internal channel frame, not a third operation or a
+general IPC protocol.
 
-## State and invariants
+### State and invariants
 
 The Node owns one bootstrap aggregate with revision `0` (`unowned`) or `1`
-(`owned`). There is no transition back to `unowned` and no import, reset,
-replace-owner, force, or `all` target.
+(`owned`). There is no way back to `unowned` and no import, reset,
+replace-owner, force or `all` target.
 
 Apply is one SQLite transaction that creates exactly:
 
 - one `ControlNodeIdentity` with the Node-reserved ID and current epoch;
 - one active `User`;
-- one active local `Device` owned by that User, with authentication kind
-  `local-os-profile-owner` and no generated key material;
+- one active local `Device` owned by that User, authentication kind
+  `local-os-profile-owner`, no generated key material;
 - one active CLI `ClientRegistration` for that Device;
 - one active team `Workspace` (`kind: team-workspace`);
 - one active `WorkspaceUserMembership` with role `owner`;
 - one active `WorkspaceDeviceMembership` that cannot outlive or elevate the
   User membership;
-- one active `ClientActiveContext` for that User/client/Workspace;
+- one active `ClientActiveContext` for that User, client and Workspace;
 - one ordered bootstrap event and one durable receipt.
 
-Every new aggregate revision and policy revision starts at `1`. The Node, User,
-Device, client, Workspace, memberships, active context, event, and receipt are
-committed together or not at all. No legacy execution `Workspace`,
-`workspace_memberships`, or `active_workspace_context` row is read, rewritten,
-or treated as team authority.
+Every new aggregate and policy revision starts at `1`. All rows commit together
+or not at all. No legacy execution `Workspace`, `workspace_memberships` or
+`active_workspace_context` row is read, rewritten or treated as team authority.
 
-After commit, the existing profile bearer remains only the process-scoped local
-transport credential. The Node resolves it to the fixed bootstrap-created
-User/Device/client; the request cannot select another principal. Apply issues
-no credential or key. A later managed-credential slice must replace this local
-mapping before remote or additional-device access exists.
+After commit, the profile bearer stays the process-scoped local transport
+credential. The Node resolves it to the fixed bootstrap User, Device and client;
+a request cannot select another principal. Apply issues no credential or key. A
+later managed-credential slice must replace this mapping before remote or
+additional-device access exists.
 
-## Exact internal protocol: two operations
+### Operations
 
-These are proposed module-local canary contracts. They must not enter the public request
-registry until protocol, SDK, Node handler, CLI, receipt, event, authorization,
-and contract parity land in one complete release-disabled vertical slice.
+Two release-disabled internal operations. They enter the public registry only
+when protocol, SDK, Node handler, CLI, receipt, event, authorization and
+contract parity land together in one vertical slice.
 
-### 1. `team-workspace.bootstrap.preview`
-
-Exact parameters:
+**`team-workspace.bootstrap.preview`** parameters:
 
 ```json
 {
@@ -119,14 +148,14 @@ Exact parameters:
 }
 ```
 
-`commandId` uses the existing 1–128 character protocol identifier grammar.
-Names are NFC, contain no NUL/control character, have no leading or trailing
-whitespace, and encode to 1–160 UTF-8 bytes. Input that is not already
-normalized is rejected rather than rewritten.
+- `commandId` uses the existing 1–128 character protocol identifier grammar.
+- Names are NFC, contain no NUL or control character, have no leading or
+  trailing whitespace, and encode to 1–160 UTF-8 bytes. Unnormalized input is
+  rejected, not rewritten.
+- No other IDs, role, authority field, credential, proof, path, profile or
+  client timestamp is accepted.
 
-The request accepts no IDs other than `commandId`, no role, no authority field,
-no credential or proof, no path or profile, and no client timestamp. The Node
-resolves the exact profile, OS-owner evidence, Node epoch, and current bootstrap
+The Node resolves the profile, OS-owner evidence, Node epoch and bootstrap
 revision, reserves all new IDs, and returns:
 
 ```json
@@ -151,18 +180,15 @@ revision, reserves all new IDs, and returns:
 }
 ```
 
-The digest is SHA-256 over canonical UTF-8 JSON containing the apply method,
-schema version, command ID, expected revision, the two exact normalized names,
-Node ID, Node epoch, and every reserved ID, with lexicographically sorted keys
-and no insignificant whitespace. Preview performs no durable mutation. One
-profile may hold at most one pending preview. Its TTL is two minutes and never
-survives restart. Preview issues no opaque proof token; these binding values
-are not authority. The matching inherited confirmation remains Node-private
-evidence of the explicitly approved local ceremony.
+The digest is SHA-256 over canonical UTF-8 JSON (sorted keys, no insignificant
+whitespace) of the apply method, schema version, command ID, expected revision,
+both normalized names, Node ID, Node epoch and every reserved ID. Preview writes
+nothing durable. A profile holds at most one pending preview; it lives two
+minutes and never survives restart. Preview issues no proof token; the binding
+values are not authority.
 
-### 2. `team-workspace.bootstrap.apply`
-
-Apply repeats the exact preview intent and adds only the binding values:
+**`team-workspace.bootstrap.apply`** repeats the preview intent and adds only
+the binding values:
 
 ```json
 {
@@ -176,96 +202,87 @@ Apply repeats the exact preview intent and adds only the binding values:
 }
 ```
 
-Before storage, the Node rechecks the current OS owner and private profile
-metadata, exact Node identity and epoch, unowned revision `0`, preview expiry,
-normalized input digest, every reserved ID, and the matching unread FD 3
-confirmation. The transaction result is bounded to the created IDs, fixed
-`owner` role, bootstrap revision `1`, delivery (`new` or exact `duplicate`),
-and the existing receipt shape. It returns no proof, credential, key, path, OS
-identifier, or raw authority evidence.
+- Before storage the Node rechecks the OS owner and profile metadata, Node
+  identity and epoch, revision `0`, preview expiry, digest, every reserved ID
+  and the matching unread FD 3 confirmation.
+- The result is bounded to the created IDs, the fixed `owner` role, bootstrap
+  revision `1`, delivery (`new` or exact `duplicate`) and the existing receipt
+  shape. It returns no proof, credential, key, path, OS identifier or raw
+  authority evidence.
+- Receipt: method `team-workspace.bootstrap.apply`, target the new Node with
+  type `control-node-bootstrap`, actor the new User, aggregate revision `1`.
+- Same command ID and digest returns the prior result without another write.
+  Same command ID with another digest fails with `idempotency_conflict`.
+- No third read operation: the apply result is the initial projection. After an
+  unknown transport outcome the CLI calls `receipt.get(commandId)` on the same
+  profile. If no receipt exists and the Node is still unowned with the same live
+  preview and unread confirmation, apply may be retried with the same values.
+  An owned Node without the matching receipt is `bootstrap_integrity_failed`,
+  never permission to bootstrap again.
 
-The receipt method is `team-workspace.bootstrap.apply`, its target is the exact
-new Node with type `control-node-bootstrap`, its actor is the new User, and its
-aggregate revision is `1`. Same command ID plus same digest returns the prior
-receipt/result without another write. Same command ID with another digest
-fails with `idempotency_conflict`.
+### Errors
 
-No third bootstrap read is needed. The apply result is the initial state
-projection. After an unknown transport outcome, the CLI uses existing
-`receipt.get(commandId)` on the same profile; its stored result contains that
-same bounded projection. If no receipt exists and the Node remains unowned with
-the same live preview and unread inherited confirmation, apply may be retried with
-the same command and binding values. An owned Node
-without the matching receipt is `bootstrap_integrity_failed`, never permission
-to bootstrap again.
+A closed error set; every failure mutates nothing:
 
-## Fail-closed errors
+| Code                              | Condition                                                                    |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| `bootstrap_already_completed`     | any owner or bootstrap revision already exists                               |
+| `bootstrap_authority_unavailable` | unsafe or changed OS ownership or profile metadata                           |
+| `bootstrap_confirmation_required` | no exact unread inherited confirmation                                       |
+| `bootstrap_channel_invalid`       | inherited channel is absent, invalid, oversized, malformed or has extra data |
+| `bootstrap_preview_expired`       | preview or confirmation deadline elapsed                                     |
+| `bootstrap_binding_mismatch`      | digest, command, preview, IDs, Node identity or epoch differ                 |
+| `revision_conflict`               | expected revision is not the current revision `0`                            |
+| `idempotency_conflict`            | command ID already binds another normalized digest                           |
+| `bootstrap_integrity_failed`      | partial or inconsistent ownership evidence is observed                       |
 
-The first implementation must use a closed error set and mutate nothing on all
-failures:
+`bootstrap_already_completed` wins over bearer possession or a new
+confirmation: there is no implicit takeover. Two matching concurrent applies
+commit once (one `new`, one `duplicate`); a conflicting apply fails. Mismatched
+attempts do not consume a matching confirmation, but the single preview and its
+deadline bound them. Success, expiry, channel failure, ownership change or
+restart disposes all pending material.
 
-| Code                              | Condition                                                                     |
-| --------------------------------- | ----------------------------------------------------------------------------- |
-| `bootstrap_already_completed`     | any owner/bootstrap revision already exists                                   |
-| `bootstrap_authority_unavailable` | unsafe/changed OS ownership or profile metadata                               |
-| `bootstrap_confirmation_required` | no exact unread inherited confirmation                                        |
-| `bootstrap_channel_invalid`       | Inherited channel is absent, invalid, oversized, malformed, or has extra data |
-| `bootstrap_preview_expired`       | preview or confirmation deadline elapsed                                      |
-| `bootstrap_binding_mismatch`      | digest, command, preview, IDs, Node identity, or epoch differ                 |
-| `revision_conflict`               | expected revision is not current revision `0`                                 |
-| `idempotency_conflict`            | command ID already binds another normalized digest                            |
-| `bootstrap_integrity_failed`      | partial/inconsistent ownership evidence is observed                           |
+### Acceptance
 
-`bootstrap_already_completed` has priority over bearer possession or a
-new confirmation: there is no implicit takeover. A matching concurrent apply
-commits once and returns one `new` plus one `duplicate`; a conflicting apply
-fails. Random mismatches do not consume a matching confirmation, but attempts
-are bounded by the single preview and its fixed deadline. Success, expiry,
-channel failure, ownership change, or restart consumes/disposes all pending
-material.
+Required negative evidence, in priority order:
 
-## Prioritized negative evidence
+1. **P0, no takeover:** an existing owner, revision `1`, partial ownership rows
+   or legacy Workspace data never allows a second bootstrap or a repair path.
+2. **P0, bearer is not enough:** a valid bearer plus exact preview values but no
+   matching confirmation runs no read or write transaction.
+3. **P0, exact binding:** a wrong command, digest, preview ID, epoch, reserved
+   ID, normalized name, expiry or profile metadata mutates nothing.
+4. **P0, atomicity and recovery:** a failure injected at every row, event or
+   receipt write leaves revision `0`; a commit with a lost response is recovered
+   only through the same-profile receipt.
+5. **P1, concurrency:** same intent gives one commit and one duplicate;
+   different intent gives one commit and one deterministic conflict.
+6. **P1, disposal:** EOF, timeout, extra frame, launcher exit, restart and
+   success each close the channel and dispose the pending confirmation.
+7. **P1, strict schema:** caller-supplied IDs, role, authority, credential,
+   proof, path, UID, profile, timestamp or unknown fields are rejected.
 
-The minimum implementation gate is:
+Schema tests cover three groups: valid preview and apply shapes; rejection of
+caller authority and malformed bindings; and result, receipt and owner
+relationships. Authority, transaction, concurrency and disposal evidence
+belongs to Node and CLI boundary tests.
 
-1. **P0 — no takeover:** existing owner, revision `1`, partial ownership rows,
-   or legacy Workspace data never permits a second bootstrap or repair path.
-2. **P0 — bearer is insufficient:** valid local bearer plus exact preview binding values but no
-   matching inherited confirmation produces no read or write transaction.
-3. **P0 — exact binding:** wrong command, digest, preview ID, epoch, reserved ID,
-   normalized name, expiry, or profile metadata produces no mutation.
-4. **P0 — atomicity and recovery:** injected failure at every row/event/receipt
-   write leaves revision `0`; commit with a lost response is recovered only by
-   the same-profile receipt.
-5. **P1 — concurrency:** same intent is one commit/one duplicate; different
-   intent is one commit/one deterministic conflict.
-6. **P1 — disposal:** EOF, timeout, extra frame, launcher exit, restart, and
-   success each close the channel and dispose the pending confirmation evidence.
-7. **P1 — strict schema:** caller-supplied IDs, role, authority, credential, proof,
-   path, UID, profile, timestamp, or unknown fields are rejected.
+### Implementation slice
 
-The future module-local protocol schemas should have exactly three bootstrap
-test groups: valid preview/apply shapes; rejection of caller authority and malformed
-bindings; and apply-result/receipt/owner relationship checks. Real authority,
-transaction, concurrency, and disposal evidence belongs to the later Node and
-CLI boundary tests, not schema tests.
+One change, in repository order:
 
-## Next implementable vertical slice
+1. the two Effect schemas and their three contract test groups;
+2. both release-disabled methods in the registry with risk, confirmation,
+   receipt, error and CLI-only exposure metadata;
+3. SDK bindings that never expose the inherited confirmation or channel
+   internals;
+4. one scoped Node bootstrap service, two handlers, the FD 3 adapter and one
+   atomic SQLite transaction;
+5. `maia node bootstrap` only: controlling-terminal confirmation, exact JSON
+   output, receipt recovery and built local tests.
 
-One canary-only change should implement just this contract in repository order:
-
-1. add the two module-local Effect schemas and their three strict contract
-   test groups;
-2. register both release-disabled internal methods with risk, confirmation,
-   receipt, error, and CLI-only exposure metadata;
-3. add SDK bindings without exposing Node-private inherited confirmation
-   evidence or channel internals;
-4. add one scoped Node bootstrap service, two handlers, the FD 3 adapter, and
-   one atomic SQLite transaction;
-5. add only `maia node bootstrap`, its controlling-terminal confirmation, exact
-   JSON output, receipt recovery, and built local canary tests.
-
-Do not add invitations, member administration, grants, remote transport,
-Keychain, Desktop/mobile projection, dynamic registry loading, or another
-operation in this slice. Until all five steps and their parity checks land
-together, no bootstrap or team Workspace capability may be claimed.
+No invitations, member administration, grants, remote transport, Keychain,
+Desktop or mobile projection, dynamic registry loading or other operation in
+this slice. No bootstrap or team Workspace capability may be claimed until all
+five steps and their parity checks land.

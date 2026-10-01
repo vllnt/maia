@@ -1,7 +1,8 @@
 # Development
 
-How to set up a checkout, work in it, run several checkouts in parallel, and
-what CI runs. Commands run from the repository root.
+Status: describes the current tooling (`package.json` scripts, `scripts/dev`,
+`scripts/quality` and `.github/workflows/ci.yml`). Commands run from the
+repository root.
 
 ## Setup
 
@@ -68,9 +69,9 @@ the temporary one tests use, not a second user home: yours stays `~/.maia`.
 
 `remove` refuses while the worktree's Node runs, while its lock remains (pass
 `--force` after a crash), or while it has uncommitted changes (`--force`
-discards them). It deletes the worktree and the profile's Node data, which
-until the single-home layout lives in the OS state directory under the
-profile hash. It keeps the branch.
+discards them). It deletes the worktree and the profile's Node data (today in
+the OS state directory under the profile hash; see
+[one home](./release.md#one-home-maia)). It keeps the branch.
 
 The main checkout keeps its own `.cache/turbo`. To share the cache with your
 dev worktrees, replace that directory with a link to the shared one.
@@ -96,9 +97,13 @@ push to main: every package       pull request: changed packages + dependents
           quality: format, policy, lint, typecheck, build
           (pnpm check:quality; saves the exact-commit Turborepo cache)
                        │
-        ┌──────────────┼───────────────┬──────────────────┐
-  test: tooling +   test: Node 1/2   test: Node 2/2   client E2E (when the
-  other packages                                       client renderer changed)
+        ┌──────────────┼───────────────┬──────────────────┬──────────────────┐
+  test: tooling +   test: Node 1/2   test: Node 2/2   client E2E (when the   macOS process host
+  other packages                                      client renderer        (when the Node
+                                                      changed)               changed)
+
+  Linux process host (always, in parallel): hardened build, static analysis,
+  fuzzing and lifecycle scenarios under sanitizers
 ```
 
 The scope comes from `scripts/quality/change-scope.mjs`. A pull request is
@@ -108,7 +113,8 @@ package, its dependents, and any package whose task declares the path as a
 `$TURBO_ROOT$` input in `turbo.json`. Any other path except `docs/` and root
 Markdown selects every package, and so does a missing base. Pushes to main
 always run everything. Jobs restore the Turborepo cache from earlier runs, so
-unchanged packages are cache hits.
+unchanged packages are cache hits. Publishing is a separate workflow; see
+[release](./release.md).
 
 ## Troubleshooting
 
