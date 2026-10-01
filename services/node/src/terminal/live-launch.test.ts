@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -100,7 +101,14 @@ const profilePaths = (root: string): ResolvedProfilePaths => ({
 
 const seedWorkspace = async (paths: ResolvedProfilePaths): Promise<void> => {
   const root = await realpath(repositoryRoot);
-  const gitCommonDirectory = await realpath(join(root, ".git"));
+  // In a linked worktree `.git` is a file, so ask Git for the common directory.
+  const gitCommonDirectory = await realpath(
+    execFileSync(
+      "git",
+      ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+      { cwd: root, encoding: "utf8" },
+    ).trim(),
+  );
   const [rootMetadata, gitMetadata] = await Promise.all([
     lstat(root, { bigint: true }),
     lstat(gitCommonDirectory, { bigint: true }),
