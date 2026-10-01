@@ -1074,20 +1074,20 @@ already exist (`projects`, `interactions`, `command_receipts`), and other parts
 are built under different names (`sessions`, `session_turns`, `domain_events`,
 `interaction_resolutions`).
 
-| Area                      | Tables and contract keys                                                                                                                                                                                                                                               |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity and grants       | `actors`; `devices` (unique public-key fingerprint); `authorization_grants`; `capability_enablements`; `project_memberships` (Project+actor)                                                                                                                           |
-| Configuration             | `config_snapshots` (unique digest); `agent_definition_snapshots` (unique namespace/Agent/revision/digest); `projects` (unique canonical root); `project_inventory_snapshots` (unique registry revision/source digest)                                                  |
-| Sessions and activations  | `agent_sessions` (partial unique active home); `agent_session_relations` (unique child, acyclic lineage); `session_activations` (unique Session+sequence); `activation_attempts` (unique assignment/epoch); `effect_ledger` (unique activation+tool-call)              |
-| Session support           | `session_task_ledgers` (CAS boundary); `session_tasks`; `session_goals` (partial unique current goal); `interactions`; `interaction_responses` (unique idempotency key); `session_processes` (unique supervisor identity); `process_output_chunks` (unique byte range) |
-| Confirmation and receipts | `operation_previews`; `confirmation_consumptions` (unique token digest, unique preview); `command_receipts`                                                                                                                                                            |
-| Messaging                 | `agent_messages` (unique sender idempotency key); `message_deliveries` (claim, visibility, retry, dead-letter)                                                                                                                                                         |
-| Scheduling and placement  | `routines` / `routine_ticks` (unique Routine+revision+scheduledAt); `admission_queue` (unique activation); `budget_reservations`; `placement_plans`; `session_assignments` (one active worker); `node_registrations` (revision, epoch, heartbeat); `handoffs`          |
-| Connections and providers | `connections_public` (unique name); `connection_grants`; `credential_leases`; `provider_attempts`; `provider_usage_ledger` (unique provider request); `provider_circuit_state`; `external_bindings` (unique adapter+remote identity)                                   |
-| A2A and voice             | `a2a_peers` (unique identity/card digest); `a2a_tasks` (unique peer+external task identity); `voice_sessions`; `voice_turns`                                                                                                                                           |
-| Events and evidence       | `ordered_events` (owner+sequence, unique event ID); `trace_outbox` (owner+sequence); `trace_segments` (unique owner+range); `trace_exports`; `artifacts` (unique digest+Project); `retention_jobs`; `backups` (unique manifest digest)                                 |
-| Observation               | `observation_partitions` (next/committed/evidence watermarks); `observation_spool_segments`; `observation_processors` (processor+version); `observation_checkpoints` (processor+partition); `observation_saved_filters`                                                |
-| Evaluation                | `evaluations` (unique result digest); `maintenance_proposals`                                                                                                                                                                                                          |
+| Area                      | Tables and contract keys                                                                                                                                                                                                                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Identity and grants       | `actors`; `devices` (unique public-key fingerprint; actor and revocation indexes); `authorization_grants` (actor, scope, capability, revision and expiry indexes: server-side authorization truth); `capability_enablements`; `project_memberships` (Project+actor; role and grant revision)                                                     |
+| Configuration             | `config_snapshots` (unique digest); `agent_definition_snapshots` (unique namespace/Agent/revision/digest); `projects` (unique canonical root); `project_inventory_snapshots` (unique registry revision/source digest)                                                                                                                            |
+| Sessions and activations  | `agent_sessions` (partial unique active home); `agent_session_relations` (unique child, acyclic lineage); `session_activations` (unique Session+sequence); `activation_attempts` (unique assignment/epoch); `effect_ledger` (unique activation+tool-call)                                                                                        |
+| Session support           | `session_task_ledgers` (CAS boundary); `session_tasks`; `session_goals` (partial unique current goal); `interactions`; `interaction_responses` (unique idempotency key); `session_processes` (unique supervisor identity); `process_output_chunks` (unique byte range)                                                                           |
+| Confirmation and receipts | `operation_previews`; `confirmation_consumptions` (unique token digest, unique preview); `command_receipts`                                                                                                                                                                                                                                      |
+| Messaging                 | `agent_messages` (unique sender idempotency key); `message_deliveries` (claim, visibility, retry, dead-letter)                                                                                                                                                                                                                                   |
+| Scheduling and placement  | `routines` / `routine_ticks` (unique Routine+revision+scheduledAt); `admission_queue` (unique activation); `budget_reservations`; `placement_plans`; `session_assignments` (one active worker); `node_registrations` (revision, epoch, heartbeat); `handoffs`                                                                                    |
+| Connections and providers | `connections_public` (unique name); `connection_grants` (Connection plus actor or Project; capability, revision and expiry indexes: exact credential-use authority); `credential_leases`; `provider_attempts`; `provider_usage_ledger` (unique provider request); `provider_circuit_state`; `external_bindings` (unique adapter+remote identity) |
+| A2A and voice             | `a2a_peers` (unique identity/card digest; grant and revocation indexes); `a2a_tasks` (keyed by internal task; unique peer+external task identity: A2A identity and update mapping); `voice_sessions`; `voice_turns`                                                                                                                              |
+| Events and evidence       | `ordered_events` (owner+sequence, unique event ID); `trace_outbox` (owner+sequence); `trace_segments` (unique owner+range); `trace_exports`; `artifacts` (unique digest+Project); `retention_jobs`; `backups` (unique manifest digest)                                                                                                           |
+| Observation               | `observation_partitions` (next/committed/evidence watermarks); `observation_spool_segments`; `observation_processors` (processor+version); `observation_checkpoints` (processor+partition); `observation_saved_filters`                                                                                                                          |
+| Evaluation                | `evaluations` (unique result digest); `maintenance_proposals`                                                                                                                                                                                                                                                                                    |
 
 Foreign keys preserve Project/Session/activation ownership. Normal domain
 operations archive or tombstone instead of cascading deletion. Every aggregate
@@ -1096,7 +1096,12 @@ has a positive CAS revision and created/updated timestamps.
 Target tables arrive through additive, versioned migrations. Existing rows,
 identities, events and receipts stay readable and are never silently
 reinterpreted (for example, existing Run/Task/Dispatch rows are not public
-Session-local tasks). No migration rewrites user source config, deletes durable
+Session-local tasks). A cutover takes a verified backup marker, backfills
+immutable snapshots and exact legacy-ID aliases, runs bounded dual-read
+validation of aggregate, event and receipt projections, switches one protocol
+→ SDK → CLI → Node → worker slice behind a rollback reader marker, and emits
+machine-readable replacement diagnostics for legacy commands and configuration
+during a bounded compatibility window. No migration rewrites user source config, deletes durable
 state or adds a dependency without an explicit operation, preview, exact diff,
 backup marker, CAS and receipt.
 
@@ -1138,6 +1143,15 @@ Each capability ships unit, contract, migration, crash/fault, security,
 end-to-end and performance tests. Release tests use deterministic fake layers;
 live provider tests are opt-in conformance tests unless a release environment
 explicitly supplies credentials.
+
+| Capability  | Required failure and security cases                                                                  | Performance              |
+| ----------- | ---------------------------------------------------------------------------------------------------- | ------------------------ |
+| auth        | wrong credential, actor, Project and replay; Node restart and expiry; credential bootstrap migration | request p95              |
+| Session     | worker or Node kill at each activation/effect edge; stale epoch; unauthorized tool                   | activation and event p95 |
+| process     | path, network and environment escape; process-tree loss                                              | RSS and output limits    |
+| observation | burst, slow client, replay, gaps, policy revocation, cross-Project or content cursor replay          | ingest, fan-out and lag  |
+| traces      | partial write, disk full, tamper, ACL and redaction                                                  | append and query p95     |
+| evaluation  | poisoning, self-modification, evaluator disconnect                                                   | bounded sample           |
 
 - No unauthenticated, wrong-Project, expired or replayed request reaches a
   domain service.

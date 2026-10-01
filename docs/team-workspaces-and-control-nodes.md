@@ -1,6 +1,8 @@
 # Team Workspaces and control Nodes
 
-Status: planned; nothing here is registered, callable or persisted. The
+Status: planned; nothing here is registered, callable or persisted, and it
+adds no listener, credential, key, dependency, remote identity provider or
+runtime extension. The
 first-owner bootstrap prototype (a Node scope and module-local protocol
 schemas) was deleted in commit `9cdbe82`; its parent commit still has it. This
 is the identity foundation of the
@@ -185,7 +187,8 @@ whitespace) of the apply method, schema version, command ID, expected revision,
 both normalized names, Node ID, Node epoch and every reserved ID. Preview writes
 nothing durable. A profile holds at most one pending preview; it lives two
 minutes and never survives restart. Preview issues no proof token; the binding
-values are not authority.
+values are not authority. The matching inherited confirmation stays Node-private
+evidence of the approved ceremony.
 
 **`team-workspace.bootstrap.apply`** repeats the preview intent and adds only
 the binding values:
@@ -215,7 +218,8 @@ the binding values:
   Same command ID with another digest fails with `idempotency_conflict`.
 - No third read operation: the apply result is the initial projection. After an
   unknown transport outcome the CLI calls `receipt.get(commandId)` on the same
-  profile. If no receipt exists and the Node is still unowned with the same live
+  profile; its stored result is that same bounded projection (created IDs,
+  `owner` role, revision `1`, delivery). If no receipt exists and the Node is still unowned with the same live
   preview and unread confirmation, apply may be retried with the same values.
   An owned Node without the matching receipt is `bootstrap_integrity_failed`,
   never permission to bootstrap again.

@@ -573,7 +573,8 @@ multi-Control UI are not capacity prerequisites.
   use Control Node time.
 - **Assignment and handoff.** An assignment binds activation, Node, worker or
   executor, revision, lease epoch, capability evidence digest and expiry;
-  stale epochs are rejected. Handoff is
+  stale epochs are rejected. A handoff increments the assignment epoch before
+  another Node may write. Handoff is
   `planned -> draining -> fenced -> preparing -> assigned -> completed`
   (`failed` and `outcome-unknown` need reconciliation); the destination starts
   only when environment provenance and capability evidence match the plan.
