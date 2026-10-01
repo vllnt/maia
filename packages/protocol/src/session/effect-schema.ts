@@ -4,6 +4,7 @@ import { agentDefinitionReferenceEffectSchema } from "../agent/reference-effect-
 import { aggregateRevisionEffectSchema } from "../aggregate/revision-effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { protocolIdentifierEffectSchema } from "../envelope/envelope-effect-schema.js";
+import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
 import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
 import { sessionTurnEventEffectSchema } from "../turn/effect-schema.js";
 
@@ -158,11 +159,14 @@ export const sessionRuntimeResumedEventEffectSchema =
     runtimeReadyPayloadEffectSchema,
   );
 
-/** A person stopped the Session; its runtime ended and pending turns settled. */
+/**
+ * A person stopped the Session, directly or through the emergency hold that
+ * `holdId` names; its runtime ended and pending turns settled.
+ */
 export const sessionStoppedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.stopped",
-    emptyPayloadEffectSchema,
+    Schema.Struct({ holdId: Schema.optional(holdIdentifierEffectSchema) }),
   );
 
 /** A person resumed a stopped or failed Session on its recorded thread. */

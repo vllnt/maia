@@ -36,6 +36,10 @@ import {
   installedHarnessRequestPayloadEffectSchema,
 } from "../harness/installed/effect-schema.js";
 import {
+  holdRequestEffectSchema,
+  holdResultEffectSchema,
+} from "../hold/effect-schema.js";
+import {
   integrationAuthorizationRequestPayloadEffectSchema,
   integrationAuthorizationSuccessResultEffectSchema,
 } from "../integration-authorization/effect-schema.js";
@@ -154,6 +158,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   agentPermissionRequestEffectSchema,
   connectionRequestEffectSchema,
   containerRequestEffectSchema,
+  holdRequestEffectSchema,
   terminalRequestPayloadEffectSchema,
   turnRequestPayloadEffectSchema,
   voiceRequestPayloadEffectSchema,
@@ -403,6 +408,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof agentPermissionResultEffectSchema,
   typeof connectionResultEffectSchema,
   typeof containerResultEffectSchema,
+  typeof holdResultEffectSchema,
   typeof terminalSuccessResultEffectSchema,
   typeof turnSuccessResultEffectSchema,
   typeof voiceSuccessResultEffectSchema,
@@ -432,6 +438,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     agentPermissionResultEffectSchema,
     connectionResultEffectSchema,
     containerResultEffectSchema,
+    holdResultEffectSchema,
     terminalSuccessResultEffectSchema,
     turnSuccessResultEffectSchema,
     voiceSuccessResultEffectSchema,

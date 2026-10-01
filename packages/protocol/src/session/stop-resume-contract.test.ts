@@ -107,5 +107,14 @@ describe("Session stop and resume protocol", () => {
         payload: { reason: "requested" },
       }).success,
     ).toBe(false);
+    expect(
+      [`hold_${"a".repeat(32)}`, "hold_01", "all"].map(
+        (holdId) =>
+          sessionEventSchema.safeParse({
+            ...event("session.stopped"),
+            payload: { holdId },
+          }).success,
+      ),
+    ).toEqual([true, false, false]);
   });
 });

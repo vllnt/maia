@@ -77,6 +77,18 @@ import type {
   InstalledHarnessListResult,
 } from "../harness/installed/contract.js";
 import type {
+  HoldListParameters,
+  HoldListResult,
+  HoldPlaceConfirmParameters,
+  HoldPlaceConfirmResult,
+  HoldPlacePreviewParameters,
+  HoldPlacePreviewResult,
+  HoldReleaseConfirmParameters,
+  HoldReleaseConfirmResult,
+  HoldReleasePreviewParameters,
+  HoldReleasePreviewResult,
+} from "../hold/contract.js";
+import type {
   IntegrationApplyClaudeCodeParameters,
   IntegrationApplyCodexParameters,
   IntegrationApplyPiRpcParameters,
@@ -378,6 +390,11 @@ export type LocalNodeRequestPayload =
       ExecutionWorktreeStatusParameters
     >
   | LocalNodeRequest<"harness.installed.list", InstalledHarnessListParameters>
+  | LocalNodeRequest<"hold.list", HoldListParameters>
+  | LocalNodeRequest<"hold.place.confirm", HoldPlaceConfirmParameters>
+  | LocalNodeRequest<"hold.place.preview", HoldPlacePreviewParameters>
+  | LocalNodeRequest<"hold.release.confirm", HoldReleaseConfirmParameters>
+  | LocalNodeRequest<"hold.release.preview", HoldReleasePreviewParameters>
   | LocalNodeRequest<
       "integration.apply.claude-code",
       IntegrationApplyClaudeCodeParameters
@@ -697,6 +714,11 @@ export type LocalNodeSuccessResult =
   | ExecutionRelocationShowResult
   | ExecutionResult
   | ExecutionWorktreeSuccessResult
+  | HoldListResult
+  | HoldPlaceConfirmResult
+  | HoldPlacePreviewResult
+  | HoldReleaseConfirmResult
+  | HoldReleasePreviewResult
   | InstalledHarnessListResult
   | IntegrationAuthorizationResult
   | InteractionCancelResult

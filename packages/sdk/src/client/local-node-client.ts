@@ -235,6 +235,7 @@ import {
   type ExecutionRelocationClient,
   makeExecutionRelocationClient,
 } from "../execution/index.js";
+import { type HoldClient, makeHoldClient } from "../hold/index.js";
 import {
   type InteractionClient,
   makeInteractionClient,
@@ -281,6 +282,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   PresentationClient &
   ConnectionClient &
   ContainerClient &
+  HoldClient &
   InteractionClient &
   PortLeaseClient &
   SessionMailboxClient &
@@ -1443,6 +1445,12 @@ const makeNodeResourceOperations = (request: LocalNodeRequester) => ({
   ...makeProviderPoolClient(request),
 });
 
+/** Control operations a person confirms. */
+const makeOperatorControlOperations = (request: LocalNodeRequester) => ({
+  ...makeAgentPermissionClient(request),
+  ...makeHoldClient(request),
+});
+
 // Operation composition keeps the public client surface mechanically auditable.
 const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeExecutionOperations(request),
@@ -1462,7 +1470,7 @@ const makeLocalNodeClient = (request: LocalNodeRequester): LocalNodeClient => ({
   ...makeReceiptOperations(request),
   ...makeRuntimeOperations(request),
   ...makeSessionOperations(request),
-  ...makeAgentPermissionClient(request),
+  ...makeOperatorControlOperations(request),
   ...makeTerminalControllerOperations(request),
   ...makeTerminalControllerQueryOperation(request),
   ...makeTerminalCreateOperation(request),
