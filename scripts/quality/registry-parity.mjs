@@ -8,12 +8,12 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 128;
+export const EXPECTED_HELP_USAGE_COUNT = 132;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 24;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 104;
-export const EXPECTED_HELP_FAMILY_COUNT = 23;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 108;
+export const EXPECTED_HELP_FAMILY_COUNT = 24;
 export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:96c3a5e4719592ee7099b45c47c39c7e2fb2989a89592f6ddf6aad47957ec40e";
+  "sha256:4d62dfce60bfe44b9917e0108733c806f85a0a0ac097fff3fe4ea256f5b2c183";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 export const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
@@ -57,6 +57,7 @@ const SOURCE_PATHS = {
   sdkContainer: "packages/sdk/src/container/container.ts",
   sdkFeatureBindings: "packages/sdk/src/feature-bindings/feature-bindings.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
+  sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
   sdkPresentation: "packages/sdk/src/presentation/client.ts",
   sdkProjectWorkspace:
     "packages/sdk/src/project-workspace/project-workspace.ts",
@@ -311,6 +312,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkContainer: RequiredSource;
  *   sdkConnection: RequiredSource;
  *   sdkInteraction: RequiredSource;
+ *   sdkPortLease: RequiredSource;
  *   sdkPresentation: RequiredSource;
  *   sdkFeatureBindings: RequiredSource;
  *   sdkProjectWorkspace: RequiredSource;
@@ -1739,6 +1741,7 @@ const loadRegistrySources = (root) => {
     sdkContainer: read(SOURCE_PATHS.sdkContainer),
     sdkFeatureBindings: read(SOURCE_PATHS.sdkFeatureBindings),
     sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
+    sdkPortLease: read(SOURCE_PATHS.sdkPortLease),
     sdkPresentation: read(SOURCE_PATHS.sdkPresentation),
     sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),
     sdkProviderPool: readRequiredSource(root, SOURCE_PATHS.sdkProviderPool),
@@ -1767,6 +1770,7 @@ const requiredSourceFindings = (sources) =>
     sources.sdkConnection,
     sources.sdkContainer,
     sources.sdkInteraction,
+    sources.sdkPortLease,
     sources.sdkPresentation,
     sources.sdkFeatureBindings,
     sources.sdkProjectWorkspace,
@@ -1794,6 +1798,7 @@ const sourcesAreComplete = (sources) =>
   sources.sdkConnection.content !== false &&
   sources.sdkContainer.content !== false &&
   sources.sdkInteraction.content !== false &&
+  sources.sdkPortLease.content !== false &&
   sources.sdkPresentation.content !== false &&
   sources.sdkFeatureBindings.content !== false &&
   sources.sdkProjectWorkspace.content !== false &&
@@ -1884,6 +1889,7 @@ const parseAllSdkOperations = (required) => {
     [required.sdkConnection, "ConnectionClient"],
     [required.sdkContainer, "ContainerClient"],
     [required.sdkInteraction, "InteractionClient"],
+    [required.sdkPortLease, "PortLeaseClient"],
     [required.sdkPresentation, "PresentationClient"],
     [required.sdkProjectWorkspace, "ProjectWorkspaceClient"],
     [required.sdkProviderPool, "ProviderPoolClient"],

@@ -91,6 +91,7 @@ import type { InteractionCliDependencies } from "../interaction/client.js";
 import type { AgentProviderAccess } from "../login/agent-provider.js";
 import type { McpCliDependencies } from "../mcp/index.js";
 import type { makeOrchestrationClient } from "../orchestration/client.js";
+import type { PortLeaseCliDependencies } from "../port-lease/client.js";
 import type { PresentationCliDependencies } from "../presentation/index.js";
 import type {
   AttachRepositoryInput,
@@ -143,6 +144,7 @@ export type CliDependencies = Partial<
     PresentationCliDependencies &
     McpCliDependencies &
     InteractionCliDependencies &
+    PortLeaseCliDependencies &
     ProjectMetadataCliDependencies
 > & {
   readonly acknowledgeAttachedSessionDelivery?: (

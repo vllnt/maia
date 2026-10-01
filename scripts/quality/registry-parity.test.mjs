@@ -72,13 +72,14 @@ void test("locks the current public inventory from source registries", () => {
   assert.equal(report.helpCandidateCount, EXPECTED_HELP_CANDIDATE_COUNT);
   assert.equal(report.helpFamilyCount, EXPECTED_HELP_FAMILY_COUNT);
   assert.equal(report.registryDigest, EXPECTED_REGISTRY_DIGEST);
-  assert.equal(report.cases.length, 151);
+  assert.equal(report.cases.length, 155);
 });
 
 void test("accounts for every operation added since the stale 107 count", () => {
   const { report } = currentReport();
   // The old 107 count missed project.context.{list,record,show} and session.spawn
-  // in 0183124. Accepted containers add six; confirmed Project metadata adds four.
+  // in 0183124. Accepted containers add six; confirmed Project metadata adds
+  // four; advisory port leases add four.
   [
     "project.context.list",
     "project.context.record",
@@ -94,6 +95,10 @@ void test("accounts for every operation added since the stale 107 count", () => 
     "project.create.preview",
     "project.rename.confirm",
     "project.rename.preview",
+    "port.lease.acquire",
+    "port.lease.list",
+    "port.lease.release",
+    "port.lease.renew",
   ].forEach((method) => {
     assert.equal(
       report.cases.filter((entry) => entry.method === method).length,

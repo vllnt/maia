@@ -42,19 +42,20 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // HTTP modules (about 65 KB packed), loaded when `maia mcp` runs, not at startup.
 const APPROVED_PACKED_BYTES = 288_815;
 const APPROVED_ENTRY_COUNT = 71;
-const SLICE_ENTRY_DELTA = 90;
+// S16 port leases add eight packed entries and 2,916 standalone bytes.
+const SLICE_ENTRY_DELTA = 98;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 289_687;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 875_170;
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 297_622;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 908_218;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 const STANDALONE_CEILING_BYTES = 256 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 253_328;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 256_244;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "0be3552c3f94a60a9848d3d79b1d97b3e0050006776cd9a2f85b8ac49f0bd1ed";
+  "bbcc24c21ad47d4b584f695ccc5f64e35128f6ac9b607e69d5be5dbe72c67176";
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
 const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
@@ -257,7 +258,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 128);
+  assert.equal(HELP_USAGE.length, 132);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -273,7 +274,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    128,
+    132,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

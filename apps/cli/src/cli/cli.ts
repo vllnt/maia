@@ -137,6 +137,10 @@ const PRODUCT_COMMANDS = {
     import("../mcp/index.js").then((module) =>
       module.runMcpCommand(tokens, context),
     ),
+  port: (tokens: readonly string[], context: CommandContext) =>
+    import("../port-lease/commands.js").then((module) =>
+      module.runPortCommand(tokens, context),
+    ),
   presentation: (tokens: readonly string[], context: CommandContext) =>
     import("../presentation/index.js").then((module) =>
       module.runPresentationCommand(tokens, context),
@@ -243,6 +247,7 @@ const NODE_BACKED_COMMANDS = new Set([
   "login",
   "mcp",
   "monitor",
+  "port",
   "presentation",
   "project",
   "provider",
@@ -340,6 +345,7 @@ const loadConnection = () => import("../connection/client.js");
 const loadIntegration = () => import("../integration/client.js");
 const loadPresentation = () => import("../presentation/index.js");
 const loadMcp = () => import("../mcp/index.js");
+const loadPortLease = () => import("../port-lease/client.js");
 
 /* eslint-disable max-params -- The four inputs are the lazy binding contract. */
 const lazyDependencies = <
@@ -570,6 +576,17 @@ const makeDefaultCliDependencies = (
     loadContext,
     (module, node) => module.makeContextClient(node),
     ["showAttachedCurrentContext", "showCurrentContext"],
+    profile,
+  ),
+  ...lazyDependencies(
+    loadPortLease,
+    (module, node) => module.makePortLeaseClient(node),
+    [
+      "acquirePortLease",
+      "listPortLeases",
+      "releasePortLease",
+      "renewPortLease",
+    ],
     profile,
   ),
   ...lazyDependencies(

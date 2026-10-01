@@ -1887,6 +1887,34 @@ opaque cursors cannot cross actor, operation or container scope. Reconcile an
 ambiguous confirmation with `receipt show <command-id>` before new work.
 Built-artifact qualification remains incomplete; these are not release-qualified.
 
+### Port lease candidate
+
+```text
+maia port lease --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>] [--command-id <id>]
+maia port renew <lease-id> --expected-revision <revision> [--command-id <id>]
+maia port release <lease-id> [--command-id <id>]
+maia port list [--session <session-id>] [--limit <1..100>] [--after <cursor>]
+```
+
+These four source candidates map one to one to `port.lease.acquire`, `renew`,
+`release` and `list`, also served as the MCP tools `port_lease_acquire`,
+`port_lease_renew`, `port_lease_release` and `port_lease_list`. A lease holds 1
+to 8 TCP ports from the Node's range (`MAIA_PORT_RANGE`, default
+`41000-41999`) for an exact Session or, without `--session`, for the caller.
+The Node grants a port after a loopback connect and bind probe finds it free;
+`--preferred` is a hint honored inside the range. Leases expire after 15
+minutes unless renewed at their exact revision, end when their Session stops
+or fails, and are reconciled at Node start. `release` is idempotent. A Session
+holding leases at launch gets `MAIA_PORTS=<port>,<port>`; nothing else in its
+environment changes.
+
+Leases are advisory: the Node never restricts binds, never blocks a Session
+over ports and never signals a process. `list` reports, per port, whether
+something listens on it now (`probes[].inUse`; an asterisk in text output).
+JSON output is the lossless result with its receipt. Typed failures are
+`port_pool_exhausted` (retryable; counts leased and busy ports),
+`port_lease_not_found`, `port_lease_expired` and `port_lease_conflict`.
+
 ### Implemented today
 
 ```text

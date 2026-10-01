@@ -227,6 +227,30 @@ const inventoryRows = [
   ],
   [
     1,
+    "port.lease.acquire",
+    "acquirePortLease",
+    "maia [--json] [--profile <name>] port lease --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>] [--command-id <id>]",
+  ],
+  [
+    1,
+    "port.lease.renew",
+    "renewPortLease",
+    "maia [--json] [--profile <name>] port renew <lease-id> --expected-revision <revision> [--command-id <id>]",
+  ],
+  [
+    1,
+    "port.lease.release",
+    "releasePortLease",
+    "maia [--json] [--profile <name>] port release <lease-id> [--command-id <id>]",
+  ],
+  [
+    1,
+    "port.lease.list",
+    "listPortLeases",
+    "maia [--json] [--profile <name>] port list [--session <session-id>] [--limit <1..100>] [--after <cursor>]",
+  ],
+  [
+    1,
     "integration.plan.codex",
     "planCodexIntegration",
     "maia [--json] [--profile <name>] integration codex plan",

@@ -7,6 +7,10 @@ import {
   connectionListParametersSchema,
   connectionShowParametersSchema,
   connectionUsageShowParametersSchema,
+  portLeaseAcquireParametersSchema,
+  portLeaseListParametersSchema,
+  portLeaseReleaseParametersSchema,
+  portLeaseRenewParametersSchema,
   projectListParametersSchema,
   projectShowParametersSchema,
   receiptGetParametersSchema,
@@ -93,6 +97,30 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     ),
   ],
   ["node.status", status],
+  [
+    "port.lease.acquire",
+    validated(portLeaseAcquireParametersSchema, (client, parameters, options) =>
+      client.acquirePortLease(parameters, options),
+    ),
+  ],
+  [
+    "port.lease.list",
+    validated(portLeaseListParametersSchema, (client, parameters, options) =>
+      client.listPortLeases(parameters, options),
+    ),
+  ],
+  [
+    "port.lease.release",
+    validated(portLeaseReleaseParametersSchema, (client, parameters, options) =>
+      client.releasePortLease(parameters, options),
+    ),
+  ],
+  [
+    "port.lease.renew",
+    validated(portLeaseRenewParametersSchema, (client, parameters, options) =>
+      client.renewPortLease(parameters, options),
+    ),
+  ],
   [
     "project.list",
     validated(projectListParametersSchema, (client, parameters, options) =>

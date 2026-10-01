@@ -41,6 +41,7 @@ export const nodeBackedCommands = Object.freeze([
   "login",
   "mcp",
   "monitor",
+  "port",
   "presentation",
   "project",
   "provider",

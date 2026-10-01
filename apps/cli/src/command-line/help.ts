@@ -26,6 +26,7 @@ export const HELP_FAMILY_NAMES = [
   "integration",
   "mcp",
   "login",
+  "port",
 ] as const;
 
 export type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -91,7 +92,8 @@ type HelpFamily =
   | 19
   | 20
   | 21
-  | 22;
+  | 22
+  | 23;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -194,6 +196,18 @@ const HELP_USAGE_ROWS = [
     19,
     `connection signin <connection-id> [--device-code]${commandIdOption}`,
   ],
+  [
+    candidate,
+    23,
+    `port lease --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>]${commandIdOption}`,
+  ],
+  [
+    candidate,
+    23,
+    `port renew <lease-id>${expectedRevisionOption}${commandIdOption}`,
+  ],
+  [candidate, 23, `port release <lease-id>${commandIdOption}`],
+  [candidate, 23, `port list [--session <session-id>]${pageOptions}`],
   [candidate, 20, "integration codex plan"],
   [candidate, 20, "integration codex status"],
   [candidate, 20, `integration codex apply <plan-id>${commandIdOption}`],
@@ -535,6 +549,7 @@ const HELP_SUMMARIES = [
   "Approve vendor executables.",
   "Coordinator MCP server.",
   "Worker accounts and model providers.",
+  "Advisory port leases.",
 ] as const;
 
 export const createHelpRegistryDigest = (

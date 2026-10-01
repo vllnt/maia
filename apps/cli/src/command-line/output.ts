@@ -127,6 +127,11 @@ import {
 import type { CliRunListResult } from "../orchestration/compact-run-list.js";
 import { projectRunListResult } from "../orchestration/compact-run-list.js";
 import {
+  type CliPortLeaseResult,
+  formatPortLeaseResult,
+  isPortLeaseResult,
+} from "../port-lease/output.js";
+import {
   type CliPresentationResult,
   formatPresentationResult,
   isPresentationResult,
@@ -643,6 +648,7 @@ export type CliSuccessResult =
   | CliLoginResult
   | CliMonitorResult
   | CliOrchestrationResult
+  | CliPortLeaseResult
   | CliPresentationResult
   | CliProjectMetadataResult
   | CliProjectResult
@@ -1076,6 +1082,7 @@ type CliNodeSuccessResult = Exclude<
   | CliInteractionResult
   | CliLoginListResult
   | CliLoginResult
+  | CliPortLeaseResult
   | CliPresentationResult
   | CliProjectMetadataResult
   | CliStatusResult
@@ -1505,6 +1512,7 @@ const formatHumanSuccess = (result: CliSuccessResult): string => {
   if (isContainerResult(result)) return formatContainerResult(result);
   if (isInteractionResult(result)) return formatInteractionResult(result);
   if (isConnectionResult(result)) return formatConnectionResult(result);
+  if (isPortLeaseResult(result)) return formatPortLeaseResult(result);
   if (isLoginListResult(result)) return formatLoginList(result);
   if (result.command === "help") return formatHumanHelp(result);
   if (result.command === "status") {
@@ -1581,7 +1589,11 @@ export const reportError = (
   ) {
     return EXIT_USAGE;
   }
-  if (error.code === "resource_not_found") return EXIT_DATA_NOT_FOUND;
+  if (
+    error.code === "resource_not_found" ||
+    error.code === "port_lease_not_found"
+  )
+    return EXIT_DATA_NOT_FOUND;
   if (error.code === "authentication_failed") return EXIT_PERMISSION;
   if (
     error.code === "node_unavailable" ||

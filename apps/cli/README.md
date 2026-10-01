@@ -51,6 +51,7 @@ commands from source candidates; `maia help <family>` shows one family.
 | `project`, `workspace`, `container`       | Register repositories, execution Workspaces and Workspace containers      |
 | `session`, `turn`                         | Create, start, observe, stop and resume workers; send, wait and interrupt |
 | `receipt`                                 | Look up the outcome of any mutation by command ID                         |
+| `port`                                    | Advisory loopback port leases for Sessions sharing one machine            |
 | `interaction`                             | Record-only questions to a person                                         |
 | `run`, `terminal`, `execution`, `context` | Run records, live terminals, execution environments, invocation context   |
 | `presentation`, `provider`                | Read-only view specifications and model-provider pools                    |
@@ -100,8 +101,9 @@ code. A person approves vendor executables with `maia integration
 
 ## Coordinator MCP server
 
-`maia mcp` serves 21 coordinator tools over stdio (MCP protocol 2025-06-18),
-such as `session_create`, `turn_send`, `turn_wait` and `receipt_get`. Their
+`maia mcp` serves 25 coordinator tools over stdio (MCP protocol 2025-06-18),
+such as `session_create`, `turn_send`, `turn_wait`, `port_lease_acquire` and
+`receipt_get`. Their
 input schemas are generated from `@maiaos/protocol`, so they never drift from
 the JSON commands. No human-only operation (accounts, integrations,
 confirmations, answers) is exposed. The [`maia` Claude Code plugin](../../plugins/maia)
@@ -125,7 +127,7 @@ reconcile with `maia receipt show`. See the
 
 Source-implemented candidate; many families are release-disabled, as
 `maia help --json` reports. Planned: `maia session attach` with live streaming
-(S12), `maia port lease` and `maia lock` (S16), `maia node add` for fleets
+(S12), `maia lock` (S16), `maia node add` for fleets
 (S14) and `maia update` (RL4). A team Workspace first-owner bootstrap is
 designed, not implemented; see
 [team Workspaces and Control Nodes](../../docs/team-workspaces-and-control-nodes.md).
