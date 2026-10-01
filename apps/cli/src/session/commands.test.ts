@@ -5,6 +5,8 @@ import { Effect } from "effect";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 
+import { observed } from "./testing/observation.js";
+
 const unexpected = (): Promise<never> =>
   Promise.reject(new Error("The dependency should not be called."));
 
@@ -939,4 +941,164 @@ void test("rejects unsupported runtime and cursor input before I/O", async () =>
     64,
   );
   assert.equal(calls, 0);
+});
+
+const lifecycleResult = (method: "session.resume" | "session.stop") => ({
+  delivery: "new",
+  method,
+  receipt: {
+    actorId: "actor_local_user",
+    aggregateRevision: "8",
+    commandId: "command_lifecycle",
+    createdAt: "2026-09-30T08:00:00.000Z",
+    eventCursor: "40",
+    method,
+    receiptId: "receipt_lifecycle",
+    targetId: "session_a",
+    targetType: "session",
+  },
+  session: {
+    id: "session_a",
+    revision: "8",
+    state: method === "session.stop" ? "stopped" : "recovering",
+  },
+});
+
+const runLifecycle = async (argv: readonly string[]) => {
+  const calls: (readonly [string, unknown])[] = [];
+  const output: string[] = [];
+  const dependencies = {
+    resumeSession: (input: unknown) => {
+      calls.push(["resume", input]);
+      return Promise.resolve({
+        ok: true as const,
+        value: lifecycleResult("session.resume"),
+      });
+    },
+    stopSession: (input: unknown) => {
+      calls.push(["stop", input]);
+      return Promise.resolve({
+        ok: true as const,
+        value: lifecycleResult("session.stop"),
+      });
+    },
+  } as unknown as CliDependencies;
+  const io: CliIo = {
+    stderr: (text) => output.push(text),
+    stdout: (text) => output.push(text),
+  };
+  const code = await makeCli(dependencies)(argv, "0.0.0", io);
+  return { calls, code, output: output.join("") };
+};
+
+void test("session stop and resume send the exact compare-and-set input", async () => {
+  const stopped = await runLifecycle([
+    "session",
+    "stop",
+    "session_a",
+    "--expected-revision",
+    "7",
+    "--command-id",
+    "command_stop",
+  ]);
+  const resumed = await runLifecycle([
+    "--json",
+    "session",
+    "resume",
+    "session_a",
+    "--expected-revision",
+    "8",
+  ]);
+  assert.equal(stopped.code, 0);
+  assert.deepEqual(stopped.calls, [
+    [
+      "stop",
+      {
+        commandId: "command_stop",
+        expectedRevision: "7",
+        sessionId: "session_a",
+      },
+    ],
+  ]);
+  assert.equal(stopped.output, "session_a\tstopped\t8\n");
+  assert.equal(resumed.code, 0);
+  assert.deepEqual(resumed.calls, [
+    ["resume", { expectedRevision: "8", sessionId: "session_a" }],
+  ]);
+  assert.deepEqual(JSON.parse(resumed.output).result, {
+    command: "session.resume",
+    result: {
+      delivery: "new",
+      receipt: lifecycleResult("session.resume").receipt,
+      revision: "8",
+      sessionId: "session_a",
+      state: "recovering",
+    },
+  });
+});
+
+void test("session stop and resume require a Session and its revision", async () => {
+  const results = await Promise.all([
+    runLifecycle(["session", "stop", "session_a"]),
+    runLifecycle(["session", "resume", "--expected-revision", "3"]),
+  ]);
+  assert.deepEqual(
+    results.map((result) => [result.code, result.calls.length]),
+    [
+      [64, 0],
+      [64, 0],
+    ],
+  );
+});
+
+const runObserve = async (argv: readonly string[]) => {
+  const calls: unknown[] = [];
+  const stdout: string[] = [];
+  const dependencies = {
+    observeSessions: (input: unknown) => {
+      calls.push(input);
+      return Promise.resolve({ ok: true as const, value: observed });
+    },
+  } as unknown as CliDependencies;
+  const io: CliIo = {
+    stderr: (text) => stdout.push(text),
+    stdout: (text) => stdout.push(text),
+  };
+  const code = await makeCli(dependencies)(argv, "0.0.0", io);
+  return { calls, code, output: stdout.join("") };
+};
+
+void test("session observe sends every live Session or the named ids", async () => {
+  const all = await runObserve(["session", "observe"]);
+  const named = await runObserve([
+    "--json",
+    "session",
+    "observe",
+    "session_live",
+    "session_parked",
+    "--stall-after",
+    "60",
+  ]);
+  assert.equal(all.code, 0);
+  assert.deepEqual(all.calls, [{}]);
+  assert.deepEqual(named.calls, [
+    { sessionIds: ["session_live", "session_parked"], stallAfterSeconds: 60 },
+  ]);
+  assert.deepEqual(JSON.parse(named.output), {
+    ok: true,
+    result: { command: "session.observe", result: observed },
+  });
+});
+
+void test("session observe rejects a stall window outside its bounds before any request", async () => {
+  const invalid = ["9", "86401", "1.5", "abc", "0"];
+  const results = await Promise.all(
+    invalid.map((value) =>
+      runObserve(["session", "observe", "--stall-after", value]),
+    ),
+  );
+  assert.deepEqual(
+    results.map((result) => [result.code === 0, result.calls.length]),
+    invalid.map(() => [false, 0]),
+  );
 });
