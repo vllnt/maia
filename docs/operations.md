@@ -400,9 +400,12 @@ tools and voice do not.
   running stops: queued turns fail `turn_rejected`, an in-flight turn settles
   `outcome-unknown` (`runtime_exited`) for the existing reconciliation, the
   activation stops, and the Session records `session.stopped` with the
-  `holdId`. After the commit the Node ends each live runtime, as `session.stop`
-  does. A Session that started after the preview makes the confirmation fail;
-  preview again.
+  `holdId`. After the commit the Node ends each live Codex or Claude Code
+  runtime, as `session.stop` does. The managed Pi runtime has no stop port yet
+  (nor does `session.stop`): a Pi worker may finish its current model call, but
+  its turn and activation writes are refused because the Session is already
+  stopped. A Session that started after the preview makes the confirmation
+  fail; preview again.
 - **Release.** Release is previewed and confirmed against the hold revision;
   it restores admission at once. The released hold stays as evidence. Sessions
   a hold stopped stay stopped until a person resumes them.
