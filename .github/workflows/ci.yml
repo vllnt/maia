@@ -30,7 +30,8 @@ jobs:
   quality:
     name: Format, lint, typecheck, build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # A cold Turborepo cache takes about 10 minutes on a hosted runner.
+    timeout-minutes: 20
     permissions:
       actions: read
       contents: read
