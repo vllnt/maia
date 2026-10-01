@@ -28,13 +28,16 @@ public schema.
 - `src/index.ts` is the curated public package surface only. Source modules
   import the semantic module they need and never use the package entrypoint as
   an internal dependency.
-- A scope's `index.ts` is its transport-neutral entry, and the package entry
-  re-exports from it, so it never exports an Effect Schema value. Other scopes
-  reach Effect Schema values through the scope's one private `effect-schema.ts`
-  entry, which no `index.ts` imports
-  ([D-062](../../docs/decisions.md#d-062)). Value-only imports of Effect
-  Schema leave no trace in emitted declarations; re-exports and type
-  references do.
+- Every `index.ts` is a transport-neutral entry and never exports an Effect
+  Schema value or the Effect adapter. Another scope's Effect Schema values
+  come through that scope's one private `effect-schema.ts` entry, which no
+  `index.ts` imports ([D-062](../../docs/decisions.md#d-062)). The
+  `scope-entry-imports` rule rejects an index that imports such an entry, and
+  the build fails when any scope `index.d.ts` or package export reaches
+  `effect`.
+- Public export names are locked in `public-exports.json`; regenerate it with
+  `node scripts/quality/protocol-public-exports.mjs --write` only for a
+  reviewed public change.
 - Protocol wire values and public facade types remain transport-neutral. Raw
   Effect Schema composition stays private; do not import Effect runtime
   services, XState, Node built-ins, client adapters, storage implementations,

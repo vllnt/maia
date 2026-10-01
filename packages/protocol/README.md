@@ -112,6 +112,9 @@ pnpm --filter @maiaos/protocol test
 Source is organized in concept folders (`envelope/`, `session/`,
 `coordinator-tool/`, ...), each with an export-only `index.ts` and colocated
 tests, per the [source organization contract](../../docs/source-organization.md).
+A scope that shares Effect Schema values with other scopes adds one private
+`effect-schema.ts` entry; no `index.ts` exports Effect
+([D-062](../../docs/decisions.md#d-062)).
 
 ## Documentation
 

@@ -1062,9 +1062,10 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   a declaration verifier that follows only re-exported names (consumer
   programs would still load Effect declarations); keeping the imports in the
   baseline.
-- **Consequences:** scopes with no public surface, `aggregate/` and
-  `temporal/`, keep their Effect schema behind `index.ts`, which nothing
-  public imports. `verify-protocol-public-declarations` keeps proving that the
-  public entries load no `effect` declaration.
+- **Consequences:** every protocol `index.ts` is free of Effect, so scopes
+  with no public surface give their Effect Schema to another scope (the shared
+  wire primitives now sit in `envelope/`). The protocol build verifies every
+  package export against its own declaration ceiling and every scope entry for
+  `effect`, and a tooling test locks the public export names.
 - **Links:** [source organization](./source-organization.md#protocol-effect-schema-entries),
   [protocol rules](../packages/protocol/AGENTS.md), [D-061](#d-061).
