@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import type { Connection } from "@maiaos/protocol";
+import type {
+  Connection,
+  ConnectionLoginStartResult,
+  ConnectionUsage,
+} from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors.js";
@@ -9,8 +13,15 @@ import { wrapStoreWrite } from "../storage/store-effect.js";
 
 import type { ConnectionRequest, ConnectionResult } from "./contract.js";
 import { type ConnectionLimitInput, recordConnectionLimit } from "./limit.js";
+import { replayConnectionMutation } from "./mutations.js";
 import { requireStoredConnection } from "./records.js";
 import { executeConnectionStoreRequest } from "./store.js";
+import { writeConnectionUsage } from "./usage-store.js";
+
+type LoginStartRequest = Extract<
+  ConnectionRequest,
+  { readonly method: "connection.login.start" }
+>;
 
 export type ConnectionDatabaseOperations = {
   readonly executeConnectionRequest: (
@@ -23,6 +34,20 @@ export type ConnectionDatabaseOperations = {
   readonly recordConnectionLimit: (
     input: ConnectionLimitInput,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Journals a sign-in the vendor already started, with what the operator must open. */
+  readonly recordConnectionLogin: (
+    actorId: string,
+    request: LoginStartRequest,
+    login: ConnectionLoginStartResult["login"],
+  ) => Effect.Effect<ConnectionResult, NodeRuntimeError>;
+  readonly recordConnectionUsage: (
+    connectionId: string,
+    usage: ConnectionUsage,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly replayConnectionLogin: (
+    actorId: string,
+    request: LoginStartRequest,
+  ) => Effect.Effect<ConnectionResult | undefined, NodeRuntimeError>;
 };
 
 export type ConnectionDatabaseInput = {
@@ -35,28 +60,68 @@ export type ConnectionDatabaseInput = {
 
 const newConnectionId = () => `connection_${randomUUID().replaceAll("-", "")}`;
 
-export const makeConnectionDatabaseOperations = ({
-  accountsDirectory,
-  database,
-  makeId = newConnectionId,
-  semaphore,
-}: ConnectionDatabaseInput): ConnectionDatabaseOperations => ({
+type StoreInput = Required<ConnectionDatabaseInput>;
+
+const storeContext = (input: StoreInput, actorId: string, now: string) => ({
+  accountsDirectory: input.accountsDirectory,
+  actorId,
+  database: input.database,
+  newConnectionId: input.makeId,
+  now,
+});
+
+/** Operator requests and their sign-in variants, serialized with every write. */
+const requestOperations = (
+  input: StoreInput,
+): Pick<
+  ConnectionDatabaseOperations,
+  "executeConnectionRequest" | "recordConnectionLogin" | "replayConnectionLogin"
+> => ({
   executeConnectionRequest: (actorId, request) =>
-    // The shared wrapper serializes reads with writes and supplies the Effect clock.
-    wrapStoreWrite(semaphore, Effect.void, (now) =>
+    wrapStoreWrite(input.semaphore, Effect.void, (now) =>
+      executeConnectionStoreRequest(storeContext(input, actorId, now), request),
+    ),
+  recordConnectionLogin: (actorId, request, login) =>
+    wrapStoreWrite(input.semaphore, Effect.void, (now) =>
       executeConnectionStoreRequest(
-        { accountsDirectory, actorId, database, newConnectionId: makeId, now },
+        storeContext(input, actorId, now),
         request,
+        login,
       ),
     ),
+  replayConnectionLogin: (actorId, request) =>
+    wrapStoreWrite(input.semaphore, Effect.void, (now) =>
+      replayConnectionMutation(storeContext(input, actorId, now), request),
+    ),
+});
+
+/** Node's own reads and vendor observations; none of them is an operator request. */
+const observationOperations = (
+  input: StoreInput,
+): Pick<
+  ConnectionDatabaseOperations,
+  "readConnection" | "recordConnectionLimit" | "recordConnectionUsage"
+> => ({
   readConnection: (connectionId) =>
     wrapStoreWrite(
-      semaphore,
+      input.semaphore,
       Effect.void,
-      () => requireStoredConnection(database, connectionId).connection,
+      () => requireStoredConnection(input.database, connectionId).connection,
     ),
-  recordConnectionLimit: (input) =>
-    wrapStoreWrite(semaphore, Effect.void, (now) => {
-      recordConnectionLimit({ database, now }, input);
+  recordConnectionLimit: (limit) =>
+    wrapStoreWrite(input.semaphore, Effect.void, (now) => {
+      recordConnectionLimit({ database: input.database, now }, limit);
+    }),
+  recordConnectionUsage: (connectionId, usage) =>
+    wrapStoreWrite(input.semaphore, Effect.void, () => {
+      writeConnectionUsage(input.database, connectionId, usage);
     }),
 });
+
+export const makeConnectionDatabaseOperations = ({
+  makeId = newConnectionId,
+  ...rest
+}: ConnectionDatabaseInput): ConnectionDatabaseOperations => {
+  const input: StoreInput = { ...rest, makeId };
+  return { ...requestOperations(input), ...observationOperations(input) };
+};

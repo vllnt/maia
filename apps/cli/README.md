@@ -222,6 +222,22 @@ mutation permission. Built disposable checks cover empty/populated pages,
 catalog mismatch, credential rejection and cleanup; renderer, multi-client and
 release qualification remain separate.
 
+## Vendor accounts (source candidate)
+
+```sh
+maia connection add claude --name claude-1
+maia connection add codex --name codex-1 [--device-code]
+maia connection list
+maia connection usage claude-1 [--refresh]
+```
+
+`add` creates a Maia-managed account for a new name, runs the vendor's own
+sign-in for that account's private root, and prints the account; running it
+again signs the same account in again. Maia never reads or stores the vendor
+credential. `list` and `usage` show each account's plan, 5-hour and weekly
+windows and reset credits. Connection commands accept an account name wherever
+they take a connection id. See [`docs/reference/cli.md`](../../docs/reference/cli.md).
+
 ## Coordinator MCP server (source candidate)
 
 ```sh

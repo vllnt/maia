@@ -2,12 +2,16 @@ import * as Schema from "effect/Schema";
 
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import { protocolIdentifierEffectSchema as id } from "../envelope/envelope-effect-schema.js";
+import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
 
 import {
   connectionEffectSchema,
   connectionRevisionEffectSchema,
   MAX_CONNECTION_PAGE_SIZE,
 } from "./effect-schema.js";
+
+const boundedText = (maximum: number) =>
+  Schema.String.check(Schema.isLengthBetween(1, maximum));
 
 const mutation = {
   commandId: id,
@@ -29,15 +33,37 @@ const capacityChange = Schema.Struct({
   expectedRevision: connectionRevisionEffectSchema,
   method: Schema.Literal("connection.capacity.set"),
 });
+/** What the operator must open or type to finish a vendor sign-in. */
+export const connectionLoginEffectSchema = Schema.Struct({
+  authUrl: Schema.optional(boundedText(2048)),
+  expiresAt: recordedAtEffectSchema,
+  loginId: boundedText(128),
+  userCode: Schema.optional(boundedText(64)),
+  verificationUrl: Schema.optional(boundedText(2048)),
+});
+const loginStart = Schema.Struct({
+  ...mutation,
+  expectedRevision: connectionRevisionEffectSchema,
+  login: connectionLoginEffectSchema,
+  method: Schema.Literal("connection.login.start"),
+});
 const receiptMatches = (
   value:
-    typeof capacityChange.Type | typeof creation.Type | typeof stateChange.Type,
+    | typeof capacityChange.Type
+    | typeof creation.Type
+    | typeof loginStart.Type
+    | typeof stateChange.Type,
 ): boolean =>
   value.receipt.commandId === value.commandId &&
   value.receipt.method === value.method &&
   value.receipt.target.type === "connection" &&
   value.receipt.target.id === value.connection.connectionId &&
   value.receipt.aggregateRevision === value.connection.revision;
+const advancedByOne = (value: {
+  readonly connection: { readonly revision: string };
+  readonly expectedRevision: string;
+}): boolean =>
+  BigInt(value.connection.revision) === BigInt(value.expectedRevision) + 1n;
 
 export const connectionCreateResultEffectSchema = creation.check(
   Schema.makeFilter(
@@ -45,19 +71,25 @@ export const connectionCreateResultEffectSchema = creation.check(
   ),
 );
 export const connectionStateSetResultEffectSchema = stateChange.check(
-  Schema.makeFilter(
-    (value) =>
-      receiptMatches(value) &&
-      BigInt(value.connection.revision) === BigInt(value.expectedRevision) + 1n,
-  ),
+  Schema.makeFilter((value) => receiptMatches(value) && advancedByOne(value)),
 );
 export const connectionCapacitySetResultEffectSchema = capacityChange.check(
+  Schema.makeFilter((value) => receiptMatches(value) && advancedByOne(value)),
+);
+export const connectionLoginStartResultEffectSchema = loginStart.check(
   Schema.makeFilter(
     (value) =>
       receiptMatches(value) &&
-      BigInt(value.connection.revision) === BigInt(value.expectedRevision) + 1n,
+      advancedByOne(value) &&
+      (value.login.authUrl !== undefined ||
+        (value.login.userCode !== undefined &&
+          value.login.verificationUrl !== undefined)),
   ),
 );
+export const connectionUsageShowResultEffectSchema = Schema.Struct({
+  connection: connectionEffectSchema,
+  method: Schema.Literal("connection.usage.show"),
+}).check(Schema.makeFilter((value) => value.connection.usage !== undefined));
 export const connectionListResultEffectSchema = Schema.Struct({
   items: Schema.Array(connectionEffectSchema).check(
     Schema.isMaxLength(MAX_CONNECTION_PAGE_SIZE),
@@ -80,6 +112,8 @@ export const connectionResultEffectSchema = Schema.Union([
   connectionCapacitySetResultEffectSchema,
   connectionCreateResultEffectSchema,
   connectionListResultEffectSchema,
+  connectionLoginStartResultEffectSchema,
   connectionShowResultEffectSchema,
   connectionStateSetResultEffectSchema,
+  connectionUsageShowResultEffectSchema,
 ]);

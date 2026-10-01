@@ -185,6 +185,7 @@ const inventoryRows = [
     "connection.create",
     "createConnection",
     "maia [--json] [--profile <name>] connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]",
+    "maia [--json] [--profile <name>] connection add <claude|codex> --name <name> [--max-sessions <1..16>] [--device-code]",
   ],
   [
     1,
@@ -211,6 +212,18 @@ const inventoryRows = [
     "connection.capacity.set",
     "setConnectionCapacity",
     "maia [--json] [--profile <name>] connection limit <connection-id> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]",
+  ],
+  [
+    1,
+    "connection.usage.show",
+    "showConnectionUsage",
+    "maia [--json] [--profile <name>] connection usage <connection-id> [--refresh]",
+  ],
+  [
+    1,
+    "connection.login.start",
+    "startConnectionLogin",
+    "maia [--json] [--profile <name>] connection signin <connection-id> [--device-code] [--command-id <id>]",
   ],
   [
     1,

@@ -2,11 +2,13 @@ import {
   type ConnectionListParameters,
   connectionListResultSchema,
   connectionShowResultSchema,
+  connectionUsageShowResultSchema,
 } from "@maiaos/protocol";
 
 import type { ConnectionStoreContext } from "./contract.js";
 import {
   connectionColumns,
+  connectionTable,
   decodeStoredConnection,
   requireStoredConnection,
 } from "./records.js";
@@ -21,6 +23,34 @@ export const showConnection = (
     method: "connection.show",
   });
 
+/** The stored snapshot; a record never read reports that instead of windows. */
+export const showConnectionUsage = (
+  context: ConnectionStoreContext,
+  connectionId: string,
+) => {
+  const { connection } = requireStoredConnection(
+    context.database,
+    connectionId,
+  );
+  return connectionUsageShowResultSchema.parse({
+    connection:
+      connection.usage === undefined
+        ? {
+            ...connection,
+            usage: {
+              checkedAt: context.now,
+              unavailable: {
+                message: "Usage has not been read yet.",
+                reason: "probe_failed",
+              },
+              windows: [],
+            },
+          }
+        : connection,
+    method: "connection.usage.show",
+  });
+};
+
 export const listConnections = (
   context: ConnectionStoreContext,
   input: ConnectionListParameters,
@@ -31,7 +61,7 @@ export const listConnections = (
       : requireStoredConnection(context.database, input.afterCursor).sequence;
   const rows = context.database
     .prepare(
-      `SELECT ${connectionColumns} FROM connections WHERE sequence > ? ORDER BY sequence LIMIT ?`,
+      `SELECT ${connectionColumns} FROM ${connectionTable} WHERE sequence > ? ORDER BY sequence LIMIT ?`,
     )
     .all(after, input.limit + 1)
     .map(decodeStoredConnection);

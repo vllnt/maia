@@ -19,6 +19,7 @@ import { migrationElevenSql } from "./migration-eleven.js";
 import { migrationFifteenSql } from "./migration-fifteen.js";
 import { migrationFortySql } from "./migration-forty.js";
 import { migrationFortyOneSql } from "./migration-forty-one.js";
+import { migrationFortyTwoSql } from "./migration-forty-two.js";
 import {
   migrationFourteenFreshSql,
   migrationFourteenSql,
@@ -940,6 +941,12 @@ const migrations: readonly Migration[] = [
     name: "session-stop-resume",
     sql: migrationFortyOneSql,
     version: 41,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyTwoSql),
+    name: "connection-usage",
+    sql: migrationFortyTwoSql,
+    version: 42,
   },
 ];
 

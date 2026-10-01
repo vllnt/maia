@@ -37,7 +37,7 @@ const HELP_RUN_FAMILY_BUDGET_BYTES = 2560;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const HELP_ERROR_BUDGET_BYTES = 768;
 const STABLE_REGISTRY_DIGEST =
-  "sha256:708a31bc970709bb304e1473a801d0ded529ac0bb2a7299c1dfcda40e95b7507";
+  "sha256:3ebc8913b9dd305f35c46b2edc1ecfcb63b2adb97e47186cc3f58ab0f30bbc97";
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "renew",
@@ -73,7 +73,7 @@ const familyBudget = (family: string): number => {
 };
 
 void test("keeps the canonical usage rows in HELP_USAGE order", () => {
-  assert.equal(HELP_USAGE.length, 123);
+  assert.equal(HELP_USAGE.length, 126);
   assert.deepEqual(HELP_USAGE, [
     ...AGENT_HELP_USAGE,
     ...CLI_NODE_OPERATION_USAGE,
@@ -103,7 +103,7 @@ void test("classifies every usage from the executable node-operation registry", 
     ),
   );
 
-  assert.equal(inventoryByUsage.size, 116);
+  assert.equal(inventoryByUsage.size, 119);
   assert.deepEqual(
     HELP_USAGE.map((usage) => helpUsageAvailability(usage)),
     HELP_USAGE.map((usage) => {
@@ -172,7 +172,7 @@ void test("projects a classified JSON index without a usage dump", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    123,
+    126,
   );
   assert.equal(
     result.commands.find((command) => command.name === "agent")

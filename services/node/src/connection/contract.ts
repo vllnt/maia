@@ -13,7 +13,10 @@ export type ConnectionMutationRequest = Extract<
   ConnectionRequest,
   {
     readonly method:
-      "connection.capacity.set" | "connection.create" | "connection.state.set";
+      | "connection.capacity.set"
+      | "connection.create"
+      | "connection.login.start"
+      | "connection.state.set";
   }
 >;
 export type ConnectionResult = Extract<

@@ -24,7 +24,8 @@ directory or Git.
 When the plugin's `maia` MCP server is connected, prefer its tools: the same
 Node operations with JSON arguments, so prompts need no shell quoting or stdin.
 Tool names follow the steps below (`project_list`, `workspace_list`,
-`connection_list`, `session_create`, `session_start`, `session_show`,
+`connection_list`, `connection_usage_show`, `session_create`,
+`session_start`, `session_show`,
 `turn_send`, `turn_wait`, `turn_show`, `session_observe`,
 `session_events_list`, `turn_interrupt`, `session_stop`, `session_resume`,
 `receipt_get`, `node_status`), and each tool's input schema lists its fields.

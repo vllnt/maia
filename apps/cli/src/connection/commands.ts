@@ -5,6 +5,7 @@ import {
   connectionListParametersSchema,
   connectionShowParametersSchema,
   connectionStateSetParametersSchema,
+  connectionUsageShowParametersSchema,
   protocolErrorSchema,
 } from "@maiaos/sdk";
 import { Effect } from "effect";
@@ -14,6 +15,7 @@ import type { CommandContext } from "../command-line/context.js";
 import { reportError, writeSuccess } from "../command-line/output.js";
 import type { CliNodeResult } from "../local-node/client.js";
 
+import { addConnection } from "./add.js";
 import {
   readConnectionCapacity,
   readConnectionCreate,
@@ -21,6 +23,7 @@ import {
   readConnectionLogin,
   readConnectionState,
   readConnectionTarget,
+  readConnectionUsage,
 } from "./input.js";
 import { runVendorLogin, type VendorLoginOptions } from "./login.js";
 import {
@@ -28,6 +31,8 @@ import {
   redactConnection,
   redactConnectionResult,
 } from "./output.js";
+import { ConnectionNodeError, resolveConnectionId } from "./resolve.js";
+import { signInThroughNode } from "./signin.js";
 
 const invalidInput = (error?: unknown) =>
   error instanceof CliArgumentError
@@ -62,13 +67,31 @@ const boundaryFailure = (parameters: unknown): CliNodeResult<never> => ({
   ok: false,
   ...recoveryFor(parameters),
 });
+
+/** A connection argument may be the account's name; the Node always gets the exact id. */
+const withExactConnection = (context: CommandContext, input: unknown) => {
+  if (
+    typeof input !== "object" ||
+    input === null ||
+    !("connectionId" in input) ||
+    typeof input.connectionId !== "string"
+  )
+    return Effect.succeed(input);
+  return resolveConnectionId(context, input.connectionId).pipe(
+    Effect.map((connectionId) => ({ ...input, connectionId })),
+  );
+};
+
 const request = <TParameters, TResult extends ConnectionResult>(
   spec: Operation<TParameters, TResult>,
+  context: CommandContext,
 ) =>
   Effect.gen(function* () {
+    const raw = yield* Effect.try({ catch: invalidInput, try: spec.input });
+    const exact = yield* withExactConnection(context, raw);
     const parameters = yield* Effect.try({
       catch: invalidInput,
-      try: () => spec.parameters.parse(spec.input()),
+      try: () => spec.parameters.parse(exact),
     });
     const operation = spec.operation;
     if (operation === undefined)
@@ -112,7 +135,7 @@ const invoke = <TParameters, TResult extends ConnectionResult>(
   spec: Operation<TParameters, TResult>,
   context: CommandContext,
 ) =>
-  request(spec).pipe(
+  request(spec, context).pipe(
     Effect.map(({ parameters, response }) =>
       writeResponse(response, parameters, context),
     ),
@@ -168,11 +191,14 @@ const login = (tokens: readonly string[], context: CommandContext) =>
       catch: invalidInput,
       try: () => readConnectionLogin(tokens),
     });
-    const shown = yield* request({
-      input: () => ({ connectionId: target.connectionId }),
-      operation: context.dependencies.showConnection,
-      parameters: connectionShowParametersSchema,
-    });
+    const shown = yield* request(
+      {
+        input: () => ({ connectionId: target.connectionId }),
+        operation: context.dependencies.showConnection,
+        parameters: connectionShowParametersSchema,
+      },
+      context,
+    );
     return shown.response.ok
       ? yield* signIn(
           shown.response.value.connection,
@@ -182,6 +208,32 @@ const login = (tokens: readonly string[], context: CommandContext) =>
       : writeResponse(shown.response, shown.parameters, context);
   });
 
+const usage = (tokens: readonly string[], context: CommandContext) =>
+  invoke(
+    {
+      input: () => {
+        const parsed = readConnectionUsage(tokens);
+        return {
+          connectionId: parsed.connection,
+          ...(parsed.refresh ? { refresh: true } : {}),
+        };
+      },
+      operation: context.dependencies.showConnectionUsage,
+      parameters: connectionUsageShowParametersSchema,
+    },
+    context,
+  );
+
+const showOne = (rest: readonly string[], context: CommandContext) =>
+  invoke(
+    {
+      input: () =>
+        readConnectionTarget(rest, "maia connection show <connection-id>"),
+      operation: context.dependencies.showConnection,
+      parameters: connectionShowParametersSchema,
+    },
+    context,
+  );
 const readOperations = (
   action: string | undefined,
   rest: readonly string[],
@@ -196,19 +248,21 @@ const readOperations = (
       },
       context,
     );
-  if (action === "show")
-    return invoke(
-      {
-        input: () =>
-          readConnectionTarget(rest, "maia connection show <connection-id>"),
-        operation: context.dependencies.showConnection,
-        parameters: connectionShowParametersSchema,
-      },
-      context,
-    );
-  return action === "login"
-    ? login(rest, context)
+  if (action === "show") return showOne(rest, context);
+  return action === "usage"
+    ? usage(rest, context)
     : Effect.fail(invalidInput());
+};
+const signInOperations = (
+  action: string | undefined,
+  rest: readonly string[],
+  context: CommandContext,
+) => {
+  if (action === "add") return addConnection(rest, context);
+  if (action === "login") return login(rest, context);
+  return action === "signin"
+    ? signInThroughNode(rest, context)
+    : readOperations(action, rest, context);
 };
 const changeOperations = (
   action: string | undefined,
@@ -237,7 +291,7 @@ const changeOperations = (
       },
       context,
     );
-  return readOperations(action, rest, context);
+  return signInOperations(action, rest, context);
 };
 const program = (tokens: readonly string[], context: CommandContext) => {
   const [action, ...rest] = tokens;
@@ -253,30 +307,32 @@ const program = (tokens: readonly string[], context: CommandContext) => {
   return changeOperations(action, rest, context);
 };
 
+const reportFailure = (error: unknown, context: CommandContext): number => {
+  if (error instanceof ConnectionNodeError)
+    return reportError(error.error, context);
+  return reportError(
+    {
+      code:
+        error instanceof CliArgumentError
+          ? "invalid_argument"
+          : "internal_error",
+      message:
+        error instanceof CliArgumentError
+          ? error.message
+          : "Connection command failed.",
+      retryable: false,
+    },
+    context,
+  );
+};
+
 export const runConnectionCommand = (
   tokens: readonly string[],
   context: CommandContext,
 ): Promise<number> =>
   Effect.runPromise(
     program(tokens, context).pipe(
-      Effect.catch((error) =>
-        Effect.sync(() =>
-          reportError(
-            {
-              code:
-                error instanceof CliArgumentError
-                  ? "invalid_argument"
-                  : "internal_error",
-              message:
-                error instanceof CliArgumentError
-                  ? error.message
-                  : "Connection command failed.",
-              retryable: false,
-            },
-            context,
-          ),
-        ),
-      ),
+      Effect.catch((error) => Effect.sync(() => reportFailure(error, context))),
     ),
   );
 

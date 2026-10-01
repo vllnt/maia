@@ -37,6 +37,10 @@ import {
 } from "../admin-monitor/service.js";
 import { AgentDefinitionResolver } from "../agent/definition-resolver.js";
 import { SHIPPED_AGENT_DEFINITIONS } from "../agent/shipped-definitions.js";
+import {
+  type ConnectionUsageService,
+  makeConnectionUsageService,
+} from "../connection/index.js";
 import { ExecutionCommandRunner } from "../execution/command-runner.js";
 import { ExecutionFileReader } from "../execution/file-reader.js";
 import { ExecutionSelection } from "../execution/service.js";
@@ -583,6 +587,7 @@ const acquireCredential = Effect.fn("DesktopNode.acquireCredential")(function* (
 
 type NodeApiResources = {
   readonly codex: CodexRuntimeProbeService;
+  readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
   readonly execution: ExecutionSelection["Service"];
   readonly executionCommand?: ExecutionCommandRunner["Service"];
@@ -616,6 +621,7 @@ const optionalControlServices = (resources: NodeApiResources) => ({
 const controlServices = (resources: NodeApiResources) =>
   ({
     codex: resources.codex,
+    connectionUsage: resources.connectionUsage,
     database: resources.database,
     execution: resources.execution,
     executionWorktree: resources.executionWorktree,
@@ -945,6 +951,7 @@ const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => ({
   manager: base.processResources.manager,
   readConnection: base.storage.database.readConnection,
   recordLimit: base.storage.database.recordConnectionLimit,
+  recordUsage: base.storage.database.recordConnectionUsage,
 });
 
 /**
@@ -981,10 +988,52 @@ const acquireExecutors = Effect.fn("DesktopNode.acquireExecutors")(function* (
   return executors;
 });
 
+/** Account probes and sign-ins run the same approved `codex` as Codex workers. */
+const acquireConnectionUsage = Effect.fn("DesktopNode.acquireConnectionUsage")(
+  function* (input: RuntimeInput, base: LocalPrerequisites) {
+    const database = base.storage.database;
+    const shared = executorBase(input, base);
+    return makeConnectionUsageService({
+      codex: {
+        environment: shared.environment,
+        maiaVersion: shared.maiaVersion,
+        manager: shared.manager,
+        resolveExecutable: authorizedCodexExecutable(() =>
+          database.showCodexIntegrationAuthorization(),
+        ),
+      },
+      nodePrivateRoot: input.paths.stateDirectory,
+      recordUsage: database.recordConnectionUsage,
+      scope: yield* Effect.scope,
+    });
+  },
+);
+
+const acquireVoiceOrchestrator = (
+  input: RuntimeInput,
+  base: LocalPrerequisites,
+  pi: PiManagedRuntimeService,
+) =>
+  makeVoiceOrchestratorService({
+    database: base.storage.database,
+    pi,
+    status: createStatus(
+      input,
+      base.storage.database.health,
+      base.processResources.manager,
+    )(),
+  });
+
+const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
+  Effect.all({
+    connectionUsage: acquireConnectionUsage(input, base),
+    executors: acquireExecutors(input, base),
+  });
+
 const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
     const { pi, providerPools } = yield* acquirePiExtensions(base);
-    const executors = yield* acquireExecutors(input, base);
+    const { connectionUsage, executors } = yield* acquireVendors(input, base);
     const terminal = yield* acquireLiveTerminal(base);
     const executionCandidates = yield* acquireExecutionCandidates(input, base);
     const monitor = yield* acquireMonitor(input, {
@@ -994,16 +1043,9 @@ const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
       manager: base.processResources.manager,
       pi,
     });
-    const voiceOrchestrator = yield* makeVoiceOrchestratorService({
-      database: base.storage.database,
-      pi,
-      status: createStatus(
-        input,
-        base.storage.database.health,
-        base.processResources.manager,
-      )(),
-    });
+    const voiceOrchestrator = yield* acquireVoiceOrchestrator(input, base, pi);
     return Object.assign(executionCandidates, {
+      connectionUsage,
       executors,
       monitor,
       pi,

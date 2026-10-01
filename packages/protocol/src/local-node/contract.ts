@@ -11,10 +11,14 @@ import type {
   ConnectionCreateResult,
   ConnectionListParameters,
   ConnectionListResult,
+  ConnectionLoginStartParameters,
+  ConnectionLoginStartResult,
   ConnectionShowParameters,
   ConnectionShowResult,
   ConnectionStateSetParameters,
   ConnectionStateSetResult,
+  ConnectionUsageShowParameters,
+  ConnectionUsageShowResult,
 } from "../connection/contract.js";
 import type {
   ContainerCreateConfirmParameters,
@@ -281,8 +285,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"connection.capacity.set", ConnectionCapacitySetParameters>
   | LocalNodeRequest<"connection.create", ConnectionCreateParameters>
   | LocalNodeRequest<"connection.list", ConnectionListParameters>
+  | LocalNodeRequest<"connection.login.start", ConnectionLoginStartParameters>
   | LocalNodeRequest<"connection.show", ConnectionShowParameters>
   | LocalNodeRequest<"connection.state.set", ConnectionStateSetParameters>
+  | LocalNodeRequest<"connection.usage.show", ConnectionUsageShowParameters>
   | LocalNodeRequest<
       "container.create.confirm",
       ContainerCreateConfirmParameters
@@ -661,8 +667,10 @@ export type LocalNodeSuccessResult =
   | ConnectionCapacitySetResult
   | ConnectionCreateResult
   | ConnectionListResult
+  | ConnectionLoginStartResult
   | ConnectionShowResult
   | ConnectionStateSetResult
+  | ConnectionUsageShowResult
   | ContainerCreateConfirmResult
   | ContainerCreatePreviewResult
   | ContainerListResult

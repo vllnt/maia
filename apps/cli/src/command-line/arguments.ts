@@ -134,6 +134,17 @@ const parseOptionToken = (state: OptionParseState, token: string): void => {
   state.pendingOption = token;
 };
 
+/** `--name=value` is the same as `--name value` for options that take a value. */
+const splitInlineValue = (
+  token: string,
+  allowed: ReadonlySet<string>,
+): readonly string[] => {
+  const separator = token.indexOf("=");
+  if (!token.startsWith("--") || separator === -1) return [token];
+  const name = token.slice(0, separator);
+  return allowed.has(name) ? [name, token.slice(separator + 1)] : [token];
+};
+
 export const parseOptions = (
   tokens: readonly string[],
   allowed: ReadonlySet<string>,
@@ -146,9 +157,11 @@ export const parseOptions = (
     options: new Map(),
     positionals: [],
   };
-  tokens.forEach((token) => {
-    parseOptionToken(state, token);
-  });
+  tokens
+    .flatMap((token) => splitInlineValue(token, allowed))
+    .forEach((token) => {
+      parseOptionToken(state, token);
+    });
   if (state.pendingOption !== undefined) {
     throw new CliArgumentError(
       `Option '${state.pendingOption}' requires a value.`,

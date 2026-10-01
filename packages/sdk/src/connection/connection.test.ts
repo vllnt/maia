@@ -79,6 +79,38 @@ const capacityChange = {
   method: "connection.capacity.set",
   receipt: receipt(capacityInput.commandId, "connection.capacity.set", "2"),
 };
+const snapshot = {
+  account: { email: "dev@example.com", plan: "max" },
+  checkedAt: at,
+  windows: [
+    { id: "five_hour", kind: "session", resetsAt: at, usedPercent: 40 },
+    { id: "seven_day", kind: "weekly", usedPercent: 10 },
+  ],
+} as const;
+const usageShown = {
+  connection: { ...connection, usage: snapshot },
+  method: "connection.usage.show",
+};
+const loginInput = {
+  commandId: "command_04",
+  connectionId: connection.connectionId,
+  expectedRevision: "1",
+  flow: "device-code",
+} as const;
+const loginStarted = {
+  commandId: loginInput.commandId,
+  connection: { ...connection, revision: "2" },
+  delivery: "new",
+  expectedRevision: "1",
+  login: {
+    expiresAt: at,
+    loginId: "login_01",
+    userCode: "ABCD-EFGH",
+    verificationUrl: "https://auth.openai.com/codex/device",
+  },
+  method: "connection.login.start",
+  receipt: receipt(loginInput.commandId, "connection.login.start", "2"),
+};
 const clientFor = (result: unknown, seen: unknown[] = []) =>
   createLocalNodeClient({
     request: (envelope) => {
@@ -95,6 +127,51 @@ const clientFor = (result: unknown, seen: unknown[] = []) =>
     },
   });
 const options = { messageId: "request_01" };
+
+void test("connection SDK maps usage and sign-in operations", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(usageShown, seen).showConnectionUsage(
+      { connectionId: connection.connectionId, refresh: true },
+      options,
+    ),
+    usageShown,
+  );
+  assert.deepEqual(
+    await clientFor(loginStarted, seen).startConnectionLogin(
+      loginInput,
+      options,
+    ),
+    loginStarted,
+  );
+  assert.deepEqual(seen, [
+    {
+      method: "connection.usage.show",
+      parameters: { connectionId: connection.connectionId, refresh: true },
+    },
+    { method: "connection.login.start", parameters: loginInput },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...loginStarted,
+      login: {
+        authUrl: "https://auth.openai.com/x",
+        expiresAt: at,
+        loginId: "l",
+      },
+    }).startConnectionLogin(loginInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+  await assert.rejects(
+    clientFor({
+      ...usageShown,
+      connection: { ...usageShown.connection, connectionId: "connection_x" },
+    }).showConnectionUsage({ connectionId: connection.connectionId }, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "invalid_response",
+  );
+});
 
 void test("connection SDK maps five operations losslessly", async () => {
   const seen: unknown[] = [];

@@ -14,6 +14,7 @@ import type { AdminMonitorService } from "../admin-monitor/service.js";
 import type { AgentDefinitionResolver } from "../agent/definition-resolver.js";
 import {
   type ConnectionRequest,
+  type ConnectionUsageService,
   executeConnectionRequest,
   isConnectionRequest,
 } from "../connection/index.js";
@@ -177,6 +178,7 @@ type LiveTerminalControlRequest =
 
 type ControlServices = {
   readonly codex: CodexRuntimeProbeService;
+  readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
   readonly definitions?: AgentDefinitionResolver["Service"];
   readonly execution: ExecutionSelection["Service"];

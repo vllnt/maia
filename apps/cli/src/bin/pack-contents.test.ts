@@ -40,21 +40,21 @@ const MAX_SKILL_BYTES = 64 * 1024;
 const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for S4c: the coordinator MCP server bundles Effect's MCP, RPC and
 // HTTP modules (about 65 KB packed), loaded when `maia mcp` runs, not at startup.
-const APPROVED_PACKED_BYTES = 280_559;
+const APPROVED_PACKED_BYTES = 287_868;
 const APPROVED_ENTRY_COUNT = 71;
-const SLICE_ENTRY_DELTA = 74;
+const SLICE_ENTRY_DELTA = 80;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 280_559;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 844_438;
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 287_868;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 876_772;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 const STANDALONE_CEILING_BYTES = 256 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 247_876;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 250_884;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "f49a224c94c47bdaceda4663557b36f5ea745c1d08254894e4e397341ad057c1";
+  "9fe0dd40aa982c81704d6a9174cddb3eccacaeae75f28b667b3bf7e637e6e7f4";
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
 const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
@@ -257,7 +257,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 123);
+  assert.equal(HELP_USAGE.length, 126);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -273,7 +273,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    123,
+    126,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

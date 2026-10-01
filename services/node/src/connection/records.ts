@@ -1,6 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { type Connection, connectionSchema } from "@maiaos/protocol";
+import {
+  type Connection,
+  connectionSchema,
+  connectionUsageSchema,
+} from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors.js";
@@ -20,25 +24,30 @@ const connectionRowSchema = Schema.Struct({
   sequence: Schema.Number,
   state: Schema.Literals(["disabled", "enabled"]),
   updatedAt: Schema.String,
+  usageJson: Schema.NullOr(Schema.String),
 });
 const decodeRow = Schema.decodeUnknownSync(connectionRowSchema, {
   onExcessProperty: "error",
 });
 
 export const connectionColumns = [
-  "sequence",
-  "connection_id AS connectionId",
-  "name",
-  "executor",
-  "config_root_kind AS configRootKind",
-  "config_root_path AS configRootPath",
-  "state",
-  "max_concurrent_sessions AS maxConcurrentSessions",
-  "limited_until AS limitedUntil",
-  "revision",
-  "created_at AS createdAt",
-  "updated_at AS updatedAt",
+  "connections.sequence",
+  "connections.connection_id AS connectionId",
+  "connections.name",
+  "connections.executor",
+  "connections.config_root_kind AS configRootKind",
+  "connections.config_root_path AS configRootPath",
+  "connections.state",
+  "connections.max_concurrent_sessions AS maxConcurrentSessions",
+  "connections.limited_until AS limitedUntil",
+  "connections.revision",
+  "connections.created_at AS createdAt",
+  "connections.updated_at AS updatedAt",
+  "connection_usage.usage_json AS usageJson",
 ].join(", ");
+/** The record joined to Node's latest usage snapshot of the account, if any. */
+export const connectionTable =
+  "connections LEFT JOIN connection_usage USING (connection_id)";
 
 export type StoredConnection = {
   readonly connection: Connection;
@@ -61,6 +70,9 @@ const projectRow = (row: typeof connectionRowSchema.Type): Connection =>
     schemaVersion: "maia.connection/v1",
     state: row.state,
     updatedAt: row.updatedAt,
+    ...(row.usageJson === null
+      ? {}
+      : { usage: connectionUsageSchema.parse(JSON.parse(row.usageJson)) }),
   });
 
 export const decodeStoredConnection = (value: unknown): StoredConnection => {
@@ -81,7 +93,7 @@ export const findStoredConnection = (
 ): StoredConnection | undefined => {
   const row = database
     .prepare(
-      `SELECT ${connectionColumns} FROM connections WHERE connection_id = ?`,
+      `SELECT ${connectionColumns} FROM ${connectionTable} WHERE connection_id = ?`,
     )
     .get(connectionId);
   return row === undefined ? undefined : decodeStoredConnection(row);

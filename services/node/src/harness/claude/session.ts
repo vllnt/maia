@@ -7,8 +7,8 @@ import type {
   Query,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { Connection } from "@maiaos/protocol";
-import { Deferred, Effect, type Scope, Stream } from "effect";
+import type { Connection, ConnectionUsage } from "@maiaos/protocol";
+import { DateTime, Deferred, Effect, type Scope, Stream } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -33,6 +33,7 @@ import {
   requireExpectedClaudeSpawn,
 } from "./session-launch.js";
 import { ClaudeTurns } from "./turns.js";
+import { claudeUsageFromResponse } from "./usage.js";
 
 /** The Agent SDK's `query`, injectable so tests drive a scripted Claude. */
 export type ClaudeQueryFunction = (input: {
@@ -52,6 +53,11 @@ export type ClaudeExecutorDependencies = {
     readonly connectionId: string;
     readonly limitedUntil: string;
   }) => Effect.Effect<void, NodeRuntimeError>;
+  /** Stores the account's plan usage; absent where the Node keeps none. */
+  readonly recordUsage?: (
+    connectionId: string,
+    usage: ConnectionUsage,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly resolveExecutable: () => Effect.Effect<
     { readonly executable: string },
     NodeRuntimeError
@@ -234,6 +240,38 @@ const pump = (query: Query, turns: ClaudeTurns) =>
 
 type PromptContext = { readonly input: OpenInput; readonly started: Started };
 
+const USAGE_READ_DEADLINE = "20 seconds";
+
+/**
+ * Asks the running Claude for its plan usage (the CLI's own `/usage`) and
+ * stores it for the account. Best effort: a failed read changes nothing.
+ */
+const recordPlanUsage = (input: OpenInput, query: Query) => {
+  const record = input.dependencies.recordUsage;
+  if (record === undefined) return Effect.void;
+  return Effect.tryPromise({
+    catch: () =>
+      makeNodeRuntimeError("transport_failed", "Claude did not report usage."),
+    try: () =>
+      query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
+        skipBehaviors: true,
+      }),
+  }).pipe(
+    Effect.flatMap((response) =>
+      DateTime.now.pipe(
+        Effect.map((now) =>
+          claudeUsageFromResponse(response, DateTime.formatIso(now)),
+        ),
+      ),
+    ),
+    Effect.flatMap((usage) =>
+      record(input.activation.executor.connectionId, usage),
+    ),
+    Effect.timeout(USAGE_READ_DEADLINE),
+    Effect.ignore,
+  );
+};
+
 /** Marks the account limited when Claude rejected its subscription window. */
 const recordRejectedWindow = (context: PromptContext) =>
   Effect.suspend(() => {
@@ -280,6 +318,11 @@ const prompt = Effect.fn("ClaudeSession.prompt")(function* (
     requestId: request.requestId,
     settled: Deferred.await(deferred).pipe(
       Effect.tapError(() => recordRejectedWindow(context)),
+      Effect.ensuring(
+        Effect.forkDetach(
+          recordPlanUsage(context.input, context.started.query),
+        ),
+      ),
     ),
   };
 });
@@ -301,6 +344,7 @@ const runClaude = Effect.fn("ClaudeSession.run")(function* (input: OpenInput) {
   const process_ = yield* launchClaude(input, started);
   yield* requireSubscription(started.query);
   yield* Effect.forkScoped(pump(started.query, started.turns));
+  yield* Effect.forkScoped(recordPlanUsage(input, started.query));
   yield* Effect.addFinalizer(() => closeQuery(started));
   return { process_, started };
 });

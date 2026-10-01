@@ -15,6 +15,10 @@ export {
   connectionListParametersSchema,
   type ConnectionListResult,
   connectionListResultSchema,
+  type ConnectionLoginStartParameters,
+  connectionLoginStartParametersSchema,
+  type ConnectionLoginStartResult,
+  connectionLoginStartResultSchema,
   connectionSchema,
   type ConnectionShowParameters,
   connectionShowParametersSchema,
@@ -24,8 +28,15 @@ export {
   connectionStateSetParametersSchema,
   type ConnectionStateSetResult,
   connectionStateSetResultSchema,
+  type ConnectionUsage,
+  connectionUsageSchema,
+  type ConnectionUsageShowParameters,
+  connectionUsageShowParametersSchema,
+  type ConnectionUsageShowResult,
+  connectionUsageShowResultSchema,
   MAX_CONNECTION_PAGE_SIZE,
   MAX_CONNECTION_SESSIONS,
+  MAX_CONNECTION_USAGE_WINDOWS,
 } from "./contract.js";
 export { connectionRequestEffectSchema } from "./effect-schema.js";
 export { connectionResultEffectSchema } from "./result-effect-schema.js";

@@ -6,6 +6,7 @@ import type {
 import {
   connectionListParametersSchema,
   connectionShowParametersSchema,
+  connectionUsageShowParametersSchema,
   projectListParametersSchema,
   projectShowParametersSchema,
   receiptGetParametersSchema,
@@ -81,6 +82,14 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     "connection.show",
     validated(connectionShowParametersSchema, (client, parameters, options) =>
       client.showConnection(parameters, options),
+    ),
+  ],
+  [
+    "connection.usage.show",
+    validated(
+      connectionUsageShowParametersSchema,
+      (client, parameters, options) =>
+        client.showConnectionUsage(parameters, options),
     ),
   ],
   ["node.status", status],

@@ -6,6 +6,9 @@ import {
   connectionCapacitySetResultSchema,
   type ConnectionCreateParameters,
   connectionCreateResultSchema,
+  type ConnectionLoginStartParameters,
+  type ConnectionLoginStartResult,
+  connectionLoginStartResultSchema,
   connectionSchema,
   type ConnectionStateSetParameters,
   connectionStateSetResultSchema,
@@ -32,11 +35,14 @@ import { requireStoredConnection } from "./records.js";
 /** A small default keeps subscription accounts within ordinary usage. */
 export const DEFAULT_CONNECTION_SESSIONS = 2;
 
+export type ConnectionLogin = ConnectionLoginStartResult["login"];
+
 type Prepared = {
   readonly apply: () => void;
   readonly connection: Connection;
   readonly eventType: string;
   readonly expectedRevision: bigint;
+  readonly login?: ConnectionLogin;
 };
 
 const requireUniqueCreation = (
@@ -148,10 +154,11 @@ const revisedRecord = (
   });
 };
 
+type UpdatedColumn = "max_concurrent_sessions" | "state";
 /** Compare-and-set on the revision before `next`: a concurrent change updates no row and fails. */
 const updateColumn = (
   context: ConnectionStoreContext,
-  column: "max_concurrent_sessions" | "state",
+  column: UpdatedColumn,
   next: Connection,
 ): void => {
   const changed = context.database
@@ -165,6 +172,16 @@ const updateColumn = (
       next.connectionId,
       Number(next.revision) - 1,
     );
+  if (changed.changes !== 1) throw staleConnection();
+};
+/** A sign-in started; the vendor finishes it inside the account root. */
+const bumpRevision = (context: ConnectionStoreContext, next: Connection) => {
+  const changed = context.database
+    .prepare(
+      `UPDATE connections SET revision = revision + 1, updated_at = ?
+       WHERE connection_id = ? AND revision = ?`,
+    )
+    .run(next.updatedAt, next.connectionId, Number(next.revision) - 1);
   if (changed.changes !== 1) throw staleConnection();
 };
 const prepareStateChange = (
@@ -197,15 +214,39 @@ const prepareCapacityChange = (
     expectedRevision: BigInt(input.expectedRevision),
   };
 };
+const prepareLoginStart = (
+  context: ConnectionStoreContext,
+  input: ConnectionLoginStartParameters,
+  login: ConnectionLogin | undefined,
+): Prepared => {
+  if (login === undefined)
+    throw makeNodeRuntimeError(
+      "command_not_implemented",
+      "The vendor sign-in must be started before it is recorded.",
+    );
+  const next = revisedRecord(context, input, {});
+  return {
+    apply: () => {
+      bumpRevision(context, next);
+    },
+    connection: next,
+    eventType: "connection.login.started",
+    expectedRevision: BigInt(input.expectedRevision),
+    login,
+  };
+};
 const prepare = (
   context: ConnectionStoreContext,
   request: ConnectionMutationRequest,
+  login: ConnectionLogin | undefined,
 ): Prepared => {
   switch (request.method) {
     case "connection.capacity.set":
       return prepareCapacityChange(context, request.parameters);
     case "connection.create":
       return prepareCreation(context, request.parameters);
+    case "connection.login.start":
+      return prepareLoginStart(context, request.parameters, login);
     case "connection.state.set":
       return prepareStateChange(context, request.parameters);
   }
@@ -226,41 +267,67 @@ const journalInput = (
   }),
   eventType: prepared.eventType,
   expectedRevision: prepared.expectedRevision,
-  resultJson: JSON.stringify(prepared.connection),
+  resultJson: JSON.stringify(
+    prepared.login === undefined
+      ? { connection: prepared.connection }
+      : { connection: prepared.connection, login: prepared.login },
+  ),
   targetId: prepared.connection.connectionId,
   targetType: CONNECTION_AGGREGATE_TYPE,
 });
+
+/** v42 journals `{ connection, login? }`; earlier results hold the bare record. */
+const storedResult = (
+  resultJson: string,
+): { readonly connection: Connection; readonly login?: unknown } => {
+  const parsed: unknown = JSON.parse(resultJson);
+  const hasConnection =
+    typeof parsed === "object" && parsed !== null && "connection" in parsed;
+  const login =
+    hasConnection && "login" in parsed ? { login: parsed.login } : {};
+  return {
+    connection: connectionSchema.parse(
+      hasConnection ? parsed.connection : parsed,
+    ),
+    ...login,
+  };
+};
 
 type MutationCommon = {
   readonly commandId: string;
   readonly connection: Connection;
   readonly delivery: "duplicate" | "new";
+  readonly login?: unknown;
   readonly receipt: ReturnType<typeof commandReceiptFromPersisted>;
+};
+const revisionedResult = (
+  request: Exclude<
+    ConnectionMutationRequest,
+    { readonly method: "connection.create" }
+  >,
+  common: MutationCommon,
+) => {
+  const value = {
+    ...common,
+    expectedRevision: request.parameters.expectedRevision,
+    method: request.method,
+  };
+  switch (request.method) {
+    case "connection.capacity.set":
+      return connectionCapacitySetResultSchema.parse(value);
+    case "connection.login.start":
+      return connectionLoginStartResultSchema.parse(value);
+    case "connection.state.set":
+      return connectionStateSetResultSchema.parse(value);
+  }
 };
 const mutationResult = (
   request: ConnectionMutationRequest,
   common: MutationCommon,
-) => {
-  switch (request.method) {
-    case "connection.capacity.set":
-      return connectionCapacitySetResultSchema.parse({
-        ...common,
-        expectedRevision: request.parameters.expectedRevision,
-        method: request.method,
-      });
-    case "connection.create":
-      return connectionCreateResultSchema.parse({
-        ...common,
-        method: request.method,
-      });
-    case "connection.state.set":
-      return connectionStateSetResultSchema.parse({
-        ...common,
-        expectedRevision: request.parameters.expectedRevision,
-        method: request.method,
-      });
-  }
-};
+) =>
+  request.method === "connection.create"
+    ? connectionCreateResultSchema.parse({ ...common, method: request.method })
+    : revisionedResult(request, common);
 
 const resultFromCommand = (
   request: ConnectionMutationRequest,
@@ -274,21 +341,34 @@ const resultFromCommand = (
     );
   return mutationResult(request, {
     commandId,
-    connection: connectionSchema.parse(JSON.parse(persisted.resultJson)),
+    ...storedResult(persisted.resultJson),
     delivery: persisted.duplicate ? "duplicate" : "new",
     receipt: commandReceiptFromPersisted(commandId, persisted),
   });
 };
 
-export const mutateConnection = (
+/** The journaled answer to a command id already used, so a retry starts nothing new. */
+export const replayConnectionMutation = (
   context: ConnectionStoreContext,
   request: ConnectionMutationRequest,
 ) => {
   const identity = connectionCommandIdentity(context.actorId, request);
   const existing = findPersistedCommand(context.database, identity);
+  return existing === undefined
+    ? undefined
+    : resultFromCommand(request, identity.commandId, existing);
+};
+
+export const mutateConnection = (
+  context: ConnectionStoreContext,
+  request: ConnectionMutationRequest,
+  login?: ConnectionLogin,
+) => {
+  const identity = connectionCommandIdentity(context.actorId, request);
+  const existing = findPersistedCommand(context.database, identity);
   if (existing !== undefined)
     return resultFromCommand(request, identity.commandId, existing);
-  const prepared = prepare(context, request);
+  const prepared = prepare(context, request, login);
   const persisted = commitCommandWithMutation({
     database: context.database,
     input: journalInput(identity, prepared),

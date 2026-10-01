@@ -4,7 +4,11 @@ import { it } from "@effect/vitest";
 import { Effect, Semaphore } from "effect";
 import { expect } from "vitest";
 
-import { applyMigrations, configureDatabase } from "../storage/migrations.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../storage/migrations.js";
 
 import type { ConnectionRequest } from "./contract.js";
 import { makeConnectionDatabaseOperations } from "./database-operations.js";
@@ -15,7 +19,7 @@ const connectionFixture = Effect.gen(function* () {
     Effect.sync(() => {
       const value = new DatabaseSync(":memory:");
       configureDatabase(value);
-      applyMigrations(value, 38, "1970-01-01T00:00:00.000Z");
+      applyMigrations(value, LATEST_SCHEMA_VERSION, "1970-01-01T00:00:00.000Z");
       return value;
     }),
     (value) =>

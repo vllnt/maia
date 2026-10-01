@@ -14,10 +14,15 @@ import {
   connectionCreateResultSchema as createResult,
   connectionListParametersSchema as list,
   connectionListResultSchema as listResult,
+  connectionLoginStartParametersSchema as loginStart,
+  connectionLoginStartResultSchema as loginStartResult,
   connectionSchema,
   connectionShowParametersSchema as show,
   connectionStateSetParametersSchema as stateSet,
   connectionStateSetResultSchema as stateSetResult,
+  connectionUsageSchema as usage,
+  connectionUsageShowParametersSchema as usageShow,
+  connectionUsageShowResultSchema as usageShowResult,
 } from "./contract.js";
 
 const nil: null = JSON.parse("null");
@@ -90,6 +95,68 @@ describe("connection records", () => {
   });
 });
 
+const snapshot = {
+  account: { email: "dev@example.com", plan: "max" },
+  checkedAt: "2026-09-30T12:00:00.000Z",
+  resetCredits: { availableCount: 1, nextCreditId: "credit_01" },
+  windows: [
+    {
+      id: "five_hour",
+      kind: "session",
+      resetsAt: "2026-09-30T15:00:00.000Z",
+      usedPercent: 42,
+      windowMinutes: 300,
+    },
+    { id: "seven_day", kind: "weekly", usedPercent: 12.5 },
+  ],
+} as const;
+
+describe("connection usage snapshots", () => {
+  it("accepts bounded windows, credits and an unavailable reason", () => {
+    expect(usage.parse(snapshot)).toEqual(snapshot);
+    const unavailable = {
+      checkedAt: snapshot.checkedAt,
+      unavailable: { message: "Sign in first.", reason: "signed_out" },
+      windows: [],
+    } as const;
+    expect(usage.parse(unavailable)).toEqual(unavailable);
+    expect(connectionSchema.parse({ ...managed, usage: snapshot })).toEqual({
+      ...managed,
+      usage: snapshot,
+    });
+    expect(
+      connectionSchema.safeParse({
+        ...managed,
+        maiaToken: { setAt: snapshot.checkedAt },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects duplicate windows, out-of-range percentages and windows beside unavailable", () => {
+    const window = snapshot.windows[0];
+    [
+      { ...snapshot, windows: [window, window] },
+      { ...snapshot, windows: [{ ...window, usedPercent: 101 }] },
+      { ...snapshot, windows: [{ ...window, id: "Five Hour" }] },
+      { ...snapshot, windows: [{ ...window, kind: "monthly" }] },
+      {
+        ...snapshot,
+        unavailable: { reason: "probe_failed" },
+      },
+      {
+        ...snapshot,
+        windows: Array.from({ length: 9 }, (_, index) => ({
+          ...window,
+          id: `w${String(index)}`,
+        })),
+      },
+      { ...snapshot, resetCredits: { availableCount: -1 } },
+    ].forEach((input) => {
+      expect(usage.safeParse(input).success).toBe(false);
+    });
+  });
+});
+
 describe("connection requests", () => {
   it("parses exact parameters", () => {
     const creation = {
@@ -120,6 +187,34 @@ describe("connection requests", () => {
       maxConcurrentSessions: 16,
     } as const;
     expect(capacitySet.parse(capacity)).toEqual(capacity);
+    expect(usageShow.parse({ connectionId: "connection_01" })).toEqual({
+      connectionId: "connection_01",
+    });
+    expect(
+      usageShow.parse({ connectionId: "connection_01", refresh: true }),
+    ).toEqual({ connectionId: "connection_01", refresh: true });
+    const login = {
+      commandId: "command_04",
+      connectionId: "connection_01",
+      expectedRevision: "2",
+      flow: "device-code",
+    } as const;
+    expect(loginStart.parse(login)).toEqual(login);
+  });
+
+  it("rejects unknown login flows and non-boolean refresh flags", () => {
+    expect(
+      loginStart.safeParse({
+        commandId: "command_04",
+        connectionId: "connection_01",
+        expectedRevision: "2",
+        flow: "sso",
+      }).success,
+    ).toBe(false);
+    expect(
+      usageShow.safeParse({ connectionId: "connection_01", refresh: "yes" })
+        .success,
+    ).toBe(false);
   });
 
   it("bounds capacity changes to one to sixteen Sessions with an exact revision", () => {
@@ -189,6 +284,14 @@ describe("connection requests", () => {
       "human-only",
     );
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.capacity.set");
+    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.login.start"]).toBe(
+      "human-only",
+    );
+    expect(LOCAL_NODE_METHOD_EXPOSURE["connection.usage.show"]).toBe(
+      "unsupported",
+    );
+    expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.login.start");
+    expect(RECEIPT_LIST_NON_FILTER_METHODS).toContain("connection.usage.show");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.create");
     expect(RECEIPT_LIST_FILTER_METHODS).toContain("connection.state.set");
     expect(RECEIPT_LIST_NON_FILTER_METHODS).toContain("connection.list");
@@ -256,6 +359,46 @@ describe("connection results", () => {
     expect(
       capacitySetResult.safeParse({ ...widened, expectedRevision: "2" })
         .success,
+    ).toBe(false);
+  });
+
+  it("binds sign-in, token and usage results to the record", () => {
+    const started = {
+      commandId: "command_04",
+      connection: { ...managed, revision: "2" },
+      delivery: "new",
+      expectedRevision: "1",
+      login: {
+        expiresAt: "2026-09-30T12:15:00.000Z",
+        loginId: "login_01",
+        userCode: "ABCD-EFGH",
+        verificationUrl: "https://auth.openai.com/codex/device",
+      },
+      method: "connection.login.start",
+      receipt: {
+        ...receipt,
+        aggregateRevision: "2",
+        commandId: "command_04",
+        method: "connection.login.start",
+      },
+    } as const;
+    expect(loginStartResult.parse(started)).toEqual(started);
+    expect(
+      loginStartResult.safeParse({
+        ...started,
+        login: { expiresAt: started.login.expiresAt, loginId: "login_01" },
+      }).success,
+    ).toBe(false);
+    const shown = {
+      connection: { ...managed, usage: snapshot },
+      method: "connection.usage.show",
+    } as const;
+    expect(usageShowResult.parse(shown)).toEqual(shown);
+    expect(
+      usageShowResult.safeParse({
+        connection: managed,
+        method: "connection.usage.show",
+      }).success,
     ).toBe(false);
   });
 

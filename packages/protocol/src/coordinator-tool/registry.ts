@@ -61,6 +61,12 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
+      "Show an account's usage: 5-hour and weekly windows (usedPercent, resetsAt), plan, and reset credits. Set refresh to read the vendor now.",
+    operation: "connection.usage.show",
+    readOnly: true,
+  },
+  {
+    description:
       'List a Project\'s Sessions with state and revision. First page: afterCursor "0"; next page: nextCursor.',
     operation: "session.list",
     readOnly: true,

@@ -470,6 +470,7 @@ accounts whose login stays in the vendor's own config root
 ([decision record](../maia-swarm/external-executors.md)).
 
 ```text
+maia connection add <claude|codex> --name <name> [--max-sessions <1..16>] [--device-code]
 maia connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]
 maia connection list [--limit <1..100>] [--after <cursor>]
 maia connection show <connection-id>
@@ -477,7 +478,24 @@ maia connection login <connection-id> [--device-code]
 maia connection enable <connection-id> --expected-revision <revision> [--command-id <id>]
 maia connection disable <connection-id> --expected-revision <revision> [--command-id <id>]
 maia connection limit <connection-id> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]
+maia connection usage <connection-id> [--refresh]
+maia connection signin <connection-id> [--device-code] [--command-id <id>]
 ```
+
+`connection add` is the onboarding path: it creates a Maia-managed account when
+the name is new (or reuses the account with that name), runs the vendor's own
+sign-in for that account's private root in this terminal, and shows the account.
+Run it again to sign the same account in again. Each Claude Code account keeps
+its own login: Claude stores one Keychain entry per `CLAUDE_CONFIG_DIR`. Every
+command that takes `<connection-id>` also accepts the account's name.
+
+`connection usage` shows the last usage snapshot: plan, the 5-hour and weekly
+windows (percent used and reset time) and any vendor reset credits.
+`--refresh` reads the vendor now; for Codex the Node runs the approved `codex
+app-server` for that account, while Claude Code reports usage from the
+Sessions Maia runs on the account. `connection signin` asks the Node to start a
+Codex sign-in and prints the link or device code to open, for a Node on another
+machine or a client without a terminal.
 
 `connection login` runs the vendor's own sign-in with only that account's
 variable set (`CODEX_HOME` or `CLAUDE_CONFIG_DIR`) or, for a system-default

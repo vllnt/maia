@@ -7,6 +7,7 @@ import { recordedAtEffectSchema } from "../temporal/recorded-at.js";
 export const CONNECTION_SCHEMA_VERSION = "maia.connection/v1";
 export const MAX_CONNECTION_PAGE_SIZE = 100;
 export const MAX_CONNECTION_SESSIONS = 16;
+export const MAX_CONNECTION_USAGE_WINDOWS = 8;
 
 export const connectionExecutorEffectSchema = Schema.Literals([
   "claude-code",
@@ -42,6 +43,65 @@ export const connectionConfigRootEffectSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("system-default") }),
 ]);
 
+const boundedText = (maximum: number) =>
+  Schema.String.check(Schema.isLengthBetween(1, maximum));
+
+/** One rolling quota window the vendor reports: the 5-hour session or the week. */
+export const connectionUsageWindowEffectSchema = Schema.Struct({
+  id: Schema.String.check(
+    Schema.isLengthBetween(1, 64),
+    Schema.isPattern(/^[a-z0-9][a-z0-9_]*$/u),
+  ),
+  kind: Schema.Literals(["session", "weekly", "other"]),
+  resetsAt: Schema.optional(recordedAtEffectSchema),
+  usedPercent: Schema.Number.check(
+    Schema.isBetween({ maximum: 100, minimum: 0 }),
+  ),
+  windowMinutes: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ maximum: 527_040, minimum: 1 })),
+  ),
+});
+/** Reset credits the vendor banked on the account; redeeming one clears the windows. */
+export const connectionResetCreditsEffectSchema = Schema.Struct({
+  availableCount: Schema.Int.check(
+    Schema.isBetween({ maximum: 1000, minimum: 0 }),
+  ),
+  nextCreditId: Schema.optional(boundedText(128)),
+  nextExpiresAt: Schema.optional(recordedAtEffectSchema),
+});
+export const connectionUsageUnavailableReasonEffectSchema = Schema.Literals([
+  "probe_failed",
+  "signed_out",
+  "unsupported",
+]);
+/** The last usage snapshot Maia read for an account. */
+export const connectionUsageEffectSchema = Schema.Struct({
+  account: Schema.optional(
+    Schema.Struct({
+      email: Schema.optional(boundedText(320)),
+      plan: Schema.optional(boundedText(64)),
+    }),
+  ),
+  checkedAt: recordedAtEffectSchema,
+  resetCredits: Schema.optional(connectionResetCreditsEffectSchema),
+  unavailable: Schema.optional(
+    Schema.Struct({
+      message: Schema.optional(boundedText(512)),
+      reason: connectionUsageUnavailableReasonEffectSchema,
+    }),
+  ),
+  windows: Schema.Array(connectionUsageWindowEffectSchema).check(
+    Schema.isMaxLength(MAX_CONNECTION_USAGE_WINDOWS),
+  ),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      new Set(value.windows.map((window) => window.id)).size ===
+        value.windows.length &&
+      (value.unavailable === undefined || value.windows.length === 0),
+  ),
+);
+
 export const connectionEffectSchema = Schema.Struct({
   configRoot: connectionConfigRootEffectSchema,
   connectionId: id,
@@ -54,6 +114,7 @@ export const connectionEffectSchema = Schema.Struct({
   schemaVersion: Schema.Literal(CONNECTION_SCHEMA_VERSION),
   state: connectionStateEffectSchema,
   updatedAt: recordedAtEffectSchema,
+  usage: Schema.optional(connectionUsageEffectSchema),
 }).check(
   Schema.makeFilter(
     (value) => Date.parse(value.updatedAt) >= Date.parse(value.createdAt),
@@ -88,6 +149,20 @@ export const connectionCapacitySetParametersEffectSchema = Schema.Struct({
   expectedRevision: connectionRevisionEffectSchema,
   maxConcurrentSessions: connectionSessionLimitEffectSchema,
 });
+export const connectionUsageShowParametersEffectSchema = Schema.Struct({
+  connectionId: id,
+  refresh: Schema.optional(Schema.Boolean),
+});
+export const connectionLoginFlowEffectSchema = Schema.Literals([
+  "browser",
+  "device-code",
+]);
+export const connectionLoginStartParametersEffectSchema = Schema.Struct({
+  commandId: id,
+  connectionId: id,
+  expectedRevision: connectionRevisionEffectSchema,
+  flow: connectionLoginFlowEffectSchema,
+});
 
 export const connectionRequestEffectSchema = Schema.Union([
   Schema.Struct({
@@ -109,5 +184,13 @@ export const connectionRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("connection.capacity.set"),
     parameters: connectionCapacitySetParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("connection.usage.show"),
+    parameters: connectionUsageShowParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("connection.login.start"),
+    parameters: connectionLoginStartParametersEffectSchema,
   }),
 ]);

@@ -8,17 +8,23 @@ import {
   connectionEffectSchema,
   connectionExecutorEffectSchema,
   connectionListParametersEffectSchema,
+  connectionLoginStartParametersEffectSchema,
   connectionShowParametersEffectSchema,
   connectionStateSetParametersEffectSchema,
+  connectionUsageEffectSchema,
+  connectionUsageShowParametersEffectSchema,
   MAX_CONNECTION_PAGE_SIZE as maximumPageSize,
   MAX_CONNECTION_SESSIONS as maximumSessions,
+  MAX_CONNECTION_USAGE_WINDOWS as maximumUsageWindows,
 } from "./effect-schema.js";
 import {
   connectionCapacitySetResultEffectSchema,
   connectionCreateResultEffectSchema,
   connectionListResultEffectSchema,
+  connectionLoginStartResultEffectSchema,
   connectionShowResultEffectSchema,
   connectionStateSetResultEffectSchema,
+  connectionUsageShowResultEffectSchema,
 } from "./result-effect-schema.js";
 
 export const connectionExecutorSchema = makeEffectRuntimeSchema(
@@ -29,6 +35,10 @@ export type ConnectionExecutor = InferRuntimeSchema<
 >;
 export const connectionSchema = makeEffectRuntimeSchema(connectionEffectSchema);
 export type Connection = InferRuntimeSchema<typeof connectionSchema>;
+export const connectionUsageSchema = makeEffectRuntimeSchema(
+  connectionUsageEffectSchema,
+);
+export type ConnectionUsage = InferRuntimeSchema<typeof connectionUsageSchema>;
 
 export const connectionCreateParametersSchema = makeEffectRuntimeSchema(
   connectionCreateParametersEffectSchema,
@@ -62,6 +72,31 @@ export type ConnectionCapacitySetParameters = InferRuntimeSchema<
   typeof connectionCapacitySetParametersSchema
 >;
 
+export const connectionUsageShowParametersSchema = makeEffectRuntimeSchema(
+  connectionUsageShowParametersEffectSchema,
+);
+export type ConnectionUsageShowParameters = InferRuntimeSchema<
+  typeof connectionUsageShowParametersSchema
+>;
+export const connectionLoginStartParametersSchema = makeEffectRuntimeSchema(
+  connectionLoginStartParametersEffectSchema,
+);
+export type ConnectionLoginStartParameters = InferRuntimeSchema<
+  typeof connectionLoginStartParametersSchema
+>;
+
+export const connectionUsageShowResultSchema = makeEffectRuntimeSchema(
+  connectionUsageShowResultEffectSchema,
+);
+export type ConnectionUsageShowResult = InferRuntimeSchema<
+  typeof connectionUsageShowResultSchema
+>;
+export const connectionLoginStartResultSchema = makeEffectRuntimeSchema(
+  connectionLoginStartResultEffectSchema,
+);
+export type ConnectionLoginStartResult = InferRuntimeSchema<
+  typeof connectionLoginStartResultSchema
+>;
 export const connectionCapacitySetResultSchema = makeEffectRuntimeSchema(
   connectionCapacitySetResultEffectSchema,
 );
@@ -97,3 +132,4 @@ export type ConnectionStateSetResult = InferRuntimeSchema<
 export const CONNECTION_SCHEMA_VERSION: "maia.connection/v1" = schemaVersion;
 export const MAX_CONNECTION_PAGE_SIZE: number = maximumPageSize;
 export const MAX_CONNECTION_SESSIONS: number = maximumSessions;
+export const MAX_CONNECTION_USAGE_WINDOWS: number = maximumUsageWindows;

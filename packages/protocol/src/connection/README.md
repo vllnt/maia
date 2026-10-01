@@ -12,6 +12,8 @@ decision record is [External brain and vendor executors](../../../../docs/maia-s
 | `connection.show`         | read     | unsupported | no      |
 | `connection.state.set`    | mutation | human-only  | yes     |
 | `connection.capacity.set` | mutation | human-only  | yes     |
+| `connection.usage.show`   | read     | unsupported | no      |
+| `connection.login.start`  | mutation | human-only  | yes     |
 
 Exposure is Agent-definition eligibility, not a grant. Only an authenticated
 operator without an Invocation attachment may call these operations.
@@ -33,6 +35,23 @@ operator without an Invocation attachment may call these operations.
   validity; it is `null` until an executor records a limit.
 - `revision` starts at `1` and advances by one per state change. Records are
   disabled, never deleted.
+
+## Usage and sign-in
+
+- `usage` is the last snapshot Maia read for the account: bounded `windows`
+  (`session`, `weekly` or `other`, `usedPercent` 0–100, optional `resetsAt` and
+  `windowMinutes`), optional vendor `resetCredits`, optional `account`
+  (`email`, `plan`) and, instead of windows, `unavailable` with a reason.
+  `connection.usage.show` returns the record with its snapshot and, with
+  `refresh: true`, reads the vendor first. Windows are vendor reports, not a
+  Maia grant; Node admission still uses `state`, `limitedUntil` and the cap.
+- `connection.login.start` begins the vendor's own sign-in for a Maia-managed
+  root and returns what the operator must open or type (`authUrl`, or
+  `userCode` plus `verificationUrl`) with a `loginId` and `expiresAt`. The
+  vendor completes the login inside its root; Maia never sees the credential.
+  Today only `codex-cli` supports it. A Claude Code account signs in with
+  `claude auth login` run for its own config root, which keeps one Keychain
+  login per root; Maia never stores or reads a vendor credential.
 
 ## Compatibility
 

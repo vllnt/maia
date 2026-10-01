@@ -847,7 +847,8 @@ export type CodexSessionLaunch = {
   readonly arguments_: readonly string[];
   readonly environment: NodeJS.ProcessEnv;
   readonly executable: string;
-  readonly owner: CodexSessionOwner;
+  /** A Session's app-server, or a short-lived account probe. */
+  readonly owner: CodexProcessOwner | CodexSessionOwner;
   readonly workingDirectory: string;
 };
 

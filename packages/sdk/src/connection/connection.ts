@@ -8,12 +8,18 @@ import {
   type ConnectionListParameters,
   type ConnectionListResult,
   connectionListResultSchema,
+  type ConnectionLoginStartParameters,
+  type ConnectionLoginStartResult,
+  connectionLoginStartResultSchema,
   type ConnectionShowParameters,
   type ConnectionShowResult,
   connectionShowResultSchema,
   type ConnectionStateSetParameters,
   type ConnectionStateSetResult,
   connectionStateSetResultSchema,
+  type ConnectionUsageShowParameters,
+  type ConnectionUsageShowResult,
+  connectionUsageShowResultSchema,
 } from "@maiaos/protocol";
 
 import type {
@@ -81,6 +87,41 @@ const parseCapacitySet = (
   return result;
 };
 
+const parseUsageShow = (
+  value: unknown,
+  input: ConnectionUsageShowParameters,
+) => {
+  const result = connectionUsageShowResultSchema.parse(value);
+  requireMatch(result.connection.connectionId === input.connectionId);
+  return result;
+};
+const revisedMatches = (
+  result: {
+    readonly commandId: string;
+    readonly connection: { readonly connectionId: string };
+    readonly expectedRevision: string;
+  },
+  input: {
+    readonly commandId: string;
+    readonly connectionId: string;
+    readonly expectedRevision: string;
+  },
+): boolean =>
+  result.commandId === input.commandId &&
+  result.connection.connectionId === input.connectionId &&
+  result.expectedRevision === input.expectedRevision;
+const parseLoginStart = (
+  value: unknown,
+  input: ConnectionLoginStartParameters,
+) => {
+  const result = connectionLoginStartResultSchema.parse(value);
+  requireMatch(
+    revisedMatches(result, input) &&
+      (input.flow === "browser") === (result.login.authUrl !== undefined),
+  );
+  return result;
+};
+
 export type ConnectionClient = {
   readonly createConnection: (
     parameters: ConnectionCreateParameters,
@@ -102,10 +143,21 @@ export type ConnectionClient = {
     parameters: ConnectionShowParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionShowResult>;
+  readonly showConnectionUsage: (
+    parameters: ConnectionUsageShowParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionUsageShowResult>;
+  readonly startConnectionLogin: (
+    parameters: ConnectionLoginStartParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionLoginStartResult>;
 };
 const makeConnectionReads = (
   request: LocalNodeRequester,
-): Pick<ConnectionClient, "listConnections" | "showConnection"> => ({
+): Pick<
+  ConnectionClient,
+  "listConnections" | "showConnection" | "showConnectionUsage"
+> => ({
   listConnections: (parameters, options) =>
     request(
       { method: "connection.list", parameters },
@@ -118,10 +170,19 @@ const makeConnectionReads = (
       { parse: (value) => parseShow(value, parameters) },
       options,
     ),
+  showConnectionUsage: (parameters, options) =>
+    request(
+      { method: "connection.usage.show", parameters },
+      { parse: (value) => parseUsageShow(value, parameters) },
+      options,
+    ),
 });
-const makeConnectionMutations = (
+const makeConnectionRecordMutations = (
   request: LocalNodeRequester,
-): Omit<ConnectionClient, "listConnections" | "showConnection"> => ({
+): Pick<
+  ConnectionClient,
+  "createConnection" | "setConnectionCapacity" | "setConnectionState"
+> => ({
   createConnection: (parameters, options) =>
     request(
       { method: "connection.create", parameters },
@@ -141,14 +202,27 @@ const makeConnectionMutations = (
       options,
     ),
 });
+const makeConnectionAccessMutations = (
+  request: LocalNodeRequester,
+): Pick<ConnectionClient, "startConnectionLogin"> => ({
+  startConnectionLogin: (parameters, options) =>
+    request(
+      { method: "connection.login.start", parameters },
+      { parse: (value) => parseLoginStart(value, parameters) },
+      options,
+    ),
+});
 export const makeConnectionClient = (
   request: LocalNodeRequester,
-): ConnectionClient => ({
-  ...makeConnectionReads(request),
-  ...makeConnectionMutations((payload, output, options) =>
-    verifiedMutation(() => request(payload, output, options), options),
-  ),
-});
+): ConnectionClient => {
+  const verified: LocalNodeRequester = (payload, output, options) =>
+    verifiedMutation(() => request(payload, output, options), options);
+  return {
+    ...makeConnectionReads(request),
+    ...makeConnectionRecordMutations(verified),
+    ...makeConnectionAccessMutations(verified),
+  };
+};
 
 export {
   type Connection,
@@ -166,6 +240,10 @@ export {
   connectionListParametersSchema,
   type ConnectionListResult,
   connectionListResultSchema,
+  type ConnectionLoginStartParameters,
+  connectionLoginStartParametersSchema,
+  type ConnectionLoginStartResult,
+  connectionLoginStartResultSchema,
   connectionSchema,
   type ConnectionShowParameters,
   connectionShowParametersSchema,
@@ -175,6 +253,13 @@ export {
   connectionStateSetParametersSchema,
   type ConnectionStateSetResult,
   connectionStateSetResultSchema,
+  type ConnectionUsage,
+  connectionUsageSchema,
+  type ConnectionUsageShowParameters,
+  connectionUsageShowParametersSchema,
+  type ConnectionUsageShowResult,
+  connectionUsageShowResultSchema,
   MAX_CONNECTION_PAGE_SIZE,
   MAX_CONNECTION_SESSIONS,
+  MAX_CONNECTION_USAGE_WINDOWS,
 } from "@maiaos/protocol";

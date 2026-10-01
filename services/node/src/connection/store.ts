@@ -8,8 +8,12 @@ import {
   type ConnectionStoreContext,
   isConnectionRequest,
 } from "./contract.js";
-import { mutateConnection } from "./mutations.js";
-import { listConnections, showConnection } from "./reads.js";
+import { type ConnectionLogin, mutateConnection } from "./mutations.js";
+import {
+  listConnections,
+  showConnection,
+  showConnectionUsage,
+} from "./reads.js";
 
 const decodeRequest = (request: ConnectionRequest): ConnectionRequest => {
   try {
@@ -30,6 +34,7 @@ const decodeRequest = (request: ConnectionRequest): ConnectionRequest => {
 export const executeConnectionStoreRequest = (
   context: ConnectionStoreContext,
   input: ConnectionRequest,
+  login?: ConnectionLogin,
 ): ConnectionResult => {
   const request = decodeRequest(input);
   try {
@@ -37,7 +42,9 @@ export const executeConnectionStoreRequest = (
       return listConnections(context, request.parameters);
     if (request.method === "connection.show")
       return showConnection(context, request.parameters.connectionId);
-    return mutateConnection(context, request);
+    if (request.method === "connection.usage.show")
+      return showConnectionUsage(context, request.parameters.connectionId);
+    return mutateConnection(context, request, login);
   } catch (error) {
     throw asNodeRuntimeError(
       error,
