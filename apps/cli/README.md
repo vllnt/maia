@@ -103,10 +103,11 @@ code. A person approves vendor executables with `maia integration
 
 `maia mcp` serves 25 coordinator tools over stdio (MCP protocol 2025-06-18),
 such as `session_create`, `turn_send`, `turn_wait`, `port_lease_acquire` and
-`receipt_get`. Their
-input schemas are generated from `@maiaos/protocol`, so they never drift from
-the JSON commands. No human-only operation (accounts, integrations,
-confirmations, answers) is exposed. The [`maia` Claude Code plugin](../../plugins/maia)
+`receipt_get`. Their input schemas are generated from `@maiaos/protocol`, so
+they never drift from the JSON commands. Accounts, integrations, confirmations
+and answers are not exposed; the only human-only operation exposed is
+`turn.send`, which the coordinator sends as the operator's client. The
+[`maia` Claude Code plugin](../../plugins/maia)
 registers this server and ships the `maia-orchestration` Skill.
 
 ## External questions and recorded answers (source candidate)
