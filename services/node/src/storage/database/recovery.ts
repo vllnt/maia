@@ -14,7 +14,7 @@ import {
   asNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
-import { recoverLiveTerminalAuthorityAfterNodeRestart } from "../../terminal/storage/live-recovery.js";
+import { recoverLiveTerminalAuthorityAfterNodeRestart } from "../../terminal/storage/live/recovery.js";
 import { reconcileInFlightVoicePiRelays } from "../../voice/storage.js";
 
 const recoverLiveTerminalStorage = Effect.fn(

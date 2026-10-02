@@ -210,11 +210,6 @@ import {
 } from "../../session/turn/storage/queries.js";
 import { sendTurn } from "../../session/turn/storage/send.js";
 import {
-  createTerminal,
-  type TerminalPlatform,
-} from "../../terminal/storage/create.js";
-import { listTerminalEvents } from "../../terminal/storage/events.js";
-import {
   acknowledgeLiveTerminalCreate,
   acknowledgeLiveTerminalNativeMutation,
   acquireLiveTerminalController,
@@ -233,7 +228,11 @@ import {
   releaseLiveTerminalController,
   requestLiveTerminalController,
   showLiveTerminalControllerRequest,
-} from "../../terminal/storage/live-commands.js";
+} from "../../terminal/storage/commands/commands.js";
+import {
+  createTerminal,
+  type TerminalPlatform,
+} from "../../terminal/storage/create.js";
 import {
   claimLiveTerminalMutationDispatch,
   type LiveTerminalMutationIdentity,
@@ -242,18 +241,19 @@ import {
   prepareLiveTerminalRestart,
   type PrepareLiveTerminalRestartInput,
   recordLiveTerminalRestartSourceCleanup,
-} from "../../terminal/storage/live-mutations.js";
-import { readLiveTerminalSession } from "../../terminal/storage/live-record.js";
+} from "../../terminal/storage/live/mutations.js";
 import {
   appendLiveTerminalOutput,
   type AppendLiveTerminalOutputInput,
   type AppendLiveTerminalOutputResult,
-} from "../../terminal/storage/live-retention.js";
+} from "../../terminal/storage/live/retention.js";
+import { listTerminalEvents } from "../../terminal/storage/record/events.js";
+import { readLiveTerminalSession } from "../../terminal/storage/record/live-record.js";
 import {
   listTerminals,
   readTerminalChunks,
   showTerminal,
-} from "../../terminal/storage/queries.js";
+} from "../../terminal/storage/record/queries.js";
 import {
   acquireObservationCommits,
   commitCommand,

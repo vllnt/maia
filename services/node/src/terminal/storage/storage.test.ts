@@ -6,8 +6,12 @@ import { makeNodeRuntimeError } from "../../runtime/errors.js";
 import { makeSessionTestDatabase } from "../../testing/database.js";
 
 import { createTerminal } from "./create.js";
-import { listTerminalEvents } from "./events.js";
-import { listTerminals, readTerminalChunks, showTerminal } from "./queries.js";
+import {
+  listTerminalEvents,
+  listTerminals,
+  readTerminalChunks,
+  showTerminal,
+} from "./record/index.js";
 import { terminalCreateRequestDigest } from "./request-digest.js";
 
 const recordedAt = "2026-08-11T18:00:00.000Z";

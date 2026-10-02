@@ -1,11 +1,11 @@
 export {
+  type LiveTerminalRuntimeService,
+  makeLiveTerminalRuntime,
+} from "./live/index.js";
+export {
   transitionControllerLease,
   transitionControllerRequest,
   transitionLiveTerminalCreateFailureCleanup,
   transitionLiveTerminalRecovery,
   transitionLiveTerminalSession,
-} from "./live-lifecycle.js";
-export {
-  type LiveTerminalRuntimeService,
-  makeLiveTerminalRuntime,
-} from "./live-service.js";
+} from "./storage/live/index.js";

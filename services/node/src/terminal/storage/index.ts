@@ -1,10 +1,4 @@
 export {
-  createTerminal,
-  terminalCreateResultFromCommand,
-  type TerminalPlatform,
-} from "./create.js";
-export { listTerminalEvents } from "./events.js";
-export {
   acknowledgeLiveTerminalCreate,
   acknowledgeLiveTerminalNativeMutation,
   acquireLiveTerminalController,
@@ -23,23 +17,31 @@ export {
   releaseLiveTerminalController,
   requestLiveTerminalController,
   showLiveTerminalControllerRequest,
-} from "./live-commands.js";
-export { type LiveTerminalLaunchContext } from "./live-launch-context.js";
+} from "./commands/index.js";
 export {
+  createTerminal,
+  terminalCreateResultFromCommand,
+  type TerminalPlatform,
+} from "./create.js";
+export {
+  appendLiveTerminalOutput,
+  type AppendLiveTerminalOutputInput,
+  type AppendLiveTerminalOutputResult,
   claimLiveTerminalMutationDispatch,
+  type LiveTerminalLaunchContext,
   type LiveTerminalMutationIdentity,
   type LiveTerminalMutationRecord,
   markLiveTerminalMutationAttempted,
   prepareLiveTerminalRestart,
   type PrepareLiveTerminalRestartInput,
   recordLiveTerminalRestartSourceCleanup,
-} from "./live-mutations.js";
-export { readLiveTerminalSession } from "./live-record.js";
-export { recoverLiveTerminalAuthorityAfterNodeRestart } from "./live-recovery.js";
+  recoverLiveTerminalAuthorityAfterNodeRestart,
+} from "./live/index.js";
 export {
-  appendLiveTerminalOutput,
-  type AppendLiveTerminalOutputInput,
-  type AppendLiveTerminalOutputResult,
-} from "./live-retention.js";
-export { listTerminals, readTerminalChunks, showTerminal } from "./queries.js";
+  listTerminalEvents,
+  listTerminals,
+  readLiveTerminalSession,
+  readTerminalChunks,
+  showTerminal,
+} from "./record/index.js";
 export { terminalCreateRequestDigest } from "./request-digest.js";

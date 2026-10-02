@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
-import type { LiveTerminalRuntimeService } from "../live-service.js";
+import type { LiveTerminalRuntimeService } from "../live/index.js";
 
 import {
   type ActivatedLiveTerminalRequest,

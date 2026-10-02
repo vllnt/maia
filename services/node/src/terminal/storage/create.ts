@@ -24,7 +24,10 @@ import {
   type PersistedCommandResult,
 } from "../../storage/journal/journal.js";
 
-import { statementWithBigInts, TERMINAL_AGGREGATE_TYPE } from "./record.js";
+import {
+  statementWithBigInts,
+  TERMINAL_AGGREGATE_TYPE,
+} from "./record/index.js";
 
 type UnavailableTerminal = Extract<Terminal, { readonly state: "unavailable" }>;
 type UnavailableTerminalCreateResult = Extract<

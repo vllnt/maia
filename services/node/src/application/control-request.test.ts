@@ -11,7 +11,7 @@ import { RepositoryInspector } from "../project-workspace/repository/inspector.j
 import { makeNodeRuntimeError } from "../runtime/errors.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/contract.js";
 import type { NodeDatabaseResource } from "../storage/database/node-database.js";
-import type { LiveTerminalRuntimeService } from "../terminal/live-service.js";
+import type { LiveTerminalRuntimeService } from "../terminal/live/service.js";
 
 import { executeLocalControlRequest } from "./control-request.js";
 

@@ -97,7 +97,7 @@ import {
   executeLiveTerminalRequest,
 } from "../terminal/application/live-requests.js";
 import { executeTerminalRequest } from "../terminal/application/requests.js";
-import type { LiveTerminalRuntimeService } from "../terminal/live-service.js";
+import type { LiveTerminalRuntimeService } from "../terminal/live/service.js";
 import type { VoicePiRelayEffect } from "../voice/effect.js";
 import type { VoiceOrchestratorService } from "../voice/orchestrator.js";
 

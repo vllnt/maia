@@ -5,7 +5,7 @@ import type {
 import { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors.js";
-import type { LiveTerminalRuntimeService } from "../live-service.js";
+import type { LiveTerminalRuntimeService } from "../live/index.js";
 
 type TerminalCreateRequest = Extract<
   LocalNodeRequestPayload,

@@ -53,10 +53,8 @@ import {
 } from "../../../testing/darwin-native-host.js";
 import { quietObservationCommits } from "../../../testing/observation-commits.js";
 
-import {
-  createSessionMailbox,
-  makeSessionMailboxDatabaseOperations,
-} from "./index.js";
+import { createSessionMailbox } from "./mailbox.js";
+import { makeSessionMailboxDatabaseOperations } from "./operations.js";
 
 const describeDarwin = supportsDarwinHost ? describe : describe.skip;
 const builtCliPath = fileURLToPath(

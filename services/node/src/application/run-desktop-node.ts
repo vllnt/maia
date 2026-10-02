@@ -145,7 +145,7 @@ import {
 import {
   type LiveTerminalRuntimeService,
   makeLiveTerminalRuntime,
-} from "../terminal/live-service.js";
+} from "../terminal/live/service.js";
 import {
   makeVoiceOrchestratorService,
   type VoiceOrchestratorService,

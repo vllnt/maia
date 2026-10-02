@@ -7,10 +7,10 @@ import {
 } from "../../runtime/errors.js";
 import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
 import {
+  terminalCreateRequestDigest,
   terminalCreateResultFromCommand,
   type TerminalPlatform,
-} from "../storage/create.js";
-import { terminalCreateRequestDigest } from "../storage/request-digest.js";
+} from "../storage/index.js";
 
 type TerminalRequest = Extract<
   LocalNodeRequestPayload,

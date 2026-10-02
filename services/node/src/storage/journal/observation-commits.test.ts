@@ -453,7 +453,7 @@ describe("observation commit writers", () => {
         ).toEqual([
           "session/turn/storage/interrupt.ts",
           "storage/journal/journal.ts",
-          "terminal/storage/live-recovery.ts",
+          "terminal/storage/live/recovery.ts",
         ]);
         const authorizationSources = sources.filter(({ path }) =>
           path.startsWith("runtime/process/resource/integration-authorization"),
