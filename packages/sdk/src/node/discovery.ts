@@ -862,6 +862,9 @@ export const connectNodeApiEffect = (
     const client = createNodeApiEffectClient({
       credential: token,
       endpoint: descriptor.endpoint,
+      ...(options.principal === undefined
+        ? {}
+        : { principal: options.principal }),
     });
     return { client, status: (messageId) => client.status({ messageId }) };
   }).pipe(Effect.mapError(discoveryFailure));

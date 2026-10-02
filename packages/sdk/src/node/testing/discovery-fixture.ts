@@ -31,6 +31,7 @@ export type CapturedRequest = {
   readonly authorization?: string;
   readonly cookie?: string;
   readonly origin?: string;
+  readonly principal?: string;
 };
 
 export type HttpFixture = {
@@ -189,6 +190,9 @@ export const captureRequest = (request: IncomingMessage): CapturedRequest => ({
   ...(request.headers.origin === undefined
     ? {}
     : { origin: request.headers.origin }),
+  ...(typeof request.headers["x-maia-principal"] === "string"
+    ? { principal: request.headers["x-maia-principal"] }
+    : {}),
 });
 
 export const listen = (server: Server): Promise<number> =>

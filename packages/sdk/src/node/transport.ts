@@ -72,6 +72,12 @@ export type NodeApiTransportOptions = {
   readonly endpoint: NodeApiEndpoint;
   readonly fetch?: Fetch;
   readonly invocationAuthentication?: NodeApiInvocationAuthentication;
+  /**
+   * `coordinator` marks an external coordinator's operator requests
+   * (`maia mcp`): the Node admits the coordinator tool operations and refuses
+   * the rest, so a coordinator never answers an approval or confirms a preview.
+   */
+  readonly principal?: "coordinator";
 };
 
 export type NodeApiConnection = {

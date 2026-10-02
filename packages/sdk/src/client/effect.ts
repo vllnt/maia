@@ -90,6 +90,7 @@ import {
 import * as Effect from "effect/Effect";
 
 import { makeAgentPermissionOperations } from "../agent-permission/effect.js";
+import { makeApprovalOperations } from "../approval/effect.js";
 import { makeConnectionOperations } from "../connection/effect.js";
 import { makeContainerOperations } from "../container/effect.js";
 import { makeDiscoveryOperations } from "../discovery/effect.js";
@@ -1027,6 +1028,7 @@ const makeNodeResourceOperations = (request: LocalNodeEffectRequester) => ({
 /** Control operations a person confirms. */
 const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeAgentPermissionOperations(request),
+  ...makeApprovalOperations(request),
   ...makeProjectGuardOperations(request),
   ...makeHoldOperations(request),
   ...makeDiscoveryOperations(request),

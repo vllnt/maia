@@ -23,5 +23,3 @@ export {
   MAX_APPROVAL_REASON_BYTES,
   MAX_APPROVAL_SUMMARY_BYTES,
 } from "./contract.js";
-export { approvalRequestEffectSchema } from "./request-effect-schema.js";
-export { approvalResultEffectSchema } from "./result-effect-schema.js";

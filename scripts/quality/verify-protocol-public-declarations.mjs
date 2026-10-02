@@ -25,16 +25,17 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * twice. The session-guard scope entry and its contract add two more (S18),
  * the discovery scope entry and its contract two more (S11), and the S12b
  * Session item stream scope (index, contract, policy) three more, and the S14
- * remote Node scope entry and its contract two more, so the package entry
- * measures 121. The discovery descriptor that exposes onboarding's scan and
- * adoption to Desktop adds one file to the feature registry (29). Raise a
- * ceiling together with its measured value and reason; a new export key
- * needs its own ceiling.
+ * remote Node scope entry and its contract two more, and the S4b approval
+ * scope entry and its contract two more, so the package entry measures 123.
+ * The discovery descriptor that exposes onboarding's scan and adoption to
+ * Desktop adds one file to the feature registry (29). Raise a ceiling
+ * together with its measured value and reason; a new export key needs its
+ * own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 121,
+      ["."]: 123,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./feature-registry"]: 29,

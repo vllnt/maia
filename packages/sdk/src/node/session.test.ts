@@ -104,3 +104,42 @@ void test("a Session credential never travels with an Invocation attachment", as
     await http.close();
   }
 });
+
+const fixtureEndpoint = (origin: string) =>
+  ({
+    observationPath: "/api/v1/observations",
+    operationPath: "/api/v1/operations",
+    origin,
+    transport: "http-websocket",
+  }) as const;
+
+void test("a coordinator marks its operator requests and never carries another authority", async () => {
+  const http = await startHttpFixture("respond");
+  try {
+    const coordinator = createNodeApiEffectClient({
+      credential: "a".repeat(43),
+      endpoint: fixtureEndpoint(http.origin),
+      principal: "coordinator",
+    });
+    await Effect.runPromise(
+      coordinator.status({ messageId: "request_coordinator" }),
+    );
+    assert.deepEqual(http.requests, [
+      { authorization: `Bearer ${"a".repeat(43)}`, principal: "coordinator" },
+    ]);
+    const session = createNodeApiEffectClient({
+      authorizationScheme: "session",
+      credential: randomBytes(32).toString("base64url"),
+      endpoint: fixtureEndpoint(http.origin),
+      principal: "coordinator",
+    });
+    const error = await Effect.runPromise(
+      Effect.flip(session.status({ messageId: "request_session_marked" })),
+    );
+    assert.ok(error instanceof MaiaClientError);
+    assert.equal(error.code, "transport_failure");
+    assert.equal(http.requests.length, 1);
+  } finally {
+    await http.close();
+  }
+});

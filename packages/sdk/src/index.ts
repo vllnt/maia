@@ -8,6 +8,29 @@ export {
   type AgentPermissionPreviewResult,
   makeAgentPermissionClient,
 } from "./agent-permission/index.js";
+export {
+  type Approval,
+  APPROVAL_ERROR_CODES,
+  APPROVAL_SCHEMA_VERSION,
+  APPROVAL_TTL_MILLISECONDS,
+  type ApprovalClient,
+  type ApprovalErrorCode,
+  type ApprovalListParameters,
+  approvalListParametersSchema,
+  type ApprovalListResult,
+  approvalListResultSchema,
+  type ApprovalRespondParameters,
+  approvalRespondParametersSchema,
+  type ApprovalRespondResult,
+  approvalRespondResultSchema,
+  approvalSchema,
+  type ApprovalShowParameters,
+  approvalShowParametersSchema,
+  type ApprovalShowResult,
+  approvalShowResultSchema,
+  makeApprovalClient,
+  MAX_APPROVAL_PAGE_SIZE,
+} from "./approval/index.js";
 export { createLocalNodeClient, type LocalNodeClient } from "./client/index.js";
 export {
   type Connection,

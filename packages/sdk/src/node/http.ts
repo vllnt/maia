@@ -1,10 +1,12 @@
 import {
   MAX_NODE_API_BODY_BYTES,
   NODE_API_AUTHORIZATION_HEADER,
+  NODE_API_COORDINATOR_PRINCIPAL,
   NODE_API_HTTP_METHOD,
   NODE_API_INVOCATION_CREDENTIAL_HEADER,
   NODE_API_JSON_CONTENT_TYPE,
   NODE_API_OPERATION_PATH,
+  NODE_API_PRINCIPAL_HEADER,
   NODE_API_SESSION_CREDENTIAL_SCHEME,
   nodeApiAuthenticationSchema,
   nodeApiEndpointSchema,
@@ -114,10 +116,16 @@ const invalidOptions = () =>
     "The Maia Node API transport options are invalid.",
   );
 
-/** A Session credential stands alone: it never carries an Invocation attachment. */
+/**
+ * A Session credential stands alone: it never carries an Invocation
+ * attachment or a coordinator mark, and neither does a coordinator.
+ */
 const requireSingleAuthority = (options: NodeApiEffectTransportOptions) =>
-  options.authorizationScheme === "session" &&
-  options.invocationAuthentication !== undefined
+  (options.authorizationScheme === "session" &&
+    (options.invocationAuthentication !== undefined ||
+      options.principal !== undefined)) ||
+  (options.principal !== undefined &&
+    options.invocationAuthentication !== undefined)
     ? Effect.fail(invalidOptions())
     : Effect.succeed(options);
 
@@ -129,6 +137,9 @@ const parseOptions = (options: NodeApiEffectTransportOptions) =>
       credential: options.credential,
       endpoint: nodeApiEndpointSchema.parse(options.endpoint),
       fetch: options.fetch ?? platformFetch(),
+      ...(options.principal === undefined
+        ? {}
+        : { principal: options.principal }),
       ...(options.invocationAuthentication === undefined
         ? {}
         : {
@@ -368,6 +379,8 @@ const requestHeaders = (options: ParsedOptions, token: string): Headers => {
       options.invocationAuthentication.credential,
     );
   }
+  if (options.principal !== undefined)
+    headers.set(NODE_API_PRINCIPAL_HEADER, NODE_API_COORDINATOR_PRINCIPAL);
   return headers;
 };
 

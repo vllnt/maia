@@ -29,6 +29,8 @@ import {
 import { createNodeApiClient, type NodeApiConnection } from "./transport.js";
 
 export type LocalNodeDiscoveryOptions = {
+  /** `coordinator` for an external coordinator's requests (`maia mcp`). */
+  readonly principal?: "coordinator";
   readonly profile?: string;
   readonly runtimeRootOverride?: string;
   readonly signal?: AbortSignal;
@@ -78,6 +80,12 @@ const runFacade = <TValue>(
     signal === undefined ? undefined : { signal },
   );
 
+/** The coordinator mark of discovery options, for the transport they open. */
+export const principalOf = (
+  options: Pick<NodeApiDiscoveryOptions, "principal">,
+): { readonly principal?: "coordinator" } =>
+  options.principal === undefined ? {} : { principal: options.principal };
+
 export const connectNodeApi = (
   options: NodeApiDiscoveryOptions = {},
 ): Promise<DiscoveredNodeApiConnection> =>
@@ -86,6 +94,7 @@ export const connectNodeApi = (
       const client = createNodeApiClient({
         credential: token,
         endpoint: descriptor.endpoint,
+        ...principalOf(options),
       });
       return {
         client,
