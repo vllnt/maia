@@ -12,10 +12,9 @@ import {
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
-import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
-
-import { sqlitePolicy, verifyIntegrity } from "./schema/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
+import { sqlitePolicy, verifyIntegrity } from "../schema/index.js";
 
 const MAX_BACKUP_COUNT = 8;
 const MAX_BACKUP_DIRECTORY_ENTRIES = 64;

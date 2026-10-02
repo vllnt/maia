@@ -11,13 +11,13 @@ import { RepositoryInspector } from "../../project-workspace/repository/inspecto
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
 import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
-import { migrationThirtyOneSql } from "../../storage/migrations/v030-v039/v031.js";
-import { sessionExecutorBindingsTableSql } from "../../storage/migrations/v030-v039/v039.js";
-import { migrationFortyFourSql } from "../../storage/migrations/v040-v049/v044.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/node-database.js";
+} from "../../storage/database/node-database.js";
+import { migrationThirtyOneSql } from "../../storage/migrations/v030-v039/v031.js";
+import { sessionExecutorBindingsTableSql } from "../../storage/migrations/v030-v039/v039.js";
+import { migrationFortyFourSql } from "../../storage/migrations/v040-v049/v044.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   sessionCreateRequestDigest,

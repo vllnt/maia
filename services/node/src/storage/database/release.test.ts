@@ -5,7 +5,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Deferred, Effect, Fiber, FileSystem, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { releaseDatabase } from "./database-release.js";
+import { releaseDatabase } from "./release.js";
 
 const openDatabase = (path: string, readOnly = false) =>
   Effect.acquireRelease(

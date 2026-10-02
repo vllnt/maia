@@ -8,7 +8,7 @@ import { expect } from "vitest";
 
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
 import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
-import { nodeDatabaseInternals } from "../../storage/node-database.js";
+import { nodeDatabaseInternals } from "../../storage/database/node-database.js";
 
 import { executeTerminalRequest } from "./requests.js";
 

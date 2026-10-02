@@ -19,7 +19,7 @@ import {
   type ProcessResourceManagerWithIntegrationRevocation,
 } from "../runtime/process/resource/internal-spawn.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
-import { nodeDatabaseInternals } from "../storage/node-database.js";
+import { nodeDatabaseInternals } from "../storage/database/node-database.js";
 
 import {
   applyVendorIntegration,

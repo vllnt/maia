@@ -14,7 +14,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 import type { VoicePiRelayEffect } from "./effect.js";
 import type { VoiceOrchestratorService } from "./orchestrator.js";

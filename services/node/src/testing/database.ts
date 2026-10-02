@@ -4,7 +4,7 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/schema/migrations.js";
+} from "../storage/schema/index.js";
 
 export const sessionTestRecordedAt = "2026-08-10T08:00:00.000Z";
 

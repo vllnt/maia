@@ -25,7 +25,7 @@ import type {
   ManagedInteractiveTerminalProcess,
   ProcessResourceManagerService,
 } from "../runtime/process/resource/contract.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 import type { LiveTerminalMutationRecord } from "./storage/live-mutations.js";
 

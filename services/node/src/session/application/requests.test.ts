@@ -14,7 +14,7 @@ import { expect } from "vitest";
 
 import { AgentDefinitionResolver } from "../../agent/definition-resolver.js";
 import { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
-import { nodeDatabaseInternals } from "../../storage/node-database.js";
+import { nodeDatabaseInternals } from "../../storage/database/node-database.js";
 import {
   applyMigrations,
   configureDatabase,

@@ -4,7 +4,7 @@ import { Effect } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors.js";
 import type { SessionRuntimeActivation } from "../session/storage/activation.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 const captureDenial = (session: Session) =>
   Effect.try({

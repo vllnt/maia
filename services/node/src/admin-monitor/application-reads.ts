@@ -25,7 +25,7 @@ import {
   executeSessionRequest,
   type SessionRequestServices,
 } from "../session/application/requests.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 import {
   type AdminMonitorApplicationReads,

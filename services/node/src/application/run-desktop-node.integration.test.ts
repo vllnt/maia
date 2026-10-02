@@ -29,8 +29,8 @@ import {
 } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { nodeDatabaseInternals } from "../storage/database/node-database.js";
 import { commitCommand } from "../storage/journal/journal.js";
-import { nodeDatabaseInternals } from "../storage/node-database.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
 

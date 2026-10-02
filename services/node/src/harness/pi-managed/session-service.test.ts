@@ -18,7 +18,7 @@ import type {
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract.js";
 import { inspectManagedPiWorkerArtifact } from "../../runtime/process/resource/managed-pi-artifact.js";
-import type { NodeDatabaseResource } from "../../storage/node-database.js";
+import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
 
 import type {
   ManagedPiWorkerRequest,

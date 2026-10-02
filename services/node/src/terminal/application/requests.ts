@@ -5,7 +5,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
-import type { NodeDatabaseResource } from "../../storage/node-database.js";
+import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
 import {
   terminalCreateResultFromCommand,
   type TerminalPlatform,

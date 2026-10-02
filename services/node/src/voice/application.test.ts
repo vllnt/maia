@@ -36,7 +36,7 @@ import { sendTurn } from "../session/turn/storage/send.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../storage/node-database.js";
+} from "../storage/database/node-database.js";
 import {
   applyMigrations,
   LATEST_SCHEMA_VERSION,

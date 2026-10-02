@@ -34,7 +34,7 @@ import {
   makeSessionRuntimeAdmission,
   type SessionRuntimeAdmission,
 } from "../../session/runtime/admission.js";
-import type { NodeDatabaseResource } from "../../storage/node-database.js";
+import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
 
 import type {
   PiManagedRuntimeService,

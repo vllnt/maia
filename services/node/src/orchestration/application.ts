@@ -11,7 +11,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 type OrchestrationRequest = Extract<
   LocalNodeRequestPayload,

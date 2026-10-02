@@ -27,7 +27,7 @@ import {
 } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { NodeDatabase } from "../storage/node-database.js";
+import { NodeDatabase } from "../storage/database/node-database.js";
 
 import { makeNodeRuntimeError } from "./errors.js";
 import { NodeApiServer } from "./node-api-server.js";

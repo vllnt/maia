@@ -2,9 +2,9 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 
-import { asNodeRuntimeError } from "../runtime/errors.js";
+import { asNodeRuntimeError } from "../../runtime/errors.js";
 
-import { ensureOwnedRegularFile } from "./database-files.js";
+import { ensureOwnedRegularFile } from "./files.js";
 
 export const releaseDatabase = (database: DatabaseSync, path: string) =>
   Effect.try({

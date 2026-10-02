@@ -8,7 +8,10 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { executeLocalControlRequest } from "../application/index.js";
-import { NodeDatabase, type NodeDatabaseResource } from "../storage/index.js";
+import {
+  NodeDatabase,
+  type NodeDatabaseResource,
+} from "../storage/database/index.js";
 
 import { RepositoryInspector } from "./repository/index.js";
 

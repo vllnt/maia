@@ -10,7 +10,7 @@ import type { InstalledHarnessInventoryObservation } from "../harness/installed/
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { makeNodeRuntimeError } from "../runtime/errors.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 import type { LiveTerminalRuntimeService } from "../terminal/live-service.js";
 
 import { executeLocalControlRequest } from "./control-request.js";

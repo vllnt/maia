@@ -17,7 +17,10 @@ import { expect } from "vitest";
 import { executeLocalControlRequest } from "../application/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import { projectWorkspaceRequestDigest } from "../project-workspace/storage/index.js";
-import { NodeDatabase, type NodeDatabaseResource } from "../storage/index.js";
+import {
+  NodeDatabase,
+  type NodeDatabaseResource,
+} from "../storage/database/index.js";
 
 const inaccessible = (): never => {
   throw new Error("Hold dispatch touched an unrelated runtime service.");

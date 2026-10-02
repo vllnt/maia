@@ -13,7 +13,7 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/index.js";
+} from "../storage/schema/index.js";
 
 import { seedSessionTestProject } from "./database.js";
 

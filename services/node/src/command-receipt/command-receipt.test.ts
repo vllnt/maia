@@ -13,7 +13,7 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
   type PersistedCommand,
-} from "../storage/node-database.js";
+} from "../storage/database/node-database.js";
 
 const roots: string[] = [];
 

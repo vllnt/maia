@@ -8,7 +8,7 @@ import { Context, Effect, Layer } from "effect";
 
 import type { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import type { NodeRuntimeError } from "../runtime/errors.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 import { workspaceExecutionRequestDigest } from "./request-digest.js";
 

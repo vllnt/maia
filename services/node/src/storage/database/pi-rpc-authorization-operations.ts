@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { CommandReceipt } from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/codec.js";
 import {
   applyPiRpcIntegrationAuthorization,
   beginPiRpcIntegrationRevocation,
@@ -22,18 +22,17 @@ import {
   settlePiRpcIntegrationRevocation,
   showPiRpcIntegrationAuthorization,
   startPiRpcIntegrationPermit,
-} from "../harness/pi-rpc/authorization/index.js";
+} from "../../harness/pi-rpc/authorization/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
-
+} from "../../runtime/errors.js";
 import {
   commitCommandInCurrentTransaction,
   getPersistedCommand,
   type PersistedCommandResult,
-} from "./journal/index.js";
+} from "../journal/index.js";
 
 type MutationResult = {
   readonly authorization: PiRpcAuthorizationProjection;

@@ -8,27 +8,27 @@ import { DatabaseSync } from "node:sqlite";
 import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { projectWorkspaceRequestDigest } from "../project-workspace/storage/request-digest.js";
-import { makeNodeRuntimeError } from "../runtime/errors.js";
-import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
+import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
+import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
+import { MAX_SIGNED_SQLITE_INTEGER } from "../journal/index.js";
+import {
+  configureDatabase,
+  migrationInternals,
+  readPragmaNumber,
+  sqlitePolicy,
+} from "../schema/index.js";
 
-import { MAX_SIGNED_SQLITE_INTEGER } from "./journal/index.js";
 import {
   NodeDatabase,
   nodeDatabaseInternals,
   type NodeDatabaseResource,
   type PersistedCommand,
 } from "./node-database.js";
-import {
-  configureDatabase,
-  migrationInternals,
-  readPragmaNumber,
-  sqlitePolicy,
-} from "./schema/index.js";
 const PROCESS_MAX_OUTPUT_BYTES = 64 * 1024;
 const PROCESS_TIMEOUT_MS = 8000;
 const MIGRATIONS_MODULE_URL = new URL(
-  "../../dist/storage/schema/migrations.js",
+  "../../../dist/storage/schema/migrations.js",
   import.meta.url,
 ).href;
 const roots: string[] = [];

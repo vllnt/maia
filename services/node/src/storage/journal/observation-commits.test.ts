@@ -6,7 +6,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Deferred, Effect, FileSystem, Metric, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { NodeDatabase } from "../index.js";
+import { NodeDatabase } from "../database/index.js";
 import { applyMigrations, LATEST_SCHEMA_VERSION } from "../schema/index.js";
 
 import {
@@ -442,9 +442,9 @@ describe("observation commit writers", () => {
           // Writes integration authorization tables alone; checked below.
           "runtime/process/resource/integration-authorization-manager.ts",
           // Opens a migration backup without write access to verify it.
-          "storage/database-files.ts",
+          "storage/database/files.ts",
           // The Node resource connection; acquires the commit signal.
-          "storage/node-database.ts",
+          "storage/database/node-database.ts",
         ]);
         expect(
           sources
@@ -469,11 +469,11 @@ describe("observation commit writers", () => {
             .map(({ path }) => path),
         ).toEqual([]);
         const backup = sources.find(
-          ({ path }) => path === "storage/database-files.ts",
+          ({ path }) => path === "storage/database/files.ts",
         );
         expect(backup?.text).toMatch(/readOnly:\s*true/u);
         const resource = sources.find(
-          ({ path }) => path === "storage/node-database.ts",
+          ({ path }) => path === "storage/database/node-database.ts",
         );
         expect(resource?.text).toContain("acquireObservationCommits(database)");
       }),

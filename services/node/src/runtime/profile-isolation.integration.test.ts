@@ -11,7 +11,7 @@ import {
   NodeDatabase,
   type NodeDatabaseResource,
   type PersistedCommand,
-} from "../storage/node-database.js";
+} from "../storage/database/node-database.js";
 
 import { InstanceLock } from "./instance-lock.js";
 import { LocalCredential } from "./local-credential.js";

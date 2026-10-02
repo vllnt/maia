@@ -3,13 +3,13 @@ import { type Cause, Deferred, Effect, Queue, Stream } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
-import type {
-  ManagedOrdinaryProcess,
-  ProcessResourceManagerService,
-} from "../runtime/process/resource/contract.js";
-import { processResourceManagerAuthorizedSpawn } from "../runtime/process/resource/internal-spawn.js";
-import type { ResolvedManagedPiWorkerArtifact } from "../runtime/process/resource/managed-pi-artifact.js";
+} from "../runtime/index.js";
+import {
+  type ManagedOrdinaryProcess,
+  processResourceManagerAuthorizedSpawn,
+  type ProcessResourceManagerService,
+  type ResolvedManagedPiWorkerArtifact,
+} from "../runtime/process/resource/index.js";
 
 const makeState = Effect.gen(function* () {
   return {

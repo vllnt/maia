@@ -28,7 +28,7 @@ import { executeTurnRequest } from "../session/turn/application/requests.js";
 import type {
   NodeDatabaseResource,
   PersistedEvent,
-} from "../storage/node-database.js";
+} from "../storage/database/node-database.js";
 
 import { executeHoldRequest, type HoldRequestServices } from "./application.js";
 import {

@@ -10,7 +10,7 @@ import type { ResolvedProfilePaths } from "../../../runtime/profile-paths.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../index.js";
+} from "../../database/index.js";
 import {
   configureDatabase,
   migrationInternals,

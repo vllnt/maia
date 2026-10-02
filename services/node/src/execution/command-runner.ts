@@ -1,11 +1,11 @@
 import { Buffer } from "node:buffer";
 
-import type {
-  ExecutionCommandOperation,
-  ExecutionCommandRunParameters,
-  ExecutionCommandRunResult,
+import {
+  type ExecutionCommandOperation,
+  type ExecutionCommandRunParameters,
+  type ExecutionCommandRunResult,
+  MAX_EXECUTION_COMMAND_OUTPUT_BYTES,
 } from "@maiaos/protocol/execution-candidate";
-import { MAX_EXECUTION_COMMAND_OUTPUT_BYTES } from "@maiaos/protocol/execution-candidate";
 import { Context, Effect, Exit, Layer, Stream } from "effect";
 
 import type { RepositoryInspector } from "../project-workspace/repository/inspector.js";
@@ -19,7 +19,7 @@ import type {
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
 } from "../runtime/process/resource/contract.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 import type { ExecutionInstanceLaunchIdentity } from "./instance-storage.js";
 import type { ExecutionCommandClaim } from "./operation-storage.js";

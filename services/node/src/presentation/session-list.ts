@@ -13,7 +13,7 @@ import {
   observeSessions,
   type SessionObserveServices,
 } from "../session/application/observe.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 type Database = Pick<
   NodeDatabaseResource,

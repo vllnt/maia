@@ -91,7 +91,7 @@ import {
   sessionMessageRequestDigest,
 } from "../session/storage/mailbox.js";
 import { executeTurnRequest } from "../session/turn/application/requests.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 import {
   type ActivatedLiveTerminalRequest,
   executeLiveTerminalRequest,

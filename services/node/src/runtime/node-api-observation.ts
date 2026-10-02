@@ -24,7 +24,7 @@ import {
 } from "@maiaos/protocol";
 import { Clock, Duration, Effect, Ref, Schema } from "effect";
 
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 import {
   asNodeRuntimeError,

@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { projectWorkspaceRequestDigest } from "../project-workspace/storage/request-digest.js";
-import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
-
+import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "./node-database.js";
+} from "../../storage/database/node-database.js";
+
+import { projectWorkspaceRequestDigest } from "./request-digest.js";
 
 const roots: string[] = [];
 

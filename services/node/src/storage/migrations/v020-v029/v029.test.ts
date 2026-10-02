@@ -6,7 +6,7 @@ import { receiptResultFromCommand } from "../../../command-receipt/storage/codec
 import { sessionStartResultFromCommand } from "../../../session/storage/activation-command.js";
 import { listSessionEvents } from "../../../session/storage/events.js";
 import { showSession } from "../../../session/storage/queries.js";
-import { getPersistedCommand } from "../../index.js";
+import { getPersistedCommand } from "../../journal/index.js";
 import {
   applyMigrations,
   configureDatabase,

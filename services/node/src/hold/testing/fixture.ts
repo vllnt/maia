@@ -15,7 +15,7 @@ import { turnSendRequestDigest } from "../../session/turn/storage/request-digest
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/node-database.js";
+} from "../../storage/database/node-database.js";
 import {
   executeHoldRequest,
   type HoldRequestServices,

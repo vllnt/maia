@@ -12,7 +12,7 @@ import type { ResolvedProfilePaths } from "../../../runtime/profile-paths.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../../storage/node-database.js";
+} from "../../../storage/database/node-database.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,

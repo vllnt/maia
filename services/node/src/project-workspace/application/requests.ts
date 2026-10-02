@@ -10,7 +10,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors.js";
-import type { NodeDatabaseResource } from "../../storage/node-database.js";
+import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
 import type { ContainerRequest } from "../container-contract.js";
 import type { ProjectMetadataRequest } from "../project-metadata-contract.js";
 import { RepositoryInspector } from "../repository/inspector.js";

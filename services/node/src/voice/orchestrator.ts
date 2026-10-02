@@ -34,7 +34,7 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors.js";
 import { wakeQueuedTurn } from "../session/turn/application/requests.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 const MAX_ACTIVE_VOICE_CONTEXTS = 4;

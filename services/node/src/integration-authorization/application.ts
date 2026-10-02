@@ -33,7 +33,7 @@ import {
   processResourceManagerRevokeIntegrationAuthorization,
 } from "../runtime/process/resource/internal-spawn.js";
 import { currentNativeHostPlatform } from "../runtime/process/resource/native-host-platform.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 import {
   type ClaudeCodeExecutableSource,

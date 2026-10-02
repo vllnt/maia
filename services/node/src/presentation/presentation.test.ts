@@ -9,7 +9,7 @@ import { expect } from "vitest";
 import { executeLocalControlRequest } from "../application/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 
-import type { PresentationRequest } from "./index.js";
+import type { PresentationRequest } from "./application.js";
 
 type Services = Parameters<typeof executeLocalControlRequest>[0];
 const inaccessible = (): never => {

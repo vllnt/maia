@@ -35,7 +35,7 @@ import {
 import type { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import type { NodeRuntimeError } from "../runtime/errors.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 import { createLiveTerminal } from "./live-launch.js";
 import { performLiveTerminalNative } from "./live-native-control.js";

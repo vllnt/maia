@@ -3,12 +3,12 @@ import type { DatabaseSync } from "node:sqlite";
 import type { CommandReceipt } from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/codec.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../../runtime/errors.js";
 import {
   applyIntegrationAuthorization,
   type AuthorizationProjection,
@@ -22,13 +22,13 @@ import {
   showIntegrationAuthorization,
   type VendorIntegration,
   vendorIntegrationDescriptor,
-} from "../runtime/process/resource/integration-authorization/index.js";
-
+} from "../../runtime/process/resource/integration-authorization/index.js";
 import {
   commitCommandInCurrentTransaction,
   getPersistedCommand,
   type PersistedCommandResult,
-} from "./journal/index.js";
+} from "../journal/index.js";
+
 import type { NodeDatabaseResource } from "./node-database.js";
 
 type MutationResult = {

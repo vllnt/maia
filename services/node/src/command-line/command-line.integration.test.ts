@@ -27,7 +27,7 @@ import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import type { ChildProcessHandle } from "effect/unstable/process/ChildProcessSpawner";
 import { describe, expect } from "vitest";
 
-import { nodeDatabaseInternals } from "../storage/node-database.js";
+import { nodeDatabaseInternals } from "../storage/database/node-database.js";
 
 const PROFILES = ["built-isolation-alpha", "built-isolation-beta"] as const;
 const EXACT_NODE = process.execPath;

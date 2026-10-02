@@ -18,7 +18,7 @@ import {
   openPortLeaseDatabase,
 } from "../testing/port-lease-database.js";
 
-import type { PortLeaseRequest } from "./index.js";
+import type { PortLeaseRequest } from "./contract.js";
 
 type Services = Parameters<typeof executeLocalControlRequest>[0];
 const inaccessible = (): never => {

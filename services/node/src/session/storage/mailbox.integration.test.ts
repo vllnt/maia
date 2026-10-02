@@ -46,7 +46,7 @@ import {
 import { openInvocationAttachmentNativeLease } from "../../runtime/process/resource/invocation-attachment-native-lease.js";
 import { ProcessResourceManager } from "../../runtime/process/resource/service.js";
 import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
-import type { NodeDatabaseResource } from "../../storage/node-database.js";
+import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
 import {
   applyMigrations,
   configureDatabase,
