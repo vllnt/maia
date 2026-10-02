@@ -15,6 +15,7 @@ import {
   FLAKY_MARKER,
   ledger,
   registerWorkspace,
+  sessionRequest,
   sessionRevision,
   startExecutorSession,
   type Swarm,
@@ -54,7 +55,10 @@ const twentyTaskGraph = () =>
 /** Two Codex and two Claude Code Sessions on their own accounts. */
 const startSwarm = (swarm: Swarm) =>
   Effect.gen(function* () {
-    const { workspaceId } = yield* registerWorkspace(swarm, unique("swarm"));
+    const { projectId, workspaceId } = yield* registerWorkspace(
+      swarm,
+      unique("swarm"),
+    );
     const codex = yield* createConnection(swarm, "codex-cli");
     const claude = yield* createConnection(swarm, "claude-code");
     const sessionIds = yield* Effect.all(
@@ -72,7 +76,43 @@ const startSwarm = (swarm: Swarm) =>
     });
     if (created.method !== "run.ledger.create")
       return yield* Effect.die("run.ledger.create");
-    return { runId: created.run.id, sessionIds, workspaceId };
+    return { projectId, runId: created.run.id, sessionIds, workspaceId };
+  });
+
+/**
+ * What a restarted coordinator that kept nothing but its Project and Workspace ids
+ * rebuilds: its open Run from the ledger and its Sessions from the Node's
+ * Session list. The Tasks, their dispatches and turns then come from
+ * run.ledger.task.list.
+ */
+const rebuildMemory = (
+  swarm: Swarm,
+  input: { readonly projectId: string; readonly workspaceId: string },
+) =>
+  Effect.gen(function* () {
+    const runs = yield* ledger(swarm, {
+      method: "run.ledger.list",
+      parameters: { limit: 10, workspaceId: input.workspaceId },
+    });
+    if (runs.method !== "run.ledger.list")
+      return yield* Effect.die("run.ledger.list");
+    const sessions = yield* sessionRequest(swarm, {
+      method: "session.list",
+      parameters: { afterCursor: "0", limit: 50, projectId: input.projectId },
+    });
+    if (sessions.method !== "session.list")
+      return yield* Effect.die("session.list");
+    const memory: CoordinatorMemory = {
+      runId: runs.items.find((run) => run.state === "open")?.id ?? "",
+      sessionIds: sessions.items
+        .filter(
+          (session) =>
+            session.workspaceId === input.workspaceId &&
+            session.state === "running",
+        )
+        .map((session) => session.id),
+    };
+    return memory;
   });
 
 const listTasks = (swarm: Swarm, runId: string) =>
@@ -149,25 +189,8 @@ describe("Run ledger acceptance over executor Sessions", () => {
         const midRun = yield* settleNextEnded(swarm, started.runId, first);
         // The first coordinator sends one more dispatch, then dies before reading the answer.
         const lost = yield* lostDispatch(swarm, started, midRun.items);
-        // The restarted coordinator knows nothing: it finds its Run and Sessions in the ledger.
-        const runs = yield* ledger(swarm, {
-          method: "run.ledger.list",
-          parameters: { limit: 10, workspaceId: started.workspaceId },
-        });
-        if (runs.method !== "run.ledger.list")
-          return yield* Effect.die("run.ledger.list");
-        const runId = runs.items.at(-1)?.id ?? "";
-        const recorded = yield* listTasks(swarm, runId);
-        const rebuilt: CoordinatorMemory = {
-          runId,
-          sessionIds: [
-            ...new Set(
-              recorded.items.flatMap((task) =>
-                task.dispatches.map((dispatch) => dispatch.sessionId),
-              ),
-            ),
-          ],
-        };
+        // The restarted coordinator kept its Project and Workspace ids alone.
+        const rebuilt = yield* rebuildMemory(swarm, started);
         const retried = yield* ledger(swarm, {
           method: "run.ledger.task.dispatch",
           parameters: lost.parameters,
@@ -204,6 +227,28 @@ describe("Run ledger acceptance over executor Sessions", () => {
     expect(outcome.first.dispatches + 1 + outcome.second.dispatches).toBe(21);
     expect(outcome.first.settlements + outcome.second.settlements).toBe(21);
     expect(outcome.turnReceipts).toBe(21);
+  });
+
+  it("rebuilds a coordinator that restarts before its first dispatch", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const started = yield* startSwarm(swarm);
+        const rebuilt = yield* rebuildMemory(swarm, started);
+        const tally: CoordinatorTally = { dispatches: 0, settlements: 0 };
+        return {
+          rebuilt,
+          run: yield* coordinate(swarm, rebuilt, { maxRounds: 200, tally }),
+          started,
+          tally,
+        };
+      }),
+    );
+    expect(outcome.rebuilt.runId).toBe(outcome.started.runId);
+    expect([...outcome.rebuilt.sessionIds].sort()).toEqual(
+      [...outcome.started.sessionIds].sort(),
+    );
+    expect(outcome.run.state).toBe("succeeded");
+    expect(outcome.tally).toEqual({ dispatches: 21, settlements: 21 });
   });
 });
 

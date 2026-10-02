@@ -14,7 +14,7 @@ import {
   waitAnyTurn,
 } from "./swarm.js";
 
-/** What a coordinator remembers across a restart: nothing but these ids. */
+/** What a coordinator works from; after a restart it rebuilds these from the Node. */
 export type CoordinatorMemory = {
   readonly runId: string;
   readonly sessionIds: readonly string[];
