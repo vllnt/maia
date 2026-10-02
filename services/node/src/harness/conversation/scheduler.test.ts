@@ -593,8 +593,8 @@ describe("shared Session conversation scheduler", () => {
     expect(callbacks).toContain("activation.failed:runtime_exited");
   });
 
-  it("streams a turn that settles with an answer as completed even when an interrupt races it", async () => {
-    const records = await Effect.runPromise(
+  it("streams an interrupted turn as the ledger records it, even when it settled with an answer", async () => {
+    const outcome = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const state = yield* harness;
@@ -645,13 +645,14 @@ describe("shared Session conversation scheduler", () => {
             }),
             Effect.timeout("2 seconds"),
           );
-          return taken;
+          return { callbacks: state.callbacks, records: taken };
         }),
       ),
     );
-    expect(records.at(-1)).toMatchObject({
-      status: "completed",
+    expect(outcome.records.at(-1)).toMatchObject({
+      status: "interrupted",
       type: "turn.completed",
     });
+    expect(outcome.callbacks).toContain("turn.interrupted");
   });
 });

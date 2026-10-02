@@ -267,7 +267,9 @@ const settledTurnStatus = (
   live: LiveTurn,
   settled: Result.Result<ConversationSettlement, NodeRuntimeError>,
 ): SessionTurnStatus => {
-  // A turn that settled with an answer completed even if an interrupt raced it.
+  // The stream follows the Turn ledger: an interrupt that recorded the turn
+  // owns it; otherwise an answer completes it even if an interrupt raced.
+  if (live.interrupting && live.settled) return "interrupted";
   if (Result.isSuccess(settled) && settled.success.responseText.length > 0)
     return "completed";
   return live.interrupting ? "interrupted" : "failed";
