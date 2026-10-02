@@ -94,7 +94,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 60] = [
 
 /// Consequential methods the owner chose to send without a native sheet, like
 /// the CLI: daily chat speed over protection against a compromised renderer
-/// sending messages (D-075). Their descriptor risk class is unchanged, and
+/// sending messages (D-076). Their descriptor risk class is unchanged, and
 /// registry parity checks that each entry is a reviewed consequential method.
 const NATIVE_CONFIRMATION_EXEMPT_METHODS: [&str; 2] = ["terminal.input.write", "turn.send"];
 

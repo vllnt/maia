@@ -14,7 +14,7 @@ Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075); orchestration and CLI (D-026–D-034, D-070, D-073, D-074); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044, D-072); telemetry and voice data
-(D-045–D-048); clients (D-049–D-056); packaging and code quality
+(D-045–D-048); clients (D-049–D-056, D-076); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
 <a id="d-001"></a>
@@ -1624,7 +1624,9 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   [isolation and review](./maia-swarm/coordination.md#isolation-and-review),
   [roadmap S5](../ROADMAP.md#swarm-coordination-slices).
 
-## D-NNN Desktop reaches the Node through descriptor exposure and native confirmation (2026-10-02) — status: accepted
+<a id="d-076"></a>
+
+## D-076 Desktop reaches the Node through descriptor exposure and native confirmation (2026-10-02) — status: accepted
 
 - **Decision:** desktop-plan P0 and P1.1–P1.3, P1.6, under the owner's
   direction to make Desktop a fast daily driver for many Sessions.

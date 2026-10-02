@@ -76,7 +76,7 @@ Without the key, text works and microphone startup fails closed.
   `node_methods.rs` is checked by registry parity. A compromised renderer can
   therefore send messages to agents; the strict content security policy and
   plain-text or sanitized rendering of agent output are the compensating
-  controls ([D-075](../../docs/decisions.md#d-075)). It shows the method, targets, revisions, the
+  controls ([D-076](../../docs/decisions.md#d-076)). It shows the method, targets, revisions, the
   Node-issued preview expiry when one was seen, the command ID, a digest of
   the exact parameters and the parameters themselves, with renderer text
   escaped and bounded. Approve needs Cmd+Return or a click; Return alone never
