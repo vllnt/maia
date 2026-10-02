@@ -3,6 +3,7 @@ import { constants, existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
 
+import { describeHooksPath, inspectHooksPath } from "../hooks/install.mjs";
 import { runCommand } from "../lib/process.mjs";
 
 import { isDevelopmentShim } from "./cli-launcher.mjs";
@@ -241,12 +242,7 @@ const checkDesktopPlatform = (root) => {
 
 /** @param {string} root @returns {ReadonlyArray<CheckResult>} */
 const checkHooks = (root) => {
-  const configured = gitValue(root, [
-    "config",
-    "--local",
-    "--get",
-    "core.hooksPath",
-  ]);
+  const hooks = inspectHooksPath({ root });
   const hookNames = ["commit-msg", "pre-commit", "pre-push"];
   const executable = hookNames.every((name) => {
     const path = resolve(root, ".githooks", name);
@@ -254,11 +250,10 @@ const checkHooks = (root) => {
   });
   return [
     check({
-      detail: configured.stdout.trim() || "not set; hooks do not run",
+      detail: describeHooksPath(hooks),
       fix: "Run pnpm dev:setup to set this clone's core.hooksPath to .githooks.",
       name: "repository-local hooks path",
-      passed:
-        configured.status === 0 && configured.stdout.trim() === ".githooks",
+      passed: hooks.kind === "repository",
     }),
     check({
       fix: `Restore executable mode: chmod +x ${hookNames.map((name) => `.githooks/${name}`).join(" ")}`,

@@ -9,7 +9,13 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 
-import { describeInstallation, ensureHooks } from "./install.mjs";
+import {
+  classifyHooksPath,
+  describeHooksPath,
+  describeInstallation,
+  ensureHooks,
+  inspectHooksPath,
+} from "./install.mjs";
 
 /** @param {import("node:test").TestContext} context */
 const createBase = (context) => {
@@ -99,8 +105,8 @@ void test("skips CI, running Git commands and checkouts inside another repositor
   assert.throws(() => hooksPath(root));
 });
 
-void test("a linked worktree enables the hooks for the whole clone", (context) => {
-  const base = createBase(context);
+/** A clone with one commit and a linked worktree. @param {string} base */
+const createClone = (base) => {
   const primary = createRepository(join(base, "primary"));
   runIsolatedGit({
     arguments: ["commit", "--allow-empty", "--quiet", "--message", "base"],
@@ -117,7 +123,83 @@ void test("a linked worktree enables the hooks for the whole clone", (context) =
     arguments: ["worktree", "add", "--quiet", "-b", "linked", linked],
     cwd: primary,
   });
+  return { linked, primary };
+};
+
+/** @param {string} root @param {string} path */
+const setHooksPath = (root, path) => {
+  runIsolatedGit({
+    arguments: ["config", "--local", "core.hooksPath", path],
+    cwd: root,
+  });
+};
+
+void test("a linked worktree enables the hooks for the whole clone", (context) => {
+  const { linked, primary } = createClone(createBase(context));
   assert.deepEqual(ensure(linked), { status: "configured" });
   assert.equal(hooksPath(primary), ".githooks");
   assert.deepEqual(ensure(primary), { status: "installed" });
+});
+
+void test("replaces an absolute path to one worktree's hooks with the relative one", (context) => {
+  const { linked, primary } = createClone(createBase(context));
+  [join(primary, ".githooks"), `${join(linked, ".githooks")}/`].forEach(
+    (pinned) => {
+      setHooksPath(primary, pinned);
+      const installation = ensure(linked);
+      assert.deepEqual(installation, { previous: pinned, status: "repaired" });
+      assert.equal(hooksPath(primary), ".githooks");
+      assert.match(
+        describeInstallation(installation),
+        /pinned every worktree to one checkout's hooks; it is now \.githooks/u,
+      );
+    },
+  );
+  setHooksPath(primary, "./.githooks");
+  assert.deepEqual(ensure(primary), { status: "installed" });
+});
+
+void test("keeps a foreign absolute hooks path and names it for the doctor", (context) => {
+  const base = createBase(context);
+  const { primary } = createClone(base);
+  const foreign = join(base, "elsewhere", ".githooks");
+  setHooksPath(primary, foreign);
+  assert.deepEqual(ensure(primary), {
+    reason: `core.hooksPath is ${foreign}`,
+    status: "kept",
+  });
+  assert.equal(hooksPath(primary), foreign);
+  const inspected = inspectHooksPath({ isolatedGit: true, root: primary });
+  assert.deepEqual(inspected, { configured: foreign, kind: "foreign" });
+  assert.match(describeHooksPath(inspected), /a foreign hooks path/u);
+});
+
+void test("classifies hooks paths without Git", () => {
+  const worktrees = ["/clone/main", "/clone/linked"];
+  /** @type {ReadonlyArray<readonly [string, string]>} */
+  const cases = [
+    ["", "unset"],
+    [".githooks", "repository"],
+    [".githooks/", "repository"],
+    ["custom-hooks", "foreign"],
+    ["/clone/main/.githooks", "pinned"],
+    ["/clone/linked/.githooks/", "pinned"],
+    ["/clone/main/hooks", "foreign"],
+    ["/other/.githooks", "foreign"],
+  ];
+  assert.deepEqual(
+    cases.map(([configured]) => [
+      configured,
+      classifyHooksPath({ configured, worktrees }),
+    ]),
+    cases,
+  );
+  assert.equal(
+    describeHooksPath({ configured: "", kind: "unset" }),
+    "not set; hooks do not run",
+  );
+  assert.match(
+    describeHooksPath({ configured: "/clone/main/.githooks", kind: "pinned" }),
+    /pins every worktree to that checkout's hooks/u,
+  );
 });

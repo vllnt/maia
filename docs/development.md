@@ -40,10 +40,13 @@ cores' worth of workers (at least two, the CI setting).
 
 `pnpm install` (its `prepare` script), `pnpm dev:setup` and
 `pnpm dev:worktree create` set this clone's `core.hooksPath` to `.githooks/`,
-so every linked worktree of the clone uses the hooks. They change the clone's
-local Git configuration, never the global one. `pnpm install` keeps a hooks
-path you set yourself; `pnpm dev:setup` replaces it. `pnpm dev:doctor`
-reports hooks that are off and prints the fix.
+so every linked worktree of the clone uses its own hooks. They change the
+clone's local Git configuration, never the global one. `pnpm install`
+replaces an absolute path to the `.githooks` of one of the clone's worktrees,
+which would make every worktree run that checkout's hooks, and keeps any
+other hooks path you set yourself; `pnpm dev:setup` replaces it.
+`pnpm dev:doctor` reports hooks that are off, pinned or foreign, and prints
+the fix.
 
 | Hook         | What it checks                                                                                                                                                                    | Measured time                                                                               |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
