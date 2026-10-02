@@ -83,8 +83,9 @@ platform packages below) and the desktop app share one version.
 rules are in [development](./development.md#ci). The target is under 10 minutes
 for a typical change, with the pnpm store and Turborepo cache restored from the
 GitHub Actions cache (no hosted remote cache). Actions are pinned to commit
-SHAs; new dependency versions wait pnpm's minimum release age (the default, one
-day), except the packages excluded in `pnpm-workspace.yaml`.
+SHAs; new dependency versions wait 7 days (`minimumReleaseAge`), except the
+packages excluded in `pnpm-workspace.yaml`, and pnpm re-checks every lockfile
+entry on install.
 
 **Release pipeline** (planned, RL0–RL1; one workflow for every channel):
 

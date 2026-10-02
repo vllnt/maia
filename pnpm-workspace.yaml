@@ -65,13 +65,19 @@ allowBuilds:
   msgpackr-extract: false
   protobufjs: false
 
+# Approved by the operator (2 Oct 2026): a dependency version installs only
+# after it has been published for 7 days (in minutes). pnpm re-checks every
+# lockfile entry on install, and strict mode fails instead of falling back.
+minimumReleaseAge: 10080
+
 minimumReleaseAgeExclude:
   # Approved by the operator (30 Sep 2026): the Claude Agent SDK and its
   # platform binaries may be used as soon as they are published.
   - "@anthropic-ai/claude-agent-sdk"
   - "@anthropic-ai/claude-agent-sdk-*"
-  - "@effect/platform-node-shared@4.0.0-beta.106"
-  - "@earendil-works/pi-ai@0.85.1"
-  - "@earendil-works/pi-coding-agent@0.85.1"
-  - effect@4.0.0-beta.106
-  - "@effect/vitest@4.0.0-beta.106"
+  # Approved by the operator (2 Oct 2026): Effect releases are taken without
+  # the wait.
+  - effect
+  - "@effect/*"
+  # Approved by the operator (2 Oct 2026): the operator's own packages.
+  - "@vllnt/*"
