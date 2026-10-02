@@ -132,8 +132,27 @@ const loginTarget = (tokens: readonly string[]): string | undefined =>
     new Set(["--api-key-stdin", "--device-code"]),
   ).positionals[0];
 
+/**
+ * With `--node`, that Node's worker accounts and gateways sign in there; the
+ * menu, the list and model providers belong to this machine's Maia agent.
+ */
+const remoteLoginRefusal = (
+  target: string | undefined,
+  context: CommandContext,
+): CliArgumentError | undefined =>
+  context.node === undefined ||
+  target === "claude" ||
+  target === "codex" ||
+  target === "gateway"
+    ? undefined
+    : new CliArgumentError(
+        "With --node, name the account to sign in there: maia --node <name> login <claude|codex|gateway>.",
+      );
+
 const login = (tokens: readonly string[], context: CommandContext) => {
   const target = tokens.length === 0 ? undefined : loginTarget(tokens);
+  const refusal = remoteLoginRefusal(target, context);
+  if (refusal !== undefined) return Effect.fail(refusal);
   if (target === undefined && tokens.length > 0)
     return Effect.fail(
       new CliArgumentError(

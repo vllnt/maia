@@ -388,6 +388,7 @@ const commandContext = (
   ),
   io: input.io,
   json: parsed.json,
+  ...(parsed.node === undefined ? {} : { node: parsed.node }),
   ...(parsed.profile === undefined ? {} : { profile: parsed.profile }),
   version: input.version,
 });

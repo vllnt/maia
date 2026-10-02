@@ -442,6 +442,8 @@ export type CommandContext = {
   readonly dependencies: CliDependencies;
   readonly io: CliIo;
   readonly json: boolean;
+  /** The registered remote Node that `--node` addresses, if any. */
+  readonly node?: string;
   /** The Node profile that `--profile` selected, if any. */
   readonly profile?: string;
   readonly version: string;

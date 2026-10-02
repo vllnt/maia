@@ -436,3 +436,22 @@ void test("text output keeps lines and replaces terminal controls a host printed
   assert.equal(result.stdout.endsWith("\n"), true);
   assert.equal(result.stdout.includes("\u001B"), false);
 });
+
+void test("--node signs in only that Node's accounts and runs no attached operation here", async () => {
+  const node = scriptedNode();
+  const results = await Promise.all(
+    [
+      ["--node", "vps", "login"],
+      ["--json", "--node", "vps", "login"],
+      ["--node", "vps", "login", "openai"],
+      ["--node", "vps", "context", "show", "--attached"],
+    ].map((argv) => runCli(argv, node)),
+  );
+  assert.deepEqual(
+    results.map((result) => result.code),
+    [64, 64, 64, 64],
+  );
+  assert.match(results[2]?.stderr ?? "", /login <claude\|codex\|gateway>/u);
+  assert.match(results[3]?.stderr ?? "", /cannot run with --node/u);
+  assert.deepEqual(node.calls, []);
+});

@@ -131,6 +131,16 @@ const sessionRemoteDenied = () =>
     },
   });
 
+/** Attached operations use this machine's invocation channel, never a remote Node's. */
+const remoteDiscoveryDenied = () =>
+  new CliLocalNodeError({
+    error: {
+      code: "invalid_argument",
+      message: "Attached Session operations cannot run with --node.",
+      retryable: false,
+    },
+  });
+
 const sessionAttachmentDenied = () =>
   new CliLocalNodeError({
     error: {
@@ -428,9 +438,11 @@ export const makeCliNodeOperations = (
     readStatus: Effect.map(connect, (connection) => connection.status),
     runDiscoveryOperation: (operation, recovery) =>
       completeOperation(
-        asSessionOr(Effect.flatMap(discoveryOptions, operation), () =>
-          Effect.fail(sessionAttachmentDenied()),
-        ),
+        options.remote === true
+          ? Effect.fail(remoteDiscoveryDenied())
+          : asSessionOr(Effect.flatMap(discoveryOptions, operation), () =>
+              Effect.fail(sessionAttachmentDenied()),
+            ),
         recovery,
       ),
     runNodeClientOperation,
