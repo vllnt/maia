@@ -170,10 +170,10 @@ describe("Claude coding worker tool policy", () => {
     expect(
       guardToolUse({
         access: "write",
-        danglingLink: true,
         realpath: (path) => codingLinks.get(path),
         tool: "Write",
         toolInput: write("src/new.ts"),
+        unsafeLink: true,
         worktree,
       }).allowed,
     ).toBe(false);

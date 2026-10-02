@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import {
+  link,
   mkdir,
   mkdtemp,
   readdir,
@@ -36,8 +37,8 @@ import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
-  danglingLinkIn,
   openClaudeConversation,
+  unsafeLinkIn,
 } from "./session.js";
 import { claudeSessionLaunchRequest } from "./session-launch.js";
 import { ClaudeTurns } from "./turns.js";
@@ -695,7 +696,6 @@ describe("Claude coding worker guard on disk", () => {
     );
     const guard = new ClaudeTurns().guard({
       access: "write",
-      danglingLink: danglingLinkIn(files),
       realpath: (path) => {
         try {
           return realpathSync(path);
@@ -703,6 +703,7 @@ describe("Claude coding worker guard on disk", () => {
           return;
         }
       },
+      unsafeLink: unsafeLinkIn(files),
       worktree,
     });
     const decide = (path: string) =>
@@ -725,13 +726,39 @@ describe("Claude coding worker guard on disk", () => {
         undefined,
         { signal: new AbortController().signal },
       );
+    await writeFile(join(directory, "shared-store.js"), "shared\n", "utf8");
+    await link(join(directory, "shared-store.js"), join(worktree, "linked.js"));
     const decisions = await Promise.all(
-      ["escape", "ghost-dir/new.ts", "src/new.ts"].map(decide),
+      ["escape", "ghost-dir/new.ts", "linked.js", "src/new.ts"].map(decide),
     );
     expect(decisions.map((output) => JSON.stringify(output))).toEqual([
       expect.stringContaining('"deny"'),
       expect.stringContaining('"deny"'),
+      expect.stringContaining('"deny"'),
       JSON.stringify({ continue: true }),
     ]);
+  });
+
+  it("denies the call when its link probe fails", async () => {
+    const guard = new ClaudeTurns().guard({
+      access: "write",
+      realpath: () => void 0,
+      unsafeLink: () => Effect.die(new Error("probe failed")),
+      worktree: directory,
+    });
+    const output = await guard(
+      Object.fromEntries([
+        ["cwd", directory],
+        ["hook_event_name", "PreToolUse"],
+        ["session_id", "s"],
+        ["tool_input", Object.fromEntries([["file_path", "a.ts"]])],
+        ["tool_name", "Write"],
+        ["tool_use_id", "t"],
+        ["transcript_path", ""],
+      ]) as Parameters<typeof guard>[0],
+      undefined,
+      { signal: new AbortController().signal },
+    );
+    expect(JSON.stringify(output)).toContain('"deny"');
   });
 });

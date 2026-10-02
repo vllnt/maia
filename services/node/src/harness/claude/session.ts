@@ -14,6 +14,7 @@ import {
   Deferred,
   Effect,
   FileSystem,
+  Option,
   type Scope,
   Stream,
 } from "effect";
@@ -114,15 +115,37 @@ const fileSystem = FileSystem.FileSystem.pipe(
  * A link whose target does not resolve: an edit through it would land
  * wherever the link points, so the guard refuses it.
  */
-export const danglingLinkIn =
+const danglingLink = (files: FileSystem.FileSystem, path: string) =>
+  files.readLink(path).pipe(
+    Effect.map(() => realpath(path) === undefined),
+    Effect.orElseSucceed(() => false),
+  );
+
+/**
+ * A file with another hard link, such as a package-store file under
+ * `node_modules`, shares its content with a path outside the worktree.
+ */
+const hardLinked = (files: FileSystem.FileSystem, path: string) =>
+  files.stat(path).pipe(
+    Effect.map(
+      (info) =>
+        info.type === "File" && Option.getOrElse(info.nlink, () => 1) > 1,
+    ),
+    Effect.orElseSucceed(() => false),
+  );
+
+export const unsafeLinkIn =
   (files: FileSystem.FileSystem) =>
   (paths: readonly string[]): Effect.Effect<boolean> =>
-    Effect.forEach(paths, (path) =>
-      files.readLink(path).pipe(
-        Effect.map(() => realpath(path) === undefined),
-        Effect.orElseSucceed(() => false),
-      ),
-    ).pipe(Effect.map((dangling) => dangling.some(Boolean)));
+    Effect.forEach(paths, (path) => danglingLink(files, path)).pipe(
+      Effect.map((dangling) => dangling.some(Boolean)),
+      Effect.flatMap((dangling) => {
+        const target = paths.at(-1);
+        return dangling || target === undefined
+          ? Effect.succeed(dangling)
+          : hardLinked(files, target);
+      }),
+    );
 
 const privateDirectory = (path: string) =>
   Effect.tryPromise({
@@ -226,8 +249,8 @@ const queryOptions = (
     executable: launch.executable,
     guard: launch.turns.guard({
       access: input.activation.access,
-      danglingLink: danglingLinkIn(launch.files),
       realpath,
+      unsafeLink: unsafeLinkIn(launch.files),
       worktree: worktree ?? input.activation.workingDirectory,
     }),
     sessionUuid: launch.sessionUuid,

@@ -21,10 +21,19 @@ import { PromptQueue } from "./prompt-queue.js";
 
 export type ClaudeGuardInput = {
   readonly access: "read" | "write";
-  /** Whether any of these paths is a link to nothing. */
-  readonly danglingLink: (paths: readonly string[]) => Effect.Effect<boolean>;
   readonly realpath: Realpath;
+  /**
+   * Whether an edit through these paths, outermost first, could land outside
+   * the worktree through a link.
+   */
+  readonly unsafeLink: (paths: readonly string[]) => Effect.Effect<boolean>;
   readonly worktree: string;
+};
+
+/** A guard that cannot decide refuses the call. */
+const deniedOnFailure: ToolDecision = {
+  allowed: false,
+  reason: "Maia could not check this call, so it is refused.",
 };
 
 /** An allowed call continues, with Maia's rewritten input when it has one. */
@@ -96,20 +105,21 @@ export class ClaudeTurns {
         return Promise.resolve({ continue: true });
       return Effect.runPromise(
         input
-          .danglingLink(
+          .unsafeLink(
             editPathChain(input.worktree, event.tool_name, event.tool_input),
           )
           .pipe(
-            Effect.map((danglingLink) =>
-              this.hookOutput(
-                event.tool_name,
-                guardToolUse({
-                  ...input,
-                  danglingLink,
-                  tool: event.tool_name,
-                  toolInput: event.tool_input,
-                }),
-              ),
+            Effect.map((unsafeLink) =>
+              guardToolUse({
+                ...input,
+                tool: event.tool_name,
+                toolInput: event.tool_input,
+                unsafeLink,
+              }),
+            ),
+            Effect.catchCause(() => Effect.succeed(deniedOnFailure)),
+            Effect.map((decision) =>
+              this.hookOutput(event.tool_name, decision),
             ),
           ),
       );

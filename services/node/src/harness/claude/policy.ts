@@ -41,11 +41,14 @@ export type Realpath = (path: string) => string | undefined;
 
 type GuardInput = {
   readonly access?: "read" | "write";
-  /** An edit target, or a folder on its way, is a link to nothing. */
-  readonly danglingLink?: boolean;
   readonly realpath: Realpath;
   readonly tool: string;
   readonly toolInput: unknown;
+  /**
+   * An edit target is a hard-linked file, or it or a folder on its way is a
+   * link to nothing: either would let the edit land outside the worktree.
+   */
+  readonly unsafeLink?: boolean;
   readonly worktree: string;
 };
 
@@ -179,7 +182,7 @@ const guardEditTool = (input: GuardInput): ToolDecision => {
   const path = pathFor(input.tool, input.toolInput);
   if (typeof path !== "string" || path.length === 0)
     return deny(`${input.tool} needs a file path inside the worktree.`);
-  if (input.danglingLink === true || !insideWorktree(input, path))
+  if (input.unsafeLink === true || !insideWorktree(input, path))
     return deny("The path is outside the Session worktree.");
   return touchesGitMetadata(input, path)
     ? deny("Git metadata belongs to Maia; edit the files, not .git.")
