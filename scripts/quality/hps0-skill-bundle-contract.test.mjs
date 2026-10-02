@@ -147,7 +147,8 @@ void test("command claims are honest against the node-operation registry", () =>
 
 // S11: the import family grows the index to 2,751 bytes.
 // S14: the node family grows the index to 2,868 bytes.
-const HELP_INDEX_BUDGET_BYTES = 2944;
+// Setup: the setup family grows the index to 2,991 bytes.
+const HELP_INDEX_BUDGET_BYTES = 3008;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
 // S19: the Run ledger's six usages grow the run page to 3,662 bytes.
@@ -159,7 +160,7 @@ const HELP_RUN_FAMILY_BUDGET_BYTES = 3712;
 // `session start --wait` grow the session page to 4,338 bytes.
 const HELP_SESSION_FAMILY_BUDGET_BYTES = 4352;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
-const CANONICAL_HELP_USAGE_COUNT = 158;
+const CANONICAL_HELP_USAGE_COUNT = 160;
 const HELP_FAMILY_NAMES = [
   "context",
   "execution",
@@ -188,6 +189,7 @@ const HELP_FAMILY_NAMES = [
   "hold",
   "import",
   "node",
+  "setup",
 ];
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
