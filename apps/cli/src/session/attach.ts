@@ -23,12 +23,14 @@ import type {
   AttachSessionInput,
   SessionAttachStream,
 } from "./attach-client.js";
+// The renderer stays out of the output index, which every command loads: it
+// reaches the SDK reducer, whose protocol schemas would then load at startup.
 import {
   type AttachRenderState,
   finishSessionAttachRender,
   initialAttachRenderState,
   renderSessionAttachFrame,
-} from "./output/index.js";
+} from "./attach-render.js";
 
 export const SESSION_ATTACH_USAGE =
   "maia session attach <session-id> [--after <epoch>:<sequence>] [--no-follow]";
