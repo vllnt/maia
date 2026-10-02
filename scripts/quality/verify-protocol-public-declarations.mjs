@@ -199,6 +199,36 @@ export const inspectProtocolPublicDeclarations = (
   });
 };
 
+/**
+ * The files and bytes of the declaration graph a public entry reaches, which
+ * `pnpm metrics` records per export. Findings stay with the verifier above.
+ * @param {string} entryPath
+ * @param {string} [declarationRoot]
+ * @returns {Readonly<{ bytes: number; files: number }>}
+ */
+export const measureProtocolDeclarationGraph = (
+  entryPath,
+  declarationRoot = dirname(resolve(entryPath)),
+) => {
+  const root = resolve(declarationRoot);
+  /**
+   * @param {ReadonlyArray<string>} pending @param {ReadonlySet<string>} visited @param {number} bytes
+   * @returns {Readonly<{ bytes: number; files: number }>}
+   */
+  const walk = (pending, visited, bytes) => {
+    const [current, ...remaining] = pending;
+    if (current === undefined) return { bytes, files: visited.size };
+    if (visited.has(current)) return walk(remaining, visited, bytes);
+    const result = readDeclaration(root, current);
+    return walk(
+      [...remaining, ...result.pending],
+      new Set([...visited, current]),
+      bytes + result.bytes,
+    );
+  };
+  return walk([resolve(entryPath)], new Set(), 0);
+};
+
 /** Every scope entry (index.d.ts) below the distribution root. @param {string} directory @returns {ReadonlyArray<string>} */
 const scopeEntries = (directory) =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

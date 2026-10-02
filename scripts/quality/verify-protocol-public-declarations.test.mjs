@@ -16,6 +16,7 @@ import {
   inspectProtocolPackage,
   inspectProtocolPublicDeclarations,
   maximumGraphFilesByExport,
+  measureProtocolDeclarationGraph,
 } from "./verify-protocol-public-declarations.mjs";
 
 /** @param {(root: string) => void} run */
@@ -28,6 +29,24 @@ const withDeclarationGraph = (run) => {
     rmSync(root, { force: true, recursive: true });
   }
 };
+
+void test("measures the files and bytes an entry's declaration graph reaches", () => {
+  withDeclarationGraph((root) => {
+    const distribution = join(root, "dist");
+    const index = 'export * from "./a.js";\nexport * from "./b.js";\n';
+    const a = 'export * from "./b.js";\nexport type A = 1;\n';
+    const b = "export type B = 2;\n";
+    writeFileSync(join(distribution, "index.d.ts"), index);
+    writeFileSync(join(distribution, "a.d.ts"), a);
+    writeFileSync(join(distribution, "b.d.ts"), b);
+    writeFileSync(join(distribution, "unreached.d.ts"), b);
+
+    assert.deepEqual(
+      measureProtocolDeclarationGraph(join(distribution, "index.d.ts")),
+      { bytes: index.length + a.length + b.length, files: 3 },
+    );
+  });
+});
 
 void test("accepts a transport-neutral public declaration graph", () => {
   withDeclarationGraph((root) => {
