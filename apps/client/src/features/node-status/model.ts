@@ -6,33 +6,27 @@ type NodeStatusIndicatorModel = {
   readonly positive: boolean;
 };
 
-const humanize = (value: string): string => value.replaceAll("_", " ");
+const humanize = (value: string): string => {
+  const words = value.replaceAll("_", " ");
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+};
 
+/** The local Node's status as one word, and its profile. */
 export const nodeStatusIndicatorModel = (
   status: NodeStatusViewState,
 ): NodeStatusIndicatorModel => {
   if (status.state === "checking")
-    return {
-      detail: "Reading one bounded point-in-time status projection.",
-      label: "Checking node",
-      positive: false,
-    };
+    return { detail: "", label: "Checking…", positive: false };
   if (status.state === "unavailable")
-    return {
-      detail: "No authenticated local node status is available.",
-      label: "Node unavailable",
-      positive: false,
-    };
+    return { detail: "", label: "Not reachable", positive: false };
   const { snapshot } = status;
-  const healthy =
-    snapshot.lifecycle === "ready" &&
-    snapshot.processResources.pressure === "healthy";
-  let label = `Node ${snapshot.lifecycle}`;
-  if (healthy) label = "Node ready";
-  else if (snapshot.lifecycle === "ready")
-    label = `Node ${humanize(snapshot.processResources.pressure)}`;
+  const ready = snapshot.lifecycle === "ready";
+  const healthy = ready && snapshot.processResources.pressure === "healthy";
+  let label = humanize(snapshot.lifecycle);
+  if (healthy) label = "Running";
+  else if (ready) label = humanize(snapshot.processResources.pressure);
   return {
-    detail: `Profile ${snapshot.profile}; lifecycle ${snapshot.lifecycle}; process pressure ${humanize(snapshot.processResources.pressure)}.`,
+    detail: `Profile ${snapshot.profile}`,
     label,
     positive: healthy,
   };

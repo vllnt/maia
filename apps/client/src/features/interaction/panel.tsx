@@ -169,22 +169,17 @@ export function InteractionPanel({
   const [drafts, setDrafts] = useState<InteractionDrafts>(new Map());
   return (
     <>
-      <View gap="$space2" padding="$space2">
-        <Button
-          onPress={() => {
-            setVisible(true);
-          }}
-          variant="ghost"
-        >
-          Recorded questions
-        </Button>
-        {!visible &&
-          state?.recovery.map((entry) => (
-            <Text key={entry.commandId} role="status" userSelect="text">
-              {`Unverified submission: ${entry.interactionId} · ${entry.commandId}. Open questions to review.`}
-            </Text>
-          ))}
-      </View>
+      <Button
+        {...((state?.recovery.length ?? 0) > 0
+          ? { icon: "triangleAlert" as const }
+          : {})}
+        onPress={() => {
+          setVisible(true);
+        }}
+        variant="ghost"
+      >
+        Questions
+      </Button>
       <InteractionDialog
         onClose={() => {
           setVisible(false);

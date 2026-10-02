@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { Effect } from "effect";
 
-import { installPresentationFixture } from "./presentation-fixture";
+import { installLifecycleFixture } from "./lifecycle-fixture";
 
 export type InteractionFixtureMode =
   | "denied"
@@ -19,7 +19,7 @@ export const installInteractionFixture = (
   mode: InteractionFixtureMode = "normal",
 ) =>
   Effect.gen(function* () {
-    yield* installPresentationFixture(page);
+    yield* installLifecycleFixture(page);
     yield* Effect.tryPromise({
       catch: (error) => error,
       try: () =>

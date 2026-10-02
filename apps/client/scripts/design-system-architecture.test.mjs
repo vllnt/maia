@@ -163,10 +163,9 @@ const desktopProjections = new Set([
   path.join(sourceDirectory, "platform/single-session-client.web.tsx"),
   path.join(sourceDirectory, "platform/terminal-client.web.tsx"),
   path.join(sourceDirectory, "platform/managed-session.web.ts"),
-  path.join(sourceDirectory, "platform/portfolio.web.ts"),
+  path.join(sourceDirectory, "platform/node-lifecycle.web.ts"),
   path.join(sourceDirectory, "platform/interaction.web.ts"),
   path.join(sourceDirectory, "platform/voice-input.web.ts"),
-  path.join(sourceDirectory, "platform/presentation/service.web.ts"),
 ]);
 // Static `from` clauses and dynamic `import()` calls both cross the Desktop edge.
 const desktopOnlyImport =

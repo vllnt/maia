@@ -14,9 +14,8 @@ import { Effect } from "effect";
 
 import { browserErrorClipboardLayer } from "../../../platform/error-clipboard";
 import { launchEffect, nextCompactId } from "../../../platform/runtime";
-import { StatusPanel } from "../../../ui/molecules";
+import { InlineState, StatusPanel } from "../../../ui/molecules";
 import { useSingleSessionClient, VoiceSessionCockpit } from "../../voice";
-import { CoordinatorShell } from "../coordinator";
 
 import {
   isCurrentWorkspaceScopeLoad,
@@ -144,53 +143,34 @@ const useWorkspaceScopeBoundary = () => {
 export function WorkspaceScopeBoundary() {
   const { hydrate, select, state } = useWorkspaceScopeBoundary();
   if (state.kind === "loading")
-    return (
-      <StatusPanel
-        body="Loading the server-authoritative Workspace context before voice starts."
-        kind="loading"
-        title="Loading Workspace context…"
-      />
-    );
+    return <InlineState busy text="Loading voice…" />;
   if (state.kind === "error")
     return (
-      <CoordinatorShell>
-        <StatusPanel
-          actionLabel="Try again"
-          body={[state.detail, workspaceScopeErrorBody]
-            .filter(Boolean)
-            .join("\n\n")}
-          copyError={browserErrorClipboardLayer}
-          kind="error"
-          onAction={hydrate}
-          title="Couldn’t load Workspace context"
-        />
-      </CoordinatorShell>
+      <StatusPanel
+        actionLabel="Try again"
+        body={[state.detail, workspaceScopeErrorBody]
+          .filter(Boolean)
+          .join("\n\n")}
+        copyError={browserErrorClipboardLayer}
+        kind="error"
+        onAction={hydrate}
+        title="Couldn’t start voice"
+      />
     );
   if (state.kind === "empty")
     return (
-      <CoordinatorShell>
-        <StatusPanel
-          actionLabel="Check again"
-          body="This Node has no active Workspace context yet. Open Get started in the Work panel to check its accounts, bring existing Claude Code and Codex sessions, register a Project and create your first Session. Voice stays off until a Workspace context exists."
-          kind="empty"
-          onAction={hydrate}
-          title="Get started"
-        />
-      </CoordinatorShell>
+      <InlineState
+        action={{ label: "Check again", onPress: hydrate }}
+        text="Voice starts once this Node has a Project."
+      />
     );
   if (state.kind === "unavailable")
-    return (
-      <CoordinatorShell>
-        <VoiceSessionCockpit key="workspace-context-unavailable" />
-      </CoordinatorShell>
-    );
+    return <VoiceSessionCockpit key="workspace-context-unavailable" />;
   return (
-    <CoordinatorShell onSelectFocus={select} scope={state.scope}>
-      <VoiceSessionCockpit
-        key={state.scope.key}
-        onSelectFocus={select}
-        scope={state.scope}
-      />
-    </CoordinatorShell>
+    <VoiceSessionCockpit
+      key={state.scope.key}
+      onSelectFocus={select}
+      scope={state.scope}
+    />
   );
 }

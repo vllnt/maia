@@ -18,7 +18,11 @@ export type CommandId =
   | "help.toggle"
   | "launcher.open"
   | "list.filter"
+  | "nav.back"
+  | "nav.forward"
   | "overlay.close"
+  | "page.next"
+  | "page.previous"
   | "session.archive"
   | "session.bulkCreate"
   | "session.new"
@@ -27,8 +31,7 @@ export type CommandId =
   | "turn.wait"
   | "view.attention"
   | "view.onboarding"
-  | "view.portfolio"
-  | "work.toggleMaximized";
+  | "view.portfolio";
 
 export type CommandSection = "Compose" | "Create" | "Navigate" | "Session";
 
@@ -92,7 +95,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["escape"],
     id: "detail.close",
     section: "Navigate",
-    title: "Back to the list",
+    title: "Back to the parent page",
   },
   {
     context: "list",
@@ -120,35 +123,56 @@ export const COMMANDS: readonly CommandDefinition[] = [
     defaultChords: ["1"],
     id: "view.attention",
     section: "Navigate",
-    title: "Show Needs attention",
+    title: "Go to Needs attention",
   },
   {
     context: "list",
     defaultChords: ["2"],
     id: "view.portfolio",
     section: "Navigate",
-    title: "Show all Sessions",
+    title: "Go to all Sessions",
   },
   {
     context: "list",
     defaultChords: ["3"],
     id: "view.onboarding",
     section: "Navigate",
-    title: "Get started: Node, accounts and import",
+    title: "Go to Get started",
   },
   {
     context: "list",
     defaultChords: ["/"],
     id: "list.filter",
     section: "Navigate",
-    title: "Filter Sessions",
+    title: "Search Sessions",
   },
   {
     context: "global",
-    defaultChords: ["mod+\\"],
-    id: "work.toggleMaximized",
+    defaultChords: ["mod+["],
+    id: "nav.back",
     section: "Navigate",
-    title: "Maximize or restore the work panel",
+    title: "Go back",
+  },
+  {
+    context: "global",
+    defaultChords: ["mod+]"],
+    id: "nav.forward",
+    section: "Navigate",
+    title: "Go forward",
+  },
+  {
+    context: "list",
+    defaultChords: ["]"],
+    id: "page.next",
+    section: "Navigate",
+    title: "Next page",
+  },
+  {
+    context: "list",
+    defaultChords: ["["],
+    id: "page.previous",
+    section: "Navigate",
+    title: "Previous page",
   },
   {
     context: "list",

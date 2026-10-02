@@ -7,7 +7,7 @@ const source = async (relativePath: string): Promise<string> =>
 
 void test("route hydrates and selects only through one authoritative scope boundary", async () => {
   const [route, boundary] = await Promise.all([
-    source("../../../app/index.tsx"),
+    source("../../cockpit/pages/voice-page.tsx"),
     source("./boundary.tsx"),
   ]);
 

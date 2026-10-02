@@ -5,6 +5,7 @@ export {
   copyDisplayedError,
   ErrorClipboard,
 } from "./error-clipboard";
+export { platformHistory } from "./history";
 export { createPlatformInteractionLayer } from "./interaction";
 export { interactionActivity } from "./interaction-activity";
 export { platformKeyboard } from "./keyboard";
@@ -12,7 +13,7 @@ export {
   createPlatformManagedSessionReads,
   createPlatformManagedTurnService,
 } from "./managed-session";
+export { createPlatformNodeLifecycle } from "./node-lifecycle";
 export { PlatformNodeStatusClientProvider } from "./node-status-client";
-export { createPlatformPortfolioService } from "./portfolio";
 export { PlatformSingleSessionClientProvider } from "./single-session-client";
 export { platformVoiceInputLayer, runVoiceInputEffect } from "./voice-input";

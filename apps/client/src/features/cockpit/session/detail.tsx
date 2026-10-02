@@ -1,4 +1,4 @@
-import { type ComponentRef, useEffect, useRef } from "react";
+import { type ComponentRef, type RefObject, useEffect, useRef } from "react";
 
 import type {
   CockpitClient,
@@ -137,7 +137,8 @@ function Columns({
 type Props = {
   readonly client: CockpitClient;
   readonly composerSurface: string;
-  readonly onBack: () => void;
+  /** Omitted where the page header owns back and the title. */
+  readonly onBack?: () => void;
   readonly onControls: (controls?: SessionDetailControls) => void;
   readonly onStop: () => void;
   readonly projectName: string;
@@ -170,6 +171,55 @@ const useDetailView = (
   }, []);
   return { heading, view };
 };
+
+/**
+ * The detail's title and state: under a page header that owns back and the
+ * title, a plain heading; otherwise its own header with a back control.
+ */
+function DetailHeading({
+  heading,
+  onBack,
+  projectName,
+  state,
+}: {
+  readonly heading: RefObject<ComponentRef<typeof Heading> | null>;
+  readonly onBack?: () => void;
+  readonly projectName: string;
+  readonly state?: SessionViewState;
+}) {
+  const badge =
+    state?.session === undefined ? undefined : (
+      <Badge tone={stateTone(state.session.state)}>
+        {stateLabel(state.session.state)}
+      </Badge>
+    );
+  if (onBack === undefined)
+    return (
+      <View alignItems="center" flexDirection="row" gap="$space2">
+        <Heading
+          color="$foreground"
+          flex={1}
+          fontSize="$control"
+          fontWeight="600"
+          level={2}
+          numberOfLines={1}
+        >
+          {projectName}
+        </Heading>
+        {badge}
+      </View>
+    );
+  return (
+    <ViewHeader
+      headingLevel={3}
+      headingRef={heading}
+      onBack={onBack}
+      title={projectName}
+    >
+      {badge}
+    </ViewHeader>
+  );
+}
 
 /**
  * The focused Session: its Node state, actions, recent turns and the
@@ -216,18 +266,12 @@ export function SessionDetail({
       role="region"
       {...semanticLabelProps(`Session ${sessionId}`)}
     >
-      <ViewHeader
-        headingLevel={3}
-        headingRef={heading}
-        onBack={onBack}
-        title={projectName}
-      >
-        {state?.session === undefined ? undefined : (
-          <Badge tone={stateTone(state.session.state)}>
-            {stateLabel(state.session.state)}
-          </Badge>
-        )}
-      </ViewHeader>
+      <DetailHeading
+        heading={heading}
+        {...(onBack === undefined ? {} : { onBack })}
+        projectName={projectName}
+        {...known}
+      />
       <Columns
         actions={actions}
         open={open}

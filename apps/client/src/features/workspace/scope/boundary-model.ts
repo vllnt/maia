@@ -21,7 +21,7 @@ export const isCurrentWorkspaceScopeLoad = (
 ): boolean => currentGeneration === expectedGeneration;
 
 export const workspaceScopeErrorBody =
-  "The authoritative Workspace context could not be loaded. Voice remains stopped so it cannot use stale or invented scope.";
+  "Voice stays off until it can read this Node.";
 
 // Keys mirror the bounded public WorkspaceScopeError reasons.
 /* eslint-disable @typescript-eslint/naming-convention */

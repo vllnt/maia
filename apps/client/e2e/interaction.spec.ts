@@ -27,31 +27,18 @@ const closeQuestions = (page: Page) =>
 const selectSession = (page: Page, sessionId = "session_notes") =>
   Effect.gen(function* () {
     yield* closeQuestions(page);
+    // A first visit loads the route; later ones stay in the app, so the
+    // question owner above the routes keeps its recovery records.
+    if (page.url().startsWith("http")) {
+      yield* browser(() => page.keyboard.press("ControlOrMeta+k"));
+      yield* browser(() => page.keyboard.type(sessionId));
+      yield* browser(() => page.keyboard.press("Enter"));
+      yield* browser(() =>
+        expect(page).toHaveURL(new RegExp(`/s/${sessionId}$`, "u")),
+      );
+    } else yield* browser(() => page.goto(`/s/${sessionId}`));
     yield* browser(() =>
-      page
-        .getByRole("button", { exact: true, name: "Browse Workspaces" })
-        .click(),
-    );
-    yield* browser(() =>
-      page
-        .getByRole("button", {
-          exact: true,
-          name: "Personal · container_personal",
-        })
-        .click(),
-    );
-    yield* browser(() =>
-      page
-        .getByRole("button", { exact: true, name: "Notes · project_notes" })
-        .click(),
-    );
-    yield* browser(() =>
-      page.getByRole("button", { exact: true, name: sessionId }).click(),
-    );
-    yield* browser(() =>
-      page
-        .getByRole("button", { exact: true, name: "Recorded questions" })
-        .click(),
+      page.getByRole("button", { exact: true, name: "Questions" }).click(),
     );
     yield* browser(() =>
       expect(
@@ -63,7 +50,6 @@ const setup = (page: Page, mode: InteractionFixtureMode = "normal") =>
   Effect.gen(function* () {
     yield* installInteractionFixture(page, mode);
     yield* browser(() => page.setViewportSize({ height: 1400, width: 1440 }));
-    yield* browser(() => page.goto("/"));
     yield* selectSession(page);
   });
 const calls = (page: Page) =>
@@ -156,7 +142,7 @@ test("@desktop @desktop-webkit typed answers are literal, keyboard accessible an
       expect(errors).toEqual([]);
     }),
   ));
-test("@desktop @desktop-webkit lost acknowledgement survives target and drawer remount with the same command", ({
+test("@desktop @desktop-webkit lost acknowledgement survives a Session change and resize with the same command", ({
   page,
 }) =>
   Effect.runPromise(
@@ -202,7 +188,7 @@ test("@desktop @desktop-webkit lost acknowledgement survives target and drawer r
       yield* browser(() => page.setViewportSize({ height: 1000, width: 600 }));
       yield* browser(() =>
         expect(
-          page.getByRole("button", { exact: true, name: "Projects" }),
+          page.getByRole("button", { exact: true, name: "Questions" }),
         ).toBeVisible(),
       );
       yield* browser(() => page.setViewportSize({ height: 1400, width: 1440 }));
@@ -404,9 +390,7 @@ test("@desktop @desktop-webkit question dialog preserves local drafts and never 
         ).toHaveCount(0),
       );
       yield* browser(() =>
-        page
-          .getByRole("button", { exact: true, name: "Recorded questions" })
-          .click(),
+        page.getByRole("button", { exact: true, name: "Questions" }).click(),
       );
       yield* browser(() =>
         expect(field).toHaveValue("Retained local draft, not an answer."),

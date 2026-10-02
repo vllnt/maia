@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { Effect } from "effect";
 
+import { installLifecycleFixture } from "./lifecycle-fixture";
+
 export type CockpitFixture = {
   readonly connections: number;
   /** Session 0 of every n-th Project failed; Session 1 of the next waits for approval. */
@@ -86,6 +88,7 @@ const exposedByBridge = browser(() =>
 export const installCockpitFixture = (page: Page, fixture: CockpitFixture) =>
   Effect.gen(function* () {
     const bridge = yield* exposedByBridge;
+    yield* installLifecycleFixture(page);
     yield* browser(() =>
       page.addInitScript(
         (config) => {

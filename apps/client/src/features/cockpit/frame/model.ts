@@ -1,0 +1,68 @@
+import type { PortfolioIndex } from "@maiaos/client-core/cockpit";
+import type { AppRoute } from "@maiaos/client-core/navigation";
+
+import type { IconGlyph } from "../../../ui/atoms";
+
+/** The scope a page shows: everything, or one Workspace. */
+export type Scope =
+  | { readonly kind: "all" }
+  | { readonly kind: "workspace"; readonly workspaceId: string };
+
+export type Destination = {
+  readonly glyph: IconGlyph;
+  readonly label: string;
+  readonly route: AppRoute;
+};
+
+/** The quick navigation chips, in order. */
+export const DESTINATIONS: readonly Destination[] = [
+  { glyph: "house", label: "Home", route: { name: "home" } },
+  {
+    glyph: "circleAlert",
+    label: "Needs attention",
+    route: { name: "attention" },
+  },
+  { glyph: "list", label: "All Sessions", route: { name: "sessions" } },
+  { glyph: "server", label: "Nodes", route: { name: "nodes" } },
+];
+
+export const ALL_WORKSPACES = "All Workspaces";
+
+export type ScopeChoice = {
+  readonly glyph?: IconGlyph;
+  readonly key: string;
+  readonly label: string;
+  readonly route: AppRoute;
+};
+
+/** The scope menu: all Workspaces first, then each Workspace by name. */
+export const scopeChoices = (
+  index?: PortfolioIndex,
+): readonly ScopeChoice[] => [
+  {
+    glyph: "layers",
+    key: "all",
+    label: ALL_WORKSPACES,
+    route: { name: "home" },
+  },
+  ...[...(index?.workspaces.values() ?? [])]
+    .toSorted((left, right) => left.name.localeCompare(right.name))
+    .map((workspace): ScopeChoice => ({
+      key: workspace.id,
+      label: workspace.name,
+      route: { name: "workspace", workspaceId: workspace.id },
+    })),
+];
+
+/** The menu key of the scope a page shows. */
+export const scopeKeyOf = (scope: Scope): string =>
+  scope.kind === "all" ? "all" : scope.workspaceId;
+
+/** Pages that sit at the top of the app show the scope, not a back arrow. */
+export const TOP_LEVEL: ReadonlySet<AppRoute["name"]> = new Set([
+  "attention",
+  "home",
+  "nodes",
+  "sessions",
+  "workspace",
+]);

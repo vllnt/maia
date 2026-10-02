@@ -11,7 +11,6 @@ import {
   createPlatformManagedSessionReads,
   createPlatformManagedTurnService,
 } from "./managed-session.ts";
-import { createPlatformPortfolioService } from "./portfolio.ts";
 
 const nativeWorkspaceScope = {
   context: { contextRevision: "1" },
@@ -30,16 +29,6 @@ void test("native interaction adapters fail closed and never report visibility",
         { visible: false },
       ]);
     }).pipe(Effect.provide(createPlatformInteractionLayer())),
-  ));
-
-void test("native portfolio reads fail closed instead of inventing containers", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        createPlatformPortfolioService().containers(),
-      );
-      assert.equal(error.reason, "unavailable");
-    }),
   ));
 
 void test("native hosts expose no managed voice session authority", () => {
