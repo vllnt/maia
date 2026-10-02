@@ -259,7 +259,7 @@ const requireStartableSession = (
   if (current.revision !== parameters.expectedRevision) {
     throw makeNodeRuntimeError(
       "storage_conflict",
-      "The session revision changed before start.",
+      `The session revision changed before start: it is now ${current.revision}; retry at that revision with the same command id.`,
       true,
     );
   }

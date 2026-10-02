@@ -71,7 +71,9 @@ const requireLifecycleSession = (
   if (!allowed.has(current.state))
     throw conflict(`The session is ${current.state}.`);
   if (current.revision !== parameters.expectedRevision)
-    throw conflict("The session revision changed before the command.");
+    throw conflict(
+      `The session revision changed before the command: it is now ${current.revision}; retry at that revision with the same command id.`,
+    );
   return current;
 };
 

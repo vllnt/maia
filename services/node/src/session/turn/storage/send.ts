@@ -54,14 +54,14 @@ const requireRunningSession = (
   if (session.state !== "running") {
     throw makeNodeRuntimeError(
       "storage_conflict",
-      "The session is not ready to accept a turn.",
+      `The session is ${session.state}, not running: send the turn once it runs.`,
       true,
     );
   }
   if (session.revision !== parameters.expectedRevision) {
     throw makeNodeRuntimeError(
       "storage_conflict",
-      "The session revision changed before the turn was accepted.",
+      `The session revision changed before the turn was accepted: it is now ${session.revision}; retry at that revision with the same command id.`,
       true,
     );
   }

@@ -370,7 +370,7 @@ const requireSessionRevision = (
   if (session.revision !== expectedRevision) {
     throw makeNodeRuntimeError(
       "storage_conflict",
-      "The session revision changed before the turn interrupt was accepted.",
+      `The session revision changed before the turn interrupt was accepted: the session is now at revision ${session.revision} (an interrupt takes the session revision); retry at it with the same command id.`,
       true,
     );
   }

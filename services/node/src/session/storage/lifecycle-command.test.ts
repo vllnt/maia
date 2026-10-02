@@ -236,7 +236,9 @@ describe("Session stop and resume storage", () => {
         expectedRevision: "3",
         sessionId,
       }),
-    ).toThrow("The session revision changed before the command.");
+    ).toThrow(
+      "The session revision changed before the command: it is now 4; retry at that revision with the same command id.",
+    );
     const resumed = resume(database, {
       commandId: "command_resume",
       expectedRevision: "4",
