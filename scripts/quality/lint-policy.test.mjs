@@ -487,6 +487,28 @@ void test("reads the workspace catalog from working and staged policy", () => {
   }
 });
 
+const architectureConfigNames = ["sourceOrganization", "effectBoundaries"];
+
+/** One finding per canonical architecture config the file does not compose. @param {string} path */
+const missingArchitecture = (path) =>
+  architectureConfigNames.map(
+    (name) => `${path}: must import and compose the canonical ${name} config`,
+  );
+
+/** Imports of every canonical architecture config from a config at `prefix`. @param {string} prefix */
+const architectureImports = (prefix) =>
+  [
+    ["sourceOrganization", "source-organization"],
+    ["effectBoundaries", "effect-boundaries"],
+  ]
+    .map(
+      ([name, folder]) =>
+        `import { ${name ?? ""} } from "${prefix}scripts/eslint/${folder ?? ""}/index.mjs";`,
+    )
+    .join("\n");
+
+const architectureElements = architectureConfigNames.join(", ");
+
 void test("requires the shared floor and forbids local rule overrides", () => {
   const findings = inspectLintPolicy([
     {
@@ -495,7 +517,7 @@ void test("requires the shared floor and forbids local rule overrides", () => {
     },
   ]);
   assert.deepEqual(findings, [
-    "eslint.config.mjs: must import and compose the canonical sourceOrganization config",
+    ...missingArchitecture("eslint.config.mjs"),
     "eslint.config.mjs: must compose an @vllnt/eslint-config profile",
     "eslint.config.mjs: local rule overrides are forbidden",
   ]);
@@ -510,31 +532,48 @@ void test("rejects an imported but unused shared profile", () => {
     },
   ]);
   assert.deepEqual(findings, [
-    "eslint.config.mjs: must import and compose the canonical sourceOrganization config",
+    ...missingArchitecture("eslint.config.mjs"),
     "eslint.config.mjs: must compose an @vllnt/eslint-config profile",
   ]);
 });
 
+const workspaceConfig = "packages/example/eslint.config.mjs";
+const nodeProfile = 'import { nodejs } from "@vllnt/eslint-config/nodejs";';
+
 void test("workspace configs require a used canonical architecture import", () => {
-  const path = "packages/example/eslint.config.mjs";
-  const profile = 'import { nodejs } from "@vllnt/eslint-config/nodejs";';
-  const canonical =
-    'import { sourceOrganization } from "../../scripts/eslint/source-organization/index.mjs";';
-  const expected = [
-    `${path}: must import and compose the canonical sourceOrganization config`,
-  ];
+  const path = workspaceConfig;
+  const profile = nodeProfile;
+  const canonical = architectureImports("../../");
   [
     `${profile} export default [...nodejs];`,
     `${profile} ${canonical} export default [...nodejs];`,
-    `${profile} import { sourceOrganization } from "./relaxed.mjs"; export default [...nodejs, sourceOrganization];`,
-    `${profile} ${canonical} export default [...nodejs, "sourceOrganization"];`,
+    `${profile} import { sourceOrganization, effectBoundaries } from "./relaxed.mjs"; export default [...nodejs, ${architectureElements}];`,
+    `${profile} ${canonical} export default [...nodejs, "sourceOrganization", "effectBoundaries"];`,
   ].forEach((content) => {
-    assert.deepEqual(inspectLintPolicy([{ content, path }]), expected);
+    assert.deepEqual(
+      inspectLintPolicy([{ content, path }]),
+      missingArchitecture(path),
+    );
   });
+});
+
+void test("workspace configs compose every canonical architecture config", () => {
+  const path = workspaceConfig;
+  const profile = nodeProfile;
+  const canonical = architectureImports("../../");
   assert.deepEqual(
     inspectLintPolicy([
       {
         content: `${profile} ${canonical} export default [...nodejs, sourceOrganization];`,
+        path,
+      },
+    ]),
+    [`${path}: must import and compose the canonical effectBoundaries config`],
+  );
+  assert.deepEqual(
+    inspectLintPolicy([
+      {
+        content: `${profile} ${canonical} export default [...nodejs, ${architectureElements}];`,
         path,
       },
     ]),
@@ -546,9 +585,10 @@ void test("accepts generated Next.js ignore patterns used by the site", () => {
   const findings = inspectLintPolicy([
     {
       content: `import { nextjs } from "@vllnt/eslint-config/nextjs";
-import { sourceOrganization } from "../../scripts/eslint/source-organization/index.mjs";
+${architectureImports("../../")}
 export default [
   sourceOrganization,
+  effectBoundaries,
   {
     ignores: [
       ".next/**",
@@ -587,7 +627,7 @@ void test("rejects source ignores and alternate config flags", () => {
     },
   ]);
   assert.deepEqual(findings, [
-    "eslint.config.mjs: must import and compose the canonical sourceOrganization config",
+    ...missingArchitecture("eslint.config.mjs"),
     "eslint.config.mjs: forbidden ignore pattern: src/**",
     "packages/example/package.json: lint contains a forbidden bypass",
   ]);
@@ -869,8 +909,7 @@ void test("bounds protocol AST parsing before hostile input can exhaust it", () 
 void test("accepts shared profiles and strict lint scripts", () => {
   const findings = inspectLintPolicy([
     {
-      content:
-        'import { nodejs } from "@vllnt/eslint-config/nodejs";\nimport { sourceOrganization } from "./scripts/eslint/source-organization/index.mjs";\nexport default [...nodejs, sourceOrganization];',
+      content: `import { nodejs } from "@vllnt/eslint-config/nodejs";\n${architectureImports("./")}\nexport default [...nodejs, ${architectureElements}];`,
       path: "eslint.config.mjs",
     },
     {

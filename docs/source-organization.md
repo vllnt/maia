@@ -288,7 +288,8 @@ current count; a tooling test runs the same check. After a migration, run
 `node scripts/eslint/source-organization/audit/audit.mjs --prune`, which lowers or
 removes entries and never adds one (it refuses while a directory is unreadable),
 and commit the smaller file. Since SO6g the `sourceOrganization` section is
-empty: every source-organization violation fails at once.
+empty: every source-organization violation fails at once. The same ledger
+engine keeps the [Effect-boundary baseline](./effect.md#baseline).
 
 Limits: the rules check names, paths, siblings and import specifiers. They do
 not prove that a scope is meaningful, a test covers its sibling, an

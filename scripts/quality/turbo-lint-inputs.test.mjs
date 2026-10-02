@@ -68,6 +68,9 @@ const prepareWorkspace = (root) => {
   );
 };
 
+/** The Effect-boundary rules are lint inputs too. */
+const rulesetPolicies = ["scripts/eslint/effect-boundaries/policy/policy.mjs"];
+
 /** @param {string} root @param {Readonly<{ baseline: boolean; config: boolean; rule: boolean }>} changed */
 const setRootInputs = (root, changed) => {
   put(
@@ -82,6 +85,9 @@ const setRootInputs = (root, changed) => {
     "scripts/eslint/source-organization/layout/layout.mjs",
     `export const rule = ${changed.rule ? "2" : "1"};\n`,
   );
+  rulesetPolicies.forEach((path) => {
+    put(root, path, "export const policy = {};\n");
+  });
   put(
     root,
     "scripts/quality/lint-policy-baseline.json",
@@ -121,6 +127,9 @@ const checkCacheInvalidation = (root, packageName) => {
       "../../scripts/eslint/source-organization/layout/layout.mjs",
     ),
   );
+  rulesetPolicies.forEach((path) => {
+    assert.ok(before.inputs.includes(`../../${path}`), path);
+  });
   setRootInputs(root, { baseline: false, config: true, rule: false });
   const configChanged = lintTask(root, packageName);
   assert.notEqual(configChanged.hash, before.hash);
@@ -131,7 +140,7 @@ const checkCacheInvalidation = (root, packageName) => {
   assert.notEqual(lintTask(root, packageName).hash, ruleChanged.hash);
 };
 
-void test("SDK and Node lint cache keys change with root ESLint config, layout rules and the baseline", () => {
+void test("SDK and Node lint cache keys change with root ESLint config, repository rules and the baseline", () => {
   const root = mkdtempSync(join(tmpdir(), "maia-lint-cache-"));
   try {
     prepareWorkspace(root);

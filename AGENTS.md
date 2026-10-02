@@ -125,6 +125,9 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
   clocks and scoped resources, never ad hoc Promise mocks or global state.
 - Use one official Effect implementation per capability. Do not add an Effect
   package before a real vertical slice needs it.
+- The [`maia-effect` rules](./docs/effect.md) enforce this in every workspace
+  `src/` and name each replacement; adapters are allow-listed, and legacy gaps
+  only shrink in the baseline.
 
 ## One operation contract
 

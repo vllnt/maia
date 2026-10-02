@@ -1,6 +1,7 @@
 import { nodejs } from "@vllnt/eslint-config/nodejs";
 import { turbo } from "@vllnt/eslint-config/turbo";
 
+import { effectBoundaries } from "./scripts/eslint/effect-boundaries/index.mjs";
 import { sourceOrganization } from "./scripts/eslint/source-organization/index.mjs";
 
 export default [
@@ -17,6 +18,7 @@ export default [
   ...nodejs,
   ...turbo,
   sourceOrganization,
+  effectBoundaries,
   {
     files: ["services/node/src/storage/migrations/v009-v019/v014.ts"],
     rules: {

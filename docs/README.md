@@ -13,6 +13,8 @@ Current source status lives in the component READMEs and the
 - [Release, update and compatibility](./release.md): channels, installer and
   updates
 - [Source organization](./source-organization.md): folder and module rules
+- [Effect boundaries](./effect.md): the Effect lint rules, boundary adapters
+  and their baseline
 - [Decision log](./decisions.md): why each architectural choice was made
 
 ## Swarm coordination

@@ -15,7 +15,7 @@ accounts (D-014–D-025); orchestration and CLI (D-026–D-034); agent, context
 and retention (D-035–D-038); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
-(D-057–D-059, D-061–D-065); execution authorizations (D-060).
+(D-057–D-059, D-061–D-066); execution authorizations (D-060).
 
 <a id="d-001"></a>
 
@@ -1182,3 +1182,43 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   `xstate`.
 - **Links:** [roadmap](../ROADMAP.md#r0b--effect-everywhere-minimal-dependencies-and-robust-tests),
   [release](./release.md#cicd), [CLI rules](../apps/cli/AGENTS.md).
+
+<a id="d-066"></a>
+
+## D-066 R0b gates: Effect and test-quality lint with shrink-only baselines, measured coverage (2026-10-02) — status: accepted
+
+- **Decision:** owner-approved on 2 October 2026.
+  - Effect applies wherever it can; boundary adapters stay thin and are
+    allow-listed per file and capability. The `maia-effect` ESLint rules
+    (Promise orchestration, restricted imports, raw timers and `fetch`,
+    ambient reads, module state, error classes and the console) run at error
+    severity on application code in every workspace `src/`. The code that
+    predates them is counted in the `effectBoundaries` section of the
+    lint-policy baseline, which only shrinks ([D-061](#d-061)).
+  - New `xstate` imports fail now, with the existing ones in that baseline:
+    XState will be replaced by Effect.
+  - In `scripts/`, Effect applies only to scripts that orchestrate
+    processes; the lint does not cover repository tooling.
+  - Tests prefer real boundaries over mocks of owned code. The `maia-test`
+    rules reject module mocks of owned modules, `as unknown as` into owned
+    types, wall-clock sleeps that sequence a test and `vi.useFakeTimers` in
+    Effect tests, with a `testQuality` baseline that only shrinks.
+  - Coverage is measured, not gated yet: Node's built-in coverage for the
+    `node:test` suites, and `@vitest/coverage-v8` for protocol and Node,
+    pinned to the exact Vitest version.
+- **Why:** owner direction for R0b. A ratchet stops new gaps while packages
+  migrate one at a time, and a mock of owned code can keep a test green while
+  the real path is broken.
+- **Rejected:** core `no-restricted-syntax` and `no-restricted-imports`
+  entries (a local rule override, which lint-policy forbids, and they would
+  replace the shared profile's own `no-restricted-syntax`); allow-listing
+  whole folders, which would hide unrelated gaps beside an adapter; a second
+  baseline file; coverage floors before the numbers exist; `c8` or another
+  coverage dependency for `node:test`.
+- **Consequences:** `pnpm lint:policy` prints and checks every ledger; each
+  EF2 and TQ1 migration prunes its entries; an allowance a file no longer
+  uses fails. Floating promises were already an error through the shared
+  profile's `@typescript-eslint/no-floating-promises`. Coverage runs on
+  request, not on every push.
+- **Links:** [Effect boundaries](./effect.md),
+  [roadmap](../ROADMAP.md#r0b--effect-everywhere-minimal-dependencies-and-robust-tests).

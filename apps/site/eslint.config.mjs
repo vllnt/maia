@@ -1,5 +1,6 @@
 import { nextjs } from "@vllnt/eslint-config/nextjs";
 
+import { effectBoundaries } from "../../scripts/eslint/effect-boundaries/index.mjs";
 import { sourceOrganization } from "../../scripts/eslint/source-organization/index.mjs";
 
 export default [
@@ -17,4 +18,5 @@ export default [
   },
   ...nextjs,
   sourceOrganization,
+  effectBoundaries,
 ];

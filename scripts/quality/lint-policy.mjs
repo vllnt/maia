@@ -16,7 +16,11 @@ import {
 } from "yaml";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { checkSourceOrganizationBaseline } from "../eslint/source-organization/audit/index.mjs";
+import { checkEffectBoundaries } from "../eslint/effect-boundaries/index.mjs";
+import {
+  checkSourceOrganizationBaseline,
+  listSourcePaths,
+} from "../eslint/source-organization/index.mjs";
 import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
@@ -375,8 +379,23 @@ const unsupportedIgnores = (content) =>
       (value) => typeof value === "string" && !allowedIgnorePattern.test(value),
     );
 
-/** @param {ts.Statement} statement @param {string} expected */
-const architectureImport = (statement, expected) => {
+/**
+ * The repository's own ESLint configs, which every ESLint config composes:
+ * source organization (D-061) and the R0b Effect-boundary rules.
+ */
+const architectureConfigs = [
+  {
+    module: "scripts/eslint/source-organization/index.mjs",
+    name: "sourceOrganization",
+  },
+  {
+    module: "scripts/eslint/effect-boundaries/index.mjs",
+    name: "effectBoundaries",
+  },
+];
+
+/** @param {ts.Statement} statement @param {string} expected @param {string} exported */
+const architectureImport = (statement, expected, exported) => {
   if (
     !ts.isImportDeclaration(statement) ||
     !ts.isStringLiteral(statement.moduleSpecifier) ||
@@ -393,16 +412,15 @@ const architectureImport = (statement, expected) => {
   return bindings.elements.find(
     (element) =>
       !element.isTypeOnly &&
-      (element.propertyName?.text ?? element.name.text) ===
-        "sourceOrganization",
+      (element.propertyName?.text ?? element.name.text) === exported,
   )?.name.text;
 };
 
-/** @param {PolicyEntry} entry */
-const usesSourceOrganization = ({ content, path }) => {
+/** @param {PolicyEntry} entry @param {Readonly<{ module: string; name: string }>} config */
+const composesArchitectureConfig = ({ content, path }, { module, name }) => {
   const relative = posix.relative(
     posix.dirname(path.replaceAll("\\", "/")),
-    "scripts/eslint/source-organization/index.mjs",
+    module,
   );
   const expected = relative.startsWith(".") ? relative : `./${relative}`;
   const source = ts.createSourceFile(
@@ -414,8 +432,8 @@ const usesSourceOrganization = ({ content, path }) => {
   );
   const names = new Set(
     source.statements
-      .map((statement) => architectureImport(statement, expected))
-      .filter((name) => name !== undefined),
+      .map((statement) => architectureImport(statement, expected, name))
+      .filter((local) => local !== undefined),
   );
   return source.statements.some(
     (statement) =>
@@ -433,14 +451,13 @@ const inspectConfig = ({ content, path }) => {
   if (!configPattern.test(path)) return [];
   const invalidIgnores = unsupportedIgnores(content);
   return [
-    ...(usesSourceOrganization({ content, path })
-      ? []
-      : [
-          finding(
-            path,
-            "must import and compose the canonical sourceOrganization config",
-          ),
-        ]),
+    ...architectureConfigs
+      .filter(
+        (config) => !composesArchitectureConfig({ content, path }, config),
+      )
+      .map(({ name }) =>
+        finding(path, `must import and compose the canonical ${name} config`),
+      ),
     ...(usesSharedProfile(content)
       ? []
       : [finding(path, "must compose an @vllnt/eslint-config profile")]),
@@ -1118,26 +1135,39 @@ export const readLintPolicyBaseline = (root) => {
   return parsed.findings;
 };
 
+/**
+ * The rule ledgers, which never grow, checked against the whole tree: source
+ * organization and Effect boundaries.
+ * @param {string} root
+ */
+export const checkRuleLedgers = (root) => {
+  const paths = listSourcePaths(root);
+  return [
+    checkSourceOrganizationBaseline({ paths, root }),
+    checkEffectBoundaries({ paths, root }),
+  ];
+};
+
 const run = () => {
   const arguments_ = process.argv.slice(2);
   if (arguments_.some((argument) => argument !== "--staged")) {
     throw new Error("Usage: lint-policy.mjs [--staged]");
   }
   const staged = arguments_.includes("--staged");
-  // Staged runs leave source organization to ESLint on the staged files.
-  const sourceOrganization = staged
-    ? undefined
-    : checkSourceOrganizationBaseline({ root: repositoryRoot });
+  // Staged runs leave the rule ledgers to ESLint on the staged files.
+  const ledgers = staged ? [] : checkRuleLedgers(repositoryRoot);
   const findings = [
     ...applyLintPolicyBaseline(
       checkLintPolicy({ staged }),
       readLintPolicyBaseline(repositoryRoot),
       { partial: staged },
     ),
-    ...(sourceOrganization?.findings ?? []),
+    ...ledgers.flatMap((ledger) => ledger.findings),
   ];
-  sourceOrganization?.summary.forEach((line) => {
-    console.info(line);
+  ledgers.forEach(({ summary }) => {
+    summary.forEach((line) => {
+      console.info(line);
+    });
   });
   findings.forEach((message) => {
     console.error(message);

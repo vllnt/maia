@@ -1,0 +1,208 @@
+/**
+ * The single owner of the Effect boundary rules' documentation anchors and
+ * their allow-list of boundary adapters (R0b EF2).
+ */
+
+/**
+ * A thin adapter that lifts a native, framework or vendor API into Effect.
+ * `allows` names the exact `rule/messageId` capabilities it may use; every
+ * other rule still applies to it.
+ * @typedef {Readonly<{
+ *   adapter: string;
+ *   allows: ReadonlyArray<string>;
+ *   files: ReadonlyArray<string>;
+ *   reason: string;
+ * }>} BoundaryAdapter
+ */
+
+const asyncAwait = Object.freeze([
+  "promise-orchestration/asyncFunction",
+  "promise-orchestration/await",
+]);
+
+/**
+ * Exact files, each with the capabilities it uses today; the audit
+ * fails on an allowance a file no longer needs. Expo platform adapters need
+ * none yet. Mixed files (an adapter callback beside ordinary logic) stay in
+ * the baseline until the adapter part moves into its own thin module.
+ * @type {ReadonlyArray<BoundaryAdapter>}
+ */
+const boundaryAdapters = [
+  {
+    adapter: "SDK Promise facade",
+    allows: asyncAwait,
+    files: [
+      "packages/sdk/src/client/local-node-client.ts",
+      "packages/sdk/src/project-workspace/project-workspace.ts",
+      "packages/sdk/src/request/maia-client.ts",
+      "packages/sdk/src/voice/orchestrator.ts",
+      "packages/sdk/src/voice/pi-relay.ts",
+    ],
+    reason:
+      "The public SDK API and its MaiaTransport contract return Promises and take AbortSignal, and must not expose Effect types (packages/sdk/AGENTS.md).",
+  },
+  {
+    adapter: "SDK public errors",
+    allows: ["error-classes/errorClass"],
+    files: [
+      "packages/sdk/src/request/maia-client.ts",
+      "packages/sdk/src/voice/orchestrator.ts",
+    ],
+    reason:
+      "MaiaClientError and VoiceOrchestratorClientError reject public Promises; a tagged error would put Effect types in the public declarations.",
+  },
+  {
+    adapter: "Pi adapters",
+    allows: asyncAwait,
+    files: [
+      "packages/agent/src/extensions/process/extension.ts",
+      "packages/agent/src/managed-worker/worker.ts",
+      "packages/agent/src/runner/runner.ts",
+      "packages/agent/src/runtime/runtime.ts",
+    ],
+    reason:
+      "Pi's session factories, print and interactive modes, tool execute callbacks and event handlers take or return Promises.",
+  },
+  {
+    adapter: "Tauri bridge",
+    allows: asyncAwait,
+    files: [
+      "apps/client/src/platform/desktop/microphone-permission.ts",
+      "apps/client/src/platform/desktop/node-status.ts",
+    ],
+    reason:
+      "Tauri invoke returns a Promise, and the desktop transport implements the SDK's Promise-based MaiaTransport.",
+  },
+  {
+    adapter: "DOM bridge",
+    allows: asyncAwait,
+    files: ["apps/client/src/platform/voice-input.web.ts"],
+    reason: "getUserMedia and the desktop permission request return Promises.",
+  },
+  {
+    adapter: "DOM bridge",
+    allows: ["module-state/moduleLet"],
+    files: ["apps/client/src/features/terminal/renderer/xterm-styles.ts"],
+    reason:
+      "One structural xterm stylesheet per document is reference-counted beside the document it mutates.",
+  },
+  {
+    adapter: "DOM bridge",
+    allows: ["raw-globals/timer"],
+    files: ["apps/client/src/features/voice/cockpit/view.tsx"],
+    reason:
+      "Focus returns to the composer after React commits the cancelled confirmation; this is rendering, not a workflow.",
+  },
+  {
+    adapter: "React bridge",
+    allows: asyncAwait,
+    files: ["apps/client/src/features/terminal/renderer/renderer.web.tsx"],
+    reason: "React.lazy takes a Promise-returning module loader.",
+  },
+  {
+    adapter: "React bridge",
+    allows: ["promise-orchestration/asyncFunction"],
+    files: ["apps/client/src/features/voice/cockpit/cockpit.tsx"],
+    reason: "React.lazy takes a Promise-returning module loader.",
+  },
+  {
+    adapter: "Secure filesystem",
+    allows: ["restricted-imports/fileSystem"],
+    files: [
+      "packages/agent/src/extensions/goal/extension.ts",
+      "packages/agent/src/extensions/tasks/extension.ts",
+      "packages/agent/src/resources/resources.ts",
+      "packages/sdk/src/node/local-node.ts",
+      "services/node/src/configuration/filesystem.ts",
+      "services/node/src/configuration/writer.ts",
+      "services/node/src/execution/file-reader.ts",
+      "services/node/src/execution/worktree-git-adapter.ts",
+      "services/node/src/harness/codex/probe.ts",
+      "services/node/src/harness/installed/resolver.ts",
+      "services/node/src/harness/pi-managed/session-launch.ts",
+      "services/node/src/harness/pi-rpc/contract/artifact.ts",
+      "services/node/src/harness/pi-rpc/probe.ts",
+      "services/node/src/harness/pi-rpc/session-open.ts",
+      "services/node/src/integration-authorization/claude-code-executable.ts",
+      "services/node/src/project-workspace/repository/inspector.ts",
+      "services/node/src/provider/pool-store.ts",
+      "services/node/src/runtime/connection-descriptor.ts",
+      "services/node/src/runtime/instance-lock.ts",
+      "services/node/src/runtime/local-credential.ts",
+      "services/node/src/runtime/process/resource/launch/authority.ts",
+      "services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts",
+      "services/node/src/runtime/process/resource/launch/managed-pi-artifact.ts",
+      "services/node/src/runtime/process/resource/native-host/artifact/artifact.ts",
+      "services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts",
+      "services/node/src/runtime/profile-paths.ts",
+      "services/node/src/storage/database/files.ts",
+      "services/node/src/telemetry/rotating-file-writer.ts",
+    ],
+    reason:
+      "Each needs a primitive Effect's FileSystem lacks: lstat, fstat, no-follow or exclusive open flags (constants), directory handles or the executable access check. Plain operations in these files still belong in FileSystem.",
+  },
+  {
+    adapter: "Node API HTTP server",
+    allows: ["restricted-imports/http"],
+    files: [
+      "services/node/src/admin-monitor/listener.ts",
+      "services/node/src/runtime/node-api/server.ts",
+    ],
+    reason:
+      "The hardened loopback servers (header deadlines, bounded writes) stay on node:http until an Effect HttpServer matches them (EF1 audit).",
+  },
+  {
+    adapter: "Native process host",
+    allows: ["restricted-imports/childProcess"],
+    files: [
+      "services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts",
+      "services/node/src/runtime/process/resource/native-host/windows-bootstrap.ts",
+      "services/node/src/runtime/process/resource/tree/owned-tree.ts",
+    ],
+    reason:
+      "The Node's own process host spawns and supervises the native helper and process trees with descriptor-level control.",
+  },
+].map((entry) =>
+  Object.freeze({
+    ...entry,
+    allows: Object.freeze([...entry.allows]),
+    files: Object.freeze([...entry.files]),
+  }),
+);
+
+export const effectBoundariesPolicy = Object.freeze({
+  anchors: Object.freeze({
+    adapters: "boundary-adapters",
+    ambientReads: "ambient-reads",
+    baseline: "baseline",
+    console: "logging-and-output",
+    errors: "typed-errors",
+    globals: "timers-and-fetch",
+    imports: "restricted-imports",
+    moduleState: "module-state",
+    promises: "promise-orchestration",
+  }),
+  boundaryAdapters: Object.freeze(boundaryAdapters),
+  document: "docs/effect.md",
+});
+
+/**
+ * @typedef {"adapters" | "ambientReads" | "baseline" | "console" | "errors"
+ *   | "globals" | "imports" | "moduleState" | "promises"} EffectAnchor
+ */
+
+/** @param {EffectAnchor} anchor */
+export const effectLink = (anchor) =>
+  `${effectBoundariesPolicy.document}#${effectBoundariesPolicy.anchors[anchor]}`;
+
+/** `rule/messageId` capabilities the adapter files may use, by repository path. */
+const allowances = boundaryAdapters.reduce((byFile, { allows, files }) => {
+  files.forEach((file) => {
+    byFile.set(file, new Set([...(byFile.get(file) ?? []), ...allows]));
+  });
+  return byFile;
+}, /** @type {Map<string, Set<string>>} */ (new Map()));
+
+/** @param {string} file @param {string} capability */
+export const isAllowedCapability = (file, capability) =>
+  allowances.get(file)?.has(capability) ?? false;
