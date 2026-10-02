@@ -2,6 +2,8 @@ import { createLocalNodeClient, MaiaClientError } from "@maiaos/sdk";
 import { invoke } from "@tauri-apps/api/core";
 import { Effect } from "effect";
 
+import { nextUuid } from "../runtime/index.ts";
+
 import {
   type DesktopTerminalInvoke,
   makeDesktopTerminalTransport,
@@ -12,21 +14,23 @@ type Context = Pick<
   Awaited<ReturnType<Client["showWorkspaceContext"]>>,
   "context"
 >;
-const read = <T>(run: (signal: AbortSignal) => Promise<T>) =>
-  Effect.tryPromise({
-    catch: () =>
-      new MaiaClientError(
-        "transport_failure",
-        "Managed Session read unavailable.",
-      ),
-    try: run,
-  });
-const options = (signal: AbortSignal) => ({
-  messageId: `managed_${globalThis.crypto.randomUUID()}`,
-  signal,
-});
+type ReadOptions = {
+  readonly messageId: string;
+  readonly signal: AbortSignal;
+};
+const read = <T>(run: (options: ReadOptions) => Promise<T>) =>
+  Effect.flatMap(nextUuid, (uuid) =>
+    Effect.tryPromise({
+      catch: () =>
+        new MaiaClientError(
+          "transport_failure",
+          "Managed Session read unavailable.",
+        ),
+      try: (signal) => run({ messageId: `managed_${uuid}`, signal }),
+    }),
+  );
 const context = (client: Client) =>
-  read((signal) => client.showWorkspaceContext({}, options(signal)));
+  read((options) => client.showWorkspaceContext({}, options));
 const scopeKey = (value: Context) =>
   JSON.stringify([
     value.context.workspaceId,
@@ -53,11 +57,8 @@ const list = (client: Client, afterCursor: string, expected?: Context) =>
     if (expected !== undefined && scopeKey(before) !== scopeKey(expected))
       return yield* denied();
     const projectId = before.context.systemPromptInput.focus.projectId;
-    const page = yield* read((signal) =>
-      client.listSessions(
-        { afterCursor, limit: 100, projectId },
-        options(signal),
-      ),
+    const page = yield* read((options) =>
+      client.listSessions({ afterCursor, limit: 100, projectId }, options),
     );
     // Node owns project filtering; reject an inconsistent response, never retarget it.
     if (page.items.some((session) => session.projectId !== projectId))
@@ -75,8 +76,8 @@ const show = (client: Client, sessionId: string, expected?: Context) =>
     const before = yield* context(client);
     if (expected !== undefined && scopeKey(before) !== scopeKey(expected))
       return yield* denied();
-    const result = yield* read((signal) =>
-      client.showSession({ sessionId }, options(signal)),
+    const result = yield* read((options) =>
+      client.showSession({ sessionId }, options),
     );
     if (
       result.session.id !== sessionId ||

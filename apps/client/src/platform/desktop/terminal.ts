@@ -13,6 +13,8 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { Effect, FiberSet } from "effect";
 
+import { nextCompactId, runEffectPromise } from "../runtime/index.ts";
+
 export const desktopTerminalBridgePolicy = {
   cancellationDeadline: "1 second",
   deadlineMs: 5000,
@@ -73,9 +75,6 @@ const nativeBridgeErrorPolicies: Record<
     message: "The Desktop request bridge is saturated.",
   },
 };
-
-const requestId = (): string =>
-  `renderer_${globalThis.crypto.randomUUID().replaceAll("-", "")}`;
 
 const isNativeBridgeReason = (value: unknown): value is NativeBridgeReason =>
   typeof value === "string" && Object.hasOwn(nativeBridgeErrorPolicies, value);
@@ -229,7 +228,7 @@ const requestThroughNativeBridge = (
         admitDesktopTerminalRequest(envelope, signal);
       },
     });
-    const currentRequestId = requestId();
+    const currentRequestId = yield* nextCompactId("renderer");
     const cancel = yield* makeCancellationCallback(
       invokeNative,
       currentRequestId,
@@ -251,7 +250,7 @@ const requestThroughNativeBridge = (
 const makeDesktopTerminalRequest =
   (invokeNative: DesktopTerminalInvoke): MaiaTransport["request"] =>
   (envelope, options) =>
-    Effect.runPromise(
+    runEffectPromise(
       requestThroughNativeBridge(invokeNative, envelope, options?.signal),
     );
 

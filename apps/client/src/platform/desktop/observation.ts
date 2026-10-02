@@ -13,7 +13,9 @@ import {
   nodeApiObservationFrameSchema,
 } from "@maiaos/sdk";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { Cause, Effect, Layer, Queue, Stream } from "effect";
+import { Cause, Effect, Layer, Queue, Schema, Stream } from "effect";
+
+import { nextCompactId } from "../runtime/index.ts";
 
 /** What the native relay sends: one raw Node frame, or why the relay closed. */
 export type ObservationRelayEvent =
@@ -24,6 +26,9 @@ type Invoke = typeof invoke;
 type ChangeQueue = Queue.Queue<NodeChange, Cause.Done | PresentationError>;
 
 const utf8 = new TextEncoder();
+const decodeJson = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Unknown),
+);
 
 /** The renderer never sees the credential; the native relay adds it. */
 export const observationSubscribe = (
@@ -44,7 +49,7 @@ export const observationSubscribe = (
 const decodeFrame = (text: string, messageId: string) => {
   if (utf8.encode(text).byteLength > MAX_NODE_API_OBSERVATION_FRAME_BYTES)
     throw new PresentationError("invalid");
-  const frame = nodeApiObservationFrameSchema.parse(JSON.parse(text));
+  const frame = nodeApiObservationFrameSchema.parse(decodeJson(text));
   if (frame.correlationId !== messageId) throw new PresentationError("invalid");
   return frame;
 };
@@ -69,30 +74,30 @@ export const relayToQueue = (
   }
 };
 
-const subscribe = (bridge: Invoke, queue: ChangeQueue, instanceId: string) => {
-  const subscriptionId = `observation_${globalThis.crypto.randomUUID().replaceAll("-", "")}`;
-  return Effect.acquireRelease(
-    Effect.tryPromise({
-      catch: () => new PresentationError("offline"),
-      try: () => {
-        const frames = new Channel<ObservationRelayEvent>((event) => {
-          relayToQueue(queue, subscriptionId, event);
-        });
-        return bridge("observation_subscribe", {
-          frames,
-          subscribe: observationSubscribe(subscriptionId, instanceId),
-          subscriptionId,
-        });
-      },
-    }),
-    () =>
-      Effect.ignore(
-        Effect.tryPromise(() =>
-          bridge("observation_cancel", { subscriptionId }),
+const subscribe = (bridge: Invoke, queue: ChangeQueue, instanceId: string) =>
+  Effect.flatMap(nextCompactId("observation"), (subscriptionId) =>
+    Effect.acquireRelease(
+      Effect.tryPromise({
+        catch: () => new PresentationError("offline"),
+        try: () => {
+          const frames = new Channel<ObservationRelayEvent>((event) => {
+            relayToQueue(queue, subscriptionId, event);
+          });
+          return bridge("observation_subscribe", {
+            frames,
+            subscribe: observationSubscribe(subscriptionId, instanceId),
+            subscriptionId,
+          });
+        },
+      }),
+      () =>
+        Effect.ignore(
+          Effect.tryPromise(() =>
+            bridge("observation_cancel", { subscriptionId }),
+          ),
         ),
-      ),
+    ),
   );
-};
 
 const makeDesktopNodeChanges = (bridge: Invoke) => ({
   watch: (instanceId: string): Stream.Stream<NodeChange, PresentationError> =>

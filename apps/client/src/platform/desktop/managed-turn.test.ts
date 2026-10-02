@@ -465,7 +465,7 @@ const fixture = (
       { context },
       voice,
       { revision: "1", sessionId: "session_1" },
-      () => `id_${++ids}`,
+      Effect.sync(() => `id_${++ids}`),
     ),
     requests,
     service: makeDesktopManagedTurnService(invoke, { context }),

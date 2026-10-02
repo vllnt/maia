@@ -6,6 +6,8 @@ import {
 import { createLocalNodeClient, type MaiaTransport } from "@maiaos/sdk";
 import { invoke } from "@tauri-apps/api/core";
 
+import { nextCompactId, runEffectSync } from "../runtime/index.ts";
+
 export const desktopNodeStatusBridgePolicy = {
   deadlineMs: 5000,
   maximumRequestBytes: 2 * 1024,
@@ -51,8 +53,7 @@ const isNodeStatusEnvelope = (envelope: unknown): boolean => {
   );
 };
 
-const requestId = (): string =>
-  `renderer_${globalThis.crypto.randomUUID().replaceAll("-", "")}`;
+const requestId = (): string => runEffectSync(nextCompactId("renderer"));
 
 const admitRequest = (envelope: unknown, signal?: AbortSignal): void => {
   if (!isNodeStatusEnvelope(envelope))

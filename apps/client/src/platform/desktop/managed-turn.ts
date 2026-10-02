@@ -18,6 +18,7 @@ import type {
   ManagedTurnService,
   ManagedTurnVoicePreparation,
 } from "../../features/voice/managed-turn/index.ts";
+import { nextUuid } from "../runtime/index.ts";
 
 import { makeDesktopManagedSessionReads } from "./managed-session.ts";
 import {
@@ -43,6 +44,7 @@ const failure = () =>
     "invalid_response",
     "Managed turn selection or scope changed.",
   );
+const managedId = Effect.map(nextUuid, (uuid) => `managed_${uuid}`);
 const boundary = <T>(run: (signal: AbortSignal) => Promise<T>) =>
   Effect.tryPromise({
     catch: (error) =>
@@ -111,16 +113,14 @@ export const makeDesktopManagedTurnService = (
         const voiceClient = createVoiceOrchestratorClient(
           makeDesktopTerminalTransport(invokeNative),
         );
+        const messageId = yield* managedId;
         const voice = yield* boundary((signal) =>
-          voiceClient.showVoiceOrchestratorContext(
-            {},
-            { messageId: `managed_${globalThis.crypto.randomUUID()}`, signal },
-          ),
+          voiceClient.showVoiceOrchestratorContext({}, { messageId, signal }),
         );
         return yield* prepareCaptured({
           context: voice,
           selection,
-          toolCallId: `managed_${globalThis.crypto.randomUUID()}`,
+          toolCallId: yield* managedId,
           utterance: text,
         });
       }),
@@ -134,11 +134,9 @@ export const makeDesktopManagedTurnService = (
         );
         // Session progress advances revisions. Reads fence identity/scope, not the old preview revision.
         yield* reads.show(retained.sessionId);
+        const messageId = yield* managedId;
         const { turn } = yield* boundary((signal) =>
-          client.showTurn(
-            { turnId: retained.turnId },
-            { messageId: `managed_${globalThis.crypto.randomUUID()}`, signal },
-          ),
+          client.showTurn({ turnId: retained.turnId }, { messageId, signal }),
         );
         if (
           turn.id !== retained.turnId ||
@@ -160,7 +158,7 @@ export const makeDesktopManagedTurnAdapter = (
   expected: Context,
   voice: VoiceContext,
   selection: { readonly revision: string; readonly sessionId: string },
-  newId: () => string = () => `managed_${globalThis.crypto.randomUUID()}`,
+  newId: Effect.Effect<string> = managedId,
 ) => {
   const snapshot = structuredClone(expected);
   const scope = structuredClone(voice);
@@ -211,7 +209,7 @@ export const makeDesktopManagedTurnAdapter = (
         toolCallId,
         utterance,
       });
-      const messageId = newId();
+      const messageId = yield* newId;
       // Expiry and authority remain Node-owned; rejection never refreshes context.
       const preview = yield* boundary((signal) =>
         client.previewVoiceManagedTurn(parameters, { messageId, signal }),
@@ -230,7 +228,7 @@ export const makeDesktopManagedTurnAdapter = (
         sessionId: preview.sessionId,
         turnInput: preview.turnInput,
       });
-      pending = { messageId: newId(), parameters, preview, view };
+      pending = { messageId: yield* newId, parameters, preview, view };
       return view;
     });
   return {
@@ -262,17 +260,18 @@ export const makeDesktopManagedTurnAdapter = (
         );
       }),
     prepare: (utterance: string) =>
-      Effect.suspend(() => prepare(utterance, newId())),
+      Effect.flatMap(newId, (toolCallId) => prepare(utterance, toolCallId)),
     prepareVoice: (toolCallId: string, utterance: string) =>
       prepare(utterance, toolCallId),
     recover: (view: DesktopManagedTurnPending) =>
       Effect.gen(function* () {
         // Receipt recovery uses original identity, not expired voice authority.
         yield* reads.show(selected.sessionId);
+        const messageId = yield* newId;
         const result = yield* boundary((signal) =>
           client.getReceipt(
             { commandId: view.commandId },
-            { messageId: newId(), signal },
+            { messageId, signal },
           ),
         );
         const sent = yield* Effect.try({
