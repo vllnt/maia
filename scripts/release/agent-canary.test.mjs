@@ -69,7 +69,6 @@ const runtimeDependencies = Object.freeze({
   effect: "4.0.0",
   [piAiDependency]: "0.87.1",
   [piDependency]: "0.87.1",
-  typebox: "1.3.22",
 });
 
 /** @param {URL} path @returns {UnknownRecord} */
@@ -148,7 +147,6 @@ const sourceManifest = () => ({
     effect: "catalog:",
     [piAiDependency]: "catalog:",
     [piDependency]: "catalog:",
-    typebox: "catalog:",
   }),
   packageManager: "pnpm@11.20.0",
   version: "0.0.0",

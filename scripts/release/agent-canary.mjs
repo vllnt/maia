@@ -117,7 +117,6 @@ const runtimeDependencies = Object.freeze([
   "@earendil-works/pi-ai",
   "@earendil-works/pi-coding-agent",
   "effect",
-  "typebox",
 ]);
 const sensitiveContentPatterns = Object.freeze([
   /\bnpm_[A-Za-z0-9]{20,}\b/u,

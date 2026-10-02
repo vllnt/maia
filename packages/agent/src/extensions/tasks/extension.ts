@@ -1,11 +1,11 @@
 import { lstat, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { Type } from "@earendil-works/pi-ai";
 import type {
   ExtensionAPI,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
 
 const MAX_LEDGER_BYTES = 1024 * 1024;
 const taskStatus = Type.Union([

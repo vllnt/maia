@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { Type } from "@earendil-works/pi-ai";
 import {
   type AgentSessionServices,
   createAgentSessionFromServices,
@@ -11,7 +12,6 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
-import { Type } from "typebox";
 
 import { createMemoryCredentials } from "../auth/index.js";
 import {
