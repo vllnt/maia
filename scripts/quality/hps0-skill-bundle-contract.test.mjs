@@ -155,7 +155,9 @@ const HELP_RUN_FAMILY_BUDGET_BYTES = 3712;
 // S18 `--role` and S5 coding Sessions grow the session page to 3,494 bytes.
 // S11: session adopt, adopt-confirm and history grow the session page to
 // 3,999 bytes; S12b `session attach` grows it to 4,161.
-const HELP_SESSION_FAMILY_BUDGET_BYTES = 4224;
+// S44's task options, `session list --all`, `--state`, `--attention` and
+// `session start --wait` grow the session page to 4,338 bytes.
+const HELP_SESSION_FAMILY_BUDGET_BYTES = 4352;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const CANONICAL_HELP_USAGE_COUNT = 158;
 const HELP_FAMILY_NAMES = [
