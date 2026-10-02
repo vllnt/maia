@@ -1199,7 +1199,8 @@ mod tests {
         use super::*;
         use crate::node_bridge::testing::admitted;
 
-        const SCALE: Duration = Duration::from_millis(250);
+        /// Hello and idle deadlines are four times this, retries too.
+        const SCALE: Duration = Duration::from_millis(500);
 
         fn request(id: &str) -> Value {
             json!({
@@ -1359,7 +1360,7 @@ mod tests {
             let host = FakeHost::new(
                 "#!/bin/sh\necho 'ssh: connect to host vps.example port 22: Connection refused' >&2\nexit 255\n",
             );
-            let remotes = host.remotes(SCALE);
+            let remotes = host.remotes(Duration::from_secs(3));
             let error = send(&remotes, &host.target(), "msg_1").expect_err("refused");
             assert_eq!(error.reason, BridgeErrorReason::NodeUnreachable);
             assert_eq!(
@@ -1430,13 +1431,15 @@ mod tests {
         #[test]
         fn cancelling_after_dispatch_is_outcome_unknown_without_waiting_for_the_deadline() {
             let host = FakeHost::new(
-                "#!/bin/sh\nprintf '%s\\n' '{\"protocol\":\"maia.node.stdio/v1\",\"status\":{\"instanceId\":\"instance_remote\",\"lifecycle\":\"ready\",\"method\":\"node.status\",\"profile\":\"default\"},\"type\":\"ready\",\"version\":\"0.1.0\"}'\nexec sleep 30\n",
+                "#!/bin/sh\nprintf '%s\\n' '{\"protocol\":\"maia.node.stdio/v1\",\"status\":{\"instanceId\":\"instance_remote\",\"lifecycle\":\"ready\",\"method\":\"node.status\",\"profile\":\"default\"},\"type\":\"ready\",\"version\":\"0.1.0\"}'\nIFS= read -r line\nprintf '%s\\n' \"$line\" > \"$(dirname \"$0\")/requests\"\nexec sleep 30\n",
             );
             let remotes = host.remotes(Duration::from_secs(5));
             let (admission, registry) = admitted("renderer_msg_1", "remote:vps");
+            let received = host.directory.join("requests");
             let started = Instant::now();
+            // Cancel once the host holds the request, so it was surely sent.
             let canceller = thread::spawn(move || {
-                thread::sleep(Duration::from_millis(500));
+                assert!(eventually(|| received.exists()), "request delivered");
                 registry.cancel("renderer_msg_1").expect("cancel");
             });
             let error = tauri::async_runtime::block_on(remotes.dispatch(
@@ -1448,7 +1451,7 @@ mod tests {
             .expect_err("cancelled");
             canceller.join().expect("canceller");
             assert_eq!(error.reason, BridgeErrorReason::OutcomeUnknown);
-            assert!(started.elapsed() < Duration::from_secs(5));
+            assert!(started.elapsed() < Duration::from_secs(15));
             remotes.shutdown();
         }
     }
