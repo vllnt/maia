@@ -127,7 +127,7 @@ test("@desktop-webkit live Node and Gateway return greeting audio", ({
                     console.info("Native fixture command", command);
                     if (command === "microphone_permission")
                       return { state: "authorized" };
-                    if (command === "terminal_cancel") return true;
+                    if (command === "node_cancel") return true;
                     if (fixtureError) return yield* Effect.fail(fixtureError);
                     pending = yield* Deferred.make<unknown, Error>();
                     child.stdin.write(

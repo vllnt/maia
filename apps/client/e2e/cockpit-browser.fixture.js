@@ -550,7 +550,6 @@
     "node_cancel",
     "observation_cancel",
     "observation_subscribe",
-    "terminal_cancel",
   ]);
   Reflect.set(globalThis, "__TAURI_INTERNALS__", {
     /** @param {string} command @param {{ envelope: CockpitEnvelope }} parameters */
@@ -558,7 +557,7 @@
       if (accepted.has(command)) return Promise.resolve(true);
       if (command === "node_status")
         return Promise.resolve(status(parameters.envelope));
-      if (command === "terminal_request" || command === "node_request") {
+      if (command === "node_request") {
         const { method } = parameters.envelope.payload;
         if (!config.exposed.includes(method))
           return Promise.reject(

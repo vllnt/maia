@@ -145,13 +145,40 @@ const measureFixture = async (
     keyLatency(page, { key: "j", probe: '[aria-label$=", selected"]' }),
   );
   const launcherOpen = await sequence(15, async () => {
-    const opened = await keyLatency(page, {
-      key: "k",
-      mod: true,
-      probe: '[aria-label="Launcher"] [role="status"]',
-    });
+    // A real key press: the page times from its own keydown to the paint.
+    const timing = page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const start = { at: 0 };
+          window.addEventListener(
+            "keydown",
+            () => {
+              start.at = performance.now();
+            },
+            { capture: true, once: true },
+          );
+          const check = () => {
+            if (
+              document.querySelector(
+                '[aria-label="Launcher"] [role="status"]',
+              ) === null
+            )
+              requestAnimationFrame(check);
+            else
+              requestAnimationFrame(() => {
+                resolve(performance.now() - start.at);
+              });
+          };
+          check();
+        }),
+    );
+    await page.keyboard.press("ControlOrMeta+k");
+    const opened = await timing;
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog", { name: "Launcher" })).toHaveCount(0);
+    // The closed launcher must leave the DOM before the next measurement.
+    await page.waitForFunction(
+      () => document.querySelector('[aria-label="Launcher"]') === null,
+    );
     return opened;
   });
   await page.keyboard.press("ControlOrMeta+k");

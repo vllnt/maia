@@ -250,9 +250,9 @@ const interactionFixtureMutationReply = (request) => {
 };
 /** @param {string} command @param {{ envelope?: FixtureRequest }} [parameters] */
 const interactionFixtureInvoke = (command, parameters) => {
-  if (command === "terminal_cancel") return Promise.resolve(true);
+  if (command === "node_cancel") return Promise.resolve(true);
   const request = parameters?.envelope;
-  if (command !== "terminal_request" || request === undefined)
+  if (command !== "node_request" || request === undefined)
     return interactionFixtureFailure("unavailable");
   const { method, parameters: input } = request.payload;
   interactionFixtureCalls.push({ method, parameters: input });

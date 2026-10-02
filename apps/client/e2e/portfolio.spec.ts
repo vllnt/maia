@@ -54,9 +54,9 @@ const install = (page: Page) =>
           };
         },
       ) => {
-        if (command === "terminal_cancel") return Promise.resolve(true);
+        if (command === "node_cancel") return Promise.resolve(true);
         const request = parameters?.envelope;
-        if (command !== "terminal_request" || request === undefined)
+        if (command !== "node_request" || request === undefined)
           return Promise.reject(new Error("Synthetic unavailable"));
         const method = request.payload.method;
         // The Work cockpit reads the same Node; these journeys assert the

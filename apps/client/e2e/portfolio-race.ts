@@ -23,7 +23,7 @@ export const installSessionRace = (page: Page) =>
     let hold = true;
     bridge.invoke = (command, parameters) => {
       if (
-        command !== "terminal_request" ||
+        command !== "node_request" ||
         parameters.envelope?.payload?.method !==
           "presentation.session-list.show" ||
         !hold
@@ -55,7 +55,7 @@ export const installPortfolioRace = (page: Page) =>
     let hold = true;
     bridge.invoke = (command, parameters) => {
       if (
-        command !== "terminal_request" ||
+        command !== "node_request" ||
         parameters.envelope?.payload?.method !==
           "presentation.project-list.show" ||
         !hold

@@ -454,7 +454,7 @@ const installNativeBridge = async (
             protocolVersion: "maia.protocol/v1alpha1",
           });
         }
-        if (command === "terminal_request") {
+        if (command === "node_request") {
           const envelope = parameters?.envelope as {
             readonly messageId: string;
             readonly payload: {
@@ -927,11 +927,11 @@ test("@desktop-webkit voice token denial stays credential-free and fail closed",
   ).toEqual([
     "microphone_permission",
     "node_status",
-    "terminal_request",
-    "terminal_request",
-    "terminal_request",
-    "terminal_request",
-    "terminal_request",
+    "node_request",
+    "node_request",
+    "node_request",
+    "node_request",
+    "node_request",
     "voice_realtime_token",
   ]);
   expect(
@@ -980,12 +980,12 @@ test("@desktop-webkit lazy Realtime uses only the ephemeral token and pinned URL
   ).toEqual([
     "microphone_permission",
     "node_status",
-    "terminal_request",
-    "terminal_request",
-    "terminal_request",
-    "terminal_request",
-    "terminal_request",
-    "terminal_request",
+    "node_request",
+    "node_request",
+    "node_request",
+    "node_request",
+    "node_request",
+    "node_request",
     "voice_realtime_token",
   ]);
   expect(
@@ -1039,7 +1039,7 @@ test("@desktop-webkit lazy Realtime uses only the ephemeral token and pinned URL
     restartCommands.filter((command) => command === "voice_realtime_token"),
   ).toHaveLength(2);
   expect(
-    restartCommands.filter((command) => command === "terminal_request"),
+    restartCommands.filter((command) => command === "node_request"),
   ).toHaveLength(7);
   await expect(
     page.getByRole("button", { name: "Mute microphone" }),
