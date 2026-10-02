@@ -254,7 +254,11 @@ fn transport_unavailable() -> BridgeError {
 pub(crate) fn select_remote(response: &Value, name: &str) -> Result<RemoteTarget, BridgeError> {
     let payload = &response["payload"];
     if payload["ok"] != Value::Bool(true) || payload["result"]["method"] != "node.remote.list" {
-        return Err(unreachable("The local Node did not list its remote Nodes."));
+        // Not proof that the Node is gone: its bridge stays open.
+        return Err(BridgeError::new(
+            BridgeErrorReason::TransportFailed,
+            "The local Node did not list its remote Nodes.",
+        ));
     }
     let record = payload["result"]["nodes"]
         .as_array()
@@ -386,13 +390,15 @@ impl Bridge {
             };
         }
         self.changed.notify_all();
-        if let Ok(mut stdin) = self.stdin.lock() {
-            stdin.take();
-        }
+        // Stopping ssh first ends any write blocked on its standard input,
+        // which releases the stdin lock.
         if let Ok(mut child) = self.child.lock() {
             if let Some(mut child) = child.take() {
                 stop_process_group(&mut child);
             }
+        }
+        if let Ok(mut stdin) = self.stdin.lock() {
+            stdin.take();
         }
         if let Ok(mut pending) = self.pending.lock() {
             pending.clear();
@@ -753,6 +759,7 @@ impl Supervisor {
             }
         };
         bridge.await_ready(deadline, active)?;
+        bridge.touch();
         Ok(bridge)
     }
 
@@ -1074,10 +1081,11 @@ mod tests {
         let error = select_remote(&installing, "vps").expect_err("not ready");
         assert_eq!(error.reason, BridgeErrorReason::NodeUnreachable);
         assert_eq!(error.detail(), Some("It is installing, not ready."));
-        let refused = json!({"payload": {"ok": false, "error": {"code": "operator_required"}}});
+        let refused = json!({"payload": {"ok": false, "error": {"code": "saturated"}}});
         assert_eq!(
             select_remote(&refused, "vps").expect_err("refused").reason,
-            BridgeErrorReason::NodeUnreachable
+            BridgeErrorReason::TransportFailed,
+            "a refused listing is not proof the Node is gone"
         );
     }
 

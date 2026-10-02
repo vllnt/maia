@@ -23,6 +23,8 @@ pub(crate) const CONFIRMATION_WINDOW_SECONDS: u32 = 120;
 const DECLINE_COOLDOWN: Duration = Duration::from_secs(2);
 const MAX_REMEMBERED_PREVIEWS: usize = 32;
 const MAX_SUMMARY_VALUE_CHARS: usize = 160;
+/// A remote Node's name, SSH host (up to 253 characters) and profile, whole.
+const MAX_NODE_LABEL_CHARS: usize = 400;
 const MAX_SUMMARY_ITEMS: usize = 8;
 const MAX_DETAIL_VALUE_CHARS: usize = 2_000;
 const MAX_DETAIL_LINES: usize = 48;
@@ -341,7 +343,7 @@ pub(crate) fn confirmation_prompt(
             "Effect: {method} ({} operation). The Maia Node applies it only after you approve.",
             risk.label()
         ),
-        format!("Node: {}", summary_text(node, MAX_SUMMARY_VALUE_CHARS)),
+        format!("Node: {}", summary_text(node, MAX_NODE_LABEL_CHARS)),
         format!("Target: {}", list_or(&targets, "none named")),
         format!("Revision: {}", list_or(&revisions, "not revision-guarded")),
         format!("Command: {}", list_or(&command, "none")),

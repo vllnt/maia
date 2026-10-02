@@ -43,7 +43,10 @@ mod interaction_native_fixture;
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
+/// Active requests per Node, so a slow remote Node cannot starve the local one.
 const MAX_ACTIVE_REQUESTS: usize = 4;
+/// Active requests across every Node.
+const MAX_TOTAL_ACTIVE_REQUESTS: usize = 16;
 const MAX_CONNECTING_REQUESTS: usize = 16;
 const MAX_CANCEL_TOMBSTONES: usize = 16;
 const MAX_COMPLETED_REQUESTS: usize = 32;
@@ -162,12 +165,9 @@ impl AdmittedRequest {
             .cloned()
             .ok_or_else(|| transport_error(false))?;
         self.active.ensure_before_dispatch()?;
-        let node_active = registry
-            .active_nodes
-            .values()
-            .filter(|node| **node == self.node)
-            .count();
-        if node_active >= MAX_ACTIVE_REQUESTS {
+        if registry.node_active(&self.node) >= MAX_ACTIVE_REQUESTS
+            || registry.active.len() >= MAX_TOTAL_ACTIVE_REQUESTS
+        {
             return Err(BridgeError::new(
                 BridgeErrorReason::Saturated,
                 "The node bridge reached its active request bound.",
@@ -343,6 +343,13 @@ struct RequestRegistry {
 }
 
 impl RequestRegistry {
+    fn node_active(&self, node: &str) -> usize {
+        self.active_nodes
+            .values()
+            .filter(|active| *active == node)
+            .count()
+    }
+
     fn remember_completed(&mut self, request_id: &str) {
         if self.completed.len() >= MAX_COMPLETED_REQUESTS {
             self.completed.pop_front();
@@ -436,7 +443,8 @@ impl DesktopNodeContext {
             registry.remember_completed(request_id);
             return Err(cancelled_before_dispatch());
         }
-        if registry.active.len() >= MAX_ACTIVE_REQUESTS
+        if registry.node_active(node) >= MAX_ACTIVE_REQUESTS
+            || registry.active.len() >= MAX_TOTAL_ACTIVE_REQUESTS
             || registry.pending.len() >= MAX_CONNECTING_REQUESTS
         {
             return Err(BridgeError::new(
@@ -1018,7 +1026,9 @@ pub(crate) async fn probe_ready_node(descriptor_path: &Path) -> Result<ReadyNode
 }
 
 /// A native, parameterless read of the local Node with its own credential;
-/// the renderer never supplies it and never sees the credential.
+/// the renderer never supplies it and never sees the credential. The Node
+/// must first prove it is the one the private descriptor names, because the
+/// answer (the remote Node registry) decides where ssh connects.
 pub(crate) async fn read_local_node(
     descriptor_path: &Path,
     message_id: &str,
@@ -1026,6 +1036,24 @@ pub(crate) async fn read_local_node(
 ) -> Result<Value, BridgeError> {
     let snapshot = read_node_api_snapshot(descriptor_path)?;
     let client = build_node_api_client()?;
+    let deadline = Instant::now() + Duration::from_millis(MAX_DEADLINE_MS);
+    let probe = serde_json::json!({
+        "kind": "request",
+        "messageId": "desktop_registry_preflight",
+        "payload": { "method": "node.status", "parameters": {} },
+        "protocolVersion": PROTOCOL_VERSION
+    });
+    let status = send_node_api_http_request(
+        &client,
+        &snapshot,
+        &probe,
+        &ActiveRequest::new(),
+        deadline,
+        HttpRequestPhase::Status,
+        MAX_STATUS_RESPONSE_BYTES,
+    )
+    .await?;
+    validate_status_result(&status, &probe, &snapshot.descriptor)?;
     let request = serde_json::json!({
         "kind": "request",
         "messageId": message_id,
@@ -1037,7 +1065,7 @@ pub(crate) async fn read_local_node(
         &snapshot,
         &request,
         &ActiveRequest::new(),
-        Instant::now() + Duration::from_millis(MAX_DEADLINE_MS),
+        deadline,
         HttpRequestPhase::Status,
         MAX_FRAME_BYTES,
     )
@@ -2997,6 +3025,33 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_remote_node_cannot_starve_the_local_one() {
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let remote = (0..MAX_ACTIVE_REQUESTS)
+            .map(|index| {
+                let admission = context
+                    .admit_for(&format!("renderer_remote_{index}"), "remote:vps")
+                    .expect("remote admission");
+                admission.begin_dispatch().expect("remote active");
+                admission
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            context
+                .admit_for("renderer_remote_more", "remote:vps")
+                .err()
+                .map(|error| error.reason),
+            Some(BridgeErrorReason::Saturated)
+        );
+        let local = context.admit("renderer_local").expect("local admission");
+        local.begin_dispatch().expect("local still dispatches");
+        drop(remote);
+    }
+
+    #[test]
     fn cancellation_tombstone_fences_a_request_cancelled_before_admission() {
         let context = DesktopNodeContext {
             descriptor_path: None,
@@ -3243,6 +3298,7 @@ mod tests {
             &RemoteCase {
                 listing: json!([]),
                 remotes: RemoteNodes::default(),
+                status_instance: "instance_node_status_test",
                 target: None,
             },
         )
@@ -3253,6 +3309,8 @@ mod tests {
     struct RemoteCase {
         listing: Value,
         remotes: RemoteNodes,
+        /// The instance the fixture's node.status claims.
+        status_instance: &'static str,
         target: Option<&'static str>,
     }
 
@@ -3275,6 +3333,7 @@ mod tests {
         };
         let (stop, stopped) = mpsc::channel::<()>();
         let listing = remote.listing.clone();
+        let status_instance = remote.status_instance;
         let server = thread::spawn(move || {
             let mut connected = false;
             let mut operation = None;
@@ -3290,7 +3349,7 @@ mod tests {
                             .expect("message id")
                             .to_owned();
                         let reply = if request["payload"]["method"] == "node.status" {
-                            status_success_for(&id, "instance_node_status_test")
+                            status_success_for(&id, status_instance)
                         } else if request["payload"]["method"] == "node.remote.list" {
                             json!({
                                 "correlationId": id, "kind": "response",
@@ -3475,6 +3534,7 @@ mod tests {
         let remote = RemoteCase {
             listing: registered_vps(&host),
             remotes: host.remotes(Duration::from_secs(5)),
+            status_instance: "instance_node_status_test",
             target: Some("remote:vps"),
         };
         let declined = ScriptedSurface::answering(Some(ConfirmationDecision::Declined));
@@ -3527,6 +3587,7 @@ mod tests {
             let remote = RemoteCase {
                 listing: registered_vps(&host),
                 remotes: host.remotes(Duration::from_secs(5)),
+                status_instance: "instance_node_status_test",
                 target: Some(target),
             };
             let case = run_targeted_case(
@@ -3539,6 +3600,25 @@ mod tests {
             assert!(surface.prompts().is_empty());
             assert!(!host.directory.join("ssh-arguments").exists(), "{target}");
         }
+        // A Node that does not prove it is the descriptor's never names a host.
+        let surface = ScriptedSurface::answering(None);
+        let impostor = RemoteCase {
+            listing: registered_vps(&host),
+            remotes: host.remotes(Duration::from_secs(5)),
+            status_instance: "instance_someone_else",
+            target: Some("remote:vps"),
+        };
+        let case = run_targeted_case(
+            &surface,
+            request_envelope("session.list", json!({})),
+            false,
+            &impostor,
+        );
+        assert_eq!(
+            case.result.expect_err("impostor").reason,
+            BridgeErrorReason::ResponseInvalid
+        );
+        assert!(!host.directory.join("ssh-arguments").exists());
     }
 
     #[test]
