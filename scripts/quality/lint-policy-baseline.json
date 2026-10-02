@@ -401,14 +401,10 @@
     },
     "maia-test/test-sleep": {
       "packages/agent/src/extensions/process/manager.test.ts": 1,
-      "packages/agent/src/managed-worker/main.test.ts": 1,
-      "services/node/src/admin-monitor/admin-monitor.integration.test.ts": 1,
       "services/node/src/admin-monitor/assets.test.ts": 2,
       "services/node/src/execution/execution.integration.test.ts": 1,
       "services/node/src/harness/pi-rpc/conversation.test.ts": 1,
-      "services/node/src/hold/hold.integration.test.ts": 1,
       "services/node/src/project-workspace/repository/inspector.integration.test.ts": 1,
-      "services/node/src/runtime/process/resource/resource.integration.test.ts": 1,
       "services/node/src/runtime/process/resource/tree/cleanup.test.ts": 1
     }
   }

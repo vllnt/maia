@@ -85,3 +85,11 @@ const withDeadline = (ms) => new Promise((_, reject) => { setTimeout(() => rejec
     "sleep@4",
   ]);
 });
+
+void test("inside a promise executor, resolving is a sleep and rejecting a deadline", () => {
+  const text = `const withDeadline = (ms) => new Promise((_, reject) => setTimeout(reject, ms));
+const withAbort = () => { const withDeadlineAbort = (ms) => setTimeout(() => abort(), ms); };
+const waitPastDeadline = () => new Promise((r) => setTimeout(() => r(undefined), 100));
+`;
+  assert.deepEqual(reportsOf(testSleep, testFile(), text), ["sleep@3"]);
+});

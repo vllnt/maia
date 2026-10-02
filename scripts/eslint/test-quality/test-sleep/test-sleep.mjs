@@ -98,45 +98,66 @@ const owningFunction = (node) => {
     : owningFunction(node.parent);
 };
 
-/**
- * A callback that settles a promise and does nothing else: passed by name, as in
- * `setTimeout(resolve, 10)`, or a function that calls one name without
- * arguments, as in `() => resolve()`.
- * @param {ts.Expression} callback
- */
-const onlySettles = (callback) => {
-  if (ts.isIdentifier(callback)) return true;
-  if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))
-    return false;
-  const { body } = callback;
-  const statements = ts.isBlock(body) ? body.statements : [];
-  const [statement] = statements;
-  const single =
-    statements.length === 1 &&
-    statement !== undefined &&
-    ts.isExpressionStatement(statement)
-      ? statement.expression
-      : undefined;
-  const expression = ts.isBlock(body) ? single : body;
-  return (
-    expression !== undefined &&
-    ts.isCallExpression(expression) &&
-    ts.isIdentifier(expression.expression) &&
-    expression.arguments.length === 0
-  );
+/** The nearest function around the node, if a `new Promise` executor owns the timer. @param {ts.Node | undefined} node @returns {ts.SignatureDeclaration | undefined} */
+const enclosingExecutor = (node) => {
+  if (node === undefined || ts.isSourceFile(node)) return;
+  if (!ts.isFunctionLike(node)) return enclosingExecutor(node.parent);
+  return isPromiseExecutor(node) ? node : undefined;
 };
 
 /**
- * A named hang guard. A handle or delay named for a guard decides.
- * Otherwise a callback that settles a promise and nothing else marks a sleep,
- * and a guard needs an owning function whose name says so.
+ * The name a timer callback settles through: the callback itself
+ * (`setTimeout(resolve, 10)`) or the one function it calls
+ * (`() => resolve(value)`).
+ * @param {ts.Expression} callback @returns {string | undefined}
+ */
+const settledName = (callback) => {
+  if (ts.isIdentifier(callback)) return callback.text;
+  if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))
+    return;
+  const { body } = callback;
+  const [statement] = ts.isBlock(body) ? body.statements : [];
+  const expression =
+    statement !== undefined && ts.isExpressionStatement(statement)
+      ? statement.expression
+      : body;
+  return ts.isCallExpression(expression) &&
+    ts.isIdentifier(expression.expression)
+    ? expression.expression.text
+    : undefined;
+};
+
+/**
+ * Whether a timer inside a `new Promise` executor settles it: resolving is a
+ * sleep, rejecting is a deadline; undefined when it does neither.
+ * @param {ts.CallExpression} node @param {ts.Expression} callback
+ * @returns {boolean | undefined}
+ */
+const executorVerdict = (node, callback) => {
+  const executor = enclosingExecutor(node.parent);
+  const settled = settledName(callback);
+  if (executor === undefined || settled === undefined) return;
+  const [resolve, reject] = executor.parameters.map((parameter) =>
+    ts.isIdentifier(parameter.name) ? parameter.name.text : undefined,
+  );
+  if (settled === resolve) return false;
+  return settled === reject ? true : undefined;
+};
+
+/**
+ * A named hang guard. A handle or delay named for a guard decides. Inside a
+ * `new Promise` executor, a timer that resolves is a sleep and one that
+ * rejects is a deadline. Otherwise the function that owns the timer must be
+ * named for a guard.
  * @param {ts.CallExpression} node
  */
 const isHangGuard = (node) => {
   const [callback, delay] = node.arguments;
   if (isGuardName(handleName(node)) || isGuardName(expressionName(delay)))
     return true;
-  if (callback === undefined || onlySettles(callback)) return false;
+  if (callback === undefined) return false;
+  const verdict = executorVerdict(node, callback);
+  if (verdict !== undefined) return verdict;
   const owner = owningFunction(node.parent);
   return owner !== undefined && isGuardName(functionName(owner));
 };

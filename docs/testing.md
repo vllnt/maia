@@ -46,10 +46,10 @@ guard, at least ten times the typical duration, never the assertion.
 
 - **lint** `test-sleep`: no `setTimeout`/`setInterval` call (global or
   from `node:timers`) unless its handle or delay is named for a hang guard
-  (`deadline = setTimeout(…)`, `HANG_GUARD_MS`), or the function that owns it
-  (looking through a `new Promise` executor) is (`withDeadline`) and its
-  callback does more than settle a promise (`setTimeout(resolve, 10)` and
-  `() => r()` are sleeps). No `node:timers/promises`, and no
+  (`deadline = setTimeout(…)`, `HANG_GUARD_MS`). Inside a `new Promise`
+  executor, a timer that resolves is a sleep and one that rejects is a
+  deadline; elsewhere the function that owns the timer must be named for a
+  guard (`withDeadline`). No `node:timers/promises`, and no
   `vi.useFakeTimers` in a file that imports Effect.
 
 ## Hermetic runs

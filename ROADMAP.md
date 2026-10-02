@@ -358,9 +358,9 @@ baseline holds 1,422 occurrences in 303 entries: Node 920, CLI 230, agent 178,
 client 44, client-core 27, SDK 21 and protocol 2 (1,005 Promise orchestration,
 265 ambient reads, 110 restricted imports, 25 error classes, 9 raw globals, 8
 module-level `let`, no console). The `maia-test` rules
-([testing policy](./docs/testing.md)) hold 70 occurrences in 42 entries (59
-owned double casts, 11 test sleeps, no owned module mocks): Node 33, CLI 19,
-client-core 14, client 2 and agent 2. TQ0 coverage, lines and branches of the
+([testing policy](./docs/testing.md)) hold 66 occurrences in 38 entries (59
+owned double casts, 7 test sleeps, no owned module mocks): Node 30, CLI 19,
+client-core 14, client 2 and agent 1. TQ0 coverage, lines and branches of the
 files each suite loads: protocol 97.92/87.80%, client-core 93.71/87.90%,
 client 92.38/88.04%, SDK 91.17/90.30%, Node 87.77/75.43%, agent
 85.83/80.02%, CLI 84.85/86.29%, desktop scripts 66.50/88.24% and site
