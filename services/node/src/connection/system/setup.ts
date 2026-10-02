@@ -493,11 +493,11 @@ const decodeConfirmed = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
 
+/** Not retryable: the confirmation spent its proof; a new preview shows what changed. */
 const changedSincePreview = () =>
   makeNodeRuntimeError(
     "storage_conflict",
     "The installed CLIs or Maia's accounts changed since the preview; run setup again.",
-    true,
   );
 
 /**

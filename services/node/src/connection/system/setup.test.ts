@@ -277,7 +277,7 @@ describe("maia setup", () => {
         );
         expect(again).toMatchObject({
           code: "storage_conflict",
-          retryable: true,
+          retryable: false,
         });
         expect(again.message).toContain("Another confirmation");
       }).pipe(Effect.scoped),
@@ -345,7 +345,7 @@ describe("maia setup", () => {
         );
         expect(changed).toMatchObject({
           code: "storage_conflict",
-          retryable: true,
+          retryable: false,
         });
         expect(changed.message).toContain("changed since the preview");
       }).pipe(Effect.scoped),

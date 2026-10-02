@@ -101,7 +101,6 @@ const claimedElsewhere = () =>
   makeNodeRuntimeError(
     "storage_conflict",
     "Another confirmation of this setup preview ran or is running; run setup again to see what it did.",
-    true,
   );
 
 /**
