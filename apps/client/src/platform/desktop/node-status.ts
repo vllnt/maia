@@ -15,7 +15,7 @@ export const desktopNodeStatusBridgePolicy = {
 } as const;
 
 export type DesktopNodeStatusInvoke = <T>(
-  command: "node_status" | "terminal_cancel",
+  command: "node_cancel" | "node_status",
   parameters: Record<string, unknown>,
 ) => Promise<T>;
 
@@ -79,7 +79,7 @@ const requestNodeStatus =
     admitRequest(envelope, options?.signal);
     const currentRequestId = requestId();
     const cancel = () => {
-      void invokeNative("terminal_cancel", {
+      void invokeNative("node_cancel", {
         requestId: currentRequestId,
       }).catch(() => false);
     };

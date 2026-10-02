@@ -92,7 +92,7 @@ void test("the Desktop platform routes orchestrator context through the SDK tran
   };
   const calls: unknown[] = [];
   const nodeInvoke = <T>(
-    command: "terminal_cancel" | "terminal_request",
+    command: "node_cancel" | "node_request",
     parameters: Record<string, unknown>,
   ): Promise<T> => {
     calls.push({ command, parameters });
@@ -117,7 +117,7 @@ void test("the Desktop platform routes orchestrator context through the SDK tran
   assert.equal(platform.realtimeAvailability, "desktop-local");
   assert.equal(platform.sessionAvailability, "unavailable");
   assert.equal(calls.length, 1);
-  assert.equal(Reflect.get(calls[0] as object, "command"), "terminal_request");
+  assert.equal(Reflect.get(calls[0] as object, "command"), "node_request");
 });
 
 void test("the unavailable SingleSessionPlatform fails closed for Workspace and relay services", async () => {

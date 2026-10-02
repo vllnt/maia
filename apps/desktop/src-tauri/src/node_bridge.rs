@@ -21,7 +21,10 @@ use std::{
 };
 use tauri::{State, WebviewWindow};
 
-use crate::node_methods::desktop_method_risk;
+use crate::native_confirmation::{
+    confirmation_prompt, ConfirmationSurface, NativeConfirmationGate, WindowConfirmationSurface,
+};
+use crate::node_methods::{desktop_method_risk, DesktopRisk};
 use crate::renderer_origin::is_trusted_renderer_window;
 
 #[cfg(test)]
@@ -50,6 +53,10 @@ const MAX_STATUS_REQUEST_BYTES: usize = 2 * 1_024;
 const MAX_STATUS_RESPONSE_BYTES: usize = 128 * 1_024;
 const MAX_REQUEST_ID_BYTES: usize = 128;
 const MAX_DEADLINE_MS: u64 = 5_000;
+/// Long enough for a bounded `turn.wait`; it starts after any native approval.
+const MAX_NODE_REQUEST_DEADLINE_MS: u64 = 30_000;
+const MAX_REQUEST_NESTING: usize = 16;
+const PROTOCOL_VERSION: &str = "maia.protocol/v1alpha1";
 const TOKEN_BYTES: usize = 43;
 const NODE_API_DESCRIPTOR_VERSION: u8 = 1;
 const NODE_API_KIND: &str = "maia.node-api.connection";
@@ -67,6 +74,8 @@ const REQUEST_CANCELLED_AFTER_DISPATCH: u8 = 3;
 pub enum BridgeErrorReason {
     BoundsExceeded,
     CancelledBeforeDispatch,
+    ConfirmationDeclined,
+    ConfirmationUnavailable,
     CredentialInvalid,
     DeadlineBeforeDispatch,
     DiscoveryInvalid,
@@ -81,7 +90,7 @@ pub enum BridgeErrorReason {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BridgeError {
-    reason: BridgeErrorReason,
+    pub(crate) reason: BridgeErrorReason,
     message: &'static str,
 }
 
@@ -114,7 +123,7 @@ impl AdmittedRequest {
         let mut registry = self.requests.lock().map_err(|_| {
             BridgeError::new(
                 BridgeErrorReason::TransportFailed,
-                "The terminal bridge dispatch state is unavailable.",
+                "The node bridge dispatch state is unavailable.",
             )
         })?;
         let pending = registry
@@ -127,7 +136,7 @@ impl AdmittedRequest {
         if registry.active.len() >= MAX_ACTIVE_REQUESTS {
             return Err(BridgeError::new(
                 BridgeErrorReason::Saturated,
-                "The terminal bridge reached its active request bound.",
+                "The node bridge reached its active request bound.",
             ));
         }
         self.active.begin_dispatch()?;
@@ -345,7 +354,7 @@ impl DesktopNodeContext {
         let mut registry = self.requests.lock().map_err(|_| {
             BridgeError::new(
                 BridgeErrorReason::TransportFailed,
-                "The terminal bridge admission state is unavailable.",
+                "The node bridge admission state is unavailable.",
             )
         })?;
         if registry.cancel_fenced {
@@ -360,7 +369,7 @@ impl DesktopNodeContext {
         {
             return Err(BridgeError::new(
                 BridgeErrorReason::Saturated,
-                "The terminal bridge reached its concurrency bound.",
+                "The node bridge reached its concurrency bound.",
             ));
         }
         if registry.active.contains_key(request_id)
@@ -369,7 +378,7 @@ impl DesktopNodeContext {
         {
             return Err(BridgeError::new(
                 BridgeErrorReason::RequestDenied,
-                "The terminal bridge request identifier was already registered.",
+                "The node bridge request identifier was already registered.",
             ));
         }
         let request = ActiveRequest::new();
@@ -387,7 +396,7 @@ impl DesktopNodeContext {
         let mut registry = self.requests.lock().map_err(|_| {
             BridgeError::new(
                 BridgeErrorReason::TransportFailed,
-                "The terminal bridge cancellation state is unavailable.",
+                "The node bridge cancellation state is unavailable.",
             )
         })?;
         if registry.was_completed(request_id) {
@@ -489,47 +498,29 @@ impl ObservationTarget {
 }
 
 #[tauri::command]
-pub async fn terminal_request(
+pub async fn node_request(
     window: WebviewWindow,
     state: State<'_, DesktopNodeContext>,
+    confirmations: State<'_, NativeConfirmationGate>,
     request_id: String,
     envelope: Value,
     deadline_ms: u64,
 ) -> Result<Value, BridgeError> {
     validate_window(&window)?;
-    validate_request_id(&request_id)?;
-    validate_envelope(&envelope)?;
-    if deadline_ms == 0 || deadline_ms > MAX_DEADLINE_MS {
-        return Err(BridgeError::new(
-            BridgeErrorReason::BoundsExceeded,
-            "The terminal bridge deadline is outside its bound.",
-        ));
-    }
-    let descriptor_path = state.descriptor_path.clone().ok_or_else(|| {
-        BridgeError::new(
-            BridgeErrorReason::PlatformUnsupported,
-            "The terminal bridge is unsupported on this platform.",
-        )
-    })?;
-    let deadline = Instant::now()
-        .checked_add(Duration::from_millis(deadline_ms))
-        .ok_or_else(|| {
-            BridgeError::new(
-                BridgeErrorReason::BoundsExceeded,
-                "The terminal bridge deadline could not be represented.",
-            )
-        })?;
-    dispatch_terminal_request(
-        descriptor_path,
+    let surface = WindowConfirmationSurface { window };
+    request_node(
+        &state,
+        &confirmations,
+        &surface,
+        &request_id,
         envelope,
-        state.admit(&request_id)?,
-        deadline,
+        deadline_ms,
     )
     .await
 }
 
 #[tauri::command]
-pub fn terminal_cancel(
+pub fn node_cancel(
     window: WebviewWindow,
     state: State<'_, DesktopNodeContext>,
     request_id: String,
@@ -537,6 +528,56 @@ pub fn terminal_cancel(
     validate_window(&window)?;
     validate_request_id(&request_id)?;
     state.cancel(&request_id)
+}
+
+/// Validates, natively confirms when the method's risk requires it, then
+/// dispatches exactly the envelope that was shown.
+async fn request_node(
+    context: &DesktopNodeContext,
+    confirmations: &NativeConfirmationGate,
+    surface: &dyn ConfirmationSurface,
+    request_id: &str,
+    envelope: Value,
+    deadline_ms: u64,
+) -> Result<Value, BridgeError> {
+    validate_request_id(request_id)?;
+    let risk = validate_envelope(&envelope)?;
+    if deadline_ms == 0 || deadline_ms > MAX_NODE_REQUEST_DEADLINE_MS {
+        return Err(BridgeError::new(
+            BridgeErrorReason::BoundsExceeded,
+            "The node bridge deadline is outside its bound.",
+        ));
+    }
+    let descriptor_path = context.descriptor_path.clone().ok_or_else(|| {
+        BridgeError::new(
+            BridgeErrorReason::PlatformUnsupported,
+            "The node bridge is unsupported on this platform.",
+        )
+    })?;
+    let admission = context.admit(request_id)?;
+    let method = envelope["payload"]["method"].as_str().unwrap_or_default();
+    if risk.requires_native_confirmation() {
+        let parameters = &envelope["payload"]["parameters"];
+        let expiry = confirmations.preview_expiry(parameters);
+        let prompt = confirmation_prompt(method, risk, parameters, expiry.as_deref());
+        confirmations.confirm(surface, prompt).await?;
+        admission.active().ensure_before_dispatch()?;
+    }
+    // The deadline starts after any native approval.
+    let deadline = Instant::now()
+        .checked_add(Duration::from_millis(deadline_ms))
+        .ok_or_else(|| {
+            BridgeError::new(
+                BridgeErrorReason::BoundsExceeded,
+                "The node bridge deadline could not be represented.",
+            )
+        })?;
+    let is_preview = method.ends_with(".preview");
+    let response = dispatch_node_request(descriptor_path, envelope, admission, deadline).await?;
+    if is_preview {
+        confirmations.remember_preview(&response);
+    }
+    Ok(response)
 }
 
 #[tauri::command]
@@ -606,7 +647,7 @@ pub(crate) fn validate_window(window: &WebviewWindow) -> Result<(), BridgeError>
     if !is_trusted_renderer_window(window) {
         return Err(BridgeError::new(
             BridgeErrorReason::RequestDenied,
-            "The terminal bridge denied this window or origin.",
+            "The node bridge denied this window or origin.",
         ));
     }
     Ok(())
@@ -622,7 +663,7 @@ fn validate_request_id(request_id: &str) -> Result<(), BridgeError> {
     if !valid {
         return Err(BridgeError::new(
             BridgeErrorReason::RequestDenied,
-            "The terminal bridge request identifier is invalid.",
+            "The node bridge request identifier is invalid.",
         ));
     }
     Ok(())
@@ -690,7 +731,7 @@ fn build_node_api_client() -> Result<Client, BridgeError> {
         .map_err(|_| status_transport_error())
 }
 
-async fn dispatch_terminal_request(
+async fn dispatch_node_request(
     descriptor_path: PathBuf,
     envelope: Value,
     admission: AdmittedRequest,
@@ -700,7 +741,7 @@ async fn dispatch_terminal_request(
     let (start, mut started) = tauri::async_runtime::channel(1);
     let worker = tauri::async_runtime::spawn(async move {
         started.recv().await.ok_or_else(status_transport_error)?;
-        exchange_terminal_request(&descriptor_path, &envelope, &admission, deadline).await
+        exchange_node_request(&descriptor_path, &envelope, &admission, deadline).await
     });
     let abort_handle = worker.inner().abort_handle();
     active.register_abort(Arc::new(move || abort_handle.abort()))?;
@@ -710,10 +751,10 @@ async fn dispatch_terminal_request(
     }
     let joined = worker.await;
     active.clear_abort();
-    joined.map_err(|_| terminal_worker_failure(&active))?
+    joined.map_err(|_| node_worker_failure(&active))?
 }
 
-async fn exchange_terminal_request(
+async fn exchange_node_request(
     descriptor_path: &Path,
     envelope: &Value,
     request: &AdmittedRequest,
@@ -795,7 +836,7 @@ fn status_preflight_envelope(envelope: &Value) -> Result<Value, BridgeError> {
         .ok_or_else(|| {
             BridgeError::new(
                 BridgeErrorReason::RequestDenied,
-                "The terminal bridge request identifier is invalid.",
+                "The node bridge request identifier is invalid.",
             )
         })?;
     let message_id = if actual_id == "desktop_terminal_preflight" {
@@ -1049,7 +1090,7 @@ fn validate_status_result(
     Ok(())
 }
 
-fn terminal_worker_failure(active: &ActiveRequest) -> BridgeError {
+fn node_worker_failure(active: &ActiveRequest) -> BridgeError {
     match active.phase.load(Ordering::Acquire) {
         REQUEST_CANCELLED_BEFORE_DISPATCH => cancelled_before_dispatch(),
         REQUEST_DISPATCHED | REQUEST_CANCELLED_AFTER_DISPATCH => outcome_unknown(),
@@ -1079,7 +1120,7 @@ fn http_request_failure(
     {
         return BridgeError::new(
             BridgeErrorReason::DeadlineBeforeDispatch,
-            "The terminal bridge deadline expired before dispatch.",
+            "The node bridge deadline expired before dispatch.",
         );
     }
     http_transport_failure(phase, active)
@@ -1118,7 +1159,7 @@ fn http_response_too_large(phase: HttpRequestPhase) -> BridgeError {
 fn cancelled_before_dispatch() -> BridgeError {
     BridgeError::new(
         BridgeErrorReason::CancelledBeforeDispatch,
-        "The terminal bridge request was cancelled before dispatch.",
+        "The node bridge request was cancelled before dispatch.",
     )
 }
 
@@ -1175,308 +1216,82 @@ fn valid_protocol_identifier(value: &str) -> bool {
         })
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "method", content = "parameters", deny_unknown_fields)]
-enum PortfolioReadRequest {
-    #[serde(rename = "container.list")]
-    List {
-        limit: u8,
-        #[serde(rename = "afterCursor", default)]
-        after_cursor: Option<String>,
-    },
-    #[serde(rename = "container.show")]
-    Show {
-        #[serde(rename = "containerId")]
-        container_id: String,
-        limit: u8,
-        #[serde(rename = "afterCursor", default)]
-        after_cursor: Option<String>,
-    },
-}
-
-fn valid_portfolio_read(payload: &Value) -> bool {
-    // Explicit null is not an omitted optional protocol field.
-    if payload["parameters"]
-        .get("afterCursor")
-        .is_some_and(Value::is_null)
-    {
-        return false;
-    }
-    let valid_page = |limit: u8, cursor: Option<String>| {
-        (1..=100).contains(&limit) && cursor.is_none_or(|value| valid_protocol_identifier(&value))
-    };
-    match serde_json::from_value::<PortfolioReadRequest>(payload.clone()) {
-        Ok(PortfolioReadRequest::List {
-            limit,
-            after_cursor,
-        }) => valid_page(limit, after_cursor),
-        Ok(PortfolioReadRequest::Show {
-            container_id,
-            limit,
-            after_cursor,
-        }) => {
-            container_id.starts_with("container_")
-                && container_id.len() > "container_".len()
-                && container_id
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-                && valid_protocol_identifier(&container_id)
-                && valid_page(limit, after_cursor)
-        }
-        Err(_) => false,
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "method", content = "parameters", deny_unknown_fields)]
-enum SessionReadRequest {
-    #[serde(rename = "receipt.get")]
-    Receipt(ReceiptGetParameters),
-    #[serde(rename = "session.list")]
-    List(SessionListParameters),
-    #[serde(rename = "session.show")]
-    Show(SessionShowParameters),
-    #[serde(rename = "turn.show")]
-    Turn(TurnShowParameters),
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SessionListParameters {
-    after_cursor: String,
-    limit: u8,
-    project_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SessionShowParameters {
-    session_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct TurnShowParameters {
-    turn_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ReceiptGetParameters {
-    command_id: String,
-}
-
-fn valid_session_read(payload: &Value) -> bool {
-    match serde_json::from_value::<SessionReadRequest>(payload.clone()) {
-        Ok(SessionReadRequest::List(parameters)) => {
-            valid_protocol_identifier(&parameters.project_id)
-                && (1..=100).contains(&parameters.limit)
-                && parameters.after_cursor.parse::<i64>().is_ok_and(|cursor| {
-                    cursor >= 0 && cursor.to_string() == parameters.after_cursor
-                })
-        }
-        Ok(SessionReadRequest::Show(parameters)) => {
-            valid_protocol_identifier(&parameters.session_id)
-        }
-        Ok(SessionReadRequest::Turn(parameters)) => valid_protocol_identifier(&parameters.turn_id),
-        Ok(SessionReadRequest::Receipt(parameters)) => {
-            valid_protocol_identifier(&parameters.command_id)
-        }
-        Err(_) => false,
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "method", content = "parameters", deny_unknown_fields)]
-enum ManagedTurnRequest {
-    #[serde(rename = "voice.managed-turn.preview")]
-    Preview(ManagedTurnParameters),
-    #[serde(rename = "voice.managed-turn.confirm")]
-    Confirm(ManagedTurnConfirmParameters),
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ManagedTurnParameters {
-    expected_session_revision: String,
-    project_id: String,
-    scope_id: String,
-    session_id: String,
-    system_prompt_sha256: String,
-    tool_call_id: String,
-    utterance: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ManagedTurnConfirmParameters {
-    expected_session_revision: String,
-    project_id: String,
-    scope_id: String,
-    session_id: String,
-    system_prompt_sha256: String,
-    tool_call_id: String,
-    utterance: String,
-    confirmation: ManagedTurnConfirmation,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ManagedTurnConfirmation {
-    action: String,
-    command_id: String,
-    input_digest: String,
-    proof: String,
-    session_id: String,
-}
-
-fn valid_hex_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn valid_managed_turn(parameters: &ManagedTurnParameters) -> bool {
-    [
-        &parameters.project_id,
-        &parameters.scope_id,
-        &parameters.session_id,
-        &parameters.tool_call_id,
-    ]
-    .iter()
-    .all(|value| valid_protocol_identifier(value))
-        && parameters
-            .expected_session_revision
-            .parse::<i64>()
-            .is_ok_and(|revision| {
-                revision > 0 && revision.to_string() == parameters.expected_session_revision
-            })
-        && parameters
-            .system_prompt_sha256
-            .strip_prefix("sha256:")
-            .is_some_and(valid_hex_digest)
-        && !parameters.utterance.trim().is_empty()
-        && parameters.utterance.len() <= 4096
-        && !parameters.utterance.contains('\0')
-}
-
-fn valid_managed_turn_request(payload: &Value) -> bool {
-    match serde_json::from_value::<ManagedTurnRequest>(payload.clone()) {
-        Ok(ManagedTurnRequest::Preview(parameters)) => valid_managed_turn(&parameters),
-        Ok(ManagedTurnRequest::Confirm(parameters)) => {
-            let confirmation = parameters.confirmation;
-            confirmation.action == "turn.send"
-                && valid_protocol_identifier(&confirmation.command_id)
-                && confirmation.session_id == parameters.session_id
-                && valid_hex_digest(&confirmation.input_digest)
-                && confirmation.proof.len() == 43
-                && confirmation
-                    .proof
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-                && valid_managed_turn(&ManagedTurnParameters {
-                    expected_session_revision: parameters.expected_session_revision,
-                    project_id: parameters.project_id,
-                    scope_id: parameters.scope_id,
-                    session_id: parameters.session_id,
-                    system_prompt_sha256: parameters.system_prompt_sha256,
-                    tool_call_id: parameters.tool_call_id,
-                    utterance: parameters.utterance,
-                })
-        }
-        Err(_) => false,
-    }
-}
-
-fn validate_envelope(envelope: &Value) -> Result<(), BridgeError> {
+/// Rejects a renderer envelope unless it has the exact SDK request shape, a
+/// reviewed method and bounded content; returns the method's risk class. The
+/// Node strictly decodes the parameters and owns their validation.
+fn validate_envelope(envelope: &Value) -> Result<DesktopRisk, BridgeError> {
     let bytes = serde_json::to_vec(envelope).map_err(|_| {
         BridgeError::new(
             BridgeErrorReason::RequestDenied,
-            "The terminal bridge request could not be encoded.",
+            "The node bridge request could not be encoded.",
         )
     })?;
     if bytes.len() > MAX_RENDERER_REQUEST_BYTES {
         return Err(BridgeError::new(
             BridgeErrorReason::BoundsExceeded,
-            "The terminal bridge request exceeds its byte bound.",
+            "The node bridge request exceeds its byte bound.",
         ));
     }
-    let method = envelope
-        .get("payload")
-        .and_then(|payload| payload.get("method"))
-        .and_then(Value::as_str);
-    if envelope.get("kind").and_then(Value::as_str) != Some("request")
-        || envelope.get("messageId").and_then(Value::as_str).is_none()
-        || !method
-            .and_then(desktop_method_risk)
-            .is_some_and(|risk| !risk.requires_native_confirmation())
-    {
+    if !within_nesting_bound(envelope, 0) {
         return Err(BridgeError::new(
-            BridgeErrorReason::RequestDenied,
-            "The renderer local-node bridge permits only reviewed methods.",
+            BridgeErrorReason::BoundsExceeded,
+            "The node bridge request exceeds its nesting bound.",
         ));
     }
-    if matches!(
-        method,
-        Some("voice.managed-turn.preview" | "voice.managed-turn.confirm")
-    ) && !valid_managed_turn_request(&envelope["payload"])
-    {
-        return Err(BridgeError::new(
+    let denied = || {
+        BridgeError::new(
             BridgeErrorReason::RequestDenied,
-            "The managed turn parameters are invalid.",
-        ));
-    }
-    if matches!(method, Some("container.list" | "container.show"))
-        && !valid_portfolio_read(&envelope["payload"])
-    {
-        return Err(BridgeError::new(
-            BridgeErrorReason::RequestDenied,
-            "The portfolio read parameters are invalid.",
-        ));
-    }
-    if matches!(
-        method,
-        Some(
-            "presentation.catalog.show"
-                | "presentation.workspace-directory.show"
-                | "presentation.project-list.show"
-                | "presentation.session-list.show"
+            "The renderer local-node bridge permits only exact reviewed requests.",
         )
-    ) && (envelope.get("invocation").is_some()
-        || !crate::presentation_request::valid_request(
-            &envelope["payload"],
-            valid_protocol_identifier,
-        ))
-    {
-        return Err(BridgeError::new(
-            BridgeErrorReason::RequestDenied,
-            "The presentation parameters are invalid.",
-        ));
+    };
+    let object = envelope.as_object().ok_or_else(denied)?;
+    let payload = object
+        .get("payload")
+        .and_then(Value::as_object)
+        .ok_or_else(denied)?;
+    let exact_envelope = object.len() == 4
+        && object.get("kind").and_then(Value::as_str) == Some("request")
+        && object.get("protocolVersion").and_then(Value::as_str) == Some(PROTOCOL_VERSION)
+        && object
+            .get("messageId")
+            .and_then(Value::as_str)
+            .is_some_and(valid_protocol_identifier)
+        && payload.len() == 2
+        && payload.get("parameters").is_some_and(Value::is_object);
+    if !exact_envelope || contains_invocation_key(envelope) {
+        return Err(denied());
     }
-    if matches!(
-        method,
-        Some("interaction.list" | "interaction.show" | "interaction.respond")
-    ) && !crate::interaction_request::valid_request(
-        &envelope["payload"],
-        valid_protocol_identifier,
-    ) {
-        return Err(BridgeError::new(
-            BridgeErrorReason::RequestDenied,
-            "The interaction parameters are invalid.",
-        ));
+    payload
+        .get("method")
+        .and_then(Value::as_str)
+        .and_then(desktop_method_risk)
+        .ok_or_else(denied)
+}
+
+fn within_nesting_bound(value: &Value, depth: usize) -> bool {
+    if depth > MAX_REQUEST_NESTING {
+        return false;
     }
-    if matches!(
-        method,
-        Some("session.list" | "session.show" | "turn.show" | "receipt.get")
-    ) && !valid_session_read(&envelope["payload"])
-    {
-        return Err(BridgeError::new(
-            BridgeErrorReason::RequestDenied,
-            "The managed Session read parameters are invalid.",
-        ));
+    match value {
+        Value::Array(items) => items
+            .iter()
+            .all(|item| within_nesting_bound(item, depth + 1)),
+        Value::Object(map) => map
+            .values()
+            .all(|item| within_nesting_bound(item, depth + 1)),
+        _ => true,
     }
-    Ok(())
+}
+
+/// The renderer may never attach invocation authority anywhere in a request.
+fn contains_invocation_key(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(contains_invocation_key),
+        Value::Object(map) => map
+            .iter()
+            .any(|(key, item)| key == "invocation" || contains_invocation_key(item)),
+        _ => false,
+    }
 }
 
 fn remaining(deadline: Instant, dispatched: bool) -> Result<Duration, BridgeError> {
@@ -1491,9 +1306,9 @@ fn remaining(deadline: Instant, dispatched: bool) -> Result<Duration, BridgeErro
                     BridgeErrorReason::DeadlineBeforeDispatch
                 },
                 if dispatched {
-                    "The terminal bridge deadline expired after dispatch; the outcome is unknown."
+                    "The node bridge deadline expired after dispatch; the outcome is unknown."
                 } else {
-                    "The terminal bridge deadline expired before dispatch."
+                    "The node bridge deadline expired before dispatch."
                 },
             )
         })
@@ -1959,7 +1774,7 @@ mod tests {
         let admission = context
             .admit("renderer_built_node_terminal")
             .expect("terminal admission");
-        let response = tauri::async_runtime::block_on(dispatch_terminal_request(
+        let response = tauri::async_runtime::block_on(dispatch_node_request(
             descriptor_path,
             envelope.clone(),
             admission,
@@ -2035,7 +1850,7 @@ mod tests {
                 "payload":{"method":method, "parameters":parameters}});
             validate_envelope(&envelope).expect("strict native typed admission");
             let admission = context.admit(&id).expect("unique native admission");
-            let response = tauri::async_runtime::block_on(dispatch_terminal_request(
+            let response = tauri::async_runtime::block_on(dispatch_node_request(
                 descriptor_path.clone(),
                 envelope.clone(),
                 admission,
@@ -2298,7 +2113,7 @@ mod tests {
                 }
             }
         });
-        let result = tauri::async_runtime::block_on(exchange_terminal_request(
+        let result = tauri::async_runtime::block_on(exchange_node_request(
             &fixture.descriptor_path,
             &terminal_envelope(),
             &admission,
@@ -2403,7 +2218,7 @@ mod tests {
                 requests: Arc::new(Mutex::new(RequestRegistry::default())),
             };
             let admission = context.admit("renderer_rotation").expect("admission");
-            let error = tauri::async_runtime::block_on(exchange_terminal_request(
+            let error = tauri::async_runtime::block_on(exchange_node_request(
                 &fixture.descriptor_path,
                 &terminal_envelope(),
                 &admission,
@@ -2772,7 +2587,7 @@ mod tests {
         let active = admission.active().clone();
         let descriptor_path = fixture.descriptor_path.clone();
         let worker = thread::spawn(move || {
-            tauri::async_runtime::block_on(dispatch_terminal_request(
+            tauri::async_runtime::block_on(dispatch_node_request(
                 descriptor_path,
                 terminal_envelope(),
                 admission,
@@ -2811,7 +2626,7 @@ mod tests {
         after.begin_dispatch().expect("dispatch boundary");
         after.cancel();
         assert_eq!(
-            terminal_worker_failure(&after).reason,
+            node_worker_failure(&after).reason,
             BridgeErrorReason::OutcomeUnknown
         );
     }
@@ -2962,28 +2777,44 @@ mod tests {
             .all(|bytes| { !bytes.is_empty() && bytes.iter().all(|byte| *byte == 0) }));
     }
 
+    fn request_envelope(method: &str, parameters: Value) -> Value {
+        json!({
+            "kind": "request",
+            "messageId": "message_1",
+            "payload": { "method": method, "parameters": parameters },
+            "protocolVersion": PROTOCOL_VERSION
+        })
+    }
+
+    fn denial(envelope: &Value) -> BridgeErrorReason {
+        validate_envelope(envelope)
+            .expect_err("envelope admitted")
+            .reason
+    }
+
     #[test]
     fn bridge_allows_only_reviewed_renderer_local_node_methods() {
-        for accepted in [
-            "terminal.read",
-            "voice.orchestrator.context.show",
-            "voice.orchestrator.tool.call",
-            "voice.pi.relay.preview",
-            "voice.pi.relay.reconcile",
-            "workspace.context.show",
-            "workspace.select",
+        for (accepted, risk) in [
+            ("session.create", DesktopRisk::Reversible),
+            ("session.start", DesktopRisk::Reversible),
+            ("turn.wait", DesktopRisk::Read),
+            ("turn.send", DesktopRisk::Consequential),
+            ("project.create.confirm", DesktopRisk::Consequential),
+            ("interaction.respond", DesktopRisk::Consequential),
+            ("terminal.session.close", DesktopRisk::Destructive),
+            ("voice.managed-turn.confirm", DesktopRisk::Consequential),
+            ("voice.pi.relay", DesktopRisk::Consequential),
+            ("workspace.select", DesktopRisk::Reversible),
         ] {
-            let envelope = json!({
-                "kind": "request",
-                "messageId": "message-1",
-                "payload": { "method": accepted, "parameters": {} },
-                "protocolVersion": "maia.protocol/v1alpha1"
-            });
-            assert!(validate_envelope(&envelope).is_ok(), "denied {accepted}");
+            assert_eq!(
+                validate_envelope(&request_envelope(accepted, json!({}))).ok(),
+                Some(risk),
+                "{accepted}"
+            );
         }
         for denied in [
-            "voice.pi.relay",
             "node.status",
+            "node.shutdown",
             "terminal.controller.renew",
             "terminal.observer.attach",
             "terminal.observer.resync",
@@ -2991,310 +2822,338 @@ mod tests {
             "terminal.session.restart",
             "terminal.mutation.reconcile",
             "workspace.create",
-            "workspace.update",
-            "workspace.delete",
-            "workspace.context.update",
-            "project.create",
+            "workspace.repository.attach",
+            "workspace.membership.attach",
+            "project.context.record",
+            "project.rename.confirm",
             "run.create",
+            "session.spawn",
+            "session.message.send",
+            "session.agent-permission.confirm",
+            "connection.create",
+            "connection.login.start",
             "interaction.create",
-            "turn.send",
+            "execution.command.run",
             "turn.list",
-            "turn.create",
+            "Turn.Send",
+            "turn.send ",
+            "",
         ] {
-            let envelope = json!({
-                "kind": "request",
-                "messageId": "message-1",
-                "payload": { "method": denied, "parameters": {} },
-                "protocolVersion": "maia.protocol/v1alpha1"
-            });
-            assert!(
-                matches!(
-                    validate_envelope(&envelope),
-                    Err(BridgeError {
-                        reason: BridgeErrorReason::RequestDenied,
-                        ..
-                    })
-                ),
+            assert_eq!(
+                denial(&request_envelope(denied, json!({}))),
+                BridgeErrorReason::RequestDenied,
                 "accepted {denied}"
             );
         }
     }
 
     #[test]
-    fn presentation_surface_rejects_attached_authority_before_native_dispatch() {
-        for (method, parameters) in [
-            ("presentation.catalog.show", json!({})),
-            (
-                "presentation.workspace-directory.show",
-                json!({
-                    "catalogVersion":"maia.presentation.portfolio/v3",
-                    "catalogDigest":"sha256:59860e3f18670e2692319fcc23b8c65cb38177aef85d8cfcdfd532d64d327824",
-                    "viewId":"view_one","generation":0,"page":{"limit":20}
-                }),
-            ),
-            (
-                "presentation.project-list.show",
-                json!({"catalogVersion":"maia.presentation.portfolio/v3", "catalogDigest":"sha256:59860e3f18670e2692319fcc23b8c65cb38177aef85d8cfcdfd532d64d327824", "viewId":"view_one","generation":0,"page":{"limit":20,"containerId":"container_one"}}),
-            ),
-            (
-                "presentation.session-list.show",
-                json!({"catalogVersion":"maia.presentation.portfolio/v3", "catalogDigest":"sha256:59860e3f18670e2692319fcc23b8c65cb38177aef85d8cfcdfd532d64d327824", "viewId":"view_one","generation":0,"page":{"limit":20,"projectId":"project_one","afterCursor":"0"},"target":{"containerId":"container_one","containerRevision":"1","projectId":"project_one","projectRevision":"1"}}),
-            ),
+    fn envelopes_must_have_the_exact_sdk_shape() {
+        let valid = request_envelope("session.show", json!({"sessionId":"session_1"}));
+        assert!(validate_envelope(&valid).is_ok());
+        let mut cases = Vec::new();
+        for key in ["kind", "messageId", "payload", "protocolVersion"] {
+            let mut missing = valid.clone();
+            missing.as_object_mut().expect("envelope").remove(key);
+            cases.push(missing);
+        }
+        for (key, value) in [
+            ("kind", json!("response")),
+            ("messageId", json!("../secret")),
+            ("messageId", json!(7)),
+            ("protocolVersion", json!("maia.protocol/v2")),
+            ("credential", json!("forbidden")),
+            ("authorization", json!("Bearer forbidden")),
         ] {
-            let envelope = json!({"kind":"request","messageId":"request_presentation","payload":{"method":method,"parameters":parameters}});
-            assert!(validate_envelope(&envelope).is_ok());
-            let mut outer = envelope.clone();
-            outer["invocation"] = json!({});
-            assert!(validate_envelope(&outer).is_err());
-            let mut payload = envelope.clone();
-            payload["payload"]["invocation"] = json!({});
-            assert!(validate_envelope(&payload).is_err());
-            let mut authority = envelope.clone();
-            authority["payload"]["parameters"]["actorId"] = json!("actor_fake");
-            assert!(validate_envelope(&authority).is_err());
+            let mut changed = valid.clone();
+            changed[key] = value;
+            cases.push(changed);
+        }
+        let mut extra_payload = valid.clone();
+        extra_payload["payload"]["actorId"] = json!("actor_forbidden");
+        cases.push(extra_payload);
+        for parameters in [json!(null), json!([]), json!("session_1")] {
+            let mut changed = valid.clone();
+            changed["payload"]["parameters"] = parameters;
+            cases.push(changed);
+        }
+        cases.push(json!([valid.clone()]));
+        for case in cases {
+            assert_eq!(denial(&case), BridgeErrorReason::RequestDenied, "{case}");
         }
     }
 
     #[test]
-    fn interaction_surface_requires_exact_parameters_before_native_dispatch() {
-        for (method, parameters) in [
-            (
-                "interaction.list",
-                json!({"projectId":"project_01","sessionId":"session_01","limit":8}),
-            ),
-            (
-                "interaction.show",
-                json!({"interactionId":"interaction_01"}),
-            ),
-        ] {
-            let envelope = json!({"kind":"request","messageId":"request_interaction","payload":{"method":method,"parameters":parameters}});
-            assert!(validate_envelope(&envelope).is_ok());
-            for key in parameters.as_object().unwrap().keys() {
-                let mut missing = envelope.clone();
-                missing["payload"]["parameters"]
-                    .as_object_mut()
-                    .unwrap()
-                    .remove(key);
-                assert!(
-                    validate_envelope(&missing).is_err(),
-                    "missing {method} {key}"
-                );
-            }
-            for key in [
-                "actorId",
-                "proof",
-                "activationId",
-                "wakeDisposition",
-                "callback",
-            ] {
-                let mut extra = envelope.clone();
-                extra["payload"]["parameters"][key] = json!("forbidden");
-                assert!(validate_envelope(&extra).is_err(), "extra {method} {key}");
-            }
-            let mut attached = envelope.clone();
-            attached["payload"]["invocation"] = json!({"credential":"forbidden"});
-            assert!(validate_envelope(&attached).is_err());
-        }
-    }
-
-    #[test]
-    fn managed_turns_require_exact_typed_payloads() {
-        let base = json!({
-            "expectedSessionRevision":"1", "projectId":"project_1", "scopeId":"scope_1",
-            "sessionId":"session_1", "systemPromptSha256":format!("sha256:{}", "a".repeat(64)),
-            "toolCallId":"call_1", "utterance":"hello"
+    fn invocation_authority_is_rejected_at_any_depth() {
+        let mut top = request_envelope("session.show", json!({"sessionId":"session_1"}));
+        top["invocation"] = json!({});
+        let nested = request_envelope(
+            "turn.send",
+            json!({"input":{"items":[{"invocation":{"credential":"x"}}]}}),
+        );
+        let payload = json!({
+            "kind": "request", "messageId": "message_1", "protocolVersion": PROTOCOL_VERSION,
+            "payload": {"method": "session.show", "parameters": {}, "invocation": {}}
         });
-        for method in ["voice.managed-turn.preview"] {
-            let mut parameters = base.clone();
-            if method.ends_with("confirm") {
-                parameters["confirmation"] = json!({"action":"turn.send", "commandId":"command_1",
-                    "inputDigest":"a".repeat(64), "proof":"a".repeat(43), "sessionId":"session_1"});
-            }
-            let envelope = json!({"kind":"request", "messageId":"message_1",
-                "payload":{"method":method, "parameters":parameters}});
-            assert!(validate_envelope(&envelope).is_ok());
-            for key in parameters.as_object().unwrap().keys() {
-                let mut missing = envelope.clone();
-                missing["payload"]["parameters"]
-                    .as_object_mut()
-                    .unwrap()
-                    .remove(key);
-                assert!(validate_envelope(&missing).is_err(), "missing {key}");
-            }
-            for key in ["actor", "actorId", "credential", "workspaceId", "unknown"] {
-                let mut extra = envelope.clone();
-                extra["payload"]["parameters"][key] = json!("forbidden");
-                assert!(validate_envelope(&extra).is_err(), "extra {key}");
-            }
-            for (key, value) in [
-                ("expectedSessionRevision", "0"),
-                ("expectedSessionRevision", "01"),
-                ("expectedSessionRevision", "9223372036854775808"),
-                ("utterance", "\0"),
-                ("utterance", " "),
-                ("systemPromptSha256", "wrong"),
-                ("sessionId", "../secret"),
-            ] {
-                let mut invalid = envelope.clone();
-                invalid["payload"]["parameters"][key] = json!(value);
-                assert!(validate_envelope(&invalid).is_err(), "invalid {key}");
-            }
-            if method.ends_with("confirm") {
-                let confirmation = parameters["confirmation"].as_object().unwrap();
-                for key in confirmation.keys() {
-                    let mut missing = envelope.clone();
-                    missing["payload"]["parameters"]["confirmation"]
-                        .as_object_mut()
-                        .unwrap()
-                        .remove(key);
-                    assert!(validate_envelope(&missing).is_err());
+        for case in [top, nested, payload] {
+            assert_eq!(denial(&case), BridgeErrorReason::RequestDenied, "{case}");
+        }
+    }
+
+    #[test]
+    fn nesting_and_byte_bounds_fail_closed() {
+        let mut deep = json!("leaf");
+        for _ in 0..MAX_REQUEST_NESTING {
+            deep = json!([deep]);
+        }
+        assert_eq!(
+            denial(&request_envelope("turn.send", json!({ "input": deep }))),
+            BridgeErrorReason::BoundsExceeded
+        );
+        let shallow = request_envelope("turn.send", json!({"input":[[["ok"]]]}));
+        assert!(validate_envelope(&shallow).is_ok());
+    }
+
+    /// One recorded Node exchange: whether anything connected, and the
+    /// operation body when the request crossed dispatch.
+    #[cfg(unix)]
+    struct ConfirmationCase {
+        connected: bool,
+        operation: Option<Value>,
+        result: Result<Value, BridgeError>,
+    }
+
+    #[cfg(unix)]
+    fn run_confirmation_case(
+        surface: &crate::native_confirmation::testing::ScriptedSurface,
+        envelope: Value,
+        cancel_during_prompt: bool,
+    ) -> ConfirmationCase {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind confirmation fixture");
+        listener.set_nonblocking(true).expect("nonblocking fixture");
+        let port = listener.local_addr().expect("fixture address").port();
+        let fixture = node_api_fixture(port);
+        let context = DesktopNodeContext {
+            descriptor_path: Some(fixture.descriptor_path.clone()),
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let (stop, stopped) = mpsc::channel::<()>();
+        let server = thread::spawn(move || {
+            let mut connected = false;
+            let mut operation = None;
+            loop {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        connected = true;
+                        stream.set_nonblocking(false).expect("blocking stream");
+                        let (_, body) = read_http_request(&mut stream);
+                        let request: Value = serde_json::from_slice(&body).expect("request JSON");
+                        let id = request["messageId"]
+                            .as_str()
+                            .expect("message id")
+                            .to_owned();
+                        let reply = if request["payload"]["method"] == "node.status" {
+                            status_success_for(&id, "instance_node_status_test")
+                        } else {
+                            operation = Some(request);
+                            json!({
+                                "correlationId": id, "kind": "response",
+                                "messageId": "response_confirmed",
+                                "payload": {"ok": true, "result": {"accepted": true}},
+                                "protocolVersion": PROTOCOL_VERSION
+                            })
+                        };
+                        let bytes = serde_json::to_vec(&reply).expect("reply JSON");
+                        write_http_response(&mut stream, 200, bytes.len(), &bytes);
+                    }
+                    Err(_) if stopped.try_recv().is_ok() => break,
+                    Err(_) => thread::sleep(Duration::from_millis(5)),
                 }
-                let mut extra = envelope.clone();
-                extra["payload"]["parameters"]["confirmation"]["actor"] = json!("forbidden");
-                assert!(validate_envelope(&extra).is_err());
+            }
+            (connected, operation)
+        });
+        let gate = NativeConfirmationGate::default();
+        let result = if cancel_during_prompt {
+            struct CancellingSurface<'a> {
+                context: &'a DesktopNodeContext,
+                inner: &'a crate::native_confirmation::testing::ScriptedSurface,
+            }
+            impl ConfirmationSurface for CancellingSurface<'_> {
+                fn present(
+                    &self,
+                    prompt: crate::native_confirmation::ConfirmationPrompt,
+                    reply: crate::native_confirmation::ConfirmationReply,
+                ) {
+                    self.context
+                        .cancel("renderer_confirmation")
+                        .expect("cancel");
+                    self.inner.present(prompt, reply);
+                }
+            }
+            let cancelling = CancellingSurface {
+                context: &context,
+                inner: surface,
+            };
+            tauri::async_runtime::block_on(request_node(
+                &context,
+                &gate,
+                &cancelling,
+                "renderer_confirmation",
+                envelope,
+                2_000,
+            ))
+        } else {
+            tauri::async_runtime::block_on(request_node(
+                &context,
+                &gate,
+                surface,
+                "renderer_confirmation",
+                envelope,
+                2_000,
+            ))
+        };
+        stop.send(()).expect("stop fixture");
+        let (connected, operation) = server.join().expect("confirmation fixture join");
+        remove_node_api_fixture(&fixture);
+        ConfirmationCase {
+            connected,
+            operation,
+            result,
+        }
+    }
+
+    fn forged_managed_turn_confirm() -> Value {
+        request_envelope(
+            "voice.managed-turn.confirm",
+            json!({
+                "expectedSessionRevision":"3", "projectId":"project_1", "scopeId":"scope_1",
+                "sessionId":"session_1", "systemPromptSha256":format!("sha256:{}", "a".repeat(64)),
+                "toolCallId":"call_1", "utterance":"delete the repository",
+                "confirmation":{"action":"turn.send","commandId":"command_1",
+                    "inputDigest":"a".repeat(64),"proof":"a".repeat(43),"sessionId":"session_1"}
+            }),
+        )
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_renderer_cannot_confirm_its_own_consequential_request() {
+        use crate::native_confirmation::{testing::ScriptedSurface, ConfirmationDecision};
+
+        for (decision, reason) in [
+            (
+                Some(ConfirmationDecision::Declined),
+                BridgeErrorReason::ConfirmationDeclined,
+            ),
+            (
+                Some(ConfirmationDecision::Unavailable),
+                BridgeErrorReason::ConfirmationUnavailable,
+            ),
+            (None, BridgeErrorReason::ConfirmationUnavailable),
+        ] {
+            for envelope in [
+                forged_managed_turn_confirm(),
+                request_envelope(
+                    "turn.send",
+                    json!({"commandId":"command_2","expectedRevision":"4",
+                        "input":{"kind":"text","text":"rm -rf"},"sessionId":"session_1"}),
+                ),
+            ] {
+                let surface = ScriptedSurface::answering(decision);
+                let case = run_confirmation_case(&surface, envelope, false);
+                assert_eq!(case.result.expect_err("dispatched").reason, reason);
+                assert!(!case.connected, "the Node was contacted before approval");
+                assert_eq!(surface.prompts().len(), 1);
             }
         }
     }
 
     #[test]
-    fn portfolio_reads_admit_only_exact_bounded_parameters() {
-        for (method, parameters, accepted) in [
-            ("container.list", json!({"limit":20}), true),
-            (
-                "container.list",
-                json!({"limit":100,"afterCursor":"cursor_1"}),
-                true,
+    #[cfg(unix)]
+    fn an_approved_request_dispatches_exactly_what_was_shown() {
+        use crate::native_confirmation::{testing::ScriptedSurface, ConfirmationDecision};
+
+        let envelope = forged_managed_turn_confirm();
+        let surface = ScriptedSurface::answering(Some(ConfirmationDecision::Approved));
+        let case = run_confirmation_case(&surface, envelope.clone(), false);
+        assert_eq!(case.result.expect("approved")["payload"]["ok"], true);
+        assert_eq!(case.operation, Some(envelope));
+        let prompts = surface.prompts();
+        assert_eq!(prompts.len(), 1);
+        assert!(prompts[0]
+            .summary
+            .contains("Effect: voice.managed-turn.confirm (consequential operation)"));
+        assert!(prompts[0].summary.contains("sessionId=session_1"));
+        assert!(prompts[0].summary.contains("expectedSessionRevision=3"));
+        assert!(prompts[0]
+            .detail
+            .contains("utterance: delete the repository"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn reads_and_reversible_requests_never_prompt() {
+        use crate::native_confirmation::testing::ScriptedSurface;
+
+        for envelope in [
+            request_envelope("session.show", json!({"sessionId":"session_1"})),
+            request_envelope(
+                "turn.interrupt",
+                json!({"commandId":"command_3","expectedRevision":"2","turnId":"turn_1"}),
             ),
-            (
-                "container.show",
-                json!({"containerId":"container_1","limit":20}),
-                true,
-            ),
-            (
-                "container.show",
-                json!({"containerId":"workspace_1","limit":20}),
-                false,
-            ),
-            (
-                "container.show",
-                json!({"containerId":"container_","limit":20}),
-                false,
-            ),
-            ("container.list", json!({"limit":0}), false),
-            ("container.list", json!({"limit":101}), false),
-            (
-                "container.list",
-                json!({"limit":20,"afterCursor":null}),
-                false,
-            ),
-            (
-                "container.list",
-                json!({"limit":20,"afterCursor":"../secret"}),
-                false,
-            ),
-            (
-                "container.list",
-                json!({"limit":20,"credential":"secret"}),
-                false,
-            ),
-            (
-                "container.show",
-                json!({"containerId":"container_1","limit":20,"projectId":"project_1"}),
-                false,
-            ),
-            ("container.create.confirm", json!({"limit":20}), false),
         ] {
+            let surface = ScriptedSurface::answering(None);
+            let case = run_confirmation_case(&surface, envelope.clone(), false);
+            assert!(case.result.is_ok());
+            assert_eq!(case.operation, Some(envelope));
+            assert!(surface.prompts().is_empty());
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn cancelling_during_the_prompt_prevents_dispatch_after_approval() {
+        use crate::native_confirmation::{testing::ScriptedSurface, ConfirmationDecision};
+
+        let surface = ScriptedSurface::answering(Some(ConfirmationDecision::Approved));
+        let case = run_confirmation_case(&surface, forged_managed_turn_confirm(), true);
+        assert_eq!(
+            case.result
+                .expect_err("cancelled request dispatched")
+                .reason,
+            BridgeErrorReason::CancelledBeforeDispatch
+        );
+        assert!(!case.connected);
+    }
+
+    #[test]
+    fn request_deadlines_are_bounded_before_any_prompt() {
+        use crate::native_confirmation::testing::ScriptedSurface;
+
+        let context = DesktopNodeContext {
+            descriptor_path: Some(PathBuf::from("/not/read")),
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let gate = NativeConfirmationGate::default();
+        let surface = ScriptedSurface::answering(None);
+        for deadline in [0, MAX_NODE_REQUEST_DEADLINE_MS + 1] {
             assert_eq!(
-                valid_portfolio_read(&json!({"method":method,"parameters":parameters})),
-                accepted,
-                "{method}"
+                tauri::async_runtime::block_on(request_node(
+                    &context,
+                    &gate,
+                    &surface,
+                    "renderer_deadline",
+                    forged_managed_turn_confirm(),
+                    deadline,
+                ))
+                .expect_err("unbounded deadline")
+                .reason,
+                BridgeErrorReason::BoundsExceeded
             );
         }
-    }
-
-    #[test]
-    fn session_reads_admit_only_exact_bounded_parameters() {
-        for (method, parameters, accepted) in [
-            (
-                "session.list",
-                json!({"projectId":"project_1","afterCursor":"0","limit":100}),
-                true,
-            ),
-            ("session.show", json!({"sessionId":"session_1"}), true),
-            ("receipt.get", json!({"commandId":"command_1"}), true),
-            ("receipt.get", json!({}), false),
-            ("receipt.get", json!({"commandId":null}), false),
-            ("receipt.get", json!({"commandId":"../secret"}), false),
-            (
-                "receipt.get",
-                json!({"commandId":"command_1", "extra":true}),
-                false,
-            ),
-            ("turn.show", json!({"turnId":"turn_1"}), true),
-            ("turn.show", json!({}), false),
-            ("turn.show", json!({"turnId":null}), false),
-            ("turn.show", json!({"turnId":12}), false),
-            ("turn.show", json!({"turnId":""}), false),
-            ("turn.show", json!({"turnId":"../secret"}), false),
-            (
-                "turn.show",
-                json!({"turnId":"x".repeat(MAX_REQUEST_ID_BYTES + 1)}),
-                false,
-            ),
-            (
-                "turn.show",
-                json!({"turnId":"turn_1","sessionId":"session_1"}),
-                false,
-            ),
-            (
-                "turn.show",
-                json!({"turnId":"turn_1","confirmation":{}}),
-                false,
-            ),
-            (
-                "turn.show",
-                json!({"turnId":"turn_1","credential":"secret"}),
-                false,
-            ),
-            (
-                "session.show",
-                json!({"sessionId":"session_1","workspaceId":"workspace_1"}),
-                false,
-            ),
-            ("session.show", json!({"sessionId":"../secret"}), false),
-            (
-                "session.list",
-                json!({"projectId":"project_1","afterCursor":"01","limit":1}),
-                false,
-            ),
-            (
-                "session.list",
-                json!({"projectId":"project_1","afterCursor":"9223372036854775808","limit":1}),
-                false,
-            ),
-            (
-                "session.list",
-                json!({"projectId":"project_1","afterCursor":"0","limit":101}),
-                false,
-            ),
-            (
-                "session.list",
-                json!({"projectId":"project_1","afterCursor":"0","limit":0}),
-                false,
-            ),
-            (
-                "session.list",
-                json!({"projectId":"project_1","afterCursor":"0","limit":1,"credential":"forbidden"}),
-                false,
-            ),
-        ] {
-            let envelope = json!({
-                "kind":"request", "messageId":"session_read_1",
-                "protocolVersion":"maia.protocol/v1alpha1",
-                "payload":{"method":method,"parameters":parameters}
-            });
-            assert_eq!(validate_envelope(&envelope).is_ok(), accepted);
-        }
+        assert!(surface.prompts().is_empty());
     }
 
     #[test]

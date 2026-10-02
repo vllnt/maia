@@ -5,8 +5,8 @@
   "windows": ["main"],
   "platforms": ["linux", "macOS"],
   "permissions": [
-    "allow-terminal-request",
-    "allow-terminal-cancel",
+    "allow-node-request",
+    "allow-node-cancel",
     "allow-node-status",
     "allow-observation-subscribe",
     "allow-observation-cancel",

@@ -20,7 +20,7 @@ use tokio_tungstenite::tungstenite::{
     client::IntoClientRequest, http::HeaderValue, Error as WsError, Message,
 };
 
-use crate::terminal_bridge::{
+use crate::node_bridge::{
     validate_window, BridgeError, BridgeErrorReason, DesktopNodeContext, ObservationTarget,
 };
 
@@ -229,7 +229,7 @@ pub fn observation_cancel(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::terminal_bridge::observation_target_for_test;
+    use crate::node_bridge::observation_target_for_test;
     use tokio_tungstenite::tungstenite::handshake::server::{
         Callback, ErrorResponse, Request, Response,
     };

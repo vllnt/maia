@@ -8,7 +8,7 @@ fn read(context: &DesktopNodeContext, index: usize, method: &str, parameters: Va
         "protocolVersion":"maia.protocol/v1alpha1", "payload":{"method":method,"parameters":parameters}});
     validate_envelope(&envelope).expect("exact reviewed read envelope");
     let admission = context.admit(&id).expect("bounded read admission");
-    tauri::async_runtime::block_on(dispatch_terminal_request(
+    tauri::async_runtime::block_on(dispatch_node_request(
         context
             .descriptor_path
             .clone()

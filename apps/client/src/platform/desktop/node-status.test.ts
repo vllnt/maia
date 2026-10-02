@@ -81,11 +81,11 @@ void test("the Desktop node status adapter uses only its dedicated command", asy
     readonly parameters: Record<string, unknown>;
   }[] = [];
   const invokeNative: DesktopNodeStatusInvoke = <T>(
-    command: "node_status" | "terminal_cancel",
+    command: "node_cancel" | "node_status",
     parameters: Record<string, unknown>,
   ) => {
     calls.push({ command, parameters });
-    if (command === "terminal_cancel") return Promise.resolve(false as T);
+    if (command === "node_cancel") return Promise.resolve(false as T);
     const envelope = parameters.envelope as { readonly messageId: string };
     return Promise.resolve({
       correlationId: envelope.messageId,
@@ -144,11 +144,11 @@ void test("post-dispatch cancellation targets the exact status request", async (
     readonly parameters: Record<string, unknown>;
   }[] = [];
   const invokeNative: DesktopNodeStatusInvoke = <T>(
-    command: "node_status" | "terminal_cancel",
+    command: "node_cancel" | "node_status",
     parameters: Record<string, unknown>,
   ) => {
     calls.push({ command, parameters });
-    if (command === "terminal_cancel") return Promise.resolve(false as T);
+    if (command === "node_cancel") return Promise.resolve(false as T);
     return new Promise<T>((resolve) => {
       resolveRequest = () => {
         resolve({ ok: true } as T);
@@ -167,7 +167,7 @@ void test("post-dispatch cancellation targets the exact status request", async (
   );
   controller.abort();
   await Promise.resolve();
-  assert.equal(calls[1]?.command, "terminal_cancel");
+  assert.equal(calls[1]?.command, "node_cancel");
   assert.equal(calls[1]?.parameters.requestId, calls[0]?.parameters.requestId);
   resolveRequest?.();
   await request;

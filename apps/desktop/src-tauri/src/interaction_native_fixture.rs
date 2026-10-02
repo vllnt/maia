@@ -8,7 +8,7 @@ fn request(context: &DesktopNodeContext, index: usize, method: &str, parameters:
         "payload":{"method":method,"parameters":parameters}});
     validate_envelope(&envelope).expect("reviewed exact parameters");
     let admission = context.admit(&id).expect("bounded native admission");
-    tauri::async_runtime::block_on(dispatch_terminal_request(
+    tauri::async_runtime::block_on(dispatch_node_request(
         context
             .descriptor_path
             .clone()

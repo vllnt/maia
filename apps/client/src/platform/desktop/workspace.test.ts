@@ -51,11 +51,11 @@ void test("Desktop Workspace scope uses only the bounded SDK terminal transport"
     readonly parameters: Record<string, unknown>;
   }[] = [];
   const invokeNative: DesktopTerminalInvoke = <T>(
-    command: "terminal_cancel" | "terminal_request",
+    command: "node_cancel" | "node_request",
     parameters: Record<string, unknown>,
   ) => {
     calls.push({ command, parameters });
-    assert.equal(command, "terminal_request");
+    assert.equal(command, "node_request");
     const envelope = parameters.envelope as {
       readonly messageId: string;
       readonly payload: {

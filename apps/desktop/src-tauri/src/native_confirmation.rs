@@ -1,0 +1,674 @@
+//! Native confirmation for consequential and destructive renderer requests.
+//!
+//! The renderer shows untrusted agent output, so it can never approve its own
+//! consequential request. Rust renders the exact request it will dispatch in a
+//! native sheet; only the user's answer there releases it. One confirmation is
+//! open at a time and an unanswered sheet declines itself.
+
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::VecDeque,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+};
+
+use crate::node_bridge::{BridgeError, BridgeErrorReason};
+use crate::node_methods::DesktopRisk;
+
+/// Seconds before an unanswered native confirmation declines itself.
+pub(crate) const CONFIRMATION_WINDOW_SECONDS: u32 = 120;
+const MAX_REMEMBERED_PREVIEWS: usize = 32;
+const MAX_SUMMARY_VALUE_CHARS: usize = 160;
+const MAX_DETAIL_VALUE_CHARS: usize = 2_000;
+const MAX_DETAIL_LINES: usize = 48;
+const MAX_DETAIL_CHARS: usize = 16_000;
+const MAX_KEY_CHARS: usize = 64;
+const MAX_EXPIRY_CHARS: usize = 64;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ConfirmationDecision {
+    Approved,
+    Declined,
+    Unavailable,
+}
+
+/// Text for one native confirmation; every renderer-supplied value in it is
+/// escaped and bounded.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ConfirmationPrompt {
+    pub(crate) approve_label: &'static str,
+    pub(crate) detail: String,
+    pub(crate) summary: String,
+    pub(crate) title: String,
+}
+
+pub(crate) type ConfirmationReply = Box<dyn FnOnce(ConfirmationDecision) + Send + 'static>;
+
+/// A native surface that shows one prompt. It calls `reply` at most once;
+/// dropping `reply` without calling it means the prompt was unavailable.
+pub(crate) trait ConfirmationSurface: Sync {
+    fn present(&self, prompt: ConfirmationPrompt, reply: ConfirmationReply);
+}
+
+/// Process-wide confirmation state shared by every renderer request.
+#[derive(Default)]
+pub struct NativeConfirmationGate {
+    pending: Arc<AtomicBool>,
+    previews: Mutex<VecDeque<([u8; 32], String)>>,
+}
+
+struct PendingRelease(Arc<AtomicBool>);
+
+impl Drop for PendingRelease {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+impl NativeConfirmationGate {
+    /// Asks the user natively; only an explicit approval returns `Ok`.
+    pub(crate) async fn confirm(
+        &self,
+        surface: &dyn ConfirmationSurface,
+        prompt: ConfirmationPrompt,
+    ) -> Result<(), BridgeError> {
+        if self
+            .pending
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Err(confirmation_unavailable());
+        }
+        let release = PendingRelease(Arc::clone(&self.pending));
+        let (sender, mut receiver) = tauri::async_runtime::channel(1);
+        surface.present(
+            prompt,
+            Box::new(move |decision| {
+                let _release = release;
+                let _ = sender.try_send(decision);
+            }),
+        );
+        match receiver.recv().await {
+            Some(ConfirmationDecision::Approved) => Ok(()),
+            Some(ConfirmationDecision::Declined) => Err(BridgeError::new(
+                BridgeErrorReason::ConfirmationDeclined,
+                "The request was declined in the native confirmation.",
+            )),
+            Some(ConfirmationDecision::Unavailable) | None => Err(confirmation_unavailable()),
+        }
+    }
+
+    /// Remembers the Node-issued expiry of a successful preview response so a
+    /// later confirmation can show it; the proof itself is kept only as a digest.
+    pub(crate) fn remember_preview(&self, response: &Value) {
+        let result = &response["payload"]["result"];
+        let (Some(proof), Some(expires_at)) = (
+            result.get("proof").and_then(Value::as_str),
+            result.get("expiresAt").and_then(Value::as_str),
+        ) else {
+            return;
+        };
+        if response["payload"]["ok"] != Value::Bool(true) {
+            return;
+        }
+        let Ok(mut previews) = self.previews.lock() else {
+            return;
+        };
+        if previews.len() >= MAX_REMEMBERED_PREVIEWS {
+            previews.pop_front();
+        }
+        previews.push_back((
+            proof_digest(proof),
+            summary_text(expires_at, MAX_EXPIRY_CHARS),
+        ));
+    }
+
+    /// The remembered Node expiry for the preview proof in `parameters`.
+    pub(crate) fn preview_expiry(&self, parameters: &Value) -> Option<String> {
+        let digest = proof_digest(find_string(parameters, "proof")?);
+        let previews = self.previews.lock().ok()?;
+        previews
+            .iter()
+            .rev()
+            .find(|(candidate, _)| *candidate == digest)
+            .map(|(_, expires_at)| expires_at.clone())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_pending(&self) -> bool {
+        self.pending.load(Ordering::Acquire)
+    }
+}
+
+fn confirmation_unavailable() -> BridgeError {
+    BridgeError::new(
+        BridgeErrorReason::ConfirmationUnavailable,
+        "A native confirmation is unavailable or already open.",
+    )
+}
+
+fn proof_digest(proof: &str) -> [u8; 32] {
+    Sha256::digest(proof.as_bytes()).into()
+}
+
+fn find_string<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    match value {
+        Value::Object(map) => map.get(key).and_then(Value::as_str).or_else(|| {
+            map.values()
+                .find_map(|candidate| find_string(candidate, key))
+        }),
+        Value::Array(items) => items.iter().find_map(|item| find_string(item, key)),
+        _ => None,
+    }
+}
+
+/// Builds the prompt from the exact method and parameters Rust will send.
+pub(crate) fn confirmation_prompt(
+    method: &str,
+    risk: DesktopRisk,
+    parameters: &Value,
+    preview_expiry: Option<&str>,
+) -> ConfirmationPrompt {
+    let canonical = serde_json::to_vec(parameters).unwrap_or_default();
+    let digest = Sha256::digest(&canonical)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let fields = parameters.as_object();
+    let named = |select: fn(&str) -> bool| {
+        fields
+            .into_iter()
+            .flatten()
+            .filter(|(key, _)| select(key))
+            .map(|(key, value)| {
+                format!(
+                    "{}={}",
+                    summary_text(key, MAX_KEY_CHARS),
+                    summary_value(value)
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let targets = named(|key| key.ends_with("Id") && key != "commandId");
+    let revisions = named(|key| key.contains("Revision") || key.contains("Generation"));
+    let command = named(|key| key == "commandId");
+    let expiry = match preview_expiry {
+        Some(expires_at) => format!("Preview expires: {expires_at} (issued by the Maia Node)."),
+        None => "Preview expiry: none recorded for this request.".to_owned(),
+    };
+    let summary = [
+        format!(
+            "Effect: {method} ({} operation). The Maia Node applies it only after you approve.",
+            risk.label()
+        ),
+        format!("Target: {}", list_or(&targets, "none named")),
+        format!("Revision: {}", list_or(&revisions, "not revision-guarded")),
+        format!("Command: {}", list_or(&command, "none")),
+        expiry,
+        format!(
+            "This request declines itself if you do not answer within {} minutes.",
+            CONFIRMATION_WINDOW_SECONDS / 60
+        ),
+        format!("Request digest: sha256:{digest}"),
+    ]
+    .join("\n");
+    ConfirmationPrompt {
+        approve_label: "Approve",
+        detail: parameter_detail(parameters),
+        summary,
+        title: format!("Allow Maia Desktop to send {method}?"),
+    }
+}
+
+fn list_or(values: &[String], fallback: &str) -> String {
+    if values.is_empty() {
+        fallback.to_owned()
+    } else {
+        values.join(", ")
+    }
+}
+
+fn summary_value(value: &Value) -> String {
+    match value {
+        Value::String(text) => summary_text(text, MAX_SUMMARY_VALUE_CHARS),
+        Value::Array(_) | Value::Object(_) => "(see the parameters below)".to_owned(),
+        other => other.to_string(),
+    }
+}
+
+/// One line of the parameter listing per scalar leaf, bounded in lines and size.
+fn parameter_detail(parameters: &Value) -> String {
+    let mut lines = Vec::new();
+    let mut omitted = 0_usize;
+    flatten_parameters("", parameters, &mut lines, &mut omitted);
+    let mut detail = String::from("Parameters sent to the Maia Node:\n");
+    for line in &lines {
+        if detail.chars().count() + line.chars().count() > MAX_DETAIL_CHARS {
+            omitted += 1;
+            continue;
+        }
+        detail.push_str(line);
+        detail.push('\n');
+    }
+    if omitted > 0 {
+        detail.push_str(&format!(
+            "… {omitted} more parameters are not shown; decline if you cannot verify this request.\n"
+        ));
+    }
+    detail
+}
+
+fn flatten_parameters(path: &str, value: &Value, lines: &mut Vec<String>, omitted: &mut usize) {
+    match value {
+        Value::Object(map) => map.iter().for_each(|(key, item)| {
+            let key = summary_text(key, MAX_KEY_CHARS);
+            let child = if path.is_empty() {
+                key
+            } else {
+                format!("{path}.{key}")
+            };
+            flatten_parameters(&child, item, lines, omitted);
+        }),
+        Value::Array(items) => items.iter().enumerate().for_each(|(index, item)| {
+            flatten_parameters(&format!("{path}[{index}]"), item, lines, omitted);
+        }),
+        leaf => {
+            if lines.len() >= MAX_DETAIL_LINES {
+                *omitted += 1;
+                return;
+            }
+            let rendered = match leaf {
+                Value::String(text) => detail_text(text),
+                other => other.to_string(),
+            };
+            lines.push(format!("{path}: {rendered}"));
+        }
+    }
+}
+
+/// Characters that could hide, reorder or forge prompt text.
+fn is_unsafe_display(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+}
+
+fn escaped(character: char) -> String {
+    format!("\\u{{{:04X}}}", u32::from(character))
+}
+
+/// Single-line text: every unsafe character, newlines included, is escaped.
+fn summary_text(value: &str, maximum: usize) -> String {
+    bounded(value, maximum, |character, output| {
+        if is_unsafe_display(character) {
+            output.push_str(&escaped(character));
+        } else {
+            output.push(character);
+        }
+    })
+}
+
+/// Multi-line text: each continuation line carries a marker that a value
+/// cannot use to start a forged parameter line.
+fn detail_text(value: &str) -> String {
+    bounded(value, MAX_DETAIL_VALUE_CHARS, |character, output| {
+        if character == '\n' {
+            output.push_str("\n    ┆ ");
+        } else if is_unsafe_display(character) {
+            output.push_str(&escaped(character));
+        } else {
+            output.push(character);
+        }
+    })
+}
+
+fn bounded(value: &str, maximum: usize, mut push: impl FnMut(char, &mut String)) -> String {
+    let mut output = String::new();
+    let total = value.chars().count();
+    value
+        .chars()
+        .take(maximum)
+        .for_each(|character| push(character, &mut output));
+    if total > maximum {
+        output.push_str(&format!(
+            " … ({} more characters not shown)",
+            total - maximum
+        ));
+    }
+    output
+}
+
+/// The native sheet attached to the reviewed Maia window.
+pub(crate) struct WindowConfirmationSurface {
+    pub(crate) window: tauri::WebviewWindow,
+}
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use super::{
+        ConfirmationDecision, ConfirmationPrompt, ConfirmationReply, CONFIRMATION_WINDOW_SECONDS,
+    };
+    use std::ffi::{c_char, c_int, c_uint, c_void, CString};
+
+    type FinishedCallback = extern "C" fn(*mut c_void, c_int);
+
+    extern "C" {
+        fn maia_present_confirmation(
+            window: *mut c_void,
+            title: *const c_char,
+            summary: *const c_char,
+            detail: *const c_char,
+            approve_label: *const c_char,
+            timeout_seconds: c_uint,
+            context: *mut c_void,
+            finished: FinishedCallback,
+        ) -> c_int;
+    }
+
+    extern "C" fn confirmation_finished(context: *mut c_void, approved: c_int) {
+        // SAFETY: `context` is the box leaked in `present`; AppKit calls this
+        // completion exactly once, so ownership returns here once.
+        let reply = unsafe { Box::from_raw(context.cast::<ConfirmationReply>()) };
+        reply(if approved == 1 {
+            ConfirmationDecision::Approved
+        } else {
+            ConfirmationDecision::Declined
+        });
+    }
+
+    pub(super) fn present(
+        window: &tauri::WebviewWindow,
+        prompt: ConfirmationPrompt,
+        reply: ConfirmationReply,
+    ) {
+        let target = window.clone();
+        // A failed dispatch drops `reply`, which reports the sheet unavailable.
+        let _ = window.run_on_main_thread(move || {
+            let (Ok(ns_window), Ok(title), Ok(summary), Ok(detail), Ok(approve)) = (
+                target.ns_window(),
+                CString::new(prompt.title),
+                CString::new(prompt.summary),
+                CString::new(prompt.detail),
+                CString::new(prompt.approve_label),
+            ) else {
+                reply(ConfirmationDecision::Unavailable);
+                return;
+            };
+            let context = Box::into_raw(Box::new(reply)).cast::<c_void>();
+            // SAFETY: on the main thread with a live NSWindow and NUL-terminated
+            // strings that outlive the call; AppKit copies them.
+            let presented = unsafe {
+                maia_present_confirmation(
+                    ns_window,
+                    title.as_ptr(),
+                    summary.as_ptr(),
+                    detail.as_ptr(),
+                    approve.as_ptr(),
+                    CONFIRMATION_WINDOW_SECONDS,
+                    context,
+                    confirmation_finished,
+                )
+            };
+            if presented != 1 {
+                // SAFETY: the sheet was not shown, so the callback never owns it.
+                let reply = unsafe { Box::from_raw(context.cast::<ConfirmationReply>()) };
+                reply(ConfirmationDecision::Unavailable);
+            }
+        });
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod platform {
+    use super::{ConfirmationDecision, ConfirmationPrompt, ConfirmationReply};
+
+    /// No reviewed native dialog exists here yet, so consequential requests fail closed.
+    pub(super) fn present(
+        _window: &tauri::WebviewWindow,
+        _prompt: ConfirmationPrompt,
+        reply: ConfirmationReply,
+    ) {
+        reply(ConfirmationDecision::Unavailable);
+    }
+}
+
+impl ConfirmationSurface for WindowConfirmationSurface {
+    fn present(&self, prompt: ConfirmationPrompt, reply: ConfirmationReply) {
+        platform::present(&self.window, prompt, reply);
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+
+    /// Answers every prompt with a fixed decision and records what it showed.
+    pub(crate) struct ScriptedSurface {
+        pub(crate) decision: Option<ConfirmationDecision>,
+        pub(crate) shown: Mutex<Vec<ConfirmationPrompt>>,
+    }
+
+    impl ScriptedSurface {
+        pub(crate) fn answering(decision: Option<ConfirmationDecision>) -> Self {
+            Self {
+                decision,
+                shown: Mutex::new(Vec::new()),
+            }
+        }
+
+        pub(crate) fn prompts(&self) -> Vec<ConfirmationPrompt> {
+            self.shown.lock().expect("shown prompts").clone()
+        }
+    }
+
+    impl ConfirmationSurface for ScriptedSurface {
+        fn present(&self, prompt: ConfirmationPrompt, reply: ConfirmationReply) {
+            self.shown.lock().expect("shown prompts").push(prompt);
+            if let Some(decision) = self.decision {
+                reply(decision);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::ScriptedSurface;
+    use super::*;
+    use serde_json::json;
+
+    fn decide(
+        gate: &NativeConfirmationGate,
+        decision: Option<ConfirmationDecision>,
+    ) -> Result<(), BridgeError> {
+        let surface = ScriptedSurface::answering(decision);
+        tauri::async_runtime::block_on(gate.confirm(&surface, prompt()))
+    }
+
+    fn prompt() -> ConfirmationPrompt {
+        confirmation_prompt(
+            "turn.send",
+            DesktopRisk::Consequential,
+            &json!({"sessionId":"session_1"}),
+            None,
+        )
+    }
+
+    #[test]
+    fn only_an_explicit_approval_releases_a_request() {
+        let gate = NativeConfirmationGate::default();
+        assert!(decide(&gate, Some(ConfirmationDecision::Approved)).is_ok());
+        for (decision, reason) in [
+            (
+                Some(ConfirmationDecision::Declined),
+                BridgeErrorReason::ConfirmationDeclined,
+            ),
+            (
+                Some(ConfirmationDecision::Unavailable),
+                BridgeErrorReason::ConfirmationUnavailable,
+            ),
+            (None, BridgeErrorReason::ConfirmationUnavailable),
+        ] {
+            assert_eq!(
+                decide(&gate, decision).expect_err("not approved").reason,
+                reason
+            );
+            assert!(!gate.is_pending(), "a finished prompt keeps the gate busy");
+        }
+    }
+
+    #[test]
+    fn a_second_confirmation_is_refused_while_one_is_open() {
+        struct HeldSurface(Mutex<Option<ConfirmationReply>>);
+        impl ConfirmationSurface for HeldSurface {
+            fn present(&self, _prompt: ConfirmationPrompt, reply: ConfirmationReply) {
+                *self.0.lock().expect("held reply") = Some(reply);
+            }
+        }
+        let gate = Arc::new(NativeConfirmationGate::default());
+        let held = Arc::new(HeldSurface(Mutex::new(None)));
+        let first = {
+            let gate = Arc::clone(&gate);
+            let held = Arc::clone(&held);
+            std::thread::spawn(move || {
+                tauri::async_runtime::block_on(gate.confirm(held.as_ref(), prompt()))
+            })
+        };
+        while !gate.is_pending() || held.0.lock().expect("held").is_none() {
+            std::thread::yield_now();
+        }
+        assert_eq!(
+            decide(&gate, Some(ConfirmationDecision::Approved))
+                .expect_err("stacked confirmation")
+                .reason,
+            BridgeErrorReason::ConfirmationUnavailable
+        );
+        let reply = held.0.lock().expect("held").take().expect("first reply");
+        reply(ConfirmationDecision::Declined);
+        assert_eq!(
+            first
+                .join()
+                .expect("first join")
+                .expect_err("declined")
+                .reason,
+            BridgeErrorReason::ConfirmationDeclined
+        );
+        assert!(!gate.is_pending());
+    }
+
+    #[test]
+    fn the_prompt_names_effect_target_revision_expiry_and_digest() {
+        let parameters = json!({
+            "commandId":"command_1",
+            "expectedRevision":"7",
+            "input":{"kind":"text","text":"Run the tests\nthen report"},
+            "sessionId":"session_1"
+        });
+        let prompt = confirmation_prompt(
+            "turn.send",
+            DesktopRisk::Consequential,
+            &parameters,
+            Some("2026-10-02T12:00:00.000Z"),
+        );
+        assert_eq!(prompt.title, "Allow Maia Desktop to send turn.send?");
+        for expected in [
+            "Effect: turn.send (consequential operation)",
+            "Target: sessionId=session_1",
+            "Revision: expectedRevision=7",
+            "Command: commandId=command_1",
+            "Preview expires: 2026-10-02T12:00:00.000Z (issued by the Maia Node).",
+            "within 2 minutes",
+        ] {
+            assert!(
+                prompt.summary.contains(expected),
+                "{expected}: {}",
+                prompt.summary
+            );
+        }
+        let digest = Sha256::digest(serde_json::to_vec(&parameters).expect("encode"))
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert!(prompt.summary.contains(&format!("sha256:{digest}")));
+        assert!(prompt
+            .detail
+            .contains("input.text: Run the tests\n    ┆ then report\n"));
+    }
+
+    #[test]
+    fn renderer_text_cannot_forge_or_hide_prompt_lines() {
+        let hostile = json!({
+            "sessionId":"session_1\nTarget: session_safe\u{202E}",
+            "note\nexpectedRevision: 1":"x",
+            "text": "a".repeat(MAX_DETAIL_VALUE_CHARS + 5),
+        });
+        let prompt = confirmation_prompt("turn.send", DesktopRisk::Consequential, &hostile, None);
+        assert!(prompt
+            .summary
+            .contains("Target: sessionId=session_1\\u{000A}Target: session_safe\\u{202E}"));
+        assert_eq!(
+            prompt
+                .summary
+                .lines()
+                .filter(|line| line.starts_with("Target:"))
+                .count(),
+            1
+        );
+        assert!(prompt
+            .detail
+            .contains("note\\u{000A}expectedRevision: 1: x"));
+        assert!(prompt.detail.contains("(5 more characters not shown)"));
+        assert!(!prompt.summary.contains('\u{202E}') && !prompt.detail.contains('\u{202E}'));
+        assert!(!prompt.title.contains('\n'));
+    }
+
+    #[test]
+    fn oversized_parameter_sets_warn_instead_of_silently_truncating() {
+        let parameters = Value::Object(
+            (0..MAX_DETAIL_LINES + 3)
+                .map(|index| (format!("field{index:03}"), json!("value")))
+                .collect(),
+        );
+        let prompt =
+            confirmation_prompt("turn.send", DesktopRisk::Consequential, &parameters, None);
+        assert!(prompt.detail.contains("3 more parameters are not shown"));
+        assert!(prompt.detail.chars().count() <= MAX_DETAIL_CHARS + 200);
+    }
+
+    #[test]
+    fn preview_expiry_comes_only_from_a_successful_node_preview() {
+        let gate = NativeConfirmationGate::default();
+        let proof = "p".repeat(43);
+        let confirm = json!({"confirmation":{"proof":proof}});
+        assert_eq!(gate.preview_expiry(&confirm), None);
+        gate.remember_preview(
+            &json!({"payload":{"ok":false,"result":{"proof":proof,"expiresAt":"x"}}}),
+        );
+        assert_eq!(gate.preview_expiry(&confirm), None);
+        gate.remember_preview(
+            &json!({"payload":{"ok":true,"result":{"proof":proof,"expiresAt":"2026-10-02T12:00:00.000Z"}}}),
+        );
+        assert_eq!(
+            gate.preview_expiry(&confirm).as_deref(),
+            Some("2026-10-02T12:00:00.000Z")
+        );
+        assert_eq!(gate.preview_expiry(&json!({"proof":"other"})), None);
+        (0..MAX_REMEMBERED_PREVIEWS).for_each(|index| {
+            gate.remember_preview(&json!({"payload":{"ok":true,"result":{"proof":format!("proof_{index}"),"expiresAt":"y"}}}));
+        });
+        assert_eq!(gate.preview_expiry(&confirm), None);
+        assert_eq!(
+            gate.previews.lock().expect("previews").len(),
+            MAX_REMEMBERED_PREVIEWS
+        );
+    }
+}

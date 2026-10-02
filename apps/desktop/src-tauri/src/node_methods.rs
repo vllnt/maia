@@ -18,6 +18,15 @@ impl DesktopRisk {
     pub(crate) fn requires_native_confirmation(self) -> bool {
         matches!(self, Self::Consequential | Self::Destructive)
     }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Reversible => "reversible",
+            Self::Consequential => "consequential",
+            Self::Destructive => "destructive",
+        }
+    }
 }
 
 const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 60] = [

@@ -35,7 +35,7 @@ fn renderer_uses_real_native_adapters() {
             ))
             .expect("ephemeral setup")
         } else {
-            assert!(command == "node_status" || command == "terminal_request");
+            assert!(command == "node_status" || command == "node_request");
             let envelope = request["parameters"]["envelope"].clone();
             let method = envelope["payload"]["method"]
                 .as_str()
@@ -61,7 +61,7 @@ fn renderer_uses_real_native_adapters() {
                 ))
             } else {
                 validate_envelope(&envelope).expect("SDK operation envelope");
-                tauri::async_runtime::block_on(dispatch_terminal_request(
+                tauri::async_runtime::block_on(dispatch_node_request(
                     descriptor.clone(),
                     envelope,
                     admission,

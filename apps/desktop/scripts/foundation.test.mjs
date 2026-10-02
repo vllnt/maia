@@ -61,8 +61,8 @@ const assertMainCapability = (capability) => {
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
   assert.deepEqual(capability.permissions, [
-    "allow-terminal-request",
-    "allow-terminal-cancel",
+    "allow-node-request",
+    "allow-node-cancel",
     "allow-node-status",
     "allow-observation-subscribe",
     "allow-observation-cancel",
@@ -81,8 +81,8 @@ const assertTauriAdapters = (adapters) => {
 };
 
 const DESKTOP_COMMANDS = [
-  "terminal_request",
-  "terminal_cancel",
+  "node_request",
+  "node_cancel",
   "node_status",
   "observation_subscribe",
   "observation_cancel",
@@ -96,7 +96,8 @@ const desktopRustSources = () =>
     "src/lib.rs",
     "src/main.rs",
     "src/renderer_origin.rs",
-    "src/terminal_bridge.rs",
+    "src/node_bridge.rs",
+    "src/native_confirmation.rs",
     "src/observation_bridge.rs",
     "src/voice_bridge.rs",
     "src/os_microphone.rs",
@@ -146,29 +147,6 @@ void test("managed result read reuses registered read-only SDK operation and bou
   assert.match(
     readDesktopNodeMethods(),
     /\("turn\.show", DesktopRisk::Read\)/u,
-  );
-});
-
-void test("native presentation admission matches the protocol catalog", () => {
-  const catalog = readRepositorySource(
-    "packages/protocol/src/presentation/catalog.ts",
-  );
-  const native = readRepositorySource(
-    "apps/desktop/src-tauri/src/presentation_request.rs",
-  );
-  const pairs = ["VERSION", "DIGEST"].map((name) => [
-    new RegExp(String.raw`CATALOG_${name}: &str =\s*"([^"]+)"`, "u").exec(
-      native,
-    )?.[1],
-    new RegExp(
-      String.raw`PRESENTATION_CATALOG_${name}\s*=\s*"([^"]+)"`,
-      "u",
-    ).exec(catalog)?.[1],
-  ]);
-  assert.ok(pairs.every(([, protocolValue]) => protocolValue));
-  assert.deepEqual(
-    pairs.map(([nativeValue]) => nativeValue),
-    pairs.map(([, protocolValue]) => protocolValue),
   );
 });
 
@@ -295,9 +273,9 @@ void test("registers only bounded transports and no plugin or sidecar", () => {
 
 void test("routes every reviewed renderer operation through authenticated Node API HTTP", () => {
   const bridge = readRepositorySource(
-    "apps/desktop/src-tauri/src/terminal_bridge.rs",
+    "apps/desktop/src-tauri/src/node_bridge.rs",
   );
-  assert.match(bridge, /fn exchange_terminal_request/u);
+  assert.match(bridge, /fn exchange_node_request/u);
   assert.match(bridge, /status_preflight_envelope/u);
   assert.match(bridge, /request\.begin_dispatch\(\)\?;/u);
   assert.match(bridge, /\.http1_only\(\)/u);
@@ -308,6 +286,28 @@ void test("routes every reviewed renderer operation through authenticated Node A
     /UnixConnectionDescriptor|UnixStream|maia\.local\.bearer/u,
   );
   assertReviewedRendererLocalNodeMethods(bridge);
+});
+
+void test("gates consequential requests behind the native sheet before dispatch", () => {
+  const bridge = readFileSync(resolve(tauriRoot, "src/node_bridge.rs"), "utf8");
+  const gate = bridge.indexOf("if risk.requires_native_confirmation() {");
+  const confirm = bridge.indexOf(
+    "confirmations.confirm(surface, prompt).await?;",
+  );
+  const dispatch = bridge.indexOf(
+    "dispatch_node_request(descriptor_path, envelope, admission, deadline)",
+  );
+  assert.ok(gate >= 0 && gate < confirm && confirm < dispatch);
+  const sheet = readFileSync(
+    resolve(tauriRoot, "native/macos_confirmation.m"),
+    "utf8",
+  );
+  assert.match(sheet, /beginSheetModalForWindow/u);
+  assert.match(
+    sheet,
+    /approve\.keyEquivalentModifierMask = NSEventModifierFlagCommand;/u,
+  );
+  assert.match(sheet, /cancel\.keyEquivalent = @"\\033";/u);
 });
 
 void test("keeps Tauri imports at the platform edge of the shared Expo renderer", () => {

@@ -63,13 +63,15 @@ void test("maps retry-safe native failures without collapsing their categories",
         ["request_denied", "invalid_request"],
         ["credential_invalid", "invalid_request"],
         ["cancelled_before_dispatch", "cancelled"],
+        ["confirmation_declined", "cancelled"],
+        ["confirmation_unavailable", "saturated"],
         ["deadline_before_dispatch", "deadline_exceeded"],
         ["saturated", "saturated"],
         ["outcome_unknown", "outcome_unknown"],
       ] as const,
       ([reason, code]) => {
         const invokeNative: DesktopTerminalInvoke = (command) =>
-          command === "terminal_cancel"
+          command === "node_cancel"
             ? effectPromise(false as never)
             : nativeFailure(reason);
         return Effect.promise(() =>
@@ -90,12 +92,12 @@ void test("an aborted dispatched request maps a malformed protocol error to unkn
     readonly parameters: Record<string, unknown>;
   }[] = [];
   const invokeNative: DesktopTerminalInvoke = <T>(
-    command: "terminal_cancel" | "terminal_request",
+    command: "node_cancel" | "node_request",
     parameters: Record<string, unknown>,
   ): Promise<T> => {
     calls.push({ command, parameters });
     return (
-      command === "terminal_cancel"
+      command === "node_cancel"
         ? effectPromise(false)
         : Effect.runPromise(Deferred.await(deferred))
     ) as Promise<T>;
@@ -106,10 +108,10 @@ void test("an aborted dispatched request maps a malformed protocol error to unkn
     { messageId: "request_desktop_unknown", signal: controller.signal },
   );
   await Effect.runPromise(Effect.yieldNow);
-  assert.equal(calls[0]?.command, "terminal_request");
+  assert.equal(calls[0]?.command, "node_request");
   controller.abort();
   await Effect.runPromise(Effect.yieldNow);
-  assert.equal(calls[1]?.command, "terminal_cancel");
+  assert.equal(calls[1]?.command, "node_cancel");
   assert.equal(calls[1]?.parameters.requestId, calls[0]?.parameters.requestId);
   await Effect.runPromise(
     Deferred.succeed(deferred, {
@@ -155,7 +157,7 @@ void test("an abort installed between admission checks cannot dispatch without c
     isClientError("cancelled"),
   );
   await Effect.runPromise(Effect.yieldNow);
-  assert.deepEqual(commands, ["terminal_cancel"]);
+  assert.deepEqual(commands, ["node_cancel"]);
 });
 
 const terminalWrite = {
@@ -183,7 +185,7 @@ void test("the SDK adapter forwards Effect interruption as AbortSignal cancellat
   }[] = [];
   const invokeNative: DesktopTerminalInvoke = (command, parameters) => {
     calls.push({ command, parameters });
-    if (command === "terminal_cancel")
+    if (command === "node_cancel")
       Effect.runSync(
         Deferred.fail(settled, { reason: "cancelled_before_dispatch" }),
       );
@@ -202,7 +204,7 @@ void test("the SDK adapter forwards Effect interruption as AbortSignal cancellat
   assert.equal(result._tag, "Failure");
   assert.deepEqual(
     calls.map(({ command }) => command),
-    ["terminal_request", "terminal_cancel"],
+    ["node_request", "node_cancel"],
   );
   assert.equal(calls[1]?.parameters.requestId, calls[0]?.parameters.requestId);
 });
@@ -211,7 +213,7 @@ void test("the SDK adapter forwards Effect interruption as AbortSignal cancellat
 const nativeCancellation = (reason: string) =>
   makeTerminalClientService(
     createDesktopTerminalClient((command) =>
-      command === "terminal_cancel"
+      command === "node_cancel"
         ? nativeFailure("ignored")
         : nativeFailure(reason),
     ),

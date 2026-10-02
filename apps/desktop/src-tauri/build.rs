@@ -2,38 +2,42 @@ use std::env;
 use std::path::PathBuf;
 use std::process::Command;
 
-fn compile_macos_microphone() {
-    if env::var("CARGO_CFG_TARGET_OS").ok().as_deref() != Some("macos") {
-        return;
-    }
+/// Compiles one reviewed Objective-C helper and links its frameworks.
+fn compile_macos_helper(name: &str, frameworks: &[&str]) {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
-    let source = manifest.join("native/macos_microphone.m");
-    let out = PathBuf::from(env::var("OUT_DIR").expect("out dir")).join("macos_microphone.o");
+    let source = manifest.join(format!("native/{name}.m"));
+    let out = PathBuf::from(env::var("OUT_DIR").expect("out dir")).join(format!("{name}.o"));
     let status = Command::new("clang")
         .args(["-c", "-fobjc-arc", "-o"])
         .arg(&out)
         .arg(&source)
         .status()
-        .expect("compile macOS microphone permission helper");
-    assert!(
-        status.success(),
-        "clang failed to compile macos_microphone.m"
-    );
+        .unwrap_or_else(|_| panic!("compile macOS helper {name}"));
+    assert!(status.success(), "clang failed to compile {name}.m");
     println!("cargo:rustc-link-arg={}", out.display());
-    println!("cargo:rustc-link-lib=framework=AVFoundation");
-    println!("cargo:rustc-link-lib=framework=Foundation");
-    println!("cargo:rerun-if-changed=native/macos_microphone.m");
-    println!("cargo:rerun-if-changed=native/macos_microphone.h");
+    for framework in frameworks {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
+    println!("cargo:rerun-if-changed=native/{name}.m");
+    println!("cargo:rerun-if-changed=native/{name}.h");
+}
+
+fn compile_macos_helpers() {
+    if env::var("CARGO_CFG_TARGET_OS").ok().as_deref() != Some("macos") {
+        return;
+    }
+    compile_macos_helper("macos_microphone", &["AVFoundation", "Foundation"]);
+    compile_macos_helper("macos_confirmation", &["AppKit", "Foundation"]);
 }
 
 fn main() {
     println!("cargo:rerun-if-changed=Info.plist");
     println!("cargo:rerun-if-changed=Entitlements.plist");
-    compile_macos_microphone();
+    compile_macos_helpers();
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
-            "terminal_request",
-            "terminal_cancel",
+            "node_request",
+            "node_cancel",
             "node_status",
             "observation_subscribe",
             "observation_cancel",

@@ -1,22 +1,22 @@
-mod interaction_request;
+mod native_confirmation;
+mod node_bridge;
 mod node_methods;
 mod observation_bridge;
 mod os_microphone;
-mod presentation_request;
 mod renderer_origin;
-mod terminal_bridge;
 mod voice_bridge;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(terminal_bridge::DesktopNodeContext::discover())
+        .manage(node_bridge::DesktopNodeContext::discover())
         .manage(voice_bridge::DesktopVoiceContext::discover())
         .manage(observation_bridge::ObservationRegistry::default())
+        .manage(native_confirmation::NativeConfirmationGate::default())
         .invoke_handler(tauri::generate_handler![
-            terminal_bridge::terminal_request,
-            terminal_bridge::terminal_cancel,
-            terminal_bridge::node_status,
+            node_bridge::node_request,
+            node_bridge::node_cancel,
+            node_bridge::node_status,
             observation_bridge::observation_subscribe,
             observation_bridge::observation_cancel,
             voice_bridge::voice_realtime_token,

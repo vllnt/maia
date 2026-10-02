@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-node-request"
+description = "Enables the node_request command without any pre-configured scope."
+commands.allow = ["node_request"]
+
+[[permission]]
+identifier = "deny-node-request"
+description = "Denies the node_request command without any pre-configured scope."
+commands.deny = ["node_request"]

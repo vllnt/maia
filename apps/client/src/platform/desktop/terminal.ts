@@ -27,12 +27,14 @@ export type DesktopTerminalPlatform = {
 };
 
 export type DesktopTerminalInvoke = <T>(
-  command: "terminal_cancel" | "terminal_request",
+  command: "node_cancel" | "node_request",
   parameters: Record<string, unknown>,
 ) => Promise<T>;
 
 type NativeBridgeReason =
   | "cancelled_before_dispatch"
+  | "confirmation_declined"
+  | "confirmation_unavailable"
   | "credential_invalid"
   | "deadline_before_dispatch"
   | "outcome_unknown"
@@ -53,6 +55,16 @@ const nativeBridgeErrorPolicies: Record<
   ["cancelled_before_dispatch"]: {
     code: "cancelled",
     message: "The Desktop request was cancelled before dispatch.",
+  },
+  ["confirmation_declined"]: {
+    code: "cancelled",
+    message:
+      "The request was declined in the native confirmation; nothing was sent.",
+  },
+  ["confirmation_unavailable"]: {
+    code: "saturated",
+    message:
+      "A native confirmation is unavailable or already open; nothing was sent.",
   },
   ["credential_invalid"]: {
     code: "invalid_request",
@@ -159,7 +171,7 @@ const invokeTerminalRequest = (
   Effect.tryPromise({
     catch: bridgeClientError,
     try: () =>
-      invokeNative<unknown>("terminal_request", {
+      invokeNative<unknown>("node_request", {
         deadlineMs: desktopTerminalBridgePolicy.deadlineMs,
         envelope,
         requestId: currentRequestId,
@@ -180,7 +192,7 @@ const invokeTerminalCancellation = (
   Effect.tryPromise({
     catch: () => false,
     try: () =>
-      invokeNative<boolean>("terminal_cancel", {
+      invokeNative<boolean>("node_cancel", {
         requestId: currentRequestId,
       }),
   });
