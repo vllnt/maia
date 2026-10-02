@@ -93,7 +93,7 @@ durable memory over executor Sessions, so a coordinator that loses context or
 restarts rebuilds its state by reading it
 ([decision](../decisions.md#d-028)). It lives beside the local-v1 terminal Run
 (`run create`), whose tables cannot hold Session dispatches
-([decision](../decisions.md#d-nnn)).
+([decision](../decisions.md#d-073)).
 
 ```text
 maia run ledger create <workspace-id> --graph-stdin [--command-id <id>]
@@ -122,8 +122,11 @@ maia run ledger task settle <run-id> <task-id> --session <session-id> --outcome 
   or `open`.
 - Dispatch and settle compare the Task revision, so two coordinators cannot
   both act on one Task, and replay their first receipt for a reused command
-  id. A restarted coordinator finds its Run with `run ledger list`, then
-  reads every Task, dispatch, Session and turn from `run ledger task list`.
+  id. A restarted coordinator finds its open Run with `run ledger list` and
+  its Sessions with `session list`, then reads every Task and dispatch, with
+  its Session and turn, from `run ledger task list`.
+- A Node without the Session's executor runtime refuses a dispatch with
+  `command_not_implemented` before recording anything, as `turn send` does.
 - The MCP tools `run_ledger_create`, `run_ledger_list`,
   `run_ledger_task_list`, `run_ledger_task_show`, `run_ledger_task_dispatch`
   and `run_ledger_task_settle` mirror the commands. Typed failures:
@@ -135,7 +138,9 @@ orchestrator, most urgent first: `failed` (the Session failed),
 `approval_pending` (it waits for an approval), `question` (an unanswered
 recorded question), `stalled` (a running turn past the stall window) and
 `settled_unreviewed` (a Run ledger dispatch whose turns ended and that nobody
-settled). Maia adds no second task or claim engine, planner or scheduler.
+settled). Maia adds no planner or scheduler. Until the owner converges or
+retires the local-v1 Run, its Tasks and the ledger's keep separate tables and
+state names ([decision](../decisions.md#d-073)).
 
 ## Isolation and review
 

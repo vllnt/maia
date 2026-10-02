@@ -11,7 +11,7 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025); orchestration and CLI (D-026–D-034, D-070, D-NNN); agent, context
+accounts (D-014–D-025); orchestration and CLI (D-026–D-034, D-070, D-073); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044, D-072); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
@@ -1509,9 +1509,9 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Links:** [remote install](./operations.md#remote-node-install),
   [roadmap S10 and S14](../ROADMAP.md#v1-external-brain-and-vendor-executors).
 
-<a id="d-nnn"></a>
+<a id="d-073"></a>
 
-## D-NNN The Run ledger keeps its own tables beside the local-v1 terminal Run (2026-10-02) — status: accepted
+## D-073 The Run ledger keeps its own tables beside the local-v1 terminal Run (2026-10-02) — status: accepted
 
 - **Decision:** Runs whose dispatches are executor Session turns (S19) live in
   four tables (`run_ledgers`, Tasks, dependencies, dispatches) behind
@@ -1536,8 +1536,10 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   `run.question` area S17 owns); retiring local-v1 now and giving its
   operation ids to the ledger (a breaking change to registered operations);
   a second task or claim engine (D-028).
-- **Consequences:** two Run storages until the owner converges or retires
-  local-v1 ([roadmap](../ROADMAP.md#swarm-coordination-slices) lists its
+- **Consequences:** two Run storages, and two Task tables with different
+  state names (local-v1 `pending`, `active`, `waiting-question`, `failed`;
+  ledger `blocked`, `ready`, `active`, `succeeded`, `stopped`), until the
+  owner converges or retires local-v1 ([roadmap](../ROADMAP.md#swarm-coordination-slices) lists its
   consumers). The CLI grammar is `maia run ledger …`. Worker Sessions cannot
   call ledger operations until S18 roles exist. Reopening a stopped Task is
   not built.
