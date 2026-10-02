@@ -57,6 +57,14 @@ pub(crate) trait ConfirmationSurface: Sync {
     fn dismiss(&self);
 }
 
+/// What Rust saw in a successful Node preview response: its expiry and a
+/// bounded, escaped summary of what a later confirmation applies.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct RememberedPreview {
+    pub(crate) expires_at: String,
+    pub(crate) lines: Vec<String>,
+}
+
 /// The request whose sheet is open, if any.
 type PendingRequest = Arc<Mutex<Option<String>>>;
 
@@ -65,7 +73,7 @@ type PendingRequest = Arc<Mutex<Option<String>>>;
 pub struct NativeConfirmationGate {
     cooldown_until: Mutex<Option<Instant>>,
     pending: PendingRequest,
-    previews: Mutex<VecDeque<([u8; 32], String)>>,
+    previews: Mutex<VecDeque<([u8; 32], RememberedPreview)>>,
 }
 
 struct PendingRelease(PendingRequest);
@@ -136,19 +144,20 @@ impl NativeConfirmationGate {
         }
     }
 
-    /// Remembers the Node-issued expiry of a successful preview response so a
-    /// later confirmation can show it; the proof itself is kept only as a digest.
+    /// Remembers a successful Node preview response, read by Rust from the
+    /// Node itself, so a later confirmation can show its expiry and what it
+    /// applies. A preview is keyed by a digest of its `proof` or `previewId`.
     pub(crate) fn remember_preview(&self, response: &Value) {
+        if response["payload"]["ok"] != Value::Bool(true) {
+            return;
+        }
         let result = &response["payload"]["result"];
-        let (Some(proof), Some(expires_at)) = (
-            result.get("proof").and_then(Value::as_str),
+        let (Some(key), Some(expires_at)) = (
+            preview_key(result),
             result.get("expiresAt").and_then(Value::as_str),
         ) else {
             return;
         };
-        if response["payload"]["ok"] != Value::Bool(true) {
-            return;
-        }
         let Ok(mut previews) = self.previews.lock() else {
             return;
         };
@@ -156,20 +165,23 @@ impl NativeConfirmationGate {
             previews.pop_front();
         }
         previews.push_back((
-            proof_digest(proof),
-            summary_text(expires_at, MAX_EXPIRY_CHARS),
+            key,
+            RememberedPreview {
+                expires_at: summary_text(expires_at, MAX_EXPIRY_CHARS),
+                lines: preview_lines(result),
+            },
         ));
     }
 
-    /// The remembered Node expiry for the preview proof in `parameters`.
-    pub(crate) fn preview_expiry(&self, parameters: &Value) -> Option<String> {
-        let digest = proof_digest(find_string(parameters, "proof")?);
+    /// The remembered Node preview the `proof` or `previewId` in `parameters` names.
+    pub(crate) fn remembered_preview(&self, parameters: &Value) -> Option<RememberedPreview> {
+        let key = preview_key(parameters)?;
         let previews = self.previews.lock().ok()?;
         previews
             .iter()
             .rev()
-            .find(|(candidate, _)| *candidate == digest)
-            .map(|(_, expires_at)| expires_at.clone())
+            .find(|(candidate, _)| *candidate == key)
+            .map(|(_, preview)| preview.clone())
     }
 
     #[cfg(test)]
@@ -185,8 +197,53 @@ fn confirmation_unavailable() -> BridgeError {
     )
 }
 
-fn proof_digest(proof: &str) -> [u8; 32] {
-    Sha256::digest(proof.as_bytes()).into()
+/// A domain-separated digest of the preview's proof, or else its preview ID.
+fn preview_key(value: &Value) -> Option<[u8; 32]> {
+    let (domain, handle) = find_string(value, "proof")
+        .map(|proof| ("proof:", proof))
+        .or_else(|| find_string(value, "previewId").map(|id| ("previewId:", id)))?;
+    Some(Sha256::digest(format!("{domain}{handle}").as_bytes()).into())
+}
+
+fn text_field(value: &Value, key: &str) -> String {
+    summary_text(
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("(not given)"),
+        MAX_SUMMARY_VALUE_CHARS,
+    )
+}
+
+/// What an adoption preview applies, for the sheet; other previews
+/// contribute only their expiry.
+fn preview_lines(result: &Value) -> Vec<String> {
+    match result.get("method").and_then(Value::as_str) {
+        Some("session.adopt.preview") => vec![
+            format!(
+                "Adopts: {} session {}",
+                text_field(result, "executor"),
+                text_field(result, "nativeId")
+            ),
+            format!(
+                "Runs in: {} ({}) on Connection {}",
+                text_field(result, "workingDirectory"),
+                text_field(result, "workingDirectoryOrigin"),
+                text_field(result, "connectionId")
+            ),
+            format!(
+                "Liveness: {} ({}); you attested it ended: {}",
+                text_field(result, "liveness"),
+                text_field(result, "livenessEvidence"),
+                if result["attestEnded"] == Value::Bool(true) {
+                    "yes"
+                } else {
+                    "no"
+                }
+            ),
+        ],
+        _ => Vec::new(),
+    }
 }
 
 fn find_string<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -205,7 +262,7 @@ pub(crate) fn confirmation_prompt(
     method: &str,
     risk: DesktopRisk,
     parameters: &Value,
-    preview_expiry: Option<&str>,
+    preview: Option<&RememberedPreview>,
 ) -> ConfirmationPrompt {
     let canonical = serde_json::to_vec(parameters).unwrap_or_default();
     let digest = Sha256::digest(&canonical)
@@ -232,10 +289,16 @@ pub(crate) fn confirmation_prompt(
         key.contains("Revision") || key.contains("Generation")
     }));
     let command = named(|key| key == "commandId");
-    let expiry = match preview_expiry {
-        Some(expires_at) => format!("Preview expires: {expires_at} (issued by the Maia Node)."),
+    let expiry = match preview {
+        Some(preview) => format!(
+            "Preview expires: {} (issued by the Maia Node).",
+            preview.expires_at
+        ),
         None => "Preview expiry: none recorded for this request.".to_owned(),
     };
+    let applies = preview
+        .filter(|preview| !preview.lines.is_empty())
+        .map(|preview| format!("Node preview:\n  {}", preview.lines.join("\n  ")));
     let summary = [
         format!(
             "Effect: {method} ({} operation). The Maia Node applies it only after you approve.",
@@ -245,12 +308,17 @@ pub(crate) fn confirmation_prompt(
         format!("Revision: {}", list_or(&revisions, "not revision-guarded")),
         format!("Command: {}", list_or(&command, "none")),
         expiry,
+    ]
+    .into_iter()
+    .chain(applies)
+    .chain([
         format!(
             "This request declines itself if you do not answer within {} minutes.",
             CONFIRMATION_WINDOW_SECONDS / 60
         ),
         format!("Request digest: sha256:{digest}"),
-    ]
+    ])
+    .collect::<Vec<_>>()
     .join("\n");
     ConfirmationPrompt {
         approve_label: "Approve",
@@ -689,7 +757,10 @@ mod tests {
             "turn.send",
             DesktopRisk::Consequential,
             &parameters,
-            Some("2026-10-02T12:00:00.000Z"),
+            Some(&RememberedPreview {
+                expires_at: "2026-10-02T12:00:00.000Z".to_owned(),
+                lines: Vec::new(),
+            }),
         );
         assert_eq!(prompt.title, "Allow Maia Desktop to send turn.send?");
         for expected in [
@@ -808,26 +879,71 @@ mod tests {
         let gate = NativeConfirmationGate::default();
         let proof = "p".repeat(43);
         let confirm = json!({"confirmation":{"proof":proof}});
-        assert_eq!(gate.preview_expiry(&confirm), None);
+        let expiry = |gate: &NativeConfirmationGate, parameters: &Value| {
+            gate.remembered_preview(parameters)
+                .map(|preview| preview.expires_at)
+        };
+        assert_eq!(expiry(&gate, &confirm), None);
         gate.remember_preview(
             &json!({"payload":{"ok":false,"result":{"proof":proof,"expiresAt":"x"}}}),
         );
-        assert_eq!(gate.preview_expiry(&confirm), None);
+        assert_eq!(expiry(&gate, &confirm), None);
         gate.remember_preview(
             &json!({"payload":{"ok":true,"result":{"proof":proof,"expiresAt":"2026-10-02T12:00:00.000Z"}}}),
         );
         assert_eq!(
-            gate.preview_expiry(&confirm).as_deref(),
+            expiry(&gate, &confirm).as_deref(),
             Some("2026-10-02T12:00:00.000Z")
         );
-        assert_eq!(gate.preview_expiry(&json!({"proof":"other"})), None);
+        assert_eq!(expiry(&gate, &json!({"proof":"other"})), None);
+        // A proof and a preview ID with the same text never match each other.
+        assert_eq!(expiry(&gate, &json!({"previewId":proof})), None);
         (0..MAX_REMEMBERED_PREVIEWS).for_each(|index| {
             gate.remember_preview(&json!({"payload":{"ok":true,"result":{"proof":format!("proof_{index}"),"expiresAt":"y"}}}));
         });
-        assert_eq!(gate.preview_expiry(&confirm), None);
+        assert_eq!(expiry(&gate, &confirm), None);
         assert_eq!(
             gate.previews.lock().expect("previews").len(),
             MAX_REMEMBERED_PREVIEWS
         );
+    }
+
+    #[test]
+    fn adoption_confirmations_show_what_the_node_previewed() {
+        let gate = NativeConfirmationGate::default();
+        let adopt_id = format!("adopt_{}", "a".repeat(43));
+        gate.remember_preview(&json!({"payload":{"ok":true,"result":{
+            "attestEnded":true,
+            "connectionId":"connection_codex",
+            "executor":"codex-cli",
+            "expiresAt":"2026-10-02T12:15:00.000Z",
+            "liveness":"unknown",
+            "livenessEvidence":"no-process-evidence",
+            "method":"session.adopt.preview",
+            "nativeId":"thread_1",
+            "previewId":adopt_id,
+            "workingDirectory":"/work/app\nForged: line",
+            "workingDirectoryOrigin":"relocated"
+        }}}));
+        let parameters = json!({"previewId":adopt_id});
+        let preview = gate.remembered_preview(&parameters);
+        let prompt = confirmation_prompt(
+            "session.adopt.confirm",
+            DesktopRisk::Consequential,
+            &parameters,
+            preview.as_ref(),
+        );
+        for expected in [
+            "Preview expires: 2026-10-02T12:15:00.000Z (issued by the Maia Node).",
+            "Node preview:\n  Adopts: codex-cli session thread_1",
+            "Runs in: /work/app\\u{000A}Forged: line (relocated) on Connection connection_codex",
+            "Liveness: unknown (no-process-evidence); you attested it ended: yes",
+        ] {
+            assert!(
+                prompt.summary.contains(expected),
+                "{expected}: {}",
+                prompt.summary
+            );
+        }
     }
 }

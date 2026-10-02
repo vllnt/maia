@@ -58,7 +58,7 @@ Without the key, text works and microphone startup fails closed.
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, `observation_subscribe`, `observation_cancel`,
   `voice_realtime_token`, `microphone_permission`) and no plugins.
-  `node_request` admits only the 60 operations whose protocol feature
+  `node_request` admits only the 63 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -67,11 +67,14 @@ Without the key, text works and microphone startup fails closed.
   concurrent requests; the Node validates the parameters. Every other method
   fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
-  (`interaction.respond`, `project.create.confirm`, `terminal.create`,
-  `terminal.session.signal`, `terminal.session.close`,
+  (`interaction.respond`, `project.create.confirm`, `session.adopt.confirm`,
+  `terminal.create`, `terminal.session.signal`, `terminal.session.close`,
   `voice.managed-turn.confirm`, `voice.pi.relay`) opens a native macOS sheet
   before dispatch. It shows the method, targets, revisions (at most eight of
-  each, then a count), the Node-issued preview expiry when one was seen, the
+  each, then a count), the Node-issued preview expiry when one was seen
+  (matched by the preview's proof or preview ID), for an adoption what the
+  Node previewed (executor and native session, working directory and its
+  origin, Connection, liveness and whether you attested it ended), the
   command ID, a digest of the exact parameters and the parameters themselves.
   Renderer text is bounded, and control and format characters and unusual
   whitespace are shown escaped. Approve has no keyboard shortcut and is

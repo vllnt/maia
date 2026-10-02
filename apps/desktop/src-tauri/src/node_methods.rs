@@ -29,11 +29,12 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 60] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 63] = [
     ("connection.list", DesktopRisk::Read),
     ("connection.usage.show", DesktopRisk::Read),
     ("container.list", DesktopRisk::Read),
     ("container.show", DesktopRisk::Read),
+    ("discovery.sessions.list", DesktopRisk::Read),
     ("interaction.cancel", DesktopRisk::Reversible),
     ("interaction.list", DesktopRisk::Read),
     ("interaction.respond", DesktopRisk::Consequential),
@@ -54,6 +55,8 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 60] = [
     ("run.show", DesktopRisk::Read),
     ("run.task.list", DesktopRisk::Read),
     ("run.task.show", DesktopRisk::Read),
+    ("session.adopt.confirm", DesktopRisk::Consequential),
+    ("session.adopt.preview", DesktopRisk::Reversible),
     ("session.create", DesktopRisk::Reversible),
     ("session.events.list", DesktopRisk::Read),
     ("session.list", DesktopRisk::Read),
@@ -132,6 +135,7 @@ mod tests {
             [
                 "interaction.respond",
                 "project.create.confirm",
+                "session.adopt.confirm",
                 "terminal.create",
                 "terminal.input.write",
                 "terminal.session.close",
@@ -169,6 +173,7 @@ mod tests {
             [
                 "interaction.respond",
                 "project.create.confirm",
+                "session.adopt.confirm",
                 "terminal.create",
                 "terminal.session.close",
                 "terminal.session.signal",

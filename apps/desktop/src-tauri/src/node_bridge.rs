@@ -590,8 +590,8 @@ async fn request_node(
     let method = envelope["payload"]["method"].as_str().unwrap_or_default();
     if requires_native_confirmation(method, risk) {
         let parameters = &envelope["payload"]["parameters"];
-        let expiry = confirmations.preview_expiry(parameters);
-        let prompt = confirmation_prompt(method, risk, parameters, expiry.as_deref());
+        let preview = confirmations.remembered_preview(parameters);
+        let prompt = confirmation_prompt(method, risk, parameters, preview.as_ref());
         confirmations.confirm(surface, request_id, prompt).await?;
         admission.active().ensure_before_dispatch()?;
     }
