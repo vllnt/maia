@@ -156,7 +156,7 @@ const HELP_RUN_FAMILY_BUDGET_BYTES = 3712;
 // 3,999 bytes; S12b `session attach` grows it to 4,161.
 const HELP_SESSION_FAMILY_BUDGET_BYTES = 4224;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
-const CANONICAL_HELP_USAGE_COUNT = 157;
+const CANONICAL_HELP_USAGE_COUNT = 160;
 const HELP_FAMILY_NAMES = [
   "context",
   "execution",
@@ -184,6 +184,7 @@ const HELP_FAMILY_NAMES = [
   "port",
   "hold",
   "import",
+  "node",
 ];
 const ABSENT_HELP_FRAGMENTS = [
   "observer",

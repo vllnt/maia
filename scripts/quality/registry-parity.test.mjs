@@ -73,7 +73,7 @@ void test("locks the current public inventory from source registries", () => {
   assert.equal(report.helpCandidateCount, EXPECTED_HELP_CANDIDATE_COUNT);
   assert.equal(report.helpFamilyCount, EXPECTED_HELP_FAMILY_COUNT);
   assert.equal(report.registryDigest, EXPECTED_REGISTRY_DIGEST);
-  assert.equal(report.cases.length, 180);
+  assert.equal(report.cases.length, 185);
 });
 
 // The old 107 count missed project.context.{list,record,show} and session.spawn

@@ -8,10 +8,10 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 157;
+export const EXPECTED_HELP_USAGE_COUNT = 160;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 24;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 133;
-export const EXPECTED_HELP_FAMILY_COUNT = 26;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 136;
+export const EXPECTED_HELP_FAMILY_COUNT = 27;
 export const EXPECTED_REGISTRY_DIGEST =
   "sha256:2225a15fc40583da9392f4a5b83e2f7db2207ef2c689e1d3b50ed3e91243ebc0";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
@@ -64,6 +64,7 @@ const SOURCE_PATHS = {
     "packages/sdk/src/project-workspace/project-workspace.ts",
   sdkProviderPool: "packages/sdk/src/provider-pool/provider-pool.ts",
   sdkRelocation: "packages/sdk/src/execution/relocation.ts",
+  sdkRemoteNode: "packages/sdk/src/remote-node/remote-node.ts",
   sdkRunLedger: "packages/sdk/src/run-ledger/run-ledger.ts",
   sdkSessionMailbox: "packages/sdk/src/session/mailbox.ts",
   sdkVoiceManagedTurn: "packages/sdk/src/voice/managed-turn.ts",
@@ -339,6 +340,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkInteraction: RequiredSource;
  *   sdkPortLease: RequiredSource;
  *   sdkProjectGuard: RequiredSource;
+ *   sdkRemoteNode: RequiredSource;
  *   sdkRunLedger: RequiredSource;
  *   sdkPresentation: RequiredSource;
  *   sdkFeatureBindings: RequiredSource;
@@ -1567,9 +1569,14 @@ const inspectReleaseInvariants = (cases, digest) => {
  * @param {string} digest
  */
 const inspectLockedInvariants = (cases, families, digest) => {
-  const helpCases = cases.filter(
-    (entry) => entry.helpAvailability !== "omitted",
-  );
+  // One usage may front a preview and its confirmation (maia node add).
+  const helpCases = [
+    ...new Map(
+      cases
+        .filter((entry) => entry.helpAvailability !== "omitted")
+        .map((entry) => [entry.helpUsage, entry]),
+    ).values(),
+  ];
   return [
     ...inspectHelpCounts(helpCases, families),
     ...inspectTurnInvariants(cases),
@@ -1922,6 +1929,7 @@ const loadSdkSources = (read) => ({
   sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),
   sdkProviderPool: read(SOURCE_PATHS.sdkProviderPool),
   sdkRelocation: read(SOURCE_PATHS.sdkRelocation),
+  sdkRemoteNode: read(SOURCE_PATHS.sdkRemoteNode),
   sdkRunLedger: read(SOURCE_PATHS.sdkRunLedger),
   sdkSessionMailbox: read(SOURCE_PATHS.sdkSessionMailbox),
   sdkVoiceManagedTurn: read(SOURCE_PATHS.sdkVoiceManagedTurn),
@@ -1947,35 +1955,9 @@ const loadRegistrySources = (root) => {
 
 /** @param {RegistrySources} sources */
 const requiredSourceFindings = (sources) =>
-  [
-    sources.contract,
-    sources.desktopBridge,
-    ...sources.features,
-    sources.help,
-    sources.inventory,
-    sources.methods,
-    sources.nodeFeatureHandlers,
-    sources.sdk,
-    sources.sdkAgentPermission,
-    sources.sdkConnection,
-    sources.sdkContainer,
-    sources.sdkDiscovery,
-    sources.sdkHold,
-    sources.sdkInteraction,
-    sources.sdkPortLease,
-    sources.sdkProjectGuard,
-    sources.sdkRunLedger,
-    sources.sdkPresentation,
-    sources.sdkFeatureBindings,
-    sources.sdkProjectWorkspace,
-    sources.sdkProviderPool,
-    sources.sdkRelocation,
-    sources.sdkSessionMailbox,
-    sources.sdkVoiceManagedTurn,
-    sources.sdkVoiceOrchestrator,
-    sources.sdkVoicePiRelay,
-    sources.voicePolicy,
-  ].flatMap((entry) => (entry.finding === false ? [] : [entry.finding]));
+  Object.values(sources)
+    .flat()
+    .flatMap((entry) => (entry.finding === false ? [] : [entry.finding]));
 
 /** @param {RegistrySources} sources */
 const sourcesAreComplete = (sources) =>
@@ -1995,6 +1977,7 @@ const sourcesAreComplete = (sources) =>
   sources.sdkInteraction.content !== false &&
   sources.sdkPortLease.content !== false &&
   sources.sdkProjectGuard.content !== false &&
+  sources.sdkRemoteNode.content !== false &&
   sources.sdkRunLedger.content !== false &&
   sources.sdkPresentation.content !== false &&
   sources.sdkFeatureBindings.content !== false &&
@@ -2090,6 +2073,7 @@ const parseAllSdkOperations = (required) => {
     [required.sdkInteraction, "InteractionClient"],
     [required.sdkPortLease, "PortLeaseClient"],
     [required.sdkProjectGuard, "ProjectGuardClient"],
+    [required.sdkRemoteNode, "RemoteNodeClient"],
     [required.sdkRunLedger, "RunLedgerClient"],
     [required.sdkPresentation, "PresentationClient"],
     [required.sdkProjectWorkspace, "ProjectWorkspaceClient"],
