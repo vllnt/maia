@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { Deferred, Effect, Semaphore } from "effect";
 
+import { installLifecycleFixture } from "./lifecycle-fixture";
 import { releaseChild } from "./native-fixture-cleanup.ts";
 
 test.use({ screenshot: "off", trace: "off", video: "off" });
@@ -141,6 +142,7 @@ test("@desktop-webkit live Node and Gateway return greeting audio", ({
               ),
           ),
         );
+        yield* installLifecycleFixture(page);
         yield* Effect.tryPromise(() =>
           page.addInitScript(() => {
             Reflect.set(window, "__TAURI_INTERNALS__", {
@@ -283,7 +285,7 @@ test("@desktop-webkit live Node and Gateway return greeting audio", ({
             });
           }),
         );
-        yield* Effect.tryPromise(() => page.goto("/"));
+        yield* Effect.tryPromise(() => page.goto("/voice"));
         yield* Effect.tryPromise(() =>
           expect(
             page.getByRole("button", { name: "Start microphone" }),

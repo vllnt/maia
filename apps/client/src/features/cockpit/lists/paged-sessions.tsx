@@ -165,7 +165,7 @@ export function PagedSessions(props: Props) {
           {...(query.state === undefined ? {} : { value: query.state })}
         />
       ) : undefined}
-      {rows.length === 0 ? <ListMeta query={query.q} /> : undefined}
+      <ListMeta count={rows.length} query={query.q} />
       <View flex={1} minHeight={0} onLayout={fit.handleLayout}>
         <SessionRows inProject={projectId !== undefined} rows={page.visible} />
       </View>

@@ -33,7 +33,7 @@ export function Section({
       padding="$space4"
       role="region"
     >
-      <Heading color="$foreground" fontSize="$body" fontWeight="600" level={3}>
+      <Heading color="$foreground" fontSize="$body" fontWeight="600" level={2}>
         {title}
       </Heading>
       {children}

@@ -1,4 +1,5 @@
 import type { AppRoute } from "@maiaos/client-core/navigation";
+import { Text } from "@tamagui/core";
 import type { ReactNode } from "react";
 
 import { IconButton } from "../../../ui/atoms";
@@ -94,6 +95,23 @@ function DefaultDock() {
   );
 }
 
+/** A short status for the last command, such as a stop's receipt. */
+function Notice() {
+  const { ui } = useCockpitContext();
+  if (ui.notice === undefined || ui.notice === "") return null;
+  return (
+    <Text
+      aria-live="polite"
+      color="$mutedForeground"
+      fontSize="$meta"
+      role="status"
+      textAlign="center"
+    >
+      {ui.notice}
+    </Text>
+  );
+}
+
 /**
  * One page of the cockpit inside the application shell: the scope switcher
  * or back arrow, search and settings, the quick navigation and the dock.
@@ -117,15 +135,18 @@ export function CockpitPage({
         <Leading route={route} {...(scope === undefined ? {} : { scope })} />
       }
       nav={
-        nav ? (
-          <QuickNav
-            attention={state?.attention.length ?? 0}
-            current={route.name}
-            onGo={(next) => {
-              navigation.go(next);
-            }}
-          />
-        ) : undefined
+        <>
+          <Notice />
+          {nav ? (
+            <QuickNav
+              attention={state?.attention.length ?? 0}
+              current={route.name}
+              onGo={(next) => {
+                navigation.go(next);
+              }}
+            />
+          ) : undefined}
+        </>
       }
       showTitle={showTitle}
       title={title}

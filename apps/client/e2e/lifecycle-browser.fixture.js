@@ -5,13 +5,15 @@
 /** @typedef {{ instanceId?: string, reason?: string, state: string }} LifecycleRecord */
 /** @typedef {{ start: LifecycleRecord[], status: LifecycleRecord[] }} LifecycleScript */
 (() => {
+  // The first installed script wins; a later default never replaces it.
+  if (Reflect.has(globalThis, "__LIFECYCLE__")) return;
   /** @type {LifecycleRecord} */
   const ready = {
     instanceId: "instance_lifecycle",
     state: "ready",
   };
   const script = /** @type {LifecycleScript | undefined} */ (
-    Reflect.get(globalThis, "__LIFECYCLE_FIXTURE__")
+    Reflect.get(globalThis, "__LIFECYCLE_SCRIPT__")
   ) ?? { start: [ready], status: [ready] };
   const queues = { start: [...script.start], status: [...script.status] };
   /** @type {{ calls: string[] }} */

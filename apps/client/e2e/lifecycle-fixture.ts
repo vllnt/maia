@@ -35,7 +35,8 @@ export const installLifecycleFixture = (
       catch: (error) => error,
       try: () =>
         page.addInitScript((value) => {
-          Reflect.set(globalThis, "__LIFECYCLE_FIXTURE__", value);
+          if (!Reflect.has(globalThis, "__LIFECYCLE_SCRIPT__"))
+            Reflect.set(globalThis, "__LIFECYCLE_SCRIPT__", value);
         }, script),
     });
     yield* Effect.tryPromise({

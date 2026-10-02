@@ -36,7 +36,7 @@ export function NodesPage() {
     <CockpitPage route={NODES} scope={{ kind: "all" }} title="Nodes">
       <ListTemplate>
         <ListHeader count={nodes.length} title="Nodes" />
-        <View gap="$space2" padding="$space1">
+        <View gap="$space2" padding="$space1" role="list">
           {nodes.map((node) => {
             const health = HEALTH[node.health];
             const detail =

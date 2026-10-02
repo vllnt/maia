@@ -48,20 +48,13 @@ const openEmptyNode = async (page: Page) => {
 const section = (scope: Locator, name: string) =>
   scope.getByRole("region", { name });
 
-/** The center and the directory say the Node is empty; nothing reads as a failure. */
+/** Home on an empty Node is Get started; nothing reads as a failure. */
 const expectHonestEmptyState = async (page: Page) => {
   await expect(
-    page
-      .getByRole("region", { name: "Coordinator chat" })
-      .getByRole("heading", { exact: true, name: "Get started" }),
+    page.getByRole("heading", { exact: true, level: 1, name: "Get started" }),
   ).toBeVisible();
-  await expect(
-    page.getByText(/This Node has no active Workspace context yet/u),
-  ).toBeVisible();
-  await expect(page.getByText(/Couldn.t load Workspace context/u)).toHaveCount(
-    0,
-  );
-  await expect(page.getByText(/Workspace directory/u)).toHaveCount(0);
+  await expect(page.getByText(/Couldn.t/u)).toHaveCount(0);
+  await expect(page.getByText(/unavailable/iu)).toHaveCount(0);
 };
 
 const expectAccounts = async (work: Locator) => {
@@ -156,11 +149,7 @@ test("@desktop a fresh Node shows Get started and onboards: accounts, private sc
 }) => {
   const errors = await openEmptyNode(page);
   await expectHonestEmptyState(page);
-  await expect(page.getByText(/No Workspaces yet/u)).toBeVisible();
-  const work = page.getByRole("region", { exact: true, name: "Work" });
-  await expect(
-    work.getByRole("button", { name: "Get started" }),
-  ).toHaveAttribute("aria-pressed", "true");
+  const work = page.getByRole("region", { name: "Get started" });
   await expect(section(work, "1. Node")).toBeVisible();
   await expectAccounts(work);
   const bring = await expectPrivateScan(page, work);
@@ -179,21 +168,14 @@ test("@desktop a fresh Node shows Get started and onboards: accounts, private sc
       name: "New Session",
     }),
   ).toBeDisabled();
-  const allowed = new Set<string>([
-    ...COCKPIT_OPERATIONS,
-    "presentation.catalog.show",
-    "presentation.workspace-directory.show",
-    "workspace.context.show",
-  ]);
+  const allowed = new Set<string>(COCKPIT_OPERATIONS);
   const recorded = await calls(page);
   expect(
     recorded
       .map((call) => call.method)
       .filter((method) => !allowed.has(method)),
   ).toEqual([]);
-  const axe = await new AxeBuilder({ page })
-    .include('[aria-label="Work"]')
-    .analyze();
+  const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -204,14 +186,12 @@ test("@desktop Get started stays reachable and hands off to the New Session shee
   await Effect.runPromise(installCockpitFixture(page, SMALL_FIXTURE));
   const errors = watchErrors(page);
   await page.goto("/");
-  const work = page.getByRole("region", { exact: true, name: "Work" });
   await expect(
-    work.getByRole("button", { exact: true, name: "Overview" }),
-  ).toHaveAttribute("aria-pressed", "true");
+    page.getByRole("heading", { exact: true, level: 1, name: "Home" }),
+  ).toBeVisible();
   await page.keyboard.press("3");
-  await expect(
-    work.getByRole("button", { exact: true, name: "Get started" }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/\/start$/u);
+  const work = page.getByRole("region", { name: "Get started" });
   await section(work, "4. Create your first Session")
     .getByRole("button", { name: "New Session" })
     .click();
@@ -219,14 +199,11 @@ test("@desktop Get started stays reachable and hands off to the New Session shee
   expect(errors).toEqual([]);
 });
 
-test("@mobile the Work sheet opens on Get started for a fresh Node", async ({
-  page,
-}) => {
+test("@mobile Home opens on Get started for a fresh Node", async ({ page }) => {
   const errors = await openEmptyNode(page);
   await expectHonestEmptyState(page);
   await page.screenshot({ path: `${SCREENSHOTS}/mobile-empty-center.png` });
-  await page.getByRole("button", { exact: true, name: "Work" }).click();
-  const sheet = page.getByRole("dialog", { name: "Work" });
+  const sheet = page.getByRole("region", { name: "Get started" });
   await expectAccounts(sheet);
   const bring = await expectPrivateScan(page, sheet);
   await registerRepository(page, bring);

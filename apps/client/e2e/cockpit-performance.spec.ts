@@ -130,19 +130,24 @@ const measureFixture = async (
     fixture.projectsPerWorkspace *
     fixture.sessionsPerProject;
   await page.goto("/");
-  const work = page.getByRole("region", { exact: true, name: "Work" });
   await expect(
-    work.getByRole("button", { name: `All Sessions ${String(sessions)}` }),
+    page.getByRole("group", {
+      exact: true,
+      name: `Sessions: ${sessions.toLocaleString("en-US")}`,
+    }),
   ).toBeVisible({ timeout: 30_000 });
   const loadedAt = await page.evaluate(() => performance.now());
   const recorded = await Effect.runPromise(recordedCalls(page));
   const reads = recorded.map((call) => call.method);
-  await work
-    .getByRole("button", { name: `All Sessions ${String(sessions)}` })
-    .click();
+  await page.getByRole("button", { exact: true, name: "All Sessions" }).click();
+  await expect(page).toHaveURL(/\/sessions$/u);
   await page.locator("body").click({ position: { x: 1, y: 1 } });
-  const triage = await sequence(40, () =>
-    keyLatency(page, { key: "j", probe: '[aria-label$=", selected"]' }),
+  // A page holds the rows that fit: walk down and back so each key moves.
+  const triage = await sequence(40, (index) =>
+    keyLatency(page, {
+      key: index === 0 || index % 2 === 1 ? "j" : "k",
+      probe: '[aria-label$=", selected"]',
+    }),
   );
   const launcherOpen = await sequence(15, async () => {
     // A real key press: the page times from its own keydown to the paint.
@@ -192,11 +197,11 @@ const measureFixture = async (
     }),
   );
   await page.keyboard.press("Escape");
-  await work.getByRole("textbox", { name: "Filter Sessions" }).click();
+  await page.getByRole("textbox", { name: "Search Sessions" }).click();
   const filter = await sequence(9, (index) =>
     typeLatency(page, {
       character: "Project 4"[index] ?? "x",
-      probe: '[aria-label^="Session count"]',
+      probe: "#list-search-status",
     }),
   );
   const result = {

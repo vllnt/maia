@@ -1,10 +1,16 @@
 import { mkdir } from "node:fs/promises";
 import process from "node:process";
 
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { Effect } from "effect";
 
-import { installCockpitFixture, SMALL_FIXTURE } from "./cockpit-fixture";
+import {
+  type CockpitFixture,
+  installCockpitFixture,
+  SMALL_FIXTURE,
+} from "./cockpit-fixture";
+import { installLifecycleFixture, READY } from "./lifecycle-fixture";
 
 /** The Pencil core frames: desktop, portrait tablet and phone. */
 const SIZES = [
@@ -61,6 +67,16 @@ const visitRoutes = (
             .getByRole("heading", { exact: true, name: route.heading })
             .first(),
         ).toBeVisible();
+        if (size.name === "desktop" && scheme === "light") {
+          const axe = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa"])
+            .analyze();
+          expect(axe.violations, route.path).toEqual([]);
+        }
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth,
+        );
+        expect(overflow, route.path).toBe(false);
         if (capture === undefined) return;
         await mkdir(capture, { recursive: true });
         await page.screenshot({
@@ -86,4 +102,160 @@ SIZES.forEach((size) => {
     }
     expect(errors).toEqual([]);
   });
+});
+
+const open = async (page: Page, fixture: CockpitFixture = SMALL_FIXTURE) => {
+  await Effect.runPromise(installCockpitFixture(page, fixture));
+  return watchErrors(page);
+};
+
+const title = (page: Page, name: string) =>
+  page.getByRole("heading", { exact: true, level: 1, name });
+
+test("@desktop deep links land on their page, and back and forward replay them", async ({
+  page,
+}) => {
+  const errors = await open(page);
+  await page.goto("/p/project_1?state=settled");
+  await expect(title(page, "Project 1")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Idle & stopped" }),
+  ).toBeVisible();
+  // No history yet: the back arrow leads to the Project's Workspace.
+  await page.getByRole("button", { exact: true, name: "Back" }).click();
+  await expect(page).toHaveURL(/\/w\/container_0$/u);
+  await page.getByRole("button", { name: /^Project 1, /u }).click();
+  await expect(page).toHaveURL(/\/p\/project_1$/u);
+  await page
+    .getByRole("button", { name: /^idle: Project 1, session_1_2$/u })
+    .click();
+  await expect(page).toHaveURL(/\/s\/session_1_2$/u);
+  await page.keyboard.press("ControlOrMeta+[");
+  await expect(page).toHaveURL(/\/p\/project_1$/u);
+  await page.keyboard.press("ControlOrMeta+[");
+  await expect(page).toHaveURL(/\/w\/container_0$/u);
+  await page.keyboard.press("ControlOrMeta+]");
+  await expect(page).toHaveURL(/\/p\/project_1$/u);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/s\/session_1_2$/u);
+  await page.goBack();
+  await expect(title(page, "Project 1")).toBeVisible();
+  await page.goto("/s/session_missing");
+  await expect(
+    page.getByText("This Session isn’t on this Node."),
+  ).toBeVisible();
+  await page.goto("/nowhere");
+  await page.getByRole("button", { exact: true, name: "Go home" }).click();
+  await expect(title(page, "Home")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("@desktop the scope switcher and launcher move by route", async ({
+  page,
+}) => {
+  const errors = await open(page);
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Workspace: All Workspaces. Switch" })
+    .click();
+  await page.getByRole("menuitem", { name: "Workspace 1" }).click();
+  await expect(page).toHaveURL(/\/w\/container_1$/u);
+  await expect(
+    page.getByRole("button", { name: "Workspace: Workspace 1. Switch" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { exact: true, name: "Needs attention, 5" })
+    .click();
+  await expect(page).toHaveURL(/\/attention$/u);
+  await page.keyboard.press("2");
+  await expect(page).toHaveURL(/\/sessions$/u);
+  expect(errors).toEqual([]);
+});
+
+test("@desktop pagination pages through the rows that fit, by URL and keys", async ({
+  page,
+}) => {
+  const errors = await open(page);
+  await page.setViewportSize({ height: 760, width: 1600 });
+  await page.goto("/sessions");
+  const pages = page.getByRole("navigation", { name: "All Sessions pages" });
+  await expect(pages.getByRole("status")).toHaveText(/^1–\d+ of 18$/u);
+  const first = (await pages.getByRole("status").textContent()) ?? "";
+  const size = Number(/–(\d+)/u.exec(first)?.[1]);
+  expect(size).toBeGreaterThanOrEqual(3);
+  await expect(
+    pages.getByRole("button", { name: "Previous page" }),
+  ).toBeDisabled();
+  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  await page.keyboard.press("]");
+  await expect(page).toHaveURL(/\/sessions\?page=2$/u);
+  await expect(pages.getByRole("status")).toHaveText(
+    `${String(size + 1)}–${String(Math.min(18, size * 2))} of 18`,
+  );
+  await pages.getByRole("button", { name: "Previous page" }).click();
+  await expect(page).toHaveURL(/\/sessions$/u);
+  await page
+    .getByRole("button", { exact: true, name: "Needs attention" })
+    .click();
+  await expect(page).toHaveURL(/\/sessions\?state=attention$/u);
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Needs attention" }),
+  ).toBeVisible();
+  // Five rows fit one page: no pagination shows.
+  await expect(
+    page.getByRole("navigation", { name: "Needs attention pages" }),
+  ).toHaveCount(0);
+  await page.goto("/sessions?page=99");
+  await expect(pages.getByRole("status")).toHaveText(/ of 18$/u);
+  await expect(pages.getByRole("button", { name: "Next page" })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test("@desktop a slow Node shows one starting line, then the routes", async ({
+  page,
+}) => {
+  await Effect.runPromise(
+    installLifecycleFixture(page, {
+      start: [READY],
+      status: [
+        { state: "starting" },
+        { state: "starting" },
+        { state: "starting" },
+        READY,
+      ],
+    }),
+  );
+  const errors = await open(page);
+  await page.goto("/attention");
+  await expect(page.getByText("Starting Maia…")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0);
+  await expect(title(page, "Needs attention")).toBeVisible({ timeout: 10_000 });
+  const lifecycle = await page.evaluate(
+    () =>
+      (Reflect.get(globalThis, "__LIFECYCLE__") as { calls: string[] }).calls,
+  );
+  expect(lifecycle).toEqual(["status", "status", "status", "status"]);
+  expect(errors).toEqual([]);
+});
+
+test("@desktop a Node that will not start offers one Start Maia action", async ({
+  page,
+}) => {
+  await Effect.runPromise(
+    installLifecycleFixture(page, {
+      start: [{ reason: "spawn_failed", state: "failed" }, READY],
+      status: [{ reason: "node_not_running", state: "unavailable" }],
+    }),
+  );
+  const errors = await open(page);
+  await page.goto("/");
+  await expect(page.getByText("Maia isn’t running.")).toBeVisible();
+  await page.getByRole("button", { exact: true, name: "Start Maia" }).click();
+  await expect(title(page, "Home")).toBeVisible();
+  const lifecycle = await page.evaluate(
+    () =>
+      (Reflect.get(globalThis, "__LIFECYCLE__") as { calls: string[] }).calls,
+  );
+  expect(lifecycle).toEqual(["status", "start", "status", "start"]);
+  expect(errors).toEqual([]);
 });

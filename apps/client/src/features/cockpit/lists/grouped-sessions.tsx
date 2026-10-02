@@ -122,9 +122,7 @@ export function GroupedSessions({
         placeholder="Search Sessions…"
         value={query.q}
       />
-      {whole.total === 0 ? (
-        <ListMeta empty="No Sessions yet." query={query.q} />
-      ) : undefined}
+      <ListMeta count={whole.total} empty="No Sessions yet." query={query.q} />
       <View flex={1} minHeight={0} onLayout={fit.handleLayout}>
         <OverviewSections
           focusRequest={ui.focusRequest}

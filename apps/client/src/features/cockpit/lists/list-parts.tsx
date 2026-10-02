@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useMemo } from "react";
+import { type ReactNode, type RefObject, useMemo, useState } from "react";
 
 import { type ListQuery, parseListQuery } from "@maiaos/client-core/navigation";
 import { Text, View } from "@tamagui/core";
@@ -65,6 +65,20 @@ export function ListHeader({
   );
 }
 
+/**
+ * Keeps the typed text ahead of the URL: each key replaces `q` in place,
+ * and a `q` the URL changes by itself (back, forward) replaces the text.
+ */
+const useSearchText = (value: string) => {
+  const [text, setText] = useState(value);
+  const [seen, setSeen] = useState(value);
+  if (value !== seen) {
+    setSeen(value);
+    setText(value);
+  }
+  return [text, setText] as const;
+};
+
 /** The search field over a list; typing replaces the URL's `q` in place. */
 export function SearchField({
   filterRef,
@@ -77,28 +91,50 @@ export function SearchField({
   readonly placeholder: string;
   readonly value: string;
 }) {
+  const [text, setText] = useSearchText(value);
   return (
     <InputField
       {...semanticLabelProps(placeholder.replace("…", ""))}
       inputRef={filterRef}
-      onChangeText={onSearch}
+      onChangeText={(next: string) => {
+        setText(next);
+        onSearch(next);
+      }}
       placeholder={placeholder}
-      value={value}
+      value={text}
     />
   );
 }
 
-/** The one line an empty list shows: nothing yet, or nothing matches. */
+/**
+ * The one line under a list's search: the count of rows that match, or
+ * that an unsearched list is empty. Nothing for a full, unsearched list.
+ */
 export function ListMeta({
+  count,
   empty = "Nothing here.",
   query,
 }: {
+  readonly count: number;
   readonly empty?: string;
   readonly query: string;
 }) {
+  if (query === "" && count > 0) return null;
+  let text = empty;
+  if (query !== "")
+    text =
+      count === 0
+        ? `No Sessions match “${query}”.`
+        : `${formatCount(count)} match “${query}”`;
   return (
-    <Text color="$mutedForeground" fontSize="$meta" role="status">
-      {query === "" ? empty : `No Sessions match “${query}”.`}
+    <Text
+      aria-live="polite"
+      color="$mutedForeground"
+      fontSize="$meta"
+      id="list-search-status"
+      role="status"
+    >
+      {text}
     </Text>
   );
 }

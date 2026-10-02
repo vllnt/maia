@@ -81,7 +81,7 @@ export function AppShell({
         paddingBottom={Math.max(gutter, insets.bottom)}
         paddingTop={Math.max(gutter, insets.top)}
       >
-        <HeaderRow paddingHorizontal={gutter} role="banner">
+        <HeaderRow paddingHorizontal={gutter}>
           <HeaderSide flexShrink={1} minWidth={0}>
             {leading}
             {showTitle ? (
@@ -100,7 +100,12 @@ export function AppShell({
           <View flex={1} />
           <HeaderSide>{actions}</HeaderSide>
         </HeaderRow>
-        <View flex={1} minHeight={0} role="main" {...semanticLabelProps(title)}>
+        <View
+          flex={1}
+          minHeight={0}
+          role="region"
+          {...semanticLabelProps(title)}
+        >
           {children}
         </View>
         {nav === undefined &&

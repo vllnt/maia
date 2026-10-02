@@ -25,21 +25,20 @@ const watchErrors = (page: Page) => {
   return errors;
 };
 
-const work = (page: Page) =>
-  page.getByRole("region", { exact: true, name: "Work" });
-
-const openCockpit = async (page: Page) => {
+const openCockpit = async (page: Page, path = "/") => {
   await run(page);
   const errors = watchErrors(page);
-  await page.goto("/");
+  await page.goto(path);
   await expect(
-    work(page).getByRole("button", { name: /^Needs attention \d+$/u }),
+    page
+      .getByRole("group", { exact: true, name: "Sessions: 18" })
+      .or(page.getByRole("heading", { level: 2, name: "Sessions" }))
+      .first(),
   ).toBeVisible();
   return errors;
 };
 
-const selected = (page: Page) =>
-  work(page).locator('[aria-label$=", selected"]');
+const selected = (page: Page) => page.locator('[aria-label$=", selected"]');
 
 const calls = (page: Page) => Effect.runPromise(recordedCalls(page));
 
@@ -74,10 +73,12 @@ test("@desktop keyboard triage walks attention by exact ID and confirms a stop",
   );
   const sessionId = /(session_\d+_\d+)/u.exec(first ?? "")?.[1] ?? "";
   await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/s/${sessionId}$`, "u"));
   await expect(
     page.getByRole("region", { name: `Session ${sessionId}` }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/$/u);
   await expect(selected(page)).toHaveAttribute("aria-label", first ?? "");
   await page.keyboard.press("?");
   const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
@@ -86,9 +87,7 @@ test("@desktop keyboard triage walks attention by exact ID and confirms a stop",
   await expect(help).toHaveCount(0);
   await page.keyboard.press("a");
   await expect(
-    work(page).getByText(
-      /Session archive is not an operation on this Node yet/u,
-    ),
+    page.getByText(/Session archive is not an operation on this Node yet/u),
   ).toBeVisible();
   await page.keyboard.press("x");
   const confirm = page.getByRole("dialog", { name: "Stop Session" });
@@ -105,7 +104,7 @@ test("@desktop keyboard triage walks attention by exact ID and confirms a stop",
     .getByRole("button", { exact: true, name: "Stop Session" })
     .click();
   await expect(
-    work(page).getByText(
+    page.getByText(
       new RegExp(`^Stopped ${sessionId} \\(receipt receipt_command_`, "u"),
     ),
   ).toBeVisible();
@@ -117,15 +116,13 @@ test("@desktop keyboard triage walks attention by exact ID and confirms a stop",
       call.parameters.expectedRevision,
     ]),
   ).toEqual([[sessionId, "3"]]);
-  const axe = await new AxeBuilder({ page })
-    .include('[aria-label="Work"]')
-    .analyze();
+  const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-attention.png` });
   expect(errors).toEqual([]);
 });
 
-test("@desktop the launcher narrows scope, opens Sessions and runs commands without mutating", async ({
+test("@desktop the launcher opens Projects and Sessions by route and runs commands without mutating", async ({
   page,
 }) => {
   const errors = await openCockpit(page);
@@ -141,17 +138,19 @@ test("@desktop the launcher narrows scope, opens Sessions and runs commands with
   ).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(launcher).toHaveCount(0);
+  await expect(page).toHaveURL(/\/p\/project_5$/u);
   await expect(
-    work(page).getByRole("button", { name: "Scope: Project 5 (clear)" }),
+    page.getByRole("heading", { exact: true, level: 1, name: "Project 5" }),
   ).toBeVisible();
-  await expect(work(page).getByText("3 Sessions · page 1 of 1")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
   await search.fill("session_5_2");
   await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/s\/session_5_2$/u);
   await expect(
     page.getByRole("region", { name: "Session session_5_2" }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/p\/project_5$/u);
   await page.keyboard.press("ControlOrMeta+k");
   await search.fill(">new");
   await page.keyboard.press("ArrowDown");
@@ -261,6 +260,7 @@ test("@desktop the focused Session sends with the keyboard and waits for the fin
     .getByRole("textbox")
     .fill("session_1_0");
   await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/s\/session_1_0$/u);
   const detail = page.getByRole("region", { name: "Session session_1_0" });
   await expect(detail.getByText("Seed reply 2")).toBeVisible();
   await expect(
@@ -293,61 +293,56 @@ test("@desktop the focused Session sends with the keyboard and waits for the fin
   expect(errors).toEqual([]);
 });
 
-test("@mobile the work sheet triages by touch and opens a Session", async ({
+test("@mobile touch opens all Sessions, searches and opens a Session", async ({
   page,
 }) => {
   await run(page);
   const errors = watchErrors(page);
   await page.goto("/");
-  await page.getByRole("button", { exact: true, name: "Work" }).click();
-  const sheet = page.getByRole("dialog", { name: "Work" });
-  await expect(
-    sheet.getByRole("button", { name: /^Needs attention \d+$/u }),
-  ).toBeVisible();
-  await page.screenshot({ path: `${SCREENSHOTS}/mobile-attention.png` });
-  await sheet.getByRole("button", { name: "All Sessions 18" }).click();
-  await sheet
-    .getByRole("textbox", { name: "Filter Sessions" })
+  await page.getByRole("button", { exact: true, name: "All Sessions" }).tap();
+  await expect(page).toHaveURL(/\/sessions$/u);
+  await page
+    .getByRole("textbox", { name: "Search Sessions" })
     .fill("session_1_0");
-  await sheet
+  await expect(page).toHaveURL(/q=session_1_0/u);
+  await page
     .getByRole("button", { name: /^running: Project 1, session_1_0$/u })
-    .click();
-  await expect(sheet.getByText("Seed reply 2")).toBeVisible();
+    .tap();
+  await expect(page.getByText("Seed reply 2")).toBeVisible();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > innerWidth,
   );
   expect(overflow).toBe(false);
   await page.screenshot({ path: `${SCREENSHOTS}/mobile-session-detail.png` });
-  await sheet.getByRole("button", { exact: true, name: "Back" }).click();
-  await sheet.getByRole("button", { exact: true, name: "Close work" }).click();
-  await expect(sheet).toHaveCount(0);
+  await page.getByRole("button", { exact: true, name: "Back" }).tap();
+  await expect(page).toHaveURL(/\/sessions\?q=session_1_0$/u);
+  await expect(
+    page.getByRole("textbox", { name: "Search Sessions" }),
+  ).toHaveValue("session_1_0");
   expect(errors).toEqual([]);
 });
 
-test("@desktop keyboard triage works inside the compact Work sheet", async ({
+test("@desktop keyboard triage returns focus to the row after a Session", async ({
   page,
 }) => {
   await run(page);
   const errors = watchErrors(page);
   await page.setViewportSize({ height: 900, width: 900 });
-  await page.goto("/");
-  await page.getByRole("button", { exact: true, name: "Work" }).click();
-  const sheet = page.getByRole("dialog", { name: "Work" });
-  const attention = sheet.getByRole("button", {
-    name: /^Needs attention \d+$/u,
-  });
-  await attention.click();
+  await page.goto("/attention");
+  await expect(
+    page.getByRole("button", { name: /^Needs approval: /u }).first(),
+  ).toBeVisible();
   await page.keyboard.press("j");
-  const row = sheet.locator('[aria-label$=", selected"]');
+  const row = selected(page);
   await expect(row).toBeFocused();
   const label = (await row.getAttribute("aria-label")) ?? "";
   const sessionId = /(session_\d+_\d+)/u.exec(label)?.[1] ?? "";
   await page.keyboard.press("Enter");
-  await expect(sheet.getByRole("heading", { level: 3 })).toBeFocused();
   await expect(
-    sheet.getByText(new RegExp(`^${sessionId} · revision`, "u")),
+    page.getByText(new RegExp(`^${sessionId} · revision`, "u")),
   ).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(sheet.locator(`[aria-label="${label}"]`)).toBeFocused();
+  await expect(page).toHaveURL(/\/attention$/u);
+  await expect(page.locator(`[aria-label="${label}"]`)).toBeFocused();
   expect(errors).toEqual([]);
 });

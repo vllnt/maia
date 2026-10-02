@@ -11,8 +11,6 @@ import { gateFor } from "../lists";
 import { keyboardSurface, useCockpitContext, usePageKeys } from "../provider";
 import { SessionDetail, type SessionDetailControls } from "../session";
 
-const NO_IDS: readonly string[] = [];
-
 /**
  * `/s/[sessionId]`: one Session in the detail template. The detail owns its
  * body and composer; the page owns the header, back and the route.
@@ -28,8 +26,9 @@ export function SessionPage() {
     [sessionId],
   );
   const session = state?.index.sessions.get(sessionId);
+  const ids = useMemo(() => [sessionId], [sessionId]);
   usePageKeys({
-    ids: NO_IDS,
+    ids,
     ...(session === undefined ? {} : { projectId: session.projectId }),
     route,
     sessionId,
