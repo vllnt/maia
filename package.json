@@ -39,7 +39,7 @@
     "test:desktop:headed": "pnpm --filter @maiaos/desktop test:headed",
     "test:e2e:client": "pnpm --filter @maiaos/client test:e2e",
     "test:resource-diagnostic": "pnpm --filter @maiaos/node test:resource-diagnostic",
-    "test:tooling": "node --import ./scripts/lib/tooling-test-environment.mjs --test --test-concurrency=4 \"scripts/**/*.test.mjs\"",
+    "test:tooling": "node --import ./scripts/lib/test-environment.mjs --test --test-concurrency=4 \"scripts/**/*.test.mjs\"",
     "typecheck": "pnpm typecheck:tooling && turbo run typecheck --concurrency=8",
     "typecheck:tooling": "tsc --project scripts/tsconfig.json --noEmit"
   },

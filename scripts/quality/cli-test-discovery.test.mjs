@@ -14,6 +14,9 @@ import test from "node:test";
 import { repositoryRoot } from "../dev/environment.mjs";
 import { runCommand } from "../lib/process.mjs";
 
+const preload = "../../scripts/lib/test-environment.mjs";
+
+/** The CLI's test runner command, with its preload resolved for a fixture root. */
 const selector = () => {
   const manifest = /** @type {{ scripts: Record<string, string> }} */ (
     JSON.parse(
@@ -22,10 +25,13 @@ const selector = () => {
   );
   const script = manifest.scripts.test;
   assert.ok(script);
-  const marker = " && node --test ";
+  const marker = ` && node --import ${preload} --test `;
   const offset = script.lastIndexOf(marker);
-  assert.ok(offset >= 0, "CLI test script must run Node's test runner");
-  return `node --test ${script.slice(offset + marker.length)}`;
+  assert.ok(
+    offset >= 0,
+    "CLI test script must run Node's test runner with the shared test environment",
+  );
+  return `node --import ${join(repositoryRoot, "scripts/lib/test-environment.mjs")} --test ${script.slice(offset + marker.length)}`;
 };
 
 /** @param {string} root @param {string} relative @param {string} name */

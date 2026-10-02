@@ -15,7 +15,7 @@
     "test": "pnpm test:unit",
     "test:headed": "pnpm test:unit && node scripts/test-mode.mjs --headed",
     "test:headless": "pnpm test:unit && node scripts/test-mode.mjs",
-    "test:unit": "node --test --test-concurrency=2 scripts/*.test.mjs",
+    "test:unit": "node --import ../../scripts/lib/test-environment.mjs --test --test-concurrency=2 scripts/*.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

@@ -1,22 +1,28 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
 
-import { gitFixtureInjectedEnvironmentEntries } from "./git-fixture-environment.mjs";
 import {
   initializeFixtureRepository,
   runCommand,
   runIsolatedGit,
 } from "./process.mjs";
-import { dropRepositoryGitEnvironment } from "./tooling-test-environment.mjs";
+import {
+  dropGitEnvironment,
+  useThrowawayMaiaHome,
+} from "./test-environment.mjs";
 
-const preload = fileURLToPath(
-  new URL("tooling-test-environment.mjs", import.meta.url),
-);
+const preload = fileURLToPath(new URL("test-environment.mjs", import.meta.url));
 const stagedFiles = new URL("../hooks/staged-files.mjs", import.meta.url);
 
 /** A repository with one staged file. @param {string} root @param {string} name */
@@ -30,7 +36,7 @@ const repositoryWithStagedFile = (root, name) => {
 
 /**
  * A test that reads its own fixture's index through the pre-commit hook's
- * staged-file reader, as the hook tests do.
+ * staged-file reader, as the hook tests do, and reports its MAIA_HOME.
  */
 const sentinel = `
 import assert from "node:assert/strict";
@@ -38,8 +44,10 @@ import process from "node:process";
 import test from "node:test";
 import { readStagedFiles } from ${JSON.stringify(stagedFiles.href)};
 test("reads the fixture's own index", () => {
+  console.log("MAIA_HOME=" + process.env.MAIA_HOME);
   const root = process.env.MAIA_SENTINEL_FIXTURE ?? "";
   assert.deepEqual(readStagedFiles(root).map(({ path }) => path), ["fixture.txt"]);
+  assert.deepEqual(Object.keys(process.env).filter((name) => name.startsWith("GIT_")), []);
 });
 `;
 
@@ -51,10 +59,11 @@ const runSentinel = (base, preloadArguments) => {
     command: process.execPath,
     cwd: base,
     environment: {
-      ...Object.fromEntries(gitFixtureInjectedEnvironmentEntries),
       // What Git exports to a hook in another repository.
       ["GIT_DIR"]: join(hook, ".git"),
       ["GIT_INDEX_FILE"]: join(hook, ".git", "index"),
+      ["GIT_PREFIX"]: "",
+      ["MAIA_HOME"]: join(base, "real-home"),
       ["MAIA_SENTINEL_FIXTURE"]: join(base, "fixture"),
       ["NODE_TEST_CONTEXT"]: undefined,
     },
@@ -63,8 +72,8 @@ const runSentinel = (base, preloadArguments) => {
   });
 };
 
-void test("tests run under a Git hook act on their own fixture once the preload drops its locators", (context) => {
-  const base = mkdtempSync(join(tmpdir(), "maia-tooling-environment-"));
+void test("a test run inside a Git hook acts on its own fixture and a throwaway MAIA_HOME", (context) => {
+  const base = mkdtempSync(join(tmpdir(), "maia-test-environment-"));
   context.after(() => {
     rmSync(base, { force: true, recursive: true });
   });
@@ -75,23 +84,47 @@ void test("tests run under a Git hook act on their own fixture once the preload 
   const leaking = runSentinel(base, []);
   assert.notEqual(leaking.status, 0, "the sentinel must see the leak");
   assert.match(leaking.stdout + leaking.stderr, /hook\.txt/u);
+  assert.match(leaking.stdout, /MAIA_HOME=.*real-home/u);
 
   const isolated = runSentinel(base, ["--import", preload]);
-  assert.equal(isolated.status, 0, isolated.stdout + isolated.stderr);
+  const output = isolated.stdout + isolated.stderr;
+  assert.equal(isolated.status, 0, output);
+  const home = /MAIA_HOME=(\S+)/u.exec(output)?.[1] ?? "";
+  assert.match(home, /maia-test-home-/u);
+  assert.equal(
+    existsSync(home),
+    false,
+    "the throwaway home is removed at exit",
+  );
 });
 
-void test("drops exactly the repository-local Git variables", () => {
+void test("drops every GIT_ variable and keeps the rest", () => {
   /** @type {NodeJS.ProcessEnv} */
   const environment = {
-    ["GIT_AUTHOR_NAME"]: "kept",
+    ["GIT_AUTHOR_NAME"]: "hook author",
+    ["GIT_CONFIG_KEY_0"]: "core.hooksPath",
     ["GIT_DIR"]: "/elsewhere/.git",
     ["GIT_INDEX_FILE"]: "/elsewhere/.git/index",
-    ["GIT_WORK_TREE"]: "/elsewhere",
     ["PATH"]: "/bin",
   };
-  dropRepositoryGitEnvironment(environment);
-  assert.deepEqual(environment, {
-    ["GIT_AUTHOR_NAME"]: "kept",
-    ["PATH"]: "/bin",
+  dropGitEnvironment(environment);
+  assert.deepEqual(environment, { ["PATH"]: "/bin" });
+});
+
+void test("gives each process a new MAIA_HOME and removes it on exit", () => {
+  /** @type {NodeJS.ProcessEnv} */
+  const environment = { ["MAIA_HOME"]: "/Users/someone/.maia" };
+  /** @type {Array<() => void>} */
+  const cleanups = [];
+  const home = useThrowawayMaiaHome(environment, (cleanup) => {
+    cleanups.push(cleanup);
   });
+  assert.equal(environment.MAIA_HOME, home);
+  assert.ok(home.startsWith(tmpdir()));
+  assert.equal(existsSync(home), true);
+  cleanups.forEach((cleanup) => {
+    cleanup();
+  });
+  assert.equal(existsSync(home), false);
+  assert.match(process.env.MAIA_HOME ?? "", /maia-test-home-/u);
 });

@@ -28,7 +28,7 @@ const runScript = (root, script) =>
     timeoutMilliseconds: 10_000,
   });
 
-const preload = "./scripts/lib/tooling-test-environment.mjs";
+const preload = "./scripts/lib/test-environment.mjs";
 
 /** The tooling script, with its preload resolved for a fixture root. */
 const toolingScript = () => {

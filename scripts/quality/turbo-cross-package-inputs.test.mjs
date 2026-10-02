@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix, relative } from "node:path";
 import test from "node:test";
 
@@ -76,5 +76,51 @@ void test("declares the skill fixtures the CLI pack test reads", () => {
   assert.ok(reads.length > 0);
   reads.forEach((path) => {
     assertDeclared("@maiaos/cli", `${path}/maia-cli/SKILL.md`);
+  });
+});
+
+const preloadFiles = [
+  "scripts/lib/git-fixture-environment.mjs",
+  "scripts/lib/test-environment.mjs",
+];
+
+/** @typedef {{ name: string; scripts?: Record<string, string> }} Manifest */
+
+/** @param {string} path @returns {Manifest} */
+const readManifest = (path) => {
+  /** @type {unknown} */
+  const parsed = JSON.parse(source(path));
+  return /** @type {Manifest} */ (parsed);
+};
+
+/** Workspace manifests whose scripts preload the shared test environment. */
+const preloadingManifests = () =>
+  ["apps", "packages", "services"].flatMap((group) =>
+    readdirSync(join(repositoryRoot, group), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => `${group}/${entry.name}/package.json`)
+      .filter((path) => existsSync(join(repositoryRoot, path)))
+      .map((path) => readManifest(path))
+      .filter(({ scripts = {} }) =>
+        Object.values(scripts).some((script) =>
+          script.includes("scripts/lib/test-environment.mjs"),
+        ),
+      ),
+  );
+
+void test("declares the shared test environment for every package test that preloads it", () => {
+  const preloading = preloadingManifests();
+  assert.ok(preloading.length >= 7, String(preloading.length));
+  preloading.forEach(({ name }) => {
+    preloadFiles.forEach((path) => {
+      assert.ok(
+        rootInputs.some(
+          (input) =>
+            (input.packageName === name || input.packageName === undefined) &&
+            matchesRootInput(path, input.glob),
+        ),
+        `${name} preloads ${path}; declare it as a $TURBO_ROOT$ input of its test task`,
+      );
+    });
   });
 });

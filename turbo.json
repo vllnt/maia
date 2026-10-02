@@ -119,13 +119,20 @@
       ]
     },
     "test": {
-      "dependsOn": ["build"]
+      "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/lib/git-fixture-environment.mjs",
+        "$TURBO_ROOT$/scripts/lib/test-environment.mjs"
+      ]
     },
     "@maiaos/cli#test": {
       "dependsOn": ["build"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/fixtures/maia-core-skills/**"
+        "$TURBO_ROOT$/scripts/fixtures/maia-core-skills/**",
+        "$TURBO_ROOT$/scripts/lib/git-fixture-environment.mjs",
+        "$TURBO_ROOT$/scripts/lib/test-environment.mjs"
       ]
     },
     "@maiaos/node#test": {
@@ -141,7 +148,9 @@
         "$TURBO_ROOT$/apps/client/src/features/terminal/client/port.ts",
         "$TURBO_ROOT$/apps/client/src/platform/desktop/**",
         "$TURBO_ROOT$/packages/protocol/src/**",
-        "$TURBO_ROOT$/packages/sdk/src/**"
+        "$TURBO_ROOT$/packages/sdk/src/**",
+        "$TURBO_ROOT$/scripts/lib/git-fixture-environment.mjs",
+        "$TURBO_ROOT$/scripts/lib/test-environment.mjs"
       ]
     },
     "@maiaos/protocol#test": {

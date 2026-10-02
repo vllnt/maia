@@ -58,9 +58,10 @@ const OMITTED_BUILD_ENTRY_COUNT = 2;
 // bundled program shrinks by 228 bytes, but esbuild renames its identifiers
 // and the compressed standalone grows by 60 bytes. TypeScript 7 declaration
 // emit and the `@typescript/native` manifest line add 11 packed and 145
-// unpacked bytes; the standalone executable keeps its size.
+// unpacked bytes; the standalone executable keeps its size. The shared test
+// environment preload in the manifest's test script adds 48 unpacked bytes.
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 301_840;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 924_965;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 925_013;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 const STANDALONE_CEILING_BYTES = 256 * 1024;
