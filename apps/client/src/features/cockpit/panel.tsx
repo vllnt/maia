@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useReducer, useRef } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import {
   type Cockpit,
   type CockpitState,
+  projectOverview,
   projectPortfolioList,
 } from "@maiaos/client-core/cockpit";
 import type { NodeView } from "@maiaos/client-core/node-registry";
-import { Text, View } from "@tamagui/core";
+import { View } from "@tamagui/core";
 
 import { createPlatformCockpit, platformKeyboard } from "../../platform";
 import { launchEffect } from "../../platform/runtime";
@@ -32,13 +33,16 @@ import {
 import { useCockpit } from "./use-cockpit";
 import { useKeyboardCommands } from "./use-keyboard-commands";
 import { WorkBody } from "./work-body";
-import { WorkHeader } from "./work-header";
 
 type Ready = Extract<CockpitPlatform, { availability: "desktop-local" }>;
 
+/** Panels at least this wide place the statistics beside the overview. */
+const WIDE_PANEL = 960;
+
 /**
- * The IDs the keyboard walks, attention items or the visible page; the
- * selection follows them as the Node reorders the list.
+ * The IDs the keyboard walks, in display order: the overview's shown rows,
+ * the attention items or the visible page. The selection follows them as
+ * the Node reorders the list.
  */
 function useVisible(
   state: CockpitState,
@@ -49,32 +53,50 @@ function useVisible(
     () => projectPortfolioList(state.index, state.runtimes, ui.list),
     [state.index, state.runtimes, ui.list],
   );
-  const ids = useMemo(
+  const overview = useMemo(
     () =>
-      ui.view === "attention"
-        ? state.attention.map((item) => item.sessionId)
-        : page.rows.map((row) => row.sessionId),
-    [page, state.attention, ui.view],
+      projectOverview({
+        attention: state.attention,
+        index: state.index,
+        list: ui.list,
+        runtimes: state.runtimes,
+      }),
+    [state.attention, state.index, state.runtimes, ui.list],
   );
+  const ids = useMemo(() => {
+    if (ui.view === "attention")
+      return state.attention.map((item) => item.sessionId);
+    if (ui.view === "portfolio") return page.rows.map((row) => row.sessionId);
+    return overview.groups.flatMap((group) =>
+      group.rows.map((row) => row.sessionId),
+    );
+  }, [overview, page, state.attention, ui.view]);
   useEffect(() => {
     dispatch({ ids, type: "reconcile" });
   }, [dispatch, ids]);
-  return { ids, page };
+  return { ids, overview, page };
 }
 
-/** A polite live region for short command feedback. */
-function Notice({ text }: { readonly text: string }) {
-  return text === "" ? null : (
-    <Text
-      aria-live="polite"
-      color="$mutedForeground"
-      fontSize="$caption"
-      role="status"
-    >
-      {text}
-    </Text>
-  );
-}
+/** The panel's measured width decides its density; it owns no other state. */
+const usePanelWidth = () => {
+  const [width, setWidth] = useState(0);
+  return {
+    compact: width < WIDE_PANEL / 2,
+    onLayout: (event: { nativeEvent: { layout: { width: number } } }) => {
+      setWidth(event.nativeEvent.layout.width);
+    },
+    wide: width >= WIDE_PANEL,
+  };
+};
+
+const scopeName = (state: CockpitState, ui: CockpitUiState) => {
+  const { scope } = ui.list;
+  if (scope.kind === "workspace")
+    return state.index.workspaces.get(scope.workspaceId)?.name;
+  if (scope.kind === "project")
+    return state.index.projects.get(scope.projectId)?.name;
+  return;
+};
 
 const uiTargets = (
   ui: CockpitUiState,
@@ -105,7 +127,9 @@ function ReadyCockpit({
   const [ui, dispatch] = useReducer(reduceCockpitUi, initialCockpitUi);
   const controls = useRef<SessionDetailControls>(undefined);
   const filterRef = useRef<InputFieldHandle>(null);
-  const { ids, page } = useVisible(state, ui, dispatch);
+  const { ids, overview, page } = useVisible(state, ui, dispatch);
+  const { compact, onLayout, wide } = usePanelWidth();
+  const scope = scopeName(state, ui);
   const targets = {
     controls,
     dispatch,
@@ -120,29 +144,29 @@ function ReadyCockpit({
   );
   return (
     <View
+      backgroundColor="$background"
       flex={1}
-      gap="$space2"
+      gap="$space4"
       id={keyboardSurface("work")}
       minHeight={0}
-      padding="$space2"
+      onLayout={onLayout}
+      padding={wide ? "$space6" : "$space4"}
     >
-      <WorkHeader
-        dispatch={dispatch}
-        state={state}
-        view={ui.view}
-        {...(node === undefined ? {} : { node })}
-      />
-      <Notice text={ui.notice ?? ""} />
       <WorkBody
         client={platform.client}
+        compact={compact}
         dispatch={dispatch}
         filterRef={filterRef}
         onControls={(next) => {
           controls.current = next;
         }}
+        overview={overview}
         page={page}
+        {...(node === undefined ? {} : { node })}
+        {...(scope === undefined ? {} : { scopeName: scope })}
         state={state}
         ui={ui}
+        wide={wide}
       />
       <OverlayHost
         available={(command) => commandAvailable(targets, command)}

@@ -1,36 +1,56 @@
 import type {
   CockpitClient,
+  CockpitOverview,
   CockpitState,
   PortfolioListPage,
 } from "@maiaos/client-core/cockpit";
+import type { NodeView } from "@maiaos/client-core/node-registry";
 import { Text, View } from "@tamagui/core";
 import type { RefObject } from "react";
 
 import type { InputFieldHandle } from "../../ui/atoms";
 
 import { keyboardSurface } from "./keyboard-port";
-import { AttentionList, PortfolioControls, PortfolioList } from "./lists";
+import {
+  AttentionList,
+  OverviewBody,
+  PortfolioControls,
+  PortfolioList,
+  TaskDock,
+} from "./lists";
 import { SessionDetail, type SessionDetailControls } from "./session";
 import type { CockpitUiAction, CockpitUiState } from "./ui.model";
+import { WorkHeader } from "./work-header";
 
 type Props = {
   readonly client: CockpitClient;
+  /** Narrow panels condense the header. */
+  readonly compact: boolean;
   readonly dispatch: (action: CockpitUiAction) => void;
   readonly filterRef: RefObject<InputFieldHandle | null>;
+  readonly node?: NodeView;
   readonly onControls: (controls?: SessionDetailControls) => void;
+  readonly overview: CockpitOverview;
   readonly page?: PortfolioListPage;
+  readonly scopeName?: string;
   readonly state: CockpitState;
   readonly ui: CockpitUiState;
+  readonly wide: boolean;
 };
 
-const scopeName = (state: CockpitState, ui: CockpitUiState) => {
-  const { scope } = ui.list;
-  if (scope.kind === "workspace")
-    return state.index.workspaces.get(scope.workspaceId)?.name;
-  if (scope.kind === "project")
-    return state.index.projects.get(scope.projectId)?.name;
-  return;
-};
+/** A polite live region for short command feedback. */
+function Notice({ text }: { readonly text: string }) {
+  return text === "" ? null : (
+    <Text
+      aria-live="polite"
+      color="$mutedForeground"
+      fontSize="$caption"
+      role="status"
+    >
+      {text}
+    </Text>
+  );
+}
 
 function Detail({
   client,
@@ -38,7 +58,10 @@ function Detail({
   onControls,
   sessionId,
   state,
-}: Omit<Props, "filterRef" | "ui"> & { readonly sessionId: string }) {
+  wide,
+}: Pick<Props, "client" | "dispatch" | "onControls" | "state" | "wide"> & {
+  readonly sessionId: string;
+}) {
   const session = state.index.sessions.get(sessionId);
   const runtime = state.runtimes.get(sessionId);
   return (
@@ -58,38 +81,35 @@ function Detail({
       }
       {...(runtime === undefined ? {} : { runtime })}
       sessionId={sessionId}
+      wide={wide}
     />
   );
 }
 
-/** The focused Session, the attention list or the paged list of all Sessions. */
-export function WorkBody(props: Props) {
-  const { dispatch, filterRef, page, state, ui } = props;
-  const open = (sessionId: string) => {
-    dispatch({ sessionId, type: "focus" });
-  };
-  const selection =
-    ui.selection.selectedId === undefined
-      ? {}
-      : { selectedId: ui.selection.selectedId };
-  if (ui.focused !== undefined)
-    return <Detail {...props} sessionId={ui.focused} />;
-  if (ui.view === "attention")
-    return state.attention.length === 0 ? (
+function AttentionView({ dispatch, state, ui }: Props) {
+  if (state.attention.length === 0)
+    return (
       <Text color="$mutedForeground" padding="$space3" role="status">
         Nothing needs you right now. Failed, stalled, interrupted and
         approval-waiting Sessions appear here.
       </Text>
-    ) : (
-      <AttentionList
-        focusRequest={ui.focusRequest}
-        index={state.index}
-        items={state.attention}
-        onOpen={open}
-        {...selection}
-      />
     );
-  const scope = scopeName(state, ui);
+  return (
+    <AttentionList
+      focusRequest={ui.focusRequest}
+      index={state.index}
+      items={state.attention}
+      onOpen={(sessionId) => {
+        dispatch({ sessionId, type: "focus" });
+      }}
+      {...(ui.selection.selectedId === undefined
+        ? {}
+        : { selectedId: ui.selection.selectedId })}
+    />
+  );
+}
+
+function PortfolioView({ dispatch, filterRef, page, scopeName, ui }: Props) {
   return (
     <View flex={1} gap="$space2" minHeight={0}>
       {page === undefined ? undefined : (
@@ -109,14 +129,88 @@ export function WorkBody(props: Props) {
           }}
           page={page}
           text={ui.list.text}
-          {...(scope === undefined ? {} : { scope })}
+          {...(scopeName === undefined ? {} : { scope: scopeName })}
         />
       )}
       <PortfolioList
         focusRequest={ui.focusRequest}
-        onOpen={open}
+        onOpen={(sessionId) => {
+          dispatch({ sessionId, type: "focus" });
+        }}
         rows={page?.rows ?? []}
-        {...selection}
+        {...(ui.selection.selectedId === undefined
+          ? {}
+          : { selectedId: ui.selection.selectedId })}
+      />
+    </View>
+  );
+}
+
+function ListViews(props: Props) {
+  const { dispatch, filterRef, overview, scopeName, ui, wide } = props;
+  if (ui.view === "attention") return <AttentionView {...props} />;
+  if (ui.view === "portfolio") return <PortfolioView {...props} />;
+  return (
+    <OverviewBody
+      filterRef={filterRef}
+      focusRequest={ui.focusRequest}
+      onCommand={(command) => {
+        dispatch({ command, ids: [], type: "command" });
+      }}
+      onFilter={(text) => {
+        dispatch({ action: { text, type: "text" }, type: "list" });
+      }}
+      onOpen={(sessionId) => {
+        dispatch({ sessionId, type: "focus" });
+      }}
+      onShowGroup={(group) => {
+        dispatch({ group, type: "show-group" });
+      }}
+      overview={overview}
+      {...(scopeName === undefined ? {} : { scopeName })}
+      {...(ui.selection.selectedId === undefined
+        ? {}
+        : { selectedId: ui.selection.selectedId })}
+      text={ui.list.text}
+      wide={wide}
+    />
+  );
+}
+
+/**
+ * The focused Session, or the header and one of the three list views above
+ * the command dock that starts a New Session from a typed task.
+ */
+export function WorkBody(props: Props) {
+  const { compact, dispatch, node, scopeName, state, ui } = props;
+  if (ui.focused !== undefined)
+    return (
+      <View flex={1} gap="$space2" minHeight={0}>
+        <Notice text={ui.notice ?? ""} />
+        <Detail {...props} sessionId={ui.focused} />
+      </View>
+    );
+  return (
+    <View flex={1} gap="$space4" minHeight={0}>
+      <WorkHeader
+        compact={compact}
+        dispatch={dispatch}
+        state={state}
+        view={ui.view}
+        {...(node === undefined ? {} : { node })}
+        {...(scopeName === undefined ? {} : { scopeName })}
+      />
+      <Notice text={ui.notice ?? ""} />
+      <View flex={1} minHeight={0}>
+        <ListViews {...props} />
+      </View>
+      <TaskDock
+        onNewSession={(text) => {
+          dispatch({
+            overlay: { kind: "new", ...(text === "" ? {} : { text }) },
+            type: "overlay",
+          });
+        }}
       />
     </View>
   );

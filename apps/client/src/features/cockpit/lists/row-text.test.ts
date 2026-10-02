@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { rowDetail, stateTone } from "./row-text.ts";
+import { rowDetail, stateGlyph, stateLabel, stateTone } from "./row-text.ts";
 
 void test("rows name the exact Session and color-code only alongside text", () => {
   assert.equal(
@@ -21,4 +21,15 @@ void test("rows name the exact Session and color-code only alongside text", () =
   assert.equal(stateTone("failed"), "danger");
   assert.equal(stateTone("waiting-approval"), "warning");
   assert.equal(stateTone("idle"), "neutral");
+  assert.deepEqual(
+    (["waiting-approval", "running", "idle", "stopped"] as const).map(
+      (state) => [stateLabel(state), stateGlyph(state)],
+    ),
+    [
+      ["Needs approval", "circleAlert"],
+      ["Running", "activity"],
+      ["Idle", "clock"],
+      ["Stopped", "circleStop"],
+    ],
+  );
 });

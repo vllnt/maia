@@ -105,6 +105,7 @@ export function CreateSheet({
   client,
   index,
   initialProjectId,
+  initialText = "",
   mode,
   onBusy,
   onClose,
@@ -112,6 +113,8 @@ export function CreateSheet({
   readonly client: CockpitClient;
   readonly index: PortfolioIndex;
   readonly initialProjectId?: string;
+  /** A task typed in the command dock, as the first message. */
+  readonly initialText?: string;
   readonly mode: "bulk" | "single";
   /** A running batch keeps the sheet open until every item settles. */
   readonly onBusy: (busy: boolean) => void;
@@ -120,7 +123,7 @@ export function CreateSheet({
   const [fields, setFields] = useState<CreationFields>({
     executor: "codex-cli",
     ...(initialProjectId === undefined ? {} : { projectId: initialProjectId }),
-    text: "",
+    text: initialText,
   });
   const creation = useCreation(client, { ...fields, mode });
   const editing =

@@ -74,6 +74,9 @@ export function OverlayHost(props: Props) {
         {...(scope.kind === "project"
           ? { initialProjectId: scope.projectId }
           : {})}
+        {...(overlay.kind === "new" && overlay.text !== undefined
+          ? { initialText: overlay.text }
+          : {})}
         mode={overlay.kind === "bulk" ? "bulk" : "single"}
         onBusy={(busy) => {
           dispatch({ busy, type: "creation-busy" });

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 import {
   type AttentionItem,
@@ -6,92 +6,44 @@ import {
   type PortfolioIndex,
   type PortfolioRow,
 } from "@maiaos/client-core/cockpit";
-import { Text, View } from "@tamagui/core";
+import { View } from "@tamagui/core";
 import type { FlatList } from "react-native";
 
-import { Badge, InteractiveFrame, VirtualList } from "../../../ui/atoms";
+import { VirtualList } from "../../../ui/atoms";
+import { LIST_ROW_PITCH, ListRow } from "../../../ui/molecules";
+import { space } from "../../../ui/theme";
 
 import {
   attentionTone,
-  type BadgeTone,
   rowDetail,
+  stateGlyph,
+  stateLabel,
   stateTone,
 } from "./row-text";
 
-export const ROW_HEIGHT = 64;
-
-type RowProps = {
-  readonly badge: { readonly label: string; readonly tone: BadgeTone };
-  readonly detail: string;
-  readonly focusRef: (handle: null | RowHandle) => void;
-  readonly label: string;
-  readonly onPress: () => void;
-  readonly selected: boolean;
-  readonly title: string;
-};
-
-function SessionRow({
-  badge,
-  detail,
-  focusRef,
-  label,
-  onPress,
-  selected,
-  title,
-}: RowProps) {
-  return (
-    <InteractiveFrame
-      focusRef={focusRef}
-      label={label}
-      onPress={onPress}
-      role="button"
-    >
-      {({ focused, pressed }) => (
-        <View
-          backgroundColor={selected || pressed ? "$accent" : "$background"}
-          borderColor={
-            focused ? "$focusRing" : selected ? "$foreground" : "$background"
-          }
-          borderLeftWidth={3}
-          borderWidth={focused ? 2 : 0}
-          gap="$space1"
-          height={ROW_HEIGHT}
-          justifyContent="center"
-          paddingHorizontal="$space3"
-        >
-          <View
-            alignItems="center"
-            flexDirection="row"
-            gap="$space2"
-            minWidth={0}
-          >
-            <Badge tone={badge.tone}>{badge.label}</Badge>
-            <Text
-              color="$foreground"
-              flex={1}
-              fontSize="$bodySmall"
-              fontWeight="600"
-              numberOfLines={1}
-            >
-              {title}
-            </Text>
-          </View>
-          <Text color="$mutedForeground" fontSize="$caption" numberOfLines={1}>
-            {detail}
-          </Text>
-        </View>
-      )}
-    </InteractiveFrame>
-  );
-}
-
-/** Keeps the selected row in view as the keyboard moves it. */
-type RowHandle = { readonly focus: () => void };
+/** A row's focus handle, so the keyboard can move real focus to it. */
+export type RowHandle = { readonly focus: () => void };
 
 /**
  * Keeps the selected row in view and, when `focusRequest` changes, moves
  * real keyboard focus to it (a roving focus), so a screen reader follows.
  */
+export const useRowFocus = (selected: {
+  readonly focusRequest: number;
+  readonly id?: string;
+}) => {
+  const rows = useRef(new Map<string, RowHandle>());
+  const { focusRequest, id } = selected;
+  useEffect(() => {
+    if (focusRequest > 0 && id !== undefined) rows.current.get(id)?.focus();
+  }, [focusRequest, id]);
+  const register = (rowId: string) => (handle: null | RowHandle) => {
+    if (handle === null) rows.current.delete(rowId);
+    else rows.current.set(rowId, handle);
+  };
+  return register;
+};
+
 const useSelectedRow = <TItem,>(
   items: readonly TItem[],
   selected: {
@@ -101,7 +53,6 @@ const useSelectedRow = <TItem,>(
   },
 ) => {
   const list = useRef<FlatList<TItem>>(null);
-  const rows = useRef(new Map<string, RowHandle>());
   const { focusRequest, id, index } = selected;
   useEffect(() => {
     if (index >= 0 && index < items.length)
@@ -111,15 +62,28 @@ const useSelectedRow = <TItem,>(
         viewPosition: 0.5,
       });
   }, [items.length, index]);
-  useEffect(() => {
-    if (focusRequest > 0 && id !== undefined) rows.current.get(id)?.focus();
-  }, [focusRequest, id]);
-  const register = (rowId: string) => (handle: null | RowHandle) => {
-    if (handle === null) rows.current.delete(rowId);
-    else rows.current.set(rowId, handle);
-  };
+  const register = useRowFocus({
+    focusRequest,
+    ...(id === undefined ? {} : { id }),
+  });
   return { list, register };
 };
+
+/** One fixed-pitch slot: the 48 px row and the 8 px gap below it. */
+function Slot({ children }: { readonly children: ReactNode }) {
+  return (
+    <View height={LIST_ROW_PITCH} paddingBottom="$space2">
+      {children}
+    </View>
+  );
+}
+
+/** Room for the rows' shadow and focus ring inside the scroll clip. */
+const listPadding = {
+  paddingBottom: space.space4,
+  paddingHorizontal: space.space1,
+  paddingTop: space.space1,
+} as const;
 
 export function AttentionList({
   focusRequest,
@@ -144,6 +108,7 @@ export function AttentionList({
   });
   return (
     <VirtualList
+      contentContainerStyle={listPadding}
       data={items}
       keyExtractor={(item) => item.sessionId}
       listRef={list}
@@ -153,20 +118,23 @@ export function AttentionList({
         const reason = attentionLabel(item.reason);
         const selected = item.sessionId === selectedId;
         return (
-          <SessionRow
-            badge={{ label: reason, tone: attentionTone(item.reason) }}
-            detail={`${item.sessionId} · updated ${item.updatedAt.slice(11, 19)}`}
-            focusRef={register(item.sessionId)}
-            label={`${reason}: ${project}, ${item.sessionId}${selected ? ", selected" : ""}`}
-            onPress={() => {
-              onOpen(item.sessionId);
-            }}
-            selected={selected}
-            title={project}
-          />
+          <Slot>
+            <ListRow
+              detail={`${item.sessionId} · updated ${item.updatedAt.slice(11, 19)}`}
+              focusRef={register(item.sessionId)}
+              glyph="circleAlert"
+              label={`${reason}: ${project}, ${item.sessionId}${selected ? ", selected" : ""}`}
+              onPress={() => {
+                onOpen(item.sessionId);
+              }}
+              selected={selected}
+              status={{ label: reason, tone: attentionTone(item.reason) }}
+              title={project}
+            />
+          </Slot>
         );
       }}
-      rowHeight={ROW_HEIGHT}
+      rowHeight={LIST_ROW_PITCH}
     />
   );
 }
@@ -190,27 +158,33 @@ export function PortfolioList({
   });
   return (
     <VirtualList
+      contentContainerStyle={listPadding}
       data={rows}
       keyExtractor={(row) => row.sessionId}
       listRef={list}
       renderItem={({ item }) => {
         const selected = item.sessionId === selectedId;
-        const detail = rowDetail(item);
         return (
-          <SessionRow
-            badge={{ label: item.state, tone: stateTone(item.state) }}
-            detail={detail}
-            focusRef={register(item.sessionId)}
-            label={`${item.state}: ${item.projectName}, ${item.sessionId}${selected ? ", selected" : ""}`}
-            onPress={() => {
-              onOpen(item.sessionId);
-            }}
-            selected={selected}
-            title={item.projectName}
-          />
+          <Slot>
+            <ListRow
+              detail={rowDetail(item)}
+              focusRef={register(item.sessionId)}
+              glyph={stateGlyph(item.state)}
+              label={`${item.state}: ${item.projectName}, ${item.sessionId}${selected ? ", selected" : ""}`}
+              onPress={() => {
+                onOpen(item.sessionId);
+              }}
+              selected={selected}
+              status={{
+                label: stateLabel(item.state),
+                tone: stateTone(item.state),
+              }}
+              title={item.projectName}
+            />
+          </Slot>
         );
       }}
-      rowHeight={ROW_HEIGHT}
+      rowHeight={LIST_ROW_PITCH}
     />
   );
 }

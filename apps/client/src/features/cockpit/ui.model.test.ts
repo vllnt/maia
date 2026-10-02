@@ -204,3 +204,42 @@ void test("a running batch keeps its sheet: nothing closes or replaces it", () =
   );
   assert.equal(settled.overlay, undefined);
 });
+
+void test("the overview opens first; an All link opens its group and back returns", () => {
+  assert.equal(initialCockpitUi.view, "overview");
+  const attention = run([{ group: "attention", type: "show-group" }]);
+  assert.deepEqual([attention.view, attention.list.states], ["attention", []]);
+  const active = run([
+    { action: { page: 2, type: "page" }, type: "list" },
+    { group: "active", type: "show-group" },
+  ]);
+  assert.deepEqual(
+    [active.view, active.list.states, active.list.page],
+    ["portfolio", ["starting", "running", "stopping"], 0],
+  );
+  const all = reduceCockpitUi(active, { type: "view", view: "portfolio" });
+  assert.deepEqual(all.list.states, []);
+  const detail = reduceCockpitUi(active, {
+    sessionId: "session_b",
+    type: "focus",
+  });
+  const closed = reduceCockpitUi(detail, {
+    command: "detail.close",
+    ids,
+    type: "command",
+  });
+  assert.deepEqual([closed.view, closed.focused], ["portfolio", undefined]);
+  const overview = reduceCockpitUi(closed, {
+    command: "detail.close",
+    ids,
+    type: "command",
+  });
+  assert.equal(overview.view, "overview");
+});
+
+void test("the command dock opens New Session with its task text", () => {
+  const state = run([
+    { overlay: { kind: "new", text: "Fix the login" }, type: "overlay" },
+  ]);
+  assert.deepEqual(state.overlay, { kind: "new", text: "Fix the login" });
+});

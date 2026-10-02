@@ -4,7 +4,7 @@ import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { styled, Text, View } from "@tamagui/core";
 import { useWindowDimensions } from "react-native";
 
-import { Button, semanticLabelProps } from "../../../ui/atoms";
+import { Button, IconButton, semanticLabelProps } from "../../../ui/atoms";
 import { ScopedModal as Modal } from "../../../ui/molecules";
 import { CockpitPanel } from "../../cockpit";
 import {
@@ -51,12 +51,13 @@ const WorkColumn = styled(View, {
 
 const CompactBar = styled(View, {
   alignItems: "center",
-  borderBottomColor: "$border",
-  borderBottomWidth: 1,
+  backgroundColor: "$background",
   flexDirection: "row",
   gap: "$space2",
+  minHeight: "$commandDock",
   name: "CoordinatorCompactBar",
-  padding: "$space2",
+  paddingHorizontal: "$space4",
+  paddingVertical: "$space2",
 });
 
 const DrawerScrim = styled(View, {
@@ -110,7 +111,18 @@ function CompactDrawer({
       flex={align === "full" ? 1 : undefined}
       minWidth={0}
     >
-      <Button onPress={onClose}>{closeLabel}</Button>
+      <View
+        alignItems="flex-end"
+        paddingHorizontal="$space4"
+        paddingTop="$space2"
+      >
+        <IconButton
+          glyph="x"
+          label={closeLabel}
+          onPress={onClose}
+          variant="surface"
+        />
+      </View>
       {children}
     </View>
   );

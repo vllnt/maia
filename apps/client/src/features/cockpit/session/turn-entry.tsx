@@ -10,40 +10,54 @@ const tone = (state: TimelineTurn["state"]) => {
   return "neutral" as const;
 };
 
+/** A muted author line over flat message text, as in a conversation. */
+function Message({
+  author,
+  children,
+  muted = false,
+  status,
+}: {
+  readonly author: string;
+  readonly children: string;
+  readonly muted?: boolean;
+  readonly status?: TimelineTurn["state"];
+}) {
+  return (
+    <View gap="$space1">
+      <View alignItems="center" flexDirection="row" gap="$space2">
+        <Text color="$mutedForeground" fontSize="$meta">
+          {author}
+        </Text>
+        {status === undefined ? undefined : (
+          <Badge tone={tone(status)}>{status}</Badge>
+        )}
+      </View>
+      <Text
+        color={muted ? "$mutedForeground" : "$foreground"}
+        fontSize="$control"
+        lineHeight="$control"
+        userSelect="text"
+      >
+        {children}
+      </Text>
+    </View>
+  );
+}
+
 /** One turn: the prompt as sent and the final reply once it settles. */
 export function TurnEntry({ turn }: { readonly turn: TimelineTurn }) {
   return (
-    <View
-      borderBottomColor="$border"
-      borderBottomWidth={1}
-      gap="$space1"
-      paddingVertical="$space2"
-    >
-      <View flexDirection="row" gap="$space2">
-        <Badge tone={tone(turn.state)}>{turn.state}</Badge>
-        <Text color="$mutedForeground" fontSize="$caption">
-          {turn.turnId}
-        </Text>
-      </View>
-      <Text
-        color="$foreground"
-        fontSize="$bodySmall"
-        fontWeight="600"
-        userSelect="text"
-      >
-        {turn.inputText}
-      </Text>
-      <Text
-        color={
-          turn.responseText === undefined ? "$mutedForeground" : "$foreground"
-        }
-        fontSize="$bodySmall"
-        userSelect="text"
+    <View gap="$space3" paddingVertical="$space2">
+      <Message author={`You · ${turn.turnId}`}>{turn.inputText}</Message>
+      <Message
+        author="Session"
+        muted={turn.responseText === undefined}
+        status={turn.state}
       >
         {turn.responseText ??
           turn.failureReason ??
           "No final reply yet. Live items arrive with streaming (S12b)."}
-      </Text>
+      </Message>
     </View>
   );
 }

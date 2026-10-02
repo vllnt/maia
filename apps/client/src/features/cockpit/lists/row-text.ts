@@ -1,6 +1,10 @@
-import type { AttentionItem, PortfolioRow } from "@maiaos/client-core/cockpit";
+import type {
+  AttentionItem,
+  OverviewGroupId,
+  PortfolioRow,
+} from "@maiaos/client-core/cockpit";
 
-export type BadgeTone = "danger" | "neutral" | "positive" | "warning";
+import type { BadgeTone, IconGlyph } from "../../../ui/atoms";
 
 export const attentionTone = (reason: AttentionItem["reason"]): BadgeTone =>
   reason === "failed" ? "danger" : "warning";
@@ -15,6 +19,27 @@ export const stateTone = (state: PortfolioRow["state"]): BadgeTone => {
   )
     return "warning";
   return "neutral";
+};
+
+/** The Node-reported state as a word; the state code stays the source. */
+export const stateLabel = (state: PortfolioRow["state"]): string => {
+  if (state === "waiting-approval") return "Needs approval";
+  return `${state.charAt(0).toUpperCase()}${state.slice(1)}`;
+};
+
+/** The row's leading glyph repeats its state's text, never replaces it. */
+export const stateGlyph = (state: PortfolioRow["state"]): IconGlyph => {
+  if (state === "running" || state === "starting" || state === "stopping")
+    return "activity";
+  if (state === "idle") return "clock";
+  if (state === "stopped") return "circleStop";
+  return "circleAlert";
+};
+
+export const GROUP_TITLES: Readonly<Record<OverviewGroupId, string>> = {
+  active: "Active & queued",
+  attention: "Needs attention",
+  settled: "Idle & stopped",
 };
 
 /** The second row line: exact ID, Workspaces, executor and runtime health. */

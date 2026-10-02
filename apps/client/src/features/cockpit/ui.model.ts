@@ -3,6 +3,8 @@ import {
   initialPortfolioList,
   type LauncherResult,
   moveSelection,
+  OVERVIEW_GROUP_STATES,
+  type OverviewGroupId,
   type PortfolioListAction,
   type PortfolioListState,
   reconcileSelection,
@@ -11,13 +13,18 @@ import {
 } from "@maiaos/client-core/cockpit";
 import type { CommandContext, CommandId } from "@maiaos/client-core/commands";
 
-export type CockpitView = "attention" | "portfolio";
+/**
+ * `overview` groups every Session by attention, active and settled; the
+ * other two are the full attention list and the paged list of all Sessions.
+ */
+export type CockpitView = "attention" | "overview" | "portfolio";
 
 export type CockpitOverlay =
   | { readonly kind: "bulk" }
   | { readonly kind: "help" }
   | { readonly kind: "launcher" }
-  | { readonly kind: "new" }
+  /** `text` carries a task typed into the command dock. */
+  | { readonly kind: "new"; readonly text?: string }
   | { readonly kind: "stop"; readonly sessionId: string };
 
 /** Presentation state: what is open, selected and filtered. */
@@ -44,6 +51,7 @@ export type CockpitUiAction =
       readonly type: "command";
       readonly unavailable?: string;
     }
+  | { readonly group: OverviewGroupId; readonly type: "show-group" }
   | { readonly ids: readonly string[]; readonly type: "reconcile" }
   | { readonly notice?: string; readonly type: "notice" }
   | { readonly overlay?: CockpitOverlay; readonly type: "overlay" }
@@ -55,7 +63,7 @@ export const initialCockpitUi: CockpitUiState = {
   focusRequest: 0,
   list: initialPortfolioList,
   selection: emptySelection,
-  view: "attention",
+  view: "overview",
 };
 
 /**
@@ -94,11 +102,33 @@ const withoutOverlay = ({
   ...state
 }: CockpitUiState): CockpitUiState => state;
 
+/** Switching views clears selection; the all-Sessions view drops states. */
 const showView = (state: CockpitUiState, view: CockpitView) => ({
   ...withoutFocus(state),
+  ...(view === "portfolio"
+    ? { list: reducePortfolioList(state.list, { states: [], type: "states" }) }
+    : {}),
   selection: emptySelection,
   view,
 });
+
+/** An overview group's "All" link: the attention list or exact states. */
+const showGroup = (state: CockpitUiState, group: OverviewGroupId) =>
+  group === "attention"
+    ? showView(state, "attention")
+    : {
+        ...showView(state, "portfolio"),
+        list: reducePortfolioList(state.list, {
+          states: OVERVIEW_GROUP_STATES[group],
+          type: "states",
+        }),
+      };
+
+/** Back closes the open Session, else returns a full list to the overview. */
+const back = (state: CockpitUiState) =>
+  state.focused === undefined && state.view !== "overview"
+    ? showView(state, "overview")
+    : withoutFocus(state);
 
 const stopTarget = (state: CockpitUiState, ids: readonly string[]) => {
   const sessionId = state.focused ?? selected(state, ids);
@@ -139,7 +169,7 @@ const presentationCommand = (
     };
   if (command === "attention.open") return openSelected(state, ids);
   if (command === "session.stop") return stopTarget(state, ids);
-  if (command === "detail.close") return withoutFocus(state);
+  if (command === "detail.close") return back(state);
   if (command === "overlay.close") return withoutOverlay(state);
   if (command === "view.attention") return showView(state, "attention");
   if (command === "view.portfolio") return showView(state, "portfolio");
@@ -251,6 +281,8 @@ const reduceAction = (
         : { ...state, overlay: action.overlay };
     case "reconcile":
       return reconcile(state, action.ids);
+    case "show-group":
+      return showGroup(state, action.group);
     case "view":
       return showView(state, action.view);
   }
