@@ -95,3 +95,22 @@ void test("watch reports a Node turning stale with no exchange and skips repeats
       }),
     ).pipe(Effect.provide(TestClock.layer())),
   ));
+
+void test("new entries keep the exchanges of Nodes still listed and drop the rest", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const registry = yield* makeNodeRegistry([LOCAL_NODE, remote]);
+      yield* registry.recordContact("local", "instance_one");
+      yield* registry.recordFailure(remote.nodeId, "refused");
+      const lab = remoteNodeEntry({ host: "lab.example", name: "lab" });
+      yield* registry.setEntries([LOCAL_NODE, lab]);
+      const nodes = yield* registry.nodes;
+      assert.deepEqual(
+        nodes.map((node) => [node.nodeId, node.health, node.instanceId]),
+        [
+          ["local", "ready", "instance_one"],
+          ["remote:lab", "connecting", undefined],
+        ],
+      );
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));

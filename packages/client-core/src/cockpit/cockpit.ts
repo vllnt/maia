@@ -10,7 +10,7 @@ import {
 } from "effect";
 
 import { nextCompactId } from "../id-generator/index.js";
-import type { NodeRegistry } from "../node-registry/index.js";
+import { NODE_CONNECTING, type NodeRegistry } from "../node-registry/index.js";
 import { type NodeChange, NodeChanges } from "../presentation/index.js";
 
 import {
@@ -127,26 +127,37 @@ const publish = (ref: Ref, change: (state: CockpitState) => CockpitState) =>
     };
   });
 
+/** The Node itself refused, so the request reached it and it answered. */
+const answeredBy = (error: CockpitError): boolean =>
+  error.reason === "refused" ||
+  error.reason === "unavailable" ||
+  (error.reason === "denied" && error.code !== undefined);
+
 /**
- * A Node that answered, even with a refusal, counts as reached; a request
- * that got no answer marks it unreachable, with its reason.
+ * What one exchange says about the Node: an answer, even a refusal, counts as
+ * contact; no answer marks it connecting or unreachable with its reason; a
+ * local outcome such as a declined sheet says nothing about the Node.
  */
+const recordOutcome = (deps: CockpitDependencies, error: CockpitError) => {
+  if (error.code === NODE_CONNECTING)
+    return deps.registry.recordFailure(deps.nodeId, NODE_CONNECTING);
+  if (error.reason === "offline" || error.reason === "outcome_unknown")
+    return deps.registry.recordFailure(
+      deps.nodeId,
+      error.detail ?? error.code ?? error.reason,
+    );
+  return answeredBy(error)
+    ? deps.registry.recordContact(deps.nodeId)
+    : Effect.void;
+};
+
 const recorded = <TValue>(
   deps: CockpitDependencies,
   effect: Effect.Effect<TValue, CockpitError>,
 ) =>
   effect.pipe(
     Effect.tap(() => Effect.ignore(deps.registry.recordContact(deps.nodeId))),
-    Effect.tapError((error) =>
-      Effect.ignore(
-        error.reason === "offline" || error.reason === "outcome_unknown"
-          ? deps.registry.recordFailure(
-              deps.nodeId,
-              error.detail ?? error.code ?? error.reason,
-            )
-          : deps.registry.recordContact(deps.nodeId),
-      ),
-    ),
+    Effect.tapError((error) => Effect.ignore(recordOutcome(deps, error))),
   );
 
 const observeOnce = (deps: CockpitDependencies, ref: Ref) =>

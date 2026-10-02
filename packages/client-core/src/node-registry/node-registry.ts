@@ -134,6 +134,11 @@ export type NodeRegistry = {
     reason: string,
   ) => Effect.Effect<void, NodeRegistryError>;
   /**
+   * Replaces the Nodes it lists, in this order. A Node it already lists
+   * keeps its exchanges; the registry forgets a removed one.
+   */
+  readonly setEntries: (entries: readonly NodeEntry[]) => Effect.Effect<void>;
+  /**
    * Health over time: emits on every exchange and when a Node turns stale
    * without one, never repeating an unchanged list.
    */
@@ -185,6 +190,18 @@ const watchRecords = (records: Records, staleAfterMillis: number) =>
     Stream.changesWith(sameHealth),
   );
 
+/** The records of `entries`, keeping each listed Node's exchanges. */
+const relisted = (
+  current: ReadonlyMap<string, NodeRecord>,
+  entries: readonly NodeEntry[],
+): ReadonlyMap<string, NodeRecord> =>
+  new Map(
+    entries.map((entry) => [
+      entry.nodeId,
+      { ...current.get(entry.nodeId), entry },
+    ]),
+  );
+
 export const makeNodeRegistry = (
   entries: readonly NodeEntry[] = [LOCAL_NODE],
   staleAfter: Duration.Input = DEFAULT_STALE_AFTER,
@@ -207,6 +224,8 @@ export const makeNodeRegistry = (
             lastContactAt: now,
           })),
         recordFailure: (nodeId, reason) => change(nodeId, failed(reason)),
+        setEntries: (next) =>
+          SubscriptionRef.update(records, (current) => relisted(current, next)),
         watch: watchRecords(records, staleAfterMillis),
       };
     },

@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { MaiaClientError } from "@maiaos/sdk";
 import { Effect, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
-import { makeNodeRegistry } from "../node-registry/index.js";
+import {
+  makeNodeRegistry,
+  NODE_CONNECTING,
+  remoteNodeEntry,
+} from "../node-registry/index.js";
 import { type NodeChange, NodeChanges } from "../presentation/index.js";
 import { makeFakeNode } from "../testing/fake-node.js";
+import { scriptedClient } from "../testing/scripted-client.js";
 
 import { CockpitError } from "./client.js";
 import { type CockpitState, makeCockpit } from "./cockpit.js";
@@ -403,6 +409,46 @@ void test("a Node that refuses was still reached; only an unanswered read makes 
         assert.deepEqual(
           [local?.health, local?.lastFailure],
           ["unreachable", "outcome_unknown"],
+        );
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("a remote bridge still opening reads as connecting, not unreachable", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const vps = remoteNodeEntry({
+          host: "deploy@vps.example",
+          name: "vps",
+        });
+        const registry = yield* makeNodeRegistry([vps]);
+        const client = scriptedClient(() =>
+          Effect.fail(
+            new MaiaClientError("transport_failure", "Still connecting.", {
+              cause: {
+                detail: "Connecting to deploy@vps.example over SSH.",
+                reason: NODE_CONNECTING,
+              },
+            }),
+          ),
+        );
+        const cockpit = yield* makeCockpit({
+          client,
+          instance: Effect.succeed(vps.nodeId),
+          nodeId: vps.nodeId,
+          registry,
+        }).pipe(
+          Effect.provide(
+            Layer.succeed(NodeChanges, { watch: () => Stream.empty }),
+          ),
+        );
+        yield* settle;
+        assert.equal((yield* cockpit.current).status, "error");
+        const [node] = yield* registry.nodes;
+        assert.deepEqual(
+          [node?.health, node?.lastFailure],
+          ["connecting", NODE_CONNECTING],
         );
       }),
     ).pipe(Effect.provide(TestClock.layer())),
