@@ -1,7 +1,7 @@
 // Provenance: a reviewed port of vllnt/pi-config
 // extensions/pi-goal/prompt-frame.ts at commit
 // b90808fbd2e51301ab8351367c69c5166c44ead7, adapted to Maia's goal states and
-// Pi 1.0 system prompt sections (D-068).
+// Pi 1.0 system prompt sections (D-069).
 import {
   type PromptSection,
   renderPromptSection,

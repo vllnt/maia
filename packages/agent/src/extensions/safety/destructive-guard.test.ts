@@ -1,5 +1,5 @@
 // The cases from vllnt/pi-config extensions/pi-safety/destructive-guard.test.mjs
-// at commit b90808fbd2e51301ab8351367c69c5166c44ead7 (D-068). The tests read
+// at commit b90808fbd2e51301ab8351367c69c5166c44ead7 (D-069). The tests read
 // every command as text and never run one.
 import assert from "node:assert/strict";
 import test from "node:test";

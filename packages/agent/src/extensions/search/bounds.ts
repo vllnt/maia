@@ -1,5 +1,5 @@
 // Provenance: a reviewed port of vllnt/pi-config extensions/pi-search/bounds.ts
-// at commit b90808fbd2e51301ab8351367c69c5166c44ead7 (D-068).
+// at commit b90808fbd2e51301ab8351367c69c5166c44ead7 (D-069).
 
 /** The hit limit when a call names none. */
 export const DEFAULT_SEARCH_LIMIT = 80;

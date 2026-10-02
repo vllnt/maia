@@ -1,7 +1,7 @@
 // Provenance: a reviewed port of vllnt/pi-config
 // extensions/pi-safety/destructive-guard.ts at commit
 // b90808fbd2e51301ab8351367c69c5166c44ead7, rewritten without loops for the
-// Maia lint rules (D-068).
+// Maia lint rules (D-069).
 import { dirname, resolve } from "node:path";
 
 import {

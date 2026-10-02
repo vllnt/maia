@@ -1,6 +1,6 @@
 // Provenance: the unnamed-session fallback of vllnt/pi-config
 // extensions/pi-session-title/lifecycle.ts at commit
-// b90808fbd2e51301ab8351367c69c5166c44ead7 (D-068). The source asked paid
+// b90808fbd2e51301ab8351367c69c5166c44ead7 (D-069). The source asked paid
 // models for titles; Maia names a session from its first request without a
 // model call and never renames one that has a name.
 import type {

@@ -2,7 +2,7 @@
 // extensions/pi-tasks/task-text.ts (safeJsonLine, framePromptContribution) and
 // extensions/pi-goal/prompt-frame.ts at commit
 // b90808fbd2e51301ab8351367c69c5166c44ead7, rebuilt on Pi 1.0 system prompt
-// sections (D-068).
+// sections (D-069).
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 

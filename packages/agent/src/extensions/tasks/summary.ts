@@ -1,7 +1,7 @@
 // Provenance: the hot-set board digest of vllnt/pi-config
 // extensions/pi-tasks (task-text.ts digestBoardRows and digestBoardBytes,
 // runtime.ts digestBoard) at commit b90808fbd2e51301ab8351367c69c5166c44ead7,
-// reviewed and reduced to Maia's Session ledger (D-068).
+// reviewed and reduced to Maia's Session ledger (D-069).
 import {
   type PromptSection,
   renderPromptSection,

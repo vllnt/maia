@@ -279,7 +279,7 @@ void test("names an unnamed standalone session from its first request", async ()
 
 // Tool prompt metadata rules from vllnt/pi-config
 // extensions/pi-prompt-conformance/conformance.ts at commit
-// b90808fbd2e51301ab8351367c69c5166c44ead7 (D-068): a one-line snippet of at
+// b90808fbd2e51301ab8351367c69c5166c44ead7 (D-069): a one-line snippet of at
 // most 200 characters; one-line guidelines of at most 300 characters each and
 // 600 together, each naming its tool, with no repeats.
 type ToolMetadata = {
