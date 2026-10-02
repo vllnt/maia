@@ -38,7 +38,20 @@ void test("x asks to stop the exact selected or focused Session", () => {
     { command: "attention.next", ids, type: "command" },
     { command: "session.stop", ids, type: "command" },
   ]);
-  assert.deepEqual(listed.overlay, { kind: "stop", sessionId: "session_a" });
+  assert.deepEqual(listed.overlay, {
+    action: "stop",
+    kind: "lifecycle",
+    sessionId: "session_a",
+  });
+  const archive = run([
+    { command: "attention.next", ids, type: "command" },
+    { command: "session.archive", ids, type: "command" },
+  ]);
+  assert.deepEqual(archive.overlay, {
+    action: "archive",
+    kind: "lifecycle",
+    sessionId: "session_a",
+  });
   const empty = run([{ command: "session.stop", ids: [], type: "command" }]);
   assert.equal(empty.overlay, undefined);
 });

@@ -2,6 +2,7 @@ import {
   emptySelection,
   initialPortfolioList,
   type LauncherResult,
+  type LifecycleAction,
   moveSelection,
   type OverviewGroupId,
   type PortfolioIndex,
@@ -23,12 +24,17 @@ export type CockpitView =
   "attention" | "group" | "onboarding" | "overview" | "portfolio";
 
 export type CockpitOverlay =
+  | {
+      readonly action: LifecycleAction;
+      readonly kind: "lifecycle";
+      readonly sessionId: string;
+    }
   | { readonly kind: "bulk" }
   | { readonly kind: "help" }
+  /** Stop, resume or archive one Session after a confirmation. */
   | { readonly kind: "launcher" }
   /** `text` carries a task typed into the command dock. */
-  | { readonly kind: "new"; readonly text?: string }
-  | { readonly kind: "stop"; readonly sessionId: string };
+  | { readonly kind: "new"; readonly text?: string };
 
 /** Presentation state: what is open, selected and filtered. */
 export type CockpitUiState = {
@@ -131,11 +137,19 @@ const back = (state: CockpitUiState) =>
     ? showView(state, "overview")
     : withoutFocus(state);
 
-const stopTarget = (state: CockpitUiState, ids: readonly string[]) => {
+/** A lifecycle key acts on the open Session, else on the selected row. */
+const lifecycleTarget = (
+  state: CockpitUiState,
+  ids: readonly string[],
+  action: LifecycleAction,
+) => {
   const sessionId = state.focused ?? selected(state, ids);
   return sessionId === undefined
     ? state
-    : { ...state, overlay: { kind: "stop" as const, sessionId } };
+    : {
+        ...state,
+        overlay: { action, kind: "lifecycle" as const, sessionId },
+      };
 };
 
 const openSelected = (state: CockpitUiState, ids: readonly string[]) => {
@@ -169,7 +183,9 @@ const presentationCommand = (
       ),
     };
   if (command === "attention.open") return openSelected(state, ids);
-  if (command === "session.stop") return stopTarget(state, ids);
+  if (command === "session.stop") return lifecycleTarget(state, ids, "stop");
+  if (command === "session.archive")
+    return lifecycleTarget(state, ids, "archive");
   if (command === "detail.close") return back(state);
   if (command === "overlay.close") return withoutOverlay(state);
   if (command === "view.attention") return showView(state, "attention");

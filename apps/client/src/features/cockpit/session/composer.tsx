@@ -1,6 +1,11 @@
 import { useState } from "react";
 
-import type { SessionViewState } from "@maiaos/client-core/session-view";
+import type { LifecycleAction } from "@maiaos/client-core/cockpit";
+import {
+  queuedTurns,
+  type SessionActions as Available,
+  type SessionViewState,
+} from "@maiaos/client-core/session-view";
 import { Text, View } from "@tamagui/core";
 
 import { Button, semanticLabelProps } from "../../../ui/atoms";
@@ -11,9 +16,9 @@ import { noticeText } from "./notice";
 export type ComposerActions = {
   readonly onDraft: (text: string) => void;
   readonly onInterrupt: () => void;
+  readonly onLifecycle: (action: LifecycleAction) => void;
   readonly onRefresh: () => void;
   readonly onSend: () => void;
-  readonly onStop: () => void;
   readonly onWait: () => void;
 };
 
@@ -28,18 +33,22 @@ const useDraftText = (draft: string) => {
   return [text, setText] as const;
 };
 
-/** The Session's controls: interrupt and wait on an open turn, refresh, stop. */
+/**
+ * The Session's controls: interrupt and wait on an open turn, then the
+ * lifecycle actions the Node can take now. Each lifecycle action opens a
+ * confirmation bound to the Session's revision.
+ */
 export function SessionActions({
   actions,
-  open,
+  available,
   state,
 }: {
   readonly actions: ComposerActions;
-  readonly open: boolean;
+  readonly available: Available;
   readonly state?: SessionViewState;
 }) {
   const busy = state?.busy !== undefined;
-  const { onInterrupt, onRefresh, onStop, onWait } = actions;
+  const { onInterrupt, onLifecycle, onRefresh, onWait } = actions;
   return (
     <View
       flexDirection="row"
@@ -48,28 +57,74 @@ export function SessionActions({
       role="group"
       {...semanticLabelProps("Session actions")}
     >
-      <Button disabled={!open || busy} onPress={onInterrupt}>
+      <Button disabled={!available.interrupt || busy} onPress={onInterrupt}>
         Interrupt
       </Button>
       <Button
-        disabled={!open || busy || state?.waiting === true}
+        disabled={!available.interrupt || busy || state?.waiting === true}
         onPress={onWait}
       >
         {state?.waiting === true ? "Waiting…" : "Wait"}
       </Button>
+      {available.resume ? (
+        <Button
+          onPress={() => {
+            onLifecycle("resume");
+          }}
+        >
+          Resume
+        </Button>
+      ) : undefined}
+      {available.archive ? (
+        <Button
+          onPress={() => {
+            onLifecycle("archive");
+          }}
+        >
+          Archive
+        </Button>
+      ) : undefined}
       <Button onPress={onRefresh} variant="ghost">
         Refresh
       </Button>
-      <Button onPress={onStop} variant="danger">
-        Stop Session
-      </Button>
+      {available.stop ? (
+        <Button
+          onPress={() => {
+            onLifecycle("stop");
+          }}
+          variant="danger"
+        >
+          Stop Session
+        </Button>
+      ) : undefined}
+    </View>
+  );
+}
+
+/** Turns the Node accepted that wait behind the running one. */
+function Queued({ state }: { readonly state?: SessionViewState }) {
+  const queued = queuedTurns(state?.turns ?? []);
+  if (queued.length === 0) return null;
+  return (
+    <View gap="$space1" role="list" {...semanticLabelProps("Queued turns")}>
+      {queued.map((turn) => (
+        <Text
+          color="$mutedForeground"
+          fontSize="$meta"
+          key={turn.turnId}
+          numberOfLines={1}
+          role="listitem"
+        >
+          {`Queued · ${turn.inputText}`}
+        </Text>
+      ))}
     </View>
   );
 }
 
 /**
- * The Session's command dock: the draft and its send. The last outcome sits
- * above it as a polite status.
+ * The Session's command dock: queued turns, the draft and its send. The
+ * last outcome sits above it as a polite status.
  */
 export function Composer({
   actions,
@@ -87,6 +142,7 @@ export function Composer({
   const notice = noticeText(state?.notice);
   return (
     <View gap="$space2">
+      <Queued {...(state === undefined ? {} : { state })} />
       {notice === undefined ? undefined : (
         <Text
           color="$mutedForeground"

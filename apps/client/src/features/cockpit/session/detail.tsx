@@ -1,10 +1,24 @@
-import { type ComponentRef, useEffect, useRef } from "react";
+import {
+  type ComponentRef,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 
 import type {
   CockpitClient,
+  LifecycleAction,
   SessionRuntime,
 } from "@maiaos/client-core/cockpit";
-import type { SessionViewState } from "@maiaos/client-core/session-view";
+import {
+  projectConversation,
+  projectSessionSummary,
+  sessionActions,
+  type SessionAttach,
+  type SessionSummary,
+  type SessionViewState,
+} from "@maiaos/client-core/session-view";
 import { Text, View } from "@tamagui/core";
 
 import {
@@ -17,8 +31,9 @@ import { ViewHeader } from "../../../ui/molecules";
 import { stateLabel, stateTone } from "../lists";
 import { ConfirmAction } from "../overlays";
 
+import { ChangesPanel } from "./changes";
 import { Composer, type ComposerActions, SessionActions } from "./composer";
-import { TurnEntry } from "./turn-entry";
+import { Conversation } from "./conversation";
 import { useSessionView } from "./use-view";
 
 export type SessionDetailControls = {
@@ -27,31 +42,53 @@ export type SessionDetailControls = {
   readonly wait: () => void;
 };
 
-const OPEN = new Set(["dispatching", "queued", "running"]);
-
 const runtimeLine = (runtime?: SessionRuntime): string =>
   runtime === undefined
-    ? "No live runtime"
-    : `${runtime.runtime} · ${runtime.health}${runtime.turn === undefined ? "" : " · turn running"}`;
+    ? "no live runtime"
+    : `${runtime.runtime} ${runtime.health}`;
 
-/** Title, Node state and the exact identity, revision and runtime lines. */
+const join = (parts: readonly (string | undefined)[]) =>
+  parts.filter((part) => part !== undefined && part !== "").join(" · ");
+
+/** Title, Project, executor, model, account, time, tokens and identity. */
 function Summary({
+  projectName,
   runtime,
   sessionId,
   state,
+  summary,
 }: {
+  readonly projectName: string;
   readonly runtime?: SessionRuntime;
   readonly sessionId: string;
   readonly state?: SessionViewState;
+  readonly summary: SessionSummary;
 }) {
-  const session = state?.session;
   return (
-    <View gap="$space1">
-      <Text color="$mutedForeground" fontSize="$meta" userSelect="text">
-        {`${sessionId} · revision ${session?.revision ?? "…"} · ${session?.executor?.kind ?? "no executor"} · ${runtimeLine(runtime)}`}
+    <View gap="$space1" role="group" {...semanticLabelProps("Summary")}>
+      <Heading color="$foreground" fontSize="$body" fontWeight="600" level={4}>
+        {summary.title}
+      </Heading>
+      <Text color="$mutedForeground" fontSize="$control">
+        {join([
+          projectName,
+          summary.executor,
+          summary.model,
+          summary.connection,
+        ])}
       </Text>
       <Text color="$mutedForeground" fontSize="$meta">
-        {`Updated ${session?.updatedAt.slice(11, 19) ?? "…"} · ${String(state?.turns.length ?? 0)} turns`}
+        {join([
+          summary.elapsed === undefined
+            ? undefined
+            : `${summary.elapsed} elapsed`,
+          summary.tokens === undefined ? undefined : `${summary.tokens} tokens`,
+          `${String(summary.turns)} turns`,
+          runtimeLine(runtime),
+        ])}
+      </Text>
+      <Text color="$mutedForeground" fontSize="$meta" userSelect="text">
+        {`${sessionId} · revision ${state?.session?.revision ?? "…"}`}
       </Text>
       {state?.error === undefined ? undefined : (
         <Text color="$errorForeground" fontSize="$meta" role="alert">
@@ -62,85 +99,16 @@ function Summary({
   );
 }
 
-/** The turns as a conversation on one flat content surface. */
-function Conversation({ state }: { readonly state?: SessionViewState }) {
-  return (
-    <View
-      backgroundColor="$card"
-      borderColor="$border"
-      borderRadius="$panel"
-      borderWidth={1}
-      flex={1}
-      gap="$space2"
-      minHeight={0}
-      padding="$space4"
-    >
-      <Heading color="$foreground" fontSize="$body" fontWeight="600" level={4}>
-        Conversation
-      </Heading>
-      <ScrollSurface accessibilityLabel="Turns" flex={1}>
-        {state === undefined ? (
-          <Text role="status">Loading Session…</Text>
-        ) : undefined}
-        {state?.turns.length === 0 ? (
-          <Text color="$mutedForeground">No turns yet.</Text>
-        ) : undefined}
-        {state?.turns.map((turn) => (
-          <TurnEntry key={turn.turnId} turn={turn} />
-        ))}
-      </ScrollSurface>
-    </View>
-  );
-}
-
-/** Summary and actions beside the conversation, or above it when narrow. */
-function Columns({
-  actions,
-  open,
-  runtime,
-  sessionId,
-  state,
-  wide,
-}: {
-  readonly actions: ComposerActions;
-  readonly open: boolean;
-  readonly runtime?: SessionRuntime;
-  readonly sessionId: string;
-  readonly state?: SessionViewState;
-  readonly wide: boolean;
-}) {
-  const known = state === undefined ? {} : { state };
-  return (
-    <View
-      flex={1}
-      flexDirection={wide ? "row" : "column"}
-      gap={wide ? "$space6" : "$space4"}
-      minHeight={0}
-    >
-      <View
-        gap="$space4"
-        maxWidth={wide ? 584 : undefined}
-        width={wide ? "40%" : "100%"}
-      >
-        <Summary
-          {...(runtime === undefined ? {} : { runtime })}
-          sessionId={sessionId}
-          {...known}
-        />
-        <SessionActions actions={actions} open={open} {...known} />
-      </View>
-      <Conversation {...known} />
-    </View>
-  );
-}
-
 type Props = {
+  readonly attach?: SessionAttach;
   readonly client: CockpitClient;
   readonly composerSurface: string;
   readonly onBack: () => void;
   readonly onControls: (controls?: SessionDetailControls) => void;
-  readonly onStop: () => void;
+  readonly onLifecycle: (action: LifecycleAction) => void;
   readonly projectName: string;
+  /** The Session revision the cockpit holds; a newer one rereads the view. */
+  readonly revision?: string;
   readonly runtime?: SessionRuntime;
   readonly sessionId: string;
   /** Wide panels put the summary beside the conversation. */
@@ -151,13 +119,14 @@ type Props = {
  * The Session view's actions, handed to the keyboard while the detail is
  * open, and its heading, which takes focus when the detail opens.
  */
-const useDetailView = (
-  client: CockpitClient,
-  sessionId: string,
-  onControls: Props["onControls"],
-) => {
-  const view = useSessionView(client, sessionId);
-  const { prepareInterrupt, send, wait } = view;
+const useDetailView = (props: Props) => {
+  const { attach, client, onControls, onLifecycle, revision, sessionId } =
+    props;
+  const view = useSessionView(
+    { ...(attach === undefined ? {} : { attach }), client, sessionId },
+    revision,
+  );
+  const { prepareInterrupt, refresh, send, setDraft, wait } = view;
   useEffect(() => {
     onControls({ prepareInterrupt, send, wait });
     return () => {
@@ -168,46 +137,85 @@ const useDetailView = (
   useEffect(() => {
     heading.current?.focus();
   }, []);
-  return { heading, view };
-};
-
-/**
- * The focused Session: its Node state, actions, recent turns and the
- * composer dock. The keyboard and the confirmation dialog reach its actions
- * through `onControls`.
- */
-export function SessionDetail({
-  client,
-  composerSurface,
-  onBack,
-  onControls,
-  onStop,
-  projectName,
-  runtime,
-  sessionId,
-  wide,
-}: Props) {
-  const { heading, view } = useDetailView(client, sessionId, onControls);
-  const {
-    cancelInterrupt,
-    interrupt,
-    prepareInterrupt,
-    refresh,
-    send,
-    setDraft,
-    state,
-    wait,
-  } = view;
-  const open = state?.turns.some((turn) => OPEN.has(turn.state)) ?? false;
-  const known = state === undefined ? {} : { state };
-  const actions = {
+  const actions: ComposerActions = {
     onDraft: setDraft,
     onInterrupt: prepareInterrupt,
+    onLifecycle,
     onRefresh: refresh,
     onSend: send,
-    onStop,
     onWait: wait,
   };
+  return { ...view, actions, heading };
+};
+
+/** The view's projections: conversation, summary and available actions. */
+const useProjections = (state?: SessionViewState) =>
+  useMemo(() => {
+    const conversation = projectConversation(state?.turns ?? [], state?.live);
+    return {
+      available: sessionActions(state?.session, state?.turns ?? []),
+      conversation,
+      summary: projectSessionSummary({
+        ...(state?.connectionName === undefined
+          ? {}
+          : { connectionName: state.connectionName }),
+        conversation,
+        ...(state?.live === undefined ? {} : { live: state.live }),
+        ...(state?.observedAt === undefined ? {} : { now: state.observedAt }),
+        ...(state?.session === undefined ? {} : { session: state.session }),
+      }),
+    };
+  }, [state]);
+
+/**
+ * Wide panels scroll the summary column and the conversation apart;
+ * narrow ones stack them in one scroll.
+ */
+function Body({
+  children,
+  conversation,
+  wide,
+}: {
+  readonly children: ReactNode;
+  readonly conversation: ReactNode;
+  readonly wide: boolean;
+}) {
+  if (!wide)
+    return (
+      <ScrollSurface accessibilityLabel="Session" flex={1}>
+        <View gap="$space4">
+          {children}
+          {conversation}
+        </View>
+      </ScrollSurface>
+    );
+  return (
+    <View flex={1} flexDirection="row" gap="$space6" minHeight={0}>
+      <ScrollSurface
+        accessibilityLabel="Session summary"
+        flexGrow={0}
+        maxWidth={584}
+        width="40%"
+      >
+        <View gap="$space4">{children}</View>
+      </ScrollSurface>
+      {conversation}
+    </View>
+  );
+}
+
+/**
+ * The focused Session: its summary, actions and changed files beside the
+ * live conversation, and the composer dock below. The keyboard and the
+ * confirmation dialogs reach its actions through `onControls`.
+ */
+export function SessionDetail(props: Props) {
+  const { composerSurface, onBack, projectName, runtime, sessionId, wide } =
+    props;
+  const { actions, cancelInterrupt, heading, interrupt, state } =
+    useDetailView(props);
+  const { available, conversation, summary } = useProjections(state);
+  const known = state === undefined ? {} : { state };
   return (
     <View
       flex={1}
@@ -228,14 +236,28 @@ export function SessionDetail({
           </Badge>
         )}
       </ViewHeader>
-      <Columns
-        actions={actions}
-        open={open}
-        {...(runtime === undefined ? {} : { runtime })}
-        sessionId={sessionId}
-        {...known}
+      <Body
+        conversation={
+          <Conversation
+            agent={summary.executor ?? "Session"}
+            {...(state?.live === undefined ? {} : { live: state.live })}
+            loading={state === undefined}
+            scroll={wide}
+            turns={conversation}
+          />
+        }
         wide={wide}
-      />
+      >
+        <Summary
+          projectName={projectName}
+          {...(runtime === undefined ? {} : { runtime })}
+          sessionId={sessionId}
+          {...known}
+          summary={summary}
+        />
+        <SessionActions actions={actions} available={available} {...known} />
+        <ChangesPanel {...known} />
+      </Body>
       <Composer actions={actions} surfaceId={composerSurface} {...known} />
       <InterruptConfirm
         onCancel={cancelInterrupt}

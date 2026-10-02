@@ -181,6 +181,7 @@ function ReadyCockpit({
       padding={wide ? "$space6" : "$space4"}
     >
       <WorkBody
+        {...(platform.attach === undefined ? {} : { attach: platform.attach })}
         client={platform.client}
         compact={compact}
         dispatch={dispatch}

@@ -133,10 +133,9 @@ const reattaching = (live: LiveState): LiveState => ({
   status: "reconnecting",
 });
 
+/** A lost relay may recover; a refusal or an invalid frame would repeat. */
 const retryable = (error: AttachEnded | CockpitError) =>
-  error._tag === "CockpitError" &&
-  error.reason !== "unavailable" &&
-  error.reason !== "denied";
+  error._tag === "CockpitError" && error.reason === "offline";
 
 /**
  * Follows one Session's item stream until interrupted. A `resync`

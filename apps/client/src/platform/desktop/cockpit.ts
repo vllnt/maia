@@ -7,6 +7,7 @@ import type { CockpitPlatform } from "../../features/cockpit";
 
 import { createDesktopNodeStatusPlatform } from "./node-status";
 import { createDesktopNodeChangesLayer } from "./observation";
+import { makeDesktopSessionAttach } from "./session-attach";
 import { makeDesktopTerminalTransport } from "./terminal";
 
 /**
@@ -19,6 +20,7 @@ export const createDesktopCockpit = (): CockpitPlatform => {
     return { availability: "unavailable" };
   const status = createDesktopNodeStatusPlatform().service;
   return {
+    attach: makeDesktopSessionAttach(invoke),
     availability: "desktop-local",
     changes: createDesktopNodeChangesLayer(),
     client: createLocalNodeClient(makeDesktopTerminalTransport(invoke)),

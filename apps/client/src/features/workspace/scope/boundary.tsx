@@ -143,13 +143,16 @@ const useWorkspaceScopeBoundary = () => {
 
 export function WorkspaceScopeBoundary() {
   const { hydrate, select, state } = useWorkspaceScopeBoundary();
+  // The cockpit renders at once; the voice panel waits for the scope.
   if (state.kind === "loading")
     return (
-      <StatusPanel
-        body="Loading the server-authoritative Workspace context before voice starts."
-        kind="loading"
-        title="Loading Workspace context…"
-      />
+      <CoordinatorShell>
+        <StatusPanel
+          body="Loading the server-authoritative Workspace context before voice starts."
+          kind="loading"
+          title="Loading Workspace context…"
+        />
+      </CoordinatorShell>
     );
   if (state.kind === "error")
     return (

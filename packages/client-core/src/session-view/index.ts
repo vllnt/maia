@@ -1,3 +1,5 @@
+export type { SessionActions } from "./actions.js";
+export { sessionActions } from "./actions.js";
 export type { ConversationTurn, SessionSummary } from "./conversation.js";
 export {
   durationLabel,

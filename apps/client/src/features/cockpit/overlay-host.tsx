@@ -7,8 +7,8 @@ import type {
 import type { CompiledKeymap } from "@maiaos/client-core/commands";
 
 import { CreateSheet } from "./creation";
+import { LifecycleConfirm } from "./lifecycle-confirm";
 import { Launcher, ShortcutHelp } from "./overlays";
-import { StopConfirm } from "./stop-confirm";
 import type { CockpitUiAction, CockpitUiState } from "./ui.model";
 
 type Props = {
@@ -31,7 +31,7 @@ const describe = (state: CockpitState, sessionId: string) => {
   return `${sessionId} in ${project}`;
 };
 
-/** The one open overlay: launcher, help, creation or a destructive confirmation. */
+/** The one open overlay: launcher, help, creation or a lifecycle confirmation. */
 export function OverlayHost(props: Props) {
   const {
     available,
@@ -87,7 +87,8 @@ export function OverlayHost(props: Props) {
   }
   if (cockpit === undefined) return null;
   return (
-    <StopConfirm
+    <LifecycleConfirm
+      action={overlay.action}
       cockpit={cockpit}
       onClose={close}
       onNotice={onNotice}

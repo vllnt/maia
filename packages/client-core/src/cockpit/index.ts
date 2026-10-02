@@ -35,12 +35,16 @@ export type {
   ExecutionWorkspace,
   ExecutorConnection,
   ExecutorKind,
+  ExecutorStatus,
   LineRefusal,
   SessionCreation,
 } from "./creation.js";
 export {
+  connectionsFor,
+  EXECUTOR_KINDS,
+  executorStatuses,
+  listCreationConnections,
   listExecutionWorkspaces,
-  listExecutorConnections,
   makeSessionCreation,
   MAX_CREATION_BATCH,
   MAX_TASK_BYTES,

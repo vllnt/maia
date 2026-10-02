@@ -7,10 +7,12 @@ import { TestClock } from "effect/testing";
 import { makeFakeNode } from "../testing/fake-node.js";
 
 import {
+  connectionsFor,
   type CreationDraft,
   type CreationOutcome,
+  executorStatuses,
+  listCreationConnections,
   listExecutionWorkspaces,
-  listExecutorConnections,
   makeSessionCreation,
   MAX_CREATION_BATCH,
   previewDigest,
@@ -226,11 +228,21 @@ void test("the sheet reads ready Workspaces and the executor's accounts", () =>
         workspaces.map((workspace) => [workspace.id, workspace.kind]),
         [["workspace_2", "local-main"]],
       );
-      const claude = yield* listExecutorConnections(node.client, "claude-code");
+      const connections = yield* listCreationConnections(node.client);
       assert.deepEqual(
-        claude.map((connection) => connection.name),
+        connectionsFor(connections, "claude-code").map(
+          (connection) => connection.name,
+        ),
         ["account-1"],
       );
+      assert.deepEqual(executorStatuses(connections), [
+        { accounts: 1, gateways: 0, kind: "codex-cli" },
+        { accounts: 1, gateways: 0, kind: "claude-code" },
+      ]);
+      assert.deepEqual(executorStatuses([]), [
+        { accounts: 0, gateways: 0, kind: "codex-cli" },
+        { accounts: 0, gateways: 0, kind: "claude-code" },
+      ]);
     }),
   ));
 

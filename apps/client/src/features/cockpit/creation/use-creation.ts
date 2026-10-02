@@ -7,8 +7,7 @@ import {
   type CreationOutcome,
   type CreationPreview,
   type ExecutorConnection,
-  type ExecutorKind,
-  listExecutorConnections,
+  listCreationConnections,
   makeSessionCreation,
 } from "@maiaos/client-core/cockpit";
 import { Effect, Result } from "effect";
@@ -17,6 +16,7 @@ import { launchEffect, runEffectSync } from "../../../platform/runtime";
 
 import type { CreationPhase } from "./phase";
 
+/** Every account and gateway on the Node, once it answers. */
 export type CreationChoices = {
   readonly connections?: readonly ExecutorConnection[];
 };
@@ -26,26 +26,21 @@ export type CreationDraftInput = Omit<
   "projectId" | "workspaceId"
 > & { readonly projectId?: string };
 
-/**
- * The accounts that can run the chosen executor. Each answer carries the
- * executor it belongs to, so a late answer never fills a newer choice.
- */
-function useChoices(client: CockpitClient, executor: ExecutorKind) {
-  const [read, setRead] = useState<{
-    readonly connections: readonly ExecutorConnection[];
-    readonly executor: ExecutorKind;
-  }>();
+/** Reads the Node's accounts and gateways once per sheet. */
+function useChoices(client: CockpitClient): CreationChoices {
+  const [connections, setConnections] =
+    useState<readonly ExecutorConnection[]>();
   useEffect(
     () =>
-      launchEffect(Effect.result(listExecutorConnections(client, executor)), {
+      launchEffect(Effect.result(listCreationConnections(client)), {
         onExit: (exit) => {
           if (exit._tag === "Success" && Result.isSuccess(exit.value))
-            setRead({ connections: exit.value.success, executor });
+            setConnections(exit.value.success);
         },
       }),
-    [client, executor],
+    [client],
   );
-  return read?.executor === executor ? { connections: read.connections } : {};
+  return connections === undefined ? {} : { connections };
 }
 
 type Reporter = (outcomes: readonly CreationOutcome[]) => Effect.Effect<void>;
@@ -133,7 +128,7 @@ export function useCreation(client: CockpitClient, draft: CreationDraftInput) {
     () => runEffectSync(makeSessionCreation(client)),
     [client],
   );
-  const choices = useChoices(client, draft.executor);
+  const choices = useChoices(client);
   const [phase, setPhase] = useState<CreationPhase>({ kind: "draft" });
   return { ...actions(creation, setPhase, draft), choices, phase };
 }

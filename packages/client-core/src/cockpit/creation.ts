@@ -221,30 +221,59 @@ const splitLines = (draft: CreationDraft) => {
   };
 };
 
+/** The executors a Session can run, as the protocol names them. */
+export const EXECUTOR_KINDS: readonly ExecutorKind[] = [
+  "codex-cli",
+  "claude-code",
+];
+
 /** A gateway serves every executor; a vendor account serves its own. */
-const readConnections = (client: CockpitClient, executor: ExecutorKind) =>
-  read("connection.list", (options) =>
-    client.listConnections({ limit: 50 }, options),
-  ).pipe(
-    Effect.map((page) =>
-      page.items.filter(
-        (connection) =>
-          connection.executor === executor || connection.executor === "gateway",
-      ),
-    ),
+export const connectionsFor = (
+  connections: readonly Connection[],
+  executor: ExecutorKind,
+): readonly Connection[] =>
+  connections.filter(
+    (connection) =>
+      connection.executor === executor || connection.executor === "gateway",
   );
 
-/** A named account a Session can bind to. */
+/** The enabled accounts and gateways that can run one executor, counted. */
+export type ExecutorStatus = {
+  readonly accounts: number;
+  readonly gateways: number;
+  readonly kind: ExecutorKind;
+};
+
+export const executorStatuses = (
+  connections: readonly Connection[],
+): readonly ExecutorStatus[] =>
+  EXECUTOR_KINDS.map((kind) => {
+    const enabled = connectionsFor(connections, kind).filter(
+      (connection) => connection.state === "enabled",
+    );
+    const gateways = enabled.filter(
+      (connection) => connection.executor === "gateway",
+    ).length;
+    return { accounts: enabled.length - gateways, gateways, kind };
+  });
+
+/** Every account and gateway on the Node, for the creation sheet. */
+export const listCreationConnections = (
+  client: CockpitClient,
+): Effect.Effect<readonly Connection[], CockpitError> =>
+  read("connection.list", (options) =>
+    client.listConnections({ limit: 50 }, options),
+  ).pipe(Effect.map((page) => page.items));
+
+const readConnections = (client: CockpitClient, executor: ExecutorKind) =>
+  listCreationConnections(client).pipe(
+    Effect.map((connections) => connectionsFor(connections, executor)),
+  );
+
+/** A named account or gateway a Session can bind to. */
 export type ExecutorConnection = Connection;
 /** A Project checkout a Session runs in. */
 export type ExecutionWorkspace = Workspace;
-
-/** The accounts and gateways that can run `executor`, for the creation sheet. */
-export const listExecutorConnections = (
-  client: CockpitClient,
-  executor: ExecutorKind,
-): Effect.Effect<readonly ExecutorConnection[], CockpitError> =>
-  readConnections(client, executor);
 
 /** A Project's ready execution Workspaces, the main checkout first. */
 export const listExecutionWorkspaces = (

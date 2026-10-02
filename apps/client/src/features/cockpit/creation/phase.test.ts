@@ -68,6 +68,7 @@ void test("a preview names its target and never hides task text silently", () =>
     "Execution Workspace: main (workspace_1)",
     "Executor: Codex",
     "Account: the Node picks the account with the most usage left",
+    "Worktree: none; Sessions run in the execution Workspace",
     "Confirm before 10:05:00; the preview expires then.",
   ]);
 });

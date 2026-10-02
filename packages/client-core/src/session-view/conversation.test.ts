@@ -11,6 +11,7 @@ import {
   synchronizedFrame,
 } from "../testing/attach-frames.js";
 
+import { sessionActions } from "./actions.js";
 import {
   durationLabel,
   projectConversation,
@@ -140,4 +141,31 @@ void test("the summary names the executor, account, model, time and tokens", () 
   });
   assert.equal(long.title.length, 80);
   assert.ok(long.title.endsWith("…"));
+});
+
+void test("actions follow the Session state, its turns and its worktree", () => {
+  const queued = [timelineTurn("turn_q", "queued", "next")];
+  assert.deepEqual(sessionActions(session, queued), {
+    archive: false,
+    interrupt: true,
+    resume: false,
+    stop: true,
+  });
+  const worktree = {
+    baseRef: "main",
+    baseRevision: "a".repeat(40),
+    branch: "maia/session",
+    setup: "none" as const,
+    state: "active" as const,
+  };
+  assert.deepEqual(
+    sessionActions({ ...session, state: "stopped", worktree }, []),
+    { archive: true, interrupt: false, resume: true, stop: false },
+  );
+  assert.deepEqual(sessionActions(undefined, []), {
+    archive: false,
+    interrupt: false,
+    resume: false,
+    stop: false,
+  });
 });

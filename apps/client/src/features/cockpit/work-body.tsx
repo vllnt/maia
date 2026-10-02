@@ -5,6 +5,7 @@ import type {
   PortfolioListPage,
 } from "@maiaos/client-core/cockpit";
 import type { NodeView } from "@maiaos/client-core/node-registry";
+import type { SessionAttach } from "@maiaos/client-core/session-view";
 import { Text, View } from "@tamagui/core";
 import type { RefObject } from "react";
 
@@ -25,6 +26,7 @@ import type { CockpitUiAction, CockpitUiState } from "./ui.model";
 import { WorkHeader } from "./work-header";
 
 type Props = {
+  readonly attach?: SessionAttach;
   readonly client: CockpitClient;
   /** Narrow panels condense the header. */
   readonly compact: boolean;
@@ -56,19 +58,24 @@ function Notice({ text }: { readonly text: string }) {
 }
 
 function Detail({
+  attach,
   client,
   dispatch,
   onControls,
   sessionId,
   state,
   wide,
-}: Pick<Props, "client" | "dispatch" | "onControls" | "state" | "wide"> & {
+}: Pick<
+  Props,
+  "attach" | "client" | "dispatch" | "onControls" | "state" | "wide"
+> & {
   readonly sessionId: string;
 }) {
   const session = state.index.sessions.get(sessionId);
   const runtime = state.runtimes.get(sessionId);
   return (
     <SessionDetail
+      {...(attach === undefined ? {} : { attach })}
       client={client}
       composerSurface={keyboardSurface("composer")}
       key={sessionId}
@@ -76,12 +83,16 @@ function Detail({
         dispatch({ type: "focus" });
       }}
       onControls={onControls}
-      onStop={() => {
-        dispatch({ overlay: { kind: "stop", sessionId }, type: "overlay" });
+      onLifecycle={(action) => {
+        dispatch({
+          overlay: { action, kind: "lifecycle", sessionId },
+          type: "overlay",
+        });
       }}
       projectName={
         state.index.projects.get(session?.projectId ?? "")?.name ?? "Session"
       }
+      {...(session === undefined ? {} : { revision: session.revision })}
       {...(runtime === undefined ? {} : { runtime })}
       sessionId={sessionId}
       wide={wide}
