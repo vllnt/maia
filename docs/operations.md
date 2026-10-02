@@ -153,7 +153,8 @@ its own connection (never a shared `ControlMaster`). Every remote script
 travels base64 behind one fixed `sh -c` bootstrap, so no host, path or value
 reaches the remote login shell as code; a script too large for one remote
 argument (120 KiB) fails locally before anything runs. Human output replaces
-every terminal control character a host printed.
+every terminal control character a host printed, and `--json` output escapes
+them.
 
 - **Probe** changes nothing. It reads the OS, architecture and kernel;
   cgroup v2 at `/sys/fs/cgroup` and any cgroup2 mount outside `/sys`; the
@@ -170,7 +171,9 @@ every terminal control character a host printed.
   package under `node_modules/` (the Node checks it against its embedded
   identity at start) and `SHA256SUMS`; the runtime is
   `runtime/node-<sha12>/bin/node`. The unit is
-  `~/.config/systemd/user/maia-node-<profile>.service`, the bridge launcher
+  `~/.config/systemd/user/maia-node-<profile>.service` (one root per profile
+  name: a unit whose `WorkingDirectory=` names another root stops the plan
+  and every script), the bridge launcher
   `profiles/<profile>/bridge`, and `install.json` lists what Maia installed.
   `--keep` (2 to 8, default 3) retains the newest releases, the active and
   previous ones always.
@@ -182,7 +185,7 @@ every terminal control character a host printed.
   uploads only what the host lacks; the host checks each file's SHA-256 before moving it into
   place, re-checks the whole directory against the plan's `SHA256SUMS` and
   runs `node maia-node.mjs --json version`, recording the release in the
-  manifest before anything runs it. It then writes the launcher, unit and
+  manifest before it moves anything into place. It then writes the launcher, unit and
   manifest (which keeps listing what pruning will drop until pruning removes
   it), reloads systemd only when the unit changed, restarts the unit
   only when it changed or is not running, and waits until systemd reports it
@@ -205,8 +208,9 @@ every terminal control character a host printed.
 - **Rollback** points the unit back at the previous release, re-verified, and
   waits for readiness. Across a database migration it fails closed until
   RL4's backup restore.
-- **Uninstall** stops and disables the unit, refuses to go on while it
-  still runs, and removes what `install.json` lists; a symbolic link where a
+- **Uninstall** stops and disables the unit and goes on only when systemd
+  reports it inactive or failed (a user manager that does not answer stops
+  it before anything goes), then removes what `install.json` lists; a symbolic link where a
   listed directory belongs stops it. Rollback and uninstall require the same
   plain root inside the remote home as install. It keeps
   the profile's state (database and sign-ins) with a manifest that lists no
@@ -235,8 +239,10 @@ bridge (SSH connect, discovery, greeting) took 2.0 to 2.4 s. A first install
 took 44 s, 27 s of it uploading 140 MiB; readiness after the restart took
 3.4 s. An upgrade uploading 20 MiB took 22 s and a rollback 3.7 s.
 
-**Limits.** An interrupted local command stops at the next step's nonce
-check, but a remote script already running may finish. A prebuilt process
+**Limits.** Every step re-checks the lock's nonce before each write to the
+manifest or to systemd, and the unlock runs after every attempt, so a remote
+script that outlives an interrupted local command stops at its next such
+write; a file move already under way still finishes. A prebuilt process
 host (`MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST`) is checked against its own
 `.build.json` alone, which proves its content, not who built it, and the
 Turbo cache keys on that path, not the binary's content.
