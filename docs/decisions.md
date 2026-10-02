@@ -1150,8 +1150,9 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
     without a terminal (CI) and asks in one before adding an exclusion.
     Exempt: the Claude Agent SDK ([D-016](#d-016)), `effect` and `@effect/*`,
     and the operator's `@vllnt/*` packages. An exact `ws@8.22.0` entry, which
-    `@effect/platform-node-shared` 4.0.0 requires, awaits operator
-    confirmation; it has no effect after 3 October 2026, 15:01 UTC.
+    `@effect/platform-node-shared` 4.0.0 requires, was approved by the
+    operator on 2 October 2026; it has no effect after 3 October 2026,
+    15:01 UTC and is removed then.
   - Effect 4.0.0 stable, not a release candidate, with Vitest 5.0.1, which
     `@effect/vitest` 4.0.0 requires; its `vite` peer (8.2.1, already
     installed) is now declared where Vitest runs. The coordinator and voice

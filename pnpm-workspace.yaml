@@ -84,7 +84,7 @@ minimumReleaseAgeExclude:
   - "@effect/*"
   # Approved by the operator (2 Oct 2026): the operator's own packages.
   - "@vllnt/*"
-  # Pending operator confirmation (2 Oct 2026): @effect/platform-node-shared
+  # Approved by the operator (2 Oct 2026): @effect/platform-node-shared
   # 4.0.0 requires ws ^8.22.0, published 26 Sep 2026. This exact version
   # passes the 7-day wait on 3 Oct 2026 at 15:01 UTC; delete the entry then.
   - ws@8.22.0
