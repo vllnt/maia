@@ -67,8 +67,8 @@ const workerOutput = "dist/managed-worker/main.js";
 const attemptMarker = "agent-canary-publish-attempt.json";
 const runtimeDependencies = Object.freeze({
   effect: "4.0.0",
-  [piAiDependency]: "0.87.1",
-  [piDependency]: "0.87.1",
+  [piAiDependency]: "1.0.0",
+  [piDependency]: "1.0.0",
 });
 
 /** @param {URL} path @returns {UnknownRecord} */

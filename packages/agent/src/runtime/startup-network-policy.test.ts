@@ -67,7 +67,7 @@ if (process.env.TEST_AGENT_PATH === "runner") {
 const { getLatestPiRelease } = await import(
   new URL("./utils/version-check.js", ${JSON.stringify(officialPiEntry)}),
 );
-const release = await getLatestPiRelease("0.87.1", { timeoutMs: 50 }).catch(() => undefined);
+const release = await getLatestPiRelease("1.0.0", { timeoutMs: 50 }).catch(() => undefined);
 const settingsManager = SettingsManager.inMemory({
   npmCommand: [process.execPath, process.env.TEST_FAKE_NPM],
   packages: ["npm:maia-hidden-egress-fixture"],

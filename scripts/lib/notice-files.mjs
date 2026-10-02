@@ -45,7 +45,18 @@ const verifyRetainedNotice = (path, digest) => {
  * @param {{ name: string; version: string; license?: string }} manifest
  * @returns {ReadonlyArray<string>}
  */
-export const componentNoticeFiles = (repositoryRoot, packageRoot, manifest) => {
+export const componentNoticeFiles = (repositoryRoot, packageRoot, manifest) => [
+  ...packageNoticeFiles(repositoryRoot, packageRoot, manifest),
+  ...embeddedNoticeFiles(packageRoot, manifest),
+];
+
+/**
+ * @param {string} repositoryRoot
+ * @param {string} packageRoot
+ * @param {{ name: string; version: string; license?: string }} manifest
+ * @returns {ReadonlyArray<string>}
+ */
+const packageNoticeFiles = (repositoryRoot, packageRoot, manifest) => {
   const installed = findNoticeFiles(packageRoot);
   if (installed.length > 0) return installed;
   // The exact published README contains the full MIT grant and copyright.
@@ -66,16 +77,39 @@ export const componentNoticeFiles = (repositoryRoot, packageRoot, manifest) => {
   return retainedComponentNotices(repositoryRoot, manifest);
 };
 
+/**
+ * Notices of code a package embeds from another project, kept outside its
+ * root. pi-mcp adapts the MIT-licensed MCP TypeScript SDK. A changed or
+ * missing notice fails the build until a reviewer pins the new hash.
+ * @param {string} packageRoot
+ * @param {{ name: string }} manifest
+ * @returns {ReadonlyArray<string>}
+ */
+const embeddedNoticeFiles = (packageRoot, manifest) =>
+  manifest.name === "@earendil-works/pi-mcp"
+    ? [
+        verifyRetainedNotice(
+          resolve(
+            packageRoot,
+            "LICENSES/modelcontextprotocol-typescript-sdk.txt",
+          ),
+          "5e13dbbc1d120fc2a03cecde7c91424ae2d7de11b63d58ded2f4431e261ee50d",
+        ),
+      ]
+    : [];
+
 /** @param {{ name: string; version: string }} manifest */
 const isPiRelease = (manifest) =>
   [
     "@earendil-works/chord",
     "@earendil-works/pi-agent-core",
     "@earendil-works/pi-ai",
+    "@earendil-works/pi-codemode",
     "@earendil-works/pi-coding-agent",
+    "@earendil-works/pi-mcp",
     "@earendil-works/pi-telemetry",
     "@earendil-works/pi-tui",
-  ].includes(manifest.name) && manifest.version === "0.87.1";
+  ].includes(manifest.name) && manifest.version === "1.0.0";
 
 /** @param {string} repositoryRoot
  * @param {{ name: string; version: string; license?: string }} manifest */
@@ -92,7 +126,7 @@ const retainedComponentNotices = (repositoryRoot, manifest) => {
       resolve(
         repositoryRoot,
         piRelease
-          ? "third-party/pi/0.87.1"
+          ? "third-party/pi/1.0.0"
           : "third-party/standardwebhooks/1.1.1",
         name,
       ),
@@ -109,7 +143,7 @@ const piNotices = [
   ],
   [
     "PROVENANCE.txt",
-    "b51bbcae38e4afe2476ef4884f470b5b9d301a5694a4bb2c51d6db12cbef574b",
+    "18d9502da0510dcfbc4ac2dd97b93031595e39e1599049b75bab6838cc6cc7a7",
   ],
 ];
 /** @type {ReadonlyArray<readonly [string, string]>} */

@@ -26,7 +26,7 @@ const applyPiStartupNetworkPolicy = PiStartupNetworkPolicy.use(
 
 /**
  * Establishes a permanent process invariant before entering official Pi.
- * Pi 0.87.1 uses these supported flags for automatic startup traffic;
+ * Pi 1.0.0 uses these supported flags for automatic startup traffic;
  * its explicitly selected model/provider transport remains available.
  */
 export const enforcePiStartupNetworkPolicy = (): void => {

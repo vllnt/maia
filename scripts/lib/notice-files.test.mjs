@@ -18,23 +18,32 @@ const releases = [
     "pi-tui",
     "pi-telemetry",
     "pi-agent-core",
+    "pi-codemode",
+    "pi-mcp",
     "chord",
   ].map((name) => ({
-    directory: "pi/0.87.1",
+    // pi-mcp adds the MCP TypeScript SDK notice it ships under LICENSES/.
+    embedded:
+      name === "pi-mcp"
+        ? ["LICENSES/modelcontextprotocol-typescript-sdk.txt"]
+        : [],
     license: "MIT",
     name: `@earendil-works/${name}`,
-    version: "0.87.1",
+    notices: name === "pi-mcp" ? 3 : 2,
+    version: "1.0.0",
   })),
   {
-    directory: "standardwebhooks/1.1.1",
+    embedded: [],
     license: "MIT",
     name: "standardwebhooks",
+    notices: 2,
     version: "1.1.1",
   },
   {
-    directory: "",
+    embedded: [],
     license: "MIT",
     name: "data-uri-to-buffer",
+    notices: 1,
     version: "4.0.1",
   },
 ];
@@ -57,17 +66,41 @@ const fixture = (check) => {
       ),
       join(dependency, "README.md"),
     );
+    mkdirSync(join(dependency, "LICENSES"));
+    cpSync(
+      new URL(
+        "../../node_modules/.pnpm/@earendil-works+pi-mcp@1.0.0/node_modules/@earendil-works/pi-mcp/LICENSES/modelcontextprotocol-typescript-sdk.txt",
+        import.meta.url,
+      ),
+      join(dependency, "LICENSES", "modelcontextprotocol-typescript-sdk.txt"),
+    );
     check(root, dependency);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
 };
 
+/**
+ * An installed root notice replaces the retained ones; embedded notices stay.
+ * @param {string} root
+ * @param {string} dependency
+ * @param {{ embedded: ReadonlyArray<string>; license?: string; name: string; version: string }} release
+ */
+const assertInstalledPrecedence = (root, dependency, release) => {
+  writeFileSync(join(dependency, "LICENSE"), "installed notice");
+  rmSync(join(root, "third-party"), { recursive: true });
+  rmSync(join(dependency, "README.md"));
+  assert.deepEqual(componentNoticeFiles(root, dependency, release), [
+    join(dependency, "LICENSE"),
+    ...release.embedded.map((path) => join(dependency, path)),
+  ]);
+};
+
 releases.forEach((release) => {
   void test(`${release.name}: exact release and installed precedence`, () => {
     fixture((root, dependency) => {
       const notices = componentNoticeFiles(root, dependency, release);
-      assert.equal(notices.length, release.directory === "" ? 1 : 2);
+      assert.equal(notices.length, release.notices);
       assert.match(
         [...readNoticeBodies(notices, 1024 * 1024).values()].join("\n"),
         /Permission is hereby granted/u,
@@ -84,12 +117,7 @@ releases.forEach((release) => {
           /does not ship/u,
         );
       });
-      writeFileSync(join(dependency, "LICENSE"), "installed notice");
-      rmSync(join(root, "third-party"), { recursive: true });
-      rmSync(join(dependency, "README.md"));
-      assert.deepEqual(componentNoticeFiles(root, dependency, release), [
-        join(dependency, "LICENSE"),
-      ]);
+      assertInstalledPrecedence(root, dependency, release);
     });
   });
 });

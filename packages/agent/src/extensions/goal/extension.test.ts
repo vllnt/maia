@@ -6,7 +6,7 @@ import test from "node:test";
 
 import {
   type ExtensionAPI,
-  type ExtensionContext,
+  type ExtensionToolContext,
   SessionManager,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
@@ -25,7 +25,7 @@ const captureTool = (factory: (pi: ExtensionAPI) => void): ToolDefinition => {
 };
 
 const context = (cwd: string, sessionManager: SessionManager) =>
-  ({ cwd, sessionManager }) as unknown as ExtensionContext;
+  ({ cwd, sessionManager }) as unknown as ExtensionToolContext;
 
 const resultText = (result: Awaited<ReturnType<ToolDefinition["execute"]>>) => {
   const text = result.content[0];

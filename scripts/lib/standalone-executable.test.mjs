@@ -461,7 +461,7 @@ const preparePiNotices = (root) => {
       license: "MIT",
       main: "index.js",
       name: "@earendil-works/pi-coding-agent",
-      version: "0.87.1",
+      version: "1.0.0",
     }),
   );
   rmSync(join(dependency, "LICENSE"));
@@ -473,7 +473,7 @@ const preparePiNotices = (root) => {
 };
 
 void test("retains exact Pi license and provenance in generated notices", async () => {
-  const root = makeProject("0.87.1");
+  const root = makeProject("1.0.0");
   try {
     preparePiNotices(root);
     await buildProject(root);
@@ -483,17 +483,14 @@ void test("retains exact Pi license and provenance in generated notices", async 
     );
     assert.ok(
       notices.includes(
-        readFileSync(
-          join(root, "third-party/pi/0.87.1/LICENSE"),
-          "utf8",
-        ).trim(),
+        readFileSync(join(root, "third-party/pi/1.0.0/LICENSE"), "utf8").trim(),
       ),
     );
     assert.match(
       notices,
-      /npm gitHead and tag commit: f07218c4d4bbc12bef056a7058c3dd49dfe41abe/u,
+      /npm gitHead and tag commit: a13d35a742c6ef8462812a28fbe1d8c8b7431c32/u,
     );
-    assert.match(notices, /third-party\/pi\/0\.87\.1\/LICENSE/u);
+    assert.match(notices, /third-party\/pi\/1\.0\.0\/LICENSE/u);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
