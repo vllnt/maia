@@ -143,6 +143,11 @@ const signInAgain = (
       const account = accounts.find((item) => item.name === name);
       if (account === undefined)
         return say(context, `No account is named '${name}'.`);
+      if (account.executor === "gateway")
+        return say(
+          context,
+          `'${name}' is a gateway; it signs in with its API key, not a vendor login.`,
+        );
       const vendor: Vendor =
         account.executor === "codex-cli" ? "codex" : "claude";
       return signInHere(context, {

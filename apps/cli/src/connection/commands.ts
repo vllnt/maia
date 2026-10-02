@@ -3,6 +3,7 @@ import {
   connectionCapacitySetParametersSchema,
   connectionCreateParametersSchema,
   connectionListParametersSchema,
+  connectionModelsListParametersSchema,
   connectionShowParametersSchema,
   connectionStateSetParametersSchema,
   connectionUsageShowParametersSchema,
@@ -28,6 +29,7 @@ import {
   readConnectionCreate,
   readConnectionList,
   readConnectionLogin,
+  readConnectionModels,
   readConnectionState,
   readConnectionTarget,
   readConnectionUsage,
@@ -260,6 +262,15 @@ const readOperations = (
       context,
     );
   if (action === "show") return showOne(rest, context);
+  if (action === "models")
+    return invoke(
+      {
+        input: () => readConnectionModels(rest),
+        operation: context.dependencies.listConnectionModels,
+        parameters: connectionModelsListParametersSchema,
+      },
+      context,
+    );
   return action === "usage"
     ? usage(rest, context)
     : Effect.fail(invalidInput());

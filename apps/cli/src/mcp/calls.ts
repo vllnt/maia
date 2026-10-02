@@ -4,6 +4,7 @@ import type {
 } from "@maiaos/sdk";
 import {
   connectionListParametersSchema,
+  connectionModelsListParametersSchema,
   connectionShowParametersSchema,
   connectionUsageShowParametersSchema,
   portLeaseAcquireParametersSchema,
@@ -80,6 +81,14 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     "connection.list",
     validated(connectionListParametersSchema, (client, parameters, options) =>
       client.listConnections(parameters, options),
+    ),
+  ],
+  [
+    "connection.models.list",
+    validated(
+      connectionModelsListParametersSchema,
+      (client, parameters, options) =>
+        client.listConnectionModels(parameters, options),
     ),
   ],
   [

@@ -65,6 +65,7 @@ const receipt = (
 type ConnectionRequest = {
   readonly method: string;
   readonly parameters: {
+    readonly baseUrl?: string;
     readonly commandId: string;
     readonly connectionId: string;
     readonly executor: Connection["executor"];
@@ -88,6 +89,21 @@ const accountsNode = (
 ) => {
   const answer = ({ method, parameters }: ConnectionRequest): unknown => {
     if (method === "connection.list") return { items: [...accounts], method };
+    if (method === "connection.gateway.create") {
+      const created = account({
+        connectionId: "connection_gateway",
+        executor: "gateway",
+        gateway: { baseUrl: parameters.baseUrl ?? "" },
+        name: parameters.name,
+      });
+      return {
+        commandId: parameters.commandId,
+        connection: created,
+        delivery: "new",
+        method,
+        receipt: receipt(method, parameters.commandId, created),
+      };
+    }
     if (method === "connection.create") {
       const created = account({
         connectionId: `connection_${parameters.name.replaceAll("-", "")}`,
@@ -468,4 +484,74 @@ void test("the menu signs model providers in while the Node is down", async () =
     session.calls.find((call) => call.method === "agent-login")?.input,
     ["vercel-ai-gateway", "api_key", "vck-test"],
   );
+});
+
+void test("login gateway stores the gateway with the key from stdin and never prints the key", async () => {
+  const session = harness([], { interactive: false });
+  assert.equal(
+    await session.run([
+      "--json",
+      "login",
+      "gateway",
+      "--name",
+      "vercel",
+      "--base-url",
+      "https://ai-gateway.vercel.sh",
+      "--api-key-stdin",
+    ]),
+    0,
+  );
+  assert.deepEqual(session.methods(), ["connection.gateway.create"]);
+  assert.deepEqual(
+    { ...(session.calls[0]?.input as Record<string, unknown>), commandId: "" },
+    {
+      apiKey: "sk-stdin",
+      baseUrl: "https://ai-gateway.vercel.sh",
+      commandId: "",
+      name: "vercel",
+    },
+  );
+  const printed = JSON.parse(session.stdout.join("")) as {
+    readonly result: {
+      readonly command: string;
+      readonly result: { readonly connection: Connection };
+    };
+  };
+  assert.equal(printed.result.command, "connection.gateway.create");
+  assert.deepEqual(printed.result.result.connection.gateway, {
+    baseUrl: "https://ai-gateway.vercel.sh",
+  });
+  const output = session.stdout.join("") + session.stderr.join("");
+  assert.equal(output.includes("sk-stdin"), false);
+  assert.equal(output.includes("/private/"), false);
+});
+
+void test("login gateway refuses a key outside stdin and hostile URLs before the Node", async () => {
+  const attempts = [
+    ["--base-url", "https://ai-gateway.vercel.sh"],
+    ["--base-url", "http://gateway.example.com", "--api-key-stdin"],
+    ["--base-url", "https://user:pass@gateway.example.com", "--api-key-stdin"],
+    ["--base-url", "https://gateway.example.com/?key=x", "--api-key-stdin"],
+    ["--base-url", "file:///etc/passwd", "--api-key-stdin"],
+  ];
+  const results = await Promise.all(
+    attempts.map(async (options) => {
+      const session = harness([], { interactive: false });
+      const status = await session.run([
+        "--json",
+        "login",
+        "gateway",
+        "--name",
+        "gw",
+        ...options,
+      ]);
+      return { session, status };
+    }),
+  );
+  results.forEach(({ session, status }) => {
+    assert.notEqual(status, 0);
+    assert.deepEqual(session.methods(), []);
+    assert.equal(session.stderr.join("").includes("sk-stdin"), false);
+  });
+  assert.match(results[1]?.session.stderr.join("") ?? "", /--base-url/u);
 });

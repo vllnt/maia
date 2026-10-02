@@ -150,3 +150,7 @@ export const readConnectionState = (
     state,
   };
 };
+
+/** `maia connection models <connection>`: a bounded read of a gateway's models. */
+export const readConnectionModels = (tokens: readonly string[]) =>
+  readConnectionTarget(tokens, "maia connection models <connection-id>");

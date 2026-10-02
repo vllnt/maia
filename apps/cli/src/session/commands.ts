@@ -38,6 +38,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--command-id",
   "--connection",
   "--executor",
+  "--model",
   "--agent-definition",
   "--agent-definition-version",
   "--agent-definition-digest",
@@ -90,22 +91,32 @@ const readSessionCreateOptions = (
   const commandId = parsed.options.get("--command-id");
   const connectionId = parsed.options.get("--connection");
   const executor = readExecutorKind(parsed.options.get("--executor"));
+  const model = parsed.options.get("--model");
   const input = {
     ...(commandId === undefined ? {} : { commandId }),
     ...(connectionId === undefined ? {} : { connectionId }),
     ...(executor === undefined ? {} : { executor }),
+    ...(model === undefined ? {} : { model }),
     workspaceId,
   };
   const definition = readDefinitionSelection(parsed.options, input);
+  requireOneSelection({ ...input, ...definition });
+  return { ...input, ...definition };
+};
+
+/** A gateway connection takes `--executor` and `--model`; otherwise one selection. */
+const requireOneSelection = (input: CreateSessionInput): void => {
   if (
-    [connectionId, executor, definition.definitionRef].filter(
-      (selection) => selection !== undefined,
-    ).length > 1
+    input.definitionRef !== undefined &&
+    (input.connectionId !== undefined || input.executor !== undefined)
   )
     throw new CliArgumentError(
       "Use one of '--connection', '--executor' or '--agent-definition'.",
     );
-  return { ...input, ...definition };
+  if (input.model !== undefined && input.connectionId === undefined)
+    throw new CliArgumentError(
+      "Option '--model' needs '--connection' with a gateway connection.",
+    );
 };
 
 /** `--executor` lets the Node pick the account with the most usage left. */

@@ -239,6 +239,18 @@ const inventoryRows = [
   ],
   [
     1,
+    "connection.gateway.create",
+    "createGatewayConnection",
+    "maia [--json] [--profile <name>] login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>]",
+  ],
+  [
+    1,
+    "connection.models.list",
+    "listConnectionModels",
+    "maia [--json] [--profile <name>] connection models <connection-id>",
+  ],
+  [
+    1,
     "connection.login.start",
     "startConnectionLogin",
     "maia [--json] [--profile <name>] connection signin <connection-id> [--device-code] [--command-id <id>]",
@@ -563,7 +575,7 @@ const inventoryRows = [
     0,
     "session.create",
     "createSession",
-    "maia [--json] [--profile <name>] session create <workspace-id> [--command-id <id>] [--connection <connection-id> | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]",
+    "maia [--json] [--profile <name>] session create <workspace-id> [--command-id <id>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]",
   ],
   [
     0,

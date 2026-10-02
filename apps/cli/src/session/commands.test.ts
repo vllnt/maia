@@ -408,7 +408,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
     Effect.forEach(
       [
         ["--executor", "gemini-cli"],
-        ["--executor", "codex-cli", "--connection", "connection_01"],
+        ["--executor", "codex-cli", "--model", "gpt-5"],
         [
           "--executor",
           "codex-cli",
@@ -433,6 +433,62 @@ void test("lets the Node pick the account for an executor kind", async () => {
           assert.deepEqual(refused.stdout, []);
         }),
     ),
+  );
+});
+
+void test("binds a gateway connection with the executor and model it serves", async () => {
+  const capture = createIo();
+  const executor = {
+    connectionId: "connection_gateway",
+    kind: "claude-code",
+    model: "anthropic/claude-sonnet-4.5",
+  } as const;
+  const cli = makeTestCli(
+    makeDependencies({
+      createSession: (input) => {
+        assert.deepEqual(input, {
+          commandId: receipt.commandId,
+          connectionId: executor.connectionId,
+          executor: executor.kind,
+          model: executor.model,
+          workspaceId: session.workspaceId,
+        });
+        return Effect.succeed({
+          ok: true,
+          value: {
+            delivery: "new",
+            method: "session.create",
+            receipt,
+            session: { ...session, executor },
+          },
+        });
+      },
+    }),
+  );
+  assert.equal(
+    await cli(
+      [
+        "session",
+        "create",
+        session.workspaceId,
+        "--command-id",
+        receipt.commandId,
+        "--connection",
+        executor.connectionId,
+        "--executor",
+        executor.kind,
+        "--model",
+        executor.model,
+        "--json",
+      ],
+      "0.0.0",
+      capture.io,
+    ),
+    0,
+  );
+  assert.deepEqual(
+    JSON.parse(capture.stdout.join("")).result.result.executor,
+    executor,
   );
 });
 

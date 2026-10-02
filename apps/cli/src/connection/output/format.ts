@@ -2,8 +2,10 @@ import type {
   Connection,
   ConnectionCapacitySetResult,
   ConnectionCreateResult,
+  ConnectionGatewayCreateResult,
   ConnectionListResult,
   ConnectionLoginStartResult,
+  ConnectionModelsListResult,
   ConnectionShowResult,
   ConnectionStateSetResult,
   ConnectionUsage,
@@ -13,8 +15,10 @@ import type {
 export type ConnectionResult =
   | ConnectionCapacitySetResult
   | ConnectionCreateResult
+  | ConnectionGatewayCreateResult
   | ConnectionListResult
   | ConnectionLoginStartResult
+  | ConnectionModelsListResult
   | ConnectionShowResult
   | ConnectionStateSetResult
   | ConnectionUsageShowResult;
@@ -28,11 +32,13 @@ type RedactedSingle<TResult extends { readonly connection: Connection }> = Omit<
   "connection"
 > & { readonly connection: RedactedConnection };
 type RedactedConnectionResult =
+  | ConnectionModelsListResult
   | (Omit<ConnectionListResult, "items"> & {
       readonly items: readonly RedactedConnection[];
     })
   | RedactedSingle<ConnectionCapacitySetResult>
   | RedactedSingle<ConnectionCreateResult>
+  | RedactedSingle<ConnectionGatewayCreateResult>
   | RedactedSingle<ConnectionLoginStartResult>
   | RedactedSingle<ConnectionShowResult>
   | RedactedSingle<ConnectionStateSetResult>
@@ -54,10 +60,12 @@ export const redactConnection = (
 });
 export const redactConnectionResult = (
   result: ConnectionResult,
-): RedactedConnectionResult =>
-  result.method === "connection.list"
+): RedactedConnectionResult => {
+  if (result.method === "connection.models.list") return result;
+  return result.method === "connection.list"
     ? { ...result, items: result.items.map(redactConnection) }
     : { ...result, connection: redactConnection(result.connection) };
+};
 
 export const isConnectionResult = (result: {
   readonly command: string;
@@ -104,13 +112,36 @@ export const describeConnection = (connection: RedactedConnection): string => {
     connection.usage === undefined
       ? ""
       : `\n  ${describeUsage(connection.usage)}`;
-  return `${connection.connectionId} ${connection.name} ${connection.executor} ${connection.state} sessions<=${String(connection.maxConcurrentSessions)} revision=${connection.revision} root=${connection.configRoot.kind}${limited}${usage}`;
+  const gateway =
+    connection.gateway === undefined
+      ? ""
+      : ` gateway=${connection.gateway.baseUrl}`;
+  return `${connection.connectionId} ${connection.name} ${connection.executor} ${connection.state} sessions<=${String(connection.maxConcurrentSessions)} revision=${connection.revision} root=${connection.configRoot.kind}${gateway}${limited}${usage}`;
 };
 
 const describeLogin = (login: ConnectionLoginStartResult["login"]): string =>
   login.authUrl === undefined
     ? `Open ${login.verificationUrl ?? ""} and enter ${login.userCode ?? ""} before ${login.expiresAt}.`
     : `Open ${login.authUrl} before ${login.expiresAt}.`;
+
+/** One model id per line, then what the bounded read left out. */
+const describeModels = (result: ConnectionModelsListResult): string => {
+  const lines = result.models.map((model) =>
+    model.displayName === undefined
+      ? model.id
+      : `${model.id}  ${model.displayName}`,
+  );
+  const notes = [
+    ...(result.truncated ? ["the gateway listed more models"] : []),
+    ...(result.omitted > 0
+      ? [`${String(result.omitted)} entries without a usable id`]
+      : []),
+  ];
+  return `${[
+    ...(lines.length === 0 ? ["No models."] : lines),
+    ...(notes.length === 0 ? [] : [`(${notes.join("; ")})`]),
+  ].join("\n")}\n`;
+};
 
 const prefixFor = (method: RedactedConnectionResult["method"]): string => {
   return method === "connection.login" ? "Signed in: " : "";
@@ -119,6 +150,7 @@ const prefixFor = (method: RedactedConnectionResult["method"]): string => {
 export const formatConnectionResult = ({
   result,
 }: CliConnectionResult): string => {
+  if (result.method === "connection.models.list") return describeModels(result);
   if (result.method === "connection.list") {
     const lines = result.items.map(describeConnection);
     if (result.nextCursor !== undefined)

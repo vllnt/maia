@@ -42,8 +42,13 @@ export type CreateSessionInput = {
   readonly commandId?: string;
   readonly connectionId?: string;
   readonly definitionRef?: SessionCreateParameters["definitionRef"];
-  /** The Node picks the account with the most usage left for this kind. */
+  /**
+   * Alone, the Node picks the account with the most usage left for this
+   * kind; with a gateway connection, the executor the gateway serves.
+   */
   readonly executor?: SessionCreateParameters["executor"];
+  /** A model the gateway connection serves. */
+  readonly model?: string;
   readonly workspaceId: string;
 };
 
@@ -90,6 +95,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
             ? {}
             : { definitionRef: input.definitionRef }),
           ...(input.executor === undefined ? {} : { executor: input.executor }),
+          ...(input.model === undefined ? {} : { model: input.model }),
           workspaceId: input.workspaceId,
         },
         sessionCreateParametersSchema,

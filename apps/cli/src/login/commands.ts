@@ -17,6 +17,7 @@ import {
 
 import { listAgentProviders, signInAgentProvider } from "./agent-provider.js";
 import { loginFailureMessage } from "./failure.js";
+import { gatewayLogin } from "./gateway.js";
 import { runLoginMenu } from "./menu.js";
 import {
   signInHere,
@@ -127,7 +128,7 @@ const providerLogin = (tokens: readonly string[], context: CommandContext) =>
 const loginTarget = (tokens: readonly string[]): string | undefined =>
   parseOptions(
     tokens,
-    new Set(["--max-sessions", "--name"]),
+    new Set(["--base-url", "--max-sessions", "--name"]),
     new Set(["--api-key-stdin", "--device-code"]),
   ).positionals[0];
 
@@ -136,11 +137,12 @@ const login = (tokens: readonly string[], context: CommandContext) => {
   if (target === undefined && tokens.length > 0)
     return Effect.fail(
       new CliArgumentError(
-        "Usage: maia login [<claude|codex|model-provider>] [options].",
+        "Usage: maia login [<claude|codex|gateway|model-provider>] [options].",
       ),
     );
   if (target === undefined)
     return atTerminal(context) ? runLoginMenu(context) : listLogins(context);
+  if (target === "gateway") return gatewayLogin(tokens, context);
   return target === "claude" || target === "codex"
     ? vendorLogin(tokens, context)
     : providerLogin(tokens, context);
@@ -164,8 +166,9 @@ const reportFailure = (error: unknown, context: CommandContext): number => {
 
 /**
  * `maia login`, the one sign-in: worker accounts for Claude Code and Codex
- * (any number per vendor, owned by Maia Node) and the Maia agent's model
- * providers through Pi (one credential per provider).
+ * (any number per vendor, owned by Maia Node), AI gateways any worker can
+ * use, and the Maia agent's model providers through Pi (one credential per
+ * provider).
  */
 export const runLoginCommand = (
   tokens: readonly string[],

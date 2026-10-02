@@ -500,7 +500,9 @@ const makeDefaultCliDependencies = (
       ...binding,
       names: [
         "createConnection",
+        "createGatewayConnection",
         "listConnections",
+        "listConnectionModels",
         "showConnection",
         "showConnectionUsage",
         "setConnectionCapacity",

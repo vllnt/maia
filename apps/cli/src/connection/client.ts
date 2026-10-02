@@ -3,10 +3,14 @@ import {
   connectionCapacitySetParametersSchema,
   type ConnectionCreateParameters,
   connectionCreateParametersSchema,
+  type ConnectionGatewayCreateParameters,
+  connectionGatewayCreateParametersSchema,
   type ConnectionListParameters,
   connectionListParametersSchema,
   type ConnectionLoginStartParameters,
   connectionLoginStartParametersSchema,
+  type ConnectionModelsListParameters,
+  connectionModelsListParametersSchema,
   type ConnectionShowParameters,
   connectionShowParametersSchema,
   type ConnectionStateSetParameters,
@@ -18,6 +22,13 @@ import {
 import type { CliNodeOperations } from "../local-node/index.js";
 
 const readClient = (node: CliNodeOperations) => ({
+  listConnectionModels: (input: ConnectionModelsListParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionModelsListParametersSchema,
+      (client, parameters, options) =>
+        client.listConnectionModels(parameters, options),
+    ),
   listConnections: (input: ConnectionListParameters) =>
     node.runValidatedNodeOperation(
       input,
@@ -68,6 +79,15 @@ const mutationClient = (node: CliNodeOperations) => ({
 });
 
 const signInClient = (node: CliNodeOperations) => ({
+  /** The key travels in the request body and nowhere else; the result never carries it. */
+  createGatewayConnection: (input: ConnectionGatewayCreateParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionGatewayCreateParametersSchema,
+      (client, parameters, options) =>
+        client.createGatewayConnection(parameters, options),
+      { commandId: input.commandId },
+    ),
   startConnectionLogin: (input: ConnectionLoginStartParameters) =>
     node.runValidatedNodeOperation(
       input,

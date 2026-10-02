@@ -68,6 +68,18 @@ const widening = {
   receipt: receipt("connection.capacity.set", "command_cap", "2"),
 };
 
+const modelsListed = {
+  connectionId: "connection_01",
+  format: "openai",
+  method: "connection.models.list",
+  models: [
+    { displayName: "Claude Sonnet 4.5", id: "anthropic/claude-sonnet-4.5" },
+    { id: "openai/gpt-5" },
+  ],
+  omitted: 1,
+  truncated: false,
+} as const;
+
 const fixture = (result: unknown, logins: unknown[] = []) =>
   Effect.gen(function* () {
     const stdout = yield* Ref.make<readonly string[]>([]);
@@ -145,6 +157,12 @@ const cases = [
     parameters: { limit: 5 },
     result: { items: [connection], method: "connection.list" },
     shown: { items: [redacted], method: "connection.list" },
+  },
+  {
+    argv: ["models", "connection_01"],
+    parameters: { connectionId: "connection_01" },
+    result: modelsListed,
+    shown: modelsListed,
   },
   {
     argv: ["show", "connection_01"],
@@ -372,3 +390,18 @@ invalid.forEach((argv, index) => {
       }),
     ));
 });
+
+void test("connection models prints one model id per line and what it left out", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture(modelsListed);
+      assert.equal(
+        yield* output.run(["connection", "models", "connection_01"]),
+        0,
+      );
+      assert.equal(
+        (yield* Ref.get(output.stdout)).join(""),
+        "anthropic/claude-sonnet-4.5  Claude Sonnet 4.5\nopenai/gpt-5\n(1 entries without a usable id)\n",
+      );
+    }),
+  ));

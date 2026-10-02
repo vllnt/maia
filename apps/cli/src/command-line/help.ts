@@ -199,6 +199,12 @@ const HELP_USAGE_ROWS = [
   [candidate, 19, "connection usage <connection-id> [--refresh]"],
   [
     candidate,
+    22,
+    "login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>]",
+  ],
+  [candidate, 19, "connection models <connection-id>"],
+  [
+    candidate,
     19,
     `connection signin <connection-id> [--device-code]${commandIdOption}`,
   ],
@@ -346,7 +352,7 @@ const HELP_USAGE_ROWS = [
   [
     implemented,
     6,
-    `session create <workspace-id>${commandIdOption} [--connection <connection-id> | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]`,
+    `session create <workspace-id>${commandIdOption} [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]`,
   ],
   [
     implemented,
