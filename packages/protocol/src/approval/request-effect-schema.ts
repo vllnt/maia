@@ -33,13 +33,20 @@ const hasTerminalControl = (value: string): boolean =>
       code <= LAST_C0_CONTROL || (code >= DELETE && code <= LAST_C1_CONTROL)
     );
   });
+/**
+ * Invisible format characters (bidi overrides, zero-width marks) and line or
+ * paragraph separators could make the text a person reads differ from what
+ * runs.
+ */
+const hiddenFormatting = /[\p{Cf}\u2028\u2029]/u;
 const text = (maximumBytes: number) =>
   Schema.String.check(
     Schema.isMinLength(1),
     Schema.makeFilter(
       (value) =>
         utf8.encode(value).byteLength <= maximumBytes &&
-        !hasTerminalControl(value),
+        !hasTerminalControl(value) &&
+        !hiddenFormatting.test(value),
       { expected: `text of at most ${String(maximumBytes)} UTF-8 bytes` },
     ),
   );

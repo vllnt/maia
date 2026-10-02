@@ -109,6 +109,9 @@ describe("approval records", () => {
       },
       { ...pending, expiresAt: pending.createdAt },
       { ...pending, summary: "run \u001B[2Jclear" },
+      { ...pending, summary: "rm -rf \u202Etxt.exe" },
+      { ...pending, summary: "curl a\u200Bb" },
+      { ...pending, summary: "one\u2028two" },
     ].forEach((value) => {
       expect(approvalSchema.safeParse(value).success).toBe(false);
     });
