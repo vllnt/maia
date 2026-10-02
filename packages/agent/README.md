@@ -47,10 +47,10 @@ maia agent extension digest <extension-path> # digest to pin in .maia/maia.json
   explicit `-e` path still loads. Skills and `AGENTS.md` stay available.
 - **Built-ins.** A destructive-command guard, bounds on Pi's `find` and
   `grep`, task and goal state keyed by the durable Maia Session, and
-  Session-owned background processes stopped at shutdown. The standalone
-  `maia agent` adds `/goal` and `/tasks`, a bounded goal and open-task section
-  in the system prompt, active `find` and `grep`, and a name for an unnamed
-  session taken from its first request.
+  Session-owned background processes stopped at shutdown. Pi's `find` and
+  `grep` stay inactive. The standalone `maia agent` adds `/goal` and `/tasks`,
+  a bounded goal and open-task section in the system prompt, and a name for an
+  unnamed session taken from its first request.
 - **Credentials.** Provider credentials live in Maia's `auth.json` under
   `MAIA_HOME` (default `~/.maia`), one per provider; `maia login <provider>`
   uses Pi's own sign-in. `MAIA_AGENT_HOME` moves only the agent directory.

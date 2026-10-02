@@ -763,7 +763,8 @@ this documentation update.
 #### R11 port map
 
 The reviewed port ([D-069](./docs/decisions.md#d-069)) moved six class A
-behaviors into the standalone `maia agent`
+behaviors into Maia agent: the safety guard and the search bounds on every
+path, the rest in the standalone `maia agent` only
 ([port record](./docs/maia-agent/pi-harness-port.md)). Each class B source
 below stays out of the agent until its owning slice ships it as a registered
 operation; Maia agent then calls that operation through the SDK or CLI, never
@@ -785,6 +786,7 @@ local files or ambient keys. Acceptance adds to the slice's own criteria.
 | `pi-worktree`                                                                  | S5           | Worktree create, list and archive per Session; a dirty or in-use worktree is never removed                                            |
 | `pi-events`, `pi-telemetry`                                                    | S12, T0–T7   | Ordered Node events and local telemetry replace the session-local stream and worker                                                   |
 | `pi-config`                                                                    | S13          | Configuration edits go through `config.plan` and `config.apply`; `~/.pi` is never read                                                |
+| `pi-search`: enabling Pi's `find` and `grep`                                   | R11 AG1      | `fd` and `rg` resolve from a Maia-owned directory or `PATH`, never `~/.pi/agent/bin`; a hostile-profile test runs both tools          |
 | `agents/*.md`, `prompts/*.md`, `skills/agent-surface-maintenance`              | R3, R11 AG1  | The definition schema gains tool grants, model profile and limits before activation; templates and Skills are digest-pinned resources |
 
 ### First implementation admissions

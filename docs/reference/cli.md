@@ -701,16 +701,22 @@ is also accepted.
   directory; Project-discovered extensions are digest-pinned. Maia never reads
   `~/.pi` or calls an installed `pi`.
 - Model tools today: Pi's built-in `read`, `bash`, `edit` and `write` (Pi's
-  default active set; `ls` is not active), Pi's `find` and `grep` in the
-  standalone agent only, capped at 80 hits by default and 200 at most, and
-  Maia's `task`, `goal` and `process` extension tools. Their `details` objects
-  are ad-hoc, not the target contract below.
+  default active set; its `grep`, `find` and `ls` are not active) and Maia's
+  `task`, `goal` and `process` extension tools. Their `details` objects are
+  ad-hoc, not the target contract below. A session that activates `find` or
+  `grep` gets 80 hits by default and at most 200, and above 80 only with a
+  `path` or `glob`. Known gap, observed through the runtime entry in a test
+  home: when they run, Pi looks for `fd` and `rg` in `~/.pi/agent/bin` before
+  `PATH`, because Pi fixes that directory when it loads, before Maia binds its
+  agent directory (R11 AG1).
 - Slash commands today, standalone agent only: `/goal [status|show]`,
-  `/goal <objective>` or `/goal rewrite|set <objective>`,
+  `/goal <objective>` or `/goal rewrite <objective>`,
   `/goal pause|resume|done|abandon`, and `/tasks [open|all]`, which changes
   nothing. They act on the same Session ledgers as the `goal` and `task`
-  tools; `/goal raw` and `/goal clear` are rejected. Pi's native commands
-  apply. The managed worker registers no slash command.
+  tools without a revision check. `/goal raw` and `/goal clear` are
+  rejected, and a verb with extra words, such as `/goal pause the deploy`,
+  is refused rather than read as a new goal. Pi's native commands apply. The
+  managed worker registers no slash command.
 
 #### Target launch flags (R11 AG1)
 

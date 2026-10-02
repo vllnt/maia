@@ -17,7 +17,7 @@ A bounded read-only inventory of the selected `~/.pi/agent` profile found:
 
 The extension-level inventory, its A/B/C/D classes and the six reviewed ports are in the [port record](./pi-harness-port.md) ([D-069](../decisions.md#d-069)); the per-action AG0 manifest is still open.
 
-Maia already has reduced safety, `task`, `goal` and `process` behavior on official Pi SDK primitives ([current implementation](./architecture.md#current-implementation)). Reuse these through their tests; do not port them again. They do not establish full parity.
+Maia already has the full pi-safety guard ([D-069](../decisions.md#d-069)) and reduced `task`, `goal` and `process` behavior on official Pi SDK primitives ([current implementation](./architecture.md#current-implementation)). Reuse these through their tests; do not port them again. The reduced ones do not establish full parity.
 
 ## What "all features" means
 

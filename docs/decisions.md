@@ -1365,12 +1365,15 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
     covers, or that needs an ambient credential or a second paid model, is
     dropped. A network tool is ported only under a Node-granted capability
     with no ambient key; none qualified.
-  - Ported (A): the full pi-safety parser, the pi-search bounds with `find`
-    and `grep` enabled in the standalone agent, `/goal` and the goal prompt
-    frame, `/tasks` and the open-task digest, heuristic naming of unnamed
-    sessions and the pi-prompt-conformance tool-metadata rules as a contract
-    test. Commands, prompt sections, naming and the active `find` and `grep`
-    are standalone-only; the managed worker gains only the search bounds.
+  - Ported (A): the full pi-safety parser, the pi-search bounds, `/goal` and
+    the goal prompt frame, `/tasks` and the open-task digest, heuristic naming
+    of unnamed sessions and the pi-prompt-conformance tool-metadata rules as
+    a contract test, which reworded the `goal` and `process` tool guidelines
+    on both paths. Commands, prompt sections and naming are standalone-only;
+    of the new extensions the managed worker gains only the search bounds.
+  - Pi's `find` and `grep` stay inactive: when they run, Pi looks for `fd`
+    and `rg` under `~/.pi/agent/bin` first, because it fixes that directory
+    before Maia binds its own. Enabling them waits for R11 AG1.
 - **Why:** owner request. The source holds tested behavior worth keeping,
   but most of it assumes an ambient `~/.pi` profile, ambient credentials or
   session-local durable state that Maia Node owns.
