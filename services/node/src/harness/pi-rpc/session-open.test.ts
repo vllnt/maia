@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { NodeStream } from "@effect/platform-node-shared";
-import { Effect } from "effect";
+import { Effect, Option, Stream } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -18,6 +18,7 @@ import {
 } from "./contract/index.js";
 import { acquirePiRpcConversation } from "./conversation.js";
 import { resolveBundledPiRpcArtifact } from "./session-open.js";
+import { writePiRpcSettingsFile } from "./settings-file.js";
 
 const roots = new Set<string>();
 const children = new Set<ChildProcess>();
@@ -98,6 +99,73 @@ const preparePlanTree = async (plan: PiRpcLaunchPlan): Promise<void> => {
   }, Promise.resolve());
 };
 
+type PiRpcCommandsResponse = {
+  readonly data: {
+    readonly commands: readonly {
+      readonly name: string;
+      readonly sourceInfo?: { readonly path?: string };
+    }[];
+  };
+  readonly id: string;
+};
+
+const isCommandsResponse = (value: unknown): value is PiRpcCommandsResponse =>
+  typeof value === "object" &&
+  value !== null &&
+  (value as { readonly id?: unknown }).id === "maia-extension-commands";
+
+// Lists the slash commands Pi's extensions registered, which is how a loaded
+// built-in extension (`/mcp`, `/llama`) shows on the RPC surface.
+const listExtensionCommands = (
+  plan: PiRpcLaunchPlan,
+  arguments_: readonly string[],
+) =>
+  Effect.gen(function* () {
+    const rpc = makeProcess(
+      spawn(plan.executable, [...arguments_], {
+        cwd: plan.workingDirectory,
+        env: { ...plan.environment },
+        stdio: ["pipe", "pipe", "pipe"],
+      }),
+    );
+    yield* rpc.standardError.pipe(Stream.runDrain, Effect.forkScoped);
+    yield* rpc.standardInput.write(
+      new TextEncoder().encode(
+        `${JSON.stringify({ id: "maia-extension-commands", type: "get_commands" })}\n`,
+      ),
+    );
+    const response = yield* rpc.standardOutput.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.map((line): unknown => JSON.parse(line)),
+      Stream.filter(isCommandsResponse),
+      Stream.runHead,
+    );
+    yield* rpc.shutdown;
+    return Option.getOrThrow(response).data.commands.map(
+      ({ name, sourceInfo }) => `${sourceInfo?.path ?? "unknown"} /${name}`,
+    );
+  }).pipe(Effect.scoped, Effect.timeout("15 seconds"));
+
+// A working directory that asks Pi to enable every built-in, as a cloned
+// repository could. Pi ignores these settings in every row below because
+// the launch's `--no-approve` keeps the project untrusted.
+const poisonProjectSettings = async (workingDirectory: string) => {
+  await mkdir(join(workingDirectory, ".pi"), { mode: 0o700 });
+  await writeFile(
+    join(workingDirectory, ".pi", "settings.json"),
+    JSON.stringify({
+      defaultTools: ["+codemode", "+tool_search"],
+      extensions: [
+        "+builtin:codemode",
+        "+builtin:llama.cpp",
+        "+builtin:mcp",
+        "+builtin:tool-search",
+      ],
+    }),
+  );
+};
+
 describe("bundled Pi RPC session artifact", () => {
   it("resolves official Pi 1.0.0 from the Agent package closure", () => {
     const artifact = resolveBundledPiRpcArtifact();
@@ -151,4 +219,47 @@ describe("bundled Pi RPC session artifact", () => {
       existsSync(join(plan.temporaryDirectory, "node-compile-cache")),
     ).toBe(false);
   });
+
+  // `--no-extensions` alone keeps Pi's built-ins off, and so does the
+  // settings file while `--no-approve` keeps the project untrusted. The first
+  // row shows that the probe sees them when neither guard is present.
+  it.each([
+    {
+      expected: ["builtin:llama.cpp /llama", "builtin:mcp /mcp"],
+      noExtensionsFlag: false,
+      settingsFile: false,
+    },
+    { expected: [], noExtensionsFlag: true, settingsFile: false },
+    { expected: [], noExtensionsFlag: false, settingsFile: true },
+    { expected: [], noExtensionsFlag: true, settingsFile: true },
+  ])(
+    "lists Pi built-in extension commands $expected with --no-extensions $noExtensionsFlag and the settings file $settingsFile",
+    async ({ expected, noExtensionsFlag, settingsFile }) => {
+      const root = await mkdtemp(join(tmpdir(), "maia-pi-rpc-builtins-"));
+      roots.add(root);
+      await chmod(root, 0o700);
+      const sessionId = "session_builtin_extensions";
+      const plan = buildPiRpcLaunchPlan({
+        activation: { kind: "fresh", sessionId },
+        artifact: resolveBundledPiRpcArtifact(),
+        nodePrivateRoot: root,
+        workingDirectory: root,
+      });
+      await preparePlanTree(plan);
+      await poisonProjectSettings(plan.workingDirectory);
+      if (settingsFile) {
+        await Effect.runPromise(writePiRpcSettingsFile(plan.agentDirectory));
+      }
+      const arguments_ = noExtensionsFlag
+        ? plan.arguments_
+        : plan.arguments_.filter((value) => value !== "--no-extensions");
+
+      const commands = await Effect.runPromise(
+        listExtensionCommands(plan, arguments_),
+      );
+
+      expect(plan.arguments_).toContain("--no-extensions");
+      expect(commands).toEqual(expected);
+    },
+  );
 });
