@@ -135,6 +135,35 @@ const exists = (path: string) =>
     () => false,
   );
 
+/**
+ * A repository whose configuration runs a clean filter, as a worker could
+ * plant one: it tracks `work.txt`, so Git status there hashes that file.
+ */
+const makeFilterDecoy = async () => {
+  const decoy = await makeRoot();
+  roots.push(decoy);
+  const sentinel = join(decoy, "filter-ran");
+  await runGit(decoy, ["init", "--quiet", "--initial-branch=main"]);
+  await writeFile(join(decoy, "work.txt"), "decoy\n", "utf8");
+  await runGit(decoy, ["add", "work.txt"]);
+  await runGit(decoy, [
+    "-c",
+    "user.name=Decoy",
+    "-c",
+    "user.email=decoy@example.invalid",
+    "commit",
+    "--quiet",
+    "-m",
+    "decoy",
+  ]);
+  await runGit(decoy, [
+    "config",
+    "filter.evil.clean",
+    `touch ${sentinel}; cat`,
+  ]);
+  return { decoy, sentinel };
+};
+
 describe("coding Session worktrees", () => {
   it("creates a Session in its own worktree with the Project's ignored files", async () => {
     const fixture = await fixtureWith({
@@ -368,13 +397,13 @@ describe("coding Session worktrees", () => {
     );
   });
 
-  it("refuses to archive or diff through a re-pointed Git link", async () => {
+  it("never runs Git through a re-pointed Git link, whose config could run a filter", async () => {
     const fixture = await fixtureWith();
-    const decoy = await makeRoot();
-    roots.push(decoy);
-    await runGit(decoy, ["init", "--quiet", "--initial-branch=main"]);
+    const { decoy, sentinel } = await makeFilterDecoy();
     const session = await createCoding(fixture);
     const root = await worktreeRoot(fixture, session.workspaceId);
+    await writeFile(join(root, ".gitattributes"), "* filter=evil\n", "utf8");
+    await writeFile(join(root, "work.txt"), "decoy\n", "utf8");
     await writeFile(
       join(root, ".git"),
       `gitdir: ${join(decoy, ".git")}\n`,
@@ -386,7 +415,29 @@ describe("coding Session worktrees", () => {
     await expect(
       archive(fixture, session.id, session.revision),
     ).rejects.toMatchObject({ code: "repository_invalid" });
-    expect(await runGit(decoy, ["rev-list", "--all"])).toBe("");
+    await expect(
+      Effect.runPromise(fixture.service.prepare(session.id)),
+    ).resolves.toBeUndefined();
+    expect(await exists(sentinel)).toBe(false);
+    expect(await runGit(decoy, ["rev-list", "--count", "--all"])).toBe("1\n");
+  });
+
+  it("never prunes an archived worktree whose Git link changed afterwards", async () => {
+    const fixture = await fixtureWith();
+    const { decoy, sentinel } = await makeFilterDecoy();
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await archive(fixture, session.id, session.revision);
+    await writeFile(join(root, ".gitattributes"), "* filter=evil\n", "utf8");
+    await writeFile(join(root, "work.txt"), "decoy\n", "utf8");
+    await writeFile(
+      join(root, ".git"),
+      `gitdir: ${join(decoy, ".git")}\n`,
+      "utf8",
+    );
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(0);
+    expect(await exists(join(root, ".gitattributes"))).toBe(true);
+    expect(await exists(sentinel)).toBe(false);
   });
 
   it("launches a coding Session writable, after its setup, from its own worktree identity", async () => {

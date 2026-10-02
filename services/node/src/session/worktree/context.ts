@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import type { FileSystem } from "effect";
 import { Effect } from "effect";
 
-import type { ExecutionWorktreeGitAdapter } from "../../execution/index.js";
+import {
+  type ExecutionWorktreeGitAdapter,
+  requireWorktreeGitPointer,
+} from "../../execution/index.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
@@ -40,10 +43,18 @@ export const derivedCommandId = (prefix: string, ...parts: string[]): string =>
 export const gitFor = (
   input: SessionWorktreeServiceInput,
   owner: { readonly commandId?: string; readonly workspaceId?: string },
+  gitDirectory?: string,
 ): SessionGit => ({
+  ...(gitDirectory === undefined ? {} : { gitDirectory }),
   manager: input.manager,
   owner: { ...owner, kind: "git-inspection" },
 });
+
+const worktreeGone = () =>
+  makeNodeRuntimeError(
+    "repository_invalid",
+    "The coding Session worktree moved, changed identity or is gone.",
+  );
 
 export const requireRecord = (
   input: SessionWorktreeServiceInput,
@@ -65,24 +76,22 @@ export const requireRecord = (
     );
 
 /**
- * The live worktree after the Node re-observed it: the Node never uses a
- * moved, missing or re-pointed worktree, or one it did not create.
+ * The live worktree, checked without running Git there: its folder and the
+ * repository's common Git directory keep their identities and its `.git`
+ * file still names its own Git directory. The Node never uses a moved,
+ * missing or re-pointed worktree, or one it did not create.
  */
 export const requireLiveWorktree = Effect.fn("SessionWorktree.requireLive")(
   function* (input: SessionWorktreeServiceInput, workspaceId: string) {
-    yield* input.worktrees.status(workspaceId);
     const identity =
       yield* input.database.readExecutionWorktreeIdentity(workspaceId);
     if (
-      identity.lifecycleState === "ready" &&
-      identity.ownershipKind === "maia-created"
+      identity.lifecycleState !== "ready" ||
+      identity.ownershipKind !== "maia-created"
     )
-      return identity;
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "repository_invalid",
-        "The coding Session worktree moved, changed identity or is gone.",
-      ),
-    );
+      return yield* Effect.fail(worktreeGone());
+    yield* input.inspector.revalidate(identity);
+    yield* requireWorktreeGitPointer(identity.rootPath, identity.gitDirectory);
+    return identity;
   },
 );

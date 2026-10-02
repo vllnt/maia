@@ -97,7 +97,7 @@ export const snapshotSessionWorktree = Effect.fn("SessionWorktree.snapshot")(
   ) {
     const worktree = yield* requireLiveWorktree(input, record.workspaceId);
     return yield* snapshotWorktree(
-      gitFor(input, { workspaceId: record.workspaceId }),
+      gitFor(input, { workspaceId: record.workspaceId }, worktree.gitDirectory),
       {
         branch: record.branch,
         message: `Maia: archive Session ${record.sessionId}`,

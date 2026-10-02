@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { lstat, mkdir } from "node:fs/promises";
-import { basename, dirname } from "node:path";
+import { constants } from "node:fs";
+import { lstat, mkdir, open } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
 
 import type {
   ExecutionWorktreeCheckpointCreateParameters,
@@ -288,6 +289,67 @@ const inspectWorktree = (
     .inspect({ owner, rootPath })
     .pipe(Effect.flatMap(importedIdentity));
 
+const pointerChanged = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "repository_invalid",
+    "The worktree's .git file no longer names its Git directory.",
+  );
+
+const readPointer = (path: string) =>
+  Effect.acquireUseRelease(
+    Effect.tryPromise({
+      catch: pointerChanged,
+      try: () => open(path, constants.O_RDONLY | constants.O_NOFOLLOW),
+    }),
+    (handle) =>
+      Effect.tryPromise({
+        catch: pointerChanged,
+        try: () =>
+          handle
+            .stat()
+            .then((metadata) =>
+              metadata.isFile() && metadata.size <= 4096
+                ? handle.readFile({ encoding: "utf8" })
+                : "",
+            ),
+      }),
+    (handle) =>
+      Effect.tryPromise({
+        catch: pointerChanged,
+        try: () => handle.close(),
+      }).pipe(Effect.ignore),
+  );
+
+/**
+ * A linked worktree's `.git` is a file naming its Git directory. Its worker
+ * may rewrite it to point Git at a directory with its own configuration
+ * (filters, hooks), so the Node checks it, without following a link, before
+ * any Git command runs there.
+ */
+export const requireWorktreeGitPointer = Effect.fn(
+  "ExecutionWorktree.requireGitPointer",
+)(function* (rootPath: string, gitDirectory: string) {
+  const text = yield* readPointer(resolve(rootPath, ".git"));
+  const match = /^gitdir: (.+)\n?$/u.exec(text);
+  if (
+    match?.[1] !== undefined &&
+    repositoryPathKey(resolve(rootPath, match[1])) ===
+      repositoryPathKey(gitDirectory)
+  )
+    return;
+  return yield* Effect.fail(pointerChanged());
+});
+
+/** Inspects a known worktree after its `.git` file passed the check. */
+const inspectKnownWorktree = (
+  services: WorktreeServices,
+  known: { readonly gitDirectory: string; readonly rootPath: string },
+  owner: GitOwner,
+) =>
+  requireWorktreeGitPointer(known.rootPath, known.gitDirectory).pipe(
+    Effect.andThen(inspectWorktree(services, known.rootPath, owner)),
+  );
+
 const exactLaunchIdentity = (
   launch: ExecutionWorktreeLaunch,
   identity: ImportedWorktreeIdentity,
@@ -538,19 +600,20 @@ const inspectRemovalPreflight = Effect.fn(
       launch.operation.workspaceId,
     ),
   );
-  if (stored._tag === "Failure") {
+  if (stored._tag === "Failure")
     return settledRemovalPreflight("identity_changed");
-  }
   const path = yield* Effect.result(observePath(launch.plannedPath));
-  if (path._tag === "Failure" || path.success.state === "missing") {
+  if (path._tag === "Failure" || path.success.state === "missing")
     return settledRemovalPreflight("worktree_missing");
-  }
+  const known = {
+    gitDirectory: stored.success.gitDirectory,
+    rootPath: launch.plannedPath,
+  };
   const inspected = yield* Effect.result(
-    inspectWorktree(services, launch.plannedPath, owner),
+    inspectKnownWorktree(services, known, owner),
   );
-  if (inspected._tag === "Failure") {
+  if (inspected._tag === "Failure")
     return removalInspectionPreflight(inspected.failure);
-  }
   const failure = removalIdentityFailure(stored.success, inspected.success);
   return failure === undefined
     ? { identity: inspected.success, kind: "ready" }
@@ -756,9 +819,9 @@ const inspectStoredObservation = Effect.fn(
   stored: ExecutionWorktreeStoredIdentity,
 ) {
   const inspected = yield* Effect.result(
-    inspectWorktree(
+    inspectKnownWorktree(
       services,
-      stored.rootPath,
+      stored,
       gitOwner(stored.instanceId, stored.workspaceId),
     ),
   );
@@ -886,9 +949,9 @@ const checkpointSettlement = Effect.fn(
 ): Effect.fn.Return<ExecutionWorktreeCheckpointSettlement> {
   if (claim.launch.dirty) return { failure: "worktree_dirty", state: "failed" };
   const inspected = yield* Effect.result(
-    inspectWorktree(
+    inspectKnownWorktree(
       services,
-      claim.launch.rootPath,
+      claim.launch,
       gitOwner(
         claim.launch.operation.commandId,
         claim.launch.operation.workspaceId,

@@ -22,6 +22,20 @@ import { type DiffFile, diffFiles, diffPatch, type DiffSource } from "./git.js";
 import { sessionWorktreePolicy } from "./policy.js";
 
 /**
+ * Starts the private index from the worktree's own, so Git rehashes the
+ * changed files and no others; without one it reads the head instead.
+ */
+const seedIndex = (
+  input: SessionWorktreeServiceInput,
+  gitDirectory: string,
+  indexFile: string,
+): Effect.Effect<boolean> =>
+  input.fileSystem.copyFile(join(gitDirectory, "index"), indexFile).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+
+/**
  * An active worktree diffs live, untracked files included, through a private
  * index; an archived one diffs its branch snapshot against the base.
  */
@@ -32,9 +46,12 @@ const diffSource = Effect.fn("SessionWorktree.diffSource")(function* (
 ) {
   if (record.state === "active") {
     const worktree = yield* requireLiveWorktree(input, record.workspaceId);
+    const indexFile = join(indexFolder, "index");
     return {
       baseRevision: record.baseRevision,
-      indexFile: join(indexFolder, "index"),
+      gitDirectory: worktree.gitDirectory,
+      indexFile,
+      indexSeeded: yield* seedIndex(input, worktree.gitDirectory, indexFile),
       kind: "worktree",
       rootPath: worktree.rootPath,
     } satisfies DiffSource;

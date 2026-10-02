@@ -12,6 +12,8 @@ import type {
 
 /** Git for one coding Session, under the Node's hardened Git runner. */
 export type SessionGit = {
+  /** Pins a worktree's Git directory; Git then never reads its `.git` file. */
+  readonly gitDirectory?: string;
   readonly manager: ProcessResourceManagerService;
   readonly owner: ProcessResourceOwner & { readonly kind: "git-inspection" };
 };
@@ -28,6 +30,9 @@ const REVISION_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 const runGit = (context: SessionGit, input: GitInput) =>
   repositoryInspectorInternals.runManagedGitProcessResult(context.manager, {
     ...input,
+    ...(context.gitDirectory === undefined
+      ? {}
+      : { gitDirectory: context.gitDirectory }),
     owner: context.owner,
     ...repositoryInspectorInternals.managedGitTarget(),
   });
@@ -323,10 +328,19 @@ export type DiffSource =
     }
   | {
       readonly baseRevision: string;
+      readonly gitDirectory: string;
       readonly indexFile: string;
+      /** The private index starts as a copy of the worktree's own. */
+      readonly indexSeeded: boolean;
       readonly kind: "worktree";
       readonly rootPath: string;
     };
+
+/** A live worktree's Git runs pinned to its own Git directory. */
+const contextFor = (context: SessionGit, source: DiffSource): SessionGit =>
+  source.kind === "worktree"
+    ? { ...context, gitDirectory: source.gitDirectory }
+    : context;
 
 const diffArguments = (
   source: DiffSource,
@@ -359,10 +373,13 @@ const stagePrivateIndex = (
   context: SessionGit,
   source: Extract<DiffSource, { readonly kind: "worktree" }>,
 ) =>
-  requireGit(
-    context,
-    diffInput(source, ["read-tree", "HEAD"]),
-    "Git could not read the worktree head.",
+  (source.indexSeeded
+    ? Effect.void
+    : requireGit(
+        context,
+        diffInput(source, ["read-tree", "HEAD"]),
+        "Git could not read the worktree head.",
+      )
   ).pipe(
     Effect.andThen(
       requireGit(
@@ -375,9 +392,10 @@ const stagePrivateIndex = (
 
 /** The files a coding Session changed against its base, with line counts. */
 export const diffFiles = Effect.fn("SessionWorktree.diffFiles")(function* (
-  context: SessionGit,
+  outer: SessionGit,
   source: DiffSource,
 ) {
+  const context = contextFor(outer, source);
   if (source.kind === "worktree") yield* stagePrivateIndex(context, source);
   const names = yield* requireGit(
     context,
@@ -406,7 +424,7 @@ export const diffPatch = (
   source: DiffSource,
   maximumOutputBytes: number,
 ): Effect.Effect<Option.Option<string>, NodeRuntimeError> =>
-  runGit(context, {
+  runGit(contextFor(context, source), {
     ...diffInput(source, diffArguments(source, [])),
     maximumOutputBytes,
   }).pipe(

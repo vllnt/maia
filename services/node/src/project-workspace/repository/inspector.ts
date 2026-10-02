@@ -169,6 +169,11 @@ const gitTestDriver = (): string | undefined =>
 type ManagedGitCommand = {
   readonly args: readonly string[];
   readonly executable: string;
+  /**
+   * The exact Git directory of a worktree, so Git never follows the
+   * worktree's own `.git` file, which its worker could rewrite.
+   */
+  readonly gitDirectory?: string;
   /** A Node-private index file, for reads that must not touch the real index. */
   readonly indexFile?: string;
   /** A larger output bound for one bounded read, such as a patch. */
@@ -317,6 +322,10 @@ const commandEnvironment = (command: ManagedGitCommand): NodeJS.ProcessEnv => {
   const environment = gitEnvironment();
   if (command.indexFile !== undefined)
     environment.GIT_INDEX_FILE = command.indexFile;
+  if (command.gitDirectory !== undefined) {
+    environment.GIT_DIR = command.gitDirectory;
+    environment.GIT_WORK_TREE = command.rootPath;
+  }
   return environment;
 };
 
