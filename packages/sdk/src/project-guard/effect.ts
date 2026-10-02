@@ -1,6 +1,8 @@
 import {
-  type ProjectGuardSetParameters,
-  projectGuardSetResultSchema,
+  type ProjectGuardConfirmParameters,
+  projectGuardConfirmResultSchema,
+  type ProjectGuardPreviewParameters,
+  projectGuardPreviewResultSchema,
   type ProjectGuardShowParameters,
   projectGuardShowResultSchema,
   type SessionGuardLimits,
@@ -37,28 +39,45 @@ const parseShow = (value: unknown, input: ProjectGuardShowParameters) => {
   requireMatch(result.guard.projectId === input.projectId);
   return result;
 };
-const parseSet = (value: unknown, input: ProjectGuardSetParameters) => {
-  const result = projectGuardSetResultSchema.parse(value);
+const parsePreview = (value: unknown, input: ProjectGuardPreviewParameters) => {
+  const result = projectGuardPreviewResultSchema.parse(value);
   requireMatch(
     result.commandId === input.commandId &&
       result.expectedRevision === input.expectedRevision &&
+      result.projectId === input.projectId &&
+      sameLimits(result.limits, input.limits),
+  );
+  return result;
+};
+const parseConfirm = (value: unknown, input: ProjectGuardConfirmParameters) => {
+  const result = projectGuardConfirmResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.expectedRevision === input.expectedRevision &&
+      result.inputDigest === input.inputDigest &&
       result.guard.projectId === input.projectId &&
       sameLimits(result.guard.limits, input.limits),
   );
   return result;
 };
 
-/** Project fan-out guards; a set with an unknown outcome reports `outcome_unknown`. */
+/** Project fan-out guards; a confirm with an unknown outcome reports `outcome_unknown`. */
 export const makeProjectGuardOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): EffectClient<ProjectGuardClient, MaiaClientError | TError> => ({
-  setProjectGuard: (parameters, options) =>
+  confirmProjectGuard: (parameters, options) =>
     verifiedMutation(
       request(
-        { method: "project.guard.set", parameters },
-        { parse: (value) => parseSet(value, parameters) },
+        { method: "project.guard.confirm", parameters },
+        { parse: (value) => parseConfirm(value, parameters) },
         options,
       ),
+      options,
+    ),
+  previewProjectGuard: (parameters, options) =>
+    request(
+      { method: "project.guard.preview", parameters },
+      { parse: (value) => parsePreview(value, parameters) },
       options,
     ),
   showProjectGuard: (parameters, options) =>

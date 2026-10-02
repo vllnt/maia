@@ -1,6 +1,8 @@
 import type {
-  ProjectGuardSetParameters,
-  ProjectGuardSetResult,
+  ProjectGuardConfirmParameters,
+  ProjectGuardConfirmResult,
+  ProjectGuardPreviewParameters,
+  ProjectGuardPreviewResult,
   ProjectGuardShowParameters,
   ProjectGuardShowResult,
 } from "@maiaos/protocol";
@@ -14,10 +16,14 @@ import type {
 import { makeProjectGuardOperations } from "./effect.js";
 
 export type ProjectGuardClient = {
-  readonly setProjectGuard: (
-    parameters: ProjectGuardSetParameters,
+  readonly confirmProjectGuard: (
+    parameters: ProjectGuardConfirmParameters,
     options: LocalNodeRequestOptions,
-  ) => Promise<ProjectGuardSetResult>;
+  ) => Promise<ProjectGuardConfirmResult>;
+  readonly previewProjectGuard: (
+    parameters: ProjectGuardPreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectGuardPreviewResult>;
   readonly showProjectGuard: (
     parameters: ProjectGuardShowParameters,
     options: LocalNodeRequestOptions,
@@ -34,10 +40,14 @@ export const makeProjectGuardClient = (
 export {
   DEFAULT_SESSION_GUARD_LIMITS,
   type ProjectGuard,
-  type ProjectGuardSetParameters,
-  projectGuardSetParametersSchema,
-  type ProjectGuardSetResult,
-  projectGuardSetResultSchema,
+  type ProjectGuardConfirmParameters,
+  projectGuardConfirmParametersSchema,
+  type ProjectGuardConfirmResult,
+  projectGuardConfirmResultSchema,
+  type ProjectGuardPreviewParameters,
+  projectGuardPreviewParametersSchema,
+  type ProjectGuardPreviewResult,
+  projectGuardPreviewResultSchema,
   type ProjectGuardShowParameters,
   projectGuardShowParametersSchema,
   type ProjectGuardShowResult,

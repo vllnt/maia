@@ -489,6 +489,7 @@ describe("session activation application recovery", () => {
       DROP TABLE hold_targets;
       DROP TABLE holds;
       DROP INDEX session_messages_sender_created;
+      DROP TABLE project_guard_previews;
       DROP TABLE project_session_guards;
       DROP TABLE session_lineage;
       DROP TABLE session_credentials;

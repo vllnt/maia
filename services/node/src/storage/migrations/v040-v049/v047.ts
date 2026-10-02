@@ -8,6 +8,8 @@
  * Session without a row is a depth-1 worker). `project_session_guards`
  * holds the limits a person set for a Project; its revision lives in
  * `aggregate_revisions`, and a Project without a row has the defaults.
+ * `project_guard_previews` keeps the digest of each one-time proof a person
+ * confirms a guard change with.
  */
 export const migrationFortySevenSql = `
 CREATE TABLE session_credentials (
@@ -70,6 +72,16 @@ CREATE TABLE project_session_guards (
     CHECK (max_leases_per_session BETWEEN 1 AND 64),
   updated_at TEXT NOT NULL
 ) STRICT;
+
+CREATE TABLE project_guard_previews (
+  proof_digest TEXT PRIMARY KEY NOT NULL CHECK (length(proof_digest) = 71),
+  input_digest TEXT NOT NULL CHECK (length(input_digest) = 71),
+  actor_id TEXT NOT NULL,
+  command_id TEXT NOT NULL,
+  project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE RESTRICT,
+  expires_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX project_guard_previews_expiry ON project_guard_previews(expires_at);
 
 CREATE INDEX session_messages_sender_created
   ON session_messages(sender_session_id, created_at);

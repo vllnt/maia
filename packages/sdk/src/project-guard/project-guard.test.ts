@@ -21,25 +21,46 @@ const guard = {
   source: "project",
   updatedAt: at,
 } as const;
-const setInput = {
+const previewInput = {
   commandId: "command_01",
   expectedRevision: "0",
   limits,
   projectId: "project_01",
 } as const;
+const confirmation = {
+  inputDigest: `sha256:${"c".repeat(64)}`,
+  proof: "q".repeat(43),
+} as const;
+const previewResult = {
+  ...previewInput,
+  ...confirmation,
+  actorId: "actor_local_user",
+  current: {
+    limits: { ...limits, maxDepth: 1 },
+    projectId: "project_01",
+    revision: "0",
+    schemaVersion: "maia.session-guard/v1",
+    source: "default",
+  },
+  expiresAt: "2026-10-02T12:00:30.000Z",
+  issuedAt: at,
+  method: "project.guard.preview",
+} as const;
+const setInput = { ...previewInput, ...confirmation } as const;
 const setResult = {
   commandId: "command_01",
   delivery: "new",
   expectedRevision: "0",
   guard,
-  method: "project.guard.set",
+  inputDigest: confirmation.inputDigest,
+  method: "project.guard.confirm",
   receipt: {
     actorId: "actor_local_user",
     aggregateRevision: "1",
     commandId: "command_01",
     createdAt: at,
     eventCursor: "3",
-    method: "project.guard.set",
+    method: "project.guard.confirm",
     receiptId: "receipt_01",
     schemaVersion: 1,
     state: "succeeded",
@@ -66,7 +87,7 @@ const clientFor = (result: unknown, seen: unknown[] = []) =>
   });
 const options = { messageId: "request_01" };
 
-void test("Project guard SDK maps show and set losslessly", async () => {
+void test("Project guard SDK maps show, preview and confirm losslessly", async () => {
   const seen: unknown[] = [];
   assert.deepEqual(
     await clientFor(showResult, seen).showProjectGuard(
@@ -76,12 +97,20 @@ void test("Project guard SDK maps show and set losslessly", async () => {
     showResult,
   );
   assert.deepEqual(
-    await clientFor(setResult, seen).setProjectGuard(setInput, options),
+    await clientFor(previewResult, seen).previewProjectGuard(
+      previewInput,
+      options,
+    ),
+    previewResult,
+  );
+  assert.deepEqual(
+    await clientFor(setResult, seen).confirmProjectGuard(setInput, options),
     setResult,
   );
   assert.deepEqual(seen, [
     { method: "project.guard.show", parameters: { projectId: "project_01" } },
-    { method: "project.guard.set", parameters: setInput },
+    { method: "project.guard.preview", parameters: previewInput },
+    { method: "project.guard.confirm", parameters: setInput },
   ]);
 });
 
@@ -96,9 +125,9 @@ void test("a guard for another Project is an invalid response", async () => {
   );
 });
 
-void test("a set whose echo differs from the request has an unknown outcome", async () => {
+void test("a confirm whose echo differs from the request has an unknown outcome", async () => {
   await assert.rejects(
-    clientFor(setResult).setProjectGuard(
+    clientFor(setResult).confirmProjectGuard(
       { ...setInput, limits: { ...limits, maxDepth: 3 } },
       options,
     ),

@@ -72,11 +72,22 @@ export const projectGuardShowParametersEffectSchema = Schema.Struct({
   projectId: id,
 });
 
-export const projectGuardSetParametersEffectSchema = Schema.Struct({
+const change = {
   commandId: id,
   expectedRevision: aggregateRevisionEffectSchema,
   limits: sessionGuardLimitsEffectSchema,
   projectId: id,
+};
+const confirmation = {
+  inputDigest: Schema.String.check(Schema.isPattern(/^sha256:[a-f0-9]{64}$/u)),
+  proof: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+};
+
+/** A person previews new limits, then confirms the exact preview: raising a guard is consequential. */
+export const projectGuardPreviewParametersEffectSchema = Schema.Struct(change);
+export const projectGuardConfirmParametersEffectSchema = Schema.Struct({
+  ...change,
+  ...confirmation,
 });
 
 export const projectGuardRequestEffectSchema = Schema.Union([
@@ -85,7 +96,13 @@ export const projectGuardRequestEffectSchema = Schema.Union([
     parameters: projectGuardShowParametersEffectSchema,
   }),
   Schema.Struct({
-    method: Schema.Literal("project.guard.set"),
-    parameters: projectGuardSetParametersEffectSchema,
+    method: Schema.Literal("project.guard.preview"),
+    parameters: projectGuardPreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("project.guard.confirm"),
+    parameters: projectGuardConfirmParametersEffectSchema,
   }),
 ]);
+
+export const projectGuardConfirmationEffectFields = confirmation;

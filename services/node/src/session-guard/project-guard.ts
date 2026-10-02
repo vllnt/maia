@@ -4,11 +4,11 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   PROJECT_GUARD_AGGREGATE_TYPE,
   type ProjectGuard,
+  type ProjectGuardConfirmParameters,
+  projectGuardConfirmParametersSchema,
+  type ProjectGuardConfirmResult,
+  projectGuardConfirmResultSchema,
   projectGuardSchema,
-  type ProjectGuardSetParameters,
-  projectGuardSetParametersSchema,
-  type ProjectGuardSetResult,
-  projectGuardSetResultSchema,
   SESSION_GUARD_SCHEMA_VERSION,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
@@ -23,20 +23,22 @@ import {
 } from "../storage/journal/index.js";
 
 import { readProjectGuard } from "./limits.js";
+import { consumeProjectGuardPreview } from "./preview.js";
 
-const SET_METHOD = "project.guard.set";
+const CONFIRM_METHOD = "project.guard.confirm";
 
 /** Binds a command id to the actor and exact input: a retry replays, a reuse conflicts. */
 export const projectGuardRequestDigest = (
   actorId: string,
-  parameters: ProjectGuardSetParameters,
+  parameters: ProjectGuardConfirmParameters,
 ): string =>
   createHash("sha256")
     .update(
       JSON.stringify([
         "maia.session-guard/command/v1",
         actorId,
-        SET_METHOD,
+        CONFIRM_METHOD,
+        parameters.inputDigest,
         parameters.commandId,
         parameters.projectId,
         parameters.expectedRevision,
@@ -53,23 +55,24 @@ const storedResultSchema = Schema.fromJsonString(
 );
 const decodeStoredResult = Schema.decodeUnknownSync(storedResultSchema);
 
-const setResult = (
-  parameters: ProjectGuardSetParameters,
+const confirmResult = (
+  parameters: ProjectGuardConfirmParameters,
   persisted: PersistedCommandResult,
-): ProjectGuardSetResult => {
-  if (persisted.method !== SET_METHOD)
+): ProjectGuardConfirmResult => {
+  if (persisted.method !== CONFIRM_METHOD)
     throw makeNodeRuntimeError(
       "storage_conflict",
       "The command identifier was already used for another request.",
     );
-  return projectGuardSetResultSchema.parse({
+  return projectGuardConfirmResultSchema.parse({
     commandId: parameters.commandId,
     delivery: persisted.duplicate ? "duplicate" : "new",
     expectedRevision: parameters.expectedRevision,
     guard: projectGuardSchema.parse(
       decodeStoredResult(persisted.resultJson).guard,
     ),
-    method: SET_METHOD,
+    inputDigest: parameters.inputDigest,
+    method: CONFIRM_METHOD,
     receipt: commandReceiptFromPersisted(parameters.commandId, persisted),
   });
 };
@@ -104,11 +107,11 @@ const writeLimits = (
 
 type SetInput = {
   readonly actorId: string;
-  readonly parameters: ProjectGuardSetParameters;
+  readonly parameters: ProjectGuardConfirmParameters;
 };
 
 const nextGuard = (
-  parameters: ProjectGuardSetParameters,
+  parameters: ProjectGuardConfirmParameters,
   recordedAt: string,
 ): ProjectGuard =>
   projectGuardSchema.parse({
@@ -141,7 +144,7 @@ const journalInput = ({
   }),
   eventType: "project.guard.changed",
   expectedRevision: BigInt(parameters.expectedRevision),
-  method: SET_METHOD,
+  method: CONFIRM_METHOD,
   requestDigest,
   resultJson: JSON.stringify({ guard }),
   targetId: parameters.projectId,
@@ -157,6 +160,7 @@ const commitGuard = (
     database,
     input: journalInput(input),
     mutate: () => {
+      consumeProjectGuardPreview(database, input, recordedAt);
       writeLimits(database, input.guard, recordedAt);
     },
     recordedAt,
@@ -166,20 +170,22 @@ const commitGuard = (
  * Replaces a Project's four limits at its exact revision. The journal's
  * compare-and-set on the revision rejects a concurrent change.
  */
-export const setProjectGuard = (
+export const confirmProjectGuard = (
   database: DatabaseSync,
   input: SetInput,
   recordedAt: string,
-): ProjectGuardSetResult => {
-  const parameters = projectGuardSetParametersSchema.parse(input.parameters);
+): ProjectGuardConfirmResult => {
+  const parameters = projectGuardConfirmParametersSchema.parse(
+    input.parameters,
+  );
   const requestDigest = projectGuardRequestDigest(input.actorId, parameters);
   const existing = findPersistedCommand(database, {
     actorId: input.actorId,
     commandId: parameters.commandId,
-    method: SET_METHOD,
+    method: CONFIRM_METHOD,
     requestDigest,
   });
-  if (existing !== undefined) return setResult(parameters, existing);
+  if (existing !== undefined) return confirmResult(parameters, existing);
   readProjectGuard(database, parameters.projectId);
   const guard = nextGuard(parameters, recordedAt);
   const persisted = commitGuard(
@@ -187,5 +193,5 @@ export const setProjectGuard = (
     { actorId: input.actorId, guard, parameters, requestDigest },
     recordedAt,
   );
-  return setResult(parameters, persisted);
+  return confirmResult(parameters, persisted);
 };

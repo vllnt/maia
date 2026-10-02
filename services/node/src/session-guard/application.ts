@@ -1,6 +1,7 @@
 import type {
   LocalNodeRequestPayload,
-  ProjectGuardSetResult,
+  ProjectGuardConfirmResult,
+  ProjectGuardPreviewResult,
   ProjectGuardShowResult,
 } from "@maiaos/protocol";
 import type { Effect } from "effect";
@@ -17,26 +18,35 @@ export type ProjectGuardRequest = Extract<
 export const isProjectGuardRequest = (
   request: LocalNodeRequestPayload,
 ): request is ProjectGuardRequest =>
-  request.method === "project.guard.set" ||
+  request.method === "project.guard.confirm" ||
+  request.method === "project.guard.preview" ||
   request.method === "project.guard.show";
 
 const OPERATOR_ACTOR_ID = "actor_local_user";
 
 /**
  * Precondition: the transport authenticated the operator. A Session
- * credential never reaches `set`; its role gate allows `show` of its own
- * Project and of no other.
+ * credential never reaches `preview` or `confirm`; its role gate allows
+ * `show` of its own Project and of no other.
  */
 export const executeProjectGuardRequest = (
   database: ProjectGuardDatabaseOperations,
   request: ProjectGuardRequest,
 ): Effect.Effect<
-  ProjectGuardSetResult | ProjectGuardShowResult,
+  | ProjectGuardConfirmResult
+  | ProjectGuardPreviewResult
+  | ProjectGuardShowResult,
   NodeRuntimeError
-> =>
-  request.method === "project.guard.show"
-    ? database.showProjectGuard(request.parameters.projectId)
-    : database.setProjectGuard({
+> => {
+  if (request.method === "project.guard.show")
+    return database.showProjectGuard(request.parameters.projectId);
+  return request.method === "project.guard.preview"
+    ? database.previewProjectGuard({
+        actorId: OPERATOR_ACTOR_ID,
+        parameters: request.parameters,
+      })
+    : database.confirmProjectGuard({
         actorId: OPERATOR_ACTOR_ID,
         parameters: request.parameters,
       });
+};

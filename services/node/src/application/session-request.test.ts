@@ -42,19 +42,33 @@ const launched = (fixture: Fixture, commandId: string, role?: "orchestrator") =>
     return { ...(yield* fixture.launch(sessionId)), sessionId };
   });
 
+/** The operator previews the change and confirms that same preview. */
 const setGuards = (
   fixture: Fixture,
   limits: Partial<SessionGuardLimits>,
   expectedRevision = "0",
 ) =>
-  fixture.operator({
-    method: "project.guard.set",
-    parameters: {
+  Effect.gen(function* () {
+    const parameters = {
       commandId: `command_guard_${expectedRevision}`,
       expectedRevision,
       limits: { ...DEFAULT_SESSION_GUARD_LIMITS, ...limits },
       projectId: fixture.projectId,
-    },
+    };
+    const preview = yield* fixture.operator({
+      method: "project.guard.preview",
+      parameters,
+    });
+    if (preview.method !== "project.guard.preview")
+      return yield* Effect.die("Expected a Project guard preview.");
+    return yield* fixture.operator({
+      method: "project.guard.confirm",
+      parameters: {
+        ...parameters,
+        inputDigest: preview.inputDigest,
+        proof: preview.proof,
+      },
+    });
   });
 
 const errorOf = (effect: Effect.Effect<unknown, { readonly code: string }>) =>
@@ -379,7 +393,7 @@ describe("an orchestrator Session's fan-out", () => {
         expect(
           yield* errorOf(
             fixture.asSession(lead.credential, {
-              method: "project.guard.set",
+              method: "project.guard.preview",
               parameters: {
                 commandId: "command_raise",
                 expectedRevision: "1",

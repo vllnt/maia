@@ -6,15 +6,18 @@ the roles, the limits, their typed errors and the Project guard operations.
 
 ## Operations
 
-| Method               | Kind     | Exposure    | Receipt | MCP tool             |
-| -------------------- | -------- | ----------- | ------- | -------------------- |
-| `project.guard.show` | read     | unsupported | no      | `project_guard_show` |
-| `project.guard.set`  | mutation | human-only  | yes     | none                 |
+| Method                  | Kind     | Exposure    | Receipt | MCP tool             |
+| ----------------------- | -------- | ----------- | ------- | -------------------- |
+| `project.guard.show`    | read     | unsupported | no      | `project_guard_show` |
+| `project.guard.preview` | read     | human-only  | no      | none                 |
+| `project.guard.confirm` | mutation | human-only  | yes     | none                 |
 
-`set` replaces all four limits at the exact `expectedRevision` (`0` for a
-Project that never set them); a retry with the same command and input replays
-the first receipt. Only a person sets guards: the operation has no MCP tool
-and no Session role reaches it.
+`preview` shows the current guard and the proposed four limits at the exact
+`expectedRevision` (`0` for a Project that never set them) and issues a
+one-time `proof` bound to the `inputDigest` of that exact change for 30
+seconds. `confirm` repeats the change with both and replaces the limits;
+a retry with the same command and input replays the first receipt. Only a
+person changes guards: neither operation has an MCP tool or a Session role.
 
 ## Limits
 

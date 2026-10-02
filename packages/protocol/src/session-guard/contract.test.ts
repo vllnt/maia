@@ -16,9 +16,11 @@ import { sessionCreateParametersSchema } from "../session/index.js";
 
 import {
   DEFAULT_SESSION_GUARD_LIMITS,
+  projectGuardConfirmParametersSchema,
+  projectGuardConfirmResultSchema,
+  projectGuardPreviewParametersSchema,
+  projectGuardPreviewResultSchema,
   projectGuardSchema,
-  projectGuardSetParametersSchema,
-  projectGuardSetResultSchema,
   projectGuardShowResultSchema,
   SESSION_GUARD_BOUNDS,
   SESSION_GUARD_ERROR_CODES,
@@ -47,7 +49,7 @@ const receipt = {
   commandId: "command_01",
   createdAt: "2026-10-02T12:00:00.000Z",
   eventCursor: "4",
-  method: "project.guard.set",
+  method: "project.guard.confirm",
   receiptId: "receipt_01",
   schemaVersion: 1,
   state: "succeeded",
@@ -129,16 +131,17 @@ describe("Project guard records", () => {
     ).toBe(false);
   });
 
-  it("binds a set result to its receipt and the next revision", () => {
+  it("binds a confirmed result to its receipt and the next revision", () => {
     const result = {
       commandId: "command_01",
       delivery: "new",
       expectedRevision: "0",
       guard: setGuard,
-      method: "project.guard.set",
+      inputDigest: `sha256:${"a".repeat(64)}`,
+      method: "project.guard.confirm",
       receipt,
     } as const;
-    expect(projectGuardSetResultSchema.parse(result)).toEqual(result);
+    expect(projectGuardConfirmResultSchema.parse(result)).toEqual(result);
     expect(localNodeSuccessResultSchema.parse(result)).toEqual(result);
     [
       { ...result, expectedRevision: "1" },
@@ -149,7 +152,7 @@ describe("Project guard records", () => {
       },
       { ...result, receipt: { ...receipt, commandId: "command_02" } },
     ].forEach((invalid) => {
-      expect(projectGuardSetResultSchema.safeParse(invalid).success).toBe(
+      expect(projectGuardConfirmResultSchema.safeParse(invalid).success).toBe(
         false,
       );
     });
@@ -161,41 +164,83 @@ describe("Project guard records", () => {
     ).toEqual({ guard: setGuard, method: "project.guard.show" });
   });
 
-  it("requires exact, complete limits and an expected revision to set", () => {
+  it("previews exact, complete limits at an expected revision, then confirms that exact preview", () => {
     const parameters = {
       commandId: "command_01",
       expectedRevision: "0",
       limits,
       projectId: "project_01",
     } as const;
-    expect(projectGuardSetParametersSchema.parse(parameters)).toEqual(
+    expect(projectGuardPreviewParametersSchema.parse(parameters)).toEqual(
       parameters,
     );
     expect(
       localNodeRequestPayloadSchema.parse({
-        method: "project.guard.set",
+        method: "project.guard.preview",
         parameters,
       }),
-    ).toEqual({ method: "project.guard.set", parameters });
+    ).toEqual({ method: "project.guard.preview", parameters });
     expect(
-      projectGuardSetParametersSchema.safeParse({
+      projectGuardPreviewParametersSchema.safeParse({
         ...parameters,
         limits: { ...limits, extra: 1 },
       }).success,
+    ).toBe(false);
+    const confirmation = {
+      inputDigest: `sha256:${"b".repeat(64)}`,
+      proof: "p".repeat(43),
+    };
+    const preview = {
+      ...parameters,
+      ...confirmation,
+      actorId: "actor_local_user",
+      current: {
+        limits: DEFAULT_SESSION_GUARD_LIMITS,
+        projectId: "project_01",
+        revision: "0",
+        schemaVersion: "maia.session-guard/v1",
+        source: "default",
+      },
+      expiresAt: "2026-10-02T12:00:30.000Z",
+      issuedAt: "2026-10-02T12:00:00.000Z",
+      method: "project.guard.preview",
+    } as const;
+    expect(projectGuardPreviewResultSchema.parse(preview)).toEqual(preview);
+    expect(
+      projectGuardPreviewResultSchema.safeParse({
+        ...preview,
+        expectedRevision: "1",
+      }).success,
+    ).toBe(false);
+    expect(
+      projectGuardConfirmParametersSchema.parse({
+        ...parameters,
+        ...confirmation,
+      }),
+    ).toEqual({ ...parameters, ...confirmation });
+    expect(
+      projectGuardConfirmParametersSchema.safeParse(parameters).success,
     ).toBe(false);
   });
 });
 
 describe("registration", () => {
-  it("registers show as a read tool and set as a human-only mutation with a receipt", () => {
-    expect(LOCAL_NODE_METHOD_EXPOSURE["project.guard.set"]).toBe("human-only");
+  it("registers show as a read tool and preview and confirm as human-only, confirm with a receipt", () => {
+    expect(LOCAL_NODE_METHOD_EXPOSURE["project.guard.preview"]).toBe(
+      "human-only",
+    );
+    expect(LOCAL_NODE_METHOD_EXPOSURE["project.guard.confirm"]).toBe(
+      "human-only",
+    );
     expect(LOCAL_NODE_METHOD_EXPOSURE["project.guard.show"]).toBe(
       "unsupported",
     );
-    expect(RECEIPT_LIST_FILTER_METHODS).toContain("project.guard.set");
+    expect(RECEIPT_LIST_FILTER_METHODS).toContain("project.guard.confirm");
+    expect(RECEIPT_LIST_NON_FILTER_METHODS).toContain("project.guard.preview");
     expect(RECEIPT_LIST_NON_FILTER_METHODS).toContain("project.guard.show");
     expect(COORDINATOR_TOOL_OPERATIONS).toContain("project.guard.show");
-    expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("project.guard.set");
+    expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("project.guard.preview");
+    expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("project.guard.confirm");
   });
 
   it("gives Session roles only registered operations and never a human-only one", () => {

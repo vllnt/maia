@@ -66,7 +66,13 @@ if (parsed.success) console.log(MAIA_PROTOCOL_VERSION, parsed.data.limit);
   may carry the `holdId` that stopped the Session. Both are additions to
   `v1alpha1`: a reader built before them rejects a `session.stopped` event
   that names a hold.
-- **Coordinator tools.** `coordinatorToolDefinitions()` returns the 21 MCP
+- **Session roles and guards.** `SESSION_ROLE_OPERATIONS` lists what a
+  `worker` and an `orchestrator` Session reach with its own credential
+  (`Authorization: Maia-Session`, scheme `NODE_API_SESSION_CREDENTIAL_SCHEME`);
+  anything else fails `role_denied`. `project.guard.show` and the human-only
+  `project.guard.set` read and replace a Project's four fan-out limits, each
+  of which trips with its own code in `SESSION_GUARD_ERROR_CODES`.
+- **Coordinator tools.** `coordinatorToolDefinitions()` returns the 26 MCP
   tools that `maia mcp` serves (`session_create`, `turn_send`, `turn_wait`,
   ...), with input schemas generated from the operation schemas.
 

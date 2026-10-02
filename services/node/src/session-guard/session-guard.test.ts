@@ -27,7 +27,8 @@ import {
 
 import { readSessionLineage } from "./admission.js";
 import { readProjectGuard } from "./limits.js";
-import { setProjectGuard } from "./project-guard.js";
+import { previewProjectGuard } from "./preview.js";
+import { confirmProjectGuard } from "./project-guard.js";
 
 const operator = "actor_local_user";
 const at = sessionTestRecordedAt;
@@ -37,24 +38,36 @@ const limits = (change: Partial<SessionGuardLimits>): SessionGuardLimits => ({
   ...change,
 });
 
+/** A person's preview, then the confirmation of that same preview. */
 const setGuard = (
   database: DatabaseSync,
   change: Partial<SessionGuardLimits>,
   expectedRevision = "0",
-) =>
-  setProjectGuard(
+) => {
+  const parameters = {
+    commandId: `command_guard_${expectedRevision}`,
+    expectedRevision,
+    limits: limits(change),
+    projectId: "project_01",
+  };
+  const preview = previewProjectGuard(
+    database,
+    { actorId: operator, parameters },
+    at,
+  );
+  return confirmProjectGuard(
     database,
     {
       actorId: operator,
       parameters: {
-        commandId: `command_guard_${expectedRevision}`,
-        expectedRevision,
-        limits: limits(change),
-        projectId: "project_01",
+        ...parameters,
+        inputDigest: preview.inputDigest,
+        proof: preview.proof,
       },
     },
     at,
   );
+};
 
 const create = (
   database: DatabaseSync,
@@ -117,7 +130,7 @@ describe("Project guards", () => {
     );
   });
 
-  it("sets all four limits at the exact revision with a receipt, replays and refuses a stale revision", () => {
+  it("confirms all four limits of an exact preview with a receipt, replays and refuses a stale revision", () => {
     const first = setGuard(database, { maxDepth: 2, maxLiveChildren: 3 });
     expect(first).toMatchObject({
       delivery: "new",
@@ -130,16 +143,12 @@ describe("Project guards", () => {
       receipt: {
         actorId: operator,
         aggregateRevision: "1",
-        method: "project.guard.set",
+        method: "project.guard.confirm",
         target: { id: "project_01", type: "project_guard" },
       },
     });
-    expect(setGuard(database, { maxDepth: 2, maxLiveChildren: 3 })).toEqual({
-      ...first,
-      delivery: "duplicate",
-    });
     expect(() =>
-      setProjectGuard(
+      previewProjectGuard(
         database,
         {
           actorId: operator,
@@ -158,6 +167,61 @@ describe("Project guards", () => {
       revision: "2",
     });
     expect(readProjectGuard(database, "project_01").revision).toBe("2");
+  });
+
+  it("confirms nothing without the exact, unused, unexpired preview of the same actor", () => {
+    const parameters = {
+      commandId: "command_guard_raise",
+      expectedRevision: "0",
+      limits: limits({ maxDepth: 4 }),
+      projectId: "project_01",
+    };
+    const preview = previewProjectGuard(
+      database,
+      { actorId: operator, parameters },
+      at,
+    );
+    const confirm = (
+      {
+        actorId = operator,
+        ...change
+      }: Partial<typeof parameters> & {
+        readonly actorId?: string;
+        readonly inputDigest?: string;
+        readonly proof?: string;
+      },
+      when = at,
+    ) =>
+      confirmProjectGuard(
+        database,
+        {
+          actorId,
+          parameters: {
+            ...parameters,
+            inputDigest: preview.inputDigest,
+            proof: preview.proof,
+            ...change,
+          },
+        },
+        when,
+      );
+    [
+      () => confirm({ limits: limits({ maxDepth: 3 }) }),
+      () => confirm({ actorId: "actor_session_x" }),
+      () => confirm({ proof: "x".repeat(43) }),
+      () => confirm({ inputDigest: `sha256:${"0".repeat(64)}` }),
+      () => confirm({}, "2026-08-10T08:00:30.000Z"),
+    ].forEach((attempt) => {
+      expect(attempt).toThrow(
+        expect.objectContaining({ code: "storage_conflict" }),
+      );
+    });
+    expect(readProjectGuard(database, "project_01").revision).toBe("0");
+    expect(confirm({}).guard.limits.maxDepth).toBe(4);
+    expect(confirm({}).delivery).toBe("duplicate");
+    expect(() => confirm({ commandId: "command_guard_again" })).toThrow(
+      expect.objectContaining({ code: "storage_conflict" }),
+    );
   });
 });
 

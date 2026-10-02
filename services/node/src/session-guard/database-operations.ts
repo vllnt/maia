@@ -1,8 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type {
-  ProjectGuardSetParameters,
-  ProjectGuardSetResult,
+  ProjectGuardConfirmParameters,
+  ProjectGuardConfirmResult,
+  ProjectGuardPreviewParameters,
+  ProjectGuardPreviewResult,
   ProjectGuardShowResult,
 } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
@@ -11,13 +13,18 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 
 import { readProjectGuard } from "./limits.js";
-import { setProjectGuard } from "./project-guard.js";
+import { previewProjectGuard } from "./preview.js";
+import { confirmProjectGuard } from "./project-guard.js";
 
 export type ProjectGuardDatabaseOperations = {
-  readonly setProjectGuard: (input: {
+  readonly confirmProjectGuard: (input: {
     readonly actorId: string;
-    readonly parameters: ProjectGuardSetParameters;
-  }) => Effect.Effect<ProjectGuardSetResult, NodeRuntimeError>;
+    readonly parameters: ProjectGuardConfirmParameters;
+  }) => Effect.Effect<ProjectGuardConfirmResult, NodeRuntimeError>;
+  readonly previewProjectGuard: (input: {
+    readonly actorId: string;
+    readonly parameters: ProjectGuardPreviewParameters;
+  }) => Effect.Effect<ProjectGuardPreviewResult, NodeRuntimeError>;
   readonly showProjectGuard: (
     projectId: string,
   ) => Effect.Effect<ProjectGuardShowResult, NodeRuntimeError>;
@@ -28,9 +35,13 @@ export const makeProjectGuardDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): ProjectGuardDatabaseOperations => ({
-  setProjectGuard: (input) =>
+  confirmProjectGuard: (input) =>
     wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
-      setProjectGuard(database, input, recordedAt),
+      confirmProjectGuard(database, input, recordedAt),
+    ),
+  previewProjectGuard: (input) =>
+    wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
+      previewProjectGuard(database, input, recordedAt),
     ),
   showProjectGuard: (projectId) =>
     wrapStoreRead(() => ({

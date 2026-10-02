@@ -4,9 +4,14 @@ import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js"
 import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema as id,
+  recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 
-import { projectGuardEffectSchema } from "./request-effect-schema.js";
+import {
+  projectGuardConfirmationEffectFields,
+  projectGuardEffectSchema,
+  sessionGuardLimitsEffectSchema,
+} from "./request-effect-schema.js";
 
 export const PROJECT_GUARD_AGGREGATE_TYPE = "project_guard";
 
@@ -15,17 +20,40 @@ export const projectGuardShowResultEffectSchema = Schema.Struct({
   method: Schema.Literal("project.guard.show"),
 });
 
-const projectGuardSetStructEffectSchema = Schema.Struct({
+/** The current guard, the proposed limits and the one-time proof that binds them. */
+export const projectGuardPreviewResultEffectSchema = Schema.Struct({
+  ...projectGuardConfirmationEffectFields,
+  actorId: id,
+  commandId: id,
+  current: projectGuardEffectSchema,
+  expectedRevision: aggregateRevisionEffectSchema,
+  expiresAt: recordedAtEffectSchema,
+  issuedAt: recordedAtEffectSchema,
+  limits: sessionGuardLimitsEffectSchema,
+  method: Schema.Literal("project.guard.preview"),
+  projectId: id,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.current.projectId === value.projectId &&
+      value.current.revision === value.expectedRevision &&
+      Date.parse(value.issuedAt) < Date.parse(value.expiresAt),
+    { expected: "a preview of the Project's current guard, before it expires" },
+  ),
+);
+
+const projectGuardConfirmStructEffectSchema = Schema.Struct({
   commandId: id,
   delivery: Schema.Literals(["duplicate", "new"]),
   expectedRevision: aggregateRevisionEffectSchema,
   guard: projectGuardEffectSchema,
-  method: Schema.Literal("project.guard.set"),
+  inputDigest: projectGuardConfirmationEffectFields.inputDigest,
+  method: Schema.Literal("project.guard.confirm"),
   receipt: commandReceiptEffectSchema,
 });
 
-export const projectGuardSetResultEffectSchema =
-  projectGuardSetStructEffectSchema.check(
+export const projectGuardConfirmResultEffectSchema =
+  projectGuardConfirmStructEffectSchema.check(
     Schema.makeFilter(
       (value) =>
         value.guard.source === "project" &&
@@ -37,12 +65,13 @@ export const projectGuardSetResultEffectSchema =
         value.receipt.aggregateRevision === value.guard.revision,
       {
         expected:
-          "set Project guards advanced by one revision and bound to their receipt",
+          "confirmed Project guards advanced by one revision and bound to their receipt",
       },
     ),
   );
 
 export const projectGuardResultEffectSchema = Schema.Union([
-  projectGuardSetResultEffectSchema,
+  projectGuardConfirmResultEffectSchema,
+  projectGuardPreviewResultEffectSchema,
   projectGuardShowResultEffectSchema,
 ]);

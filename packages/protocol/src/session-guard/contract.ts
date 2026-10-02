@@ -4,8 +4,9 @@ import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
   DEFAULT_SESSION_GUARD_LIMITS as defaultLimits,
+  projectGuardConfirmParametersEffectSchema,
   projectGuardEffectSchema,
-  projectGuardSetParametersEffectSchema,
+  projectGuardPreviewParametersEffectSchema,
   projectGuardShowParametersEffectSchema,
   SESSION_GUARD_BOUNDS as bounds,
   SESSION_GUARD_SCHEMA_VERSION as schemaVersion,
@@ -15,7 +16,8 @@ import {
 } from "./request-effect-schema.js";
 import {
   PROJECT_GUARD_AGGREGATE_TYPE as aggregateType,
-  projectGuardSetResultEffectSchema,
+  projectGuardConfirmResultEffectSchema,
+  projectGuardPreviewResultEffectSchema,
   projectGuardShowResultEffectSchema,
 } from "./result-effect-schema.js";
 
@@ -39,11 +41,17 @@ export const projectGuardShowParametersSchema = makeEffectRuntimeSchema(
 export type ProjectGuardShowParameters = InferRuntimeSchema<
   typeof projectGuardShowParametersSchema
 >;
-export const projectGuardSetParametersSchema = makeEffectRuntimeSchema(
-  projectGuardSetParametersEffectSchema,
+export const projectGuardPreviewParametersSchema = makeEffectRuntimeSchema(
+  projectGuardPreviewParametersEffectSchema,
 );
-export type ProjectGuardSetParameters = InferRuntimeSchema<
-  typeof projectGuardSetParametersSchema
+export type ProjectGuardPreviewParameters = InferRuntimeSchema<
+  typeof projectGuardPreviewParametersSchema
+>;
+export const projectGuardConfirmParametersSchema = makeEffectRuntimeSchema(
+  projectGuardConfirmParametersEffectSchema,
+);
+export type ProjectGuardConfirmParameters = InferRuntimeSchema<
+  typeof projectGuardConfirmParametersSchema
 >;
 export const projectGuardShowResultSchema = makeEffectRuntimeSchema(
   projectGuardShowResultEffectSchema,
@@ -51,11 +59,17 @@ export const projectGuardShowResultSchema = makeEffectRuntimeSchema(
 export type ProjectGuardShowResult = InferRuntimeSchema<
   typeof projectGuardShowResultSchema
 >;
-export const projectGuardSetResultSchema = makeEffectRuntimeSchema(
-  projectGuardSetResultEffectSchema,
+export const projectGuardPreviewResultSchema = makeEffectRuntimeSchema(
+  projectGuardPreviewResultEffectSchema,
 );
-export type ProjectGuardSetResult = InferRuntimeSchema<
-  typeof projectGuardSetResultSchema
+export type ProjectGuardPreviewResult = InferRuntimeSchema<
+  typeof projectGuardPreviewResultSchema
+>;
+export const projectGuardConfirmResultSchema = makeEffectRuntimeSchema(
+  projectGuardConfirmResultEffectSchema,
+);
+export type ProjectGuardConfirmResult = InferRuntimeSchema<
+  typeof projectGuardConfirmResultSchema
 >;
 
 // Keep public declarations independent of the private Effect schema module.

@@ -218,8 +218,10 @@ import type {
   SessionStopParameters,
 } from "../session/index.js";
 import type {
-  ProjectGuardSetParameters,
-  ProjectGuardSetResult,
+  ProjectGuardConfirmParameters,
+  ProjectGuardConfirmResult,
+  ProjectGuardPreviewParameters,
+  ProjectGuardPreviewResult,
   ProjectGuardShowParameters,
   ProjectGuardShowResult,
 } from "../session-guard/index.js";
@@ -488,7 +490,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"project.context.show", ProjectContextShowParameters>
   | LocalNodeRequest<"project.create.confirm", ProjectCreateConfirmParameters>
   | LocalNodeRequest<"project.create.preview", ProjectCreatePreviewParameters>
-  | LocalNodeRequest<"project.guard.set", ProjectGuardSetParameters>
+  | LocalNodeRequest<"project.guard.confirm", ProjectGuardConfirmParameters>
+  | LocalNodeRequest<"project.guard.preview", ProjectGuardPreviewParameters>
   | LocalNodeRequest<"project.guard.show", ProjectGuardShowParameters>
   | LocalNodeRequest<"project.list", ProjectListParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>
@@ -773,7 +776,8 @@ export type LocalNodeSuccessResult =
   | PresentationDirectoryResult
   | PresentationProjectListResult
   | PresentationSessionListResult
-  | ProjectGuardSetResult
+  | ProjectGuardConfirmResult
+  | ProjectGuardPreviewResult
   | ProjectGuardShowResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
