@@ -8,6 +8,8 @@ import type {
 
 /** Turns a view keeps; older turns leave the view, never the Node. */
 export const MAX_SESSION_VIEW_TURNS = 64;
+/** Items a view keeps per turn; older items leave the view the same way. */
+export const MAX_SESSION_VIEW_TURN_ITEMS = 256;
 
 export type SessionViewItem = {
   readonly item: SessionItem;
@@ -118,7 +120,7 @@ const withItem = (
     ...turn,
     items:
       index === -1
-        ? [...turn.items, next]
+        ? [...turn.items, next].slice(-MAX_SESSION_VIEW_TURN_ITEMS)
         : turn.items.map((item, position) =>
             position === index ? next : item,
           ),

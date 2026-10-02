@@ -12,6 +12,7 @@ import {
 
 import {
   initialSessionAttachView,
+  MAX_SESSION_VIEW_TURN_ITEMS,
   MAX_SESSION_VIEW_TURNS,
   reduceSessionAttach,
   sessionAttachCursor,
@@ -199,4 +200,25 @@ void test("ignores a delta for an item it never saw and bounds the turns it keep
   ]);
   assert.equal(many.turns.length, MAX_SESSION_VIEW_TURNS);
   assert.equal(many.turns[0]?.turnId, "turn_1");
+});
+
+void test("keeps the newest items of a long turn", () => {
+  const items = Array.from(
+    { length: MAX_SESSION_VIEW_TURN_ITEMS + 2 },
+    (_, index) => ({
+      ...fields(index + 1),
+      item: message(String(index)),
+      itemId: `item_${String(index + 1)}`,
+      status: "completed" as const,
+      type: "item.completed" as const,
+    }),
+  );
+  const view = Array.from({ length: Math.ceil(items.length / 64) }, (_, page) =>
+    records(...items.slice(page * 64, page * 64 + 64)),
+  ).reduce<SessionAttachView>(
+    reduceSessionAttach,
+    reduce([attached("snapshot")]),
+  );
+  assert.equal(view.turns[0]?.items.length, MAX_SESSION_VIEW_TURN_ITEMS);
+  assert.equal(view.turns[0]?.items[0]?.itemId, "item_3");
 });
