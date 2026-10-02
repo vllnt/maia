@@ -176,7 +176,9 @@ them.
   and every script), the bridge launcher
   `profiles/<profile>/bridge`, and `install.json` lists what Maia installed.
   `--keep` (2 to 8, default 3) retains the newest releases, the active and
-  previous ones always.
+  previous ones always. A release a failed install listed but never placed
+  is pruned with the next install, and a plan that would list more than 16
+  releases stops with `too_many_releases`.
 - **Install** takes `<root>/.install-lock` under a nonce that every later
   step checks, and only while `install.json` is still the one the probe read
   (compare-and-set); a first install writes a seed manifest with the lock, so
