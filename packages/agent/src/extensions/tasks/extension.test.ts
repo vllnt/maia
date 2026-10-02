@@ -55,8 +55,9 @@ void test("task persists session-scoped create and update operations", async () 
     );
     const ledger: unknown = JSON.parse(await readFile(path, "utf8"));
     assert.equal(Reflect.get(ledger as object, "protocolVersion"), 2);
-    const tasks = Reflect.get(ledger as object, "tasks") as readonly object[];
-    assert.equal(Reflect.get(tasks[0], "status"), "completed");
+    const [task] = Reflect.get(ledger as object, "tasks") as readonly object[];
+    assert.ok(task);
+    assert.equal(Reflect.get(task, "status"), "completed");
   } finally {
     await rm(cwd, { force: true, recursive: true });
   }
