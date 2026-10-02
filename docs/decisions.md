@@ -11,7 +11,7 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025); orchestration and CLI (D-026–D-034, D-070, D-073, D-NNN); agent, context
+accounts (D-014–D-025); orchestration and CLI (D-026–D-034, D-070, D-073, D-074); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044, D-072); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
@@ -1546,9 +1546,9 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Links:** [Run ledger](./maia-swarm/coordination.md#orchestrator-memory-the-run-ledger),
   [protocol](../packages/protocol/src/run-ledger/README.md), D-028.
 
-<a id="d-nnn"></a>
+<a id="d-074"></a>
 
-## D-NNN Session credentials by launch environment, roles by protocol table, guards per Project in the Node (2026-10-02) — status: accepted
+## D-074 Session credentials by launch environment, roles by protocol table, guards per Project in the Node (2026-10-02) — status: accepted
 
 - **Decision:** S18a and S18b, as D-031 asked.
   - A Codex or Claude Code launch gets its own credential in the launch

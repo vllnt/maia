@@ -136,7 +136,7 @@ Tool7, that holds its own accounts and models.
 
 ## Session-bound worker credential
 
-Status: source candidate (S18a, [decision](../decisions.md#d-nnn)). A worker
+Status: source candidate (S18a, [decision](../decisions.md#d-074)). A worker
 reaches the Node only with its own credential, never the operator's bearer.
 
 - Each Codex or Claude Code launch mints 32 random bytes. The Node keeps

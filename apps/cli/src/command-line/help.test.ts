@@ -33,14 +33,15 @@ const PROCESS_MAX_BUFFER_BYTES = 65_536;
 const PROCESS_TIMEOUT_MS = 5000;
 const HELP_INDEX_BUDGET_BYTES = 2688;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
-const HELP_SESSION_FAMILY_BUDGET_BYTES = 3136;
+// S18: `session create --role` grows the session page to 3,166 bytes.
+const HELP_SESSION_FAMILY_BUDGET_BYTES = 3200;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
 // S19: the Run ledger's six usages grow the run page from 2,540 to 3,662 bytes.
 const HELP_RUN_FAMILY_BUDGET_BYTES = 3712;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const HELP_ERROR_BUDGET_BYTES = 768;
 const STABLE_REGISTRY_DIGEST =
-  "sha256:c24d523f65f3f560a60ebf776c96da62980f48fbcfbd61bc88711a50234b6218";
+  "sha256:3cd5e55d4aec9577d1c7636aa68eae90d22a5d20b63e710f58a1ad0f611678de";
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "controller renew",
@@ -76,7 +77,7 @@ const familyBudget = (family: string): number => {
 };
 
 void test("keeps the canonical usage rows in HELP_USAGE order", () => {
-  assert.equal(HELP_USAGE.length, 145);
+  assert.equal(HELP_USAGE.length, 148);
   assert.deepEqual(HELP_USAGE, [
     ...AGENT_HELP_USAGE,
     ...CLI_NODE_OPERATION_USAGE,
@@ -107,7 +108,7 @@ void test("classifies every usage from the executable node-operation registry", 
     ),
   );
 
-  assert.equal(inventoryByUsage.size, 135);
+  assert.equal(inventoryByUsage.size, 138);
   assert.deepEqual(
     HELP_USAGE.map((usage) => helpUsageAvailability(usage)),
     HELP_USAGE.map((usage) => {
@@ -178,7 +179,7 @@ void test("projects a classified JSON index without a usage dump", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    145,
+    148,
   );
   assert.equal(
     result.commands.find((command) => command.name === "agent")

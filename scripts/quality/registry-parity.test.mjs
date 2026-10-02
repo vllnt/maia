@@ -72,13 +72,16 @@ void test("locks the current public inventory from source registries", () => {
   assert.equal(report.helpCandidateCount, EXPECTED_HELP_CANDIDATE_COUNT);
   assert.equal(report.helpFamilyCount, EXPECTED_HELP_FAMILY_COUNT);
   assert.equal(report.registryDigest, EXPECTED_REGISTRY_DIGEST);
-  assert.equal(report.cases.length, 168);
+  assert.equal(report.cases.length, 171);
 });
 
 // The old 107 count missed project.context.{list,record,show} and session.spawn
 // in 0183124. Accepted containers add six; confirmed Project metadata adds
-// four; advisory port leases add four; Project guards add three.
+// four; advisory port leases add four; gateway Connections add two; Project
+// guards add three.
 const OPERATIONS_SINCE_107 = [
+  "connection.gateway.create",
+  "connection.models.list",
   "project.context.list",
   "project.context.record",
   "project.context.show",
@@ -104,33 +107,7 @@ const OPERATIONS_SINCE_107 = [
 
 void test("accounts for every operation added since the stale 107 count", () => {
   const { report } = currentReport();
-  // The old 107 count missed project.context.{list,record,show} and session.spawn
-  // in 0183124. Accepted containers add six; confirmed Project metadata adds
-  // four; advisory port leases add four; gateway Connections add two.
-  [
-    "connection.gateway.create",
-    "connection.models.list",
-    "project.context.list",
-    "project.context.record",
-    "project.context.show",
-    "session.spawn",
-    "container.create.confirm",
-    "container.create.preview",
-    "container.list",
-    "container.rename.confirm",
-    "container.rename.preview",
-    "container.show",
-    "project.create.confirm",
-    "project.create.preview",
-    "project.rename.confirm",
-    "project.rename.preview",
-    "port.lease.acquire",
-    "port.lease.list",
-    "port.lease.release",
-    "port.lease.renew",
-    "project.guard.set",
-    "project.guard.show",
-  ].forEach((method) => {
+  OPERATIONS_SINCE_107.forEach((method) => {
     assert.equal(
       report.cases.filter((entry) => entry.method === method).length,
       1,

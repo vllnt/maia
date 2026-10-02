@@ -855,6 +855,7 @@
     "secretReferenceSchema": "value",
     "Session": "type",
     "SESSION_ATTENTION_VALUES": "value",
+    "SESSION_CREDENTIAL_VARIABLE": "value",
     "SESSION_EVENT_SCHEMA_VERSION": "value",
     "SESSION_GUARD_BOUNDS": "value",
     "SESSION_GUARD_ERROR_CODES": "value",

@@ -150,9 +150,10 @@ const HELP_FAMILY_BUDGET_BYTES = 2048;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
 // S19: the Run ledger's six usages grow the run page to 3,662 bytes.
 const HELP_RUN_FAMILY_BUDGET_BYTES = 3712;
-const HELP_SESSION_FAMILY_BUDGET_BYTES = 3136;
+// S18: `session create --role` grows the session page to 3,166 bytes.
+const HELP_SESSION_FAMILY_BUDGET_BYTES = 3200;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
-const CANONICAL_HELP_USAGE_COUNT = 145;
+const CANONICAL_HELP_USAGE_COUNT = 148;
 const HELP_FAMILY_NAMES = [
   "context",
   "execution",
