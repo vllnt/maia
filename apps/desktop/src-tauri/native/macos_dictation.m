@@ -152,9 +152,9 @@ static void maia_result(MaiaDictationSession *session, NSString *text,
     return;
   }
   if (failed) {
-    // After the audio ended, a recognizer error such as "no speech" still
-    // settles with what was heard; while listening it fails the session.
-    if (session.listening) {
+    // A recognizer error such as "no speech" settles with what was heard;
+    // with nothing heard while listening, it fails the session.
+    if (session.listening && session.partial.length == 0) {
       maia_fail(session, MAIA_DICTATION_ENGINE_UNAVAILABLE);
     } else {
       maia_close(session, MAIA_DICTATION_FINAL, 0, session.partial ?: @"");
@@ -183,6 +183,8 @@ static void maia_tick(MaiaDictationSession *session) {
       maia_end_audio(session, MAIA_DICTATION_ENDED_SILENCE);
     }
   } else if (now - session.endedAt >= MAIA_FINAL_SECONDS) {
+    // The recognizer never settled: stop it and keep what was heard.
+    [session.task cancel];
     maia_close(session, MAIA_DICTATION_FINAL, 0, session.partial ?: @"");
   }
 }
@@ -292,8 +294,10 @@ static void maia_begin(MaiaDictationSession *session) {
   request.requiresOnDeviceRecognition = YES;
   request.shouldReportPartialResults = YES;
   request.taskHint = SFSpeechRecognitionTaskHintDictation;
-  if (@available(macOS 13, *)) {
-    request.addsPunctuation = YES;
+  // A selector check, not @available: that needs a compiler runtime helper
+  // the release link does not include. Punctuation arrived in macOS 13.
+  if ([request respondsToSelector:@selector(setAddsPunctuation:)]) {
+    [request setValue:@YES forKey:@"addsPunctuation"];
   }
   session.recognizer = recognizer;
   session.request = request;
@@ -360,7 +364,18 @@ static void maia_authorize_microphone(MaiaDictationSession *session) {
                            }];
 }
 
+static BOOL maia_declares(NSString *key) {
+  return [[NSBundle mainBundle] objectForInfoDictionaryKey:key] != nil;
+}
+
 static void maia_authorize(MaiaDictationSession *session) {
+  // macOS ends a process that asks for access without the usage strings.
+  if (!maia_declares(@"NSSpeechRecognitionUsageDescription") ||
+      (session.audioPath == nil &&
+       !maia_declares(@"NSMicrophoneUsageDescription"))) {
+    maia_fail(session, MAIA_DICTATION_ENGINE_UNAVAILABLE);
+    return;
+  }
   SFSpeechRecognizerAuthorizationStatus status =
       [SFSpeechRecognizer authorizationStatus];
   if (status == SFSpeechRecognizerAuthorizationStatusAuthorized) {

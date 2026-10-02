@@ -185,7 +185,40 @@ void test("the session controller places the native final text at the caret", ()
       fake.channel.emit?.({ kind: "final", text: "fix the build" });
       assert.deepEqual(
         yield* Fiber.join(fiber),
-        Option.some({ caret: 19, text: "Task: fix the build" }),
+        Option.some({
+          caret: 19,
+          text: "Task: fix the build",
+          transcript: "fix the build",
+        }),
       );
+    }),
+  ));
+
+void test("a quick stop waits for the start request before finishing", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const order: string[] = [];
+      const gate: { open?: () => void } = {};
+      const bridge: DesktopDictationInvoke = (command) => {
+        if (command !== "dictation_start") {
+          order.push(command);
+          return Promise.resolve(true);
+        }
+        return new Promise((resolve) => {
+          gate.open = () => {
+            order.push(command);
+            resolve(true);
+          };
+        });
+      };
+      const engine = makeDesktopDictationEngine(bridge, () => ({ id: 1 }));
+      yield* Effect.forkChild(Stream.runDrain(engine.listen("auto")));
+      yield* settle;
+      const finishing = yield* Effect.forkChild(engine.finish);
+      yield* settle;
+      assert.deepEqual(order, []);
+      gate.open?.();
+      yield* Fiber.join(finishing);
+      assert.deepEqual(order, ["dictation_start", "dictation_finish"]);
     }),
   ));

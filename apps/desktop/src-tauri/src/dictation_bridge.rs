@@ -288,6 +288,13 @@ fn start_native(
     ))
 }
 
+/// Ends any session when the renderer reloads or its window closes: the new
+/// page cannot see or stop it, and the microphone must not stay open.
+pub fn renderer_gone() {
+    #[cfg(target_os = "macos")]
+    native::cancel();
+}
+
 #[tauri::command]
 pub async fn dictation_start(
     window: WebviewWindow,

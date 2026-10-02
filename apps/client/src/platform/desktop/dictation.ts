@@ -70,8 +70,9 @@ export const relayDictationEvent = (
 ): boolean => {
   const decoded = decodeEvent(raw);
   if (decoded._tag === "None") {
+    // Not a last event: closing the stream still cancels the native session.
     Queue.failCauseUnsafe(queue, Cause.fail(failure("engine_unavailable")));
-    return true;
+    return false;
   }
   const event = decoded.value;
   Queue.offerUnsafe(queue, event);
@@ -92,23 +93,27 @@ const ignore = (run: () => Promise<unknown>) =>
 type Native = {
   readonly bridge: DesktopDictationInvoke;
   readonly openChannel: OpenDictationChannel;
+  /** The last start request, so a finish never overtakes it. */
+  readonly pending: { start: Promise<unknown> };
 };
 
 const openSession = (
-  { bridge, openChannel }: Native,
+  { bridge, openChannel, pending }: Native,
   locale: DictationLocale,
   queue: EventQueue,
 ) => {
   const session = { ended: false };
   const start = Effect.tryPromise({
     catch: startFailure,
-    try: () =>
-      bridge("dictation_start", {
+    try: () => {
+      pending.start = bridge("dictation_start", {
         events: openChannel((raw) => {
           if (relayDictationEvent(queue, raw)) session.ended = true;
         }),
         locale,
-      }),
+      });
+      return pending.start;
+    },
   });
   return Effect.acquireRelease(start, () =>
     session.ended ? Effect.void : ignore(() => bridge("dictation_cancel", {})),
@@ -125,13 +130,25 @@ const openSession = (
 export const makeDesktopDictationEngine = (
   bridge: DesktopDictationInvoke,
   openChannel: OpenDictationChannel,
-): DictationEngine => ({
-  finish: ignore(() => bridge("dictation_finish", {})),
-  listen: (locale: DictationLocale) =>
-    Stream.callback<DictationEvent, DictationError>((queue) =>
-      openSession({ bridge, openChannel }, locale, queue),
+): DictationEngine => {
+  const native: Native = {
+    bridge,
+    openChannel,
+    pending: { start: Promise.resolve() },
+  };
+  return {
+    // Two IPC calls have no order: a quick second press would otherwise
+    // finish before the session began.
+    finish: Effect.andThen(
+      Effect.ignore(Effect.tryPromise(() => native.pending.start)),
+      ignore(() => bridge("dictation_finish", {})),
     ),
-});
+    listen: (locale: DictationLocale) =>
+      Stream.callback<DictationEvent, DictationError>((queue) =>
+        openSession(native, locale, queue),
+      ),
+  };
+};
 
 export const createDesktopDictationEngine = (): DictationEngine =>
   "__TAURI_INTERNALS__" in globalThis

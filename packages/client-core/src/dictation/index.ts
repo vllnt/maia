@@ -8,6 +8,7 @@ export type {
   DictationLocale,
   DictationOrigin,
   DictationPhase,
+  DictationResult,
   DictationState,
   TextSelection,
 } from "./dictation.js";
@@ -22,6 +23,7 @@ export {
   makeDictation,
   MAX_DICTATION_TEXT_BYTES,
   nextDictationLocale,
+  placeResult,
   transition,
   unavailableDictationEngine,
 } from "./dictation.js";

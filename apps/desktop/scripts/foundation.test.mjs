@@ -453,16 +453,14 @@ void test("dictation recognizes on device, keeps no audio and compiles no file i
     shim,
     /initForWriting|writeFromBuffer|NSFileManager|writeToFile/u,
   );
-  // Audio file input belongs to the ignored live fixture build.
-  const fixtureOnly = shim.split("#ifdef MAIA_DICTATION_FIXTURE");
-  assert.ok(fixtureOnly.length > 1);
-  fixtureOnly.slice(1).forEach((block) => {
-    assert.match(block, /^[\s\S]*?#(?:else|endif)/u);
-  });
-  assert.doesNotMatch(
-    fixtureOnly[0] ?? "",
-    /AVAudioFile|maia_dictation_start_file/u,
+  // Audio file input belongs to the ignored live fixture build: outside
+  // every MAIA_DICTATION_FIXTURE branch the app reads no audio file.
+  const production = shim.replaceAll(
+    /#ifdef MAIA_DICTATION_FIXTURE[\s\S]*?#(?:else|endif)/gu,
+    "",
   );
+  assert.notEqual(production, shim);
+  assert.doesNotMatch(production, /AVAudioFile|maia_dictation_start_file/u);
   assert.doesNotMatch(
     readTauriSource("build.rs"),
     /MAIA_DICTATION_FIXTURE|macos_dictation_fixture/u,

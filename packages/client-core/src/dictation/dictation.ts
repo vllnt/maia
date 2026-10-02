@@ -83,6 +83,9 @@ export type DictationCommit = {
   readonly text: string;
 };
 
+/** A finished session: the draft with the words placed, and the words. */
+export type DictationResult = DictationCommit & { readonly transcript: string };
+
 export type DictationPhase =
   | { readonly kind: "error"; readonly reason: DictationErrorReason }
   | { readonly kind: "idle" }
@@ -173,6 +176,30 @@ export const applyTranscript = (
     text: `${before}${inserted}${trail}${after}`,
   };
 };
+
+/**
+ * Where a finished session's words go in `current`, the draft now: at the
+ * caret of the draft the session started from, or at the end of a draft
+ * something replaced meanwhile, such as a send that cleared it, so a
+ * replaced draft never comes back.
+ */
+export const placeResult = (
+  origin: DictationOrigin,
+  result: DictationResult,
+  current: string,
+): DictationCommit =>
+  current === origin.draft
+    ? { caret: result.caret, text: result.text }
+    : applyTranscript(
+        {
+          draft: current,
+          ...(origin.maxLength === undefined
+            ? {}
+            : { maxLength: origin.maxLength }),
+          selection: { end: current.length, start: current.length },
+        },
+        result.transcript,
+      );
 
 const active = (
   phase: DictationPhase,
@@ -294,7 +321,7 @@ export type Dictation = {
    */
   readonly dictate: (
     origin: DictationOrigin,
-  ) => Effect.Effect<Option.Option<DictationCommit>>;
+  ) => Effect.Effect<Option.Option<DictationResult>>;
   /** Clears a shown error. */
   readonly dismiss: Effect.Effect<void>;
   /** Stops listening and waits for the final transcript. */
@@ -305,7 +332,7 @@ const ends = (event: DictationEvent): boolean =>
   event.kind === "final" || event.kind === "error";
 
 type Session = {
-  readonly commit: Ref.Ref<Option.Option<DictationCommit>>;
+  readonly commit: Ref.Ref<Option.Option<DictationResult>>;
   readonly locale: DictationLocale;
   readonly stop: Deferred.Deferred<true>;
 };
@@ -334,7 +361,10 @@ const receive = (context: Context, session: Session, event: DictationEvent) =>
           session.commit,
           boundTranscript(event.text).trim() === ""
             ? Option.none()
-            : Option.some(applyTranscript(before.origin, event.text)),
+            : Option.some({
+                ...applyTranscript(before.origin, event.text),
+                transcript: boundTranscript(event.text).trim(),
+              }),
         )
       : Effect.void,
   );
@@ -386,9 +416,9 @@ const dictate = (context: Context, origin: DictationOrigin) =>
   Effect.gen(function* () {
     const stop = yield* Deferred.make<true>();
     const started = yield* begin(context, origin);
-    if (Option.isNone(started)) return Option.none<DictationCommit>();
+    if (Option.isNone(started)) return Option.none<DictationResult>();
     yield* Ref.set(context.stopping, Option.some(stop));
-    const commit = yield* Ref.make(Option.none<DictationCommit>());
+    const commit = yield* Ref.make(Option.none<DictationResult>());
     yield* listen(context, { commit, locale: started.value, stop });
     return yield* Ref.get(commit);
   });

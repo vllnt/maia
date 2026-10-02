@@ -101,17 +101,17 @@ export function DictationDock({ field, label, onText, primary, text }: Props) {
   const { dictating, shared, state, status } = dock;
   return (
     <View gap="$space2">
-      {status === undefined ? undefined : (
-        <Text
-          aria-live="polite"
-          color="$mutedForeground"
-          fontSize="$meta"
-          role="status"
-          textAlign="center"
-        >
-          {status}
-        </Text>
-      )}
+      {/* Mounted while empty, so screen readers announce each change. */}
+      <Text
+        aria-live="polite"
+        color="$mutedForeground"
+        display={status === undefined ? "none" : "flex"}
+        fontSize="$meta"
+        role="status"
+        textAlign="center"
+      >
+        {status ?? ""}
+      </Text>
       <CommandDock
         field={{
           ...shownField,

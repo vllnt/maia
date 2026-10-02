@@ -9,10 +9,12 @@ import {
 
 import {
   type Dictation,
-  type DictationCommit,
   dictationField,
+  type DictationOrigin,
+  type DictationResult,
   type DictationState,
   dictationStatus,
+  placeResult,
   type TextSelection,
 } from "@maiaos/client-core/dictation";
 import { Effect, Exit, Option, Stream } from "effect";
@@ -76,20 +78,22 @@ const caretIn = (caret: Caret, text: string): TextSelection =>
   caret.text === text ? caret.at : { end: text.length, start: text.length };
 
 /** Where the caret is, so the transcript lands there, and where it goes after. */
-const useSelection = (latest: Box<DockInput>) => {
+const useSelection = (latest: Box<DockInput>, running: Running) => {
   const selection = useRef<Caret>({ at: { end: 0, start: 0 }, text: "" });
   const [placed, setPlaced] = useState<TextSelection>();
   const onSelectionChange = useCallback(
     (event: {
       readonly nativeEvent: { readonly selection: TextSelection };
     }) => {
+      // While dictating, the field shows text the draft does not hold yet.
+      if (running.stop !== undefined) return;
       selection.current = {
         at: event.nativeEvent.selection,
         text: latest.current.text,
       };
       setPlaced(undefined);
     },
-    [latest],
+    [latest, running],
   );
   const place = useCallback((text: string, caret: number) => {
     selection.current = { at: { end: caret, start: caret }, text };
@@ -102,7 +106,7 @@ type Session = {
   readonly controller: Dictation;
   readonly inputRef: Box<InputFieldHandle | null>;
   readonly latest: Box<DockInput>;
-  readonly onCommit: (commit: DictationCommit) => void;
+  readonly onCommit: (origin: DictationOrigin, result: DictationResult) => void;
   readonly running: Running;
   readonly selection: Box<Caret>;
 };
@@ -118,21 +122,20 @@ const toggleSession = (session: Session) => {
   }
   if (phase.kind === "transcribing") return;
   const { maxLength, text } = latest.current;
+  const origin: DictationOrigin = {
+    draft: text,
+    selection: caretIn(selection.current, text),
+    ...(maxLength === undefined ? {} : { maxLength }),
+  };
   inputRef.current?.focus();
-  running.stop = launchEffect(
-    controller.dictate({
-      draft: text,
-      selection: caretIn(selection.current, text),
-      ...(maxLength === undefined ? {} : { maxLength }),
-    }),
-    {
-      onExit: (exit) => {
-        running.stop = undefined;
-        if (Exit.isSuccess(exit) && Option.isSome(exit.value))
-          onCommit(exit.value.value);
-      },
+  running.stop = launchEffect(controller.dictate(origin), {
+    onExit: (exit) => {
+      running.stop = undefined;
+      if (Exit.isSuccess(exit) && Option.isSome(exit.value))
+        onCommit(origin, exit.value.value);
+      inputRef.current?.focus();
     },
-  );
+  });
 };
 
 /** What the dock lends the keyboard commands. */
@@ -198,9 +201,13 @@ export const useDictationDock = (input: DockInput) => {
   const shared = useContext(DictationContext);
   const state = useMirror(shared?.controller);
   const { inputRef, latest, running } = useDockReferences(input);
-  const { onSelectionChange, place, placed, selection } = useSelection(latest);
+  const { onSelectionChange, place, placed, selection } = useSelection(
+    latest,
+    running,
+  );
   const onCommit = useCallback(
-    (commit: DictationCommit) => {
+    (origin: DictationOrigin, result: DictationResult) => {
+      const commit = placeResult(origin, result, latest.current.text);
       latest.current.onText(commit.text);
       place(commit.text, commit.caret);
       inputRef.current?.focus();

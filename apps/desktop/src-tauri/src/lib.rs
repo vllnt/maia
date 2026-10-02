@@ -34,6 +34,16 @@ pub fn run() {
             });
             Ok(())
         })
+        .on_page_load(|_, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                dictation_bridge::renderer_gone();
+            }
+        })
+        .on_window_event(|_, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                dictation_bridge::renderer_gone();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             node_bridge::node_request,
             node_bridge::node_cancel,

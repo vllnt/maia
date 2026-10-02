@@ -16,6 +16,7 @@ import {
   makeDictation,
   MAX_DICTATION_TEXT_BYTES,
   nextDictationLocale,
+  placeResult,
   transition,
   unavailableDictationEngine,
 } from "./dictation.js";
@@ -194,7 +195,11 @@ void test("partials replace each other and the final transcript commits at the c
       const commit = yield* Fiber.join(fiber);
       assert.deepEqual(
         commit,
-        Option.some({ caret: 21, text: "Note: Ouvre la liste." }),
+        Option.some({
+          caret: 21,
+          text: "Note: Ouvre la liste.",
+          transcript: "Ouvre la liste.",
+        }),
       );
       assert.deepEqual((yield* dictation.current).phase, { kind: "idle" });
       assert.deepEqual(yield* Ref.get(calls), [
@@ -222,7 +227,11 @@ void test("silence ends listening, then the final text commits", () =>
       });
       assert.deepEqual(
         yield* Fiber.join(fiber),
-        Option.some({ caret: 25, text: "Please open the checklist" }),
+        Option.some({
+          caret: 25,
+          text: "Please open the checklist",
+          transcript: "Please open the checklist",
+        }),
       );
       // Silence ended the audio natively; the client sent no finish.
       assert.deepEqual(yield* Ref.get(calls), ["listen auto", "released"]);
@@ -359,3 +368,24 @@ void test("a running session keeps its language; the next one uses the new choic
       );
     }),
   ));
+
+void test("a draft replaced during the session keeps its replacement", () => {
+  const start = origin("Already sent");
+  const result = {
+    ...applyTranscript(start, "and more"),
+    transcript: "and more",
+  };
+  assert.deepEqual(placeResult(start, result, "Already sent"), {
+    caret: 21,
+    text: "Already sent and more",
+  });
+  // A send cleared the draft meanwhile: the sent text never comes back.
+  assert.deepEqual(placeResult(start, result, ""), {
+    caret: 8,
+    text: "and more",
+  });
+  assert.deepEqual(
+    placeResult({ ...start, maxLength: 12 }, result, "Next one"),
+    { caret: 12, text: "Next one and" },
+  );
+});
