@@ -9,7 +9,7 @@ import {
 import { Text, View } from "@tamagui/core";
 
 import { Button, semanticLabelProps } from "../../../ui/atoms";
-import { CommandDock } from "../../../ui/molecules";
+import { DictationDock } from "../dictation";
 
 import { noticeText } from "./notice";
 
@@ -154,25 +154,25 @@ export function Composer({
           {notice}
         </Text>
       )}
-      <CommandDock
+      <DictationDock
         field={{
           ...semanticLabelProps("Message this Session"),
           multiline: true,
           nativeID: surfaceId,
-          onChangeText: (next: string) => {
-            setText(next);
-            actions.onDraft(next);
-          },
           placeholder: "Message…",
-          value: text,
         }}
         label="Message composer"
+        onText={(next: string) => {
+          setText(next);
+          actions.onDraft(next);
+        }}
         primary={{
           disabled: busy || (text.trim() === "" && !retry),
           glyph: "arrowUp",
           label: retry ? "Retry send" : "Send",
           onPress: actions.onSend,
         }}
+        text={text}
       />
     </View>
   );

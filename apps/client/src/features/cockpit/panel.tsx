@@ -13,6 +13,11 @@ import { launchEffect } from "../../platform/runtime";
 import type { InputFieldHandle } from "../../ui/atoms";
 import { StatusPanel } from "../../ui/molecules";
 
+import {
+  DictationContext,
+  useDictationDockRef,
+  useDictationShared,
+} from "./dictation";
 import { keyboardSurface } from "./keyboard-port";
 import { type Routing, useNodeView } from "./node-view";
 import { useOnboarding } from "./onboarding";
@@ -156,6 +161,7 @@ function ReadyCockpit({
   const scope = scopeName(state, ui);
   const targets = {
     controls,
+    dictation: useDictationDockRef(),
     dispatch,
     filterRef,
     ids,
@@ -229,6 +235,7 @@ export function CockpitPanel({
     filter: chosen,
     states,
   });
+  const dictation = useDictationShared();
   if (platform.availability === "unavailable")
     return (
       <StatusPanel
@@ -266,17 +273,19 @@ export function CockpitPanel({
       />
     );
   return (
-    <ReadyCockpit
-      key={filter}
-      nodes={{
-        filter,
-        onFilter: setChosen,
-        selectable: new Set(cockpits.map(({ node }) => node.nodeId)),
-        views: nodes,
-      }}
-      routing={routing}
-      state={state}
-      {...(onToggleMaximized === undefined ? {} : { onToggleMaximized })}
-    />
+    <DictationContext value={dictation}>
+      <ReadyCockpit
+        key={filter}
+        nodes={{
+          filter,
+          onFilter: setChosen,
+          selectable: new Set(cockpits.map(({ node }) => node.nodeId)),
+          views: nodes,
+        }}
+        routing={routing}
+        state={state}
+        {...(onToggleMaximized === undefined ? {} : { onToggleMaximized })}
+      />
+    </DictationContext>
   );
 }

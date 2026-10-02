@@ -159,6 +159,7 @@ function assertRendererTeardown(source) {
 
 const desktopProjections = new Set([
   path.join(sourceDirectory, "platform/cockpit.web.ts"),
+  path.join(sourceDirectory, "platform/dictation.web.ts"),
   path.join(sourceDirectory, "platform/node-status-client.web.tsx"),
   path.join(sourceDirectory, "platform/single-session-client.web.tsx"),
   path.join(sourceDirectory, "platform/terminal-client.web.tsx"),
