@@ -56,9 +56,11 @@ const OMITTED_BUILD_ENTRY_COUNT = 2;
 // Schema entries add 380 packed, 384 unpacked and 384 standalone bytes.
 // Deleting unused exports removes 710 packed and 4,678 unpacked bytes. The
 // bundled program shrinks by 228 bytes, but esbuild renames its identifiers
-// and the compressed standalone grows by 60 bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 301_829;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 924_820;
+// and the compressed standalone grows by 60 bytes. TypeScript 7 declaration
+// emit and the `@typescript/native` manifest line add 11 packed and 145
+// unpacked bytes; the standalone executable keeps its size.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 301_840;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 924_965;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 const STANDALONE_CEILING_BYTES = 256 * 1024;
