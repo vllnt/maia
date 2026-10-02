@@ -11,7 +11,7 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025); orchestration and CLI (D-026–D-034, D-070, D-073, D-074); agent, context
+accounts (D-014–D-025, D-075); orchestration and CLI (D-026–D-034, D-070, D-073, D-074); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044, D-072); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
