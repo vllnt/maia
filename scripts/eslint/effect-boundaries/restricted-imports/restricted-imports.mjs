@@ -66,7 +66,7 @@ const isRuntimeLoad = (node) =>
 
 /**
  * @typedef {ts.ImportSpecifier | ts.ExportSpecifier} Specifier
- * @typedef {Readonly<{ names?: ReadonlyArray<Specifier>; specifier: ts.Node }>} RuntimeLoad
+ * @typedef {Readonly<{ names?: ReadonlyArray<Specifier>; specifier: ts.Node; whole?: true }>} RuntimeLoad
  */
 
 /**
@@ -97,9 +97,11 @@ const runtimeLoad = (node) => {
   if (ts.isImportDeclaration(node)) {
     const clause = node.importClause;
     if (clause && isTypeOnlyClause(clause)) return;
+    const named = namedLoad(node.moduleSpecifier, clause?.namedBindings);
+    // A default import binds the whole module beside any listed names.
     return clause?.name
-      ? { specifier: node.moduleSpecifier }
-      : namedLoad(node.moduleSpecifier, clause?.namedBindings);
+      ? { ...named, specifier: node.moduleSpecifier, whole: true }
+      : named;
   }
   if (ts.isExportDeclaration(node))
     return node.isTypeOnly || node.moduleSpecifier === undefined
@@ -119,28 +121,29 @@ const runtimeLoad = (node) => {
 
 /**
  * One report per named node:fs value, secure primitives apart from plain
- * operations, or one for the whole module.
- * @param {ts.SourceFile} tree @param {ts.StringLiteralLike} specifier
- * @param {ReadonlyArray<Specifier> | undefined} names
+ * operations, and one for a whole-module binding.
+ * @param {ts.SourceFile} tree @param {ts.StringLiteralLike} specifier @param {RuntimeLoad} load
  * @returns {ReadonlyArray<Report>}
  */
-const fileSystemReports = (tree, specifier, names) =>
-  names === undefined
+const fileSystemReports = (tree, specifier, { names, whole }) => [
+  ...(names === undefined || whole === true
     ? [
         reportAt(tree, specifier, {
           data: { module: specifier.text, name: "imports" },
           messageId: "fileSystem",
         }),
       ]
-    : names.map((element) => {
-        const name = (element.propertyName ?? element.name).text;
-        return reportAt(tree, element, {
-          data: { module: specifier.text, name },
-          messageId: secureFileSystemPrimitives.has(name)
-            ? "secureFileSystem"
-            : "fileSystem",
-        });
-      });
+    : []),
+  ...(names ?? []).map((element) => {
+    const name = (element.propertyName ?? element.name).text;
+    return reportAt(tree, element, {
+      data: { module: specifier.text, name },
+      messageId: secureFileSystemPrimitives.has(name)
+        ? "secureFileSystem"
+        : "fileSystem",
+    });
+  }),
+];
 
 /** @param {ts.SourceFile} tree @param {ts.Node} node @returns {ReadonlyArray<Report>} */
 const inspectNode = (tree, node) => {
@@ -148,7 +151,7 @@ const inspectNode = (tree, node) => {
   if (load === undefined || !ts.isStringLiteralLike(load.specifier)) return [];
   const messageId = restrictionOf(load.specifier.text);
   if (messageId === "fileSystem")
-    return fileSystemReports(tree, load.specifier, load.names);
+    return fileSystemReports(tree, load.specifier, load);
   return messageId === undefined
     ? []
     : [

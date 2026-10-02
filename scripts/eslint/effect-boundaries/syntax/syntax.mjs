@@ -134,29 +134,44 @@ const clauseNames = (clause) => {
 };
 
 /**
+ * The bindings one statement imports: `import ... from` or
+ * `import x = require(...)`, which binds the whole module.
+ * @param {ts.Statement} statement
+ * @returns {ReadonlyArray<readonly [string, ImportBinding]>}
+ */
+const statementBindings = (statement) => {
+  if (
+    ts.isImportEqualsDeclaration(statement) &&
+    ts.isExternalModuleReference(statement.moduleReference) &&
+    ts.isStringLiteral(statement.moduleReference.expression)
+  )
+    return [
+      [
+        statement.name.text,
+        {
+          imported: "*",
+          module: statement.moduleReference.expression.text,
+          typeOnly: statement.isTypeOnly,
+        },
+      ],
+    ];
+  if (
+    !ts.isImportDeclaration(statement) ||
+    !ts.isStringLiteral(statement.moduleSpecifier)
+  )
+    return [];
+  const module = statement.moduleSpecifier.text;
+  return clauseNames(statement.importClause).map(
+    ({ imported, name, typeOnly }) => [name, { imported, module, typeOnly }],
+  );
+};
+
+/**
  * Local name -> its module and imported name.
  * @param {ts.SourceFile} tree @returns {ReadonlyMap<string, ImportBinding>}
  */
 export const importBindings = (tree) =>
-  new Map(
-    tree.statements.flatMap((statement) =>
-      ts.isImportDeclaration(statement) &&
-      ts.isStringLiteral(statement.moduleSpecifier)
-        ? clauseNames(statement.importClause).map(
-            ({ imported, name, typeOnly }) => [
-              name,
-              {
-                imported,
-                module: /** @type {ts.StringLiteral} */ (
-                  statement.moduleSpecifier
-                ).text,
-                typeOnly,
-              },
-            ],
-          )
-        : [],
-    ),
-  );
+  new Map(tree.statements.flatMap(statementBindings));
 
 /** @param {ts.BindingName} name @returns {ReadonlyArray<string>} */
 const boundNames = (name) =>

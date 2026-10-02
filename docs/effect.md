@@ -118,8 +118,9 @@ The `effectBoundaries` section of `scripts/quality/lint-policy-baseline.json`
 records each `(rule, path)` with its occurrence count, exactly like the
 [source-organization baseline](./source-organization.md#legacy-baseline).
 ESLint stays silent on a file while its count is at most the recorded one and
-reports every occurrence in it once the count grows, so new code fails at once. `pnpm lint:policy` prints the counts per rule and workspace and
-fails on growth or stale entries. After a migration, run
+reports every occurrence in it once the count grows, so new code fails at
+once. `pnpm lint:policy` prints the counts per rule and workspace and fails on
+growth or stale entries. After a migration, run
 `node scripts/eslint/effect-boundaries/audit/audit.mjs --prune`, which lowers
 or removes entries and never adds one, and commit the smaller file.
 

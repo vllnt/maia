@@ -72,3 +72,16 @@ const later = await import("node:timers/promises");
     "timerPromises@6",
   ]);
 });
+
+void test("a guard-named handle or delay decides; an owning function counts through a promise executor", () => {
+  const text = `const deadline = setTimeout(rejectOnTimeout, 1000);
+setTimeout(killChild, KILL_DEADLINE_MS);
+const waitPastDeadline = async () => { await new Promise((r) => setTimeout(() => r(), 100)); };
+const guardTests = () => { it("x", () => { setTimeout(() => emit(), 10); }); };
+const withDeadline = (ms) => new Promise((_, reject) => { setTimeout(() => reject(new Error("late")), ms); });
+`;
+  assert.deepEqual(reportsOf(testSleep, testFile(), text), [
+    "sleep@3",
+    "sleep@4",
+  ]);
+});

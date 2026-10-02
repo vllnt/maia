@@ -65,3 +65,14 @@ fetch("global");
     "fetch@3",
   ]);
 });
+
+void test("an import-equals binding shadows the global it names", () => {
+  assert.deepEqual(
+    reportsOf(
+      rawGlobals,
+      applicationFile(),
+      'import fetch = require("./fetch");\nfetch();\n',
+    ),
+    [],
+  );
+});

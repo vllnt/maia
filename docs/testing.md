@@ -30,7 +30,8 @@ narrow typed port the production code already declares.
   scripted transport, and pass invalid input to the decoder as `unknown`.
   Casting a vendor value passes; `vi.fn()` and Effect values count. OS
   facility aliases are listed in the
-  [policy object](../scripts/eslint/test-quality/policy/policy.mjs).
+  [policy object](../scripts/eslint/test-quality/policy/policy.mjs). The rule
+  does not see `as never`; reviewers do.
 
 A fake shared by several test files lives in the owning scope's `testing/`
 and passes the same contract cases as the live implementation.
@@ -44,12 +45,12 @@ advances it with `TestClock.adjust`. A wall-clock deadline is only a hang
 guard, at least ten times the typical duration, never the assertion.
 
 - **lint** `test-sleep`: no `setTimeout`/`setInterval` call (global or
-  from `node:timers`) unless its handle, its delay or the nearest named
-  function around it is named for a hang guard (`withDeadline`,
-  `hangGuard`, `deadline = setTimeout(…)`, `HANG_GUARD_MS`); a callback
-  passed by name, as in `setTimeout(resolve, 10)`, is always a sleep. No
-  `node:timers/promises`, and no `vi.useFakeTimers` in a file that imports
-  Effect.
+  from `node:timers`) unless its handle or delay is named for a hang guard
+  (`deadline = setTimeout(…)`, `HANG_GUARD_MS`), or the function that owns it
+  (looking through a `new Promise` executor) is (`withDeadline`) and its
+  callback does more than settle a promise (`setTimeout(resolve, 10)` and
+  `() => r()` are sleeps). No `node:timers/promises`, and no
+  `vi.useFakeTimers` in a file that imports Effect.
 
 ## Hermetic runs
 

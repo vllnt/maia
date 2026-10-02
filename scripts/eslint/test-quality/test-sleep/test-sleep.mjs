@@ -80,27 +80,65 @@ const handleName = (node) => {
     : undefined;
 };
 
-/** The nearest function around the node that has a name. @param {ts.Node | undefined} node @returns {string | undefined} */
-const nearestFunctionName = (node) => {
+/** The executor function of a `new Promise(...)`. @param {ts.Node} node */
+const isPromiseExecutor = (node) =>
+  ts.isFunctionLike(node) &&
+  ts.isNewExpression(node.parent) &&
+  isIdentifierNamed(node.parent.expression, "Promise");
+
+/**
+ * The function a timer belongs to: the nearest one around it, looking
+ * through a `new Promise` executor.
+ * @param {ts.Node | undefined} node @returns {ts.Node | undefined}
+ */
+const owningFunction = (node) => {
   if (node === undefined || ts.isSourceFile(node)) return;
-  const name = ts.isFunctionLike(node) ? functionName(node) : undefined;
-  return name ?? nearestFunctionName(node.parent);
+  return ts.isFunctionLike(node) && !isPromiseExecutor(node)
+    ? node
+    : owningFunction(node.parent);
 };
 
 /**
- * A named hang guard: its handle, its delay or the nearest named function
- * around it says so. A callback passed by name (`setTimeout(resolve, 10)`)
- * is the sleep idiom, whatever the names around it.
+ * A callback that settles a promise and does nothing else: passed by name, as in
+ * `setTimeout(resolve, 10)`, or a function that calls one name without
+ * arguments, as in `() => resolve()`.
+ * @param {ts.Expression} callback
+ */
+const onlySettles = (callback) => {
+  if (ts.isIdentifier(callback)) return true;
+  if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))
+    return false;
+  const { body } = callback;
+  const statements = ts.isBlock(body) ? body.statements : [];
+  const [statement] = statements;
+  const single =
+    statements.length === 1 &&
+    statement !== undefined &&
+    ts.isExpressionStatement(statement)
+      ? statement.expression
+      : undefined;
+  const expression = ts.isBlock(body) ? single : body;
+  return (
+    expression !== undefined &&
+    ts.isCallExpression(expression) &&
+    ts.isIdentifier(expression.expression) &&
+    expression.arguments.length === 0
+  );
+};
+
+/**
+ * A named hang guard. A handle or delay named for a guard decides.
+ * Otherwise a callback that settles a promise and nothing else marks a sleep,
+ * and a guard needs an owning function whose name says so.
  * @param {ts.CallExpression} node
  */
 const isHangGuard = (node) => {
   const [callback, delay] = node.arguments;
-  if (callback === undefined || ts.isIdentifier(callback)) return false;
-  return (
-    isGuardName(handleName(node)) ||
-    isGuardName(expressionName(delay)) ||
-    isGuardName(nearestFunctionName(node.parent))
-  );
+  if (isGuardName(handleName(node)) || isGuardName(expressionName(delay)))
+    return true;
+  if (callback === undefined || onlySettles(callback)) return false;
+  const owner = owningFunction(node.parent);
+  return owner !== undefined && isGuardName(functionName(owner));
 };
 
 /** @param {ts.SourceFile} tree */

@@ -106,3 +106,14 @@ void test("messages name the module, the Effect replacement and the policy ancho
     ],
   );
 });
+
+void test("a default import binds the whole module beside the names it lists", () => {
+  assert.deepEqual(
+    reportsOf(
+      restrictedImports,
+      applicationFile(),
+      'import fsx, { open, readFile } from "node:fs";\n',
+    ),
+    ["fileSystem@1", "secureFileSystem@1", "fileSystem@1"],
+  );
+});

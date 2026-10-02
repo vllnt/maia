@@ -94,3 +94,14 @@ export const parsed = new LocalDate(1);
     "clock@9",
   ]);
 });
+
+void test("reports randomUUID through a named webcrypto import", () => {
+  assert.deepEqual(
+    reportsOf(
+      ambientReads,
+      applicationFile(),
+      'import { webcrypto } from "node:crypto";\nexport const id = webcrypto.randomUUID();\n',
+    ),
+    ["uuid@2"],
+  );
+});

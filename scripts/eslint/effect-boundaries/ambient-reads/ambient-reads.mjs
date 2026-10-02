@@ -64,6 +64,10 @@ const isEnvironmentRead = (node, names) => {
 const isCryptoObject = (object, names) =>
   isGlobalObject(object, "crypto", names.scopes) ||
   isModuleObject(object, cryptoModules, names) ||
+  (ts.isIdentifier(object) &&
+    importsFrom(names.imports.get(object.text), cryptoModules, [
+      "webcrypto",
+    ])) ||
   (ts.isPropertyAccessExpression(object) &&
     object.name.text === "webcrypto" &&
     isModuleObject(object.expression, cryptoModules, names));
