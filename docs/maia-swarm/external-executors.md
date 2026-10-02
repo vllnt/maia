@@ -222,20 +222,31 @@ A coding Session (S5) writes code in a worktree of its own
   `command_not_implemented`; the Session's `worktree.setup` reads `failed`.
 
 - Writes stay in the worktree. Codex runs profile `maia-write`. Claude Code
-  gets the editors, whose real target path (through the nearest existing
-  folder) must stay in the worktree and outside any `.git`, and Bash in its
-  sandbox: writes to the worktree and private temp only, no reads of the
-  home folder, the Node's state (account roots) or sibling worktrees, no
-  network, never unsandboxed. Paths starting with `~` are refused, because
-  Claude expands them itself. Neither worker can read or write the
-  repository's Git metadata, so Git commands that need it fail inside the
-  worker; the Node commits for it. Toolchains outside the minimal system
-  paths (for example under the home folder) are unreadable too.
+  gets the editors, whose real target (through the nearest existing folder,
+  never a link to nothing) must stay in the worktree and outside any `.git`
+  by any case, and Bash in its sandbox: writes to the worktree and private
+  temp only, no reads of user folders (`/Users`, `/home`, home), the Node's
+  state (account roots), sibling worktrees or the folder holding the
+  repository, no network, never unsandboxed. Paths starting with `~` are
+  refused, because Claude expands them itself. Neither worker can read or
+  write the repository's Git metadata, so Git commands that need it fail
+  inside the worker; the Node commits for it. Toolchains outside the minimal
+  system paths (for example under the home folder) are unreadable too.
+- Known limit (cooperative tier): Claude's own file tools run in the Claude
+  process, outside its sandbox; the guard decides on the path as it is when
+  the call arrives, so a worker that swaps in a link between that check and
+  the write can still escape. Codex's sandbox has no such gap.
+- The copied files never reach the branch or the diff, even where the base
+  commit does not ignore them, and a copy the base commit already holds
+  refuses creation before any worktree exists. A create that fails after
+  its worktree exists (no account free, for example) leaves the worktree
+  Workspace; retrying the same command ID reuses it, and a person removes an
+  abandoned one with `execution worktree remove`.
 - `session diff <session-id> [--stat]` (MCP `session_diff`) lists each
   changed file with its line counts, then the patch, cut at 48 KiB. An active
-  worktree diffs live, untracked files included, through a Node-private index
-  that leaves the worktree's own index alone; an archived one diffs its
-  branch snapshot.
+  worktree diffs live, untracked files included, through a Node-private
+  index seeded from the worktree's own, which stays untouched; an archived
+  one diffs its branch snapshot.
 - `session archive <session-id> --expected-revision <revision>` (MCP
   `session_archive`, destructive) stops the Session if it runs, waits for its
   runtime to end, commits every uncommitted, non-ignored change to the
@@ -247,10 +258,12 @@ A coding Session (S5) writes code in a worktree of its own
   re-pointed or busy worktree and anything Maia did not create, and the
   succeeded removal operation (folder gone, unregistered from Git) is the
   cleanup proof the Node records with `session.worktree.removed`. A blocked
-  worktree stays and is retried every five minutes.
-- Every Git operation first re-observes the worktree's identity, so a worker
-  that re-points its `.git` file at another repository makes diff, archive
-  and pruning fail closed.
+  worktree stays and is retried every five minutes; a copied file the base
+  does not ignore keeps it dirty until a person deals with it.
+- Before any Git command in a worktree the Node checks, without following a
+  link, that its `.git` file still names its own Git directory, and the
+  Session's diff and snapshot pin that directory, so a worker cannot point
+  Git at a configuration whose filters or hooks would run as the Node.
 - Integration (rebase, tests, merge, pull request) stays with a person.
 
 ## Coordinator plugin and `maia mcp`

@@ -1614,7 +1614,12 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   coding Sessions fail to launch while a Project lists one. Workers cannot run Git commands that need the
   repository metadata or toolchains outside the minimal system paths.
   Sessions in a Maia-created worktree Workspace now launch from that
-  worktree's own root identity, and the Claude guard refuses `~` paths.
+  worktree's own root identity, and the Claude guard refuses `~` paths. The
+  Node checks a worktree's `.git` file before running Git there and pins the
+  Git directory, because a write-capable worker could otherwise point Git at
+  its own filters. Claude's file tools stay outside its sandbox, so a worker
+  racing a link swap past the guard remains a known limit of this
+  cooperative tier.
 - **Links:** [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
   [isolation and review](./maia-swarm/coordination.md#isolation-and-review),
   [roadmap S5](../ROADMAP.md#swarm-coordination-slices).
