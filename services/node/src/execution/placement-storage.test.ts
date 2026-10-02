@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { createOrchestrationRun } from "../orchestration/storage.js";
 import { createSession } from "../session/storage/create.js";
-import { sessionCreateRequestDigest } from "../session/storage/request-digest.js";
+import { sessionCreateRequestDigest } from "../session/storage/record/request-digest.js";
 import {
   applyMigrations,
   configureDatabase,

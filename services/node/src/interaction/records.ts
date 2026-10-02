@@ -1,6 +1,7 @@
-import type { Interaction, InteractionDetail } from "@maiaos/protocol";
 import {
+  type Interaction,
   interactionAnswerSchema,
+  type InteractionDetail,
   interactionDetailSchema,
   interactionSchema,
 } from "@maiaos/protocol";
@@ -10,7 +11,7 @@ import { asNodeRuntimeError, makeNodeRuntimeError } from "../runtime/errors.js";
 import {
   readSession,
   statementWithBigInts,
-} from "../session/storage/session-record.js";
+} from "../session/storage/record/record.js";
 
 import {
   type InteractionScope,

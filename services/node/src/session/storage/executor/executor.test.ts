@@ -7,18 +7,17 @@ import type { ConnectionCreateParameters } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
-import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
+import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/request-digest.js";
+import type { ResolvedProfilePaths } from "../../../runtime/profile-paths.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/database/node-database.js";
-import { turnSendRequestDigest } from "../turn/storage/request-digest.js";
-
+} from "../../../storage/database/node-database.js";
+import { turnSendRequestDigest } from "../../turn/storage/request-digest.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "./request-digest.js";
+} from "../record/index.js";
 
 const actorId = "actor_local_user";
 const roots: string[] = [];

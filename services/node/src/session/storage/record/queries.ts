@@ -9,14 +9,15 @@ import {
   sessionShowResultSchema,
 } from "@maiaos/protocol";
 
-import { projectStoredSession } from "./persisted-session.js";
+import { projectStoredSession } from "../projection/index.js";
+
 import {
   decodeSessionRow,
   readSession,
   sessionFromRow,
   sessionSelect,
   statementWithBigInts,
-} from "./session-record.js";
+} from "./record.js";
 
 export const listSessions = (
   database: DatabaseSync,

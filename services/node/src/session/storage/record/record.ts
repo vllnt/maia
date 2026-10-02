@@ -6,17 +6,16 @@ import {
 } from "@maiaos/protocol/agent-definition";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
-
+import { makeNodeRuntimeError } from "../../../runtime/errors.js";
 import {
   executorFromJson,
   sessionExecutorJsonColumn,
-} from "./executor-binding.js";
+} from "../executor/index.js";
 import {
   projectPersistedSession,
   requirePersistedSessionIdentity,
   type StoredSession,
-} from "./persisted-session.js";
+} from "../projection/index.js";
 
 const executorProjection = (
   value: null | string,

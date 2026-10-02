@@ -16,9 +16,12 @@ import {
   type SessionActivationFailureReason,
   type SessionRuntimeActivation,
 } from "./activation-record.js";
-import type { StoredSession } from "./persisted-session.js";
-import { sessionRuntimeProfile } from "./runtime-profile.js";
-import { readSession, SESSION_AGGREGATE_TYPE } from "./session-record.js";
+import type { StoredSession } from "./projection/index.js";
+import {
+  readSession,
+  SESSION_AGGREGATE_TYPE,
+  sessionRuntimeProfile,
+} from "./record/index.js";
 
 export const claimQueuedSessionActivation = (
   database: DatabaseSync,

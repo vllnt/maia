@@ -30,21 +30,21 @@ import {
 import {
   insertSessionExecutorBinding,
   requireBindableConnection,
+  selectExecutorConnection,
   type SessionExecutor,
-} from "./executor-binding.js";
-import { selectExecutorConnection } from "./executor-selection.js";
-import { requireSessionAdmission } from "./hold-admission.js";
-import { createSessionMailbox } from "./mailbox.js";
+} from "./executor/index.js";
+import { createSessionMailbox } from "./mailbox/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
   type StoredSession,
-} from "./persisted-session.js";
-import { sessionRuntimeProfile } from "./runtime-profile.js";
+} from "./projection/index.js";
 import {
+  requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
+  sessionRuntimeProfile,
   statementWithBigInts,
-} from "./session-record.js";
+} from "./record/index.js";
 
 export type CreateSessionInput = {
   readonly actorId: string;

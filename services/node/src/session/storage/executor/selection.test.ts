@@ -6,7 +6,7 @@ import {
   executorExclusion,
   pickExecutorCandidate,
   usagePressure,
-} from "./executor-selection.js";
+} from "./selection.js";
 
 const now = "2026-10-01T12:00:00.000Z";
 const nil = JSON.parse("null") as null;

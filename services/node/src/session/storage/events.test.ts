@@ -10,7 +10,7 @@ import {
 
 import { createSession } from "./create.js";
 import { listSessionEvents } from "./events.js";
-import { sessionCreateRequestDigest } from "./request-digest.js";
+import { sessionCreateRequestDigest } from "./record/index.js";
 
 const actorId = "actor_local_user";
 

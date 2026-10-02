@@ -27,13 +27,13 @@ import {
 } from "../../../storage/journal/journal.js";
 import { advanceSignedSqliteInteger } from "../../../storage/journal/sqlite-integer.js";
 import { sessionRuntimePolicy } from "../../runtime/policy.js";
-import { requireSessionAdmission } from "../../storage/hold-admission.js";
-import type { StoredSession } from "../../storage/persisted-session.js";
-import { sessionRuntimeProfile } from "../../storage/runtime-profile.js";
+import type { StoredSession } from "../../storage/projection/persisted-session.js";
+import { requireSessionAdmission } from "../../storage/record/hold-admission.js";
 import {
   readSession,
   SESSION_AGGREGATE_TYPE,
-} from "../../storage/session-record.js";
+} from "../../storage/record/record.js";
+import { sessionRuntimeProfile } from "../../storage/record/runtime-profile.js";
 
 type SendTurnInput = {
   readonly actorId: string;

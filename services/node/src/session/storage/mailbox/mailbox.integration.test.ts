@@ -17,48 +17,50 @@ import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-pr
 import { Effect, Fiber, type Scope, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { executeLocalControlRequest } from "../../application/control-request.js";
-import { makeInvocationAttachmentResolver } from "../../invocation-context/application.js";
-import { revokeActiveInvocationSessionAttachments } from "../../invocation-context/attachment-storage.js";
-import { makeInvocationAttachmentStore } from "../../invocation-context/attachment-store.js";
-import { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
-import { makeLocalNodeRequestExecutor } from "../../runtime/node-api/request/executor.js";
-import { NodeApiServer } from "../../runtime/node-api/server.js";
-import type { CodexLaunchAuthorization } from "../../runtime/process/resource/contract/contract.js";
+import { executeLocalControlRequest } from "../../../application/control-request.js";
+import { makeInvocationAttachmentResolver } from "../../../invocation-context/application.js";
+import { revokeActiveInvocationSessionAttachments } from "../../../invocation-context/attachment-storage.js";
+import { makeInvocationAttachmentStore } from "../../../invocation-context/attachment-store.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/inspector.js";
+import { makeLocalNodeRequestExecutor } from "../../../runtime/node-api/request/executor.js";
+import { NodeApiServer } from "../../../runtime/node-api/server.js";
+import type { CodexLaunchAuthorization } from "../../../runtime/process/resource/contract/contract.js";
 import {
   hasAuthorizedSpawn,
   hasInvocationAttachmentOwnerVerification,
   processResourceManagerAuthorizedSpawn,
   processResourceManagerVerifyInvocationAttachmentOwner,
-} from "../../runtime/process/resource/contract/internal-spawn.js";
-import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/health.js";
+} from "../../../runtime/process/resource/contract/internal-spawn.js";
+import { unavailableProcessResourceManagerHealth } from "../../../runtime/process/resource/health.js";
 import {
   invocationAttachmentProcessOwnerId,
   issueInvocationAttachmentLaunchAuthorization,
-} from "../../runtime/process/resource/launch/invocation-attachment.js";
-import { openInvocationAttachmentNativeLease } from "../../runtime/process/resource/launch/invocation-attachment-lease.js";
-import { ProcessResourceManager } from "../../runtime/process/resource/service.js";
-import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
-import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
+} from "../../../runtime/process/resource/launch/invocation-attachment.js";
+import { openInvocationAttachmentNativeLease } from "../../../runtime/process/resource/launch/invocation-attachment-lease.js";
+import { ProcessResourceManager } from "../../../runtime/process/resource/service.js";
+import type { ResolvedProfilePaths } from "../../../runtime/profile-paths.js";
+import type { NodeDatabaseResource } from "../../../storage/database/node-database.js";
 import {
   applyMigrations,
   configureDatabase,
-} from "../../storage/schema/migrations.js";
+} from "../../../storage/schema/migrations.js";
 import {
   codexFixtureTarget,
   collectText,
   managerLayer,
   request,
   supportsDarwinHost,
-} from "../../testing/darwin-native-host.js";
-import { quietObservationCommits } from "../../testing/observation-commits.js";
+} from "../../../testing/darwin-native-host.js";
+import { quietObservationCommits } from "../../../testing/observation-commits.js";
 
-import { createSessionMailbox } from "./mailbox.js";
-import { makeSessionMailboxDatabaseOperations } from "./mailbox-operations.js";
+import {
+  createSessionMailbox,
+  makeSessionMailboxDatabaseOperations,
+} from "./index.js";
 
 const describeDarwin = supportsDarwinHost ? describe : describe.skip;
 const builtCliPath = fileURLToPath(
-  new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
+  new URL("../../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
 const recordedAt = "2026-08-21T00:00:00.000Z";
 const encoder = new TextEncoder();

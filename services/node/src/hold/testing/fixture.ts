@@ -10,7 +10,7 @@ import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../../session/storage/request-digest.js";
+} from "../../session/storage/record/request-digest.js";
 import { turnSendRequestDigest } from "../../session/turn/storage/request-digest.js";
 import {
   nodeDatabaseInternals,

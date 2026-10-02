@@ -2,10 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
-import { readStoredConnection } from "../../connection/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { readStoredConnection } from "../../../connection/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors.js";
 
-import type { SessionExecutor } from "./executor-binding.js";
+import type { SessionExecutor } from "./binding.js";
 
 const countSchema = Schema.Struct({ value: Schema.Number });
 const decodeCount = Schema.decodeUnknownSync(countSchema);

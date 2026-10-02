@@ -21,7 +21,7 @@ import { listSessionEvents } from "../../storage/events.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../../storage/request-digest.js";
+} from "../../storage/record/request-digest.js";
 
 import {
   claimNextQueuedTurn,

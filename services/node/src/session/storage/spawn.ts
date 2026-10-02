@@ -27,15 +27,18 @@ import {
   persistSessionDefinition,
   requireDefinitionSnapshot,
 } from "./create.js";
-import { requireSessionAdmission } from "./hold-admission.js";
-import { createSessionMailbox } from "./mailbox.js";
+import { createSessionMailbox } from "./mailbox/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
   type StoredSession,
-} from "./persisted-session.js";
-import { sessionRuntimeProfile } from "./runtime-profile.js";
-import { readSession, SESSION_AGGREGATE_TYPE } from "./session-record.js";
+} from "./projection/index.js";
+import {
+  readSession,
+  requireSessionAdmission,
+  SESSION_AGGREGATE_TYPE,
+  sessionRuntimeProfile,
+} from "./record/index.js";
 
 export type SpawnSessionInput = {
   readonly actorId: string;

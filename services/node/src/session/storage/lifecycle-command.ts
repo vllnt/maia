@@ -31,14 +31,17 @@ import {
   readSessionActivation,
   type SessionRuntimeActivation,
 } from "./activation-record.js";
-import { HOLD_FENCED_SESSION_STATES } from "./hold-admission.js";
 import {
   projectPersistedSession,
   projectStoredSession,
   type StoredSession,
-} from "./persisted-session.js";
-import { sessionRuntimeProfile } from "./runtime-profile.js";
-import { readSession, SESSION_AGGREGATE_TYPE } from "./session-record.js";
+} from "./projection/index.js";
+import {
+  HOLD_FENCED_SESSION_STATES,
+  readSession,
+  SESSION_AGGREGATE_TYPE,
+  sessionRuntimeProfile,
+} from "./record/index.js";
 
 type LifecycleMethod = "session.resume" | "session.stop";
 

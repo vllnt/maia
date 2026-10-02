@@ -10,8 +10,11 @@ import {
 } from "../../testing/database.js";
 
 import { createSession } from "./create.js";
-import { listSessions, showSession } from "./queries.js";
-import { sessionCreateRequestDigest } from "./request-digest.js";
+import {
+  listSessions,
+  sessionCreateRequestDigest,
+  showSession,
+} from "./record/index.js";
 
 const actorId = "actor_local_user";
 

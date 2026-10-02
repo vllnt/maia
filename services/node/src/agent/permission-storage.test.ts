@@ -17,8 +17,8 @@ import { expect } from "vitest";
 import { acquireManagedPiWorkerSession } from "../harness/pi-managed/session-launch.js";
 import { startSession } from "../session/storage/activation-command.js";
 import { createSession } from "../session/storage/create.js";
-import { showSession } from "../session/storage/queries.js";
-import { sessionCreateRequestDigest } from "../session/storage/request-digest.js";
+import { showSession } from "../session/storage/record/queries.js";
+import { sessionCreateRequestDigest } from "../session/storage/record/request-digest.js";
 import {
   applyMigrations,
   configureDatabase,

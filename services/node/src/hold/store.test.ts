@@ -11,18 +11,18 @@ import {
 } from "../session/storage/activation.js";
 import { createSession } from "../session/storage/create.js";
 import { listSessionEvents } from "../session/storage/events.js";
-import { listHoldFenceSessions } from "../session/storage/hold-admission.js";
 import {
   resumeSession,
   stopSessionForHold,
 } from "../session/storage/lifecycle-command.js";
-import { showSession } from "../session/storage/queries.js";
+import { listHoldFenceSessions } from "../session/storage/record/hold-admission.js";
+import { showSession } from "../session/storage/record/queries.js";
 import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionSpawnRequestDigest,
   sessionStartRequestDigest,
-} from "../session/storage/request-digest.js";
+} from "../session/storage/record/request-digest.js";
 import { spawnSession } from "../session/storage/spawn.js";
 import {
   claimNextQueuedTurn,

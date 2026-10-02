@@ -25,19 +25,19 @@ import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer
 import { sessionRuntimePolicy } from "../runtime/policy.js";
 
 import type { SessionPiProviderSelection } from "./activation-record.js";
-import { requireExecutorCapacity } from "./executor-capacity.js";
-import { requireSessionAdmission } from "./hold-admission.js";
+import { requireExecutorCapacity } from "./executor/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
   type StoredSession,
-} from "./persisted-session.js";
-import { sessionRuntimeProfile } from "./runtime-profile.js";
+} from "./projection/index.js";
 import {
   readSession,
+  requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
+  sessionRuntimeProfile,
   statementWithBigInts,
-} from "./session-record.js";
+} from "./record/index.js";
 
 type StartSessionInput = {
   readonly actorId: string;

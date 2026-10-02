@@ -3,8 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Session } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { readStoredConnection } from "../../connection/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { readStoredConnection } from "../../../connection/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors.js";
 
 export type SessionExecutor = NonNullable<Session["executor"]>;
 

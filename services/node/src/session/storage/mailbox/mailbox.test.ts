@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyMigrations,
   configureDatabase,
-} from "../../storage/schema/migrations.js";
+} from "../../../storage/schema/migrations.js";
 
 import {
   acknowledgeSessionDelivery,

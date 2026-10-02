@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { receiptResultFromCommand } from "../../../command-receipt/storage/codec.js";
 import { sessionStartResultFromCommand } from "../../../session/storage/activation-command.js";
 import { listSessionEvents } from "../../../session/storage/events.js";
-import { showSession } from "../../../session/storage/queries.js";
+import { showSession } from "../../../session/storage/record/queries.js";
 import { getPersistedCommand } from "../../journal/index.js";
 import {
   applyMigrations,

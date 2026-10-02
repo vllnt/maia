@@ -17,12 +17,13 @@ import {
 import { startSession } from "./activation-command.js";
 import { createSession } from "./create.js";
 import { listSessionEvents } from "./events.js";
-import { listSessions, showSession } from "./queries.js";
 import {
+  listSessions,
+  readDefinitionSnapshot,
   sessionCreateRequestDigest,
   sessionSpawnRequestDigest,
-} from "./request-digest.js";
-import { readDefinitionSnapshot } from "./session-record.js";
+  showSession,
+} from "./record/index.js";
 import { spawnSession } from "./spawn.js";
 
 const pin = (key: string) => {

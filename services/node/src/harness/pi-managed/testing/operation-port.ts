@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import type { AgentDefinitionSnapshot } from "@maiaos/protocol/agent-definition";
 import {
   type AgentDefinition,
+  type AgentDefinitionSnapshot,
   encodeAgentDefinition,
 } from "@maiaos/protocol/agent-definition";
 import { Effect, Semaphore } from "effect";
@@ -11,8 +11,8 @@ import { Effect, Semaphore } from "effect";
 import { AgentDefinitionResolver } from "../../../agent/definition-resolver.js";
 import { makeAgentPermissionDatabaseOperations } from "../../../agent/permission-database-operations.js";
 import { createSession } from "../../../session/storage/create.js";
-import { showSession } from "../../../session/storage/queries.js";
-import { sessionCreateRequestDigest } from "../../../session/storage/request-digest.js";
+import { showSession } from "../../../session/storage/record/queries.js";
+import { sessionCreateRequestDigest } from "../../../session/storage/record/request-digest.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,

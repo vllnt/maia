@@ -16,7 +16,7 @@ import {
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../../storage/request-digest.js";
+} from "../../storage/record/request-digest.js";
 import {
   turnInterruptRequestDigest,
   turnSendRequestDigest,

@@ -17,7 +17,7 @@ import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../runtime/errors.js";
-import { projectPersistedSession } from "../../session/storage/persisted-session.js";
+import { projectPersistedSession } from "../../session/storage/projection/persisted-session.js";
 import type { PersistedCommandResult } from "../../storage/journal/journal.js";
 
 export type PersistedReceiptListRow = {

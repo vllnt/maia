@@ -20,31 +20,28 @@ export {
 export { listSessionEvents } from "./events.js";
 export {
   createSessionMailbox,
-  sessionInboxAckRequestDigest,
-  sessionMessageRequestDigest,
-} from "./mailbox.js";
-export {
   makeSessionMailboxDatabaseOperations,
+  sessionInboxAckRequestDigest,
   type SessionMailboxDatabaseOperations,
-} from "./mailbox-operations.js";
+  sessionMessageRequestDigest,
+} from "./mailbox/index.js";
 export {
   type PersistedSessionIdentity,
   projectPersistedSession,
   type StoredSession,
-} from "./persisted-session.js";
-export { listSessions, showSession } from "./queries.js";
+} from "./projection/index.js";
 export {
-  sessionCreateRequestDigest,
-  sessionSpawnRequestDigest,
-  sessionStartRequestDigest,
-} from "./request-digest.js";
-export { sessionRuntimeProfile } from "./runtime-profile.js";
-export {
+  listSessions,
   readDefinitionSnapshot,
   readSession,
   SESSION_AGGREGATE_TYPE,
+  sessionCreateRequestDigest,
+  sessionRuntimeProfile,
+  sessionSpawnRequestDigest,
+  sessionStartRequestDigest,
+  showSession,
   statementWithBigInts,
-} from "./session-record.js";
+} from "./record/index.js";
 export {
   sessionSpawnResultFromCommand,
   spawnSession,

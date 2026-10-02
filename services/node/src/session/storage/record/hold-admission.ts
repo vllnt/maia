@@ -7,10 +7,10 @@ import {
   type ActiveHoldMatch,
   findActiveHold,
   requireAdmission,
-} from "../../hold/index.js";
+} from "../../../hold/index.js";
+import type { StoredSession } from "../projection/index.js";
 
-import type { StoredSession } from "./persisted-session.js";
-import { readSession } from "./session-record.js";
+import { readSession } from "./record.js";
 
 /** The Project and account a Session's work runs under. */
 const subjectOf = (session: Pick<StoredSession, "executor" | "projectId">) => ({

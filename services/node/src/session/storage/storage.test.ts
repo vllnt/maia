@@ -21,7 +21,7 @@ import {
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "./request-digest.js";
+} from "./record/index.js";
 
 const roots: string[] = [];
 

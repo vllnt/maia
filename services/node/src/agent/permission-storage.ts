@@ -20,12 +20,12 @@ import * as Schema from "effect/Schema";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
 import { makeNodeRuntimeError } from "../runtime/errors.js";
-import { showSession } from "../session/storage/queries.js";
+import { showSession } from "../session/storage/record/queries.js";
 import {
   readDefinitionSnapshot,
   readSession,
   statementWithBigInts,
-} from "../session/storage/session-record.js";
+} from "../session/storage/record/record.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,

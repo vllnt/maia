@@ -25,8 +25,8 @@ import {
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../../testing/database.js";
-import { sessionStartRequestDigest } from "../storage/request-digest.js";
-import { readDefinitionSnapshot } from "../storage/session-record.js";
+import { readDefinitionSnapshot } from "../storage/record/record.js";
+import { sessionStartRequestDigest } from "../storage/record/request-digest.js";
 
 import {
   reconcileSessionActivations,

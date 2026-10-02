@@ -23,7 +23,7 @@ import { listSessionEvents } from "./events.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "./request-digest.js";
+} from "./record/index.js";
 
 const actorId = "actor_local_user";
 const testProvider = {

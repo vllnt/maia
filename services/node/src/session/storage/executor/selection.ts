@@ -3,11 +3,11 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Connection } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { listStoredExecutorConnections } from "../../connection/index.js";
-import { findActiveHold, heldError } from "../../hold/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { listStoredExecutorConnections } from "../../../connection/index.js";
+import { findActiveHold, heldError } from "../../../hold/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors.js";
 
-import type { SessionExecutor } from "./executor-binding.js";
+import type { SessionExecutor } from "./binding.js";
 
 /**
  * Minutes an unstarted Session keeps its account's slot while the Node picks

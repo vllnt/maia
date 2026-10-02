@@ -22,7 +22,7 @@ import {
   sessionLifecycleRequestDigest,
   sessionSpawnRequestDigest,
   sessionStartRequestDigest,
-} from "../storage/request-digest.js";
+} from "../storage/record/request-digest.js";
 import { sessionSpawnResultFromCommand } from "../storage/spawn.js";
 
 import {

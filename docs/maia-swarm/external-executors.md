@@ -165,7 +165,7 @@ both caps only from measurements.
 `session create --executor <codex-cli|claude-code>` (MCP `session_create`
 with `executor`) lets the Node pick one
 ([decision](../decisions.md#d-021)). The Node
-(`services/node/src/session/storage/executor-selection.ts`):
+(`services/node/src/session/storage/executor/selection.ts`):
 
 1. skips accounts that are disabled, signed out, inside a `limitedUntil`
    window, used up (a live 5-hour or weekly window at 100%) or full;

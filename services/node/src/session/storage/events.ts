@@ -24,8 +24,8 @@ import {
 import {
   requirePersistedSessionIdentity,
   type StoredSession,
-} from "./persisted-session.js";
-import { readSession, SESSION_AGGREGATE_TYPE } from "./session-record.js";
+} from "./projection/index.js";
+import { readSession, SESSION_AGGREGATE_TYPE } from "./record/index.js";
 
 const MAX_EVENT_PAGE_BYTES = 256 * 1024;
 const SESSION_EVENT_TYPES = new Set([

@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  sessionCreateRequestDigest,
+  sessionLifecycleRequestDigest,
+  sessionStartRequestDigest,
+} from "./request-digest.js";
+
+/** Receipts store these digests, so a replayed command must hash to the same value across releases. */
+describe("Session request digests", () => {
+  const create = {
+    commandId: "command_create",
+    expectedRevision: "0" as const,
+    workspaceId: "workspace_1",
+  };
+  const start = {
+    commandId: "command_start",
+    expectedRevision: "3",
+    sessionId: "session_1",
+  };
+
+  it("binds a creation to its Pi, executor-kind or account selection", () => {
+    expect(sessionCreateRequestDigest(create)).toBe(
+      "699768a7aa4da52d7389c6d07b403ec4c69ab0284ded2c351f3a155cb98affcf",
+    );
+    expect(
+      sessionCreateRequestDigest({ ...create, executor: "codex-cli" }),
+    ).toBe("f67c47b9ddb44066b3388ca7aa2d65fb820c272191a907c798e9782621137a0d");
+    expect(
+      sessionCreateRequestDigest({ ...create, connectionId: "connection_1" }),
+    ).toBe("d59b9a510b5c4e428504e4def00d437012daf9d98d8e9baf329937425ad18a62");
+  });
+
+  it("binds start, stop and resume to their method", () => {
+    expect(sessionStartRequestDigest(start)).toBe(
+      "1c7d65e6ab7a51700b75c7fca5780c82b7aed89411cf2313c9110ad68f4178c2",
+    );
+    expect(sessionLifecycleRequestDigest("session.stop", start)).toBe(
+      "e234f16ca1667326eb214802ae417219876de89b5248d89a74c41cc2212c4d89",
+    );
+    expect(sessionLifecycleRequestDigest("session.resume", start)).toBe(
+      "70daa82d48f06954b9301faf26f0e58c3a9d8061324e3a582c2dce2f970e1742",
+    );
+  });
+});

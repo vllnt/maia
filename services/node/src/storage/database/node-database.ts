@@ -153,10 +153,6 @@ import {
   type CreateSessionInput,
 } from "../../session/storage/create.js";
 import { listSessionEvents } from "../../session/storage/events.js";
-import {
-  findSessionHold,
-  listHoldFenceSessions,
-} from "../../session/storage/hold-admission.js";
 import { stopSessionForHold } from "../../session/storage/lifecycle-command.js";
 import {
   makeSessionLifecycleDatabaseOperations,
@@ -165,11 +161,18 @@ import {
 import {
   makeSessionMailboxDatabaseOperations,
   type SessionMailboxDatabaseOperations,
-} from "../../session/storage/mailbox-operations.js";
-import type { PersistedSessionIdentity } from "../../session/storage/persisted-session.js";
-import { listSessions, showSession } from "../../session/storage/queries.js";
-import { sessionRuntimeProfile } from "../../session/storage/runtime-profile.js";
-import { readSession } from "../../session/storage/session-record.js";
+} from "../../session/storage/mailbox/operations.js";
+import type { PersistedSessionIdentity } from "../../session/storage/projection/persisted-session.js";
+import {
+  findSessionHold,
+  listHoldFenceSessions,
+} from "../../session/storage/record/hold-admission.js";
+import {
+  listSessions,
+  showSession,
+} from "../../session/storage/record/queries.js";
+import { readSession } from "../../session/storage/record/record.js";
+import { sessionRuntimeProfile } from "../../session/storage/record/runtime-profile.js";
 import {
   spawnSession,
   type SpawnSessionInput,

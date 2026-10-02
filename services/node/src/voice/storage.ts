@@ -26,8 +26,8 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors.js";
-import { requireSessionAdmission } from "../session/storage/hold-admission.js";
-import { readSession } from "../session/storage/session-record.js";
+import { requireSessionAdmission } from "../session/storage/record/hold-admission.js";
+import { readSession } from "../session/storage/record/record.js";
 import { turnSendRequestDigest } from "../session/turn/storage/request-digest.js";
 import { sendAuthorizedTurn } from "../session/turn/storage/send.js";
 import {

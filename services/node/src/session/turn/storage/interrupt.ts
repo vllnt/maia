@@ -17,11 +17,11 @@ import {
 } from "../../../storage/journal/journal.js";
 import { advanceSignedSqliteInteger } from "../../../storage/journal/sqlite-integer.js";
 import { sessionRuntimePolicy } from "../../runtime/policy.js";
-import { sessionRuntimeProfile } from "../../storage/runtime-profile.js";
 import {
   readSession,
   SESSION_AGGREGATE_TYPE,
-} from "../../storage/session-record.js";
+} from "../../storage/record/record.js";
+import { sessionRuntimeProfile } from "../../storage/record/runtime-profile.js";
 
 import { interruptTurn } from "./lifecycle.js";
 import {

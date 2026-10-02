@@ -89,7 +89,7 @@ import {
 import {
   sessionInboxAckRequestDigest,
   sessionMessageRequestDigest,
-} from "../session/storage/mailbox.js";
+} from "../session/storage/mailbox/mailbox.js";
 import { executeTurnRequest } from "../session/turn/application/requests.js";
 import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 import {
