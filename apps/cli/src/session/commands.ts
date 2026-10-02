@@ -227,7 +227,11 @@ const taskSource = (parsed: ParsedOptions): SessionTaskSource | undefined => {
   const file = parsed.options.get("--from-file");
   const message = parsed.options.get("--message");
   const stdin = parsed.flags.has("--prompt-stdin");
-  if ([file, message, stdin || undefined].filter(Boolean).length > 1)
+  if (
+    [file, message, stdin ? "" : undefined].filter(
+      (value) => value !== undefined,
+    ).length > 1
+  )
     throw new CliArgumentError(
       "Use one of '--message', '--prompt-stdin' or '--from-file'.",
     );

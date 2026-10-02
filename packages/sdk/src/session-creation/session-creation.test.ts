@@ -491,3 +491,60 @@ void test("awaitSessionRunning resolves to the running Session, or to the last s
   );
   assert.equal(last.state, "starting");
 });
+
+void test("a previous outcome from another plan sends nothing and is refused as a mismatch", async () => {
+  const node = makeNode();
+  const newId = ids();
+  const input = {
+    session: {},
+    split: "lines" as const,
+    text: "one",
+    workspaceId: "workspace_main",
+  };
+  const first = await planSessionCreation(node.client, input, { newId });
+  const ran = await createSessions(node.client, first, { newId });
+  const second = await planSessionCreation(node.client, input, { newId });
+  const before = node.calls.length;
+  const [replayed] = await createSessions(node.client, second, {
+    newId,
+    previous: ran,
+  });
+  assert.equal(node.calls.length, before);
+  assert.equal(replayed?.stage, "refused");
+  assert.equal(replayed?.error?.code, "previous_mismatch");
+  assert.equal(node.turns.length, 1);
+});
+
+void test("a turn whose answer was lost replays as sent even after its Session stopped", async () => {
+  const faults = new Map<string, "after">();
+  const node = makeNode((call) => {
+    const key = `${call.method}:${call.commandId ?? ""}`;
+    const fault = faults.get(key);
+    faults.delete(key);
+    return fault;
+  });
+  const newId = ids();
+  const plan = await planSessionCreation(
+    node.client,
+    { session: {}, split: "lines", text: "one", workspaceId: "workspace_main" },
+    { newId },
+  );
+  const [item] = plan.items;
+  if (item === undefined) throw new Error("One item.");
+  faults.set(`turn.send:${item.commands.send}`, "after");
+  const lost = await createSessions(node.client, plan, { newId });
+  assert.equal(lost[0]?.stage, "unknown");
+  node.failing.add("session_1");
+  const before = node.calls.length;
+  const retried = await createSessions(node.client, plan, {
+    newId,
+    previous: lost,
+  });
+  assert.equal(retried[0]?.stage, "sent");
+  assert.equal(retried[0]?.turnId, "turn_1");
+  assert.equal(node.turns.length, 1);
+  assert.deepEqual(
+    node.calls.slice(before).filter((call) => call.startsWith("session.show")),
+    [],
+  );
+});

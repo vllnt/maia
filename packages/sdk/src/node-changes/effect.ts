@@ -59,7 +59,22 @@ const decodeFrame = (
   });
 };
 
+/** A revoked policy or a changed principal ends the watch; the caller authenticates again. */
+const REVOKED: ReadonlySet<string> = new Set([
+  "policy_revoked",
+  "principal_changed",
+]);
+
 const step = (frame: NodeApiObservationFrame): ResumeStep => {
+  if (frame.kind === "reset" && REVOKED.has(frame.data.reason))
+    return {
+      error: {
+        code: frame.data.reason,
+        message: "The Maia Node observation access changed.",
+        retryable: false,
+      },
+      kind: "error",
+    };
   if (frame.kind === "gap" || frame.kind === "reset")
     return { kind: "resnapshot" };
   if (frame.kind === "error") return { error: frame.data.error, kind: "error" };
@@ -68,7 +83,7 @@ const step = (frame: NodeApiObservationFrame): ResumeStep => {
 
 /**
  * Change signals of one Node instance over a platform relay, resumed from
- * the last cursor across relay losses; a gap or reset becomes one `resync`.
+ * the last cursor across relay losses; a gap or reset yields a `resync`.
  */
 export const watchNodeChangesStream = (
   relay: StreamRelay<NodeChangesSubscribe>,

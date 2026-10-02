@@ -140,7 +140,7 @@ void test("subscribes to one Node instance without a credential and turns commit
   assert.equal(seen.cancelled, 1);
 });
 
-void test("a gap becomes one resync and the next subscription starts without a cursor", async () => {
+void test("a gap yields a resync and the next subscription starts without a cursor", async () => {
   const { changes, seen } = await firstChanges(
     [
       sessionEvent,
@@ -189,4 +189,38 @@ void test("a foreign or malformed frame fails the iteration", async () => {
     "invalid_response",
     "invalid_response",
   ]);
+});
+
+const reset = (reason: string) => ({
+  kind: "frame" as const,
+  text: JSON.stringify({
+    correlationId: "observation_one",
+    data: {
+      current: {
+        instanceId: "instance_one",
+        policyRevision: "2",
+        principalId: "principal_one",
+        scopeDigest: `sha256:${"a".repeat(64)}`,
+      },
+      reason,
+      recovery: "reauthenticate-and-resnapshot",
+    },
+    kind: "reset",
+    operationId: "observe.events",
+    protocolVersion: "maia.protocol/v1alpha1",
+    schemaVersion: "maia.node-api/v1",
+    sequence: "2",
+    streamId: "stream_one",
+    terminal: true,
+  }),
+});
+
+void test("a revoked policy ends the watch with the Node's reason instead of resubscribing", async () => {
+  const outcome = await firstChanges([reset("policy_revoked")], 1).then(
+    () => "succeeded",
+    (error: unknown) =>
+      (error as { readonly remoteError?: { readonly code: string } })
+        .remoteError?.code,
+  );
+  assert.equal(outcome, "policy_revoked");
 });

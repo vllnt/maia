@@ -28,6 +28,7 @@ export const readTaskFile = (
         `Option '--from-file' must name a file of at most ${String(MAX_TASK_FILE_BYTES)} bytes.`,
       );
     const bytes = yield* fs.readFile(path);
+    if (bytes.byteLength > MAX_TASK_FILE_BYTES) return yield* unreadable();
     return yield* Effect.try({
       catch: () =>
         new CliArgumentError("Option '--from-file' must name a UTF-8 file."),

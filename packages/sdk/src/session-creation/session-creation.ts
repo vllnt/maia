@@ -79,9 +79,11 @@ export const createSessions = (
         ? {}
         : {
             report: (outcomes: readonly SessionCreationOutcome[]) =>
-              Effect.sync(() => {
-                onProgress(outcomes);
-              }),
+              Effect.ignore(
+                Effect.try(() => {
+                  onProgress(outcomes);
+                }),
+              ),
           }),
     }),
     signal,

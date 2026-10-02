@@ -257,6 +257,16 @@ void test("task options are exclusive and need a target before any request", asy
   const invalid = await Promise.all(
     [
       ["session", "create", "--message", "go"],
+      ["session", "create", "workspace_01", "--message", "  "],
+      [
+        "session",
+        "create",
+        "workspace_01",
+        "--message",
+        "",
+        "--from-file",
+        "tasks.txt",
+      ],
       ["session", "create", "workspace_01", "--message", "a", "--prompt-stdin"],
       [
         "session",

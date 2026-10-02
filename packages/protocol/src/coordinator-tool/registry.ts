@@ -79,7 +79,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      'List a Project\'s Sessions with state and revision. First page: afterCursor "0"; next page: nextCursor.',
+      'List Sessions with state, revision and attention: one Project, or the whole Node without projectId; filter by states or attention: true. First page: afterCursor "0"; next page: nextCursor.',
     operation: "session.list",
     readOnly: true,
   },

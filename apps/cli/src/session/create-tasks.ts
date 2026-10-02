@@ -132,6 +132,8 @@ export const runSessionTasks = (
     if (planSessions === undefined || runSessions === undefined)
       return yield* new CliArgumentError("Session tasks are unavailable.");
     const text = yield* readText(request.source, context);
+    if (text.trim() === "")
+      return yield* new CliArgumentError("The task text is empty.");
     const planned = yield* planSessions(toInput(request, text));
     if (!planned.ok) return reportError(planned.error, context);
     const plan = planned.value;

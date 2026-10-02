@@ -82,25 +82,11 @@ const platformReason = (error: MaiaClientError): unknown => {
     : undefined;
 };
 
-/** The Desktop bridge's reasons for a request it stopped before dispatch. */
-const UNSENT_REASONS: ReadonlySet<unknown> = new Set([
-  "cancelled_before_dispatch",
-  "confirmation_declined",
-  "confirmation_unavailable",
-  "credential_invalid",
-  "deadline_before_dispatch",
-  "request_denied",
-]);
-
-/**
- * Whether a platform reports that the request never reached the Node, so a
- * failed mutation cannot have committed: for example a person declined the
- * native confirmation.
- */
-export const platformStoppedBeforeDispatch = (error: MaiaClientError) =>
-  UNSENT_REASONS.has(platformReason(error));
-
 const fromPlatform = (reason: unknown): Classified | undefined => {
+  if (reason === "cancelled_before_dispatch")
+    return classified("cancelled", true, reason);
+  if (reason === "deadline_before_dispatch")
+    return classified("offline", true, reason);
   if (reason === "confirmation_declined")
     return classified("declined", false, "confirmation_declined");
   if (reason === "confirmation_unavailable")
@@ -109,6 +95,14 @@ const fromPlatform = (reason: unknown): Classified | undefined => {
     return classified("denied", false, reason);
   return undefined;
 };
+
+/**
+ * Whether a platform reports that the request never reached the Node, so a
+ * failed mutation cannot have committed: for example a person declined the
+ * native confirmation. These are the Desktop bridge's reasons.
+ */
+export const platformStoppedBeforeDispatch = (error: MaiaClientError) =>
+  fromPlatform(platformReason(error)) !== undefined;
 
 const fromRemote = (
   remote: NonNullable<MaiaClientError["remoteError"]>,

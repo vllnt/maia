@@ -135,11 +135,14 @@ export const planSessionCreationWith = <TError>(
     return { items, refusals, session: input.session, workspaceId };
   });
 
-const SETTLED_STATES: ReadonlySet<Session["state"]> = new Set([
+const STOPPED_STATES: ReadonlySet<Session["state"]> = new Set([
   "failed",
-  "running",
   "stopped",
   "stopping",
+]);
+const SETTLED_STATES: ReadonlySet<Session["state"]> = new Set([
+  ...STOPPED_STATES,
+  "running",
 ]);
 
 const backoff = Schedule.min([
@@ -360,7 +363,7 @@ const failedOutcome = (outcome: Outcome, failure: StepFailure): Outcome => {
           code: `session_${failure.state}`,
           kind: "refused" as const,
           operationId,
-          retryable: false,
+          retryable: !STOPPED_STATES.has(failure.state),
         };
   return {
     ...outcome,
@@ -378,7 +381,8 @@ const runItem = <TError>(
     yield* startStep(context, item, created);
     const { task } = item;
     if (task === undefined) return;
-    const running = yield* runningStep(context, created.id);
+    const replay = (yield* sentBefore(context)).send !== undefined;
+    const running = replay ? created : yield* runningStep(context, created.id);
     yield* sendStep(context, { ...item, task }, running);
   }).pipe(
     Effect.catch((error) =>
@@ -408,15 +412,49 @@ const publisher = (
     ? Effect.void
     : Effect.flatMap(Effect.forEach(outcomes, Ref.get), report);
 
+/** Whether a previous outcome recorded this plan item's own requests. */
+const belongsTo = (
+  plan: SessionCreationPlan,
+  item: SessionCreationItem,
+  { sent }: Outcome,
+): boolean =>
+  (sent.create === undefined ||
+    (sent.create.commandId === item.commands.create &&
+      sent.create.workspaceId === plan.workspaceId)) &&
+  (sent.start === undefined || sent.start.commandId === item.commands.start) &&
+  (sent.send === undefined ||
+    (sent.send.commandId === item.commands.send &&
+      sent.send.input.text === item.task));
+
+const foreign = (item: SessionCreationItem): Outcome => ({
+  error: {
+    _tag: "MaiaError",
+    code: "previous_mismatch",
+    kind: "invalid",
+    operationId: "session.create",
+    retryable: false,
+  },
+  index: item.index,
+  sent: {},
+  stage: "refused",
+});
+
+/**
+ * Each item's starting outcome: its previous one when that recorded this
+ * plan's own requests, a refusal that sends nothing when it did not, or a
+ * fresh one.
+ */
 const startingOutcomes = (
   plan: SessionCreationPlan,
   previous: readonly SessionCreationOutcome[] | undefined,
-): readonly Outcome[] =>
-  plan.items.map(
-    (item) =>
-      previous?.find((outcome) => outcome.index === item.index) ??
-      pending(item),
-  );
+): readonly (readonly [Outcome, boolean])[] =>
+  plan.items.map((item) => {
+    const prior = previous?.find((outcome) => outcome.index === item.index);
+    if (prior === undefined) return [pending(item), true];
+    return belongsTo(plan, item, prior)
+      ? [prior, !sessionCreationSettled(prior, item)]
+      : [foreign(item), false];
+  });
 
 /**
  * Runs a plan's unsettled items, at most four at a time, and never fails:
@@ -430,7 +468,7 @@ export const createSessionsWith = <TError>(
 ): Effect.Effect<readonly SessionCreationOutcome[]> =>
   Effect.gen(function* () {
     const starting = startingOutcomes(plan, options.previous);
-    const outcomes = yield* Effect.forEach(starting, (outcome) =>
+    const outcomes = yield* Effect.forEach(starting, ([outcome]) =>
       Ref.make(outcome),
     );
     const publish = publisher(outcomes, options.report);
@@ -440,10 +478,7 @@ export const createSessionsWith = <TError>(
       plan.items,
       (item, index) => {
         const outcome = outcomes[index];
-        const prior = starting[index];
-        return outcome === undefined ||
-          prior === undefined ||
-          sessionCreationSettled(prior, item)
+        return outcome === undefined || starting[index]?.[1] !== true
           ? Effect.void
           : runItem({ client, nextId, outcome, plan, publish }, item);
       },

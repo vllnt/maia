@@ -6,7 +6,11 @@ import { TestClock } from "effect/testing";
 
 import type { StreamRelayEvent } from "../index.js";
 
-import { type ResumeStep, resumeStream } from "./effect.js";
+import {
+  MAX_BUFFERED_FRAMES,
+  type ResumeStep,
+  resumeStream,
+} from "./effect.js";
 import type { StreamRelay } from "./stream.js";
 
 type Frame = {
@@ -154,5 +158,60 @@ void test("an invalid or foreign frame and the Node's error frame fail the strea
         : "succeeded",
     ),
     ["invalid_response", "remote_error"],
+  );
+});
+
+void test("a full buffer and a run of gaps ask for fresh snapshots until the stream gives up", async () => {
+  const flood: Frame[] = Array.from(
+    { length: MAX_BUFFERED_FRAMES + 1 },
+    (_, index) => ({
+      cursor: `c${String(index)}`,
+      id: `f${String(index)}`,
+      kind: "frame",
+    }),
+  );
+  const gap: Frame = { id: "g", kind: "gap", terminal: true };
+  const { relay, subscribed } = scriptedRelay([flood, [gap], [gap], [gap]]);
+  const exit = await Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        Effect.exit(
+          Stream.runCollect(
+            Stream.filter(resume(relay), (item) => !("id" in item)),
+          ),
+        ),
+      );
+      yield* Effect.forEach(
+        Array.from({ length: 8 }),
+        () => Effect.andThen(settle, TestClock.adjust("500 millis")),
+        { discard: true },
+      );
+      return yield* Fiber.join(fiber);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+  assert.equal(
+    Exit.isFailure(exit)
+      ? Option.getOrUndefined(Exit.findErrorOption(exit))?.code
+      : "succeeded",
+    "saturated",
+  );
+  assert.deepEqual(
+    subscribed.map((subscribe) => subscribe.cursor),
+    [undefined, undefined, undefined, undefined],
+  );
+});
+
+const refusing: StreamRelay<Subscribe> = () =>
+  Promise.reject(new Error("denied"));
+
+void test("a relay that cannot subscribe fails the stream instead of retrying", async () => {
+  const exit = await Effect.runPromise(
+    Effect.exit(Stream.runCollect(resume(refusing))),
+  );
+  assert.equal(
+    Exit.isFailure(exit)
+      ? Option.getOrUndefined(Exit.findErrorOption(exit))?.code
+      : "succeeded",
+    "transport_failure",
   );
 });

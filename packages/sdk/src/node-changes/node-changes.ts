@@ -53,7 +53,7 @@ export const reduceNodeChanges = (
  * Change signals of one Node instance. The SDK builds each subscribe
  * message, validates every frame's size, schema and correlation, and
  * resubscribes from the last cursor when the relay closes; a gap or reset
- * becomes one `resync`. Iteration throws `MaiaClientError` on an invalid
+ * yields a `resync`. Iteration throws `MaiaClientError` on an invalid
  * frame or the Node's error frame; stopping it cancels the subscription.
  *
  * @example

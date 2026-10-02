@@ -85,7 +85,7 @@ before it returns the client.
   each `observe.events` subscribe message, checks every frame's size, schema
   and correlation, and yields `records` and `resync` changes; when the
   platform `StreamRelay` closes it resubscribes from the last cursor, and a
-  gap or reset becomes one `resync`. `reduceNodeChanges` is the pure frame
+  gap or reset yields a `resync`. `reduceNodeChanges` is the pure frame
   step.
 - **Session attach (S12b).** `attachSession` (`@maiaos/sdk/node`) yields one
   Session's `session.attach` frames; `attachSessionEffect`

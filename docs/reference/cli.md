@@ -203,7 +203,9 @@ Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-
   `<operation>:<code>`. JSON returns `session.create.tasks` with `items` and
   `workspaceId`; an `unknown` item carries `recovery.commandId` to reconcile
   with `receipt show`. It exits 0 when every item settled, 76 when one is
-  unknown and 70 otherwise. `--command-id` and the Agent definition flags do
+  unknown and 70 otherwise. The CLI runs a batch once: running the command
+  again starts a new batch with new Sessions, so reconcile an unknown item
+  instead. Only an SDK caller that keeps the outcomes retries in place. `--command-id` and the Agent definition flags do
   not apply.
 - `session list --all` lists every Session of the Node in creation order;
   `--state` keeps the named states and `--attention` the Sessions that need a
@@ -359,7 +361,7 @@ live item stream (S12b).
   [vendor executors](../maia-swarm/external-executors.md#stop-resume-and-wait).
   CLI specifics: `session start --wait` then polls until the Session runs or
   stops, at most two minutes, and prints its state: exit 0 when running, 70
-  when failed or stopped, 74 at the deadline. `session stop` waits at most 3
+  when failed, stopping or stopped, 74 at the deadline. `session stop` waits at most 3
   seconds for runtime teardown;
   `session resume` exits 75 while the previous runtime is still stopping;
   `turn wait` defaults to `--timeout 600`, exits 74 when the turns have not

@@ -1967,8 +1967,10 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   - `planSessionCreation`, `createSessions` and `awaitSessionRunning` turn
     task text into running Sessions with a first turn by composing
     `workspace.list`, `session.create`, `session.start`, `session.show` and
-    `turn.send`. Command IDs are minted once in the plan; a retry replays
-    the unsettled items with the same IDs and request bodies. The default
+    `turn.send`. Command IDs are minted once in the plan; a retry with the
+    previous outcomes replays the unsettled items with the same IDs and
+    request bodies. The CLI runs a batch once and reports each unknown
+    item's command ID for `receipt show`. The default
     Workspace (a Project's ready Workspaces, its main checkout first) is an
     SDK choice the Node still validates, not Node authority.
   - `session.list` takes no `projectId` for the whole Node, `states` and

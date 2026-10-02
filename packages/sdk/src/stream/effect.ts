@@ -1,5 +1,6 @@
 import type { ProtocolError } from "@maiaos/protocol";
 import * as Cause from "effect/Cause";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -29,12 +30,24 @@ export type Resumable<TSubscribe, TFrame> = {
   readonly terminal: (frame: TFrame) => boolean;
 };
 
-const RECONNECT_AFTER = "2 seconds";
+/** Frames held for a slow consumer; one more forces a fresh snapshot. */
+export const MAX_BUFFERED_FRAMES = 256;
+/** Fresh snapshots in a row without a frame between them before the stream fails. */
+const MAX_RESNAPSHOTS = 3;
+const RECONNECT_AFTER = Duration.seconds(2);
+const RESUBSCRIBE_AFTER = Duration.millis(250);
 
-const relayClosed = () =>
+/** Why a subscription ended before its terminal frame while the stream goes on. */
+const RELAY_CLOSED = Symbol("relay closed");
+const OVERFLOWED = Symbol("buffer overflowed");
+
+const ended = (reason: typeof OVERFLOWED | typeof RELAY_CLOSED) =>
   new MaiaClientError(
     "transport_failure",
-    "The Maia Node stream relay closed.",
+    reason === RELAY_CLOSED
+      ? "The Maia Node stream relay closed."
+      : "The Maia Node stream outran its consumer.",
+    { cause: reason },
   );
 
 const invalidFrame = () =>
@@ -43,9 +56,22 @@ const invalidFrame = () =>
     "The Maia Node stream frame is invalid.",
   );
 
+const tooManyResnapshots = () =>
+  new MaiaClientError(
+    "saturated",
+    "The Maia Node stream keeps asking for a fresh snapshot.",
+  );
+
 type FrameQueue<TFrame> = Queue.Queue<TFrame, Cause.Done | MaiaClientError>;
 
-/** Offers a relayed frame; a terminal frame ends the queue, a bad one or a closed relay fails it. */
+const fail = <TFrame>(queue: FrameQueue<TFrame>, error: MaiaClientError) => {
+  Queue.failCauseUnsafe(queue, Cause.fail(error));
+};
+
+/**
+ * Offers a relayed frame. A terminal frame ends the queue; a bad frame, a
+ * closed relay or a full buffer fails it.
+ */
 const offer =
   <TFrame>(
     queue: FrameQueue<TFrame>,
@@ -54,15 +80,18 @@ const offer =
   ) =>
   (event: StreamRelayEvent): void => {
     if (event.kind === "closed") {
-      Queue.failCauseUnsafe(queue, Cause.fail(relayClosed()));
+      fail(queue, ended(RELAY_CLOSED));
       return;
     }
     const frame = decode(event.text);
     if (Option.isNone(frame)) {
-      Queue.failCauseUnsafe(queue, Cause.fail(invalidFrame()));
+      fail(queue, invalidFrame());
       return;
     }
-    Queue.offerUnsafe(queue, frame.value);
+    if (!Queue.offerUnsafe(queue, frame.value)) {
+      fail(queue, ended(OVERFLOWED));
+      return;
+    }
     if (terminal(frame.value)) Queue.endUnsafe(queue);
   };
 
@@ -73,37 +102,67 @@ const subscribeFailed = (cause: unknown) =>
     { cause },
   );
 
-/** One subscription's frames; it ends after a terminal frame. */
+/** Calls the relay; its frames go to `queue`, and a failed subscribe fails it. */
+const relayInto = <TSubscribe, TFrame>(
+  input: Resumable<TSubscribe, TFrame>,
+  queue: FrameQueue<TFrame>,
+  subscribe: {
+    readonly cursor?: string;
+    readonly messageId: string;
+  },
+) =>
+  Effect.acquireRelease(
+    Effect.tryPromise({
+      catch: subscribeFailed,
+      try: () =>
+        input.relay(
+          input.subscribe(subscribe.messageId, subscribe.cursor),
+          offer(
+            queue,
+            (text) => input.decode(text, subscribe.messageId),
+            input.terminal,
+          ),
+        ),
+    }),
+    (cancel) =>
+      Effect.ignore(Effect.tryPromise(() => Promise.resolve(cancel()))),
+  ).pipe(
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        fail(queue, error);
+      }),
+    ),
+  );
+
+/**
+ * One subscription's frames; it ends after a terminal frame. The relay runs
+ * in a forked fiber, so a failed subscribe fails the queue itself.
+ */
 const subscription = <TSubscribe, TFrame>(
   input: Resumable<TSubscribe, TFrame>,
   cursor: string | undefined,
 ) =>
   Stream.unwrap(
     Effect.map(input.nextId("request"), (messageId) =>
-      Stream.callback<TFrame, MaiaClientError>((queue) =>
-        Effect.acquireRelease(
-          Effect.tryPromise({
-            catch: subscribeFailed,
-            try: () =>
-              input.relay(
-                input.subscribe(messageId, cursor),
-                offer(
-                  queue,
-                  (text) => input.decode(text, messageId),
-                  input.terminal,
-                ),
-              ),
+      Stream.callback<TFrame, MaiaClientError>(
+        (queue) =>
+          relayInto(input, queue, {
+            messageId,
+            ...(cursor === undefined ? {} : { cursor }),
           }),
-          (cancel) =>
-            Effect.ignore(Effect.tryPromise(() => Promise.resolve(cancel()))),
-        ),
+        { bufferSize: MAX_BUFFERED_FRAMES, strategy: "suspend" },
       ),
     ),
   );
 
-/** Applies a frame's step to the cursor: what the consumer receives, or the Node's error. */
+type Position = {
+  readonly cursor: Option.Option<string>;
+  readonly resnapshots: number;
+};
+
+/** Applies a frame's step: what the consumer receives, or why the stream fails. */
 const advance = <TFrame>(
-  cursor: Ref.Ref<Option.Option<string>>,
+  position: Ref.Ref<Position>,
   frame: TFrame,
   step: ResumeStep,
 ): Effect.Effect<TFrame | typeof RESNAPSHOT, MaiaClientError> => {
@@ -113,42 +172,78 @@ const advance = <TFrame>(
         remoteError: step.error,
       }),
     );
-  if (step.kind === "resnapshot")
-    return Effect.as(Ref.set(cursor, Option.none()), RESNAPSHOT);
-  return step.cursor === undefined
-    ? Effect.succeed(frame)
-    : Effect.as(Ref.set(cursor, Option.some(step.cursor)), frame);
+  if (step.kind === "resnapshot") return resnapshot(position);
+  return Effect.as(
+    Ref.update(position, (current) => ({
+      cursor:
+        step.cursor === undefined ? current.cursor : Option.some(step.cursor),
+      resnapshots: 0,
+    })),
+    frame,
+  );
 };
+
+/** Clears the cursor; a run of fresh snapshots with no frame between fails. */
+const resnapshot = (position: Ref.Ref<Position>) =>
+  Effect.flatMap(
+    Ref.updateAndGet(position, (current) => ({
+      cursor: Option.none(),
+      resnapshots: current.resnapshots + 1,
+    })),
+    (current) =>
+      current.resnapshots > MAX_RESNAPSHOTS
+        ? Effect.fail(tooManyResnapshots())
+        : Effect.succeed(RESNAPSHOT),
+  );
+
+const endedBy =
+  (reason: typeof OVERFLOWED | typeof RELAY_CLOSED) =>
+  (error: MaiaClientError): boolean =>
+    error.cause === reason;
+
+const pause = (duration: Duration.Duration) =>
+  Stream.drain(Stream.fromEffect(Effect.sleep(duration)));
+
+/** One subscription from the current cursor, each frame applied to the position. */
+const once = <TSubscribe, TFrame>(
+  input: Resumable<TSubscribe, TFrame>,
+  position: Ref.Ref<Position>,
+) =>
+  Stream.unwrap(
+    Effect.map(Ref.get(position), ({ cursor }) =>
+      subscription(input, Option.getOrUndefined(cursor)),
+    ),
+  ).pipe(
+    Stream.mapEffect((frame) => advance(position, frame, input.step(frame))),
+  );
 
 /**
  * One stream that outlives its subscriptions. After a terminal frame it
- * resubscribes at once, and after a closed relay two seconds later, both
- * from the last cursor. A frame that asks for a fresh snapshot clears the
- * cursor and yields `RESNAPSHOT`. An invalid frame or the Node's error frame
- * fails the stream. It ends when its consumer stops.
+ * resubscribes from the last cursor a moment later, and two seconds after a
+ * closed relay. A frame that asks for a fresh snapshot, or a buffer that
+ * overflows, clears the cursor and yields `RESNAPSHOT`; more than three in a
+ * row fail the stream. An invalid frame, the Node's error frame or a relay
+ * that cannot subscribe fails it too. It ends when its consumer stops.
  */
 export const resumeStream = <TSubscribe, TFrame>(
   input: Resumable<TSubscribe, TFrame>,
 ): Stream.Stream<TFrame | typeof RESNAPSHOT, MaiaClientError> =>
   Stream.unwrap(
-    Effect.map(Ref.make(Option.none<string>()), (cursor) => {
-      const once = Stream.unwrap(
-        Effect.map(Ref.get(cursor), (last) =>
-          subscription(input, Option.getOrUndefined(last)),
-        ),
-      ).pipe(
-        Stream.mapEffect((frame) => advance(cursor, frame, input.step(frame))),
-      );
-      const resumed: Stream.Stream<
-        TFrame | typeof RESNAPSHOT,
-        MaiaClientError
-      > = once.pipe(
-        Stream.catchIf(
-          (error) => error.code === "transport_failure",
-          () => Stream.drain(Stream.fromEffect(Effect.sleep(RECONNECT_AFTER))),
-        ),
-        Stream.concat(Stream.suspend(() => resumed)),
-      );
-      return resumed;
-    }),
+    Effect.map(
+      Ref.make<Position>({ cursor: Option.none(), resnapshots: 0 }),
+      (position) => {
+        const resumed: Stream.Stream<
+          TFrame | typeof RESNAPSHOT,
+          MaiaClientError
+        > = once(input, position).pipe(
+          Stream.catchIf(endedBy(RELAY_CLOSED), () => pause(RECONNECT_AFTER)),
+          Stream.catchIf(endedBy(OVERFLOWED), () =>
+            Stream.fromEffect(resnapshot(position)),
+          ),
+          Stream.concat(pause(RESUBSCRIBE_AFTER)),
+          Stream.concat(Stream.suspend(() => resumed)),
+        );
+        return resumed;
+      },
+    ),
   );
