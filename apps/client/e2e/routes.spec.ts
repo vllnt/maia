@@ -36,6 +36,7 @@ const ROUTES = [
   { heading: "Nodes", name: "nodes", path: "/nodes" },
   { heading: "Get started", name: "start", path: "/start" },
   { heading: "Settings", name: "settings", path: "/settings" },
+  { heading: "Voice", name: "voice", path: "/voice" },
 ] as const;
 
 /** Console errors and uncaught exceptions fail every journey. */
@@ -258,4 +259,64 @@ test("@desktop a Node that will not start offers one Start Maia action", async (
   );
   expect(lifecycle).toEqual(["status", "start", "status", "start"]);
   expect(errors).toEqual([]);
+});
+
+/** Overlays and boot states, saved when capturing for review. */
+SIZES.forEach((size) => {
+  test(`@desktop capture overlays and boot states at ${size.name}`, async ({
+    page,
+  }) => {
+    test.skip(capture === undefined, "Captures run only for design review.");
+    const directory = capture ?? "";
+    await mkdir(directory, { recursive: true });
+    await Effect.runPromise(
+      installLifecycleFixture(page, {
+        start: [{ reason: "spawn_failed", state: "failed" }, READY],
+        status: [
+          { state: "starting" },
+          { reason: "node_not_running", state: "unavailable" },
+        ],
+      }),
+    );
+    await open(page);
+    await page.setViewportSize({ height: size.height, width: size.width });
+    const shot = (name: string) =>
+      page.screenshot({ path: `${directory}/${name}-${size.name}-light.png` });
+    await page.goto("/");
+    await expect(page.getByText("Starting Maia…")).toBeVisible();
+    await shot("boot-starting");
+    await expect(page.getByText("Maia isn’t running.")).toBeVisible();
+    await shot("boot-stopped");
+    await page.getByRole("button", { exact: true, name: "Start Maia" }).click();
+    await expect(title(page, "Home")).toBeVisible();
+    await page
+      .getByRole("button", { name: "Workspace: All Workspaces. Switch" })
+      .click();
+    await shot("scope-menu");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+k");
+    await page
+      .getByRole("dialog", { name: "Launcher" })
+      .getByRole("textbox")
+      .fill("Project 1");
+    await shot("launcher");
+    await page.keyboard.press("Escape");
+    await page
+      .getByRole("textbox", { name: "Describe a task" })
+      .fill("Fix the login redirect");
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("dialog", { name: "New Session" }),
+    ).toBeVisible();
+    await shot("new-session");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+k");
+    await page
+      .getByRole("dialog", { name: "Launcher" })
+      .getByRole("textbox")
+      .fill("session_1_0");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { exact: true, name: "Questions" }).click();
+    await shot("questions");
+  });
 });
