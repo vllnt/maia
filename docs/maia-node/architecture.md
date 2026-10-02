@@ -640,9 +640,9 @@ interface ObservationProcessor {
 ### Live Session item stream
 
 Source candidate for Codex (S12b, [decision](../decisions.md#d-077)) and
-Claude Code (S12c, [decision](../decisions.md#d-081)); the Pi adapters and
-the Desktop timeline (S12d) are planned, so Pi Sessions stream turn
-boundaries only. `observe.events`
+Claude Code (S12c, [decision](../decisions.md#d-081)), with the Desktop
+Session timeline (S12d) as a source candidate; the Pi adapters are planned,
+so Pi Sessions stream turn boundaries only. `observe.events`
 still pushes change signals without content (S12a wakes an idle reader at
 each journal commit); full item streams go through `session.attach`.
 `services/node/src/session/stream` owns the writer and both lanes, and the
@@ -686,8 +686,8 @@ viewers observe. `sessions.watch` carries only state and activity for
 dashboards; full item streams go to attached Sessions only.
 
 **Clients.** The SDK exposes `attachSession()` as an async iterable over the
-same frames on every transport (local WebSocket today; the Desktop relay and
-an SSH stdio bridge to a remote Node are planned), and `attachSessionEffect`
+same frames on every transport (the local WebSocket; an SSH stdio bridge to a
+remote Node is planned), and `attachSessionEffect`
 as an Effect stream after discovery. One pure reducer,
 `reduceSessionAttach`, turns frames into view state for the CLI
 (`maia session attach`), Desktop and mobile alike. It lives in `@maiaos/sdk`

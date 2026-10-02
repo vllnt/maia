@@ -54,11 +54,12 @@ Without the key, text works and microphone startup fails closed.
   `apps/client/dist`; no remote document is configured. A strict content
   security policy allows only local transports and the exact Vercel AI Gateway
   WebSocket.
-- **Narrow native bridge.** Nine Tauri commands (`node_request`,
+- **Narrow native bridge.** Eleven Tauri commands (`node_request`,
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, `observation_subscribe`, `observation_cancel`,
-  `voice_realtime_token`, `microphone_permission`) and no plugins.
-  `node_request` admits only the 63 operations whose protocol feature
+  `session_attach`, `session_detach`, `voice_realtime_token`,
+  `microphone_permission`) and no plugins.
+  `node_request` admits only the 65 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -102,7 +103,9 @@ Without the key, text works and microphone startup fails closed.
   descriptor and credential and adds the bearer itself; the renderer never
   sees them. Voice uses a short-lived Gateway client token minted natively.
 - **Live state.** `observation_subscribe` relays the Node's `observe.events`
-  WebSocket, which drives the live Session list.
+  WebSocket, which drives the live Session list; `session_attach` relays one
+  Session's `session.attach` item stream (at most four at once, view-only)
+  to the Session detail.
 
 ## Node lifecycle
 

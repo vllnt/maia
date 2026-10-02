@@ -54,18 +54,23 @@ Verified in source; not release-qualified:
     and Idle & stopped (totals, a bounded preview and an "All" link each,
     with statistics on wide panels), and shows the attention list and paged,
     filtered lists of all Sessions (virtualized), a `mod+K` launcher,
-    keyboard triage (`j`/`k`, Enter, Escape back, `x` stop with
-    confirmation), a command dock whose task text opens the New Session
-    sheet, a focused Session detail with final turn text and a composer
-    (send, interrupt, wait), and single and bulk Session creation (exact
-    preview, one confirmation, per-item receipts). Measured in headless
+    keyboard triage (`j`/`k`, Enter, Escape back, `x` stop and `a` archive
+    with confirmation), a command dock whose task text opens the New Session
+    sheet, a focused Session detail with the live item stream (messages,
+    reasoning summaries, tool calls, commands with output, file changes,
+    approval requests read-only, errors), a summary, its changed files
+    (`session diff --stat`), interrupt, wait, stop, resume and archive, queued
+    turns and a composer, and single and bulk Session creation (executor with
+    its accounts, Connection or gateway, gateway model, base branch for a
+    worktree; exact preview, one confirmation, per-item receipts). Measured in headless
     Chromium with a synthetic 24/96/1,056 fixture and its 2x case, key-to-paint
     p95 stays at two frames (about 31 ms); this is renderer evidence only.
-- Desktop reaches Node only through nine Tauri commands: `node_request` (the
-  63 operations whose feature descriptor has reviewed Desktop exposure),
+- Desktop reaches Node only through eleven Tauri commands: `node_request` (the
+  65 operations whose feature descriptor has reviewed Desktop exposure),
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, `observation_subscribe`, `observation_cancel`,
-  `voice_realtime_token` and `microphone_permission`. Credentials stay in
+  `session_attach`, `session_detach`, `voice_realtime_token` and
+  `microphone_permission`. Credentials stay in
   Rust. Consequential and destructive operations need the user's answer in a
   native macOS sheet that the renderer cannot answer, except `turn.send` and
   `terminal.input.write`, which go straight to the Node as from the CLI
@@ -218,7 +223,15 @@ Node snapshot + signed cursor
 ```
 
 Today Desktop relays the Node `observe.events` stream through the native
-`observation_subscribe` command only to refresh the mounted Session list.
+`observation_subscribe` command to refresh the mounted Session list, and one
+focused Session's `session.attach` item stream through `session_attach`. The
+renderer builds the subscribe message without a credential; Rust admits only
+`session.attach` for one Session ID and optional `{ epoch, sequence }` cursor,
+adds the bearer and forwards bounded frames. client-core folds them with the
+SDK reducer, reattaches after its cursor on `resync` at once and on a lost
+relay with backoff (250 ms doubling to 5 s), and stops on an error frame.
+Agent text renders as text nodes through a small Markdown subset (fenced
+code, headings, list items, inline code and strong), never as HTML.
 
 The initial request uses `snapshot-then-events`, `includeContent: false`, and
 only the authorized domains and Project IDs the view needs. Detail content is a

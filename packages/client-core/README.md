@@ -41,7 +41,7 @@ platform transport; React components only render its state.
 | `interaction`, `interaction-view`  | Record-only questions and answers, with recovery of unknown outcomes                                                                          |
 | `presentation`, `portfolio`        | Bounded Workspace, Project and Session list reads                                                                                             |
 | `cockpit`                          | Work cockpit: one bounded index, one change feed, attention, lists, launcher search, single or bulk Session creation and first-run onboarding |
-| `session-view`                     | Focused Session detail: recent turns and a send, interrupt and wait composer                                                                  |
+| `session-view`                     | Focused Session detail: live items over `session.attach`, recent turns, summary, diff and a send, interrupt and wait composer                 |
 | `commands`                         | The keyboard command registry: stable IDs, rebindable keymap, conflicts                                                                       |
 | `node-registry`                    | The Nodes a client addresses, with ready, stale, offline or unknown health                                                                    |
 | `session-attach`                   | The SDK's Session attach reducer, re-exported unchanged                                                                                       |
