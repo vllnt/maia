@@ -13,6 +13,7 @@ import {
   boundExtension,
   boundSessionItem,
   boundStreamText,
+  splitOpenSequence,
   streamedText,
   streamedTextBound,
   utf8ByteLength,
@@ -39,6 +40,8 @@ export type SessionItemSink = {
 };
 
 type OpenItem = {
+  /** An unfinished terminal sequence a later delta may complete. */
+  carry: string;
   item: SessionItem;
   readonly itemId: string;
   pendingDelta: string;
@@ -120,6 +123,8 @@ export class SessionStreamState {
   readonly #now: () => string;
   #lastAssigned: number;
   #lastPublished: number;
+  /** Adapter keys this turn closed, so a late report cannot reopen them. */
+  readonly #closed = new Set<string>();
   readonly #open = new Map<string, OpenItem>();
   #outbox: SessionStreamRecord[] = [];
   readonly #published = new Map<string, PublishedItem>();
@@ -198,6 +203,7 @@ export class SessionStreamState {
 
   turnStarted(turnId: string): void {
     if (this.#turnId !== undefined) this.turnCompleted("interrupted");
+    this.#closed.clear();
     this.#turnId = turnId;
     this.#record(turnId, { type: "turn.started" });
   }
@@ -215,17 +221,15 @@ export class SessionStreamState {
 
   itemStarted(input: Parameters<SessionItemSink["itemStarted"]>[0]): void {
     const turnId = this.#turnId;
-    if (turnId === undefined || this.#open.has(input.key)) return;
-    if (this.#open.size >= MAX_SESSION_OPEN_ITEMS) {
-      const oldest = this.#open.keys().next().value;
-      if (oldest !== undefined) this.#closeOpen(oldest, "incomplete");
-    }
+    if (turnId === undefined || this.#known(input.key)) return;
+    this.#makeRoom();
     this.#flushDeltas();
     const item = boundSessionItem(input.item);
     const sequence = this.#lastAssigned + 1;
     const itemId = `item_${String(sequence)}`;
     const text = streamedText(item);
     this.#open.set(input.key, {
+      carry: "",
       item,
       itemId,
       pendingDelta: "",
@@ -246,8 +250,10 @@ export class SessionStreamState {
   itemDelta(input: Parameters<SessionItemSink["itemDelta"]>[0]): void {
     const open = this.#open.get(input.key);
     if (open === undefined || open.truncated) return;
+    const split = splitOpenSequence(`${open.carry}${input.text}`);
+    open.carry = split.carry;
     const room = streamedTextBound(open.item.kind) - open.textBytes;
-    const bounded = boundStreamText(input.text, Math.max(0, room));
+    const bounded = boundStreamText(split.complete, Math.max(0, room));
     if (bounded.truncated) open.truncated = true;
     if (bounded.text.length === 0) return;
     open.pendingDelta += bounded.text;
@@ -257,7 +263,8 @@ export class SessionStreamState {
 
   itemCompleted(input: Parameters<SessionItemSink["itemCompleted"]>[0]): void {
     const turnId = this.#turnId;
-    if (turnId === undefined) return;
+    // An item Maia already closed (the open-item bound) completes once.
+    if (turnId === undefined || this.#closed.has(input.key)) return;
     this.#flushDeltas();
     const open = this.#open.get(input.key);
     this.#open.delete(input.key);
@@ -279,11 +286,24 @@ export class SessionStreamState {
     });
   }
 
+  /** A key open now, or closed earlier in this turn. */
+  #known(key: string): boolean {
+    return this.#open.has(key) || this.#closed.has(key);
+  }
+
+  /** Closes the oldest open item when the Session holds its bound. */
+  #makeRoom(): void {
+    if (this.#open.size < MAX_SESSION_OPEN_ITEMS) return;
+    const oldest = this.#open.keys().next().value;
+    if (oldest !== undefined) this.#closeOpen(oldest, "incomplete");
+  }
+
   #closeOpen(key: string, status: SessionItemStatus): void {
     const open = this.#open.get(key);
     if (open === undefined) return;
     this.#flushDeltas();
     this.#open.delete(key);
+    this.#closed.add(key);
     this.#record(open.turnId, {
       item: withStreamedText(open.item, open.text, open.truncated),
       itemId: open.itemId,
@@ -341,6 +361,14 @@ export class SessionStreamState {
       streamedTextBound(published.kind),
     );
     published.sequence = record.sequence;
+    const producer = [...this.#open.values()].find(
+      (open) => open.itemId === record.itemId,
+    );
+    if (
+      producer?.truncated === true ||
+      utf8ByteLength(published.text) >= streamedTextBound(published.kind)
+    )
+      published.truncated = true;
   }
 
   #record(turnId: string, input: RecordInput): void {

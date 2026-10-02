@@ -192,4 +192,53 @@ describe("Session stream state", () => {
       "2:turn.completed",
     ]);
   });
+
+  it("completes a terminal sequence split across deltas and strips invisible characters", () => {
+    const state = makeState();
+    state.turnStarted("turn_01");
+    state.itemStarted({ item: { command: "ls", kind: "command" }, key: "c" });
+    state.itemDelta({ key: "c", text: `red ${String.fromCodePoint(27)}[3` });
+    state.itemDelta({
+      key: "c",
+      text: `1mtext${String.fromCodePoint(8238)}${String.fromCodePoint(8203)}!`,
+    });
+    const deltas = state
+      .drain()
+      .flatMap((record) =>
+        record.type === "item.delta" ? [record.delta] : [],
+      );
+    expect(deltas.join("")).toBe("red text!");
+  });
+
+  it("ignores a late completion of an item it closed for the open-item bound", () => {
+    const state = makeState();
+    state.turnStarted("turn_01");
+    Array.from({ length: MAX_SESSION_OPEN_ITEMS + 1 }, (_, index) => {
+      state.itemStarted({ item: message(""), key: `item${String(index)}` });
+      return index;
+    });
+    state.itemCompleted({
+      item: message("late"),
+      key: "item0",
+      status: "completed",
+    });
+    state.itemDelta({ key: "item0", text: "late" });
+    const completed = state
+      .drain()
+      .filter((record) => record.type === "item.completed");
+    expect(completed).toHaveLength(1);
+    expect(completed[0]).toMatchObject({
+      itemId: "item_2",
+      status: "incomplete",
+    });
+  });
+
+  it("marks the published text truncated once the producer cuts it", () => {
+    const state = makeState();
+    state.turnStarted("turn_01");
+    state.itemStarted({ item: { command: "yes", kind: "command" }, key: "c" });
+    state.itemDelta({ key: "c", text: "y".repeat(20_000) });
+    state.drain();
+    expect(state.position().openItems[0]?.truncated).toBe(true);
+  });
 });

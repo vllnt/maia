@@ -20,11 +20,36 @@ const TERMINAL_SEQUENCE = new RegExp(
   `${ESCAPE}\\[[0-?]*[ -/]*[@-~]|${ESCAPE}\\][^${BELL}${ESCAPE}]*(?:${BELL}|${ESCAPE}\\\\)?|${ESCAPE}`,
   "gu",
 );
-// Every C0 and C1 control character except tab (9) and line feed (10).
+// Every C0 and C1 control character except tab (9) and line feed (10), and
+// the invisible characters that reorder or hide text: zero-width (U+200B to
+// U+200D, U+2060, U+FEFF) and bidirectional controls (U+202A to U+202E,
+// U+2066 to U+2069).
 const CONTROL = new RegExp(
-  `[${controlRange(0, 8)}${controlRange(11, 31)}${controlRange(127, 159)}]`,
+  `[${controlRange(0, 8)}${controlRange(11, 31)}${controlRange(127, 159)}${controlRange(8203, 8205)}${character(8288)}${character(65_279)}${controlRange(8234, 8238)}${controlRange(8294, 8297)}]`,
   "gu",
 );
+// A CSI or OSC sequence that a later chunk may still complete.
+const OPEN_SEQUENCE = new RegExp(
+  `${ESCAPE}(?:\\[[0-?]*[ -/]*|\\][^${BELL}${ESCAPE}]*${ESCAPE}?)?$`,
+  "u",
+);
+/** Maia drops a longer unfinished sequence instead of carrying it. */
+const MAX_CARRIED_SEQUENCE = 256;
+
+/**
+ * Splits streamed text before an unfinished terminal sequence at its end, so
+ * the next chunk can complete it; the carried part is never shown.
+ */
+export const splitOpenSequence = (
+  value: string,
+): { readonly carry: string; readonly complete: string } => {
+  const open = OPEN_SEQUENCE.exec(value);
+  if (open === null) return { carry: "", complete: value };
+  return {
+    carry: open[0].length > MAX_CARRIED_SEQUENCE ? "" : open[0],
+    complete: value.slice(0, open.index),
+  };
+};
 
 /**
  * Text a viewer can show and a JSON frame can carry within its bound: line
