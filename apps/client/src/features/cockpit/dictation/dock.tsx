@@ -57,7 +57,7 @@ function DictationControls({
       >
         {localeShortName(locale)}
       </Button>
-      <View>
+      <View position="relative">
         {listening ? <LevelRing level={phase.level} /> : undefined}
         <IconButton
           disabled={phase.kind === "transcribing"}

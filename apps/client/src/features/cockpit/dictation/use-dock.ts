@@ -64,24 +64,35 @@ const useMirror = (controller?: Dictation): DictationState => {
   return state;
 };
 
+/** A caret seen in one text; another text puts the caret at its end. */
+type Caret = { readonly at: TextSelection; readonly text: string };
+
+/**
+ * Where the transcript goes: the last caret the field reported for the
+ * current text, else the end of the text, as when it changed without a
+ * selection event.
+ */
+const caretIn = (caret: Caret, text: string): TextSelection =>
+  caret.text === text ? caret.at : { end: text.length, start: text.length };
+
 /** Where the caret is, so the transcript lands there, and where it goes after. */
-const useSelection = (text: string) => {
-  const selection = useRef<TextSelection>({
-    end: text.length,
-    start: text.length,
-  });
+const useSelection = (latest: Box<DockInput>) => {
+  const selection = useRef<Caret>({ at: { end: 0, start: 0 }, text: "" });
   const [placed, setPlaced] = useState<TextSelection>();
   const onSelectionChange = useCallback(
     (event: {
       readonly nativeEvent: { readonly selection: TextSelection };
     }) => {
-      selection.current = event.nativeEvent.selection;
+      selection.current = {
+        at: event.nativeEvent.selection,
+        text: latest.current.text,
+      };
       setPlaced(undefined);
     },
-    [],
+    [latest],
   );
-  const place = useCallback((caret: number) => {
-    selection.current = { end: caret, start: caret };
+  const place = useCallback((text: string, caret: number) => {
+    selection.current = { at: { end: caret, start: caret }, text };
     setPlaced({ end: caret, start: caret });
   }, []);
   return { onSelectionChange, place, placed, selection };
@@ -93,7 +104,7 @@ type Session = {
   readonly latest: Box<DockInput>;
   readonly onCommit: (commit: DictationCommit) => void;
   readonly running: Running;
-  readonly selection: Box<TextSelection>;
+  readonly selection: Box<Caret>;
 };
 
 /** Starts a session from the draft and caret, or stops listening. */
@@ -111,7 +122,7 @@ const toggleSession = (session: Session) => {
   running.stop = launchEffect(
     controller.dictate({
       draft: text,
-      selection: selection.current,
+      selection: caretIn(selection.current, text),
       ...(maxLength === undefined ? {} : { maxLength }),
     }),
     {
@@ -186,14 +197,12 @@ const useDockReferences = (input: DockInput) => {
 export const useDictationDock = (input: DockInput) => {
   const shared = useContext(DictationContext);
   const state = useMirror(shared?.controller);
-  const { onSelectionChange, place, placed, selection } = useSelection(
-    input.text,
-  );
   const { inputRef, latest, running } = useDockReferences(input);
+  const { onSelectionChange, place, placed, selection } = useSelection(latest);
   const onCommit = useCallback(
     (commit: DictationCommit) => {
       latest.current.onText(commit.text);
-      place(commit.caret);
+      place(commit.text, commit.caret);
       inputRef.current?.focus();
     },
     [inputRef, latest, place],
