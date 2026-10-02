@@ -209,6 +209,16 @@ const admissionFailure = (
     : undefined;
 };
 
+const notSent = (): MaiaClientError =>
+  new MaiaClientError(
+    "transport_failure",
+    "The Maia Node bridge closed before the request was sent.",
+  );
+
+/**
+ * A request the closed output queue refused never left this process, so it
+ * fails as a transport failure; once sent, a lost answer is `outcome_unknown`.
+ */
 const dispatch = (
   state: State,
   envelope: ProtocolRequestEnvelope<unknown>,
@@ -216,11 +226,13 @@ const dispatch = (
   Effect.gen(function* () {
     const deferred = yield* Deferred.make<unknown, MaiaClientError>();
     state.pending.set(envelope.messageId, deferred);
-    yield* Queue.offer(
+    const sent = yield* Queue.offer(
       state.outgoing,
       encodeFrame({ envelope: { ...envelope }, type: "request" }),
     );
-    return yield* Deferred.await(deferred);
+    return sent
+      ? yield* Deferred.await(deferred)
+      : yield* Effect.fail(notSent());
   }).pipe(
     Effect.timeoutOrElse({
       duration: REQUEST_DEADLINE,

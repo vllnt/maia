@@ -10,7 +10,7 @@ import {
   Effect,
   Fiber,
   FiberSet,
-  Option,
+  Logger,
   type PlatformError,
   Queue,
   Semaphore,
@@ -179,21 +179,34 @@ const saturated = (messageId: string): BridgeServerFrame =>
     ),
   );
 
+const reply = (session: Session, frame: BridgeServerFrame) =>
+  Queue.offer(session.output, encodeFrame(frame));
+
+/**
+ * Forwards one request on its own fiber while a permit is free, and answers
+ * `saturated` inline otherwise. Inline replies wait for room in the output
+ * queue, so a client that writes without reading stops the bridge reading
+ * instead of growing its memory.
+ */
 const handleRequest = (
   session: Session,
   messageId: string,
   envelope: Record<string, unknown>,
-): Effect.Effect<boolean> =>
-  session.permits
-    .withPermitsIfAvailable(1)(forward(session.transport, messageId, envelope))
-    .pipe(
-      Effect.map((frame) =>
-        Option.isSome(frame) ? frame.value : saturated(messageId),
-      ),
-      Effect.flatMap((frame) =>
-        Queue.offer(session.output, encodeFrame(frame)),
-      ),
-    );
+): Effect.Effect<void> =>
+  session.permits.takeIfAvailable(1).pipe(
+    Effect.flatMap((admitted): Effect.Effect<unknown> =>
+      admitted
+        ? FiberSet.run(
+            session.fibers,
+            forward(session.transport, messageId, envelope).pipe(
+              Effect.flatMap((frame) => reply(session, frame)),
+              Effect.ensuring(session.permits.release(1)),
+            ),
+          )
+        : reply(session, saturated(messageId)),
+    ),
+    Effect.asVoid,
+  );
 
 const handleLine =
   (session: Session) =>
@@ -207,13 +220,10 @@ const handleLine =
       line._tag === "Line" ? decodeRequestFrame(line.text) : undefined;
     return frame === undefined
       ? Effect.fail(new BridgeProtocolViolation({ reason: "frame_invalid" }))
-      : FiberSet.run(
-          session.fibers,
-          handleRequest(
-            session,
-            String(frame.envelope.messageId),
-            frame.envelope,
-          ),
+      : handleRequest(
+          session,
+          String(frame.envelope.messageId),
+          frame.envelope,
         );
   };
 
@@ -282,9 +292,9 @@ const greetAndServe = (
 
 /**
  * `maia-node bridge`: serves the Node API over standard input and output for
- * one SSH session. Standard output carries frames and nothing else;
- * diagnostics go to standard error. End of input drains in-flight requests
- * and exits 0.
+ * one SSH session. Standard output carries frames and nothing else: every
+ * log line, from the bridge or the SDK it runs, goes to standard error. End
+ * of input drains in-flight requests and exits 0.
  */
 export const serveBridge = (
   options: BridgeServerOptions,
@@ -305,4 +315,4 @@ export const serveBridge = (
       yield* Fiber.join(writer);
       return code;
     }),
-  );
+  ).pipe(Effect.provideService(Logger.LogToStderr, true));

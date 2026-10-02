@@ -160,14 +160,30 @@ describe("SSH stdio bridge against a real Node", () => {
     }),
   );
 
-  live("closes with a protocol error on an oversized frame", () =>
-    Effect.gen(function* () {
-      const handle = yield* spawnBridge(BRIDGE_TEST_PROFILE);
-      yield* Stream.make(new Uint8Array(1_200_000).fill(120)).pipe(
-        Stream.run(handle.stdin),
-      );
-      expect(Number(yield* handle.exitCode)).toBe(BRIDGE_EXIT_PROTOCOL);
-    }),
+  live(
+    "closes with a protocol error on an oversized frame, logging to stderr alone",
+    () =>
+      Effect.gen(function* () {
+        const handle = yield* spawnBridge(BRIDGE_TEST_PROFILE);
+        yield* Stream.make(new Uint8Array(1_200_000).fill(120)).pipe(
+          Stream.run(handle.stdin),
+        );
+        const [output, diagnostics, code] = yield* Effect.all(
+          [
+            handle.stdout.pipe(Stream.decodeText, Stream.mkString),
+            handle.stderr.pipe(Stream.decodeText, Stream.mkString),
+            handle.exitCode,
+          ],
+          { concurrency: "unbounded" },
+        );
+        expect(Number(code)).toBe(BRIDGE_EXIT_PROTOCOL);
+        const frames = output
+          .split("\n")
+          .filter((line) => line.length > 0)
+          .map((line): unknown => JSON.parse(line));
+        expect(frames).toEqual([expect.objectContaining({ type: "ready" })]);
+        expect(diagnostics).toContain("maia.node.bridge.protocol_violation");
+      }),
   );
 
   live("tells the caller when no Node answers for the profile", () =>
