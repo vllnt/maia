@@ -6,6 +6,12 @@ import { fileURLToPath, URL } from "node:url";
 
 import { parse } from "yaml";
 
+import { buildArguments } from "../metrics/collect/index.mjs";
+import {
+  baselineArtifactName,
+  metricsDirectory,
+} from "../metrics/history/index.mjs";
+
 import { baseVariable } from "./change-scope.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -29,6 +35,7 @@ const workflowJobs = [
   "client-e2e",
   "native-host-linux",
   "native-host-macos",
+  "metrics",
 ];
 /** Jobs that run change-scope and so need the history back to the base. */
 const scopedJobs = new Set(["quality", "test", "test-node"]);
@@ -124,10 +131,10 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
   );
 });
 
-void test("only the quality job may read workflow runs, to find the base", () => {
+void test("only the quality and metrics jobs may read workflow runs and artifacts", () => {
   workflowJobs.forEach((name) => {
     const permissions = workflowJob(name).permissions;
-    if (name === "quality") {
+    if (name === "quality" || name === "metrics") {
       assert.deepEqual(permissions, { actions: "read", contents: "read" });
     } else {
       assert.equal(permissions, undefined, name);
@@ -137,7 +144,7 @@ void test("only the quality job may read workflow runs, to find the base", () =>
 
 void test("shares one exact-revision Turbo cache after the quality build", () => {
   const quality = workflowJob("quality");
-  ["quality", "test", "test-node", "client-e2e"].forEach((name) => {
+  ["quality", "test", "test-node", "client-e2e", "metrics"].forEach((name) => {
     const job = workflowJob(name);
     if (name !== "quality") assert.equal(job.needs, "quality", name);
     const cache = cacheConfiguration(job);
@@ -333,5 +340,93 @@ void test("checks both native process hosts on their own operating systems", () 
       workflowStep(macos, "Run process-resource tests").run
     ),
     /vitest run src\/runtime\/process\/resource/u,
+  );
+});
+
+const uploadAction =
+  "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a";
+const downloadAction =
+  "actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131";
+
+void test("measures pushes that change a package against the last baseline", () => {
+  const metrics = workflowJob("metrics");
+  assert.equal(
+    metrics.if,
+    "github.event_name == 'push' && needs.quality.outputs.packages == 'true'",
+  );
+  assert.equal(metrics["runs-on"], "ubuntu-latest");
+  assert.deepEqual(
+    workflowSteps(metrics).map(({ name }) => name),
+    [
+      "Check out source",
+      "Install pnpm",
+      "Install Node.js",
+      "Restore Turborepo cache",
+      "Install dependencies",
+      "Build the measured packages",
+      "Find the metrics baseline",
+      "Download the metrics baseline",
+      "Measure and compare",
+      "Upload the metrics report",
+      "Keep this snapshot as the next baseline",
+    ],
+  );
+});
+
+void test("builds what the metrics read and looks up the baseline artifact", () => {
+  const metrics = workflowJob("metrics");
+  assert.equal(
+    workflowStep(metrics, "Build the measured packages").run,
+    `pnpm ${buildArguments().join(" ")}`,
+  );
+  const find = workflowStep(metrics, "Find the metrics baseline");
+  assert.equal(find.run, "node scripts/metrics/history/history.mjs baseline");
+  assert.deepEqual(find.env, { ["GITHUB_TOKEN"]: "${{ github.token }}" });
+  const download = workflowStep(metrics, "Download the metrics baseline");
+  assert.equal(download.uses, downloadAction);
+  assert.equal(download.if, `steps.${String(find.id)}.outputs.run-id != ''`);
+  assert.equal(
+    requireRecord(download.with)["run-id"],
+    `\${{ steps.${String(find.id)}.outputs.run-id }}`,
+  );
+});
+
+void test("compares with the downloaded snapshot of the baseline", () => {
+  const metrics = workflowJob("metrics");
+  const download = requireRecord(
+    workflowStep(metrics, "Download the metrics baseline").with,
+  );
+  assert.equal(download.name, baselineArtifactName);
+  assert.equal(download.path, `${metricsDirectory}/baseline`);
+  const measure = String(workflowStep(metrics, "Measure and compare").run);
+  assert.match(
+    measure,
+    /pnpm metrics:compare --snapshot "\.artifacts\/metrics\/baseline\/\$BASELINE_SHA\.json" --suite size,health,startup/u,
+  );
+  assert.match(measure, /pnpm metrics --suite size,health,startup/u);
+});
+
+void test("keeps a passing snapshot as the next baseline and every report", () => {
+  const metrics = workflowJob("metrics");
+  const keep = workflowStep(metrics, "Keep this snapshot as the next baseline");
+  assert.equal(keep.uses, uploadAction);
+  assert.equal(keep.if, undefined, "only a passing job keeps its snapshot");
+  assert.deepEqual(requireRecord(keep.with), {
+    ["if-no-files-found"]: "error",
+    ["include-hidden-files"]: false,
+    name: baselineArtifactName,
+    path: `${metricsDirectory}/\${{ github.sha }}.json`,
+    ["retention-days"]: 90,
+  });
+  const report = workflowStep(metrics, "Upload the metrics report");
+  assert.equal(report.uses, uploadAction);
+  assert.equal(report.if, "always()");
+  assert.equal(
+    rootManifest.scripts.metrics,
+    "node scripts/metrics/collect/collect.mjs",
+  );
+  assert.equal(
+    rootManifest.scripts["metrics:compare"],
+    "node scripts/metrics/compare/compare.mjs",
   );
 });
