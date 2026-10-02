@@ -114,8 +114,6 @@ type ActivationPlan = {
 
 type LiveTurn = {
   readonly activation: ConversationActivation;
-  /** Set when an interrupt starts, so the stream records how the turn ended. */
-  interrupting: boolean;
   readonly interruptOutcome: Deferred.Deferred<
     "acknowledged",
     NodeRuntimeError
@@ -216,7 +214,6 @@ const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
 ) {
   const live: LiveTurn = {
     activation: context.activation,
-    interrupting: false,
     interruptOutcome: yield* Deferred.make<"acknowledged", NodeRuntimeError>(),
     prompt,
     runtimeTurnId: prompt.requestId,
@@ -268,11 +265,11 @@ const settledTurnStatus = (
   settled: Result.Result<ConversationSettlement, NodeRuntimeError>,
 ): SessionTurnStatus => {
   // The stream follows the Turn ledger: an interrupt that recorded the turn
-  // owns it; otherwise an answer completes it even if an interrupt raced.
-  if (live.interrupting && live.settled) return "interrupted";
-  if (Result.isSuccess(settled) && settled.success.responseText.length > 0)
-    return "completed";
-  return live.interrupting ? "interrupted" : "failed";
+  // (and marked it settled) owns it; otherwise the settlement decides.
+  if (live.settled) return "interrupted";
+  return Result.isSuccess(settled) && settled.success.responseText.length > 0
+    ? "completed"
+    : "failed";
 };
 
 const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
@@ -576,10 +573,8 @@ const interrupt = Effect.fn("Conversation.interrupt")(function* (
   if (live?.runtimeTurnId !== input.runtimeTurnId || live.settled) {
     return yield* Effect.fail(unavailableTurn());
   }
-  live.interrupting = true;
   const aborted = yield* Effect.result(abortLiveTurn(live));
   if (aborted._tag === "Failure") {
-    live.interrupting = false;
     yield* Deferred.fail(live.interruptOutcome, aborted.failure);
     return yield* Effect.fail(interruptFailure());
   }
