@@ -47,7 +47,7 @@ grows.
    | Latency per call (fakes)        | 3–26 ms; `initialize` 111 ms       | same                   |
    | Ids from results the brain uses | Workspace, 4 Sessions, 6 turns     | same                   |
 
-   The brain also chooses 16 command ids. Polls (re-reading a starting
+   The brain also chooses 17 command ids. Polls (re-reading a starting
    Session or a running turn) come on top and depend on the real workers;
    with the fakes there were none. The whole test, Node start included, runs
    in about 4 seconds.

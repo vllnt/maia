@@ -181,14 +181,20 @@ export type MakeExecutorRuntimes = (
   admission: SessionRuntimeAdmission,
 ) => Effect.Effect<ExecutorRuntimes, never, Scope.Scope>;
 
+/**
+ * Module-private key of the test executor runtimes: no caller can forge it,
+ * so options passed to `runDesktopNode` never reach the test path.
+ */
+const testExecutorRuntimes = Symbol("maia.node.test-executor-runtimes");
+
 type InternalRunDesktopNodeOptions = RunDesktopNodeOptions & {
   readonly executionCommandSourceCandidateTestAuthority?: unknown;
-  /** `runDesktopNodeWithExecutors` sets it; the executable never reaches that entry. */
-  readonly executorRuntimes?: MakeExecutorRuntimes;
   readonly installedHarnessStartup: {
     readonly pathValue: string;
     readonly platform: NodeJS.Platform;
   };
+  /** `runDesktopNodeWithExecutors` sets it; the executable never reaches that entry. */
+  readonly [testExecutorRuntimes]?: MakeExecutorRuntimes;
 };
 
 type LifecycleActor = ActorRefFrom<typeof nodeLifecycleMachine>;
@@ -1043,9 +1049,9 @@ const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
 );
 
 const acquireExecutors = (input: RuntimeInput, base: LocalPrerequisites) =>
-  input.options.executorRuntimes === undefined
+  input.options[testExecutorRuntimes] === undefined
     ? acquireVendorExecutors(input, base)
-    : input.options.executorRuntimes(base.sessionAdmission);
+    : input.options[testExecutorRuntimes](base.sessionAdmission);
 
 /** Account probes and sign-ins run the same approved `codex` as Codex workers. */
 const acquireConnectionUsage = Effect.fn("DesktopNode.acquireConnectionUsage")(
@@ -1457,6 +1463,6 @@ export const runDesktopNodeWithExecutors = (
 ): Effect.Effect<void, NodeRuntimeError> =>
   runDesktopNodeInternal({
     ...options,
-    executorRuntimes,
     installedHarnessStartup: captureInstalledHarnessStartup(),
+    [testExecutorRuntimes]: executorRuntimes,
   });
