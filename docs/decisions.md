@@ -1713,7 +1713,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
     a private `CODEX_HOME` against a scripted Responses model on loopback
     (`services/node/scripts/record-codex-app-server.mjs`): no account,
     credential or network.
-  - The CLI standalone ceiling rises from 292 to 300 KiB for the stream
+  - The CLI standalone ceiling rises from 296 to 304 KiB for the stream
     schemas, the SDK attach stream and reducer and the renderer.
 - **Why:** the acceptance budget (delta to CLI line p95 under 100 ms, at most
   three durable writes per second per Session) needs live delivery that never

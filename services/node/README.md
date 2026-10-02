@@ -62,7 +62,7 @@ also points at a canary build.
   assigns each Codex item record its owner sequence. The live lane coalesces
   deltas for 33 ms and offers them to bounded attachment queues (256 records,
   2 MiB); a full queue gets `resync`. The durable lane commits finished items
-  in one transaction per 400 ms (`session_stream_records`, migration v47), and
+  in one transaction per 400 ms (`session_stream_records`, migration v48), and
   startup closes what a crashed epoch left open. `session.attach` on the
   observation socket replays or snapshots, synchronizes the open items, then
   streams live records.
