@@ -105,6 +105,8 @@ type Context = {
   readonly client: CockpitClient;
   readonly gate: Semaphore.Semaphore;
   readonly ref: Ref;
+  /** Turn-change rereads: one at a time, and one more when asked meanwhile. */
+  readonly rereads: Ref.Ref<"dirty" | "idle" | "running">;
   readonly sessionId: string;
   readonly timeline: TimelineSource;
   readonly waiting: Ref.Ref<Option.Option<Fiber.Fiber<void>>>;
@@ -204,13 +206,45 @@ const refresh = (context: Context) =>
     ),
   );
 
+type RereadState = "dirty" | "idle" | "running";
+const rereadAgain: readonly [boolean, RereadState] = [true, "running"];
+const rereadDone: readonly [boolean, RereadState] = [false, "idle"];
+const rereadLater: readonly [boolean, RereadState] = [false, "dirty"];
+
+/** Rereads until no turn change arrived during the last read. */
+const rereadWhileDirty = (context: Context): Effect.Effect<void> =>
+  refresh(context).pipe(
+    Effect.andThen(
+      Ref.modify(context.rereads, (state) =>
+        state === "dirty" ? rereadAgain : rereadDone,
+      ),
+    ),
+    Effect.flatMap((again) =>
+      again ? rereadWhileDirty(context) : Effect.void,
+    ),
+  );
+
+/**
+ * Asks for a reread after a turn change. A replay that changes each
+ * turns causes two reads at most; the reread ends with the follow fiber.
+ */
+const requestReread = (context: Context) =>
+  Ref.modify(context.rereads, (state) =>
+    state === "idle" ? rereadAgain : rereadLater,
+  ).pipe(
+    Effect.flatMap((start) =>
+      start ? Effect.forkChild(rereadWhileDirty(context)) : Effect.void,
+    ),
+    Effect.asVoid,
+  );
+
 /** Folds the live stream into the view; a started or settled turn rereads it. */
 const follow = (context: Context) =>
   context.attach === undefined
     ? Effect.void
     : followLive({
         attach: context.attach,
-        onTurns: Effect.forkDetach(refresh(context)).pipe(Effect.asVoid),
+        onTurns: requestReread(context),
         read: SubscriptionRef.get(context.ref).pipe(
           Effect.map((state) => state.live ?? initialLiveState),
         ),
@@ -453,6 +487,7 @@ export const makeSessionView = (input: {
       ...input,
       gate: yield* Semaphore.make(1),
       ref,
+      rereads: yield* Ref.make<"dirty" | "idle" | "running">("idle"),
       waiting: yield* Ref.make(Option.none<Fiber.Fiber<void>>()),
     };
     return viewOf(context);

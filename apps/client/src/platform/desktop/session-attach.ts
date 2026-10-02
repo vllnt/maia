@@ -50,6 +50,11 @@ const decodeFrame = (text: string, messageId: string): SessionAttachFrame => {
   return frame;
 };
 
+/** Relay closes a reattach would repeat; the others may recover. */
+const REPEATING_CLOSES = new Set(["frame_invalid", "frame_too_large"]);
+/** Frames the renderer buffers; a full buffer reattaches after the cursor. */
+const MAX_BUFFERED_FRAMES = 256;
+
 /**
  * Offers one validated frame; a terminal frame ends the stream, a relay
  * that closes first fails it as offline, and an invalid frame fails it.
@@ -59,22 +64,24 @@ export const attachRelayToQueue = (
   messageId: string,
   event: ObservationRelayEvent,
 ): void => {
+  const fail = (error: CockpitError) => {
+    Queue.failCauseUnsafe(queue, Cause.fail(error));
+  };
   if (event.kind === "closed") {
-    Queue.failCauseUnsafe(
-      queue,
-      Cause.fail(attachError("offline", "The attach relay closed.")),
+    fail(
+      REPEATING_CLOSES.has(event.reason)
+        ? attachError("invalid", "The attach relay refused a frame.")
+        : attachError("offline", "The attach relay closed."),
     );
     return;
   }
   try {
     const frame = decodeFrame(event.text, messageId);
-    Queue.offerUnsafe(queue, frame);
-    if (frame.terminal) Queue.endUnsafe(queue);
+    if (!Queue.offerUnsafe(queue, frame))
+      fail(attachError("offline", "The renderer fell behind."));
+    else if (frame.terminal) Queue.endUnsafe(queue);
   } catch {
-    Queue.failCauseUnsafe(
-      queue,
-      Cause.fail(attachError("invalid", "The attach frame is invalid.")),
-    );
+    fail(attachError("invalid", "The attach frame is invalid."));
   }
 };
 
@@ -122,6 +129,7 @@ const attachOnce = (
 export const makeDesktopSessionAttach =
   (bridge: Invoke): SessionAttach =>
   (request) =>
-    Stream.callback<SessionAttachFrame, CockpitError>((queue) =>
-      attachOnce(bridge, queue, request),
+    Stream.callback<SessionAttachFrame, CockpitError>(
+      (queue) => attachOnce(bridge, queue, request),
+      { bufferSize: MAX_BUFFERED_FRAMES },
     );

@@ -40,6 +40,7 @@ export type {
   SessionCreation,
 } from "./creation.js";
 export {
+  acceptsModel,
   connectionsFor,
   EXECUTOR_KINDS,
   executorStatuses,

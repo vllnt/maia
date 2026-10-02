@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 
 import {
+  acceptsModel,
   connectionsFor,
   EXECUTOR_KINDS,
   type ExecutorKind,
@@ -217,12 +218,7 @@ function ModelField({
   readonly fields: CreationFields;
   readonly onChange: (fields: CreationFields) => void;
 }) {
-  const gateway = choices.connections?.some(
-    (connection) =>
-      connection.connectionId === fields.connectionId &&
-      connection.executor === "gateway",
-  );
-  if (gateway !== true)
+  if (!acceptsModel(choices.connections ?? [], fields.connectionId))
     return (
       <Text color="$mutedForeground" fontSize="$caption">
         Model: account default

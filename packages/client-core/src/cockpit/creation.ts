@@ -238,6 +238,17 @@ export const connectionsFor = (
   );
 
 /** The enabled accounts and gateways that can run one executor, counted. */
+/** A model is a choice on a gateway Connection, never on a vendor account. */
+export const acceptsModel = (
+  connections: readonly Pick<Connection, "connectionId" | "executor">[],
+  connectionId?: string,
+): boolean =>
+  connections.some(
+    (connection) =>
+      connection.connectionId === connectionId &&
+      connection.executor === "gateway",
+  );
+
 export type ExecutorStatus = {
   readonly accounts: number;
   readonly gateways: number;
@@ -356,7 +367,13 @@ const chooseOptions = (
 > => {
   const model = draft.model?.trim() ?? "";
   const baseRef = draft.baseRef?.trim() ?? "";
-  if (model !== "" && connection?.executor !== "gateway")
+  if (
+    model !== "" &&
+    !acceptsModel(
+      connection === undefined ? [] : [connection],
+      draft.connectionId,
+    )
+  )
     return Effect.fail(invalid("Only a gateway Connection takes a model."));
   if (model !== "" && !connectionModelIdSchema.safeParse(model).success)
     return Effect.fail(invalid("That is not a model ID the gateway accepts."));

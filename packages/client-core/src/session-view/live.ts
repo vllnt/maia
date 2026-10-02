@@ -81,6 +81,9 @@ const REATTACH = Schedule.min([
   Schedule.spaced("5 seconds"),
 ]);
 
+/** A short pause before reattaching after a resync, so a resync loop idles. */
+const RESYNC_PAUSE = "250 millis";
+
 type Follow = {
   readonly attach: SessionAttach;
   /** Runs after a frame that started or settled a turn. */
@@ -151,6 +154,7 @@ export const followLive = (follow: Follow): Effect.Effect<void> =>
     ),
     Effect.retry({ schedule: REATTACH, while: retryable }),
     Effect.andThen(follow.update(reattaching)),
+    Effect.andThen(Effect.sleep(RESYNC_PAUSE)),
     Effect.forever,
     Effect.catch((error: AttachEnded | CockpitError) =>
       follow.update((live) => ({

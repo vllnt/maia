@@ -156,11 +156,10 @@ void test("the live view folds every item kind, reattaches after a resync and st
         "The test fails because `app` is 1.",
       );
       assert.equal(turn?.items[3]?.text, "1 failing");
-      // A started and a settled turn each reread the Session and its turns.
       yield* settle;
-      assert.ok(
-        node.calls.filter((call) => call === "session.show").length >= 2,
-      );
+      const shows = node.calls.filter((call) => call === "session.show");
+      // Rereads coalesce: one per burst of turn changes, plus one follow-up.
+      assert.ok(shows.length > 0 && shows.length <= 3, String(shows.length));
     }),
   ));
 

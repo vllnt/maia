@@ -31,13 +31,13 @@ const resync = frame({
   terminal: true,
 });
 
-const relay = (events: readonly ObservationRelayEvent[]) =>
+const relay = (events: readonly ObservationRelayEvent[], capacity?: number) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const queue = yield* Queue.make<
         SessionAttachFrame,
         Cause.Done | CockpitError
-      >();
+      >(capacity === undefined ? {} : { capacity });
       events.forEach((event) => {
         attachRelayToQueue(queue, "attach_one", event);
       });
@@ -90,5 +90,17 @@ void test("a closed relay is offline; a foreign or malformed frame is invalid", 
   assert.deepEqual(
     [reasonOf(closed), reasonOf(foreign), reasonOf(markup)],
     ["offline", "invalid", "invalid"],
+  );
+});
+
+void test("a refused frame is invalid and a renderer that falls behind reattaches", async () => {
+  const tooLarge = await relay([
+    attached,
+    { kind: "closed", reason: "frame_too_large" },
+  ]);
+  const behind = await relay([attached, attached], 1);
+  assert.deepEqual(
+    [reasonOf(tooLarge), reasonOf(behind)],
+    ["invalid", "offline"],
   );
 });
