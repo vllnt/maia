@@ -7,7 +7,7 @@ import {
   VENDOR_INTEGRATIONS,
   type VendorIntegration,
   vendorIntegrationDescriptor,
-} from "./integration-authorization/types.js";
+} from "./integration-authorization/contract.js";
 
 /**
  * Vendor CLIs (Codex, Claude Code) launch under a human-approved integration

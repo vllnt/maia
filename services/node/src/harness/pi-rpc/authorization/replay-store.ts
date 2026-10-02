@@ -2,12 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors.js";
 
-import { requirePiRpcCommandInput } from "./policy.js";
 import type {
   PiRpcCommandInput,
   PiRpcReplayMethod,
   PiRpcReplayResult,
-} from "./types.js";
+} from "./contract.js";
+import { requirePiRpcCommandInput } from "./policy.js";
 
 type ReplayRow = {
   readonly method: PiRpcReplayMethod;

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import type { PermitTerminalReason, VendorIntegration } from "./contract.js";
 import { MAX_TERMINAL_PERMITS, TERMINAL_RETENTION_MS } from "./policy.js";
-import type { PermitTerminalReason, VendorIntegration } from "./types.js";
 
 const SELECT_AGED_TERMINAL_SQL = `SELECT
   authorization_revision AS authorizationRevision,

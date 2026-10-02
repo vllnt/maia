@@ -9,7 +9,7 @@ import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
-} from "../session/storage/testing/database.js";
+} from "../testing/database.js";
 
 import { bindExecutionInstanceForWorkspace } from "./instance-storage.js";
 import {

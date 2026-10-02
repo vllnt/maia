@@ -8,7 +8,7 @@ import type {
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
 } from "./contract.js";
-import type { VendorIntegration } from "./integration-authorization/types.js";
+import type { VendorIntegration } from "./integration-authorization/contract.js";
 
 export const processResourceManagerAuthorizedSpawn = Symbol(
   "@maiaos/node/runtime/process/resource/authorized-spawn",

@@ -3,12 +3,12 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { seedSessionTestProject } from "../session/storage/testing/database.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../storage/migrations.js";
+import { seedSessionTestProject } from "../testing/database.js";
 
 import { readExecutionInstanceLaunchIdentity } from "./instance-storage.js";
 import {

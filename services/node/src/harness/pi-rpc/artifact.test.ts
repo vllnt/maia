@@ -22,8 +22,8 @@ import {
   resolvePiRpcArtifact,
   verifyResolvedPiRpcArtifact,
 } from "./artifact.js";
+import type { PiRpcArtifactManifest } from "./authorization/contract.js";
 import { requirePiRpcManifest } from "./authorization/policy.js";
-import type { PiRpcArtifactManifest } from "./authorization/types.js";
 import { comparePiRpcManifestRelativePaths } from "./manifest-order.js";
 
 const roots = new Set<string>();

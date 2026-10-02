@@ -34,7 +34,7 @@ import {
 } from "./health.js";
 import { validProcessHostCapabilityForTier } from "./host-launch.js";
 import type { ProcessHostTargetTriple } from "./host-protocol-contract.js";
-import type { VendorIntegration } from "./integration-authorization/types.js";
+import type { VendorIntegration } from "./integration-authorization/contract.js";
 import {
   processResourceManagerAuthorizedSpawn,
   processResourceManagerRevokeCodexAuthorization,

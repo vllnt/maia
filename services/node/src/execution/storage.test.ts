@@ -15,11 +15,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { makeNodeRuntimeError } from "../runtime/errors.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
-import { seedSessionTestProject } from "../session/storage/testing/database.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../storage/node-database.js";
+import { seedSessionTestProject } from "../testing/database.js";
 
 import {
   executionCommandRunRequestDigest,

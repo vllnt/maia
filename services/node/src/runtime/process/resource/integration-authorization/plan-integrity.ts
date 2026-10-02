@@ -2,6 +2,11 @@ import { createHash } from "node:crypto";
 
 import { makeNodeRuntimeError, NodeRuntimeError } from "../../../errors.js";
 
+import type {
+  PlanRow,
+  VendorIntegration,
+  VendorOwnerKind,
+} from "./contract.js";
 import {
   isVendorIntegration,
   MAX_IDENTIFIER_BYTES,
@@ -14,7 +19,6 @@ import {
   requireBoundedRevision,
   requireHexDigest,
 } from "./policy.js";
-import type { PlanRow, VendorIntegration, VendorOwnerKind } from "./types.js";
 
 const PLAN_KEYS = ["integration", "target"] as const;
 const PLAN_TARGET_KEYS = [

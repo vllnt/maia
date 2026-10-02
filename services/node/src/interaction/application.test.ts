@@ -2,7 +2,6 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { executeInteractionRequest } from "./application.js";
 import {
   answerRequest,
   cancelRequest,
@@ -11,7 +10,9 @@ import {
   interactionFixture,
   listRequest,
   showRequest,
-} from "./fixture.test-support.js";
+} from "../testing/interaction.js";
+
+import { executeInteractionRequest } from "./application.js";
 
 it.effect(
   "derives the operator actor from the existing authenticated client context",

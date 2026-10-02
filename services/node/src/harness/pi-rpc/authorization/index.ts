@@ -3,7 +3,19 @@ export {
   beginPiRpcIntegrationRevocation,
   settlePiRpcIntegrationRevocation,
   showPiRpcIntegrationAuthorization,
-} from "./authorization-store.js";
+} from "./authorization.js";
+export type {
+  PiRpcArtifactManifest,
+  PiRpcArtifactManifestEntry,
+  PiRpcAuthorizationProjection,
+  PiRpcIntegrationPlanRecord,
+  PiRpcIntegrationPlanTarget,
+  PiRpcOwnerKind,
+  PiRpcPermitProjection,
+  PiRpcPermitTerminalReason,
+  PiRpcPolicyRevisionSnapshot,
+} from "./contract.js";
+export { PI_RPC_OWNER_KINDS } from "./contract.js";
 export { readActivePiRpcAuthorization } from "./database.js";
 export {
   dispatchPiRpcIntegrationPermit,
@@ -19,15 +31,3 @@ export {
 export { requirePiRpcManifest } from "./policy.js";
 export { projectPiRpcAuthorization } from "./projection.js";
 export { recoverPiRpcAuthorizationStorage } from "./recovery-store.js";
-export type {
-  PiRpcArtifactManifest,
-  PiRpcArtifactManifestEntry,
-  PiRpcAuthorizationProjection,
-  PiRpcIntegrationPlanRecord,
-  PiRpcIntegrationPlanTarget,
-  PiRpcOwnerKind,
-  PiRpcPermitProjection,
-  PiRpcPermitTerminalReason,
-  PiRpcPolicyRevisionSnapshot,
-} from "./types.js";
-export { PI_RPC_OWNER_KINDS } from "./types.js";

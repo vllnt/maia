@@ -8,7 +8,7 @@ import {
   VENDOR_INTEGRATIONS,
   type VendorIntegration,
   vendorIntegrationDescriptor,
-} from "./types.js";
+} from "./contract.js";
 
 export const PLAN_TTL_MS = 5 * 60 * 1000;
 export const PLAN_MAX_BYTES = 8 * 1024;

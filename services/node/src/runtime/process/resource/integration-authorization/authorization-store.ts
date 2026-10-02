@@ -3,6 +3,17 @@ import type { DatabaseSync } from "node:sqlite";
 import { makeNodeRuntimeError } from "../../../errors.js";
 
 import {
+  type AuthorizationProjection,
+  type AuthorizationRow,
+  CODEX_INTEGRATION,
+  type CodexPolicyRevisionSnapshot,
+  type CommandInput,
+  type IntegrationPolicyRevisionSnapshot,
+  type PlanRow,
+  type ReplayResult,
+  type VendorIntegration,
+} from "./contract.js";
+import {
   activeAuthorization,
   countUnsettledPermits,
   latestAuthorization,
@@ -21,17 +32,6 @@ import {
 } from "./policy.js";
 import { projectAuthorization } from "./projection.js";
 import { withReplay } from "./replay-store.js";
-import {
-  type AuthorizationProjection,
-  type AuthorizationRow,
-  CODEX_INTEGRATION,
-  type CodexPolicyRevisionSnapshot,
-  type CommandInput,
-  type IntegrationPolicyRevisionSnapshot,
-  type PlanRow,
-  type ReplayResult,
-  type VendorIntegration,
-} from "./types.js";
 
 type IntegrationScope<TIntegration extends VendorIntegration> = {
   readonly integration: TIntegration;

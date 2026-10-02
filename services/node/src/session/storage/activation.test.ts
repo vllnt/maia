@@ -4,6 +4,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { NodeRuntimeError } from "../../runtime/errors.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../../storage/sqlite-integer.js";
+import {
+  makeSessionTestDatabase,
+  seedSessionTestPrimaryCheckout,
+  sessionTestRecordedAt,
+} from "../../testing/database.js";
 
 import {
   claimQueuedSessionActivation,
@@ -19,11 +24,6 @@ import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
 } from "./request-digest.js";
-import {
-  makeSessionTestDatabase,
-  seedSessionTestPrimaryCheckout,
-  sessionTestRecordedAt,
-} from "./testing/database.js";
 
 const actorId = "actor_local_user";
 const testProvider = {

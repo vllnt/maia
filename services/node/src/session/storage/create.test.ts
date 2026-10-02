@@ -3,15 +3,15 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { NodeRuntimeError } from "../../runtime/errors.js";
-
-import { createSession } from "./create.js";
-import { listSessions, showSession } from "./queries.js";
-import { sessionCreateRequestDigest } from "./request-digest.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "./testing/database.js";
+} from "../../testing/database.js";
+
+import { createSession } from "./create.js";
+import { listSessions, showSession } from "./queries.js";
+import { sessionCreateRequestDigest } from "./request-digest.js";
 
 const actorId = "actor_local_user";
 

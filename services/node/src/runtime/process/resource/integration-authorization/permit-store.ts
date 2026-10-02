@@ -4,6 +4,20 @@ import type { DatabaseSync } from "node:sqlite";
 import { makeNodeRuntimeError } from "../../../errors.js";
 
 import {
+  CODEX_INTEGRATION,
+  type CodexOwnerKind,
+  type CommandInput,
+  type IntegrationPolicyRevisionSnapshot,
+  type OwnerKindOf,
+  type PermitProjection,
+  type PermitRow,
+  type PermitTerminalReason,
+  type ReplayResult,
+  type VendorIntegration,
+  vendorIntegrationDescriptor,
+  type VendorOwnerKind,
+} from "./contract.js";
+import {
   activeAuthorization,
   countUnsettledPermits,
   readAuthorizationRevision,
@@ -24,20 +38,6 @@ import {
 } from "./policy.js";
 import { projectPermit } from "./projection.js";
 import { withReplay } from "./replay-store.js";
-import {
-  CODEX_INTEGRATION,
-  type CodexOwnerKind,
-  type CommandInput,
-  type IntegrationPolicyRevisionSnapshot,
-  type OwnerKindOf,
-  type PermitProjection,
-  type PermitRow,
-  type PermitTerminalReason,
-  type ReplayResult,
-  type VendorIntegration,
-  vendorIntegrationDescriptor,
-  type VendorOwnerKind,
-} from "./types.js";
 
 const UPDATE_PERMIT_TERMINAL_SQL = `UPDATE integration_authorization_permits
   SET state = 'terminal',

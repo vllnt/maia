@@ -19,10 +19,6 @@ import { afterEach, beforeEach, describe, test } from "vitest";
 
 import { NodeRuntimeError } from "../runtime/errors.js";
 import {
-  makeSessionTestDatabase,
-  seedSessionTestWorkspace,
-} from "../session/storage/testing/database.js";
-import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
@@ -30,6 +26,10 @@ import {
 import { MAX_SIGNED_SQLITE_INTEGER } from "../storage/sqlite-integer.js";
 import { createTerminal } from "../terminal/storage/create.js";
 import { terminalCreateRequestDigest } from "../terminal/storage/request-digest.js";
+import {
+  makeSessionTestDatabase,
+  seedSessionTestWorkspace,
+} from "../testing/database.js";
 
 import {
   cancelOrchestrationQuestion,

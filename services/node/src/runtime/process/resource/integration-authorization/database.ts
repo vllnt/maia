@@ -1,12 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { requirePlanRowIntegrity } from "./plan-integrity.js";
 import type {
   AuthorizationRow,
   PermitRow,
   PlanRow,
   VendorIntegration,
-} from "./types.js";
+} from "./contract.js";
+import { requirePlanRowIntegrity } from "./plan-integrity.js";
 
 const PLAN_SELECT_SQL = `SELECT
   adapter_version AS adapterVersion,

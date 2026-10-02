@@ -11,18 +11,18 @@ import { createOrchestrationRun } from "../orchestration/storage.js";
 import { createSession } from "../session/storage/create.js";
 import { sessionCreateRequestDigest } from "../session/storage/request-digest.js";
 import {
-  makeSessionTestDatabase,
-  seedSessionTestPrimaryCheckout,
-  seedSessionTestWorkspace,
-  sessionTestRecordedAt,
-} from "../session/storage/testing/database.js";
-import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../storage/migrations.js";
 import { createTerminal } from "../terminal/storage/create.js";
 import { terminalCreateRequestDigest } from "../terminal/storage/request-digest.js";
+import {
+  makeSessionTestDatabase,
+  seedSessionTestPrimaryCheckout,
+  seedSessionTestWorkspace,
+  sessionTestRecordedAt,
+} from "../testing/database.js";
 
 import { bindExecutionInstanceForWorkspace } from "./instance-storage.js";
 import {

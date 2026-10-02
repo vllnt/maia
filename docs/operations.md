@@ -435,7 +435,7 @@ and 32 ms in one run on a heavily loaded machine, against the 100 ms target;
 a `stop` hold from preview to confirmed receipt with every running runtime
 ended took p95 2.4 to 4.4 ms, and 140 ms in that loaded run, against the 2 s
 target. Over the authenticated Node API with the built Node
-(`services/node/src/application/built-cli-hold.integration.test.ts`, 20
+(`services/node/src/hold/hold.integration.test.ts`, 20
 trials per run, five runs), a Session creation after the hold's receipt was
 rejected in p95 2.3 to 3.3 ms.
 

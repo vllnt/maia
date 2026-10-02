@@ -25,11 +25,6 @@ import {
 } from "../session/storage/request-digest.js";
 import { spawnSession } from "../session/storage/spawn.js";
 import {
-  makeSessionTestDatabase,
-  seedSessionTestPrimaryCheckout,
-  seedSessionTestWorkspace,
-} from "../session/storage/testing/database.js";
-import {
   claimNextQueuedTurn,
   markTurnRunning,
 } from "../session/turn/storage/lifecycle.js";
@@ -37,6 +32,11 @@ import { showTurn } from "../session/turn/storage/queries.js";
 import { turnSendRequestDigest } from "../session/turn/storage/request-digest.js";
 import { sendTurn } from "../session/turn/storage/send.js";
 import { listEvents } from "../storage/journal.js";
+import {
+  makeSessionTestDatabase,
+  seedSessionTestPrimaryCheckout,
+  seedSessionTestWorkspace,
+} from "../testing/database.js";
 
 import { findActiveHold } from "./admission.js";
 import type { HoldResult } from "./contract.js";

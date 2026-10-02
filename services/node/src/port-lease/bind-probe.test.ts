@@ -3,12 +3,13 @@ import { createServer, type Server } from "node:net";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { listeningPortsFromProcTable, systemPortProbe } from "./bind-probe.js";
 import {
   makeTestService,
   openPortLeaseDatabase,
   operator,
-} from "./testing/database.js";
+} from "../testing/port-lease-database.js";
+
+import { listeningPortsFromProcTable, systemPortProbe } from "./bind-probe.js";
 
 const servers: Server[] = [];
 

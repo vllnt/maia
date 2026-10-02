@@ -13,6 +13,12 @@ import {
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/migrations.js";
 import {
+  makeSessionTestDatabase,
+  seedSessionTestPrimaryCheckout,
+  seedSessionTestWorkspace,
+  sessionTestRecordedAt,
+} from "../../../testing/database.js";
+import {
   claimQueuedSessionActivation,
   completeSessionActivation,
   startSession,
@@ -23,12 +29,6 @@ import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
 } from "../../storage/request-digest.js";
-import {
-  makeSessionTestDatabase,
-  seedSessionTestPrimaryCheckout,
-  seedSessionTestWorkspace,
-  sessionTestRecordedAt,
-} from "../../storage/testing/database.js";
 
 import {
   acknowledgeTurnInterrupt,

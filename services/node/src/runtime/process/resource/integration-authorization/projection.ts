@@ -1,7 +1,5 @@
 import { makeNodeRuntimeError } from "../../../errors.js";
 
-import { parsePersistedPlanPayload } from "./plan-integrity.js";
-import { parseOwnerKindsJson, requireVendorIntegration } from "./policy.js";
 import type {
   AuthorizationProjection,
   AuthorizationRow,
@@ -10,7 +8,9 @@ import type {
   PermitRow,
   PlanRow,
   VendorIntegration,
-} from "./types.js";
+} from "./contract.js";
+import { parsePersistedPlanPayload } from "./plan-integrity.js";
+import { parseOwnerKindsJson, requireVendorIntegration } from "./policy.js";
 
 export const projectAuthorization = (
   row: AuthorizationRow,

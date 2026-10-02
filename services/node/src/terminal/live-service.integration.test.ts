@@ -16,9 +16,9 @@ import type { NativeProcessHostArtifactExpectation } from "../runtime/process/re
 import { makePosixNativeProcessHostBootstrap } from "../runtime/process/resource/posix-native-host-bootstrap.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
-import { seedSessionTestProject } from "../session/storage/testing/database.js";
 import { configureDatabase } from "../storage/migrations.js";
 import { NodeDatabase } from "../storage/node-database.js";
+import { seedSessionTestProject } from "../testing/database.js";
 
 import { makeLiveTerminalRuntime } from "./live-service.js";
 

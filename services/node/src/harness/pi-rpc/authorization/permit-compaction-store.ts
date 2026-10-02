@@ -1,10 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import type { PiRpcPermitTerminalReason } from "./contract.js";
 import {
   PI_RPC_MAX_TERMINAL_PERMITS,
   PI_RPC_TERMINAL_RETENTION_MS,
 } from "./policy.js";
-import type { PiRpcPermitTerminalReason } from "./types.js";
 
 const SELECT_AGED_TERMINAL_SQL = `SELECT
   authorization_revision AS authorizationRevision,

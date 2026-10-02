@@ -2,6 +2,14 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors.js";
 
+import type {
+  PiRpcCommandInput,
+  PiRpcOwnerKind,
+  PiRpcPermitProjection,
+  PiRpcPermitTerminalReason,
+  PiRpcPolicyRevisionSnapshot,
+  PiRpcReplayResult,
+} from "./contract.js";
 import {
   countPiRpcUnsettledPermits,
   type PiRpcAuthorizationRow,
@@ -22,14 +30,6 @@ import {
 } from "./policy.js";
 import { projectPiRpcAuthorization, projectPiRpcPermit } from "./projection.js";
 import { withPiRpcReplay } from "./replay-store.js";
-import type {
-  PiRpcCommandInput,
-  PiRpcOwnerKind,
-  PiRpcPermitProjection,
-  PiRpcPermitTerminalReason,
-  PiRpcPolicyRevisionSnapshot,
-  PiRpcReplayResult,
-} from "./types.js";
 
 type PermitIdentity = {
   readonly authorizationRevision: string;

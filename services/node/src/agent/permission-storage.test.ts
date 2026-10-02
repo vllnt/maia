@@ -14,21 +14,21 @@ import { Effect, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
-import { operationChannelFixture } from "../harness/pi-managed/operation-channel.test-support.js";
 import { acquireManagedPiWorkerSession } from "../harness/pi-managed/session-launch.js";
 import { startSession } from "../session/storage/activation-command.js";
 import { createSession } from "../session/storage/create.js";
 import { showSession } from "../session/storage/queries.js";
 import { sessionCreateRequestDigest } from "../session/storage/request-digest.js";
 import {
-  seedSessionTestWorkspace,
-  sessionTestRecordedAt,
-} from "../session/storage/testing/database.js";
-import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../storage/migrations.js";
+import {
+  seedSessionTestWorkspace,
+  sessionTestRecordedAt,
+} from "../testing/database.js";
+import { operationChannelFixture } from "../testing/pi-managed-operation-channel.js";
 
 import { AgentDefinitionResolver } from "./definition-resolver.js";
 import { makeAgentPermissionDatabaseOperations } from "./permission-database-operations.js";

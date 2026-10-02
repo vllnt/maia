@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { MAX_TERMINAL_OUTPUT_CHUNK_BYTES } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, test } from "vitest";
 
-import { makeSessionTestDatabase } from "../../session/storage/testing/database.js";
+import { makeSessionTestDatabase } from "../../testing/database.js";
 
 import { listTerminalEvents } from "./events.js";
 import {

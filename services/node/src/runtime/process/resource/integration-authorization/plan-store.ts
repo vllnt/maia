@@ -3,6 +3,18 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { makeNodeRuntimeError } from "../../../errors.js";
 
+import {
+  CODEX_INTEGRATION,
+  type CodexIntegrationPlanRecord,
+  type CodexIntegrationPlanTarget,
+  type CommandInput,
+  type IntegrationPlanRecord,
+  type IntegrationPlanTarget,
+  type OwnerKindOf,
+  type PlanRow,
+  type ReplayResult,
+  type VendorIntegration,
+} from "./contract.js";
 import { readPlan } from "./database.js";
 import { canonicalPlanPayload } from "./plan-payload.js";
 import {
@@ -19,18 +31,6 @@ import {
 } from "./policy.js";
 import { projectPlan } from "./projection.js";
 import { withReplay } from "./replay-store.js";
-import {
-  CODEX_INTEGRATION,
-  type CodexIntegrationPlanRecord,
-  type CodexIntegrationPlanTarget,
-  type CommandInput,
-  type IntegrationPlanRecord,
-  type IntegrationPlanTarget,
-  type OwnerKindOf,
-  type PlanRow,
-  type ReplayResult,
-  type VendorIntegration,
-} from "./types.js";
 
 type ValidatedPlanTarget<TIntegration extends VendorIntegration> = {
   readonly adapterVersion: string;

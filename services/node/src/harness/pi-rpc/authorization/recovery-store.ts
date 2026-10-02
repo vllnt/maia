@@ -3,6 +3,10 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors.js";
 
+import type {
+  PiRpcPermitProjection,
+  PiRpcPermitTerminalReason,
+} from "./contract.js";
 import {
   countPiRpcUnsettledPermits,
   readLatestPiRpcAuthorization,
@@ -12,10 +16,6 @@ import {
   settlePiRpcIntegrationPermit,
 } from "./permit-store.js";
 import { PI_RPC_MAX_UNSETTLED_PER_AUTHORIZATION } from "./policy.js";
-import type {
-  PiRpcPermitProjection,
-  PiRpcPermitTerminalReason,
-} from "./types.js";
 
 const digest = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");

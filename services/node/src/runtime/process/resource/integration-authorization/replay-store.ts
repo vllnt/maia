@@ -2,13 +2,13 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { makeNodeRuntimeError } from "../../../errors.js";
 
-import { parseJson, requireCommandInput } from "./policy.js";
 import type {
   CommandInput,
   IntegrationReplayMethod,
   ReplayResult,
   ReplayRow,
-} from "./types.js";
+} from "./contract.js";
+import { parseJson, requireCommandInput } from "./policy.js";
 
 const replayRow = (
   database: DatabaseSync,

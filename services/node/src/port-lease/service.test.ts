@@ -3,9 +3,6 @@ import { Effect, Fiber, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import type { PortLeaseRequest, PortLeaseResult } from "./contract.js";
-import { makePortLeaseService } from "./service.js";
-import { makePortLeaseStore } from "./store.js";
 import {
   fakeProbe,
   insertSession,
@@ -13,7 +10,11 @@ import {
   openPortLeaseDatabase,
   operator,
   setSessionState,
-} from "./testing/database.js";
+} from "../testing/port-lease-database.js";
+
+import type { PortLeaseRequest, PortLeaseResult } from "./contract.js";
+import { makePortLeaseService } from "./service.js";
+import { makePortLeaseStore } from "./store.js";
 
 const acquire = (
   commandId: string,

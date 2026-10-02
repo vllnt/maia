@@ -19,12 +19,12 @@ import { RepositoryInspector } from "../project-workspace/repository/inspector.j
 import type { ProcessResourceLaunchRequest } from "../runtime/process/resource/contract.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import { makeTestProcessResourceManager } from "../runtime/process/resource/testing.js";
-import { seedSessionTestProject } from "../session/storage/testing/database.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../storage/migrations.js";
+import { seedSessionTestProject } from "../testing/database.js";
 
 import { makeExecutionDatabaseOperations } from "./database-operations.js";
 import {

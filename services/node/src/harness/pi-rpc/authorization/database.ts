@@ -5,7 +5,7 @@ import type {
   PiRpcOwnerKind,
   PiRpcPermitState,
   PiRpcPermitTerminalReason,
-} from "./types.js";
+} from "./contract.js";
 
 export type PiRpcPlanRow = {
   readonly adapterVersion: string;

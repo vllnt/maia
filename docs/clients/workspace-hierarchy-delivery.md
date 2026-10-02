@@ -75,9 +75,9 @@ rules:
 
 Implemented in protocol, SDK, Node (migration 36) and CLI
 (`maia project create-preview|create-confirm|rename-preview|rename-confirm --input-stdin`).
-Evidence: `services/node/src/application/built-cli-project.integration.test.ts`,
+Evidence: `services/node/src/project-workspace/project-workspace.integration.test.ts`,
 `services/node/src/project-workspace/storage/project-metadata-store.test.ts` and
-`services/node/src/application/control-request-project.test.ts`. R0 must still
+`services/node/src/project-workspace/project-workspace.test.ts`. R0 must still
 close acceptance (current artifact digest, parity and independent review) before
 release. The operations are `human-only`; schema registration is not
 authorization. Schemas: `packages/protocol/src/project-workspace/effect-schema.ts`.

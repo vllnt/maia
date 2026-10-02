@@ -7,7 +7,6 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect } from "vitest";
 
-import type { PortLeaseRequest } from "./contract.js";
 import {
   fakeProbe,
   insertSession,
@@ -15,7 +14,9 @@ import {
   openPortLeaseDatabase,
   operator,
   setSessionState,
-} from "./testing/database.js";
+} from "../testing/port-lease-database.js";
+
+import type { PortLeaseRequest } from "./contract.js";
 
 const nothing: null = JSON.parse("null");
 const roots: string[] = [];

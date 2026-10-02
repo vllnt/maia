@@ -1,4 +1,4 @@
-import type { OwnerKindOf, VendorIntegration } from "./types.js";
+import type { OwnerKindOf, VendorIntegration } from "./contract.js";
 
 export const canonicalPlanPayload = <TIntegration extends VendorIntegration>(
   integration: TIntegration,

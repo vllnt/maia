@@ -7,7 +7,7 @@ import type {
   PiRpcArtifactManifest,
   PiRpcCommandInput,
   PiRpcOwnerKind,
-} from "./types.js";
+} from "./contract.js";
 
 export const PI_RPC_PLAN_TTL_MS = 300_000;
 export const PI_RPC_PERMIT_TTL_MS = 2000;

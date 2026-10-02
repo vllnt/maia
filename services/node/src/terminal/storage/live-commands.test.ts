@@ -8,12 +8,12 @@ import {
 } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { seedSessionTestProject } from "../../session/storage/testing/database.js";
 import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
   migrationInternals,
 } from "../../storage/migrations.js";
+import { seedSessionTestProject } from "../../testing/database.js";
 
 import {
   acknowledgeLiveTerminalCreate,

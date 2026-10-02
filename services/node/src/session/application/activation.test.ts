@@ -18,11 +18,11 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../storage/node-database.js";
+import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
 } from "../storage/request-digest.js";
-import { seedSessionTestPrimaryCheckout } from "../storage/testing/database.js";
 import {
   turnInterruptRequestDigest,
   turnSendRequestDigest,

@@ -5,7 +5,7 @@ previous `@vllnt/logger` adapter; Maia does not retain that external dependency.
 It was the separate `@maiaos/telemetry` package until Maia Node became its only
 consumer; it is no longer published.
 
-`telemetry-layer.ts` provides one scoped layer that records:
+`layer.ts` provides one scoped layer that records:
 
 - structured Effect logs;
 - named Effect spans, including outcome, duration, hierarchy, attributes, and
@@ -44,7 +44,7 @@ Effect v4 descriptors cache the hooks resolved from their first registry.
 Metric names and attributes are static, and frequency inputs are finite typed
 enums with preregistered words rather than user-controlled strings.
 
-`telemetry-layer.ts` does not reference Node globals. `rotating-file-writer.ts`
+`layer.ts` does not reference Node globals. `rotating-file-writer.ts`
 supplies the Node stderr adapter and a serialized, rotating file writer capped
 at five 5 MiB files per profile. It enforces mode `0600` on POSIX and uses
 no-follow where Node exposes that flag.
@@ -84,7 +84,7 @@ boundary; Maia Node remains the authority for correlated lifecycle evidence.
 
 ## Rules
 
-- Keep `telemetry-layer.ts` free of Node built-ins; Node filesystem behavior
+- Keep `layer.ts` free of Node built-ins; Node filesystem behavior
   belongs in `rotating-file-writer.ts` and its private writers.
 - Use Effect v4 logger, tracer, metric, scope, batching, and concurrency APIs.
   Do not add `@vllnt/logger`, another logging facade, or an unbounded queue.

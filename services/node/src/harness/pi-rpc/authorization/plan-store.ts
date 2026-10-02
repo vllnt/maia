@@ -3,6 +3,13 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors.js";
 
+import type {
+  PiRpcArtifactManifest,
+  PiRpcCommandInput,
+  PiRpcIntegrationPlanRecord,
+  PiRpcIntegrationPlanTarget,
+  PiRpcReplayResult,
+} from "./contract.js";
 import {
   type PiRpcManifestRow,
   type PiRpcPlanRow,
@@ -24,13 +31,6 @@ import {
 } from "./policy.js";
 import { projectPiRpcPlan } from "./projection.js";
 import { withPiRpcReplay } from "./replay-store.js";
-import type {
-  PiRpcArtifactManifest,
-  PiRpcCommandInput,
-  PiRpcIntegrationPlanRecord,
-  PiRpcIntegrationPlanTarget,
-  PiRpcReplayResult,
-} from "./types.js";
 
 type ValidatedTarget = PiRpcIntegrationPlanTarget;
 

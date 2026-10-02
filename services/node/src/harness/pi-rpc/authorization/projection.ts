@@ -4,6 +4,12 @@ import { isDeepStrictEqual } from "node:util";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors.js";
 
+import type {
+  PiRpcAuthorizationProjection,
+  PiRpcIntegrationPlanRecord,
+  PiRpcOwnerKind,
+  PiRpcPermitProjection,
+} from "./contract.js";
 import {
   type PiRpcAuthorizationRow,
   type PiRpcManifestRow,
@@ -14,12 +20,6 @@ import {
   readPiRpcPlanRow,
 } from "./database.js";
 import { requirePiRpcManifest } from "./policy.js";
-import type {
-  PiRpcAuthorizationProjection,
-  PiRpcIntegrationPlanRecord,
-  PiRpcOwnerKind,
-  PiRpcPermitProjection,
-} from "./types.js";
 
 const requireOwnerKinds = (value: string): readonly PiRpcOwnerKind[] => {
   let parsed: unknown;

@@ -4,8 +4,9 @@ Status: **Planned** test specification for the
 [PF user stories](./portfolio-user-stories.md) and the roadmap's
 [R slices](../../ROADMAP.md#ready-to-develop-sequence). No suite is implemented:
 no test carries a DF ID and there is no `dogfood` command. Existing regression
-tests, such as `built-cli-container.integration.test.ts` and
-`built-cli-project.integration.test.ts` in `services/node/src/application/`,
+tests, such as `requests.integration.test.ts` in
+`services/node/src/project-workspace/application/` and
+`project-workspace.integration.test.ts` in `services/node/src/project-workspace/`,
 stay mandatory; each owning slice adds its own runner and fixtures.
 
 ## Execution levels

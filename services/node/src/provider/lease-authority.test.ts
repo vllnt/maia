@@ -6,12 +6,12 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect, Semaphore } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { seedSessionTestProject } from "../session/storage/testing/database.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../storage/migrations.js";
+import { seedSessionTestProject } from "../testing/database.js";
 
 import { makeProviderCredentialLeaseAuthority } from "./lease-authority.js";
 import type { PrivateProviderPoolFile } from "./pool-file.js";
