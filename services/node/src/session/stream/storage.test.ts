@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -172,5 +173,17 @@ describe("Session stream storage", () => {
     seedStreamSession(database, "session_second");
     expect(sessionStreamSessionExists(database, "session_second")).toBe(true);
     expect(sessionStreamSessionExists(database, "session_missing")).toBe(false);
+  });
+
+  it("reports a row SQLite refuses as a non-retryable conflict", async () => {
+    const { store } = makeStreamTestStore(["session_stream"]);
+    await Effect.runPromise(store.appendSessionStreamRecords(history));
+    const failure = await Effect.runPromise(
+      Effect.flip(store.appendSessionStreamRecords(history.slice(0, 1))),
+    );
+    expect(failure).toMatchObject({
+      code: "storage_conflict",
+      retryable: false,
+    });
   });
 });

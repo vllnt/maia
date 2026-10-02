@@ -6,7 +6,7 @@ import {
   type SessionTurnStatus,
 } from "@maiaos/protocol";
 import {
-  type Cause,
+  Cause,
   Clock,
   Data,
   DateTime,
@@ -255,35 +255,65 @@ const dropOverflowingPending = (context: HubContext) =>
 
 type EntryCommit = "committed" | "failed";
 
+type RecordPass = {
+  committed: number;
+  readonly refused: SessionStreamRecord[];
+};
+
 /**
- * Commits one record at a time. When some commit and others fail, the failing
- * records are poison and leave with a logged reason; when every one fails,
- * the store is failing and the records stay pending.
+ * Commits records one at a time, in order. SQLite refusing a row (a
+ * constraint: the row exists or cannot exist) drops that record with a logged
+ * reason; any other failure stops the pass and keeps the rest pending.
  */
-const isolatePoison = (
+const commitOneByOne = (
+  context: HubContext,
+  batch: readonly SessionStreamRecord[],
+  pass: RecordPass,
+): Effect.Effect<RecordPass> =>
+  Effect.suspend(() => {
+    const index = pass.committed + pass.refused.length;
+    const record = batch[index];
+    if (record === undefined) return Effect.succeed(pass);
+    return Effect.result(
+      context.store.appendSessionStreamRecords([record]),
+    ).pipe(
+      Effect.flatMap((result) => {
+        if (result._tag === "Success") pass.committed += 1;
+        else if (result.failure.code === "storage_conflict")
+          pass.refused.push(record);
+        else return Effect.succeed(pass);
+        return commitOneByOne(context, batch, pass);
+      }),
+    );
+  });
+
+const isolateRefused = (
   context: HubContext,
   entry: Entry,
   batch: readonly SessionStreamRecord[],
 ) =>
   Effect.gen(function* () {
-    const failed = yield* Effect.filter(batch, (record) =>
-      context.store
-        .appendSessionStreamRecords([record])
-        .pipe(Effect.match({ onFailure: () => true, onSuccess: () => false })),
-    );
-    if (failed.length === batch.length) return "failed" satisfies EntryCommit;
-    entry.state.durable.splice(0, batch.length);
-    yield* Effect.logError(
-      "maia.node.session_stream_durable_records_dropped",
-      new Map<string, unknown>([
-        ["reason", "record_rejected"],
-        ["records", failed.length],
-        ["sequences", failed.map((record) => record.sequence)],
-        ["sessionId", entry.state.sessionId],
-      ]),
-    );
-    yield* Metric.update(durableDrops, failed.length);
-    return "committed" satisfies EntryCommit;
+    const pass = yield* commitOneByOne(context, batch, {
+      committed: 0,
+      refused: [],
+    });
+    const settled = pass.committed + pass.refused.length;
+    entry.state.durable.splice(0, settled);
+    if (pass.refused.length > 0) {
+      yield* Effect.logError(
+        "maia.node.session_stream_durable_records_dropped",
+        new Map<string, unknown>([
+          ["reason", "refused_by_store"],
+          ["records", pass.refused.length],
+          ["sequences", pass.refused.map((record) => record.sequence)],
+          ["sessionId", entry.state.sessionId],
+        ]),
+      );
+      yield* Metric.update(durableDrops, pass.refused.length);
+    }
+    return settled === 0
+      ? ("failed" satisfies EntryCommit)
+      : ("committed" satisfies EntryCommit);
   });
 
 /** One Session's share of a failed batch, so its records cannot block others. */
@@ -297,7 +327,7 @@ const commitEntry = (context: HubContext, entry: Entry, count: number) =>
       entry.state.durable.splice(0, count);
       return "committed" satisfies EntryCommit;
     }
-    return yield* isolatePoison(context, entry, batch);
+    return yield* isolateRefused(context, entry, batch);
   }).pipe(
     Effect.tap(() =>
       Effect.sync(() => {
@@ -330,8 +360,8 @@ const recoverBatch = (
           ["failures", context.failures.count],
         ]),
       );
-      yield* dropOverflowingPending(context);
     } else context.failures.count = 0;
+    yield* dropOverflowingPending(context);
     yield* requeueRemaining(context);
   });
 
@@ -362,13 +392,15 @@ const supervised = (
   Effect.forever(
     step.pipe(
       Effect.catchCause((cause) =>
-        Effect.logError(
-          "maia.node.session_stream_lane_failed",
-          new Map<string, unknown>([
-            ["cause", cause],
-            ["lane", lane],
-          ]),
-        ),
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.failCause(cause)
+          : Effect.logError(
+              "maia.node.session_stream_lane_failed",
+              new Map<string, unknown>([
+                ["cause", cause],
+                ["lane", lane],
+              ]),
+            ),
       ),
     ),
   );

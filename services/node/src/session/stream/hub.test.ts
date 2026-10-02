@@ -351,7 +351,7 @@ describe("Session stream hub", () => {
   );
 
   effectIt.effect(
-    "drops a record the store rejects and commits the rest, for every Session",
+    "drops a record SQLite refuses and commits the rest, for every Session",
     () =>
       Effect.gen(function* () {
         const { database, store } = makeStreamTestStore([
@@ -366,8 +366,8 @@ describe("Session stream hub", () => {
             )
               ? Effect.fail(
                   makeNodeRuntimeError(
-                    "storage_failed",
-                    "Injected poison record.",
+                    "storage_conflict",
+                    "Injected refused record.",
                   ),
                 )
               : store.appendSessionStreamRecords(records),
@@ -379,9 +379,14 @@ describe("Session stream hub", () => {
         const poisoned = yield* hub.openIngest(SESSION);
         const other = yield* hub.openIngest("session_other");
         streamTurn(poisoned, []);
+        poisoned.turnCompleted("completed");
         other.turnStarted("turn_other");
         yield* TestClock.adjust("433 millis");
-        expect(types(stored(database))).toEqual(["1:turn.started"]);
+        expect(types(stored(database))).toEqual([
+          "1:turn.started",
+          "3:item.completed",
+          "4:turn.completed",
+        ]);
         expect(
           listSessionStreamRecords(database, {
             afterSequence: 0,

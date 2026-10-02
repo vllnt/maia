@@ -5,6 +5,7 @@ import { Effect, type Semaphore } from "effect";
 
 import {
   asNodeRuntimeError,
+  makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 
@@ -66,6 +67,18 @@ const read = <TValue>(operation: () => TValue) =>
     try: operation,
   });
 
+const SQLITE_CONSTRAINT = 19;
+const PRIMARY_RESULT_CODES = 256;
+
+/** SQLite refused the row itself (a constraint), so retrying cannot help. */
+const isConstraintFailure = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "errcode" in error &&
+  typeof error.errcode === "number" &&
+  // An extended result code keeps the primary code in its low byte.
+  error.errcode % PRIMARY_RESULT_CODES === SQLITE_CONSTRAINT;
+
 const write = <TValue>(
   semaphore: Semaphore.Semaphore,
   operation: () => TValue,
@@ -73,11 +86,16 @@ const write = <TValue>(
   semaphore.withPermit(
     Effect.try({
       catch: (error) =>
-        asNodeRuntimeError(
-          error,
-          "storage_failed",
-          "The Session stream could not be persisted.",
-        ),
+        isConstraintFailure(error)
+          ? makeNodeRuntimeError(
+              "storage_conflict",
+              "The Session stream refused a record.",
+            )
+          : asNodeRuntimeError(
+              error,
+              "storage_failed",
+              "The Session stream could not be persisted.",
+            ),
       try: operation,
     }),
   );
