@@ -53,6 +53,7 @@ const SOURCE_PATHS = {
   sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
   sdkConnection: "packages/sdk/src/connection/connection.ts",
   sdkContainer: "packages/sdk/src/container/container.ts",
+  sdkDiscovery: "packages/sdk/src/discovery/discovery.ts",
   sdkFeatureBindings: "packages/sdk/src/feature-bindings/feature-bindings.ts",
   sdkHold: "packages/sdk/src/hold/hold.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
@@ -333,6 +334,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkAgentPermission: RequiredSource;
  *   sdkContainer: RequiredSource;
  *   sdkConnection: RequiredSource;
+ *   sdkDiscovery: RequiredSource;
  *   sdkHold: RequiredSource;
  *   sdkInteraction: RequiredSource;
  *   sdkPortLease: RequiredSource;
@@ -1832,6 +1834,7 @@ const loadSdkSources = (read) => ({
   sdkAgentPermission: read(SOURCE_PATHS.sdkAgentPermission),
   sdkConnection: read(SOURCE_PATHS.sdkConnection),
   sdkContainer: read(SOURCE_PATHS.sdkContainer),
+  sdkDiscovery: read(SOURCE_PATHS.sdkDiscovery),
   sdkFeatureBindings: read(SOURCE_PATHS.sdkFeatureBindings),
   sdkHold: read(SOURCE_PATHS.sdkHold),
   sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
@@ -1878,6 +1881,7 @@ const requiredSourceFindings = (sources) =>
     sources.sdkAgentPermission,
     sources.sdkConnection,
     sources.sdkContainer,
+    sources.sdkDiscovery,
     sources.sdkHold,
     sources.sdkInteraction,
     sources.sdkPortLease,
@@ -1908,6 +1912,7 @@ const sourcesAreComplete = (sources) =>
   sources.sdkAgentPermission.content !== false &&
   sources.sdkConnection.content !== false &&
   sources.sdkContainer.content !== false &&
+  sources.sdkDiscovery.content !== false &&
   sources.sdkHold.content !== false &&
   sources.sdkInteraction.content !== false &&
   sources.sdkPortLease.content !== false &&
@@ -2002,6 +2007,7 @@ const parseAllSdkOperations = (required) => {
     [required.sdkAgentPermission, "AgentPermissionClient"],
     [required.sdkConnection, "ConnectionClient"],
     [required.sdkContainer, "ContainerClient"],
+    [required.sdkDiscovery, "DiscoveryClient"],
     [required.sdkHold, "HoldClient"],
     [required.sdkInteraction, "InteractionClient"],
     [required.sdkPortLease, "PortLeaseClient"],

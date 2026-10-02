@@ -153,6 +153,7 @@ import type {
 import type { AgentPermissionClient } from "../agent-permission/index.js";
 import type { ConnectionClient } from "../connection/index.js";
 import type { ContainerClient } from "../container/index.js";
+import type { DiscoveryClient } from "../discovery/index.js";
 import type { ExecutionRelocationClient } from "../execution/index.js";
 import type { HoldClient } from "../hold/index.js";
 import type { InteractionClient } from "../interaction/index.js";
@@ -183,6 +184,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   ConnectionClient &
   ContainerClient &
   HoldClient &
+  DiscoveryClient &
   InteractionClient &
   PortLeaseClient &
   RunLedgerClient &
