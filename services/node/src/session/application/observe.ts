@@ -2,6 +2,8 @@ import {
   DEFAULT_SESSION_STALL_AFTER_SECONDS,
   type Session,
   type SessionAttention,
+  type SessionListParameters,
+  type SessionListResult,
   type SessionObservation,
   type SessionObserveParameters,
   type SessionObserveResult,
@@ -16,6 +18,7 @@ import type {
 } from "../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { SessionListAttentionContext } from "../storage/index.js";
 
 const MAX_OBSERVED_SESSIONS = 64;
 
@@ -205,5 +208,68 @@ export const observeSessions = Effect.fn("Session.observe")(function* (
     method: "session.observe",
     observedAt: iso(now),
     stallAfterSeconds,
+  };
+});
+
+export type SessionListServices = SessionObserveServices & {
+  readonly listSessions: (
+    parameters: SessionListParameters,
+    attention: SessionListAttentionContext,
+  ) => Effect.Effect<SessionListResult, NodeRuntimeError>;
+};
+
+/** Each live Session's health over the default stall window. */
+const liveHealth = (services: SessionObserveServices, now: number) =>
+  Effect.map(
+    collect(services),
+    (observed) =>
+      new Map(
+        observed.map((item) => {
+          const { health } = describeRuntime(item, {
+            now,
+            stallAfterMilliseconds: DEFAULT_SESSION_STALL_AFTER_SECONDS * 1000,
+          });
+          return [item.live.sessionId, health] as const;
+        }),
+      ),
+  );
+
+const stalledIn = (
+  health: ReadonlyMap<string, RuntimeView["health"]>,
+): readonly string[] =>
+  [...health]
+    .filter(([, value]) => value === "stalled")
+    .map(([sessionId]) => sessionId);
+
+/**
+ * One page of Sessions with the attention value of each listed Session that
+ * needs a person, by the rule and default stall window of `session.observe`;
+ * the attention filter keeps the same Sessions.
+ */
+export const listSessionsWithAttention = Effect.fn("Session.list")(function* (
+  services: SessionListServices,
+  parameters: SessionListParameters,
+): Effect.fn.Return<SessionListResult, NodeRuntimeError> {
+  const now = yield* Clock.currentTimeMillis;
+  const health = yield* liveHealth(services, now);
+  const page = yield* services.listSessions(parameters, {
+    now: iso(now),
+    stalledSessionIds: stalledIn(health),
+  });
+  const facts =
+    services.attention === undefined || page.items.length === 0
+      ? new Map<string, SessionAttentionFacts>()
+      : yield* services.attention(page.items.map((session) => session.id));
+  return {
+    ...page,
+    attention: page.items.flatMap((session) => {
+      const attention = sessionAttention(
+        facts.get(session.id),
+        health.get(session.id),
+      );
+      return attention === undefined
+        ? []
+        : [{ attention, sessionId: session.id }];
+    }),
   };
 });

@@ -1,10 +1,15 @@
+export { openQuestionSql, settledUnreviewedSql } from "./attention-sql.js";
 export {
   findSessionHold,
   HOLD_FENCED_SESSION_STATES,
   listHoldFenceSessions,
   requireSessionAdmission,
 } from "./hold-admission.js";
-export { listSessions, showSession } from "./queries.js";
+export {
+  listSessions,
+  type SessionListAttentionContext,
+  showSession,
+} from "./queries.js";
 export {
   readDefinitionSnapshot,
   readSession,

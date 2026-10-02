@@ -34,6 +34,42 @@ const observe = (swarm: Swarm, sessionIds: readonly string[]) =>
         : Effect.die("session.observe"),
   );
 
+/** The whole Node's Session list: each listed Session's attention, by ID. */
+const list = (
+  swarm: Swarm,
+  filter: {
+    readonly attention?: boolean;
+    readonly limit?: number;
+    readonly states?: readonly ("failed" | "running")[];
+  } = {},
+) =>
+  Effect.flatMap(
+    sessionRequest(swarm, {
+      method: "session.list",
+      parameters: {
+        afterCursor: "0",
+        limit: filter.limit ?? 50,
+        ...(filter.attention === undefined
+          ? {}
+          : { attention: filter.attention }),
+        ...(filter.states === undefined ? {} : { states: [...filter.states] }),
+      },
+    }),
+    (result) =>
+      result.method === "session.list"
+        ? Effect.succeed({
+            attention: Object.fromEntries(
+              (result.attention ?? []).map((item) => [
+                item.sessionId,
+                item.attention,
+              ]),
+            ),
+            ids: result.items.map((session) => session.id),
+            more: result.nextCursor !== undefined,
+          })
+        : Effect.die("session.list"),
+  );
+
 const askQuestion = (
   swarm: Swarm,
   input: { readonly projectId: string; readonly sessionId: string },
@@ -116,6 +152,19 @@ describe("session.observe attention from durable Session state", () => {
         yield* waitAnyTurn(swarm, [sent.turn.id]);
         const ids = [quiet, asked, worker, broken];
         const before = yield* observe(swarm, ids);
+        const listed = {
+          all: yield* list(swarm),
+          failed: yield* list(swarm, { states: ["failed"] }),
+          firstNeedingAttention: yield* list(swarm, {
+            attention: true,
+            limit: 1,
+          }),
+          needingAttention: yield* list(swarm, { attention: true }),
+          runningNeedingAttention: yield* list(swarm, {
+            attention: true,
+            states: ["running"],
+          }),
+        };
         yield* ledger(swarm, {
           method: "run.ledger.task.settle",
           parameters: {
@@ -132,6 +181,8 @@ describe("session.observe attention from durable Session state", () => {
           after: yield* observe(swarm, ids),
           before,
           ids: { asked, broken, quiet, worker },
+          listed,
+          listedAfter: yield* list(swarm, { attention: true }),
         };
       }),
     );
@@ -148,6 +199,23 @@ describe("session.observe attention from durable Session state", () => {
       [quiet]: undefined,
       [worker]: undefined,
     });
+    const { listed, listedAfter } = outcome;
+    expect(listed.all.ids).toEqual([quiet, worker, asked, broken]);
+    expect(listed.all.attention).toEqual({
+      [asked]: "question",
+      [broken]: "failed",
+      [worker]: "settled_unreviewed",
+    });
+    expect(listed.needingAttention.ids).toEqual([worker, asked, broken]);
+    expect(listed.needingAttention.attention).toEqual(listed.all.attention);
+    expect(listed.firstNeedingAttention).toEqual({
+      attention: { [worker]: "settled_unreviewed" },
+      ids: [worker],
+      more: true,
+    });
+    expect(listed.failed.ids).toEqual([broken]);
+    expect(listed.runningNeedingAttention.ids).toEqual([worker, asked]);
+    expect(listedAfter.ids).toEqual([asked, broken]);
   });
 });
 

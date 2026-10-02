@@ -64,7 +64,7 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
     primitives: ["read"],
     projections: {
       agent: false,
-      cli: "maia [--json] [--profile <name>] session list --project <project-id> [--limit <1..100>] [--after <cursor>]",
+      cli: "maia [--json] [--profile <name>] session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]",
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

@@ -128,7 +128,7 @@ describe("bounded authored Session-list contract candidate", () => {
       ).toBe(false);
     });
   });
-  it("rejects authority, foreign Project pages and malformed scope or cursors", () => {
+  it("rejects authority, foreign, whole-Node or filtered pages and malformed scope or cursors", () => {
     const variants = [
       { actorId: "actor_forged" },
       { invocation: {} },
@@ -147,6 +147,9 @@ describe("bounded authored Session-list contract candidate", () => {
       { page: { ...parameters.page, afterCursor: "cursor_membership" } },
       { page: { ...parameters.page, limit: 101 } },
       { page: { ...parameters.page, proof: "forged" } },
+      { page: { afterCursor: "0", limit: 20 } },
+      { page: { ...parameters.page, attention: true } },
+      { page: { ...parameters.page, states: ["failed"] } },
     ];
     variants.forEach((extra) => {
       expect(input.safeParse({ ...parameters, ...extra }).success).toBe(false);

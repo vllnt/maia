@@ -33,7 +33,7 @@ import {
   scheduleResumedSession,
 } from "./activation.js";
 import { archiveSession } from "./archive.js";
-import { observeSessions } from "./observe.js";
+import { listSessionsWithAttention, observeSessions } from "./observe.js";
 
 type SessionRequest = Extract<
   LocalNodeRequestPayload,
@@ -540,7 +540,14 @@ const executeSessionRead = (
     case "session.events.list":
       return services.database.listSessionEvents(request.parameters);
     case "session.list":
-      return services.database.listSessions(request.parameters);
+      return listSessionsWithAttention(
+        {
+          ...services,
+          attention: services.database.runLedger.attention,
+          listSessions: services.database.listSessions,
+        },
+        request.parameters,
+      );
     case "session.observe":
       return observeSessions(
         { ...services, attention: services.database.runLedger.attention },

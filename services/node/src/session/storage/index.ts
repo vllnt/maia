@@ -44,13 +44,16 @@ export {
 } from "./projection/index.js";
 export {
   listSessions,
+  openQuestionSql,
   readDefinitionSnapshot,
   readSession,
   SESSION_AGGREGATE_TYPE,
   sessionCreateRequestDigest,
+  type SessionListAttentionContext,
   sessionRuntimeProfile,
   sessionSpawnRequestDigest,
   sessionStartRequestDigest,
+  settledUnreviewedSql,
   showSession,
   statementWithBigInts,
 } from "./record/index.js";

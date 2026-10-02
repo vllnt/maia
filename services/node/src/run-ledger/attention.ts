@@ -2,7 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
-import type { SessionAttentionFacts } from "../session/index.js";
+import {
+  openQuestionSql,
+  type SessionAttentionFacts,
+  settledUnreviewedSql,
+} from "../session/index.js";
 
 const factsRowSchema = Schema.Struct({
   openQuestion: Schema.Number,
@@ -27,26 +31,8 @@ const factsRowSchema = Schema.Struct({
  */
 const factsSql = `
 SELECT s.session_id AS sessionId, s.state AS state,
-  EXISTS (
-    SELECT 1 FROM interactions i
-    WHERE i.session_id = s.session_id
-      AND (i.expires_at IS NULL OR i.expires_at > ?)
-      AND NOT EXISTS (
-        SELECT 1 FROM interaction_resolutions r
-        WHERE r.interaction_id = i.interaction_id
-      )
-  ) AS openQuestion,
-  EXISTS (
-    SELECT 1 FROM run_ledger_dispatches d
-    JOIN session_turns t ON t.turn_id = d.turn_id
-    WHERE d.session_id = s.session_id AND d.state = 'active'
-      AND t.state NOT IN ('queued', 'dispatching', 'running')
-      AND NOT EXISTS (
-        SELECT 1 FROM session_turns pending
-        WHERE pending.session_id = s.session_id
-          AND pending.state IN ('queued', 'dispatching', 'running')
-      )
-  ) AS settledUnreviewed
+  ${openQuestionSql("s.session_id")} AS openQuestion,
+  ${settledUnreviewedSql("s.session_id")} AS settledUnreviewed
 FROM sessions s WHERE s.session_id = ?`;
 
 export const readSessionAttentionFacts = (

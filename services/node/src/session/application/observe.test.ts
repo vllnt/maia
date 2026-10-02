@@ -9,6 +9,7 @@ import type {
 
 import {
   describeRuntime,
+  listSessionsWithAttention,
   observeSessions,
   sessionAttention,
   type SessionAttentionFacts,
@@ -228,6 +229,63 @@ describe("Session attention", () => {
       ["session_codex", "stalled"],
       ["session_failed", "failed"],
       ["session_done", "settled_unreviewed"],
+    ]);
+  });
+});
+
+const listed = (id: string, state: SessionAttentionFacts["state"]) => ({
+  createdAt: "2026-10-02T00:00:00.000Z",
+  id,
+  projectId: "project_alpha",
+  revision: "2",
+  schemaVersion: 4 as const,
+  state,
+  updatedAt: "2026-10-02T00:00:00.000Z",
+  workspaceId: "workspace_alpha",
+  workspaceRevision: "1",
+});
+
+describe("session.list attention", () => {
+  it("passes live stalls to the filter and names each listed Session that needs a person", async () => {
+    const contexts: unknown[] = [];
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(1_000_000);
+        return yield* listSessionsWithAttention(
+          {
+            attention: () =>
+              Effect.succeed(
+                new Map([
+                  ["session_codex", facts("running")],
+                  ["session_quiet", facts("idle")],
+                ]),
+              ),
+            executors: (kind) =>
+              kind === "codex-cli" ? executor([live()]) : undefined,
+            listSessions: (_parameters, context) =>
+              Effect.sync(() => {
+                contexts.push(context);
+                return {
+                  items: [
+                    listed("session_codex", "running"),
+                    listed("session_quiet", "idle"),
+                  ],
+                  method: "session.list" as const,
+                };
+              }),
+          },
+          { afterCursor: "0", attention: true, limit: 10 },
+        );
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(contexts).toEqual([
+      {
+        now: "1970-01-01T00:16:40.000Z",
+        stalledSessionIds: ["session_codex"],
+      },
+    ]);
+    expect(result.attention).toEqual([
+      { attention: "stalled", sessionId: "session_codex" },
     ]);
   });
 });

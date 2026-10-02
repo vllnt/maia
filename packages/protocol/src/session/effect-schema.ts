@@ -19,6 +19,7 @@ import {
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
+  SESSION_ATTENTION_VALUES,
 } from "./policy.js";
 import { sessionTurnEventEffectSchema } from "./turn-event-effect-schema.js";
 import {
@@ -65,22 +66,24 @@ const pageSizeEffectSchema = Schema.Int.check(
   Schema.isLessThanOrEqualTo(MAX_PAGE_SIZE),
 );
 
+const sessionStateEffectSchema = Schema.Literals([
+  "idle",
+  "starting",
+  "running",
+  "waiting-approval",
+  "interrupted",
+  "recovering",
+  "stopping",
+  "stopped",
+  "failed",
+]);
+
 const sessionBaseFields = {
   createdAt: recordedAtEffectSchema,
   id: protocolIdentifierEffectSchema,
   projectId: protocolIdentifierEffectSchema,
   revision: revisionEffectSchema,
-  state: Schema.Literals([
-    "idle",
-    "starting",
-    "running",
-    "waiting-approval",
-    "interrupted",
-    "recovering",
-    "stopping",
-    "stopped",
-    "failed",
-  ]),
+  state: sessionStateEffectSchema,
   updatedAt: recordedAtEffectSchema,
   workspaceId: protocolIdentifierEffectSchema,
   workspaceRevision: revisionEffectSchema,
@@ -296,10 +299,22 @@ export const sessionSpawnParametersEffectSchema = Schema.Struct({
   parentSessionId: protocolIdentifierEffectSchema,
 });
 
+/**
+ * One page of Sessions in creation order: of one Project, or of the whole
+ * Node without `projectId`. `states` keeps Sessions in those states;
+ * `attention` keeps Sessions the Node reports an attention value for.
+ */
 export const sessionListParametersEffectSchema = Schema.Struct({
   afterCursor: revisionEffectSchema,
+  attention: Schema.optional(Schema.Boolean),
   limit: pageSizeEffectSchema,
-  projectId: protocolIdentifierEffectSchema,
+  projectId: Schema.optional(protocolIdentifierEffectSchema),
+  states: Schema.optional(
+    Schema.Array(sessionStateEffectSchema).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(9),
+    ),
+  ),
 });
 
 export const sessionShowParametersEffectSchema = Schema.Struct({
@@ -524,13 +539,36 @@ export const sessionSpawnResultEffectSchema =
     ),
   );
 
+/** Why a listed Session needs a person now; a listed Session that needs nothing is absent. */
+const sessionListAttentionEffectSchema = Schema.Struct({
+  attention: Schema.Literals(SESSION_ATTENTION_VALUES),
+  sessionId: protocolIdentifierEffectSchema,
+});
+
 export const sessionListResultEffectSchema = Schema.Struct({
+  attention: Schema.optional(
+    Schema.Array(sessionListAttentionEffectSchema).check(
+      Schema.isMaxLength(MAX_PAGE_SIZE),
+    ),
+  ),
   items: Schema.Array(sessionEffectSchema).check(
     Schema.isMaxLength(MAX_PAGE_SIZE),
   ),
   method: Schema.Literal("session.list"),
   nextCursor: Schema.optional(revisionEffectSchema),
-});
+}).check(
+  Schema.makeFilter(
+    (value) => {
+      const listed = new Set(value.items.map((item) => item.id));
+      const flagged = (value.attention ?? []).map((item) => item.sessionId);
+      return (
+        new Set(flagged).size === flagged.length &&
+        flagged.every((id) => listed.has(id))
+      );
+    },
+    { expected: "attention only for listed Sessions, once each" },
+  ),
+);
 
 export const sessionShowResultEffectSchema = Schema.Struct({
   method: Schema.Literal("session.show"),

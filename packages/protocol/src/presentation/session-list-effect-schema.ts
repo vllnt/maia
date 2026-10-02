@@ -91,7 +91,12 @@ export const presentationSessionListParametersEffectSchema = Schema.Struct({
   ...binding,
   page: sessionListParametersEffectSchema,
 }).check(
-  Schema.makeFilter((value) => value.page.projectId === value.target.projectId),
+  Schema.makeFilter(
+    (value) =>
+      value.page.projectId === value.target.projectId &&
+      value.page.attention === undefined &&
+      value.page.states === undefined,
+  ),
 );
 export const presentationSessionListResultEffectSchema = Schema.Struct({
   ...binding,

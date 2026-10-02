@@ -178,6 +178,7 @@ import {
   listHoldFenceSessions,
   listSessions,
   readSession,
+  type SessionListAttentionContext,
   sessionRuntimeProfile,
   showSession,
 } from "../../session/storage/record/index.js";
@@ -510,6 +511,7 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
     ) => Effect.Effect<SessionEventsListResult, NodeRuntimeError>;
     readonly listSessions: (
       input: SessionListParameters,
+      attention?: SessionListAttentionContext,
     ) => Effect.Effect<SessionListResult, NodeRuntimeError>;
     readonly listTerminalEvents: (
       input: TerminalEventsListParameters,
@@ -1327,8 +1329,10 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() => listManagedPiHistory(database, sessionId)),
   listSessionEvents: (input: SessionEventsListParameters) =>
     wrapSessionRead(() => listSessionEvents(database, input)),
-  listSessions: (input: SessionListParameters) =>
-    wrapSessionRead(() => listSessions(database, input)),
+  listSessions: (
+    input: SessionListParameters,
+    attention?: SessionListAttentionContext,
+  ) => wrapSessionRead(() => listSessions(database, input, attention)),
   readSessionIdentity: (sessionId: string) =>
     wrapSessionRead(() =>
       sessionRuntimeProfile(readSession(database, sessionId)),

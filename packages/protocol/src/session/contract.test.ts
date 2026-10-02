@@ -6,6 +6,8 @@ import {
   sessionEventSchema,
   sessionEventsListParametersSchema,
   sessionInboxCheckResultSchema,
+  sessionListParametersSchema,
+  sessionListResultSchema,
   sessionMessageSendParametersSchema,
   sessionSchema,
   sessionStartParametersSchema,
@@ -456,5 +458,74 @@ describe("vendor executor Session binding", () => {
         definitionRef,
       }).success,
     ).toBe(false);
+  });
+});
+
+const listedSession = (id: string) => ({
+  createdAt: "2026-10-02T10:00:00.000Z",
+  id,
+  projectId: "project_alpha",
+  revision: "3",
+  schemaVersion: 4,
+  state: "failed",
+  updatedAt: "2026-10-02T10:01:00.000Z",
+  workspaceId: "workspace_alpha",
+  workspaceRevision: "1",
+});
+
+describe("session.list protocol", () => {
+  it("lists one Project or the whole Node, filtered by state and attention", () => {
+    [
+      { afterCursor: "0", limit: 50, projectId: "project_alpha" },
+      { afterCursor: "0", limit: 50 },
+      {
+        afterCursor: "12",
+        attention: true,
+        limit: 100,
+        states: ["failed", "waiting-approval"],
+      },
+    ].forEach((parameters) => {
+      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
+        true,
+      );
+    });
+  });
+
+  it("rejects an empty or unknown state filter and a non-boolean attention filter", () => {
+    [
+      { afterCursor: "0", limit: 50, states: [] },
+      { afterCursor: "0", limit: 50, states: ["sleeping"] },
+      { afterCursor: "0", attention: "yes", limit: 50 },
+    ].forEach((parameters) => {
+      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
+        false,
+      );
+    });
+  });
+
+  it("names attention only for listed Sessions, once each", () => {
+    const page = {
+      items: [listedSession("session_a"), listedSession("session_b")],
+      method: "session.list",
+    };
+    expect(sessionListResultSchema.safeParse(page).success).toBe(true);
+    expect(
+      sessionListResultSchema.safeParse({
+        ...page,
+        attention: [{ attention: "failed", sessionId: "session_a" }],
+      }).success,
+    ).toBe(true);
+    [
+      [{ attention: "failed", sessionId: "session_other" }],
+      [
+        { attention: "failed", sessionId: "session_a" },
+        { attention: "failed", sessionId: "session_a" },
+      ],
+      [{ attention: "bored", sessionId: "session_a" }],
+    ].forEach((attention) => {
+      expect(
+        sessionListResultSchema.safeParse({ ...page, attention }).success,
+      ).toBe(false);
+    });
   });
 });
