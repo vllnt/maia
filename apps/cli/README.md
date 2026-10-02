@@ -108,8 +108,10 @@ such as `session_create`, `turn_send`, `turn_wait`, `port_lease_acquire` and
 they never drift from the JSON commands. Accounts, integrations, confirmations
 and answers are not exposed; the only human-only operation exposed is
 `turn.send`, which the coordinator sends as the operator's client. The
-[`maia` Claude Code plugin](../../plugins/maia)
-registers this server and ships the `maia-orchestration` Skill.
+[`maia` plugin](../../plugins/maia) registers this server and ships the
+`maia-orchestration` Skill for Claude Code and Codex
+([setup](../../README.md#4-drive-maia-from-claude-code-or-codex)). An invalid
+argument names the failing field in the error message.
 
 ## Emergency holds (source candidate)
 
