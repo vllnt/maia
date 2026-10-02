@@ -22,7 +22,7 @@ export type MaiaBootstrapDependencies = {
   readonly loadProductCli: () => Promise<ProductCliModule>;
 };
 
-export type MaiaBootstrapInput = {
+type MaiaBootstrapInput = {
   readonly arguments_: readonly string[];
   readonly currentNodeVersion: string;
   readonly expectedNodeVersion: string;

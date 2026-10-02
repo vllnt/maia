@@ -1,6 +1,6 @@
 import type { OrchestrationRun, OrchestrationRunListResult } from "@maiaos/sdk";
 
-export type CliRunListItem = {
+type CliRunListItem = {
   readonly dispatchTaskId: OrchestrationRun["dispatchTaskId"];
   readonly id: OrchestrationRun["id"];
   readonly revision: OrchestrationRun["revision"];

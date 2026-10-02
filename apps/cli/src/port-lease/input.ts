@@ -7,13 +7,12 @@ import {
 } from "../command-line/index.js";
 import { newCliIdentifier } from "../local-node/index.js";
 
-export const PORT_LEASE_USAGE =
+const PORT_LEASE_USAGE =
   "maia port lease --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>] [--command-id <id>]";
-export const PORT_RENEW_USAGE =
+const PORT_RENEW_USAGE =
   "maia port renew <lease-id> --expected-revision <revision> [--command-id <id>]";
-export const PORT_RELEASE_USAGE =
-  "maia port release <lease-id> [--command-id <id>]";
-export const PORT_LIST_USAGE =
+const PORT_RELEASE_USAGE = "maia port release <lease-id> [--command-id <id>]";
+const PORT_LIST_USAGE =
   "maia port list [--session <session-id>] [--limit <1..100>] [--after <cursor>]";
 
 const commandIdFrom = (options: ReadonlyMap<string, string>): string =>

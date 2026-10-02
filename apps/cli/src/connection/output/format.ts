@@ -27,7 +27,7 @@ type RedactedSingle<TResult extends { readonly connection: Connection }> = Omit<
   TResult,
   "connection"
 > & { readonly connection: RedactedConnection };
-export type RedactedConnectionResult =
+type RedactedConnectionResult =
   | (Omit<ConnectionListResult, "items"> & {
       readonly items: readonly RedactedConnection[];
     })

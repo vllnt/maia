@@ -1,6 +1,6 @@
 import type { ReceiptListResult } from "@maiaos/sdk";
 
-export type CliReceiptListItem = {
+type CliReceiptListItem = {
   readonly commandId: ReceiptListResult["items"][number]["commandId"];
   readonly createdAt: ReceiptListResult["items"][number]["createdAt"];
   readonly method: ReceiptListResult["items"][number]["method"];

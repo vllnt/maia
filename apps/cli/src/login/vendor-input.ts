@@ -5,9 +5,9 @@ import {
 } from "../command-line/index.js";
 
 export type Vendor = "claude" | "codex";
-export type VendorExecutor = "claude-code" | "codex-cli";
+type VendorExecutor = "claude-code" | "codex-cli";
 
-export const LOGIN_VENDOR_USAGE =
+const LOGIN_VENDOR_USAGE =
   "maia login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..16>]";
 
 const EXECUTORS: ReadonlyMap<string, VendorExecutor> = new Map([

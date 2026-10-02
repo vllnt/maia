@@ -37,7 +37,7 @@ export const callNode = <TOperation, TValue>(
       );
 
 /** Ids contain an underscore (`connection_…`); names never do. */
-export const isConnectionId = (value: string): boolean => value.includes("_");
+const isConnectionId = (value: string): boolean => value.includes("_");
 
 type SearchPosition = {
   readonly afterCursor?: string;

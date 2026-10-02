@@ -30,12 +30,11 @@ export const HELP_FAMILY_NAMES = [
   "hold",
 ] as const;
 
-export type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
+type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
 
-export type CliHelpAvailability =
-  "implemented" | "source_implemented_candidate";
+type CliHelpAvailability = "implemented" | "source_implemented_candidate";
 
-export type CliHelpIndexCommand = {
+type CliHelpIndexCommand = {
   readonly candidateUsageCount: number;
   readonly implementedUsageCount: number;
   readonly name: CliHelpFamilyName;
@@ -50,7 +49,7 @@ export type CliHelpIndexResult = {
   readonly version: string;
 };
 
-export type CliHelpFamilyUsage = {
+type CliHelpFamilyUsage = {
   readonly availability: CliHelpAvailability;
   readonly usage: string;
 };

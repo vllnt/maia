@@ -195,15 +195,7 @@ export type CliIo = {
   readonly stdout: (text: string) => void;
 };
 
-export type {
-  CliHelpAvailability,
-  CliHelpFamilyName,
-  CliHelpFamilyResult,
-  CliHelpFamilyUsage,
-  CliHelpIndexCommand,
-  CliHelpIndexResult,
-  CliHelpResult,
-} from "./help.js";
+export type { CliHelpResult } from "./help.js";
 
 export type CliVersionResult = {
   readonly command: "version";
@@ -215,8 +207,6 @@ export type CliStatusResult = {
   readonly command: "status";
   readonly node: LocalNodeStatusResult;
 };
-
-export type { CliCompactStatusResult } from "../status/output/index.js";
 
 type CliContextResult = {
   readonly actorId: InvocationContextShowResult["actorId"];
@@ -635,7 +625,7 @@ type CliOrchestrationResult =
   | CliTaskListResult
   | CliTaskShowResult;
 
-export type CliLoginResult = {
+type CliLoginResult = {
   readonly command: "login";
   readonly providerId: string;
 };
@@ -1323,7 +1313,7 @@ const formatQuestionMutation = (
 export const formatQuestionOpen = (result: CliQuestionOpenResult): string =>
   formatQuestionMutation(result);
 
-export const formatQuestionReply = (result: CliQuestionReplyResult): string =>
+const formatQuestionReply = (result: CliQuestionReplyResult): string =>
   formatQuestionMutation(result);
 
 export const formatQuestionCancel = (result: CliQuestionCancelResult): string =>
@@ -1335,7 +1325,7 @@ export const formatQuestionCancel = (result: CliQuestionCancelResult): string =>
     result.aggregate.dispatch.revision,
   ])}\n${formatCompactAggregateBody(result.aggregate)}`;
 
-export const formatDispatchSettle = (result: CliDispatchSettleResult): string =>
+const formatDispatchSettle = (result: CliDispatchSettleResult): string =>
   `${tab([
     result.command,
     result.receipt.commandId,

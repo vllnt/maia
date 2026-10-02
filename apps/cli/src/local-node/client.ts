@@ -37,7 +37,7 @@ type CliNodeDiscoveryService = {
   readonly options: CliDiscoveryOptions;
 };
 
-export class CliNodeDiscovery extends Context.Service<
+class CliNodeDiscovery extends Context.Service<
   CliNodeDiscovery,
   CliNodeDiscoveryService
 >()("@maiaos/cli/CliNodeDiscovery") {}
@@ -45,7 +45,7 @@ export class CliNodeDiscovery extends Context.Service<
 export const newCliIdentifier = (prefix: "command" | "request"): string =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;
 
-export const resolveCliDiscoveryOptions = (): CliDiscoveryOptions => {
+const resolveCliDiscoveryOptions = (): CliDiscoveryOptions => {
   if (process.env.MAIA_CLI_TEST_MODE !== "1") return {};
   const runtimeRootOverride = process.env.MAIA_CLI_TEST_RUNTIME_ROOT;
   if (runtimeRootOverride === undefined) {
@@ -59,7 +59,7 @@ const connectNode: CliNodeConnector = async (options) => {
   return connectNodeApi(options);
 };
 
-export const makeCliNodeDiscoveryLayer = (
+const makeCliNodeDiscoveryLayer = (
   options: CliDiscoveryOptions,
   connector: CliNodeConnector = connectNode,
 ): Layer.Layer<CliNodeDiscovery> => {

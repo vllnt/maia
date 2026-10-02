@@ -25,7 +25,7 @@ type ProtocolChunk = TerminalReadResult["items"][number];
 
 export type CliOutputAudience = "human" | "json";
 
-export type CliTerminalCleanup =
+type CliTerminalCleanup =
   | {
       readonly reason: Extract<
         ProtocolCleanup,
@@ -35,7 +35,7 @@ export type CliTerminalCleanup =
     }
   | { readonly state: Exclude<ProtocolCleanup["state"], "unknown"> };
 
-export type CliUnavailableTerminal = {
+type CliUnavailableTerminal = {
   readonly id: ProtocolUnavailable["id"];
   readonly projectId: ProtocolUnavailable["projectId"];
   readonly revision: ProtocolUnavailable["revision"];
@@ -102,13 +102,12 @@ type CliLegacyEventFields = {
   readonly unavailability: ProtocolUnavailable["unavailability"];
 };
 
-export type CliLegacyTerminalEvent<
-  TAudience extends CliOutputAudience = "json",
-> = TAudience extends "human"
-  ? CliLegacyEventFields & {
-      readonly globalCursor: ProtocolLegacyEvent["globalCursor"];
-    }
-  : CliLegacyEventFields;
+type CliLegacyTerminalEvent<TAudience extends CliOutputAudience = "json"> =
+  TAudience extends "human"
+    ? CliLegacyEventFields & {
+        readonly globalCursor: ProtocolLegacyEvent["globalCursor"];
+      }
+    : CliLegacyEventFields;
 
 export type CliTerminalEvent<TAudience extends CliOutputAudience = "json"> =
   | CliLegacyTerminalEvent<TAudience>
@@ -175,7 +174,7 @@ export type CliTerminalEventsResult<
   readonly terminalId: TerminalEventsListResult["terminalId"];
 };
 
-export type CliTerminalChunk = {
+type CliTerminalChunk = {
   readonly bytesBase64: ProtocolChunk["bytesBase64"];
   readonly cursor: ProtocolChunk["cursor"];
   readonly generation?: number;
@@ -272,7 +271,7 @@ export const projectTerminalListItem = <
         audience,
       )) as CliTerminalListItem<TAudience>;
 
-export const projectTerminalShowTerminal = <
+const projectTerminalShowTerminal = <
   TAudience extends CliOutputAudience = "json",
 >(
   terminal: ProtocolTerminal,

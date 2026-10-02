@@ -29,7 +29,7 @@ export type CliDispatchShowDispatch = {
   readonly terminalId: ProtocolDispatch["terminalId"];
 };
 
-export type CliCompactMailbox = {
+type CliCompactMailbox = {
   readonly id: OrchestrationAggregate["mailboxes"][number]["id"];
   readonly owner: OrchestrationAggregate["mailboxes"][number]["owner"];
   readonly revision: OrchestrationAggregate["mailboxes"][number]["revision"];
@@ -48,7 +48,7 @@ export type CliCompactQuestion = {
   readonly taskId: OrchestrationQuestion["taskId"];
 };
 
-export type CliCompactAggregate = {
+type CliCompactAggregate = {
   readonly attempt: {
     readonly id: OrchestrationAggregate["attempt"]["id"];
     readonly revision: OrchestrationAggregate["attempt"]["revision"];
@@ -79,7 +79,7 @@ export type CliCompactDelivery = {
   readonly type: OrchestrationDelivery["message"]["type"];
 };
 
-export type CliCompactReceipt = {
+type CliCompactReceipt = {
   readonly aggregateRevision: ProtocolReceipt["aggregateRevision"];
   readonly commandId: ProtocolReceipt["commandId"];
   readonly receiptId: ProtocolReceipt["receiptId"];
@@ -198,7 +198,7 @@ export const projectOrchestrationAggregate = (
   taskCount: aggregate.tasks.length,
 });
 
-export const projectOrchestrationDelivery = (
+const projectOrchestrationDelivery = (
   delivery: OrchestrationDelivery,
 ): CliCompactDelivery => ({
   deliveryId: delivery.id,
@@ -211,7 +211,7 @@ export const projectOrchestrationDelivery = (
   type: delivery.message.type,
 });
 
-export const projectOrchestrationReceipt = (
+const projectOrchestrationReceipt = (
   receipt: ProtocolReceipt,
 ): CliCompactReceipt => ({
   aggregateRevision: receipt.aggregateRevision,

@@ -46,7 +46,7 @@ export type CreateSessionInput = {
   readonly workspaceId: string;
 };
 
-export type SpawnSessionInput = {
+type SpawnSessionInput = {
   readonly commandId?: string;
   readonly harness: "maia-agent" | "pi";
   readonly parentSessionId: string;
@@ -59,14 +59,14 @@ export type StartSessionInput = {
   readonly sessionId: string;
 };
 
-export type SendAttachedSessionMessageInput = {
+type SendAttachedSessionMessageInput = {
   readonly body: string;
   readonly commandId?: string;
   readonly recipientSessionId: string;
   readonly subject: string;
 };
 
-export type AcknowledgeAttachedSessionDeliveryInput = {
+type AcknowledgeAttachedSessionDeliveryInput = {
   readonly commandId?: string;
   readonly deliveryId: string;
   readonly expectedMailboxRevision: string;

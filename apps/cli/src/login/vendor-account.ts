@@ -25,10 +25,7 @@ const allAccounts = (context: CommandContext) =>
   );
 
 /** The account's name: the one given, or the next free `<vendor>-<n>`. */
-export const accountName = (
-  context: CommandContext,
-  input: VendorLoginInput,
-) =>
+const accountName = (context: CommandContext, input: VendorLoginInput) =>
   input.name === undefined
     ? allAccounts(context).pipe(
         Effect.map((result) =>
@@ -81,10 +78,7 @@ const requireSignable = (connection: Connection, input: VendorLoginInput) => {
 };
 
 /** The named account, created on first use, ready for a sign-in. */
-export const signableAccount = (
-  context: CommandContext,
-  input: VendorLoginInput,
-) =>
+const signableAccount = (context: CommandContext, input: VendorLoginInput) =>
   Effect.gen(function* () {
     const name = yield* accountName(context, input);
     const existing = yield* findConnectionByName(context, name);

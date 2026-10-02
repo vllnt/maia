@@ -104,7 +104,7 @@ export const readTerminalExpectedRevision = (parsed: ParsedOptions): string =>
     "--expected-revision",
   );
 
-export type TerminalControllerFenceInput = Omit<
+type TerminalControllerFenceInput = Omit<
   LiveTerminalCloseParameters,
   "commandId"
 >;

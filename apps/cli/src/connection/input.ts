@@ -7,7 +7,7 @@ import {
 } from "../command-line/index.js";
 import { newCliIdentifier } from "../local-node/index.js";
 
-export const CONNECTION_CREATE_USAGE =
+const CONNECTION_CREATE_USAGE =
   "maia connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]";
 
 const readSessionLimit = (value: string | undefined) => {
@@ -82,7 +82,7 @@ export const readConnectionLogin = (tokens: readonly string[]) => {
     throw new CliArgumentError("The connection identifier is missing.");
   return { connectionId, deviceCode: parsed.flags.has("--device-code") };
 };
-export const CONNECTION_LIMIT_USAGE =
+const CONNECTION_LIMIT_USAGE =
   "maia connection limit <connection-id> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]";
 
 export const readConnectionCapacity = (tokens: readonly string[]) => {
@@ -101,7 +101,7 @@ export const readConnectionCapacity = (tokens: readonly string[]) => {
     ...readSessionLimit(requireOption(parsed.options, "--max-sessions")),
   };
 };
-export const CONNECTION_USAGE_USAGE =
+const CONNECTION_USAGE_USAGE =
   "maia connection usage <connection-id> [--refresh]";
 export const readConnectionUsage = (tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, new Set(), new Set(["--refresh"]));
@@ -112,7 +112,7 @@ export const readConnectionUsage = (tokens: readonly string[]) => {
   };
 };
 
-export const CONNECTION_SIGNIN_USAGE =
+const CONNECTION_SIGNIN_USAGE =
   "maia connection signin <connection-id> [--device-code] [--command-id <id>]";
 /** Sign-in through the Node, for a Node on another machine or a client without a terminal. */
 export const readConnectionSignin = (tokens: readonly string[]) => {

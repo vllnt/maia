@@ -174,7 +174,7 @@ const authTypeFor = (
     : askAuthType(context, provider);
 };
 
-export type AgentLoginInput = {
+type AgentLoginInput = {
   readonly atTerminal: boolean;
   readonly keyFromStdin: boolean;
   readonly providerId: string;
