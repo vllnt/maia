@@ -1,14 +1,13 @@
 import {
   type PresentationSessionListParameters,
   presentationSessionListParametersSchema,
+  type PresentationSessionListResult,
   presentationSessionListResultSchema,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import type {
-  LocalNodeRequester,
-  LocalNodeRequestOptions,
-} from "../request/index.js";
+import type { LocalNodeEffectRequester } from "../request/effect.js";
+import type { LocalNodeRequestOptions } from "../request/index.js";
 import { MaiaClientError } from "../request/index.js";
 
 const parse = (value: unknown, expected: PresentationSessionListParameters) => {
@@ -32,33 +31,28 @@ const parse = (value: unknown, expected: PresentationSessionListParameters) => {
     );
   return result;
 };
-export const requestSessionList = Effect.fn(
-  "PresentationClient.requestSessionList",
-)(function* (
-  request: LocalNodeRequester,
+export const requestSessionList = <TError>(
+  request: LocalNodeEffectRequester<TError>,
   input: PresentationSessionListParameters,
   options: LocalNodeRequestOptions,
-) {
-  const parameters = yield* Effect.try({
-    catch: () =>
-      new MaiaClientError(
-        "invalid_request",
-        "The Session presentation request failed runtime validation.",
-      ),
-    try: () => presentationSessionListParametersSchema.parse(input),
-  });
-  const expected = {
-    ...parameters,
-    page: { ...parameters.page },
-    target: { ...parameters.target },
-  };
-  return yield* Effect.tryPromise({
-    catch: (error) => error,
-    try: () =>
-      request(
-        { method: "presentation.session-list.show", parameters },
-        { parse: (value) => parse(value, expected) },
-        options,
-      ),
-  });
-});
+): Effect.Effect<PresentationSessionListResult, MaiaClientError | TError> =>
+  Effect.gen(function* () {
+    const parameters = yield* Effect.try({
+      catch: () =>
+        new MaiaClientError(
+          "invalid_request",
+          "The Session presentation request failed runtime validation.",
+        ),
+      try: () => presentationSessionListParametersSchema.parse(input),
+    });
+    const expected = {
+      ...parameters,
+      page: { ...parameters.page },
+      target: { ...parameters.target },
+    };
+    return yield* request(
+      { method: "presentation.session-list.show", parameters },
+      { parse: (value) => parse(value, expected) },
+      options,
+    );
+  }).pipe(Effect.withSpan("PresentationClient.requestSessionList"));

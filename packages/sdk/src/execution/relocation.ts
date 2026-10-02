@@ -8,17 +8,14 @@ import type {
   ExecutionRelocationShowParameters,
   ExecutionRelocationShowResult,
 } from "@maiaos/protocol/execution-candidate";
-import {
-  executionRelocationApplyResultSchema,
-  executionRelocationPlanResultSchema,
-  executionRelocationReconcileResultSchema,
-  executionRelocationShowResultSchema,
-} from "@maiaos/protocol/execution-candidate";
 
+import { fromPromiseRequester, toPromiseClient } from "../request/effect.js";
 import type {
   LocalNodeRequester,
   LocalNodeRequestOptions,
 } from "../request/index.js";
+
+import { makeExecutionRelocationOperations } from "./effect.js";
 
 export type ExecutionRelocationClient = {
   readonly applyExecutionRelocation: (
@@ -41,29 +38,7 @@ export type ExecutionRelocationClient = {
 
 export const makeExecutionRelocationClient = (
   request: LocalNodeRequester,
-): ExecutionRelocationClient => ({
-  applyExecutionRelocation: (parameters, options) =>
-    request(
-      { method: "execution.relocation.apply", parameters },
-      executionRelocationApplyResultSchema,
-      options,
-    ),
-  planExecutionRelocation: (parameters, options) =>
-    request(
-      { method: "execution.relocation.plan", parameters },
-      executionRelocationPlanResultSchema,
-      options,
-    ),
-  reconcileExecutionRelocation: (parameters, options) =>
-    request(
-      { method: "execution.relocation.reconcile", parameters },
-      executionRelocationReconcileResultSchema,
-      options,
-    ),
-  showExecutionRelocation: (parameters, options) =>
-    request(
-      { method: "execution.relocation.show", parameters },
-      executionRelocationShowResultSchema,
-      options,
-    ),
-});
+): ExecutionRelocationClient =>
+  toPromiseClient<ExecutionRelocationClient>(
+    makeExecutionRelocationOperations(fromPromiseRequester(request)),
+  );

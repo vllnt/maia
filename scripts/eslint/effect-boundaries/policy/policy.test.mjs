@@ -60,7 +60,7 @@ void test("each adapter names exact files, known capabilities and a reason", () 
 });
 
 void test("an allowance matches one exact file and capability", () => {
-  const facade = "packages/sdk/src/voice/pi-relay.ts";
+  const facade = "packages/sdk/src/voice/orchestrator.ts";
   assert.equal(
     isAllowedCapability(facade, "promise-orchestration/await"),
     true,

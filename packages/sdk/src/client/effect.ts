@@ -1,0 +1,1059 @@
+import {
+  executionCatalogGetResultSchema,
+  installedHarnessListResultSchema,
+  integrationApplyClaudeCodeResultSchema,
+  integrationApplyCodexResultSchema,
+  integrationApplyPiRpcResultSchema,
+  integrationPlanClaudeCodeResultSchema,
+  integrationPlanCodexResultSchema,
+  integrationPlanPiRpcResultSchema,
+  integrationRemoveClaudeCodeResultSchema,
+  integrationRemoveCodexResultSchema,
+  integrationRemovePiRpcResultSchema,
+  integrationStatusClaudeCodeResultSchema,
+  integrationStatusCodexResultSchema,
+  integrationStatusPiRpcResultSchema,
+  invocationContextShowResultSchema,
+  liveTerminalCloseResultSchema,
+  liveTerminalControllerAcquireResultSchema,
+  liveTerminalControllerReleaseResultSchema,
+  liveTerminalControllerRequestResultSchema,
+  liveTerminalControllerRequestShowResultSchema,
+  liveTerminalResizeResultSchema,
+  liveTerminalSignalResultSchema,
+  liveTerminalWriteResultSchema,
+  localNodeShutdownResultSchema,
+  localNodeStatusResultSchema,
+  monitorBootstrapCreateResultSchema,
+  orchestrationDispatchSettleTerminalResultSchema,
+  orchestrationDispatchShowResultSchema,
+  orchestrationInboxAckResultSchema,
+  orchestrationInboxCheckResultSchema,
+  orchestrationQuestionCancelResultSchema,
+  orchestrationQuestionOpenResultSchema,
+  orchestrationQuestionReplyResultSchema,
+  orchestrationRunCreateResultSchema,
+  orchestrationRunListResultSchema,
+  orchestrationRunShowResultSchema,
+  orchestrationTaskListResultSchema,
+  orchestrationTaskShowResultSchema,
+  receiptGetResultSchema,
+  receiptListResultSchema,
+  runtimeProbeResultSchema,
+  sessionCreateResultSchema,
+  sessionEventsListResultSchema,
+  sessionListResultSchema,
+  sessionObserveResultSchema,
+  sessionResumeResultSchema,
+  sessionShowResultSchema,
+  sessionSpawnResultSchema,
+  sessionStartResultSchema,
+  sessionStopResultSchema,
+  terminalCreateResultSchema,
+  terminalEventsListResultSchema,
+  terminalListResultSchema,
+  terminalReadResultSchema,
+  terminalShowResultSchema,
+  turnInterruptResultSchema,
+  turnSendResultSchema,
+  turnShowResultSchema,
+  turnWaitResultSchema,
+  workspaceExecutionConfigureResultSchema,
+  workspaceExecutionShowResultSchema,
+} from "@maiaos/protocol";
+import {
+  executionCommandRunResultSchema,
+  executionFileReadResultSchema,
+  type ExecutionPlacementCreateParameters,
+  type ExecutionPlacementCreateResult,
+  executionPlacementCreateResultSchema,
+  type ExecutionPlacementShowParameters,
+  type ExecutionPlacementShowResult,
+  executionPlacementShowResultSchema,
+  executionWorktreeCheckpointCreateResultSchema,
+  executionWorktreeCheckpointShowResultSchema,
+  type ExecutionWorktreeCreateParameters,
+  type ExecutionWorktreeCreateResult,
+  executionWorktreeCreateResultSchema,
+  type ExecutionWorktreeImportParameters,
+  type ExecutionWorktreeImportResult,
+  executionWorktreeImportResultSchema,
+  type ExecutionWorktreeReconcileParameters,
+  executionWorktreeReconcileResultSchema,
+  type ExecutionWorktreeRemoveApplyParameters,
+  executionWorktreeRemoveApplyResultSchema,
+  executionWorktreeRemovePlanResultSchema,
+  executionWorktreeStatusResultSchema,
+} from "@maiaos/protocol/execution-candidate";
+import * as Effect from "effect/Effect";
+
+import { makeAgentPermissionOperations } from "../agent-permission/effect.js";
+import { makeConnectionOperations } from "../connection/effect.js";
+import { makeContainerOperations } from "../container/effect.js";
+import { makeExecutionRelocationOperations } from "../execution/effect.js";
+import { makeHoldOperations } from "../hold/effect.js";
+import { makeInteractionOperations } from "../interaction/effect.js";
+import { makePortLeaseOperations } from "../port-lease/effect.js";
+import { makePresentationOperations } from "../presentation/effect.js";
+import { makeProjectWorkspaceOperations } from "../project-workspace/effect.js";
+import { makeProviderPoolOperations } from "../provider-pool/effect.js";
+import {
+  type EffectClient,
+  fromPromiseTransport,
+  type LocalNodeEffectRequester,
+  makeLocalNodeEffectRequester,
+} from "../request/effect.js";
+import {
+  type LocalNodeRequestOptions,
+  MaiaClientError,
+  type MaiaTransport,
+} from "../request/index.js";
+import { makeSessionMailboxOperations } from "../session/effect.js";
+import {
+  makeVoiceManagedTurnOperations,
+  makeVoicePiRelayOperations,
+} from "../voice/effect.js";
+
+import type { LocalNodeClient } from "./local-node-client.js";
+
+/** The Local Node client as Effect values: the same operations, failing with MaiaClientError. */
+export type LocalNodeEffectClient = EffectClient<LocalNodeClient>;
+
+const makeInvocationContextOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "showCurrentContext"> => ({
+  showCurrentContext: (parameters, options) =>
+    request(
+      { method: "context.show", parameters },
+      invocationContextShowResultSchema,
+      options,
+    ),
+});
+
+const makeLifecycleOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "createMonitorBootstrap" | "shutdown" | "status"
+> => ({
+  createMonitorBootstrap: (options) =>
+    request(
+      { method: "monitor.bootstrap.create", parameters: {} },
+      monitorBootstrapCreateResultSchema,
+      options,
+    ),
+  shutdown: (options) =>
+    request(
+      { method: "node.shutdown", parameters: {} },
+      localNodeShutdownResultSchema,
+      options,
+    ),
+  status: (options) =>
+    request(
+      { method: "node.status", parameters: {} },
+      localNodeStatusResultSchema,
+      options,
+    ),
+});
+
+const makeExecutionCatalogOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  | "configureWorkspaceExecution"
+  | "readExecutionCatalog"
+  | "showWorkspaceExecution"
+> => ({
+  configureWorkspaceExecution: (parameters, options) =>
+    request(
+      { method: "workspace.execution.configure", parameters },
+      workspaceExecutionConfigureResultSchema,
+      options,
+    ),
+  readExecutionCatalog: (parameters, options) =>
+    request(
+      { method: "execution.catalog.get", parameters },
+      executionCatalogGetResultSchema,
+      options,
+    ),
+  showWorkspaceExecution: (parameters, options) =>
+    request(
+      { method: "workspace.execution.show", parameters },
+      workspaceExecutionShowResultSchema,
+      options,
+    ),
+});
+
+const placementOwnerMatches = (
+  result: ExecutionPlacementCreateResult | ExecutionPlacementShowResult,
+  expected: ExecutionPlacementShowParameters,
+): boolean =>
+  expected.kind === "session"
+    ? result.placement.kind === "session" &&
+      result.placement.sessionId === expected.ownerId
+    : result.placement.kind === "attempt" &&
+      result.placement.attemptId === expected.ownerId;
+
+const requirePlacementOwner = <
+  TResult extends ExecutionPlacementCreateResult | ExecutionPlacementShowResult,
+>(
+  result: TResult,
+  expected: ExecutionPlacementShowParameters,
+): Effect.Effect<TResult, MaiaClientError> =>
+  placementOwnerMatches(result, expected)
+    ? Effect.succeed(result)
+    : Effect.fail(
+        new MaiaClientError(
+          "invalid_response",
+          "The execution placement response owner did not match the request.",
+        ),
+      );
+
+const placementSnapshotsMatch = (
+  result: ExecutionPlacementCreateResult,
+  parameters: ExecutionPlacementCreateParameters,
+): boolean => {
+  const placement = result.placement;
+  const ownerRevisionMatches =
+    "sessionId" in parameters
+      ? placement.kind === "session" &&
+        placement.sessionRevision === parameters.expectedSessionRevision
+      : placement.kind === "attempt" &&
+        placement.attemptRevision === parameters.expectedAttemptRevision;
+  return (
+    ownerRevisionMatches &&
+    placement.instanceId === parameters.instanceId &&
+    placement.instanceRevision === parameters.expectedInstanceRevision &&
+    placement.workspaceRevision === parameters.expectedWorkspaceRevision
+  );
+};
+
+const requireCreatedPlacement = (
+  result: ExecutionPlacementCreateResult,
+  parameters: ExecutionPlacementCreateParameters,
+): Effect.Effect<ExecutionPlacementCreateResult, MaiaClientError> => {
+  const owner =
+    "sessionId" in parameters
+      ? ({ kind: "session", ownerId: parameters.sessionId } as const)
+      : ({ kind: "attempt", ownerId: parameters.attemptId } as const);
+  return requirePlacementOwner(result, owner).pipe(
+    Effect.filterOrFail(
+      (placed) => placementSnapshotsMatch(placed, parameters),
+      () =>
+        new MaiaClientError(
+          "invalid_response",
+          "The execution placement response snapshots did not match the request.",
+        ),
+    ),
+  );
+};
+
+const makeExecutionPlacementOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "createExecutionPlacement" | "showExecutionPlacement"
+> => ({
+  createExecutionPlacement: (parameters, options) =>
+    request(
+      { method: "execution.placement.create", parameters },
+      executionPlacementCreateResultSchema,
+      options,
+    ).pipe(
+      Effect.flatMap((result) => requireCreatedPlacement(result, parameters)),
+    ),
+  showExecutionPlacement: (parameters, options) =>
+    request(
+      { method: "execution.placement.show", parameters },
+      executionPlacementShowResultSchema,
+      options,
+    ).pipe(
+      Effect.flatMap((result) => requirePlacementOwner(result, parameters)),
+    ),
+});
+
+const makeExecutionCommandOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "readExecutionFile" | "runExecutionCommand"
+> => ({
+  readExecutionFile: (parameters, options) =>
+    request(
+      { method: "execution.file.read", parameters },
+      executionFileReadResultSchema,
+      options,
+    ),
+  runExecutionCommand: (parameters, options) =>
+    request(
+      { method: "execution.command.run", parameters },
+      executionCommandRunResultSchema,
+      options,
+    ),
+});
+
+/** The result when the worktree response echoes the request; an invalid response otherwise. */
+const matchedWorktree = <TResult>(
+  result: TResult,
+  matches: boolean,
+): Effect.Effect<TResult, MaiaClientError> =>
+  matches
+    ? Effect.succeed(result)
+    : Effect.fail(
+        new MaiaClientError(
+          "invalid_response",
+          "The execution worktree response did not match the request.",
+        ),
+      );
+
+const requireWorktreeMutation = <
+  TResult extends ExecutionWorktreeCreateResult | ExecutionWorktreeImportResult,
+>(
+  result: TResult,
+  parameters:
+    ExecutionWorktreeCreateParameters | ExecutionWorktreeImportParameters,
+): Effect.Effect<TResult, MaiaClientError> =>
+  matchedWorktree(
+    result,
+    result.operation.commandId === parameters.commandId &&
+      result.operation.repositoryId === parameters.repositoryId,
+  );
+
+const requestExecutionWorktreeReconcile = (
+  request: LocalNodeEffectRequester,
+  parameters: ExecutionWorktreeReconcileParameters,
+  options: LocalNodeRequestOptions,
+) =>
+  request(
+    { method: "execution.worktree.reconcile", parameters },
+    executionWorktreeReconcileResultSchema,
+    options,
+  ).pipe(
+    Effect.flatMap((result) =>
+      matchedWorktree(
+        result,
+        result.operation.id === parameters.operationId &&
+          result.receipt.commandId === parameters.commandId,
+      ),
+    ),
+  );
+
+const requestExecutionWorktreeRemove = (
+  request: LocalNodeEffectRequester,
+  parameters: ExecutionWorktreeRemoveApplyParameters,
+  options: LocalNodeRequestOptions,
+) =>
+  request(
+    { method: "execution.worktree.remove.apply", parameters },
+    executionWorktreeRemoveApplyResultSchema,
+    options,
+  ).pipe(
+    Effect.flatMap((result) =>
+      matchedWorktree(
+        result,
+        result.operation.workspaceId === parameters.workspaceId &&
+          result.receipt.commandId === parameters.commandId,
+      ),
+    ),
+  );
+
+const makeExecutionWorktreeCreation = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "createExecutionWorktree" | "importExecutionWorktree"
+> => ({
+  createExecutionWorktree: (parameters, options) =>
+    request(
+      { method: "execution.worktree.create", parameters },
+      executionWorktreeCreateResultSchema,
+      options,
+    ).pipe(
+      Effect.flatMap((result) => requireWorktreeMutation(result, parameters)),
+    ),
+  importExecutionWorktree: (parameters, options) =>
+    request(
+      { method: "execution.worktree.import", parameters },
+      executionWorktreeImportResultSchema,
+      options,
+    ).pipe(
+      Effect.flatMap((result) => requireWorktreeMutation(result, parameters)),
+    ),
+});
+
+const makeExecutionWorktreeSettlement = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "reconcileExecutionWorktree" | "removeExecutionWorktree"
+> => ({
+  reconcileExecutionWorktree: (parameters, options) =>
+    requestExecutionWorktreeReconcile(request, parameters, options),
+  removeExecutionWorktree: (parameters, options) =>
+    requestExecutionWorktreeRemove(request, parameters, options),
+});
+
+const makeExecutionWorktreeReads = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "planExecutionWorktreeRemove" | "showExecutionWorktreeStatus"
+> => ({
+  planExecutionWorktreeRemove: (parameters, options) =>
+    request(
+      { method: "execution.worktree.remove.plan", parameters },
+      executionWorktreeRemovePlanResultSchema,
+      options,
+    ).pipe(
+      Effect.flatMap((result) =>
+        matchedWorktree(
+          result,
+          result.plan.workspaceId === parameters.workspaceId,
+        ),
+      ),
+    ),
+  showExecutionWorktreeStatus: (parameters, options) =>
+    request(
+      { method: "execution.worktree.status", parameters },
+      executionWorktreeStatusResultSchema,
+      options,
+    ).pipe(
+      Effect.flatMap((result) =>
+        matchedWorktree(result, result.workspace.id === parameters.workspaceId),
+      ),
+    ),
+});
+
+const makeExecutionCheckpointRead = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "showExecutionCheckpoint"> => ({
+  showExecutionCheckpoint: (parameters, options) =>
+    request(
+      { method: "execution.checkpoint.show", parameters },
+      executionWorktreeCheckpointShowResultSchema,
+      options,
+    ).pipe(
+      Effect.flatMap((result) =>
+        matchedWorktree(
+          result,
+          result.checkpoint.id === parameters.checkpointId,
+        ),
+      ),
+    ),
+});
+
+const makeExecutionCheckpointMutation = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "createExecutionCheckpoint"> => ({
+  createExecutionCheckpoint: (parameters, options) =>
+    request(
+      { method: "execution.checkpoint.create", parameters },
+      executionWorktreeCheckpointCreateResultSchema,
+      options,
+    ).pipe(
+      Effect.flatMap((result) =>
+        matchedWorktree(
+          result,
+          result.operation.commandId === parameters.commandId &&
+            result.operation.instanceId === parameters.instanceId,
+        ),
+      ),
+    ),
+});
+
+const makeExecutionOperations = (request: LocalNodeEffectRequester) => ({
+  ...makeExecutionCatalogOperations(request),
+  ...makeExecutionCheckpointMutation(request),
+  ...makeExecutionCheckpointRead(request),
+  ...makeExecutionCommandOperations(request),
+  ...makeExecutionPlacementOperations(request),
+  ...makeExecutionWorktreeCreation(request),
+  ...makeExecutionWorktreeReads(request),
+  ...makeExecutionWorktreeSettlement(request),
+});
+
+const makeReceiptOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "getReceipt" | "listReceipts"> => ({
+  getReceipt: (parameters, options) =>
+    request(
+      { method: "receipt.get", parameters },
+      receiptGetResultSchema,
+      options,
+    ),
+  listReceipts: (parameters, options) =>
+    request(
+      { method: "receipt.list", parameters },
+      receiptListResultSchema,
+      options,
+    ),
+});
+
+const makeIntegrationAuthorizationApplyOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  | "applyClaudeCodeIntegration"
+  | "applyCodexIntegration"
+  | "applyPiRpcIntegration"
+> => ({
+  applyClaudeCodeIntegration: (parameters, options) =>
+    request(
+      { method: "integration.apply.claude-code", parameters },
+      integrationApplyClaudeCodeResultSchema,
+      options,
+    ),
+  applyCodexIntegration: (parameters, options) =>
+    request(
+      { method: "integration.apply.codex", parameters },
+      integrationApplyCodexResultSchema,
+      options,
+    ),
+  applyPiRpcIntegration: (parameters, options) =>
+    request(
+      { method: "integration.apply.pi-rpc", parameters },
+      integrationApplyPiRpcResultSchema,
+      options,
+    ),
+});
+
+const makeIntegrationAuthorizationRemoveOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  | "removeClaudeCodeIntegration"
+  | "removeCodexIntegration"
+  | "removePiRpcIntegration"
+> => ({
+  removeClaudeCodeIntegration: (parameters, options) =>
+    request(
+      { method: "integration.remove.claude-code", parameters },
+      integrationRemoveClaudeCodeResultSchema,
+      options,
+    ),
+  removeCodexIntegration: (parameters, options) =>
+    request(
+      { method: "integration.remove.codex", parameters },
+      integrationRemoveCodexResultSchema,
+      options,
+    ),
+  removePiRpcIntegration: (parameters, options) =>
+    request(
+      { method: "integration.remove.pi-rpc", parameters },
+      integrationRemovePiRpcResultSchema,
+      options,
+    ),
+});
+
+const makeIntegrationAuthorizationPlanOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "planClaudeCodeIntegration" | "planCodexIntegration" | "planPiRpcIntegration"
+> => ({
+  planClaudeCodeIntegration: (parameters, options) =>
+    request(
+      { method: "integration.plan.claude-code", parameters },
+      integrationPlanClaudeCodeResultSchema,
+      options,
+    ),
+  planCodexIntegration: (parameters, options) =>
+    request(
+      { method: "integration.plan.codex", parameters },
+      integrationPlanCodexResultSchema,
+      options,
+    ),
+  planPiRpcIntegration: (parameters, options) =>
+    request(
+      { method: "integration.plan.pi-rpc", parameters },
+      integrationPlanPiRpcResultSchema,
+      options,
+    ),
+});
+
+const makeIntegrationAuthorizationStatusOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  | "statusClaudeCodeIntegration"
+  | "statusCodexIntegration"
+  | "statusPiRpcIntegration"
+> => ({
+  statusClaudeCodeIntegration: (parameters, options) =>
+    request(
+      { method: "integration.status.claude-code", parameters },
+      integrationStatusClaudeCodeResultSchema,
+      options,
+    ),
+  statusCodexIntegration: (parameters, options) =>
+    request(
+      { method: "integration.status.codex", parameters },
+      integrationStatusCodexResultSchema,
+      options,
+    ),
+  statusPiRpcIntegration: (parameters, options) =>
+    request(
+      { method: "integration.status.pi-rpc", parameters },
+      integrationStatusPiRpcResultSchema,
+      options,
+    ),
+});
+
+const makeIntegrationAuthorizationOperations = (
+  request: LocalNodeEffectRequester,
+) => ({
+  ...makeIntegrationAuthorizationApplyOperations(request),
+  ...makeIntegrationAuthorizationPlanOperations(request),
+  ...makeIntegrationAuthorizationRemoveOperations(request),
+  ...makeIntegrationAuthorizationStatusOperations(request),
+});
+
+const makeRuntimeOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "listInstalledHarnesses" | "probeRuntime"> => ({
+  listInstalledHarnesses: (parameters, options) =>
+    request(
+      { method: "harness.installed.list", parameters },
+      installedHarnessListResultSchema,
+      options,
+    ),
+  probeRuntime: (parameters, options) =>
+    request(
+      { method: "runtime.probe", parameters },
+      runtimeProbeResultSchema,
+      options,
+    ),
+});
+
+type SessionCommandOperations = Pick<
+  LocalNodeEffectClient,
+  "createSession" | "spawnSession" | "startSession"
+>;
+
+const makeSessionCommandOperations = (
+  request: LocalNodeEffectRequester,
+): SessionCommandOperations => ({
+  createSession: (parameters, options) =>
+    request(
+      { method: "session.create", parameters },
+      sessionCreateResultSchema,
+      options,
+    ),
+  spawnSession: (parameters, options) =>
+    request(
+      { method: "session.spawn", parameters },
+      sessionSpawnResultSchema,
+      options,
+    ),
+  startSession: (parameters, options) =>
+    request(
+      { method: "session.start", parameters },
+      sessionStartResultSchema,
+      options,
+    ),
+});
+
+type SessionLifecycleOperations = Pick<
+  LocalNodeEffectClient,
+  "resumeSession" | "stopSession"
+>;
+
+const makeSessionLifecycleOperations = (
+  request: LocalNodeEffectRequester,
+): SessionLifecycleOperations => ({
+  resumeSession: (parameters, options) =>
+    request(
+      { method: "session.resume", parameters },
+      sessionResumeResultSchema,
+      options,
+    ),
+  stopSession: (parameters, options) =>
+    request(
+      { method: "session.stop", parameters },
+      sessionStopResultSchema,
+      options,
+    ),
+});
+
+type SessionQueryOperations = Pick<
+  LocalNodeEffectClient,
+  "listSessionEvents" | "listSessions" | "observeSessions" | "showSession"
+>;
+
+const makeSessionQueryOperations = (
+  request: LocalNodeEffectRequester,
+): SessionQueryOperations => ({
+  listSessionEvents: (parameters, options) =>
+    request(
+      { method: "session.events.list", parameters },
+      sessionEventsListResultSchema,
+      options,
+    ),
+  listSessions: (parameters, options) =>
+    request(
+      { method: "session.list", parameters },
+      sessionListResultSchema,
+      options,
+    ),
+  observeSessions: (parameters, options) =>
+    request(
+      { method: "session.observe", parameters },
+      sessionObserveResultSchema,
+      options,
+    ),
+  showSession: (parameters, options) =>
+    request(
+      { method: "session.show", parameters },
+      sessionShowResultSchema,
+      options,
+    ),
+});
+
+const makeTurnOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "interruptTurn" | "sendTurn" | "showTurn" | "waitTurns"
+> => ({
+  interruptTurn: (parameters, options) =>
+    request(
+      { method: "turn.interrupt", parameters },
+      turnInterruptResultSchema,
+      options,
+    ),
+  sendTurn: (parameters, options) =>
+    request({ method: "turn.send", parameters }, turnSendResultSchema, options),
+  showTurn: (parameters, options) =>
+    request({ method: "turn.show", parameters }, turnShowResultSchema, options),
+  waitTurns: (parameters, options) =>
+    request({ method: "turn.wait", parameters }, turnWaitResultSchema, options),
+});
+
+const makeTerminalControllerOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  | "acquireTerminalController"
+  | "releaseTerminalController"
+  | "requestTerminalController"
+> => ({
+  acquireTerminalController: (parameters, options) =>
+    request(
+      { method: "terminal.controller.acquire", parameters },
+      liveTerminalControllerAcquireResultSchema,
+      options,
+    ),
+  releaseTerminalController: (parameters, options) =>
+    request(
+      { method: "terminal.controller.release", parameters },
+      liveTerminalControllerReleaseResultSchema,
+      options,
+    ),
+  requestTerminalController: (parameters, options) =>
+    request(
+      { method: "terminal.controller.request", parameters },
+      liveTerminalControllerRequestResultSchema,
+      options,
+    ),
+});
+
+const makeTerminalMutationOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "closeTerminal" | "resizeTerminal" | "signalTerminal"
+> => ({
+  closeTerminal: (parameters, options) =>
+    request(
+      { method: "terminal.session.close", parameters },
+      liveTerminalCloseResultSchema,
+      options,
+    ),
+  resizeTerminal: (parameters, options) =>
+    request(
+      { method: "terminal.session.resize", parameters },
+      liveTerminalResizeResultSchema,
+      options,
+    ),
+  signalTerminal: (parameters, options) =>
+    request(
+      { method: "terminal.session.signal", parameters },
+      liveTerminalSignalResultSchema,
+      options,
+    ),
+});
+
+const makeTerminalWriteOperation = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "writeTerminalInput"> => ({
+  writeTerminalInput: (parameters, options) =>
+    request(
+      { method: "terminal.input.write", parameters },
+      liveTerminalWriteResultSchema,
+      options,
+    ),
+});
+
+const makeTerminalCreateOperation = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "createTerminal"> => ({
+  createTerminal: (parameters, options) =>
+    request(
+      { method: "terminal.create", parameters },
+      terminalCreateResultSchema,
+      options,
+    ),
+});
+
+const makeTerminalQueryOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "listTerminalEvents" | "listTerminals" | "showTerminal"
+> => ({
+  listTerminalEvents: (parameters, options) =>
+    request(
+      { method: "terminal.events.list", parameters },
+      terminalEventsListResultSchema,
+      options,
+    ),
+  listTerminals: (parameters, options) =>
+    request(
+      { method: "terminal.list", parameters },
+      terminalListResultSchema,
+      options,
+    ),
+  showTerminal: (parameters, options) =>
+    request(
+      { method: "terminal.show", parameters },
+      terminalShowResultSchema,
+      options,
+    ),
+});
+
+const makeTerminalControllerQueryOperation = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "showTerminalControllerRequest"> => ({
+  showTerminalControllerRequest: (parameters, options) =>
+    request(
+      { method: "terminal.controller.request.show", parameters },
+      liveTerminalControllerRequestShowResultSchema,
+      options,
+    ),
+});
+
+const makeTerminalReadOperation = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "readTerminal"> => ({
+  readTerminal: (parameters, options) =>
+    request(
+      { method: "terminal.read", parameters },
+      terminalReadResultSchema,
+      options,
+    ),
+});
+
+const makeOrchestrationRunOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "createOrchestrationRun" | "listOrchestrationRuns" | "showOrchestrationRun"
+> => ({
+  createOrchestrationRun: (parameters, options) =>
+    request(
+      { method: "run.create", parameters },
+      orchestrationRunCreateResultSchema,
+      options,
+    ),
+  listOrchestrationRuns: (parameters, options) =>
+    request(
+      { method: "run.list", parameters },
+      orchestrationRunListResultSchema,
+      options,
+    ),
+  showOrchestrationRun: (parameters, options) =>
+    request(
+      { method: "run.show", parameters },
+      orchestrationRunShowResultSchema,
+      options,
+    ),
+});
+
+const makeOrchestrationTaskOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "listOrchestrationTasks" | "showOrchestrationTask"
+> => ({
+  listOrchestrationTasks: (parameters, options) =>
+    request(
+      { method: "run.task.list", parameters },
+      orchestrationTaskListResultSchema,
+      options,
+    ),
+  showOrchestrationTask: (parameters, options) =>
+    request(
+      { method: "run.task.show", parameters },
+      orchestrationTaskShowResultSchema,
+      options,
+    ),
+});
+
+const makeOrchestrationInboxOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "acknowledgeOrchestrationDelivery" | "checkOrchestrationInbox"
+> => ({
+  acknowledgeOrchestrationDelivery: (parameters, options) =>
+    request(
+      { method: "run.inbox.ack", parameters },
+      orchestrationInboxAckResultSchema,
+      options,
+    ),
+  checkOrchestrationInbox: (parameters, options) =>
+    request(
+      { method: "run.inbox.check", parameters },
+      orchestrationInboxCheckResultSchema,
+      options,
+    ),
+});
+
+const makeOrchestrationQuestionOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  | "cancelOrchestrationQuestion"
+  | "openOrchestrationQuestion"
+  | "replyOrchestrationQuestion"
+> => ({
+  cancelOrchestrationQuestion: (parameters, options) =>
+    request(
+      { method: "run.question.cancel", parameters },
+      orchestrationQuestionCancelResultSchema,
+      options,
+    ),
+  openOrchestrationQuestion: (parameters, options) =>
+    request(
+      { method: "run.question.open", parameters },
+      orchestrationQuestionOpenResultSchema,
+      options,
+    ),
+  replyOrchestrationQuestion: (parameters, options) =>
+    request(
+      { method: "run.question.reply", parameters },
+      orchestrationQuestionReplyResultSchema,
+      options,
+    ),
+});
+
+const makeOrchestrationSettlementOperation = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "settleOrchestrationDispatchTerminal"> => ({
+  settleOrchestrationDispatchTerminal: (parameters, options) =>
+    request(
+      { method: "run.dispatch.settle-terminal", parameters },
+      orchestrationDispatchSettleTerminalResultSchema,
+      options,
+    ),
+});
+
+const makeOrchestrationDispatchShowOperation = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "showOrchestrationDispatch"> => ({
+  showOrchestrationDispatch: (parameters, options) =>
+    request(
+      { method: "run.dispatch.show", parameters },
+      orchestrationDispatchShowResultSchema,
+      options,
+    ),
+});
+
+const invalidProjectWorkspaceResponse = (): never => {
+  throw new MaiaClientError(
+    "invalid_response",
+    "The Workspace response did not match the request.",
+  );
+};
+
+const invalidVoicePiRelayResponse = (): never => {
+  throw new MaiaClientError(
+    "invalid_response",
+    "The Pi voice relay response did not match the request.",
+  );
+};
+
+const makeSessionOperations = (request: LocalNodeEffectRequester) => ({
+  ...makeSessionCommandOperations(request),
+  ...makeSessionLifecycleOperations(request),
+  ...makeSessionQueryOperations(request),
+  ...makeSessionMailboxOperations(request),
+});
+
+const makeProjectNavigationOperations = (
+  request: LocalNodeEffectRequester,
+) => ({
+  ...makeConnectionOperations(request),
+  ...makeProjectWorkspaceOperations(request, invalidProjectWorkspaceResponse),
+  ...makeContainerOperations(request),
+  ...makePresentationOperations(request),
+});
+
+/** Node-owned host resources a client borrows: provider pools and TCP ports. */
+const makeNodeResourceOperations = (request: LocalNodeEffectRequester) => ({
+  ...makePortLeaseOperations(request),
+  ...makeProviderPoolOperations(request),
+});
+
+/** Control operations a person confirms. */
+const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
+  ...makeAgentPermissionOperations(request),
+  ...makeHoldOperations(request),
+});
+
+/** Run records, their mailbox, questions and dispatch settlement. */
+const makeOrchestrationOperations = (request: LocalNodeEffectRequester) => ({
+  ...makeOrchestrationInboxOperations(request),
+  ...makeOrchestrationQuestionOperations(request),
+  ...makeOrchestrationRunOperations(request),
+  ...makeOrchestrationTaskOperations(request),
+  ...makeOrchestrationDispatchShowOperation(request),
+  ...makeOrchestrationSettlementOperation(request),
+});
+
+// Operation composition keeps the public client surface mechanically auditable.
+export const makeLocalNodeEffectClient = (
+  request: LocalNodeEffectRequester,
+): LocalNodeEffectClient => ({
+  ...makeExecutionOperations(request),
+  ...makeExecutionRelocationOperations(request),
+  ...makeIntegrationAuthorizationOperations(request),
+  ...makeInteractionOperations(request),
+  ...makeInvocationContextOperations(request),
+  ...makeLifecycleOperations(request),
+  ...makeOrchestrationOperations(request),
+  ...makeProjectNavigationOperations(request),
+  ...makeNodeResourceOperations(request),
+  ...makeReceiptOperations(request),
+  ...makeRuntimeOperations(request),
+  ...makeSessionOperations(request),
+  ...makeOperatorControlOperations(request),
+  ...makeTerminalControllerOperations(request),
+  ...makeTerminalControllerQueryOperation(request),
+  ...makeTerminalCreateOperation(request),
+  ...makeTerminalMutationOperations(request),
+  ...makeTerminalQueryOperations(request),
+  ...makeTerminalReadOperation(request),
+  ...makeTerminalWriteOperation(request),
+  ...makeTurnOperations(request),
+  ...makeVoicePiRelayOperations(request, invalidVoicePiRelayResponse),
+  ...makeVoiceManagedTurnOperations(request),
+});
+
+/** The Effect client over a caller's Promise transport, for Effect programs and their tests. */
+export const createLocalNodeEffectClient = (
+  transport: MaiaTransport,
+): LocalNodeEffectClient =>
+  makeLocalNodeEffectClient(
+    makeLocalNodeEffectRequester(fromPromiseTransport(transport)),
+  );

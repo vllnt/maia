@@ -1,14 +1,13 @@
 import {
   type PresentationProjectListParameters,
   presentationProjectListParametersSchema,
+  type PresentationProjectListResult,
   presentationProjectListResultSchema,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import type {
-  LocalNodeRequester,
-  LocalNodeRequestOptions,
-} from "../request/index.js";
+import type { LocalNodeEffectRequester } from "../request/effect.js";
+import type { LocalNodeRequestOptions } from "../request/index.js";
 import { MaiaClientError } from "../request/index.js";
 
 const parse = (value: unknown, expected: PresentationProjectListParameters) => {
@@ -28,29 +27,24 @@ const parse = (value: unknown, expected: PresentationProjectListParameters) => {
     );
   return result;
 };
-export const requestProjectList = Effect.fn(
-  "PresentationClient.requestProjectList",
-)(function* (
-  request: LocalNodeRequester,
+export const requestProjectList = <TError>(
+  request: LocalNodeEffectRequester<TError>,
   input: PresentationProjectListParameters,
   options: LocalNodeRequestOptions,
-) {
-  const parameters = yield* Effect.try({
-    catch: () =>
-      new MaiaClientError(
-        "invalid_request",
-        "The Project presentation request failed runtime validation.",
-      ),
-    try: () => presentationProjectListParametersSchema.parse(input),
-  });
-  const expected = { ...parameters, page: { ...parameters.page } };
-  return yield* Effect.tryPromise({
-    catch: (error) => error,
-    try: () =>
-      request(
-        { method: "presentation.project-list.show", parameters },
-        { parse: (value) => parse(value, expected) },
-        options,
-      ),
-  });
-});
+): Effect.Effect<PresentationProjectListResult, MaiaClientError | TError> =>
+  Effect.gen(function* () {
+    const parameters = yield* Effect.try({
+      catch: () =>
+        new MaiaClientError(
+          "invalid_request",
+          "The Project presentation request failed runtime validation.",
+        ),
+      try: () => presentationProjectListParametersSchema.parse(input),
+    });
+    const expected = { ...parameters, page: { ...parameters.page } };
+    return yield* request(
+      { method: "presentation.project-list.show", parameters },
+      { parse: (value) => parse(value, expected) },
+      options,
+    );
+  }).pipe(Effect.withSpan("PresentationClient.requestProjectList"));

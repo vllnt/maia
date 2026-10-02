@@ -1,13 +1,15 @@
-import {
-  type ProviderPoolListParameters,
-  type ProviderPoolListResult,
-  providerPoolListResultSchema,
+import type {
+  ProviderPoolListParameters,
+  ProviderPoolListResult,
 } from "@maiaos/protocol";
 
+import { fromPromiseRequester, toPromiseClient } from "../request/effect.js";
 import type {
   LocalNodeRequester,
   LocalNodeRequestOptions,
 } from "../request/index.js";
+
+import { makeProviderPoolOperations } from "./effect.js";
 
 export type ProviderPoolClient = {
   readonly listProviderPools: (
@@ -18,11 +20,7 @@ export type ProviderPoolClient = {
 
 export const makeProviderPoolClient = (
   request: LocalNodeRequester,
-): ProviderPoolClient => ({
-  listProviderPools: (parameters, options) =>
-    request(
-      { method: "provider.pool.list", parameters },
-      providerPoolListResultSchema,
-      options,
-    ),
-});
+): ProviderPoolClient =>
+  toPromiseClient<ProviderPoolClient>(
+    makeProviderPoolOperations(fromPromiseRequester(request)),
+  );

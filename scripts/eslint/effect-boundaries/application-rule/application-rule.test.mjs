@@ -6,7 +6,7 @@ import { promiseOrchestration } from "../promise-orchestration/index.mjs";
 import { restrictedImports } from "../restricted-imports/index.mjs";
 import { reportsOf } from "../testing/fixture.mjs";
 
-const facade = "packages/sdk/src/voice/pi-relay.ts";
+const facade = "packages/sdk/src/voice/orchestrator.ts";
 const text = `export const load = async () => JSON.parse(await read());
 `;
 
@@ -23,7 +23,7 @@ void test("the same code anywhere else is reported", () => {
   assert.deepEqual(
     reportsOf(
       promiseOrchestration,
-      "packages/sdk/src/voice/pi-relay-copy.ts",
+      "packages/sdk/src/voice/orchestrator-copy.ts",
       text,
     ),
     ["asyncFunction@1", "await@1"],

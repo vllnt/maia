@@ -1,0 +1,348 @@
+import {
+  projectContextListResultSchema,
+  type ProjectContextRecordParameters,
+  type ProjectContextRecordResult,
+  projectContextRecordResultSchema,
+  projectContextShowResultSchema,
+  projectCreateConfirmResultSchema,
+  projectCreatePreviewResultSchema,
+  projectListResultSchema,
+  projectRegisterResultSchema,
+  projectRenameConfirmResultSchema,
+  projectRenamePreviewResultSchema,
+  projectShowResultSchema,
+  workspaceContextShowResultSchema,
+  workspaceListResultSchema,
+  type WorkspaceMembershipAttachParameters,
+  type WorkspaceMembershipAttachResult,
+  workspaceMembershipAttachResultSchema,
+  workspaceRepositoryAttachResultSchema,
+  type WorkspaceSelectParameters,
+  type WorkspaceSelectResult,
+  workspaceSelectResultSchema,
+  workspaceShowResultSchema,
+} from "@maiaos/protocol";
+import * as Effect from "effect/Effect";
+
+import {
+  type EffectClient,
+  failInvalidResponse,
+  type LocalNodeEffectRequester,
+  verifiedMutation,
+} from "../request/effect.js";
+import type {
+  LocalNodeRequestOptions,
+  MaiaClientError,
+} from "../request/index.js";
+
+import type {
+  InvalidProjectWorkspaceResponse,
+  ProjectWorkspaceClient,
+} from "./project-workspace.js";
+
+type ProjectWorkspaceRequestContext<TError> = {
+  readonly invalidResponse: InvalidProjectWorkspaceResponse;
+  readonly request: LocalNodeEffectRequester<TError>;
+};
+
+/** The result when its echo matches the request; the caller's rejection otherwise. */
+const matchedResult = <TResult>(
+  context: ProjectWorkspaceRequestContext<unknown>,
+  result: TResult,
+  matches: boolean,
+): Effect.Effect<TResult, MaiaClientError> =>
+  matches
+    ? Effect.succeed(result)
+    : failInvalidResponse(context.invalidResponse);
+
+const requestWorkspaceMembershipAttach = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+  parameters: WorkspaceMembershipAttachParameters,
+  options: LocalNodeRequestOptions,
+): Effect.Effect<WorkspaceMembershipAttachResult, MaiaClientError | TError> =>
+  context
+    .request(
+      { method: "workspace.membership.attach", parameters },
+      workspaceMembershipAttachResultSchema,
+      options,
+    )
+    .pipe(
+      Effect.flatMap((result) =>
+        matchedResult(
+          context,
+          result,
+          result.receipt.commandId === parameters.commandId &&
+            result.workspace.id === parameters.workspaceId &&
+            result.membership.workspaceId === parameters.workspaceId &&
+            result.membership.projectId === parameters.projectId &&
+            result.membership.repositoryId === parameters.repositoryId,
+        ),
+      ),
+    );
+
+const requestWorkspaceSelect = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+  parameters: WorkspaceSelectParameters,
+  options: LocalNodeRequestOptions,
+): Effect.Effect<WorkspaceSelectResult, MaiaClientError | TError> =>
+  context
+    .request(
+      { method: "workspace.select", parameters },
+      workspaceSelectResultSchema,
+      options,
+    )
+    .pipe(
+      Effect.flatMap((result) =>
+        matchedResult(
+          context,
+          result,
+          result.receipt.commandId === parameters.commandId &&
+            result.workspace.id === parameters.workspaceId &&
+            result.context.systemPromptInput.focus.projectId ===
+              parameters.projectId &&
+            result.context.systemPromptInput.focus.repositoryId ===
+              parameters.repositoryId,
+        ),
+      ),
+    );
+
+const requestProjectContextRecord = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+  parameters: ProjectContextRecordParameters,
+  options: LocalNodeRequestOptions,
+): Effect.Effect<ProjectContextRecordResult, MaiaClientError | TError> =>
+  context
+    .request(
+      { method: "project.context.record", parameters },
+      projectContextRecordResultSchema,
+      options,
+    )
+    .pipe(
+      Effect.flatMap((result) =>
+        matchedResult(
+          context,
+          result,
+          result.receipt.commandId === parameters.commandId &&
+            result.note.body === parameters.body &&
+            result.note.projectId === parameters.projectId &&
+            result.note.attribution === parameters.attribution,
+        ),
+      ),
+    );
+
+const makeProjectOperations = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+): Pick<
+  EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
+  "listProjects" | "registerProject" | "showProject"
+> => ({
+  listProjects: (parameters, options) =>
+    context.request(
+      { method: "project.list", parameters },
+      projectListResultSchema,
+      options,
+    ),
+  registerProject: (parameters, options) =>
+    context.request(
+      { method: "project.register", parameters },
+      projectRegisterResultSchema,
+      options,
+    ),
+  showProject: (parameters, options) =>
+    context.request(
+      { method: "project.show", parameters },
+      projectShowResultSchema,
+      options,
+    ),
+});
+const makeProjectContextOperations = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+): Pick<
+  EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
+  "listProjectContext" | "recordProjectContext" | "showProjectContext"
+> => ({
+  listProjectContext: (parameters, options) =>
+    context.request(
+      { method: "project.context.list", parameters },
+      projectContextListResultSchema,
+      options,
+    ),
+  recordProjectContext: (parameters, options) =>
+    requestProjectContextRecord(context, parameters, options),
+  showProjectContext: (parameters, options) =>
+    context.request(
+      { method: "project.context.show", parameters },
+      projectContextShowResultSchema,
+      options,
+    ),
+});
+
+const makeWorkspaceReadOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Pick<
+  EffectClient<ProjectWorkspaceClient, TError>,
+  "listWorkspaces" | "showWorkspace" | "showWorkspaceContext"
+> => ({
+  listWorkspaces: (parameters, options) =>
+    request(
+      { method: "workspace.list", parameters },
+      workspaceListResultSchema,
+      options,
+    ),
+  showWorkspace: (parameters, options) =>
+    request(
+      { method: "workspace.show", parameters },
+      workspaceShowResultSchema,
+      options,
+    ),
+  showWorkspaceContext: (parameters, options) =>
+    request(
+      { method: "workspace.context.show", parameters },
+      workspaceContextShowResultSchema,
+      options,
+    ),
+});
+
+const makeWorkspaceMutationOperations = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+): Pick<
+  EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
+  "attachWorkspaceMembership" | "attachWorkspaceRepository" | "selectWorkspace"
+> => ({
+  attachWorkspaceMembership: (parameters, options) =>
+    requestWorkspaceMembershipAttach(context, parameters, options),
+  attachWorkspaceRepository: (parameters, options) =>
+    context.request(
+      { method: "workspace.repository.attach", parameters },
+      workspaceRepositoryAttachResultSchema,
+      options,
+    ),
+  selectWorkspace: (parameters, options) =>
+    requestWorkspaceSelect(context, parameters, options),
+});
+
+const makeProjectCreatePreview = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+): Pick<
+  EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
+  "previewProjectCreate"
+> => ({
+  previewProjectCreate: (parameters, options) =>
+    context.request(
+      { method: "project.create.preview", parameters },
+      {
+        parse: (value) => {
+          const result = projectCreatePreviewResultSchema.parse(value);
+          return result.commandId === parameters.commandId &&
+            result.name === parameters.name.trim() &&
+            result.containerId === parameters.containerId &&
+            result.expectedContainerRevision ===
+              parameters.expectedContainerRevision
+            ? result
+            : context.invalidResponse();
+        },
+      },
+      options,
+    ),
+});
+const makeProjectRenamePreview = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+): Pick<
+  EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
+  "previewProjectRename"
+> => ({
+  previewProjectRename: (parameters, options) =>
+    context.request(
+      { method: "project.rename.preview", parameters },
+      {
+        parse: (value) => {
+          const result = projectRenamePreviewResultSchema.parse(value);
+          return result.commandId === parameters.commandId &&
+            result.name === parameters.name.trim() &&
+            result.containerId === parameters.containerId &&
+            result.projectId === parameters.projectId &&
+            result.expectedRevision === parameters.expectedRevision
+            ? result
+            : context.invalidResponse();
+        },
+      },
+      options,
+    ),
+});
+const makeProjectCreateConfirmation = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+): Pick<
+  EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
+  "confirmProjectCreate"
+> => ({
+  confirmProjectCreate: (parameters, options) =>
+    context.request(
+      { method: "project.create.confirm", parameters },
+      {
+        parse: (value) => {
+          const result = projectCreateConfirmResultSchema.parse(value);
+          return result.commandId === parameters.commandId &&
+            result.project.name === parameters.name.trim() &&
+            result.inputDigest === parameters.inputDigest &&
+            result.containerId === parameters.containerId &&
+            result.expectedContainerRevision ===
+              parameters.expectedContainerRevision
+            ? result
+            : context.invalidResponse();
+        },
+      },
+      options,
+    ),
+});
+const makeProjectRenameConfirmation = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+): Pick<
+  EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
+  "confirmProjectRename"
+> => ({
+  confirmProjectRename: (parameters, options) =>
+    context.request(
+      { method: "project.rename.confirm", parameters },
+      {
+        parse: (value) => {
+          const result = projectRenameConfirmResultSchema.parse(value);
+          return result.commandId === parameters.commandId &&
+            result.project.name === parameters.name.trim() &&
+            result.inputDigest === parameters.inputDigest &&
+            result.containerId === parameters.containerId &&
+            result.project.id === parameters.projectId &&
+            result.expectedRevision === parameters.expectedRevision
+            ? result
+            : context.invalidResponse();
+        },
+      },
+      options,
+    ),
+});
+
+/** Confirmations whose rejected acknowledgement reports an unknown outcome. */
+const confirmationContextOf = <TError>(
+  context: ProjectWorkspaceRequestContext<TError>,
+): ProjectWorkspaceRequestContext<MaiaClientError | TError> => ({
+  invalidResponse: context.invalidResponse,
+  request: (payload, output, options) =>
+    verifiedMutation(context.request(payload, output, options), options),
+});
+
+export const makeProjectWorkspaceOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+  invalidResponse: InvalidProjectWorkspaceResponse,
+): EffectClient<ProjectWorkspaceClient, MaiaClientError | TError> => {
+  const context = { invalidResponse, request };
+  const confirmationContext = confirmationContextOf(context);
+  return {
+    ...makeProjectCreatePreview(context),
+    ...makeProjectRenamePreview(context),
+    ...makeProjectCreateConfirmation(confirmationContext),
+    ...makeProjectRenameConfirmation(confirmationContext),
+    ...makeProjectOperations(context),
+    ...makeProjectContextOperations(context),
+    ...makeWorkspaceReadOperations(request),
+    ...makeWorkspaceMutationOperations(context),
+  };
+};

@@ -31,21 +31,22 @@ const boundaryAdapters = [
   {
     adapter: "SDK Promise facade",
     allows: asyncAwait,
-    files: [
-      "packages/sdk/src/client/local-node-client.ts",
-      "packages/sdk/src/project-workspace/project-workspace.ts",
-      "packages/sdk/src/request/maia-client.ts",
-      "packages/sdk/src/voice/orchestrator.ts",
-      "packages/sdk/src/voice/pi-relay.ts",
-    ],
+    files: ["packages/sdk/src/voice/orchestrator.ts"],
     reason:
       "The public SDK API and its MaiaTransport contract return Promises and take AbortSignal, and must not expose Effect types (packages/sdk/AGENTS.md).",
+  },
+  {
+    adapter: "SDK Promise facade",
+    allows: ["raw-globals/fetch"],
+    files: ["packages/sdk/src/node/fetch.ts"],
+    reason:
+      "The public NodeApiTransportOptions.fetch option takes a WHATWG fetch and defaults to the platform's own; this module only reads that default, and the Effect transport lifts each call.",
   },
   {
     adapter: "SDK public errors",
     allows: ["error-classes/errorClass"],
     files: [
-      "packages/sdk/src/request/maia-client.ts",
+      "packages/sdk/src/request/client-error.ts",
       "packages/sdk/src/voice/orchestrator.ts",
     ],
     reason:
@@ -110,7 +111,7 @@ const boundaryAdapters = [
       "packages/agent/src/extensions/goal/extension.ts",
       "packages/agent/src/extensions/tasks/extension.ts",
       "packages/agent/src/resources/resources.ts",
-      "packages/sdk/src/node/local-node.ts",
+      "packages/sdk/src/node/discovery.ts",
       "services/node/src/configuration/filesystem.ts",
       "services/node/src/configuration/writer.ts",
       "services/node/src/execution/file-reader.ts",

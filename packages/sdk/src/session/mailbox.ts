@@ -1,19 +1,19 @@
-import {
-  type SessionInboxAckParameters,
-  type SessionInboxAckResult,
-  sessionInboxAckResultSchema,
-  type SessionInboxCheckParameters,
-  type SessionInboxCheckResult,
-  sessionInboxCheckResultSchema,
-  type SessionMessageSendParameters,
-  type SessionMessageSendResult,
-  sessionMessageSendResultSchema,
+import type {
+  SessionInboxAckParameters,
+  SessionInboxAckResult,
+  SessionInboxCheckParameters,
+  SessionInboxCheckResult,
+  SessionMessageSendParameters,
+  SessionMessageSendResult,
 } from "@maiaos/protocol";
 
+import { fromPromiseRequester, toPromiseClient } from "../request/effect.js";
 import type {
   LocalNodeRequester,
   LocalNodeRequestOptions,
 } from "../request/index.js";
+
+import { makeSessionMailboxOperations } from "./effect.js";
 
 export type SessionMailboxClient = {
   readonly acknowledgeSessionDelivery: (
@@ -32,23 +32,7 @@ export type SessionMailboxClient = {
 
 export const makeSessionMailboxClient = (
   request: LocalNodeRequester,
-): SessionMailboxClient => ({
-  acknowledgeSessionDelivery: (parameters, options) =>
-    request(
-      { method: "session.inbox.ack", parameters },
-      sessionInboxAckResultSchema,
-      options,
-    ),
-  checkSessionInbox: (parameters, options) =>
-    request(
-      { method: "session.inbox.check", parameters },
-      sessionInboxCheckResultSchema,
-      options,
-    ),
-  sendSessionMessage: (parameters, options) =>
-    request(
-      { method: "session.message.send", parameters },
-      sessionMessageSendResultSchema,
-      options,
-    ),
-});
+): SessionMailboxClient =>
+  toPromiseClient<SessionMailboxClient>(
+    makeSessionMailboxOperations(fromPromiseRequester(request)),
+  );

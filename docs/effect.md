@@ -94,7 +94,10 @@ every other rule still applies to it.
 
 - **SDK Promise facade:** the public SDK API and its `MaiaTransport` return
   Promises and take `AbortSignal`; its two public error classes extend `Error`
-  so public declarations never reach `effect`.
+  so public declarations never reach `effect`. The facade runs each operation
+  of the SDK's Effect-native core once ([D-068](./decisions.md#d-068)), and
+  one module reads the platform `fetch` that the public
+  `NodeApiTransportOptions.fetch` option defaults to.
 - **Pi adapters:** Pi's session factories, tool `execute` callbacks and event
   handlers take or return Promises. The managed worker and the agent runner
   mix Pi calls with Maia-owned lifecycle and dispatch, so they are not listed.
