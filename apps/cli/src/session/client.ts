@@ -1,9 +1,14 @@
 import type {
+  Session,
   SessionCreateParameters,
   SessionCreateResult,
+  SessionCreationInput,
+  SessionCreationOutcome,
+  SessionCreationPlan,
   SessionEventsListResult,
   SessionInboxAckResult,
   SessionInboxCheckResult,
+  SessionListParameters,
   SessionListResult,
   SessionMessageSendResult,
   SessionObserveResult,
@@ -27,6 +32,9 @@ import {
   sessionStartParametersSchema,
   sessionStopParametersSchema,
 } from "@maiaos/sdk";
+import type * as NodeEffect from "@maiaos/sdk/node/effect";
+import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
+import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 
 import {
@@ -63,6 +71,11 @@ type SpawnSessionInput = {
   readonly harness: "maia-agent" | "pi";
   readonly parentSessionId: string;
   readonly workspaceId: string;
+};
+
+/** `session.list` parameters; the protocol schema checks each state. */
+export type ListSessionsInput = Omit<SessionListParameters, "states"> & {
+  readonly states?: readonly string[];
 };
 
 export type StartSessionInput = {
@@ -116,11 +129,9 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     });
   };
 
-  const listSessions = (input: {
-    readonly afterCursor: string;
-    readonly limit: number;
-    readonly projectId: string;
-  }): CliNodeEffect<SessionListResult> => {
+  const listSessions = (
+    input: ListSessionsInput,
+  ): CliNodeEffect<SessionListResult> => {
     return node.runValidatedNodeOperation(
       input,
       sessionListParametersSchema,
@@ -283,14 +294,55 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     });
   };
 
+  /** Runs an SDK Effect operation that draws IDs from the command's Crypto service. */
+  const withSdk = <TValue>(
+    operation: (
+      sdk: typeof NodeEffect,
+      client: LocalNodeEffectClient,
+    ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
+  ): CliNodeEffect<TValue> =>
+    Effect.flatMap(Crypto.Crypto, (crypto) =>
+      node.runNodeClientOperation((client) =>
+        Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
+          Effect.flatMap((sdk) => operation(sdk, client)),
+          Effect.provideService(Crypto.Crypto, crypto),
+        ),
+      ),
+    );
+
+  const planSessions = (
+    input: SessionCreationInput,
+  ): CliNodeEffect<SessionCreationPlan> =>
+    withSdk((sdk, client) => sdk.planSessionCreationEffect(client, input));
+
+  const runSessions = (
+    plan: SessionCreationPlan,
+  ): CliNodeEffect<readonly SessionCreationOutcome[]> =>
+    withSdk((sdk, client) => sdk.createSessionsEffect(client, plan));
+
+  const awaitSessionRunning = (input: {
+    readonly deadlineMilliseconds: number;
+    readonly sessionId: string;
+  }): CliNodeEffect<Session> =>
+    withSdk((sdk, client) =>
+      sdk.awaitSessionRunningEffect(
+        client,
+        input.sessionId,
+        input.deadlineMilliseconds,
+      ),
+    );
+
   return {
     acknowledgeAttachedSessionDelivery,
+    awaitSessionRunning,
     checkAttachedSessionInbox,
     createSession,
     listSessionEvents,
     listSessions,
     observeSessions,
+    planSessions,
     resumeSession,
+    runSessions,
     sendAttachedSessionMessage,
     showSession,
     spawnSession,

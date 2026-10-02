@@ -55,15 +55,17 @@ const describeRuntime = (runtime: RuntimeView): string => {
   ].join("\t");
 };
 
-/** One line per Session; stalled lines tell an operator where to act. */
+/**
+ * One line per Session: its ID, why it needs a person (or `-`), then its
+ * runtime; stalled lines tell an operator where to act.
+ */
 export const formatSessionObservation = (
   result: SessionObserveResult,
 ): string => {
   const header = `observed ${result.observedAt}\tstall-after=${String(result.stallAfterSeconds)}s`;
-  const lines = result.items.map((item) =>
-    item.runtime === undefined
-      ? `${item.sessionId}\tnot-live`
-      : `${item.sessionId}\t${describeRuntime(item.runtime)}`,
+  const lines = result.items.map(
+    (item) =>
+      `${item.sessionId}\t${item.attention ?? "-"}\t${item.runtime === undefined ? "not-live" : describeRuntime(item.runtime)}`,
   );
   return `${[header, ...(lines.length === 0 ? ["No live sessions."] : lines)].join("\n")}\n`;
 };

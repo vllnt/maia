@@ -3,6 +3,7 @@ import type { SessionObserveResult } from "@maiaos/sdk";
 export const observed: SessionObserveResult = {
   items: [
     {
+      attention: "stalled",
       runtime: {
         activity: {
           declinedRequests: 1,

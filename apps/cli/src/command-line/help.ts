@@ -399,6 +399,11 @@ const HELP_USAGE_ROWS = [
     6,
     `session create <workspace-id>${commandIdOption} [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>]`,
   ],
+  [
+    implemented,
+    6,
+    "session create [<workspace-id> | --workspace <workspace-id> | --project <project-id>] (--message <text> | --prompt-stdin | --from-file <path>) [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code>] [--base <branch-tag-or-commit>]",
+  ],
   [candidate, 6, "session diff <session-id> [--stat]"],
   [
     implemented,
@@ -413,7 +418,11 @@ const HELP_USAGE_ROWS = [
   [candidate, 6, "session agent-permission preview --input-stdin"],
   [candidate, 6, "session agent-permission confirm --input-stdin"],
   [candidate, 6, "session inbox check --attached [--limit <1..16>]"],
-  [implemented, 6, `session list --project <project-id>${pageOptions}`],
+  [
+    implemented,
+    6,
+    `session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention]${pageOptions}`,
+  ],
   [
     candidate,
     6,
@@ -433,7 +442,7 @@ const HELP_USAGE_ROWS = [
   [
     candidate,
     6,
-    `session start <session-id>${expectedRevisionOption}${commandIdOption}`,
+    `session start <session-id>${expectedRevisionOption}${commandIdOption} [--wait]`,
   ],
   [
     candidate,

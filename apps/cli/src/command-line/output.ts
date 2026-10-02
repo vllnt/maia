@@ -162,8 +162,11 @@ import {
   isRunLedgerResult,
 } from "../run-ledger/output/index.js";
 import {
+  type CliSessionTasksResult,
   formatSessionDiff,
+  formatSessionList,
   formatSessionObservation,
+  formatSessionTasks,
 } from "../session/output/index.js";
 import {
   type CliCompactStatusResult,
@@ -417,6 +420,10 @@ type CliSessionResult =
         readonly workspaceRevision: string;
         readonly worktree?: SessionCreateResult["session"]["worktree"];
       };
+    }
+  | {
+      readonly command: "session.create.tasks";
+      readonly result: CliSessionTasksResult;
     }
   | { readonly command: "session.diff"; readonly result: SessionDiffResult }
   | {
@@ -908,13 +915,6 @@ const formatWorkspaceList = (result: WorkspaceListResult): string =>
       `${workspace.id}\t${formatTerminalCell(workspace.name)}\t${workspace.kind}\t${workspace.revision}`,
   );
 
-const formatSessionList = (result: SessionListResult): string =>
-  formatRows(
-    result.items,
-    (session: SessionListResult["items"][number]) =>
-      `${session.id}\t${session.state}\t${session.workspaceId}`,
-  );
-
 const formatSessionEvents = (items: SessionEventsListResult["items"]): string =>
   formatRows(
     items,
@@ -953,26 +953,45 @@ const formatCodingSession = (
   result: Extract<
     CliSessionResult,
     {
-      readonly command: "session.archive" | "session.create" | "session.diff";
+      readonly command:
+        | "session.archive"
+        | "session.create"
+        | "session.create.tasks"
+        | "session.diff";
     }
   >,
 ): string => {
   if (result.command === "session.create")
     return formatSessionCreation(result.result);
+  if (result.command === "session.create.tasks")
+    return formatSessionTasks(result.result);
   if (result.command === "session.diff")
     return formatSessionDiff(result.result);
   const { archive, revision, sessionId, state } = result.result;
   return `${tab([sessionId, state, revision, archive.branch, archive.snapshot, archive.pruneAfter])}\n`;
 };
 
+const formatAgentPermission = (
+  result: Extract<
+    CliSessionResult,
+    {
+      readonly command:
+        "session.agent-permission.confirm" | "session.agent-permission.preview";
+    }
+  >,
+): string =>
+  result.command === "session.agent-permission.preview"
+    ? `${result.result.sessionId}\t${result.result.expiresAt}\n`
+    : `${result.result.receipt.receiptId}\t${result.result.delivery}\n`;
+
 const formatSessionSuccess = (result: CliSessionResult): string => {
   switch (result.command) {
-    case "session.agent-permission.preview":
-      return `${result.result.sessionId}\t${result.result.expiresAt}\n`;
     case "session.agent-permission.confirm":
-      return `${result.result.receipt.receiptId}\t${result.result.delivery}\n`;
+    case "session.agent-permission.preview":
+      return formatAgentPermission(result);
     case "session.archive":
     case "session.create":
+    case "session.create.tasks":
     case "session.diff":
       return formatCodingSession(result);
     case "session.events":

@@ -1,0 +1,294 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+import type {
+  SessionCreationInput,
+  SessionCreationOutcome,
+  SessionCreationPlan,
+} from "@maiaos/sdk";
+import { Effect } from "effect";
+
+import type { CliIo } from "../index.js";
+import { makeTestCli } from "../testing/cli.js";
+import {
+  absentNodeConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
+
+const item = (index: number, line: number, task: string) => ({
+  commands: {
+    create: `command_create_${String(index)}`,
+    send: `command_send_${String(index)}`,
+    start: `command_start_${String(index)}`,
+  },
+  index,
+  line,
+  task,
+});
+
+const planFor = (
+  input: SessionCreationInput,
+  refusals: SessionCreationPlan["refusals"] = [],
+): SessionCreationPlan => ({
+  items: input.text
+    .split("\n")
+    .map((text, line) => ({ line: line + 1, text: text.trim() }))
+    .filter(({ text }) => text !== "")
+    .map(({ line, text }, index) => item(index, line, text)),
+  refusals,
+  session: input.session,
+  workspaceId: input.workspaceId ?? "workspace_default",
+});
+
+const sent = (index: number): SessionCreationOutcome => ({
+  index,
+  sent: {},
+  sessionId: `session_${String(index)}`,
+  stage: "sent",
+  turnId: `turn_${String(index)}`,
+});
+
+type Run = {
+  readonly outcomes?: (plan: SessionCreationPlan) => SessionCreationOutcome[];
+  readonly refusals?: SessionCreationPlan["refusals"];
+  readonly stdin?: string;
+};
+
+/** The CLI with scripted SDK plan and run operations; records their input. */
+const runTasks = async (argv: readonly string[], run: Run = {}) => {
+  const planned: SessionCreationInput[] = [];
+  const ran: SessionCreationPlan[] = [];
+  const out: string[] = [];
+  const errors: string[] = [];
+  const dependencies = scriptedDependencies(absentNodeConnector, {
+    planSessions: (input) =>
+      Effect.sync(() => {
+        planned.push(input);
+        return { ok: true as const, value: planFor(input, run.refusals) };
+      }),
+    runSessions: (plan) =>
+      Effect.sync(() => {
+        ran.push(plan);
+        return {
+          ok: true as const,
+          value:
+            run.outcomes?.(plan) ??
+            plan.items.map((entry) => sent(entry.index)),
+        };
+      }),
+  });
+  const { stdin } = run;
+  const io: CliIo = {
+    stderr: (text) => errors.push(text),
+    ...(stdin === undefined ? {} : { stdin: () => Effect.succeed(stdin) }),
+    stdout: (text) => out.push(text),
+  };
+  const code = await makeTestCli(dependencies)(argv, "0.0.0", io);
+  return { code, err: errors.join(""), out: out.join(""), planned, ran };
+};
+
+void test("--message creates one Session in the named Workspace and sends the text as its first turn", async () => {
+  const result = await runTasks([
+    "--json",
+    "session",
+    "create",
+    "workspace_01",
+    "--executor",
+    "codex-cli",
+    "--message",
+    "Fix the flaky test.",
+  ]);
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.planned, [
+    {
+      session: { executor: "codex-cli" },
+      split: "whole",
+      text: "Fix the flaky test.",
+      workspaceId: "workspace_01",
+    },
+  ]);
+  assert.deepEqual(JSON.parse(result.out), {
+    ok: true,
+    result: {
+      command: "session.create.tasks",
+      result: {
+        items: [
+          { line: 1, sessionId: "session_0", stage: "sent", turnId: "turn_0" },
+        ],
+        workspaceId: "workspace_01",
+      },
+    },
+  });
+});
+
+void test("--from-file makes one Session per line in the Project's default Workspace, one compact line each", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "maia-tasks-"));
+  const path = join(directory, "tasks.txt");
+  await writeFile(path, "first task\n\nsecond task\n");
+  const result = await runTasks([
+    "session",
+    "create",
+    "--from-file",
+    path,
+    "--project",
+    "project_01",
+    "--connection",
+    "connection_01",
+    "--base",
+    "main",
+  ]);
+  await rm(directory, { force: true, recursive: true });
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.planned, [
+    {
+      projectId: "project_01",
+      session: {
+        connectionId: "connection_01",
+        worktree: { baseRef: "main" },
+      },
+      split: "lines",
+      text: "first task\n\nsecond task\n",
+    },
+  ]);
+  assert.equal(
+    result.out,
+    "1\tsent\tsession_0\tturn_0\t-\n3\tsent\tsession_1\tturn_1\t-\n",
+  );
+});
+
+void test("--prompt-stdin reads the task from standard input", async () => {
+  const result = await runTasks(
+    ["session", "create", "--workspace", "workspace_01", "--prompt-stdin"],
+    { stdin: "Review the diff." },
+  );
+  assert.equal(result.code, 0);
+  assert.equal(result.planned[0]?.text, "Review the diff.");
+  assert.equal(result.planned[0]?.split, "whole");
+});
+
+void test("a refused line sends nothing and is a usage error", async () => {
+  const result = await runTasks(
+    ["session", "create", "workspace_01", "--message", "too long"],
+    { refusals: [{ line: 1, reason: "too_long" }] },
+  );
+  assert.equal(result.code, 64);
+  assert.deepEqual(result.ran, []);
+  assert.match(result.err, /Task line 1 exceeds 16384 bytes/u);
+});
+
+void test("an unknown item exits 76 with the command to reconcile; a refused one exits 70", async () => {
+  const unknown = await runTasks(
+    ["--json", "session", "create", "workspace_01", "--message", "go"],
+    {
+      outcomes: () => [
+        {
+          error: {
+            _tag: "MaiaError",
+            code: "outcome_unknown",
+            kind: "outcome_unknown",
+            operationId: "turn.send",
+            retryable: true,
+          },
+          index: 0,
+          sent: {
+            send: {
+              commandId: "command_send_0",
+              expectedRevision: "3",
+              input: { text: "go", type: "text" },
+              sessionId: "session_0",
+            },
+          },
+          sessionId: "session_0",
+          stage: "unknown",
+        },
+      ],
+    },
+  );
+  assert.equal(unknown.code, 76);
+  assert.deepEqual(
+    (
+      JSON.parse(unknown.out) as {
+        readonly result: { readonly result: { readonly items: unknown } };
+      }
+    ).result.result.items,
+    [
+      {
+        error: {
+          _tag: "MaiaError",
+          code: "outcome_unknown",
+          kind: "outcome_unknown",
+          operationId: "turn.send",
+          retryable: true,
+        },
+        line: 1,
+        recovery: { commandId: "command_send_0" },
+        sessionId: "session_0",
+        stage: "unknown",
+      },
+    ],
+  );
+  const refused = await runTasks(
+    ["session", "create", "workspace_01", "--message", "go"],
+    {
+      outcomes: () => [
+        {
+          error: {
+            _tag: "MaiaError",
+            code: "saturated",
+            kind: "refused",
+            operationId: "session.create",
+            retryable: true,
+          },
+          index: 0,
+          sent: {},
+          stage: "refused",
+        },
+      ],
+    },
+  );
+  assert.equal(refused.code, 70);
+  assert.equal(refused.out, "1\trefused\t-\t-\tsession.create:saturated\n");
+});
+
+void test("task options are exclusive and need a target before any request", async () => {
+  const invalid = await Promise.all(
+    [
+      ["session", "create", "--message", "go"],
+      ["session", "create", "workspace_01", "--message", "a", "--prompt-stdin"],
+      [
+        "session",
+        "create",
+        "workspace_01",
+        "--workspace",
+        "w",
+        "--message",
+        "a",
+      ],
+      [
+        "session",
+        "create",
+        "workspace_01",
+        "--command-id",
+        "c",
+        "--message",
+        "a",
+      ],
+      [
+        "session",
+        "create",
+        "--from-file",
+        "/nonexistent/tasks.txt",
+        "--project",
+        "p",
+      ],
+    ].map((argv) => runTasks(argv)),
+  );
+  assert.deepEqual(
+    invalid.map((result) => [result.code, result.planned.length]),
+    invalid.map(() => [64, 0]),
+  );
+  assert.equal(invalid.at(-1)?.err.includes("/nonexistent"), false);
+});

@@ -22,6 +22,7 @@ import {
   CliArgumentError,
   type CommandContext,
   type CommandEffect,
+  type ParsedOptions,
   parseOptions,
   readCursor,
   readExpectedRevision,
@@ -32,8 +33,17 @@ import {
 
 import { runAgentPermissionCommand } from "./agent-permission.js";
 import { runSessionAttach } from "./attach.js";
-import type { CreateSessionInput, StartSessionInput } from "./client.js";
+import type {
+  CreateSessionInput,
+  ListSessionsInput,
+  StartSessionInput,
+} from "./client.js";
 import { runSessionArchive, runSessionDiff } from "./coding-commands.js";
+import {
+  runSessionTasks,
+  type SessionTaskSource,
+  type SessionTasksRequest,
+} from "./create-tasks.js";
 import { runSessionRelocateCommand } from "./relocate-commands.js";
 
 const SESSION_CREATE_USAGE = "maia session create <workspace-id>";
@@ -205,10 +215,83 @@ const readDefinitionSelection = (
   return { definitionRef: validated.data.definitionRef };
 };
 
+const TASK_OPTIONS = new Set([
+  ...SESSION_CREATE_OPTIONS,
+  "--from-file",
+  "--message",
+  "--project",
+  "--workspace",
+]);
+
+const taskSource = (parsed: ParsedOptions): SessionTaskSource | undefined => {
+  const file = parsed.options.get("--from-file");
+  const message = parsed.options.get("--message");
+  const stdin = parsed.flags.has("--prompt-stdin");
+  if ([file, message, stdin || undefined].filter(Boolean).length > 1)
+    throw new CliArgumentError(
+      "Use one of '--message', '--prompt-stdin' or '--from-file'.",
+    );
+  if (file !== undefined) return { kind: "file", path: file };
+  if (message !== undefined) return { kind: "message", text: message };
+  return stdin ? { kind: "stdin" } : undefined;
+};
+
+/** The Workspace a task batch names, if any; one at most, or a Project. */
+const readTaskWorkspace = (parsed: ParsedOptions): string | undefined => {
+  const [positional, ...extra] = parsed.positionals;
+  const named = parsed.options.get("--workspace");
+  if (
+    extra.length > 0 ||
+    (positional !== undefined && named !== undefined) ||
+    (positional ?? named ?? parsed.options.get("--project")) === undefined
+  )
+    throw new CliArgumentError(
+      "Name one Workspace, or a Project with '--project'.",
+    );
+  ["--command-id", "--agent-definition"].forEach((option) => {
+    if (parsed.options.has(option))
+      throw new CliArgumentError(
+        `Option '${option}' does not apply to Session tasks.`,
+      );
+  });
+  return positional ?? named;
+};
+
+/**
+ * `--message`, `--prompt-stdin` and `--from-file` create, start and send a
+ * first turn to each Session, in the named Workspace or the Project's default.
+ */
+const readSessionTasks = (
+  parsed: ParsedOptions,
+  source: SessionTaskSource,
+): SessionTasksRequest => {
+  const workspaceId = readTaskWorkspace(parsed);
+  const projectId = parsed.options.get("--project");
+  const { workspaceId: _placeholder, ...selection } = readSessionSelection(
+    parsed.options,
+    workspaceId ?? "workspace_default",
+  );
+  requireOneSelection({ ...selection, workspaceId: _placeholder });
+  return {
+    ...(projectId === undefined ? {} : { projectId }),
+    selection,
+    source,
+    ...(workspaceId === undefined ? {} : { workspaceId }),
+  };
+};
+
 const runSessionCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect => {
+  const parsed = parseOptions(
+    tokens,
+    TASK_OPTIONS,
+    new Set(["--prompt-stdin"]),
+  );
+  const source = taskSource(parsed);
+  if (source !== undefined)
+    return runSessionTasks(readSessionTasks(parsed, source), context);
   const input = readSessionCreateOptions(tokens);
   return Effect.gen(function* () {
     const result = yield* context.dependencies.createSession(input);
@@ -221,29 +304,39 @@ const runSessionCreate = (
   });
 };
 
+/** One Project with `--project`, or the whole Node with `--all`, filtered. */
+const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--after", "--limit", "--project", "--state"]),
+    new Set(["--all", "--attention"]),
+  );
+  requirePositionals(
+    parsed.positionals,
+    0,
+    "maia session list (--project <id> | --all)",
+  );
+  const projectId = parsed.options.get("--project");
+  if ((projectId === undefined) === !parsed.flags.has("--all"))
+    throw new CliArgumentError("Use one of '--project' or '--all'.");
+  const states = parsed.options.get("--state")?.split(",");
+  return {
+    afterCursor: readCursor(parsed.options.get("--after")),
+    limit: readPageSize(parsed.options.get("--limit")),
+    ...(projectId === undefined ? {} : { projectId }),
+    ...(parsed.flags.has("--attention") ? { attention: true } : {}),
+    ...(states === undefined ? {} : { states }),
+  };
+};
+
 const runSessionList = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(
-      tokens,
-      new Set(["--after", "--limit", "--project"]),
+    const result = yield* context.dependencies.listSessions(
+      readSessionList(tokens),
     );
-    requirePositionals(
-      parsed.positionals,
-      0,
-      "maia session list --project <id>",
-    );
-    const projectId = parsed.options.get("--project");
-    if (projectId === undefined) {
-      throw new CliArgumentError("Option '--project' is required.");
-    }
-    const result = yield* context.dependencies.listSessions({
-      afterCursor: readCursor(parsed.options.get("--after")),
-      limit: readPageSize(parsed.options.get("--limit")),
-      projectId,
-    });
     return writeNodeResult(result, context, (value) => ({
       command: "session.list",
       result: value,
@@ -268,19 +361,7 @@ const runSessionShow = (
     }));
   });
 
-const parseSessionLifecycle = (
-  verb: "resume" | "start" | "stop",
-  tokens: readonly string[],
-): StartSessionInput => {
-  const parsed = parseOptions(
-    tokens,
-    new Set(["--command-id", "--expected-revision"]),
-  );
-  requirePositionals(
-    parsed.positionals,
-    1,
-    `maia session ${verb} <session-id> --expected-revision <revision>`,
-  );
+const readLifecycleInput = (parsed: ParsedOptions): StartSessionInput => {
   const sessionId = parsed.positionals[0];
   if (sessionId === undefined) {
     throw new CliArgumentError("The session identifier is missing.");
@@ -295,17 +376,79 @@ const parseSessionLifecycle = (
   };
 };
 
+const parseSessionLifecycle = (
+  verb: "resume" | "start" | "stop",
+  tokens: readonly string[],
+  flags: ReadonlySet<string> = new Set(),
+): {
+  readonly flags: ReadonlySet<string>;
+  readonly input: StartSessionInput;
+} => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--expected-revision"]),
+    flags,
+  );
+  requirePositionals(
+    parsed.positionals,
+    1,
+    `maia session ${verb} <session-id> --expected-revision <revision>`,
+  );
+  return { flags: parsed.flags, input: readLifecycleInput(parsed) };
+};
+
 const runSessionStart = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const input = parseSessionLifecycle("start", tokens);
+    const { flags, input } = parseSessionLifecycle(
+      "start",
+      tokens,
+      new Set(["--wait"]),
+    );
     const result = yield* context.dependencies.startSession(input);
-    return writeNodeResult(result, context, (value) => ({
+    if (!flags.has("--wait") || !result.ok)
+      return writeNodeResult(result, context, (value) => ({
+        command: "session.start",
+        result: summarizeSessionLifecycle(value),
+      }));
+    return yield* waitUntilRunning(result.value, context);
+  });
+
+const RUNNING_DEADLINE_MILLISECONDS = 120_000;
+const EXIT_NOT_RUNNING = 70;
+const EXIT_STILL_STARTING = 74;
+
+/** `--wait`: reports the Session once it runs or stops, or its state at the deadline. */
+const waitUntilRunning = (
+  started: SessionStartResult,
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { awaitSessionRunning } = context.dependencies;
+    if (awaitSessionRunning === undefined)
+      return yield* new CliArgumentError(
+        "Waiting for a Session is unavailable.",
+      );
+    const awaited = yield* awaitSessionRunning({
+      deadlineMilliseconds: RUNNING_DEADLINE_MILLISECONDS,
+      sessionId: started.session.id,
+    });
+    const code = writeNodeResult(awaited, context, (session) => ({
       command: "session.start",
-      result: summarizeSessionLifecycle(value),
+      result: {
+        ...summarizeSessionLifecycle(started),
+        revision: session.revision,
+        state: session.state,
+      },
     }));
+    if (code !== 0 || !awaited.ok || awaited.value.state === "running")
+      return code;
+    return awaited.value.state === "failed" ||
+      awaited.value.state.startsWith("stop")
+      ? EXIT_NOT_RUNNING
+      : EXIT_STILL_STARTING;
   });
 
 /** Ends a Session's runtime: queued turns fail and in-flight turns settle unknown. */
@@ -314,7 +457,7 @@ const runSessionStop = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const input = parseSessionLifecycle("stop", tokens);
+    const { input } = parseSessionLifecycle("stop", tokens);
     const { stopSession } = context.dependencies;
     if (stopSession === undefined)
       throw new CliArgumentError("Session stop is unavailable.");
@@ -331,7 +474,7 @@ const runSessionResume = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const input = parseSessionLifecycle("resume", tokens);
+    const { input } = parseSessionLifecycle("resume", tokens);
     const { resumeSession } = context.dependencies;
     if (resumeSession === undefined)
       throw new CliArgumentError("Session resume is unavailable.");

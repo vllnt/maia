@@ -4,6 +4,7 @@ export type {
 } from "./attach-client.js";
 export {
   type CreateSessionInput,
+  type ListSessionsInput,
   makeSessionClient,
   type StartSessionInput,
 } from "./client.js";

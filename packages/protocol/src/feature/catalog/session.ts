@@ -43,7 +43,7 @@ export const SESSION_FEATURE_OPERATIONS = [
     primitives: ["receipt"],
     projections: {
       agent: false,
-      cli: "maia [--json] [--profile <name>] session start <session-id> --expected-revision <revision> [--command-id <id>]",
+      cli: "maia [--json] [--profile <name>] session start <session-id> --expected-revision <revision> [--command-id <id>] [--wait]",
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       voice: false,

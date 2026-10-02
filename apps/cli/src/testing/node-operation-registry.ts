@@ -710,7 +710,7 @@ const inventoryRows = [
     0,
     "session.list",
     "listSessions",
-    "maia [--json] [--profile <name>] session list --project <project-id> [--limit <1..100>] [--after <cursor>]",
+    "maia [--json] [--profile <name>] session list (--project <project-id> | --all) [--state <state>[,<state>...]] [--attention] [--limit <1..100>] [--after <cursor>]",
   ],
   [
     1,
@@ -740,7 +740,7 @@ const inventoryRows = [
     1,
     "session.start",
     "startSession",
-    "maia [--json] [--profile <name>] session start <session-id> --expected-revision <revision> [--command-id <id>]",
+    "maia [--json] [--profile <name>] session start <session-id> --expected-revision <revision> [--command-id <id>] [--wait]",
   ],
   [
     1,

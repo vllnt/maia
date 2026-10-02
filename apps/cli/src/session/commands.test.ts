@@ -1227,3 +1227,124 @@ void test("session create --role reaches the Node; another role is refused befor
   );
   assert.equal(requests.length, 1);
 });
+
+const runList = async (argv: readonly string[]) => {
+  const calls: unknown[] = [];
+  const out: string[] = [];
+  const dependencies = scriptedDependencies(absentNodeConnector, {
+    listSessions: (input) =>
+      Effect.sync(() => {
+        calls.push(input);
+        return {
+          ok: true as const,
+          value: {
+            attention: [
+              { attention: "failed" as const, sessionId: "session_01" },
+            ],
+            items: [
+              { ...session, state: "failed" as const },
+              { ...session, id: "session_02" },
+            ],
+            method: "session.list" as const,
+          },
+        };
+      }),
+  });
+  const io: CliIo = {
+    stderr: (text) => out.push(text),
+    stdout: (text) => out.push(text),
+  };
+  const code = await makeTestCli(dependencies)(argv, "0.0.0", io);
+  return { calls, code, output: out.join("") };
+};
+
+void test("session list --all filters the whole Node by state and attention and prints the attention column", async () => {
+  const all = await runList([
+    "session",
+    "list",
+    "--all",
+    "--state",
+    "failed,running",
+    "--attention",
+    "--limit",
+    "20",
+  ]);
+  assert.equal(all.code, 0);
+  assert.deepEqual(all.calls, [
+    {
+      afterCursor: "0",
+      attention: true,
+      limit: 20,
+      states: ["failed", "running"],
+    },
+  ]);
+  assert.equal(
+    all.output,
+    "session_01\tfailed\tworkspace_01\tfailed\nsession_02\tidle\tworkspace_01\t-\n",
+  );
+  const project = await runList(["session", "list", "--project", "project_01"]);
+  assert.deepEqual(project.calls, [
+    { afterCursor: "0", limit: 2, projectId: "project_01" },
+  ]);
+  const ambiguous = await Promise.all(
+    [
+      ["session", "list"],
+      ["session", "list", "--all", "--project", "project_01"],
+    ].map((argv) => runList(argv)),
+  );
+  assert.deepEqual(
+    ambiguous.map((result) => [result.code, result.calls.length]),
+    [
+      [64, 0],
+      [64, 0],
+    ],
+  );
+});
+
+const startResult = {
+  delivery: "new" as const,
+  method: "session.start" as const,
+  receipt: { ...receipt, aggregateRevision: "2", method: "session.start" },
+  session: { ...session, revision: "2", state: "starting" as const },
+};
+
+const runStartWait = async (state: "failed" | "running" | "starting") => {
+  const waited: unknown[] = [];
+  const out: string[] = [];
+  const dependencies = scriptedDependencies(absentNodeConnector, {
+    awaitSessionRunning: (input) =>
+      Effect.sync(() => {
+        waited.push(input);
+        return {
+          ok: true as const,
+          value: { ...session, revision: "3", state },
+        };
+      }),
+    startSession: () =>
+      Effect.succeed({ ok: true as const, value: startResult }),
+  });
+  const io: CliIo = {
+    stderr: (text) => out.push(text),
+    stdout: (text) => out.push(text),
+  };
+  const code = await makeTestCli(dependencies)(
+    ["session", "start", session.id, "--expected-revision", "1", "--wait"],
+    "0.0.0",
+    io,
+  );
+  return { code, output: out.join(""), waited };
+};
+
+void test("session start --wait reports the Session once it runs, stops or the deadline passes", async () => {
+  const running = await runStartWait("running");
+  assert.equal(running.code, 0);
+  assert.deepEqual(running.waited, [
+    { deadlineMilliseconds: 120_000, sessionId: session.id },
+  ]);
+  assert.equal(running.output, `${session.id}\trunning\t3\n`);
+  const [failed, starting] = await Promise.all([
+    runStartWait("failed"),
+    runStartWait("starting"),
+  ]);
+  assert.deepEqual([failed.code, starting.code], [70, 74]);
+});

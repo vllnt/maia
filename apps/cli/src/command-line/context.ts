@@ -128,6 +128,7 @@ import type {
   AttachSessionInput,
   CreateSessionInput,
   DiffSessionInput,
+  ListSessionsInput,
   makeSessionClient,
   PlanExecutionRelocationInput,
   ReconcileExecutionRelocationInput,
@@ -193,6 +194,7 @@ export type CliDependencies = Partial<
   readonly attachWorkspaceRepository: (
     input: AttachRepositoryInput,
   ) => CliNodeEffect<WorkspaceRepositoryAttachResult>;
+  readonly awaitSessionRunning?: SessionClient["awaitSessionRunning"];
   readonly cancelRunQuestion: (
     input: Parameters<OrchestrationClient["cancelRunQuestion"]>[0],
   ) => CliNodeEffect<OrchestrationQuestionCancelResult>;
@@ -263,11 +265,9 @@ export type CliDependencies = Partial<
     readonly limit: number;
     readonly sessionId: string;
   }) => CliNodeEffect<SessionEventsListResult>;
-  readonly listSessions: (input: {
-    readonly afterCursor: string;
-    readonly limit: number;
-    readonly projectId: string;
-  }) => CliNodeEffect<SessionListResult>;
+  readonly listSessions: (
+    input: ListSessionsInput,
+  ) => CliNodeEffect<SessionListResult>;
   readonly listTasks: (input: {
     readonly afterCursor: string;
     readonly limit: number;
@@ -301,6 +301,7 @@ export type CliDependencies = Partial<
   readonly planExecutionWorktreeRemove?: (
     workspaceId: string,
   ) => CliNodeEffect<ExecutionWorktreeRemovePlanResult>;
+  readonly planSessions?: SessionClient["planSessions"];
   readonly previewAgentPermission?: (
     input: AgentPermissionPreviewParameters,
   ) => CliNodeEffect<AgentPermissionPreviewResult>;
@@ -355,6 +356,7 @@ export type CliDependencies = Partial<
   readonly runExecutionCommand?: (
     input: RunExecutionCommandInput,
   ) => CliNodeEffect<ExecutionCommandRunResult>;
+  readonly runSessions?: SessionClient["runSessions"];
   readonly runVendorLogin?: VendorLogin;
   readonly selectWorkspace?: (
     input: SelectWorkspaceInput,

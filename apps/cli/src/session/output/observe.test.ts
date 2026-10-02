@@ -10,8 +10,8 @@ void test("session observe prints one scannable line per Session", () => {
     formatSessionObservation(observed),
     [
       "observed 2026-09-29T20:45:08.000Z\tstall-after=180s",
-      "session_live\tcodex-cli\tstalled\tturn=turn_01\telapsed=4m20s\tidle=4m05s\tevents=42\tlast=item/started:commandExecution\tdeclined=1\tcpu=1s\trss=200MiB\tprocs=n/a",
-      "session_parked\tnot-live",
+      "session_live\tstalled\tcodex-cli\tstalled\tturn=turn_01\telapsed=4m20s\tidle=4m05s\tevents=42\tlast=item/started:commandExecution\tdeclined=1\tcpu=1s\trss=200MiB\tprocs=n/a",
+      "session_parked\t-\tnot-live",
       "",
     ].join("\n"),
   );
