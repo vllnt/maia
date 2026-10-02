@@ -133,10 +133,8 @@ export type ClaudeGuardInput = {
 };
 
 /** A guard that cannot decide refuses the call. */
-const deniedOnFailure: ToolDecision = {
-  allowed: false,
-  reason: "Maia could not check this call, so it is refused.",
-};
+const GUARD_FAILED = "Maia could not check this call, so it is refused.";
+const deniedOnFailure: ToolDecision = { allowed: false, reason: GUARD_FAILED };
 
 /** An allowed call continues, with Maia's rewritten input when it has one. */
 const allowedHookOutput = (
@@ -272,16 +270,17 @@ export class ClaudeTurns {
         toolInput: event.tool_input,
         toolUseId: event.tool_use_id,
       };
-      const decided =
-        call.tool === ASK_USER_QUESTION_TOOL
-          ? this.question(input, call)
-          : checkCall(input, call).then((decision) =>
-              this.decide(input, { ...call, decision }),
-            );
-      // Anything unexpected refuses the call; a hook never fails open.
-      return decided.catch(() =>
-        this.hookOutput(call.tool, call.toolUseId, deniedOnFailure),
-      );
+      // Anything unexpected, thrown or rejected, refuses the call; a hook
+      // never fails open.
+      return Promise.resolve()
+        .then(() =>
+          call.tool === ASK_USER_QUESTION_TOOL
+            ? this.question(input, call)
+            : checkCall(input, call).then((decision) =>
+                this.decide(input, { ...call, decision }),
+              ),
+        )
+        .catch(() => denied(GUARD_FAILED));
     };
   }
 
