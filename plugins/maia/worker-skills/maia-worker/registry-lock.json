@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "maia.skill/v1",
+  "bundleKind": "maia-worker",
+  "publisher": "maia",
+  "compatibility": {
+    "cliMin": "0.0.0-unreleased",
+    "protocol": "maia.local-node/v1",
+    "generatedFrom": "maia help --json classified index + maia help <family> --json + node-operation-registry"
+  },
+  "requestedCapabilities": [],
+  "scripts": [],
+  "commandClaims": {
+    "implemented": ["session create", "status"],
+    "planned": [],
+    "sourceCandidatesReleaseDisabled": [
+      "context show",
+      "port lease",
+      "port list",
+      "port release",
+      "port renew"
+    ]
+  },
+  "claimsDigest": "415953718a45b3100bc545b0be9baf4b50833a2695c4adf740e57dbbf4ec436c"
+}

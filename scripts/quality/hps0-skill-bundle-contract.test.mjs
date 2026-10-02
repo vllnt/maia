@@ -75,6 +75,53 @@ void test("the shipped Claude Code plugin Skill claims only registered commands"
   assert.deepEqual(result.findings, []);
 });
 
+const WORKER_SKILL = "plugins/maia/worker-skills/maia-worker";
+
+void test("the maia-worker Skill claims only registered commands", () => {
+  const result = inspectSkillBundle(
+    join(repositoryRoot, WORKER_SKILL),
+    inventory,
+  );
+  assert.deepEqual(result.findings, []);
+});
+
+/** @param {string} line */
+const usageWords = (line) =>
+  line
+    .replace(/^maia \[--json\] \[--profile <name>\] /u, "")
+    .split(/\s+/u)
+    .filter((token) => /^[a-z][a-z0-9-]*$/u.test(token));
+
+void test("every maia-worker command and option exists in the CLI usage", () => {
+  const markdown = readFileSync(
+    join(repositoryRoot, WORKER_SKILL, "SKILL.md"),
+    "utf8",
+  );
+  const usages = [...registrySource.matchAll(/"(maia \[--json\][^"]+)"/gu)].map(
+    (match) => match[1] ?? "",
+  );
+  const commands = [...markdown.matchAll(/`maia --json ([^`]+)`/gu)].map(
+    (match) => (match[1] ?? "").replaceAll(/\s+/gu, " "),
+  );
+  assert.ok(commands.length >= 7);
+  commands.forEach((command) => {
+    const words = usageWords(command);
+    const usage = usages.find((line) => {
+      const declared = usageWords(line);
+      return words.every((word, index) => declared[index] === word);
+    });
+    assert.ok(usage, `no CLI usage for: maia ${command}`);
+    const options = command.match(/--[a-z][a-z-]*/gu) ?? [];
+    options.forEach((option) => {
+      assert.ok(
+        usage.includes(option),
+        `${option} is not an option of: ${usage}`,
+      );
+    });
+  });
+  assert.ok(Buffer.byteLength(markdown) <= 1536, "maia-worker exceeds 1.5 KiB");
+});
+
 /** @param {string} relativePath @returns {unknown} */
 const readRepositoryJson = (relativePath) =>
   JSON.parse(readFileSync(join(repositoryRoot, relativePath), "utf8"));

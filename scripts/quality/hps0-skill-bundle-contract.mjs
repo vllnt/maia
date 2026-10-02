@@ -211,7 +211,8 @@ const inspectLockIdentity = (lock) => {
   }
   if (
     lock.bundleKind !== "maia-cli" &&
-    lock.bundleKind !== "maia-orchestration"
+    lock.bundleKind !== "maia-orchestration" &&
+    lock.bundleKind !== "maia-worker"
   ) {
     findings.push("registry-lock bundleKind is invalid");
   }
