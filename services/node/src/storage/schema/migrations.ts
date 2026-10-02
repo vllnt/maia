@@ -66,6 +66,7 @@ import {
 import {
   migrationFiftyOneSql,
   migrationFiftySql,
+  migrationFiftyTwoSql,
 } from "../migrations/v050-v059/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1018,6 +1019,12 @@ const migrations: readonly Migration[] = [
     name: "remote-nodes",
     sql: migrationFiftyOneSql,
     version: 51,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftyTwoSql),
+    name: "adoption-previews-only",
+    sql: migrationFiftyTwoSql,
+    version: 52,
   },
 ];
 
