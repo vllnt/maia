@@ -1768,9 +1768,10 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Consequences:** client-core owns the `commands`, `node-registry`,
   `cockpit` and `session-view` scopes; React renders them. The timeline
   shows final turn text until S12b streaming plugs into its typed source.
-  On Desktop the bridge's native sheet confirms each `turn.send`, so a
-  batch sends one turn at a time; a batch-scoped native confirmation is an
-  open follow-up.
+  On Desktop no step of a batch opens the native sheet (create, start and
+  `turn.send` are unprompted), so the renderer preview and its one
+  confirmation are the batch's confirmation; first turns still go out one
+  at a time.
 - **Links:** [UI target](./clients/ui.md),
   [client architecture](./clients/architecture.md#current-implementation),
   [client-core](../packages/client-core/README.md).
