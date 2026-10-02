@@ -65,6 +65,7 @@
     "@maiaos/sdk": "workspace:*",
     "@types/node": "catalog:",
     "@typescript/native": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
     "@vllnt/typescript": "catalog:",
     "esbuild": "0.28.1",
     "eslint": "catalog:",

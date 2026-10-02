@@ -41,6 +41,9 @@ catalog:
   "@types/node": 24.13.3
   "@effect/platform-node-shared": 4.0.0
   "@effect/vitest": 4.0.0
+  # Approved by the owner (2 Oct 2026, D-066): coverage for the Vitest suites
+  # (protocol, Node). It peers on the exact Vitest version; move them together.
+  "@vitest/coverage-v8": 5.0.1
   "@earendil-works/pi-ai": 0.87.1
   "@earendil-works/pi-coding-agent": 0.87.1
   # TypeScript 7 side by side with the TypeScript 6 API (D-063): `tsc` comes
