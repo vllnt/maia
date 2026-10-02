@@ -337,7 +337,8 @@ live item stream (S12b).
   one NDJSON line, and every record carries `epoch` and `sequence`.
   `--after <epoch>:<sequence>` resumes after a record; a different epoch (the
   Node restarted) or a gap over 1,000 records or 8 MiB restarts from a
-  snapshot. `--no-follow` exits 0 at the `synchronized` frame. On `resync`
+  snapshot. An item that started before that record prints when it
+  completes, not as it streams. `--no-follow` exits 0 at the `synchronized` frame. On `resync`
   (a slow terminal) or a lost connection the command reattaches after its
   cursor; five reattaches without progress exit 69. An unknown Session exits 66. Codex Sessions stream today; Claude Code and Pi Sessions show turn
   boundaries only until S12c.
