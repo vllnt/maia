@@ -360,17 +360,19 @@ switch; every attempt is refused and termination still proves cleanup.
   Session-bound worker credential and Landlock read denial of the Node runtime
   directory and auth file.
 
-## Remote bootstrap and discovery (planned)
+## Remote bootstrap and discovery
 
-**Remote bootstrap (S10).** The operator grants SSH access once; everything
-else is a `maia` operation an agent can run: probe the host (OS, architecture,
-cgroup v2, service manager, disk, installed harnesses), install a pinned
-private Node runtime and the Maia build beside anything already installed,
-build or place the Linux process host, register a user service, then enroll
-the Node (MN1). Each step is idempotent, reports what it changed and stops at
-the first missing prerequisite, such as a privilege it cannot obtain. SSH
-carries only the bootstrap and, until enrollment exists, `maia mcp`; it is not
-a control protocol.
+**Remote bootstrap (S10).** The operator grants SSH access once. In source
+today, `maia-node remote` probes the host (OS, architecture, kernel, cgroup v2
+delegation, Landlock, systemd and lingering, disk), installs a pinned private
+Node.js runtime, the Maia build and its linux-x64 process host, registers a
+systemd user service, and rolls back or uninstalls; every step is idempotent,
+reports what it changed and stops at the first missing prerequisite, such as
+a privilege it cannot obtain ([operations](../operations.md#remote-node-install)).
+Planned: the same steps as `maia node add` and agent operations, installed
+harness discovery, and enrollment (MN1). Until enrollment exists, SSH carries
+the bootstrap and the Node API through the SSH stdio bridge
+([decision](../decisions.md#d-072)); it is not a control protocol of its own.
 
 **Discovery and adoption (S11).** Claude Code keeps one transcript per session
 under `<config root>/projects/<encoded directory>/<session id>.jsonl`; Codex

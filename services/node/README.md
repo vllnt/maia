@@ -33,10 +33,14 @@ node services/node/dist/bin/maia-node.mjs --desktop --profile <name>
 ```
 
 `--desktop` runs the authenticated local Node in the foreground, and
-`--profile` selects its runtime storage (`default` when omitted). Background
-service and remote server modes are planned. `@maiaos/node@canary` is published
-on npm for installation testing only; npm's automatic `latest` tag also points
-at a canary build.
+`--profile` selects its runtime storage (`default` when omitted).
+`maia-node remote probe|install|rollback|uninstall <ssh-host>` installs a
+pinned Node on a Linux host as a systemd user service, and `maia-node bridge`
+serves that host's Node API over SSH standard input and output, with no
+listener beyond loopback ([remote Node install](../../docs/operations.md#remote-node-install)).
+A local background service is planned (RL3). `@maiaos/node@canary` is
+published on npm for installation testing only; npm's automatic `latest` tag
+also points at a canary build.
 
 ## Key concepts
 

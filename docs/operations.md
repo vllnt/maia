@@ -3,8 +3,9 @@
 Status: **source candidate** for one local Node per profile on a loopback
 HTTP/WebSocket listener with a bearer token, the SQLite store with an
 integrity check at open and a verified backup before each schema migration,
-NDJSON diagnostics, the `observe.events` stream, `session observe`, and the
-Linux cgroup v2 process host. **Planned**: emergency hold and kill switches (S20),
+NDJSON diagnostics, the `observe.events` stream, `session observe`, the
+Linux cgroup v2 process host, and the [remote Node install](#remote-node-install)
+with its SSH stdio bridge (S10). **Planned**: emergency hold and kill switches (S20),
 the execution-only process and enrollment (MN0–MN5), the master VPS
 deployment, backup and restore (RL4 and the master VPS host qualification),
 the live observation plane (R1, S12), and AI-outage recovery (R10). Evidence
@@ -113,8 +114,10 @@ Windows; see the
   profiles and runtime files ([layout](./release.md#one-home-maia),
   [decision](./decisions.md#d-042)).
 
-Service registration is planned with RL3: a LaunchAgent on macOS and a
-systemd user unit on Linux ([install](./release.md#install)). The Linux
+A remote Linux host runs the Node as a systemd user unit installed over SSH
+([remote Node install](#remote-node-install)); the local installer, the
+LaunchAgent on macOS and the one-home layout follow with RL3
+([install](./release.md#install)). The Linux
 process host already needs a delegated cgroup v2 subtree and Landlock signal
 scoping (Linux 6.12 or later); without it, worker launch fails closed with the
 `landlock_unavailable` diagnostic
@@ -129,6 +132,108 @@ assignments, interrupt bounded local workers, flush required events and
 receipts, checkpoint the evidence outbox, close streams, close SQLite, remove
 the endpoint descriptor, release the lock. A forced shutdown is detected and
 reconciled at the next start.
+
+## Remote Node install
+
+Status: source candidate (S10, [decision](./decisions.md#d-072)), run end to
+end on the owner's VPS (Ubuntu 25.10, Linux 6.17, systemd 257). The CLI's
+`maia node add` follows the SDK and CLI Effect migration; today the Node
+executable carries the commands:
+
+```sh
+maia-node remote probe <ssh-host> [--root ~/.maia] [--profile default] [--release <file> --node-runtime <file>]
+maia-node remote install <ssh-host> --release <linux-x64 build>/maia-node.release.json --node-runtime <node 24.19.0 linux-x64> [--keep 3]
+maia-node remote rollback <ssh-host>
+maia-node remote uninstall <ssh-host> [--purge]
+```
+
+Each command takes `--root`, `--profile` and `--json`. SSH runs with your own
+configuration and keys, `BatchMode`, and agent, X11 and port forwarding off.
+Every remote script travels base64 behind one fixed `sh -c` bootstrap, so no
+host, path or value reaches the remote login shell as code.
+
+- **Probe** changes nothing. It reads the OS, architecture and kernel;
+  cgroup v2 at `/sys/fs/cgroup` and any cgroup2 mount outside `/sys`; the
+  controllers delegated to the user manager (cpu, memory and pids) and its
+  owner; the Landlock ABI from the kernel (through python3, else the LSM list
+  on Linux 6.12 or later); systemd 254 or later with a running user manager;
+  lingering; free disk; the tools the scripts use; and what the root and unit
+  path already hold. A host that fails any check gets every reason at once
+  and nothing is written. Maia changes no host setting: for lingering it
+  names the administrator's step, `sudo loginctl enable-linger <user>`.
+- **Plan** is deterministic for the same facts and artifacts. The release
+  directory `versions/<version>-<sha12>/` is content-addressed and holds the
+  bundle, the linux-x64 process host, the `@maiaos/agent` managed-worker
+  package under `node_modules/` (the Node checks it against its embedded
+  identity at start) and `SHA256SUMS`; the runtime is
+  `runtime/node-<sha12>/bin/node`. The unit is
+  `~/.config/systemd/user/maia-node-<profile>.service`, the bridge launcher
+  `profiles/<profile>/bridge`, and `install.json` lists what Maia installed.
+  `--keep` (2 to 8, default 3) retains the newest releases, the active and
+  previous ones always.
+- **Install** takes `<root>/.install-lock` under a nonce and uploads only what
+  the host lacks; the host checks each file's SHA-256 before moving it into
+  place, re-checks the whole directory against the plan's `SHA256SUMS` and
+  runs `node maia-node.mjs --json version`. It then writes the launcher, unit
+  and manifest, reloads systemd only when the unit changed, restarts the unit
+  only when it changed or is not running, and waits until systemd reports it
+  active and the Node that answers `node.status` over the bridge is the
+  unit's `MainPID`, ready, with hard containment. A second run with the same
+  artifacts uploads and restarts nothing.
+- **Unit** pins exact runtime and release paths, never a `current` link, with
+  `Delegate=yes`, `DelegateSubgroup=node`, `NoNewPrivileges=yes`,
+  `UMask=0077`, `LimitCORE=0`, `LockPersonality=yes`, `RestrictRealtime=yes`,
+  `RestrictSUIDSGID=yes`, `SystemCallArchitectures=native`,
+  `KillMode=control-group` and `Restart=on-failure`. `MAIA_HOME=<root>`,
+  `XDG_STATE_HOME=<root>/profiles/<profile>/state` and
+  `XDG_RUNTIME_DIR=<root>/run` keep the Node's state, runtime files and any
+  sign-in on that Node under the root; the Node still listens on `127.0.0.1`
+  alone.
+- **Rollback** points the unit back at the previous release, re-verified, and
+  waits for readiness. Across a database migration it fails closed until
+  RL4's backup restore.
+- **Uninstall** stops and disables the unit and removes what `install.json`
+  lists; a symbolic link where a listed directory belongs stops it. It keeps
+  the profile's state (database and sign-ins) with a manifest that lists no
+  release, so a later install of that profile adopts it. `--purge` removes the
+  profile too, and the root when the install created it and nothing else
+  remains.
+- **Credentials** never move between Nodes: each Node signs in its own
+  accounts.
+
+**SSH stdio bridge.** `ssh <host> <root>/profiles/<profile>/bridge` runs
+`maia-node bridge --profile <profile>` with the unit's environment. It
+discovers the host's Node like any local client (descriptor, owner-checked
+credential, `node.status` identity proof), greets with a `ready` frame
+holding that status, and relays the Node API's own envelopes, one JSON object
+per line, over the loopback HTTP transport. The bearer stays on the host and
+nothing listens beyond the Node's loopback port. It admits 8 requests in
+flight and 1 MiB plus 64 KiB per frame; a malformed or oversized frame closes
+it, and end of input drains it. The client side is the SDK's
+`MaiaTransport`. On the VPS over Tailscale (ICMP round trip 21 ms minimum,
+39 ms average), `services/node/scripts/remote-bridge-latency.mjs` measured
+`node.status` at p50 35 ms and p95 115 ms, and a port-lease grant at p50
+60 ms and p95 137 ms (200 sequential samples each); opening the bridge (SSH
+connect, discovery, greeting) took 1.4 s. A first install took 36 s, 25 s of
+it uploading 140 MiB; readiness after the restart took 2 s.
+
+**Linux artifacts from macOS.** The bundle embeds the process host's digest,
+so compile the host on a linux-x64 machine and bundle against it:
+
+```sh
+# on Linux, with services/node/native/process-host and the build script copied
+GITHUB_SHA=<commit> node services/node/scripts/build-linux-process-host.mjs \
+  --output services/node/dist/bin/maia-process-host-linux-x64
+# here, with that binary and its .build.json copied back
+MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST=<dir>/maia-process-host-linux-x64 \
+  pnpm --filter @maiaos/node build
+```
+
+Stage `maia-node.mjs`, `maia-node.release.json`,
+`maia-process-host-linux-x64` and `node_modules/@maiaos/agent` (its
+`package.json`, `README.md` and `dist`) in one directory, and pass a
+Node.js 24.19.0 linux-x64 binary as `--node-runtime`. RL0's
+`@maiaos/node-linux-x64` package replaces this step.
 
 ## SQLite contract
 

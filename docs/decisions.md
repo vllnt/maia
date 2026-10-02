@@ -13,7 +13,7 @@ decision. "Planned" names the roadmap slice that implements it.
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025); orchestration and CLI (D-026–D-034, D-070); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
-release and compatibility (D-042–D-044); telemetry and voice data
+release and compatibility (D-042–D-044, D-072); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
@@ -1478,3 +1478,33 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Links:** [executors](./maia-swarm/external-executors.md#gateway-connections),
   [providers](./providers/architecture.md#one-sign-in),
   [connection protocol](../packages/protocol/src/connection/README.md#gateway-connections).
+
+<a id="d-072"></a>
+
+## D-072 Remote Nodes are installed and reached over SSH, the API over SSH stdio (2026-10-02) — status: accepted
+
+- **Decision:** the swarm fast track's "SSH first" (owner, 2 October 2026).
+  `maia-node remote` probes a Linux host over SSH, installs a pinned runtime
+  as a systemd user unit and rolls back or uninstalls it; the client then
+  reaches that Node with `ssh <host> <root>/profiles/<profile>/bridge`,
+  which runs `maia-node bridge` and carries the Node API's own request and
+  response envelopes, one JSON object per line. The remote Node keeps its
+  loopback-only listener, its bearer never leaves the host, and the client
+  side is the SDK's `MaiaTransport`. Every remote script travels base64
+  behind one fixed `sh -c` bootstrap.
+- **Why:** it works wherever SSH works (no new port, no TCP forwarding, no
+  certificates before MN1), reuses the user's SSH keys and host
+  verification, keeps one Node API and one client, and lets the bridge prove
+  the Node's identity on the host as every local client does.
+- **Rejected:** a remote HTTPS listener before MN0/MN1 authentication;
+  `ssh -L` port forwarding, which adds a local listener and moves the bearer
+  to the client; Tailscale-only reach (it stays optional reachability, and
+  never Funnel); `maia mcp` run on each host, which needs the CLI there.
+- **Consequences:** whoever can SSH in as that user holds the Node's local
+  authority, as on the host itself. A request costs about one network round
+  trip (VPS over Tailscale: read p50 35 ms, mutation p50 60 ms at a 21 ms
+  minimum round trip). Observation streams (S12) and `node.hello` (RL2) are not
+  bridged yet. The SDK, CLI (`maia node add|list`, `--node`) and MCP expose
+  it after their Effect migration. Each Node signs in its own accounts.
+- **Links:** [remote install](./operations.md#remote-node-install),
+  [roadmap S10 and S14](../ROADMAP.md#v1-external-brain-and-vendor-executors).
