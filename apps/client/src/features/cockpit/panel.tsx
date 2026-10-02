@@ -223,8 +223,12 @@ export function CockpitPanel({
 }) {
   const platform = useMemo(() => createPlatformCockpit(), []);
   const { cockpits, nodes, states } = useCockpit(platform);
-  const [filter, setFilter] = useState(ALL_NODES);
-  const { routing, state } = useNodeView({ cockpits, filter, states });
+  const [chosen, setChosen] = useState(ALL_NODES);
+  const { filter, routing, state } = useNodeView({
+    cockpits,
+    filter: chosen,
+    states,
+  });
   if (platform.availability === "unavailable")
     return (
       <StatusPanel
@@ -266,7 +270,7 @@ export function CockpitPanel({
       key={filter}
       nodes={{
         filter,
-        onFilter: setFilter,
+        onFilter: setChosen,
         selectable: new Set(cockpits.map(({ node }) => node.nodeId)),
         views: nodes,
       }}

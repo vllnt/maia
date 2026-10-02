@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   type Cockpit,
@@ -35,12 +35,6 @@ export type NodeCockpit = {
 
 /** A Node added with `maia node add` appears within this interval. */
 const REMOTE_LIST_EVERY = "60 seconds";
-
-type Sinks = {
-  readonly setCockpits: (cockpits: readonly NodeCockpit[]) => void;
-  readonly setNodes: (nodes: readonly NodeView[]) => void;
-  readonly setState: (nodeId: string, state: CockpitState) => void;
-};
 
 const mirror = <TValue>(
   stream: Stream.Stream<TValue>,
@@ -118,83 +112,156 @@ const startCockpit = (
     })),
   );
 
-/** The local Node and every registered remote Node that is `ready`. */
-const reachable = (
-  platform: Ready,
-  remotes: readonly RemoteNodeSummary[],
-): readonly { readonly node: NodeEntry; readonly platform: NodePlatform }[] => [
-  { node: LOCAL_NODE, platform },
-  ...remotes
-    .filter((remote) => remote.state === "ready")
-    .map((remote) => ({
-      node: remoteNodeEntry(remote),
-      platform: platform.remote(remote.name),
-    })),
-];
+type StateSink = (nodeId: string, state: CockpitState) => void;
 
-/**
- * One registry over every Node and one cockpit per reachable Node, all
- * mirrored into React until the scope closes. A Node that is not `ready`
- * gets no cockpit; the registry says why.
- */
-const run = (
+/** Mirrors each cockpit's state until the scope closes. */
+const mirrorStates = (cockpits: readonly NodeCockpit[], setState: StateSink) =>
+  Effect.forEach(
+    cockpits,
+    ({ cockpit, node }) =>
+      mirror(cockpit.changes, (state) => {
+        setState(node.nodeId, state);
+      }),
+    { concurrency: "unbounded", discard: true },
+  );
+
+type Local = {
+  readonly cockpit: NodeCockpit;
+  readonly registry: NodeRegistry;
+};
+
+/** The registry and the local Node's cockpit, independent of any remote. */
+const runLocal = (
   platform: Ready,
-  remotes: readonly RemoteNodeSummary[],
-  sinks: Sinks,
+  sinks: {
+    readonly setLocal: (local?: Local) => void;
+    readonly setNodes: (nodes: readonly NodeView[]) => void;
+    readonly setState: StateSink;
+  },
 ) =>
   Effect.gen(function* () {
-    const registry = yield* makeNodeRegistry([
-      LOCAL_NODE,
-      ...remotes.map(remoteNodeEntry),
-    ]);
-    yield* notReady(registry, remotes);
-    const cockpits = yield* Effect.forEach(
-      reachable(platform, remotes),
-      (target) => startCockpit(registry, target.node, target.platform),
-    );
+    const registry = yield* makeNodeRegistry([LOCAL_NODE]);
+    const cockpit = yield* startCockpit(registry, LOCAL_NODE, platform);
     yield* Effect.sync(() => {
-      sinks.setCockpits(cockpits);
+      sinks.setLocal({ cockpit, registry });
     });
     yield* Effect.forkScoped(mirror(registry.watch, sinks.setNodes));
-    yield* Effect.forEach(
-      cockpits,
-      ({ cockpit, node }) =>
-        mirror(cockpit.changes, (state) => {
-          sinks.setState(node.nodeId, state);
-        }),
-      { concurrency: "unbounded", discard: true },
-    );
+    yield* mirrorStates([cockpit], sinks.setState);
   }).pipe(Effect.scoped);
 
 /**
- * Mounts a cockpit for the local Node and for each registered remote Node.
- * A changed registration remounts them; unmounting closes their scope,
- * which ends every change feed and runtime read.
+ * One cockpit per registered remote Node that is `ready`; a Node that is not
+ * gets none, and the registry says why.
  */
-export function useCockpit(platform: CockpitPlatform) {
-  const remotes = useRemoteNodes(platform);
-  const [cockpits, setCockpits] = useState<readonly NodeCockpit[]>([]);
-  const [states, setStates] = useState<ReadonlyMap<string, CockpitState>>(
-    () => new Map(),
-  );
+const runRemotes = (
+  input: {
+    readonly local: Local;
+    readonly platform: Ready;
+    readonly remotes: readonly RemoteNodeSummary[];
+  },
+  sinks: {
+    readonly setRemotes: (cockpits: readonly NodeCockpit[]) => void;
+    readonly setState: StateSink;
+  },
+) =>
+  Effect.gen(function* () {
+    const { local, platform, remotes } = input;
+    const { registry } = local;
+    yield* registry.setEntries([LOCAL_NODE, ...remotes.map(remoteNodeEntry)]);
+    yield* notReady(registry, remotes);
+    const ready = remotes.filter((remote) => remote.state === "ready");
+    const cockpits = yield* Effect.forEach(ready, (remote) =>
+      startCockpit(
+        registry,
+        remoteNodeEntry(remote),
+        platform.remote(remote.name),
+      ),
+    );
+    yield* Effect.sync(() => {
+      sinks.setRemotes(cockpits);
+    });
+    yield* mirrorStates(cockpits, sinks.setState);
+  }).pipe(Effect.scoped);
+
+type States = ReadonlyMap<string, CockpitState>;
+type SetStates = (update: (states: States) => States) => void;
+
+const withState =
+  (setStates: SetStates): StateSink =>
+  (nodeId, state) => {
+    setStates((previous) => new Map(previous).set(nodeId, state));
+  };
+
+/** The local Node's cockpit, mounted at once and kept for the platform's life. */
+function useLocalCockpit(platform: CockpitPlatform, setStates: SetStates) {
+  const [local, setLocal] = useState<Local>();
   const [nodes, setNodes] = useState<readonly NodeView[]>([]);
   useEffect(() => {
-    if (platform.availability !== "desktop-local" || remotes === undefined)
-      return;
+    if (platform.availability !== "desktop-local") return;
     const interrupt = launchEffect(
-      run(platform, remotes, {
-        setCockpits,
+      runLocal(platform, {
+        setLocal,
         setNodes,
-        setState: (nodeId, state) => {
-          setStates((previous) => new Map(previous).set(nodeId, state));
-        },
+        setState: withState(setStates),
       }),
     );
     return () => {
-      setCockpits([]);
-      setStates(new Map());
+      setLocal(undefined);
       interrupt();
     };
-  }, [platform, remotes]);
+  }, [platform, setStates]);
+  return { local, nodes };
+}
+
+/** Forgets every remote Node's state; the local Node's stays. */
+const localOnly = (states: States): States =>
+  new Map([...states].filter(([nodeId]) => nodeId === LOCAL_NODE.nodeId));
+
+/** The remote cockpits; a changed registration remounts these alone. */
+function useRemoteCockpits(
+  platform: CockpitPlatform,
+  local: Local | undefined,
+  setStates: SetStates,
+) {
+  const remotes = useRemoteNodes(platform);
+  const [remoteCockpits, setRemoteCockpits] = useState<readonly NodeCockpit[]>(
+    [],
+  );
+  useEffect(() => {
+    if (
+      platform.availability !== "desktop-local" ||
+      local === undefined ||
+      remotes === undefined
+    )
+      return;
+    const interrupt = launchEffect(
+      runRemotes(
+        { local, platform, remotes },
+        { setRemotes: setRemoteCockpits, setState: withState(setStates) },
+      ),
+    );
+    return () => {
+      setRemoteCockpits([]);
+      setStates(localOnly);
+      interrupt();
+    };
+  }, [local, platform, remotes, setStates]);
+  return remoteCockpits;
+}
+
+/**
+ * Mounts the local Node's cockpit at once and one cockpit per registered
+ * remote Node once the list arrives; the local cockpit never waits for the
+ * list or remounts with it. Unmounting closes every scope, which ends each
+ * change feed and runtime read.
+ */
+export function useCockpit(platform: CockpitPlatform) {
+  const [states, setStates] = useState<States>(() => new Map());
+  const { local, nodes } = useLocalCockpit(platform, setStates);
+  const remoteCockpits = useRemoteCockpits(platform, local, setStates);
+  const cockpits = useMemo(
+    () => (local === undefined ? [] : [local.cockpit, ...remoteCockpits]),
+    [local, remoteCockpits],
+  );
   return { cockpits, nodes, states };
 }

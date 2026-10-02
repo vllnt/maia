@@ -92,7 +92,11 @@ const routingFor = (
  */
 export const useNodeView = ({ cockpits, filter, states }: NodeViewInput) =>
   useMemo(() => {
-    const input = { cockpits, filter, states };
+    // A Node that left the list (removed or no longer ready) falls back to all.
+    const shown = cockpits.some(({ node }) => node.nodeId === filter)
+      ? filter
+      : ALL_NODES;
+    const input = { cockpits, filter: shown, states };
     const state = shownState(input);
-    return { routing: routingFor(input, state), state };
+    return { filter: shown, routing: routingFor(input, state), state };
   }, [cockpits, filter, states]);
