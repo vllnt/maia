@@ -2,10 +2,6 @@ import {
   type DiscoverySessionsListParameters,
   discoverySessionsListParametersSchema,
   type DiscoverySessionsListResult,
-  importT3ConfirmParametersSchema,
-  type ImportT3ConfirmResult,
-  importT3PreviewParametersSchema,
-  type ImportT3PreviewResult,
   sessionAdoptConfirmParametersSchema,
   type SessionAdoptConfirmResult,
   type SessionAdoptPreviewParameters,
@@ -39,18 +35,6 @@ const makePreviewClient = (node: CliNodeOperations) => ({
           client.previewSessionAdopt(parameters, options),
       ),
     ),
-  previewT3Import: (input: {
-    readonly commandId?: string;
-    readonly projectIds?: readonly string[];
-  }): CliNodeEffect<ImportT3PreviewResult> =>
-    Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
-      node.runValidatedNodeOperation(
-        { ...input, commandId },
-        importT3PreviewParametersSchema,
-        (client, parameters, options) =>
-          client.previewT3Import(parameters, options),
-      ),
-    ),
 });
 
 const makeConfirmClient = (node: CliNodeOperations) => ({
@@ -63,16 +47,9 @@ const makeConfirmClient = (node: CliNodeOperations) => ({
       (client, parameters, options) =>
         client.confirmSessionAdopt(parameters, options),
     ),
-  confirmT3Import: (previewId: string): CliNodeEffect<ImportT3ConfirmResult> =>
-    node.runValidatedNodeOperation(
-      { previewId },
-      importT3ConfirmParametersSchema,
-      (client, parameters, options) =>
-        client.confirmT3Import(parameters, options),
-    ),
 });
 
-/** Session discovery, history, adoption and T3 import through the public SDK. */
+/** Session discovery, history and adoption through the public SDK. */
 export const makeDiscoveryClient = (node: CliNodeOperations) => ({
   ...makePreviewClient(node),
   ...makeConfirmClient(node),

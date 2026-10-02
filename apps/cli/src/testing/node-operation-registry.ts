@@ -952,19 +952,7 @@ const inventoryRows = [
     1,
     "discovery.sessions.list",
     "listDiscoveredSessions",
-    "maia [--json] [--profile <name>] import scan [--source claude,codex,t3] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
-  ],
-  [
-    1,
-    "import.t3.preview",
-    "previewT3Import",
-    "maia [--json] [--profile <name>] import t3 [--project <t3-project-id>[,<t3-project-id>]] [--command-id <id>]",
-  ],
-  [
-    1,
-    "import.t3.confirm",
-    "confirmT3Import",
-    "maia [--json] [--profile <name>] import apply <t3import-preview-id>",
+    "maia [--json] [--profile <name>] import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
   ],
   [
     1,

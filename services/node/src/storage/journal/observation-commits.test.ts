@@ -439,8 +439,6 @@ describe("observation commit writers", () => {
           .filter(({ text }) => opensConnection(text))
           .map(({ path }) => path);
         expect(connections).toEqual([
-          // Opens Tool3's own state to read it; never Maia's database.
-          "discovery/sources/t3.ts",
           // Writes integration authorization tables alone; checked below.
           "runtime/process/resource/integration-authorization-manager.ts",
           // Opens a migration backup without write access to verify it.

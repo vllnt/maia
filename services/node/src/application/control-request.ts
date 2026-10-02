@@ -2,7 +2,6 @@ import type {
   LocalNodeRequestPayload,
   LocalNodeStatusResult,
   LocalNodeSuccessResult,
-  ProjectRegisterParameters,
   SessionCreateResult,
 } from "@maiaos/protocol";
 import {
@@ -951,8 +950,6 @@ type NonContextControlRequest = Exclude<
     readonly method:
       | "context.show"
       | "discovery.sessions.list"
-      | "import.t3.confirm"
-      | "import.t3.preview"
       | "session.adopt.confirm"
       | "session.adopt.preview"
       | "session.history.read"
@@ -1000,32 +997,11 @@ type DiscoveryControlRequest = Extract<
   {
     readonly method:
       | "discovery.sessions.list"
-      | "import.t3.confirm"
-      | "import.t3.preview"
       | "session.adopt.confirm"
       | "session.adopt.preview"
       | "session.history.read";
   }
 >;
-
-/** T3 import registers Projects through the same path as `project.register`. */
-const registerProjectForImport =
-  (services: ControlServices) => (parameters: ProjectRegisterParameters) =>
-    executeProjectWorkspaceRequest(services.database, {
-      method: "project.register",
-      parameters,
-    }).pipe(
-      Effect.flatMap((result) =>
-        result.method === "project.register"
-          ? Effect.succeed(result)
-          : Effect.fail(
-              makeNodeRuntimeError(
-                "internal_error",
-                "Project registration answered another method.",
-              ),
-            ),
-      ),
-    );
 
 const executeDiscoveryControlRequest = (
   services: ControlServices,
@@ -1044,7 +1020,6 @@ const executeDiscoveryControlRequest = (
           ...services.discovery,
           database: services.database,
           profile: services.profile,
-          register: registerProjectForImport(services),
         },
         request,
         invocationCredential,

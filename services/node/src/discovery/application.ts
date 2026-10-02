@@ -6,13 +6,7 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
-import {
-  confirmAdoption,
-  confirmT3Import,
-  previewAdoption,
-  previewT3Import,
-  type RegisterProject,
-} from "./adoption/index.js";
+import { confirmAdoption, previewAdoption } from "./adoption/index.js";
 import type { DiscoveryRequest, DiscoveryResult } from "./contract.js";
 import {
   type DiscoveryServices,
@@ -20,15 +14,14 @@ import {
   readSessionHistory,
 } from "./sessions/index.js";
 
-export type DiscoveryRequestServices<TRequirements> = DiscoveryServices & {
+export type DiscoveryRequestServices = DiscoveryServices & {
   readonly profile: string;
-  readonly register: RegisterProject<TRequirements>;
 };
 
 const operatorRequired = () =>
   makeNodeRuntimeError(
     "authentication_failed",
-    "Native sessions, adoption and T3 import belong to the Node's operator.",
+    "Native sessions and adoption belong to the Node's operator.",
   );
 
 /** The operator's actor; a Maia-launched worker carries a credential and fails. */
@@ -44,18 +37,14 @@ const requireOperator = Effect.fn("Discovery.requireOperator")(function* (
   return client.actorId;
 });
 
-const dispatch = <TRequirements>(
-  services: DiscoveryRequestServices<TRequirements>,
+const dispatch = (
+  services: DiscoveryRequestServices,
   request: DiscoveryRequest,
   actorId: string,
-): Effect.Effect<DiscoveryResult, NodeRuntimeError, TRequirements> => {
+): Effect.Effect<DiscoveryResult, NodeRuntimeError> => {
   switch (request.method) {
     case "discovery.sessions.list":
       return listDiscoveredSessions(services, request.parameters);
-    case "import.t3.confirm":
-      return confirmT3Import(services, actorId, request.parameters);
-    case "import.t3.preview":
-      return previewT3Import(services, actorId, request.parameters);
     case "session.adopt.confirm":
       return confirmAdoption(services, actorId, request.parameters);
     case "session.adopt.preview":
@@ -66,15 +55,14 @@ const dispatch = <TRequirements>(
 };
 
 /**
- * Native session discovery, history, adoption and T3 import serve the Node's
- * operator: a person through the CLI or Desktop, or their coordinator over
- * MCP. Read access to history grants no disclosure, so workers get none.
+ * Native session discovery, history and adoption serve the Node's operator:
+ * a person through the CLI or Desktop, or their coordinator over MCP. Read access to history grants no disclosure, so workers get none.
  */
-export const executeDiscoveryRequest = <TRequirements>(
-  services: DiscoveryRequestServices<TRequirements>,
+export const executeDiscoveryRequest = (
+  services: DiscoveryRequestServices,
   request: DiscoveryRequest,
   invocationCredential?: Uint8Array,
-): Effect.Effect<DiscoveryResult, NodeRuntimeError, TRequirements> =>
+): Effect.Effect<DiscoveryResult, NodeRuntimeError> =>
   requireOperator(services.profile, invocationCredential).pipe(
     Effect.flatMap((actorId) => dispatch(services, request, actorId)),
   );

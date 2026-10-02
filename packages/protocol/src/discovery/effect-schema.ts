@@ -2,14 +2,13 @@ import * as Schema from "effect/Schema";
 
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import {
-  displayNameEffectSchema,
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 import { sessionEffectSchema } from "../session/effect-schema.js";
 
-/** Stores Maia reads to find existing sessions; T3 is a hint, never a transcript. */
-export const DISCOVERY_SOURCES = ["claude", "codex", "t3"] as const;
+/** Stores Maia reads to find existing sessions. */
+export const DISCOVERY_SOURCES = ["claude", "codex"] as const;
 export const DEFAULT_DISCOVERY_WINDOW_DAYS = 30;
 export const MAX_DISCOVERY_WINDOW_DAYS = 365;
 export const MAX_DISCOVERY_PAGE_SIZE = 100;
@@ -17,11 +16,6 @@ export const MAX_DISCOVERY_ROOTS = 16;
 export const MAX_DISCOVERY_GROUPS = 200;
 export const MAX_HISTORY_PAGE_SIZE = 50;
 export const MAX_HISTORY_TEXT_CHARACTERS = 4000;
-export const MAX_T3_IMPORT_PROJECTS = 64;
-export const MAX_T3_IMPORT_SCRIPTS = 16;
-export const MAX_T3_IMPORT_KEYBINDINGS = 64;
-/** The T3 `effect_sql_migrations` version whose columns Maia reads. */
-export const T3_SUPPORTED_SCHEMA_VERSION = 54;
 /** A refused adoption, with a message that names the fix. */
 export const ADOPTION_REFUSED_ERROR_CODE = "adoption_refused";
 
@@ -70,7 +64,6 @@ export const nativeLivenessEvidenceEffectSchema = Schema.Literals([
   "pid-record",
   "no-pid-record",
   "recent-activity",
-  "t3-running",
   "vendor-active",
   "no-process-evidence",
 ]);
@@ -127,9 +120,6 @@ export const discoveredSessionEffectSchema = Schema.Struct({
   orphaned: Schema.Boolean,
   repository: Schema.optional(repository),
   sources,
-  t3: Schema.optional(
-    Schema.Struct({ archived: Schema.Boolean, pinned: Schema.Boolean }),
-  ),
 });
 
 /** Sessions grouped by Git common directory, or by directory outside Git. */
@@ -143,11 +133,7 @@ export const discoveryGroupEffectSchema = Schema.Struct({
 });
 
 const sourceError = Schema.Struct({
-  code: Schema.Literals([
-    "schema_unsupported",
-    "source_unavailable",
-    "executable_unauthorized",
-  ]),
+  code: Schema.Literals(["source_unavailable", "executable_unauthorized"]),
   message: text(256),
   source: discoverySourceEffectSchema,
 });
@@ -171,14 +157,12 @@ export const discoverySessionsListResultEffectSchema = Schema.Struct({
   ),
   sources,
   summary: Schema.Struct({
-    bySource: Schema.Struct({ claude: count, codex: count, t3: count }),
+    bySource: Schema.Struct({ claude: count, codex: count }),
     excluded: Schema.Struct({
       maiaOwned: count,
       outsideRoots: count,
       subagent: count,
-      t3Unverified: count,
     }),
-    inSeveralSources: count,
     orphaned: count,
     total: count,
   }),
@@ -233,13 +217,10 @@ export const sessionHistoryReadResultEffectSchema = Schema.Struct({
   offset: count,
 });
 
-/** An opaque handle naming one stored preview; `maia import apply` takes it. */
-const previewIdFor = (prefix: string) =>
-  Schema.String.check(
-    Schema.isPattern(new RegExp(`^${prefix}_[A-Za-z0-9_-]{43}$`, "u")),
-  );
-export const adoptionPreviewIdEffectSchema = previewIdFor("adopt");
-export const t3ImportPreviewIdEffectSchema = previewIdFor("t3import");
+/** An opaque handle naming one stored adoption preview. */
+export const adoptionPreviewIdEffectSchema = Schema.String.check(
+  Schema.isPattern(/^adopt_[A-Za-z0-9_-]{43}$/u),
+);
 
 const issued = {
   actorId: id,
@@ -325,85 +306,6 @@ export const sessionAdoptConfirmResultEffectSchema = Schema.Struct({
   ),
 );
 
-export const importT3PreviewParametersEffectSchema = Schema.Struct({
-  commandId: id,
-  /** Exact T3 project IDs; omitted means every project T3 lists. */
-  projectIds: Schema.optional(
-    Schema.Array(id).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(MAX_T3_IMPORT_PROJECTS),
-      Schema.makeFilter(unique, { expected: "unique projects" }),
-    ),
-  ),
-});
-
-/** Untrusted text from T3: shown to a person, never executed. */
-const t3Script = Schema.Struct({
-  command: text(2048),
-  name: text(128),
-  runOnWorktreeCreate: Schema.Boolean,
-});
-
-export const t3ImportProjectEffectSchema = Schema.Struct({
-  action: Schema.Literals(["register", "existing", "unavailable"]),
-  archivedThreadCount: count,
-  existingProjectId: Schema.optional(id),
-  name: displayNameEffectSchema,
-  pinnedThreadCount: count,
-  reason: Schema.optional(
-    Schema.Literals(["missing", "not_repository", "not_repository_root"]),
-  ),
-  rootPath: absolutePath,
-  scripts: Schema.Array(t3Script).check(
-    Schema.isMaxLength(MAX_T3_IMPORT_SCRIPTS),
-  ),
-  scriptsTruncated: Schema.Boolean,
-  t3ProjectId: id,
-  threadCount: count,
-});
-
-export const importT3PreviewResultEffectSchema = Schema.Struct({
-  ...issued,
-  keybindings: Schema.Struct({
-    entries: Schema.Array(
-      Schema.Struct({ command: text(128), key: text(64) }),
-    ).check(Schema.isMaxLength(MAX_T3_IMPORT_KEYBINDINGS)),
-    present: Schema.Boolean,
-    total: count,
-  }),
-  method: Schema.Literal("import.t3.preview"),
-  previewId: t3ImportPreviewIdEffectSchema,
-  projects: Schema.Array(t3ImportProjectEffectSchema).check(
-    Schema.isMaxLength(MAX_T3_IMPORT_PROJECTS),
-  ),
-  t3SchemaVersion: Schema.Literal(T3_SUPPORTED_SCHEMA_VERSION),
-}).check(Schema.makeFilter(forward));
-
-export const importT3ConfirmParametersEffectSchema = Schema.Struct({
-  previewId: t3ImportPreviewIdEffectSchema,
-});
-
-export const importT3ConfirmResultEffectSchema = Schema.Struct({
-  actorId: id,
-  commandId: id,
-  delivery: Schema.Literals(["new", "duplicate"]),
-  inputDigest: digest,
-  method: Schema.Literal("import.t3.confirm"),
-  projects: Schema.Array(
-    Schema.Struct({
-      outcome: Schema.Literals(["registered", "existing", "skipped"]),
-      projectId: Schema.optional(id),
-      t3ProjectId: id,
-    }),
-  ).check(Schema.isMaxLength(MAX_T3_IMPORT_PROJECTS)),
-  receipt: commandReceiptEffectSchema,
-}).check(
-  Schema.makeFilter(
-    (value) =>
-      receiptMatches(value) && value.receipt.target.type === "t3-import",
-  ),
-);
-
 export const discoveryRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("discovery.sessions.list"),
@@ -421,14 +323,6 @@ export const discoveryRequestEffectSchema = Schema.Union([
     method: Schema.Literal("session.adopt.confirm"),
     parameters: sessionAdoptConfirmParametersEffectSchema,
   }),
-  Schema.Struct({
-    method: Schema.Literal("import.t3.preview"),
-    parameters: importT3PreviewParametersEffectSchema,
-  }),
-  Schema.Struct({
-    method: Schema.Literal("import.t3.confirm"),
-    parameters: importT3ConfirmParametersEffectSchema,
-  }),
 ]);
 
 export const discoveryResultEffectSchema = Schema.Union([
@@ -436,6 +330,4 @@ export const discoveryResultEffectSchema = Schema.Union([
   sessionHistoryReadResultEffectSchema,
   sessionAdoptPreviewResultEffectSchema,
   sessionAdoptConfirmResultEffectSchema,
-  importT3PreviewResultEffectSchema,
-  importT3ConfirmResultEffectSchema,
 ]);

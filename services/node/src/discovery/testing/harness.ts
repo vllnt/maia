@@ -82,7 +82,7 @@ export type DiscoveryHarness = Awaited<ReturnType<typeof makeDiscoveryHarness>>;
 
 /**
  * A Node database, a Git repository with a worktree, an empty Claude config
- * root, a T3 home and a scripted Codex, all in one temporary directory.
+ * root and a scripted Codex, all in one temporary directory.
  */
 const codexStore = async (root: string, fileSystem: FileSystem.FileSystem) => {
   await writeFile(join(root, "driver.mjs"), CODEX_DRIVER_SOURCE);
@@ -107,7 +107,7 @@ const codexStore = async (root: string, fileSystem: FileSystem.FileSystem) => {
 const servicesFor = async (
   root: string,
   database: NodeDatabaseResource,
-): Promise<DiscoveryRequestServices<never>> => {
+): Promise<DiscoveryRequestServices> => {
   const fileSystem = await Effect.runPromise(
     FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
   );
@@ -118,8 +118,6 @@ const servicesFor = async (
     database,
     fileSystem,
     profile: "test",
-    register: registerWith(database),
-    t3Home: join(root, "t3"),
   };
 };
 
@@ -135,6 +133,8 @@ export const makeDiscoveryHarness = async () => {
   return {
     claudeRoot: join(root, "claude"),
     database,
+    /** Registers a Project the way `project.register` does. */
+    register: registerWith(database),
     release: async () => {
       await Effect.runPromise(database.release);
       await rm(root, { force: true, recursive: true });
@@ -142,7 +142,6 @@ export const makeDiscoveryHarness = async () => {
     repository,
     root,
     services: await servicesFor(root, database),
-    t3Home: join(root, "t3"),
     worktree,
     writeCodex,
   };

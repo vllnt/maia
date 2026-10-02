@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Effect } from "effect";
@@ -7,11 +8,7 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 
 import { executeDiscoveryRequest } from "./application.js";
 import type { DiscoveryRequest, DiscoveryResult } from "./contract.js";
-import {
-  codexThread,
-  writeClaudeSession,
-  writeT3Database,
-} from "./testing/fixtures.js";
+import { codexThread, writeClaudeSession } from "./testing/fixtures.js";
 import {
   type DiscoveryHarness,
   makeDiscoveryHarness,
@@ -87,26 +84,6 @@ beforeAll(async () => {
       codexMain: [],
     },
   );
-  await writeT3Database(harness.t3Home, {
-    projects: [{ id: "t3_app", rootPath: harness.repository, title: "App" }],
-    threads: [
-      {
-        cursor: JSON.stringify({ resume: claudeMain, threadId: "t3_1" }),
-        id: "t3_1",
-        pinned: true,
-        projectId: "t3_app",
-        provider: "claudeAgent",
-        updatedAt: hourAgo.toISOString(),
-      },
-      {
-        cursor: JSON.stringify({ threadId: "codex_worker" }),
-        id: "t3_2",
-        projectId: "t3_app",
-        provider: "codex",
-        updatedAt: hourAgo.toISOString(),
-      },
-    ],
-  });
 });
 
 afterAll(async () => {
@@ -118,7 +95,7 @@ describe("native session discovery", () => {
   it("lists metadata only, deduped, grouped by Git common directory", async () => {
     const result = await list({
       limit: 50,
-      sources: ["claude", "codex", "t3"],
+      sources: ["claude", "codex"],
     });
     expect(result.items.map((item) => item.nativeId)).toEqual([
       claudeMain,
@@ -134,8 +111,7 @@ describe("native session discovery", () => {
         gitCommonDirectory: join(harness.repository, ".git"),
         rootPath: harness.repository,
       },
-      sources: ["claude", "t3"],
-      t3: { archived: false, pinned: true },
+      sources: ["claude"],
     });
     expect(result.items[2]?.orphaned).toBe(true);
     expect(result.groups).toEqual([
@@ -150,8 +126,7 @@ describe("native session discovery", () => {
       expect.objectContaining({ kind: "orphaned", sessionCount: 1 }),
     ]);
     expect(result.summary).toMatchObject({
-      excluded: { subagent: 1, t3Unverified: 1 },
-      inSeveralSources: 1,
+      excluded: { subagent: 1 },
       orphaned: 1,
       total: 4,
     });
@@ -227,25 +202,20 @@ describe("native session discovery", () => {
     expect(refused.code).toBe("authentication_failed");
   });
 
-  it("reports a T3 store on another schema and keeps the other sources", async () => {
-    await writeT3Database(join(harness.root, "t3-future"), {
-      projects: [],
-      schemaVersion: 55,
-      threads: [],
-    });
-    const result = await Effect.runPromise(
-      executeDiscoveryRequest(
-        { ...harness.services, t3Home: join(harness.root, "t3-future") },
-        {
-          method: "discovery.sessions.list",
-          parameters: { limit: 50, sources: ["claude", "t3"] },
-        },
-      ),
-    );
-    if (result.method !== "discovery.sessions.list") throw new Error("method");
-    expect(result.sourceErrors).toEqual([
-      expect.objectContaining({ code: "schema_unsupported", source: "t3" }),
-    ]);
-    expect(result.items).toHaveLength(3);
+  it("reports a store it cannot read and keeps the other sources", async () => {
+    const codexData = join(harness.root, "codex.json");
+    await writeFile(codexData, "{");
+    try {
+      const result = await list({ limit: 50, sources: ["claude", "codex"] });
+      expect(result.sourceErrors).toEqual([
+        expect.objectContaining({
+          code: "source_unavailable",
+          source: "codex",
+        }),
+      ]);
+      expect(result.items).toHaveLength(3);
+    } finally {
+      await harness.writeCodex([]);
+    }
   });
 });

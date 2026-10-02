@@ -1,11 +1,10 @@
 import { mkdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 /**
  * Native session stores built in temporary directories: Claude Code
- * transcripts and pid records, a T3 state database and a scripted
- * `codex app-server`. Tests never read the owner's real stores.
+ * transcripts and pid records and a scripted `codex app-server`. Tests never
+ * read the owner's real stores.
  */
 /**
  * Git's on-disk layout for a repository with one linked worktree, written
@@ -85,134 +84,6 @@ export const writeClaudePidRecord = async (
     join(configRoot, "sessions", `${String(pid)}.json`),
     JSON.stringify({ cwd: "/", pid, sessionId, startedAt: 1 }),
   );
-};
-
-export type T3FixtureProject = {
-  readonly id: string;
-  readonly rootPath: string;
-  readonly scriptsJson?: string;
-  readonly title: string;
-};
-
-export type T3FixtureThread = {
-  readonly archived?: boolean;
-  readonly cursor?: string;
-  readonly id: string;
-  readonly pinned?: boolean;
-  readonly projectId: string;
-  readonly provider?: "claudeAgent" | "codex";
-  readonly status?: string;
-  readonly updatedAt: string;
-};
-
-/** The subset of T3's schema 54 that Maia reads, plus tables it must not. */
-const T3_SCHEMA = `
-CREATE TABLE effect_sql_migrations (
-  migration_id INTEGER PRIMARY KEY NOT NULL,
-  created_at TEXT NOT NULL,
-  name TEXT NOT NULL
-);
-CREATE TABLE projection_projects (
-  project_id TEXT PRIMARY KEY, title TEXT NOT NULL,
-  workspace_root TEXT NOT NULL, scripts_json TEXT NOT NULL,
-  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT,
-  default_model_selection_json TEXT
-);
-CREATE TABLE projection_threads (
-  thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL,
-  branch TEXT, worktree_path TEXT, created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL, deleted_at TEXT, archived_at TEXT, pinned_at TEXT
-);
-CREATE TABLE provider_session_runtime (
-  thread_id TEXT PRIMARY KEY, provider_name TEXT NOT NULL,
-  adapter_key TEXT NOT NULL, status TEXT NOT NULL, last_seen_at TEXT NOT NULL,
-  resume_cursor_json TEXT, runtime_payload_json TEXT
-);
-CREATE TABLE projection_thread_messages (thread_id TEXT, text TEXT);
-CREATE TABLE auth_sessions (session_id TEXT, token TEXT);
-`;
-
-const insertProject = (database: DatabaseSync, project: T3FixtureProject) => {
-  database
-    .prepare(
-      `INSERT INTO projection_projects(project_id, title, workspace_root,
-         scripts_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      project.id,
-      project.title,
-      project.rootPath,
-      project.scriptsJson ?? "[]",
-      "2026-10-01T00:00:00.000Z",
-      "2026-10-01T00:00:00.000Z",
-    );
-};
-
-const insertRuntime = (database: DatabaseSync, thread: T3FixtureThread) => {
-  if (thread.provider === undefined) return;
-  database
-    .prepare(
-      `INSERT INTO provider_session_runtime(thread_id, provider_name,
-         adapter_key, status, last_seen_at, resume_cursor_json)
-       VALUES (?, ?, 'adapter', ?, ?, nullif(?, ''))`,
-    )
-    .run(
-      thread.id,
-      thread.provider,
-      thread.status ?? "stopped",
-      thread.updatedAt,
-      thread.cursor ?? "",
-    );
-};
-
-const insertThread = (database: DatabaseSync, thread: T3FixtureThread) => {
-  database
-    .prepare(
-      `INSERT INTO projection_threads(thread_id, project_id, title,
-         created_at, updated_at, archived_at, pinned_at)
-       VALUES (?, ?, 'Secret title', ?, ?, nullif(?, ''), nullif(?, ''))`,
-    )
-    .run(
-      thread.id,
-      thread.projectId,
-      thread.updatedAt,
-      thread.updatedAt,
-      thread.archived === true ? thread.updatedAt : "",
-      thread.pinned === true ? thread.updatedAt : "",
-    );
-  database
-    .prepare("INSERT INTO projection_thread_messages VALUES (?, ?)")
-    .run(thread.id, "Secret message");
-  insertRuntime(database, thread);
-};
-
-export const writeT3Database = async (
-  t3Home: string,
-  input: {
-    readonly projects: readonly T3FixtureProject[];
-    readonly schemaVersion?: number;
-    readonly threads: readonly T3FixtureThread[];
-  },
-): Promise<void> => {
-  await mkdir(join(t3Home, "userdata"), { recursive: true });
-  const database = new DatabaseSync(join(t3Home, "userdata", "state.sqlite"));
-  try {
-    database.exec(T3_SCHEMA);
-    database
-      .prepare("INSERT INTO effect_sql_migrations VALUES (?, ?, ?)")
-      .run(input.schemaVersion ?? 54, "2026-10-01", "Latest");
-    database
-      .prepare("INSERT INTO auth_sessions VALUES ('s', 'secret-token')")
-      .run();
-    input.projects.forEach((project) => {
-      insertProject(database, project);
-    });
-    input.threads.forEach((thread) => {
-      insertThread(database, thread);
-    });
-  } finally {
-    database.close();
-  }
 };
 
 /**

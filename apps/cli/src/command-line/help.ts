@@ -563,14 +563,8 @@ const HELP_USAGE_ROWS = [
   [
     candidate,
     25,
-    "import scan [--source claude,codex,t3] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
+    "import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
   ],
-  [
-    candidate,
-    25,
-    "import t3 [--project <t3-project-id>[,<t3-project-id>]] [--command-id <id>]",
-  ],
-  [candidate, 25, "import apply <t3import-preview-id>"],
   [
     candidate,
     6,
@@ -637,7 +631,7 @@ const HELP_SUMMARIES = [
   "Worker accounts and model providers.",
   "Advisory port leases.",
   "Emergency holds.",
-  "Find, adopt and import sessions.",
+  "Find Claude Code and Codex sessions to adopt.",
   "Remote Nodes over SSH (--node <name>).",
 ] as const;
 

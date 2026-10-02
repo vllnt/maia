@@ -11,8 +11,6 @@ import {
 import {
   discoverySessionsListParametersSchema,
   discoverySessionsListResultSchema,
-  importT3ConfirmResultSchema,
-  importT3PreviewResultSchema,
   sessionAdoptConfirmParametersSchema,
   sessionAdoptConfirmResultSchema,
   sessionAdoptPreviewParametersSchema,
@@ -47,7 +45,7 @@ const item = {
   nativeId,
   orphaned: false,
   repository: { gitCommonDirectory: "/work/app/.git", rootPath: "/work/app" },
-  sources: ["claude", "t3"],
+  sources: ["claude"],
 } as const;
 const listResult = {
   groups: [
@@ -64,11 +62,10 @@ const listResult = {
   method: "discovery.sessions.list",
   since: at,
   sourceErrors: [],
-  sources: ["claude", "t3"],
+  sources: ["claude"],
   summary: {
-    bySource: { claude: 1, codex: 0, t3: 1 },
-    excluded: { maiaOwned: 0, outsideRoots: 0, subagent: 0, t3Unverified: 0 },
-    inSeveralSources: 1,
+    bySource: { claude: 1, codex: 0 },
+    excluded: { maiaOwned: 0, outsideRoots: 0, subagent: 0 },
     orphaned: 0,
     total: 1,
   },
@@ -111,11 +108,12 @@ describe("discovery contracts", () => {
     expect(
       discoverySessionsListParametersSchema.parse({
         limit: 50,
-        sources: ["claude", "codex", "t3"],
+        sources: ["claude", "codex"],
       }),
-    ).toEqual({ limit: 50, sources: ["claude", "codex", "t3"] });
+    ).toEqual({ limit: 50, sources: ["claude", "codex"] });
     [
       { limit: 50, sources: [] },
+      { limit: 50, sources: ["other"] },
       { limit: 50, sources: ["claude", "claude"] },
       { limit: 101, sources: ["claude"] },
       { limit: 1, sinceDays: 0, sources: ["claude"] },
@@ -198,7 +196,7 @@ describe("discovery contracts", () => {
     ).toThrow();
     expect(() =>
       sessionAdoptConfirmParametersSchema.parse({
-        previewId: `t3import_${"p".repeat(43)}`,
+        previewId: `other_${"p".repeat(43)}`,
       }),
     ).toThrow();
     const confirmed = {
@@ -226,52 +224,6 @@ describe("discovery contracts", () => {
     ).toThrow();
   });
 
-  it("previews T3 metadata with untrusted scripts and pinned schema", () => {
-    const preview = {
-      actorId: "actor_local_user",
-      commandId: "command_01",
-      expiresAt: later,
-      inputDigest: digest,
-      issuedAt: at,
-      keybindings: { entries: [], present: false, total: 0 },
-      method: "import.t3.preview",
-      previewId: `t3import_${"p".repeat(43)}`,
-      projects: [
-        {
-          action: "register",
-          archivedThreadCount: 1,
-          name: "App",
-          pinnedThreadCount: 0,
-          rootPath: "/work/app",
-          scripts: [
-            { command: "rm -rf /", name: "Danger", runOnWorktreeCreate: true },
-          ],
-          scriptsTruncated: false,
-          t3ProjectId: "t3-project-1",
-          threadCount: 3,
-        },
-      ],
-      t3SchemaVersion: 54,
-    } as const;
-    expect(importT3PreviewResultSchema.parse(preview)).toEqual(preview);
-    expect(() =>
-      importT3PreviewResultSchema.parse({ ...preview, t3SchemaVersion: 55 }),
-    ).toThrow();
-    expect(
-      importT3ConfirmResultSchema.parse({
-        actorId: "actor_local_user",
-        commandId: "command_01",
-        delivery: "new",
-        inputDigest: digest,
-        method: "import.t3.confirm",
-        projects: [
-          { outcome: "registered", projectId: "project_01", t3ProjectId: "t" },
-        ],
-        receipt: receipt("import.t3.confirm", "t3-import", "command_01"),
-      }).projects,
-    ).toHaveLength(1);
-  });
-
   it("keeps mutations human-only and exposes metadata reads to coordinators", () => {
     expect(LOCAL_NODE_METHOD_EXPOSURE["discovery.sessions.list"]).toBe(
       "unsupported",
@@ -279,20 +231,15 @@ describe("discovery contracts", () => {
     expect(LOCAL_NODE_METHOD_EXPOSURE["session.history.read"]).toBe(
       "unsupported",
     );
-    (
-      [
-        "import.t3.confirm",
-        "import.t3.preview",
-        "session.adopt.confirm",
-        "session.adopt.preview",
-      ] as const
-    ).forEach((method) => {
-      expect(LOCAL_NODE_METHOD_EXPOSURE[method]).toBe("human-only");
-      expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(method);
-      expect(
-        receiptListParametersSchema.safeParse({ limit: 1, method }).success,
-      ).toBe(method.endsWith(".confirm"));
-    });
+    (["session.adopt.confirm", "session.adopt.preview"] as const).forEach(
+      (method) => {
+        expect(LOCAL_NODE_METHOD_EXPOSURE[method]).toBe("human-only");
+        expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(method);
+        expect(
+          receiptListParametersSchema.safeParse({ limit: 1, method }).success,
+        ).toBe(method.endsWith(".confirm"));
+      },
+    );
     expect(COORDINATOR_TOOL_OPERATIONS).toContain("discovery.sessions.list");
     expect(COORDINATOR_TOOL_OPERATIONS).toContain("session.history.read");
   });

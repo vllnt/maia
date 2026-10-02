@@ -2,12 +2,9 @@ import type {
   DiscoveredSession,
   DiscoveryGroup,
   DiscoverySessionsListResult,
-  ImportT3ConfirmResult,
-  ImportT3PreviewResult,
   SessionAdoptConfirmResult,
   SessionAdoptPreviewResult,
   SessionHistoryReadResult,
-  T3ImportProject,
 } from "@maiaos/sdk";
 
 /**
@@ -49,20 +46,17 @@ const sessionLine = (session: DiscoveredSession) =>
   );
 
 export const formatScan = (result: DiscoverySessionsListResult): string => {
-  const { bySource, excluded, inSeveralSources, orphaned, total } =
-    result.summary;
+  const { bySource, excluded, orphaned, total } = result.summary;
   return [
     line(
       `${String(total)} sessions since ${result.since}`,
-      `claude ${String(bySource.claude)}, codex ${String(bySource.codex)}, t3 ${String(bySource.t3)}`,
-      `in several ${String(inSeveralSources)}`,
+      `claude ${String(bySource.claude)}, codex ${String(bySource.codex)}`,
       `orphaned ${String(orphaned)}`,
     ),
     line(
       "excluded",
       `maia ${String(excluded.maiaOwned)}`,
       `workers ${String(excluded.subagent)}`,
-      `t3-unverified ${String(excluded.t3Unverified)}`,
       `outside-roots ${String(excluded.outsideRoots)}`,
     ),
     ...result.sourceErrors.map((error) =>
@@ -75,50 +69,6 @@ export const formatScan = (result: DiscoverySessionsListResult): string => {
       : line("next", `--cursor ${result.nextCursor}`),
   ].join("");
 };
-
-const projectLine = (project: T3ImportProject) =>
-  [
-    line(
-      project.action,
-      project.name,
-      project.rootPath,
-      project.reason ?? project.existingProjectId ?? "",
-      `threads ${String(project.threadCount)} (archived ${String(project.archivedThreadCount)}, pinned ${String(project.pinnedThreadCount)})`,
-    ),
-    ...project.scripts.map((script) =>
-      line("  untrusted-script", script.name, script.command),
-    ),
-  ].join("");
-
-export const formatT3Preview = (preview: ImportT3PreviewResult): string => {
-  const count = (action: T3ImportProject["action"]) =>
-    String(
-      preview.projects.filter((project) => project.action === action).length,
-    );
-  return [
-    line(
-      `t3 import ${preview.previewId}`,
-      `register ${count("register")}, existing ${count("existing")}, unavailable ${count("unavailable")}`,
-      `expires ${preview.expiresAt}`,
-    ),
-    ...preview.projects.map(projectLine),
-    preview.keybindings.present
-      ? line(
-          "keybindings",
-          `${String(preview.keybindings.total)} (untrusted; not applied)`,
-        )
-      : "",
-    line("apply", `maia import apply ${preview.previewId}`),
-  ].join("");
-};
-
-export const formatT3Confirm = (result: ImportT3ConfirmResult): string =>
-  [
-    line("imported", result.delivery, result.receipt.receiptId),
-    ...result.projects.map((project) =>
-      line(project.outcome, project.t3ProjectId, project.projectId ?? ""),
-    ),
-  ].join("");
 
 export const formatAdoptPreview = (preview: SessionAdoptPreviewResult) =>
   [

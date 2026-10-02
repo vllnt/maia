@@ -1,10 +1,6 @@
 import type {
   DiscoverySessionsListParameters,
   DiscoverySessionsListResult,
-  ImportT3ConfirmParameters,
-  ImportT3ConfirmResult,
-  ImportT3PreviewParameters,
-  ImportT3PreviewResult,
   SessionAdoptConfirmParameters,
   SessionAdoptConfirmResult,
   SessionAdoptPreviewParameters,
@@ -26,10 +22,6 @@ export type DiscoveryClient = {
     parameters: SessionAdoptConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<SessionAdoptConfirmResult>;
-  readonly confirmT3Import: (
-    parameters: ImportT3ConfirmParameters,
-    options: LocalNodeRequestOptions,
-  ) => Promise<ImportT3ConfirmResult>;
   readonly listDiscoveredSessions: (
     parameters: DiscoverySessionsListParameters,
     options: LocalNodeRequestOptions,
@@ -38,10 +30,6 @@ export type DiscoveryClient = {
     parameters: SessionAdoptPreviewParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<SessionAdoptPreviewResult>;
-  readonly previewT3Import: (
-    parameters: ImportT3PreviewParameters,
-    options: LocalNodeRequestOptions,
-  ) => Promise<ImportT3PreviewResult>;
   readonly readSessionHistory: (
     parameters: SessionHistoryReadParameters,
     options: LocalNodeRequestOptions,
@@ -62,12 +50,6 @@ export {
   type DiscoverySessionsListParameters,
   discoverySessionsListParametersSchema,
   type DiscoverySessionsListResult,
-  type ImportT3ConfirmParameters,
-  importT3ConfirmParametersSchema,
-  type ImportT3ConfirmResult,
-  type ImportT3PreviewParameters,
-  importT3PreviewParametersSchema,
-  type ImportT3PreviewResult,
   type SessionAdoptConfirmParameters,
   sessionAdoptConfirmParametersSchema,
   type SessionAdoptConfirmResult,
@@ -78,5 +60,4 @@ export {
   type SessionHistoryReadParameters,
   sessionHistoryReadParametersSchema,
   type SessionHistoryReadResult,
-  type T3ImportProject,
 } from "@maiaos/protocol";

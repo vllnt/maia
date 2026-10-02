@@ -10,20 +10,16 @@ import type { CliNodeResult } from "../local-node/index.js";
 
 import {
   ADOPT_CONFIRM_USAGE,
-  APPLY_USAGE,
   readAdopt,
   readHistory,
   readPreviewId,
   readScan,
-  readT3,
 } from "./input.js";
 import {
   formatAdoptConfirm,
   formatAdoptPreview,
   formatHistory,
   formatScan,
-  formatT3Confirm,
-  formatT3Preview,
 } from "./output.js";
 
 type Dependencies = CommandContext["dependencies"];
@@ -67,26 +63,6 @@ const runScan = (tokens: readonly string[], context: CommandContext) =>
     });
   });
 
-const runT3 = (tokens: readonly string[], context: CommandContext) =>
-  Effect.gen(function* () {
-    const input = readT3(tokens);
-    const preview = yield* required(context, "previewT3Import");
-    return write(yield* preview(input), context, {
-      command: "import.t3.preview",
-      format: formatT3Preview,
-    });
-  });
-
-const runApply = (tokens: readonly string[], context: CommandContext) =>
-  Effect.gen(function* () {
-    const previewId = readPreviewId(tokens, APPLY_USAGE, "t3import_");
-    const confirm = yield* required(context, "confirmT3Import");
-    return write(yield* confirm(previewId), context, {
-      command: "import.t3.confirm",
-      format: formatT3Confirm,
-    });
-  });
-
 const failed = (context: CommandContext) => (error: unknown) =>
   Effect.sync(() =>
     reportError(
@@ -105,7 +81,7 @@ const failed = (context: CommandContext) => (error: unknown) =>
     ),
   );
 
-/** `maia import scan`, `maia import t3` and `maia import apply <preview-id>`. */
+/** `maia import scan`. */
 export const runImportCommand = (
   tokens: readonly string[],
   context: CommandContext,
@@ -113,11 +89,7 @@ export const runImportCommand = (
   const [action, ...rest] = tokens;
   const program = Effect.suspend(() => {
     if (action === "scan") return runScan(rest, context);
-    if (action === "t3") return runT3(rest, context);
-    if (action === "apply") return runApply(rest, context);
-    return Effect.fail(
-      new CliArgumentError("Usage: maia import <scan|t3|apply>"),
-    );
+    return Effect.fail(new CliArgumentError("Usage: maia import scan"));
   });
   return program.pipe(Effect.catch(failed(context)));
 };

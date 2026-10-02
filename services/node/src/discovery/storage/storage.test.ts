@@ -37,13 +37,6 @@ describe("discovery storage", () => {
       harness.database.readDiscoveryPreview("adopt", `adopt_${"a".repeat(43)}`),
     );
     expect(stored).toMatchObject({ commandId: "command_a", state: "open" });
-    const other = await Effect.runPromise(
-      harness.database.readDiscoveryPreview(
-        "t3import",
-        `adopt_${"a".repeat(43)}`,
-      ),
-    );
-    expect(other).toBeUndefined();
     const reused = await Effect.runPromise(
       Effect.flip(store("command_a", `adopt_${"b".repeat(43)}`, later)),
     );
@@ -67,7 +60,7 @@ describe("discovery storage", () => {
 
   it("knows Maia's Projects by common directory and its system-default accounts", async () => {
     const registered = await Effect.runPromise(
-      harness.services.register({
+      harness.register({
         commandId: "command_register",
         expectedRevision: "0",
         name: "App",

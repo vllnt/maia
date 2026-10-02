@@ -91,7 +91,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      "List Claude Code, Codex and T3 sessions on this machine that Maia did not start: metadata only (ids, directory, repository, last activity, live or ended), grouped by Git repository. Content fields need includeContentFields. Next page: cursor set to the result nextCursor.",
+      "List Claude Code and Codex sessions on this machine that Maia did not start: metadata only (ids, directory, repository, last activity, live or ended), grouped by Git repository. Content fields need includeContentFields. Next page: cursor set to the result nextCursor.",
     operation: "discovery.sessions.list",
     readOnly: true,
   },

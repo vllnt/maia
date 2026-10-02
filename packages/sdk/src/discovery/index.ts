@@ -6,12 +6,6 @@ export {
   type DiscoverySessionsListParameters,
   discoverySessionsListParametersSchema,
   type DiscoverySessionsListResult,
-  type ImportT3ConfirmParameters,
-  importT3ConfirmParametersSchema,
-  type ImportT3ConfirmResult,
-  type ImportT3PreviewParameters,
-  importT3PreviewParametersSchema,
-  type ImportT3PreviewResult,
   makeDiscoveryClient,
   type SessionAdoptConfirmParameters,
   sessionAdoptConfirmParametersSchema,
@@ -23,5 +17,4 @@ export {
   type SessionHistoryReadParameters,
   sessionHistoryReadParametersSchema,
   type SessionHistoryReadResult,
-  type T3ImportProject,
 } from "./discovery.js";

@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import {
   ADOPTION_REFUSED_ERROR_CODE,
   type DiscoveredSession,
@@ -14,8 +12,6 @@ import {
   type ClaudeSessionStore,
   type CodexThreadStore,
   readLiveClaudeSessions,
-  readT3Snapshot,
-  type T3Snapshot,
 } from "../sources/index.js";
 import type { DiscoveryDatabaseOperations } from "../storage/index.js";
 
@@ -29,8 +25,6 @@ export type DiscoveryServices = {
   readonly codex: CodexThreadStore;
   readonly database: DiscoveryDatabaseOperations;
   readonly fileSystem: FileSystem.FileSystem;
-  /** Tool3's base directory (`~/.t3`), when the Node knows a home. */
-  readonly t3Home?: string;
 };
 
 export type NativeExecutor = DiscoveredSession["executor"];
@@ -45,44 +39,6 @@ export type NativeSession = {
 
 export const refused = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError(ADOPTION_REFUSED_ERROR_CODE, message);
-
-/**
- * T3's view, or nothing when T3 is not installed. A T3 state Maia cannot read
- * (another schema, a locked file) refuses: T3 might be running the session.
- */
-const optionalT3 = (
-  services: DiscoveryServices,
-): Effect.Effect<T3Snapshot | undefined, NodeRuntimeError> => {
-  const home = services.t3Home;
-  if (home === undefined) return Effect.undefined;
-  return services.fileSystem
-    .exists(join(home, "userdata", "state.sqlite"))
-    .pipe(
-      Effect.orElseSucceed(() => true),
-      Effect.flatMap((present) =>
-        present
-          ? readT3Snapshot(home).pipe(
-              Effect.mapError((failure) =>
-                refused(
-                  `${failure.message} Maia cannot rule out Tool3 running this session.`,
-                ),
-              ),
-            )
-          : Effect.undefined,
-      ),
-    );
-};
-
-const t3Running = (
-  snapshot: T3Snapshot | undefined,
-  lookup: Pick<NativeLookup, "executor" | "nativeId">,
-): boolean =>
-  snapshot?.threads.some(
-    (thread) =>
-      thread.running &&
-      thread.executor === lookup.executor &&
-      thread.nativeId === lookup.nativeId,
-  ) ?? false;
 
 const claudeSession = Effect.fn("Discovery.claudeSession")(function* (
   services: DiscoveryServices,
@@ -129,9 +85,8 @@ export type NativeLookup = {
 };
 
 /**
- * Reads one native session and its liveness now: Claude's pid records,
- * Codex's own status, and whether T3 runs it. Worker, sidechain and Maia
- * sessions read as absent.
+ * Reads one native session and its liveness now: Claude's pid records and
+ * Codex's own status. Worker, sidechain and Maia sessions read as absent.
  */
 export const readNativeSession = Effect.fn("Discovery.readNativeSession")(
   function* (
@@ -143,16 +98,11 @@ export const readNativeSession = Effect.fn("Discovery.readNativeSession")(
         ? yield* claudeSession(services, lookup.nativeId, lookup.now)
         : yield* codexSession(services, lookup.nativeId, lookup.now);
     if (candidate === undefined) return undefined;
-    const snapshot = yield* optionalT3(services);
     return {
       cwd: candidate.cwd,
       lastActivity: candidate.lastActivity,
-      ...(t3Running(snapshot, lookup) && candidate.liveness !== "live"
-        ? { liveness: "live" as const, livenessEvidence: "t3-running" as const }
-        : {
-            liveness: candidate.liveness,
-            livenessEvidence: candidate.livenessEvidence,
-          }),
+      liveness: candidate.liveness,
+      livenessEvidence: candidate.livenessEvidence,
     };
   },
 );

@@ -48,7 +48,7 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for S18 (D-074): after S24 and S19, the Session credential
 // connection, Project guard commands and `session create --role` take the
 // package 216 bytes past the 5% trigger; this review approves 6,000 bytes.
-// Reviewed for S11 (D-078): session discovery, adoption and T3 import add
+// Reviewed for S11 (D-078): session discovery, adoption and an importer add
 // 8,864 packed bytes (346,682 to 355,546), approved here. Reviewed for S12b
 // (D-077): `maia session attach`, the SDK attach stream and reducer and the
 // Session stream schemas add 8,650 packed bytes after S11, approved here.

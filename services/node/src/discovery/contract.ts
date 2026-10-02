@@ -5,8 +5,6 @@ import type {
 
 const DISCOVERY_METHODS = new Set<string>([
   "discovery.sessions.list",
-  "import.t3.confirm",
-  "import.t3.preview",
   "session.adopt.confirm",
   "session.adopt.preview",
   "session.history.read",
@@ -17,8 +15,6 @@ export type DiscoveryRequest = Extract<
   {
     method:
       | "discovery.sessions.list"
-      | "import.t3.confirm"
-      | "import.t3.preview"
       | "session.adopt.confirm"
       | "session.adopt.preview"
       | "session.history.read";

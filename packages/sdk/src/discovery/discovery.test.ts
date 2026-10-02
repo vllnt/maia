@@ -11,7 +11,6 @@ const later = "2026-10-02T00:15:00.000Z";
 const digest = `sha256:${"a".repeat(64)}`;
 const nativeId = "0e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const adoptPreviewId = `adopt_${"p".repeat(43)}`;
-const importPreviewId = `t3import_${"q".repeat(43)}`;
 const receipt = (method: string, type: string, id: string) => ({
   actorId: "actor_local_user",
   aggregateRevision: "1",
@@ -25,7 +24,7 @@ const receipt = (method: string, type: string, id: string) => ({
   target: { id, type },
   updatedAt: at,
 });
-const listParameters = { limit: 10, sources: ["claude", "codex"] } as const;
+const listParameters = { limit: 10, sources: ["codex"] } as const;
 const listResult = {
   groups: [],
   groupsTruncated: false,
@@ -45,11 +44,10 @@ const listResult = {
   method: "discovery.sessions.list",
   since: at,
   sourceErrors: [],
-  sources: ["claude", "codex"],
+  sources: ["codex"],
   summary: {
-    bySource: { claude: 0, codex: 1, t3: 0 },
-    excluded: { maiaOwned: 0, outsideRoots: 0, subagent: 2, t3Unverified: 0 },
-    inSeveralSources: 0,
+    bySource: { claude: 0, codex: 1 },
+    excluded: { maiaOwned: 0, outsideRoots: 0, subagent: 2 },
     orphaned: 0,
     total: 1,
   },
@@ -83,7 +81,7 @@ const adoptPreview = {
   issuedAt: at,
   lastActivityAt: at,
   liveness: "ended",
-  livenessEvidence: "t3-running",
+  livenessEvidence: "no-process-evidence",
   method: "session.adopt.preview",
   nativeId,
   previewId: adoptPreviewId,
@@ -119,28 +117,6 @@ const adopted = {
     workspaceRevision: "1",
   },
 };
-const importPreview = {
-  actorId: "actor_local_user",
-  commandId: "command_02",
-  expiresAt: later,
-  inputDigest: digest,
-  issuedAt: at,
-  keybindings: { entries: [], present: false, total: 0 },
-  method: "import.t3.preview",
-  previewId: importPreviewId,
-  projects: [],
-  t3SchemaVersion: 54,
-};
-const imported = {
-  actorId: "actor_local_user",
-  commandId: "command_01",
-  delivery: "new",
-  inputDigest: digest,
-  method: "import.t3.confirm",
-  projects: [],
-  receipt: receipt("import.t3.confirm", "t3-import", "command_01"),
-};
-
 const clientFor = (
   result: unknown,
   capture?: (payload: unknown) => void,
@@ -173,7 +149,7 @@ type Call = {
   readonly result: unknown;
 };
 
-void test("discovery SDK maps all six methods losslessly", () =>
+void test("discovery SDK maps all four methods losslessly", () =>
   Effect.runPromise(
     Effect.forEach(
       ((): readonly Call[] => [
@@ -204,20 +180,6 @@ void test("discovery SDK maps all six methods losslessly", () =>
           method: "session.adopt.confirm",
           parameters: { previewId: adoptPreviewId },
           result: adopted,
-        },
-        {
-          invoke: (client: Client) =>
-            client.previewT3Import({ commandId: "command_02" }, options),
-          method: "import.t3.preview",
-          parameters: { commandId: "command_02" },
-          result: importPreview,
-        },
-        {
-          invoke: (client: Client) =>
-            client.confirmT3Import({ previewId: importPreviewId }, options),
-          method: "import.t3.confirm",
-          parameters: { previewId: importPreviewId },
-          result: imported,
         },
       ])(),
       (entry) =>
@@ -260,7 +222,7 @@ void test("discovery SDK rejects answers that widen the request", () =>
             ...listResult,
             items: listResult.items.map((item) => ({
               ...item,
-              sources: ["t3"],
+              sources: ["claude"],
             })),
           }).listDiscoveredSessions(listParameters, options),
         "invalid_response",

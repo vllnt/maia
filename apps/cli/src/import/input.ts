@@ -11,8 +11,6 @@ import {
 } from "../command-line/index.js";
 
 export const SCAN_USAGE = "maia import scan [options] (maia help import)";
-export const T3_USAGE = "maia import t3 [options] (maia help import)";
-export const APPLY_USAGE = "maia import apply <t3import-preview-id>";
 export const ADOPT_CONFIRM_USAGE =
   "maia session adopt-confirm <adopt-preview-id>";
 export const HISTORY_USAGE =
@@ -21,7 +19,7 @@ export const ADOPT_USAGE =
   "maia session adopt <claude|codex>:<id> --workspace <id> [options]";
 
 type Source = DiscoverySessionsListParameters["sources"][number];
-const SOURCES: readonly Source[] = ["claude", "codex", "t3"];
+const SOURCES: readonly Source[] = ["claude", "codex"];
 
 const readSources = (value: string | undefined): readonly Source[] => {
   if (value === undefined) return SOURCES;
@@ -29,7 +27,7 @@ const readSources = (value: string | undefined): readonly Source[] => {
   const sources = SOURCES.filter((source) => names.includes(source));
   if (sources.length !== names.length || sources.length === 0)
     throw new CliArgumentError(
-      "Option '--source' takes claude, codex or t3, comma-separated.",
+      "Option '--source' takes claude or codex, comma-separated.",
     );
   return sources;
 };
@@ -148,7 +146,7 @@ export const readAdopt = (tokens: readonly string[]) => {
 export const readPreviewId = (
   tokens: readonly string[],
   usage: string,
-  prefix: "adopt_" | "t3import_",
+  prefix: "adopt_",
 ): string => {
   const parsed = parseOptions(tokens, new Set());
   requirePositionals(parsed.positionals, 1, usage);
@@ -156,15 +154,4 @@ export const readPreviewId = (
   if (!previewId.startsWith(prefix))
     throw new CliArgumentError(`Usage: ${usage}`);
   return previewId;
-};
-
-export const readT3 = (tokens: readonly string[]) => {
-  const parsed = parseOptions(tokens, new Set(["--command-id", "--project"]));
-  requirePositionals(parsed.positionals, 0, T3_USAGE);
-  const commandId = parsed.options.get("--command-id");
-  const project = parsed.options.get("--project");
-  return {
-    ...(commandId === undefined ? {} : { commandId }),
-    ...(project === undefined ? {} : { projectIds: project.split(",") }),
-  };
 };

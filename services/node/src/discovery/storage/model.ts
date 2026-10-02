@@ -17,7 +17,7 @@ export const nativeKey = (
   nativeId: string,
 ): string => `${executor}\u0000${nativeId}`;
 
-export type PreviewKind = "adopt" | "t3import";
+export type PreviewKind = "adopt";
 
 /** One preview to keep until its confirmation or expiry. */
 export type PreviewInput = {
@@ -27,15 +27,6 @@ export type PreviewInput = {
   readonly kind: PreviewKind;
   readonly previewId: string;
   readonly previewJson: string;
-};
-
-/** The import receipt and the preview it uses up. */
-export type T3ImportInput = {
-  readonly actorId: string;
-  readonly commandId: string;
-  readonly previewId: string;
-  readonly requestDigest: string;
-  readonly resultJson: string;
 };
 
 export type StoredPreview = {
@@ -68,9 +59,6 @@ export type SystemDefaultConnection = {
 export type DiscoveryDatabaseOperations = {
   readonly confirmAdoption: (
     input: Omit<AdoptSessionInput, "consume"> & { readonly previewId: string },
-  ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
-  readonly confirmT3Import: (
-    input: T3ImportInput,
   ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
   readonly findDiscoveryCommand: (input: {
     readonly actorId: string;

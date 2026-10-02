@@ -1305,8 +1305,8 @@ const discoveryCodex = (
 
 /**
  * Native session stores in the operator's own account roots: Claude Code
- * through the Agent SDK, Codex through `codex app-server`, and Tool3's
- * state opened read-protected. Maia reads them when an operator asks.
+ * through the Agent SDK and Codex through `codex app-server`. Maia reads them
+ * when an operator asks.
  */
 const acquireDiscovery = Effect.fn("DesktopNode.acquireDiscovery")(function* (
   input: RuntimeInput,
@@ -1317,15 +1317,11 @@ const acquireDiscovery = Effect.fn("DesktopNode.acquireDiscovery")(function* (
     Effect.provide(NodeFileSystem.layer),
   );
   const claudeRoot = claudeConfigRoot(environment);
-  const home = environment.HOME;
   return {
     claude: sdkClaudeSessionStore,
     ...(claudeRoot === undefined ? {} : { claudeConfigRoot: claudeRoot }),
     codex: discoveryCodex(input, base, fileSystem),
     fileSystem,
-    ...(home === undefined || home.length === 0
-      ? {}
-      : { t3Home: join(home, ".t3") }),
   } satisfies Omit<DiscoveryServices, "database">;
 });
 /** Remote installs run over the user's ssh; a job a restart cut short ends failed. */

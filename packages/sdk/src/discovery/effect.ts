@@ -2,12 +2,6 @@ import {
   type DiscoverySessionsListParameters,
   type DiscoverySessionsListResult,
   discoverySessionsListResultSchema,
-  type ImportT3ConfirmParameters,
-  type ImportT3ConfirmResult,
-  importT3ConfirmResultSchema,
-  type ImportT3PreviewParameters,
-  type ImportT3PreviewResult,
-  importT3PreviewResultSchema,
   type SessionAdoptConfirmParameters,
   type SessionAdoptConfirmResult,
   sessionAdoptConfirmResultSchema,
@@ -87,22 +81,6 @@ const parseAdoptPreview = (
   return result;
 };
 
-const parseImportPreview = (
-  value: unknown,
-  parameters: ImportT3PreviewParameters,
-): ImportT3PreviewResult => {
-  const result = importT3PreviewResultSchema.parse(value);
-  const wanted = parameters.projectIds;
-  requireMatch(
-    result.commandId === parameters.commandId &&
-      (wanted === undefined ||
-        result.projects.every((project) =>
-          wanted.includes(project.t3ProjectId),
-        )),
-  );
-  return result;
-};
-
 const confirmAdoption =
   <TError>(request: LocalNodeEffectRequester<TError>) =>
   (
@@ -121,30 +99,14 @@ const confirmAdoption =
       options,
     );
 
-const confirmImport =
-  <TError>(request: LocalNodeEffectRequester<TError>) =>
-  (parameters: ImportT3ConfirmParameters, options: LocalNodeRequestOptions) =>
-    verifiedMutation(
-      request(
-        { method: "import.t3.confirm", parameters },
-        {
-          parse: (value): ImportT3ConfirmResult =>
-            importT3ConfirmResultSchema.parse(value),
-        },
-        options,
-      ),
-      options,
-    );
-
 /**
- * Discovery and history are metadata and bounded reads; adoption and T3
- * import are previews a person confirms by preview ID.
+ * Discovery and history are metadata and bounded reads; adoption is a
+ * preview a person confirms by preview ID.
  */
 export const makeDiscoveryOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): EffectClient<DiscoveryClient, MaiaClientError | TError> => ({
   confirmSessionAdopt: confirmAdoption(request),
-  confirmT3Import: confirmImport(request),
   listDiscoveredSessions: (parameters, options) =>
     request(
       { method: "discovery.sessions.list", parameters },
@@ -155,12 +117,6 @@ export const makeDiscoveryOperations = <TError>(
     request(
       { method: "session.adopt.preview", parameters },
       { parse: (value) => parseAdoptPreview(value, parameters) },
-      options,
-    ),
-  previewT3Import: (parameters, options) =>
-    request(
-      { method: "import.t3.preview", parameters },
-      { parse: (value) => parseImportPreview(value, parameters) },
       options,
     ),
   readSessionHistory: (parameters, options) =>

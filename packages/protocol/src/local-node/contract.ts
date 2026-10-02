@@ -41,10 +41,6 @@ import type {
 import type {
   DiscoverySessionsListParameters,
   DiscoverySessionsListResult,
-  ImportT3ConfirmParameters,
-  ImportT3ConfirmResult,
-  ImportT3PreviewParameters,
-  ImportT3PreviewResult,
   SessionAdoptConfirmParameters,
   SessionAdoptConfirmResult,
   SessionAdoptPreviewParameters,
@@ -447,8 +443,6 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"hold.place.preview", HoldPlacePreviewParameters>
   | LocalNodeRequest<"hold.release.confirm", HoldReleaseConfirmParameters>
   | LocalNodeRequest<"hold.release.preview", HoldReleasePreviewParameters>
-  | LocalNodeRequest<"import.t3.confirm", ImportT3ConfirmParameters>
-  | LocalNodeRequest<"import.t3.preview", ImportT3PreviewParameters>
   | LocalNodeRequest<
       "integration.apply.claude-code",
       IntegrationApplyClaudeCodeParameters
@@ -810,8 +804,6 @@ export type LocalNodeSuccessResult =
   | HoldPlacePreviewResult
   | HoldReleaseConfirmResult
   | HoldReleasePreviewResult
-  | ImportT3ConfirmResult
-  | ImportT3PreviewResult
   | InstalledHarnessListResult
   | IntegrationAuthorizationResult
   | InteractionCancelResult

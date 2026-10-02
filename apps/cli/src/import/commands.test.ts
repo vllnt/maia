@@ -10,7 +10,6 @@ const later = "2026-10-02T00:15:00.000Z";
 const digest = `sha256:${"a".repeat(64)}`;
 const nativeId = "0e1c9f7a-1b2c-4d5e-8f90-1234567890ab";
 const adoptPreviewId = `adopt_${"p".repeat(43)}`;
-const importPreviewId = `t3import_${"q".repeat(43)}`;
 const receipt = (method: string, type: string, id: string) => ({
   actorId: "actor_local_user",
   aggregateRevision: "1",
@@ -53,40 +52,13 @@ const listResult = {
   method: "discovery.sessions.list",
   since: at,
   sourceErrors: [],
-  sources: ["claude", "t3"],
+  sources: ["claude"],
   summary: {
-    bySource: { claude: 1, codex: 0, t3: 0 },
-    excluded: { maiaOwned: 0, outsideRoots: 0, subagent: 0, t3Unverified: 0 },
-    inSeveralSources: 0,
+    bySource: { claude: 1, codex: 0 },
+    excluded: { maiaOwned: 0, outsideRoots: 0, subagent: 0 },
     orphaned: 0,
     total: 1,
   },
-};
-const importPreview = {
-  actorId: "actor_local_user",
-  commandId: "command_02",
-  expiresAt: later,
-  inputDigest: digest,
-  issuedAt: at,
-  keybindings: { entries: [], present: true, total: 3 },
-  method: "import.t3.preview",
-  previewId: importPreviewId,
-  projects: [
-    {
-      action: "register",
-      archivedThreadCount: 0,
-      name: "App",
-      pinnedThreadCount: 0,
-      rootPath: "/work/app",
-      scripts: [
-        { command: "pnpm dev", name: "Dev", runOnWorktreeCreate: false },
-      ],
-      scriptsTruncated: false,
-      t3ProjectId: "t3_app",
-      threadCount: 2,
-    },
-  ],
-  t3SchemaVersion: 54,
 };
 const adoptPreview = {
   actorId: "actor_local_user",
@@ -177,10 +149,8 @@ const recording = (calls: Calls) => {
     });
   return {
     confirmSessionAdopt: answer("confirmSessionAdopt", adopted),
-    confirmT3Import: answer("confirmT3Import", {}),
     listDiscoveredSessions: answer("listDiscoveredSessions", listResult),
     previewSessionAdopt: answer("previewSessionAdopt", adoptPreview),
-    previewT3Import: answer("previewT3Import", importPreview),
     readSessionHistory: answer("readSessionHistory", history),
   } as Partial<CliDependencies> as CliDependencies;
 };
@@ -205,7 +175,7 @@ void test("import scan lists metadata and creates no preview", async () => {
     "import",
     "scan",
     "--source",
-    "claude,t3",
+    "claude",
     "--since",
     "14d",
     "--root",
@@ -217,10 +187,9 @@ void test("import scan lists metadata and creates no preview", async () => {
       limit: 50,
       roots: ["/work"],
       sinceDays: 14,
-      sources: ["claude", "t3"],
+      sources: ["claude"],
     },
   ]);
-  assert.equal(calls.previewT3Import, undefined);
   assert.deepEqual(JSON.parse(output.stdout.join("")), {
     ok: true,
     result: { command: "discovery.sessions.list", result: listResult },
@@ -233,25 +202,13 @@ void test("import scan prints one compact line per session", async () => {
     {
       includeContentFields: true,
       limit: 50,
-      sources: ["claude", "codex", "t3"],
+      sources: ["claude", "codex"],
     },
   ]);
   assert.match(
     output.stdout.join(""),
     new RegExp(`claude:${nativeId}\tended/no-pid-record`, "u"),
   );
-});
-
-void test("import t3 previews with untrusted scripts and import apply confirms", async () => {
-  const preview = await run(["import", "t3", "--project", "t3_app,t3_web"]);
-  assert.deepEqual(preview.calls.previewT3Import, [
-    { projectIds: ["t3_app", "t3_web"] },
-  ]);
-  const text = preview.output.stdout.join("");
-  assert.match(text, /untrusted-script\tDev\tpnpm dev/u);
-  assert.match(text, new RegExp(`maia import apply ${importPreviewId}`, "u"));
-  const applied = await run(["--json", "import", "apply", importPreviewId]);
-  assert.deepEqual(applied.calls.confirmT3Import, [importPreviewId]);
 });
 
 void test("session adopt-confirm confirms an adoption and names the resume", async () => {
@@ -305,9 +262,8 @@ void test("session adopt previews and session history reads a native target", as
   ["import"],
   ["import", "scan", "--source", "cursor"],
   ["import", "scan", "--since", "0d"],
-  ["import", "apply", "hold_x"],
   ["import", "apply", adoptPreviewId],
-  ["session", "adopt-confirm", importPreviewId],
+  ["session", "adopt-confirm", "hold_x"],
   ["session", "adopt", nativeId, "--workspace", "w"],
   ["session", "adopt", `codex:${nativeId}`],
   ["session", "history", "claude:x", "--limit", "51"],

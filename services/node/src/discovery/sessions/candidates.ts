@@ -9,8 +9,6 @@ import type {
   ClaudeLiveSessions,
   CodexThread,
   CodexThreadListing,
-  T3Snapshot,
-  T3Thread,
 } from "../sources/index.js";
 import { type MaiaKnowledge, nativeKey } from "../storage/index.js";
 
@@ -27,7 +25,6 @@ export type Candidate = Liveness & {
   readonly model?: string;
   readonly nativeId: string;
   readonly sources: readonly Source[];
-  readonly t3?: { readonly archived: boolean; readonly pinned: boolean };
 };
 
 /** How one listing turns vendor records into candidates. */
@@ -146,18 +143,6 @@ export const codexCandidate = (
   sources: scope.sources,
 });
 
-/** T3 marks the session and, when it runs it now, makes it live. */
-const withT3 = (candidate: Candidate, thread: T3Thread): Candidate => ({
-  ...candidate,
-  ...(thread.running && candidate.liveness !== "live"
-    ? { liveness: "live" as const, livenessEvidence: "t3-running" as const }
-    : {}),
-  sources: candidate.sources.includes("t3")
-    ? candidate.sources
-    : [...candidate.sources, "t3"],
-  t3: { archived: thread.archived, pinned: thread.pinned },
-});
-
 const underRoots = (cwd: string, roots: readonly string[] | undefined) =>
   roots === undefined ||
   roots.some((root) => {
@@ -174,36 +159,12 @@ export type MergeInputs = {
   readonly codex?: CodexThreadListing;
   readonly knowledge: MaiaKnowledge;
   readonly parameters: DiscoverySessionsListParameters;
-  readonly t3?: T3Snapshot;
-};
-
-/** Marks vendor-confirmed sessions T3 knows; returns the count it could not. */
-const annotateT3 = (
-  byKey: Map<string, Candidate>,
-  inputs: MergeInputs,
-): number => {
-  const threads = inputs.parameters.sources.includes("t3")
-    ? (inputs.t3?.threads ?? [])
-    : [];
-  return threads.filter((thread) => {
-    if (thread.executor === undefined || thread.nativeId === undefined)
-      return true;
-    const key = nativeKey(thread.executor, thread.nativeId);
-    const candidate = byKey.get(key);
-    if (candidate === undefined) return true;
-    byKey.set(key, withT3(candidate, thread));
-    return false;
-  }).length;
 };
 
 const isMaiaOwned = (knowledge: MaiaKnowledge, key: string) =>
   knowledge.maiaNativeKeys.has(key) && !knowledge.adoptions.has(key);
 
-/**
- * Vendor listings are the source of truth; T3 marks the sessions a vendor
- * confirmed. A T3 thread no vendor confirms (a worker thread, or one outside
- * the window) adds to a count and stays out of the list.
- */
+/** Drops sessions Maia owns and those outside the requested roots. */
 export const mergeCandidates = (
   vendor: readonly Candidate[],
   inputs: MergeInputs,
@@ -214,19 +175,17 @@ export const mergeCandidates = (
       candidate,
     ]),
   );
-  const t3Unverified = annotateT3(byKey, inputs);
   const all = [...byKey.entries()];
   const kept = all.filter(([key]) => !isMaiaOwned(inputs.knowledge, key));
   const inside = kept
     .map(([, candidate]) => candidate)
     .filter((candidate) => underRoots(candidate.cwd, inputs.parameters.roots));
   return {
-    candidates: inside.filter((candidate) => candidate.sources.length > 0),
+    candidates: inside,
     excluded: {
       maiaOwned: all.length - kept.length + (inputs.codex?.maiaOwned ?? 0),
       outsideRoots: kept.length - inside.length,
       subagent: inputs.codex?.subagent ?? 0,
-      t3Unverified,
     },
   };
 };

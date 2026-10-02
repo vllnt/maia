@@ -16,7 +16,6 @@ import {
   codexThread,
   writeClaudePidRecord,
   writeClaudeSession,
-  writeT3Database,
 } from "../testing/fixtures.js";
 import {
   createSystemDefaultConnection,
@@ -97,7 +96,7 @@ beforeAll(async () => {
     }),
   ]);
   const registered = await Effect.runPromise(
-    harness.services.register({
+    harness.register({
       commandId: "command_register_app",
       expectedRevision: "0",
       name: "App",
@@ -237,21 +236,6 @@ describe("session adoption", () => {
     const noEvidence = await fail(preview("claude-code", later));
     expect(noEvidence.message).toContain("attestEnded");
     await rm(unreadable);
-    const future = join(harness.root, "t3-future");
-    await writeT3Database(future, {
-      projects: [],
-      schemaVersion: 55,
-      threads: [],
-    });
-    const drifted = await Effect.runPromise(
-      Effect.flip(
-        executeDiscoveryRequest(
-          { ...harness.services, t3Home: future },
-          preview("claude-code", later),
-        ),
-      ),
-    );
-    expect(drifted.message).toContain("cannot rule out Tool3");
   });
 
   it("refuses a confirmation after its account changed", async () => {

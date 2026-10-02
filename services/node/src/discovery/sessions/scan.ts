@@ -91,7 +91,6 @@ const projectItem = (
     orphaned,
     ...(repository === undefined ? {} : { repository }),
     sources: candidate.sources,
-    ...(candidate.t3 === undefined ? {} : { t3: candidate.t3 }),
   };
 };
 
@@ -158,18 +157,14 @@ const summaryOf = (
   located: readonly Located[],
   excluded: DiscoverySessionsListResult["summary"]["excluded"],
 ): DiscoverySessionsListResult["summary"] => {
-  const count = (source: "claude" | "codex" | "t3") =>
+  const count = (source: "claude" | "codex") =>
     located.filter((candidate) => candidate.sources.includes(source)).length;
   return {
     bySource: {
       claude: count("claude"),
       codex: count("codex"),
-      t3: count("t3"),
     },
     excluded,
-    inSeveralSources: located.filter(
-      (candidate) => candidate.sources.length > 1,
-    ).length,
     orphaned: located.filter((candidate) => candidate.location.orphaned).length,
     total: located.length,
   };

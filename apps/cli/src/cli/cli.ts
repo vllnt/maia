@@ -609,8 +609,6 @@ const makeDefaultCliDependencies = (
         "readSessionHistory",
         "previewSessionAdopt",
         "confirmSessionAdopt",
-        "previewT3Import",
-        "confirmT3Import",
       ],
     },
   ),
