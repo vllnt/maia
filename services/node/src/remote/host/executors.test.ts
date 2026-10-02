@@ -90,7 +90,7 @@ describe("executor pins", () => {
       factsFrom({
         ["exe_claude"]: "discovered;bad;;;;;;not found",
         ["exe_codex"]:
-          "override;bad;/home/u/shared/codex;;;;;/home/u/shared is not a private canonical directory",
+          "override;bad;/home/u/shared/codex;;;;;/home/u/shared is writable by its group or others, or not canonical",
       }),
       runtime,
     );
@@ -99,7 +99,7 @@ describe("executor pins", () => {
       "unavailable",
     ]);
     expect(unsafe.executors[0]?.reason).toBe(
-      "/home/u/shared is not a private canonical directory",
+      "/home/u/shared is writable by its group or others, or not canonical",
     );
     expect(unsafe.pathDirectories).toEqual([]);
   });

@@ -93,14 +93,14 @@ const PROBE_FUNCTIONS = [
     '  while [ -L "$pf" ]; do',
     '    n=$((n + 1)); [ "$n" -le 8 ] || { why="more than 8 symbolic links"; return 1; }',
     '    pd=$(dirname -- "$pf")',
-    '    safe_dir "$pd" || { why="$pd is not a private canonical directory"; return 1; }',
+    '    safe_dir "$pd" || { why="$pd is writable by its group or others, or not canonical"; return 1; }',
     '    t=$(readlink -- "$pf") || { why="$pf is an unreadable link"; return 1; }',
     '    case $t in /*) ;; *) t="$pd/$t";; esac',
     '    pf=$(realpath -s -m -- "$t" 2>/dev/null) || { why="$t cannot be resolved"; return 1; }',
     "  done",
     '  [ -f "$pf" ] && [ -x "$pf" ] || { why="$pf is not an executable file"; return 1; }',
     '  pd=$(dirname -- "$pf")',
-    '  safe_dir "$pd" || { why="$pd is not a private canonical directory"; return 1; }',
+    '  safe_dir "$pd" || { why="$pd is writable by its group or others, or not canonical"; return 1; }',
     '  w_ok "$pf" || { why="$pf is writable by others or owned by another user"; return 1; }',
     '  real=$pf; sha=$(sha256sum -- "$pf" | cut -d " " -f 1)',
     "}",
@@ -394,7 +394,9 @@ const pin = (candidate: Candidate, context: PinContext): PinnedExecutor => {
   if (first !== directoryOf(binary.path))
     return unavailable(
       candidate,
-      `${String(first)}/${candidate.command} shadows it on the unit's PATH`,
+      first === undefined
+        ? `the Node looks it up as ${candidate.command}, and this file has another name`
+        : `${first}/${candidate.command} shadows it on the unit's PATH`,
       binary.path,
     );
   const interpreter = interpreterFor(candidate, context);
