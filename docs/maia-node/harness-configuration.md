@@ -134,26 +134,36 @@ coding Session (S5) gets the
 (Maia-managed, system default or gateway); reading Sessions have no shell, so
 they get none. The reviewed copy is
 [`plugins/maia/worker-skills/maia-worker/SKILL.md`](../../plugins/maia/worker-skills/maia-worker/SKILL.md)
-(1,340 bytes), outside the orchestrator plugin's `skills` folder so the
+(1,379 bytes), outside the orchestrator plugin's `skills` folder so the
 user's own harness never loads it. The Node embeds the same bytes, a test
 keeps them equal, and another checks every command and option the Skill
 names against the CLI usage registry.
 
-- **Codex, Pi and Cursor:** the Node writes
-  `<worktree>/.agents/skills/maia-worker/SKILL.md` and adds
+- **Codex:** the Node writes
+  `<worktree>/.agents/skills/maia-worker/SKILL.md` (the folder Pi and Cursor
+  also read, though they are not Maia executors yet) and adds
   `/.agents/skills/maia-worker/` to the repository's `.git/info/exclude`,
-  which Git reads for every worktree of the repository. It writes only when
-  Git then ignores the path (never over a file the repository tracks), never
+  which Git reads for every worktree of the repository. It changes that file
+  only when it is a regular file, keeps its lines, and replaces it whole
+  through a staged copy. It writes the Skill only when Git then ignores the
+  path (never over a file the repository tracks or re-includes), never
   through a link, and replaces a copy a worker changed at the next launch.
-  The worktree's `git status` stays clean, archive never commits the Skill,
-  and pruning removes it with the worktree.
+  The worktree's `git status` stays clean; archive and diff also exclude the
+  Skill by pathspec if the ignore line is gone; pruning removes it with the
+  worktree. A Skill that cannot be written this way is left out with a
+  warning, and the launch goes on.
 - **Claude Code:** the Node writes a plugin (`.claude-plugin/plugin.json`
   named `maia`, plus `skills/maia-worker/SKILL.md`) in its private state,
   one folder per Skill digest, and passes it as
   `plugins: [{ path, skipMcpDiscovery: true }]` (`--plugin-dir-no-mcp`, the
   one plugin flag the spawn check admits, for that exact folder) with
   `skills: ["maia:maia-worker"]` and the `Skill` tool, which the PreToolUse
-  guard limits to that Skill.
+  guard limits to that Skill. The plugin follows the worktree's outcome, so
+  `session show` stays true for both: a Claude Session gets the worktree
+  copy too (unused) and no plugin when that copy was left out. A plugin that
+  cannot be written fails the launch, because the record already names the
+  Skill. A real `claude` that loaded it wrote only its usual Session state in
+  its `CLAUDE_CONFIG_DIR`, no plugin or Skill.
 - Nothing reaches `~/.claude`, `~/.codex`, `~/.agents` or a Maia-managed
   account root.
 - `.maia/worktree.json` with `"workerSkills": false` turns the Skill off for

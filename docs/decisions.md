@@ -2115,7 +2115,7 @@ coordinator`, and the Node admits the coordinator tool operations and
   launches knows how to use the `maia` CLI. Before each launch of a coding
   Session the Node writes the reviewed `maia-worker` Skill into the worktree's
   `.agents/skills/maia-worker/`, ignored through the repository's
-  `.git/info/exclude` (Codex, Pi and Cursor read it there), and passes it to
+  `.git/info/exclude` (Codex reads it there), and passes it to
   Claude Code as a Node-owned launch plugin (`--plugin-dir-no-mcp`) with the
   `Skill` tool limited to it. Migration 53 records what each launch injected
   (`worktree.skills` in `session show`); `.maia/worktree.json`
@@ -2125,7 +2125,8 @@ coordinator`, and the Node admits the coordinator tool operations and
   no `CLAUDE_CONFIG_DIR/skills` or `.claude/skills`, so only a launch plugin
   reaches it; Codex's sandbox cannot read a Skill in an account root under
   the home folder, so only the worktree copy is usable. Nothing touches the
-  user's `~/.claude`, `~/.codex` or `~/.agents`.
+  user's `~/.claude`, `~/.codex` or `~/.agents`; a real `claude` that loaded
+  the plugin wrote no plugin or Skill into its `CLAUDE_CONFIG_DIR`.
 - **Rejected:** running `npx skills@1.7.0` at each launch (network or npm
   cache on every launch, no digest pin through `npx`, lock files written
   into the worktree and the home folder, a Claude target workers do not

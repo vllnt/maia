@@ -194,7 +194,7 @@ const GUARD_TIMEOUT_SECONDS = APPROVAL_TTL_MILLISECONDS / 1000 + 60;
 const workerTools = (input: {
   readonly activation: Pick<ExecutorSessionActivationInput, "access">;
   readonly questions?: boolean;
-  readonly workerPlugin?: unknown;
+  readonly workerPlugin?: ClaudeWorkerPlugin;
 }): string[] => [
   ...toolsFor(input.activation.access),
   ...(input.questions === true && input.activation.access === "write"
@@ -205,9 +205,7 @@ const workerTools = (input: {
 
 /** The worker Skill plugin and the Skills it carries, when Maia injected them. */
 const workerSkillOptions = (
-  plugin:
-    | undefined
-    | { readonly directory: string; readonly skills: readonly string[] },
+  plugin: ClaudeWorkerPlugin | undefined,
 ): Pick<Options, "plugins" | "skills"> =>
   plugin === undefined
     ? {}
@@ -235,10 +233,7 @@ export const claudeSessionOptions = (input: {
   readonly sessionUuid: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
   /** Maia's worker Skill plugin folder and the Skills it carries. */
-  readonly workerPlugin?: {
-    readonly directory: string;
-    readonly skills: readonly string[];
-  };
+  readonly workerPlugin?: ClaudeWorkerPlugin;
 }): Options => ({
   allowedTools: workerTools(input),
   cwd: input.activation.workingDirectory,

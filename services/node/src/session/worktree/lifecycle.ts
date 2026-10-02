@@ -12,7 +12,7 @@ import {
   requireRecord,
   type SessionWorktreeServiceInput,
 } from "./context.js";
-import { injectWorkerSkills } from "./copies.js";
+import { excludedFromGit, injectWorkerSkills } from "./copies.js";
 import { snapshotWorktree } from "./git.js";
 
 const setupUnavailable = () =>
@@ -113,14 +113,16 @@ export const snapshotSessionWorktree = Effect.fn("SessionWorktree.snapshot")(
     record: SessionWorktreeRecord,
   ) {
     const worktree = yield* requireLiveWorktree(input, record.workspaceId);
-    return yield* snapshotWorktree(
-      gitFor(input, { workspaceId: record.workspaceId }, worktree.gitDirectory),
-      {
-        branch: record.branch,
-        excluded: record.copiedPaths,
-        message: `Maia: archive Session ${record.sessionId}`,
-        rootPath: worktree.rootPath,
-      },
+    const git = gitFor(
+      input,
+      { workspaceId: record.workspaceId },
+      worktree.gitDirectory,
     );
+    return yield* snapshotWorktree(git, {
+      branch: record.branch,
+      excluded: yield* excludedFromGit(git, worktree.rootPath, record),
+      message: `Maia: archive Session ${record.sessionId}`,
+      rootPath: worktree.rootPath,
+    });
   },
 );

@@ -18,6 +18,7 @@ import {
   requireRecord,
   type SessionWorktreeServiceInput,
 } from "./context.js";
+import { excludedFromGit } from "./copies.js";
 import { type DiffFile, diffFiles, diffPatch, type DiffSource } from "./git.js";
 import { sessionWorktreePolicy } from "./policy.js";
 
@@ -35,6 +36,30 @@ const seedIndex = (
     Effect.orElseSucceed(() => false),
   );
 
+/** An active worktree's live source, untracked files included. */
+const liveSource = Effect.fn("SessionWorktree.liveDiffSource")(function* (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+  indexFolder: string,
+) {
+  const worktree = yield* requireLiveWorktree(input, record.workspaceId);
+  const git = gitFor(
+    input,
+    { workspaceId: record.workspaceId },
+    worktree.gitDirectory,
+  );
+  const indexFile = join(indexFolder, "index");
+  return {
+    baseRevision: record.baseRevision,
+    excluded: yield* excludedFromGit(git, worktree.rootPath, record),
+    gitDirectory: worktree.gitDirectory,
+    indexFile,
+    indexSeeded: yield* seedIndex(input, worktree.gitDirectory, indexFile),
+    kind: "worktree",
+    rootPath: worktree.rootPath,
+  } satisfies DiffSource;
+});
+
 /**
  * An active worktree diffs live, untracked files included, through a private
  * index; an archived one diffs its branch snapshot against the base.
@@ -44,19 +69,8 @@ const diffSource = Effect.fn("SessionWorktree.diffSource")(function* (
   record: SessionWorktreeRecord,
   indexFolder: string,
 ) {
-  if (record.state === "active") {
-    const worktree = yield* requireLiveWorktree(input, record.workspaceId);
-    const indexFile = join(indexFolder, "index");
-    return {
-      baseRevision: record.baseRevision,
-      excluded: record.copiedPaths,
-      gitDirectory: worktree.gitDirectory,
-      indexFile,
-      indexSeeded: yield* seedIndex(input, worktree.gitDirectory, indexFile),
-      kind: "worktree",
-      rootPath: worktree.rootPath,
-    } satisfies DiffSource;
-  }
+  if (record.state === "active")
+    return yield* liveSource(input, record, indexFolder);
   const source = yield* input.database.sessionWorktrees.readSource(
     record.sourceWorkspaceId,
   );

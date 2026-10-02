@@ -295,7 +295,7 @@ A coding Session (S5) writes code in a worktree of its own
 
 - Before each launch the Node injects the `maia-worker` Skill: into
   `.agents/skills/maia-worker/` in the worktree, ignored through the
-  repository's `.git/info/exclude`, for Codex (and Pi and Cursor), and as a
+  repository's `.git/info/exclude`, for Codex, and as a
   launch plugin with the `Skill` tool for Claude Code, which reads no
   Skills folder under Maia's worker profile. It never writes `~/.claude`,
   `~/.codex` or an account root

@@ -1,4 +1,12 @@
-import { lstat, readFile, symlink, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 
 import type { SessionCreateParameters } from "@maiaos/protocol";
@@ -528,6 +536,78 @@ describe("coding Session worktrees", () => {
     expect(tree).not.toContain(".agents");
     expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(1);
     expect(await exists(root)).toBe(false);
+  });
+
+  it("keeps the user's exclude lines, follows no link and respects a re-include rule", async () => {
+    const fixture = await fixtureWith();
+    const exclude = join(fixture.repository, ".git/info/exclude");
+    await writeFile(exclude, "# mine\n*.log", "utf8");
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await Effect.runPromise(fixture.service.prepare(session.id));
+    expect(await readFile(exclude, "utf8")).toBe(
+      "# mine\n*.log\n# Maia: the worker Skill of coding Sessions\n/.agents/skills/maia-worker/\n",
+    );
+    await rm(join(root, ".agents"), { force: true, recursive: true });
+    const elsewhere = join(fixture.root, "elsewhere");
+    await mkdir(elsewhere);
+    await symlink(elsewhere, join(root, ".agents"));
+    expect(
+      await Effect.runPromise(fixture.service.prepare(session.id)),
+    ).toEqual({ skills: [] });
+    expect(await readdir(elsewhere)).toEqual([]);
+
+    const linked = await fixtureWith();
+    const linkedExclude = join(linked.repository, ".git/info/exclude");
+    const target = join(linked.root, "exclude-target");
+    await writeFile(target, "# managed elsewhere\n", "utf8");
+    await rm(linkedExclude, { force: true });
+    await symlink(target, linkedExclude);
+    const linkedSession = await createCoding(linked);
+    expect(
+      await Effect.runPromise(linked.service.prepare(linkedSession.id)),
+    ).toEqual({ skills: [] });
+    expect(await readFile(target, "utf8")).toBe("# managed elsewhere\n");
+
+    const reincluded = await fixtureWith({
+      committed: [
+        [".gitignore", ".env\n!/.agents/skills/maia-worker/\n"],
+        ["README.md", "fixture\n"],
+      ],
+    });
+    const reincludedSession = await createCoding(reincluded);
+    expect(
+      await Effect.runPromise(reincluded.service.prepare(reincludedSession.id)),
+    ).toEqual({ skills: [] });
+    const reincludedRoot = await worktreeRoot(
+      reincluded,
+      reincludedSession.workspaceId,
+    );
+    expect(await exists(join(reincludedRoot, ".agents"))).toBe(false);
+  });
+
+  it("keeps the Skill off the branch and the diff even after its ignore line goes", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await Effect.runPromise(fixture.service.prepare(session.id));
+    await writeFile(
+      join(fixture.repository, ".git/info/exclude"),
+      "# a person cleaned this up\n",
+      "utf8",
+    );
+    await writeFile(join(root, "work.txt"), "done\n", "utf8");
+    const listed = await diff(fixture, session.id);
+    expect(listed.files.map((file) => file.path)).toEqual(["work.txt"]);
+    await archive(fixture, session.id, session.revision);
+    const tree = await runGit(fixture.repository, [
+      "ls-tree",
+      "-r",
+      "--name-only",
+      session.worktree?.branch ?? "",
+    ]);
+    expect(tree).toContain("work.txt");
+    expect(tree).not.toContain(".agents");
   });
 
   it("leaves the Skill out where the Project turned it off", async () => {
