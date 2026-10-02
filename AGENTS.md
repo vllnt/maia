@@ -29,6 +29,7 @@ Read the smallest document that owns your change.
   observability. [Team Workspaces and control Nodes](./docs/team-workspaces-and-control-nodes.md).
 - [Release](./docs/release.md): channels, updates, compatibility.
 - [Development](./docs/development.md): setup, worktrees, local gates.
+  [Benchmarks](./docs/benchmarks.md): metrics, comparisons, regression policy.
 - [Source organization](./docs/source-organization.md): folder, export and
   test layout.
 - [Security](./SECURITY.md): reporting and security guarantees.

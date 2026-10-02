@@ -6,9 +6,10 @@ run bounded subprocesses, but they are not product runtime code or an alternate
 source of product authority.
 
 Expected children are purpose-specific: `dev/` for setup and diagnosis,
-`build/` for artifact construction, `benchmarks/` for evidence, `quality/` for
-policy gates, `hooks/` for hook implementations, and `lib/` for narrowly shared
-tooling support. Tests remain beside the script as `*.test.mjs`; avoid generic
+`build/` for artifact construction, `benchmarks/` for evidence, `metrics/` for
+the continuous measurement behind `pnpm metrics` (one scope per folder, each
+with an export-only `index.mjs`), `quality/` for policy gates, `hooks/` for
+hook implementations, and `lib/` for narrowly shared tooling support. Tests remain beside the script as `*.test.mjs`; avoid generic
 catch-all modules or unbounded filesystem traversal.
 
 Navigate with `rg --files scripts` and start from the owning script and its

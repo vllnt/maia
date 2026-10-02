@@ -20,13 +20,14 @@ repository scripts ([D-063](./decisions.md#d-063)).
 
 ## Daily loop
 
-| Command              | What it does                                                                                    |
-| -------------------- | ----------------------------------------------------------------------------------------------- |
-| `pnpm maia <args>`   | Runs this checkout's CLI and rebuilds it when its source is newer.                              |
-| `pnpm check:changed` | Fast gate: only the checks your changes since `origin/main` can affect, tests included.         |
-| `pnpm check:quality` | Format, policy, lint, typecheck, build, through the Turborepo cache. The pre-push hook runs it. |
-| `pnpm check`         | Full gate: `check:quality` plus `pnpm test`.                                                    |
-| `pnpm build`         | Builds every package through the Turborepo cache.                                               |
+| Command                | What it does                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm maia <args>`     | Runs this checkout's CLI and rebuilds it when its source is newer.                                                       |
+| `pnpm check:changed`   | Fast gate: only the checks your changes since `origin/main` can affect, tests included.                                  |
+| `pnpm check:quality`   | Format, policy, lint, typecheck, build, through the Turborepo cache. The pre-push hook runs it.                          |
+| `pnpm check`           | Full gate: `check:quality` plus `pnpm test`.                                                                             |
+| `pnpm build`           | Builds every package through the Turborepo cache.                                                                        |
+| `pnpm metrics:compare` | Size, health and startup of your change against its base, on this machine ([measure performance](#measure-performance)). |
 
 `pnpm check:changed` maps each changed file to its package, adds the packages
 that depend on it, and runs lint, typecheck, build and test for those only.
@@ -138,16 +139,33 @@ dev worktrees, replace that directory with a link to the shared one.
   starts or stops a Node; it prints the command to run one under a dev profile
   and its own `MAIA_HOME`.
 
+## Measure performance
+
+```sh
+pnpm metrics                                # size, health and CLI startup of this checkout
+pnpm metrics:compare                        # this checkout against its merge base with origin/main
+pnpm metrics:compare --base origin/main~3   # against any ref, built in a temporary worktree
+pnpm metrics --suite node,observation       # the existing Node benchmarks (minutes)
+```
+
+`pnpm metrics` writes `.artifacts/metrics/<sha>.json` and prints each value
+with its owner. `pnpm metrics:compare` measures both trees on this machine,
+alternating them for wall time, and prints the change, a 95% confidence
+interval and a verdict per metric; it exits 1 when a metric fails its policy.
+Wall time on a loaded machine is noisy, so compare it this way only. The
+catalog, thresholds, CI job and how to accept a regression with a
+`Metrics-Accepted:` commit trailer are in [benchmarks](./benchmarks.md).
+
 ## CI
 
 ```text
               quality: format, policy, lint, typecheck, build
     (finds the base, decides which jobs run, saves the Turborepo cache)
                                    │
-   ┌──────────────┬────────────────┼───────────────┬─────────────────┐
- test: tooling  test: Node 1/2   client E2E      Linux process    macOS process
- + packages     and 2/2          (client         host (native     host (Node
- (any package)  (Node changed)   changed)        sources, CI)     changed)
+   ┌─────────────┬───────────────┬─┴────────────┬───────────────┬───────────────┐
+ test: tooling  test: Node      client E2E     Linux process   macOS process   metrics
+ + packages     1/2 and 2/2     (client        host (native    host (Node      (push to main,
+ (any package)  (Node changed)  changed)       sources, CI)    changed)        any package)
 ```
 
 Each job runs only when the change can affect it.
@@ -168,7 +186,9 @@ other path except `docs/` and root Markdown selects every package. A
 documentation-only change runs the quality job alone; format and the lint and
 documentation policies always run. Jobs restore the pnpm store and the
 Turborepo cache, so unchanged packages are cache hits, and the E2E job saves
-the Playwright browsers right after installing them. Publishing is a separate
+the Playwright browsers right after installing them. The metrics job compares
+each push with the last passing push's snapshot and fails on an exact metric
+past its policy ([benchmarks](./benchmarks.md)). Publishing is a separate
 workflow; see [release](./release.md).
 
 ## Troubleshooting

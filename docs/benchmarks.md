@@ -1,6 +1,6 @@
 # Benchmarks and codebase metrics
 
-Status: source candidate for the first slice ([decision](./decisions.md#d-063)):
+Status: source candidate for the first slice ([decision](./decisions.md#d-064)):
 `pnpm metrics`, `pnpm metrics:compare` and the CI `metrics` job on pushes to
 main. Rows marked planned in the catalog are not collected yet; the
 [roadmap](../ROADMAP.md#m0--continuous-measurement) owns their order.
@@ -225,7 +225,7 @@ commit on main that explains why:
 build(cli): bundle the coordinator MCP server
 
 Metrics-Accepted: cli.standalone.bytes The MCP server loads on demand (S4c)
-Metrics-Accepted: dependencies.production[@maiaos/cli] D-063 approved
+Metrics-Accepted: dependencies.production[@maiaos/cli] Approved in the decision log
 ```
 
 A key without `[subject]` accepts every subject of that metric. The next run

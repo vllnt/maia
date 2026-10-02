@@ -15,7 +15,7 @@ accounts (D-014–D-025); orchestration and CLI (D-026–D-034); agent, context
 and retention (D-035–D-038); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
-(D-057–D-059, D-061–D-063); execution authorizations (D-060).
+(D-057–D-059, D-061–D-064); execution authorizations (D-060).
 
 <a id="d-001"></a>
 
@@ -1104,3 +1104,38 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   when typescript-eslint, Expo and Next.js run on TypeScript 7.
 - **Links:** [development](./development.md#setup),
   [lint policy](../scripts/quality/lint-policy.mjs).
+
+<a id="d-064"></a>
+
+## D-064 Continuous measurement in the repository, gated on exact metrics (2026-10-02) — status: accepted
+
+- **Decision:** Maia measures itself with repository tooling and no new
+  dependency or service. One catalog in `scripts/metrics/catalog/` names each
+  metric's owner, unit, better direction, noise class and warn and fail
+  thresholds; `pnpm metrics` writes a versioned `maia.metrics/v1` snapshot and
+  `pnpm metrics:compare` compares a base built in a temporary worktree with
+  the head on the same machine. Exact metrics (bytes, counts) gate; wall time
+  is compared with interleaved runs and Welch's t-test on one machine and only
+  trends across machines. A `metrics` CI job on pushes to main compares with
+  the last passing push's snapshot, kept as an Actions artifact, and fails on
+  an exact metric past its fail threshold unless a `Metrics-Accepted` commit
+  trailer accepts it.
+- **Why:** owner direction (2 October 2026): every update shows its
+  performance and health changes, and a regression asks for action. Large
+  projects gate on metrics machine load cannot move and compare wall time on
+  one machine (rustc-perf, Node.js `compare.js`, TypeScript, CodSpeed); shared
+  runners vary by 10-20%. Exact metrics can be measured again from any commit,
+  so Git keeps their history and artifacts suffice.
+- **Rejected:** hosted services (CodSpeed, Bencher Cloud, RelativeCI) and new
+  dependencies (size-limit, a benchmark library), pending owner approval;
+  gating CI on wall time from shared runners; a `metrics` branch written from
+  CI, which needs `contents: write`; accepting regressions by editing
+  thresholds in the same change.
+- **Consequences:** a failing `metrics` job turns main red until a commit fixes
+  or accepts the regression. A new dependency, a larger lint or
+  source-organization baseline, and an artifact past its fail size each need
+  an accepted reason. Timing suites (`node`, `observation`, `dx`) run on
+  request. The job adds about 3 billed Linux minutes per measured push.
+- **Links:** [benchmarks](./benchmarks.md),
+  [roadmap](../ROADMAP.md#m0--continuous-measurement),
+  [development](./development.md#measure-performance).

@@ -8,6 +8,8 @@ Current source status lives in the component READMEs and the
 
 - [Repository README](../README.md): what Maia is, status and quick start
 - [Development](./development.md): setup, parallel worktrees, local gates and CI
+- [Benchmarks and codebase metrics](./benchmarks.md): the metric catalog,
+  snapshots, base-against-head comparison and the regression policy
 - [Release, update and compatibility](./release.md): channels, installer and
   updates
 - [Source organization](./source-organization.md): folder and module rules
