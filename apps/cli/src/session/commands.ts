@@ -637,6 +637,9 @@ const isDiscoverySubcommand = (
 ): value is (typeof DISCOVERY_SUBCOMMANDS)[number] =>
   new Set<string | undefined>(DISCOVERY_SUBCOMMANDS).has(value);
 
+const SESSION_USAGE =
+  "Usage: maia session <adopt|adopt-confirm|archive|create|diff|events|history|inbox|list|message|observe|resume|show|start|stop>";
+
 /** History and adoption load with their first use, like a command family. */
 const runSessionDiscovery = (
   subcommand: "adopt" | "adopt-confirm" | "history",
@@ -677,7 +680,5 @@ export const runSessionCommand = (
   }
   if (subcommand === "start") return runSessionStart(rest, context);
   if (subcommand === "stop") return runSessionStop(rest, context);
-  throw new CliArgumentError(
-    "Usage: maia session <adopt|adopt-confirm|archive|create|diff|events|history|inbox|list|message|observe|resume|show|start|stop>",
-  );
+  throw new CliArgumentError(SESSION_USAGE);
 };
