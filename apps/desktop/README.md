@@ -65,7 +65,7 @@ Without the key, text works and microphone startup fails closed.
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
   descriptors. Rust also enforces the exact SDK envelope, no `invocation` key
   anywhere, 512 KiB and 16 levels of nesting, a 30-second deadline and four
-  concurrent requests per Node; the Node validates the parameters. Every
+  concurrent requests per Node (sixteen overall); the Node validates the parameters. Every
   other method fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
   (`interaction.respond`, `project.create.confirm`, `session.adopt.confirm`,
