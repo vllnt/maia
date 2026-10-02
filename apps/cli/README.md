@@ -97,6 +97,8 @@ the same command ID; the Node replays the first result instead of acting twice.
 ## Sign-in
 
 ```sh
+maia connection detect         # the installed claude and codex as the Node sees them
+maia setup [--max-sessions 4]  # use them as they are: system-default accounts
 maia login                     # list worker accounts and model providers
 maia login claude              # add or re-sign a Claude Code account
 maia login codex [--name codex-2] [--device-code]
