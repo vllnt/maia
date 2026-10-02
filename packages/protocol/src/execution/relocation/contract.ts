@@ -99,8 +99,4 @@ export type ExecutionRelocationReconcileResult = InferRuntimeSchema<
   typeof executionRelocationReconcileResultSchema
 >;
 
-export {
-  EXECUTION_RELOCATION_SCHEMA_VERSION,
-  MAX_EXECUTION_RELOCATION_BLOCKERS,
-  MAX_EXECUTION_RELOCATION_CHECKPOINT_BYTES,
-} from "./version.js";
+export { EXECUTION_RELOCATION_SCHEMA_VERSION } from "./version.js";

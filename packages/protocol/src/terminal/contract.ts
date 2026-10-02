@@ -134,14 +134,4 @@ export type TerminalResult =
   | TerminalReadResult
   | TerminalShowResult;
 
-export {
-  MAX_TERMINAL_CHUNK_BYTES,
-  MAX_TERMINAL_CHUNK_PAGE_SIZE,
-  MAX_TERMINAL_EVENT_PAGE_SIZE,
-  MAX_TERMINAL_PAGE_SIZE,
-} from "./policy.js";
-export {
-  TERMINAL_CHUNK_SCHEMA_VERSION,
-  TERMINAL_EVENT_SCHEMA_VERSION,
-  TERMINAL_SCHEMA_VERSION,
-} from "./version.js";
+export { MAX_TERMINAL_CHUNK_BYTES } from "./policy.js";

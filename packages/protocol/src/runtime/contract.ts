@@ -27,5 +27,3 @@ export type PiRpcRuntimeProbeResult = Extract<
   RuntimeProbeResult,
   { readonly adapter: "pi-rpc" }
 >;
-
-export { RUNTIME_PROBE_SCHEMA_VERSION } from "./version.js";

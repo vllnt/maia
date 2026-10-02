@@ -65,11 +65,3 @@ export type TurnShowResult = InferRuntimeSchema<typeof turnShowResultSchema>;
 
 export type TurnResult =
   TurnInterruptResult | TurnSendResult | TurnShowResult | TurnWaitResult;
-
-export {
-  MAX_TURN_INPUT_BYTES,
-  MAX_TURN_RESPONSE_BYTES,
-  MAX_TURN_WAIT_IDS,
-  MAX_TURN_WAIT_MILLISECONDS,
-} from "./policy.js";
-export { TURN_SCHEMA_VERSION } from "./version.js";

@@ -15,20 +15,22 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * entries (D-062). The package entry was 73 files before; its scope indexes
  * and the per-family contract files account for the growth. The feature
  * registry reaches the voice and container feature descriptors through those
- * scopes' entries. Raise a ceiling together with its measured value and
- * reason; a new export key needs its own ceiling.
+ * scopes' entries. Re-measured after deleting the unused contract re-exports,
+ * which also stopped the voice orchestrator reaching the package entry. Raise
+ * a ceiling together with its measured value and reason; a new export key
+ * needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 112,
+      ["."]: 110,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
-      ["./feature-registry"]: 116,
+      ["./feature-registry"]: 114,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
-      ["./voice-orchestrator"]: 113,
-      ["./voice-pi-relay"]: 113,
+      ["./voice-orchestrator"]: 8,
+      ["./voice-pi-relay"]: 111,
     })
   );
 const forbiddenRuntimePattern = /^(?:(?:effect|zod)(?:\/|$)|@effect\/)/u;

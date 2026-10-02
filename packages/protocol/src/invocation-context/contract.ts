@@ -1,13 +1,6 @@
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
-export {
-  type InvocationSessionAttachment,
-  type InvocationSessionAttachmentIssue,
-  invocationSessionAttachmentIssueSchema,
-  invocationSessionAttachmentSchema,
-} from "./attachment-contract.js";
-
 import * as effectSchemas from "./effect-schema.js";
 
 export const invocationContextShowParametersSchema = makeEffectRuntimeSchema(

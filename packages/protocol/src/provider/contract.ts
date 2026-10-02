@@ -28,9 +28,5 @@ export type ProviderPoolListResult = InferRuntimeSchema<
   typeof providerPoolListResultSchema
 >;
 
-export {
-  MAX_PROVIDER_CREDENTIALS_PER_POOL,
-  MAX_PROVIDER_POOL_LIST_RESULT_BYTES,
-  MAX_PROVIDER_POOLS,
-} from "./policy.js";
+export { MAX_PROVIDER_POOLS } from "./policy.js";
 export { PROVIDER_SCHEMA_VERSION } from "./version.js";

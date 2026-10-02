@@ -109,12 +109,3 @@ export type IntegrationAuthorizationResult =
   | IntegrationStatusClaudeCodeResult
   | IntegrationStatusCodexResult
   | IntegrationStatusPiRpcResult;
-
-export type { CommandReceipt } from "../command-receipt/index.js";
-export {
-  MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES,
-  MAX_INTEGRATION_AUTHORIZATION_STATUS_RESULT_BYTES,
-  MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS,
-  MAX_PI_RPC_PACKAGE_CLOSURE_ENTRIES,
-} from "./policy.js";
-export { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";

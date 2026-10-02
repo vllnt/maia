@@ -27,8 +27,6 @@ export const executionFileReadResultSchema = makeEffectRuntimeSchema(
 export type ExecutionFileReadResult = InferRuntimeSchema<
   typeof executionFileReadResultSchema
 >;
-
-export { EXECUTION_SCHEMA_VERSION } from "./catalog/index.js";
 export {
   MAX_EXECUTION_FILE_PATH_SEGMENTS,
   MAX_EXECUTION_FILE_READ_BYTES,

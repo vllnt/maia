@@ -13,7 +13,6 @@ export {
   VOICE_FEATURE_SCHEMA_VERSION,
 } from "../voice/index.js";
 export {
-  defineMaiaFeature,
   MAIA_FEATURE_REGISTRY_SCHEMA_VERSION,
   type MaiaFeatureDescriptor,
   type MaiaFeatureExposurePolicy,
