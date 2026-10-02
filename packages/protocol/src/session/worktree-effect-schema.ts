@@ -56,11 +56,14 @@ export const sessionWorktreeRequestEffectSchema = Schema.Struct({
 /**
  * The worktree a coding Session owns: `active` while it may run, `archived`
  * once stopped with its work on the kept branch, `removed` after pruning.
+ * `setup` is the Project setup command's one-time outcome: `none` without a
+ * command, `pending` until the first launch runs it.
  */
 export const sessionWorktreeEffectSchema = Schema.Struct({
   baseRef: sessionBaseRefEffectSchema,
   baseRevision: gitRevisionEffectSchema,
   branch: sessionBranchEffectSchema,
+  setup: Schema.Literals(["none", "pending", "succeeded", "failed"]),
   state: Schema.Literals(["active", "archived", "removed"]),
 });
 

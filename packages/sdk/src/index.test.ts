@@ -601,6 +601,7 @@ const codingSession = {
     baseRef: "main",
     baseRevision: "a".repeat(40),
     branch: "maia/workspace_coder",
+    setup: "succeeded",
     state: "archived",
   },
 } as const;

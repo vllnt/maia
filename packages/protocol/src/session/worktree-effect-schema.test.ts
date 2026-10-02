@@ -30,6 +30,7 @@ const session = {
     baseRef: "main",
     baseRevision: base,
     branch: "maia/workspace_coder",
+    setup: "succeeded",
     state: "archived",
   },
 } as const;
@@ -193,6 +194,12 @@ describe("coding Session worktree protocol", () => {
       sessionSchema.safeParse({
         ...session,
         worktree: { ...session.worktree, branch: "main" },
+      }).success,
+    ).toBe(false);
+    expect(
+      sessionSchema.safeParse({
+        ...session,
+        worktree: { ...session.worktree, setup: "skipped" },
       }).success,
     ).toBe(false);
   });
