@@ -11,8 +11,9 @@ import type {
   VoicePiRelayReconcileResult,
   VoicePiRelayResult,
 } from "@maiaos/sdk/voice-pi-relay";
-import { Effect } from "effect";
+import { Clock, Data, Effect } from "effect";
 
+import { nextCompactId } from "../id-generator/index.js";
 import type {
   WorkspaceScope,
   WorkspaceScopeService,
@@ -32,24 +33,14 @@ export type SingleSessionClientErrorReason =
   | "stale"
   | "timed_out";
 
-export class SingleSessionClientError extends Error {
-  readonly _tag = "SingleSessionClientError";
+export class SingleSessionClientError extends Data.TaggedError(
+  "SingleSessionClientError",
+)<{
   readonly capability:
     "voice.orchestrator" | "voice.proposal" | "voice.realtime.token";
+  readonly message: string;
   readonly reason: SingleSessionClientErrorReason;
-
-  constructor(input: {
-    readonly capability:
-      "voice.orchestrator" | "voice.proposal" | "voice.realtime.token";
-    readonly message: string;
-    readonly reason: SingleSessionClientErrorReason;
-  }) {
-    super(input.message);
-    this.name = "SingleSessionClientError";
-    this.capability = input.capability;
-    this.reason = input.reason;
-  }
-}
+}> {}
 
 export type { VoiceOrchestratorToolResult } from "@maiaos/sdk/voice-orchestrator";
 export {
@@ -93,22 +84,11 @@ export type VoicePiRelayErrorReason =
   | "stale"
   | "unavailable";
 
-export class VoicePiRelayError extends Error {
-  readonly _tag = "VoicePiRelayError";
+export class VoicePiRelayError extends Data.TaggedError("VoicePiRelayError")<{
+  readonly message: string;
   readonly reason: VoicePiRelayErrorReason;
   readonly sessionId?: string;
-
-  constructor(input: {
-    readonly message: string;
-    readonly reason: VoicePiRelayErrorReason;
-    readonly sessionId?: string;
-  }) {
-    super(input.message);
-    this.name = "VoicePiRelayError";
-    this.reason = input.reason;
-    this.sessionId = input.sessionId;
-  }
-}
+}> {}
 
 export type VoicePiRelayPreviewInput = {
   readonly body: string;
@@ -205,12 +185,8 @@ export type SingleSessionPlatform = {
 
 const textEncoder = new TextEncoder();
 
-let voiceOrchestratorSequence = 0;
-const nextVoiceOrchestratorMessageId = (operation: "call" | "context") => {
-  voiceOrchestratorSequence = (voiceOrchestratorSequence + 1) % 1_000_000_000;
-  const random = globalThis.crypto?.randomUUID?.().replaceAll("-", "");
-  return `voice_orchestrator_${operation}_${random ?? `${Date.now().toString(36)}_${String(voiceOrchestratorSequence)}`}`;
-};
+const voiceOrchestratorMessageId = (operation: "call" | "context") =>
+  nextCompactId(`voice_orchestrator_${operation}`);
 
 const orchestratorError = (error: unknown): SingleSessionClientError =>
   error instanceof SingleSessionClientError
@@ -246,23 +222,24 @@ export const makeVoiceOrchestratorService = (
   client: VoiceOrchestratorClient,
 ): VoiceOrchestratorService => ({
   call: (scopeId, call) =>
-    Effect.tryPromise({
-      catch: orchestratorError,
-      try: (signal) =>
-        client.callVoiceOrchestratorTool(
-          { call, scopeId },
-          { messageId: nextVoiceOrchestratorMessageId("call"), signal },
-        ),
-    }),
+    Effect.flatMap(voiceOrchestratorMessageId("call"), (messageId) =>
+      Effect.tryPromise({
+        catch: orchestratorError,
+        try: (signal) =>
+          client.callVoiceOrchestratorTool(
+            { call, scopeId },
+            { messageId, signal },
+          ),
+      }),
+    ),
   context: (scope) =>
-    Effect.tryPromise({
-      catch: orchestratorError,
-      try: (signal) =>
-        client.showVoiceOrchestratorContext(
-          {},
-          { messageId: nextVoiceOrchestratorMessageId("context"), signal },
-        ),
-    }).pipe(
+    Effect.flatMap(voiceOrchestratorMessageId("context"), (messageId) =>
+      Effect.tryPromise({
+        catch: orchestratorError,
+        try: (signal) =>
+          client.showVoiceOrchestratorContext({}, { messageId, signal }),
+      }),
+    ).pipe(
       Effect.flatMap((context) =>
         orchestratorContextMatchesScope(context, scope)
           ? Effect.succeed(context)
@@ -362,13 +339,25 @@ const invalidRealtimeSetup = (): Effect.Effect<
     }),
   );
 
+const currentSeconds: Effect.Effect<number> = Effect.map(
+  Clock.currentTimeMillis,
+  (millis) => Math.floor(millis / 1000),
+);
+
+/** Validates the setup at `nowSeconds`, or at the `Clock` time without one. */
 export const validateRealtimeSetup = (
   value: unknown,
-  nowSeconds = Math.floor(Date.now() / 1000),
-): Effect.Effect<RealtimeSetup, SingleSessionClientError> => {
-  const setup = parseRealtimeSetup(value, nowSeconds);
-  return setup === undefined ? invalidRealtimeSetup() : Effect.succeed(setup);
-};
+  nowSeconds?: number,
+): Effect.Effect<RealtimeSetup, SingleSessionClientError> =>
+  Effect.flatMap(
+    nowSeconds === undefined ? currentSeconds : Effect.succeed(nowSeconds),
+    (now) => {
+      const setup = parseRealtimeSetup(value, now);
+      return setup === undefined
+        ? invalidRealtimeSetup()
+        : Effect.succeed(setup);
+    },
+  );
 
 const relayErrorReason = (error: unknown): VoicePiRelayErrorReason => {
   if (error instanceof VoicePiRelayError) return error.reason;
@@ -402,13 +391,9 @@ const relayError = (error: unknown, sessionId?: string): VoicePiRelayError =>
         sessionId,
       });
 
-let voiceRelaySequence = 0;
 type VoiceRelayOperation = "preview" | "reconcile" | "send";
-const nextRelayMessageId = (operation: VoiceRelayOperation): string => {
-  voiceRelaySequence = (voiceRelaySequence + 1) % 1_000_000_000;
-  const random = globalThis.crypto?.randomUUID?.().replaceAll("-", "");
-  return `voice_pi_relay_${operation}_${random ?? `${Date.now().toString(36)}_${String(voiceRelaySequence)}`}`;
-};
+const relayMessageId = (operation: VoiceRelayOperation) =>
+  nextCompactId(`voice_pi_relay_${operation}`);
 
 const confirmationFromPreview = (
   input: VoicePiRelayPreviewInput,
@@ -428,53 +413,54 @@ const previewVoiceRelay = (
   client: VoicePiRelayClient,
   input: VoicePiRelayPreviewInput,
 ) =>
-  Effect.tryPromise({
-    catch: (error) => relayError(error),
-    try: async (signal) => {
-      const preview = await client.previewVoiceToPi(
-        {
-          body: input.body,
-          commandId: input.commandId,
-          expectedContextRevision: input.scope.context.contextRevision,
-          expectedWorkspaceRevision: input.scope.workspace.revision,
-          workspaceId: input.scope.workspace.id,
-        },
-        { messageId: nextRelayMessageId("preview"), signal },
-      );
-      return confirmationFromPreview(input, preview);
-    },
-  });
+  Effect.flatMap(relayMessageId("preview"), (messageId) =>
+    Effect.tryPromise({
+      catch: (error) => relayError(error),
+      try: (signal) =>
+        client.previewVoiceToPi(
+          {
+            body: input.body,
+            commandId: input.commandId,
+            expectedContextRevision: input.scope.context.contextRevision,
+            expectedWorkspaceRevision: input.scope.workspace.revision,
+            workspaceId: input.scope.workspace.id,
+          },
+          { messageId, signal },
+        ),
+    }),
+  ).pipe(Effect.map((preview) => confirmationFromPreview(input, preview)));
 
 const reconcileVoiceRelay = (client: VoicePiRelayClient, commandId: string) =>
-  Effect.tryPromise({
-    catch: (error) => relayError(error),
-    try: (signal) =>
-      client.reconcileVoiceToPi(
-        { commandId },
-        { messageId: nextRelayMessageId("reconcile"), signal },
-      ),
-  });
+  Effect.flatMap(relayMessageId("reconcile"), (messageId) =>
+    Effect.tryPromise({
+      catch: (error) => relayError(error),
+      try: (signal) =>
+        client.reconcileVoiceToPi({ commandId }, { messageId, signal }),
+    }),
+  );
 
 const sendConfirmedVoiceRelay = (
   client: VoicePiRelayClient,
   confirmation: VoicePiRelayConfirmation,
 ) =>
-  Effect.tryPromise({
-    catch: (error) => relayError(error, confirmation.sessionId),
-    try: (signal) =>
-      client.relayVoiceToPi(
-        {
-          body: confirmation.body,
-          commandId: confirmation.commandId,
-          expectedContextRevision: confirmation.expectedContextRevision,
-          expectedWorkspaceRevision: confirmation.expectedWorkspaceRevision,
-          proof: confirmation.proof,
-          sessionId: confirmation.sessionId,
-          workspaceId: confirmation.workspaceId,
-        },
-        { messageId: nextRelayMessageId("send"), signal },
-      ),
-  });
+  Effect.flatMap(relayMessageId("send"), (messageId) =>
+    Effect.tryPromise({
+      catch: (error) => relayError(error, confirmation.sessionId),
+      try: (signal) =>
+        client.relayVoiceToPi(
+          {
+            body: confirmation.body,
+            commandId: confirmation.commandId,
+            expectedContextRevision: confirmation.expectedContextRevision,
+            expectedWorkspaceRevision: confirmation.expectedWorkspaceRevision,
+            proof: confirmation.proof,
+            sessionId: confirmation.sessionId,
+            workspaceId: confirmation.workspaceId,
+          },
+          { messageId, signal },
+        ),
+    }),
+  );
 
 export const makeVoicePiRelayService = (
   client: VoicePiRelayClient,

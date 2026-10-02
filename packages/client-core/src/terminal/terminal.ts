@@ -29,7 +29,9 @@ import {
   type TerminalShowParameters,
   type TerminalShowResult,
 } from "@maiaos/sdk";
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
+
+import { nextCompactId } from "../id-generator/index.js";
 
 export type {
   LiveTerminalCloseParameters,
@@ -99,22 +101,13 @@ type TerminalClientErrorReason =
   | "stale"
   | "timed_out";
 
-export class TerminalClientError extends Error {
-  readonly _tag = "TerminalClientError";
+export class TerminalClientError extends Data.TaggedError(
+  "TerminalClientError",
+)<{
+  readonly message: string;
   readonly operation: string;
   readonly reason: TerminalClientErrorReason;
-
-  constructor(input: {
-    readonly message: string;
-    readonly operation: string;
-    readonly reason: TerminalClientErrorReason;
-  }) {
-    super(input.message);
-    this.name = "TerminalClientError";
-    this.operation = input.operation;
-    this.reason = input.reason;
-  }
-}
+}> {}
 
 type TerminalEffect<TValue> = Effect.Effect<TValue, TerminalClientError>;
 
@@ -158,14 +151,6 @@ export type TerminalClientService = {
   readonly write: (
     parameters: LiveTerminalWriteParameters,
   ) => TerminalEffect<LiveTerminalWriteResult>;
-};
-
-let messageSequence = 0;
-
-const nextMessageId = (operation: TerminalClientOperation): string => {
-  messageSequence = (messageSequence + 1) % 1_000_000_000;
-  const random = globalThis.crypto?.randomUUID?.().replaceAll("-", "");
-  return `desktop_${operation.replaceAll(".", "_")}_${random ?? `${Date.now().toString(36)}_${String(messageSequence)}`}`;
 };
 
 const reasonFromError = (error: unknown): TerminalClientError["reason"] => {
@@ -275,22 +260,35 @@ export const scanLatestTerminal = (
     workspaceId: input.workspaceId,
   });
 
+type RequestOptions = {
+  readonly messageId: string;
+  readonly signal: AbortSignal;
+};
+
+const requestError = (
+  operation: TerminalClientOperation,
+  error: unknown,
+): TerminalClientError =>
+  new TerminalClientError({
+    message:
+      error instanceof Error
+        ? error.message
+        : "The local Maia node request failed.",
+    operation,
+    reason: reasonFromError(error),
+  });
+
 const sdkEffect = <TValue>(
   operation: TerminalClientOperation,
-  request: (signal: AbortSignal) => Promise<TValue>,
+  request: (options: RequestOptions) => Promise<TValue>,
 ): TerminalEffect<TValue> =>
-  Effect.tryPromise({
-    catch: (error) =>
-      new TerminalClientError({
-        message:
-          error instanceof Error
-            ? error.message
-            : "The local Maia node request failed.",
-        operation,
-        reason: reasonFromError(error),
+  nextCompactId(`desktop_${operation.replaceAll(".", "_")}`).pipe(
+    Effect.flatMap((messageId) =>
+      Effect.tryPromise({
+        catch: (error) => requestError(operation, error),
+        try: (signal) => request({ messageId, signal }),
       }),
-    try: request,
-  }).pipe(
+    ),
     Effect.timeoutOrElse({
       duration: 5500,
       orElse: () =>
@@ -306,30 +304,16 @@ const sdkEffect = <TValue>(
     }),
   );
 
-const requestOptions = (
-  operation: TerminalClientOperation,
-  signal: AbortSignal,
-) => ({
-  messageId: nextMessageId(operation),
-  signal,
-});
-
 const makeControllerClientService = (
   client: LocalNodeClient,
 ): Pick<TerminalClientService, "acquireController" | "releaseController"> => ({
   acquireController: (parameters) =>
-    sdkEffect("controller.acquire", (signal) =>
-      client.acquireTerminalController(
-        parameters,
-        requestOptions("controller.acquire", signal),
-      ),
+    sdkEffect("controller.acquire", (options) =>
+      client.acquireTerminalController(parameters, options),
     ),
   releaseController: (parameters) =>
-    sdkEffect("controller.release", (signal) =>
-      client.releaseTerminalController(
-        parameters,
-        requestOptions("controller.release", signal),
-      ),
+    sdkEffect("controller.release", (options) =>
+      client.releaseTerminalController(parameters, options),
     ),
 });
 
@@ -340,17 +324,12 @@ const makeControllerRequestClientService = (
   "requestController" | "showControllerRequest"
 > => ({
   requestController: (parameters) =>
-    sdkEffect("controller.request", (signal) =>
-      client.requestTerminalController(
-        parameters,
-        requestOptions("controller.request", signal),
-      ),
+    sdkEffect("controller.request", (options) =>
+      client.requestTerminalController(parameters, options),
     ),
   showControllerRequest: (parameters) =>
-    sdkEffect("controller.request.show", (signal) =>
-      client.showTerminalControllerRequest(parameters, {
-        ...requestOptions("controller.request.show", signal),
-      }),
+    sdkEffect("controller.request.show", (options) =>
+      client.showTerminalControllerRequest(parameters, options),
     ),
 });
 
@@ -358,40 +337,29 @@ const makeQueryClientService = (
   client: LocalNodeClient,
 ): Pick<TerminalClientService, "list" | "listEvents" | "read" | "show"> => ({
   list: (parameters) =>
-    sdkEffect("list", (signal) =>
-      client.listTerminals(parameters, requestOptions("list", signal)),
-    ),
+    sdkEffect("list", (options) => client.listTerminals(parameters, options)),
   listEvents: (parameters) =>
-    sdkEffect("events.list", (signal) =>
-      client.listTerminalEvents(
-        parameters,
-        requestOptions("events.list", signal),
-      ),
+    sdkEffect("events.list", (options) =>
+      client.listTerminalEvents(parameters, options),
     ),
   read: (parameters) =>
-    sdkEffect("read", (signal) =>
-      client.readTerminal(parameters, requestOptions("read", signal)),
-    ),
+    sdkEffect("read", (options) => client.readTerminal(parameters, options)),
   show: (parameters) =>
-    sdkEffect("show", (signal) =>
-      client.showTerminal(parameters, requestOptions("show", signal)),
-    ),
+    sdkEffect("show", (options) => client.showTerminal(parameters, options)),
 });
 
 const makeMutationClientService = (
   client: LocalNodeClient,
 ): Pick<TerminalClientService, "close" | "create" | "signal"> => ({
   close: (parameters) =>
-    sdkEffect("close", (signal) =>
-      client.closeTerminal(parameters, requestOptions("close", signal)),
-    ),
+    sdkEffect("close", (options) => client.closeTerminal(parameters, options)),
   create: (parameters) =>
-    sdkEffect("create", (signal) =>
-      client.createTerminal(parameters, requestOptions("create", signal)),
+    sdkEffect("create", (options) =>
+      client.createTerminal(parameters, options),
     ),
   signal: (parameters) =>
-    sdkEffect("signal", (signal) =>
-      client.signalTerminal(parameters, requestOptions("signal", signal)),
+    sdkEffect("signal", (options) =>
+      client.signalTerminal(parameters, options),
     ),
 });
 
@@ -399,15 +367,12 @@ const makeInteractionClientService = (
   client: LocalNodeClient,
 ): Pick<TerminalClientService, "resize" | "write"> => ({
   resize: (parameters) =>
-    sdkEffect("resize", (signal) =>
-      client.resizeTerminal(parameters, requestOptions("resize", signal)),
+    sdkEffect("resize", (options) =>
+      client.resizeTerminal(parameters, options),
     ),
   write: (parameters) =>
-    sdkEffect("input.write", (signal) =>
-      client.writeTerminalInput(
-        parameters,
-        requestOptions("input.write", signal),
-      ),
+    sdkEffect("input.write", (options) =>
+      client.writeTerminalInput(parameters, options),
     ),
 });
 

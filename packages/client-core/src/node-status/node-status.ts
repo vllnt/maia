@@ -3,7 +3,9 @@ import {
   type LocalNodeStatusResult,
   MaiaClientError,
 } from "@maiaos/sdk";
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
+
+import { nextCompactId } from "../id-generator/index.js";
 
 export type NodeStatusClientErrorReason =
   | "bounds_exceeded"
@@ -13,19 +15,13 @@ export type NodeStatusClientErrorReason =
   | "protocol_rejected"
   | "timed_out";
 
-export class NodeStatusClientError extends Error {
-  readonly _tag = "NodeStatusClientError";
-  readonly operation = "node.status";
+export class NodeStatusClientError extends Data.TaggedError(
+  "NodeStatusClientError",
+)<{
+  readonly message: string;
   readonly reason: NodeStatusClientErrorReason;
-
-  constructor(input: {
-    readonly message: string;
-    readonly reason: NodeStatusClientErrorReason;
-  }) {
-    super(input.message);
-    this.name = "NodeStatusClientError";
-    this.reason = input.reason;
-  }
+}> {
+  readonly operation = "node.status";
 }
 
 export type NodeStatusSnapshot = {
@@ -69,14 +65,6 @@ export const projectNodeStatus = (
   storage: status.storage,
 });
 
-let messageSequence = 0;
-
-const nextMessageId = (): string => {
-  messageSequence = (messageSequence + 1) % 1_000_000_000;
-  const random = globalThis.crypto?.randomUUID?.().replaceAll("-", "");
-  return `desktop_node_status_${random ?? `${Date.now().toString(36)}_${String(messageSequence)}`}`;
-};
-
 const nestedNativeReason = (error: MaiaClientError): unknown => {
   if (error.cause === null || typeof error.cause !== "object") return undefined;
   const direct = Reflect.get(error.cause, "reason");
@@ -116,17 +104,18 @@ const reasonFromError = (error: unknown): NodeStatusClientErrorReason => {
 const readStatus = (
   client: LocalNodeClient,
 ): Effect.Effect<NodeStatusSnapshot, NodeStatusClientError> =>
-  Effect.tryPromise({
-    catch: (error) =>
-      new NodeStatusClientError({
-        message: "The local Maia node status request failed.",
-        reason: reasonFromError(error),
+  nextCompactId("desktop_node_status").pipe(
+    Effect.flatMap((messageId) =>
+      Effect.tryPromise({
+        catch: (error) =>
+          new NodeStatusClientError({
+            message: "The local Maia node status request failed.",
+            reason: reasonFromError(error),
+          }),
+        try: (signal) => client.status({ messageId, signal }),
       }),
-    try: (signal) =>
-      client
-        .status({ messageId: nextMessageId(), signal })
-        .then(projectNodeStatus),
-  }).pipe(
+    ),
+    Effect.map(projectNodeStatus),
     Effect.timeoutOrElse({
       duration: 5500,
       orElse: () =>

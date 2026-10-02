@@ -11,7 +11,9 @@ import {
   workspaceSelectResultSchema,
   type WorkspaceSystemPromptInput,
 } from "@maiaos/sdk";
-import { Effect, Semaphore, SynchronizedRef } from "effect";
+import { Data, Effect, Semaphore, SynchronizedRef } from "effect";
+
+import { nextCompactId } from "../id-generator/index.js";
 
 export type {
   Workspace,
@@ -36,22 +38,13 @@ export type WorkspaceScopeErrorReason =
 export type WorkspaceScopeOperation =
   "workspace.context.show" | "workspace.scope.active" | "workspace.select";
 
-export class WorkspaceScopeError extends Error {
-  readonly _tag = "WorkspaceScopeError";
+export class WorkspaceScopeError extends Data.TaggedError(
+  "WorkspaceScopeError",
+)<{
+  readonly message: string;
   readonly operation: WorkspaceScopeOperation;
   readonly reason: WorkspaceScopeErrorReason;
-
-  constructor(input: {
-    readonly message: string;
-    readonly operation: WorkspaceScopeOperation;
-    readonly reason: WorkspaceScopeErrorReason;
-  }) {
-    super(input.message);
-    this.name = "WorkspaceScopeError";
-    this.operation = input.operation;
-    this.reason = input.reason;
-  }
-}
+}> {}
 
 export type WorkspaceScopeAuthority =
   | {
@@ -240,21 +233,18 @@ const sdkRequest = <TValue>(
   );
 };
 
-let messageSequence = 0;
-
-const nextMessageId = (operation: WorkspaceScopeOperation): string => {
-  messageSequence = (messageSequence + 1) % 1_000_000_000;
-  const random = globalThis.crypto?.randomUUID?.().replaceAll("-", "");
-  return `workspace_scope_${operation.replaceAll(".", "_")}_${random ?? `${Date.now().toString(36)}_${String(messageSequence)}`}`;
-};
-
 type WorkspaceScopeState = {
   readonly active?: WorkspaceScope;
 };
 
+type ScopeRequestOptions = {
+  readonly messageId: string;
+  readonly signal?: AbortSignal;
+};
+
 type ScopeReplacement = {
   readonly clearBeforeLoad?: boolean;
-  readonly load: (signal?: AbortSignal) => Promise<unknown>;
+  readonly load: (options: ScopeRequestOptions) => Promise<unknown>;
   readonly operation: Exclude<
     WorkspaceScopeOperation,
     "workspace.scope.active"
@@ -264,6 +254,20 @@ type ScopeReplacement = {
     value: unknown,
   ) => Effect.Effect<WorkspaceScope, WorkspaceScopeError>;
 };
+
+const loadScope = (
+  replacement: ScopeReplacement,
+  signal: AbortSignal | undefined,
+): Effect.Effect<unknown, WorkspaceScopeError> =>
+  Effect.flatMap(
+    nextCompactId(
+      `workspace_scope_${replacement.operation.replaceAll(".", "_")}`,
+    ),
+    (messageId) =>
+      sdkRequest(replacement.operation, () =>
+        replacement.load({ messageId, signal }),
+      ),
+  );
 
 const replaceScope = (
   replacement: ScopeReplacement,
@@ -280,11 +284,7 @@ const replaceScope = (
           ? SynchronizedRef.set(replacement.state, {})
           : Effect.void,
       ).pipe(
-        Effect.andThen(
-          sdkRequest(replacement.operation, () =>
-            replacement.load(controller?.signal),
-          ),
-        ),
+        Effect.andThen(loadScope(replacement, controller?.signal)),
         Effect.flatMap(replacement.validate),
         Effect.tap((scope) =>
           SynchronizedRef.set(replacement.state, { active: scope }),
@@ -375,11 +375,7 @@ const refreshScope = (
   state: SynchronizedRef.SynchronizedRef<WorkspaceScopeState>,
 ) =>
   replaceScope({
-    load: (signal) =>
-      client.showWorkspaceContext(
-        {},
-        { messageId: nextMessageId("workspace.context.show"), signal },
-      ),
+    load: (options) => client.showWorkspaceContext({}, options),
     operation: "workspace.context.show",
     state,
     validate: parseShowScope,
@@ -418,11 +414,7 @@ const selectScope = (
     Effect.flatMap((validatedParameters) =>
       replaceScope({
         clearBeforeLoad: true,
-        load: (signal) =>
-          client.selectWorkspace(validatedParameters, {
-            messageId: nextMessageId("workspace.select"),
-            signal,
-          }),
+        load: (options) => client.selectWorkspace(validatedParameters, options),
         operation: "workspace.select",
         state,
         validate: (value) => parseSelectedScope(value, validatedParameters),

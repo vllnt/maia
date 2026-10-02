@@ -10,7 +10,7 @@ import {
   presentationSessionListParametersSchema,
   type PresentationSessionListResult,
 } from "@maiaos/sdk";
-import { Context, Effect, Layer } from "effect";
+import { Context, Data, Effect, Layer } from "effect";
 
 export type DirectoryRequest = {
   readonly afterCursor?: string;
@@ -19,10 +19,12 @@ export type DirectoryRequest = {
 };
 export type PresentationErrorReason =
   "denied" | "invalid" | "offline" | "scope_mismatch" | "unavailable";
-export class PresentationError extends Error {
-  readonly _tag = "PresentationError";
-  constructor(readonly reason: PresentationErrorReason) {
-    super(`Workspace directory ${reason}.`);
+export class PresentationError extends Data.TaggedError("PresentationError")<{
+  readonly message: string;
+  readonly reason: PresentationErrorReason;
+}> {
+  constructor(reason: PresentationErrorReason) {
+    super({ message: `Workspace directory ${reason}.`, reason });
   }
 }
 export type ProjectListRequest = DirectoryRequest & {

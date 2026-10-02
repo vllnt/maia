@@ -6,7 +6,7 @@ import {
   type LocalNodeClient,
   MaiaClientError,
 } from "@maiaos/sdk";
-import { Context, Effect, Layer } from "effect";
+import { Context, Data, Effect, Layer } from "effect";
 
 export type {
   Interaction,
@@ -27,10 +27,12 @@ export type InteractionErrorReason =
   | "saturated"
   | "stale"
   | "unavailable";
-export class InteractionError extends Error {
-  readonly _tag = "InteractionError";
-  constructor(readonly reason: InteractionErrorReason) {
-    super(`Interaction ${reason.replaceAll("_", " ")}.`);
+export class InteractionError extends Data.TaggedError("InteractionError")<{
+  readonly message: string;
+  readonly reason: InteractionErrorReason;
+}> {
+  constructor(reason: InteractionErrorReason) {
+    super({ message: `Interaction ${reason.replaceAll("_", " ")}.`, reason });
   }
 }
 export type InteractionService = {

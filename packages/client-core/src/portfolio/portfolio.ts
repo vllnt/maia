@@ -1,5 +1,7 @@
 import { type LocalNodeClient, MaiaClientError } from "@maiaos/sdk";
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
+
+import { nextUuid } from "../id-generator/index.js";
 
 export type PortfolioClient = Pick<
   LocalNodeClient,
@@ -14,10 +16,15 @@ export type PortfolioProject = {
 };
 export type PortfolioErrorReason =
   "denied" | "invalid_response" | "offline" | "scope_mismatch" | "unavailable";
-export class PortfolioError extends Error {
-  readonly _tag = "PortfolioError";
-  constructor(readonly reason: PortfolioErrorReason) {
-    super(`Portfolio read ${reason.replaceAll("_", " ")}.`);
+export class PortfolioError extends Data.TaggedError("PortfolioError")<{
+  readonly message: string;
+  readonly reason: PortfolioErrorReason;
+}> {
+  constructor(reason: PortfolioErrorReason) {
+    super({
+      message: `Portfolio read ${reason.replaceAll("_", " ")}.`,
+      reason,
+    });
   }
 }
 export const PORTFOLIO_PAGE_SIZE = 20;
@@ -39,28 +46,33 @@ const mapError = (error: unknown): PortfolioError => {
   }
   return new PortfolioError("offline");
 };
-const read = <T>(request: (signal: AbortSignal) => Promise<T>) =>
-  Effect.tryPromise({ catch: mapError, try: request }).pipe(
+type ReadOptions = {
+  readonly messageId: string;
+  readonly signal: AbortSignal;
+};
+const read = <T>(request: (options: ReadOptions) => Promise<T>) =>
+  Effect.flatMap(nextUuid, (uuid) =>
+    Effect.tryPromise({
+      catch: mapError,
+      try: (signal) => request({ messageId: `portfolio_${uuid}`, signal }),
+    }),
+  ).pipe(
     Effect.timeoutOrElse({
       duration: "5500 millis",
       orElse: () => Effect.fail(new PortfolioError("offline")),
     }),
   );
-const options = (signal: AbortSignal) => ({
-  messageId: `portfolio_${globalThis.crypto.randomUUID()}`,
-  signal,
-});
 const mismatch = () => Effect.fail(new PortfolioError("scope_mismatch"));
 
 /** Every request is an ordinary SDK read; browsing never changes execution focus. */
 const containers = (client: PortfolioClient, afterCursor?: string) =>
-  read((signal) =>
+  read((options) =>
     client.listContainers(
       {
         limit: PORTFOLIO_PAGE_SIZE,
         ...(afterCursor === undefined ? {} : { afterCursor }),
       },
-      options(signal),
+      options,
     ),
   );
 const projects = (
@@ -68,14 +80,14 @@ const projects = (
   containerId: string,
   afterCursor?: string,
 ) =>
-  read((signal) =>
+  read((options) =>
     client.showContainer(
       {
         containerId,
         limit: PORTFOLIO_PAGE_SIZE,
         ...(afterCursor === undefined ? {} : { afterCursor }),
       },
-      options(signal),
+      options,
     ),
   );
 const verify = (client: PortfolioClient, target: PortfolioProject) =>
@@ -99,8 +111,8 @@ const session = (
 ) =>
   Effect.gen(function* () {
     yield* verify(client, target);
-    const result = yield* read((signal) =>
-      client.showSession({ sessionId }, options(signal)),
+    const result = yield* read((options) =>
+      client.showSession({ sessionId }, options),
     );
     if (
       result.session.id !== sessionId ||
@@ -117,14 +129,14 @@ const sessions = (
 ) =>
   Effect.gen(function* () {
     yield* verify(client, target);
-    const page = yield* read((signal) =>
+    const page = yield* read((options) =>
       client.listSessions(
         {
           afterCursor,
           limit: PORTFOLIO_PAGE_SIZE,
           projectId: target.projectId,
         },
-        options(signal),
+        options,
       ),
     );
     if (
