@@ -1072,6 +1072,45 @@ static int maia_resolve_denial(const char *path, char *resolved) {
   }
 }
 
+/* Normalized: absolute, no empty, `.` or `..` component, no trailing slash. */
+static bool maia_normalized_path(const char *path) {
+  if (path[0] != '/' || path[1] == '\0') {
+    return false;
+  }
+  for (const char *component = path + 1; component != NULL;) {
+    const char *slash = strchr(component, '/');
+    const size_t length =
+        slash == NULL ? strlen(component) : (size_t)(slash - component);
+    if (length == 0U || (length == 1U && component[0] == '.') ||
+        (length == 2U && component[0] == '.' && component[1] == '.')) {
+      return false;
+    }
+    component = slash == NULL ? NULL : slash + 1;
+  }
+  return true;
+}
+
+/*
+ * Landlock rules attach to inodes that exist now, so every file created or
+ * replaced later directly in an ancestor of a denied path is unreadable to
+ * the worker. Under a shared sticky directory such as /tmp that would break
+ * every program, so such a denial fails the launch: the runtime directory
+ * belongs under $XDG_RUNTIME_DIR on Linux.
+ */
+static bool maia_has_shared_ancestor(const char *path) {
+  char ancestor[PATH_MAX];
+  (void)snprintf(ancestor, sizeof(ancestor), "%s", path);
+  for (char *slash = strrchr(ancestor, '/'); slash != NULL && slash != ancestor;
+       slash = strrchr(ancestor, '/')) {
+    *slash = '\0';
+    struct stat metadata;
+    if (lstat(ancestor, &metadata) == 0 && (metadata.st_mode & S_ISVTX) != 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* Absent: no denial. Present: 1 to 8 absolute lines, or the launch fails. */
 static int maia_parse_read_denials(maia_read_denials *denials) {
   denials->count = 0U;
@@ -1090,7 +1129,8 @@ static int maia_parse_read_denials(maia_read_denials *denials) {
     }
     memcpy(path, line, length);
     path[length] = '\0';
-    if (maia_resolve_denial(path, denials->paths[denials->count]) != 0 ||
+    if (!maia_normalized_path(path) ||
+        maia_resolve_denial(path, denials->paths[denials->count]) != 0 ||
         strcmp(denials->paths[denials->count], "/") == 0) {
       return -1;
     }
@@ -1216,6 +1256,12 @@ static int maia_build_landlock_ruleset(maia_host *host) {
   if (maia_parse_read_denials(&denials) != 0) {
     host->prepare_diagnostic = "read_denial_invalid";
     return -1;
+  }
+  for (size_t index = 0U; index < denials.count; index += 1U) {
+    if (maia_has_shared_ancestor(denials.paths[index])) {
+      host->prepare_diagnostic = "read_denial_shared_ancestor";
+      return -1;
+    }
   }
   maia_landlock_ruleset_attr attributes;
   memset(&attributes, 0, sizeof(attributes));

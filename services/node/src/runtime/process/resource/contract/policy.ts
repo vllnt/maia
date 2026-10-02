@@ -1,4 +1,4 @@
-import { isAbsolute } from "node:path";
+import { isAbsolute, posix } from "node:path";
 
 import { Predicate } from "effect";
 
@@ -672,6 +672,8 @@ const validateReadDenials = (
       (path) =>
         isAbsolute(path) &&
         path !== "/" &&
+        posix.normalize(path) === path &&
+        !path.endsWith("/") &&
         boundedText(path, processResourcePolicy.maximumPathBytes) &&
         !path.includes("\0") &&
         !path.includes("\n"),

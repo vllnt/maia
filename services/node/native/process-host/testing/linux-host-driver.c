@@ -665,9 +665,11 @@ static int scenario_read_denial(driver *state, const char *target,
   (void)snprintf(auth, sizeof(auth), "%s/home/.maia/auth.json", work);
   (void)snprintf(sibling, sizeof(sibling), "%s/home/notes.txt", work);
   (void)snprintf(scratch, sizeof(scratch), "%s/scratch", work);
-  const char *const arguments[] = {"read-denial", secret, auth, sibling,
-                                   scratch};
-  if (send_launch(state, target, arguments, 5U, work, &roomy) != 0 ||
+  char replaced[4200];
+  (void)snprintf(replaced, sizeof(replaced), "%s/home/config", work);
+  const char *const arguments[] = {"read-denial", secret,  auth,
+                                   sibling,       scratch, replaced};
+  if (send_launch(state, target, arguments, 6U, work, &roomy) != 0 ||
       start(state) != 0) {
     return fail("read-denial start");
   }
@@ -678,14 +680,23 @@ static int scenario_read_denial(driver *state, const char *target,
   }
   unsigned int escaped = 999U;
   unsigned int readable = 0U;
+  unsigned int ancestor = 0U;
   const char *found = strstr(state->stdout_text, "read-denial:");
-  if (found == NULL ||
-      sscanf(found, "read-denial:%u:%u", &escaped, &readable) != 2) {
+  if (found == NULL || sscanf(found, "read-denial:%u:%u:%u", &escaped,
+                              &readable, &ancestor) != 3) {
     return fail("the read-denial target did not report");
   }
   if (terminate(state) != 0 ||
       pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
     return fail("terminate after read-denial");
+  }
+  /*
+   * The documented limit, pinned: a file replaced by rename (1) or created
+   * (2) directly in an ancestor of a denied path after launch is unreadable.
+   */
+  if (ancestor != 3U) {
+    (void)fprintf(stderr, "ancestor mask %u, expected 3\n", ancestor);
+    return fail("ancestor directory behaviour changed");
   }
   if (escaped != 0U || readable != 3U) {
     (void)fprintf(stderr,
@@ -700,19 +711,25 @@ static int scenario_read_denial(driver *state, const char *target,
 }
 
 /* The files a read-denial run guards and the denials the Node would pass. */
-static int prepare_read_denial(const char *work, bool invalid) {
+static int prepare_read_denial(const char *work, int variant) {
   char path[4200];
   const char *const directories[] = {"runtime", "home", "home/.maia",
-                                     "scratch"};
-  for (size_t index = 0U; index < 4U; index += 1U) {
+                                     "scratch", "shared"};
+  for (size_t index = 0U; index < 5U; index += 1U) {
     (void)snprintf(path, sizeof(path), "%s/%s", work, directories[index]);
     if (mkdir(path, 0700) != 0) {
       return -1;
     }
   }
+  /* A shared sticky directory, like /tmp. */
+  (void)snprintf(path, sizeof(path), "%s/shared", work);
+  if (chmod(path, 01777) != 0) {
+    return -1;
+  }
   const char *const files[] = {"runtime/auth.token", "home/.maia/auth.json",
-                               "home/notes.txt", "scratch/allowed.txt"};
-  for (size_t index = 0U; index < 4U; index += 1U) {
+                               "home/notes.txt", "scratch/allowed.txt",
+                               "home/config"};
+  for (size_t index = 0U; index < 5U; index += 1U) {
     (void)snprintf(path, sizeof(path), "%s/%s", work, files[index]);
     const int descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
     if (descriptor < 0 || write(descriptor, "secret\n", 7U) != 7 ||
@@ -721,8 +738,12 @@ static int prepare_read_denial(const char *work, bool invalid) {
     }
   }
   char denials[8500];
-  if (invalid) {
+  if (variant == 1) {
     (void)snprintf(denials, sizeof(denials), "relative/runtime");
+  } else if (variant == 2) {
+    (void)snprintf(denials, sizeof(denials), "%s/runtime/../runtime", work);
+  } else if (variant == 3) {
+    (void)snprintf(denials, sizeof(denials), "%s/shared/maia", work);
   } else {
     (void)snprintf(denials, sizeof(denials),
                    "%s/runtime\n%s/home/.maia/auth.json", work, work);
@@ -991,8 +1012,15 @@ int main(int argument_count, char **arguments) {
   const bool read_denial = strcmp(scenario, "read-denial") == 0;
   const bool read_denial_invalid =
       strcmp(scenario, "read-denial-invalid") == 0;
-  if ((read_denial || read_denial_invalid) &&
-      prepare_read_denial(work, read_denial_invalid) != 0) {
+  const bool read_denial_unnormalized =
+      strcmp(scenario, "read-denial-unnormalized") == 0;
+  const bool read_denial_shared = strcmp(scenario, "read-denial-shared") == 0;
+  const int variant = read_denial_invalid        ? 1
+                      : read_denial_unnormalized ? 2
+                      : read_denial_shared       ? 3
+                                                 : 0;
+  if ((read_denial || variant != 0) &&
+      prepare_read_denial(work, variant) != 0) {
     free(state);
     return fail("prepare read-denial files");
   }
@@ -1024,8 +1052,11 @@ int main(int argument_count, char **arguments) {
     result = scenario_breakout(state, target, work);
   } else if (read_denial) {
     result = scenario_read_denial(state, target, work);
-  } else if (read_denial_invalid) {
+  } else if (read_denial_invalid || read_denial_unnormalized) {
     result = scenario_refused(state, target, work, "read_denial_invalid");
+  } else if (read_denial_shared) {
+    result = scenario_refused(state, target, work,
+                              "read_denial_shared_ancestor");
   } else if (strcmp(scenario, "neighbors") == 0) {
     result = scenario_neighbors(state, target, work);
   } else if (strcmp(scenario, "threads") == 0) {

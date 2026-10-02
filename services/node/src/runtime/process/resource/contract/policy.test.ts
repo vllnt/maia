@@ -280,6 +280,10 @@ describe("worker read denials", () => {
       { ...request(), readDenials: ["/run/user/1000/maia"] },
       { ...worker(), readDenials: ["relative/runtime"] },
       { ...worker(), readDenials: ["/"] },
+      { ...worker(), readDenials: ["/run/user/1000/maia/"] },
+      { ...worker(), readDenials: ["/run/user/../maia"] },
+      { ...worker(), readDenials: ["/run/./maia"] },
+      { ...worker(), readDenials: ["/run//maia"] },
       { ...worker(), readDenials: ["/tmp/a\nb"] },
       { ...worker(), readDenials: [] },
       {

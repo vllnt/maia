@@ -46,7 +46,8 @@ abi="$("$build/driver" landlock-abi)"
 if ((abi >= 6)); then
   scenarios=(exit descriptors terminate control-eof memory cpu wall processes
     malformed helper-death replaced exec-failed breakout read-denial
-    read-denial-invalid neighbors input-closed threads no-delegation)
+    read-denial-invalid read-denial-unnormalized read-denial-shared neighbors
+    input-closed threads no-delegation)
 else
   echo "Landlock ABI $abi: checking that the helper refuses to launch (lifecycle scenarios need Linux 6.12 or later)"
   scenarios=(landlock-refused)

@@ -523,7 +523,8 @@ static bool readable(const char *path) {
 
 /* Tries every path to two denied files and reports which ones read. */
 static int read_denial(const char *secret, const char *auth,
-                       const char *sibling, const char *scratch) {
+                       const char *sibling, const char *scratch,
+                       const char *replaced) {
   unsigned int escaped = 0U;
   escaped |= readable(secret) ? 1U : 0U;
   escaped |= readable(auth) ? 2U : 0U;
@@ -545,9 +546,22 @@ static int read_denial(const char *secret, const char *auth,
   unsigned int allowed = readable(sibling) ? 1U : 0U;
   (void)snprintf(path, sizeof(path), "%s/allowed.txt", scratch);
   allowed |= readable(path) ? 2U : 0U;
+  /* The documented limit: later files in an ancestor stay unreadable. */
+  unsigned int ancestor = 0U;
+  char staged[4400];
+  (void)snprintf(staged, sizeof(staged), "%s.new", replaced);
+  if (write_text(staged, "replaced\n") == 0 && rename(staged, replaced) == 0) {
+    ancestor |= readable(replaced) ? 0U : 1U;
+  }
+  char created[4400];
+  (void)snprintf(created, sizeof(created), "%s.created", replaced);
+  if (write_text(created, "created\n") == 0) {
+    ancestor |= readable(created) ? 0U : 2U;
+  }
   char output[64];
-  const int size = snprintf(output, sizeof(output), "read-denial:%u:%u\n",
-                            escaped, allowed);
+  const int size = snprintf(output, sizeof(output),
+                            "read-denial:%u:%u:%u\n", escaped, allowed,
+                            ancestor);
   if (size <= 0 || write(STDOUT_FILENO, output, (size_t)size) != size) {
     return 43;
   }
@@ -639,9 +653,9 @@ int main(int argument_count, char **arguments) {
   if (strcmp(arguments[1], "breakout") == 0 && argument_count == 3) {
     return breakout(arguments[2]);
   }
-  if (strcmp(arguments[1], "read-denial") == 0 && argument_count == 6) {
-    return read_denial(arguments[2], arguments[3], arguments[4],
-                       arguments[5]);
+  if (strcmp(arguments[1], "read-denial") == 0 && argument_count == 7) {
+    return read_denial(arguments[2], arguments[3], arguments[4], arguments[5],
+                       arguments[6]);
   }
   if (strcmp(arguments[1], "chmod-neighbors") == 0) {
     return chmod_neighbors();
