@@ -53,10 +53,22 @@ Mounted today: a point-in-time Node status, the active Workspace scope, a
 text and voice request surface with explicit confirmation, read-only
 Workspace, Project and Session browsing, record-only question answers, a
 labelled local Automations demo with no Node effect, and the Work cockpit:
-attention and all-Session lists, a `mod+K` launcher, keyboard triage, a
-focused Session detail with a composer, and single and bulk Session creation
-([decision](../../docs/decisions.md#d-079)). Press `?` for every shortcut. The live-terminal client
-is retained in `src/features/terminal` but not mounted.
+an overview grouping Sessions into Needs attention, Active & queued and Idle &
+stopped with totals and statistics, attention and all-Session lists, a `mod+K`
+launcher, keyboard triage, a command dock that opens New Session with a typed
+task, a focused Session detail with a composer, and single and bulk Session
+creation ([decision](../../docs/decisions.md#d-079)). Press `?` for every
+shortcut. The live-terminal client is retained in `src/features/terminal` but
+not mounted.
+
+The visual language follows the owner's Pencil design: `src/ui/theme`
+holds its light and dark tokens (neutral canvas, white content surfaces, ink,
+positive, attention and negative signals, 16/24/28 px radii, 44/48/64 px
+controls and three depth shadows), and `src/ui/molecules` the shared header,
+grouped list section, row, statistic and command dock. Icons are Lucide
+geometry copied under `third-party/lucide`. Inter and IBM Plex Mono are named
+first in the font stacks but not bundled, so a system font renders where they
+are not installed.
 
 The target is the coordinator-first layout in the
 [UI specification](../../docs/clients/ui.md): a scope switcher, one coordinator
