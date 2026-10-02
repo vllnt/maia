@@ -639,7 +639,7 @@ interface ObservationProcessor {
 
 ### Live Session item stream
 
-Source candidate for Codex (S12b, [decision](../decisions.md#d-nnn)); the
+Source candidate for Codex (S12b, [decision](../decisions.md#d-077)); the
 Claude Code and Pi adapters (S12c) and the Desktop timeline (S12d) are
 planned, so their Sessions stream turn boundaries only. `observe.events`
 still pushes change signals without content (S12a wakes an idle reader at
@@ -721,7 +721,7 @@ re-exports it unchanged.
   pending.
 - Records keep commands, arguments, output, diffs and absolute paths as the
   harness reported them, without redaction, and nothing purges them yet
-  ([decision](../decisions.md#d-nnn)).
+  ([decision](../decisions.md#d-077)).
 - A full attachment queue (256 records or 2 MiB) fails that queue: the viewer
   gets `resync` once its socket drains, or the socket closes with 4429 if it
   stays stalled past the write deadline. Either way it reattaches after its
