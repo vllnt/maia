@@ -50,7 +50,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      "List accounts (Connections) for claude-code and codex-cli workers, with state, slot cap and limitedUntil. Next page: afterCursor set to the result nextCursor.",
+      "List accounts (Connections) for claude-code and codex-cli workers, with state, slot cap and limitedUntil. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.",
     operation: "connection.list",
     readOnly: true,
   },
@@ -84,7 +84,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      "Admit a created Session for launch at its current revision. The receipt confirms admission only; poll session_show until the state is running. Fails as saturated when the Node, the account slots or its limit window are full.",
+      "Admit a created Session for launch at its current revision. The receipt confirms admission only; poll session_show until the state is running, which also returns the revision turn_send needs. Fails as saturated when the Node, the account slots or its limit window are full.",
     operation: "session.start",
   },
   {
@@ -112,7 +112,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      "Send one text prompt to a running Session at its current revision; the turn queues behind any running turn.",
+      "Send one text prompt to a running Session at its current revision (from session_show, or the sessionRevision of its last settled turn); the turn queues behind any running turn.",
     operation: "turn.send",
   },
   {
@@ -128,7 +128,8 @@ const COORDINATOR_TOOLS = [
     readOnly: true,
   },
   {
-    description: "Interrupt a running turn at the turn's current revision.",
+    description:
+      "Interrupt a running turn at its Session's current revision, which turn_show returns as sessionRevision.",
     destructive: true,
     operation: "turn.interrupt",
   },
