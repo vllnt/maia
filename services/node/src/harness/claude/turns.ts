@@ -11,8 +11,21 @@ import {
 } from "../conversation/index.js";
 
 import { activityKind, rejectedUntil, turnOutcome } from "./messages.js";
-import { guardToolUse, type Realpath, type ToolDecision } from "./policy.js";
+import {
+  editPathChain,
+  guardToolUse,
+  type Realpath,
+  type ToolDecision,
+} from "./policy.js";
 import { PromptQueue } from "./prompt-queue.js";
+
+export type ClaudeGuardInput = {
+  readonly access: "read" | "write";
+  /** Whether any of these paths is a link to nothing. */
+  readonly danglingLink: (paths: readonly string[]) => Effect.Effect<boolean>;
+  readonly realpath: Realpath;
+  readonly worktree: string;
+};
 
 /** An allowed call continues, with Maia's rewritten input when it has one. */
 const allowedHookOutput = (
@@ -77,30 +90,41 @@ export class ClaudeTurns {
   }
 
   /** The PreToolUse hook that keeps every call inside the worktree. */
-  guard(input: {
-    readonly access: "read" | "write";
-    readonly realpath: Realpath;
-    readonly worktree: string;
-  }): HookCallback {
+  guard(input: ClaudeGuardInput): HookCallback {
     return (event) => {
       if (event.hook_event_name !== "PreToolUse")
         return Promise.resolve({ continue: true });
-      const decision = guardToolUse({
-        access: input.access,
-        realpath: input.realpath,
-        tool: event.tool_name,
-        toolInput: event.tool_input,
-        worktree: input.worktree,
-      });
-      if (decision.allowed) return Promise.resolve(allowedHookOutput(decision));
-      this.activity.declined(`denied:${event.tool_name}`);
-      return Promise.resolve({
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          permissionDecision: "deny",
-          permissionDecisionReason: decision.reason,
-        },
-      });
+      return Effect.runPromise(
+        input
+          .danglingLink(
+            editPathChain(input.worktree, event.tool_name, event.tool_input),
+          )
+          .pipe(
+            Effect.map((danglingLink) =>
+              this.hookOutput(
+                event.tool_name,
+                guardToolUse({
+                  ...input,
+                  danglingLink,
+                  tool: event.tool_name,
+                  toolInput: event.tool_input,
+                }),
+              ),
+            ),
+          ),
+      );
+    };
+  }
+
+  private hookOutput(tool: string, decision: ToolDecision) {
+    if (decision.allowed) return allowedHookOutput(decision);
+    this.activity.declined(`denied:${tool}`);
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse" as const,
+        permissionDecision: "deny" as const,
+        permissionDecisionReason: decision.reason,
+      },
     };
   }
 

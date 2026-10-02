@@ -41,6 +41,8 @@ export type Realpath = (path: string) => string | undefined;
 
 type GuardInput = {
   readonly access?: "read" | "write";
+  /** An edit target, or a folder on its way, is a link to nothing. */
+  readonly danglingLink?: boolean;
   readonly realpath: Realpath;
   readonly tool: string;
   readonly toolInput: unknown;
@@ -103,9 +105,22 @@ const insideWorktree = (input: GuardInput, candidate: unknown): boolean => {
   );
 };
 
-/** Git metadata stays Maia's: no edit may touch a `.git` entry. */
-const touchesGitMetadata = (worktree: string, path: string): boolean =>
-  relative(worktree, resolve(worktree, path)).split(/[/\\]/u).includes(".git");
+const namesGitMetadata = (worktree: string, path: string): boolean =>
+  relative(worktree, path)
+    .split(/[/\\]/u)
+    .some((segment) => segment.toLowerCase() === ".git");
+
+/**
+ * Git metadata stays Maia's: no edit may touch a `.git` entry, by any case
+ * (the filesystem may ignore case) or through a link that leads to one.
+ */
+const touchesGitMetadata = (input: GuardInput, path: string): boolean => {
+  const absolute = resolve(input.worktree, path);
+  return (
+    namesGitMetadata(input.worktree, absolute) ||
+    namesGitMetadata(input.worktree, realLocation(input.realpath, absolute))
+  );
+};
 
 /** A glob stays relative to its search root and never climbs out of it. */
 const safePattern = (pattern: unknown): boolean =>
@@ -121,6 +136,24 @@ const pathFor = (tool: string, toolInput: unknown): unknown => {
   return tool === "Read" || EDIT_TOOLS.has(tool)
     ? field(toolInput, "file_path")
     : field(toolInput, "path");
+};
+
+/**
+ * The paths an edit would pass through inside the worktree, outermost first:
+ * the caller checks each for a link to nothing before the guard decides.
+ */
+export const editPathChain = (
+  worktree: string,
+  tool: string,
+  toolInput: unknown,
+): readonly string[] => {
+  const path = EDIT_TOOLS.has(tool) ? pathFor(tool, toolInput) : undefined;
+  if (typeof path !== "string" || path.length === 0) return [];
+  const segments = relative(worktree, resolve(worktree, path)).split(sep);
+  if (segments[0] === ".." || isAbsolute(segments.join(sep))) return [];
+  return segments.map((_, index) =>
+    resolve(worktree, ...segments.slice(0, index + 1)),
+  );
 };
 
 const guardReadTool = (input: GuardInput): ToolDecision => {
@@ -146,9 +179,9 @@ const guardEditTool = (input: GuardInput): ToolDecision => {
   const path = pathFor(input.tool, input.toolInput);
   if (typeof path !== "string" || path.length === 0)
     return deny(`${input.tool} needs a file path inside the worktree.`);
-  if (!insideWorktree(input, path))
+  if (input.danglingLink === true || !insideWorktree(input, path))
     return deny("The path is outside the Session worktree.");
-  return touchesGitMetadata(input.worktree, path)
+  return touchesGitMetadata(input, path)
     ? deny("Git metadata belongs to Maia; edit the files, not .git.")
     : allowed;
 };

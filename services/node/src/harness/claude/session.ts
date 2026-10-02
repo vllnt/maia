@@ -7,8 +7,16 @@ import type {
   Query,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection, ConnectionUsage } from "@maiaos/protocol";
-import { DateTime, Deferred, Effect, type Scope, Stream } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  FileSystem,
+  type Scope,
+  Stream,
+} from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -97,6 +105,24 @@ const realpath = (path: string): string | undefined => {
     return undefined;
   }
 };
+
+const fileSystem = FileSystem.FileSystem.pipe(
+  Effect.provide(NodeFileSystem.layer),
+);
+
+/**
+ * A link whose target does not resolve: an edit through it would land
+ * wherever the link points, so the guard refuses it.
+ */
+export const danglingLinkIn =
+  (files: FileSystem.FileSystem) =>
+  (paths: readonly string[]): Effect.Effect<boolean> =>
+    Effect.forEach(paths, (path) =>
+      files.readLink(path).pipe(
+        Effect.map(() => realpath(path) === undefined),
+        Effect.orElseSucceed(() => false),
+      ),
+    ).pipe(Effect.map((dangling) => dangling.some(Boolean)));
 
 const privateDirectory = (path: string) =>
   Effect.tryPromise({
@@ -188,6 +214,7 @@ const queryOptions = (
     readonly bridge: ClaudeProcessBridge;
     readonly environment: Record<string, string>;
     readonly executable: string;
+    readonly files: FileSystem.FileSystem;
     readonly sessionUuid: string;
     readonly turns: ClaudeTurns;
   },
@@ -199,6 +226,7 @@ const queryOptions = (
     executable: launch.executable,
     guard: launch.turns.guard({
       access: input.activation.access,
+      danglingLink: danglingLinkIn(launch.files),
       realpath,
       worktree: worktree ?? input.activation.workingDirectory,
     }),
@@ -217,6 +245,7 @@ const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
     bridge: new ClaudeProcessBridge(),
     environment: yield* plannedEnvironment(input, connection, gateway),
     executable,
+    files: yield* fileSystem,
     sessionUuid: sessionUuidFor(input.activation),
     turns: new ClaudeTurns(),
   };

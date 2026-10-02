@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { guardToolUse } from "./policy.js";
+import { editPathChain, guardToolUse } from "./policy.js";
 
 const worktree = "/work/repo";
 const links = new Map([
@@ -100,6 +100,7 @@ describe("Claude read-only worker tool policy", () => {
 /** A coding worker: the worktree has a symlinked folder that points outside. */
 const codingLinks = new Map([
   ["/work/repo", "/work/repo"],
+  ["/work/repo/gitlink", "/work/repo/.git"],
   ["/work/repo/out", "/etc"],
   ["/work/repo/src", "/work/repo/src"],
 ]);
@@ -153,13 +154,38 @@ describe("Claude coding worker tool policy", () => {
     expect(decideCoding("Edit", write("out/hosts"))).toBe(false);
   });
 
-  it("keeps Git metadata Maia's: no edit to .git anywhere", () => {
+  it("keeps Git metadata Maia's: no edit to .git by any case or link", () => {
     expect([
       decideCoding("Write", write(".git")),
       decideCoding("Write", write(".git/config")),
       decideCoding("Edit", write("vendor/lib/.git/HEAD")),
+      decideCoding("Write", write(".GIT")),
+      decideCoding("Write", write(".Git/config")),
+      decideCoding("Write", write("gitlink")),
       decideCoding("Write", write(".github/workflows/ci.yml")),
-    ]).toEqual([false, false, false, true]);
+    ]).toEqual([false, false, false, false, false, false, true]);
+  });
+
+  it("refuses an edit through a link to nothing", () => {
+    expect(
+      guardToolUse({
+        access: "write",
+        danglingLink: true,
+        realpath: (path) => codingLinks.get(path),
+        tool: "Write",
+        toolInput: write("src/new.ts"),
+        worktree,
+      }).allowed,
+    ).toBe(false);
+    expect(editPathChain(worktree, "Write", write("src/a/b.ts"))).toEqual([
+      "/work/repo/src",
+      "/work/repo/src/a",
+      "/work/repo/src/a/b.ts",
+    ]);
+    expect([
+      editPathChain(worktree, "Write", write("../x")),
+      editPathChain(worktree, "Read", read("src/a.ts")),
+    ]).toEqual([[], []]);
   });
 
   it("refuses Bash outside the sandbox and every tool a coding worker lacks", () => {

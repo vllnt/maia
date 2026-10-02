@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -5,6 +6,7 @@ import {
   readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,8 +19,9 @@ import type {
   SDKUserMessage,
   SpawnedProcess,
 } from "@anthropic-ai/claude-agent-sdk";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection, Turn } from "@maiaos/protocol";
-import { Effect, Redacted } from "effect";
+import { Effect, FileSystem, Redacted } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { storeGatewayKey } from "../../connection/gateway/index.js";
@@ -33,9 +36,11 @@ import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
+  danglingLinkIn,
   openClaudeConversation,
 } from "./session.js";
 import { claudeSessionLaunchRequest } from "./session-launch.js";
+import { ClaudeTurns } from "./turns.js";
 
 // A stand-in for the claude binary: echoes each stdin line and records its launch.
 const DRIVER_SOURCE = `
@@ -667,5 +672,59 @@ describe("Claude Code Session on a gateway Connection", () => {
       ),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
     expect(fake.requests).toHaveLength(before);
+  });
+});
+
+describe("Claude coding worker guard on disk", () => {
+  it("refuses a write through a link to nothing and allows a real new file", async () => {
+    const worktree = await realpath(await mkdtemp(join(directory, "guard-")));
+    await symlink(
+      join(worktree, "..", "missing-outside"),
+      join(worktree, "escape"),
+    );
+    await symlink("../nowhere", join(worktree, "ghost-dir"));
+    const files = Effect.runSync(
+      FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
+    );
+    const guard = new ClaudeTurns().guard({
+      access: "write",
+      danglingLink: danglingLinkIn(files),
+      realpath: (path) => {
+        try {
+          return realpathSync(path);
+        } catch {
+          return;
+        }
+      },
+      worktree,
+    });
+    const decide = (path: string) =>
+      guard(
+        Object.fromEntries([
+          ["cwd", worktree],
+          ["hook_event_name", "PreToolUse"],
+          ["session_id", "s"],
+          [
+            "tool_input",
+            Object.fromEntries([
+              ["content", "x"],
+              ["file_path", path],
+            ]),
+          ],
+          ["tool_name", "Write"],
+          ["tool_use_id", "t"],
+          ["transcript_path", ""],
+        ]) as Parameters<typeof guard>[0],
+        undefined,
+        { signal: new AbortController().signal },
+      );
+    const decisions = await Promise.all(
+      ["escape", "ghost-dir/new.ts", "src/new.ts"].map(decide),
+    );
+    expect(decisions.map((output) => JSON.stringify(output))).toEqual([
+      expect.stringContaining('"deny"'),
+      expect.stringContaining('"deny"'),
+      JSON.stringify({ continue: true }),
+    ]);
   });
 });
