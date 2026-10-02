@@ -5,6 +5,7 @@ import {
   baselineDigest,
   baselinePath,
   makeBaselineReader,
+  sourceOrganizationLedger,
 } from "../baseline/index.mjs";
 import { folderCase } from "../folder-case/index.mjs";
 import { folderSize } from "../folder-size/index.mjs";
@@ -21,7 +22,14 @@ import { testPairing } from "../test-pairing/index.mjs";
  * @typedef {import("../source-file/source-file.mjs").SourceFile} SourceFile
  * @typedef {import("../source-file/violation.mjs").Report} Report
  * @typedef {import("../source-file/violation.mjs").SourceRule} SourceRule
+ * @typedef {import("../baseline/baseline.mjs").Ledger} Ledger
  * @typedef {import("../baseline/baseline.mjs").Occurrences} Occurrences
+ */
+
+/**
+ * A named ESLint plugin of source rules whose legacy violations live in one
+ * ledger of the lint-policy baseline, which never grows.
+ * @typedef {Readonly<{ ledger: Ledger; name: string; rules: ReadonlyArray<SourceRule> }>} Ruleset
  */
 
 /** @type {Occurrences} */
@@ -42,10 +50,24 @@ export const sourceRules = Object.freeze([
   maxDepth,
 ]);
 
-/** @param {SourceRule} rule */
-export const ruleId = (rule) => `${pluginName}/${rule.name}`;
+/** @type {Ruleset} */
+export const sourceOrganizationRuleset = Object.freeze({
+  ledger: sourceOrganizationLedger,
+  name: pluginName,
+  rules: sourceRules,
+});
 
-export const ruleIds = new Set(sourceRules.map(ruleId));
+/** @param {Ruleset} ruleset @param {SourceRule} rule */
+export const rulesetRuleId = (ruleset, rule) => `${ruleset.name}/${rule.name}`;
+
+/** @param {Ruleset} ruleset */
+export const rulesetRuleIds = (ruleset) =>
+  new Set(ruleset.rules.map((rule) => rulesetRuleId(ruleset, rule)));
+
+/** @param {SourceRule} rule */
+export const ruleId = (rule) => rulesetRuleId(sourceOrganizationRuleset, rule);
+
+export const ruleIds = rulesetRuleIds(sourceOrganizationRuleset);
 
 export const repositoryRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -65,19 +87,19 @@ const emit = (context, node, { data, loc, messageId }) => {
 };
 
 /**
- * @typedef {Readonly<{ currentBaseline: () => Occurrences; root: string }>} RuleOptions
+ * @typedef {Readonly<{ currentBaseline: () => Occurrences; id: string; root: string }>} RuleOptions
  */
 
 /**
  * @param {SourceRule} rule
  * @param {RuleOptions & Readonly<{ context: import("eslint").Rule.RuleContext; node: import("eslint").AST.Program }>} input
  */
-const lintProgram = (rule, { context, currentBaseline, node, root }) => {
+const lintProgram = (rule, { context, currentBaseline, id, node, root }) => {
   const source = describeSourceFile(context.physicalFilename);
   if (!source) return;
   // Read for every repository file, so a broken baseline fails even clean files.
   const baseline = inRepository(source, root) ? currentBaseline() : noBaseline;
-  const recorded = baseline.get(ruleId(rule));
+  const recorded = baseline.get(id);
   rule
     .check({
       fileSystem: diskFileSystem,
@@ -114,41 +136,66 @@ const toEslintRule = (rule, options) => ({
 });
 
 /**
- * The flat-config entry. `baselineFile` suppresses the recorded legacy counts
- * and nothing else; fixtures omit it to see every violation.
+ * @param {Ruleset} ruleset
+ * @param {Omit<RuleOptions, "id">} options
+ * @returns {Record<string, import("eslint").Rule.RuleModule>}
+ */
+const eslintRules = (ruleset, options) =>
+  Object.fromEntries(
+    ruleset.rules.map((rule) => [
+      rule.name,
+      toEslintRule(rule, { ...options, id: rulesetRuleId(ruleset, rule) }),
+    ]),
+  );
+
+/**
+ * The flat-config entry of a ruleset. `baselineFile` suppresses the counts
+ * recorded in the ruleset's ledger and nothing else; fixtures omit it to see
+ * every violation.
+ * @param {Ruleset} ruleset
  * @param {Readonly<{ baselineFile?: string; root: string }>} options
  * @returns {import("eslint").Linter.Config}
  */
-export const makeSourceOrganization = ({ baselineFile, root }) => {
+export const makeRulesetConfig = (ruleset, { baselineFile, root }) => {
   /** @type {() => Occurrences} */
   const currentBaseline =
     baselineFile === undefined
       ? () => noBaseline
-      : makeBaselineReader(baselineFile, ruleIds);
+      : makeBaselineReader(
+          baselineFile,
+          rulesetRuleIds(ruleset),
+          ruleset.ledger,
+        );
   return {
     files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
     plugins: {
-      [pluginName]: {
-        rules: Object.fromEntries(
-          sourceRules.map((rule) => [
-            rule.name,
-            toEslintRule(rule, { currentBaseline, root }),
-          ]),
-        ),
+      [ruleset.name]: {
+        rules: eslintRules(ruleset, { currentBaseline, root }),
       },
     },
     rules: Object.fromEntries(
-      sourceRules.map((rule) => [ruleId(rule), /** @type {const} */ ("error")]),
+      ruleset.rules.map((rule) => [
+        rulesetRuleId(ruleset, rule),
+        /** @type {const} */ ("error"),
+      ]),
     ),
     // ESLint hashes settings into its cache key, so a baseline change re-lints.
     settings: {
-      [pluginName]: {
+      [ruleset.name]: {
         baseline:
           baselineFile === undefined ? "none" : baselineDigest(baselineFile),
       },
     },
   };
 };
+
+/**
+ * The source-organization flat-config entry.
+ * @param {Readonly<{ baselineFile?: string; root: string }>} options
+ * @returns {import("eslint").Linter.Config}
+ */
+export const makeSourceOrganization = (options) =>
+  makeRulesetConfig(sourceOrganizationRuleset, options);
 
 /**
  * Additive architecture floor: preserves the shared profile's severity and ignores.

@@ -7,7 +7,6 @@ import { isDirectRun } from "../../../dev/environment.mjs";
 import { runChecked } from "../../../lib/process.mjs";
 import {
   baselinePath,
-  baselineSection,
   compareWithBaseline,
   readBaseline,
   serializeBaseline,
@@ -16,9 +15,9 @@ import {
 } from "../baseline/index.mjs";
 import {
   repositoryRoot,
-  ruleId,
-  ruleIds,
-  sourceRules,
+  rulesetRuleId,
+  rulesetRuleIds,
+  sourceOrganizationRuleset,
 } from "../plugin/index.mjs";
 import {
   cachedFileSystem,
@@ -29,6 +28,7 @@ import {
 
 /**
  * @typedef {import("../baseline/baseline.mjs").Occurrences} Occurrences
+ * @typedef {import("../plugin/plugin.mjs").Ruleset} Ruleset
  * @typedef {import("../source-file/source-file.mjs").FileSystem} FileSystem
  */
 
@@ -62,16 +62,20 @@ const record = (occurrences, id, { count, key }) => {
 };
 
 /**
- * Runs every rule over the given repository paths, as ESLint would, without
- * the baseline. Unreadable directories become findings, never counts.
- * @param {Readonly<{ fileSystem?: FileSystem; paths: ReadonlyArray<string>; root: string }>} input
- * @returns {Readonly<{ occurrences: Occurrences; unreadable: ReadonlyArray<string> }>}
+ * @typedef {Readonly<{ fileSystem?: FileSystem; paths: ReadonlyArray<string>; root: string }>} ScanInput
+ * @typedef {Readonly<{ occurrences: Occurrences; unreadable: ReadonlyArray<string> }>} Scan
  */
-export const scanSourceOrganization = ({
-  fileSystem = cachedFileSystem(diskFileSystem),
-  paths,
-  root,
-}) => {
+
+/**
+ * Runs every rule of a ruleset over the given repository paths, as ESLint
+ * would, without the baseline. Unreadable directories become findings, never
+ * counts.
+ * @param {Ruleset} ruleset @param {ScanInput} input @returns {Scan}
+ */
+export const scanRuleset = (
+  ruleset,
+  { fileSystem = cachedFileSystem(diskFileSystem), paths, root },
+) => {
   /** @type {Map<string, Map<string, number>>} */
   const occurrences = new Map();
   /** @type {Set<string>} */
@@ -81,14 +85,12 @@ export const scanSourceOrganization = ({
     const source = describeSourceFile(filename);
     if (!source) return;
     const text = readFileSync(filename, "utf8");
-    sourceRules.forEach((rule) => {
+    ruleset.rules.forEach((rule) => {
+      const id = rulesetRuleId(ruleset, rule);
       rule.check({ fileSystem, source, text }).forEach((violation) => {
-        if (violation.suppressible)
-          record(occurrences, ruleId(rule), violation);
+        if (violation.suppressible) record(occurrences, id, violation);
         else
-          unreadable.add(
-            `${violation.key}: ${ruleId(rule)} cannot read the directory`,
-          );
+          unreadable.add(`${violation.key}: ${id} cannot read the directory`);
       });
     });
   });
@@ -96,36 +98,44 @@ export const scanSourceOrganization = ({
 };
 
 /**
- * The repository gate behind lint-policy and the tooling test: any difference
- * between the tree and the shrinking baseline fails.
+ * The repository gate behind lint-policy and the tooling tests: any
+ * difference between the tree and the ruleset's shrinking ledger fails.
+ * @param {Ruleset} ruleset
  * @param {Readonly<{ paths?: ReadonlyArray<string>; root?: string }>} [options]
  */
-export const checkSourceOrganizationBaseline = ({
-  root = repositoryRoot,
-  paths = listSourcePaths(root),
-} = {}) => {
-  const baseline = readBaseline(resolve(root, baselinePath), ruleIds);
-  const { occurrences, unreadable } = scanSourceOrganization({ paths, root });
+export const checkRulesetBaseline = (
+  ruleset,
+  { root = repositoryRoot, paths = listSourcePaths(root) } = {},
+) => {
+  const baseline = readBaseline(
+    resolve(root, baselinePath),
+    rulesetRuleIds(ruleset),
+    ruleset.ledger,
+  );
+  const { occurrences, unreadable } = scanRuleset(ruleset, { paths, root });
   return {
-    findings: [...unreadable, ...compareWithBaseline(occurrences, baseline)],
+    findings: [
+      ...unreadable,
+      ...compareWithBaseline(occurrences, baseline, ruleset.ledger),
+    ],
     occurrences,
-    summary: summarizeBaseline(baseline),
+    summary: summarizeBaseline(baseline, ruleset.ledger),
   };
 };
 
 /**
- * Lowers or removes baseline entries that the tree no longer needs; it never
+ * Lowers or removes ledger entries that the tree no longer needs; it never
  * adds or raises one, so new violations still fail.
+ * @param {Ruleset} ruleset
  * @param {Readonly<{ fileSystem?: FileSystem; paths?: ReadonlyArray<string>; root: string }>} options
  */
-export const pruneSourceOrganizationBaseline = ({
-  fileSystem,
-  root,
-  paths = listSourcePaths(root),
-}) => {
+export const pruneRulesetBaseline = (
+  ruleset,
+  { fileSystem, root, paths = listSourcePaths(root) },
+) => {
   const file = resolve(root, baselinePath);
-  const baseline = readBaseline(file, ruleIds);
-  const { occurrences, unreadable } = scanSourceOrganization({
+  const baseline = readBaseline(file, rulesetRuleIds(ruleset), ruleset.ledger);
+  const { occurrences, unreadable } = scanRuleset(ruleset, {
     ...(fileSystem === undefined ? {} : { fileSystem }),
     paths,
     root,
@@ -137,20 +147,38 @@ export const pruneSourceOrganizationBaseline = ({
     JSON.parse(readFileSync(file, "utf8"))
   );
   const shrunk = shrinkBaseline(occurrences, baseline);
-  document[baselineSection] = serializeBaseline(shrunk);
+  document[ruleset.ledger.section] = serializeBaseline(shrunk);
   writeFileSync(file, `${JSON.stringify(document, undefined, 2)}\n`);
-  return summarizeBaseline(shrunk);
+  return summarizeBaseline(shrunk, ruleset.ledger);
 };
 
-if (isDirectRun(import.meta.url)) {
+/** @param {Omit<ScanInput, "fileSystem"> & Readonly<{ fileSystem?: FileSystem }>} input */
+export const scanSourceOrganization = (input) =>
+  scanRuleset(sourceOrganizationRuleset, input);
+
+/** @param {Readonly<{ paths?: ReadonlyArray<string>; root?: string }>} [options] */
+export const checkSourceOrganizationBaseline = (options) =>
+  checkRulesetBaseline(sourceOrganizationRuleset, options);
+
+/** @param {Readonly<{ fileSystem?: FileSystem; paths?: ReadonlyArray<string>; root: string }>} options */
+export const pruneSourceOrganizationBaseline = (options) =>
+  pruneRulesetBaseline(sourceOrganizationRuleset, options);
+
+/**
+ * The `--prune` command line of a ruleset's audit module: lowers its ledger
+ * to the tree and prints the summary.
+ * @param {Ruleset} ruleset @param {string} usage
+ */
+export const runRulesetPrune = (ruleset, usage) => {
   if (process.argv.slice(2).join(" ") === "--prune") {
-    pruneSourceOrganizationBaseline({ root: repositoryRoot }).forEach(
-      (line) => {
-        console.info(line);
-      },
-    );
+    pruneRulesetBaseline(ruleset, { root: repositoryRoot }).forEach((line) => {
+      console.info(line);
+    });
   } else {
-    console.error("Usage: audit.mjs --prune");
+    console.error(usage);
     process.exitCode = 1;
   }
-}
+};
+
+if (isDirectRun(import.meta.url))
+  runRulesetPrune(sourceOrganizationRuleset, "Usage: audit.mjs --prune");

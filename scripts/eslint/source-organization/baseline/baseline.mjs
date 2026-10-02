@@ -10,7 +10,20 @@ import { policyLink } from "../policy/index.mjs";
 
 /** The one tracked legacy baseline, shared with the lint-policy findings. */
 export const baselinePath = "scripts/quality/lint-policy-baseline.json";
-export const baselineSection = "sourceOrganization";
+
+/**
+ * One section of that baseline, which never grows: its key, the title its
+ * summary prints and the documentation anchor its messages link to.
+ * @typedef {Readonly<{ link: string; section: string; title: string }>} Ledger
+ */
+
+/** @type {Ledger} */
+export const sourceOrganizationLedger = Object.freeze({
+  link: policyLink("baseline"),
+  section: "sourceOrganization",
+  title: "Source-organization legacy baseline",
+});
+export const baselineSection = sourceOrganizationLedger.section;
 
 /** @param {unknown} value @returns {value is Readonly<Record<string, unknown>>} */
 const isRecord = (value) =>
@@ -35,12 +48,16 @@ const parseRuleEntries = (ruleId, entries) => {
   );
 };
 
-/** @param {unknown} document @param {ReadonlySet<string>} ruleIds @returns {Occurrences} */
-export const parseBaseline = (document, ruleIds) => {
-  const section = isRecord(document) ? document[baselineSection] : undefined;
+/** @param {unknown} document @param {ReadonlySet<string>} ruleIds @param {Ledger} [ledger] @returns {Occurrences} */
+export const parseBaseline = (
+  document,
+  ruleIds,
+  ledger = sourceOrganizationLedger,
+) => {
+  const section = isRecord(document) ? document[ledger.section] : undefined;
   if (!isRecord(section))
     throw new TypeError(
-      `${baselinePath} must hold a ${baselineSection} object.`,
+      `${baselinePath} must hold a ${ledger.section} object.`,
     );
   return new Map(
     Object.entries(section).map(([ruleId, entries]) => {
@@ -51,27 +68,36 @@ export const parseBaseline = (document, ruleIds) => {
   );
 };
 
-/** @param {string} file @param {ReadonlySet<string>} ruleIds */
-export const readBaseline = (file, ruleIds) =>
+/** @param {string} file @param {ReadonlySet<string>} ruleIds @param {Ledger} [ledger] */
+export const readBaseline = (
+  file,
+  ruleIds,
+  ledger = sourceOrganizationLedger,
+) =>
   parseBaseline(
     /** @type {unknown} */ (JSON.parse(readFileSync(file, "utf8"))),
     ruleIds,
+    ledger,
   );
 
 /**
  * Reloads the baseline when the file changes, so a long-lived ESLint process
  * stays current. A missing or malformed file throws: lint fails closed.
- * @param {string} file @param {ReadonlySet<string>} ruleIds
+ * @param {string} file @param {ReadonlySet<string>} ruleIds @param {Ledger} [ledger]
  * @returns {() => Occurrences}
  */
-export const makeBaselineReader = (file, ruleIds) => {
+export const makeBaselineReader = (
+  file,
+  ruleIds,
+  ledger = sourceOrganizationLedger,
+) => {
   /** @type {{ baseline: Occurrences; signature: string } | undefined} */
   let cache;
   return () => {
     const metadata = statSync(file);
     const signature = `${String(metadata.mtimeMs)}:${String(metadata.size)}`;
     if (cache?.signature !== signature)
-      cache = { baseline: readBaseline(file, ruleIds), signature };
+      cache = { baseline: readBaseline(file, ruleIds, ledger), signature };
     return cache.baseline;
   };
 };
@@ -95,23 +121,27 @@ const entriesOf = (occurrences) =>
     [...entries].map(([key, count]) => ({ count, key, ruleId })),
   );
 
-/** @param {string} ruleId @param {string} key @param {Readonly<{ allowed: number; count: number }>} counts */
-const growthFinding = (ruleId, key, { allowed, count }) =>
+/** @param {Readonly<{ count: number; key: string; ruleId: string }>} entry @param {number} allowed @param {Ledger} ledger */
+const growthFinding = ({ count, key, ruleId }, allowed, ledger) =>
   allowed === 0
-    ? `${key}: new ${ruleId} violation; run ESLint on it and fix it, because the baseline only shrinks (${policyLink("baseline")})`
-    : `${key}: ${ruleId} grew from ${String(allowed)} to ${String(count)} occurrences; fix the new ones, because the baseline only shrinks (${policyLink("baseline")})`;
+    ? `${key}: new ${ruleId} violation; run ESLint on it and fix it, because the baseline only shrinks (${ledger.link})`
+    : `${key}: ${ruleId} grew from ${String(allowed)} to ${String(count)} occurrences; fix the new ones, because the baseline only shrinks (${ledger.link})`;
 
 /**
  * Ratchet comparison: growth fails, and so does a baseline entry above
  * its current count, until someone lowers or prunes that entry.
- * @param {Occurrences} current @param {Occurrences} baseline
+ * @param {Occurrences} current @param {Occurrences} baseline @param {Ledger} [ledger]
  * @returns {ReadonlyArray<string>}
  */
-export const compareWithBaseline = (current, baseline) => [
-  ...entriesOf(current).flatMap(({ count, key, ruleId }) => {
+export const compareWithBaseline = (
+  current,
+  baseline,
+  ledger = sourceOrganizationLedger,
+) => [
+  ...entriesOf(current).flatMap((entry) => {
+    const { count, key, ruleId } = entry;
     const allowed = baseline.get(ruleId)?.get(key) ?? 0;
-    if (count > allowed)
-      return [growthFinding(ruleId, key, { allowed, count })];
+    if (count > allowed) return [growthFinding(entry, allowed, ledger)];
     return count < allowed
       ? [
           `${baselinePath}: lower ${ruleId} for ${key} from ${String(allowed)} to ${String(count)}`,
@@ -173,12 +203,15 @@ const tally = (entries) =>
         `  ${label}: ${String(total.entries)} entries, ${String(total.occurrences)} occurrences`,
     );
 
-/** Human summary printed by check:quality. @param {Occurrences} baseline @returns {ReadonlyArray<string>} */
-export const summarizeBaseline = (baseline) => {
+/** Human summary printed by check:quality. @param {Occurrences} baseline @param {Ledger} [ledger] @returns {ReadonlyArray<string>} */
+export const summarizeBaseline = (
+  baseline,
+  ledger = sourceOrganizationLedger,
+) => {
   const entries = entriesOf(baseline);
   const occurrences = entries.reduce((total, { count }) => total + count, 0);
   return [
-    `Source-organization legacy baseline: ${String(entries.length)} entries, ${String(occurrences)} occurrences; it only shrinks (${policyLink("baseline")}).`,
+    `${ledger.title}: ${String(entries.length)} entries, ${String(occurrences)} occurrences; it only shrinks (${ledger.link}).`,
     "By rule:",
     ...tally(entries.map(({ count, ruleId }) => ({ count, label: ruleId }))),
     "By workspace:",
