@@ -19,4 +19,4 @@ export {
 export { codexSessionEnvironment } from "./session-launch.js";
 export { requireSupportedCodexVersion } from "./session-protocol.js";
 export { runCodexHandshake } from "./transport/index.js";
-export { codexUsageFromResponses } from "./usage.js";
+export { codexUsageFromResponses } from "./usage/index.js";
