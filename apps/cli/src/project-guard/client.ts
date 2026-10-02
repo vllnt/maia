@@ -1,21 +1,34 @@
 import {
-  type ProjectGuardSetParameters,
-  projectGuardSetParametersSchema,
+  type ProjectGuardConfirmParameters,
+  projectGuardConfirmParametersSchema,
+  type ProjectGuardPreviewParameters,
+  projectGuardPreviewParametersSchema,
   type ProjectGuardShowParameters,
   projectGuardShowParametersSchema,
 } from "@maiaos/sdk";
 
 import type { CliNodeOperations } from "../local-node/index.js";
 
-/** A Project's Session guards: a read, and a replacement for people with a receipt. */
+/**
+ * A Project's Session guards: a read, and a change a person previews, then
+ * confirms; the confirmation carries its command id, so an unknown outcome
+ * names what to reconcile.
+ */
 export const makeProjectGuardClient = (node: CliNodeOperations) => ({
-  setProjectGuard: (input: ProjectGuardSetParameters) =>
+  confirmProjectGuard: (input: ProjectGuardConfirmParameters) =>
     node.runValidatedNodeOperation(
       input,
-      projectGuardSetParametersSchema,
+      projectGuardConfirmParametersSchema,
       (client, parameters, options) =>
-        client.setProjectGuard(parameters, options),
+        client.confirmProjectGuard(parameters, options),
       { commandId: input.commandId },
+    ),
+  previewProjectGuard: (input: ProjectGuardPreviewParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      projectGuardPreviewParametersSchema,
+      (client, parameters, options) =>
+        client.previewProjectGuard(parameters, options),
     ),
   showProjectGuard: (input: ProjectGuardShowParameters) =>
     node.runValidatedNodeOperation(

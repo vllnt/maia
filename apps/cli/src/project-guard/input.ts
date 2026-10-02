@@ -1,19 +1,27 @@
-import { SESSION_GUARD_BOUNDS, type SessionGuardLimits } from "@maiaos/sdk";
+import {
+  projectGuardConfirmParametersSchema,
+  SESSION_GUARD_BOUNDS,
+  type SessionGuardLimits,
+} from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
   CliArgumentError,
+  type CommandContext,
+  decodeJsonText,
   parseOptions,
   readExpectedRevision,
+  recoverStdin,
   requirePositionals,
 } from "../command-line/index.js";
 import { commandIdentifier } from "../local-node/index.js";
 
 const SHOW_USAGE = "maia project guard show <project-id>";
-const SET_USAGE =
-  "maia project guard set <project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>]";
+const CONFIRM_USAGE = "maia project guard confirm --input-stdin";
+const PREVIEW_USAGE =
+  "maia project guard preview <project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>]";
 
-/** `set` takes all four limits and replaces the whole guard. */
+/** A preview takes all four limits: a confirmed change replaces the whole guard. */
 const LIMIT_OPTIONS = {
   maxDepth: "--max-depth",
   maxLeasesPerSession: "--max-leases-per-session",
@@ -52,8 +60,8 @@ export const readGuardShow = (tokens: readonly string[]) => {
   return Effect.succeed({ projectId: parsed.positionals[0] ?? "" });
 };
 
-/** The command ID is the caller's or a fresh one; a retry after an unknown outcome reuses it. */
-export const readGuardSet = (tokens: readonly string[]) => {
+/** The command ID is the caller's or a fresh one; the confirmation repeats it. */
+export const readGuardPreview = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
     new Set([
@@ -62,7 +70,7 @@ export const readGuardSet = (tokens: readonly string[]) => {
       ...Object.values(LIMIT_OPTIONS),
     ]),
   );
-  requirePositionals(parsed.positionals, 1, SET_USAGE);
+  requirePositionals(parsed.positionals, 1, PREVIEW_USAGE);
   const expectedRevision = readExpectedRevision(
     parsed.options.get("--expected-revision"),
   );
@@ -75,5 +83,39 @@ export const readGuardSet = (tokens: readonly string[]) => {
       limits,
       projectId: parsed.positionals[0] ?? "",
     }),
+  );
+};
+
+const invalidConfirmation = () =>
+  new CliArgumentError("Invalid Project guard confirmation input.");
+
+/**
+ * Strict JSON on stdin: the preview's commandId, projectId,
+ * expectedRevision, limits, inputDigest and proof, and nothing else.
+ */
+export const readGuardConfirm = (
+  tokens: readonly string[],
+  context: CommandContext,
+) => {
+  const parsed = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
+  requirePositionals(parsed.positionals, 0, CONFIRM_USAGE);
+  const stdin = context.io.stdin;
+  if (!parsed.flags.has("--input-stdin") || stdin === undefined)
+    throw invalidConfirmation();
+  return recoverStdin(
+    stdin({
+      label: "Project guard confirmation",
+      maxBytes: 8192,
+      maxChunks: 32,
+    }),
+    invalidConfirmation,
+  ).pipe(
+    Effect.flatMap((text) => decodeJsonText(text, invalidConfirmation)),
+    Effect.flatMap((input) =>
+      Effect.try({
+        catch: invalidConfirmation,
+        try: () => projectGuardConfirmParametersSchema.parse(input),
+      }),
+    ),
   );
 };

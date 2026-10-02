@@ -452,9 +452,15 @@ const inventoryRows = [
   ],
   [
     1,
-    "project.guard.set",
-    "setProjectGuard",
-    "maia [--json] [--profile <name>] project guard set <project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>]",
+    "project.guard.preview",
+    "previewProjectGuard",
+    "maia [--json] [--profile <name>] project guard preview <project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>]",
+  ],
+  [
+    1,
+    "project.guard.confirm",
+    "confirmProjectGuard",
+    "maia [--json] [--profile <name>] project guard confirm --input-stdin",
   ],
   [
     0,

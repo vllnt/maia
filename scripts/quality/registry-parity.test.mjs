@@ -75,6 +75,33 @@ void test("locks the current public inventory from source registries", () => {
   assert.equal(report.cases.length, 168);
 });
 
+// The old 107 count missed project.context.{list,record,show} and session.spawn
+// in 0183124. Accepted containers add six; confirmed Project metadata adds
+// four; advisory port leases add four; Project guards add three.
+const OPERATIONS_SINCE_107 = [
+  "project.context.list",
+  "project.context.record",
+  "project.context.show",
+  "session.spawn",
+  "container.create.confirm",
+  "container.create.preview",
+  "container.list",
+  "container.rename.confirm",
+  "container.rename.preview",
+  "container.show",
+  "project.create.confirm",
+  "project.create.preview",
+  "project.rename.confirm",
+  "project.rename.preview",
+  "port.lease.acquire",
+  "port.lease.list",
+  "port.lease.release",
+  "port.lease.renew",
+  "project.guard.confirm",
+  "project.guard.preview",
+  "project.guard.show",
+];
+
 void test("accounts for every operation added since the stale 107 count", () => {
   const { report } = currentReport();
   // The old 107 count missed project.context.{list,record,show} and session.spawn

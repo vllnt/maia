@@ -9,12 +9,12 @@ import {
 } from "../command-line/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
 
-import { readGuardSet, readGuardShow } from "./input.js";
+import { readGuardConfirm, readGuardPreview, readGuardShow } from "./input.js";
 import type { ProjectGuardResult } from "./output/index.js";
 
 const run = <TInput>(
   operation: ((input: TInput) => CliNodeEffect<ProjectGuardResult>) | undefined,
-  input: Effect.Effect<TInput, never, CliServices>,
+  input: Effect.Effect<TInput, CliArgumentError, CliServices>,
   context: CommandContext,
 ): CommandEffect => {
   if (operation === undefined)
@@ -30,7 +30,7 @@ const run = <TInput>(
   );
 };
 
-/** `maia project guard show|set`: a Project's Session fan-out guards. */
+/** `maia project guard show|preview|confirm`: a Project's Session fan-out guards. */
 export const runProjectGuardCommand = (
   tokens: readonly string[],
   context: CommandContext,
@@ -42,13 +42,19 @@ export const runProjectGuardCommand = (
       readGuardShow(rest),
       context,
     );
-  if (action === "set")
+  if (action === "preview")
     return run(
-      context.dependencies.setProjectGuard,
-      readGuardSet(rest),
+      context.dependencies.previewProjectGuard,
+      readGuardPreview(rest),
+      context,
+    );
+  if (action === "confirm")
+    return run(
+      context.dependencies.confirmProjectGuard,
+      readGuardConfirm(rest, context),
       context,
     );
   throw new CliArgumentError(
-    "Usage: maia project guard show|set. Use 'maia help project' for options.",
+    "Usage: maia project guard show|preview|confirm. Use 'maia help project' for options.",
   );
 };

@@ -20,22 +20,37 @@ const limits = {
   maxLiveChildren: 4,
   maxMessagesPerMinute: 120,
 } as const;
-const shown = {
-  guard: {
-    limits: {
-      maxDepth: 1,
-      maxLeasesPerSession: 8,
-      maxLiveChildren: 8,
-      maxMessagesPerMinute: 60,
-    },
-    projectId: "project_01",
-    revision: "0",
-    schemaVersion: "maia.session-guard/v1",
-    source: "default",
+const current = {
+  limits: {
+    maxDepth: 1,
+    maxLeasesPerSession: 8,
+    maxLiveChildren: 8,
+    maxMessagesPerMinute: 60,
   },
-  method: "project.guard.show",
+  projectId: "project_01",
+  revision: "0",
+  schemaVersion: "maia.session-guard/v1",
+  source: "default",
 } as const;
-const set = {
+const shown = { guard: current, method: "project.guard.show" } as const;
+const proof = "p".repeat(43);
+const inputDigest = `sha256:${"b".repeat(64)}`;
+const change = {
+  commandId: "command_guard",
+  expectedRevision: "0",
+  limits,
+  projectId: "project_01",
+} as const;
+const confirmation = { ...change, inputDigest, proof } as const;
+const previewed = {
+  ...confirmation,
+  actorId: "actor_local_user",
+  current,
+  expiresAt: "2026-10-02T12:00:30.000Z",
+  issuedAt: at,
+  method: "project.guard.preview",
+} as const;
+const confirmed = {
   commandId: "command_guard",
   delivery: "new",
   expectedRevision: "0",
@@ -47,14 +62,15 @@ const set = {
     source: "project",
     updatedAt: at,
   },
-  method: "project.guard.set",
+  inputDigest,
+  method: "project.guard.confirm",
   receipt: {
     actorId: "actor_local_user",
     aggregateRevision: "1",
     commandId: "command_guard",
     createdAt: at,
     eventCursor: "3",
-    method: "project.guard.set",
+    method: "project.guard.confirm",
     receiptId: "receipt_01",
     schemaVersion: 1,
     state: "succeeded",
@@ -62,8 +78,8 @@ const set = {
     updatedAt: at,
   },
 } as const;
-const setArguments = [
-  "set",
+const previewArguments = [
+  "preview",
   "project_01",
   "--expected-revision",
   "0",
@@ -77,8 +93,11 @@ const setArguments = [
   "8",
 ] as const;
 
-/** The CLI over a scripted Node that records request payloads and answers each with `answer`. */
-const fixture = (transport: (requests: unknown[]) => MaiaTransport) => {
+/** The CLI over a scripted Node that records request payloads; stdin is `input` as JSON. */
+const fixture = (
+  transport: (requests: unknown[]) => MaiaTransport,
+  input: unknown = confirmation,
+) => {
   const requests: unknown[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
@@ -86,6 +105,15 @@ const fixture = (transport: (requests: unknown[]) => MaiaTransport) => {
     stderr: (text) => {
       stderr.push(text);
     },
+    stdin: (request) =>
+      Effect.sync(() => {
+        assert.deepEqual(request, {
+          label: "Project guard confirmation",
+          maxBytes: 8192,
+          maxChunks: 32,
+        });
+        return JSON.stringify(input);
+      }),
     stdout: (text) => {
       stdout.push(text);
     },
@@ -103,16 +131,12 @@ const fixture = (transport: (requests: unknown[]) => MaiaTransport) => {
   };
 };
 
-const answering = (answer: ScriptedAnswer) =>
-  fixture((requests) => scriptedTransport(() => answer, requests));
+const answering = (answer: ScriptedAnswer, input?: unknown) =>
+  fixture((requests) => scriptedTransport(() => answer, requests), input);
 
 const errorOf = (line: string | undefined) =>
-  (
-    JSON.parse(line ?? "") as {
-      readonly error: { readonly code: string };
-      readonly recovery?: { readonly commandId: string };
-    }
-  ).error.code;
+  (JSON.parse(line ?? "") as { readonly error: { readonly code: string } })
+    .error.code;
 
 void test("project guard show reads one Project's guards and prints the lossless result", async () => {
   const output = answering({ ok: true, result: shown });
@@ -138,37 +162,85 @@ void test("project guard show text names the source, revision and four limits", 
   );
 });
 
-void test("project guard set replaces all four limits at the expected revision with the caller's command id", async () => {
-  const output = answering({ ok: true, result: set });
+void test("project guard preview sends all four limits at the expected revision; JSON carries the confirmation", async () => {
+  const output = answering({ ok: true, result: previewed });
   assert.equal(
     await output.run([
       "--json",
       "project",
       "guard",
-      ...setArguments,
+      ...previewArguments,
       "--command-id",
       "command_guard",
     ]),
     0,
   );
   assert.deepEqual(output.requests, [
-    {
-      method: "project.guard.set",
-      parameters: {
-        commandId: "command_guard",
-        expectedRevision: "0",
-        limits,
-        projectId: "project_01",
-      },
-    },
+    { method: "project.guard.preview", parameters: change },
   ]);
   assert.deepEqual(JSON.parse(output.stdout.join("")), {
     ok: true,
-    result: { command: "project.guard.set", result: set },
+    result: { command: "project.guard.preview", result: previewed },
   });
 });
 
-void test("project guard set without a command id sends a fresh one that an unknown outcome names", async () => {
+void test("project guard preview text shows current and proposed limits without the proof", async () => {
+  const output = fixture((requests) =>
+    scriptedTransport((payload) => {
+      const { parameters } = payload as {
+        readonly parameters: { readonly commandId: string };
+      };
+      return {
+        ok: true,
+        result: { ...previewed, commandId: parameters.commandId },
+      };
+    }, requests),
+  );
+  assert.equal(await output.run(["project", "guard", ...previewArguments]), 0);
+  const [request] = output.requests as [
+    { readonly parameters: { readonly commandId: string } },
+  ];
+  assert.match(request.parameters.commandId, /^command_[0-9a-f]{32}$/u);
+  const text = output.stdout.join("");
+  assert.equal(
+    text,
+    "project_01\tsource=default\trevision=0\tmaxDepth=1\tmaxLiveChildren=8\tmaxMessagesPerMinute=60\tmaxLeasesPerSession=8\tcurrent\n" +
+      `project_01\tproposed\tmaxDepth=2\tmaxLiveChildren=4\tmaxMessagesPerMinute=120\tmaxLeasesPerSession=8\tcommand=${request.parameters.commandId}\texpires=2026-10-02T12:00:30.000Z\n`,
+  );
+  assert.equal(text.includes(proof), false);
+});
+
+void test("project guard confirm sends the exact stdin confirmation and prints the receipt", async () => {
+  const output = answering({ ok: true, result: confirmed });
+  assert.equal(
+    await output.run([
+      "--json",
+      "project",
+      "guard",
+      "confirm",
+      "--input-stdin",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    { method: "project.guard.confirm", parameters: confirmation },
+  ]);
+  assert.deepEqual(JSON.parse(output.stdout.join("")), {
+    ok: true,
+    result: { command: "project.guard.confirm", result: confirmed },
+  });
+  const text = answering({ ok: true, result: confirmed });
+  assert.equal(
+    await text.run(["project", "guard", "confirm", "--input-stdin"]),
+    0,
+  );
+  assert.equal(
+    text.stdout.join(""),
+    "project_01\tsource=project\trevision=1\tmaxDepth=2\tmaxLiveChildren=4\tmaxMessagesPerMinute=120\tmaxLeasesPerSession=8\treceipt_01\tnew\n",
+  );
+});
+
+void test("an unknown confirmation outcome names its command id to reconcile", async () => {
   const output = fixture((requests) => ({
     request: (envelope) => {
       requests.push(envelope.payload);
@@ -176,44 +248,73 @@ void test("project guard set without a command id sends a fresh one that an unkn
     },
   }));
   assert.equal(
-    await output.run(["--json", "project", "guard", ...setArguments]),
+    await output.run([
+      "--json",
+      "project",
+      "guard",
+      "confirm",
+      "--input-stdin",
+    ]),
     76,
   );
-  const [request] = output.requests as [
-    { readonly parameters: { readonly commandId: string } },
-  ];
-  assert.match(request.parameters.commandId, /^command_[0-9a-f]{32}$/u);
-  const failure = JSON.parse(output.stderr.join("")) as {
-    readonly error: { readonly code: string };
-    readonly recovery: { readonly commandId: string };
-  };
-  assert.equal(failure.error.code, "outcome_unknown");
-  assert.equal(failure.recovery.commandId, request.parameters.commandId);
+  assert.deepEqual(JSON.parse(output.stderr.join("")), {
+    error: {
+      code: "outcome_unknown",
+      message: "Local request outcome unknown.",
+      retryable: false,
+    },
+    ok: false,
+    recovery: { commandId: "command_guard" },
+  });
 });
 
-void test("project guard set rejects a missing, non-integer or out-of-bounds limit before the Node", async () => {
-  const output = answering({ ok: true, result: set });
+void test("project guard rejects bad limits, inexact confirmations and unknown actions before the Node", async () => {
   const withLimit = (option: string, value: string) =>
-    setArguments.map((token, index) =>
-      setArguments[index - 1] === option ? value : token,
+    previewArguments.map((token, index) =>
+      previewArguments[index - 1] === option ? value : token,
     );
+  const output = answering({ ok: true, result: previewed });
   const codes = await Promise.all(
     [
-      setArguments.slice(0, -2),
+      previewArguments.slice(0, -2),
       withLimit("--max-depth", "5"),
       withLimit("--max-depth", "0"),
       withLimit("--max-live-children", "2.5"),
       withLimit("--max-messages-per-minute", "601"),
+      ["confirm"],
+      ["confirm", "--input-stdin", "extra"],
       ["show"],
-      ["lift", "project_01"],
+      ["set", "project_01"],
     ].map((tokens) => output.run(["--json", "project", "guard", ...tokens])),
   );
-  assert.deepEqual(codes, [64, 64, 64, 64, 64, 64, 64]);
-  assert.deepEqual(output.requests, []);
+  assert.deepEqual(codes, [64, 64, 64, 64, 64, 64, 64, 64, 64]);
   assert.match(
     output.stderr[1] ?? "",
     /Option '--max-depth' must be an integer from 1 to 4\./u,
   );
+  const inexact = await Promise.all(
+    [
+      { ...confirmation, method: "project.guard.preview" },
+      { ...confirmation, proof: "short" },
+      change,
+    ].map(async (input) => {
+      const refused = answering({ ok: true, result: confirmed }, input);
+      const code = await refused.run([
+        "--json",
+        "project",
+        "guard",
+        "confirm",
+        "--input-stdin",
+      ]);
+      return [code, refused.requests.length];
+    }),
+  );
+  assert.deepEqual(inexact, [
+    [64, 0],
+    [64, 0],
+    [64, 0],
+  ]);
+  assert.deepEqual(output.requests, []);
 });
 
 void test("a refused role exits 77, a full guard 75 and the depth guard 70", async () => {

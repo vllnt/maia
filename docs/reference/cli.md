@@ -358,20 +358,28 @@ Session-bound worker credentials and fan-out guards (S18).
 
 ```text
 … project guard show <project-id>
-… project guard set <project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>]
+… project guard preview <project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>]
+… project guard confirm --input-stdin
 ```
 
 - One to one with `project.guard.show` (also the MCP tool
-  `project_guard_show`) and `project.guard.set` (human-only, with a receipt,
-  no MCP tool).
-- `show` prints the source (`default` at revision 0 until a person sets the
-  guards, then `project`), the revision and the four limits; JSON output is
-  the lossless result. Defaults: depth 1 (Sessions an operator creates cannot
-  create children), 8 live children per parent, 60 messages per Session per
-  minute and 8 port leases per Session.
-- `set` takes all four limits and replaces the guard at its exact revision;
-  `--command-id` defaults to a fresh one, and an unknown outcome names it for
-  `maia receipt show`.
+  `project_guard_show`), `project.guard.preview` and `project.guard.confirm`.
+  Preview and confirm are human-only: no MCP tool, no automatic confirmation.
+- `show` prints the source (`default` at revision 0 until a person confirms
+  new guards, then `project`), the revision and the four limits; JSON output
+  is the lossless result. Defaults: depth 1 (Sessions an operator creates
+  cannot create children), 8 live children per parent, 60 messages per
+  Session per minute and 8 port leases per Session.
+- `preview` takes all four limits at the guard's exact revision;
+  `--command-id` defaults to a fresh one. It returns the current guard, the
+  proposed limits, `inputDigest`, `proof` and a 30-second expiry. Human text
+  shows the current and proposed lines and omits the proof; JSON output
+  carries it.
+- `confirm` reads strict JSON on stdin (8 KiB, 32 chunks): the preview's
+  `commandId`, `projectId`, `expectedRevision`, `limits`, `inputDigest` and
+  `proof`, nothing else. It replaces the guard and returns it with its
+  receipt (target type `project_guard`). An unknown outcome names the command
+  ID for `maia receipt show`.
 - The Node enforces the guards when a Session creates a child, sends a
   message or leases a port. `guard_live_children_exceeded`,
   `guard_messages_per_minute_exceeded` and

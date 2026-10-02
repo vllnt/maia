@@ -293,8 +293,9 @@ const HELP_USAGE_ROWS = [
   [
     candidate,
     3,
-    `project guard set <project-id>${expectedRevisionOption} --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64>${commandIdOption}`,
+    `project guard preview <project-id>${expectedRevisionOption} --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64>${commandIdOption}`,
   ],
+  [candidate, 3, "project guard confirm --input-stdin"],
   [implemented, 3, `project list${pageOptions}`],
   [implemented, 3, "project show <project-id>"],
   [

@@ -135,13 +135,17 @@ never falls back to the operator's profile.
 ```sh
 maia session create <workspace-id> --role orchestrator
 maia project guard show <project-id>
-maia project guard set <project-id> --expected-revision 0 --max-depth 2 \
-  --max-live-children 4 --max-messages-per-minute 60 --max-leases-per-session 8
+maia --json project guard preview <project-id> --expected-revision 0 \
+  --max-depth 2 --max-live-children 4 --max-messages-per-minute 60 \
+  --max-leases-per-session 8 |
+  jq -c '.result.result | {commandId, projectId, expectedRevision, limits, inputDigest, proof}' |
+  maia project guard confirm --input-stdin
 ```
 
-A person sets a Project's guards; the Node enforces them when a Session
-creates a child, sends a message or leases a port. A full guard exits 75; the
-depth guard exits 70 until a person raises it.
+A person previews a Project's guards and confirms the preview within 30
+seconds; human preview text never shows the proof. The Node enforces the
+guards when a Session creates a child, sends a message or leases a port. A
+full guard exits 75; the depth guard exits 70 until a person raises it.
 
 ## Emergency holds (source candidate)
 

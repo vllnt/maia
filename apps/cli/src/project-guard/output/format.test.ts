@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { ProjectGuardSetResult } from "@maiaos/sdk";
+import type { ProjectGuardConfirmResult } from "@maiaos/sdk";
 
 import { formatProjectGuardResult, isProjectGuardResult } from "./format.js";
 
-void test("Project guard text is one line with the source, revision and limits", () => {
+void test("a confirmed Project guard is one line with its limits, receipt and delivery", () => {
   const at = "2026-10-02T12:00:00.000Z";
-  const result: ProjectGuardSetResult = {
+  const result: ProjectGuardConfirmResult = {
     commandId: "command_guard",
     delivery: "duplicate",
     expectedRevision: "1",
@@ -24,14 +24,15 @@ void test("Project guard text is one line with the source, revision and limits",
       source: "project",
       updatedAt: at,
     },
-    method: "project.guard.set",
+    inputDigest: `sha256:${"c".repeat(64)}`,
+    method: "project.guard.confirm",
     receipt: {
       actorId: "actor_local_user",
       aggregateRevision: "2",
       commandId: "command_guard",
       createdAt: at,
       eventCursor: "4",
-      method: "project.guard.set",
+      method: "project.guard.confirm",
       receiptId: "receipt_02",
       schemaVersion: 1,
       state: "succeeded",
@@ -44,6 +45,6 @@ void test("Project guard text is one line with the source, revision and limits",
   assert.equal(isProjectGuardResult({ command: "project.show" }), false);
   assert.equal(
     formatProjectGuardResult(output),
-    "project_01\tsource=project\trevision=2\tmaxDepth=3\tmaxLiveChildren=2\tmaxMessagesPerMinute=30\tmaxLeasesPerSession=16\n",
+    "project_01\tsource=project\trevision=2\tmaxDepth=3\tmaxLiveChildren=2\tmaxMessagesPerMinute=30\tmaxLeasesPerSession=16\treceipt_02\tduplicate\n",
   );
 });

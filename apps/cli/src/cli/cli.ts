@@ -723,7 +723,10 @@ const makeDefaultCliDependencies = (
   ...lazyDependencies(
     loadProjectGuard,
     (module, node) => module.makeProjectGuardClient(node),
-    { ...binding, names: ["setProjectGuard", "showProjectGuard"] },
+    {
+      ...binding,
+      names: ["confirmProjectGuard", "previewProjectGuard", "showProjectGuard"],
+    },
   ),
   ...lazyDependencies(loadMcp, (module, node) => module.makeMcpClient(node), {
     ...binding,
