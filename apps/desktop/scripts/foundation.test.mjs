@@ -286,13 +286,24 @@ void test("bundles only an unsigned local app through an explicit overlay", () =
   );
 });
 
+/**
+ * Rust sources minus the build script and the two reviewed process spawners.
+ * @param {string} rustSources
+ * @param {string} buildSource
+ * @returns {string}
+ */
+const withoutSpawners = (rustSources, buildSource) =>
+  rustSources
+    .replace(buildSource, "")
+    .replace(readTauriSource("src/node_lifecycle.rs"), "")
+    .replace(readTauriSource("src/node_remote.rs"), "");
+
 void test("registers only bounded transports and no plugin or bundled sidecar", () => {
   const rustSources = desktopRustSources();
   const buildSource = readFileSync(resolve(tauriRoot, "build.rs"), "utf8");
-  const lifecycle = readTauriSource("src/node_lifecycle.rs");
   assert.doesNotMatch(rustSources, /\.plugin\(|externalBin|sidecar\(/u);
   assert.doesNotMatch(
-    rustSources.replace(buildSource, "").replace(lifecycle, ""),
+    withoutSpawners(rustSources, buildSource),
     /Command::new/u,
   );
   assert.match(buildSource, /clang/u);
@@ -313,6 +324,29 @@ void test("registers only bounded transports and no plugin or bundled sidecar", 
     DESKTOP_COMMANDS,
   );
   assertReviewedRendererLocalNodeMethods(rustSources);
+});
+
+void test("reaches a remote Node only through the system ssh with the SDK's options", () => {
+  const remote = readTauriSource("src/node_remote.rs");
+  assert.deepEqual(
+    [...remote.matchAll(/Command::new\(([^)]*)\)/gu)].map((match) => match[1]),
+    ["&self.ssh_program"],
+  );
+  assert.match(remote, /const SSH_PROGRAM: &str = "\/usr\/bin\/ssh";/u);
+  assert.deepEqual(
+    [
+      "BatchMode=yes",
+      "ForwardAgent=no",
+      "ClearAllForwardings=yes",
+      "ControlMaster=no",
+      "SendEnv=-*",
+    ].filter((option) => !remote.includes(`"${option}"`)),
+    [],
+  );
+  assert.match(
+    remote,
+    /"-T"\.to_owned\(\),\s*"--"\.to_owned\(\),\s*self\.host\.clone\(\)/u,
+  );
 });
 
 void test("starts only the configured maia-node and never installs a service", () => {

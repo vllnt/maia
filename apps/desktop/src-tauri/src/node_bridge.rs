@@ -578,8 +578,8 @@ impl ObservationTarget {
     }
 }
 
-#[tauri::command]
 #[allow(clippy::too_many_arguments)]
+#[tauri::command]
 pub async fn node_request(
     window: WebviewWindow,
     state: State<'_, DesktopNodeContext>,
