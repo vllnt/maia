@@ -5,7 +5,7 @@ export type RealtimeStatusSnapshot = {
   readonly status: RealtimeStatus;
 };
 
-export type RealtimeStatusTransition = {
+type RealtimeStatusTransition = {
   readonly closesAttempt: boolean;
   readonly snapshot: RealtimeStatusSnapshot;
 };

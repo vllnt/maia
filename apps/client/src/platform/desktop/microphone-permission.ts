@@ -1,4 +1,4 @@
-export type DesktopMicrophonePermission =
+type DesktopMicrophonePermission =
   "authorized" | "denied" | "not_required" | "unavailable";
 
 export type DesktopMicrophoneInvoke = <T>(

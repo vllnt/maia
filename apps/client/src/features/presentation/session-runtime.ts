@@ -6,10 +6,10 @@ type Runtime = NonNullable<Observation["runtime"]>;
 type SessionState =
   PresentationSessionListResult["resources"]["items"][number]["state"];
 
-export type SessionBadgeTone = "danger" | "neutral" | "positive" | "warning";
+type SessionBadgeTone = "danger" | "neutral" | "positive" | "warning";
 
 /** What one Session row shows; every value comes from the Node projection. */
-export type SessionRuntimeRow = {
+type SessionRuntimeRow = {
   readonly detail: string;
   readonly health?: {
     readonly label: Runtime["health"];

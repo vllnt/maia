@@ -44,7 +44,7 @@ type RelaySettlementInput = VoiceRelayLifecycleInput & {
   readonly scopeToken: symbol;
 };
 
-export type RestoreVoiceRelayRecoveryInput = VoiceRelayLifecycleInput & {
+type RestoreVoiceRelayRecoveryInput = VoiceRelayLifecycleInput & {
   readonly record: VoicePiRelayRecoveryRecord;
   readonly recoveryScope: WorkspaceScope;
   readonly scopeToken: symbol;

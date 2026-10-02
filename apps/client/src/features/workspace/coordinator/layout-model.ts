@@ -8,7 +8,7 @@ export type CoordinatorChromeState = {
   readonly sidebarOpen: boolean;
 };
 
-export type CoordinatorChromeAction =
+type CoordinatorChromeAction =
   | {
       readonly section: "automations" | "details";
       readonly type: "set-inspector-section";

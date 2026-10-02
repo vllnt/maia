@@ -135,7 +135,7 @@ function SessionGuard({ children }: { readonly children: ReactNode }) {
   if (!projection) return <Text role="status">Session list unavailable.</Text>;
   return <SessionBoundary fault={projection.fault}>{children}</SessionBoundary>;
 }
-export const sessionRegistry = {
+const sessionRegistry = {
   SessionList: ({ children }: ComponentRenderProps) => (
     <SessionGuard>
       <SessionFrame>{children}</SessionFrame>

@@ -35,7 +35,7 @@ type VoiceContext = Awaited<
 >;
 type Preview = Awaited<ReturnType<Client["previewVoiceManagedTurn"]>>;
 type PreviewParameters = Parameters<Client["previewVoiceManagedTurn"]>[0];
-export type DesktopManagedTurnPending = Readonly<
+type DesktopManagedTurnPending = Readonly<
   Pick<Preview, "commandId" | "expiresAt" | "sessionId" | "turnInput">
 >;
 const failure = () =>

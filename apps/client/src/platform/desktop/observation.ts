@@ -94,7 +94,7 @@ const subscribe = (bridge: Invoke, queue: ChangeQueue, instanceId: string) => {
   );
 };
 
-export const makeDesktopNodeChanges = (bridge: Invoke) => ({
+const makeDesktopNodeChanges = (bridge: Invoke) => ({
   watch: (instanceId: string): Stream.Stream<NodeChange, PresentationError> =>
     Stream.callback<NodeChange, PresentationError>((queue) =>
       subscribe(bridge, queue, instanceId),

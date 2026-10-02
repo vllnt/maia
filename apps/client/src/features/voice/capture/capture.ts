@@ -1,6 +1,6 @@
 import { Context, type Effect } from "effect";
 
-export type VoiceInputCaptureErrorReason = "denied" | "unavailable";
+type VoiceInputCaptureErrorReason = "denied" | "unavailable";
 
 export class VoiceInputCaptureError extends Error {
   readonly _tag = "VoiceInputCaptureError";
@@ -23,7 +23,7 @@ export type AcquireVoiceInput = () => Effect.Effect<
   VoiceInputCaptureError
 >;
 
-export type VoiceInputService = {
+type VoiceInputService = {
   readonly acquire: AcquireVoiceInput;
 };
 

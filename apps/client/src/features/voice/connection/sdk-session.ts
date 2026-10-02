@@ -64,7 +64,7 @@ type ToolCall = Parameters<
   NonNullable<RealtimeSessionOptions["onToolCall"]>
 >[0]["toolCall"];
 
-export type RealtimeSdkSessionOptions = Omit<
+type RealtimeSdkSessionOptions = Omit<
   RealtimeSessionOptions,
   "onError" | "onEvent" | "onToolCall"
 > & {

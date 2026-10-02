@@ -10,17 +10,17 @@ import {
   SubscriptionRef,
 } from "effect";
 
-export type RealtimeOwnedSession = {
+type RealtimeOwnedSession = {
   readonly connect: () => Promise<void>;
   readonly disconnect: () => void;
   readonly revoke: () => void;
 };
 
-export type RealtimeActivationCallbacks = {
+type RealtimeActivationCallbacks = {
   readonly onSdkError: () => void;
 };
 
-export type RealtimeActivation<TSession extends RealtimeOwnedSession> = {
+type RealtimeActivation<TSession extends RealtimeOwnedSession> = {
   readonly makeSession: (
     callbacks: RealtimeActivationCallbacks,
   ) => Effect.Effect<TSession, never, Scope.Scope>;

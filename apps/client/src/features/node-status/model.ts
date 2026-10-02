@@ -1,6 +1,6 @@
 import type { NodeStatusViewState } from "./use-node-status";
 
-export type NodeStatusIndicatorModel = {
+type NodeStatusIndicatorModel = {
   readonly detail: string;
   readonly label: string;
   readonly positive: boolean;

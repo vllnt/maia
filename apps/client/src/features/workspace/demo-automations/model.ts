@@ -5,7 +5,7 @@ export type DemoDraft = {
   readonly name: string;
   readonly schedule: string;
 };
-export type DemoAutomation = DemoDraft & {
+type DemoAutomation = DemoDraft & {
   readonly status: "Not scheduled" | "Simulated running";
 };
 export type DemoAutomationsState = {

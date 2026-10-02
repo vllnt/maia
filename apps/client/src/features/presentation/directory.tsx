@@ -97,7 +97,7 @@ function Guard({ children }: { readonly children: ReactNode }) {
     <ComponentBoundary fault={projection.fault}>{children}</ComponentBoundary>
   );
 }
-export const directoryRegistry = {
+const directoryRegistry = {
   WorkspaceDirectory: ({ children }: ComponentRenderProps) => (
     <Guard>
       <DirectoryFrame>{children}</DirectoryFrame>

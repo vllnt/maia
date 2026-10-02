@@ -22,7 +22,7 @@ import {
 } from "./terminal.ts";
 import { makeDesktopWorkspaceScopeService } from "./workspace.ts";
 
-export const desktopVoiceBridgePolicy = {
+const desktopVoiceBridgePolicy = {
   deadlineMs: 5500,
   maximumSetupBytes: 2 * 1024,
 } as const;

@@ -2,7 +2,7 @@ import type { VoicePiRelayConfirmation } from "@maiaos/client-core/single-sessio
 
 export type ProposalSource = "text" | "voice";
 
-export type PendingPiMessage = {
+type PendingPiMessage = {
   readonly body: string;
   readonly commandId: string;
   readonly confirmation?: VoicePiRelayConfirmation;
@@ -18,7 +18,7 @@ export type VoiceCockpitState = {
   readonly relaying: boolean;
 };
 
-export type VoiceDockStatusInput = {
+type VoiceDockStatusInput = {
   readonly confirmationRequired: boolean;
   readonly listening: boolean;
   readonly realtimeAvailable: boolean;

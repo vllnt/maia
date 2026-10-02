@@ -106,7 +106,7 @@ function ProjectGuard({ children }: { readonly children: ReactNode }) {
   if (!projection) return <Text role="status">Project list unavailable.</Text>;
   return <ProjectBoundary fault={projection.fault}>{children}</ProjectBoundary>;
 }
-export const projectRegistry = {
+const projectRegistry = {
   ProjectList: ({ children }: ComponentRenderProps) => (
     <ProjectGuard>
       <ProjectFrame>{children}</ProjectFrame>

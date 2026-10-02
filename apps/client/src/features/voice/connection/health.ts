@@ -28,7 +28,7 @@ const initial: VoiceHealth = {
   toolsReturned: 0,
   transcriptionEvents: 0,
 };
-export type VoiceHealthSignal =
+type VoiceHealthSignal =
   | {
       readonly capture: boolean;
       readonly playback: boolean;

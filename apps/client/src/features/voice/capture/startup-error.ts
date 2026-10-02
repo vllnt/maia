@@ -3,7 +3,7 @@ import { Effect } from "effect";
 
 import { VoiceInputCaptureError } from "./capture.ts";
 
-export type VoiceStartupStage = "gateway-token" | "microphone" | "node-context";
+type VoiceStartupStage = "gateway-token" | "microphone" | "node-context";
 
 // Protocol reason keys are intentionally preserved.
 const clientMessage = (reason: SingleSessionClientError["reason"]): string => {
