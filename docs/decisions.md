@@ -12,7 +12,7 @@ decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025); orchestration and CLI (D-026–D-034); agent, context
-and retention (D-035–D-038); configuration and Skills (D-039–D-041); home,
+and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
@@ -1341,3 +1341,49 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   [SDK rules](../packages/sdk/AGENTS.md),
   [source organization](./source-organization.md#private-effect-entries),
   [Effect boundaries](./effect.md#boundary-adapters).
+
+<a id="d-069"></a>
+
+## D-069 Reviewed port of the owner's Pi harness into Maia agent (2026-10-02) — status: accepted
+
+- **Decision:** owner-authorized on 2 October 2026: take inspiration from the
+  local Pi harness (`vllnt/pi-config`) and import every useful feature into
+  Maia agent, except agent-to-agent communication, which Maia Node and the
+  CLI own.
+  - Provenance: code comes only from files the pinned commit
+    (`b90808fbd2e51301ab8351367c69c5166c44ead7`) tracks, read as data. Each
+    ported file names its source path and commit in a header comment, and the
+    [port record](./maia-agent/pi-harness-port.md) links each one. Credentials,
+    sessions, runtime state, untracked files and uncommitted changes are never
+    read, and the source harness is never run or changed.
+  - Classes: **A** in-session behavior with no durable authority is ported
+    into `packages/agent`, rewritten for Effect and the repository lint
+    rules; **B** durable or cross-session behavior is re-homed on the slice
+    that owns it ([R11 port map](../ROADMAP.md#r11-port-map)), and the agent
+    later calls that operation through the SDK or CLI; **C** agent-to-agent
+    and RPC plumbing is excluded; **D** behavior that Pi 1.0 or Maia already
+    covers, or that needs an ambient credential or a second paid model, is
+    dropped. A network tool is ported only under a Node-granted capability
+    with no ambient key; none qualified.
+  - Ported (A): the full pi-safety parser, the pi-search bounds with `find`
+    and `grep` enabled in the standalone agent, `/goal` and the goal prompt
+    frame, `/tasks` and the open-task digest, heuristic naming of unnamed
+    sessions and the pi-prompt-conformance tool-metadata rules as a contract
+    test. Commands, prompt sections, naming and the active `find` and `grep`
+    are standalone-only; the managed worker gains only the search bounds.
+- **Why:** owner request. The source holds tested behavior worth keeping,
+  but most of it assumes an ambient `~/.pi` profile, ambient credentials or
+  session-local durable state that Maia Node owns.
+- **Rejected:** importing the extensions unchanged (ambient `~/.pi` reads,
+  credential rewrites, Promise orchestration); shipping the eight subagent
+  definitions as Node agent definitions, whose schema has no tool grants or
+  model profile and whose activation the Node refuses; porting the Luna and
+  Vercel model calls (title, router, verify, compactor), which need extra
+  provider credentials.
+- **Consequences:** the D-067 lists now pin six inline extensions and the
+  `tasks` and `goal` commands on the local path, and five inline extensions
+  and no command on the managed path. The per-action AG0 manifest and the
+  cutover stay with the [migration plan](./maia-agent/pi-harness-migration.md).
+- **Links:** [port record](./maia-agent/pi-harness-port.md),
+  [Agent architecture](./maia-agent/architecture.md#resource-loading),
+  [roadmap](../ROADMAP.md#r11--replace-the-daily-pi-harness).

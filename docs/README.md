@@ -32,8 +32,9 @@ Current source status lives in the component READMEs and the
   [harness configuration](./maia-node/harness-configuration.md) and
   [local telemetry](./maia-node/telemetry.md)
 - [Maia Agent](./maia-agent/architecture.md),
-  [coordinator learning](./maia-agent/coordinator-learning.md) and the
-  [Pi harness migration](./maia-agent/pi-harness-migration.md)
+  [coordinator learning](./maia-agent/coordinator-learning.md), the
+  [Pi harness migration](./maia-agent/pi-harness-migration.md) and its
+  [port record](./maia-agent/pi-harness-port.md)
 - [Providers and login](./providers/architecture.md)
 - [Desktop and mobile clients](./clients/architecture.md), the
   [UI specification](./clients/ui.md), the

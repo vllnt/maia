@@ -45,9 +45,12 @@ maia agent extension digest <extension-path> # digest to pin in .maia/maia.json
   and digest-pinned in `.maia/maia.json`, then reviewed Maia built-ins. `-ne`
   (`--no-extensions`) keeps Pi's meaning: skip discovered extensions, while an
   explicit `-e` path still loads. Skills and `AGENTS.md` stay available.
-- **Built-ins.** A destructive-command guard, task and goal state keyed by the
-  durable Maia Session, and Session-owned background processes stopped at
-  shutdown.
+- **Built-ins.** A destructive-command guard, bounds on Pi's `find` and
+  `grep`, task and goal state keyed by the durable Maia Session, and
+  Session-owned background processes stopped at shutdown. The standalone
+  `maia agent` adds `/goal` and `/tasks`, a bounded goal and open-task section
+  in the system prompt, active `find` and `grep`, and a name for an unnamed
+  session taken from its first request.
 - **Credentials.** Provider credentials live in Maia's `auth.json` under
   `MAIA_HOME` (default `~/.maia`), one per provider; `maia login <provider>`
   uses Pi's own sign-in. `MAIA_AGENT_HOME` moves only the agent directory.
@@ -83,10 +86,14 @@ to this package. See the [Agent architecture](../../docs/maia-agent/architecture
 
 ## Provenance
 
-The destructive-command guard is a reviewed port of the `pi-safety` extension
-from `vllnt/pi-config`, adapted to the official Pi extension API. The task,
-goal and process tools are reduced Maia implementations informed by the
-reviewed `pi-tasks`, `pi-goal` and `pi-daemon` contracts.
+The destructive-command guard, the `find` and `grep` bounds, `/goal`, `/tasks`,
+the goal and task prompt sections, session naming and the tool-metadata
+contract test are reviewed ports from `vllnt/pi-config` at commit `b90808fb`
+([D-069](../../docs/decisions.md#d-069)); each file names its source in a
+header comment, and the [port record](../../docs/maia-agent/pi-harness-port.md)
+lists every source extension and where it belongs in Maia. The task, goal and
+process tools are reduced Maia implementations informed by the reviewed
+`pi-tasks`, `pi-goal` and `pi-daemon` contracts.
 
 ## Development
 

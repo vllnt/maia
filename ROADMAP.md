@@ -760,6 +760,33 @@ runtime authority, Swarm orchestration, CLI/TUI and Desktop projections.
 No modification to the running Pi harness or default shell launcher is part of
 this documentation update.
 
+#### R11 port map
+
+The reviewed port ([D-069](./docs/decisions.md#d-069)) moved six class A
+behaviors into the standalone `maia agent`
+([port record](./docs/maia-agent/pi-harness-port.md)). Each class B source
+below stays out of the agent until its owning slice ships it as a registered
+operation; Maia agent then calls that operation through the SDK or CLI, never
+local files or ambient keys. Acceptance adds to the slice's own criteria.
+
+| Source (`vllnt/pi-config` `b90808fb`)                                          | Owning slice | Acceptance note                                                                                                                       |
+| ------------------------------------------------------------------------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `pi-goal` verify-at-settle and rewrite optimizer, `pi-agent-review`, `pi-eval` | R10a, S8     | Verification and review run through the Node evaluation service with a granted Connection; a verdict never closes a goal              |
+| `pi-tasks` shared boards, hub and continuation                                 | S19, R8      | Shared boards are Run-ledger tasks; continuation is a Routine wake with a budget and receipt, never a hidden turn                     |
+| `pi-goal` and `pi-tasks` context in managed Sessions                           | R1           | The Node compiles goal and task projections into the context manifest with digests and byte counts                                    |
+| `pi-prompt-conformance` observer                                               | R1           | `context inspect` and `context lint` report per-source bytes, digests and tool-metadata budget findings                               |
+| `pi-cd`, `pi-projects`                                                         | R1           | Path scope comes from an exact Project and activation; no command rewrites the process environment                                    |
+| `pi-session-scratch`                                                           | R2           | The execution profile grants one Session-owned writable scratch root; Node removes it with a cleanup proof                            |
+| `pi-daemon` `shell`, durable daemons                                           | R2, S21      | Bounded argv `shell` under an execution profile; durable services are Node operator operations with receipts                          |
+| `pi-memory`                                                                    | R4, R11 AG3  | Scoped read-only `memory.*` with bounded results; no ambient history injection                                                        |
+| `pi-crons`, `pi-routines`                                                      | R8           | Cron and manual Routines start or wake an exact Session with tick uniqueness, budgets and receipts                                    |
+| `pi-custom-compactor`, `pi-exa`                                                | R11 AG3      | A compaction record and a web adapter under an `ExternalAdapterGrant`; secrets stay in the Node secret store                          |
+| `pi-codex-pool`, `pi-vercel-policy`                                            | S2, S24      | Account rotation through a recorded `connectionPool` or a gateway Connection; no `auth.json` rewrite                                  |
+| `pi-worktree`                                                                  | S5           | Worktree create, list and archive per Session; a dirty or in-use worktree is never removed                                            |
+| `pi-events`, `pi-telemetry`                                                    | S12, T0–T7   | Ordered Node events and local telemetry replace the session-local stream and worker                                                   |
+| `pi-config`                                                                    | S13          | Configuration edits go through `config.plan` and `config.apply`; `~/.pi` is never read                                                |
+| `agents/*.md`, `prompts/*.md`, `skills/agent-surface-maintenance`              | R3, R11 AG1  | The definition schema gains tool grants, model profile and limits before activation; templates and Skills are digest-pinned resources |
+
 ### First implementation admissions
 
 0. **R11-AG0:** freeze the secret-free Pi feature/action and resource manifest;

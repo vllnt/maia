@@ -10,10 +10,12 @@ The user replaces their day-to-day Pi harness with `maia agent` and the full Des
 
 A bounded read-only inventory of the selected `~/.pi/agent` profile found:
 
-- **33 `pi-*` extension directories**, catalogued by `extensions/README.md` and `extensions/HEADLESS.md` ([owner list](../reference/cli.md#current-profile-inventory-closure)). Presence is not proof of enabled configuration, supported versions or passing behavior.
-- **13 Agent definition files** and **10 prompt templates** in `agents/` and `prompts/`, and one Skill directory, `agent-surface-maintenance`. AG0 also accounts for explicitly configured package resources and linked roots.
+- **33 `pi-*` extension directories**, catalogued by `extensions/README.md` and `extensions/HEADLESS.md` ([owner list](../reference/cli.md#current-profile-inventory-closure)). Presence is not proof of enabled configuration, supported versions or passing behavior. At commit `b90808fb` the source tracks 31 (`pi-context` and `pi-swarm` were removed), and the checkout also holds an untracked `pi-claims`.
+- **13 Agent definition files** and **10 prompt templates** in `agents/` and `prompts/`, and one Skill directory, `agent-surface-maintenance`. At `b90808fb`, 8 Agent definitions remain. AG0 also accounts for explicitly configured package resources and linked roots.
 - Runtime and credential-adjacent locations: settings, model and MCP configuration, trust, sessions, state and reports. Their contents were not imported, searched for secrets or used as authority.
 - A top-level `tool1-agent-state.ts` and shared helper and test files that need provenance and classification. Do not activate unexplained factories; a file outside the `pi-*` catalog is not safe by omission.
+
+The extension-level inventory, its A/B/C/D classes and the six reviewed ports are in the [port record](./pi-harness-port.md) ([D-069](../decisions.md#d-069)); the per-action AG0 manifest is still open.
 
 Maia already has reduced safety, `task`, `goal` and `process` behavior on official Pi SDK primitives ([current implementation](./architecture.md#current-implementation)). Reuse these through their tests; do not port them again. They do not establish full parity.
 

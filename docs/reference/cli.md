@@ -701,10 +701,16 @@ is also accepted.
   directory; Project-discovered extensions are digest-pinned. Maia never reads
   `~/.pi` or calls an installed `pi`.
 - Model tools today: Pi's built-in `read`, `bash`, `edit` and `write` (Pi's
-  default active set; its `grep`, `find` and `ls` are not active) and Maia's
-  `task`, `goal` and `process` extension tools. Their `details` objects are
-  ad-hoc, not the target contract below. No Maia slash command is registered
-  yet; Pi's native commands apply.
+  default active set; `ls` is not active), Pi's `find` and `grep` in the
+  standalone agent only, capped at 80 hits by default and 200 at most, and
+  Maia's `task`, `goal` and `process` extension tools. Their `details` objects
+  are ad-hoc, not the target contract below.
+- Slash commands today, standalone agent only: `/goal [status|show]`,
+  `/goal <objective>` or `/goal rewrite|set <objective>`,
+  `/goal pause|resume|done|abandon`, and `/tasks [open|all]`, which changes
+  nothing. They act on the same Session ledgers as the `goal` and `task`
+  tools; `/goal raw` and `/goal clear` are rejected. Pi's native commands
+  apply. The managed worker registers no slash command.
 
 #### Target launch flags (R11 AG1)
 
