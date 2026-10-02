@@ -136,7 +136,10 @@ import {
   reconcileSessionActivations,
   type SessionActivationServices,
 } from "../session/application/index.js";
-import { makeSessionRuntimeAdmission } from "../session/runtime/index.js";
+import {
+  makeSessionRuntimeAdmission,
+  type SessionRuntimeAdmission,
+} from "../session/runtime/index.js";
 import {
   type DatabaseHealth,
   NodeDatabase,
@@ -173,8 +176,15 @@ export type RunDesktopNodeOptions = {
   readonly version?: string;
 };
 
+/** Vendor executor runtimes built on the Node's own Session admission. */
+export type MakeExecutorRuntimes = (
+  admission: SessionRuntimeAdmission,
+) => Effect.Effect<ExecutorRuntimes, never, Scope.Scope>;
+
 type InternalRunDesktopNodeOptions = RunDesktopNodeOptions & {
   readonly executionCommandSourceCandidateTestAuthority?: unknown;
+  /** `runDesktopNodeWithExecutors` sets it; the executable never reaches that entry. */
+  readonly executorRuntimes?: MakeExecutorRuntimes;
   readonly installedHarnessStartup: {
     readonly pathValue: string;
     readonly platform: NodeJS.Platform;
@@ -1003,35 +1013,39 @@ const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => ({
  * One runtime per vendor, each launching the binary a person approved with
  * `maia integration <vendor> apply` and no other.
  */
-const acquireExecutors = Effect.fn("DesktopNode.acquireExecutors")(function* (
-  input: RuntimeInput,
-  base: LocalPrerequisites,
-) {
-  const database = base.storage.database;
-  const options = { admission: base.sessionAdmission };
-  const codex = yield* makeCodexExecutorRuntime(
-    {
-      ...executorBase(input, base),
-      resolveExecutable: authorizedCodexExecutable(() =>
-        database.showCodexIntegrationAuthorization(),
-      ),
-    },
-    options,
-  );
-  const claude = yield* makeClaudeExecutorRuntime(
-    {
-      ...executorBase(input, base),
-      query: (request) => claudeQuery(request),
-      resolveExecutable: authorizedClaudeExecutable(() =>
-        database.showClaudeCodeIntegrationAuthorization(),
-      ),
-    },
-    options,
-  );
-  const executors: ExecutorRuntimes = (kind) =>
-    kind === "codex-cli" ? codex : claude;
-  return executors;
-});
+const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
+  function* (input: RuntimeInput, base: LocalPrerequisites) {
+    const database = base.storage.database;
+    const options = { admission: base.sessionAdmission };
+    const codex = yield* makeCodexExecutorRuntime(
+      {
+        ...executorBase(input, base),
+        resolveExecutable: authorizedCodexExecutable(() =>
+          database.showCodexIntegrationAuthorization(),
+        ),
+      },
+      options,
+    );
+    const claude = yield* makeClaudeExecutorRuntime(
+      {
+        ...executorBase(input, base),
+        query: (request) => claudeQuery(request),
+        resolveExecutable: authorizedClaudeExecutable(() =>
+          database.showClaudeCodeIntegrationAuthorization(),
+        ),
+      },
+      options,
+    );
+    const executors: ExecutorRuntimes = (kind) =>
+      kind === "codex-cli" ? codex : claude;
+    return executors;
+  },
+);
+
+const acquireExecutors = (input: RuntimeInput, base: LocalPrerequisites) =>
+  input.options.executorRuntimes === undefined
+    ? acquireVendorExecutors(input, base)
+    : input.options.executorRuntimes(base.sessionAdmission);
 
 /** Account probes and sign-ins run the same approved `codex` as Codex workers. */
 const acquireConnectionUsage = Effect.fn("DesktopNode.acquireConnectionUsage")(
@@ -1431,3 +1445,18 @@ export const runDesktopNodeWithExecutionCommandTestAuthority = (
       installedHarnessStartup: captureInstalledHarnessStartup(),
     }),
   );
+
+/**
+ * For tests: a whole Node whose Codex CLI and Claude Code Sessions run on the
+ * given executor runtimes instead of the approved vendor binaries. The package
+ * entry does not export it, so the `maia-node` executable cannot reach it.
+ */
+export const runDesktopNodeWithExecutors = (
+  options: RunDesktopNodeOptions,
+  executorRuntimes: MakeExecutorRuntimes,
+): Effect.Effect<void, NodeRuntimeError> =>
+  runDesktopNodeInternal({
+    ...options,
+    executorRuntimes,
+    installedHarnessStartup: captureInstalledHarnessStartup(),
+  });
