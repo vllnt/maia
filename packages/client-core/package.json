@@ -9,6 +9,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./commands": {
+      "types": "./dist/commands/index.d.ts",
+      "import": "./dist/commands/index.js"
+    },
     "./interaction-view": {
       "types": "./dist/interaction/view.d.ts",
       "import": "./dist/interaction/view.js"
@@ -16,6 +20,10 @@
     "./interaction": {
       "types": "./dist/interaction/interaction.d.ts",
       "import": "./dist/interaction/interaction.js"
+    },
+    "./node-registry": {
+      "types": "./dist/node-registry/index.d.ts",
+      "import": "./dist/node-registry/index.js"
     },
     "./presentation": {
       "types": "./dist/presentation/index.d.ts",
