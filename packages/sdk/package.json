@@ -37,6 +37,11 @@
       "import": "./dist/node/index.js",
       "default": "./dist/node/index.js"
     },
+    "./node/effect": {
+      "types": "./dist/node/effect.d.ts",
+      "import": "./dist/node/effect.js",
+      "default": "./dist/node/effect.js"
+    },
     "./voice-orchestrator": {
       "types": "./dist/voice/orchestrator-contract.d.ts",
       "import": "./dist/voice/orchestrator-contract.js",

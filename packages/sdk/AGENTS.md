@@ -19,7 +19,13 @@ Follow the root [AGENTS.md](../../AGENTS.md) and these narrower rules. Read the
   before returning a client. It never adopts a lifecycle owner implicitly.
 - Public wire and persisted contracts remain schema-first in
   `@maiaos/protocol`. SDK-only request, cancellation, transport, and connection
-  abstractions stay here and must not expose Effect implementation types.
+  abstractions stay here and must not expose Effect implementation types,
+  except through the `@maiaos/sdk/node/effect` entry
+  ([D-068](../../docs/decisions.md#d-068)).
+- Write each operation as an Effect value in its scope's private `effect.ts`
+  entry; the Promise API is a thin facade that runs it once. No `index.ts`
+  imports an `effect.ts` entry, so the Promise declarations never reach
+  `effect`.
 - Use standard `AbortSignal` at the public cancellation boundary. Effect owns
   non-trivial resource cleanup, deadlines, admission limits, interruption, and
   tracing inside adapters.

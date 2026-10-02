@@ -105,6 +105,7 @@ const protocolModules = [
 /** @type {ReadonlyArray<FixtureModule>} */
 const sdkModules = [
   { modulePath: "node/index", subpath: "node" },
+  { modulePath: "node/effect", subpath: "node/effect" },
   { modulePath: "voice/orchestrator-contract", subpath: "voice-orchestrator" },
   { modulePath: "voice/pi-relay-contract", subpath: "voice-pi-relay" },
 ];

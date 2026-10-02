@@ -63,12 +63,13 @@ before it returns the client.
   `127.0.0.1` origin, bounds bodies to 1 MiB, admits eight concurrent
   requests per transport and applies a five-second deadline.
 
-| Entry point                      | Contents                                                                     |
-| -------------------------------- | ---------------------------------------------------------------------------- |
-| `@maiaos/sdk`                    | Platform-neutral `LocalNodeClient`, request options and errors               |
-| `@maiaos/sdk/node`               | `connectNodeApi`, `createNodeApiClient` and WebSocket observations (Node.js) |
-| `@maiaos/sdk/voice-orchestrator` | Voice orchestrator prompt and tool schemas for Realtime clients              |
-| `@maiaos/sdk/voice-pi-relay`     | Voice-to-Pi relay contracts                                                  |
+| Entry point                      | Contents                                                                      |
+| -------------------------------- | ----------------------------------------------------------------------------- |
+| `@maiaos/sdk`                    | Platform-neutral `LocalNodeClient`, request options and errors                |
+| `@maiaos/sdk/node`               | `connectNodeApi`, `createNodeApiClient` and WebSocket observations (Node.js)  |
+| `@maiaos/sdk/node/effect`        | The same discovery and client as Effect values, for Effect programs (Node.js) |
+| `@maiaos/sdk/voice-orchestrator` | Voice orchestrator prompt and tool schemas for Realtime clients               |
+| `@maiaos/sdk/voice-pi-relay`     | Voice-to-Pi relay contracts                                                   |
 
 Browser and mobile bundles import only the root entry, so they never receive
 Node.js filesystem modules or the profile credential.

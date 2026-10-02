@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import * as Crypto from "effect/Crypto";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+
+import { MaiaClientError } from "../index.js";
+
+import { connectNodeApiEffect } from "./effect.js";
+import {
+  cleanup,
+  createDiscoveryFixture,
+  SOCKET_CLOSE_PROOF_MS,
+  withDeadline,
+} from "./testing/discovery-fixture.js";
+
+/** A deterministic Crypto service: every random byte is 171. */
+const fixedCrypto = Crypto.make({
+  digest: (_algorithm, data) => Effect.succeed(data),
+  randomBytes: (size) => new Uint8Array(size).fill(171),
+});
+
+const provideCrypto = <TValue, TError>(
+  effect: Effect.Effect<TValue, TError, Crypto.Crypto>,
+) => Effect.provideService(effect, Crypto.Crypto, fixedCrypto);
+
+void test("connects through the Effect entry and reads status with its Effect client", async () => {
+  const fixture = await createDiscoveryFixture("respond");
+  try {
+    const exit = await Effect.runPromiseExit(
+      provideCrypto(
+        Effect.gen(function* () {
+          const connection = yield* connectNodeApiEffect({
+            runtimeRootOverride: fixture.root,
+          });
+          const status = yield* connection.client.status({
+            messageId: "request_effect_status",
+          });
+          return { connection, status };
+        }),
+      ),
+    );
+    assert.ok(Exit.isSuccess(exit));
+    assert.equal(exit.value.connection.status.method, "node.status");
+    assert.equal(exit.value.status.instanceId, "fixture_node_api_instance");
+    assert.equal(
+      exit.value.connection.descriptor.endpoint.origin,
+      fixture.http.origin,
+    );
+    assert.deepEqual(fixture.http.requests, [
+      { authorization: `Bearer ${fixture.token}` },
+      { authorization: `Bearer ${fixture.token}` },
+    ]);
+  } finally {
+    await cleanup(fixture);
+  }
+});
+
+void test("fails typed with an unknown outcome after the status request is dispatched", async () => {
+  const fixture = await createDiscoveryFixture("drop");
+  try {
+    const error = await Effect.runPromise(
+      provideCrypto(
+        Effect.flip(
+          connectNodeApiEffect({ runtimeRootOverride: fixture.root }),
+        ),
+      ),
+    );
+    assert.ok(error instanceof MaiaClientError);
+    assert.equal(error.code, "outcome_unknown");
+  } finally {
+    await cleanup(fixture);
+  }
+});
+
+void test("interrupting discovery aborts and closes its HTTP request", async () => {
+  const fixture = await createDiscoveryFixture("hold");
+  const fiber = Effect.runFork(
+    provideCrypto(connectNodeApiEffect({ runtimeRootOverride: fixture.root })),
+  );
+  try {
+    await withDeadline(fixture.http.requestsReady, SOCKET_CLOSE_PROOF_MS);
+    await Effect.runPromise(Fiber.interrupt(fiber));
+    const exit = await Effect.runPromise(Fiber.await(fiber));
+    assert.ok(Exit.hasInterrupts(exit));
+    assert.equal(
+      await withDeadline(fixture.http.closed, SOCKET_CLOSE_PROOF_MS),
+      true,
+    );
+  } finally {
+    await cleanup(fixture);
+  }
+});
