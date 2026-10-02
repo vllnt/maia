@@ -56,12 +56,10 @@ const boundaryAdapters = [
     allows: asyncAwait,
     files: [
       "packages/agent/src/extensions/process/extension.ts",
-      "packages/agent/src/managed-worker/worker.ts",
-      "packages/agent/src/runner/runner.ts",
       "packages/agent/src/runtime/runtime.ts",
     ],
     reason:
-      "Pi's session factories, print and interactive modes, tool execute callbacks and event handlers take or return Promises.",
+      "Pi's session factories, tool execute callbacks and event handlers take or return Promises; these files hold nothing else. The managed worker and the agent runner mix Pi calls with Maia-owned lifecycle and dispatch, so they stay in the baseline.",
   },
   {
     adapter: "Tauri bridge",
@@ -107,7 +105,7 @@ const boundaryAdapters = [
   },
   {
     adapter: "Secure filesystem",
-    allows: ["restricted-imports/fileSystem"],
+    allows: ["restricted-imports/secureFileSystem"],
     files: [
       "packages/agent/src/extensions/goal/extension.ts",
       "packages/agent/src/extensions/tasks/extension.ts",
@@ -139,7 +137,7 @@ const boundaryAdapters = [
       "services/node/src/telemetry/rotating-file-writer.ts",
     ],
     reason:
-      "Each needs a primitive Effect's FileSystem lacks: lstat, fstat, no-follow or exclusive open flags (constants), directory handles or the executable access check. Plain operations in these files still belong in FileSystem.",
+      "Each imports a node:fs primitive Effect's FileSystem lacks: a no-follow open and its raw descriptors, lstat, bigint descriptor identity, a directory handle or the executable access check. Its plain operations still count against it.",
   },
   {
     adapter: "Node API HTTP server",

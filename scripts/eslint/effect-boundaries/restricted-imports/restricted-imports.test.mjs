@@ -16,7 +16,9 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import { NodeFileSystem } from "@effect/platform-node-shared/NodeFileSystem";
 import type { Stats } from "node:fs";
 import type * as Http from "node:http";
+import { type IncomingMessage } from "node:http";
 export type { EventEmitter } from "node:events";
+export { type Dirent } from "node:fs";
 type Machine = import("xstate").AnyStateMachine;
 import { createHash } from "node:crypto";
 `;
@@ -53,14 +55,29 @@ const required = require("node:https");
   ]);
 });
 
-void test("a named type import keeps the module loaded at runtime and counts", () => {
+void test("node:fs counts per value name and sets the primitives Effect lacks apart", () => {
+  const text = `import { constants, lstat, mkdir, type Stats } from "node:fs/promises";
+import { openSync as open, readFileSync } from "node:fs";
+export { realpath } from "node:fs/promises";
+`;
+  assert.deepEqual(reportsOf(restrictedImports, applicationFile(), text), [
+    "secureFileSystem@1",
+    "secureFileSystem@1",
+    "fileSystem@1",
+    "secureFileSystem@2",
+    "fileSystem@2",
+    "fileSystem@3",
+  ]);
+});
+
+void test("a secure filesystem adapter may import the primitives, not plain operations", () => {
   assert.deepEqual(
     reportsOf(
       restrictedImports,
-      applicationFile(),
-      'import { type IncomingMessage } from "node:http";\n',
+      "services/node/src/runtime/instance-lock.ts",
+      'import { lstat, open, writeFile } from "node:fs/promises";\n',
     ),
-    ["http@1"],
+    ["fileSystem@1"],
   );
 });
 
@@ -77,9 +94,15 @@ void test("tests may use the restricted modules", () => {
 
 void test("messages name the module, the Effect replacement and the policy anchor", () => {
   assert.deepEqual(
-    messagesOf(restrictedImports, applicationFile(), 'import "node:fs";\n'),
+    messagesOf(
+      restrictedImports,
+      applicationFile(),
+      'import "node:fs";\nimport { readFile, lstat } from "node:fs/promises";\n',
+    ),
     [
-      "Use FileSystem from effect with the NodeFileSystem layer, not node:fs; descriptor-level no-follow access belongs in the secure filesystem adapter (docs/effect.md#restricted-imports).",
+      "Use FileSystem from effect with the NodeFileSystem layer instead of node:fs imports (docs/effect.md#restricted-imports).",
+      "Use FileSystem from effect with the NodeFileSystem layer instead of node:fs/promises readFile (docs/effect.md#restricted-imports).",
+      "Keep the node:fs primitive lstat from node:fs/promises inside an allow-listed secure filesystem adapter; Effect's FileSystem has no no-follow open, lstat, bigint descriptor identity, directory handle or executable check (docs/effect.md#boundary-adapters).",
     ],
   );
 });

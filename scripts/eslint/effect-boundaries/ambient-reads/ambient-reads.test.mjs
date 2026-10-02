@@ -75,3 +75,22 @@ void test("tests are out of scope and messages name the service", () => {
     /^Read configuration through Config with a ConfigProvider layer.+\(docs\/effect\.md#ambient-reads\)\.$/u,
   );
 });
+
+void test("resolves process, Date and crypto through the scopes that bind them", () => {
+  const text = `import proc from "node:process";
+import { Date as LocalDate } from "./date.js";
+import { now as Date } from "./clock.js";
+export const fromInjected = (crypto: { randomUUID: () => string }) => crypto.randomUUID();
+export const fromPort = (deps: { crypto: Crypto }) => deps.crypto.randomUUID();
+export const local = Date.now();
+export const home = proc.env.HOME;
+export const { env } = process;
+export const text = globalThis.Date();
+export const parsed = new LocalDate(1);
+`;
+  assert.deepEqual(reportsOf(ambientReads, applicationFile(), text), [
+    "processEnv@7",
+    "processEnv@8",
+    "clock@9",
+  ]);
+});

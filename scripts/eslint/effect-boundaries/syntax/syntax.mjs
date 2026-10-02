@@ -166,31 +166,95 @@ const boundNames = (name) =>
         ts.isOmittedExpression(element) ? [] : boundNames(element.name),
       );
 
-/** @param {ts.Node} node @returns {ReadonlyArray<string>} */
-const declaredBy = (node) => {
-  if (ts.isVariableDeclaration(node) || ts.isParameter(node))
-    return boundNames(node.name);
+/** A scope that `var`, parameters and function names belong to. @param {ts.Node} node */
+const isFunctionScope = (node) =>
+  ts.isFunctionLike(node) ||
+  ts.isSourceFile(node) ||
+  ts.isModuleBlock(node) ||
+  ts.isClassStaticBlockDeclaration(node);
+
+/** A scope that `let`, `const`, classes and catch bindings belong to. @param {ts.Node} node */
+const isBlockScope = (node) =>
+  isFunctionScope(node) ||
+  ts.isBlock(node) ||
+  ts.isCaseBlock(node) ||
+  ts.isCatchClause(node) ||
+  ts.isForStatement(node) ||
+  ts.isForInStatement(node) ||
+  ts.isForOfStatement(node);
+
+/** The nearest ancestor that satisfies the predicate. @param {ts.Node} node @param {(node: ts.Node) => boolean} predicate @returns {ts.Node | undefined} */
+const enclosing = (node, predicate) =>
+  node.parent === undefined || predicate(node.parent)
+    ? node.parent
+    : enclosing(node.parent, predicate);
+
+/** @param {ts.VariableDeclaration} node */
+const variableScope = (node) =>
+  ts.isVariableDeclarationList(node.parent) &&
+  (node.parent.flags & ts.NodeFlags.BlockScoped) === 0
+    ? enclosing(node, isFunctionScope)
+    : enclosing(node, isBlockScope);
+
+/**
+ * The names a node declares and the scope each one belongs to.
+ * @param {ts.Node} node
+ * @returns {ReadonlyArray<readonly [string, ts.Node | undefined]>}
+ */
+const declarations = (node) => {
+  if (ts.isVariableDeclaration(node))
+    return boundNames(node.name).map((name) => [name, variableScope(node)]);
+  if (ts.isParameter(node))
+    return boundNames(node.name).map((name) => [name, node.parent]);
   if (
-    (ts.isFunctionDeclaration(node) ||
-      ts.isClassDeclaration(node) ||
-      ts.isFunctionExpression(node) ||
-      ts.isClassExpression(node)) &&
+    (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) &&
     node.name
   )
-    return [node.name.text];
-  return [];
+    return [[node.name.text, enclosing(node, isBlockScope)]];
+  return (ts.isFunctionExpression(node) || ts.isClassExpression(node)) &&
+    node.name
+    ? [[node.name.text, node]]
+    : [];
 };
 
 /**
- * Names the file declares itself (variables, parameters, functions, classes
- * and imports), which shadow a global of the same name.
- * @param {ts.SourceFile} tree @returns {ReadonlySet<string>}
+ * @typedef {ReadonlyMap<string, ReadonlySet<ts.Node>>} BindingScopes
  */
-export const declaredNames = (tree) =>
-  new Set([
-    ...importBindings(tree).keys(),
-    ...nodesOf(tree).flatMap(declaredBy),
-  ]);
+
+/**
+ * Every value name the file binds (variables, parameters, functions,
+ * classes, catch bindings and imports) with the scopes that bind it.
+ * @param {ts.SourceFile} tree @returns {BindingScopes}
+ */
+export const bindingScopes = (tree) => {
+  /** @type {Map<string, Set<ts.Node>>} */
+  const scopes = new Map();
+  [
+    ...[...importBindings(tree).keys()].map(
+      (name) => /** @type {const} */ ([name, tree]),
+    ),
+    ...nodesOf(tree).flatMap(declarations),
+  ].forEach(([name, scope]) => {
+    if (scope === undefined) return;
+    scopes.set(name, new Set([...(scopes.get(name) ?? []), scope]));
+  });
+  return scopes;
+};
+
+/**
+ * Whether `name` at `node` resolves to a binding of the file rather than a
+ * global: some scope around the node binds it.
+ * @param {ts.Node} node @param {string} name @param {BindingScopes} scopes
+ * @returns {boolean}
+ */
+export const isShadowed = (node, name, scopes) => {
+  const declaring = scopes.get(name);
+  if (declaring === undefined) return false;
+  /** @param {ts.Node | undefined} current @returns {boolean} */
+  const within = (current) =>
+    current !== undefined && (declaring.has(current) || within(current.parent));
+  return within(node.parent);
+};
 
 /** A node inside a type annotation or query, up to its statement. @param {ts.Node} node @returns {boolean} */
 export const isInsideType = (node) => {
@@ -202,32 +266,39 @@ export const isInsideType = (node) => {
   );
 };
 
-/**
- * A bare identifier that reads a global: not a property name, a declared
- * name, an object key or a type, and not shadowed by a declaration.
- * @param {ts.Identifier} node @param {ReadonlySet<string>} declared
- */
-export const readsGlobal = (node, declared) => {
-  const { parent, text } = node;
-  if (declared.has(text) || isInsideType(node)) return false;
-  if (ts.isPropertyAccessExpression(parent) && parent.name === node)
-    return false;
-  if (
-    (ts.isPropertyAssignment(parent) ||
-      ts.isMethodDeclaration(parent) ||
-      ts.isPropertyDeclaration(parent) ||
-      ts.isPropertySignature(parent) ||
-      ts.isBindingElement(parent)) &&
-    parent.name === node
-  )
-    return false;
-  return !(
-    ts.isImportSpecifier(parent) ||
-    ts.isExportSpecifier(parent) ||
-    ts.isImportClause(parent) ||
-    ts.isNamespaceImport(parent)
+/** The identifier names a declaration, key, label or import, not a value. @param {ts.Identifier} node */
+const isNameSlot = (node) => {
+  const { parent } = node;
+  // `{ fetch }` reads `fetch`; a label names nothing a program reads.
+  if (ts.isShorthandPropertyAssignment(parent)) return false;
+  if (ts.isLabeledStatement(parent) || ts.isBreakOrContinueStatement(parent))
+    return true;
+  return (
+    ("name" in parent && parent.name === node) ||
+    ("propertyName" in parent && parent.propertyName === node)
   );
 };
+
+/**
+ * A bare identifier that reads a global: a value, not a name, key, label or
+ * type, and not bound by any scope around it.
+ * @param {ts.Identifier} node @param {BindingScopes} scopes
+ */
+export const readsGlobal = (node, scopes) =>
+  !isNameSlot(node) &&
+  !isInsideType(node) &&
+  !isShadowed(node, node.text, scopes);
+
+/**
+ * `name` as the global object: the bare identifier where nothing shadows it,
+ * or `globalThis.name`, `window.name` or `self.name`.
+ * @param {ts.Node} node @param {string} name @param {BindingScopes} scopes
+ */
+export const isGlobalObject = (node, name, scopes) =>
+  (ts.isIdentifier(node) &&
+    node.text === name &&
+    !isShadowed(node, name, scopes)) ||
+  isGlobalMember(node, name);
 
 /** A function's own name, or else the binding that holds it. @param {ts.Node} node @returns {string | undefined} */
 export const functionName = (node) => {

@@ -3,7 +3,7 @@ import ts from "typescript";
 import { applicationRule } from "../application-rule/index.mjs";
 import { effectLink } from "../policy/index.mjs";
 import {
-  declaredNames,
+  bindingScopes,
   isGlobalMember,
   nodesOf,
   readsGlobal,
@@ -23,11 +23,28 @@ const globalMessages = new Map([
   ["setTimeout", "timer"],
 ]);
 
+const timerModules = new Set(["node:timers", "timers"]);
+
+/** `import { setTimeout } from "node:timers"`: the same raw timer under an import. @param {ts.Node} node */
+const timerImport = (node) =>
+  ts.isImportSpecifier(node) &&
+  ts.isStringLiteral(node.parent.parent.parent.moduleSpecifier) &&
+  timerModules.has(node.parent.parent.parent.moduleSpecifier.text)
+    ? (node.propertyName ?? node.name).text
+    : undefined;
+
 /**
- * @param {ts.SourceFile} tree @param {ts.Node} node @param {ReadonlySet<string>} declared
+ * @param {ts.SourceFile} tree @param {ts.Node} node @param {import("../syntax/syntax.mjs").BindingScopes} scopes
  * @returns {ReadonlyArray<Report>}
  */
-const inspectNode = (tree, node, declared) => {
+const inspectNode = (tree, node, scopes) => {
+  const imported = timerImport(node);
+  if (imported !== undefined) {
+    const messageId = globalMessages.get(imported);
+    return messageId === undefined
+      ? []
+      : [reportAt(tree, node, { data: { name: imported }, messageId })];
+  }
   if (ts.isPropertyAccessExpression(node)) {
     const messageId = globalMessages.get(node.name.text);
     return messageId !== undefined && isGlobalMember(node, node.name.text)
@@ -36,15 +53,15 @@ const inspectNode = (tree, node, declared) => {
   }
   if (!ts.isIdentifier(node)) return [];
   const messageId = globalMessages.get(node.text);
-  return messageId !== undefined && readsGlobal(node, declared)
+  return messageId !== undefined && readsGlobal(node, scopes)
     ? [reportAt(tree, node, { data: { name: node.text }, messageId })]
     : [];
 };
 
 /** @param {SyntaxInput} input */
 const inspect = ({ tree }) => {
-  const declared = declaredNames(tree);
-  return nodesOf(tree).flatMap((node) => inspectNode(tree, node, declared));
+  const scopes = bindingScopes(tree);
+  return nodesOf(tree).flatMap((node) => inspectNode(tree, node, scopes));
 };
 
 export const rawGlobals = applicationRule({

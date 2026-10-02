@@ -6,7 +6,7 @@ import ts from "typescript";
 import { describeSourceFile } from "../../source-organization/index.mjs";
 
 import {
-  declaredNames,
+  bindingScopes,
   functionName,
   importBindings,
   isApplicationSource,
@@ -50,15 +50,10 @@ void test("reports carry ESLint's one-based lines and zero-based columns", () =>
   );
 });
 
-void test("imports, declarations and global reads", () => {
+void test("imports record their module and imported name", () => {
   const tree = parseSyntax(
     "/fixture/b.ts",
-    `import fs, { readFile as read, type Stats } from "node:fs";
-import * as crypto from "node:crypto";
-const local = 1;
-function named(parameter: number) { return parameter; }
-fetch(local);
-`,
+    'import fs, { readFile as read, type Stats } from "node:fs";\nimport * as crypto from "node:crypto";\n',
   );
   assert.deepEqual(Object.fromEntries(importBindings(tree)), {
     crypto: { imported: "*", module: "node:crypto", typeOnly: false },
@@ -66,16 +61,50 @@ fetch(local);
     read: { imported: "readFile", module: "node:fs", typeOnly: false },
     ["Stats"]: { imported: "Stats", module: "node:fs", typeOnly: true },
   });
-  const declared = declaredNames(tree);
-  ["fs", "read", "crypto", "local", "named", "parameter"].forEach((name) => {
-    assert.ok(declared.has(name), name);
-  });
-  const fetchCall = nodesOf(tree).find(
-    (node) => ts.isIdentifier(node) && node.text === "fetch",
+});
+
+/** The global-read verdict of every identifier with the given text. @param {string} text @param {string} name */
+const globalReads = (text, name) => {
+  const tree = parseSyntax("/fixture/scopes.tsx", text);
+  const scopes = bindingScopes(tree);
+  return nodesOf(tree)
+    .filter((node) => ts.isIdentifier(node) && node.text === name)
+    .map((node) => readsGlobal(/** @type {ts.Identifier} */ (node), scopes));
+};
+
+void test("a binding shadows a global only inside the scopes that declare it", () => {
+  assert.deepEqual(
+    globalReads(
+      `const inject = (fetch: () => void) => fetch();
+fetch("global");
+function local() { const fetch = () => 1; return fetch(); }
+for (const fetch of []) fetch;
+try {} catch (fetch) { fetch; }
+fetch("again");
+`,
+      "fetch",
+    ),
+    [false, false, true, false, false, false, false, false, false, true],
   );
-  assert.ok(fetchCall && ts.isIdentifier(fetchCall));
-  assert.equal(readsGlobal(fetchCall, declared), true);
-  assert.equal(readsGlobal(fetchCall, new Set(["fetch"])), false);
+  assert.deepEqual(
+    globalReads('import { fetch } from "./fetch.js";\nfetch();\n', "fetch"),
+    [false, false],
+  );
+});
+
+void test("names, keys, labels and types are not reads; shorthand values are", () => {
+  assert.deepEqual(
+    globalReads(
+      `const view = <Loader fetch={load} />;
+const object = { fetch: 1, get fetch2() { return 1; }, fetch };
+fetch: for (;;) break fetch;
+type Fetch = typeof fetch;
+client.fetch();
+`,
+      "fetch",
+    ),
+    [false, false, true, false, false, false, false],
+  );
 });
 
 void test("functions are known by their own name or their binding", () => {

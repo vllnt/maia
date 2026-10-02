@@ -26,6 +26,30 @@ const restrictedModules = new Map([
   ["xstate", "xstate"],
 ]);
 
+/**
+ * The node:fs primitives Effect's FileSystem lacks: no-follow and other raw
+ * open flags with the descriptors they return, lstat, bigint descriptor
+ * identity, directory handles and the executable access check. An
+ * allow-listed secure filesystem adapter may import them; nothing else may.
+ */
+const secureFileSystemPrimitives = new Set([
+  "access",
+  "accessSync",
+  "close",
+  "closeSync",
+  "constants",
+  "fstat",
+  "fstatSync",
+  "lstat",
+  "lstatSync",
+  "open",
+  "openSync",
+  "opendir",
+  "opendirSync",
+  "read",
+  "readSync",
+]);
+
 /** @param {string} specifier @returns {string | undefined} */
 const restrictionOf = (specifier) => {
   const name = specifier.replace(/^node:/u, "");
@@ -41,38 +65,95 @@ const isRuntimeLoad = (node) =>
     isIdentifierNamed(node.expression, "require"));
 
 /**
- * The string literal naming a module the code loads at runtime; type
- * imports and re-exports load nothing.
- * @param {ts.Node} node @returns {ts.Node | undefined}
+ * @typedef {ts.ImportSpecifier | ts.ExportSpecifier} Specifier
+ * @typedef {Readonly<{ names?: ReadonlyArray<Specifier>; specifier: ts.Node }>} RuntimeLoad
  */
-const loadedModule = (node) => {
-  if (ts.isImportDeclaration(node))
-    return node.importClause && isTypeOnlyClause(node.importClause)
-      ? undefined
-      : node.moduleSpecifier;
+
+/**
+ * The value names a named import or re-export loads. When every name is a
+ * type the compiler removes the statement (the repository does not set
+ * verbatimModuleSyntax), so it loads nothing.
+ * @param {ts.Node} specifier @param {ts.NamedImportBindings | ts.NamedExportBindings | undefined} bindings
+ * @returns {RuntimeLoad | undefined}
+ */
+const namedLoad = (specifier, bindings) => {
+  if (
+    bindings === undefined ||
+    !(ts.isNamedImports(bindings) || ts.isNamedExports(bindings))
+  )
+    return { specifier };
+  /** @type {ReadonlyArray<Specifier>} */
+  const names = bindings.elements.filter((element) => !element.isTypeOnly);
+  return names.length === 0 ? undefined : { names, specifier };
+};
+
+/**
+ * Where a node loads a module at runtime: the module literal, and the value
+ * names it takes when it lists them. Type imports and type re-exports load
+ * nothing.
+ * @param {ts.Node} node @returns {RuntimeLoad | undefined}
+ */
+const runtimeLoad = (node) => {
+  if (ts.isImportDeclaration(node)) {
+    const clause = node.importClause;
+    if (clause && isTypeOnlyClause(clause)) return;
+    return clause?.name
+      ? { specifier: node.moduleSpecifier }
+      : namedLoad(node.moduleSpecifier, clause?.namedBindings);
+  }
   if (ts.isExportDeclaration(node))
-    return node.isTypeOnly ? undefined : node.moduleSpecifier;
+    return node.isTypeOnly || node.moduleSpecifier === undefined
+      ? undefined
+      : namedLoad(node.moduleSpecifier, node.exportClause);
   if (
     ts.isImportEqualsDeclaration(node) &&
     !node.isTypeOnly &&
     ts.isExternalModuleReference(node.moduleReference)
   )
-    return node.moduleReference.expression;
-  return isRuntimeLoad(node)
+    return { specifier: node.moduleReference.expression };
+  const argument = isRuntimeLoad(node)
     ? /** @type {ts.CallExpression} */ (node).arguments[0]
     : undefined;
+  return argument === undefined ? undefined : { specifier: argument };
 };
+
+/**
+ * One report per named node:fs value, secure primitives apart from plain
+ * operations, or one for the whole module.
+ * @param {ts.SourceFile} tree @param {ts.StringLiteralLike} specifier
+ * @param {ReadonlyArray<Specifier> | undefined} names
+ * @returns {ReadonlyArray<Report>}
+ */
+const fileSystemReports = (tree, specifier, names) =>
+  names === undefined
+    ? [
+        reportAt(tree, specifier, {
+          data: { module: specifier.text, name: "imports" },
+          messageId: "fileSystem",
+        }),
+      ]
+    : names.map((element) => {
+        const name = (element.propertyName ?? element.name).text;
+        return reportAt(tree, element, {
+          data: { module: specifier.text, name },
+          messageId: secureFileSystemPrimitives.has(name)
+            ? "secureFileSystem"
+            : "fileSystem",
+        });
+      });
 
 /** @param {ts.SourceFile} tree @param {ts.Node} node @returns {ReadonlyArray<Report>} */
 const inspectNode = (tree, node) => {
-  const specifier = loadedModule(node);
-  if (specifier === undefined || !ts.isStringLiteralLike(specifier)) return [];
-  const messageId = restrictionOf(specifier.text);
+  const load = runtimeLoad(node);
+  if (load === undefined || !ts.isStringLiteralLike(load.specifier)) return [];
+  const messageId = restrictionOf(load.specifier.text);
+  if (messageId === "fileSystem")
+    return fileSystemReports(tree, load.specifier, load.names);
   return messageId === undefined
     ? []
     : [
-        reportAt(tree, specifier, {
-          data: { module: specifier.text },
+        reportAt(tree, load.specifier, {
+          data: { module: load.specifier.text },
           messageId,
         }),
       ];
@@ -89,9 +170,10 @@ export const restrictedImports = applicationRule({
   messages: {
     childProcess: `Spawn processes with ChildProcess from effect/process and the NodeChildProcessSpawner layer, not {{module}}; only the native process host adapter imports it (${effectLink("imports")}).`,
     events: `Replace {{module}} EventEmitter with PubSub, Queue or Stream from effect (${effectLink("imports")}).`,
-    fileSystem: `Use FileSystem from effect with the NodeFileSystem layer, not {{module}}; descriptor-level no-follow access belongs in the secure filesystem adapter (${effectLink("imports")}).`,
-    http: `Call HTTP with HttpClient from effect/http, not {{module}}; only the hardened Node API server adapter imports it (${effectLink("imports")}).`,
-    jsoncParser: `Do not add {{module}} uses: it leaves with the unwired Node configuration code (D-065); decode JSON with Schema.fromJsonString (${effectLink("imports")}).`,
+    fileSystem: `Use FileSystem from effect with the NodeFileSystem layer instead of {{module}} {{name}} (${effectLink("imports")}).`,
+    http: `Call HTTP with HttpClient and serve it with HttpServer from effect/http, not {{module}}; only the hardened Node API servers import it (${effectLink("imports")}).`,
+    jsoncParser: `Do not add {{module}} uses: D-065 defers its removal with the unwired Node configuration code; keep new configuration in JSON decoded with Schema.fromJsonString (${effectLink("imports")}).`,
+    secureFileSystem: `Keep the node:fs primitive {{name}} from {{module}} inside an allow-listed secure filesystem adapter; Effect's FileSystem has no no-follow open, lstat, bigint descriptor identity, directory handle or executable check (${effectLink("adapters")}).`,
     xstate: `Do not add {{module}} uses: XState is being replaced by Effect; model the machine as a service with Ref or SubscriptionRef state and Effect.fn transitions (${effectLink("imports")}).`,
   },
   name: "restricted-imports",

@@ -30,7 +30,7 @@ void test("rejects double assertions into owned interfaces, data and local types
   const text = `import type { LocalNodeClient } from "@maiaos/sdk";
 import type { CliDependencies } from "../cli/dependencies.js";
 import { makeService } from "@/service";
-type Stub = { readonly ok: true };
+type Stub = Partial<LocalNodeClient>;
 const client = { status } as unknown as LocalNodeClient;
 const dependencies = <CliDependencies>(<unknown>{ node });
 const partial = {} as unknown as Partial<LocalNodeClient>;
@@ -56,4 +56,33 @@ void test("application code is out of scope and messages name the type", () => {
     messagesOf(ownedDoubleCast, testFile(), text)[0] ?? "",
     /^Do not force a value into the owned type LocalNodeClient with `as unknown as`: build the real implementation .+\(docs\/testing\.md#doubles\)\.$/u,
   );
+});
+
+void test("test doubles and Effect values cast into owned types are stubs", () => {
+  const text = `import { vi } from "vitest";
+import { Effect } from "effect";
+import type { LocalNodeClient } from "@maiaos/sdk";
+import type { NodeDatabaseResource } from "../storage/index.js";
+const mocked = vi.fn() as unknown as LocalNodeClient;
+const resource = Effect.succeed({}) as unknown as NodeDatabaseResource;
+`;
+  assert.deepEqual(reportsOf(ownedDoubleCast, testFile(), text), [
+    "ownedCast@5",
+    "ownedCast@6",
+  ]);
+});
+
+void test("a local type is owned only when it is built from owned code", () => {
+  const text = `import type { LocalNodeClient } from "@maiaos/sdk";
+type PermitRow = { readonly permit: string };
+type ClientStub = Pick<LocalNodeClient, "status">;
+interface Wrapped { readonly client: ClientStub }
+const rows = database.all() as unknown as readonly PermitRow[];
+const stub = {} as unknown as ClientStub;
+const wrapped = {} as unknown as Wrapped;
+`;
+  assert.deepEqual(reportsOf(ownedDoubleCast, testFile(), text), [
+    "ownedCast@6",
+    "ownedCast@7",
+  ]);
 });

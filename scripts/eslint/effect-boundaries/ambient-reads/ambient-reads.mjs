@@ -3,86 +3,110 @@ import ts from "typescript";
 import { applicationRule } from "../application-rule/index.mjs";
 import { effectLink } from "../policy/index.mjs";
 import {
+  bindingScopes,
   importBindings,
-  isIdentifierNamed,
-  isMemberOf,
+  isGlobalObject,
   nodesOf,
   reportAt,
 } from "../syntax/index.mjs";
 
 /**
  * @typedef {import("../syntax/syntax-rule.mjs").SyntaxInput} SyntaxInput
- * @typedef {import("../syntax/syntax-rule.mjs").Report} Report
+ * @typedef {import("../syntax/syntax.mjs").BindingScopes} BindingScopes
  * @typedef {import("../syntax/syntax.mjs").ImportBinding} ImportBinding
+ * @typedef {Readonly<{ imports: ReadonlyMap<string, ImportBinding>; scopes: BindingScopes }>} Names
  */
 
 const processModules = new Set(["node:process", "process"]);
 const cryptoModules = new Set(["crypto", "node:crypto"]);
 
-/** @param {ts.Node} node @param {string} object @param {string} method */
-const isMethodCall = (node, object, method) =>
-  ts.isCallExpression(node) && isMemberOf(node.expression, object, method);
-
-/** The binding imports `imported` from one of `modules`. @param {ImportBinding | undefined} binding @param {ReadonlySet<string>} modules @param {string} imported */
+/** The binding imports one of `imported` from one of `modules`. @param {ImportBinding | undefined} binding @param {ReadonlySet<string>} modules @param {ReadonlyArray<string>} imported */
 const importsFrom = (binding, modules, imported) =>
   binding !== undefined &&
   modules.has(binding.module) &&
-  binding.imported === imported;
+  imported.includes(binding.imported);
 
-/** `crypto`, `globalThis.crypto`, `crypto.webcrypto` or a node:crypto namespace. @param {ts.Expression} object @param {ReadonlyMap<string, ImportBinding>} imports */
-const isCryptoObject = (object, imports) =>
-  ts.isIdentifier(object)
-    ? object.text === "crypto" ||
-      importsFrom(imports.get(object.text), cryptoModules, "*") ||
-      importsFrom(imports.get(object.text), cryptoModules, "default")
-    : ts.isPropertyAccessExpression(object) &&
-      ["crypto", "webcrypto"].includes(object.name.text);
+/** A module object bound by `import x from` or `import * as x from`. @param {ts.Node} node @param {ReadonlySet<string>} modules @param {Names} names */
+const isModuleObject = (node, modules, { imports }) =>
+  ts.isIdentifier(node) &&
+  importsFrom(imports.get(node.text), modules, ["*", "default"]);
 
-/** `randomUUID()` imported from node:crypto, or `crypto.randomUUID()`. @param {ts.Node} node @param {ReadonlyMap<string, ImportBinding>} imports */
-const isRandomUuid = (node, imports) => {
-  if (!ts.isCallExpression(node)) return false;
-  const callee = node.expression;
-  if (ts.isIdentifier(callee))
-    return importsFrom(imports.get(callee.text), cryptoModules, "randomUUID");
+/** `object.method(...)` on the global `object`. @param {ts.Node} node @param {readonly [string, string]} member @param {Names} names */
+const isGlobalCall = (node, [object, method], { scopes }) =>
+  ts.isCallExpression(node) &&
+  ts.isPropertyAccessExpression(node.expression) &&
+  node.expression.name.text === method &&
+  isGlobalObject(node.expression.expression, object, scopes);
+
+/** The global process or the node:process module. @param {ts.Node} node @param {Names} names */
+const isProcess = (node, names) =>
+  isGlobalObject(node, "process", names.scopes) ||
+  isModuleObject(node, processModules, names);
+
+/** `process.env`, `import { env } from "node:process"` or `const { env } = process`. @param {ts.Node} node @param {Names} names */
+const isEnvironmentRead = (node, names) => {
+  if (ts.isPropertyAccessExpression(node))
+    return node.name.text === "env" && isProcess(node.expression, names);
+  if (ts.isImportSpecifier(node))
+    return importsFrom(names.imports.get(node.name.text), processModules, [
+      "env",
+    ]);
   return (
-    ts.isPropertyAccessExpression(callee) &&
-    callee.name.text === "randomUUID" &&
-    isCryptoObject(callee.expression, imports)
+    ts.isBindingElement(node) &&
+    (node.propertyName ?? node.name).getText() === "env" &&
+    ts.isVariableDeclaration(node.parent.parent) &&
+    node.parent.parent.initializer !== undefined &&
+    isProcess(node.parent.parent.initializer, names)
   );
 };
 
-/** `process.env`, also through globalThis. @param {ts.Node} node */
-const isProcessEnvironment = (node) => isMemberOf(node, "process", "env");
+/** `crypto` (Web Crypto), `globalThis.crypto`, node:crypto or its `webcrypto`. @param {ts.Expression} object @param {Names} names */
+const isCryptoObject = (object, names) =>
+  isGlobalObject(object, "crypto", names.scopes) ||
+  isModuleObject(object, cryptoModules, names) ||
+  (ts.isPropertyAccessExpression(object) &&
+    object.name.text === "webcrypto" &&
+    isModuleObject(object.expression, cryptoModules, names));
 
-/** `import { env } from "node:process"`. @param {ts.Node} node @param {ReadonlyMap<string, ImportBinding>} imports */
-const isEnvironmentImport = (node, imports) =>
-  ts.isImportSpecifier(node) &&
-  importsFrom(imports.get(node.name.text), processModules, "env");
+/** `randomUUID()` imported from node:crypto, or `crypto.randomUUID()`. @param {ts.Node} node @param {Names} names */
+const isRandomUuid = (node, names) => {
+  if (!ts.isCallExpression(node)) return false;
+  const callee = node.expression;
+  if (ts.isIdentifier(callee))
+    return importsFrom(names.imports.get(callee.text), cryptoModules, [
+      "randomUUID",
+    ]);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    callee.name.text === "randomUUID" &&
+    isCryptoObject(callee.expression, names)
+  );
+};
+
+/** `Date.now()`, `Date()` or an argument-less `new Date()`. @param {ts.Node} node @param {Names} names */
+const isClockRead = (node, names) =>
+  isGlobalCall(node, ["Date", "now"], names) ||
+  ((ts.isNewExpression(node) || ts.isCallExpression(node)) &&
+    isGlobalObject(node.expression, "Date", names.scopes) &&
+    (node.arguments?.length ?? 0) === 0);
 
 /**
- * @param {ts.Node} node @param {ReadonlyMap<string, ImportBinding>} imports
+ * @param {ts.Node} node @param {Names} names
  * @returns {string | undefined}
  */
-const classify = (node, imports) => {
-  if (isProcessEnvironment(node) || isEnvironmentImport(node, imports))
-    return "processEnv";
-  if (isMethodCall(node, "JSON", "parse")) return "jsonParse";
-  if (
-    isMethodCall(node, "Date", "now") ||
-    (ts.isNewExpression(node) &&
-      isIdentifierNamed(node.expression, "Date") &&
-      (node.arguments?.length ?? 0) === 0)
-  )
-    return "clock";
-  if (isMethodCall(node, "Math", "random")) return "random";
-  return isRandomUuid(node, imports) ? "uuid" : undefined;
+const classify = (node, names) => {
+  if (isEnvironmentRead(node, names)) return "processEnv";
+  if (isGlobalCall(node, ["JSON", "parse"], names)) return "jsonParse";
+  if (isClockRead(node, names)) return "clock";
+  if (isGlobalCall(node, ["Math", "random"], names)) return "random";
+  return isRandomUuid(node, names) ? "uuid" : undefined;
 };
 
 /** @param {SyntaxInput} input */
 const inspect = ({ tree }) => {
-  const imports = importBindings(tree);
+  const names = { imports: importBindings(tree), scopes: bindingScopes(tree) };
   return nodesOf(tree).flatMap((node) => {
-    const messageId = classify(node, imports);
+    const messageId = classify(node, names);
     return messageId === undefined ? [] : [reportAt(tree, node, messageId)];
   });
 };

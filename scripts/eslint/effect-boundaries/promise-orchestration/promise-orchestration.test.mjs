@@ -82,3 +82,13 @@ void test("messages name the Effect replacement and link the policy", () => {
     /^Replace Promise\.race with Effect\.all, Effect\.race or Effect\.raceAll.+\(docs\/effect\.md#promise-orchestration\)\.$/u,
   );
 });
+
+void test("rejects Promise.withResolvers and Promise.try", () => {
+  const text = `export const pending = Promise.withResolvers<void>();
+export const attempt = Promise.try(() => 1);
+`;
+  assert.deepEqual(reportsOf(promiseOrchestration, applicationFile(), text), [
+    "promiseFactory@1",
+    "promiseFactory@2",
+  ]);
+});

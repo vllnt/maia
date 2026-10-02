@@ -15,15 +15,15 @@ support and declaration files. The site has no `src/`; package `scripts/` and
 repository tooling are out of scope (Effect applies there only to scripts that
 orchestrate processes, by review). [Tests](./testing.md) have their own rules.
 
-| Rule                    | Reports                                                                                                 | Write instead                                                                                            |
-| ----------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `promise-orchestration` | `new Promise`, `Promise.all/race/allSettled/any`, `async` functions, `await`                            | `Effect.fn`, `Effect.gen`, `Effect.all`, `Effect.race`, `Effect.callback`                                |
-| `restricted-imports`    | `node:child_process`, `node:fs`, `fs/promises`, `node:http(s)`, `node:events`, `xstate`, `jsonc-parser` | `ChildProcess` (`effect/process`), `FileSystem`, `HttpClient` (`effect/http`), `PubSub`/`Queue`/`Stream` |
-| `raw-globals`           | `fetch`, `setTimeout`, `setInterval`, `queueMicrotask`                                                  | `HttpClient`, `Effect.sleep`, `Effect.timeout`, `Schedule`, `Effect.yieldNow`                            |
-| `ambient-reads`         | `process.env`, `JSON.parse`, `Date.now()`, `new Date()`, `Math.random`, `randomUUID`                    | `Config`, `Schema.fromJsonString`, `Clock`, `DateTime`, `Random`, `Crypto`                               |
-| `module-state`          | top-level `let` and `var`                                                                               | a `Ref` owned by the service's `Layer`                                                                   |
-| `error-classes`         | `class … extends Error` (and the other built-in errors)                                                 | `Data.TaggedError`, `Schema.TaggedError`                                                                 |
-| `console-output`        | `console.*`, `node:console`                                                                             | `Effect.log*` with a `Logger` layer; the `Console` or output service                                     |
+| Rule                    | Reports                                                                                                 | Write instead                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `promise-orchestration` | `new Promise`, `Promise.all/race/allSettled/any/withResolvers/try`, `async` functions, `await`          | `Effect.fn`, `Effect.gen`, `Effect.all`, `Effect.race`, `Effect.callback`                                                 |
+| `restricted-imports`    | `node:child_process`, `node:fs`, `fs/promises`, `node:http(s)`, `node:events`, `xstate`, `jsonc-parser` | `ChildProcess` (`effect/process`), `FileSystem`, `HttpClient` and `HttpServer` (`effect/http`), `PubSub`/`Queue`/`Stream` |
+| `raw-globals`           | `fetch`, `setTimeout`, `setInterval`, `queueMicrotask`                                                  | `HttpClient`, `Effect.sleep`, `Effect.timeout`, `Schedule`, `Effect.yieldNow`                                             |
+| `ambient-reads`         | `process.env`, `JSON.parse`, `Date.now()`, `new Date()`, `Math.random`, `randomUUID`                    | `Config`, `Schema.fromJsonString`, `Clock`, `DateTime`, `Random`, `Crypto`                                                |
+| `module-state`          | top-level `let` and `var`                                                                               | a `Ref` owned by the service's `Layer`                                                                                    |
+| `error-classes`         | `class … extends Error` (and the other built-in errors)                                                 | `Data.TaggedError`, `Schema.TaggedError`                                                                                  |
+| `console-output`        | `console.*`, `node:console`                                                                             | `Effect.log*` with a `Logger` layer; the `Console` or output service                                                      |
 
 Floating promises are already an error in every package through the shared
 profile's `@typescript-eslint/no-floating-promises` (`strictTypeChecked`); no
@@ -45,7 +45,9 @@ Processes go through `ChildProcess` from `effect/process` with the
 `PubSub`, `Queue` or `Stream`. XState is being replaced by Effect: model a
 machine as a service with `Ref` or `SubscriptionRef` state and `Effect.fn`
 transitions. `jsonc-parser` leaves with the unwired Node configuration code
-([D-065](./decisions.md#d-065)). Type-only imports load nothing and pass.
+([D-065](./decisions.md#d-065)). Type imports load nothing and pass,
+including `import { type X }` (the repository does not set
+`verbatimModuleSyntax`).
 
 ## Timers and fetch
 
@@ -89,14 +91,17 @@ every other rule still applies to it.
 - **SDK Promise facade:** the public SDK API and its `MaiaTransport` return
   Promises and take `AbortSignal`; its two public error classes extend `Error`
   so public declarations never reach `effect`.
-- **Pi adapters:** Pi's session factories, modes, tool `execute` callbacks and
-  event handlers take or return Promises.
+- **Pi adapters:** Pi's session factories, tool `execute` callbacks and event
+  handlers take or return Promises. The managed worker and the agent runner
+  mix Pi calls with Maia-owned lifecycle and dispatch, so they are not listed.
 - **Tauri, DOM and React bridges:** Tauri `invoke`, `getUserMedia`,
   `React.lazy`, a document-scoped stylesheet and a focus change after render.
-- **Secure filesystem:** files that need a primitive Effect's `FileSystem`
-  lacks (`lstat`, `fstat`, no-follow or exclusive open flags, directory
-  handles, the executable access check) may import `node:fs`. Plain
-  operations in them still belong in `FileSystem`.
+- **Secure filesystem:** `restricted-imports` counts each `node:fs` name
+  apart. The primitives Effect's `FileSystem` lacks (a no-follow `open` and
+  its raw descriptors, `lstat`, bigint descriptor identity through `fstat`,
+  `opendir`, the executable `access` check, `constants`) report as
+  `secureFileSystem`, which listed files may import; their plain operations
+  (`mkdir`, `readFile`, `rename`) still count against them.
 - **Node API HTTP server** and **native process host:** the hardened loopback
   servers keep `node:http`; the process host spawns its helper and process
   trees.
@@ -112,13 +117,14 @@ file no longer uses an allowance, so the list only shrinks too.
 The `effectBoundaries` section of `scripts/quality/lint-policy-baseline.json`
 records each `(rule, path)` with its occurrence count, exactly like the
 [source-organization baseline](./source-organization.md#legacy-baseline).
-ESLint suppresses a file's reports only up to its recorded count, so new code
-fails at once. `pnpm lint:policy` prints the counts per rule and workspace and
+ESLint stays silent on a file while its count is at most the recorded one and
+reports every occurrence in it once the count grows, so new code fails at once. `pnpm lint:policy` prints the counts per rule and workspace and
 fails on growth or stale entries. After a migration, run
 `node scripts/eslint/effect-boundaries/audit/audit.mjs --prune`, which lowers
 or removes entries and never adds one, and commit the smaller file.
 
 Limits: the rules read syntax, not types. They do not see a Promise returned
 by a helper, `.then` chains, `Effect.runPromise` islands, `throw` or
-`try`/`catch`, and they trust a local binding that shadows a global name.
-Reviewers still check those.
+`try`/`catch`. A binding shadows a global name only inside the scopes that
+declare it, and an alias of a global object (`const clock = Date;
+clock.now()`) passes `ambient-reads`. Reviewers still check those.

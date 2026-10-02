@@ -54,3 +54,14 @@ void test("tests are out of scope and messages name the replacement", () => {
     /^Replace setTimeout with Effect\.sleep, Effect\.timeout or a Schedule.+\(docs\/effect\.md#timers-and-fetch\)\.$/u,
   );
 });
+
+void test("rejects timers imported from node:timers and globals outside a shadowing scope", () => {
+  const text = `import { setTimeout as wait, setImmediate } from "node:timers";
+const make = (fetch: () => void) => fetch();
+fetch("global");
+`;
+  assert.deepEqual(reportsOf(rawGlobals, applicationFile(), text), [
+    "timer@1",
+    "fetch@3",
+  ]);
+});

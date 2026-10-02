@@ -42,3 +42,14 @@ void test("tests are out of scope and messages name the method", () => {
     /^Replace console\.warn with Effect\.log.+\(docs\/effect\.md#logging-and-output\)\.$/u,
   );
 });
+
+void test("rejects the console held or destructured, but not a parameter of that name", () => {
+  const text = `const { log } = console;
+export const sink = console;
+export const write = (console: { info: (line: string) => void }) => console.info("x");
+`;
+  assert.deepEqual(reportsOf(consoleOutput, applicationFile(), text), [
+    "consoleObject@1",
+    "consoleObject@2",
+  ]);
+});

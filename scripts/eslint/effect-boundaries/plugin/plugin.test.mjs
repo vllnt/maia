@@ -89,7 +89,7 @@ void test("every message says what to use instead and links an anchor of docs/ef
       );
       assert.match(
         message,
-        /\b(?:Use|Replace|Write|Read|Decode|Draw|Create|Declare|Move|Spawn|Call|Do not add)\b/u,
+        /\b(?:Use|Replace|Write|Read|Decode|Draw|Create|Declare|Move|Spawn|Call|Keep|Do not)\b/u,
       );
     });
   });

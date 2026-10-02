@@ -57,9 +57,9 @@ const rootName = (name) => {
     : undefined;
 };
 
-/** Every name a type refers to, type queries included. @param {ts.TypeNode} type @returns {ReadonlyArray<string>} */
-const referencedNames = (type) =>
-  [type, ...nodesOf(type)].flatMap((node) => {
+/** Every name a type or declaration refers to, type queries included. @param {ts.Node} root @returns {ReadonlyArray<string>} */
+const referencedNames = (root) =>
+  [root, ...nodesOf(root)].flatMap((node) => {
     if (ts.isTypeReferenceNode(node)) return [rootName(node.typeName) ?? ""];
     if (ts.isTypeQueryNode(node)) return [rootName(node.exprName) ?? ""];
     return ts.isExpressionWithTypeArguments(node)
@@ -67,38 +67,59 @@ const referencedNames = (type) =>
       : [];
   });
 
-/** Types and values the test file declares itself, which it owns. @param {ts.SourceFile} tree */
-const locallyDeclared = (tree) =>
-  new Set(
+/** The type aliases and interfaces the test file declares, by name. @param {ts.SourceFile} tree @returns {ReadonlyMap<string, ts.Node>} */
+const localTypes = (tree) =>
+  new Map(
     nodesOf(tree).flatMap((node) =>
-      (ts.isTypeAliasDeclaration(node) ||
-        ts.isInterfaceDeclaration(node) ||
-        ts.isClassDeclaration(node) ||
-        ts.isFunctionDeclaration(node)) &&
-      node.name !== undefined
-        ? [node.name.text]
+      ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node)
+        ? [/** @type {const} */ ([node.name.text, node])]
         : [],
     ),
   );
 
 /**
- * The first owned name the target type refers to: imported from a relative,
- * `@/` or `@maiaos/*` module, or declared in the test file. Owned aliases of
- * an OS or vendor facility that the policy lists do not count.
- * @param {ts.TypeNode} type @param {ReadonlyMap<string, ImportBinding>} imports @param {ReadonlySet<string>} local
+ * @typedef {Readonly<{ imports: ReadonlyMap<string, ImportBinding>; local: ReadonlyMap<string, ts.Node> }>} Names
  */
-const ownedName = (type, imports, local) =>
-  referencedNames(type).find(
-    (name) =>
-      !Object.hasOwn(testQualityPolicy.facilityTypes, name) &&
-      (local.has(name) || isOwnedModule(imports.get(name)?.module ?? "/")),
-  );
 
-/** A value imported from a third-party module: the cast describes vendor typings, not owned code. @param {ts.Expression} value @param {ReadonlyMap<string, ImportBinding>} imports */
+/**
+ * Whether a name stands for owned code: imported from a relative, `@/` or
+ * `@maiaos/*` module, or a local type built from such a name. A local shape
+ * of plain data (a SQLite row) and the OS or vendor aliases the policy lists
+ * are not owned.
+ * @param {string} name @param {Names} names @param {ReadonlySet<string>} [seen]
+ * @returns {boolean}
+ */
+const isOwnedName = (name, names, seen = new Set()) => {
+  if (Object.hasOwn(testQualityPolicy.facilityTypes, name) || seen.has(name))
+    return false;
+  const binding = names.imports.get(name);
+  if (binding !== undefined) return isOwnedModule(binding.module);
+  const declaration = names.local.get(name);
+  return (
+    declaration !== undefined &&
+    referencedNames(declaration).some((referenced) =>
+      isOwnedName(referenced, names, new Set([...seen, name])),
+    )
+  );
+};
+
+/**
+ * Test runners and Effect build doubles; a cast of their values is a stub,
+ * not a description of vendor typings.
+ * @param {string} module
+ */
+const isDoubleFactory = (module) =>
+  ["@effect/vitest", "effect", "node:test", "vitest"].includes(module) ||
+  module.startsWith("effect/") ||
+  module.startsWith("@effect/");
+
+/** A value from a third-party module other than a double factory: the cast describes vendor typings, not owned code. @param {ts.Expression} value @param {ReadonlyMap<string, ImportBinding>} imports */
 const isVendorValue = (value, imports) => {
   const root = valueRoot(value);
   const module = root === undefined ? undefined : imports.get(root)?.module;
-  return module !== undefined && !isOwnedModule(module);
+  return (
+    module !== undefined && !isOwnedModule(module) && !isDoubleFactory(module)
+  );
 };
 
 /** @param {ts.SourceFile} tree @param {ts.TypeNode} type */
@@ -111,14 +132,13 @@ const describeType = (tree, type) => {
 
 /** @param {SyntaxInput} input */
 const inspect = ({ tree }) => {
-  const imports = importBindings(tree);
-  const local = locallyDeclared(tree);
+  const names = { imports: importBindings(tree), local: localTypes(tree) };
   return nodesOf(tree).flatMap((node) => {
     const assertion = doubleAssertion(node);
     if (
       assertion === undefined ||
-      isVendorValue(assertion.value, imports) ||
-      ownedName(assertion.type, imports, local) === undefined
+      isVendorValue(assertion.value, names.imports) ||
+      !referencedNames(assertion.type).some((name) => isOwnedName(name, names))
     )
       return [];
     return [

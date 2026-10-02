@@ -24,16 +24,16 @@ narrow typed port the production code already declares.
 - **lint** `owned-module-mock`: no `vi.mock`, `vi.doMock` or `mock.module` of
   a relative, `@/` or `@maiaos/*` module.
 - **lint** `owned-double-cast`: no `as unknown as` into an owned type
-  (`LocalNodeClient`, `CliDependencies`, `NodeDatabaseResource`,
-  `ProcessResourceManagerService` and the like). SDK consumers build the real
-  client with `createLocalNodeClient` over a scripted transport; test invalid
-  input by passing `unknown` to the decoder. Owned aliases of an OS facility
-  are listed with a reason in the
+  (`LocalNodeClient`, `CliDependencies`, `NodeDatabaseResource` and the
+  like): one from a relative, `@/` or `@maiaos/*` module, or a local type
+  built from one. Build the real client with `createLocalNodeClient` over a
+  scripted transport, and pass invalid input to the decoder as `unknown`.
+  Casting a vendor value passes; `vi.fn()` and Effect values count. OS
+  facility aliases are listed in the
   [policy object](../scripts/eslint/test-quality/policy/policy.mjs).
 
-A fake shared by several test files lives in the owning scope's `testing/`,
-is owned by the real implementation's owner and passes the same contract
-cases as the live implementation.
+A fake shared by several test files lives in the owning scope's `testing/`
+and passes the same contract cases as the live implementation.
 
 ## Time
 
@@ -43,10 +43,13 @@ stream line, child IPC). Effect code runs under `TestClock`
 advances it with `TestClock.adjust`. A wall-clock deadline is only a hang
 guard, at least ten times the typical duration, never the assertion.
 
-- **lint** `test-sleep`: no `setTimeout`/`setInterval` call unless the
-  function or handle is named for a hang guard (`withDeadline`, `hangGuard`,
-  `deadline = setTimeout(…)`), no `node:timers/promises`, and no
-  `vi.useFakeTimers` in a file that imports Effect.
+- **lint** `test-sleep`: no `setTimeout`/`setInterval` call (global or
+  from `node:timers`) unless its handle, its delay or the nearest named
+  function around it is named for a hang guard (`withDeadline`,
+  `hangGuard`, `deadline = setTimeout(…)`, `HANG_GUARD_MS`); a callback
+  passed by name, as in `setTimeout(resolve, 10)`, is always a sleep. No
+  `node:timers/promises`, and no `vi.useFakeTimers` in a file that imports
+  Effect.
 
 ## Hermetic runs
 
@@ -60,8 +63,8 @@ repository or a non-loopback network.
 Every callable operation needs a protocol schema test, an SDK request test
 over a transport, a Node handler test on real SQLite and, where the CLI or SDK
 exposes it, a built-boundary test; `scripts/quality/registry-parity.mjs`
-checks that the registry, SDK and CLI agree. Assert outcomes (returned values, rows, receipts, events, emitted bytes); keep
-call assertions for "must not happen" guards.
+checks that the registry, SDK and CLI agree. Assert outcomes (values, rows,
+receipts, events, bytes); keep call assertions for "must not happen" guards.
 
 ## Fixtures, snapshots and flakes
 

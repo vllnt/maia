@@ -57,3 +57,18 @@ void test("fake timers are fine without Effect, and application code is out of s
     /^Do not sequence a test with setTimeout: wait on the event itself .+ such as withDeadline \(docs\/testing\.md#time\)\.$/u,
   );
 });
+
+void test("a callback passed by name is a sleep whatever the names around it", () => {
+  const text = `const waitPastDeadline = () => new Promise((resolve) => { setTimeout(resolve, 100); });
+const guarded = setTimeout(() => child.kill(), HANG_GUARD_MS);
+const limited = setTimeout(() => reject(new Error("late")), limits.deadlineMs);
+import { setInterval as every } from "node:timers";
+every(() => undefined, 10);
+const later = await import("node:timers/promises");
+`;
+  assert.deepEqual(reportsOf(testSleep, testFile(), text), [
+    "sleep@1",
+    "sleep@5",
+    "timerPromises@6",
+  ]);
+});
