@@ -341,6 +341,7 @@ const connection: Connection = {
 const noTurns: Turn[] = [];
 
 const activation = (root: string): ExecutorSessionActivationInput => ({
+  access: "read",
   activationAttemptId: "launching:attempt",
   commandId: "command_codex_items",
   executor: { connectionId: "connection_01", kind: "codex-cli" },
