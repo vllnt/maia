@@ -85,6 +85,33 @@ test("@desktop one window lists every Node's Sessions, narrows to one Node and s
   ).toBeVisible();
   await page.screenshot({ path: `${SCREENSHOTS}/desktop-all-nodes.png` });
 
+  // In the combined view, a Session's detail and stop go to its own Node.
+  await work(page)
+    .getByRole("button", {
+      name: /^idle: Project 1000, session_1000_1, on vps$/u,
+    })
+    .click();
+  await expect(
+    page.getByRole("region", { name: "Session session_1000_1" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("x");
+  await page
+    .getByRole("dialog", { name: "Stop Session" })
+    .getByRole("button", { exact: true, name: "Stop Session" })
+    .click();
+  await expect(
+    work(page).getByText(/^Stopped session_1000_1 \(receipt /u),
+  ).toBeVisible();
+  const stopsOn = async (remote?: string) => {
+    const recorded = await Effect.runPromise(recordedCalls(page, remote));
+    return recorded
+      .filter((call) => call.method === "session.stop")
+      .map((call) => call.parameters.sessionId);
+  };
+  expect(await stopsOn("vps")).toEqual(["session_1000_1"]);
+  expect(await stopsOn()).toEqual([]);
+
   await nodes(page).getByRole("button", { name: "vps · ready" }).click();
   await work(page).getByRole("button", { name: "All Sessions 2" }).click();
   await expect(

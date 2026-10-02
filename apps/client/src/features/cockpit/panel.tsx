@@ -2,11 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import {
   ALL_NODES,
-  type Cockpit,
-  type CockpitClient,
   type CockpitState,
-  combineCockpits,
-  emptyPortfolioIndex,
   projectOverview,
   projectPortfolioList,
 } from "@maiaos/client-core/cockpit";
@@ -17,8 +13,8 @@ import { launchEffect } from "../../platform/runtime";
 import type { InputFieldHandle } from "../../ui/atoms";
 import { StatusPanel } from "../../ui/molecules";
 
-import type { CreationTarget } from "./creation";
 import { keyboardSurface } from "./keyboard-port";
+import { type Routing, useNodeView } from "./node-view";
 import { useOnboarding } from "./onboarding";
 import { OverlayHost } from "./overlay-host";
 import {
@@ -34,7 +30,7 @@ import {
   keyboardContext,
   reduceCockpitUi,
 } from "./ui.model";
-import { type NodeCockpit, useCockpit } from "./use-cockpit";
+import { useCockpit } from "./use-cockpit";
 import { useKeyboardCommands } from "./use-keyboard-commands";
 import { WorkBody } from "./work-body";
 import type { NodeChoice } from "./work-header";
@@ -134,16 +130,6 @@ const uiTargets = (
   view: ui.view,
 });
 
-/** Where the shown view's actions go: each Session's own Node. */
-type Routing = {
-  readonly attachFor: (sessionId: string) => NodeCockpit["attach"];
-  readonly clientFor: (sessionId: string) => CockpitClient;
-  readonly cockpitFor: (sessionId: string) => Cockpit;
-  readonly creationTargets: readonly [CreationTarget, ...CreationTarget[]];
-  /** This computer's Node, which first-run setup configures. */
-  readonly local: CockpitClient;
-};
-
 type ReadyProps = {
   readonly nodes: NodeChoice;
   readonly onToggleMaximized?: () => void;
@@ -224,76 +210,6 @@ function ReadyCockpit({
     </View>
   );
 }
-
-type NodeViewInput = {
-  readonly cockpits: readonly NodeCockpit[];
-  readonly filter: string;
-  readonly states: ReadonlyMap<string, CockpitState>;
-};
-
-/**
- * The state the panel shows: one Node's, or with more than one Node and no
- * filter, every Node's combined.
- */
-const shownState = ({ cockpits, filter, states }: NodeViewInput) => {
-  const parts = cockpits.flatMap(({ node }) => {
-    const state = states.get(node.nodeId);
-    return state === undefined ? [] : [{ node, state }];
-  });
-  if (cockpits.length > 1 && filter === ALL_NODES)
-    return parts.length === 0 ? undefined : combineCockpits(parts);
-  return states.get(
-    filter === ALL_NODES ? (cockpits[0]?.node.nodeId ?? "") : filter,
-  );
-};
-
-const creationTarget =
-  (states: NodeViewInput["states"]) =>
-  ({ client, node }: NodeCockpit): CreationTarget => ({
-    client,
-    index: states.get(node.nodeId)?.index ?? emptyPortfolioIndex(node.nodeId),
-    node,
-  });
-
-/** Each Session goes to its own Node; New Session starts on the shown one. */
-const routingFor = (
-  { cockpits, filter, states }: NodeViewInput,
-  shown?: CockpitState,
-) => {
-  const [first] = cockpits;
-  if (first === undefined) return;
-  const owner = (sessionId: string): NodeCockpit => {
-    const nodeId =
-      filter === ALL_NODES
-        ? shown?.index.sessionNodes?.get(sessionId)?.nodeId
-        : filter;
-    return (
-      cockpits.find((candidate) => candidate.node.nodeId === nodeId) ?? first
-    );
-  };
-  const lead = cockpits.find(({ node }) => node.nodeId === filter) ?? first;
-  const routing: Routing = {
-    attachFor: (sessionId) => owner(sessionId).attach,
-    clientFor: (sessionId) => owner(sessionId).client,
-    cockpitFor: (sessionId) => owner(sessionId).cockpit,
-    creationTargets: [
-      creationTarget(states)(lead),
-      ...cockpits
-        .filter((candidate) => candidate !== lead)
-        .map(creationTarget(states)),
-    ],
-    local: first.client,
-  };
-  return routing;
-};
-
-/** The shown state and where its actions go, recomputed when an input changes. */
-const useNodeView = ({ cockpits, filter, states }: NodeViewInput) =>
-  useMemo(() => {
-    const input = { cockpits, filter, states };
-    const state = shownState(input);
-    return { routing: routingFor(input, state), state };
-  }, [cockpits, filter, states]);
 
 /**
  * The work panel's cockpit: what needs attention, every Session of the
