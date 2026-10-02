@@ -211,13 +211,17 @@ A coding Session (S5) writes code in a worktree of its own
   through the existing worktree owner (`execution.worktree.create`), on branch
   `maia/<workspace-id>` beside the repository in `.maia-worktrees/`. The
   Session runs there; its `worktree` field shows the base, branch, setup
-  outcome and state (`active`, `archived`, `removed`).
+  outcome, the worker Skills its latest launch injected (`skills`) and state
+  (`active`, `archived`, `removed`).
 - The Project lists what each worktree gets in `.maia/worktree.json` in its
   canonical checkout, which the Node reads without following links:
 
   ```json
   { "schemaVersion": 1, "copy": [".env"], "setup": ["pnpm", "install"] }
   ```
+
+  `"workerSkills": false` turns off the `maia-worker` Skill for the
+  Project's new coding Sessions.
 
   Each `copy` path must be relative, outside `.git`, git-ignored in the
   canonical checkout, a regular file of up to 1 MiB (8 MiB together), and
@@ -288,6 +292,15 @@ A coding Session (S5) writes code in a worktree of its own
 - Only a person creates a coding Session: a Session's own credential that
   asks for `worktree` fails `role_denied`.
 - Integration (rebase, tests, merge, pull request) stays with a person.
+
+- Before each launch the Node injects the `maia-worker` Skill: into
+  `.agents/skills/maia-worker/` in the worktree, ignored through the
+  repository's `.git/info/exclude`, for Codex (and Pi and Cursor), and as a
+  launch plugin with the `Skill` tool for Claude Code, which reads no
+  Skills folder under Maia's worker profile. It never writes `~/.claude`,
+  `~/.codex` or an account root
+  ([worker Skill at launch](../maia-node/harness-configuration.md#worker-skill-at-launch)).
+  On macOS a worker cannot run `maia` from its sandbox yet (S18c).
 
 ## Coordinator plugin and `maia mcp`
 
