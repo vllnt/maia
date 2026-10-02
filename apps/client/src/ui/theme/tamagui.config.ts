@@ -161,12 +161,16 @@ export const space = {
   space16: 64,
 } as const;
 
-/** Control 16, card 24, window 28 and pill shapes; `label` is the status pill. */
+/**
+ * Control 16, panel (the design's card) 24, window 28 and pill shapes;
+ * `label` is the status pill. `panel` avoids the `card` color role, which a
+ * `$card` lookup would resolve first.
+ */
 export const radius = {
-  card: 24,
   control: 16,
   label: 10,
   none: 0,
+  panel: 24,
   pill: 999,
   window: 28,
 } as const;

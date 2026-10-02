@@ -151,7 +151,7 @@ const createMessageFrameStyles = (
     message: {
       backgroundColor: colors.controlQuiet,
       borderColor: colors.controlQuiet,
-      borderRadius: radius.card,
+      borderRadius: radius.panel,
       borderWidth: 1,
       gap: space.space1,
       maxWidth: layout === "compact" ? "94%" : 720,
@@ -208,7 +208,7 @@ const createComposerStyles = (
       alignItems: layout === "compact" ? "stretch" : "flex-end",
       backgroundColor: colors.surfaceRaised,
       borderColor: colors.border,
-      borderRadius: radius.card,
+      borderRadius: radius.panel,
       borderWidth: 1,
       flexDirection: layout === "compact" ? "column" : "row",
       gap: space.space2,
@@ -310,7 +310,7 @@ const createConfirmationFrameStyles = (
     confirmation: {
       backgroundColor: colors.surfaceRaised,
       borderColor: colors.border,
-      borderRadius: radius.card,
+      borderRadius: radius.panel,
       borderWidth: 1,
       gap: space.space3,
       maxHeight: "90%",

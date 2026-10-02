@@ -16,7 +16,7 @@ import {
   presentationStateAccessibility,
   type PresentationStateKind,
 } from "../atoms";
-import { icon } from "../theme";
+import { elevation, icon } from "../theme";
 
 const statusGlyphs = {
   empty: "circleSlash",
@@ -38,16 +38,13 @@ const PanelCard = styled(View, {
   alignItems: "flex-start",
   backgroundColor: "$surfaceRaised",
   borderColor: "$border",
-  borderRadius: "$card",
+  borderRadius: "$panel",
   borderWidth: 1,
+  boxShadow: elevation.d2,
   gap: "$space3",
   maxWidth: 560,
   name: "MaiaStatusPanelCard",
   padding: "$space6",
-  shadowColor: "$shadow",
-  shadowOffset: { height: 12, width: 0 },
-  shadowOpacity: 1,
-  shadowRadius: 32,
   width: "100%",
 });
 

@@ -37,7 +37,7 @@ const SwitcherScrim = styled(View, {
 const SwitcherCard = styled(View, {
   backgroundColor: "$surfaceRaised",
   borderColor: "$border",
-  borderRadius: "$card",
+  borderRadius: "$panel",
   borderWidth: 1,
   gap: "$space3",
   maxHeight: "86%",

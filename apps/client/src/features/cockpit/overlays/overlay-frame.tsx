@@ -35,7 +35,7 @@ export function OverlayFrame({
           aria-modal
           backgroundColor="$background"
           borderColor="$border"
-          borderRadius="$card"
+          borderRadius="$panel"
           borderWidth={1}
           gap="$space2"
           maxHeight="85%"
