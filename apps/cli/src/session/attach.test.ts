@@ -247,3 +247,41 @@ void test("session attach reports a Node error frame and rejects a malformed cur
   assert.equal(malformed.code, 64);
   assert.deepEqual(malformed.calls, []);
 });
+
+void test("session attach prints a cut open item as a tail and continues it", async () => {
+  const run = await runAttach(
+    ["session", "attach", "session_cli", "--no-follow"],
+    [
+      [
+        attached("snapshot"),
+        records(
+          { ...fields(1), type: "turn.started" },
+          started(2, { kind: "message", role: "assistant", text: "" }),
+        ),
+        {
+          ...shell,
+          data: {
+            openItems: [
+              {
+                itemId: "item_2",
+                kind: "message",
+                sequence: 9,
+                text: "end of a long answer",
+                truncated: true,
+                turnId: "turn_01",
+              },
+            ],
+            sequence: 9,
+          },
+          kind: "synchronized",
+          terminal: false,
+        },
+      ],
+    ],
+  );
+  assert.equal(run.code, 0);
+  assert.equal(
+    run.stdout,
+    "## turn turn_01\nassistant> …end of a long answer\n",
+  );
+});

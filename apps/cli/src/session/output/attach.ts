@@ -175,18 +175,35 @@ const renderRecord = (
   }
 };
 
+/**
+ * A tail the Node cut to fit the frame: it prints after an ellipsis, live
+ * deltas continue it, and the item's final text adds nothing more.
+ */
+const writeTail = (rendered: Rendered, open: SessionOpenItem): Rendered => {
+  const appended = emit(onItemLine(rendered, open.itemId), `…${open.text}`);
+  return {
+    ...appended,
+    state: {
+      ...appended.state,
+      written: new Map(appended.state.written).set(
+        open.itemId,
+        Number.MAX_SAFE_INTEGER,
+      ),
+    },
+  };
+};
+
 /** A late viewer sees each open item's text so far, then its live deltas. */
 const renderOpenItems = (
   rendered: Rendered,
   openItems: readonly SessionOpenItem[],
 ): Rendered =>
-  openItems.reduce(
-    (current, open) =>
-      current.state.written.has(open.itemId)
-        ? writeItemText(current, open.itemId, open.text)
-        : current,
-    rendered,
-  );
+  openItems.reduce((current, open) => {
+    if (!current.state.written.has(open.itemId)) return current;
+    return open.truncated === true
+      ? writeTail(current, open)
+      : writeItemText(current, open.itemId, open.text);
+  }, rendered);
 
 const renderFrameText = (
   state: AttachRenderState,
