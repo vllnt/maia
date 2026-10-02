@@ -61,8 +61,12 @@ also points at a canary build.
 - **Profiles.** A profile has its own runtime directory, database and
   observability files. Each dev worktree runs its own profile and `MAIA_HOME`.
 - **Sessions and executors.** A Session runs one vendor executor, Codex through
-  `codex app-server` or Claude Code through the Claude Agent SDK, in a
-  Maia-created Git worktree. Workers are read-only today. A Session is bound to
+  `codex app-server` or Claude Code through the Claude Agent SDK. A reading
+  Session runs read-only in its Workspace; a coding Session (`--base`) gets a
+  worktree of its own and writes only there, with `session diff` and
+  `session archive` to review and retire it
+  ([coding Sessions](../../docs/maia-swarm/external-executors.md#coding-sessions)).
+  A Session is bound to
   one account Connection; when the caller names only the executor kind, the
   Node picks the eligible account with the most usage left. At most 8 Sessions
   run at once on a Node; each account allows 2 by default (1–16, set with

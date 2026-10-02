@@ -162,7 +162,7 @@ stands for `maia [--json] [--profile <name>]`.
 … workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … workspace show <workspace-id>
 … workspace repo add <workspace-id> <repository> --expected-revision <revision> [--name <name>] [--command-id <id>]
-… session create <workspace-id> [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]
+… session create <workspace-id> [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--base <branch-tag-or-commit>]
 … session list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … session show <session-id>
 … session events <session-id> [--limit <1..32>] [--after <session-cursor>]
@@ -287,9 +287,11 @@ catalog itself is planned with R10
 
 #### Sessions, turns and the coordinator MCP server
 
-Vendor executor Sessions (S3, S4a, S4c, S6).
+Vendor executor Sessions (S3, S4a, S4c, S6) and coding Sessions (S5).
 
 ```text
+… session diff <session-id> [--stat]
+… session archive <session-id> --expected-revision <revision> [--command-id <id>]
 … session start <session-id> --expected-revision <revision> [--command-id <id>]
 … session stop <session-id> --expected-revision <revision> [--command-id <id>]
 … session resume <session-id> --expected-revision <revision> [--command-id <id>]
@@ -316,6 +318,13 @@ Vendor executor Sessions (S3, S4a, S4c, S6).
   `session resume` exits 75 while the previous runtime is still stopping;
   `turn wait` defaults to `--timeout 600`, exits 74 when the turns have not
   settled, and never returns turn text (`turn show --include-content` does).
+- `session create --base` makes a coding Session: the Node creates its own
+  worktree Workspace from that ref on branch `maia/<workspace-id>` and the
+  worker may write inside it
+  ([coding Sessions](../maia-swarm/external-executors.md#coding-sessions)).
+  `session diff` prints one line per changed file and a total, then the patch
+  (at most 48 KiB) unless `--stat`; `session archive` prints the Session,
+  state, revision, branch, snapshot and the time the Node prunes the worktree.
 - `session agent-permission` previews and confirms a human-only Agent grant
   ([README](../../apps/cli/README.md)); it enables no bound worker.
 - `maia mcp` serves the coordinator tools of the protocol registry over
@@ -575,7 +584,6 @@ The owner document holds the design; this table is the index.
 
 | Slice   | Commands                                                                                                                                                                              | Design                                                                                                                 |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| S5      | `session diff <session-id> [--stat]`, `session archive <session-id>`                                                                                                                  | [Isolation and review](../maia-swarm/coordination.md#isolation-and-review)                                             |
 | S12     | `session attach <session-id>`: live renderer; `/detach` closes only this client                                                                                                       | [Live Session item stream](../maia-node/architecture.md#live-session-item-stream)                                      |
 | S13     | `config.resolve`, `config.plan`, `config.apply`, `config.drift`, `config.import`                                                                                                      | [Harness configuration](../maia-node/harness-configuration.md#operations) ([decision](../decisions.md#d-039))          |
 | S14     | `node add <host>` over SSH                                                                                                                                                            | [ROADMAP S14](../../ROADMAP.md#v1-external-brain-and-vendor-executors)                                                 |

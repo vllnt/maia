@@ -3,8 +3,8 @@
 Status: **Source candidate**: the Codex executor (S3), `session observe`
 (S3b), the Claude Code executor (S6), stop, resume, wait and the `maia` plugin
 (S4a), `maia mcp` (S4c), Node account selection, the Linux process host
-(first part of S10), and the S18a Session-bound worker credential with S18b
-fan-out guards. **Planned**: S1, S4b, S2 pools, S5 coding workers, S7
+(first part of S10), the S18a Session-bound worker credential with S18b
+fan-out guards, and coding Sessions (S5). **Planned**: S1, S4b, S2 pools, S7
 scale, the rest of S10, and S11
 ([roadmap](../../ROADMAP.md#v1-external-brain-and-vendor-executors)).
 
@@ -192,6 +192,67 @@ reaches the Node only with its own credential, never the operator's bearer.
   worker cannot use the credential yet; S5 coding workers and S18c plugins
   open that path.
 
+## Coding Sessions
+
+A coding Session (S5) writes code in a worktree of its own
+([decision](../decisions.md#d-nnn)).
+
+- `session create <workspace-id> --executor <kind> --base <ref>` (MCP
+  `session_create` with `worktree.baseRef`) resolves the ref to a commit in
+  the Workspace's registered repository and creates a new worktree Workspace
+  through the existing worktree owner (`execution.worktree.create`), on branch
+  `maia/<workspace-id>` beside the repository in `.maia-worktrees/`. The
+  Session runs there; its `worktree` field shows the base, branch, setup
+  outcome and state (`active`, `archived`, `removed`).
+- The Project lists what each worktree gets in `.maia/worktree.json` in its
+  canonical checkout, which the Node reads without following links:
+
+  ```json
+  { "schemaVersion": 1, "copy": [".env"], "setup": ["pnpm", "install"] }
+  ```
+
+  Each `copy` path must be relative, outside `.git`, git-ignored in the
+  canonical checkout, a regular file of up to 1 MiB (8 MiB together), and
+  never reached through a link on either side; the Node checks every file
+  before it creates the worktree and writes copies with mode 0600. The setup
+  command is recorded at creation and runs once, before the first launch, as
+  a managed Project command in the worktree (15 minutes, private `TMPDIR`,
+  output drained). A Node whose process manager admits no Project command
+  (today every macOS Node outside tests) fails such a launch closed with
+  `command_not_implemented`; the Session's `worktree.setup` reads `failed`.
+
+- Writes stay in the worktree. Codex runs profile `maia-write`. Claude Code
+  gets the editors, whose real target path (through the nearest existing
+  folder) must stay in the worktree and outside any `.git`, and Bash in its
+  sandbox: writes to the worktree and private temp only, no reads of the
+  home folder, the Node's state (account roots) or sibling worktrees, no
+  network, never unsandboxed. Paths starting with `~` are refused, because
+  Claude expands them itself. Neither worker can read or write the
+  repository's Git metadata, so Git commands that need it fail inside the
+  worker; the Node commits for it. Toolchains outside the minimal system
+  paths (for example under the home folder) are unreadable too.
+- `session diff <session-id> [--stat]` (MCP `session_diff`) lists each
+  changed file with its line counts, then the patch, cut at 48 KiB. An active
+  worktree diffs live, untracked files included, through a Node-private index
+  that leaves the worktree's own index alone; an archived one diffs its
+  branch snapshot.
+- `session archive <session-id> --expected-revision <revision>` (MCP
+  `session_archive`, destructive) stops the Session if it runs, waits for its
+  runtime to end, commits every uncommitted, non-ignored change to the
+  Session branch as Maia (no hooks, no signing) and records the archive with
+  a receipt and `session.archived`. The branch always stays; start and resume
+  refuse an archived Session.
+- One hour later the Node prunes the worktree through
+  `execution.worktree.remove`: the removal plan refuses a dirty, moved,
+  re-pointed or busy worktree and anything Maia did not create, and the
+  succeeded removal operation (folder gone, unregistered from Git) is the
+  cleanup proof the Node records with `session.worktree.removed`. A blocked
+  worktree stays and is retried every five minutes.
+- Every Git operation first re-observes the worktree's identity, so a worker
+  that re-points its `.git` file at another repository makes diff, archive
+  and pruning fail closed.
+- Integration (rebase, tests, merge, pull request) stays with a person.
+
 ## Coordinator plugin and `maia mcp`
 
 - The `maia` Claude Code plugin (`plugins/maia`, listed by the repository's
@@ -318,10 +379,10 @@ cap); `turn send` refuses a limited account and names its reset time.
 Containment is the vendor sandbox that Maia configures, read-only first
 ([decision](../decisions.md#d-015)).
 
-| Phase                            | Codex                                                                                                                                          | Claude                                                                                                   |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Read-only (current)              | Profile `maia-read` (extends `:read-only`): root deny, minimal read, worktree read, network off, passed only as `-c` overrides; approvals off. | Read, Grep and Glob only inside the worktree; Bash, writes, web and MCP denied; no interactive approval. |
-| Coding (S5, after qualification) | Profile `maia-write`: worktree write, same denials.                                                                                            | Bash only through Claude's sandbox after the same decoy qualification; writes inside the worktree.       |
+| Phase                         | Codex                                                                                                                                          | Claude                                                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Read-only (current)           | Profile `maia-read` (extends `:read-only`): root deny, minimal read, worktree read, network off, passed only as `-c` overrides; approvals off. | Read, Grep and Glob only inside the worktree; Bash, writes, web and MCP denied; no interactive approval. |
+| Coding (S5, source candidate) | Profile `maia-write` (extends `:read-only`): worktree write, the same denials; qualified on macOS against decoys with `codex sandbox`.         | Read, Grep, Glob, Edit, Write, NotebookEdit inside the worktree; Bash only in Claude's sandbox.          |
 
 `/tmp` stays reachable under the Codex profile, so each Session gets its own
 temporary directory.

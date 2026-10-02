@@ -46,7 +46,8 @@ before it returns the client.
 
 - **One typed client.** `LocalNodeClient` has one method per operation, for
   example `createSession`, `startSession`, `sendTurn`, `waitTurns`,
-  `observeSessions`, `stopSession`, `resumeSession`, `getReceipt`,
+  `observeSessions`, `stopSession`, `resumeSession`, `diffSession`,
+  `archiveSession`, `getReceipt`,
   `listConnections` and `showConnectionUsage`. Parameters and results are the
   `@maiaos/protocol` types, validated on both sides. Human-only methods such as
   `previewHoldPlace`, `confirmHoldPlace`, `previewHoldRelease`,

@@ -1,6 +1,6 @@
 # Swarm coordination: primitives and Skills
 
-Status: **Planned** (S5, S15–S22 in the
+Status: **Planned** (S15–S22 in the
 [roadmap](../../ROADMAP.md#swarm-coordination-slices)). Source candidates
 today: S16 port leases, the S19 Run ledger, S18a Session-bound worker
 credentials, S18b fan-out guards, the `maia-orchestration` Skill and
@@ -146,11 +146,14 @@ state names ([decision](../decisions.md#d-073)).
 
 ## Isolation and review
 
-Each coding Session works in its own worktree from a base ref. Creation runs
-the Project's setup command and copies the git-ignored files the Project lists
-(such as `.env`). `session diff [--stat]` shows the change against the base;
-`session archive` stops the Session, removes the worktree with a cleanup proof
-and keeps the branch; archived worktrees are pruned after a delay. Integration
+Source candidate (S5; details in
+[coding Sessions](./external-executors.md#coding-sessions)). Each coding
+Session works in its own worktree from a base ref. Creation copies the
+git-ignored files the Project lists in `.maia/worktree.json` (such as `.env`);
+the Project's setup command runs before the first launch where the Node admits
+Project commands. `session diff [--stat]` shows the change against the base;
+`session archive` stops the Session, commits its work to the kept branch, and
+an hour later the Node removes the worktree with a cleanup proof. Integration
 (rebase, test, merge or pull request) always needs a person's confirmation.
 
 ## Safety

@@ -1583,3 +1583,38 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   Node only once S5 or S18c give them network and a client.
 - **Links:** [worker credential](./maia-swarm/external-executors.md#session-bound-worker-credential),
   [safety](./maia-swarm/coordination.md#safety).
+
+<a id="d-nnn"></a>
+
+## D-NNN Coding Sessions write in a Node-created worktree of their own (2026-10-02) — status: accepted
+
+- **Decision:** a coding Session (S5) is a vendor executor Session created
+  with a base ref. The Node creates a worktree Workspace for it through the
+  existing worktree owner, on branch `maia/<workspace-id>`, and the worker
+  writes only there: Codex through the `maia-write` profile (the read-only
+  profile with its worktree writable), Claude Code through its editors under
+  the PreToolUse guard and Bash in Claude's sandbox. The Project's
+  `.maia/worktree.json` in its canonical checkout lists the git-ignored
+  files to copy and one setup command. `session diff` reads the change;
+  `session archive` stops the Session, commits its work to the kept branch as
+  Maia, and the Node removes the worktree an hour later through
+  `execution.worktree.remove`, whose operation is the cleanup proof.
+- **Why:** swarms need workers that change code without reaching other
+  folders, other worktrees or credentials, and a person reviews and
+  integrates their branches. Reusing the worktree owner keeps one creation
+  and removal path with its identity checks and dirty refusal.
+- **Rejected:** letting workers commit (their sandbox cannot write Git
+  metadata outside the worktree, and should not); setup and copy lists from
+  the base ref's own files (a worker-authored branch could then plant a
+  command the Node runs unsandboxed); removing the worktree inside the
+  archive request; a new process tier for Project setup commands without a
+  person's approval.
+- **Consequences:** setup commands run as managed Project commands, which a
+  macOS Node refuses today, so coding Sessions there fail to launch while a
+  Project lists one. Workers cannot run Git commands that need the
+  repository metadata or toolchains outside the minimal system paths.
+  Sessions in a Maia-created worktree Workspace now launch from that
+  worktree's own root identity, and the Claude guard refuses `~` paths.
+- **Links:** [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
+  [isolation and review](./maia-swarm/coordination.md#isolation-and-review),
+  [roadmap S5](../ROADMAP.md#swarm-coordination-slices).

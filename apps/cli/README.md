@@ -39,26 +39,36 @@ maia --json turn wait <turn-id> --timeout 600
 maia --json turn show <turn-id> --include-content
 ```
 
+A coding Session writes in a worktree of its own from a base ref; review and
+retire it with `diff` and `archive`
+([coding Sessions](../../docs/maia-swarm/external-executors.md#coding-sessions)):
+
+```sh
+maia --json session create <workspace-id> --executor claude-code --base main --command-id code-1
+maia session diff <session-id> --stat
+maia --json session archive <session-id> --expected-revision <revision> --command-id archive-1
+```
+
 ## Commands
 
 `maia help` lists every usage line; `maia help --json` separates implemented
 commands from source candidates; `maia help <family>` shows one family.
 
-| Family                                    | What it does                                                              |
-| ----------------------------------------- | ------------------------------------------------------------------------- |
-| `status`, `monitor`                       | Node readiness and health; a one-time loopback URL for the admin monitor  |
-| `login`, `connection`, `integration`      | Sign in worker accounts and model providers, usage, executable approval   |
-| `project`, `workspace`, `container`       | Register repositories, Project guards, Workspaces and containers          |
-| `session`, `turn`                         | Create, start, observe, stop and resume workers; send, wait and interrupt |
-| `receipt`                                 | Look up the outcome of any mutation by command ID                         |
-| `port`                                    | Advisory loopback port leases for Sessions sharing one machine            |
-| `hold`                                    | Emergency holds on exact Projects and accounts; release them              |
-| `interaction`                             | Record-only questions to a person                                         |
-| `run`, `terminal`, `execution`, `context` | Runs and the Run ledger, terminals, execution environments, context       |
-| `presentation`, `provider`                | Read-only view specifications and model-provider pools                    |
-| `agent`                                   | Maia's interactive coding agent on the official Pi SDK                    |
-| `mcp`                                     | Coordinator MCP server over stdio                                         |
-| `recovery`, `version`                     | Model-free installation check and version                                 |
+| Family                                    | What it does                                                                             |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `status`, `monitor`                       | Node readiness and health; a one-time loopback URL for the admin monitor                 |
+| `login`, `connection`, `integration`      | Sign in worker accounts and model providers, usage, executable approval                  |
+| `project`, `workspace`, `container`       | Register repositories, Project guards, Workspaces and containers                         |
+| `session`, `turn`                         | Create, start, observe, stop, resume, diff and archive workers; send, wait and interrupt |
+| `receipt`                                 | Look up the outcome of any mutation by command ID                                        |
+| `port`                                    | Advisory loopback port leases for Sessions sharing one machine                           |
+| `hold`                                    | Emergency holds on exact Projects and accounts; release them                             |
+| `interaction`                             | Record-only questions to a person                                                        |
+| `run`, `terminal`, `execution`, `context` | Runs and the Run ledger, terminals, execution environments, context                      |
+| `presentation`, `provider`                | Read-only view specifications and model-provider pools                                   |
+| `agent`                                   | Maia's interactive coding agent on the official Pi SDK                                   |
+| `mcp`                                     | Coordinator MCP server over stdio                                                        |
+| `recovery`, `version`                     | Model-free installation check and version                                                |
 
 Global options come first: `maia [--json] [--profile <name>] <command>`.
 `--profile` selects a local Node runtime profile, not a configuration profile.
