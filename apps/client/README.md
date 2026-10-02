@@ -51,8 +51,11 @@ A running Node is needed for live data; see the
 
 Mounted today: a point-in-time Node status, the active Workspace scope, a
 text and voice request surface with explicit confirmation, read-only
-Workspace, Project and Session browsing, record-only question answers and a
-labelled local Automations demo with no Node effect. The live-terminal client
+Workspace, Project and Session browsing, record-only question answers, a
+labelled local Automations demo with no Node effect, and the Work cockpit:
+attention and all-Session lists, a `mod+K` launcher, keyboard triage, a
+focused Session detail with a composer, and single and bulk Session creation
+([decision](../../docs/decisions.md#d-079)). Press `?` for every shortcut. The live-terminal client
 is retained in `src/features/terminal` but not mounted.
 
 The target is the coordinator-first layout in the

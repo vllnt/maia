@@ -994,6 +994,14 @@ rapid text/voice target switches and stale server state at this scale. Measure
 p95 UI focus/event delivery, memory/CPU/queue/spool use and voice round-trip costs
 against the owning client/operations budgets before a capacity claim.
 
+**Status (2 Oct 2026):** source candidate. The Desktop Work cockpit
+([decision](./docs/decisions.md#d-079)) loads one bounded index, follows one
+`observe.events` feed and reads runtime health once per interval; Playwright
+measures it on a synthetic 24/96/1,056 fixture and its 2x case (key-to-paint
+p95 about 31 ms, two frames, in headless Chromium). The index load still reads
+`session.list` once per Project until R1 adds the aggregate feed; DF-20 with
+real Nodes and 24 live activations remains open.
+
 ## Portfolio voice contract
 
 Text is the default input and complete fallback; the user may primarily choose

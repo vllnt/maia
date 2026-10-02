@@ -1,11 +1,13 @@
 # Maia Desktop and mobile UI
 
 Status: user-approved target, not implemented. The mounted shell differs: a
-navigation sidebar with read-only portfolio lists, one single-session chat and a
-toggle inspector ([current implementation](./architecture.md#current-implementation)).
+navigation sidebar with read-only portfolio lists, one single-session chat, the
+Work cockpit beside it and a toggle inspector
+([current implementation](./architecture.md#current-implementation)).
 Exposing coordinator chats needs R3 owner and history admission; the UI ships
-with R9/R9a. Whether worker and ordinary-Session chats appear in this shell is
-an open owner question ([decision](../decisions.md#d-053)).
+with R9/R9a. Worker and ordinary Sessions do not get chats in this shell: the
+work panel hosts a cockpit and any Session opens there as a focused detail
+([decision](../decisions.md#d-079)).
 
 This document owns the app layout, scope switching and exposed conversations.
 The [presentation runtime](./presentation-runtime.md) owns rendering and data
@@ -63,8 +65,11 @@ example states are illustrative.
 ## Top-left switcher and Cmd+K
 
 Clicking the scope name or pressing **Cmd+K** opens the same searchable
-launcher: one selector, one result model. It selects scope; it does not run
-arbitrary commands.
+launcher: one selector, one result model. It selects a scope, opens a Session
+of the current scope as a focused detail, or runs a command from the one
+command registry ([decision](../decisions.md#d-079)); a leading `>` searches
+commands alone. Nothing it opens mutates without the command's own
+confirmation.
 
 ```text
           +----------------------------------------+
@@ -175,8 +180,9 @@ narrow viewport. Settings open on demand, not as a second navigation rail.
 
 ## Acceptance for implementation
 
-- Exactly one coordinator chat per Maia, Workspace and Project scope; no worker
-  or ordinary-Session chat entries in the launcher.
+- Exactly one coordinator chat per Maia, Workspace and Project scope; launcher
+  Session entries open the focused detail in the work panel, never a second
+  chat.
 - Top-left click and Cmd+K open the same selector. Test search, recents,
   duplicate names, zero results, keyboard and screen-reader use, and revoked
   access.

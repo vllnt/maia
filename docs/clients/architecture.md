@@ -44,7 +44,19 @@ Verified in source; not release-qualified:
     composer, microphone dock and the managed-Session request with preview and
     explicit confirmation;
   - an optional inspector with Project and Workspace details and a local-only
-    Automations demo (no Node operation).
+    Automations demo (no Node operation);
+  - the Work cockpit ([decision](../decisions.md#d-079)): beside the chat at
+    1,200 px and wider (maximizable with `mod+\`), a full-screen Work sheet
+    below. It loads one bounded index of Workspaces, Projects and Sessions,
+    follows one `observe.events` feed with targeted `session.show` reads and
+    reads runtime health with one `session.observe` per interval. It shows an
+    attention list and paged, filtered lists of all Sessions (virtualized),
+    a `mod+K` launcher, keyboard triage (`j`/`k`, Enter, `x` stop with
+    confirmation), a focused Session detail with final turn text and a
+    composer (send, interrupt, wait), and single and bulk Session creation
+    (exact preview, one confirmation, per-item receipts). Measured in headless
+    Chromium with a synthetic 24/96/1,056 fixture and its 2x case, key-to-paint
+    p95 stays at two frames (about 31 ms); this is renderer evidence only.
 - Desktop reaches Node only through nine Tauri commands: `node_request` (the
   60 operations whose feature descriptor has reviewed Desktop exposure),
   `node_cancel`, `node_status`, `node_lifecycle_status`,

@@ -32,14 +32,18 @@ platform transport; React components only render its state.
 
 ## Key concepts
 
-| Entry point                        | Responsibility                                                        |
-| ---------------------------------- | --------------------------------------------------------------------- |
-| `node-status`                      | One truthful, point-in-time Node status projection                    |
-| `workspace-scope`                  | The one active Workspace scope, loaded from and replaced only by Node |
-| `single-session`                   | Voice setup, Node-provided orchestrator context and local proposals   |
-| `terminal`, `terminal-unavailable` | Live terminal client and its explicit unavailable state               |
-| `interaction`, `interaction-view`  | Record-only questions and answers, with recovery of unknown outcomes  |
-| `presentation`, `portfolio`        | Bounded Workspace, Project and Session list reads                     |
+| Entry point                        | Responsibility                                                                                                          |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `node-status`                      | One truthful, point-in-time Node status projection                                                                      |
+| `workspace-scope`                  | The one active Workspace scope, loaded from and replaced only by Node                                                   |
+| `single-session`                   | Voice setup, Node-provided orchestrator context and local proposals                                                     |
+| `terminal`, `terminal-unavailable` | Live terminal client and its explicit unavailable state                                                                 |
+| `interaction`, `interaction-view`  | Record-only questions and answers, with recovery of unknown outcomes                                                    |
+| `presentation`, `portfolio`        | Bounded Workspace, Project and Session list reads                                                                       |
+| `cockpit`                          | Work cockpit: one bounded index, one change feed, attention, lists, launcher search and single or bulk Session creation |
+| `session-view`                     | Focused Session detail: recent turns and a send, interrupt and wait composer                                            |
+| `commands`                         | The keyboard command registry: stable IDs, rebindable keymap, conflicts                                                 |
+| `node-registry`                    | The Nodes a client addresses, with ready, stale, offline or unknown health                                              |
 
 - **Deadlines and uncertainty.** Every request gets a unique message ID from
   the package `IdGenerator` (Effect `Random` by default) and a 5.5-second
@@ -55,10 +59,20 @@ platform transport; React components only render its state.
 
 ## Status
 
-Source-implemented candidate; its terminal, voice and interaction services are
-not release-qualified. The planned aggregate observation subscription, view
-store and reconnect policy for the Swarm Canvas will live here; see the
+Source-implemented candidate; its terminal, voice, interaction and cockpit
+services are not release-qualified. The cockpit follows today's
+`observe.events` feed; the planned R1 aggregate subscription, view store and
+reconnect policy will replace its index load here; see the
 [client architecture](../../docs/clients/architecture.md).
+
+- **Bulk creation.** A preview fixes every target, task and command ID and
+  carries a digest; one confirmation runs it once, within its expiry. Each
+  item reports its receipts or the Node's refusal (for example `saturated`
+  when an account has no free slot). A retry replays the same commands and
+  request bodies, so the Node answers the original results. The Run ledger
+  (S19) joins as a second `CreationDispatch`.
+- **Timeline seam.** `session-view` reads final turn text through a
+  `TimelineSource`; the S12b `reduceSessionAttach` source plugs in there.
 
 ## Development
 

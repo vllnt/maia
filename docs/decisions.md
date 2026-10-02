@@ -14,7 +14,7 @@ Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075); orchestration and CLI (D-026–D-034, D-070, D-073, D-074); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044, D-072); telemetry and voice data
-(D-045–D-048); clients (D-049–D-056, D-076); packaging and code quality
+(D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
 <a id="d-001"></a>
@@ -1736,3 +1736,41 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
     for paginated threads.
 - **Links:** [vendor executors](./maia-swarm/external-executors.md),
   [CLI](./reference/cli.md), [roadmap S11](../ROADMAP.md).
+
+<a id="d-079"></a>
+
+## D-079 The work panel hosts a scale-first cockpit; a Session opens as a focused detail (2026-10-02) — status: accepted
+
+- **Decision:** owner direction on 2 October 2026, answering the open
+  question of [D-053](#d-053) and keeping its scope-first shell:
+  - the work panel hosts a cockpit: an attention list, paged and filtered
+    lists of every Session, and later the fleet board. Until coordinator
+    chats exist (R3) it sits beside the single-session voice surface on wide
+    layouts, maximizes to the full width (`mod+\`), and opens as a
+    full-screen Work sheet on compact layouts;
+  - any Session opens as a focused detail inside the work panel (timeline,
+    composer, later approvals and diff), never as a sidebar thread or a
+    second shell;
+  - `mod+K` opens one launcher for scopes, Projects, Sessions and commands.
+    Choosing a Workspace or Project narrows the cockpit and changes no
+    execution focus; a Session jump stays inside the current scope;
+  - keys come from one command registry with stable command IDs, a
+    rebindable keymap and conflict detection;
+  - creating many Sessions is one flow: task lines, an exact preview with
+    fixed command IDs and a digest, one confirmation, per-item receipts or
+    Node refusals, and retries with the same commands. A batch holds at
+    most 32 items and never targets `all`.
+- **Why:** owner direction ("fast, keyboard shortcuts, easy to use, easy to
+  add tons of tasks and agents running"); T3's flat thread sidebar does not
+  scale to dozens of Workspaces and hundreds of agents.
+- **Rejected:** a permanent thread sidebar; one stream or poll per row or
+  Project; a client-side batch operation the Node does not know.
+- **Consequences:** client-core owns the `commands`, `node-registry`,
+  `cockpit` and `session-view` scopes; React renders them. The timeline
+  shows final turn text until S12b streaming plugs into its typed source.
+  On Desktop the bridge's native sheet confirms each `turn.send`, so a
+  batch sends one turn at a time; a batch-scoped native confirmation is an
+  open follow-up.
+- **Links:** [UI target](./clients/ui.md),
+  [client architecture](./clients/architecture.md#current-implementation),
+  [client-core](../packages/client-core/README.md).
