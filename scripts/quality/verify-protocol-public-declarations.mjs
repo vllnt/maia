@@ -20,6 +20,8 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * feature export reaches the package entry any more. The Run ledger scope
  * entry and its contract add two files to the package entry (S19). Raise a ceiling together
  * with its measured value and reason; a new export key needs its own ceiling.
+ * The package entry measured 112 after the session-guard scope (S18) added its
+ * index and contract.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (

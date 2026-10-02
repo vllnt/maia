@@ -9,6 +9,7 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
+import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
 
 import {
   sessionObserveParametersEffectSchema,
@@ -215,7 +216,8 @@ const sessionCreateBaseFields = {
  * A Session runs on a named account (`connectionId`), on the account the Node
  * picks for an executor kind (`executor`), or as a Maia agent, optionally from
  * an Agent definition. A gateway Connection serves any executor, so it takes
- * both `connectionId` and `executor`, and optionally the `model`.
+ * both `connectionId` and `executor`, and optionally the `model`. `role`
+ * (default `worker`) bounds what the Session's own credential reaches.
  */
 export const sessionCreateParametersEffectSchema = Schema.Struct({
   ...sessionCreateBaseFields,
@@ -223,6 +225,7 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   definitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   executor: Schema.optional(sessionExecutorKindEffectSchema),
   model: Schema.optional(connectionModelIdEffectSchema),
+  role: Schema.optional(sessionRoleEffectSchema),
 }).check(
   Schema.makeFilter(
     (value) =>

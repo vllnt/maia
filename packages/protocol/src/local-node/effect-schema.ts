@@ -84,6 +84,10 @@ import {
   sessionSuccessResultEffectSchema,
 } from "../session/effect-schema.js";
 import {
+  projectGuardRequestEffectSchema,
+  projectGuardResultEffectSchema,
+} from "../session-guard/effect-schema.js";
+import {
   terminalRequestPayloadEffectSchema,
   terminalSuccessResultEffectSchema,
 } from "../terminal/effect-schema.js";
@@ -156,6 +160,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   orchestrationRequestPayloadEffectSchema,
   portLeaseRequestEffectSchema,
   runLedgerRequestEffectSchema,
+  projectGuardRequestEffectSchema,
   projectWorkspaceRequestPayloadEffectSchema,
   providerRequestPayloadEffectSchema,
   runtimeRequestPayloadEffectSchema,
@@ -407,6 +412,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof orchestrationSuccessResultEffectSchema,
   typeof portLeaseResultEffectSchema,
   typeof runLedgerResultEffectSchema,
+  typeof projectGuardResultEffectSchema,
   typeof projectWorkspaceSuccessResultEffectSchema,
   typeof providerPoolListResultEffectSchema,
   typeof runtimeProbeResultEffectSchema,
@@ -438,6 +444,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     orchestrationSuccessResultEffectSchema,
     portLeaseResultEffectSchema,
     runLedgerResultEffectSchema,
+    projectGuardResultEffectSchema,
     projectWorkspaceSuccessResultEffectSchema,
     providerPoolListResultEffectSchema,
     runtimeProbeResultEffectSchema,

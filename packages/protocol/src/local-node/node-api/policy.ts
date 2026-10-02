@@ -14,6 +14,13 @@ export const NODE_API_AUTHORIZATION_HEADER = "authorization";
 export const NODE_API_INVOCATION_CREDENTIAL_HEADER =
   "x-maia-invocation-credential";
 export const NODE_API_WEBSOCKET_PROTOCOL = "maia.node.observations.v1";
+/**
+ * `Authorization: Maia-Session <credential>` authenticates one executor
+ * Session with its own 32-byte credential (base64url) instead of the
+ * operator's bearer; the Node admits that Session's role operations and no other.
+ */
+export const NODE_API_SESSION_CREDENTIAL_SCHEME = "Maia-Session";
+export const NODE_API_SESSION_CREDENTIAL_BYTES = 32;
 
 export const MAX_NODE_API_BODY_BYTES = 1_048_576;
 export const MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES = 8192;

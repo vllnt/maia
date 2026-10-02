@@ -1,0 +1,45 @@
+# Session guard protocol
+
+Source candidate for S18a Session-bound worker credentials and S18b fan-out
+guards (`maia.session-guard/v1`). The Node enforces both; this scope declares
+the roles, the limits, their typed errors and the Project guard operations.
+
+## Operations
+
+| Method               | Kind     | Exposure    | Receipt | MCP tool             |
+| -------------------- | -------- | ----------- | ------- | -------------------- |
+| `project.guard.show` | read     | unsupported | no      | `project_guard_show` |
+| `project.guard.set`  | mutation | human-only  | yes     | none                 |
+
+`set` replaces all four limits at the exact `expectedRevision` (`0` for a
+Project that never set them); a retry with the same command and input replays
+the first receipt. Only a person sets guards: the operation has no MCP tool
+and no Session role reaches it.
+
+## Limits
+
+| Limit                  | Default | Bounds | Error code when it trips             |
+| ---------------------- | ------- | ------ | ------------------------------------ |
+| `maxDepth`             | 1       | 1–4    | `guard_depth_exceeded`               |
+| `maxLiveChildren`      | 8       | 1–64   | `guard_live_children_exceeded`       |
+| `maxMessagesPerMinute` | 60      | 1–600  | `guard_messages_per_minute_exceeded` |
+| `maxLeasesPerSession`  | 8       | 1–64   | `guard_leases_per_session_exceeded`  |
+
+A Session an operator creates has depth 1; a child has its parent's depth
+plus one. With the default `maxDepth` of 1 no Session creates children.
+
+## Session credentials and roles
+
+An executor Session gets its own 32-byte credential at launch, in
+`MAIA_SESSION_CREDENTIAL` (base64url), with the Node's loopback origin in
+`MAIA_NODE_ORIGIN`. It authenticates as
+`Authorization: Maia-Session <credential>`, never with the operator's bearer.
+`SESSION_ROLE_OPERATIONS` lists what each role reaches:
+
+- `worker`: `node.status`, `context.show` and its own `port.lease.*`;
+- `orchestrator`: the worker operations, `project.guard.show` for its own
+  Project and `session.create` of children in its own Workspace.
+
+Any other operation fails with `role_denied`. `session.create` takes an
+optional `role` (default `worker`), and `context.show` reports the `role` of
+a Session credential.

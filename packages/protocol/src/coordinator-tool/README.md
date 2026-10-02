@@ -2,7 +2,7 @@
 
 `coordinatorToolDefinitions()` lists the Node operations an external
 coordinator (Claude Code or Codex acting as the brain) may call as MCP tools:
-`node.status`, `project.list`/`show`, `workspace.list`/`show`,
+`node.status`, `project.list`/`show`, `project.guard.show`, `workspace.list`/`show`,
 `connection.list`/`show`/`usage.show`, `session.list`/`show`/`create`/`start`/
 `observe`/`events.list`/`stop`/`resume`, `turn.send`/`show`/`wait`/`interrupt`,
 `port.lease.acquire`/`renew`/`release`/`list`,

@@ -1,0 +1,91 @@
+import * as Schema from "effect/Schema";
+
+import {
+  aggregateRevisionEffectSchema,
+  protocolIdentifierEffectSchema as id,
+  recordedAtEffectSchema,
+} from "../envelope/effect-schema.js";
+
+export const SESSION_GUARD_SCHEMA_VERSION = "maia.session-guard/v1";
+
+/**
+ * What a Session may ask the Node with its own credential: a `worker` uses
+ * its own leases and context; an `orchestrator` may also create child
+ * Sessions in its Workspace, within the Project's guards.
+ */
+export const SESSION_ROLES = ["orchestrator", "worker"] as const;
+export const sessionRoleEffectSchema = Schema.Literals(SESSION_ROLES);
+
+/** Inclusive bounds of each guard; the Node never accepts a limit outside them. */
+export const SESSION_GUARD_BOUNDS = {
+  maxDepth: { maximum: 4, minimum: 1 },
+  maxLeasesPerSession: { maximum: 64, minimum: 1 },
+  maxLiveChildren: { maximum: 64, minimum: 1 },
+  maxMessagesPerMinute: { maximum: 600, minimum: 1 },
+} as const;
+
+/**
+ * Defaults of a Project that set none: Sessions an operator creates sit at
+ * depth 1 and cannot create children until a person raises `maxDepth`.
+ */
+export const DEFAULT_SESSION_GUARD_LIMITS = {
+  maxDepth: 1,
+  maxLeasesPerSession: 8,
+  maxLiveChildren: 8,
+  maxMessagesPerMinute: 60,
+} as const;
+
+const bounded = (bounds: {
+  readonly maximum: number;
+  readonly minimum: number;
+}) => Schema.Int.check(Schema.isBetween(bounds));
+
+export const sessionGuardLimitsEffectSchema = Schema.Struct({
+  maxDepth: bounded(SESSION_GUARD_BOUNDS.maxDepth),
+  maxLeasesPerSession: bounded(SESSION_GUARD_BOUNDS.maxLeasesPerSession),
+  maxLiveChildren: bounded(SESSION_GUARD_BOUNDS.maxLiveChildren),
+  maxMessagesPerMinute: bounded(SESSION_GUARD_BOUNDS.maxMessagesPerMinute),
+});
+
+/** Revision `0` is the defaults of a Project that never set its guards. */
+export const projectGuardEffectSchema = Schema.Struct({
+  limits: sessionGuardLimitsEffectSchema,
+  projectId: id,
+  revision: aggregateRevisionEffectSchema,
+  schemaVersion: Schema.Literal(SESSION_GUARD_SCHEMA_VERSION),
+  source: Schema.Literals(["default", "project"]),
+  updatedAt: Schema.optional(recordedAtEffectSchema),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.source === "default"
+        ? value.revision === "0" && value.updatedAt === undefined
+        : value.revision !== "0" && value.updatedAt !== undefined,
+    {
+      expected:
+        "Project guards at revision 0 without updatedAt, or set guards with both",
+    },
+  ),
+);
+
+export const projectGuardShowParametersEffectSchema = Schema.Struct({
+  projectId: id,
+});
+
+export const projectGuardSetParametersEffectSchema = Schema.Struct({
+  commandId: id,
+  expectedRevision: aggregateRevisionEffectSchema,
+  limits: sessionGuardLimitsEffectSchema,
+  projectId: id,
+});
+
+export const projectGuardRequestEffectSchema = Schema.Union([
+  Schema.Struct({
+    method: Schema.Literal("project.guard.show"),
+    parameters: projectGuardShowParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("project.guard.set"),
+    parameters: projectGuardSetParametersEffectSchema,
+  }),
+]);

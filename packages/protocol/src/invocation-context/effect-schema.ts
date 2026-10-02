@@ -4,6 +4,7 @@ import {
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
 
 import {
   MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS,
@@ -53,6 +54,8 @@ const invocationContextShowResultStructEffectSchema = Schema.Struct({
     kind: Schema.Literals(["client", "session"]),
   }),
   related: Schema.optional(relatedIdsEffectSchema),
+  /** The role of a Session credential; an Invocation attachment has none. */
+  role: Schema.optional(sessionRoleEffectSchema),
   schemaVersion: Schema.Literal(INVOCATION_CONTEXT_SCHEMA_VERSION),
 });
 
@@ -75,6 +78,7 @@ const clientProjectionIsExact = (
 ): boolean =>
   value.principal.kind !== "client" ||
   (!value.attachmentUsed &&
+    value.role === undefined &&
     value.deviceId === undefined &&
     value.expiresAt === undefined &&
     value.issuedAt === undefined &&

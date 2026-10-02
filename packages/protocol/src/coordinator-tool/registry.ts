@@ -39,6 +39,12 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
+      "Show a Project's fan-out guards: the depth of child Sessions, live children per parent Session, messages per Session per minute and leases per Session. Revision 0 means the defaults; only a person changes them.",
+    operation: "project.guard.show",
+    readOnly: true,
+  },
+  {
+    description:
       'List a Project\'s Workspaces; a Session runs in exactly one Workspace. First page: afterCursor "0"; next page: nextCursor.',
     operation: "workspace.list",
     readOnly: true,
