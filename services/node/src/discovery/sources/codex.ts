@@ -204,8 +204,10 @@ const schemaFailure = (
 
 /**
  * Every source kind but `exec` (scripted one-shot runs), so worker threads
- * arrive and discovery counts them. `useStateDbOnly` keeps Codex from repairing its
- * state database during a read.
+ * arrive and discovery counts them; an empty `modelProviders` lists every
+ * provider's threads, where omitting it lists the configured provider's
+ * alone. `useStateDbOnly` keeps Codex from repairing its state database
+ * during a read.
  */
 const listPage = (channel: CodexSessionChannel, cursor: string | undefined) =>
   channel
@@ -214,6 +216,7 @@ const listPage = (channel: CodexSessionChannel, cursor: string | undefined) =>
       params: {
         ...(cursor === undefined ? {} : { cursor }),
         limit: PAGE_SIZE,
+        modelProviders: [],
         sortDirection: "desc",
         sortKey: "updated_at",
         sourceKinds: LISTED_SOURCE_KINDS,

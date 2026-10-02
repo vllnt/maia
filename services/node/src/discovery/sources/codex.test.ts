@@ -123,6 +123,7 @@ describe("Codex threads through app-server", () => {
       .map((line) => JSON.parse(line) as { method: string; params: unknown })
       .find((request) => request.method === "thread/list");
     expect(list?.params).toMatchObject({
+      modelProviders: [],
       sortKey: "updated_at",
       useStateDbOnly: true,
     });
