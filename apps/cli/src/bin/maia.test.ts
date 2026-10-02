@@ -86,23 +86,25 @@ const EFFECT_ENTRY_DELTA = 12;
 // gateway login, model listing and the gateway Session options grow it to
 // 330,490 packed and 976,734 unpacked bytes and the standalone by 2,256
 // bytes, 1,308 bytes under the ceiling. S19: the Run ledger scope and its
-// output (re-measured below).
+// output grow it to 1,014,571 unpacked bytes and the standalone by 4,636
+// bytes.
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 330_490;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 976_734;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_014_571;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
 // above the old ceiling, plus about 4 KiB of headroom. Raised from 277 KiB for
 // EF2 (D-068): the 7,676 bytes it needs above that ceiling, plus about 4 KiB.
 // Raised from 288 KiB for S19: the Run ledger commands, MCP tools and text
-// output add 4,152 standalone bytes, 564 above that ceiling, plus about 3 KiB.
+// output add 4,636 standalone bytes after S24, 3,328 above that ceiling, which
+// leaves 768 bytes.
 const STANDALONE_CEILING_BYTES = 292 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 293_604;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 298_240;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "191f7cfdf68311fcbd038ffdaca7fdc95d4040541856aebd99290bdf2b49cb3f";
+  "772a4011e648dd6d35216573afdf1e75676cb2a542ef8278a25a327ac5124970";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
