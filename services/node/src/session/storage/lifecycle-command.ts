@@ -22,8 +22,8 @@ import {
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal.js";
-import { advanceSignedSqliteInteger } from "../../storage/sqlite-integer.js";
+} from "../../storage/journal/journal.js";
+import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer.js";
 import { failPendingSessionTurnsForStop } from "../turn/storage/index.js";
 
 import { requireStartCapacity } from "./activation-command.js";

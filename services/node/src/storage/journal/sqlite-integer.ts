@@ -1,4 +1,7 @@
-import { makeNodeRuntimeError, NodeRuntimeError } from "../runtime/errors.js";
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../../runtime/errors.js";
 
 export const MAX_SIGNED_SQLITE_INTEGER = 9_223_372_036_854_775_807n;
 

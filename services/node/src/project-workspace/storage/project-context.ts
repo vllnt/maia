@@ -29,7 +29,7 @@ import {
 import {
   commitCommandWithMutation,
   type PersistedCommandResult,
-} from "../../storage/journal.js";
+} from "../../storage/journal/journal.js";
 
 const statementWithBigInts = (
   database: DatabaseSync,

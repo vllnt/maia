@@ -9,8 +9,8 @@ import {
 import { Predicate } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors.js";
-import { appendFollowUpEventWithMutation } from "../../../storage/journal.js";
-import { advanceSignedSqliteInteger } from "../../../storage/sqlite-integer.js";
+import { appendFollowUpEventWithMutation } from "../../../storage/journal/journal.js";
+import { advanceSignedSqliteInteger } from "../../../storage/journal/sqlite-integer.js";
 import { sessionRuntimePolicy } from "../../runtime/policy.js";
 import { sessionRuntimeProfile } from "../../storage/runtime-profile.js";
 import {

@@ -13,15 +13,16 @@ import {
 import { describe, expect, it } from "vitest";
 
 import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../schema/index.js";
+
+import {
   commitCommand,
   listObservationRecords,
   readEventJournalSnapshot,
 } from "./journal.js";
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "./schema/index.js";
 import { wrapStoreRead } from "./store-effect.js";
 
 const recordedAt = "2026-09-04T00:00:00.000Z";

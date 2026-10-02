@@ -33,7 +33,7 @@ import {
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
+import { quietObservationCommits } from "../testing/observation-commits.js";
 
 import { makeNodeRuntimeError } from "./errors.js";
 import {

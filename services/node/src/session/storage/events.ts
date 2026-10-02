@@ -19,7 +19,7 @@ import {
   getAggregateRevision,
   listAggregateEvents,
   type PersistedEvent,
-} from "../../storage/journal.js";
+} from "../../storage/journal/journal.js";
 
 import {
   requirePersistedSessionIdentity,

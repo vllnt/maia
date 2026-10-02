@@ -23,7 +23,7 @@ import {
   type VoicePiRelayCommand,
 } from "../voice/storage.js";
 
-import { wrapStoreRead, wrapStoreWrite } from "./store-effect.js";
+import { wrapStoreRead, wrapStoreWrite } from "./journal/index.js";
 
 export type VoicePiRelayDatabaseOperations = {
   readonly acknowledgeVoicePiRelay: (

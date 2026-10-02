@@ -46,10 +46,12 @@ import {
   commitCommandWithMutation,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal.js";
-import { advanceSignedSqliteInteger } from "../../storage/sqlite-integer.js";
-import type { InspectedRepository } from "../repository/inspector.js";
-import { repositoryPathKey } from "../repository/inspector.js";
+} from "../../storage/journal/journal.js";
+import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer.js";
+import {
+  type InspectedRepository,
+  repositoryPathKey,
+} from "../repository/inspector.js";
 
 import { insertContainer } from "./container-store.js";
 import { insertInitialWorkspaceContext } from "./context.js";

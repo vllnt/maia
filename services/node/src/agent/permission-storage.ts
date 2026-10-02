@@ -30,7 +30,7 @@ import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal.js";
+} from "../storage/journal/journal.js";
 
 const method = "session.agent-permission.confirm";
 const aggregateType = "session-agent-permission";

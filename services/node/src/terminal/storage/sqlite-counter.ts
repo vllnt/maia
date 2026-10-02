@@ -1,7 +1,7 @@
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
-import { advanceSignedSqliteInteger } from "../../storage/sqlite-integer.js";
+import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer.js";
 
-export { MAX_SIGNED_SQLITE_INTEGER } from "../../storage/sqlite-integer.js";
+export { MAX_SIGNED_SQLITE_INTEGER } from "../../storage/journal/sqlite-integer.js";
 
 export const advanceLiveTerminalSqliteInteger = advanceSignedSqliteInteger;
 

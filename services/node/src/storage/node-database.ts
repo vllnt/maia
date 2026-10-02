@@ -262,22 +262,20 @@ import {
   makeIntegrationAuthorizationOperations,
 } from "./integration-authorization-operations.js";
 import {
+  acquireObservationCommits,
   commitCommand,
   type EventJournalSnapshot,
   findPersistedCommand,
   getPersistedCommand,
   listEvents,
   listObservationRecords,
+  type ObservationCommitResource,
+  type ObservationCommitSignal,
   type PersistedCommand,
   type PersistedCommandResult,
   type PersistedEvent,
   readEventJournalSnapshot,
-} from "./journal.js";
-import {
-  acquireObservationCommits,
-  type ObservationCommitResource,
-  type ObservationCommitSignal,
-} from "./observation-commits.js";
+} from "./journal/index.js";
 import {
   makePiRpcAuthorizationDatabaseOperations,
   type PiRpcAuthorizationDatabaseOperations,
@@ -302,7 +300,7 @@ export {
   type PersistedCommandResult,
   persistedCommandSchema,
   type PersistedEvent,
-} from "./journal.js";
+} from "./journal/index.js";
 
 export type DatabaseHealth = {
   readonly integrity: "ok";

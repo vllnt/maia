@@ -3,6 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { applyMigrations, LATEST_SCHEMA_VERSION } from "../schema/index.js";
+
 import {
   appendFollowUpEventWithMutation,
   commitCommand,
@@ -10,7 +12,6 @@ import {
   getPersistedCommand,
   listObservationRecords,
 } from "./journal.js";
-import { applyMigrations, LATEST_SCHEMA_VERSION } from "./schema/index.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "./sqlite-integer.js";
 
 const recordedAt = "2026-09-04T00:00:00.000Z";

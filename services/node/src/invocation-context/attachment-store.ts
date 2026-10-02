@@ -4,7 +4,10 @@ import type { InvocationSessionAttachmentIssue } from "@maiaos/protocol/invocati
 import { DateTime, Effect, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors.js";
-import { wrapStoreRead, wrapStoreWrite } from "../storage/store-effect.js";
+import {
+  wrapStoreRead,
+  wrapStoreWrite,
+} from "../storage/journal/store-effect.js";
 
 import type { InvocationAttachmentStore } from "./attachment-channel.js";
 import {

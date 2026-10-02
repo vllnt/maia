@@ -21,8 +21,8 @@ import {
   commitCommandWithReceiptMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal.js";
-import { advanceSignedSqliteInteger } from "../storage/sqlite-integer.js";
+} from "../storage/journal/journal.js";
+import { advanceSignedSqliteInteger } from "../storage/journal/sqlite-integer.js";
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 const EXECUTION_INSTANCE_AGGREGATE = "execution_instance";

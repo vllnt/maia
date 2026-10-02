@@ -24,7 +24,7 @@ import {
   Stream,
 } from "effect";
 
-import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
+import { quietObservationCommits } from "../testing/observation-commits.js";
 
 import { NodeApiServer } from "./node-api-server.js";
 import {

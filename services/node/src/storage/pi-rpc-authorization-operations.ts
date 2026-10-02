@@ -33,7 +33,7 @@ import {
   commitCommandInCurrentTransaction,
   getPersistedCommand,
   type PersistedCommandResult,
-} from "./journal.js";
+} from "./journal/index.js";
 
 type MutationResult = {
   readonly authorization: PiRpcAuthorizationProjection;

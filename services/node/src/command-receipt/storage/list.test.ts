@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { NodeRuntimeError } from "../../runtime/errors.js";
-import { commitCommand } from "../../storage/journal.js";
+import { commitCommand } from "../../storage/journal/journal.js";
 import {
   applyMigrations,
   configureDatabase,

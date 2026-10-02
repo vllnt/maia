@@ -10,7 +10,7 @@ import { Deferred, Effect, Metric, Ref, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
+import { quietObservationCommits } from "../testing/observation-commits.js";
 
 import { NodeApiServer } from "./node-api-server.js";
 

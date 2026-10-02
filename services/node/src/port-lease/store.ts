@@ -4,7 +4,10 @@ import type { PortLease, PortLeaseListParameters } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors.js";
-import { wrapStoreRead, wrapStoreWrite } from "../storage/store-effect.js";
+import {
+  wrapStoreRead,
+  wrapStoreWrite,
+} from "../storage/journal/store-effect.js";
 
 import {
   type PortLeaseActor,

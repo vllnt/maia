@@ -13,7 +13,7 @@ import {
   commitCommandWithReceiptMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal.js";
+} from "../../storage/journal/journal.js";
 
 import {
   commandForResult,
@@ -24,8 +24,10 @@ import {
   updateAcknowledgedMutation,
   withImmediateTransaction,
 } from "./live-command-shared.js";
-import type { LiveTerminalMutationRecord } from "./live-mutations.js";
-import { readLiveTerminalMutation } from "./live-mutations.js";
+import {
+  type LiveTerminalMutationRecord,
+  readLiveTerminalMutation,
+} from "./live-mutations.js";
 import {
   LIVE_TERMINAL_EXECUTION_CAPABILITY,
   readLiveTerminalSession,

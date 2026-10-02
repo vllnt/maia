@@ -24,8 +24,8 @@ import {
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../../storage/journal.js";
-import { advanceSignedSqliteInteger } from "../../../storage/sqlite-integer.js";
+} from "../../../storage/journal/journal.js";
+import { advanceSignedSqliteInteger } from "../../../storage/journal/sqlite-integer.js";
 import { sessionRuntimePolicy } from "../../runtime/policy.js";
 import { requireSessionAdmission } from "../../storage/hold-admission.js";
 import type { StoredSession } from "../../storage/persisted-session.js";

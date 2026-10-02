@@ -13,7 +13,7 @@ import { makeNodeRuntimeError } from "../../runtime/errors.js";
 import type {
   PersistedCommand,
   PersistedCommandResult,
-} from "../../storage/journal.js";
+} from "../../storage/journal/journal.js";
 import {
   transitionLiveTerminalCreateFailureCleanup,
   transitionLiveTerminalSession,

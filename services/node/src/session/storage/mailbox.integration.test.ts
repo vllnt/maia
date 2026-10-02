@@ -47,11 +47,11 @@ import { openInvocationAttachmentNativeLease } from "../../runtime/process/resou
 import { ProcessResourceManager } from "../../runtime/process/resource/service.js";
 import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
 import type { NodeDatabaseResource } from "../../storage/node-database.js";
-import { quietObservationCommits } from "../../storage/observation-commits.test-support.js";
 import {
   applyMigrations,
   configureDatabase,
 } from "../../storage/schema/migrations.js";
+import { quietObservationCommits } from "../../testing/observation-commits.js";
 
 import { createSessionMailbox } from "./mailbox.js";
 import { makeSessionMailboxDatabaseOperations } from "./mailbox-operations.js";

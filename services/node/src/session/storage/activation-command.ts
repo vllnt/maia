@@ -20,8 +20,8 @@ import {
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal.js";
-import { advanceSignedSqliteInteger } from "../../storage/sqlite-integer.js";
+} from "../../storage/journal/journal.js";
+import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer.js";
 import { sessionRuntimePolicy } from "../runtime/policy.js";
 
 import type { SessionPiProviderSelection } from "./activation-record.js";

@@ -20,14 +20,14 @@ import {
   getAggregateRevision,
   listObservationRecords,
   readEventJournalSnapshot,
-} from "../storage/journal.js";
-import { makeObservationCommitSignal } from "../storage/observation-commits.js";
+} from "../storage/journal/journal.js";
+import { makeObservationCommitSignal } from "../storage/journal/observation-commits.js";
+import { MAX_SIGNED_SQLITE_INTEGER } from "../storage/journal/sqlite-integer.js";
+import { wrapStoreRead } from "../storage/journal/store-effect.js";
 import {
   applyMigrations,
   LATEST_SCHEMA_VERSION,
 } from "../storage/schema/migrations.js";
-import { MAX_SIGNED_SQLITE_INTEGER } from "../storage/sqlite-integer.js";
-import { wrapStoreRead } from "../storage/store-effect.js";
 
 import { makeNodeRuntimeError, type NodeRuntimeError } from "./errors.js";
 import { NodeApiServer, type NodeApiServerInput } from "./node-api-server.js";

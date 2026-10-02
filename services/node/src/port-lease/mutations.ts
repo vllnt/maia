@@ -16,7 +16,7 @@ import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal.js";
+} from "../storage/journal/journal.js";
 
 import type {
   PortLeaseCommandIdentity,

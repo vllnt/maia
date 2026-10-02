@@ -13,7 +13,7 @@ import { Deferred, Effect, Fiber, Metric, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
+import { quietObservationCommits } from "../testing/observation-commits.js";
 
 import { serveNodeApiObservation } from "./node-api-observation.js";
 import { makeNodeApiObservationWebSocket } from "./node-api-observation-close.js";

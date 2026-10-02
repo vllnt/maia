@@ -22,7 +22,7 @@ import {
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal.js";
+} from "../../storage/journal/journal.js";
 
 import { statementWithBigInts, TERMINAL_AGGREGATE_TYPE } from "./record.js";
 

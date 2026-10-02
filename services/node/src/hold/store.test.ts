@@ -31,7 +31,7 @@ import {
 import { showTurn } from "../session/turn/storage/queries.js";
 import { turnSendRequestDigest } from "../session/turn/storage/request-digest.js";
 import { sendTurn } from "../session/turn/storage/send.js";
-import { listEvents } from "../storage/journal.js";
+import { listEvents } from "../storage/journal/journal.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,

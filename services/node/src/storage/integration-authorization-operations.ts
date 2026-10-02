@@ -28,7 +28,7 @@ import {
   commitCommandInCurrentTransaction,
   getPersistedCommand,
   type PersistedCommandResult,
-} from "./journal.js";
+} from "./journal/index.js";
 import type { NodeDatabaseResource } from "./node-database.js";
 
 type MutationResult = {

@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import {
   type Connection,
+  CONNECTION_SCHEMA_VERSION,
   type ConnectionCapacitySetParameters,
   connectionCapacitySetResultSchema,
   type ConnectionCreateParameters,
@@ -13,7 +14,6 @@ import {
   type ConnectionStateSetParameters,
   connectionStateSetResultSchema,
 } from "@maiaos/protocol";
-import { CONNECTION_SCHEMA_VERSION } from "@maiaos/protocol";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js";
 import { makeNodeRuntimeError } from "../runtime/errors.js";
@@ -22,7 +22,7 @@ import {
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal.js";
+} from "../storage/journal/journal.js";
 
 import {
   CONNECTION_AGGREGATE_TYPE,

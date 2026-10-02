@@ -5,7 +5,7 @@ import type {
   LiveTerminalSession,
 } from "@maiaos/protocol";
 
-import type { PersistedCommandResult } from "../../storage/journal.js";
+import type { PersistedCommandResult } from "../../storage/journal/journal.js";
 
 import {
   digestJson,

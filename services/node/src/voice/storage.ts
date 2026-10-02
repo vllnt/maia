@@ -35,7 +35,7 @@ import {
   getPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal.js";
+} from "../storage/journal/journal.js";
 
 import { voicePiRelayBodyIntentDigest } from "./request-digest.js";
 

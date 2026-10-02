@@ -5,7 +5,7 @@ import { commandReceiptFromPersisted } from "../command-receipt/storage/codec.js
 import {
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal.js";
+} from "../storage/journal/journal.js";
 
 import {
   commitPlace,

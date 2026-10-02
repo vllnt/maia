@@ -4,7 +4,7 @@ import { MAX_TURN_RESPONSE_BYTES } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { NodeRuntimeError } from "../../../runtime/errors.js";
-import { MAX_SIGNED_SQLITE_INTEGER } from "../../../storage/sqlite-integer.js";
+import { MAX_SIGNED_SQLITE_INTEGER } from "../../../storage/journal/sqlite-integer.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,

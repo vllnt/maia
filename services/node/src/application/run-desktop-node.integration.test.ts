@@ -29,7 +29,7 @@ import {
 } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { commitCommand } from "../storage/journal.js";
+import { commitCommand } from "../storage/journal/journal.js";
 import { nodeDatabaseInternals } from "../storage/node-database.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";

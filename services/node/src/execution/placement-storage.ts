@@ -29,7 +29,7 @@ import {
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal.js";
+} from "../storage/journal/journal.js";
 
 const ACTOR_ID = "actor_local_user";
 const SQL_NULL: null = JSON.parse("null");

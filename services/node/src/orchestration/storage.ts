@@ -63,8 +63,8 @@ import {
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal.js";
-import { advanceSignedSqliteInteger } from "../storage/sqlite-integer.js";
+} from "../storage/journal/journal.js";
+import { advanceSignedSqliteInteger } from "../storage/journal/sqlite-integer.js";
 
 export const ORCHESTRATION_RUN_AGGREGATE_TYPE = "orchestration-run";
 export const ORCHESTRATION_MAILBOX_AGGREGATE_TYPE = "orchestration-mailbox";

@@ -20,7 +20,7 @@ import {
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal.js";
+} from "../../storage/journal/journal.js";
 
 import {
   type CreateSessionInput,

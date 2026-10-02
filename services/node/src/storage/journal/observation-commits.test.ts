@@ -6,6 +6,9 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Deferred, Effect, FileSystem, Metric, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { NodeDatabase } from "../index.js";
+import { applyMigrations, LATEST_SCHEMA_VERSION } from "../schema/index.js";
+
 import {
   appendFollowUpEventWithMutation,
   commitCommand,
@@ -15,12 +18,10 @@ import {
   getAggregateRevision,
   type PersistedCommand,
 } from "./journal.js";
-import { NodeDatabase } from "./node-database.js";
 import {
   makeObservationCommitSignal,
   type ObservationCommitSignal,
 } from "./observation-commits.js";
-import { applyMigrations, LATEST_SCHEMA_VERSION } from "./schema/index.js";
 
 const recordedAt = "2026-10-01T00:00:00.000Z";
 const aggregateId = "session_signal";
@@ -399,7 +400,7 @@ describe("observation commit signal", () => {
     ));
 });
 
-const sourceRoot = join(import.meta.dirname, "..");
+const sourceRoot = join(import.meta.dirname, "../..");
 const productionSource = (path: string): boolean =>
   path.endsWith(".ts") &&
   !path.endsWith(".d.ts") &&
@@ -451,7 +452,7 @@ describe("observation commit writers", () => {
             .map(({ path }) => path),
         ).toEqual([
           "session/turn/storage/interrupt.ts",
-          "storage/journal.ts",
+          "storage/journal/journal.ts",
           "terminal/storage/live-recovery.ts",
         ]);
         const authorizationSources = sources.filter(({ path }) =>
@@ -461,7 +462,7 @@ describe("observation commit writers", () => {
         expect(
           authorizationSources
             .filter(({ text }) =>
-              /domain_events|journal\.js|commitCommand|appendFollowUpEvent/u.test(
+              /domain_events|journal(?:\/index)?\.js|commitCommand|appendFollowUpEvent/u.test(
                 text,
               ),
             )

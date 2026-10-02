@@ -26,7 +26,7 @@ import {
   describeNodeLifecycle,
   nodeLifecycleMachine,
 } from "../lifecycle/index.js";
-import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
+import { quietObservationCommits } from "../testing/observation-commits.js";
 
 import { NODE_API_MAX_CONNECTIONS, NodeApiServer } from "./node-api-server.js";
 import {

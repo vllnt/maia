@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Effect, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors.js";
-import { wrapStoreWrite } from "../storage/store-effect.js";
+import { wrapStoreWrite } from "../storage/journal/store-effect.js";
 
 import type { InteractionRequest, InteractionResult } from "./contract.js";
 import { executeInteractionStoreRequest } from "./store.js";

@@ -5,7 +5,7 @@ import { Deferred, Effect, Exit, Metric, Queue, Ref, Scope } from "effect";
 import {
   asNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../../runtime/errors.js";
 
 const APPENDED_FUNCTION = "maia_observation_appended";
 const APPENDED_TRIGGER = "maia_observation_appended";

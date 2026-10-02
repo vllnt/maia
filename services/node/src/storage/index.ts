@@ -1,4 +1,5 @@
 export {
+  advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
   commitCommand,
   commitCommandWithMutation,
@@ -9,11 +10,16 @@ export {
   getPersistedCommand,
   listAggregateEvents,
   listObservationRecords,
+  makeObservationCommitSignal,
+  MAX_SIGNED_SQLITE_INTEGER,
+  type ObservationCommitSignal,
   type PersistedCommand,
   type PersistedCommandResult,
   type PersistedEvent,
   readEventJournalSnapshot,
-} from "./journal.js";
+  wrapStoreRead,
+  wrapStoreWrite,
+} from "./journal/index.js";
 export { migrationThirtyOneSql } from "./migrations/v030-v039/index.js";
 export {
   type DatabaseHealth,
@@ -21,10 +27,6 @@ export {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "./node-database.js";
-export {
-  makeObservationCommitSignal,
-  type ObservationCommitSignal,
-} from "./observation-commits.js";
 export {
   applyMigrations,
   configureDatabase,
@@ -34,8 +36,3 @@ export {
   schemaTagForVersion,
   sqlitePolicy,
 } from "./schema/index.js";
-export {
-  advanceSignedSqliteInteger,
-  MAX_SIGNED_SQLITE_INTEGER,
-} from "./sqlite-integer.js";
-export { wrapStoreRead, wrapStoreWrite } from "./store-effect.js";

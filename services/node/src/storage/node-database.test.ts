@@ -12,6 +12,7 @@ import { projectWorkspaceRequestDigest } from "../project-workspace/storage/requ
 import { makeNodeRuntimeError } from "../runtime/errors.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
 
+import { MAX_SIGNED_SQLITE_INTEGER } from "./journal/index.js";
 import {
   NodeDatabase,
   nodeDatabaseInternals,
@@ -24,7 +25,6 @@ import {
   readPragmaNumber,
   sqlitePolicy,
 } from "./schema/index.js";
-import { MAX_SIGNED_SQLITE_INTEGER } from "./sqlite-integer.js";
 const PROCESS_MAX_OUTPUT_BYTES = 64 * 1024;
 const PROCESS_TIMEOUT_MS = 8000;
 const MIGRATIONS_MODULE_URL = new URL(

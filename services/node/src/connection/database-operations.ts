@@ -9,7 +9,7 @@ import type {
 import { Effect, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors.js";
-import { wrapStoreWrite } from "../storage/store-effect.js";
+import { wrapStoreWrite } from "../storage/journal/store-effect.js";
 
 import type { ConnectionRequest, ConnectionResult } from "./contract.js";
 import { type ConnectionLimitInput, recordConnectionLimit } from "./limit.js";
