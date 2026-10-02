@@ -1,0 +1,513 @@
+import { performance } from "node:perf_hooks";
+
+import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import { type CliIo, makeCli, makeCliDependencies } from "@maiaos/cli";
+import {
+  MAIA_PROTOCOL_VERSION,
+  NODE_API_OBSERVATION_PATH,
+  NODE_API_OPERATION_PATH,
+  NODE_API_SCHEMA_VERSION,
+  NODE_API_WEBSOCKET_PROTOCOL,
+  SESSION_STREAM_SCHEMA_VERSION,
+  type SessionAttachFrame,
+  type SessionStreamRecord,
+} from "@maiaos/protocol";
+import {
+  initialSessionAttachView,
+  reduceSessionAttach,
+  type SessionAttachView,
+} from "@maiaos/sdk";
+import { attachSession } from "@maiaos/sdk/node";
+import { Effect, Exit, Fiber, type Scope, Semaphore, Stream } from "effect";
+import { describe, expect, it } from "vitest";
+
+import {
+  makeSessionStreamDatabaseOperations,
+  makeSessionStreamHub,
+  type SessionStreamDatabaseOperations,
+  type SessionStreamHub,
+} from "../../../session/stream/index.js";
+import {
+  makeSessionTestDatabase,
+  sessionTestRecordedAt,
+} from "../../../testing/database.js";
+import { quietObservationCommits } from "../../../testing/observation-commits.js";
+import { NodeApiServer } from "../index.js";
+import { makeLocalNodeRequestExecutor } from "../request/index.js";
+
+const credential = Buffer.alloc(32, 41).toString("base64url");
+const EPOCH = "instance_attach_benchmark";
+const HANG_GUARD_MS = 120_000;
+
+type Fixture = {
+  readonly commits: Map<string, number>;
+  readonly endpoint: {
+    readonly observationPath: typeof NODE_API_OBSERVATION_PATH;
+    readonly operationPath: typeof NODE_API_OPERATION_PATH;
+    readonly origin: string;
+    readonly transport: "http-websocket";
+  };
+  readonly hub: SessionStreamHub;
+  readonly store: SessionStreamDatabaseOperations;
+};
+
+const sessionIds = (count: number) =>
+  Array.from({ length: count }, (_, index) => `session_bench_${String(index)}`);
+
+/** Real SQLite, the real hub and the real Node API server on loopback. */
+const acquireFixture = (count: number) =>
+  Effect.gen(function* () {
+    const database = makeSessionTestDatabase();
+    sessionIds(count).forEach((sessionId) => {
+      database
+        .prepare(
+          `INSERT INTO sessions(
+            session_id, workspace_id, workspace_revision, runtime, profile,
+            state, revision, created_at, updated_at
+          ) VALUES (?, 'workspace_01', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
+        )
+        .run(sessionId, sessionTestRecordedAt, sessionTestRecordedAt);
+    });
+    const real = makeSessionStreamDatabaseOperations(
+      database,
+      yield* Semaphore.make(1),
+    );
+    const commits = new Map<string, number>();
+    const store: SessionStreamDatabaseOperations = {
+      ...real,
+      appendSessionStreamRecords: (records) => {
+        new Set(records.map((record) => record.sessionId)).forEach((id) => {
+          commits.set(id, (commits.get(id) ?? 0) + 1);
+        });
+        return real.appendSessionStreamRecords(records);
+      },
+    };
+    const hub = yield* makeSessionStreamHub({ epoch: EPOCH, store });
+    const server = yield* (yield* NodeApiServer).acquire({
+      attach: { hub, sessionExists: store.sessionStreamSessionExists },
+      cursorSigningKey: Buffer.alloc(32, 42),
+      database: {
+        listObservationRecords: () => Effect.succeed([]),
+        observationCommits: quietObservationCommits,
+        readEventJournalSnapshot: () =>
+          Effect.succeed({
+            aggregates: [],
+            eventCursor: "0",
+            oldestAvailableEventCursor: "0",
+          }),
+      },
+      executeRequest: makeLocalNodeRequestExecutor({
+        executeControlRequest: () =>
+          Effect.die(new Error("The attach fixture serves no operations.")),
+        localCredential: credential,
+        status: () =>
+          Effect.die(new Error("The attach fixture has no status.")),
+      }),
+      instanceId: EPOCH,
+      localCredential: credential,
+      requestForce: Effect.void,
+      requestStop: Effect.void,
+    });
+    return {
+      commits,
+      endpoint: {
+        observationPath: NODE_API_OBSERVATION_PATH,
+        operationPath: NODE_API_OPERATION_PATH,
+        origin: server.origin,
+        transport: "http-websocket",
+      },
+      hub,
+      store,
+    } satisfies Fixture;
+  });
+
+const withFixture = <TValue>(
+  count: number,
+  use: (fixture: Fixture) => Effect.Effect<TValue, unknown, Scope.Scope>,
+): Promise<TValue> =>
+  Effect.runPromise(
+    Effect.scoped(acquireFixture(count).pipe(Effect.flatMap(use))).pipe(
+      Effect.provide(NodeApiServer.layer),
+      Effect.timeout(HANG_GUARD_MS),
+    ),
+  );
+
+const sdkFrames = (
+  fixture: Fixture,
+  parameters: {
+    readonly after?: { readonly epoch: string; readonly sequence: number };
+    readonly sessionId: string;
+  },
+) =>
+  Stream.fromAsyncIterable(
+    attachSession({
+      credential,
+      endpoint: fixture.endpoint,
+      request: {
+        kind: "subscribe",
+        messageId: `attach_${parameters.sessionId}`,
+        operationId: "session.attach",
+        parameters,
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+        schemaVersion: NODE_API_SCHEMA_VERSION,
+      },
+    }),
+    (cause) => cause,
+  );
+
+/** The exact `maia session attach` command, its transport bound to the fixture. */
+const runCliAttach = (
+  fixture: Fixture,
+  sessionId: string,
+  stdout: (text: string) => void,
+) => {
+  const errors: string[] = [];
+  const io: CliIo = { stderr: (text) => errors.push(text), stdout };
+  return makeCli((profile) => ({
+    ...makeCliDependencies()(profile),
+    attachSession: (input) =>
+      Effect.succeed({ ok: true as const, value: sdkFrames(fixture, input) }),
+  }))(["session", "attach", sessionId], "0.0.0", io);
+};
+
+const percentile = (values: readonly number[], fraction: number): number => {
+  const sorted = values.toSorted((left, right) => left - right);
+  return (
+    sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] ??
+    Number.NaN
+  );
+};
+
+type Emitted = Map<string, number>;
+
+/**
+ * A synthetic harness: every Session streams one answer, a delta every 20 ms,
+ * and completes it every five deltas so the durable lane commits too.
+ */
+const streamSession = (
+  fixture: Fixture,
+  input: {
+    readonly durationMs: number;
+    readonly emitted: Emitted;
+    readonly sessionId: string;
+  },
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const ingest = yield* fixture.hub.openIngest(input.sessionId);
+      ingest.turnStarted("turn_bench");
+      const steps = Math.floor(input.durationMs / 20);
+      yield* Effect.forEach(
+        Array.from({ length: steps }, (_, index) => index),
+        (index) =>
+          Effect.gen(function* () {
+            const key = `item_${String(Math.floor(index / 5))}`;
+            if (index % 5 === 0)
+              ingest.items.itemStarted({
+                item: { kind: "message", role: "assistant", text: "" },
+                key,
+              });
+            const marker = `<${input.sessionId}:${String(index)}>`;
+            input.emitted.set(marker, performance.now());
+            ingest.items.itemDelta({ key, text: marker });
+            if (index % 5 === 4)
+              ingest.items.itemCompleted({
+                item: { kind: "message", role: "assistant", text: "done" },
+                key,
+                status: "completed",
+              });
+            yield* Effect.sleep("20 millis");
+          }),
+        { discard: true },
+      );
+      ingest.turnCompleted("completed");
+    }),
+  );
+
+const MARKER = /<(session_bench_\d+:\d+)>/gu;
+
+type LatencyRun = {
+  readonly commitsPerSecond: number;
+  readonly latencies: readonly number[];
+};
+
+const measureCliLatency = (
+  fixture: Fixture,
+  input: { readonly sessions: number; readonly viewers: number },
+) =>
+  Effect.gen(function* () {
+    const ids = sessionIds(input.sessions);
+    const emitted: Emitted = new Map();
+    const latencies: number[] = [];
+    const record = (text: string) => {
+      const now = performance.now();
+      [...text.matchAll(MARKER)].forEach((match) => {
+        const sent = emitted.get(`<${match[1] ?? ""}>`);
+        if (sent !== undefined) latencies.push(now - sent);
+      });
+    };
+    const viewers = yield* Effect.forEach(ids.slice(0, input.viewers), (id) =>
+      Effect.forkChild(runCliAttach(fixture, id, record)),
+    );
+    yield* Effect.sleep("300 millis");
+    const durationMs = 3000;
+    const started = performance.now();
+    yield* Effect.forEach(
+      ids,
+      (sessionId) => streamSession(fixture, { durationMs, emitted, sessionId }),
+      { concurrency: "unbounded", discard: true },
+    );
+    const seconds = (performance.now() - started) / 1000;
+    yield* Effect.sleep("500 millis");
+    yield* Effect.forEach(viewers, Fiber.interrupt, { discard: true });
+    const commitsPerSecond =
+      Math.max(...ids.map((id) => fixture.commits.get(id) ?? 0)) / seconds;
+    return { commitsPerSecond, latencies } satisfies LatencyRun;
+  });
+
+const report = (label: string, run: LatencyRun) => {
+  process.stdout.write(
+    `[s12b] ${label}: ${String(run.latencies.length)} deltas, p50 ${percentile(run.latencies, 0.5).toFixed(1)} ms, p95 ${percentile(run.latencies, 0.95).toFixed(1)} ms, max durable writes ${run.commitsPerSecond.toFixed(2)}/s per Session\n`,
+  );
+};
+
+const durableTurn = (sessionId: string, count: number): SessionStreamRecord[] =>
+  Array.from({ length: count }, (_, index) => ({
+    epoch: EPOCH,
+    item: {
+      kind: "message",
+      role: "assistant",
+      text: `answer ${String(index)}`,
+    },
+    itemId: `item_${String(index + 1)}`,
+    recordedAt: sessionTestRecordedAt,
+    schemaVersion: SESSION_STREAM_SCHEMA_VERSION,
+    sequence: index + 1,
+    sessionId,
+    status: "completed",
+    turnId: "turn_seed",
+    type: "item.completed",
+  }));
+
+const untilSynchronized = (
+  frames: Stream.Stream<SessionAttachFrame, unknown>,
+) =>
+  frames.pipe(
+    Stream.takeUntil((frame) => frame.kind === "synchronized"),
+    Stream.runFold(
+      (): SessionAttachView => initialSessionAttachView,
+      reduceSessionAttach,
+    ),
+  );
+
+describe("session.attach over the real Node API", () => {
+  it(
+    "renders harness deltas as CLI lines within the latency budget at 1 and 100 Sessions",
+    async () => {
+      const one = await withFixture(1, (fixture) =>
+        measureCliLatency(fixture, { sessions: 1, viewers: 1 }),
+      );
+      const hundred = await withFixture(100, (fixture) =>
+        measureCliLatency(fixture, { sessions: 100, viewers: 6 }),
+      );
+      report("1 Session", one);
+      report("100 Sessions", hundred);
+      expect(one.latencies.length).toBeGreaterThan(100);
+      expect(hundred.latencies.length).toBeGreaterThan(600);
+      expect(percentile(one.latencies, 0.95)).toBeLessThan(100);
+      expect(percentile(hundred.latencies, 0.95)).toBeLessThan(100);
+      expect(one.commitsPerSecond).toBeLessThanOrEqual(3);
+      expect(hundred.commitsPerSecond).toBeLessThanOrEqual(3);
+    },
+    HANG_GUARD_MS,
+  );
+
+  it("catches up 1,000 durable records within 150 ms and then resumes without repeats", async () => {
+    const result = await withFixture(1, (fixture) =>
+      Effect.gen(function* () {
+        const [sessionId = ""] = sessionIds(1);
+        yield* fixture.store.appendSessionStreamRecords(
+          durableTurn(sessionId, 1000),
+        );
+        const timings: number[] = [];
+        const views = yield* Effect.forEach(
+          Array.from({ length: 10 }, (_, index) => index),
+          () =>
+            Effect.gen(function* () {
+              const started = performance.now();
+              const view = yield* untilSynchronized(
+                sdkFrames(fixture, {
+                  after: { epoch: EPOCH, sequence: 0 },
+                  sessionId,
+                }),
+              );
+              timings.push(performance.now() - started);
+              return view;
+            }),
+        );
+        const resumed = yield* untilSynchronized(
+          sdkFrames(fixture, {
+            after: { epoch: EPOCH, sequence: 1000 },
+            sessionId,
+          }),
+        );
+        const otherEpoch = yield* untilSynchronized(
+          sdkFrames(fixture, {
+            after: { epoch: "instance_old", sequence: 1000 },
+            sessionId,
+          }),
+        );
+        return { otherEpoch, resumed, timings, view: views[0] };
+      }),
+    );
+    process.stdout.write(
+      `[s12b] catch-up of 1,000 records: p50 ${percentile(result.timings, 0.5).toFixed(1)} ms, p95 ${percentile(result.timings, 0.95).toFixed(1)} ms\n`,
+    );
+    expect(percentile(result.timings, 0.95)).toBeLessThan(150);
+    expect(result.view?.sequence).toBe(1000);
+    expect(result.view?.turns[0]?.items).toHaveLength(256);
+    expect(result.resumed.sequence).toBe(1000);
+    expect(result.resumed.synchronized).toBe(true);
+    expect(result.otherEpoch.epoch).toBe(EPOCH);
+    expect(result.otherEpoch.sequence).toBe(1000);
+  });
+
+  it("answers an unknown Session or a bad credential without streaming", async () => {
+    const outcome = await withFixture(1, (fixture) =>
+      Effect.gen(function* () {
+        const missing = yield* sdkFrames(fixture, {
+          sessionId: "session_missing",
+        }).pipe(Stream.runCollect);
+        const forged = yield* Effect.exit(
+          Stream.fromAsyncIterable(
+            attachSession({
+              credential: Buffer.alloc(32, 7).toString("base64url"),
+              endpoint: fixture.endpoint,
+              request: {
+                kind: "subscribe",
+                messageId: "attach_forged",
+                operationId: "session.attach",
+                parameters: { sessionId: sessionIds(1)[0] ?? "" },
+                protocolVersion: MAIA_PROTOCOL_VERSION,
+                schemaVersion: NODE_API_SCHEMA_VERSION,
+              },
+            }),
+            (cause) => cause,
+          ).pipe(Stream.runCollect),
+        );
+        return { forged, missing };
+      }),
+    );
+    expect(outcome.missing).toMatchObject([
+      {
+        data: { error: { code: "resource_not_found" } },
+        kind: "error",
+        terminal: true,
+      },
+    ]);
+    expect(Exit.isFailure(outcome.forged)).toBe(true);
+  });
+
+  it("resyncs a stalled subscriber without slowing another viewer", async () => {
+    const outcome = await withFixture(1, (fixture) =>
+      Effect.gen(function* () {
+        const [sessionId = ""] = sessionIds(1);
+        const slow = yield* Effect.acquireRelease(
+          Effect.callback<NodeWS.WebSocket>((resume) => {
+            const socket = new NodeWS.WebSocket(
+              `${fixture.endpoint.origin.replace("http:", "ws:")}${NODE_API_OBSERVATION_PATH}`,
+              [NODE_API_WEBSOCKET_PROTOCOL],
+            );
+            socket.once("open", () => {
+              socket.send(
+                JSON.stringify({
+                  authentication: {
+                    scheme: "maia.node.bearer/v1",
+                    token: credential,
+                  },
+                  kind: "subscribe",
+                  messageId: "attach_slow",
+                  operationId: "session.attach",
+                  parameters: { sessionId },
+                  protocolVersion: MAIA_PROTOCOL_VERSION,
+                  schemaVersion: NODE_API_SCHEMA_VERSION,
+                }),
+              );
+              resume(Effect.succeed(socket));
+            });
+          }),
+          (socket) =>
+            Effect.sync(() => {
+              socket.terminate();
+            }),
+        );
+        const slowKinds: string[] = [];
+        const slowClosed = Effect.callback<number>((resume) => {
+          slow.on("message", (data) => {
+            const text = Buffer.isBuffer(data) ? data.toString("utf8") : "";
+            const kind = /"kind":"([a-z]+)"/u.exec(text)?.[1];
+            if (kind !== undefined) slowKinds.push(kind);
+          });
+          slow.once("close", (code) => {
+            resume(Effect.succeed(code));
+          });
+        });
+        const closing = yield* Effect.forkChild(slowClosed);
+        yield* Effect.sleep("200 millis");
+        slow.pause();
+        const emitted: Emitted = new Map();
+        const latencies: number[] = [];
+        const fast = yield* Effect.forkChild(
+          runCliAttach(fixture, sessionId, (text) => {
+            const now = performance.now();
+            [...text.matchAll(MARKER)].forEach((match) => {
+              const sent = emitted.get(`<${match[1] ?? ""}>`);
+              if (sent !== undefined) latencies.push(now - sent);
+            });
+          }),
+        );
+        yield* Effect.sleep("200 millis");
+        const ingest = yield* fixture.hub.openIngest(sessionId);
+        ingest.turnStarted("turn_flood");
+        const padding = "x".repeat(16_000);
+        yield* Effect.forEach(
+          Array.from({ length: 150 }, (_, index) => index),
+          (index) =>
+            Effect.gen(function* () {
+              const key = `flood_${String(index)}`;
+              const marker = `<${sessionId}:${String(index)}>`;
+              ingest.items.itemStarted({
+                item: { kind: "message", role: "assistant", text: "" },
+                key,
+              });
+              emitted.set(marker, performance.now());
+              ingest.items.itemDelta({ key, text: `${marker}${padding}` });
+              ingest.items.itemCompleted({
+                item: { kind: "message", role: "assistant", text: "done" },
+                key,
+                status: "completed",
+              });
+              yield* Effect.sleep("10 millis");
+            }),
+          { discard: true },
+        );
+        yield* Effect.sleep("300 millis");
+        slow.resume();
+        const code = yield* Fiber.join(closing).pipe(
+          Effect.timeout("10 seconds"),
+        );
+        yield* Fiber.interrupt(fast);
+        return { code, latencies, slowKinds };
+      }),
+    );
+    process.stdout.write(
+      `[s12b] beside a stalled subscriber: ${String(outcome.latencies.length)} deltas, p95 ${percentile(outcome.latencies, 0.95).toFixed(1)} ms; stalled close ${String(outcome.code)}, last frame ${outcome.slowKinds.at(-1) ?? "none"}\n`,
+    );
+    expect(outcome.latencies.length).toBe(150);
+    expect(percentile(outcome.latencies, 0.95)).toBeLessThan(100);
+    expect(outcome.slowKinds.at(-1) === "resync" || outcome.code !== 1000).toBe(
+      true,
+    );
+    expect([4429, 1006]).toContain(outcome.code);
+  });
+});
