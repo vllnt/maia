@@ -167,3 +167,21 @@ export const readNativeIdentity = (
     systemDefault: decoded.rootKind === "system-default",
   };
 };
+
+const adoptionSchema = Schema.Struct({
+  executor: executorSchema,
+  nativeId: Schema.String,
+});
+
+/** The native session an adopted Session resumes; undefined for any other. */
+export const readAdoption = (database: DatabaseSync, sessionId: string) => {
+  const row = database
+    .prepare(
+      `SELECT executor, native_id AS nativeId FROM session_adoptions
+       WHERE session_id = ?`,
+    )
+    .get(sessionId);
+  return row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(adoptionSchema)(row);
+};

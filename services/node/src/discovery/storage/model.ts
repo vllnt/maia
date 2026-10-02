@@ -89,6 +89,14 @@ export type DiscoveryDatabaseOperations = {
     kind: PreviewKind,
     previewId: string,
   ) => Effect.Effect<StoredPreview | undefined, NodeRuntimeError>;
+  readonly readSessionAdoption: (sessionId: string) => Effect.Effect<
+    | undefined
+    | {
+        readonly executor: "claude-code" | "codex-cli";
+        readonly nativeId: string;
+      },
+    NodeRuntimeError
+  >;
   readonly readSessionNativeIdentity: (
     sessionId: string,
   ) => Effect.Effect<SessionNativeIdentity | undefined, NodeRuntimeError>;

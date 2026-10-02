@@ -14,6 +14,7 @@ import {
 import type { DiscoveryDatabaseOperations, T3ImportInput } from "./model.js";
 import { consumePreview, readPreview, storePreview } from "./previews.js";
 import {
+  readAdoption,
   readConnection,
   readKnowledge,
   readNativeIdentity,
@@ -76,6 +77,7 @@ const makeReads = (
   | "readAdoptionTarget"
   | "readDiscoveryKnowledge"
   | "readDiscoveryPreview"
+  | "readSessionAdoption"
   | "readSessionNativeIdentity"
   | "readSystemDefaultConnection"
 > => ({
@@ -86,6 +88,8 @@ const makeReads = (
   readDiscoveryKnowledge: wrapStoreRead(() => readKnowledge(database)),
   readDiscoveryPreview: (kind, previewId) =>
     wrapStoreRead(() => readPreview(database, kind, previewId)),
+  readSessionAdoption: (sessionId) =>
+    wrapStoreRead(() => readAdoption(database, sessionId)),
   readSessionNativeIdentity: (sessionId) =>
     wrapStoreRead(() => readNativeIdentity(database, sessionId)),
   readSystemDefaultConnection: (executor) =>

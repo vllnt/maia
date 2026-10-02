@@ -25,6 +25,7 @@ import {
   type DiscoveryServices,
   executeDiscoveryRequest,
   isDiscoveryRequest,
+  requireAdoptedSessionResumable,
 } from "../discovery/index.js";
 import {
   executeExecutionRequest,
@@ -439,6 +440,11 @@ const executeSessionControlRequest = Effect.fn("LocalControl.executeSession")(
     NodeRuntimeError,
     RepositoryInspector
   > {
+    if (request.method === "session.resume" && services.discovery !== undefined)
+      yield* requireAdoptedSessionResumable(
+        { ...services.discovery, database: services.database },
+        request.parameters.sessionId,
+      );
     const inspector = yield* RepositoryInspector;
     return yield* executeSessionRequest(
       sessionRequestServices(services, inspector),

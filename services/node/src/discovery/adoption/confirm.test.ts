@@ -7,7 +7,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { sessionLifecycleRequestDigest } from "../../session/storage/record/index.js";
-import { type DiscoveryRequest, executeDiscoveryRequest } from "../index.js";
+import {
+  type DiscoveryRequest,
+  executeDiscoveryRequest,
+  requireAdoptedSessionResumable,
+} from "../index.js";
 import {
   codexThread,
   writeClaudePidRecord,
@@ -28,6 +32,7 @@ const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
 let harness: DiscoveryHarness;
 let workspaceId = "";
 let sequence = 0;
+let adoptedSessionId = "";
 
 const run = (request: DiscoveryRequest) =>
   Effect.runPromise(executeDiscoveryRequest(harness.services, request));
@@ -130,6 +135,7 @@ describe("session adoption", () => {
     });
     const adopted = await run(confirm(previewed.previewId));
     if (adopted.method !== "session.adopt.confirm") throw new Error("method");
+    adoptedSessionId = adopted.session.id;
     expect(adopted.session).toMatchObject({
       executor: { connectionId, kind: "claude-code" },
       state: "stopped",
@@ -172,6 +178,30 @@ describe("session adoption", () => {
       }),
     );
     expect(resumed.session.state).toBe("recovering");
+  });
+
+  it("rechecks native liveness before every resume of an adopted Session", async () => {
+    const resumable = (sessionId: string) =>
+      Effect.runPromise(
+        Effect.result(
+          requireAdoptedSessionResumable(harness.services, sessionId),
+        ),
+      );
+    const other = await resumable("session_not_adopted");
+    const quiet = await resumable(adoptedSessionId);
+    expect([other._tag, quiet._tag]).toEqual(["Success", "Success"]);
+    await writeClaudePidRecord(harness.claudeRoot, 5151, ended);
+    const live = await resumable(adoptedSessionId);
+    expect(live._tag === "Failure" && live.failure.code).toBe(
+      "adoption_refused",
+    );
+    await rm(join(harness.claudeRoot, "sessions", "5151.json"));
+    await writeFile(join(harness.claudeRoot, "sessions", "5152.json"), "{");
+    const unreadable = await resumable(adoptedSessionId);
+    expect(
+      unreadable._tag === "Failure" && unreadable.failure.message,
+    ).toContain("session records");
+    await rm(join(harness.claudeRoot, "sessions", "5152.json"));
   });
 
   it("refuses a live session and a Claude session outside the checkout", async () => {

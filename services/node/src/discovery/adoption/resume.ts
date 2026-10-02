@@ -1,0 +1,61 @@
+import { Clock, Effect } from "effect";
+
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  type DiscoveryServices,
+  readNativeSession,
+  refused,
+} from "../sessions/index.js";
+import { readLiveClaudeSessions } from "../sources/index.js";
+
+/** Every pid record read, so the absence of one is evidence. */
+const claudeRecordsReadable = (services: DiscoveryServices) =>
+  services.claudeConfigRoot === undefined
+    ? Effect.succeed(false)
+    : readLiveClaudeSessions(
+        services.fileSystem,
+        services.claudeConfigRoot,
+      ).pipe(Effect.map((records) => records.complete));
+
+const next =
+  "Close it there, then run `maia session resume` again; Maia resumes a native session that nothing else runs.";
+
+/**
+ * Two clients resuming one native session corrupt it, so every resume of an
+ * adopted Session reads the native session's liveness again, as adoption's
+ * confirmation does. Live, or evidence Maia cannot read, refuses; recent
+ * activity does not, since Maia's own last turn is recent activity. Codex
+ * keeps no liveness Maia can read; the person who adopted it attested that.
+ */
+export const requireAdoptedSessionResumable = Effect.fn(
+  "Discovery.requireAdoptedSessionResumable",
+)(function* (
+  services: DiscoveryServices,
+  sessionId: string,
+): Effect.fn.Return<void, NodeRuntimeError> {
+  const adoption = yield* services.database.readSessionAdoption(sessionId);
+  if (adoption === undefined) return;
+  const native = yield* readNativeSession(services, {
+    ...adoption,
+    now: yield* Clock.currentTimeMillis,
+  });
+  if (native === undefined)
+    return yield* Effect.fail(
+      refused(`Maia cannot read the adopted native session. ${next}`),
+    );
+  if (native.liveness === "live")
+    return yield* Effect.fail(
+      refused(
+        `Another client runs the adopted native session (${native.livenessEvidence}). ${next}`,
+      ),
+    );
+  if (
+    adoption.executor === "claude-code" &&
+    !(yield* claudeRecordsReadable(services))
+  )
+    return yield* Effect.fail(
+      refused(
+        `Maia cannot read Claude Code's session records, so it cannot rule out another client. ${next}`,
+      ),
+    );
+});
