@@ -445,6 +445,28 @@ const wake = Effect.fn("Conversation.wake")(function* (
   if (queue !== undefined) yield* Queue.offer(queue, true);
 });
 
+/**
+ * Records the interrupt, then stops the runtime turn and waits for it. Once
+ * recorded, the turn counts as settled, so the worker that wakes on the same
+ * runtime settlement leaves it alone instead of settling it again (which the
+ * turn ledger rejects, failing the Session).
+ */
+const abortLiveTurn = (live: LiveTurn) =>
+  live.activation.turns.onInterrupted(live.turn.id).pipe(
+    Effect.tap(() =>
+      Effect.sync(() => {
+        live.settled = true;
+      }),
+    ),
+    Effect.andThen(live.prompt.interrupt ?? Effect.void),
+    Effect.andThen(
+      live.prompt.settled.pipe(
+        Effect.catch(() => Effect.void),
+        Effect.asVoid,
+      ),
+    ),
+  );
+
 const interrupt = Effect.fn("Conversation.interrupt")(function* (
   liveTurns: Map<string, LiveTurn>,
   input: { readonly runtimeTurnId: string; readonly sessionId: string },
@@ -453,17 +475,7 @@ const interrupt = Effect.fn("Conversation.interrupt")(function* (
   if (live?.runtimeTurnId !== input.runtimeTurnId) {
     return yield* Effect.fail(unavailableTurn());
   }
-  const aborted = yield* Effect.result(
-    live.activation.turns.onInterrupted(live.turn.id).pipe(
-      Effect.andThen(live.prompt.interrupt ?? Effect.void),
-      Effect.andThen(
-        live.prompt.settled.pipe(
-          Effect.catch(() => Effect.void),
-          Effect.asVoid,
-        ),
-      ),
-    ),
-  );
+  const aborted = yield* Effect.result(abortLiveTurn(live));
   if (aborted._tag === "Failure") {
     yield* Deferred.fail(live.interruptOutcome, aborted.failure);
     return yield* Effect.fail(interruptFailure());

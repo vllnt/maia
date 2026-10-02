@@ -430,6 +430,11 @@ describe("shared Session conversation scheduler", () => {
     expect(result.observedAfterInterrupt[0]?.turn).toBeUndefined();
     expect(result.interrupted).toEqual(["executor.turn_executor"]);
     expect(result.callbacks).toContain("turn.interrupted");
+    expect(result.callbacks).not.toContainEqual(
+      expect.stringMatching(
+        /^(?:activation\.failed|turn\.completed|turn\.failed)/u,
+      ),
+    );
     expect(result.unknown.code).toBe("resource_not_found");
   });
 });
