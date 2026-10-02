@@ -226,6 +226,35 @@ void test("blocks protected-root deletion from tools and user bash", async () =>
   });
 });
 
+void test("enables find and grep only in the standalone kernel", async () => {
+  await withKernel({ standalone: true }, ({ session }) => {
+    assert.deepEqual(session.getActiveToolNames(), [
+      "read",
+      "bash",
+      "edit",
+      "write",
+      "find",
+      "grep",
+      "task",
+      "goal",
+      "process",
+    ]);
+    return Promise.resolve();
+  });
+  await withKernel({ durableSessionId: "managed-4" }, ({ session }) => {
+    assert.deepEqual(session.getActiveToolNames(), [
+      "read",
+      "bash",
+      "edit",
+      "write",
+      "task",
+      "goal",
+      "process",
+    ]);
+    return Promise.resolve();
+  });
+});
+
 void test("bounds find and grep before they run", async () => {
   await withKernel({}, async (fixture) => {
     const find = { pattern: "**/*.ts" };

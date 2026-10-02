@@ -19,6 +19,14 @@ export type KernelSession = {
 };
 
 /**
+ * Pi settings the kernel adds. The standalone `maia agent` also enables Pi's
+ * `find` and `grep`, which the search bounds cap, as pi-search did; a managed
+ * worker keeps Pi's default tools until the Node grants more.
+ */
+export const kernelSettings = (session: KernelSession) =>
+  session.standalone === true ? { defaultTools: ["+find", "+grep"] } : {};
+
+/**
  * The reviewed extensions every Maia agent session loads, in load order,
  * with Session-local state under `stateRoot`. The D-067 tests pin the
  * resulting extension, tool and command lists.
