@@ -111,17 +111,20 @@ export const cliStartSamples = (context) => {
 };
 
 /**
- * Runs Vitest in the Node package on the test files whose path contains
- * `filter`; a moved file keeps matching while its folder name stays.
- * @param {RunContext} context @param {string} filter @param {Readonly<NodeJS.ProcessEnv>} [environment]
+ * Runs Vitest in the Node package on one scope's tests (`scope` is a path
+ * filter such as `src/hold`), narrowed by `name` to the tests whose names
+ * match it. A scope outlives file moves inside it.
+ * @param {RunContext} context
+ * @param {Readonly<{ environment?: Readonly<NodeJS.ProcessEnv>; name?: string; scope: string }>} selection
  */
-const nodeVitest = (context, filter, environment = {}) =>
+const nodeVitest = (context, { environment = {}, name, scope }) =>
   timed(context, {
     arguments: [
       join(context.root, "services/node/node_modules/vitest/vitest.mjs"),
       "run",
       "--maxWorkers=1",
-      filter,
+      scope,
+      ...(name === undefined ? [] : ["--testNamePattern", name]),
     ],
     command: process.execPath,
     cwd: join(context.root, "services/node"),
@@ -143,8 +146,10 @@ const p95Sample = ({ lines, metric, output, select }) => {
 
 /** S16: 1,000 lease grant and release cycles on a file database. @param {RunContext} context @returns {ReadonlyArray<Sample>} */
 export const portLeaseSamples = (context) => {
-  const run = nodeVitest(context, "port-lease/benchmark", {
-    ["MAIA_NODE_RUN_PORT_LEASE_BENCHMARK"]: "1",
+  const run = nodeVitest(context, {
+    environment: { ["MAIA_NODE_RUN_PORT_LEASE_BENCHMARK"]: "1" },
+    name: "port lease acquire latency",
+    scope: "src/port-lease",
   });
   return [
     p95Sample({
@@ -156,22 +161,21 @@ export const portLeaseSamples = (context) => {
   ];
 };
 
-/** S20: the hold tests print their admission and fence latencies. @param {RunContext} context @returns {ReadonlyArray<Sample>} */
+/**
+ * S20: the hold scope's tests print their admission and fence latencies, in
+ * process and over HTTP from the built CLI.
+ * @param {RunContext} context @returns {ReadonlyArray<Sample>}
+ */
 export const holdSamples = (context) => {
-  const inProcess = nodeVitest(context, "hold/application").output;
-  const overHttp = nodeVitest(context, "built-cli-hold").output;
-  const lines = [...jsonLines(inProcess), ...jsonLines(overHttp)];
-  /** @type {ReadonlyArray<readonly [string, string, string]>} */
+  const { output } = nodeVitest(context, { scope: "src/hold" });
+  const lines = jsonLines(output);
+  /** @type {ReadonlyArray<readonly [string, string]>} */
   const measures = [
-    ["hold.admission.p95.ms", "hold_admission_rejection", inProcess],
-    ["hold.fence.p95.ms", "hold_stop_fence_including_runtime_end", inProcess],
-    [
-      "hold.admission_http.p95.ms",
-      "hold_admission_rejection_over_http",
-      overHttp,
-    ],
+    ["hold.admission.p95.ms", "hold_admission_rejection"],
+    ["hold.fence.p95.ms", "hold_stop_fence_including_runtime_end"],
+    ["hold.admission_http.p95.ms", "hold_admission_rejection_over_http"],
   ];
-  return measures.map(([metric, measure, output]) =>
+  return measures.map(([metric, measure]) =>
     p95Sample({
       lines,
       metric,

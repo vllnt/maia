@@ -276,9 +276,9 @@ feedback as fast as before.
   stay unavailable until that is fixed. The Node bundle (2,999,442 bytes) is
   also above that script's own 1,835,008-byte ceiling.
 - The port-lease and hold benchmarks have no package script; the runner
-  calls the Node package's Vitest with a file filter (`port-lease/benchmark`,
-  `hold/application`, `built-cli-hold`) until Node adds scripts after its
-  source migration.
+  calls the Node package's Vitest on their scopes (`src/port-lease` with the
+  `port lease acquire latency` test name, and `src/hold`) until Node adds
+  scripts for them.
 - The observation benchmark builds the Node's dependencies itself and takes
   about four minutes.
 
