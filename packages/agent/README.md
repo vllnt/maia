@@ -71,8 +71,8 @@ Node's authorization, confirmation, compare-and-set, idempotency or receipts.
 
 `maia agent` and its built-ins are implemented source candidates. Running Maia
 Agent as a general Node worker for swarms (bound Agent definitions with granted
-tools) is planned; bound activation is denied today. A Node-attached
-`maia session attach` renderer is planned with live streaming (S12). Replacing
+tools) is planned; bound activation is denied today. `maia session attach`
+(S12b) renders Codex Sessions; Pi Sessions join with S12c. Replacing
 a full daily Pi harness is tracked as
 [R11](../../docs/maia-agent/pi-harness-migration.md).
 

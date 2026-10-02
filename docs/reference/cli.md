@@ -287,11 +287,13 @@ catalog itself is planned with R10
 
 #### Sessions, turns and the coordinator MCP server
 
-Vendor executor Sessions (S3, S4a, S4c, S6) and coding Sessions (S5).
+Vendor executor Sessions (S3, S4a, S4c, S6), coding Sessions (S5) and the
+live item stream (S12b).
 
 ```text
 … session diff <session-id> [--stat]
 … session archive <session-id> --expected-revision <revision> [--command-id <id>]
+… session attach <session-id> [--after <epoch>:<sequence>] [--no-follow]
 … session start <session-id> --expected-revision <revision> [--command-id <id>]
 … session stop <session-id> --expected-revision <revision> [--command-id <id>]
 … session resume <session-id> --expected-revision <revision> [--command-id <id>]
@@ -325,6 +327,20 @@ Vendor executor Sessions (S3, S4a, S4c, S6) and coding Sessions (S5).
   `session diff` prints one line per changed file and a total, then the patch
   (at most 48 KiB) unless `--stat`; `session archive` prints the Session,
   state, revision, branch, snapshot and the time the Node prunes the worktree.
+- `session attach` follows one Session's item stream
+  ([design](../maia-node/architecture.md#live-session-item-stream)): the
+  replay or snapshot, then each message, reasoning summary, command, tool
+  call, file change, error and token usage as it streams, deltas included. It
+  reads; turns still go through `turn send`. Text output prints `## turn`
+  lines, `user>`/`assistant>`/`thinking>` items, `$ <command>` with its
+  output and `[exit <code>]`. `--json` writes each `session.attach` frame as
+  one NDJSON line, and every record carries `epoch` and `sequence`.
+  `--after <epoch>:<sequence>` resumes after a record; a different epoch (the
+  Node restarted) or a gap over 1,000 records or 8 MiB restarts from a
+  snapshot. `--no-follow` exits 0 at the `synchronized` frame. On `resync`
+  (a slow terminal) or a lost connection the command reattaches after its
+  cursor; five reattaches without progress exit 69. An unknown Session exits 66. Codex Sessions stream today; Claude Code and Pi Sessions show turn
+  boundaries only until S12c.
 - `session agent-permission` previews and confirms a human-only Agent grant
   ([README](../../apps/cli/README.md)); it enables no bound worker.
 - `maia mcp` serves the coordinator tools of the protocol registry over

@@ -58,6 +58,14 @@ also points at a canary build.
   `domain_events` signals every append on the Node's connection, and a burst
   coalesces into one wake. The five-second heartbeat proves liveness and
   publishes filtered progress.
+- **Live Session items (S12b, source candidate).** A per-Session writer
+  assigns each Codex item record its owner sequence. The live lane coalesces
+  deltas for 33 ms and offers them to bounded attachment queues (256 records,
+  2 MiB); a full queue gets `resync`. The durable lane commits finished items
+  in one transaction per 400 ms (`session_stream_records`, migration v45), and
+  startup closes what a crashed epoch left open. `session.attach` on the
+  observation socket replays or snapshots, synchronizes the open items, then
+  streams live records.
 - **Profiles.** A profile has its own runtime directory, database and
   observability files. Each dev worktree runs its own profile and `MAIA_HOME`.
 - **Sessions and executors.** A Session runs one vendor executor, Codex through
@@ -140,8 +148,8 @@ Implemented as source candidates, not release-qualified:
 - Session-bound worker credentials with roles and per-Project fan-out guards
   (`project.guard.*`, S18a and S18b).
 
-Planned: live Session item streaming (S12; the S12a commit-woken observation
-lane is in source), host and agent observability
+Planned: Claude Code and Pi item adapters (S12c) and the Desktop timeline
+(S12d) on the S12b stream, host and agent observability
 (S15), advisory leases (S16, in progress), Node and capability holds with `capability.revoke`, coding
 workers (S5), the installer and
 background service (RL3) and updates (RL4). The
@@ -191,6 +199,22 @@ The idle row is the median and range of six alternating runs each; the spread
 between runs is wider than the difference. The new wait races two Effect
 fibers where the old loop slept, about 60 µs per wait in a microbenchmark,
 roughly 6 ms of CPU per minute for eight idle subscribers.
+
+The S12b acceptance test (`src/runtime/node-api/observation/attach.integration.test.ts`)
+drives a synthetic harness into the real hub, the real Node API server, the
+SDK and the in-process `maia session attach` command, and times each delta
+until the CLI writes it. Same machine and load conditions:
+
+| Measure (S12b)                                    | Result                             |
+| ------------------------------------------------- | ---------------------------------- |
+| Harness delta to CLI line, 1 streaming Session    | p50 18.8 ms, p95 36.0 ms (150)     |
+| Harness delta to CLI line, 100 streaming Sessions | p50 21.1 ms, p95 39.3 ms (900)     |
+| Durable writes per streaming Session              | at most 2.78 per second            |
+| Catch-up of 1,000 records to `synchronized`       | p50 15.8 ms, p95 22.9 ms (10 runs) |
+| Viewer beside a stalled subscriber                | p95 36.1 ms; stalled one: `resync` |
+
+At 100 Sessions six viewers attach (the observation socket admits eight), and
+every Session streams a delta every 20 ms.
 
 Tests use deterministic clocks, identifiers, transports and disposable SQLite.
 Package tests get a throwaway `MAIA_HOME`; never point a test at your real

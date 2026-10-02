@@ -1683,6 +1683,52 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   exists. The native sheet has no automated visual
   qualification yet.
 
+## D-NNN Live Session item stream: one writer, two lanes, the reducer in the SDK (2026-10-02) — status: accepted
+
+- **Decision:** S12b streams Codex Session items as built in the
+  [Node architecture](./maia-node/architecture.md#live-session-item-stream).
+  - One writer per Session assigns the owner sequence. The live lane
+    coalesces deltas for 33 ms and offers each attachment a bounded queue
+    (256 records, 2 MiB); a full queue gets `resync` instead of slowing the
+    writer or other viewers. The durable lane commits finished items in one
+    transaction per 400 ms in `session_stream_records`; deltas are never
+    durable. Startup closes items and turns a crashed epoch left open.
+  - `session.attach` is a second stream operation on the observation socket,
+    authenticated by the local bearer like `observe.events`: subscribe to the
+    live lane, replay from the `{ epoch, sequence }` cursor or send a bounded
+    snapshot (over 1,000 records or 8 MiB, or another epoch), `synchronized`
+    with each open item's text, then live records. It is view-only and has no
+    agent or MCP exposure. The CLI parity check gains a typed stream
+    inventory (`session attach` → `session.attach` → `attachSessionEffect`).
+  - The one reducer, `reduceSessionAttach`, lives in `@maiaos/sdk`:
+    `@maiaos/cli` is a public package and `@maiaos/client-core` is private,
+    and the canary release check (`scripts/release/canary-packages.mjs`)
+    rejects any unknown `@maiaos/*` dependency of a public package. The
+    client-core `session-attach` entry re-exports it unchanged for Desktop and
+    mobile. Making client-core public was rejected for now (owner decision,
+    2 October 2026).
+  - Codex fixtures are recorded from the real `codex app-server` 0.160.0 with
+    a private `CODEX_HOME` against a scripted Responses model on loopback
+    (`services/node/scripts/record-codex-app-server.mjs`): no account,
+    credential or network.
+  - The CLI standalone ceiling rises from 288 to 292 KiB for the stream
+    schemas, the SDK attach stream and reducer and the renderer.
+- **Why:** the acceptance budget (delta to CLI line p95 under 100 ms, at most
+  three durable writes per second per Session) needs live delivery that never
+  waits for SQLite, and durable structured items that a later context
+  rebuild (AG3a) can read without deltas.
+- **Rejected:** a PubSub fan-out (an unbounded subscriber slows the
+  producer); one durable row per delta; a separate attach WebSocket path
+  (a second admission and authentication surface); duplicating the reducer
+  in the CLI.
+- **Consequences:** Claude Code and Pi adapters (S12c) and the Desktop
+  timeline (S12d) reuse the writer, the vocabulary and the reducer.
+  Retention of `session_stream_records` is unbounded until a retention
+  policy lands with session archive.
+- **Links:** [roadmap S12](../ROADMAP.md#swarm-coordination-slices),
+  [contracts](./reference/contracts.md#events-traces-and-cursors),
+  [CLI reference](./reference/cli.md).
+
 <a id="d-078"></a>
 
 ## D-078 Adopt native sessions, don't copy them; read metadata unless asked (2026-10-02) — status: accepted

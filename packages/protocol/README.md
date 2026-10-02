@@ -57,8 +57,14 @@ if (parsed.success) console.log(MAIA_PROTOCOL_VERSION, parsed.data.limit);
   result.
 - **Node API transport.** Unary operations use `POST /api/v1/operations` on
   `http://127.0.0.1:<port>`; observations use the `/api/v1/observations`
-  WebSocket with the `maia.node.observations.v1` subprotocol. The discovery
-  descriptor admits only that loopback origin.
+  WebSocket with the `maia.node.observations.v1` subprotocol, which carries
+  `observe.events` and `session.attach`. The discovery descriptor admits only
+  that loopback origin.
+- **Session item stream (S12b).** `SessionStreamRecord`, `SessionItem` and
+  the `session.attach` subscribe and frame schemas
+  (`SESSION_STREAM_SCHEMA_VERSION`, `maia.session-stream/v1`) are additions to
+  `v1alpha1`. A record carries its Session, turn, owner `sequence` and Node
+  `epoch`; `item.delta` is live-only.
 - **Emergency holds.** The human-only `hold.place.preview`/`confirm`,
   `hold.release.preview`/`confirm` and `hold.list` operations name 1–64 exact
   Project or account targets (no wildcard). Work refused by a hold fails with

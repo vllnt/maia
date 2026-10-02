@@ -561,7 +561,18 @@ Today the Node API streams `observe.events` over `/api/v1/observations` (the
 `maia.node.observations.v1` WebSocket subprotocol) with snapshot, event,
 heartbeat, gap, reset, error and summary frames, an opaque signed cursor, at
 most 64 records per batch and 256 KiB per frame
-(`packages/protocol/src/local-node`). The records below are the target.
+(`packages/protocol/src/local-node`). The same socket serves `session.attach`
+(source candidate, S12b; `packages/protocol/src/session-stream`): a
+`subscribe` names one Session and an optional `{ epoch, sequence }` cursor,
+and the Node answers `attached` (`replay` or `snapshot`), `records` frames
+(at most 64 `SessionStreamRecord`s), `synchronized` (the position and each
+open item's text so far), then live `records` and `heartbeat`s, ending with a
+terminal `resync` or `error`. Records are `turn.started`, `item.started`,
+`item.delta` (live only), `item.completed` and `turn.completed`, each with
+the Session, turn, owner `sequence` and Node `epoch`; items are `message`,
+`reasoning` (visible summary only), `tool_call`, `command`, `file_change`,
+`approval_request`, `error` and `usage`, with an optional namespaced
+`extension`. The records below are the target.
 
 Every durable transition emits `EventV1` in the owning aggregate's transaction:
 

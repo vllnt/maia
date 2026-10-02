@@ -44,6 +44,7 @@ platform transport; React components only render its state.
 | `session-view`                     | Focused Session detail: recent turns and a send, interrupt and wait composer                                            |
 | `commands`                         | The keyboard command registry: stable IDs, rebindable keymap, conflicts                                                 |
 | `node-registry`                    | The Nodes a client addresses, with ready, stale, offline or unknown health                                              |
+| `session-attach`                   | The SDK's Session attach reducer, re-exported unchanged                                                                 |
 
 - **Deadlines and uncertainty.** Every request gets a unique message ID from
   the package `IdGenerator` (Effect `Random` by default) and a 5.5-second

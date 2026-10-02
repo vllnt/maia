@@ -60,13 +60,18 @@ before it returns the client.
   (`transport_failure`, `cancelled`, `outcome_unknown`, `remote_error`, ...)
   and, for Node rejections, the protocol error. Reconcile an unknown outcome
   with `getReceipt` and the same command ID; never retry with a new one.
+- **Session attach (S12b).** `attachSession` (`@maiaos/sdk/node`) yields one
+  Session's `session.attach` frames; `attachSessionEffect`
+  (`@maiaos/sdk/node/effect`) discovers the Node first. The pure
+  `reduceSessionAttach` reducer in the root entry folds frames into the view
+  every client renders, with `sessionAttachCursor` for a reattach.
 - **Transport limits.** The Node.js adapter accepts only the exact
   `127.0.0.1` origin, bounds bodies to 1 MiB, admits eight concurrent
   requests per transport and applies a five-second deadline.
 
 | Entry point                      | Contents                                                                                                                                                                  |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maiaos/sdk`                    | Platform-neutral `LocalNodeClient`, request options and errors                                                                                                            |
+| `@maiaos/sdk`                    | Platform-neutral `LocalNodeClient`, request options, errors, attach reducer                                                                                               |
 | `@maiaos/sdk/node`               | `connectNodeApi`, `createNodeApiClient` and WebSocket observations (Node.js)                                                                                              |
 | `@maiaos/sdk/node/effect`        | The same discovery and client as Effect values, for Effect programs (Node.js); `connectSessionNodeApiEffect` connects as one executor Session from its launch environment |
 | `@maiaos/sdk/voice-orchestrator` | Voice orchestrator prompt and tool schemas for Realtime clients                                                                                                           |

@@ -639,13 +639,14 @@ interface ObservationProcessor {
 
 ### Live Session item stream
 
-Planned (S12). Today the three harnesses keep only a turn's final text
-(at most 32 KiB) and drop deltas; `observe.events` pushes change signals
-without content, and since S12a an idle reader wakes when a journal append
-commits instead of re-checking every 5 seconds, with the heartbeat kept for
-liveness ([measurements](../../services/node/README.md#development)); no attach
-operation exists. `ObservationIngress`, `StreamBroker` and the attachments
-below own the implementation.
+Source candidate for Codex (S12b, [decision](../decisions.md#d-nnn)); the
+Claude Code and Pi adapters (S12c) and the Desktop timeline (S12d) are
+planned, so their Sessions stream turn boundaries only. `observe.events`
+still pushes change signals without content (S12a wakes an idle reader at
+each journal commit); full item streams go through `session.attach`.
+`services/node/src/session/stream` owns the writer and both lanes, and the
+observation socket serves the attach operation. The measured budgets are in
+the [Node README](../../services/node/README.md#development).
 
 **One vocabulary for every harness.** `packages/protocol` defines Session →
 Turn → Item. Item kinds: `message`, `reasoning`, `tool_call`, `command`,
@@ -682,10 +683,38 @@ viewers observe. `sessions.watch` carries only state and activity for
 dashboards; full item streams go to attached Sessions only.
 
 **Clients.** The SDK exposes `attachSession()` as an async iterable over the
-same frames on every transport (local WebSocket, the Desktop relay, an SSH
-stdio bridge to a remote Node). One pure reducer in `packages/client-core`
-turns records into view state for the CLI (`maia session attach`), Desktop and
-mobile alike.
+same frames on every transport (local WebSocket today; the Desktop relay and
+an SSH stdio bridge to a remote Node are planned), and `attachSessionEffect`
+as an Effect stream after discovery. One pure reducer,
+`reduceSessionAttach`, turns frames into view state for the CLI
+(`maia session attach`), Desktop and mobile alike. It lives in `@maiaos/sdk`
+because the public CLI cannot depend on the private `client-core`, which
+re-exports it unchanged.
+
+**As built (S12b).** These choices fill in the design above:
+
+- The owner sequence is a positive integer per Session, and the epoch is the
+  Node instance ID. A Session's sequence continues across runtime restarts
+  in the same epoch; durable records keep theirs across epochs.
+- Item IDs are `item_<sequence of item.started>`, so an adapter's own IDs
+  never reach a client. Each text field is bounded (32 KiB for messages and
+  summaries, 16 KiB for output, 8 open items per Session) and stripped of
+  terminal control sequences; a cut sets `truncated`.
+- The scheduler reports turns; the adapter reports items. A turn's end
+  closes its open items (`interrupted` or `incomplete`), and Node startup
+  closes what a crashed epoch left open, so every durable turn ends once.
+- The Codex adapter keeps the visible reasoning summary and never the raw
+  reasoning text or encrypted content; account, rate-limit, thread and
+  environment notifications never become items. Recorded app-server fixtures
+  (Codex 0.160.0 against a scripted Responses model on loopback) prove the
+  mapping, and one shared ordering check applies to every adapter.
+- `synchronized` carries each open item's text so far (its newest 96 KiB
+  across all open items), so a late viewer starts from the partial answer and
+  appends live deltas; open approval requests come again on every attach.
+- A full attachment queue (256 records or 2 MiB) fails that queue: the viewer
+  gets `resync` once its socket drains, or the socket closes with 4429 if it
+  stays stalled past the write deadline. Either way it reattaches after its
+  cursor. Attach is view-only; input and approvals stay with `turn send`.
 
 **Latency budget (a target to measure).** Local, harness output to rendered
 client: p50 30–40 ms, p95 under 100 ms (coalescing window, loopback, one frame
