@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import test from "node:test";
+
+import * as Crypto from "effect/Crypto";
+import * as Effect from "effect/Effect";
+
+import { MaiaClientError } from "../index.js";
+
+import { createNodeApiEffectClient } from "./http.js";
+import { connectSessionNodeApiEffect } from "./session.js";
+import { startHttpFixture } from "./testing/discovery-fixture.js";
+
+/** A deterministic Crypto service: every random byte is 171. */
+const fixedCrypto = Crypto.make({
+  digest: (_algorithm, data) => Effect.succeed(data),
+  randomBytes: (size) => new Uint8Array(size).fill(171),
+});
+
+const run = <TValue, TError>(
+  effect: Effect.Effect<TValue, TError, Crypto.Crypto>,
+) =>
+  Effect.runPromise(
+    Effect.provideService(Effect.flip(effect), Crypto.Crypto, fixedCrypto),
+  );
+
+void test("a Session connects with its own credential and no profile, descriptor or bearer", async () => {
+  const http = await startHttpFixture("respond");
+  const credential = randomBytes(32).toString("base64url");
+  try {
+    const connection = await Effect.runPromise(
+      Effect.provideService(
+        connectSessionNodeApiEffect({ credential, origin: http.origin }),
+        Crypto.Crypto,
+        fixedCrypto,
+      ),
+    );
+    assert.equal(connection.status.method, "node.status");
+    assert.deepEqual(http.requests, [
+      { authorization: `Maia-Session ${credential}` },
+    ]);
+  } finally {
+    await http.close();
+  }
+});
+
+void test("a Session refuses an origin other than the exact loopback Node origin", async () => {
+  const credential = randomBytes(32).toString("base64url");
+  const errors = await Promise.all(
+    [
+      "http://localhost:4100",
+      "https://127.0.0.1:4100",
+      "http://127.0.0.1:4100/api",
+      "",
+    ].map((origin) => run(connectSessionNodeApiEffect({ credential, origin }))),
+  );
+  errors.forEach((error) => {
+    assert.ok(error instanceof MaiaClientError);
+    assert.equal(error.code, "transport_failure");
+  });
+});
+
+void test("a malformed Session credential never leaves the process", async () => {
+  const http = await startHttpFixture("respond");
+  try {
+    const error = await run(
+      connectSessionNodeApiEffect({
+        credential: "not a credential",
+        origin: http.origin,
+      }),
+    );
+    assert.ok(error instanceof MaiaClientError);
+    assert.equal(error.code, "transport_failure");
+    assert.deepEqual(http.requests, []);
+  } finally {
+    await http.close();
+  }
+});
+
+void test("a Session credential never travels with an Invocation attachment", async () => {
+  const http = await startHttpFixture("respond");
+  try {
+    const client = createNodeApiEffectClient({
+      authorizationScheme: "session",
+      credential: randomBytes(32).toString("base64url"),
+      endpoint: {
+        observationPath: "/api/v1/observations",
+        operationPath: "/api/v1/operations",
+        origin: http.origin,
+        transport: "http-websocket",
+      },
+      invocationAuthentication: {
+        credential: randomBytes(32).toString("base64url"),
+        scheme: "maia.invocation-attachment/v1",
+      },
+    });
+    const error = await Effect.runPromise(
+      Effect.flip(client.status({ messageId: "request_session_attached" })),
+    );
+    assert.ok(error instanceof MaiaClientError);
+    assert.equal(error.code, "transport_failure");
+    assert.deepEqual(http.requests, []);
+  } finally {
+    await http.close();
+  }
+});

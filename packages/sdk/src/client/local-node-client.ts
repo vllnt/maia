@@ -154,6 +154,7 @@ import type { HoldClient } from "../hold/index.js";
 import type { InteractionClient } from "../interaction/index.js";
 import type { PortLeaseClient } from "../port-lease/index.js";
 import type { PresentationClient } from "../presentation/index.js";
+import type { ProjectGuardClient } from "../project-guard/index.js";
 import type { ProjectWorkspaceClient } from "../project-workspace/index.js";
 import type { ProviderPoolClient } from "../provider-pool/index.js";
 import { toPromiseClient } from "../request/effect.js";
@@ -181,6 +182,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   InteractionClient &
   PortLeaseClient &
   RunLedgerClient &
+  ProjectGuardClient &
   SessionMailboxClient &
   VoicePiRelayClient &
   VoiceManagedTurnClient & {

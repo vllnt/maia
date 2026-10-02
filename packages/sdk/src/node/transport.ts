@@ -57,6 +57,13 @@ type WebSocketFactory = (
 export type NodeApiCredential = (() => Promise<string>) | string;
 
 export type NodeApiTransportOptions = {
+  /**
+   * `bearer` (the default) sends the operator's profile credential;
+   * `session` sends an executor Session's own credential as
+   * `Authorization: Maia-Session`, which reaches that Session's role
+   * operations and no others and never carries an Invocation attachment.
+   */
+  readonly authorizationScheme?: "bearer" | "session";
   readonly credential: NodeApiCredential;
   readonly endpoint: NodeApiEndpoint;
   readonly fetch?: Fetch;

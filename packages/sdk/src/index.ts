@@ -202,6 +202,25 @@ export {
   presentationSpecSchema,
 } from "./presentation/index.js";
 export {
+  DEFAULT_SESSION_GUARD_LIMITS,
+  makeProjectGuardClient,
+  type ProjectGuard,
+  type ProjectGuardClient,
+  type ProjectGuardSetParameters,
+  projectGuardSetParametersSchema,
+  type ProjectGuardSetResult,
+  projectGuardSetResultSchema,
+  type ProjectGuardShowParameters,
+  projectGuardShowParametersSchema,
+  type ProjectGuardShowResult,
+  projectGuardShowResultSchema,
+  SESSION_GUARD_BOUNDS,
+  SESSION_GUARD_ERROR_CODES,
+  SESSION_ROLE_DENIED_ERROR_CODE,
+  type SessionGuardLimits,
+  type SessionRole,
+} from "./project-guard/index.js";
+export {
   type CancellationSignal,
   createMaiaClient,
   type LocalNodeRequestOptions,

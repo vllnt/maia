@@ -12,3 +12,8 @@ export {
   sendAttachedSessionMessageEffect,
   showAttachedCurrentContextEffect,
 } from "./discovery.js";
+export {
+  connectSessionNodeApiEffect,
+  type SessionNodeApiEffectConnection,
+  type SessionNodeApiEffectOptions,
+} from "./session.js";

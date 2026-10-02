@@ -95,6 +95,7 @@ import { makeHoldOperations } from "../hold/effect.js";
 import { makeInteractionOperations } from "../interaction/effect.js";
 import { makePortLeaseOperations } from "../port-lease/effect.js";
 import { makePresentationOperations } from "../presentation/effect.js";
+import { makeProjectGuardOperations } from "../project-guard/effect.js";
 import { makeProjectWorkspaceOperations } from "../project-workspace/effect.js";
 import { makeProviderPoolOperations } from "../provider-pool/effect.js";
 import {
@@ -1009,6 +1010,7 @@ const makeNodeResourceOperations = (request: LocalNodeEffectRequester) => ({
 /** Control operations a person confirms. */
 const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeAgentPermissionOperations(request),
+  ...makeProjectGuardOperations(request),
   ...makeHoldOperations(request),
 });
 

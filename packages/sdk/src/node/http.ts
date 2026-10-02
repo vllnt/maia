@@ -5,6 +5,7 @@ import {
   NODE_API_INVOCATION_CREDENTIAL_HEADER,
   NODE_API_JSON_CONTENT_TYPE,
   NODE_API_OPERATION_PATH,
+  NODE_API_SESSION_CREDENTIAL_SCHEME,
   nodeApiAuthenticationSchema,
   nodeApiEndpointSchema,
   nodeApiHttpRequestSchema,
@@ -107,14 +108,24 @@ export const toClientError = (
   );
 };
 
+const invalidOptions = () =>
+  transportError(
+    "transport_failure",
+    "The Maia Node API transport options are invalid.",
+  );
+
+/** A Session credential stands alone: it never carries an Invocation attachment. */
+const requireSingleAuthority = (options: NodeApiEffectTransportOptions) =>
+  options.authorizationScheme === "session" &&
+  options.invocationAuthentication !== undefined
+    ? Effect.fail(invalidOptions())
+    : Effect.succeed(options);
+
 const parseOptions = (options: NodeApiEffectTransportOptions) =>
   Effect.try({
-    catch: () =>
-      transportError(
-        "transport_failure",
-        "The Maia Node API transport options are invalid.",
-      ),
+    catch: invalidOptions,
     try: () => ({
+      authorizationScheme: options.authorizationScheme ?? "bearer",
       credential: options.credential,
       endpoint: nodeApiEndpointSchema.parse(options.endpoint),
       fetch: options.fetch ?? platformFetch(),
@@ -341,10 +352,15 @@ const encodeHttpBody = (envelope: ProtocolRequestEnvelope<unknown>) =>
     ),
   );
 
+const authorizationValue = (options: ParsedOptions, token: string): string =>
+  options.authorizationScheme === "session"
+    ? `${NODE_API_SESSION_CREDENTIAL_SCHEME} ${token}`
+    : `Bearer ${token}`;
+
 const requestHeaders = (options: ParsedOptions, token: string): Headers => {
   const headers = new Headers([
     ["content-type", NODE_API_JSON_CONTENT_TYPE],
-    [NODE_API_AUTHORIZATION_HEADER, `Bearer ${token}`],
+    [NODE_API_AUTHORIZATION_HEADER, authorizationValue(options, token)],
   ]);
   if (options.invocationAuthentication !== undefined) {
     headers.set(
@@ -433,7 +449,9 @@ const dispatchHttpRequest = (input: DispatchInput) =>
 const executeHttpRequest = Effect.fn("NodeApiTransport.request")(function* (
   context: HttpRequestContext,
 ) {
-  const options = yield* parseOptions(context.options);
+  const options = yield* requireSingleAuthority(context.options).pipe(
+    Effect.flatMap(parseOptions),
+  );
   if (typeof options.fetch !== "function") {
     return yield* Effect.fail(
       transportError(
