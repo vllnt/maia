@@ -88,7 +88,7 @@ export function processExtension(pi: ExtensionAPI): void {
     parameters,
     promptGuidelines: [
       "Use process only for background work owned by this agent session.",
-      "Stop or clear session processes when work completes; use daemon only for explicitly durable services.",
+      "Stop or clear session processes when work completes; process never runs durable services.",
     ],
     promptSnippet: "Supervise session-owned background processes",
   });

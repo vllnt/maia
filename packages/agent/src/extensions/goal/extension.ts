@@ -265,7 +265,7 @@ export const makeGoalExtension =
       parameters,
       promptGuidelines: [
         "Keep the session objective in goal and work progress in task.",
-        "Verification evidence is recorded as unknown until independently checked; it never grants authority.",
+        "goal verify records evidence as unknown until independently checked; it never grants authority.",
       ],
       promptSnippet: "Own one durable objective for this agent session",
     });

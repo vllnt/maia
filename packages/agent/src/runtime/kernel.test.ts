@@ -276,3 +276,95 @@ void test("names an unnamed standalone session from its first request", async ()
     assert.equal(manager.getSessionName(), undefined);
   });
 });
+
+// Tool prompt metadata rules from vllnt/pi-config
+// extensions/pi-prompt-conformance/conformance.ts at commit
+// b90808fbd2e51301ab8351367c69c5166c44ead7 (D-068): a one-line snippet of at
+// most 200 characters; one-line guidelines of at most 300 characters each and
+// 600 together, each naming its tool, with no repeats.
+type ToolMetadata = {
+  readonly name: string;
+  readonly promptGuidelines?: readonly string[];
+  readonly promptSnippet?: string;
+};
+
+const guidelineFindings = (tool: ToolMetadata): readonly string[] => {
+  const guidelines = tool.promptGuidelines ?? [];
+  const total = guidelines.reduce(
+    (sum, guideline) => sum + guideline.length + 2,
+    Math.max(0, guidelines.length - 1),
+  );
+  const normalized = guidelines.map((guideline) =>
+    guideline.trim().toLowerCase(),
+  );
+  return [
+    ...(total > 600 ? ["guidelines-budget"] : []),
+    ...(new Set(normalized).size < normalized.length
+      ? ["guideline-duplicate"]
+      : []),
+    ...guidelines.flatMap((guideline) => [
+      ...(/[\n\r]/u.test(guideline) ? ["guideline-multiline"] : []),
+      ...(guideline.length > 300 ? ["guideline-budget"] : []),
+      ...(guideline.toLowerCase().includes(tool.name.toLowerCase())
+        ? []
+        : ["guideline-owner-implicit"]),
+    ]),
+  ];
+};
+
+const toolMetadataFindings = (tools: readonly ToolMetadata[]) =>
+  tools.flatMap((tool) =>
+    [
+      ...(/[\n\r]/u.test(tool.promptSnippet ?? "")
+        ? ["snippet-multiline"]
+        : []),
+      ...((tool.promptSnippet ?? "").length > 200 ? ["snippet-budget"] : []),
+      ...guidelineFindings(tool),
+    ].map((code) => `${tool.name}:${code}`),
+  );
+
+const kernelTools = (session: AgentSession) =>
+  session
+    .getAllTools()
+    .filter(({ sourceInfo }) => sourceInfo.path.startsWith("<inline:"))
+    .map(({ name }) => {
+      const definition = session.getToolDefinition(name);
+      if (definition === undefined)
+        throw new Error(`${name} has no definition.`);
+      return definition;
+    });
+
+void test("kernel tools keep their prompt metadata within the conformance budget", async () => {
+  await withKernel({ standalone: true }, ({ session }) => {
+    const tools = kernelTools(session);
+    assert.deepEqual(
+      tools.map(({ name }) => name),
+      ["task", "goal", "process"],
+    );
+    assert.deepEqual(toolMetadataFindings(tools), []);
+    return Promise.resolve();
+  });
+  assert.deepEqual(
+    toolMetadataFindings([
+      {
+        name: "probe",
+        promptGuidelines: [
+          "Prefer small calls.",
+          "Use probe\nwisely.",
+          "use probe wisely.",
+          "Use probe wisely.",
+          `probe ${"x".repeat(600)}`,
+        ],
+        promptSnippet: "a\nb",
+      },
+    ]),
+    [
+      "probe:snippet-multiline",
+      "probe:guidelines-budget",
+      "probe:guideline-duplicate",
+      "probe:guideline-owner-implicit",
+      "probe:guideline-multiline",
+      "probe:guideline-budget",
+    ],
+  );
+});
