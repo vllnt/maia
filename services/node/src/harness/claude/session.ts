@@ -47,11 +47,12 @@ import {
   claudeSessionLaunchRequest,
   claudeSessionOptions,
   claudeSessionTemporaryDirectory,
+  type ClaudeWorkerPlugin,
+  claudeWorkerPlugin,
   requireExpectedClaudeSpawn,
 } from "./session-launch.js";
 import { type ClaudeApprovals, ClaudeTurns } from "./turns.js";
 import { claudeUsageFromResponse } from "./usage.js";
-import { type ClaudeWorkerPlugin, claudeWorkerPlugin } from "./worker-skill.js";
 
 /** The Agent SDK's `query`, injectable so tests drive a scripted Claude. */
 export type ClaudeQueryFunction = (input: {
