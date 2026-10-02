@@ -225,7 +225,7 @@ describe("shared Session conversation scheduler", () => {
     const result = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const state = yield* harness;
+          const state: Harness = yield* harness;
           const fatal = yield* Deferred.make<never, NodeRuntimeError>();
           const failFirstPrompt = Effect.sync(() => {
             Deferred.doneUnsafe(
