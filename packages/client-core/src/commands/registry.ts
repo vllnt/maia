@@ -51,7 +51,7 @@ export type KeyChord = {
   readonly shift: boolean;
 };
 
-export type Keymap = Readonly<Record<CommandId, readonly string[]>>;
+export type Keymap = ReadonlyMap<CommandId, readonly string[]>;
 
 export type KeymapConflict = {
   readonly chord: string;
@@ -270,9 +270,10 @@ export const chordFromKey = (event: {
 };
 
 export const defaultKeymap = (): Keymap =>
-  Object.fromEntries(
-    COMMANDS.map((command) => [command.id, command.defaultChords]),
-  ) as Keymap;
+  new Map(COMMANDS.map((command) => [command.id, command.defaultChords]));
+
+const chordsOf = (keymap: Keymap, id: CommandId): readonly string[] =>
+  keymap.get(id) ?? [];
 
 const overlaps = (left: CommandContext, right: CommandContext): boolean =>
   left === right || left === "global" || right === "global";
@@ -288,7 +289,7 @@ export const commandDefinition = (id: CommandId): CommandDefinition => {
 /** Every parsed binding as `[chord, command]`, in registry order. */
 const bindings = (keymap: Keymap): readonly (readonly [string, CommandId])[] =>
   COMMANDS.flatMap((command) =>
-    keymap[command.id].flatMap((text) => {
+    chordsOf(keymap, command.id).flatMap((text) => {
       const chord = parseChord(text);
       return chord === undefined
         ? []
@@ -320,7 +321,9 @@ export const detectConflicts = (keymap: Keymap): readonly KeymapConflict[] => {
 
 const invalidChords = (keymap: Keymap): readonly string[] =>
   COMMANDS.flatMap((command) =>
-    keymap[command.id].filter((text) => parseChord(text) === undefined),
+    chordsOf(keymap, command.id).filter(
+      (text) => parseChord(text) === undefined,
+    ),
   );
 
 /** Returns the new keymap, or why the Node client refuses the binding. */
@@ -329,7 +332,7 @@ export const rebind = (
   id: CommandId,
   chords: readonly string[],
 ): Effect.Effect<Keymap, KeymapError> => {
-  const next = { ...keymap, [id]: [...chords] };
+  const next = new Map(keymap).set(id, [...chords]);
   const invalid = invalidChords(next);
   const conflicts = detectConflicts(next);
   return invalid.length === 0 && conflicts.length === 0

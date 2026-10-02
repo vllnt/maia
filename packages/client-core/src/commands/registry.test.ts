@@ -100,7 +100,7 @@ void test("rebinding rejects conflicts and unknown keys and keeps the old map", 
       const disjoint = yield* rebind(defaultKeymap(), "composer.send", [
         "enter",
       ]);
-      assert.deepEqual(disjoint["composer.send"], ["enter"]);
+      assert.deepEqual(disjoint.get("composer.send"), ["enter"]);
     }),
   ));
 
@@ -113,7 +113,7 @@ void test("the store publishes accepted rebindings and keeps rejected ones out",
         const fiber = yield* Effect.forkScoped(
           Stream.runForEach(store.changes, (compiled) =>
             Effect.sync(() => {
-              seen.push(compiled.chords["session.stop"].join(","));
+              seen.push((compiled.chords.get("session.stop") ?? []).join(","));
             }),
           ),
         );
@@ -131,7 +131,7 @@ void test("the store publishes accepted rebindings and keeps rejected ones out",
         yield* Fiber.interrupt(fiber);
         assert.deepEqual(seen, ["x", "shift+x", "x"]);
         const invalid = yield* Effect.flip(
-          makeKeymapStore({ ...defaultKeymap(), ["session.new"]: ["j"] }),
+          makeKeymapStore(new Map(defaultKeymap()).set("session.new", ["j"])),
         );
         assert.equal(invalid.conflicts.length, 1);
       }),
