@@ -585,6 +585,123 @@ void test("routes typed session ledger queries through the neutral client", asyn
   ]);
 });
 
+const codingAt = "2026-10-02T12:00:00.000Z";
+const codingSession = {
+  createdAt: codingAt,
+  executor: { connectionId: "connection_codex", kind: "codex-cli" },
+  id: "session_coder",
+  projectId: "project_01",
+  revision: "4",
+  schemaVersion: 4,
+  state: "stopped",
+  updatedAt: codingAt,
+  workspaceId: "workspace_coder",
+  workspaceRevision: "2",
+  worktree: {
+    baseRef: "main",
+    baseRevision: "a".repeat(40),
+    branch: "maia/workspace_coder",
+    state: "archived",
+  },
+} as const;
+
+void test("routes coding Session diff and archive through the neutral client", async () => {
+  const methods: string[] = [];
+  const results = new Map<string, unknown>([
+    [
+      "session.archive",
+      {
+        archive: {
+          branch: "maia/workspace_coder",
+          branchRevision: "b".repeat(40),
+          pruneAfter: "2026-10-02T13:00:00.000Z",
+          snapshot: "committed",
+        },
+        delivery: "new",
+        method: "session.archive",
+        receipt: {
+          actorId: "actor_local_user",
+          aggregateRevision: "4",
+          commandId: "command_archive",
+          createdAt: codingAt,
+          eventCursor: "9",
+          method: "session.archive",
+          receiptId: "receipt_archive",
+          schemaVersion: 1,
+          state: "succeeded",
+          target: { id: "session_coder", type: "session" },
+          updatedAt: codingAt,
+        },
+        session: codingSession,
+      },
+    ],
+    [
+      "session.diff",
+      {
+        baseRevision: "a".repeat(40),
+        branch: "maia/workspace_coder",
+        deletions: 0,
+        files: [
+          { deletions: 0, insertions: 1, path: "a.txt", status: "added" },
+        ],
+        insertions: 1,
+        method: "session.diff",
+        sessionId: "session_coder",
+        totalFiles: 1,
+      },
+    ],
+  ]);
+  const client = createLocalNodeClient({
+    request(envelope) {
+      const payload = envelope.payload as { readonly method: string };
+      methods.push(payload.method);
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: `response_${String(methods.length)}`,
+        payload: { ok: true, result: results.get(payload.method) },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+  const diff = await client.diffSession(
+    { sessionId: "session_coder", stat: true },
+    { messageId: "request_session_diff" },
+  );
+  assert.equal(diff.totalFiles, 1);
+  const archived = await client.archiveSession(
+    {
+      commandId: "command_archive",
+      expectedRevision: "3",
+      sessionId: "session_coder",
+    },
+    { messageId: "request_session_archive" },
+  );
+  assert.equal(archived.session.worktree?.state, "archived");
+  results.set("session.archive", {
+    ...(results.get("session.archive") as object),
+    session: {
+      ...codingSession,
+      worktree: { ...codingSession.worktree, state: "active" },
+    },
+  });
+  await assert.rejects(
+    client.archiveSession(
+      {
+        commandId: "command_archive",
+        expectedRevision: "3",
+        sessionId: "session_coder",
+      },
+      { messageId: "request_session_archive_2" },
+    ),
+  );
+  assert.deepEqual(methods, [
+    "session.diff",
+    "session.archive",
+    "session.archive",
+  ]);
+});
+
 void test("routes typed turn commands and queries through the neutral client", async () => {
   const methods: string[] = [];
   const queuedTurn = {

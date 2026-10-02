@@ -40,7 +40,9 @@ import {
   receiptGetResultSchema,
   receiptListResultSchema,
   runtimeProbeResultSchema,
+  sessionArchiveResultSchema,
   sessionCreateResultSchema,
+  sessionDiffResultSchema,
   sessionEventsListResultSchema,
   sessionListResultSchema,
   sessionObserveResultSchema,
@@ -657,12 +659,24 @@ const makeSessionCommandOperations = (
 
 type SessionLifecycleOperations = Pick<
   LocalNodeEffectClient,
-  "resumeSession" | "stopSession"
+  "archiveSession" | "diffSession" | "resumeSession" | "stopSession"
 >;
 
 const makeSessionLifecycleOperations = (
   request: LocalNodeEffectRequester,
 ): SessionLifecycleOperations => ({
+  archiveSession: (parameters, options) =>
+    request(
+      { method: "session.archive", parameters },
+      sessionArchiveResultSchema,
+      options,
+    ),
+  diffSession: (parameters, options) =>
+    request(
+      { method: "session.diff", parameters },
+      sessionDiffResultSchema,
+      options,
+    ),
   resumeSession: (parameters, options) =>
     request(
       { method: "session.resume", parameters },

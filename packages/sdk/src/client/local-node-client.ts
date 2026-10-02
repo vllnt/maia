@@ -78,8 +78,12 @@ import type {
   ReceiptListResult,
   RuntimeProbeParameters,
   RuntimeProbeResult,
+  SessionArchiveParameters,
+  SessionArchiveResult,
   SessionCreateParameters,
   SessionCreateResult,
+  SessionDiffParameters,
+  SessionDiffResult,
   SessionEventsListParameters,
   SessionEventsListResult,
   SessionListParameters,
@@ -206,6 +210,11 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: IntegrationApplyPiRpcParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<IntegrationApplyPiRpcResult>;
+    /** Stops a coding Session, keeps its work on its branch and schedules its worktree removal. */
+    readonly archiveSession: (
+      parameters: SessionArchiveParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<SessionArchiveResult>;
     readonly cancelOrchestrationQuestion: (
       parameters: OrchestrationQuestionCancelParameters,
       options: LocalNodeRequestOptions,
@@ -249,6 +258,11 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: TerminalCreateParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<TerminalCreateResult>;
+    /** What a coding Session changed against its base revision. */
+    readonly diffSession: (
+      parameters: SessionDiffParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<SessionDiffResult>;
     readonly getReceipt: (
       parameters: ReceiptGetParameters,
       options: LocalNodeRequestOptions,
