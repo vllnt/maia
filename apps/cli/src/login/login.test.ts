@@ -96,10 +96,12 @@ const accountsNode = (
         gateway: { baseUrl: parameters.baseUrl ?? "" },
         name: parameters.name,
       });
+      const kept = parameters.name === "gw-kept";
       return {
         commandId: parameters.commandId,
         connection: created,
-        delivery: "new",
+        delivery: kept ? "duplicate" : "new",
+        keyCustody: kept ? "kept" : "stored",
         method,
         receipt: receipt(method, parameters.commandId, created),
       };
@@ -158,6 +160,15 @@ const accountsNode = (
       input: request.parameters,
       method: SHORT_METHODS.get(request.method) ?? request.method,
     });
+    if (request.parameters.name === "gw-fails")
+      return {
+        error: {
+          code: "storage_failed",
+          message: "The gateway API key could not be stored.",
+          retryable: false,
+        },
+        ok: false,
+      };
     return nodeDown
       ? {
           error: {
@@ -557,26 +568,34 @@ void test("login gateway refuses a key outside stdin and hostile URLs before the
   assert.match(results[1]?.session.stderr.join("") ?? "", /--base-url/u);
 });
 
-void test("login gateway retries with the command id it names after a Node failure", async () => {
+const gatewayLoginArgv = (name: string) => [
+  "login",
+  "gateway",
+  "--name",
+  name,
+  "--base-url",
+  "https://gateway.example.com",
+  "--api-key-stdin",
+  "--command-id",
+  "command_gateway_retry",
+];
+
+void test("login gateway names its command id when the key failed to store, and says when it kept a key", async () => {
+  const failed = harness([], { interactive: false });
+  assert.notEqual(await failed.run(gatewayLoginArgv("gw-fails")), 0);
+  assert.match(failed.stderr.join(""), /--command-id command_gateway_retry/u);
+  assert.equal(failed.stderr.join("").includes("sk-stdin"), false);
   const down = harness([], { interactive: false, nodeDown: true });
-  const argv = [
-    "login",
-    "gateway",
-    "--name",
-    "gw",
-    "--base-url",
-    "https://gateway.example.com",
-    "--api-key-stdin",
-    "--command-id",
-    "command_gateway_retry",
-  ];
-  assert.notEqual(await down.run(argv), 0);
-  assert.match(down.stderr.join(""), /--command-id command_gateway_retry/u);
-  assert.equal(down.stderr.join("").includes("sk-stdin"), false);
-  const session = harness([], { interactive: false });
-  assert.equal(await session.run(argv), 0);
+  assert.notEqual(await down.run(gatewayLoginArgv("gw")), 0);
+  assert.doesNotMatch(down.stderr.join(""), /--command-id/u);
+  const retried = harness([], { interactive: false });
+  assert.equal(await retried.run(gatewayLoginArgv("gw")), 0);
   assert.equal(
-    (session.calls[0]?.input as Record<string, unknown>).commandId,
+    (retried.calls[0]?.input as Record<string, unknown>).commandId,
     "command_gateway_retry",
   );
+  assert.doesNotMatch(retried.stderr.join(""), /keeps that key/u);
+  const kept = harness([], { interactive: false });
+  assert.equal(await kept.run(gatewayLoginArgv("gw-kept")), 0);
+  assert.match(kept.stderr.join(""), /keeps that key/u);
 });

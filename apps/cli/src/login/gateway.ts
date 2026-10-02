@@ -118,11 +118,11 @@ const readInput = (tokens: readonly string[]) =>
   });
 
 /**
- * A failure after the request left names the command id, so running the same
+ * A key that failed to store names the command id, so running the same
  * command with it finishes the gateway instead of refusing the name.
  */
 const withRetryHint = (error: unknown, commandId: string) =>
-  error instanceof ConnectionNodeError
+  error instanceof ConnectionNodeError && error.error.code === "storage_failed"
     ? new ConnectionNodeError({
         ...error.error,
         message: `${error.error.message} Retry: the same command with --command-id ${commandId}.`,
@@ -152,9 +152,9 @@ export const gatewayLogin = (
     ),
     Effect.flatMap((parameters) => createGateway(context, parameters)),
     Effect.map((result) => {
-      if (result.delivery === "duplicate" && !context.json)
+      if (result.keyCustody === "kept" && !context.json)
         context.io.stderr(
-          "This command already ran: the gateway is unchanged and keeps a key stored earlier.\n",
+          "The gateway already had a key; it keeps that key and ignored the one on stdin.\n",
         );
       writeSuccess(
         { command: result.method, result: redactConnectionResult(result) },
