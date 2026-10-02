@@ -67,10 +67,11 @@ export const connectionModelIdEffectSchema = Schema.String.check(
 );
 
 /**
- * A model's display name as a gateway reports it: no control or format
- * characters, so it cannot rewrite a terminal line or reorder text.
+ * A model's display name as a gateway reports it: no control, format, line
+ * or paragraph separator characters, so it cannot rewrite a terminal line or
+ * reorder text.
  */
 export const connectionModelDisplayNameEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, 256),
-  Schema.isPattern(/^[^\p{Cc}\p{Cf}]+$/u),
+  Schema.isPattern(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u),
 );

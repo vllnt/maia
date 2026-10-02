@@ -196,11 +196,14 @@ describe("gateway results", () => {
       commandId: "command_gw",
       connection: gateway,
       delivery: "new",
+      keyCustody: "stored",
       method: "connection.gateway.create",
       receipt,
     } as const;
     expect(gatewayCreateResult.parse(created)).toEqual(created);
     [
+      { ...created, keyCustody: "lost" },
+      { ...created, keyCustody: undefined },
       { ...created, connection: { ...gateway, revision: "2" } },
       { ...created, receipt: { ...receipt, method: "connection.create" } },
       {
@@ -235,6 +238,7 @@ describe("gateway results", () => {
       { ...listed, models: [{ id: "bad model" }] },
       { ...listed, models: [{ displayName: "x\u001B[2J", id: "m" }] },
       { ...listed, models: [{ displayName: "x\u202Ey", id: "m" }] },
+      { ...listed, models: [{ displayName: "x\u2028y", id: "m" }] },
       { ...listed, format: "gemini" },
       { ...listed, omitted: -1 },
       {

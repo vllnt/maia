@@ -68,6 +68,8 @@ operator without an Invocation attachment may call these operations.
   of 8 to 4096 printable ASCII characters) and an optional
   `maxConcurrentSessions`. The key is a creation input only: no record,
   result, event or receipt carries it, and the request digest excludes it.
+  The result's `keyCustody` is `stored` when this call stored its key and
+  `kept` when an earlier call already had.
 - `connection.models.list` reads the gateway's `/v1/models` now, in OpenAI or
   Anthropic form, and returns at most 512 model ids (`truncated` and `omitted`
   report what it left out). A model id matches

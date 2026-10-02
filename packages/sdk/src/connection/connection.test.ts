@@ -268,6 +268,7 @@ const gatewayCreated = {
   commandId: gatewayInput.commandId,
   connection: gatewayRecord,
   delivery: "new",
+  keyCustody: "stored",
   method: "connection.gateway.create",
   receipt: {
     ...receipt(gatewayInput.commandId, "connection.gateway.create", "1"),

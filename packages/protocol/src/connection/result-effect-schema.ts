@@ -32,6 +32,11 @@ const creation = Schema.Struct({
 });
 const gatewayCreation = Schema.Struct({
   ...mutation,
+  /**
+   * What this call did with the key it carried: `stored` it, or `kept` the
+   * key an earlier call stored. Never the key itself.
+   */
+  keyCustody: Schema.Literals(["kept", "stored"]),
   method: Schema.Literal("connection.gateway.create"),
 });
 const stateChange = Schema.Struct({
