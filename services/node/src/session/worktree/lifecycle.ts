@@ -100,6 +100,7 @@ export const snapshotSessionWorktree = Effect.fn("SessionWorktree.snapshot")(
       gitFor(input, { workspaceId: record.workspaceId }, worktree.gitDirectory),
       {
         branch: record.branch,
+        excluded: record.copiedPaths,
         message: `Maia: archive Session ${record.sessionId}`,
         rootPath: worktree.rootPath,
       },

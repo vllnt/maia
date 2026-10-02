@@ -397,6 +397,68 @@ describe("coding Session worktrees", () => {
     );
   });
 
+  it("keeps copied files off the branch and the diff where the base does not ignore them", async () => {
+    const fixture = await fixtureWith({
+      committed: [
+        ["README.md", "fixture\n"],
+        ["config/local.json", "{}\n"],
+      ],
+      config: { copy: [".env", "config/local.json"], schemaVersion: 1 },
+      ignored: [["config/local.json", '{"secret":1}\n']],
+    });
+    const base = fixture.head;
+    await runGit(fixture.repository, [
+      "rm",
+      "--quiet",
+      "--cached",
+      "config/local.json",
+    ]);
+    await writeFile(
+      join(fixture.repository, ".gitignore"),
+      ".env\nconfig/local.json\n",
+      "utf8",
+    );
+    await runGit(fixture.repository, ["add", ".gitignore"]);
+    await runGit(fixture.repository, [
+      "-c",
+      "user.name=Maia Test",
+      "-c",
+      "user.email=maia@example.invalid",
+      "commit",
+      "--quiet",
+      "-m",
+      "ignore local files",
+    ]);
+    await expect(
+      createCoding(fixture, { worktree: { baseRef: base } }),
+    ).rejects.toMatchObject({ code: "configuration_invalid" });
+    expect(await exists(join(fixture.root, ".maia-worktrees"))).toBe(false);
+    await writeFile(
+      join(fixture.repository, ".maia/worktree.json"),
+      JSON.stringify({ copy: [".env"], schemaVersion: 1 }),
+      "utf8",
+    );
+    const session = await createCoding(fixture, {
+      commandId: "command_create_old_base",
+      worktree: { baseRef: base },
+    });
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await writeFile(join(root, "work.txt"), "done\n", "utf8");
+    const listed = await diff(fixture, session.id);
+    expect(listed.files.map((file) => file.path)).toEqual(["work.txt"]);
+    expect(listed.patch).not.toContain("TOKEN");
+    await archive(fixture, session.id, session.revision);
+    const tree = await runGit(fixture.repository, [
+      "ls-tree",
+      "-r",
+      "--name-only",
+      session.worktree?.branch ?? "",
+    ]);
+    expect(tree.split("\n")).not.toContain(".env");
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(0);
+    expect(await readFile(join(root, ".env"), "utf8")).toBe("TOKEN=fixture\n");
+  });
+
   it("never runs Git through a re-pointed Git link, whose config could run a filter", async () => {
     const fixture = await fixtureWith();
     const { decoy, sentinel } = await makeFilterDecoy();

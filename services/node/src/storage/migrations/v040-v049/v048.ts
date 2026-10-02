@@ -1,7 +1,8 @@
 /**
  * Coding Sessions. A vendor executor Session created with a base ref owns the
  * Maia-created worktree Workspace it runs in. The row records the base, the
- * Project setup command as read at creation and its one-time outcome, the
+ * files it copied in, the Project setup command as read at creation and its
+ * one-time outcome, the
  * archive snapshot and the cleanup proof of the delayed removal; the branch
  * always stays.
  */
@@ -17,6 +18,10 @@ CREATE TABLE session_worktrees (
   ),
   branch TEXT NOT NULL CHECK (
     length(branch) BETWEEN 6 AND 160 AND substr(branch, 1, 5) = 'maia/'
+  ),
+  copied_paths_json TEXT NOT NULL CHECK (
+    json_valid(copied_paths_json) AND json_type(copied_paths_json) = 'array'
+    AND length(copied_paths_json) <= 65536
   ),
   setup_command_json TEXT CHECK (
     setup_command_json IS NULL OR (
@@ -55,7 +60,7 @@ CREATE INDEX session_worktrees_prune ON session_worktrees(state, prune_after);
 
 CREATE TRIGGER session_worktrees_identity_immutable
 BEFORE UPDATE OF session_id, source_workspace_id, base_ref, base_revision, branch,
-  setup_command_json
+  copied_paths_json, setup_command_json
 ON session_worktrees
 BEGIN SELECT RAISE(ABORT, 'Session worktree identity is immutable'); END;
 CREATE TRIGGER session_worktrees_state_forward

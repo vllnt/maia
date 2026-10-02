@@ -142,6 +142,7 @@ const createCoding = (
             baseRef: "main",
             baseRevision,
             branch: `maia/${current.workspaceId}`,
+            copiedPaths: [".env"],
             sourceWorkspaceId: current.workspaceId,
             workspaceId: current.workspaceId,
           },

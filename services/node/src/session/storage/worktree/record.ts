@@ -13,6 +13,8 @@ export type NewSessionWorktree = {
   readonly baseRef: string;
   readonly baseRevision: string;
   readonly branch: string;
+  /** The git-ignored files copied in, never committed or diffed. */
+  readonly copiedPaths: readonly string[];
   /** The Project setup command as read at creation; absent means none. */
   readonly setupCommand?: readonly string[];
   readonly sourceWorkspaceId: string;
@@ -22,6 +24,7 @@ export type NewSessionWorktree = {
 export type SessionWorktreeRecord = SessionWorktreeProjection & {
   readonly branchRevision?: string;
   readonly cleanupOperationId?: string;
+  readonly copiedPaths: readonly string[];
   readonly pruneAfter?: string;
   readonly sessionId: string;
   readonly setupCommand?: readonly string[];
@@ -33,6 +36,29 @@ export type SessionWorktreeRecord = SessionWorktreeProjection & {
 const corrupt = () =>
   makeNodeRuntimeError("storage_corrupt", "The Session worktree is invalid.");
 
+const insertSql = `INSERT INTO session_worktrees(
+  session_id, source_workspace_id, base_ref, base_revision, branch,
+  copied_paths_json, setup_command_json, setup_state, state,
+  created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, 'active', ?, ?)`;
+
+const worktreeColumns = ({
+  baseRef,
+  baseRevision,
+  branch,
+  copiedPaths,
+  setupCommand,
+  sourceWorkspaceId,
+}: NewSessionWorktree) => [
+  sourceWorkspaceId,
+  baseRef,
+  baseRevision,
+  branch,
+  JSON.stringify(copiedPaths),
+  setupCommand === undefined ? "" : JSON.stringify(setupCommand),
+  setupCommand === undefined ? "none" : "pending",
+];
+
 export const insertSessionWorktree = (
   database: DatabaseSync,
   input: {
@@ -42,22 +68,10 @@ export const insertSessionWorktree = (
   },
 ): void => {
   database
-    .prepare(
-      `INSERT INTO session_worktrees(
-        session_id, source_workspace_id, base_ref, base_revision, branch,
-        setup_command_json, setup_state, state, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, 'active', ?, ?)`,
-    )
+    .prepare(insertSql)
     .run(
       input.sessionId,
-      input.worktree.sourceWorkspaceId,
-      input.worktree.baseRef,
-      input.worktree.baseRevision,
-      input.worktree.branch,
-      input.worktree.setupCommand === undefined
-        ? ""
-        : JSON.stringify(input.worktree.setupCommand),
-      input.worktree.setupCommand === undefined ? "none" : "pending",
+      ...worktreeColumns(input.worktree),
       input.recordedAt,
       input.recordedAt,
     );
@@ -69,6 +83,7 @@ const recordRowSchema = Schema.Struct({
   branch: Schema.String,
   branchRevision: Schema.NullOr(Schema.String),
   cleanupOperationId: Schema.NullOr(Schema.String),
+  copiedPathsJson: Schema.fromJsonString(Schema.Array(Schema.String)),
   pruneAfter: Schema.NullOr(Schema.String),
   sessionId: Schema.String,
   setupCommandJson: Schema.NullOr(
@@ -88,6 +103,7 @@ const recordSelect = `SELECT worktree.session_id AS sessionId,
   worktree.base_ref AS baseRef, worktree.base_revision AS baseRevision,
   worktree.branch, worktree.setup_state AS setupState, worktree.state,
   worktree.setup_command_json AS setupCommandJson,
+  worktree.copied_paths_json AS copiedPathsJson,
   worktree.snapshot, worktree.branch_revision AS branchRevision,
   worktree.prune_after AS pruneAfter,
   worktree.cleanup_operation_id AS cleanupOperationId
@@ -109,6 +125,7 @@ const recordFromRow = (row: unknown): SessionWorktreeRecord => {
       branch: value.branch,
       ...optional("branchRevision", value.branchRevision),
       ...optional("cleanupOperationId", value.cleanupOperationId),
+      copiedPaths: value.copiedPathsJson,
       ...optional("pruneAfter", value.pruneAfter),
       sessionId: value.sessionId,
       setup: value.setupState,

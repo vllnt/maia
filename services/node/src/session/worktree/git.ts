@@ -101,6 +101,20 @@ export const resolveBaseRevision = (
     ),
   );
 
+/** Whether a commit already holds this path, which a copy would clash with. */
+export const existsAtRevision = (
+  context: SessionGit,
+  input: {
+    readonly path: string;
+    readonly revision: string;
+    readonly rootPath: string;
+  },
+): Effect.Effect<boolean, NodeRuntimeError> =>
+  runGit(context, {
+    args: ["cat-file", "-e", `${input.revision}:${input.path}`],
+    rootPath: input.rootPath,
+  }).pipe(Effect.map((result) => exitCode(result) === 0));
+
 /** Whether Git ignores this untracked path in the canonical checkout. */
 export const isIgnoredPath = (
   context: SessionGit,
@@ -120,13 +134,31 @@ export const isIgnoredPath = (
     }),
   );
 
-const SNAPSHOT_IDENTITY = [
+/**
+ * The whole worktree except the files the Project copied in, such as `.env`:
+ * they never reach the branch or the diff, even where the worktree's own
+ * ignore rules miss them.
+ */
+export const worktreePathspec = (
+  excluded: readonly string[],
+): readonly string[] => [
+  "--",
+  ".",
+  ...excluded.map((path) => `:(exclude,literal)${path}`),
+];
+
+/** Maia's own commit: its identity, no signing, no hooks. */
+const SNAPSHOT_COMMIT = [
   "-c",
   "user.name=Maia",
   "-c",
   "user.email=maia@localhost",
   "-c",
   "commit.gpgsign=false",
+  "commit",
+  "--quiet",
+  "--no-verify",
+  "-m",
 ] as const;
 
 const requireSessionBranch = (
@@ -154,25 +186,25 @@ const STATUS_ARGUMENTS = [
 
 const commitEverything = (
   context: SessionGit,
-  input: { readonly message: string; readonly rootPath: string },
+  input: {
+    readonly excluded: readonly string[];
+    readonly message: string;
+    readonly rootPath: string;
+  },
 ) =>
   requireGit(
     context,
-    { args: ["add", "--all", "--", "."], rootPath: input.rootPath },
+    {
+      args: ["add", "--all", ...worktreePathspec(input.excluded)],
+      rootPath: input.rootPath,
+    },
     "Git could not stage the worktree snapshot.",
   ).pipe(
     Effect.andThen(
       requireGit(
         context,
         {
-          args: [
-            ...SNAPSHOT_IDENTITY,
-            "commit",
-            "--quiet",
-            "--no-verify",
-            "-m",
-            input.message,
-          ],
+          args: [...SNAPSHOT_COMMIT, input.message],
           rootPath: input.rootPath,
         },
         "Git could not commit the worktree snapshot.",
@@ -200,6 +232,7 @@ export const snapshotWorktree = Effect.fn("SessionWorktree.snapshot")(
     context: SessionGit,
     input: {
       readonly branch: string;
+      readonly excluded: readonly string[];
       readonly message: string;
       readonly rootPath: string;
     },
@@ -207,7 +240,10 @@ export const snapshotWorktree = Effect.fn("SessionWorktree.snapshot")(
     yield* requireSessionBranch(context, input);
     const status = yield* requireGit(
       context,
-      { args: STATUS_ARGUMENTS, rootPath: input.rootPath },
+      {
+        args: [...STATUS_ARGUMENTS, ...worktreePathspec(input.excluded)],
+        rootPath: input.rootPath,
+      },
       "Git could not read the worktree status.",
     );
     const dirty = status.length > 0;
@@ -322,17 +358,19 @@ const DIFF_FLAGS = ["--no-color", "--no-ext-diff", "--no-textconv", "-M"];
 export type DiffSource =
   | {
       readonly baseRevision: string;
-      readonly branchRevision: string;
-      readonly kind: "commits";
-      readonly rootPath: string;
-    }
-  | {
-      readonly baseRevision: string;
+      /** Paths the private index never stages. */
+      readonly excluded: readonly string[];
       readonly gitDirectory: string;
       readonly indexFile: string;
       /** The private index starts as a copy of the worktree's own. */
       readonly indexSeeded: boolean;
       readonly kind: "worktree";
+      readonly rootPath: string;
+    }
+  | {
+      readonly baseRevision: string;
+      readonly branchRevision: string;
+      readonly kind: "commits";
       readonly rootPath: string;
     };
 
@@ -384,7 +422,11 @@ const stagePrivateIndex = (
     Effect.andThen(
       requireGit(
         context,
-        diffInput(source, ["add", "--all", "--", "."]),
+        diffInput(source, [
+          "add",
+          "--all",
+          ...worktreePathspec(source.excluded),
+        ]),
         "Git could not stage the worktree for the diff.",
       ),
     ),

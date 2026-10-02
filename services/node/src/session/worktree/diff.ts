@@ -49,6 +49,7 @@ const diffSource = Effect.fn("SessionWorktree.diffSource")(function* (
     const indexFile = join(indexFolder, "index");
     return {
       baseRevision: record.baseRevision,
+      excluded: record.copiedPaths,
       gitDirectory: worktree.gitDirectory,
       indexFile,
       indexSeeded: yield* seedIndex(input, worktree.gitDirectory, indexFile),

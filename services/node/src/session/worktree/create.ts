@@ -18,7 +18,11 @@ import {
   type SessionWorktreeServiceInput,
 } from "./context.js";
 import { readCopySources, writeCopies } from "./copies.js";
-import { resolveBaseRevision } from "./git.js";
+import {
+  existsAtRevision,
+  resolveBaseRevision,
+  type SessionGit,
+} from "./git.js";
 
 export type CodingSessionParameters = SessionCreateParameters & {
   readonly worktree: { readonly baseRef: string };
@@ -79,6 +83,47 @@ const createWorktreeWorkspace = Effect.fn("SessionWorktree.createWorkspace")(
   },
 );
 
+/** A copy may not land on a file the base commit holds; checked first. */
+const requireCopiesAbsentAtBase = (
+  git: SessionGit,
+  rootPath: string,
+  input: { readonly baseRevision: string; readonly paths: readonly string[] },
+) =>
+  Effect.forEach(
+    input.paths,
+    (path) =>
+      existsAtRevision(git, {
+        path,
+        revision: input.baseRevision,
+        rootPath,
+      }).pipe(
+        Effect.filterOrFail(
+          (exists) => !exists,
+          () =>
+            makeNodeRuntimeError(
+              "configuration_invalid",
+              `The base commit already holds ${path}, which the Project copies in.`,
+            ),
+        ),
+      ),
+    { discard: true },
+  );
+
+/** The base commit, which must not already hold a file the Project copies. */
+const resolveCheckedBase = (
+  git: SessionGit,
+  rootPath: string,
+  input: { readonly baseRef: string; readonly copy: readonly string[] },
+) =>
+  resolveBaseRevision(git, rootPath, input.baseRef).pipe(
+    Effect.tap((baseRevision) =>
+      requireCopiesAbsentAtBase(git, rootPath, {
+        baseRevision,
+        paths: input.copy,
+      }),
+    ),
+  );
+
 const copyInto = (
   input: SessionWorktreeServiceInput,
   rootPath: string,
@@ -104,11 +149,10 @@ export const createSessionWorktree = Effect.fn("SessionWorktree.create")(
     const config = yield* readSessionWorktreeConfig(source.rootPath);
     const sources = yield* readCopySources(git, source.rootPath, config.copy);
     const { baseRef } = parameters.worktree;
-    const baseRevision = yield* resolveBaseRevision(
-      git,
-      source.rootPath,
+    const baseRevision = yield* resolveCheckedBase(git, source.rootPath, {
       baseRef,
-    );
+      copy: config.copy,
+    });
     const workspaceId = yield* createWorktreeWorkspace(input, source, {
       baseRevision,
       commandId: parameters.commandId,
@@ -119,6 +163,7 @@ export const createSessionWorktree = Effect.fn("SessionWorktree.create")(
       baseRef,
       baseRevision,
       branch: worktree.branch,
+      copiedPaths: config.copy,
       ...(config.setup === undefined ? {} : { setupCommand: config.setup }),
       sourceWorkspaceId: parameters.workspaceId,
       workspaceId,
