@@ -1,7 +1,7 @@
 import { performance } from "node:perf_hooks";
 
 import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
-import { type CliIo, makeCli, makeCliDependencies } from "@maiaos/cli";
+import { type CliDependencies, type CliIo, makeCli } from "@maiaos/cli";
 import {
   MAIA_PROTOCOL_VERSION,
   NODE_API_OBSERVATION_PATH,
@@ -155,6 +155,60 @@ const sdkFrames = (
     (cause) => cause,
   );
 
+/** A dependency `session attach` must not call; a call is a defect. */
+const unused = (): Effect.Effect<never> =>
+  Effect.die(new Error("The attach command called another dependency."));
+
+/** Every other CLI operation; the attach command uses none of them. */
+const unusedDependencies = {
+  acknowledgeRunDelivery: unused,
+  acquireTerminalController: unused,
+  attachWorkspaceRepository: unused,
+  cancelRunQuestion: unused,
+  checkRunInbox: unused,
+  closeTerminal: unused,
+  createRun: unused,
+  createSession: unused,
+  createTerminal: unused,
+  getReceipt: unused,
+  interruptTurn: unused,
+  listProjectContext: unused,
+  listProjects: unused,
+  listReceipts: unused,
+  listRuns: unused,
+  listSessionEvents: unused,
+  listSessions: unused,
+  listTasks: unused,
+  listTerminalEvents: unused,
+  listTerminals: unused,
+  listWorkspaces: unused,
+  openRunQuestion: unused,
+  readStatus: unused,
+  readTerminal: unused,
+  recordProjectContext: unused,
+  registerProject: unused,
+  releaseTerminalController: unused,
+  replyRunQuestion: unused,
+  requestTerminalController: unused,
+  resizeTerminal: unused,
+  sendTurn: unused,
+  settleRunDispatchTerminal: unused,
+  showCurrentContext: unused,
+  showDispatch: unused,
+  showProject: unused,
+  showProjectContext: unused,
+  showRun: unused,
+  showSession: unused,
+  showTask: unused,
+  showTerminal: unused,
+  showTerminalControllerRequest: unused,
+  showTurn: unused,
+  showWorkspace: unused,
+  signalTerminal: unused,
+  startSession: unused,
+  writeTerminalInput: unused,
+} satisfies CliDependencies;
+
 /** The exact `maia session attach` command, its transport bound to the fixture. */
 const runCliAttach = (
   fixture: Fixture,
@@ -163,11 +217,12 @@ const runCliAttach = (
 ) => {
   const errors: string[] = [];
   const io: CliIo = { stderr: (text) => errors.push(text), stdout };
-  return makeCli((profile) => ({
-    ...makeCliDependencies()(profile),
+  const dependencies: CliDependencies = {
+    ...unusedDependencies,
     attachSession: (input) =>
       Effect.succeed({ ok: true as const, value: sdkFrames(fixture, input) }),
-  }))(["session", "attach", sessionId], "0.0.0", io);
+  };
+  return makeCli(dependencies)(["session", "attach", sessionId], "0.0.0", io);
 };
 
 const percentile = (values: readonly number[], fraction: number): number => {
