@@ -1,0 +1,205 @@
+import { describe, expect, it } from "vitest";
+
+import { supportedFacts } from "../testing/facts.js";
+
+import type { HostFacts } from "./facts.js";
+import { type InstallManifest, writeInstallManifest } from "./manifest.js";
+import {
+  type InstallPlan,
+  packageDigest,
+  planInstall,
+  planRollback,
+  type ReleaseArtifacts,
+  releaseIdFor,
+} from "./plan.js";
+
+const digest = (character: string) => character.repeat(64);
+
+const artifacts = (version = "0.0.0", bundle = "a"): ReleaseArtifacts => {
+  const files = [
+    { bytes: 10, path: "dist/managed-worker/main.js", sha256: digest("d") },
+  ];
+  return {
+    agent: {
+      bytes: 10,
+      files,
+      root: "/build/agent",
+      sha256: packageDigest(files),
+    },
+    bundle: {
+      bytes: 3_000_000,
+      path: "/build/maia-node.mjs",
+      sha256: digest(bundle),
+    },
+    helper: {
+      bytes: 60_000,
+      path: "/build/maia-process-host-linux-x64",
+      sha256: digest("b"),
+    },
+    maiaVersion: version,
+    runtime: { bytes: 126_000_000, path: "/build/node", sha256: digest("c") },
+  };
+};
+
+const request = { host: "vps-master", keepReleases: 2, profile: "dev-s10" };
+const root = "/home/ubuntu/.maia-dev/s10";
+
+const ready = (facts: HostFacts, release = artifacts()): InstallPlan => {
+  const outcome = planInstall({ artifacts: release, facts, request });
+  if (outcome._tag !== "Ready") throw new TypeError(JSON.stringify(outcome));
+  return outcome.plan;
+};
+
+const installed = (manifest: InstallManifest): HostFacts =>
+  supportedFacts({
+    manifest: writeInstallManifest(manifest),
+    root,
+    rootState: "maia",
+    runtimes: [...new Set(manifest.releases.map((release) => release.runtime))],
+    versions: manifest.releases.map((release) => release.id),
+  });
+
+describe("install plan", () => {
+  it("is deterministic and content-addressed", () => {
+    const facts = supportedFacts({ root });
+    expect(ready(facts)).toEqual(ready(facts));
+    expect(releaseIdFor(artifacts())).toMatch(/^0\.0\.0-[0-9a-f]{12}$/u);
+    expect(releaseIdFor(artifacts("0.0.0", "e"))).not.toBe(
+      releaseIdFor(artifacts()),
+    );
+  });
+
+  it("lays out a first install under the root and pins the unit to it", () => {
+    const plan = ready(supportedFacts({ root }));
+    const id = releaseIdFor(artifacts());
+    expect(plan.mode).toBe("install");
+    expect(plan.release).toMatchObject({
+      directory: `${root}/versions/${id}`,
+      upload: true,
+    });
+    expect(plan.runtime).toMatchObject({
+      directory: `${root}/runtime/node-cccccccccccc`,
+      upload: true,
+    });
+    expect(plan.service.execStart).toEqual([
+      `${root}/runtime/node-cccccccccccc/bin/node`,
+      `${root}/versions/${id}/maia-node.mjs`,
+      "--desktop",
+      "--profile",
+      "dev-s10",
+    ]);
+    expect(plan.service.unitPath).toBe(
+      "/home/ubuntu/.config/systemd/user/maia-node-dev-s10.service",
+    );
+    expect(plan.manifest).toEqual({
+      active: id,
+      createdRoot: true,
+      profile: "dev-s10",
+      releases: [{ id, runtime: "node-cccccccccccc" }],
+      schema: "maia.remote-install/v1",
+      unit: "maia-node-dev-s10.service",
+    });
+    expect(plan.uploadBytes).toBe(3_000_000 + 60_000 + 10 + 126_000_000);
+  });
+
+  it("uploads nothing again for the release that already runs", () => {
+    const first = ready(supportedFacts({ root }));
+    const again = ready(installed(first.manifest));
+    expect(again.mode).toBe("reinstall");
+    expect(again.release.upload).toBe(false);
+    expect(again.runtime.upload).toBe(false);
+    expect(again.uploadBytes).toBe(0);
+    expect(again.manifest).toEqual(first.manifest);
+    expect(again.prune).toEqual({ releases: [], runtimes: [] });
+  });
+
+  it("keeps the previous release and prunes beyond --keep", () => {
+    const first = ready(supportedFacts({ root }));
+    const second = ready(installed(first.manifest), artifacts("0.1.0"));
+    expect(second.mode).toBe("upgrade");
+    expect(second.runtime.upload).toBe(false);
+    expect(second.manifest.previous).toBe(first.manifest.active);
+    const third = ready(installed(second.manifest), artifacts("0.2.0"));
+    expect(third.manifest.releases.map((release) => release.id)).toEqual([
+      second.manifest.active,
+      third.manifest.active,
+    ]);
+    expect(third.prune).toEqual({
+      releases: [first.manifest.active],
+      runtimes: [],
+    });
+  });
+
+  it("adopts the kept state of an uninstalled profile", () => {
+    const retained = installed({
+      createdRoot: true,
+      profile: "dev-s10",
+      releases: [],
+      schema: "maia.remote-install/v1",
+      unit: "maia-node-dev-s10.service",
+    });
+    const plan = ready(retained);
+    expect(plan.mode).toBe("install");
+    expect(plan.manifest.createdRoot).toBe(true);
+    expect(plan.manifest).not.toHaveProperty("previous");
+  });
+
+  it("blocks without changing anything when the disk is too small", () => {
+    const outcome = planInstall({
+      artifacts: artifacts(),
+      facts: supportedFacts({ diskAvailableBytes: 100_000_000, root }),
+      request,
+    });
+    expect(outcome).toMatchObject({
+      _tag: "Blocked",
+      blockers: [{ code: "disk_space_low" }],
+    });
+  });
+
+  it("refuses an invalid keep count", () => {
+    expect(
+      planInstall({
+        artifacts: artifacts(),
+        facts: supportedFacts({ root }),
+        request: { ...request, keepReleases: 1 },
+      }),
+    ).toMatchObject({
+      _tag: "Blocked",
+      blockers: [{ code: "request_invalid" }],
+    });
+  });
+});
+
+describe("rollback plan", () => {
+  it("swaps to the installed previous release", () => {
+    const first = ready(supportedFacts({ root }));
+    const second = ready(installed(first.manifest), artifacts("0.1.0"));
+    const rollback = planRollback(installed(second.manifest));
+    expect(rollback).toMatchObject({
+      _tag: "Ready",
+      manifest: {
+        active: first.manifest.active,
+        previous: second.manifest.active,
+      },
+    });
+    if (rollback._tag !== "Ready") return;
+    expect(rollback.service.execStart[1]).toBe(
+      `${root}/versions/${first.manifest.active ?? ""}/maia-node.mjs`,
+    );
+  });
+
+  it("refuses when the previous release is gone", () => {
+    const first = ready(supportedFacts({ root }));
+    const second = ready(installed(first.manifest), artifacts("0.1.0"));
+    const facts = installed(second.manifest);
+    expect(
+      planRollback({
+        ...facts,
+        versions: facts.versions.filter((id) => id !== first.manifest.active),
+      }),
+    ).toMatchObject({ _tag: "Blocked" });
+    expect(planRollback(installed(first.manifest))).toMatchObject({
+      _tag: "Blocked",
+    });
+  });
+});
