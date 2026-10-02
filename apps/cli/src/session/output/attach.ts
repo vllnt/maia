@@ -99,9 +99,10 @@ const withShown = (
 });
 
 /**
- * Prints what `text` adds to the item's shown text. A text that does not
- * extend it (a tail the Node cut to fit a frame) prints after an ellipsis on
- * a fresh line; a text the terminal already ends with prints nothing.
+ * Prints what `text` adds to the item's shown text. A text the terminal
+ * already ends with prints nothing, and later deltas continue from it; a cut
+ * text that neither extends nor ends the shown text (a tail the Node cut to
+ * fit a frame) prints after an ellipsis on a fresh line.
  */
 const writeItemText = (
   rendered: Rendered,
@@ -109,6 +110,8 @@ const writeItemText = (
   { cut = false, text }: { readonly cut?: boolean; readonly text: string },
 ): Rendered => {
   const shown = rendered.state.written.get(itemId) ?? "";
+  if (text.length < shown.length && shown.endsWith(text))
+    return withShown(rendered, itemId, text);
   const extendsShown = text.startsWith(shown);
   // A cut text that does not continue the printed text is a tail: it prints on
   // its own line after an ellipsis. Otherwise the new end prints in place.

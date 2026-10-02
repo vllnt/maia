@@ -286,6 +286,68 @@ void test("session attach prints a cut open item's text once and continues it", 
   );
 });
 
+const openTail = (sequence: number, text: string): SessionAttachFrame => ({
+  ...shell,
+  data: {
+    openItems: [
+      {
+        itemId: "item_2",
+        kind: "message",
+        sequence,
+        text,
+        truncated: true,
+        turnId: "turn_01",
+      },
+    ],
+    sequence,
+  },
+  kind: "synchronized",
+  terminal: false,
+});
+
+void test("session attach prints nothing for a cut tail it already printed and continues it", async () => {
+  const run = await runAttach(
+    ["session", "attach", "session_cli"],
+    [
+      [
+        attached("snapshot"),
+        records(
+          { ...fields(1), type: "turn.started" },
+          started(2, { kind: "message", role: "assistant", text: "" }),
+          delta(3, "item_2", "hello world"),
+        ),
+        openTail(3, "world"),
+        records(delta(4, "item_2", " again")),
+      ],
+      [],
+      [],
+      [],
+      [],
+      [],
+    ],
+  );
+  assert.match(run.stdout, /^## turn turn_01\nassistant> hello world again\n/u);
+  assert.equal(run.stdout.match(/world/gu)?.length, 1);
+});
+
+void test("session attach prints a cut tail that skips printed text after an ellipsis", async () => {
+  const run = await runAttach(
+    ["session", "attach", "session_cli", "--no-follow"],
+    [
+      [
+        attached("snapshot"),
+        records(
+          { ...fields(1), type: "turn.started" },
+          started(2, { kind: "message", role: "assistant", text: "" }),
+          delta(3, "item_2", "abc"),
+        ),
+        openTail(3, "xyz"),
+      ],
+    ],
+  );
+  assert.equal(run.stdout, "## turn turn_01\nassistant> abc\n…xyz\n");
+});
+
 void test("session attach keeps a long streamed text whole when completion repeats it", async () => {
   const run = await runAttach(
     ["session", "attach", "session_cli", "--no-follow"],
