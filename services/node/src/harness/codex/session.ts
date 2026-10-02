@@ -351,6 +351,11 @@ const discoverMcpServers = (input: OpenInput, launchFor: LaunchFor) =>
     }),
   );
 
+/** The Session's own credential for its real launch, in the launch's scope. */
+const launchCredential = (input: OpenInput) =>
+  input.dependencies.sessionCredential?.(input.activation.sessionId) ??
+  Effect.succeed({});
+
 const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   input: OpenInput,
 ) {
@@ -374,12 +379,9 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
     });
   const mcpServers = yield* discoverMcpServers(input, launchFor);
   // The discovery app-server above starts no thread and gets no credential.
-  const sessionCredential = yield* input.dependencies.sessionCredential?.(
-    input.activation.sessionId,
-  ) ?? Effect.succeed({});
   const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
-    launchFor(mcpServers, sessionCredential),
+    launchFor(mcpServers, yield* launchCredential(input)),
   );
   return { gateway: gateway !== undefined, owned };
 });
