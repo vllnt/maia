@@ -56,7 +56,7 @@ const sessionTurnObservationEffectSchema = Schema.Struct({
   turnId: protocolIdentifierEffectSchema,
 });
 
-export const sessionRuntimeObservationEffectSchema = Schema.Struct({
+const sessionRuntimeObservationEffectSchema = Schema.Struct({
   activity: sessionActivityEffectSchema,
   health: Schema.Literals(["idle", "stalled", "working"]),
   process: Schema.optional(sessionProcessObservationEffectSchema),

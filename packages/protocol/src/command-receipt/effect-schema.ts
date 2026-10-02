@@ -43,11 +43,11 @@ export const receiptGetResultEffectSchema = Schema.Struct({
 
 export const receiptListCursorEffectSchema = protocolIdentifierEffectSchema;
 
-export const receiptListMethodFilterEffectSchema = Schema.Literals(
+const receiptListMethodFilterEffectSchema = Schema.Literals(
   RECEIPT_LIST_FILTER_METHODS,
 );
 
-export const receiptListItemMethodEffectSchema = protocolIdentifierEffectSchema;
+const receiptListItemMethodEffectSchema = protocolIdentifierEffectSchema;
 
 const receiptListWindowIsInclusive = (input: {
   readonly since?: string;

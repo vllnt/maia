@@ -78,7 +78,7 @@ export const terminalEffectSchema = Schema.Union([
   liveTerminalSessionEffectSchema,
 ]);
 
-export const terminalCreateRejectedEventEffectSchema = Schema.Struct({
+const terminalCreateRejectedEventEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
   eventType: Schema.Literal("terminal.create.rejected"),
   globalCursor: aggregateRevisionEffectSchema,

@@ -19,18 +19,18 @@ export const portLeasePortEffectSchema = Schema.Int.check(
     minimum: MIN_PORT_LEASE_PORT,
   }),
 );
-export const portLeasePurposeEffectSchema = Schema.String.check(
+const portLeasePurposeEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/u),
 );
 export const portLeaseRevisionEffectSchema =
   aggregateRevisionEffectSchema.check(Schema.isPattern(/^[1-9]\d*$/u));
-export const portLeaseStateEffectSchema = Schema.Literals([
+const portLeaseStateEffectSchema = Schema.Literals([
   "active",
   "expired",
   "released",
 ]);
 /** Why an ended lease no longer holds its ports. */
-export const portLeaseEndReasonEffectSchema = Schema.Literals([
+const portLeaseEndReasonEffectSchema = Schema.Literals([
   "owner_missing",
   "owner_released",
   "session_ended",

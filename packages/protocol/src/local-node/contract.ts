@@ -656,10 +656,10 @@ export const localNodeRequestEnvelopeSchema: RuntimeSchema<LocalNodeRequestEnvel
 export const localNodeTokenSchema = makeEffectRuntimeSchema(
   localNodeTokenEffectSchema,
 );
-export const localNodeInvocationAuthenticationSchema = makeEffectRuntimeSchema(
+const localNodeInvocationAuthenticationSchema = makeEffectRuntimeSchema(
   localNodeInvocationAuthenticationEffectSchema,
 );
-export type LocalNodeInvocationAuthentication = InferRuntimeSchema<
+type LocalNodeInvocationAuthentication = InferRuntimeSchema<
   typeof localNodeInvocationAuthenticationSchema
 >;
 

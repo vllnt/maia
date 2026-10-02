@@ -189,7 +189,7 @@ const localNodeTimestampEffectSchema = Schema.String.check(
   Schema.isLengthBetween(20, 64),
 );
 
-export const localNodeInstanceEffectSchema = Schema.Struct({
+const localNodeInstanceEffectSchema = Schema.Struct({
   instanceId: protocolIdentifierEffectSchema,
   lifecycle: localNodeLifecycleEffectSchema,
   pid: Schema.Int.check(Schema.isGreaterThan(0)),

@@ -7,13 +7,13 @@ import {
   MAX_ORCHESTRATION_TASKS_PER_RUN,
 } from "./policy.js";
 
-export type OrchestrationGraphTaskProjection = {
+type OrchestrationGraphTaskProjection = {
   readonly clientKey: string;
   readonly dependsOn: readonly string[];
   readonly objective: string;
 };
 
-export type OrchestrationGraphProjection = {
+type OrchestrationGraphProjection = {
   readonly dispatchTaskKey: string;
   readonly rootTaskKey: string;
   readonly tasks: readonly OrchestrationGraphTaskProjection[];

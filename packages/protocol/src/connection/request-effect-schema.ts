@@ -15,18 +15,15 @@ export const connectionExecutorEffectSchema = Schema.Literals([
   "claude-code",
   "codex-cli",
 ]);
-export const connectionConfigRootKindEffectSchema = Schema.Literals([
+const connectionConfigRootKindEffectSchema = Schema.Literals([
   "maia-managed",
   "system-default",
 ]);
-export const connectionNameEffectSchema = Schema.String.check(
+const connectionNameEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9-]{0,62}$/u),
 );
-export const connectionStateEffectSchema = Schema.Literals([
-  "disabled",
-  "enabled",
-]);
-export const connectionSessionLimitEffectSchema = Schema.Int.check(
+const connectionStateEffectSchema = Schema.Literals(["disabled", "enabled"]);
+const connectionSessionLimitEffectSchema = Schema.Int.check(
   Schema.isBetween({ maximum: MAX_CONNECTION_SESSIONS, minimum: 1 }),
 );
 export const connectionRevisionEffectSchema =
@@ -40,7 +37,7 @@ const absolutePath = Schema.String.check(
       (value.startsWith("/") || /^[A-Za-z]:\\/u.test(value)),
   ),
 );
-export const connectionConfigRootEffectSchema = Schema.Union([
+const connectionConfigRootEffectSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("maia-managed"), path: absolutePath }),
   Schema.Struct({ kind: Schema.Literal("system-default") }),
 ]);
@@ -49,7 +46,7 @@ const boundedText = (maximum: number) =>
   Schema.String.check(Schema.isLengthBetween(1, maximum));
 
 /** One rolling quota window the vendor reports: the 5-hour session or the week. */
-export const connectionUsageWindowEffectSchema = Schema.Struct({
+const connectionUsageWindowEffectSchema = Schema.Struct({
   id: Schema.String.check(
     Schema.isLengthBetween(1, 64),
     Schema.isPattern(/^[a-z0-9][a-z0-9_]*$/u),
@@ -64,14 +61,14 @@ export const connectionUsageWindowEffectSchema = Schema.Struct({
   ),
 });
 /** Reset credits the vendor banked on the account; redeeming one clears the windows. */
-export const connectionResetCreditsEffectSchema = Schema.Struct({
+const connectionResetCreditsEffectSchema = Schema.Struct({
   availableCount: Schema.Int.check(
     Schema.isBetween({ maximum: 1000, minimum: 0 }),
   ),
   nextCreditId: Schema.optional(boundedText(128)),
   nextExpiresAt: Schema.optional(recordedAtEffectSchema),
 });
-export const connectionUsageUnavailableReasonEffectSchema = Schema.Literals([
+const connectionUsageUnavailableReasonEffectSchema = Schema.Literals([
   "probe_failed",
   "signed_out",
   "unsupported",
@@ -155,7 +152,7 @@ export const connectionUsageShowParametersEffectSchema = Schema.Struct({
   connectionId: id,
   refresh: Schema.optional(Schema.Boolean),
 });
-export const connectionLoginFlowEffectSchema = Schema.Literals([
+const connectionLoginFlowEffectSchema = Schema.Literals([
   "browser",
   "device-code",
 ]);

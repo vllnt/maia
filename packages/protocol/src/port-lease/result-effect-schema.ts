@@ -67,11 +67,11 @@ export const portLeaseReleaseResultEffectSchema = release.check(
 );
 
 /** A bind probe's answer at read time; leases are advisory, so a port may be in use or idle. */
-export const portLeaseProbeEffectSchema = Schema.Struct({
+const portLeaseProbeEffectSchema = Schema.Struct({
   inUse: Schema.Boolean,
   port: portLeasePortEffectSchema,
 });
-export const portLeaseListItemEffectSchema = Schema.Struct({
+const portLeaseListItemEffectSchema = Schema.Struct({
   lease: portLeaseEffectSchema,
   probes: Schema.Array(portLeaseProbeEffectSchema),
 }).check(
@@ -83,7 +83,7 @@ export const portLeaseListItemEffectSchema = Schema.Struct({
     { expected: "one probe per port of an active lease" },
   ),
 );
-export const portLeaseRangeEffectSchema = Schema.Struct({
+const portLeaseRangeEffectSchema = Schema.Struct({
   end: portLeasePortEffectSchema,
   start: portLeasePortEffectSchema,
 }).check(

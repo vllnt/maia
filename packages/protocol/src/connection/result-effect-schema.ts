@@ -36,7 +36,7 @@ const capacityChange = Schema.Struct({
   method: Schema.Literal("connection.capacity.set"),
 });
 /** What the operator must open or type to finish a vendor sign-in. */
-export const connectionLoginEffectSchema = Schema.Struct({
+const connectionLoginEffectSchema = Schema.Struct({
   authUrl: Schema.optional(boundedText(2048)),
   expiresAt: recordedAtEffectSchema,
   loginId: boundedText(128),

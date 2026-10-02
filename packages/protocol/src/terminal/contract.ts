@@ -101,31 +101,6 @@ export type TerminalReadResult = InferRuntimeSchema<
   typeof terminalReadResultSchema
 >;
 
-/**
- * Live sessions intentionally reuse the original durable terminal records and
- * queries. These aliases are the exact public adapter; there is no second
- * list/show/read authority.
- */
-export const liveTerminalListParametersSchema = terminalListParametersSchema;
-export const liveTerminalListResultSchema = terminalListResultSchema;
-export const liveTerminalShowParametersSchema = terminalShowParametersSchema;
-export const liveTerminalShowResultSchema = terminalShowResultSchema;
-export const liveTerminalReadParametersSchema = terminalReadParametersSchema;
-export const liveTerminalReadResultSchema = terminalReadResultSchema;
-export const liveTerminalEventsListParametersSchema =
-  terminalEventsListParametersSchema;
-export const liveTerminalEventsListResultSchema =
-  terminalEventsListResultSchema;
-
-export type LiveTerminalListParameters = TerminalListParameters;
-export type LiveTerminalListResult = TerminalListResult;
-export type LiveTerminalShowParameters = TerminalShowParameters;
-export type LiveTerminalShowResult = TerminalShowResult;
-export type LiveTerminalReadParameters = TerminalReadParameters;
-export type LiveTerminalReadResult = TerminalReadResult;
-export type LiveTerminalEventsListParameters = TerminalEventsListParameters;
-export type LiveTerminalEventsListResult = TerminalEventsListResult;
-
 export type TerminalResult =
   | LiveTerminalResult
   | TerminalCreateResult

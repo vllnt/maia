@@ -33,8 +33,8 @@ export const holdTargetEffectSchema = Schema.Struct({
   kind: Schema.Literals(["connection", "project"]),
 });
 /** `keep` rejects new work; `stop` also stops the Sessions running on a target. */
-export const holdRunningEffectSchema = Schema.Literals(["keep", "stop"]);
-export const holdStateEffectSchema = Schema.Literals(["active", "released"]);
+const holdRunningEffectSchema = Schema.Literals(["keep", "stop"]);
+const holdStateEffectSchema = Schema.Literals(["active", "released"]);
 
 const uniqueTargets = (
   targets: readonly (typeof holdTargetEffectSchema.Type)[],

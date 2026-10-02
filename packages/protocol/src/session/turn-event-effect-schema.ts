@@ -28,7 +28,7 @@ const turnEventPayload = (fields: Readonly<Record<string, Schema.Top>>) =>
     turnId: protocolIdentifierEffectSchema,
   });
 
-export const turnQueuedEventEffectSchema = Schema.Struct({
+const turnQueuedEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.queued"),
   payload: turnEventPayload({
@@ -36,19 +36,19 @@ export const turnQueuedEventEffectSchema = Schema.Struct({
   }),
 });
 
-export const turnDispatchingEventEffectSchema = Schema.Struct({
+const turnDispatchingEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.dispatching"),
   payload: turnEventPayload({}),
 });
 
-export const turnStartedEventEffectSchema = Schema.Struct({
+const turnStartedEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.started"),
   payload: turnEventPayload({}),
 });
 
-export const turnCompletedEventEffectSchema = Schema.Struct({
+const turnCompletedEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.completed"),
   payload: turnEventPayload({
@@ -57,13 +57,13 @@ export const turnCompletedEventEffectSchema = Schema.Struct({
   }),
 });
 
-export const turnInterruptedEventEffectSchema = Schema.Struct({
+const turnInterruptedEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.interrupted"),
   payload: turnEventPayload({}),
 });
 
-export const turnFailedEventEffectSchema = Schema.Struct({
+const turnFailedEventEffectSchema = Schema.Struct({
   ...sessionTurnEventBaseFields,
   eventType: Schema.Literal("turn.failed"),
   payload: turnEventPayload({

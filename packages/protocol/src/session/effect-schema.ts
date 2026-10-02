@@ -74,13 +74,13 @@ const sessionBaseFields = {
   workspaceRevision: revisionEffectSchema,
 } as const;
 
-export const sessionExecutorKindEffectSchema = Schema.Literals([
+const sessionExecutorKindEffectSchema = Schema.Literals([
   "claude-code",
   "codex-cli",
 ]);
 
 /** Creation binds a vendor executor Session to one named account, once. */
-export const sessionExecutorEffectSchema = Schema.Struct({
+const sessionExecutorEffectSchema = Schema.Struct({
   connectionId: protocolIdentifierEffectSchema,
   kind: sessionExecutorKindEffectSchema,
 });
@@ -131,31 +131,30 @@ const sessionEventWithPayloadEffectSchema = <
     sessionId: protocolIdentifierEffectSchema,
   });
 
-export const sessionCreatedEventEffectSchema =
-  sessionEventWithPayloadEffectSchema(
-    "session.created",
-    createdPayloadEffectSchema,
-  );
+const sessionCreatedEventEffectSchema = sessionEventWithPayloadEffectSchema(
+  "session.created",
+  createdPayloadEffectSchema,
+);
 
-export const sessionStartRequestedEventEffectSchema =
+const sessionStartRequestedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.start.requested",
     emptyPayloadEffectSchema,
   );
 
-export const sessionRuntimeStartedEventEffectSchema =
+const sessionRuntimeStartedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.runtime.started",
     runtimeReadyPayloadEffectSchema,
   );
 
-export const sessionRuntimeRecoveryRequestedEventEffectSchema =
+const sessionRuntimeRecoveryRequestedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.runtime.recovery.requested",
     emptyPayloadEffectSchema,
   );
 
-export const sessionRuntimeResumedEventEffectSchema =
+const sessionRuntimeResumedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.runtime.resumed",
     runtimeReadyPayloadEffectSchema,
@@ -165,20 +164,19 @@ export const sessionRuntimeResumedEventEffectSchema =
  * A person stopped the Session, directly or through the emergency hold that
  * `holdId` names; its runtime ended and pending turns settled.
  */
-export const sessionStoppedEventEffectSchema =
-  sessionEventWithPayloadEffectSchema(
-    "session.stopped",
-    Schema.Struct({ holdId: Schema.optional(holdIdentifierEffectSchema) }),
-  );
+const sessionStoppedEventEffectSchema = sessionEventWithPayloadEffectSchema(
+  "session.stopped",
+  Schema.Struct({ holdId: Schema.optional(holdIdentifierEffectSchema) }),
+);
 
 /** A person resumed a stopped or failed Session on its recorded thread. */
-export const sessionResumeRequestedEventEffectSchema =
+const sessionResumeRequestedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.resume.requested",
     emptyPayloadEffectSchema,
   );
 
-export const sessionRuntimeFailedEventEffectSchema =
+const sessionRuntimeFailedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.runtime.failed",
     Schema.Struct({
@@ -231,10 +229,7 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   ),
 );
 
-export const sessionSpawnHarnessEffectSchema = Schema.Literals([
-  "maia-agent",
-  "pi",
-]);
+const sessionSpawnHarnessEffectSchema = Schema.Literals(["maia-agent", "pi"]);
 
 export const sessionSpawnParametersEffectSchema = Schema.Struct({
   ...sessionCreateBaseFields,

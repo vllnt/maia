@@ -19,7 +19,6 @@ import {
   EXECUTION_WORKTREE_SCHEMA_VERSION,
   LOCAL_WORKTREE_PROFILE_ID,
   LOCAL_WORKTREE_VARIANT,
-  MAX_EXECUTION_WORKTREE_BRANCH_BYTES,
   MAX_EXECUTION_WORKTREE_CHECKPOINT_BYTES,
   MAX_EXECUTION_WORKTREE_PATH_BYTES,
   MAX_EXECUTION_WORKTREE_REMOVE_BLOCKERS,
@@ -48,20 +47,6 @@ const boundedAbsolutePathEffectSchema = Schema.String.check(
     { expected: "a bounded absolute worktree path without NUL bytes" },
   ),
 );
-const boundedBranchEffectSchema = Schema.String.check(
-  Schema.isMinLength(1),
-  Schema.makeFilter(
-    (value) =>
-      !value.startsWith("-") &&
-      utf8Bytes(value) <= MAX_EXECUTION_WORKTREE_BRANCH_BYTES &&
-      Array.from(value, (character) => {
-        const point = character.codePointAt(0);
-        return point !== undefined && point > 31 && point !== 127;
-      }).every(Boolean),
-    { expected: "a bounded Git branch name without option ambiguity" },
-  ),
-);
-
 export const executionWorktreeCreateParametersEffectSchema = Schema.Struct({
   baseRevision: gitRevisionEffectSchema,
   commandId: protocolIdentifierEffectSchema,
@@ -465,11 +450,3 @@ export const executionWorktreeSuccessResultEffectSchema = Schema.Union([
   executionWorktreeCheckpointCreateResultEffectSchema,
   executionWorktreeCheckpointShowResultEffectSchema,
 ]);
-
-export const executionWorktreePrivateEffectSchemas = {
-  boundedAbsolutePathEffectSchema,
-  boundedBranchEffectSchema,
-  gitRevisionEffectSchema,
-  removePlanEffectSchema,
-  sha256DigestEffectSchema,
-} as const;
