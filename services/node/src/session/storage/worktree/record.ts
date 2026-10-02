@@ -18,7 +18,14 @@ export type NewSessionWorktree = {
   /** The Project setup command as read at creation; absent means none. */
   readonly setupCommand?: readonly string[];
   readonly sourceWorkspaceId: string;
+  /** False when the Project turned worker Skills off at creation. */
+  readonly workerSkills: boolean;
 };
+
+/** A Skill the Node injected, by name and SKILL.md digest. */
+export type InjectedSkill = NonNullable<
+  SessionWorktreeProjection["skills"]
+>[number];
 
 /** The Node-private record behind a coding Session's public worktree. */
 export type SessionWorktreeRecord = SessionWorktreeProjection & {
@@ -39,8 +46,8 @@ const corrupt = () =>
 const insertSql = `INSERT INTO session_worktrees(
   session_id, source_workspace_id, base_ref, base_revision, branch,
   copied_paths_json, setup_command_json, setup_state, state,
-  created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, 'active', ?, ?)`;
+  worker_skills_json, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, 'active', NULLIF(?, ''), ?, ?)`;
 
 const worktreeColumns = ({
   baseRef,
@@ -49,6 +56,7 @@ const worktreeColumns = ({
   copiedPaths,
   setupCommand,
   sourceWorkspaceId,
+  workerSkills,
 }: NewSessionWorktree) => [
   sourceWorkspaceId,
   baseRef,
@@ -57,6 +65,7 @@ const worktreeColumns = ({
   JSON.stringify(copiedPaths),
   setupCommand === undefined ? "" : JSON.stringify(setupCommand),
   setupCommand === undefined ? "none" : "pending",
+  workerSkills ? "[]" : "",
 ];
 
 export const insertSessionWorktree = (
@@ -77,6 +86,10 @@ export const insertSessionWorktree = (
     );
 };
 
+const skillsSchema = Schema.Array(
+  Schema.Struct({ digest: Schema.String, name: Schema.String }),
+);
+
 const recordRowSchema = Schema.Struct({
   baseRef: Schema.String,
   baseRevision: Schema.String,
@@ -93,6 +106,7 @@ const recordRowSchema = Schema.Struct({
   snapshot: Schema.NullOr(Schema.Literals(["clean", "committed"])),
   sourceWorkspaceId: Schema.String,
   state: Schema.Literals(["active", "archived", "removed"]),
+  workerSkillsJson: Schema.NullOr(Schema.fromJsonString(skillsSchema)),
   workspaceId: Schema.String,
 });
 const decodeRecordRow = Schema.decodeUnknownSync(recordRowSchema);
@@ -106,7 +120,8 @@ const recordSelect = `SELECT worktree.session_id AS sessionId,
   worktree.copied_paths_json AS copiedPathsJson,
   worktree.snapshot, worktree.branch_revision AS branchRevision,
   worktree.prune_after AS pruneAfter,
-  worktree.cleanup_operation_id AS cleanupOperationId
+  worktree.cleanup_operation_id AS cleanupOperationId,
+  worktree.worker_skills_json AS workerSkillsJson
   FROM session_worktrees AS worktree
   JOIN sessions ON sessions.session_id = worktree.session_id`;
 
@@ -130,6 +145,7 @@ const recordFromRow = (row: unknown): SessionWorktreeRecord => {
       sessionId: value.sessionId,
       setup: value.setupState,
       ...optional("setupCommand", value.setupCommandJson),
+      ...optional("skills", value.workerSkillsJson),
       ...optional("snapshot", value.snapshot),
       sourceWorkspaceId: value.sourceWorkspaceId,
       state: value.state,
@@ -191,6 +207,27 @@ export const recordSessionWorktreeSetup = (
        WHERE session_id = ? AND setup_state IN ('pending', 'failed')`,
     )
     .run(input.state, input.recordedAt, input.sessionId);
+};
+
+/**
+ * The Skills an active coding Session's latest launch injected; a Project
+ * that turned worker Skills off keeps none.
+ */
+export const recordSessionWorktreeSkills = (
+  database: DatabaseSync,
+  input: {
+    readonly recordedAt: string;
+    readonly sessionId: string;
+    readonly skills: readonly InjectedSkill[];
+  },
+): void => {
+  database
+    .prepare(
+      `UPDATE session_worktrees SET worker_skills_json = ?, updated_at = ?
+       WHERE session_id = ? AND state = 'active'
+       AND worker_skills_json IS NOT NULL`,
+    )
+    .run(JSON.stringify(input.skills), input.recordedAt, input.sessionId);
 };
 
 /** Start and resume refuse a coding Session after its archive. */

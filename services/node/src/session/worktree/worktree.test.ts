@@ -55,10 +55,18 @@ describe("coding Session worktree policy", () => {
       setup: ["pnpm", "install"],
     });
     expect(accepted).toMatchObject({
-      success: { copy: [".env"], setup: ["pnpm", "install"] },
+      success: {
+        copy: [".env"],
+        setup: ["pnpm", "install"],
+        workerSkills: true,
+      },
     });
+    expect(
+      await parse({ schemaVersion: 1, workerSkills: false }),
+    ).toMatchObject({ success: { copy: [], workerSkills: false } });
     const rejected = await Promise.all(
       [
+        { schemaVersion: 1, workerSkills: "off" },
         { copy: [".env"] },
         { schemaVersion: 2 },
         { copy: [".env", ".env"], schemaVersion: 1 },

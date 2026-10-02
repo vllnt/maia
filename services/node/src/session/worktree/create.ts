@@ -166,6 +166,7 @@ export const createSessionWorktree = Effect.fn("SessionWorktree.create")(
       copiedPaths: config.copy,
       ...(config.setup === undefined ? {} : { setupCommand: config.setup }),
       sourceWorkspaceId: parameters.workspaceId,
+      workerSkills: config.workerSkills,
       workspaceId,
     } satisfies CreateSessionWorktree;
   },

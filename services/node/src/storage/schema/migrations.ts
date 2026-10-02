@@ -64,6 +64,7 @@ import {
   migrationFortyTwoSql,
 } from "../migrations/v040-v049/index.js";
 import {
+  migrationFiftyFiveSql,
   migrationFiftyFourSql,
   migrationFiftyOneSql,
   migrationFiftySql,
@@ -1039,6 +1040,12 @@ const migrations: readonly Migration[] = [
     name: "session-approvals",
     sql: migrationFiftyFourSql,
     version: 54,
+  },
+  {
+    checksum: migrationChecksum(migrationFiftyFiveSql),
+    name: "session-worker-skills",
+    sql: migrationFiftyFiveSql,
+    version: 55,
   },
 ];
 

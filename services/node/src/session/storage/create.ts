@@ -120,6 +120,7 @@ const newWorktreeProjection = (
           baseRevision: worktree.baseRevision,
           branch: worktree.branch,
           setup: worktree.setupCommand === undefined ? "none" : "pending",
+          ...(worktree.workerSkills ? { skills: [] } : {}),
           state: "active",
         },
       };

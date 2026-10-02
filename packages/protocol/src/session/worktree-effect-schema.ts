@@ -53,17 +53,30 @@ export const sessionWorktreeRequestEffectSchema = Schema.Struct({
   baseRef: sessionBaseRefEffectSchema,
 });
 
+/** A Skill the Node injected into a Session, by name and SKILL.md digest. */
+const sessionSkillEffectSchema = Schema.Struct({
+  digest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+  name: Schema.String.check(
+    Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])$/u),
+  ),
+});
+
 /**
  * The worktree a coding Session owns: `active` while it may run, `archived`
  * once stopped with its work on the kept branch, `removed` after pruning.
  * `setup` is the Project setup command's one-time outcome: `none` without a
- * command, `pending` until the first launch runs it.
+ * command, `pending` until the first launch runs it. `skills` lists the
+ * Skills the latest launch injected (empty before it), and is absent when the
+ * Project turned worker Skills off.
  */
 export const sessionWorktreeEffectSchema = Schema.Struct({
   baseRef: sessionBaseRefEffectSchema,
   baseRevision: gitRevisionEffectSchema,
   branch: sessionBranchEffectSchema,
   setup: Schema.Literals(["none", "pending", "succeeded", "failed"]),
+  skills: Schema.optional(
+    Schema.Array(sessionSkillEffectSchema).check(Schema.isMaxLength(8)),
+  ),
   state: Schema.Literals(["active", "archived", "removed"]),
 });
 

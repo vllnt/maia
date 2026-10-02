@@ -11,11 +11,13 @@ export {
   type SessionWorktreeStore,
 } from "./operations.js";
 export {
+  type InjectedSkill,
   insertSessionWorktree,
   listDueSessionWorktrees,
   type NewSessionWorktree,
   readSessionWorktree,
   recordSessionWorktreeSetup,
+  recordSessionWorktreeSkills,
   requireActiveWorktreeIfAny,
   requireSessionWorktree,
   type SessionWorktreeRecord,

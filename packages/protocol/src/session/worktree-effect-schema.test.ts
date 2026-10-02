@@ -35,6 +35,12 @@ const session = {
   },
 } as const;
 
+const withSkills = (skills: unknown) =>
+  sessionSchema.safeParse({
+    ...session,
+    worktree: { ...session.worktree, skills },
+  }).success;
+
 const receipt = {
   actorId: "actor_local_user",
   aggregateRevision: "4",
@@ -201,6 +207,27 @@ describe("coding Session worktree protocol", () => {
         ...session,
         worktree: { ...session.worktree, setup: "skipped" },
       }).success,
+    ).toBe(false);
+  });
+
+  it("lists injected Skills by name and SKILL.md digest", () => {
+    expect(withSkills([])).toBe(true);
+    expect(withSkills([{ digest: "c".repeat(64), name: "maia-worker" }])).toBe(
+      true,
+    );
+    expect(withSkills([{ digest: "c".repeat(63), name: "maia-worker" }])).toBe(
+      false,
+    );
+    expect(withSkills([{ digest: "c".repeat(64), name: "../worker" }])).toBe(
+      false,
+    );
+    expect(
+      withSkills(
+        Array.from({ length: 9 }, () => ({
+          digest: "c".repeat(64),
+          name: "maia-worker",
+        })),
+      ),
     ).toBe(false);
   });
 

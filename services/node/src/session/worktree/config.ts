@@ -13,11 +13,14 @@ import { sessionWorktreePolicy } from "./policy.js";
 /**
  * What a Project asks of each coding Session worktree, from
  * `.maia/worktree.json` in its canonical checkout: the git-ignored files to
- * copy in (such as `.env`) and one setup command run before the first launch.
+ * copy in (such as `.env`), one setup command run before the first launch,
+ * and whether its workers get the `maia-worker` Skill (`workerSkills`,
+ * default true).
  */
 export type SessionWorktreeConfig = {
   readonly copy: readonly string[];
   readonly setup?: readonly string[];
+  readonly workerSkills: boolean;
 };
 
 const utf8Bytes = (value: string): number => Buffer.byteLength(value, "utf8");
@@ -76,6 +79,7 @@ const configSchema = Schema.Struct({
       Schema.isMaxLength(sessionWorktreePolicy.maximumSetupArguments),
     ),
   ),
+  workerSkills: Schema.optional(Schema.Boolean),
 });
 const decodeConfig = Schema.decodeUnknownEffect(
   Schema.fromJsonString(configSchema),
@@ -96,15 +100,16 @@ export const parseSessionWorktreeConfig = (
     Effect.map((decoded) => ({
       copy: decoded.copy ?? [],
       ...(decoded.setup === undefined ? {} : { setup: decoded.setup }),
+      workerSkills: decoded.workerSkills ?? true,
     })),
     Effect.mapError(() =>
       invalidConfig(
-        "expected schemaVersion 1, an optional 'copy' list of distinct relative paths and an optional 'setup' command array.",
+        "expected schemaVersion 1, an optional 'copy' list of distinct relative paths and an optional 'setup' command array and an optional 'workerSkills' boolean.",
       ),
     ),
   );
 
-const noConfig: SessionWorktreeConfig = { copy: [] };
+const noConfig: SessionWorktreeConfig = { copy: [], workerSkills: true };
 
 /**
  * Reads the Project's worktree configuration from its canonical checkout,

@@ -11,6 +11,9 @@ const projectionSchema = Schema.Struct({
   baseRevision: Schema.String,
   branch: Schema.String,
   setup: Schema.Literals(["failed", "none", "pending", "succeeded"]),
+  skills: Schema.NullOr(
+    Schema.Array(Schema.Struct({ digest: Schema.String, name: Schema.String })),
+  ),
   state: Schema.Literals(["active", "archived", "removed"]),
 });
 const decodeProjection = Schema.decodeUnknownSync(
@@ -21,7 +24,7 @@ const decodeProjection = Schema.decodeUnknownSync(
 /** SQL expression returning the public worktree as JSON, or NULL. */
 export const sessionWorktreeJsonColumn = `(SELECT json_object('baseRef', base_ref,
     'baseRevision', base_revision, 'branch', branch, 'setup', setup_state,
-    'state', state)
+    'skills', json(worker_skills_json), 'state', state)
     FROM session_worktrees WHERE session_id = sessions.session_id) AS worktreeJson`;
 
 const corrupt = () =>
@@ -32,7 +35,8 @@ export const worktreeFromJson = (
 ): SessionWorktreeProjection | undefined => {
   if (value === null) return;
   try {
-    return decodeProjection(value);
+    const { skills, ...worktree } = decodeProjection(value);
+    return skills === null ? worktree : { ...worktree, skills };
   } catch {
     throw corrupt();
   }

@@ -141,7 +141,11 @@
     },
     "@maiaos/node#test": {
       "cache": false,
-      "dependsOn": ["build"]
+      "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/plugins/maia/worker-skills/**"
+      ]
     },
     "@maiaos/desktop#test": {
       "dependsOn": ["build"],

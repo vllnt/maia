@@ -15,9 +15,11 @@ import {
   type SessionWorktreeRemoval,
 } from "./command.js";
 import {
+  type InjectedSkill,
   listDueSessionWorktrees,
   readSessionWorktree,
   recordSessionWorktreeSetup,
+  recordSessionWorktreeSkills,
   type SessionWorktreeRecord,
 } from "./record.js";
 import {
@@ -46,6 +48,10 @@ export type SessionWorktreeStore = {
   readonly recordSetup: (input: {
     readonly sessionId: string;
     readonly state: "failed" | "succeeded";
+  }) => Effect.Effect<void, NodeRuntimeError>;
+  readonly recordSkills: (input: {
+    readonly sessionId: string;
+    readonly skills: readonly InjectedSkill[];
   }) => Effect.Effect<void, NodeRuntimeError>;
 };
 
@@ -77,6 +83,36 @@ const write = <TValue>(
     }),
   );
 
+/** The one-time setup outcome of a coding Session. */
+const recordSetup =
+  (
+    database: DatabaseSync,
+    semaphore: Semaphore.Semaphore,
+  ): SessionWorktreeStore["recordSetup"] =>
+  (input) =>
+    write(
+      semaphore,
+      "The Maia session worktree setup could not be persisted.",
+      (at) => {
+        recordSessionWorktreeSetup(database, { ...input, recordedAt: at });
+      },
+    );
+
+/** The worker Skills each launch of a coding Session injected. */
+const recordSkills =
+  (
+    database: DatabaseSync,
+    semaphore: Semaphore.Semaphore,
+  ): SessionWorktreeStore["recordSkills"] =>
+  (input) =>
+    write(
+      semaphore,
+      "The Maia session worker Skills could not be persisted.",
+      (at) => {
+        recordSessionWorktreeSkills(database, { ...input, recordedAt: at });
+      },
+    );
+
 export const makeSessionWorktreeStore = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
@@ -98,12 +134,6 @@ export const makeSessionWorktreeStore = (
         recordSessionWorktreeRemoved(database, input, at);
       },
     ),
-  recordSetup: (input) =>
-    write(
-      semaphore,
-      "The Maia session worktree setup could not be persisted.",
-      (at) => {
-        recordSessionWorktreeSetup(database, { ...input, recordedAt: at });
-      },
-    ),
+  recordSetup: recordSetup(database, semaphore),
+  recordSkills: recordSkills(database, semaphore),
 });

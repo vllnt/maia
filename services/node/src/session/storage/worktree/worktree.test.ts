@@ -122,7 +122,11 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 const createCoding = (
   current: Fixture,
-  options: { readonly commandId?: string; readonly prepared?: boolean } = {},
+  options: {
+    readonly commandId?: string;
+    readonly prepared?: boolean;
+    readonly workerSkills?: boolean;
+  } = {},
 ) => {
   const parameters = {
     commandId: options.commandId ?? "command_s5_create",
@@ -144,6 +148,7 @@ const createCoding = (
             branch: `maia/${current.workspaceId}`,
             copiedPaths: [".env"],
             sourceWorkspaceId: current.workspaceId,
+            workerSkills: options.workerSkills ?? true,
             workspaceId: current.workspaceId,
           },
         }),
@@ -182,6 +187,7 @@ describe("coding Session worktree storage", () => {
       baseRevision,
       branch: `maia/${current.workspaceId}`,
       setup: "none",
+      skills: [],
       state: "active",
     });
     const events = await run(
@@ -194,6 +200,39 @@ describe("coding Session worktree storage", () => {
     expect(events.items[0]?.payload).toMatchObject({
       worktree: { baseRef: "main", baseRevision },
     });
+  });
+
+  it("records the worker Skills of each launch unless the Project turned them off", async () => {
+    const current = await fixture();
+    const created = await run(createCoding(current));
+    const skills = [{ digest: "c".repeat(64), name: "maia-worker" }];
+    await run(
+      current.database.sessionWorktrees.recordSkills({
+        sessionId: created.session.id,
+        skills,
+      }),
+    );
+    const shown = await run(current.database.showSession(created.session.id));
+    expect(shown.session.worktree?.skills).toEqual(skills);
+    const record = await run(
+      current.database.sessionWorktrees.read(created.session.id),
+    );
+    expect(record?.skills).toEqual(skills);
+
+    const off = await run(
+      createCoding(current, {
+        commandId: "command_s5_off",
+        workerSkills: false,
+      }),
+    );
+    await run(
+      current.database.sessionWorktrees.recordSkills({
+        sessionId: off.session.id,
+        skills,
+      }),
+    );
+    const offShown = await run(current.database.showSession(off.session.id));
+    expect(offShown.session.worktree).not.toHaveProperty("skills");
   });
 
   it("refuses a coding Session without a worktree the Node prepared", async () => {

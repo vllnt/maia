@@ -69,6 +69,14 @@ void test("declares the CLI guidance the protocol voice test reads", () => {
   });
 });
 
+void test("declares the worker Skill the Node test reads", () => {
+  const reads = relativeReads("services/node/src/worker-skill/skill.test.ts");
+  assert.ok(reads.length > 0);
+  reads.forEach((path) => {
+    assertDeclared("@maiaos/node", path);
+  });
+});
+
 void test("declares the skill fixtures the CLI pack test reads", () => {
   const reads = relativeReads("apps/cli/src/bin/maia.test.ts").filter((path) =>
     path.startsWith("scripts/"),
