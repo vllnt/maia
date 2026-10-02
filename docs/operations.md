@@ -137,7 +137,7 @@ reconciled at the next start.
 
 Status: source candidate (S10, [decision](./decisions.md#d-072)), run end to
 end on the owner's VPS (Ubuntu 25.10, Linux 6.17, systemd 257). The CLI's
-`maia node add` follows the SDK and CLI Effect migration; today the Node
+`maia node add` comes next, on the Effect-native SDK; today the Node
 executable carries the commands:
 
 ```sh
@@ -148,9 +148,12 @@ maia-node remote uninstall <ssh-host> [--purge]
 ```
 
 Each command takes `--root`, `--profile` and `--json`. SSH runs with your own
-configuration and keys, `BatchMode`, and agent, X11 and port forwarding off.
-Every remote script travels base64 behind one fixed `sh -c` bootstrap, so no
-host, path or value reaches the remote login shell as code.
+configuration and keys, `BatchMode`, agent, X11 and port forwarding off, and
+its own connection (never a shared `ControlMaster`). Every remote script
+travels base64 behind one fixed `sh -c` bootstrap, so no host, path or value
+reaches the remote login shell as code; a script too large for one remote
+argument (120 KiB) fails locally before anything runs. Human output replaces
+every terminal control character a host printed.
 
 - **Probe** changes nothing. It reads the OS, architecture and kernel;
   cgroup v2 at `/sys/fs/cgroup` and any cgroup2 mount outside `/sys`; the
@@ -171,20 +174,30 @@ host, path or value reaches the remote login shell as code.
   `profiles/<profile>/bridge`, and `install.json` lists what Maia installed.
   `--keep` (2 to 8, default 3) retains the newest releases, the active and
   previous ones always.
-- **Install** takes `<root>/.install-lock` under a nonce and uploads only what
-  the host lacks; the host checks each file's SHA-256 before moving it into
+- **Install** takes `<root>/.install-lock` under a nonce that every later
+  step checks, and only while `install.json` is still the one the probe read
+  (compare-and-set); a first install writes a seed manifest with the lock, so
+  a failed first install stays resumable and removable. A linked root,
+  `versions`, `runtime`, `profiles` or `run` directory stops every step. It
+  uploads only what the host lacks; the host checks each file's SHA-256 before moving it into
   place, re-checks the whole directory against the plan's `SHA256SUMS` and
-  runs `node maia-node.mjs --json version`. It then writes the launcher, unit
-  and manifest, reloads systemd only when the unit changed, restarts the unit
+  runs `node maia-node.mjs --json version`, recording the release in the
+  manifest before anything runs it. It then writes the launcher, unit and
+  manifest (which keeps listing what pruning will drop until pruning removes
+  it), reloads systemd only when the unit changed, restarts the unit
   only when it changed or is not running, and waits until systemd reports it
   active and the Node that answers `node.status` over the bridge is the
-  unit's `MainPID`, ready, with hard containment. A second run with the same
-  artifacts uploads and restarts nothing.
+  unit's `MainPID`, ready, with hard containment, behind a bridge of the
+  planned version. A release that runs but never becomes ready stays
+  enabled, and the error names the `rollback` (or `uninstall`) command. A
+  second run with the same artifacts uploads and restarts nothing.
 - **Unit** pins exact runtime and release paths, never a `current` link, with
   `Delegate=yes`, `DelegateSubgroup=node`, `NoNewPrivileges=yes`,
   `UMask=0077`, `LimitCORE=0`, `LockPersonality=yes`, `RestrictRealtime=yes`,
   `RestrictSUIDSGID=yes`, `SystemCallArchitectures=native`,
-  `KillMode=control-group` and `Restart=on-failure`. `MAIA_HOME=<root>`,
+  `KillMode=control-group`, `Restart=on-failure` and
+  `UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS` (the bridge
+  launcher and the version check drop them too). `MAIA_HOME=<root>`,
   `XDG_STATE_HOME=<root>/profiles/<profile>/state` and
   `XDG_RUNTIME_DIR=<root>/run` keep the Node's state, runtime files and any
   sign-in on that Node under the root; the Node still listens on `127.0.0.1`
@@ -192,8 +205,10 @@ host, path or value reaches the remote login shell as code.
 - **Rollback** points the unit back at the previous release, re-verified, and
   waits for readiness. Across a database migration it fails closed until
   RL4's backup restore.
-- **Uninstall** stops and disables the unit and removes what `install.json`
-  lists; a symbolic link where a listed directory belongs stops it. It keeps
+- **Uninstall** stops and disables the unit, refuses to go on while it
+  still runs, and removes what `install.json` lists; a symbolic link where a
+  listed directory belongs stops it. Rollback and uninstall require the same
+  plain root inside the remote home as install. It keeps
   the profile's state (database and sign-ins) with a manifest that lists no
   release, so a later install of that profile adopts it. `--purge` removes the
   profile too, and the root when the install created it and nothing else
@@ -210,12 +225,21 @@ per line, over the loopback HTTP transport. The bearer stays on the host and
 nothing listens beyond the Node's loopback port. It admits 8 requests in
 flight and 1 MiB plus 64 KiB per frame; a malformed or oversized frame closes
 it, and end of input drains it. The client side is the SDK's
-`MaiaTransport`. On the VPS over Tailscale (ICMP round trip 21 ms minimum,
-39 ms average), `services/node/scripts/remote-bridge-latency.mjs` measured
-`node.status` at p50 35 ms and p95 115 ms, and a port-lease grant at p50
-60 ms and p95 137 ms (200 sequential samples each); opening the bridge (SSH
-connect, discovery, greeting) took 1.4 s. A first install took 36 s, 25 s of
-it uploading 140 MiB; readiness after the restart took 2 s.
+`MaiaTransport`. Every log line goes to standard error; standard output
+carries frames alone. On the VPS over Tailscale (ICMP round trip 20 ms
+minimum, 30 to 36 ms average) under a load average of 45,
+`services/node/scripts/remote-bridge-latency.mjs` measured `node.status` at
+p50 42 ms and p95 119 to 128 ms, and a port-lease grant at p50 85 to 101 ms
+and p95 233 to 244 ms (two runs of 200 sequential samples each); opening the
+bridge (SSH connect, discovery, greeting) took 2.0 to 2.4 s. A first install
+took 44 s, 27 s of it uploading 140 MiB; readiness after the restart took
+3.4 s. An upgrade uploading 20 MiB took 22 s and a rollback 3.7 s.
+
+**Limits.** An interrupted local command stops at the next step's nonce
+check, but a remote script already running may finish. A prebuilt process
+host (`MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST`) is checked against its own
+`.build.json` alone, which proves its content, not who built it, and the
+Turbo cache keys on that path, not the binary's content.
 
 **Linux artifacts from macOS.** The bundle embeds the process host's digest,
 so compile the host on a linux-x64 machine and bundle against it:

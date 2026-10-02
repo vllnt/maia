@@ -1502,9 +1502,9 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   never Funnel); `maia mcp` run on each host, which needs the CLI there.
 - **Consequences:** whoever can SSH in as that user holds the Node's local
   authority, as on the host itself. A request costs about one network round
-  trip (VPS over Tailscale: read p50 35 ms, mutation p50 60 ms at a 21 ms
-  minimum round trip). Observation streams (S12) and `node.hello` (RL2) are not
+  trip (VPS over Tailscale under load: read p50 42 ms, mutation p50 85 to
+  101 ms at a 20 ms minimum round trip). Observation streams (S12) and `node.hello` (RL2) are not
   bridged yet. The SDK, CLI (`maia node add|list`, `--node`) and MCP expose
-  it after their Effect migration. Each Node signs in its own accounts.
+  it next, on the Effect-native SDK (D-068). Each Node signs in its own accounts.
 - **Links:** [remote install](./operations.md#remote-node-install),
   [roadmap S10 and S14](../ROADMAP.md#v1-external-brain-and-vendor-executors).
