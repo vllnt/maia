@@ -76,3 +76,9 @@ export {
   type TurnInterruptRuntimeSettlement,
   turnSendRequestDigest,
 } from "./turn/storage/index.js";
+export {
+  makeSessionWorktreeService,
+  makeSessionWorktreeSetupRunner,
+  type SessionWorktreeService,
+  type SessionWorktreeSetupRunner,
+} from "./worktree/index.js";

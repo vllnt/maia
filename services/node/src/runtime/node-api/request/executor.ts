@@ -205,6 +205,7 @@ export const mutatingControlMethods = new Set<
   "integration.remove.codex",
   "project.context.record",
   "project.register",
+  "session.archive",
   "session.create",
   "session.inbox.ack",
   "session.message.send",

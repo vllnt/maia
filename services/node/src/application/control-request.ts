@@ -102,6 +102,7 @@ import {
   type SessionCreator,
   type SessionRequestServices,
 } from "../session/application/index.js";
+import type { SessionWorktreeService } from "../session/index.js";
 import {
   sessionInboxAckRequestDigest,
   sessionMessageRequestDigest,
@@ -134,7 +135,9 @@ type SessionControlRequest = Extract<
   LocalControlRequest,
   {
     readonly method:
+      | "session.archive"
       | "session.create"
+      | "session.diff"
       | "session.events.list"
       | "session.list"
       | "session.observe"
@@ -234,6 +237,7 @@ export type ControlServices = {
   readonly profile: string;
   readonly providerPools?: ProviderPoolService;
   readonly runtimeDirectory: string;
+  readonly sessionWorktrees?: SessionWorktreeService;
   readonly stateDirectory?: string;
   readonly status?: Effect.Effect<LocalNodeStatusResult, NodeRuntimeError>;
   readonly terminal: LiveTerminalRuntimeService;
@@ -244,7 +248,9 @@ export type ControlServices = {
 const isSessionRequest = (
   request: LocalControlRequest,
 ): request is SessionControlRequest =>
+  request.method === "session.archive" ||
   request.method === "session.create" ||
+  request.method === "session.diff" ||
   request.method === "session.events.list" ||
   request.method === "session.list" ||
   request.method === "session.observe" ||
@@ -411,6 +417,9 @@ const sessionRequestServices = (
   ...(services.providerPools === undefined
     ? {}
     : { providerPools: services.providerPools }),
+  ...(services.sessionWorktrees === undefined
+    ? {}
+    : { worktrees: services.sessionWorktrees }),
 });
 
 const executeSessionControlRequest = Effect.fn("LocalControl.executeSession")(

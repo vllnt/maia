@@ -26,18 +26,22 @@ import {
   sessionSpawnRequestDigest,
   sessionStartRequestDigest,
 } from "../storage/record/index.js";
+import type { SessionWorktreeService } from "../worktree/index.js";
 
 import {
   scheduleNewSessionActivation,
   scheduleResumedSession,
 } from "./activation.js";
+import { archiveSession } from "./archive.js";
 import { observeSessions } from "./observe.js";
 
 type SessionRequest = Extract<
   LocalNodeRequestPayload,
   {
     readonly method:
+      | "session.archive"
       | "session.create"
+      | "session.diff"
       | "session.events.list"
       | "session.list"
       | "session.observe"
@@ -63,6 +67,8 @@ export type SessionRequestServices = {
     readonly runtimeDirectory: string;
     readonly stateDirectory?: string;
   };
+  /** Coding Sessions; a Node without it refuses them. */
+  readonly worktrees?: SessionWorktreeService;
 };
 
 const decodePersistedSessionCreation = Effect.fn(
@@ -152,13 +158,62 @@ export type SessionCreator = {
 
 const OPERATOR_CREATOR: SessionCreator = { actorId: LOCAL_USER_ACTOR_ID };
 
+const codingSessionsUnavailable = () =>
+  makeNodeRuntimeError(
+    "command_not_implemented",
+    "Coding Sessions are not enabled by this node.",
+  );
+
+const requireWorktrees = (
+  services: Pick<SessionRequestServices, "worktrees">,
+): Effect.Effect<SessionWorktreeService, NodeRuntimeError> =>
+  services.worktrees === undefined
+    ? Effect.fail(codingSessionsUnavailable())
+    : Effect.succeed(services.worktrees);
+
+/** A coding Session first gets its own worktree Workspace from the Node. */
+const codingWorktree = (
+  services: SessionRequestServices,
+  parameters: Extract<
+    SessionRequest,
+    { readonly method: "session.create" }
+  >["parameters"],
+) => {
+  const worktree = parameters.worktree;
+  if (worktree === undefined) return Effect.void;
+  return requireWorktrees(services).pipe(
+    Effect.flatMap((worktrees) =>
+      worktrees.create({ ...parameters, worktree }),
+    ),
+  );
+};
+
+const persistSessionCreation = Effect.fn("Session.persistCreation")(function* (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.create" }>,
+  command: { readonly creator: SessionCreator; readonly requestDigest: string },
+) {
+  const definitionSnapshot = yield* resolveDefinitionSnapshot(
+    services,
+    request.parameters.definitionRef,
+  );
+  const worktree = yield* codingWorktree(services, request.parameters);
+  return yield* services.database.createSession({
+    ...(definitionSnapshot === undefined ? {} : { definitionSnapshot }),
+    ...command.creator,
+    parameters: request.parameters,
+    requestDigest: command.requestDigest,
+    ...(worktree === undefined ? {} : { worktree }),
+  });
+});
+
 export const createSessionRequest = Effect.fn("Session.create")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
   creator: SessionCreator = OPERATOR_CREATOR,
 ) {
   const { database } = services;
-  const { commandId, definitionRef } = request.parameters;
+  const { commandId } = request.parameters;
   const requestDigest = sessionCreateRequestDigest(
     request.parameters,
     creator.parentSessionId,
@@ -171,14 +226,8 @@ export const createSessionRequest = Effect.fn("Session.create")(function* (
   });
   if (existing !== undefined)
     return yield* decodePersistedSessionCreation(commandId, existing);
-  const definitionSnapshot = yield* resolveDefinitionSnapshot(
-    services,
-    definitionRef,
-  );
-  return yield* database.createSession({
-    ...(definitionSnapshot === undefined ? {} : { definitionSnapshot }),
-    ...creator,
-    parameters: request.parameters,
+  return yield* persistSessionCreation(services, request, {
+    creator,
     requestDigest,
   });
 });
@@ -324,6 +373,9 @@ const activationServices = (services: SessionRequestServices) => ({
   inspector: services.inspector,
   ...(services.pi === undefined ? {} : { pi: services.pi }),
   runtime: services.runtime,
+  ...(services.worktrees === undefined
+    ? {}
+    : { worktrees: services.worktrees }),
 });
 
 /** The runtime service hosting a Session, when this node runs one for it. */
@@ -432,42 +484,87 @@ const startSessionRequest = Effect.fn("Session.start")(function* (
 ) {
   const result = yield* persistOrReplaySessionStart(services, request);
   return yield* scheduleNewSessionActivation(
-    {
-      database: services.database,
-      ...(services.executors === undefined
-        ? {}
-        : { executors: services.executors }),
-      inspector: services.inspector,
-      ...(services.pi === undefined ? {} : { pi: services.pi }),
-      runtime: services.runtime,
-    },
+    activationServices(services),
     request.parameters.sessionId,
   ).pipe(Effect.as(result));
 });
+
+const archiveSessionRequest = (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.archive" }>,
+) =>
+  requireWorktrees(services).pipe(
+    Effect.flatMap((worktrees) =>
+      archiveSession(
+        {
+          database: services.database,
+          endRuntime: (sessionId) =>
+            endStoppedSessionRuntime(services, sessionId),
+          worktrees,
+        },
+        request.parameters,
+      ),
+    ),
+  );
+
+type SessionReadRequest = Extract<
+  SessionRequest,
+  {
+    readonly method:
+      | "session.diff"
+      | "session.events.list"
+      | "session.list"
+      | "session.observe"
+      | "session.show";
+  }
+>;
+
+const isSessionReadRequest = (
+  request: SessionRequest,
+): request is SessionReadRequest =>
+  request.method === "session.diff" ||
+  request.method === "session.events.list" ||
+  request.method === "session.list" ||
+  request.method === "session.observe" ||
+  request.method === "session.show";
+
+const executeSessionRead = (
+  services: SessionRequestServices,
+  request: SessionReadRequest,
+): Effect.Effect<SessionResult, NodeRuntimeError> => {
+  switch (request.method) {
+    case "session.diff":
+      return requireWorktrees(services).pipe(
+        Effect.flatMap((worktrees) => worktrees.diff(request.parameters)),
+      );
+    case "session.events.list":
+      return services.database.listSessionEvents(request.parameters);
+    case "session.list":
+      return services.database.listSessions(request.parameters);
+    case "session.observe":
+      return observeSessions(
+        { ...services, attention: services.database.runLedger.attention },
+        request.parameters,
+      );
+    case "session.show":
+      return services.database.showSession(request.parameters.sessionId);
+  }
+};
 
 export const executeSessionRequest = Effect.fn("Session.executeRequest")(
   function* (
     services: SessionRequestServices,
     request: SessionRequest,
   ): Effect.fn.Return<SessionResult, NodeRuntimeError> {
+    if (isSessionReadRequest(request))
+      return yield* executeSessionRead(services, request);
     switch (request.method) {
+      case "session.archive":
+        return yield* archiveSessionRequest(services, request);
       case "session.create":
         return yield* createSessionRequest(services, request);
-      case "session.events.list":
-        return yield* services.database.listSessionEvents(request.parameters);
-      case "session.list":
-        return yield* services.database.listSessions(request.parameters);
-      case "session.observe":
-        return yield* observeSessions(
-          { ...services, attention: services.database.runLedger.attention },
-          request.parameters,
-        );
       case "session.resume":
         return yield* resumeSessionRequest(services, request);
-      case "session.show":
-        return yield* services.database.showSession(
-          request.parameters.sessionId,
-        );
       case "session.spawn":
         return yield* spawnSessionRequest(services, request);
       case "session.start":

@@ -1,0 +1,74 @@
+import type {
+  SessionDiffParameters,
+  SessionDiffResult,
+} from "@maiaos/protocol";
+import { Duration, Effect, Schedule } from "effect";
+
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type {
+  CreateSessionWorktree,
+  SessionArchiveSnapshot,
+  SessionWorktreeRecord,
+} from "../storage/index.js";
+
+import type { SessionWorktreeServiceInput } from "./context.js";
+import {
+  type CodingSessionParameters,
+  createSessionWorktree,
+} from "./create.js";
+import { diffSessionWorktree } from "./diff.js";
+import {
+  prepareSessionWorktree,
+  snapshotSessionWorktree,
+} from "./lifecycle.js";
+import { sessionWorktreePolicy } from "./policy.js";
+import { pruneAfter, pruneDue } from "./prune.js";
+
+/** The Node-owned lifecycle of coding Session worktrees. */
+export type SessionWorktreeService = {
+  /** Creates the worktree Workspace a coding Session will run in. */
+  readonly create: (
+    parameters: CodingSessionParameters,
+  ) => Effect.Effect<CreateSessionWorktree, NodeRuntimeError>;
+  readonly diff: (
+    parameters: SessionDiffParameters,
+  ) => Effect.Effect<SessionDiffResult, NodeRuntimeError>;
+  /** Runs the one-time Project setup before a coding Session's first launch. */
+  readonly prepare: (
+    sessionId: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly pruneAfter: Effect.Effect<string>;
+  /** Removes archived worktrees whose delay has passed; answers the count. */
+  readonly pruneDue: Effect.Effect<number>;
+  /** The pruning sweep, forever, for the Node's lifetime scope. */
+  readonly runPruning: Effect.Effect<never>;
+  /** Commits a stopped coding Session's uncommitted work to its branch. */
+  readonly snapshot: (
+    record: SessionWorktreeRecord,
+  ) => Effect.Effect<SessionArchiveSnapshot, NodeRuntimeError>;
+};
+
+const runPruning = (input: SessionWorktreeServiceInput): Effect.Effect<never> =>
+  pruneDue(input).pipe(
+    Effect.repeat(
+      Schedule.spaced(
+        Duration.millis(
+          input.pruneIntervalMilliseconds ??
+            sessionWorktreePolicy.pruneIntervalMilliseconds,
+        ),
+      ),
+    ),
+    Effect.andThen(Effect.never),
+  );
+
+export const makeSessionWorktreeService = (
+  input: SessionWorktreeServiceInput,
+): SessionWorktreeService => ({
+  create: (parameters) => createSessionWorktree(input, parameters),
+  diff: (parameters) => diffSessionWorktree(input, parameters),
+  prepare: (sessionId) => prepareSessionWorktree(input, sessionId),
+  pruneAfter: pruneAfter(input),
+  pruneDue: pruneDue(input),
+  runPruning: runPruning(input),
+  snapshot: (record) => snapshotSessionWorktree(input, record),
+});

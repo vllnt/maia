@@ -3,6 +3,7 @@ import { unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { query as claudeQuery } from "@anthropic-ai/claude-agent-sdk";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
   type LocalNodeStatusResult,
   MAIA_PROTOCOL_VERSION,
@@ -23,6 +24,7 @@ import {
   Duration,
   Effect,
   Exit,
+  FileSystem,
   Layer,
   Option,
   Scope,
@@ -142,6 +144,11 @@ import {
   type SessionActivationServices,
 } from "../session/application/index.js";
 import {
+  makeSessionWorktreeService,
+  makeSessionWorktreeSetupRunner,
+  type SessionWorktreeService,
+} from "../session/index.js";
+import {
   makeSessionRuntimeAdmission,
   type SessionRuntimeAdmission,
 } from "../session/runtime/index.js";
@@ -249,6 +256,7 @@ type LocalRuntimeResources = {
   readonly providerPools: ProviderPoolService;
   readonly secret: LocalCredentialResource;
   readonly sessionCredentials: SessionCredentials;
+  readonly sessionWorktrees: SessionWorktreeService;
   readonly terminal: LiveTerminalRuntimeService;
   readonly voiceOrchestrator: VoiceOrchestratorService;
 };
@@ -636,6 +644,7 @@ type NodeApiResources = {
   readonly providerPools: ProviderPoolService;
   readonly secret: LocalCredentialResource;
   readonly sessionCredentials: SessionCredentials;
+  readonly sessionWorktrees: SessionWorktreeService;
   readonly terminal: LiveTerminalRuntimeService;
   readonly voiceOrchestrator: VoiceOrchestratorService;
 };
@@ -670,6 +679,7 @@ const controlServices = (resources: NodeApiResources) =>
     profile: resources.input.paths.profile,
     providerPools: resources.providerPools,
     runtimeDirectory: resources.input.paths.runtimeDirectory,
+    sessionWorktrees: resources.sessionWorktrees,
     stateDirectory: resources.input.paths.stateDirectory,
     status: createStatus(
       resources.input,
@@ -1000,11 +1010,65 @@ const acquireExecutionCandidates = Effect.fn(
     inspector: base.runtime.inspector,
     manager: base.processResources.manager,
   });
+  const sessionWorktrees = yield* acquireSessionWorktrees(input, base, {
+    executionWorktree,
+    projectCommands: executionCommand !== undefined,
+  });
   return {
     ...(executionCommand === undefined ? {} : { executionCommand }),
     ...(executionFileReader === undefined ? {} : { executionFileReader }),
     executionWorktree,
+    sessionWorktrees,
   };
+});
+
+/** Project setup commands run where this Node admits Project commands at all. */
+const setupRunner = (input: {
+  readonly base: LocalPrerequisites;
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly projectCommands: boolean;
+  readonly runtime: RuntimeInput;
+}) =>
+  input.projectCommands
+    ? {
+        setup: makeSessionWorktreeSetupRunner({
+          environment: executorBase(input.runtime, input.base).environment,
+          fileSystem: input.fileSystem,
+          manager: input.base.processResources.manager,
+        }),
+      }
+    : {};
+
+/** Coding Session worktrees and their pruning sweep. */
+const acquireSessionWorktrees = Effect.fn(
+  "DesktopNode.acquireSessionWorktrees",
+)(function* (
+  input: RuntimeInput,
+  base: LocalPrerequisites,
+  options: {
+    readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
+    readonly projectCommands: boolean;
+  },
+) {
+  const fileSystem = yield* FileSystem.FileSystem.pipe(
+    Effect.provide(NodeFileSystem.layer),
+  );
+  const service = makeSessionWorktreeService({
+    database: base.storage.database,
+    fileSystem,
+    inspector: base.runtime.inspector,
+    manager: base.processResources.manager,
+    nodePrivateRoot: input.paths.stateDirectory,
+    ...setupRunner({
+      base,
+      fileSystem,
+      projectCommands: options.projectCommands,
+      runtime: input,
+    }),
+    worktrees: options.executionWorktree,
+  });
+  yield* Effect.forkScoped(service.runPruning);
+  return service;
 });
 
 const acquireLiveTerminal = (base: LocalPrerequisites) =>
@@ -1269,7 +1333,7 @@ const sessionActivationServices = (
   input: RuntimeInput,
   resources: Pick<
     LocalRuntimeResources,
-    "database" | "executors" | "inspector" | "pi"
+    "database" | "executors" | "inspector" | "pi" | "sessionWorktrees"
   >,
 ): SessionActivationServices => ({
   database: resources.database,
@@ -1281,6 +1345,7 @@ const sessionActivationServices = (
     runtimeDirectory: input.paths.runtimeDirectory,
     stateDirectory: input.paths.stateDirectory,
   },
+  worktrees: resources.sessionWorktrees,
 });
 
 const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
@@ -1294,6 +1359,7 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
       | "pi"
       | "portLeases"
       | "sessionCredentials"
+      | "sessionWorktrees"
     >,
   ): Effect.fn.Return<void, NodeRuntimeError, Scope.Scope> {
     yield* waitAtTestReconciliationAdmissionBarrier(input.paths);

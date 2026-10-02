@@ -1,0 +1,133 @@
+import { join } from "node:path";
+
+import {
+  MAX_SESSION_DIFF_FILES,
+  MAX_SESSION_DIFF_PATCH_BYTES,
+  type SessionDiffParameters,
+  type SessionDiffResult,
+  sessionDiffResultSchema,
+} from "@maiaos/protocol";
+import { Effect, Option } from "effect";
+
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { SessionWorktreeRecord } from "../storage/index.js";
+
+import {
+  gitFor,
+  requireLiveWorktree,
+  requireRecord,
+  type SessionWorktreeServiceInput,
+} from "./context.js";
+import { type DiffFile, diffFiles, diffPatch, type DiffSource } from "./git.js";
+import { sessionWorktreePolicy } from "./policy.js";
+
+/**
+ * An active worktree diffs live, untracked files included, through a private
+ * index; an archived one diffs its branch snapshot against the base.
+ */
+const diffSource = Effect.fn("SessionWorktree.diffSource")(function* (
+  input: SessionWorktreeServiceInput,
+  record: SessionWorktreeRecord,
+  indexFolder: string,
+) {
+  if (record.state === "active") {
+    const worktree = yield* requireLiveWorktree(input, record.workspaceId);
+    return {
+      baseRevision: record.baseRevision,
+      indexFile: join(indexFolder, "index"),
+      kind: "worktree",
+      rootPath: worktree.rootPath,
+    } satisfies DiffSource;
+  }
+  const source = yield* input.database.sessionWorktrees.readSource(
+    record.sourceWorkspaceId,
+  );
+  return {
+    baseRevision: record.baseRevision,
+    branchRevision: record.branchRevision ?? record.baseRevision,
+    kind: "commits",
+    rootPath: source.rootPath,
+  } satisfies DiffSource;
+});
+
+const utf8 = new TextEncoder();
+
+/** Cuts a patch to the protocol bound at a line break, never inside a character. */
+export const boundedPatch = (
+  patch: Option.Option<string>,
+): Pick<SessionDiffResult, "patch" | "patchTruncated"> => {
+  if (Option.isNone(patch)) return { patch: "", patchTruncated: true };
+  const bytes = utf8.encode(patch.value);
+  if (bytes.byteLength <= MAX_SESSION_DIFF_PATCH_BYTES)
+    return { patch: patch.value };
+  const text = new TextDecoder().decode(
+    bytes.slice(0, MAX_SESSION_DIFF_PATCH_BYTES),
+  );
+  const lastLine = text.lastIndexOf("\n");
+  return {
+    patch: lastLine < 0 ? "" : text.slice(0, lastLine + 1),
+    patchTruncated: true,
+  };
+};
+
+/** A Node-private folder for the diff index, removed with its scope. */
+const privateIndexFolder = (input: SessionWorktreeServiceInput) => {
+  const parent = join(input.nodePrivateRoot, "session-worktrees");
+  return input.fileSystem
+    .makeDirectory(parent, { mode: 0o700, recursive: true })
+    .pipe(
+      Effect.andThen(
+        input.fileSystem.makeTempDirectoryScoped({
+          directory: parent,
+          prefix: "diff-",
+        }),
+      ),
+      Effect.mapError(() =>
+        makeNodeRuntimeError(
+          "path_invalid",
+          "The diff index folder cannot be created.",
+        ),
+      ),
+    );
+};
+
+const total = (
+  files: readonly DiffFile[],
+  key: "deletions" | "insertions",
+): number => files.reduce((sum, file) => sum + (file[key] ?? 0), 0);
+
+const diffResult = (
+  record: SessionWorktreeRecord,
+  files: readonly DiffFile[],
+  patch: Pick<SessionDiffResult, "patch" | "patchTruncated">,
+): SessionDiffResult =>
+  sessionDiffResultSchema.parse({
+    baseRevision: record.baseRevision,
+    branch: record.branch,
+    deletions: total(files, "deletions"),
+    files: files.slice(0, MAX_SESSION_DIFF_FILES),
+    insertions: total(files, "insertions"),
+    method: "session.diff",
+    ...patch,
+    sessionId: record.sessionId,
+    totalFiles: files.length,
+  });
+
+/** What a coding Session changed against its base revision. */
+export const diffSessionWorktree = Effect.fn("SessionWorktree.diff")(function* (
+  input: SessionWorktreeServiceInput,
+  parameters: SessionDiffParameters,
+) {
+  const record = yield* requireRecord(input, parameters.sessionId);
+  const indexFolder = yield* privateIndexFolder(input);
+  const source = yield* diffSource(input, record, indexFolder);
+  const git = gitFor(input, { workspaceId: record.workspaceId });
+  const files = yield* diffFiles(git, source);
+  if (parameters.stat === true) return diffResult(record, files, {});
+  const patch = yield* diffPatch(
+    git,
+    source,
+    sessionWorktreePolicy.maximumPatchReadBytes,
+  );
+  return diffResult(record, files, boundedPatch(patch));
+}, Effect.scoped);

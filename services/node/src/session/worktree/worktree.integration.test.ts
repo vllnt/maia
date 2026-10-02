@@ -1,0 +1,448 @@
+import { lstat, readFile, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import type { SessionCreateParameters } from "@maiaos/protocol";
+import { Deferred, Effect } from "effect";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  type ExecutorSessionActivationInput,
+  makeConversationRuntimeService,
+} from "../../harness/conversation/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { executeSessionRequest } from "../application/index.js";
+import { sessionStartRequestDigest } from "../storage/record/index.js";
+
+import {
+  actorId,
+  makeCodingFixture,
+  makeRoot,
+  removeRoot,
+  type RepositoryFiles,
+  runGit,
+} from "./testing/fixture.js";
+
+const roots: string[] = [];
+const releases: (() => Promise<void>)[] = [];
+
+afterEach(async () => {
+  await Promise.all(releases.splice(0).map((release) => release()));
+  await Promise.all(roots.splice(0).map(removeRoot));
+});
+
+const committed: RepositoryFiles = [
+  [".gitignore", ".env\nnode_modules/\nsecrets/\n"],
+  ["README.md", "fixture\n"],
+  ["src/app.ts", "export const answer = 41;\n"],
+];
+
+const fixtureWith = async (
+  options: {
+    readonly committed?: RepositoryFiles;
+    readonly config?: unknown;
+    readonly ignored?: RepositoryFiles;
+    readonly setup?: boolean;
+  } = {},
+) => {
+  const root = await makeRoot();
+  roots.push(root);
+  const ignored: RepositoryFiles = [
+    [".env", "TOKEN=fixture\n"],
+    ...(options.config === undefined
+      ? []
+      : [[".maia/worktree.json", JSON.stringify(options.config)] as const]),
+    ...(options.ignored ?? []),
+  ];
+  const fixture = await makeCodingFixture({
+    committed: options.committed ?? committed,
+    ignored,
+    root,
+    ...(options.setup === undefined ? {} : { setup: options.setup }),
+  });
+  releases.push(fixture.release);
+  return { ...fixture, root };
+};
+
+type Fixture = Awaited<ReturnType<typeof fixtureWith>>;
+
+const createCoding = async (
+  fixture: Fixture,
+  overrides: Partial<SessionCreateParameters> = {},
+) => {
+  const result = await Effect.runPromise(
+    executeSessionRequest(
+      {
+        database: fixture.database,
+        inspector: fixture.inspector,
+        runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
+        worktrees: fixture.service,
+      },
+      {
+        method: "session.create",
+        parameters: {
+          commandId: "command_create_coder",
+          connectionId: fixture.connectionId,
+          expectedRevision: "0",
+          workspaceId: fixture.workspaceId,
+          worktree: { baseRef: "main" },
+          ...overrides,
+        },
+      },
+    ),
+  );
+  if (result.method !== "session.create") throw new Error("Not a create.");
+  return result.session;
+};
+
+const worktreeRoot = async (fixture: Fixture, workspaceId: string) => {
+  const identity = await Effect.runPromise(
+    fixture.database.readExecutionWorktreeIdentity(workspaceId),
+  );
+  return identity.rootPath;
+};
+
+const archive = (fixture: Fixture, sessionId: string, revision: string) =>
+  Effect.runPromise(
+    executeSessionRequest(
+      {
+        database: fixture.database,
+        inspector: fixture.inspector,
+        runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
+        worktrees: fixture.service,
+      },
+      {
+        method: "session.archive",
+        parameters: {
+          commandId: `command_archive_${sessionId}`,
+          expectedRevision: revision,
+          sessionId,
+        },
+      },
+    ),
+  );
+
+const diff = (fixture: Fixture, sessionId: string, stat?: boolean) =>
+  Effect.runPromise(
+    fixture.service.diff({
+      sessionId,
+      ...(stat === undefined ? {} : { stat }),
+    }),
+  );
+
+const exists = (path: string) =>
+  lstat(path).then(
+    () => true,
+    () => false,
+  );
+
+describe("coding Session worktrees", () => {
+  it("creates a Session in its own worktree with the Project's ignored files", async () => {
+    const fixture = await fixtureWith({
+      config: { copy: [".env"], schemaVersion: 1 },
+    });
+    const session = await createCoding(fixture);
+    expect(session.workspaceId).not.toBe(fixture.workspaceId);
+    expect(session.worktree).toEqual({
+      baseRef: "main",
+      baseRevision: fixture.head,
+      branch: `maia/${session.workspaceId}`,
+      setup: "none",
+      state: "active",
+    });
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    expect(root).toContain("/.maia-worktrees/");
+    expect(await readFile(join(root, ".env"), "utf8")).toBe("TOKEN=fixture\n");
+    const copied = await lstat(join(root, ".env"));
+    expect(copied.mode & 0o777).toBe(0o600);
+    const branches = await runGit(fixture.repository, [
+      "branch",
+      "--list",
+      session.worktree?.branch ?? "",
+    ]);
+    expect(branches).toContain(session.worktree?.branch);
+    const replay = await createCoding(fixture);
+    expect(replay.id).toBe(session.id);
+  });
+
+  it("runs the Project setup once before the first launch", async () => {
+    const fixture = await fixtureWith({
+      config: {
+        schemaVersion: 1,
+        setup: ["/bin/sh", "-c", "printf ready > setup-ran.txt"],
+      },
+    });
+    const session = await createCoding(fixture);
+    expect(session.worktree?.setup).toBe("pending");
+    await Effect.runPromise(fixture.service.prepare(session.id));
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    expect(await readFile(join(root, "setup-ran.txt"), "utf8")).toBe("ready");
+    await writeFile(join(root, "setup-ran.txt"), "edited", "utf8");
+    await Effect.runPromise(fixture.service.prepare(session.id));
+    expect(await readFile(join(root, "setup-ran.txt"), "utf8")).toBe("edited");
+    const { session: shown } = await Effect.runPromise(
+      fixture.database.showSession(session.id),
+    );
+    expect(shown.worktree?.setup).toBe("succeeded");
+  });
+
+  it("fails setup closed on a Node that admits no Project command", async () => {
+    const fixture = await fixtureWith({
+      config: { schemaVersion: 1, setup: ["/usr/bin/true"] },
+      setup: false,
+    });
+    const session = await createCoding(fixture);
+    await expect(
+      Effect.runPromise(fixture.service.prepare(session.id)),
+    ).rejects.toMatchObject({ code: "command_not_implemented" });
+    const { session: shown } = await Effect.runPromise(
+      fixture.database.showSession(session.id),
+    );
+    expect(shown.worktree?.setup).toBe("failed");
+  });
+
+  it("refuses copies that are tracked, missing or reached through a link", async () => {
+    const outside = await makeRoot();
+    roots.push(outside);
+    await writeFile(join(outside, "key"), "outside\n", "utf8");
+    const copies = ["README.md", "secrets/absent", "secrets/key"];
+    const outcomes = await Promise.all(
+      copies.map(async (copy) => {
+        const fixture = await fixtureWith({
+          config: { copy: [copy], schemaVersion: 1 },
+        });
+        if (copy === "secrets/key")
+          await symlink(outside, join(fixture.repository, "secrets"));
+        const failure = await createCoding(fixture).then(
+          () => "created",
+          (error: unknown) => (error as { readonly code?: string }).code,
+        );
+        return [failure, await exists(join(fixture.root, ".maia-worktrees"))];
+      }),
+    );
+    expect(outcomes).toEqual(
+      copies.map(() => ["configuration_invalid", false]),
+    );
+  });
+
+  it("rejects a configuration that names a path outside the worktree", async () => {
+    const copies = ["../escape", "/etc/hosts", ".git/config", "a/../../b"];
+    const failures = await Promise.all(
+      copies.map(async (copy) => {
+        const fixture = await fixtureWith({
+          config: { copy: [copy], schemaVersion: 1 },
+        });
+        return createCoding(fixture).then(
+          () => "created",
+          (error: unknown) => (error as { readonly code?: string }).code,
+        );
+      }),
+    );
+    expect(failures).toEqual(copies.map(() => "configuration_invalid"));
+  });
+
+  it("diffs the live worktree, untracked files included, without touching its index", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await writeFile(
+      join(root, "src/app.ts"),
+      "export const answer = 42;\n",
+      "utf8",
+    );
+    await writeFile(join(root, "NEW.md"), "one\ntwo\n", "utf8");
+    await runGit(root, ["rm", "--quiet", "README.md"]).catch(() => "");
+    const stat = await diff(fixture, session.id, true);
+    expect(stat.patch).toBeUndefined();
+    expect(stat.files).toEqual(
+      expect.arrayContaining([
+        { deletions: 1, insertions: 1, path: "src/app.ts", status: "modified" },
+        { deletions: 0, insertions: 2, path: "NEW.md", status: "added" },
+      ]),
+    );
+    expect(stat.insertions).toBeGreaterThanOrEqual(3);
+    const full = await diff(fixture, session.id);
+    expect(full.patch).toContain("+export const answer = 42;");
+    expect(full.patch).toContain("+++ b/NEW.md");
+    expect(await runGit(root, ["status", "--porcelain"])).toContain(
+      "?? NEW.md",
+    );
+  });
+
+  it("bounds a large patch and marks it truncated", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await writeFile(
+      join(root, "big.txt"),
+      Array.from(
+        { length: 4000 },
+        (_, line) => `line ${String(line)} of the large file`,
+      ).join("\n"),
+      "utf8",
+    );
+    const result = await diff(fixture, session.id);
+    expect(result.patchTruncated).toBe(true);
+    expect(Buffer.byteLength(result.patch ?? "", "utf8")).toBeLessThanOrEqual(
+      48 * 1024,
+    );
+    expect(result.files).toEqual([
+      { deletions: 0, insertions: 4000, path: "big.txt", status: "added" },
+    ]);
+  });
+
+  it("archives: commits the work to the kept branch, refuses a restart and prunes with a proof", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await writeFile(join(root, "work.txt"), "done\n", "utf8");
+    const archived = await archive(fixture, session.id, session.revision);
+    if (archived.method !== "session.archive")
+      throw new Error("Not an archive.");
+    expect(archived.archive.snapshot).toBe("committed");
+    expect(archived.session).toMatchObject({
+      state: "stopped",
+      worktree: { state: "archived" },
+    });
+    const branch = session.worktree?.branch ?? "";
+    expect(
+      await runGit(fixture.repository, ["show", `${branch}:work.txt`]),
+    ).toBe("done\n");
+    const replay = await archive(fixture, session.id, session.revision);
+    expect(replay).toMatchObject({ delivery: "duplicate" });
+    const afterArchive = await diff(fixture, session.id, true);
+    expect(afterArchive.files).toEqual([
+      { deletions: 0, insertions: 1, path: "work.txt", status: "added" },
+    ]);
+    await expect(
+      Effect.runPromise(
+        fixture.database.startSession({
+          actorId,
+          parameters: {
+            commandId: "command_restart",
+            expectedRevision: archived.session.revision,
+            sessionId: session.id,
+          },
+          requestDigest: sessionStartRequestDigest({
+            commandId: "command_restart",
+            expectedRevision: archived.session.revision,
+            sessionId: session.id,
+          }),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(1);
+    expect(await exists(root)).toBe(false);
+    expect(
+      await runGit(fixture.repository, ["worktree", "list"]),
+    ).not.toContain(root);
+    expect(
+      await runGit(fixture.repository, ["rev-parse", "--verify", branch]),
+    ).toBe(`${archived.archive.branchRevision}\n`);
+    const events = await Effect.runPromise(
+      fixture.database.listSessionEvents({
+        afterSessionCursor: "0",
+        limit: 32,
+        sessionId: session.id,
+      }),
+    );
+    const removed = events.items.find(
+      (event) => event.eventType === "session.worktree.removed",
+    );
+    expect(removed?.payload).toMatchObject({ branch });
+    const { session: shown } = await Effect.runPromise(
+      fixture.database.showSession(session.id),
+    );
+    expect(shown.worktree?.state).toBe("removed");
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(0);
+  });
+
+  it("never prunes an archived worktree that changed after its snapshot", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await archive(fixture, session.id, session.revision);
+    await writeFile(join(root, "late.txt"), "a person kept working\n", "utf8");
+    expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(0);
+    expect(await readFile(join(root, "late.txt"), "utf8")).toBe(
+      "a person kept working\n",
+    );
+  });
+
+  it("refuses to archive or diff through a re-pointed Git link", async () => {
+    const fixture = await fixtureWith();
+    const decoy = await makeRoot();
+    roots.push(decoy);
+    await runGit(decoy, ["init", "--quiet", "--initial-branch=main"]);
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await writeFile(
+      join(root, ".git"),
+      `gitdir: ${join(decoy, ".git")}\n`,
+      "utf8",
+    );
+    await expect(diff(fixture, session.id, true)).rejects.toMatchObject({
+      code: "repository_invalid",
+    });
+    await expect(
+      archive(fixture, session.id, session.revision),
+    ).rejects.toMatchObject({ code: "repository_invalid" });
+    expect(await runGit(decoy, ["rev-list", "--all"])).toBe("");
+  });
+
+  it("launches a coding Session writable, after its setup, from its own worktree identity", async () => {
+    const fixture = await fixtureWith({
+      config: {
+        schemaVersion: 1,
+        setup: ["/bin/sh", "-c", "printf ready > setup-ran.txt"],
+      },
+    });
+    const session = await createCoding(fixture);
+    const opened = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const seen = yield* Deferred.make<ExecutorSessionActivationInput>();
+          const runtime =
+            yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+              {
+                executableVersion: "fixture",
+                openConversation: ({ activation }) =>
+                  Deferred.succeed(seen, activation).pipe(
+                    Effect.andThen(
+                      Effect.fail(
+                        makeNodeRuntimeError(
+                          "command_not_implemented",
+                          "The fixture runtime opens no conversation.",
+                        ),
+                      ),
+                    ),
+                  ),
+                runtimeName: "fixture",
+              },
+              { requestIdFor: (turnId) => turnId },
+            );
+          yield* executeSessionRequest(
+            {
+              database: fixture.database,
+              executors: () => runtime,
+              inspector: fixture.inspector,
+              runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
+              worktrees: fixture.service,
+            },
+            {
+              method: "session.start",
+              parameters: {
+                commandId: "command_start_coder",
+                expectedRevision: session.revision,
+                sessionId: session.id,
+              },
+            },
+          );
+          return yield* Deferred.await(seen);
+        }),
+      ),
+    );
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    expect(opened).toMatchObject({ access: "write", workingDirectory: root });
+    expect(await readFile(join(root, "setup-ran.txt"), "utf8")).toBe("ready");
+  });
+});

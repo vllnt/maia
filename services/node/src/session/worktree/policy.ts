@@ -1,0 +1,22 @@
+/** Bounds of coding Session worktrees: Project setup, copies, diff and pruning. */
+export const sessionWorktreePolicy = {
+  /** The person-authored file in the canonical checkout. */
+  configPath: ".maia/worktree.json",
+  maximumConfigBytes: 16 * 1024,
+  maximumCopies: 32,
+  maximumCopyBytes: 1024 * 1024,
+  maximumCopyPathBytes: 1024,
+  maximumCopyTotalBytes: 8 * 1024 * 1024,
+  maximumPatchReadBytes: 1024 * 1024,
+  maximumSetupArgumentBytes: 1024,
+  maximumSetupArguments: 32,
+  pruneBatch: 16,
+  /** Archived worktrees stay this long, so a person can still look. */
+  pruneDelayMilliseconds: 60 * 60 * 1000,
+  pruneIntervalMilliseconds: 5 * 60 * 1000,
+  setupCpuTimeMilliseconds: 60 * 60 * 1000,
+  setupMemoryBytes: 8 * 1024 * 1024 * 1024,
+  setupOutputTailBytes: 4 * 1024,
+  setupProcessCount: 256,
+  setupWallTimeMilliseconds: 15 * 60 * 1000,
+} as const;

@@ -169,6 +169,10 @@ const gitTestDriver = (): string | undefined =>
 type ManagedGitCommand = {
   readonly args: readonly string[];
   readonly executable: string;
+  /** A Node-private index file, for reads that must not touch the real index. */
+  readonly indexFile?: string;
+  /** A larger output bound for one bounded read, such as a patch. */
+  readonly maximumOutputBytes?: number;
   readonly owner: RepositoryInspectionOwner;
   readonly prefixArguments: readonly string[];
   readonly rootPath: string;
@@ -191,7 +195,7 @@ const repositoryOutputLimit = (): NodeRuntimeError =>
   );
 
 const collectGitOutput = Effect.fn("RepositoryInspector.collectGitOutput")(
-  function* (process_: ManagedProcess) {
+  function* (process_: ManagedProcess, maximumOutputBytes: number) {
     const output = process_.standardOutput.pipe(
       Stream.map((bytes): GitOutputChunk => ({ bytes, retain: true })),
       Stream.merge(
@@ -205,7 +209,7 @@ const collectGitOutput = Effect.fn("RepositoryInspector.collectGitOutput")(
       (): GitOutputAccumulator => ({ stdout: [], totalBytes: 0 }),
       (accumulator, chunk) => {
         const totalBytes = accumulator.totalBytes + chunk.bytes.byteLength;
-        if (totalBytes > MAX_GIT_OUTPUT_BYTES) {
+        if (totalBytes > maximumOutputBytes) {
           return Effect.fail(repositoryOutputLimit());
         }
         accumulator.totalBytes = totalBytes;
@@ -277,7 +281,7 @@ const releaseManagedGit = (
 
 const observeManagedGitProcess = Effect.fn(
   "RepositoryInspector.observeManagedGitProcess",
-)(function* (process_: ManagedProcess) {
+)(function* (process_: ManagedProcess, maximumOutputBytes: number) {
   if (process_.control !== "process") {
     return yield* Effect.fail(
       makeNodeRuntimeError(
@@ -286,7 +290,7 @@ const observeManagedGitProcess = Effect.fn(
       ),
     );
   }
-  const output = yield* collectGitOutput(process_);
+  const output = yield* collectGitOutput(process_, maximumOutputBytes);
   const exit = yield* process_.exit;
   yield* requireCleanManagedGit(process_);
   return {
@@ -309,12 +313,19 @@ const requireSuccessfulGit = (
         ),
       );
 
+const commandEnvironment = (command: ManagedGitCommand): NodeJS.ProcessEnv => {
+  const environment = gitEnvironment();
+  if (command.indexFile !== undefined)
+    environment.GIT_INDEX_FILE = command.indexFile;
+  return environment;
+};
+
 const managedGitSpawnRequest = (
   command: ManagedGitCommand,
   gitArguments: readonly string[],
 ) => ({
   arguments_: [...command.prefixArguments, ...gitArguments],
-  environment: gitEnvironment(),
+  environment: commandEnvironment(command),
   executable: command.executable,
   limits: gitResourceLimits,
   owner: command.owner,
@@ -341,7 +352,10 @@ const runManagedGitScoped = Effect.fn("RepositoryInspector.runGitScoped")(
       );
     }
     yield* Effect.addFinalizer(() => releaseManagedGit(process_));
-    return yield* observeManagedGitProcess(process_);
+    return yield* observeManagedGitProcess(
+      process_,
+      command.maximumOutputBytes ?? MAX_GIT_OUTPUT_BYTES,
+    );
   },
 );
 

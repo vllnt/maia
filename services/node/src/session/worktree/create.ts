@@ -1,0 +1,127 @@
+import type { SessionCreateParameters } from "@maiaos/protocol";
+import { Effect, FileSystem } from "effect";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
+import type {
+  CreateSessionWorktree,
+  SessionWorktreeSource,
+} from "../storage/index.js";
+
+import { readSessionWorktreeConfig } from "./config.js";
+import {
+  derivedCommandId,
+  gitFor,
+  requireLiveWorktree,
+  type SessionWorktreeServiceInput,
+} from "./context.js";
+import { readCopySources, writeCopies } from "./copies.js";
+import { resolveBaseRevision } from "./git.js";
+
+export type CodingSessionParameters = SessionCreateParameters & {
+  readonly worktree: { readonly baseRef: string };
+};
+
+/** The requested Workspace's registered repository, re-verified on disk. */
+const readVerifiedSource = Effect.fn("SessionWorktree.readVerifiedSource")(
+  function* (input: SessionWorktreeServiceInput, workspaceId: string) {
+    const source =
+      yield* input.database.sessionWorktrees.readSource(workspaceId);
+    yield* input.inspector.revalidate({
+      gitCommonDirectory: source.gitCommonDirectory,
+      gitCommonDirectoryIdentity: {
+        device: source.gitCommonDevice,
+        inode: source.gitCommonInode,
+      },
+      rootIdentity: { device: source.rootDevice, inode: source.rootInode },
+      rootPath: source.rootPath,
+    });
+    return source;
+  },
+);
+
+const worktreeNotCreated = (failure: string | undefined): NodeRuntimeError =>
+  failure === undefined
+    ? makeNodeRuntimeError(
+        "outcome_unknown",
+        "The coding Session worktree outcome is unknown; retry with the same command ID.",
+        true,
+      )
+    : makeNodeRuntimeError(
+        "storage_conflict",
+        `The coding Session worktree was not created: ${failure}.`,
+      );
+
+/** A new worktree Workspace through the existing worktree owner. */
+const createWorktreeWorkspace = Effect.fn("SessionWorktree.createWorkspace")(
+  function* (
+    input: SessionWorktreeServiceInput,
+    source: SessionWorktreeSource,
+    request: { readonly baseRevision: string; readonly commandId: string },
+  ) {
+    const created = yield* input.worktrees.create({
+      baseRevision: request.baseRevision,
+      commandId: derivedCommandId("command_worktree", request.commandId),
+      expectedProjectRevision: source.projectRevision,
+      kind: "git-worktree",
+      projectId: source.projectId,
+      repositoryId: source.repositoryId,
+    });
+    const { operation, workspace } = created;
+    if (operation.state === "succeeded") return workspace.id;
+    return yield* Effect.fail(
+      worktreeNotCreated(
+        operation.state === "failed" ? operation.failure : undefined,
+      ),
+    );
+  },
+);
+
+const copyInto = (
+  input: SessionWorktreeServiceInput,
+  rootPath: string,
+  sources: Parameters<typeof writeCopies>[1],
+) =>
+  writeCopies(rootPath, sources).pipe(
+    Effect.provideService(FileSystem.FileSystem, input.fileSystem),
+  );
+
+/**
+ * Creates the worktree Workspace a coding Session runs in: the base ref
+ * resolves in the registered repository, every listed git-ignored file is
+ * read before the worktree exists, and the copies land without following a
+ * link.
+ */
+export const createSessionWorktree = Effect.fn("SessionWorktree.create")(
+  function* (
+    input: SessionWorktreeServiceInput,
+    parameters: CodingSessionParameters,
+  ) {
+    const source = yield* readVerifiedSource(input, parameters.workspaceId);
+    const git = gitFor(input, { commandId: parameters.commandId });
+    const config = yield* readSessionWorktreeConfig(source.rootPath);
+    const sources = yield* readCopySources(git, source.rootPath, config.copy);
+    const { baseRef } = parameters.worktree;
+    const baseRevision = yield* resolveBaseRevision(
+      git,
+      source.rootPath,
+      baseRef,
+    );
+    const workspaceId = yield* createWorktreeWorkspace(input, source, {
+      baseRevision,
+      commandId: parameters.commandId,
+    });
+    const worktree = yield* requireLiveWorktree(input, workspaceId);
+    yield* copyInto(input, worktree.rootPath, sources);
+    return {
+      baseRef,
+      baseRevision,
+      branch: worktree.branch,
+      ...(config.setup === undefined ? {} : { setupCommand: config.setup }),
+      sourceWorkspaceId: parameters.workspaceId,
+      workspaceId,
+    } satisfies CreateSessionWorktree;
+  },
+);
