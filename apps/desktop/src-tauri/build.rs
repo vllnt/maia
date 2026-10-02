@@ -28,6 +28,7 @@ fn compile_macos_helpers() {
     }
     compile_macos_helper("macos_microphone", &["AVFoundation", "Foundation"]);
     compile_macos_helper("macos_confirmation", &["AppKit", "Foundation"]);
+    compile_macos_helper("macos_dictation", &["AVFoundation", "Foundation", "Speech"]);
 }
 
 fn main() {
@@ -47,6 +48,9 @@ fn main() {
             "session_detach",
             "voice_realtime_token",
             "microphone_permission",
+            "dictation_start",
+            "dictation_finish",
+            "dictation_cancel",
         ]),
     ))
     .expect("failed to build the Maia Desktop Tauri context");

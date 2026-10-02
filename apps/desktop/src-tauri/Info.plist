@@ -3,6 +3,8 @@
 <plist version="1.0">
 <dict>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Maia uses your microphone for voice conversations when you start the microphone.</string>
+    <string>Maia uses your microphone for dictation and voice conversations when you start the microphone.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Maia turns your speech into text in the message field, on this Mac. Audio is not stored or sent.</string>
 </dict>
 </plist>

@@ -1,3 +1,4 @@
+mod dictation_bridge;
 mod native_confirmation;
 mod node_bridge;
 mod node_lifecycle;
@@ -22,6 +23,7 @@ pub fn run() {
         .manage(observation_bridge::ObservationRegistry::default())
         .manage(session_attach::AttachRegistry::default())
         .manage(native_confirmation::NativeConfirmationGate::default())
+        .manage(dictation_bridge::DictationGate::default())
         .setup(|app| {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -43,7 +45,10 @@ pub fn run() {
             session_attach::session_attach,
             session_attach::session_detach,
             voice_bridge::voice_realtime_token,
-            os_microphone::microphone_permission
+            os_microphone::microphone_permission,
+            dictation_bridge::dictation_start,
+            dictation_bridge::dictation_finish,
+            dictation_bridge::dictation_cancel
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Maia Desktop")

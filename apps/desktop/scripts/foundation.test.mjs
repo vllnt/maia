@@ -56,7 +56,7 @@ const tauriDependencies = (dependencies) =>
 const assertMainCapability = (capability) => {
   assert.equal(
     capability.description,
-    "The local Maia renderer may use only the bounded credential-bearing local-node transport, the native Node observation and Session attach relays, short-lived realtime voice token minting, and OS microphone permission.",
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, and on-device dictation into the composer.",
   );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
@@ -72,6 +72,9 @@ const assertMainCapability = (capability) => {
     "allow-session-detach",
     "allow-voice-realtime-token",
     "allow-microphone-permission",
+    "allow-dictation-start",
+    "allow-dictation-finish",
+    "allow-dictation-cancel",
   ]);
   assert.equal(Object.hasOwn(capability, "remote"), false);
 };
@@ -96,6 +99,9 @@ const DESKTOP_COMMANDS = [
   "session_detach",
   "voice_realtime_token",
   "microphone_permission",
+  "dictation_start",
+  "dictation_finish",
+  "dictation_cancel",
 ];
 
 const desktopRustSources = () =>
@@ -111,6 +117,7 @@ const desktopRustSources = () =>
     "src/session_attach.rs",
     "src/voice_bridge.rs",
     "src/os_microphone.rs",
+    "src/dictation_bridge.rs",
   ]
     .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
     .join("\n");
@@ -199,16 +206,16 @@ void test("binds Tauri to the local Expo export with scoped native bridges", () 
   assertMainCapability(capability);
 });
 
-void test("declares microphone purpose for Tauri macOS development and future bundles", () => {
+void test("declares microphone and speech purposes for Tauri macOS development and future bundles", () => {
   // Tauri reads this conventional path for both dev embedding and bundle merging.
   const plist = readFileSync(resolve(tauriRoot, "Info.plist"), "utf8");
   assert.deepEqual(
     [...plist.matchAll(/<key>([^<]+)<\/key>/gu)].map((match) => match[1]),
-    ["NSMicrophoneUsageDescription"],
+    ["NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"],
   );
   assert.match(
     plist,
-    /<string>Maia uses your microphone for voice conversations when you start the microphone\.<\/string>/u,
+    /<string>Maia uses your microphone for dictation and voice conversations when you start the microphone\.<\/string>/u,
   );
   const cargo = readFileSync(resolve(tauriRoot, "Cargo.toml"), "utf8");
   assert.match(
@@ -310,7 +317,7 @@ void test("registers only bounded transports and no plugin or bundled sidecar", 
   assert.deepEqual(
     [
       ...buildSource.matchAll(
-        /"((?:node|observation|session|terminal|voice|microphone)_[a-z_]+)"/gu,
+        /"((?:node|observation|session|terminal|voice|microphone|dictation)_[a-z_]+)"/gu,
       ),
     ].map((match) => match[1]),
     DESKTOP_COMMANDS,
@@ -432,4 +439,40 @@ void test("keeps Tauri imports at the platform edge of the shared Expo renderer"
     readRepositorySource("apps/client/app.config.ts"),
     /output:\s*"single"/u,
   );
+});
+
+void test("dictation recognizes on device, keeps no audio and compiles no file input into the app", () => {
+  const shim = readTauriSource("native/macos_dictation.m");
+  assert.match(
+    readTauriSource("Info.plist"),
+    /<string>Maia turns your speech into text in the message field, on this Mac\. Audio is not stored or sent\.<\/string>/u,
+  );
+  assert.match(shim, /request\.requiresOnDeviceRecognition = YES;/u);
+  assert.match(shim, /!recognizer\.supportsOnDeviceRecognition/u);
+  assert.doesNotMatch(
+    shim,
+    /initForWriting|writeFromBuffer|NSFileManager|writeToFile/u,
+  );
+  // Audio file input belongs to the ignored live fixture build.
+  const fixtureOnly = shim.split("#ifdef MAIA_DICTATION_FIXTURE");
+  assert.ok(fixtureOnly.length > 1);
+  fixtureOnly.slice(1).forEach((block) => {
+    assert.match(block, /^[\s\S]*?#(?:else|endif)/u);
+  });
+  assert.doesNotMatch(
+    fixtureOnly[0] ?? "",
+    /AVAudioFile|maia_dictation_start_file/u,
+  );
+  assert.doesNotMatch(
+    readTauriSource("build.rs"),
+    /MAIA_DICTATION_FIXTURE|macos_dictation_fixture/u,
+  );
+});
+
+void test("the dictation adapter fails closed outside the Desktop host", () => {
+  const adapter = readRepositorySource(
+    "apps/client/src/platform/desktop/dictation.ts",
+  );
+  assertTauriAdapters([adapter]);
+  assert.match(adapter, /: unavailableDictationEngine/u);
 });
