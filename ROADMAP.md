@@ -379,6 +379,22 @@ repository's 0.28.1), and a clean install from 1,627 to 1,586 MiB. Next:
 `jsonc-parser` and the unwired Node configuration code, the React Native
 peer-only packages after a native build check, `yaml` and `xstate`.
 
+**EF2 and TQ1 for client-core and the client (2 October 2026).** Both
+packages reach 0 in the `maia-effect` and `maia-test` baselines (client-core
+27 and 14, the client 44 and 2): one `IdGenerator` per package on Effect
+`Random` replaces the module-level ID counters, `Clock` replaces the clock
+read, `Data.TaggedError` replaces nine error classes, the client runs every
+program through one runtime bridge in `src/platform/runtime`, and an Effect
+transition table with a `Ref` replaces the client's XState terminal
+lifecycle, so the client no longer depends on `xstate`. Tests build the real
+SDK client over a scripted transport and use `TestClock` instead of sleeps.
+Coverage: client-core 94.56/89.03% (from 93.71/87.90%); the client
+90.14/88.21% (from 92.38/88.04%), lower in lines only because its tests now
+load the terminal controller, which no test loaded before. The web entry
+grows by 7,203 bytes (0.21%). The protocol's two `process.env`
+reads in `local-node/profile-location.ts` remain: removing them without a
+behavior change needs the SDK and Node callers to pass those values.
+
 ### M0 — continuous measurement
 
 **Owner direction (2 October 2026).** Measure the whole ecosystem on every
