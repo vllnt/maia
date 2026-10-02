@@ -5,7 +5,7 @@
 export const sourceOrganizationPolicy = Object.freeze({
   anchors: Object.freeze({
     baseline: "legacy-baseline",
-    effectSchemaEntries: "protocol-effect-schema-entries",
+    effectEntries: "private-effect-entries",
     enforcement: "eslint-enforcement",
     exemptions: "exemptions",
     imports: "import-direction",
@@ -45,18 +45,21 @@ export const sourceOrganizationPolicy = Object.freeze({
   minimumPrefixCluster: 4,
   prefixWords: 2,
   /**
-   * The one private entry beside index.ts through which a scope of these
-   * workspaces shares Effect Schema values with other scopes (D-062). Public
-   * entries never import it, so public declarations stay free of effect.
+   * The one private entry stem beside index.ts through which a scope of these
+   * workspaces shares Effect values with other scopes: protocol Effect Schema
+   * (D-062) and the SDK's Effect-native operations (D-068). Public entries
+   * never import it, so public declarations stay free of effect.
    */
-  privateEffectEntry: Object.freeze({
-    stem: "effect-schema",
-    workspaces: Object.freeze(["packages/protocol"]),
-  }),
+  privateEffectEntries: /** @type {Readonly<Record<string, string>>} */ (
+    Object.freeze({
+      ["packages/protocol"]: "effect-schema",
+      ["packages/sdk"]: "effect",
+    })
+  ),
 });
 
 /**
- * @typedef {"baseline" | "effectSchemaEntries" | "enforcement" | "exemptions"
+ * @typedef {"baseline" | "effectEntries" | "enforcement" | "exemptions"
  *   | "imports" | "indexes" | "naming" | "scopes" | "subScopes" | "tests"} PolicyAnchor
  */
 

@@ -90,14 +90,16 @@ export type { InteractionClient } from "./client.js";
 - A temporary forwarder for a moved private path needs an exact consumer, a
   removal condition and an owner.
 
-### Protocol Effect Schema entries
+### Private Effect entries
 
 In `packages/protocol` a scope may add one private entry, `effect-schema.ts`,
 beside its transport-neutral `index.ts` ([D-062](./decisions.md#d-062)).
 Protocol modules and tests import another scope's Effect Schema values through
-it; no `index.ts`, the package entry included, imports one, so the public
-declaration graph never reaches `effect`. The policy object names the only
-workspace that has this entry.
+it. In `packages/sdk` a scope may add one private entry, `effect.ts`, holding
+its Effect-native operations ([D-068](./decisions.md#d-068)); the scope's
+Promise facade and other scopes' Effect code import it. No `index.ts`, the
+package entry included, imports one, so the public declaration graph never
+reaches `effect`. The policy object names each workspace with its entry stem.
 
 ## Tests and fixtures
 
@@ -179,8 +181,8 @@ view are not four implementations of answer authorization.
 Product requests go through public SDK operations to the Node. Rendering and
 pure local selection may stay plain TypeScript; Effect owns non-trivial request,
 stream, admission, deadline, cleanup and cancellation behavior. Keep standard
-`AbortSignal` and the SDK public facade; do not expose raw Effect types from the
-SDK.
+`AbortSignal` and the SDK public facade; expose Effect types from the SDK only
+through `@maiaos/sdk/node/effect` ([D-068](./decisions.md#d-068)).
 
 ## Remaining target splits (SO6)
 

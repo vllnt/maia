@@ -61,11 +61,13 @@ const resolveTarget = (specifier, target, fileSystem) => {
   };
 };
 
-const { importAliases, privateEffectEntry } = sourceOrganizationPolicy;
+const { importAliases, privateEffectEntries } = sourceOrganizationPolicy;
+
+/** The private Effect entry stem of the source's workspace, if it has one. @param {SourceFile} source */
+const effectEntryStem = (source) => privateEffectEntries[source.workspace];
 
 /** @param {SourceFile} source */
-const admitsEffectEntry = (source) =>
-  privateEffectEntry.workspaces.includes(source.workspace);
+const admitsEffectEntry = (source) => effectEntryStem(source) !== undefined;
 
 /** A public entry: index.ts, or the source root's index.ts, but not its test. @param {SourceFile} source */
 const isPublicEntry = (source) =>
@@ -90,7 +92,7 @@ const classify = (source, target) => {
   const importer = owningScope(source.directory);
   const owner = owningScope(target.directory);
   if (posix.basename(target.directory) !== "testing") {
-    if (admitsEffectEntry(source) && target.stem === privateEffectEntry.stem)
+    if (admitsEffectEntry(source) && target.stem === effectEntryStem(source))
       return isPublicEntry(source) ? "effectEntry" : undefined;
     return owner === importer || target.stem === "index"
       ? undefined
@@ -117,9 +119,9 @@ const entryFor = (specifier) => {
   return codeExtension.test(specifier) ? `${folder}/index.js` : folder;
 };
 
-/** @param {string} specifier */
-const effectEntryFor = (specifier) =>
-  `${posix.dirname(specifier)}/${privateEffectEntry.stem}.js`;
+/** @param {string} specifier @param {string} stem */
+const effectEntryFor = (specifier, stem) =>
+  `${posix.dirname(specifier)}/${stem}.js`;
 
 /** Relative specifiers and the policy's workspace aliases resolve to a path. @param {SourceFile} source @param {string} specifier */
 const targetOf = (source, specifier) => {
@@ -163,7 +165,7 @@ const inspectReference = ({ fileSystem, source, text }, reference) => {
   return [
     {
       data: {
-        effectEntry: effectEntryFor(specifier),
+        effectEntry: effectEntryFor(specifier, effectEntryStem(source) ?? ""),
         entry: entryFor(specifier),
         specifier,
       },
@@ -189,11 +191,11 @@ const check = (input) =>
 export const scopeEntryImports = {
   check,
   description:
-    "An import that leaves its scope, relative or through a workspace alias, targets the other scope's index, not a private file; protocol scopes also share Effect Schema values through effect-schema.ts, which public entries never import.",
+    "An import that leaves its scope, relative or through a workspace alias, targets the other scope's index, not a private file; protocol and SDK scopes also share Effect values through one private entry (effect-schema.ts, effect.ts), which public entries never import.",
   messages: {
-    effectEntry: `A public entry must not import the private Effect Schema entry {{specifier}}; export only transport-neutral contracts from index.ts so that public declarations never reach effect (${policyLink("effectSchemaEntries")}).`,
+    effectEntry: `A public entry must not import the private Effect entry {{specifier}}; export only transport-neutral contracts from index.ts so that public declarations never reach effect (${policyLink("effectEntries")}).`,
     entry: `Import {{specifier}} through its scope entry {{entry}} and export what you need from that index.ts; private files stay inside their scope (${policyLink("imports")}).`,
-    entryOrEffectEntry: `Import {{specifier}} through its scope entry {{entry}}, or an Effect Schema value through the scope's private entry {{effectEntry}}, and export what you need from there; private files stay inside their scope (${policyLink("effectSchemaEntries")}).`,
+    entryOrEffectEntry: `Import {{specifier}} through its scope entry {{entry}}, or an Effect value through the scope's private entry {{effectEntry}}, and export what you need from there; private files stay inside their scope (${policyLink("effectEntries")}).`,
     fixture: `Fixture {{specifier}} belongs to another scope; move it to the testing/ folder of the nearest scope both share (${policyLink("tests")}).`,
     testSupport: `Production code must not import test support {{specifier}}; move the shared code into a production scope (${policyLink("tests")}).`,
   },

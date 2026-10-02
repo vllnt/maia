@@ -217,7 +217,7 @@ void test("a protocol public entry never imports an Effect Schema entry", () =>
     assert.equal(scopeIndex?.count, 2);
     assert.equal(
       scopeIndex.messages[0],
-      "A public entry must not import the private Effect Schema entry ../envelope/effect-schema.js; export only transport-neutral contracts from index.ts so that public declarations never reach effect (docs/source-organization.md#protocol-effect-schema-entries).",
+      "A public entry must not import the private Effect entry ../envelope/effect-schema.js; export only transport-neutral contracts from index.ts so that public declarations never reach effect (docs/source-organization.md#private-effect-entries).",
     );
     assert.equal(
       importsOf(root, `${protocol}/index.ts`, [
@@ -236,7 +236,7 @@ void test("other protocol files stay private, and other workspaces have no Effec
     ]);
     assert.equal(
       privateFile?.messages[0],
-      "Import ../envelope/policy.js through its scope entry ../envelope/index.js, or an Effect Schema value through the scope's private entry ../envelope/effect-schema.js, and export what you need from there; private files stay inside their scope (docs/source-organization.md#protocol-effect-schema-entries).",
+      "Import ../envelope/policy.js through its scope entry ../envelope/index.js, or an Effect value through the scope's private entry ../envelope/effect-schema.js, and export what you need from there; private files stay inside their scope (docs/source-organization.md#private-effect-entries).",
     );
     const [otherWorkspace] = importsOf(root, `${source}/voice/capture.ts`, [
       "../session/effect-schema.js",
@@ -244,6 +244,55 @@ void test("other protocol files stay private, and other workspaces have no Effec
     assert.match(
       otherWorkspace?.messages[0] ?? "",
       /^Import \.\.\/session\/effect-schema\.js through its scope entry \.\.\/session\/index\.js and export/u,
+    );
+  }));
+
+const sdk = "packages/sdk/src";
+
+/** @param {string} root */
+const prepareSdk = (root) => {
+  putAll(root, [
+    `${sdk}/index.ts`,
+    `${sdk}/hold/index.ts`,
+    `${sdk}/hold/hold.ts`,
+    `${sdk}/hold/effect.ts`,
+    `${sdk}/request/index.ts`,
+    `${sdk}/request/effect.ts`,
+    `${sdk}/client/index.ts`,
+    `${sdk}/client/effect.ts`,
+  ]);
+};
+
+void test("SDK scopes share Effect-native operations through effect.ts", () =>
+  withFixture((root) => {
+    prepareSdk(root);
+    [
+      [`${sdk}/client/effect.ts`, "../hold/effect.js"],
+      [`${sdk}/hold/effect.ts`, "../request/effect.js"],
+      [`${sdk}/hold/hold.ts`, "./effect.js"],
+    ].forEach(([file = "", specifier = ""]) => {
+      assert.deepEqual(importsOf(root, file, [specifier]), [], file);
+    });
+    const [schemaStem] = importsOf(root, `${sdk}/client/effect.ts`, [
+      "../hold/effect-schema.js",
+    ]);
+    assert.match(
+      schemaStem?.messages[0] ?? "",
+      /through the scope's private entry \.\.\/hold\/effect\.js,/u,
+    );
+  }));
+
+void test("an SDK public entry never imports an Effect entry", () =>
+  withFixture((root) => {
+    prepareSdk(root);
+    const [publicEntry] = importsOf(root, `${sdk}/hold/index.ts`, [
+      "./effect.js",
+      "../request/effect.js",
+    ]);
+    assert.equal(publicEntry?.count, 2);
+    assert.match(
+      publicEntry.messages[0] ?? "",
+      /^A public entry must not import the private Effect entry \.\/effect\.js;/u,
     );
   }));
 
