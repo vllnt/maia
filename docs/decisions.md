@@ -1068,6 +1068,6 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   package export against its own declaration ceiling and every scope entry for
   `effect`, and a tooling test locks the public export names. Only the
   declarations stay Effect-free: importing the `./feature-registry` subpath
-  now loads Effect at runtime (26 protocol modules, about 50 ms cold).
+  loads Effect at runtime (26 protocol modules, tens of milliseconds cold).
 - **Links:** [source organization](./source-organization.md#protocol-effect-schema-entries),
   [protocol rules](../packages/protocol/AGENTS.md), [D-061](#d-061).

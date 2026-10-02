@@ -6,7 +6,8 @@ Status: design for the distribution stages RL0–RL5 in the
 the pull request and `main` pipeline under [CI/CD](#cicd), and
 `.github/workflows/publish.yml`, which publishes only `v0.1.0-canary.N` tags to
 the `canary` dist-tag, only when the repository variable `CANARY_ENABLED` is
-`true`, and refuses the stable `v0.1.0` tag. Source candidate: the version and
+`true`, and refuses the stable `v0.1.0` tag ([runbook](../scripts/release/tagged-canary.md)).
+Source candidate: the version and
 channel logic in `scripts/release/version.mjs` (tested; no workflow calls it
 yet). Everything else is planned.
 
