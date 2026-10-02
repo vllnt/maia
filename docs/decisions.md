@@ -1856,14 +1856,17 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Rejected:** a separate probe read (the add preview carries the facts,
   blockers and executors); the CLI installing directly (a second authority);
   copying sign-ins between Nodes (`maia --node <name> login` runs the vendor
-  sign-in there with `ssh -t`); trusting a group-writable directory.
+  sign-in there with `ssh -t`); trusting a directory a shared group can
+  write.
 - **Consequences:** the local Node spawns ssh for remote jobs outside the
   process resource manager; a job a restart cut short ends as failed and is
   resumed by running add or remove again. A Node routed with `--node` must be
   `ready`, greet as its recorded profile, and never falls back to the local
-  Node. On a host whose `~/.local/bin` is group-writable (Ubuntu's 775
-  default) the discovered executors are unavailable until the owner tightens
-  it or passes an override from a private directory. Release artifacts are
+  Node. A group-writable directory passes only when the group is the user's
+  private group (Ubuntu's 775 default with umask 002: named after the user,
+  its primary gid, no other member or primary user), so the owner never has
+  to `chmod` `~/.local/bin`; any other group- or world-writable directory
+  leaves the executor unavailable. Release artifacts are
   still passed by path until RL0 packages them.
 - **Links:** [remote install](./operations.md#remote-node-install),
   [roadmap S14](../ROADMAP.md#v1-external-brain-and-vendor-executors).

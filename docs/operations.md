@@ -231,7 +231,10 @@ them.
   newest nvm Node, `~/.claude/local`, `/usr/local/bin`, `/usr/bin`) and
   follows its links hop by hop: each directory holding a link or the file,
   and every directory above it, must be canonical and owned by the user or
-  root, and writable by no group or other user, and so must the file. A
+  root, and writable by no other user, and so must the file. Group write
+  passes only for the user's private group (Ubuntu's `775` default): named
+  after the user, its primary group, with no other member in `/etc/group` and
+  no other `/etc/passwd` entry using it as primary group. A
   script's Node.js interpreter gets the same check. "Pinned" means the
   install records each path and digest (the plan shows them) and puts the
   directories on the unit's PATH, which holds those directories, the

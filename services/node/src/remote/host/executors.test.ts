@@ -1,3 +1,14 @@
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -152,5 +163,113 @@ describe("executor pins", () => {
     expect(() => renderExecutorProbeLines({ claude: "/opt/$(id)" })).toThrow(
       TypeError,
     );
+  });
+
+  it("pins an executor the probe accepted in the user's private group directory", () => {
+    const plan = planExecutors(factsFrom(NATIVE_CLAUDE), runtime);
+    expect(plan.executors[1]).toMatchObject({
+      path: "/home/u/.local/bin/claude",
+      state: "available",
+    });
+    const refused = planExecutors(
+      factsFrom({
+        ["exe_claude"]:
+          "discovered;bad;/home/u/.local/bin/claude;;;;;/home/u/.local/bin is writable by a shared group or others, or not canonical",
+      }),
+      runtime,
+    );
+    expect(refused.executors[1]).toEqual({
+      executor: "claude-code",
+      path: "/home/u/.local/bin/claude",
+      reason:
+        "/home/u/.local/bin is writable by a shared group or others, or not canonical",
+      source: "discovered",
+      state: "unavailable",
+    });
+    expect(refused.pathDirectories).toEqual([]);
+  });
+});
+
+const runShell = (script: string) =>
+  spawnSync("/bin/sh", ["-c", script], { encoding: "utf8" });
+
+const probeFunctions = (): string =>
+  renderExecutorProbeLines({})
+    .filter((line) => !/^(?:probe_exe |p system_names |upg=)/u.test(line))
+    .join("\n");
+
+describe("the user's private group", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-private-group-"));
+  const files = (passwd: string, group: string) => {
+    const directory = mkdtempSync(join(root, "etc-"));
+    writeFileSync(join(directory, "passwd"), passwd);
+    writeFileSync(join(directory, "group"), group);
+    return directory;
+  };
+  const verdict = (
+    etc: string,
+    identity: { gid: string; group: string; user: string },
+  ) =>
+    runShell(
+      [
+        probeFunctions(),
+        `private_gid '${etc}/passwd' '${etc}/group' '${identity.user}' '${identity.gid}' '${identity.group}'`,
+      ].join("\n"),
+    );
+  const USER = { gid: "1000", group: "u", user: "u" };
+  const PASSWD =
+    "root:x:0:0::/root:/bin/sh\nu:x:1000:1000::/home/u:/bin/bash\n";
+  const GROUP = "root:x:0:\nsudo:x:27:u\nu:x:1000:\n";
+
+  it("accepts a group named after the user with no other member or primary user", () => {
+    const result = verdict(files(PASSWD, GROUP), USER);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("1000");
+    expect(verdict(files(PASSWD, "u:x:1000:u\n"), USER).stdout).toBe("1000");
+  });
+
+  it("refuses every other group", () => {
+    const refused = [
+      verdict(files(PASSWD, GROUP), { ...USER, group: "staff" }),
+      verdict(files(PASSWD, "u:x:1000:v\n"), USER),
+      verdict(files(PASSWD, "u:x:1000:u,v\n"), USER),
+      verdict(files(PASSWD, "u:x:1000:\nshared:x:1000:\n"), USER),
+      verdict(files(PASSWD, "root:x:0:\n"), USER),
+      verdict(files(`${PASSWD}v:x:1001:1000::/home/v:/bin/sh\n`, GROUP), USER),
+      verdict(files(PASSWD, GROUP), { ...USER, gid: "" }),
+    ];
+    for (const result of refused) {
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toBe("");
+    }
+  });
+
+  /** GNU `stat -c` on Linux; the same fields from BSD `stat -f` on macOS. */
+  const STAT_SHIM =
+    process.platform === "darwin"
+      ? 'stat() { case $2 in %u) f=%u;; %g) f=%g;; %a) f=%Lp;; esac; shift 3; command stat -f "$f" -- "$1"; }'
+      : "";
+
+  it("accepts a 775 directory only in the private group and never a world-writable one", () => {
+    const directory = join(root, "bin");
+    mkdirSync(directory, { recursive: true });
+    const check = (mode: number, upg: "" | "own") => {
+      chmodSync(directory, mode);
+      return runShell(
+        [
+          'uid=$(id -u); p() { printf "%s=%s\\n" "$1" "$2"; }',
+          STAT_SHIM,
+          probeFunctions(),
+          upg === "own" ? "upg=$(id -g)" : 'upg=""',
+          `w_ok '${directory}'`,
+        ].join("\n"),
+      ).status;
+    };
+    expect(check(0o755, "")).toBe(0);
+    expect(check(0o775, "own")).toBe(0);
+    expect(check(0o775, "")).not.toBe(0);
+    expect(check(0o777, "own")).not.toBe(0);
+    expect(check(0o757, "own")).not.toBe(0);
+    rmSync(root, { force: true, recursive: true });
   });
 });

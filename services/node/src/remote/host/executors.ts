@@ -83,8 +83,27 @@ export type PinnedExecutor = {
   readonly state: "available" | "unavailable";
 };
 
+/**
+ * `private_gid <passwd> <group> <user> <gid> <group name>` prints the gid
+ * when it is the user's private group (Ubuntu's default with umask 002): the
+ * group is named after the user, the group file lists it once and no other
+ * member, and no other passwd entry has it as its primary group. A
+ * directory or file writable only by that group is writable by the user
+ * alone, so `w_ok` accepts it; every other group or world write fails.
+ */
+export const PRIVATE_GROUP_FUNCTION = [
+  "private_gid() {",
+  '  [ -n "$3" ] && [ -n "$4" ] && [ "$5" = "$3" ] || return 1',
+  `  awk -F: -v g="$4" -v u="$3" '$3 == g { n++; if ($1 != u || ($4 != "" && $4 != u)) bad = 1 } END { exit (n == 1 && !bad) ? 0 : 1 }' "$2" || return 1`,
+  `  awk -F: -v g="$4" -v u="$3" '$4 == g && $1 != u { bad = 1 } END { exit bad ? 1 : 0 }' "$1" || return 1`,
+  "  printf '%s' \"$4\"",
+  "}",
+].join("\n");
+
 const PROBE_FUNCTIONS = [
-  'w_ok() { o=$(stat -c %u -- "$1" 2>/dev/null) && m=$(stat -c %a -- "$1" 2>/dev/null) || return 1; { [ "$o" = "$uid" ] || [ "$o" = 0 ]; } && [ $(( 0$m & 022 )) -eq 0 ]; }',
+  PRIVATE_GROUP_FUNCTION,
+  'upg=$(private_gid /etc/passwd /etc/group "$(id -un)" "$(id -g)" "$(id -gn)" 2>/dev/null || true)',
+  'w_ok() { o=$(stat -c %u -- "$1" 2>/dev/null) && m=$(stat -c %a -- "$1" 2>/dev/null) && g=$(stat -c %g -- "$1" 2>/dev/null) || return 1; { [ "$o" = "$uid" ] || [ "$o" = 0 ]; } && [ $(( 0$m & 002 )) -eq 0 ] && { [ $(( 0$m & 020 )) -eq 0 ] || { [ -n "$upg" ] && [ "$g" = "$upg" ]; }; }; }',
   'safe_dir() { [ "$(readlink -f -- "$1" 2>/dev/null)" = "$1" ] || return 1; sd=$1; while :; do w_ok "$sd" || return 1; [ "$sd" = / ] && return 0; sd=$(dirname -- "$sd"); done; }',
   [
     "pin_file() {",
@@ -93,14 +112,14 @@ const PROBE_FUNCTIONS = [
     '  while [ -L "$pf" ]; do',
     '    n=$((n + 1)); [ "$n" -le 8 ] || { why="more than 8 symbolic links"; return 1; }',
     '    pd=$(dirname -- "$pf")',
-    '    safe_dir "$pd" || { why="$pd is writable by its group or others, or not canonical"; return 1; }',
+    '    safe_dir "$pd" || { why="$pd is writable by a shared group or others, or not canonical"; return 1; }',
     '    t=$(readlink -- "$pf") || { why="$pf is an unreadable link"; return 1; }',
     '    case $t in /*) ;; *) t="$pd/$t";; esac',
     '    pf=$(realpath -s -m -- "$t" 2>/dev/null) || { why="$t cannot be resolved"; return 1; }',
     "  done",
     '  [ -f "$pf" ] && [ -x "$pf" ] || { why="$pf is not an executable file"; return 1; }',
     '  pd=$(dirname -- "$pf")',
-    '  safe_dir "$pd" || { why="$pd is writable by its group or others, or not canonical"; return 1; }',
+    '  safe_dir "$pd" || { why="$pd is writable by a shared group or others, or not canonical"; return 1; }',
     '  w_ok "$pf" || { why="$pf is writable by others or owned by another user"; return 1; }',
     '  real=$pf; sha=$(sha256sum -- "$pf" | cut -d " " -f 1)',
     "}",
@@ -149,7 +168,8 @@ const PROBE_FUNCTIONS = [
  * Probe lines that find and check `codex` and `claude`: the override path
  * when given and no other, else the SSH PATH, then the usual per-user and system
  * locations. Every link, directory and file on the way must belong to the
- * user or root and be writable by no one else, and every directory must be
+ * user or root and be writable by no one else (the user's private group
+ * aside), and every directory must be
  * canonical. The lines print facts and change nothing.
  */
 const overrideWord = (path: string | undefined): string => {
