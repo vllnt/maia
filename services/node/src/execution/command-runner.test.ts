@@ -191,17 +191,17 @@ it("runs one exact repository-bound process with node-owned limits and environme
   expect(fixture.processes.size).toBe(0);
 });
 
-it("fails before claim when the registered repository identity changed", async () => {
+const replacedRepository = async () => {
   const root = await makeRoot();
   const input = parameters("exec_replaced", `${root}/driver.mjs`);
   const prepared = preparedResult(input);
-  let claimed = false;
+  const claims = { count: 0 };
   const fixture = makeTestProcessResourceManager();
   const rootMetadata = await lstat(root, { bigint: true });
   const services = {
     database: {
       claimPreparedExecutionCommand: () => {
-        claimed = true;
+        claims.count += 1;
         return Effect.die("must not claim");
       },
       prepareExecutionCommand: () => Effect.succeed(prepared),
@@ -231,39 +231,47 @@ it("fails before claim when the registered repository identity changed", async (
     },
     manager: fixture.manager,
   };
+  return { claims, fixture, input, services };
+};
 
-  await expect(
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const runner = yield* ExecutionCommandRunner;
-        return yield* runner.run(input);
-      }).pipe(Effect.provide(ExecutionCommandRunner.layer(services))),
-    ),
-  ).rejects.toMatchObject({ code: "repository_invalid" });
-  expect(claimed).toBe(false);
+const runCommand = (
+  services: Parameters<typeof ExecutionCommandRunner.layer>[0],
+  input: ExecutionCommandRunParameters,
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const runner = yield* ExecutionCommandRunner;
+      return yield* runner.run(input);
+    }).pipe(Effect.provide(ExecutionCommandRunner.layer(services))),
+  );
+
+it("fails before claim when the registered repository identity changed", async () => {
+  const { claims, fixture, input, services } = await replacedRepository();
+
+  await expect(runCommand(services, input)).rejects.toMatchObject({
+    code: "repository_invalid",
+  });
+  expect(claims.count).toBe(0);
   expect(fixture.processes.size).toBe(0);
-  await expect(
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const runner = yield* ExecutionCommandRunner;
-        return yield* runner.run(input);
-      }).pipe(
-        Effect.provide(
-          ExecutionCommandRunner.layer({
-            ...services,
-            database: {
-              ...services.database,
-              settleExecutionCommand: () =>
-                Effect.fail(
-                  makeNodeRuntimeError(
-                    "storage_failed",
-                    "The command could not settle.",
-                  ),
-                ),
-            },
-          }),
+});
+
+it("surfaces a durability failure when the unknown settlement cannot persist", async () => {
+  const { input, services } = await replacedRepository();
+  const unsettled = {
+    ...services,
+    database: {
+      ...services.database,
+      settleExecutionCommand: () =>
+        Effect.fail(
+          makeNodeRuntimeError(
+            "storage_failed",
+            "The command could not settle.",
+          ),
         ),
-      ),
-    ),
-  ).rejects.toMatchObject({ code: "storage_failed" });
+    },
+  };
+
+  await expect(runCommand(unsettled, input)).rejects.toMatchObject({
+    code: "storage_failed",
+  });
 });
