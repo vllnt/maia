@@ -48,6 +48,18 @@ export {
 export type { CommandAvailability, LauncherResult } from "./launcher.js";
 export { MAX_LAUNCHER_RESULTS, searchLauncher } from "./launcher.js";
 export type {
+  CockpitOverview,
+  OverviewGroup,
+  OverviewGroupId,
+  OverviewInput,
+  OverviewRow,
+} from "./overview.js";
+export {
+  OVERVIEW_GROUP_STATES,
+  OVERVIEW_PREVIEW_ROWS,
+  projectOverview,
+} from "./overview.js";
+export type {
   IndexedProject,
   IndexedWorkspace,
   PortfolioIndex,
@@ -68,6 +80,7 @@ export type {
   SessionState,
 } from "./portfolio-list.js";
 export {
+  filterPortfolioRows,
   initialPortfolioList,
   PORTFOLIO_LIST_PAGE_SIZE,
   projectPortfolioList,

@@ -22,6 +22,7 @@ export type PortfolioListAction =
   | { readonly page: number; readonly type: "page" }
   | { readonly scope: CockpitScope; readonly type: "scope" }
   | { readonly state: SessionState; readonly type: "toggle-state" }
+  | { readonly states: readonly SessionState[]; readonly type: "states" }
   | { readonly text: string; readonly type: "text" };
 
 export type PortfolioRow = {
@@ -62,6 +63,8 @@ export const reducePortfolioList = (
       return { ...state, page: Math.max(0, action.page) };
     case "scope":
       return { ...state, page: 0, scope: action.scope };
+    case "states":
+      return { ...state, page: 0, states: action.states };
     case "text":
       return { ...state, page: 0, text: action.text };
     case "toggle-state":
@@ -123,18 +126,17 @@ const matchesText = (row: PortfolioRow, text: string): boolean =>
     .includes(text);
 
 /**
- * One page of the filtered list, newest change first. Filtering reads the
- * index the cockpit already holds, so typing sends no request to the Node.
+ * Every row the scope, states and text admit, newest change first. Filtering
+ * reads the index the cockpit already holds, so typing sends no request.
  */
-export const projectPortfolioList = (
+export const filterPortfolioRows = (
   index: PortfolioIndex,
   runtimes: ReadonlyMap<string, SessionRuntime>,
-  state: PortfolioListState & { readonly pageSize?: number },
-): PortfolioListPage => {
-  const pageSize = state.pageSize ?? PORTFOLIO_LIST_PAGE_SIZE;
+  state: Omit<PortfolioListState, "page">,
+): readonly PortfolioRow[] => {
   const projects = scopeProjects(index, state.scope);
   const text = state.text.trim().toLowerCase();
-  const rows = [...index.sessions.values()]
+  return [...index.sessions.values()]
     .filter(
       (session) =>
         (projects === undefined || projects.has(session.projectId)) &&
@@ -147,6 +149,16 @@ export const projectPortfolioList = (
         right.updatedAt.localeCompare(left.updatedAt) ||
         left.sessionId.localeCompare(right.sessionId),
     );
+};
+
+/** One page of the filtered list, newest change first. */
+export const projectPortfolioList = (
+  index: PortfolioIndex,
+  runtimes: ReadonlyMap<string, SessionRuntime>,
+  state: PortfolioListState & { readonly pageSize?: number },
+): PortfolioListPage => {
+  const pageSize = state.pageSize ?? PORTFOLIO_LIST_PAGE_SIZE;
+  const rows = filterPortfolioRows(index, runtimes, state);
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const page = Math.min(state.page, pageCount - 1);
   return {
