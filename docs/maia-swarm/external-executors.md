@@ -218,7 +218,7 @@ A coding Session (S5) writes code in a worktree of its own
   command is recorded at creation and runs once, before the first launch, as
   a managed Project command in the worktree (15 minutes, private `TMPDIR`,
   output drained). A Node whose process manager admits no Project command
-  (today every macOS Node outside tests) fails such a launch closed with
+  (today every Node outside tests: the execution command authority is test-only) fails such a launch closed with
   `command_not_implemented`; the Session's `worktree.setup` reads `failed`.
 
 - Writes stay in the worktree. Codex runs profile `maia-write`. Claude Code

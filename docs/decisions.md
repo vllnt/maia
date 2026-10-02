@@ -1610,8 +1610,8 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   archive request; a new process tier for Project setup commands without a
   person's approval.
 - **Consequences:** setup commands run as managed Project commands, which a
-  macOS Node refuses today, so coding Sessions there fail to launch while a
-  Project lists one. Workers cannot run Git commands that need the
+  Node admits only under the test-only execution command authority today, so
+  coding Sessions fail to launch while a Project lists one. Workers cannot run Git commands that need the
   repository metadata or toolchains outside the minimal system paths.
   Sessions in a Maia-created worktree Workspace now launch from that
   worktree's own root identity, and the Claude guard refuses `~` paths.
