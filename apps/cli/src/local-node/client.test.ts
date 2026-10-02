@@ -348,6 +348,25 @@ void test("a Session credential never runs an attached operation through the ope
   }
 });
 
+void test("a Session credential never addresses another Node with --node", async () => {
+  const node = await startSessionNode(() => ({ ok: true, result: {} }));
+  try {
+    const cli = sessionCli([
+      ["MAIA_SESSION_CREDENTIAL", sessionCredential()],
+      ["MAIA_NODE_ORIGIN", node.origin],
+    ]);
+    assert.equal(
+      await cli.run(["--json", "--node", "vps", "project", "list"]),
+      77,
+    );
+    assert.deepEqual(errorCodes(cli.stderr), ["role_denied"]);
+    assert.deepEqual(cli.discoveries, []);
+    assert.deepEqual(node.requests, []);
+  } finally {
+    await node.close();
+  }
+});
+
 void test("without a Session credential the CLI discovers the operator's Node", async () => {
   const cli = sessionCli([["MAIA_NODE_ORIGIN", "http://127.0.0.1:4100"]]);
   assert.equal(await cli.run(["--json", "status"]), 0);

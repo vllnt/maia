@@ -68,6 +68,7 @@ commands from source candidates; `maia help <family>` shows one family.
 | `presentation`, `provider`                | Read-only view specifications and model-provider pools                                   |
 | `agent`                                   | Maia's interactive coding agent on the official Pi SDK                                   |
 | `mcp`                                     | Coordinator MCP server over stdio                                                        |
+| `node`                                    | Remote Nodes over SSH: add, list, remove; `--node <name>` routes any command to one      |
 | `recovery`, `version`                     | Model-free installation check and version                                                |
 
 Global options come first: `maia [--json] [--profile <name>] <command>`.

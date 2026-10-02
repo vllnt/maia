@@ -13,7 +13,7 @@ decision. "Planned" names the roadmap slice that implements it.
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
-release and compatibility (D-042–D-044, D-072); telemetry and voice data
+release and compatibility (D-042–D-044, D-072, D-080); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
@@ -1831,3 +1831,40 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Links:** [UI target](./clients/ui.md),
   [client architecture](./clients/architecture.md#current-implementation),
   [client-core](../packages/client-core/README.md).
+
+<a id="d-080"></a>
+
+## D-080 The local Node registers remote Nodes and the CLI reaches them over the SSH bridge (2026-10-02) — status: accepted
+
+- **Decision:** the local Node owns `node.remote.install` and
+  `node.remote.remove` (preview, then a confirmation bound to the plan
+  digest, the inputs, the actor and the registry revision, then a receipt)
+  and `node.remote.list`, records each remote Node in SQLite and runs the
+  existing remote install module in a Node-scoped job; requests long-poll
+  under the 5-second Node API deadline. The bridge frames are a protocol
+  contract, and the bridge client, frame codec and ssh arguments live in
+  `@maiaos/sdk/node/effect`, which takes a spawned process and never runs
+  ssh. `maia node add|list|remove` drives the operations; a leading
+  `--node <name>` routes any Node-backed command, `maia mcp` included,
+  through one bridge per invocation. The install pins `codex` and `claude`
+  (and a script's Node.js interpreter) by path and digest after checking
+  every link and directory on the way, and the unit's PATH holds those
+  directories, the Maia runtime and the system directories, never the login
+  PATH.
+- **Why:** the owner-approved S14 plan: one authority for remote Nodes, one
+  install implementation, one SDK transport, and executors the Node can
+  prove rather than whatever a login PATH finds.
+- **Rejected:** a separate probe read (the add preview carries the facts,
+  blockers and executors); the CLI installing directly (a second authority);
+  copying sign-ins between Nodes (`maia --node <name> login` runs the vendor
+  sign-in there with `ssh -t`); trusting a group-writable directory.
+- **Consequences:** the local Node spawns ssh for remote jobs outside the
+  process resource manager; a job a restart cut short ends as failed and is
+  resumed by running add or remove again. A Node routed with `--node` must be
+  `ready`, greet as its recorded profile, and never falls back to the local
+  Node. On a host whose `~/.local/bin` is group-writable (Ubuntu's 775
+  default) the discovered executors are unavailable until the owner tightens
+  it or passes an override from a private directory. Release artifacts are
+  still passed by path until RL0 packages them.
+- **Links:** [remote install](./operations.md#remote-node-install),
+  [roadmap S14](../ROADMAP.md#v1-external-brain-and-vendor-executors).

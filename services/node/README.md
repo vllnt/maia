@@ -38,6 +38,11 @@ node services/node/dist/bin/maia-node.mjs --desktop --profile <name>
 pinned Node on a Linux host as a systemd user service, and `maia-node bridge`
 serves that host's Node API over SSH standard input and output, with no
 listener beyond loopback ([remote Node install](../../docs/operations.md#remote-node-install)).
+The local Node also registers remote Nodes (`node.remote.*`, S14): a preview
+probes and plans in a Node-scoped job, a confirmation bound to the plan
+digest records a receipt and runs the same install or uninstall, and the
+install pins `codex` and `claude` with a PATH of their directories, the Maia
+runtime and the system directories ([D-080](../../docs/decisions.md#d-080)).
 A local background service is planned (RL3). `@maiaos/node@canary` is
 published on npm for installation testing only; npm's automatic `latest` tag
 also points at a canary build.

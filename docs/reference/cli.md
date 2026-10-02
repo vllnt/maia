@@ -59,7 +59,7 @@ no current command changes meaning before then.
 ## Global grammar
 
 ```text
-maia [--json] [--profile <name>] <node-backed command> ...
+maia [--json] [--profile <name>] [--node <name>] <node-backed command> ...
 maia [--json] help [<family>]
 maia [--json] version
 maia [--json] recovery
@@ -73,6 +73,13 @@ maia agent ...
   configuration or execution profile: a `--profile` after the command keeps
   that command's meaning (`workspace execution set --profile <profile-id>`).
   Help, version, recovery, `maia agent` and model-provider login reject it.
+- `--node <name>` comes before the command and routes a Node-backed command,
+  `maia mcp` included, to a remote Node the local Node registered
+  (`maia node add`), through one SSH stdio bridge per invocation. It needs
+  the Node `ready` and fails closed (`node_unavailable`, exit 69) without
+  falling back to the local Node. `maia node` itself rejects it, and so does
+  a Session credential (`role_denied`). `maia --node <name> login
+codex|claude` runs the pinned vendor sign-in on that host over `ssh -t`.
 - `maia agent` forwards every following token to the Agent unchanged.
 - Arguments outside `maia agent` are bounded: at most 32 tokens, 4 KiB per
   token, 16 KiB in total.
@@ -217,6 +224,21 @@ Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-
   reports it.
 
 ### Source candidates (release-disabled)
+
+#### Remote Nodes
+
+The remote Nodes this Node installed over SSH (S14,
+[decision](../decisions.md#d-080), [operations](../operations.md#remote-node-install)).
+`node add` previews (probe and plan), asks for confirmation (`--yes` for a
+script) and waits until the Node is ready; `node list` adds the reachability
+this CLI observes now; `node remove` uninstalls, and `--purge` also deletes
+the profile's state. `--json` prints one lossless result.
+
+```text
+… node add <host> --release <maia-node.release.json> --node-runtime <node> [--name <name>] [--root <dir>] [--profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--yes] [--command-id <id>]
+… node list [--all]
+… node remove <name> [--purge] [--yes] [--command-id <id>]
+```
 
 #### Login, Connections, and models
 

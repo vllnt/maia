@@ -122,6 +122,15 @@ const sessionLaunchInvalid = () =>
       retryable: false,
     },
   });
+const sessionRemoteDenied = () =>
+  new CliLocalNodeError({
+    error: {
+      code: "role_denied",
+      message: "A Session credential cannot address another Node with --node.",
+      retryable: false,
+    },
+  });
+
 const sessionAttachmentDenied = () =>
   new CliLocalNodeError({
     error: {
@@ -301,12 +310,15 @@ export type CliNodeOperationsOptions = {
   readonly discoveryOptions?:
     | Effect.Effect<NodeApiEffectDiscoveryOptions, unknown>
     | NodeApiEffectDiscoveryOptions;
+  /** The connector reaches a remote Node (`--node`), which a Session may not address. */
+  readonly remote?: boolean;
 };
 
 /** How dependencies bound on first use reach a Node: a profile and, for tests, a connector. */
 export type CliNodeBinding = {
   readonly connector?: CliNodeConnector;
   readonly profile?: string;
+  readonly remote?: boolean;
 };
 
 type LazyNodeDependencyInput<TModule, TClient> = {
@@ -405,7 +417,12 @@ export const makeCliNodeOperations = (
   const discoveryOptions = discoveryOptionsOf(options.discoveryOptions);
   const connector = options.connector ?? connectLocalNode;
   const connect: Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =
-    asSessionOr(Effect.flatMap(discoveryOptions, connector), connectSession);
+    asSessionOr(
+      Effect.flatMap(discoveryOptions, connector),
+      options.remote === true
+        ? () => Effect.fail(sessionRemoteDenied())
+        : connectSession,
+    );
   const runNodeClientOperation = nodeClientOperation(connect);
   return {
     readStatus: Effect.map(connect, (connection) => connection.status),
@@ -421,7 +438,6 @@ export const makeCliNodeOperations = (
   };
 };
 
-/** Loads a command module on first use and runs one of its Node operations. */
 /** Discovery options of a command: the CLI's environment and its `--profile`. */
 export const discoveryOptionsFor = (
   profile: string | undefined,
@@ -431,17 +447,19 @@ export const discoveryOptionsFor = (
     ...(profile === undefined ? {} : { profile }),
   }));
 
+/** Loads a command module on first use and runs one of its Node operations. */
 export const runLazyNodeDependency = <TModule, TClient>(
   input: LazyNodeDependencyInput<TModule, TClient>,
 ): Effect.Effect<unknown, unknown, Crypto.Crypto> =>
   Effect.promise(input.loadClient).pipe(
     Effect.flatMap((clientModule) => {
-      const { connector, profile } = input.binding;
+      const { connector, profile, remote } = input.binding;
       const client = input.makeClient(
         clientModule,
         makeCliNodeOperations({
           ...(connector === undefined ? {} : { connector }),
           discoveryOptions: discoveryOptionsFor(profile),
+          ...(remote === true ? { remote: true } : {}),
         }),
       );
       const operation = client[input.name] as (

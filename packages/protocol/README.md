@@ -65,6 +65,11 @@ if (parsed.success) console.log(MAIA_PROTOCOL_VERSION, parsed.data.limit);
   (`SESSION_STREAM_SCHEMA_VERSION`, `maia.session-stream/v1`) are additions to
   `v1alpha1`. A record carries its Session, turn, owner `sequence` and Node
   `epoch`; `item.delta` is live-only.
+- **SSH stdio bridge.** `maia.node.stdio/v1` carries the same request and
+  response envelopes, one JSON object per line, over `ssh` to a remote Node's
+  `maia-node bridge`, after a `ready` frame holding that Node's status
+  (`bridgeServerFrameSchema`, `bridgeRequestFrameSchema`); the remote Node
+  registry is `node.remote.*`.
 - **Emergency holds.** The human-only `hold.place.preview`/`confirm`,
   `hold.release.preview`/`confirm` and `hold.list` operations name 1–64 exact
   Project or account targets (no wildcard). Work refused by a hold fails with

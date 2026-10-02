@@ -139,10 +139,32 @@ reconciled at the next start.
 
 ## Remote Node install
 
-Status: source candidate (S10, [decision](./decisions.md#d-072)), run end to
-end on the owner's VPS (Ubuntu 25.10, Linux 6.17, systemd 257). The CLI's
-`maia node add` comes next, on the Effect-native SDK; today the Node
-executable carries the commands:
+Status: source candidate (S10 and S14, [decisions](./decisions.md#d-072)
+and [D-080](./decisions.md#d-080)), run end to end on the owner's VPS
+(Ubuntu 25.10, Linux 6.17, systemd 257). The local Node registers remote
+Nodes and runs their installs; the CLI drives it:
+
+```sh
+maia node add <ssh-host> --release <linux-x64 stage>/maia-node.release.json --node-runtime <node 24.19.0 linux-x64> \
+  [--name <name>] [--root ~/.maia] [--profile default] [--keep 3] [--codex-bin <path>] [--claude-bin <path>] [--yes]
+maia node list [--all]
+maia node remove <name> [--purge] [--yes]
+maia --node <name> <command>        # status, session …, mcp, login codex|claude
+```
+
+`node add` probes the host through the local Node (nothing changes there),
+shows the plan with the pinned executors and any change from the last
+install, asks for confirmation and waits until the Node is ready; the
+confirmation binds the plan digest, so a host or artifact that changed in
+between stops the install before any write. `node list` adds what the CLI
+observes now: `reachable` (pid and bridge latency), `stale` (another
+release answers), `unknown` (no answer in 12 s), `unreachable` with the
+reason, or `not_checked`. `node remove` uninstalls and keeps the profile's
+state; `--purge` deletes it too and the confirmation says so. `--node`
+routes a command through one SSH bridge per invocation, fails closed and
+never falls back to the local Node; `maia --node <name> login codex|claude`
+runs the pinned vendor sign-in on that host with `ssh -t`, so the
+credential stays there. The Node executable keeps its own commands:
 
 ```sh
 maia-node remote probe <ssh-host> [--root ~/.maia] [--profile default] [--release <file> --node-runtime <file>]
@@ -203,6 +225,16 @@ them.
   planned version. A release that runs but never becomes ready stays
   enabled, and the error names the `rollback` (or `uninstall`) command. A
   second run with the same artifacts uploads and restarts nothing.
+- **Executors** are pinned, not found through a login PATH. The probe
+  looks for `codex` and `claude` (an override path alone when given, else
+  the SSH PATH, `~/.local/bin`, `~/.npm-global/bin`, `~/.bun/bin`, the
+  newest nvm Node, `~/.claude/local`, `/usr/local/bin`, `/usr/bin`) and
+  checks every link, the file and every directory on the way: owned by the
+  user or root, writable by no group or other user, directories canonical.
+  A script also pins its Node.js interpreter. The unit's PATH is the pinned
+  directories, the release's runtime and `/usr/local/bin:/usr/bin:/bin`. An
+  executor that fails a check, or whose name an earlier directory shadows,
+  is unavailable with the reason, and the install goes on without it.
 - **Unit** pins exact runtime and release paths, never a `current` link, with
   `Delegate=yes`, `DelegateSubgroup=node`, `NoNewPrivileges=yes`,
   `UMask=0077`, `LimitCORE=0`, `LockPersonality=yes`, `RestrictRealtime=yes`,
@@ -249,7 +281,12 @@ p50 42 ms and p95 119 to 128 ms, and a port-lease grant at p50 85 to 101 ms
 and p95 233 to 244 ms (two runs of 200 sequential samples each); opening the
 bridge (SSH connect, discovery, greeting) took 2.0 to 2.4 s. A first install
 took 44 s, 27 s of it uploading 140 MiB; readiness after the restart took
-3.4 s. An upgrade uploading 20 MiB took 22 s and a rollback 3.7 s.
+3.4 s. An upgrade uploading 20 MiB took 22 s and a rollback 3.7 s. Through `maia node add` (S14, load average 14.7, ICMP average 43 ms) a
+first install took 40 s from probe to ready, a reinstall 14 s and `node
+remove --purge` 4 s; a `maia --node` command takes 1.7 to 1.8 s, mostly
+opening the bridge (1.7 s), and over one bridge `node.status` measured p50
+37 ms and p95 105 ms, a port-lease grant p50 70 ms and p95 146 ms (200
+samples each).
 
 **Limits.** Every step re-checks the lock's nonce before each write to the
 manifest or to systemd, and the unlock runs after every attempt, so a remote

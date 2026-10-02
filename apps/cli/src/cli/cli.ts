@@ -871,6 +871,7 @@ export const makeCliDependencies =
           ...makeDefaultCliDependencies({
             ...binding,
             connector: remoteConnector(remote, connector),
+            remote: true,
           }),
           runVendorLogin: remoteSignIn(remote, binding),
         };

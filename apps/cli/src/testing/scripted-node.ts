@@ -83,7 +83,7 @@ export const scriptedDependencies =
     connector: CliNodeConnector,
     overrides: Partial<CliDependencies> = {},
   ): CliDependencyResolver =>
-  (profile) => ({
-    ...makeCliDependencies(connector)(profile),
+  (profile, remote) => ({
+    ...makeCliDependencies(connector)(profile, remote),
     ...overrides,
   });
