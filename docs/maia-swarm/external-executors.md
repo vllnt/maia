@@ -277,6 +277,8 @@ A coding Session (S5) writes code in a worktree of its own
   `.git` file itself, but refuses one that no longer points back to its Git
   directory before it checks the worktree; pruning runs only after the
   archive stopped the worker.
+- Only a person creates a coding Session: a Session's own credential that
+  asks for `worktree` fails `role_denied`.
 - Integration (rebase, tests, merge, pull request) stays with a person.
 
 ## Coordinator plugin and `maia mcp`

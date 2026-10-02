@@ -102,17 +102,27 @@ const executePortLease = (
         request,
       );
 
+/**
+ * A child stays in its parent's Workspace and reads it; a person creates
+ * every coding Session, with its own writable worktree.
+ */
 const createChild = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
   request: ChildCreateRequest,
-) =>
-  request.parameters.workspaceId === principal.workspaceId
+) => {
+  if (request.parameters.worktree !== undefined)
+    return roleDenied(
+      principal,
+      "cannot create a coding Session; a person creates one with a base ref.",
+    );
+  return request.parameters.workspaceId === principal.workspaceId
     ? services.createChild(request, {
         actorId: sessionActorId(principal),
         parentSessionId: principal.sessionId,
       })
     : roleDenied(principal, "creates children in its own Workspace only.");
+};
 
 /**
  * Runs one operation the role gate admitted, as the Session: its own

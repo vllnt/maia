@@ -257,6 +257,32 @@ describe("a worker Session's own credential", () => {
 });
 
 describe("an orchestrator Session's fan-out", () => {
+  it.effect("cannot create a coding Session; only a person can", () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
+      const lead = yield* launched(fixture, "command_lead", "orchestrator");
+      const before = count(fixture, "SELECT COUNT(*) AS count FROM sessions");
+      expect(
+        yield* errorOf(
+          fixture.asSession(lead.credential, {
+            method: "session.create",
+            parameters: {
+              commandId: "command_coding_child",
+              executor: "codex-cli",
+              expectedRevision: "0",
+              workspaceId: fixture.workspaceId,
+              worktree: { baseRef: "main" },
+            },
+          }),
+        ),
+      ).toBe("role_denied");
+      expect(
+        count(fixture, "SELECT COUNT(*) AS count FROM sessions") - before,
+      ).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("cannot create a child at the default depth limit of 1", () =>
     Effect.gen(function* () {
       const fixture = yield* sessionPrincipalFixture;
