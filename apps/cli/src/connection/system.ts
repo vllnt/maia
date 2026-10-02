@@ -134,10 +134,7 @@ const hasWork = (item: SetupItem): boolean =>
   item.connection?.action === "create" || item.executable?.action === "approve";
 
 const previewText = (preview: ConnectionSystemPreviewResult): string =>
-  [
-    "Maia uses the installed CLIs as they are, with your own login and config:",
-    ...preview.items.map(itemText),
-  ].join("\n");
+  `Maia uses the installed CLIs as they are, with your own login and config:\n${preview.items.map(itemText).join("")}`;
 
 const confirmedText = (result: ConnectionSystemConfirmResult): string =>
   result.items
