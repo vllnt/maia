@@ -1,7 +1,7 @@
 import console from "node:console";
 import process from "node:process";
 
-import { runChecked } from "../lib/process.mjs";
+import { runChecked, runCommand, runRepositoryGit } from "../lib/process.mjs";
 
 import {
   expectedPnpmVersion,
@@ -40,20 +40,37 @@ const installDesktopRustToolchain = (root) => {
   }
 };
 
+/**
+ * Git on the repository at `root`, never on one that a running Git command
+ * exported through GIT_DIR or GIT_COMMON_DIR.
+ * @param {ReadonlyArray<string>} arguments_
+ * @param {Readonly<{ isolatedGit: boolean; root: string }>} options
+ */
+const repositoryGit = (arguments_, { isolatedGit, root }) => {
+  const result = isolatedGit
+    ? runCommand({
+        arguments: arguments_,
+        command: "git",
+        cwd: root,
+        isolatedGit,
+      })
+    : runRepositoryGit({ arguments: arguments_, cwd: root });
+  if (result.status !== 0) {
+    throw new Error(
+      `git ${arguments_.join(" ")} failed: ${result.stderr.trim()}`,
+    );
+  }
+  return result.stdout.trim();
+};
+
 /** @param {Readonly<{ isolatedGit?: boolean; root: string }>} options */
 export const configureHooks = ({ isolatedGit = false, root }) => {
-  runChecked({
-    arguments: ["config", "--local", "core.hooksPath", ".githooks"],
-    command: "git",
-    cwd: root,
-    isolatedGit,
-  });
-  return runChecked({
-    arguments: ["config", "--local", "--get", "core.hooksPath"],
-    command: "git",
-    cwd: root,
-    isolatedGit,
-  }).trim();
+  const options = { isolatedGit, root };
+  repositoryGit(["config", "--local", "core.hooksPath", ".githooks"], options);
+  return repositoryGit(
+    ["config", "--local", "--get", "core.hooksPath"],
+    options,
+  );
 };
 
 /** @param {string} root */

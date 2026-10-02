@@ -1,6 +1,13 @@
 #!/bin/sh
 set -eu
 
+# core.hooksPath can point at another checkout's .githooks (an absolute path
+# some tools write), whose copy of this file may be stale: hand over to this
+# worktree's own hook.
+running_hooks=$(cd "$(dirname "$0")" && pwd -P)
 repository_root=$(git rev-parse --show-toplevel)
 cd "$repository_root"
+if [ "$running_hooks" != "$(cd .githooks 2>/dev/null && pwd -P)" ] && [ -x .githooks/pre-commit ]; then
+  exec .githooks/pre-commit "$@"
+fi
 exec node scripts/hooks/run.mjs pre-commit "$@"

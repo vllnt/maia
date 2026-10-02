@@ -41,12 +41,17 @@ cores' worth of workers (at least two, the CI setting).
 `pnpm install` (its `prepare` script), `pnpm dev:setup` and
 `pnpm dev:worktree create` set this clone's `core.hooksPath` to `.githooks/`,
 so every linked worktree of the clone uses its own hooks. They change the
-clone's local Git configuration, never the global one. `pnpm install`
-replaces an absolute path to the `.githooks` of one of the clone's worktrees,
-which would make every worktree run that checkout's hooks, and keeps any
-other hooks path you set yourself; `pnpm dev:setup` replaces it.
-`pnpm dev:doctor` reports hooks that are off, pinned or foreign, and prints
-the fix.
+clone's local Git configuration, never the global one. Some tools that
+create worktrees (Claude Code's agent worktrees among them) rewrite a
+relative hooks path as an absolute one into the main checkout, which pins
+every worktree to that checkout's copy. Three things undo it: each
+`.githooks` shim hands over to the running worktree's own hook when it is
+not that hook; `pnpm install` replaces an absolute path to any `.githooks`
+below the clone's root or in one of its worktrees and keeps any other path
+you set yourself (`pnpm dev:setup` replaces it); and `pnpm dev:doctor`
+reports hooks that are off, pinned or foreign, with the fix. A pinned
+directory that predates the hand-over (for example a bare clone's leftover
+`.githooks`) still runs its old shims; copy the current ones into it.
 
 | Hook         | What it checks                                                                                                                                                                    | Measured time                                                                               |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |

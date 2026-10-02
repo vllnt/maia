@@ -1,10 +1,19 @@
 import console from "node:console";
 import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, normalize, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  normalize,
+  resolve,
+  sep,
+} from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { configureHooks } from "../dev/setup.mjs";
+import { gitFixtureLocalEnvironmentVariables } from "../lib/git-fixture-environment.mjs";
 import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 
 /**
@@ -27,23 +36,39 @@ import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 
 /**
  * `repository`: the relative `.githooks`, so each worktree runs its own.
- * `pinned`: an absolute path to one of this clone's worktrees' `.githooks`.
- * `foreign`: any other path, chosen by someone. `unset`: hooks do not run.
+ * `pinned`: an absolute path to a `.githooks` of this clone: in one of its
+ * worktrees, or anywhere below the clone's root (a removed worktree, or the
+ * main directory of a bare clone). Tools that create worktrees write such
+ * paths. `foreign`: any other path, chosen by someone. `unset`: hooks do not
+ * run.
  * @typedef {"foreign" | "pinned" | "repository" | "unset"} HooksPathKind
  */
 
 const hooksPath = ".githooks";
 const runningGitReason = "a Git command is running";
 
-/** @param {string} path */
-const canonical = (path) => (existsSync(path) ? realpathSync(path) : path);
+/**
+ * The real path, resolving the deepest existing ancestor of a missing path
+ * (on macOS /var is a link to /private/var).
+ * @param {string} path @returns {string}
+ */
+const canonical = (path) => {
+  if (existsSync(path)) return realpathSync(path);
+  const parent = dirname(path);
+  return parent === path ? path : join(canonical(parent), basename(path));
+};
+
+/** @param {string} path @param {string} directory */
+const isWithin = (path, directory) =>
+  path === directory || path.startsWith(`${directory}${sep}`);
 
 /**
- * Classifies a configured `core.hooksPath` against the clone's worktrees.
- * @param {Readonly<{ configured: string; worktrees: ReadonlyArray<string> }>} input
+ * Classifies a configured `core.hooksPath` against the clone's root and
+ * worktrees.
+ * @param {Readonly<{ cloneRoot?: string; configured: string; worktrees: ReadonlyArray<string> }>} input
  * @returns {HooksPathKind}
  */
-export const classifyHooksPath = ({ configured, worktrees }) => {
+export const classifyHooksPath = ({ cloneRoot, configured, worktrees }) => {
   if (configured === "") return "unset";
   if (!isAbsolute(configured)) {
     return normalize(configured).replace(/\/+$/u, "") === hooksPath
@@ -53,7 +78,9 @@ export const classifyHooksPath = ({ configured, worktrees }) => {
   const directory = resolve(configured);
   if (basename(directory) !== hooksPath) return "foreign";
   const owner = canonical(dirname(directory));
-  return worktrees.some((worktree) => canonical(worktree) === owner)
+  const inClone =
+    cloneRoot !== undefined && isWithin(owner, canonical(cloneRoot));
+  return inClone || worktrees.some((worktree) => canonical(worktree) === owner)
     ? "pinned"
     : "foreign";
 };
@@ -85,8 +112,9 @@ const skipReason = ({ environment, isolatedGit, root }) => {
     return "CI needs no Git hooks";
   }
   if (
-    environment.GIT_DIR !== undefined ||
-    environment.GIT_WORK_TREE !== undefined
+    gitFixtureLocalEnvironmentVariables.some(
+      (name) => environment[name] !== undefined,
+    )
   ) {
     return runningGitReason;
   }
@@ -112,6 +140,20 @@ export const listWorktreePaths = (query) =>
     .map((field) => field.slice("worktree ".length));
 
 /**
+ * The directory that holds the clone: the parent of a `.git` common
+ * directory, or a bare clone's own directory.
+ * @param {Readonly<{ isolatedGit: boolean; root: string }>} query
+ */
+export const cloneRootOf = (query) => {
+  const common = gitValue({
+    ...query,
+    arguments: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+  });
+  if (common === "") return "";
+  return basename(common) === ".git" ? dirname(common) : common;
+};
+
+/**
  * The configured hooks path and its kind for the repository at `root`.
  * @param {Readonly<{ isolatedGit?: boolean; root: string }>} input
  * @returns {Readonly<{ configured: string; kind: HooksPathKind }>}
@@ -122,11 +164,14 @@ export const inspectHooksPath = ({ isolatedGit = false, root }) => {
     ...query,
     arguments: ["config", "--get", "core.hooksPath"],
   });
+  if (configured === "") return { configured, kind: "unset" };
+  const cloneRoot = cloneRootOf(query);
   return {
     configured,
     kind: classifyHooksPath({
+      ...(cloneRoot === "" ? {} : { cloneRoot }),
       configured,
-      worktrees: configured === "" ? [] : listWorktreePaths(query),
+      worktrees: listWorktreePaths(query),
     }),
   };
 };

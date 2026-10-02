@@ -105,6 +105,19 @@ void test("skips CI, running Git commands and checkouts inside another repositor
   assert.throws(() => hooksPath(root));
 });
 
+void test("skips while any repository-local Git variable is set", (context) => {
+  const base = createBase(context);
+  const root = createRepository(join(base, "repository"));
+  ["GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"].forEach((name) => {
+    assert.deepEqual(
+      ensure(root, { [name]: join(base, "other.git") }),
+      { reason: "a Git command is running", status: "skipped" },
+      name,
+    );
+  });
+  assert.throws(() => hooksPath(root));
+});
+
 /** A clone with one commit and a linked worktree. @param {string} base */
 const createClone = (base) => {
   const primary = createRepository(join(base, "primary"));
@@ -143,18 +156,21 @@ void test("a linked worktree enables the hooks for the whole clone", (context) =
 
 void test("replaces an absolute path to one worktree's hooks with the relative one", (context) => {
   const { linked, primary } = createClone(createBase(context));
-  [join(primary, ".githooks"), `${join(linked, ".githooks")}/`].forEach(
-    (pinned) => {
-      setHooksPath(primary, pinned);
-      const installation = ensure(linked);
-      assert.deepEqual(installation, { previous: pinned, status: "repaired" });
-      assert.equal(hooksPath(primary), ".githooks");
-      assert.match(
-        describeInstallation(installation),
-        /pinned every worktree to one checkout's hooks; it is now \.githooks/u,
-      );
-    },
-  );
+  [
+    join(primary, ".githooks"),
+    `${join(linked, ".githooks")}/`,
+    // A removed worktree below the clone, as agent tools create them.
+    join(primary, ".claude", "worktrees", "removed", ".githooks"),
+  ].forEach((pinned) => {
+    setHooksPath(primary, pinned);
+    const installation = ensure(linked);
+    assert.deepEqual(installation, { previous: pinned, status: "repaired" });
+    assert.equal(hooksPath(primary), ".githooks");
+    assert.match(
+      describeInstallation(installation),
+      /pinned every worktree to one checkout's hooks; it is now \.githooks/u,
+    );
+  });
   setHooksPath(primary, "./.githooks");
   assert.deepEqual(ensure(primary), { status: "installed" });
 });
@@ -174,25 +190,36 @@ void test("keeps a foreign absolute hooks path and names it for the doctor", (co
   assert.match(describeHooksPath(inspected), /a foreign hooks path/u);
 });
 
+const worktrees = ["/clone", "/elsewhere/linked"];
+/** @type {ReadonlyArray<readonly [string, string]>} */
+const cases = [
+  ["", "unset"],
+  [".githooks", "repository"],
+  [".githooks/", "repository"],
+  ["custom-hooks", "foreign"],
+  ["/clone/.githooks", "pinned"],
+  ["/elsewhere/linked/.githooks/", "pinned"],
+  ["/clone/.claude/worktrees/gone/.githooks", "pinned"],
+  ["/clone/hooks", "foreign"],
+  ["/clone-other/.githooks", "foreign"],
+  ["/other/.githooks", "foreign"],
+];
+
 void test("classifies hooks paths without Git", () => {
-  const worktrees = ["/clone/main", "/clone/linked"];
-  /** @type {ReadonlyArray<readonly [string, string]>} */
-  const cases = [
-    ["", "unset"],
-    [".githooks", "repository"],
-    [".githooks/", "repository"],
-    ["custom-hooks", "foreign"],
-    ["/clone/main/.githooks", "pinned"],
-    ["/clone/linked/.githooks/", "pinned"],
-    ["/clone/main/hooks", "foreign"],
-    ["/other/.githooks", "foreign"],
-  ];
   assert.deepEqual(
     cases.map(([configured]) => [
       configured,
-      classifyHooksPath({ configured, worktrees }),
+      classifyHooksPath({ cloneRoot: "/clone", configured, worktrees }),
     ]),
     cases,
+  );
+  assert.equal(
+    classifyHooksPath({
+      configured: "/clone/.claude/worktrees/gone/.githooks",
+      worktrees,
+    }),
+    "foreign",
+    "without the clone root only worktrees count",
   );
   assert.equal(
     describeHooksPath({ configured: "", kind: "unset" }),
