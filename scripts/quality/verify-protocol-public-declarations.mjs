@@ -22,16 +22,16 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * registry grew from 16 to 28 when the Desktop catalog added nine descriptor
  * files and its constants started naming their types by reference, which cut
  * its declarations from 180 KB to 130 KB instead of copying every literal type
- * twice. Raise a ceiling together
- * with its measured value and reason; a new export key needs its own ceiling.
- * The session-guard scope entry and its contract add two more (S18), and the
- * discovery scope entry and its contract two more (S11), so the package entry
- * measures 116.
+ * twice. The session-guard scope entry and its contract add two more (S18),
+ * the discovery scope entry and its contract two more (S11), and the S12b
+ * Session item stream scope (index, contract, policy) three more, so the
+ * package entry measures 119. Raise a ceiling together with its measured
+ * value and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 116,
+      ["."]: 119,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./feature-registry"]: 28,

@@ -73,14 +73,21 @@ const subscribe = {
 } as const;
 
 describe("Node API operation exposure", () => {
-  it("projects every unary operation to one HTTP route and one stream operation to WebSocket", () => {
-    expect(NODE_API_STREAM_OPERATION_IDS).toEqual(["observe.events"]);
+  it("projects every unary operation to one HTTP route and each stream operation to WebSocket", () => {
+    expect(NODE_API_STREAM_OPERATION_IDS).toEqual([
+      "observe.events",
+      "session.attach",
+    ]);
     expect(NODE_API_OPERATION_REGISTRY).toHaveLength(
-      LOCAL_NODE_REQUEST_METHODS.length + 1,
+      LOCAL_NODE_REQUEST_METHODS.length + 2,
     );
     expect(
       NODE_API_OPERATION_REGISTRY.map(({ operationId }) => operationId),
-    ).toEqual([...LOCAL_NODE_REQUEST_METHODS, "observe.events"]);
+    ).toEqual([
+      ...LOCAL_NODE_REQUEST_METHODS,
+      "observe.events",
+      "session.attach",
+    ]);
     expect(
       new Set(NODE_API_OPERATION_REGISTRY.map(({ operationId }) => operationId))
         .size,
@@ -94,6 +101,11 @@ describe("Node API operation exposure", () => {
           exposure.path === NODE_API_OPERATION_PATH,
       ),
     ).toBe(true);
+    expect(nodeApiOperationExposure("session.attach")).toEqual({
+      operationId: "session.attach",
+      path: NODE_API_OBSERVATION_PATH,
+      transport: "websocket",
+    });
     expect(nodeApiOperationExposure("observe.events")).toEqual({
       operationId: "observe.events",
       path: NODE_API_OBSERVATION_PATH,

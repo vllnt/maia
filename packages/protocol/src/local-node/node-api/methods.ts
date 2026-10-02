@@ -363,7 +363,10 @@ export const LOCAL_NODE_CONTROL_REQUEST_METHODS = [
 ] as const satisfies readonly LocalNodeRequestMethod[];
 
 export const NODE_API_HTTP_OPERATION_IDS = LOCAL_NODE_REQUEST_METHODS;
-export const NODE_API_STREAM_OPERATION_IDS = ["observe.events"] as const;
+export const NODE_API_STREAM_OPERATION_IDS = [
+  "observe.events",
+  "session.attach",
+] as const;
 
 export type NodeApiStreamOperationId =
   (typeof NODE_API_STREAM_OPERATION_IDS)[number];
