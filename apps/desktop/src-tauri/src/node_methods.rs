@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 71] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 72] = [
     ("approval.list", DesktopRisk::Read),
     ("approval.respond", DesktopRisk::Consequential),
     ("approval.show", DesktopRisk::Read),
@@ -45,6 +45,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 71] = [
     ("interaction.list", DesktopRisk::Read),
     ("interaction.respond", DesktopRisk::Consequential),
     ("interaction.show", DesktopRisk::Read),
+    ("node.remote.list", DesktopRisk::Read),
     ("presentation.catalog.show", DesktopRisk::Read),
     ("presentation.project-list.show", DesktopRisk::Read),
     ("presentation.session-list.show", DesktopRisk::Read),

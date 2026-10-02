@@ -212,6 +212,11 @@ export const SDK_FEATURE_BINDINGS = [
   },
   {
     client: "local-node",
+    method: "node.remote.list",
+    operation: "listRemoteNodes",
+  },
+  {
+    client: "local-node",
     method: "interaction.list",
     operation: "listInteractions",
   },

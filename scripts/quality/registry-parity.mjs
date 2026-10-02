@@ -88,6 +88,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/feature/catalog/presentation.ts",
   "packages/protocol/src/feature/catalog/terminal.ts",
   "packages/protocol/src/feature/catalog/discovery.ts",
+  "packages/protocol/src/feature/catalog/remote-node.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [

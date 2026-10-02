@@ -10,6 +10,7 @@ import {
   PRESENTATION_FEATURE,
   PROJECT_WORKSPACE_FEATURE,
   RECEIPT_FEATURE,
+  REMOTE_NODE_FEATURE,
   RUN_FEATURE,
   SESSION_FEATURE,
   TERMINAL_FEATURE,
@@ -50,6 +51,7 @@ type RegisteredFeatures = readonly [
   typeof PRESENTATION_FEATURE,
   typeof TERMINAL_FEATURE,
   typeof DISCOVERY_FEATURE,
+  typeof REMOTE_NODE_FEATURE,
 ];
 type RegisteredFeatureOperations = readonly [
   ...(typeof VOICE_FEATURE)["operations"],
@@ -64,6 +66,7 @@ type RegisteredFeatureOperations = readonly [
   ...(typeof PRESENTATION_FEATURE)["operations"],
   ...(typeof TERMINAL_FEATURE)["operations"],
   ...(typeof DISCOVERY_FEATURE)["operations"],
+  ...(typeof REMOTE_NODE_FEATURE)["operations"],
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -79,6 +82,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PRESENTATION_FEATURE,
   TERMINAL_FEATURE,
   DISCOVERY_FEATURE,
+  REMOTE_NODE_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export const MAIA_FEATURE_OPERATIONS: RegisteredFeatureOperations = [
@@ -94,6 +98,7 @@ export const MAIA_FEATURE_OPERATIONS: RegisteredFeatureOperations = [
   ...PRESENTATION_FEATURE.operations,
   ...TERMINAL_FEATURE.operations,
   ...DISCOVERY_FEATURE.operations,
+  ...REMOTE_NODE_FEATURE.operations,
 ] as const;
 
 export type MaiaRegisteredFeature = (typeof MAIA_FEATURE_REGISTRY)[number];

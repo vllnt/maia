@@ -15,6 +15,7 @@ import {
   executeProjectWorkspaceContainerRequest,
   executeProjectWorkspaceRequest,
 } from "../project-workspace/application/index.js";
+import { executeRemoteNodeRequest } from "../remote/registry/index.js";
 import { executeSessionRequest } from "../session/application/index.js";
 import { executeTurnRequest } from "../session/turn/application/index.js";
 import {
@@ -89,6 +90,10 @@ const presentationOperations = (
   services: ExecutorServices<typeof executePresentationRequest>,
   request: FeatureRequest<typeof executePresentationRequest, "presentation">,
 ) => executePresentationRequest(services, request);
+const remoteNodeOperations = (
+  services: ExecutorServices<typeof executeRemoteNodeRequest>,
+  request: FeatureRequest<typeof executeRemoteNodeRequest, "remoteNode">,
+) => executeRemoteNodeRequest(services, request);
 const terminalOperations = (
   services: ExecutorServices<typeof executeTerminalRequest>,
   request: FeatureRequest<typeof executeTerminalRequest, "terminal">,
@@ -107,6 +112,7 @@ export const NODE_FEATURE_HANDLERS = {
   presentation: presentationOperations,
   projectMetadata: projectMetadataOperations,
   projectWorkspace: projectWorkspaceOperations,
+  remoteNode: remoteNodeOperations,
   run: runOperations,
   session: sessionOperations,
   terminal: terminalOperations,
