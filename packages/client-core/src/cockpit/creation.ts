@@ -3,6 +3,7 @@ import type {
   SessionCreateParameters,
   SessionStartParameters,
   TurnSendParameters,
+  Workspace,
 } from "@maiaos/sdk";
 import {
   Clock,
@@ -204,6 +205,33 @@ const readConnections = (client: CockpitClient, executor: ExecutorKind) =>
   ).pipe(
     Effect.map((page) =>
       page.items.filter((connection) => connection.executor === executor),
+    ),
+  );
+
+/** The accounts that can run `executor`, for the creation sheet. */
+export const listExecutorConnections = (
+  client: CockpitClient,
+  executor: ExecutorKind,
+): Effect.Effect<readonly Connection[], CockpitError> =>
+  readConnections(client, executor);
+
+/** A Project's ready execution Workspaces, the main checkout first. */
+export const listExecutionWorkspaces = (
+  client: CockpitClient,
+  projectId: string,
+): Effect.Effect<readonly Workspace[], CockpitError> =>
+  read("workspace.list", (options) =>
+    client.listWorkspaces({ afterCursor: "0", limit: 20, projectId }, options),
+  ).pipe(
+    Effect.map((page) =>
+      page.items
+        .filter((workspace) => workspace.state === "ready")
+        .toSorted(
+          (left, right) =>
+            Number(right.kind === "local-main") -
+              Number(left.kind === "local-main") ||
+            left.name.localeCompare(right.name),
+        ),
     ),
   );
 

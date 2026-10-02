@@ -371,6 +371,30 @@ const waitTurns = (state: State, parameters: Parameters) => {
   };
 };
 
+/** Each Project has a ready main checkout and a provisioning worktree. */
+const listWorkspaces = (_state: State, parameters: Parameters) => {
+  const projectId = text(parameters, "projectId");
+  const number = projectId.split("_")[1] ?? "0";
+  const workspace = (kind: string, suffix: string, ready: string) => ({
+    createdAt: at,
+    id: `workspace_${number}${suffix}`,
+    kind,
+    name: `${kind} ${number}`,
+    projectId,
+    revision: "1",
+    schemaVersion: 1,
+    state: ready,
+    updatedAt: at,
+  });
+  return {
+    items: [
+      workspace("git-worktree", "_tree", "provisioning"),
+      workspace("local-main", "", "ready"),
+    ],
+    method: "workspace.list",
+  };
+};
+
 const showContainer = (state: State, parameters: Parameters) => {
   const index = Number(text(parameters, "containerId").split("_")[1]);
   const { projectsPerWorkspace } = state.fixture;
@@ -448,6 +472,7 @@ const handlers = new Map<string, Handler>([
     }),
   ],
   ["turn.wait", waitTurns],
+  ["workspace.list", listWorkspaces],
 ]);
 
 const respond = (messageId: string, payload: unknown) => ({

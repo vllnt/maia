@@ -9,6 +9,8 @@ import { makeFakeNode } from "../testing/fake-node.js";
 import {
   type CreationDraft,
   type CreationOutcome,
+  listExecutionWorkspaces,
+  listExecutorConnections,
   makeSessionCreation,
   MAX_CREATION_BATCH,
   previewDigest,
@@ -177,5 +179,25 @@ void test("a retry replays the same commands and never creates a second Session"
       // A retry leaves a settled item alone.
       const third = yield* creation.retry(preview, second, report);
       assert.equal(third[0]?.receipts.length, 5);
+    }),
+  ));
+
+void test("the sheet reads ready Workspaces and the executor's accounts", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode(fixture);
+      const workspaces = yield* listExecutionWorkspaces(
+        node.client,
+        "project_2",
+      );
+      assert.deepEqual(
+        workspaces.map((workspace) => [workspace.id, workspace.kind]),
+        [["workspace_2", "local-main"]],
+      );
+      const claude = yield* listExecutorConnections(node.client, "claude-code");
+      assert.deepEqual(
+        claude.map((connection) => connection.name),
+        ["account-1"],
+      );
     }),
   ));

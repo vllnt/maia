@@ -32,6 +32,8 @@ export type {
   SessionCreation,
 } from "./creation.js";
 export {
+  listExecutionWorkspaces,
+  listExecutorConnections,
   makeSessionCreation,
   MAX_CREATION_BATCH,
   previewCreation,
