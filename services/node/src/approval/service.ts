@@ -193,14 +193,12 @@ const register = (context: Context, approvalId: string) =>
       }),
   );
 
-const hold = Effect.fn("Approval.hold")(function* (
+const open = (
   context: Context,
   request: WorkerApprovalAsk,
-  items: SessionItemSink | undefined,
-): Effect.fn.Return<WorkerApprovalOutcome, NodeRuntimeError, Scope.Scope> {
-  const approvalId = yield* newApprovalId;
-  const waiter = yield* register(context, approvalId);
-  const approval = yield* write(context, (now) =>
+  approvalId: string,
+) =>
+  write(context, (now) =>
     openApproval(
       context.input.database,
       { ...request, approvalId },
@@ -210,9 +208,33 @@ const hold = Effect.fn("Approval.hold")(function* (
       },
     ),
   );
-  report(items, approval);
-  const decided = yield* wait(context, approval, waiter).pipe(
-    Effect.onInterrupt(() => cancelOnInterrupt(context, approvalId, items)),
+
+/**
+ * Records the request, then waits; once recorded, no interruption can skip
+ * the denial that closes it.
+ */
+const hold = Effect.fn("Approval.hold")(function* (
+  context: Context,
+  request: WorkerApprovalAsk,
+  items: SessionItemSink | undefined,
+): Effect.fn.Return<WorkerApprovalOutcome, NodeRuntimeError, Scope.Scope> {
+  const approvalId = yield* newApprovalId;
+  const waiter = yield* register(context, approvalId);
+  const decided = yield* Effect.uninterruptibleMask((restore) =>
+    open(context, request, approvalId).pipe(
+      Effect.tap((approval) =>
+        Effect.sync(() => {
+          report(items, approval);
+        }),
+      ),
+      Effect.flatMap((approval) =>
+        restore(wait(context, approval, waiter)).pipe(
+          Effect.onInterrupt(() =>
+            cancelOnInterrupt(context, approvalId, items),
+          ),
+        ),
+      ),
+    ),
   );
   const outcome = outcomeOf(decided);
   report(items, decided, outcome);
