@@ -45,16 +45,16 @@ import {
   spawnMeasuredProcess,
 } from "./equivalent-token-performance.mjs";
 
-export const HELPER_SCHEMA_VERSION =
+const HELPER_SCHEMA_VERSION =
   "maia.benchmark/equivalent-token-fixture-helper-v1";
-export const JOURNAL_SCHEMA_VERSION =
+const JOURNAL_SCHEMA_VERSION =
   "maia.benchmark/equivalent-token-fixture-journal-v1";
-export const PROCESS_TIMEOUT_MS = 8000;
-export const KILL_GRACE_MS = 1000;
-export const MAX_PREFIX_BYTES = 1024;
-export const MAX_PATH_BYTES = 4096;
-export const DEFAULT_FIXTURE_ID = "equivalent-inventory-3";
-export const DEFAULT_PROJECT_NAMES = Object.freeze(["alpha", "beta", "gamma"]);
+const PROCESS_TIMEOUT_MS = 8000;
+const KILL_GRACE_MS = 1000;
+const MAX_PREFIX_BYTES = 1024;
+const MAX_PATH_BYTES = 4096;
+const DEFAULT_FIXTURE_ID = "equivalent-inventory-3";
+const DEFAULT_PROJECT_NAMES = Object.freeze(["alpha", "beta", "gamma"]);
 const README_BYTES = "equivalent-inventory-3\n";
 const NAME_PATTERN = /^[a-z0-9-]{1,32}$/u;
 const GIT_AUTHOR_NAME = "Maia Equivalent Fixture";
@@ -316,7 +316,7 @@ export const decodeEquivalentTokenFixtureHelperResult =
   decoder(helperResultSchema);
 
 /** @param {unknown} value */
-export const parseEquivalentTokenFixtureJournal = (value) =>
+const parseEquivalentTokenFixtureJournal = (value) =>
   decodeEquivalentTokenFixtureJournal(value);
 
 const fixtureGitEnvironment = () => ({

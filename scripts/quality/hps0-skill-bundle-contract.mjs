@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-export const HPS0_MAX_BUNDLE_FILES = 32;
-export const HPS0_MAX_BUNDLE_BYTES = 256 * 1024;
-export const HPS0_MAX_SKILL_BYTES = 64 * 1024;
-export const HPS0_MAX_DESTINATIONS = 16;
-export const HPS0_SCHEMA_VERSION = "maia.skill/v1";
-export const HPS0_DESTINATION_SCHEMA_VERSION = "maia.skill-destination/v1";
+const HPS0_MAX_BUNDLE_FILES = 32;
+const HPS0_MAX_BUNDLE_BYTES = 256 * 1024;
+const HPS0_MAX_SKILL_BYTES = 64 * 1024;
+const HPS0_MAX_DESTINATIONS = 16;
+const HPS0_SCHEMA_VERSION = "maia.skill/v1";
+const HPS0_DESTINATION_SCHEMA_VERSION = "maia.skill-destination/v1";
 
 const LOCK_KEYS = [
   "bundleKind",
@@ -70,11 +70,11 @@ export const isPlainObject = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** @param {unknown} value */
-export const stringArray = (value) =>
+const stringArray = (value) =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
 /** @param {unknown} claims */
-export const digestCommandClaims = (claims) =>
+const digestCommandClaims = (claims) =>
   createHash("sha256").update(JSON.stringify(claims)).digest("hex");
 
 /**
@@ -347,7 +347,7 @@ const inspectDestination = (value, index) => {
  * @param {string} directory
  * @returns {ReadonlyArray<BundleEntry>}
  */
-export const listBundleEntries = (directory) => {
+const listBundleEntries = (directory) => {
   const root = resolve(directory);
   /** @type {BundleEntry[]} */
   const entries = [];
@@ -382,7 +382,7 @@ export const listBundleEntries = (directory) => {
  * @param {string} directory
  * @param {string} relativePath
  */
-export const bundlePathEscapes = (directory, relativePath) => {
+const bundlePathEscapes = (directory, relativePath) => {
   const root = resolve(directory);
   const target = resolve(root, relativePath);
   const resolved = relative(root, target);
@@ -415,7 +415,7 @@ export const parseRegistryInventory = (source) => {
  * @param {string} claim
  * @param {Set<string>} routes
  */
-export const claimIsCovered = (claim, routes) =>
+const claimIsCovered = (claim, routes) =>
   [...routes].some((route) => route === claim || route.startsWith(`${claim} `));
 
 /** @param {ReadonlyArray<BundleEntry>} entries */
@@ -443,7 +443,7 @@ const inspectForbiddenEntries = (entries) => {
 };
 
 /** @param {string} directory */
-export const inspectBundleTree = (directory) => {
+const inspectBundleTree = (directory) => {
   /** @type {string[]} */
   const findings = [];
   const entries = listBundleEntries(directory);

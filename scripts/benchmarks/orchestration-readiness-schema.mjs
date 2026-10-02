@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 export const BENCHMARK_VERSION = "orchestration-readiness/v1";
-export const CATALOG_SCHEMA_VERSION =
+const CATALOG_SCHEMA_VERSION =
   "maia.benchmark/orchestration-readiness-catalog-v1";
 export const REPORT_SCHEMA_VERSION =
   "maia.benchmark/orchestration-readiness-report-v1";
@@ -264,8 +264,3 @@ export const decodeOrchestrationReadinessCatalog = (input) =>
 /** @param {unknown} input */
 export const decodeOrchestrationReadinessReport = (input) =>
   Schema.decodeUnknownSync(reportSchema)(input, strictDecodeOptions);
-
-export const orchestrationReadinessSchemas = Object.freeze({
-  catalog: catalogSchema,
-  report: reportSchema,
-});

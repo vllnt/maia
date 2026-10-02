@@ -16,12 +16,12 @@ export const EXPECTED_REGISTRY_DIGEST =
   "sha256:fb7f82744aabfe1fbd77b9ba9d136f3423f1198161418ba85ffda16933c35e29";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
-export const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
-export const MAXIMUM_SCAN_FILES = 4000;
-export const MAXIMUM_SCAN_TOTAL_BYTES = 32 * 1024 * 1024;
-export const MAXIMUM_OUTPUT_BYTES = 64 * 1024;
-export const MAXIMUM_INVENTORY_OUTPUT_BYTES = 256 * 1024;
-export const MAXIMUM_ARGV = 1;
+const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
+const MAXIMUM_SCAN_FILES = 4000;
+const MAXIMUM_SCAN_TOTAL_BYTES = 32 * 1024 * 1024;
+const MAXIMUM_OUTPUT_BYTES = 64 * 1024;
+const MAXIMUM_INVENTORY_OUTPUT_BYTES = 256 * 1024;
+const MAXIMUM_ARGV = 1;
 export const MAXIMUM_FLAG_BYTES = 16;
 
 const TERMINAL_FENCE_SUFFIX_PATTERN =
@@ -453,10 +453,10 @@ export const inspectTerminalFenceSuffixes = (helpSource, inventorySource) => {
 };
 
 /** @param {string} usage @param {string} suffix */
-export const expandFencedUsage = (usage, suffix) => `${usage}${suffix}`;
+const expandFencedUsage = (usage, suffix) => `${usage}${suffix}`;
 
 /** @param {readonly string[]} usages */
-export const createHelpRegistryDigest = (usages) =>
+const createHelpRegistryDigest = (usages) =>
   `sha256:${createHash("sha256").update(usages.join("\n")).digest("hex")}`;
 
 /**
@@ -464,7 +464,7 @@ export const createHelpRegistryDigest = (usages) =>
  * @param {number} maximumBytes
  * @returns {string | false}
  */
-export const readBoundedFile = (path, maximumBytes) => {
+const readBoundedFile = (path, maximumBytes) => {
   try {
     const metadata = lstatSync(path);
     if (!metadata.isFile() || metadata.isSymbolicLink()) return false;
@@ -1428,7 +1428,7 @@ const inspectLockedInvariants = (cases, families, digest) => {
  * @param {ReadonlyArray<HelpUsageRow>} helpRows
  * @param {ReadonlyArray<InventoryRow>} inventory
  */
-export const buildRegistryCases = (helpRows, inventory) => {
+const buildRegistryCases = (helpRows, inventory) => {
   const helpByUsage = new Map(helpRows.map((row) => [row.usage, row]));
   return [
     ...inventory.map((row) => buildInventoryCase(row, helpByUsage)),
@@ -1690,7 +1690,7 @@ const inspectRootSnapshots = (root) => {
 /**
  * @param {string} root
  */
-export const inspectSnapshotDrift = (root) => {
+const inspectSnapshotDrift = (root) => {
   const rootFindings = inspectRootSnapshots(root);
   const walked = SCAN_ROOTS.reduce(
     (state, name) => {

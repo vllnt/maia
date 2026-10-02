@@ -22,7 +22,7 @@ import process from "node:process";
 /** @typedef {Readonly<{ maiaHome: string; name: string; profile: string; schemaVersion: 1 }>} Isolation */
 /** @typedef {Readonly<{ hash: string; observability: string; runtime: string; state: string }>} ProfileDirectories */
 
-export const worktreeNamePattern = /^[a-z0-9][a-z0-9-]{0,39}$/u;
+const worktreeNamePattern = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 export const developmentProfilePattern =
   /^dev-[a-z0-9][a-z0-9-]*-[0-9a-f]{6}$/u;
 
@@ -61,7 +61,7 @@ export const nodeBackedCommands = Object.freeze([
  * directory.
  * @param {string} root
  */
-export const worktreeAdministrativeDirectory = (root) => {
+const worktreeAdministrativeDirectory = (root) => {
   const marker = join(root, ".git");
   if (!existsSync(marker) || !lstatSync(marker).isFile()) return;
   const line = readFileSync(marker, "utf8")

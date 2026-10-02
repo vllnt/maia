@@ -56,7 +56,7 @@ export const cliLauncherPath = (root) => join(root, "scripts/dev/maia.mjs");
 export const DEVELOPMENT_ROOT_VARIABLE = "MAIA_DEV_ROOT";
 
 /** @param {string} directory @returns {boolean} */
-export const isMaiaCheckout = (directory) => {
+const isMaiaCheckout = (directory) => {
   if (!existsSync(cliLauncherPath(directory))) return false;
   try {
     const manifest = /** @type {unknown} */ (
@@ -74,7 +74,7 @@ export const isMaiaCheckout = (directory) => {
 };
 
 /** The innermost checkout around a directory, so a worktree wins over its parent. @param {string} directory @returns {string | undefined} */
-export const findEnclosingCheckout = (directory) => {
+const findEnclosingCheckout = (directory) => {
   const current = resolve(directory);
   if (isMaiaCheckout(current)) return current;
   const parent = dirname(current);
@@ -146,7 +146,7 @@ export const rebuildCli = (root) => {
 };
 
 /** @param {Readonly<{ nodePath: string; root: string }>} options */
-export const developmentShim = ({ nodePath, root }) =>
+const developmentShim = ({ nodePath, root }) =>
   `#!/bin/sh\n# ${CLI_LAUNCHER_SHIM_MARKER}\nexec ${JSON.stringify(nodePath)} ${JSON.stringify(cliLauncherPath(root))} "$@"\n`;
 
 /** @param {string} path */
@@ -160,7 +160,7 @@ export const isDevelopmentShim = (path) => {
 };
 
 /** @param {Readonly<{ binPath: string; nodePath: string; root: string }>} options */
-export const writeDevelopmentShim = ({ binPath, nodePath, root }) => {
+const writeDevelopmentShim = ({ binPath, nodePath, root }) => {
   mkdirSync(dirname(binPath), { mode: 0o755, recursive: true });
   if (existsSync(binPath) && !isDevelopmentShim(binPath)) {
     renameSync(binPath, `${binPath}.pre-maiaos`);

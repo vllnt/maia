@@ -29,7 +29,7 @@ import { performance } from "node:perf_hooks";
 const slowStepSeconds = 1;
 
 /** @param {number} seconds */
-export const formatSeconds = (seconds) => `${seconds.toFixed(1)}s`;
+const formatSeconds = (seconds) => `${seconds.toFixed(1)}s`;
 
 /**
  * @param {string} name

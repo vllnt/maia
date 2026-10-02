@@ -12,7 +12,7 @@ import { runChecked } from "../lib/process.mjs";
 /** @typedef {Readonly<{ label: string; pattern: RegExp }>} SecretPattern */
 
 /** @type {ReadonlyArray<SecretPattern>} */
-export const secretPatterns = Object.freeze([
+const secretPatterns = Object.freeze([
   {
     label: "a private key",
     pattern: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/u,
@@ -185,7 +185,7 @@ const stagedAddedLines = (root) =>
  * @param {string} root @param {ReadonlyArray<string>} paths
  * @returns {ReadonlyArray<string>}
  */
-export const findLargeFiles = (root, paths) => {
+const findLargeFiles = (root, paths) => {
   const candidates = paths.filter((path) => !sizeExemptPaths.has(path));
   if (candidates.length === 0) return [];
   const sizes = runChecked({

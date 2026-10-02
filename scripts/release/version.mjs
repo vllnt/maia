@@ -24,7 +24,7 @@ const versionPattern =
 const numericIdentifier = /^(?:0|[1-9]\d*)$/u;
 
 /** @type {Readonly<Record<ReleaseChannel, string>>} */
-export const distributionTagByChannel = Object.freeze({
+const distributionTagByChannel = Object.freeze({
   canary: "canary",
   next: "next",
   nightly: "nightly",
@@ -52,7 +52,7 @@ export const parseVersion = (text) => {
 };
 
 /** @param {ParsedVersion} version */
-export const formatVersion = (version) =>
+const formatVersion = (version) =>
   `${String(version.major)}.${String(version.minor)}.${String(version.patch)}${
     version.prerelease.length === 0 ? "" : `-${version.prerelease.join(".")}`
   }`;
@@ -161,7 +161,7 @@ export const prereleaseVersion = ({ base, channel, date, sequence }) => {
 };
 
 /** @param {string} root */
-export const readBaseVersion = (root) => {
+const readBaseVersion = (root) => {
   const base = readFileSync(resolve(root, "version.txt"), "utf8").trim();
   if (parseVersion(base).prerelease.length > 0) {
     throw new TypeError("version.txt must hold a release version.");
@@ -183,7 +183,7 @@ const isStableTag = (tag) => {
  * Commit messages since the last stable tag (all history if none).
  * @param {string} root
  */
-export const commitsSinceLastStable = (root) => {
+const commitsSinceLastStable = (root) => {
   const lastStable = git(root, ["tag", "--list", "v*", "--sort=-v:refname"])
     .split("\n")
     .find((tag) => isStableTag(tag));
@@ -199,7 +199,7 @@ export const commitsSinceLastStable = (root) => {
  * The next free sequence for a pre-release prefix such as `0.2.0-nightly.20261001`.
  * @param {string} root @param {string} prefix
  */
-export const nextSequence = (root, prefix) =>
+const nextSequence = (root, prefix) =>
   git(root, ["tag", "--list", `v${prefix}.*`])
     .split("\n")
     .map((tag) => Number(tag.slice(prefix.length + 2)))

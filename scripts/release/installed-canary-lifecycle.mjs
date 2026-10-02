@@ -234,7 +234,7 @@ const cleanupInstalledNode = async (running) => {
 };
 
 /** @param {string} root */
-export const verifyInstalledCanaryLifecycle = async (root) => {
+const verifyInstalledCanaryLifecycle = async (root) => {
   const paths = installedCanaryPaths(root);
   assertInstalledPaths(paths);
   const running = startInstalledNode(paths);

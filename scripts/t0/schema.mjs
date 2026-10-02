@@ -22,12 +22,12 @@ export const CLASSIFIED_REASONS = /** @type {const} */ ([
   "network_isolation_unproven",
 ]);
 
-export const REFERENCE_CLASSES = /** @type {const} */ ([
+const REFERENCE_CLASSES = /** @type {const} */ ([
   "github-hosted-standard-macos-15-arm64",
   "local-unqualified",
 ]);
 
-export const ARTIFACT_IDS = /** @type {const} */ ([
+const ARTIFACT_IDS = /** @type {const} */ ([
   "@maiaos/cli",
   "@maiaos/node",
   "@maiaos/protocol",
@@ -41,17 +41,6 @@ export const ADAPTER_IDS = /** @type {const} */ ([
   "cursor",
   "grok",
   "pi",
-]);
-
-export const CAPABILITY_IDS = /** @type {const} */ ([
-  "authenticated_local_ipc",
-  "clean_host_packed_install",
-  "disconnected_network",
-  "isolated_three_project_fixture",
-  "node_background_rejected",
-  "node_serve_rejected",
-  "packed_0_1_0_tarball_closure",
-  "sqlite_restart_identity",
 ]);
 
 export const PACKED_PACKAGES = /** @type {const} */ ([
@@ -119,7 +108,7 @@ export const INTENDED_UNCREATED_PACKAGE = /** @type {const} */ ({
   id: "@maiaos/pi-managed-sdk",
 });
 
-export const PACKAGE_INVENTORY_REASONS = /** @type {const} */ ([
+const PACKAGE_INVENTORY_REASONS = /** @type {const} */ ([
   "forbidden_entry",
   "identity_drift",
   "intended_identity_present",
@@ -128,7 +117,7 @@ export const PACKAGE_INVENTORY_REASONS = /** @type {const} */ ([
   "version_not_release",
 ]);
 
-export const PACK_FAILURE_REASONS = /** @type {const} */ ([
+const PACK_FAILURE_REASONS = /** @type {const} */ ([
   "malformed_json",
   "manifest_invalid",
   "nonzero",
@@ -137,7 +126,7 @@ export const PACK_FAILURE_REASONS = /** @type {const} */ ([
   "timeout",
 ]);
 
-export const PACKAGE_LEAK_KINDS = /** @type {const} */ ([
+const PACKAGE_LEAK_KINDS = /** @type {const} */ ([
   "credential",
   "lock",
   "plugin",
@@ -165,25 +154,16 @@ export const asRecord = (value) =>
 const decoder = (schema) =>
   Schema.decodeUnknownSync(schema, strictDecodeOptions);
 
-export const classifiedReasonSchema = Schema.Literals(CLASSIFIED_REASONS);
-export const referenceClassSchema = Schema.Literals(REFERENCE_CLASSES);
-export const artifactIdSchema = Schema.Literals(ARTIFACT_IDS);
-export const adapterIdSchema = Schema.Literals(ADAPTER_IDS);
-export const capabilityIdSchema = Schema.Literals(CAPABILITY_IDS);
+const classifiedReasonSchema = Schema.Literals(CLASSIFIED_REASONS);
+const referenceClassSchema = Schema.Literals(REFERENCE_CLASSES);
+const artifactIdSchema = Schema.Literals(ARTIFACT_IDS);
 
-export const unavailableSchema = Schema.Struct({
+const unavailableSchema = Schema.Struct({
   reason: classifiedReasonSchema,
   status: Schema.Literal("unavailable"),
 });
 
-export const observedFileSchema = Schema.Struct({
-  bytes: Schema.Int.check(Schema.isGreaterThan(0)),
-  path: Schema.String,
-  sha256: Schema.String,
-  status: Schema.Literal("observed"),
-});
-
-export const packedArtifactSchema = Schema.Union([
+const packedArtifactSchema = Schema.Union([
   Schema.Struct({
     declaredVersion: Schema.String,
     id: artifactIdSchema,
@@ -204,7 +184,7 @@ export const packedArtifactSchema = Schema.Union([
   }),
 ]);
 
-export const standaloneArtifactSchema = Schema.Union([
+const standaloneArtifactSchema = Schema.Union([
   Schema.Struct({
     id: artifactIdSchema,
     kind: Schema.Literal("standalone"),
@@ -221,19 +201,19 @@ export const standaloneArtifactSchema = Schema.Union([
   }),
 ]);
 
-export const classifiedRowSchema = Schema.Struct({
+const classifiedRowSchema = Schema.Struct({
   id: Schema.String,
   reason: classifiedReasonSchema,
   status: Schema.Literal("unavailable"),
 });
 
-export const sourceIdentitySchema = Schema.Struct({
+const sourceIdentitySchema = Schema.Struct({
   digest: Schema.String,
   kind: Schema.Literals(["clean", "working-tree"]),
   revision: Schema.String,
 });
 
-export const hostSchema = Schema.Struct({
+const hostSchema = Schema.Struct({
   arch: Schema.String,
   image: Schema.Struct({
     reason: Schema.Literal("reference_image_unproven"),
@@ -244,7 +224,7 @@ export const hostSchema = Schema.Struct({
   referenceClass: referenceClassSchema,
 });
 
-export const limitsSchema = Schema.Struct({
+const limitsSchema = Schema.Struct({
   collectorBudgetMs: Schema.Literal(COLLECTOR_BUDGET_MS),
   maximumArgv: Schema.Literal(MAXIMUM_ARGV),
   maximumArtifactBytes: Schema.Literal(MAXIMUM_ARTIFACT_BYTES),
@@ -254,13 +234,13 @@ export const limitsSchema = Schema.Struct({
   processTimeoutMs: Schema.Literal(PROCESS_TIMEOUT_MS),
 });
 
-export const outcomeSchema = Schema.Struct({
+const outcomeSchema = Schema.Struct({
   overall: Schema.Literal("fail_closed"),
   reasons: Schema.Array(classifiedReasonSchema),
   t0Complete: Schema.Literal(false),
 });
 
-export const evidenceManifestSchema = Schema.Struct({
+const evidenceManifestSchema = Schema.Struct({
   adapters: Schema.Array(classifiedRowSchema),
   artifacts: Schema.Array(
     Schema.Union([packedArtifactSchema, standaloneArtifactSchema]),
@@ -294,17 +274,13 @@ export const evidenceManifestSchema = Schema.Struct({
 });
 
 export const decodeEvidenceManifest = decoder(evidenceManifestSchema);
-export const decodeClassifiedReason = decoder(classifiedReasonSchema);
 export const decodeReferenceClass = decoder(referenceClassSchema);
 
-export const publicPackageIdSchema = Schema.Literals(PUBLIC_PACKAGE_IDS);
-export const packageInventoryReasonSchema = Schema.Literals(
-  PACKAGE_INVENTORY_REASONS,
-);
-export const packFailureReasonSchema = Schema.Literals(PACK_FAILURE_REASONS);
-export const packageLeakKindSchema = Schema.Literals(PACKAGE_LEAK_KINDS);
+const packageInventoryReasonSchema = Schema.Literals(PACKAGE_INVENTORY_REASONS);
+const packFailureReasonSchema = Schema.Literals(PACK_FAILURE_REASONS);
+const packageLeakKindSchema = Schema.Literals(PACKAGE_LEAK_KINDS);
 
-export const packageInventoryLimitsSchema = Schema.Struct({
+const packageInventoryLimitsSchema = Schema.Struct({
   collectorBudgetMs: Schema.Literal(PACKAGE_INVENTORY_BUDGET_MS),
   maximumArgv: Schema.Literal(MAXIMUM_ARGV),
   maximumFlagBytes: Schema.Literal(MAXIMUM_FLAG_BYTES),
@@ -318,7 +294,7 @@ export const packageInventoryLimitsSchema = Schema.Struct({
   processTimeoutMs: Schema.Literal(PROCESS_TIMEOUT_MS),
 });
 
-export const npmIdentitySchema = Schema.Union([
+const npmIdentitySchema = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("observed"),
     version: Schema.String,
@@ -329,7 +305,7 @@ export const npmIdentitySchema = Schema.Union([
   }),
 ]);
 
-export const intendedUncreatedSchema = Schema.Union([
+const intendedUncreatedSchema = Schema.Union([
   Schema.Struct({
     directory: Schema.Literal(INTENDED_UNCREATED_PACKAGE.directory),
     executable: Schema.Literal(INTENDED_UNCREATED_PACKAGE.executable),
@@ -345,7 +321,7 @@ export const intendedUncreatedSchema = Schema.Union([
   }),
 ]);
 
-export const observedPackSchema = Schema.Struct({
+const observedPackSchema = Schema.Struct({
   createdTarball: Schema.Boolean,
   entryCount: Schema.Int.check(Schema.isGreaterThan(0)),
   filename: Schema.String,
@@ -356,7 +332,7 @@ export const observedPackSchema = Schema.Struct({
   unpackedBytes: Schema.Int.check(Schema.isGreaterThan(0)),
 });
 
-export const unavailablePackSchema = Schema.Struct({
+const unavailablePackSchema = Schema.Struct({
   reason: packFailureReasonSchema,
   status: Schema.Literal("unavailable"),
 });
@@ -379,32 +355,27 @@ const packageInventoryRowFields = {
   requiredVersion: Schema.Literal(REQUIRED_PACKAGE_VERSION),
 };
 
-export const packageInventoryRowSchema = Schema.Struct({
-  ...packageInventoryRowFields,
-  id: publicPackageIdSchema,
-});
-
 /** @param {string} id */
-export const packageInventoryRowSchemaFor = (id) =>
+const packageInventoryRowSchemaFor = (id) =>
   Schema.Struct({
     ...packageInventoryRowFields,
     id: Schema.Literal(id),
   });
 
-export const packageInventoryPackagesSchema = Schema.Tuple([
+const packageInventoryPackagesSchema = Schema.Tuple([
   packageInventoryRowSchemaFor("@maiaos/cli"),
   packageInventoryRowSchemaFor("@maiaos/node"),
   packageInventoryRowSchemaFor("@maiaos/protocol"),
   packageInventoryRowSchemaFor("@maiaos/sdk"),
 ]);
 
-export const packageInventoryOutcomeSchema = Schema.Struct({
+const packageInventoryOutcomeSchema = Schema.Struct({
   overall: Schema.Literal("fail_closed"),
   reasons: Schema.Array(packageInventoryReasonSchema),
   t0Complete: Schema.Literal(false),
 });
 
-export const packageInventorySchema = Schema.Struct({
+const packageInventorySchema = Schema.Struct({
   capturedAt: Schema.String,
   claim: Schema.Literal("No T0 wave or story is closed."),
   cleanup: Schema.Struct({

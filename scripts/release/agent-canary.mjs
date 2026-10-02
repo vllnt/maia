@@ -42,7 +42,7 @@ import {
 
 export const AGENT_CANARY_PACKAGE = "@maiaos/agent";
 export const AGENT_CANARY_TAG = "canary";
-export const AGENT_CANARY_REGISTRY = "https://registry.npmjs.org/";
+const AGENT_CANARY_REGISTRY = "https://registry.npmjs.org/";
 
 const agentDirectory = "packages/agent";
 const artifactManifestName = "agent-canary.json";
@@ -612,11 +612,7 @@ const inspectAgentArchiveEntries = (entries) => {
 };
 
 /** @param {{ tarballPath: string; version: string; dependencies: Readonly<Record<string, string>> }} input */
-export const inspectAgentCanaryTarball = ({
-  dependencies,
-  tarballPath,
-  version,
-}) => {
+const inspectAgentCanaryTarball = ({ dependencies, tarballPath, version }) => {
   assertAgentCanaryVersion(version);
   const inspected = inspectNpmTarball(tarballPath);
   const expectedManifest = makeAgentReleaseManifest(version, dependencies);
@@ -969,7 +965,7 @@ const expectedArtifactManifest = (artifact, version) => ({
 });
 
 /** @param {string} directory @param {string} version */
-export const inspectAgentCanaryArtifacts = (directory, version) => {
+const inspectAgentCanaryArtifacts = (directory, version) => {
   assertAgentCanaryVersion(version);
   assertArtifactDirectory(directory);
   const expectedFile = `maiaos-agent-${version}.tgz`;
@@ -1260,7 +1256,7 @@ export const waitForAgentPublication = (input) =>
   );
 
 /** @param {string} directory @param {AgentArtifact} artifact */
-export const assertAgentTarballIdentity = (directory, artifact) => {
+const assertAgentTarballIdentity = (directory, artifact) => {
   const path = join(directory, artifact.file);
   const status = lstatSync(path);
   if (

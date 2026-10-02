@@ -140,7 +140,7 @@ const forbiddenFixturePrefixes = (root) => [
 ];
 
 /** @param {string} path @param {string} prefix */
-export const pathHitsForbiddenFixturePrefix = (path, prefix) => {
+const pathHitsForbiddenFixturePrefix = (path, prefix) => {
   if (isCaseFoldedInside(path, prefix)) return true;
   const realPath = realExistingPath(path);
   const realPrefix = exactExistingRealPath(prefix);
@@ -152,7 +152,7 @@ export const pathHitsForbiddenFixturePrefix = (path, prefix) => {
 };
 
 /** @param {string} path @param {string} root */
-export const pathHitsProtectedTrees = (path, root) =>
+const pathHitsProtectedTrees = (path, root) =>
   forbiddenFixturePrefixes(root).some((prefix) =>
     pathHitsForbiddenFixturePrefix(path, prefix),
   );
