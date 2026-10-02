@@ -38,7 +38,11 @@ import {
   startFakeGateway,
 } from "../../testing/fake-gateway.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
-import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
+import type {
+  ActivationPreparation,
+  ExecutorSessionActivationInput,
+} from "../conversation/index.js";
 
 import {
   type ClaudeExecutorDependencies,
@@ -186,6 +190,12 @@ const scriptedQuery =
         script.driver ?? driverPath,
         log,
         ...(script.args ?? ["--strict-mcp-config"]),
+        ...(options.plugins ?? []).flatMap((plugin) => [
+          plugin.skipMcpDiscovery === true
+            ? "--plugin-dir-no-mcp"
+            : "--plugin-dir",
+          plugin.path,
+        ]),
       ],
       command: options.pathToClaudeCodeExecutable ?? "",
       cwd: options.cwd,
@@ -492,6 +502,82 @@ describe("Claude Code Session conversation", () => {
     });
     expect(coding?.settingSources).toEqual([]);
     expect(coding?.permissionMode).toBe("dontAsk");
+  });
+
+  it("hands a coding worker Maia's worker Skill as a launch plugin and the Skill tool", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+    const query = context.dependencies.query;
+    const open = (preparation?: ActivationPreparation, script?: Script) =>
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: { ...activation(context.root), access: "write" },
+            dependencies: {
+              ...context.dependencies,
+              query: (request) => {
+                seen.push(request.options);
+                return (
+                  script === undefined
+                    ? query
+                    : scriptedQuery(script, context.log)
+                )(request);
+              },
+            },
+            ...(preparation === undefined ? {} : { preparation }),
+          }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        ),
+      ).then(() => seen.at(-1));
+    const injected: ActivationPreparation = {
+      skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
+    };
+    const plugin = join(
+      context.root,
+      "state",
+      "harness",
+      "claude",
+      "worker-skills",
+      MAIA_WORKER_SKILL.digest.slice(0, 32),
+    );
+    const options = await open(injected);
+    expect(options?.plugins).toEqual([
+      { path: plugin, skipMcpDiscovery: true, type: "local" },
+    ]);
+    expect(options?.skills).toEqual(["maia:maia-worker"]);
+    expect(options?.tools).toContain("Skill");
+    expect(options?.allowedTools).toEqual(options?.tools);
+    expect(options?.settingSources).toEqual([]);
+    expect(
+      await readFile(join(plugin, "skills/maia-worker/SKILL.md"), "utf8"),
+    ).toBe(MAIA_WORKER_SKILL.markdown);
+    expect(
+      JSON.parse(
+        await readFile(join(plugin, ".claude-plugin/plugin.json"), "utf8"),
+      ),
+    ).toMatchObject({ name: "maia" });
+    await expect(readdir(join(context.root, "account"))).resolves.toEqual([]);
+
+    const plain = await open();
+    expect(plain?.plugins).toBeUndefined();
+    expect(plain?.skills).toBeUndefined();
+    expect(plain?.tools).not.toContain("Skill");
+    const stale = await open({
+      skills: [{ digest: "0".repeat(64), name: "maia-worker" }],
+    });
+    expect(stale?.plugins).toBeUndefined();
+
+    await expect(
+      open(injected, {
+        args: ["--plugin-dir", plugin],
+        subscriptionType: "Claude Max",
+      }),
+    ).rejects.toMatchObject({ code: "configuration_invalid" });
+    await expect(
+      open(injected, {
+        args: ["--plugin-dir-no-mcp", join(context.root, "elsewhere")],
+        subscriptionType: "Claude Max",
+      }),
+    ).rejects.toMatchObject({ code: "configuration_invalid" });
   });
 
   it("closes an idle Session whose message stream is still waiting", async () => {

@@ -182,21 +182,43 @@ const sandboxFor = (
  */
 const GUARD_TIMEOUT_SECONDS = APPROVAL_TTL_MILLISECONDS / 1000 + 60;
 
+/**
+ * A coding worker with a person to answer also gets AskUserQuestion, and
+ * the Skill tool when Maia injected its worker Skill plugin.
+ */
 const workerTools = (input: {
   readonly activation: Pick<ExecutorSessionActivationInput, "access">;
   readonly questions?: boolean;
+  readonly workerPlugin?: unknown;
 }): string[] => [
   ...toolsFor(input.activation.access),
   ...(input.questions === true && input.activation.access === "write"
     ? [ASK_USER_QUESTION_TOOL]
     : []),
+  ...(input.workerPlugin === undefined ? [] : ["Skill"]),
 ];
+
+/** The worker Skill plugin and the Skills it carries, when Maia injected them. */
+const workerSkillOptions = (
+  plugin:
+    | undefined
+    | { readonly directory: string; readonly skills: readonly string[] },
+): Pick<Options, "plugins" | "skills"> =>
+  plugin === undefined
+    ? {}
+    : {
+        plugins: [
+          { path: plugin.directory, skipMcpDiscovery: true, type: "local" },
+        ],
+        skills: [...plugin.skills],
+      };
 
 /**
  * Maia's Claude worker profiles: no filesystem settings, hooks or MCP. A
  * reading worker gets Read, Grep and Glob; a coding worker also gets the
- * editors and Bash in its sandbox. The PreToolUse guard confines each call
- * to the worktree.
+ * editors and Bash in its sandbox, and the Skill tool for the Skills of
+ * Maia's worker plugin when it has one. The PreToolUse guard confines each
+ * call to the worktree.
  */
 export const claudeSessionOptions = (input: {
   readonly activation: ExecutorSessionActivationInput;
@@ -207,6 +229,11 @@ export const claudeSessionOptions = (input: {
   readonly questions?: boolean;
   readonly sessionUuid: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
+  /** Maia's worker Skill plugin folder and the Skills it carries. */
+  readonly workerPlugin?: {
+    readonly directory: string;
+    readonly skills: readonly string[];
+  };
 }): Options => ({
   allowedTools: workerTools(input),
   cwd: input.activation.workingDirectory,
@@ -220,6 +247,7 @@ export const claudeSessionOptions = (input: {
   permissionMode: "dontAsk",
   ...sandboxFor(input.activation, input.environment),
   settingSources: [],
+  ...workerSkillOptions(input.workerPlugin),
   spawnClaudeCodeProcess: input.spawn,
   strictMcpConfig: true,
   tools: workerTools(input),
@@ -231,10 +259,31 @@ export const claudeSessionOptions = (input: {
 const refused = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("configuration_invalid", message);
 
+/** The arguments without Maia's own worker Skill plugin, its one admitted plugin. */
+const withoutWorkerPlugin = (
+  arguments_: readonly string[],
+  pluginDirectory: string | undefined,
+): readonly string[] =>
+  arguments_.filter(
+    (argument, index) =>
+      pluginDirectory === undefined ||
+      !(
+        (argument === "--plugin-dir-no-mcp" &&
+          arguments_[index + 1] === pluginDirectory) ||
+        (argument === pluginDirectory &&
+          arguments_[index - 1] === "--plugin-dir-no-mcp")
+      ),
+  );
+
 /** Checks what the SDK asked to launch before the manager starts anything. */
 export const requireExpectedClaudeSpawn = (
   request: SpawnOptions | undefined,
-  expected: { readonly executable: string; readonly workingDirectory: string },
+  expected: {
+    readonly executable: string;
+    /** Maia's worker Skill plugin, admitted without MCP discovery. */
+    readonly pluginDirectory?: string;
+    readonly workingDirectory: string;
+  },
 ): NodeRuntimeError | SpawnOptions => {
   if (request === undefined)
     return refused("The Agent SDK did not request a Claude process.");
@@ -242,7 +291,10 @@ export const requireExpectedClaudeSpawn = (
     return refused("The Agent SDK asked for a different Claude executable.");
   if (request.cwd !== expected.workingDirectory)
     return refused("The Agent SDK asked for a different working directory.");
-  const flags = request.args.filter((argument) =>
+  const flags = withoutWorkerPlugin(
+    request.args,
+    expected.pluginDirectory,
+  ).filter((argument) =>
     forbiddenFlags.some((flag) => argument.startsWith(flag)),
   );
   return flags.length === 0

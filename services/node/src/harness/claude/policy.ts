@@ -52,6 +52,8 @@ export type Realpath = (path: string) => string | undefined;
 type GuardInput = {
   readonly access?: "read" | "write";
   readonly realpath: Realpath;
+  /** The Skills Maia injected; the Skill tool loads these and no other. */
+  readonly skills?: readonly string[];
   readonly tool: string;
   readonly toolInput: unknown;
   /**
@@ -221,12 +223,21 @@ const guardBash = (input: GuardInput): ToolDecision =>
     ? deny("Commands run inside the Session sandbox, never outside it.")
     : allowed;
 
+const guardSkill = (input: GuardInput): ToolDecision => {
+  const skill = field(input.toolInput, "skill");
+  return typeof skill === "string" && (input.skills ?? []).includes(skill)
+    ? allowed
+    : deny("Only the Skills Maia injected are available to a Maia worker.");
+};
+
 /**
  * Decides one tool call for Maia's worker profiles. A reading worker gets
  * Read, Grep and Glob; a coding worker also gets the editors and sandboxed
- * Bash. Each path's real location must stay inside the Session worktree.
+ * Bash, and the Skill tool for the Skills Maia injected. Each path's real
+ * location must stay inside the Session worktree.
  */
 export const guardToolUse = (input: GuardInput): ToolDecision => {
+  if (input.tool === "Skill") return guardSkill(input);
   const access = input.access ?? "read";
   if (!(toolsFor(access) as readonly string[]).includes(input.tool))
     return deny(

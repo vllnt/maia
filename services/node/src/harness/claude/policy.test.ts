@@ -120,6 +120,16 @@ const write = (path: unknown) =>
     ["file_path", path],
   ]);
 
+const skill = (name: unknown, skills?: readonly string[]) =>
+  guardToolUse({
+    access: "write",
+    realpath: (path) => path,
+    ...(skills === undefined ? {} : { skills }),
+    tool: "Skill",
+    toolInput: { skill: name },
+    worktree: "/work",
+  }).allowed;
+
 describe("Claude coding worker tool policy", () => {
   it("allows the editors and sandboxed Bash inside the worktree", () => {
     expect([
@@ -198,6 +208,13 @@ describe("Claude coding worker tool policy", () => {
       decideCoding("Agent", { prompt: "x" }),
       decideCoding("mcp__x__y", {}),
     ]).toEqual([false, false, false, false]);
+  });
+
+  it("loads only the Skills Maia injected through the Skill tool", () => {
+    expect(skill("maia:maia-worker", ["maia:maia-worker"])).toBe(true);
+    expect(skill("deep-research", ["maia:maia-worker"])).toBe(false);
+    expect(skill(["maia:maia-worker"], ["maia:maia-worker"])).toBe(false);
+    expect(skill("maia:maia-worker")).toBe(false);
   });
 
   it("keeps a reading worker away from the editors and Bash", () => {

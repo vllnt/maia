@@ -27,6 +27,7 @@ import {
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
 import {
+  type ActivationPreparation,
   conversationProcessUsage,
   type ConversationPromptRun,
   type ExecutorSessionActivationInput,
@@ -50,6 +51,7 @@ import {
 } from "./session-launch.js";
 import { type ClaudeApprovals, ClaudeTurns } from "./turns.js";
 import { claudeUsageFromResponse } from "./usage.js";
+import { type ClaudeWorkerPlugin, claudeWorkerPlugin } from "./worker-skill.js";
 
 /** The Agent SDK's `query`, injectable so tests drive a scripted Claude. */
 export type ClaudeQueryFunction = (input: {
@@ -107,6 +109,8 @@ type OpenInput = {
   readonly dependencies: ClaudeExecutorDependencies;
   /** Where the conversation reports its items, when the Node streams them. */
   readonly items?: SessionItemSink;
+  /** What this launch's preparation injected, such as worker Skills. */
+  readonly preparation?: ActivationPreparation;
 };
 
 const INITIALIZE_TIMEOUT = "60 seconds";
@@ -252,10 +256,17 @@ type QueryLaunch = {
   readonly turns: ClaudeTurns;
 };
 
-/** Maia's worker profile around the planned environment and the bridge's spawner. */
+const withPlugin = (workerPlugin: ClaudeWorkerPlugin | undefined) =>
+  workerPlugin === undefined ? {} : { workerPlugin };
+
+/**
+ * Maia's worker profile around the planned environment and the bridge's
+ * spawner, with the Skills Maia injected for the guard and the Skill tool.
+ */
 const queryOptions = (
   { activation }: OpenInput,
   { approvals, bridge, files, turns, ...launch }: QueryLaunch,
+  workerPlugin: ClaudeWorkerPlugin | undefined,
 ) =>
   claudeSessionOptions({
     ...launch,
@@ -264,12 +275,14 @@ const queryOptions = (
       access: activation.access,
       ...(approvals === undefined ? {} : { approvals }),
       realpath,
+      skills: workerPlugin?.skills ?? [],
       unsafeLink: unsafeLinkIn(files),
       worktree:
         realpath(activation.workingDirectory) ?? activation.workingDirectory,
     }),
     questions: approvals !== undefined,
     spawn: (request) => bridge.capture(request),
+    ...withPlugin(workerPlugin),
   });
 
 /**
@@ -294,6 +307,13 @@ const personApprovals = Effect.fn("ClaudeSession.personApprovals")(function* (
   } satisfies ClaudeApprovals;
 });
 
+const workerPluginFor = (input: OpenInput, files: FileSystem.FileSystem) =>
+  claudeWorkerPlugin(
+    files,
+    input.activation.nodePrivateRoot,
+    input.preparation,
+  );
+
 /** Creates the SDK query; the SDK asks the bridge for its process at once. */
 const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
   input: OpenInput,
@@ -312,7 +332,8 @@ const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
       input.items === undefined ? undefined : new ClaudeItemStream(input.items),
     ),
   };
-  const options = queryOptions(input, launch);
+  const workerPlugin = yield* workerPluginFor(input, launch.files);
+  const options = queryOptions(input, launch, workerPlugin);
   const query = input.dependencies.query({
     options,
     prompt: launch.turns.prompts,
@@ -323,18 +344,30 @@ const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
     ...(gateway === undefined ? {} : { gateway }),
     options,
     query,
+    ...withPlugin(workerPlugin),
   };
+});
+
+type StartedQuery = Effect.Success<ReturnType<typeof startQuery>>;
+
+/** The approved executable, the worktree and Maia's own plugin, if any. */
+const expectedSpawn = (input: OpenInput, started: StartedQuery) => ({
+  executable: started.executable,
+  ...(started.workerPlugin === undefined
+    ? {}
+    : { pluginDirectory: started.workerPlugin.directory }),
+  workingDirectory: input.activation.workingDirectory,
 });
 
 /** Launches the exact approved `claude` through the process manager. */
 const launchClaude = Effect.fn("ClaudeSession.launch")(function* (
   input: OpenInput,
-  started: Effect.Success<ReturnType<typeof startQuery>>,
+  started: StartedQuery,
 ) {
-  const spawn = requireExpectedClaudeSpawn(started.bridge.spawnRequest, {
-    executable: started.executable,
-    workingDirectory: input.activation.workingDirectory,
-  });
+  const spawn = requireExpectedClaudeSpawn(
+    started.bridge.spawnRequest,
+    expectedSpawn(input, started),
+  );
   if ("code" in spawn) return yield* Effect.fail(spawn);
   const process_ = yield* input.dependencies.manager.spawn(
     claudeSessionLaunchRequest({

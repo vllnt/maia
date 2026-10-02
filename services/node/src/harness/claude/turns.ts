@@ -124,6 +124,8 @@ export type ClaudeGuardInput = {
    */
   readonly approvals?: ClaudeApprovals;
   readonly realpath: Realpath;
+  /** The plugin-qualified Skills Maia injected for the Skill tool. */
+  readonly skills?: readonly string[];
   /**
    * Whether an edit through these paths, outermost first, could land outside
    * the worktree through a link.
