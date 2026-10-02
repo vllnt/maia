@@ -1721,10 +1721,18 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   producer); one durable row per delta; a separate attach WebSocket path
   (a second admission and authentication surface); duplicating the reducer
   in the CLI.
+- **Accepted risk:** records keep what the harness shows a person, as
+  reported: commands, tool arguments, output, diffs and absolute worktree
+  paths. Maia applies no heuristic redaction, which would miss secrets and
+  corrupt evidence; the Codex worker profile denies credential reads, and
+  raw or encrypted reasoning never enters a record. A secret a command
+  prints stays in `session_stream_records` until a purge exists. Rows refuse
+  updates, not deletes, so a purge needs no schema change.
 - **Consequences:** Claude Code and Pi adapters (S12c) and the Desktop
   timeline (S12d) reuse the writer, the vocabulary and the reducer.
-  Retention of `session_stream_records` is unbounded until a retention
-  policy lands with session archive.
+  Retention is unbounded: a purge when a Session is archived (S5) and an age
+  limit are the S12 follow-up S12r in the roadmap, pending the owner's
+  retention choice.
 - **Links:** [roadmap S12](../ROADMAP.md#swarm-coordination-slices),
   [contracts](./reference/contracts.md#events-traces-and-cursors),
   [CLI reference](./reference/cli.md).

@@ -666,8 +666,9 @@ must produce the expected records, and one shared test checks ordering
 worker may emit the vocabulary directly.
 
 **One writer, two lanes.** A per-Session ingest assigns the owner sequence.
-The live lane publishes to an in-memory PubSub, coalescing deltas every
-33–50 ms and keeping each open item's current text, so a late viewer sees a
+The live lane offers each attachment its own bounded queue, never a shared
+PubSub, coalescing deltas every 33 ms and keeping each open item's current
+text, so a late viewer sees a
 partial answer at once. The durable lane commits finished items and
 checkpoints about every 400 ms in batched transactions, never one row per
 token. Live delivery does not wait for the durable commit.
@@ -676,8 +677,9 @@ token. Live delivery does not wait for the durable commit.
 client's cursor, or send a snapshot when the gap exceeds 1,000 records or
 8 MiB, then send `synchronized`, then live records; the client drops
 duplicates by sequence. A changed `epoch` means the Node restarted and the
-client resynchronizes. Open approval requests are delivered again on every
-attach. A slow subscriber gets `resync` instead of slowing the producer or
+client resynchronizes. An open approval request is an open item, so
+`synchronized` lists it on every attach (no adapter produces one yet: Codex
+runs with approvals off). A slow subscriber gets `resync` instead of slowing the producer or
 other viewers. One controller holds input and approvals; any number of
 viewers observe. `sessions.watch` carries only state and activity for
 dashboards; full item streams go to attached Sessions only.
@@ -710,7 +712,16 @@ re-exports it unchanged.
   mapping, and one shared ordering check applies to every adapter.
 - `synchronized` carries each open item's text so far (its newest 96 KiB
   across all open items), so a late viewer starts from the partial answer and
-  appends live deltas; open approval requests come again on every attach.
+  appends live deltas. A cut tail sets `truncated`; the CLI prints it after
+  an ellipsis.
+- A durable batch that fails commits again per Session, then per record: a
+  record the store rejects while others commit is dropped and logged, so one
+  Session cannot block the others; when every record fails, the retries back
+  off up to 12.8 s, and each Session keeps at most 16,384 records or 32 MiB
+  pending.
+- Records keep commands, arguments, output, diffs and absolute paths as the
+  harness reported them, without redaction, and nothing purges them yet
+  ([decision](../decisions.md#d-nnn)).
 - A full attachment queue (256 records or 2 MiB) fails that queue: the viewer
   gets `resync` once its socket drains, or the socket closes with 4429 if it
   stays stalled past the write deadline. Either way it reattaches after its
