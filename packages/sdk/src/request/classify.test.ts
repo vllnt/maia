@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { classifyClientError, MaiaClientError } from "../index.js";
+import {
+  classifyClientError,
+  createLocalNodeClient,
+  MaiaClientError,
+} from "../index.js";
 
 const remote = (code: string, retryable = false) =>
   new MaiaClientError("remote_error", "The Node refused.", {
@@ -90,4 +94,39 @@ void test("a platform's own reason wins over the transport code", () => {
     classifyClientError(native("something_else"), { mutation: false }).kind,
     "cancelled",
   );
+});
+
+/** A client whose transport stops every request as a platform would, with `reason`. */
+const stoppedBy = (reason: string) =>
+  createLocalNodeClient({
+    request: () =>
+      Promise.reject(
+        new MaiaClientError("cancelled", "Stopped.", { cause: { reason } }),
+      ),
+  });
+
+const respond = (reason: string) =>
+  stoppedBy(reason)
+    .respondToInteraction(
+      {
+        answer: { kind: "text", value: "Target main." },
+        commandId: "command_answer",
+        expectedRevision: "1",
+        interactionId: "interaction_01",
+      },
+      { messageId: "request_01" },
+    )
+    .then(
+      () => assert.fail("The request should fail."),
+      (error: unknown) => classifyClientError(error, { mutation: true }),
+    );
+
+void test("a declined native confirmation stays declined through a mutation, not outcome_unknown", async () => {
+  assert.deepEqual(await respond("confirmation_declined"), {
+    code: "confirmation_declined",
+    kind: "declined",
+    retryable: false,
+  });
+  const lost = await respond("outcome_unknown");
+  assert.equal(lost.kind, "outcome_unknown");
 });

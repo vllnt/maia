@@ -9,6 +9,7 @@ import {
 } from "@maiaos/protocol";
 import * as Effect from "effect/Effect";
 
+import { platformStoppedBeforeDispatch } from "./classify.js";
 import { MaiaClientError } from "./client-error.js";
 import { localNodeRequestPayloadParser } from "./envelope-schema.js";
 import type {
@@ -213,6 +214,7 @@ const uncertainMutation = <TError>(
   cancelledBeforeRequest: boolean,
 ): MaiaClientError | TError =>
   error instanceof MaiaClientError &&
+  !platformStoppedBeforeDispatch(error) &&
   (error.code === "invalid_response" ||
     error.code === "correlation_mismatch" ||
     error.code === "transport_failure" ||
