@@ -53,6 +53,10 @@
       "types": "./dist/single-session/index.d.ts",
       "import": "./dist/single-session/index.js"
     },
+    "./session-attach": {
+      "types": "./dist/session-attach/index.d.ts",
+      "import": "./dist/session-attach/index.js"
+    },
     "./workspace-scope": {
       "types": "./dist/workspace-scope/index.d.ts",
       "import": "./dist/workspace-scope/index.js"
