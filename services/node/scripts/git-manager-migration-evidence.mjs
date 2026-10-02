@@ -136,9 +136,9 @@ const requiredTests = [
 ];
 
 /** @param {string} message @returns {never} */
-const fail = (message) => {
+function fail(message) {
   throw new Error(message);
-};
+}
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isObject = (value) =>
