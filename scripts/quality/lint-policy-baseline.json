@@ -295,8 +295,6 @@
     "maia-effect/restricted-imports": {
       "apps/cli/src/connection/login.ts": 1,
       "apps/cli/src/development/cli.ts": 1,
-      "apps/client/src/features/terminal/session/machine.ts": 1,
-      "apps/client/src/features/terminal/session/use-view.ts": 1,
       "packages/agent/src/extensions/goal/extension.ts": 4,
       "packages/agent/src/extensions/process/manager.ts": 1,
       "packages/agent/src/extensions/tasks/extension.ts": 4,

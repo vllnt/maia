@@ -110,8 +110,8 @@ src/
   `@tamagui/config`, a compiler, a Vite integration, another styling library,
   or a second theme/token object without a fresh dependency-admission decision.
 - Use Tamagui themes, tokens, media, `styled`, and typed variants for visual
-  primitives. Effect services, XState machines, reducers, registries, durable
-  formats, and terminal contracts must not import Tamagui.
+  primitives. Effect services, lifecycle transition tables, reducers,
+  registries, durable formats, and terminal contracts must not import Tamagui.
 - Tokens are semantic and platform-neutral. Components consume tokens rather
   than introducing raw color, spacing, typography, radius, motion, elevation,
   focus, or disabled-state values unless a measured platform limitation is
@@ -156,9 +156,9 @@ src/
   accessibility projection.
 - Tab or pane behavior: no pane model is mounted or planned
   ([UI target](../../docs/clients/ui.md)). A future one starts from a
-  declarative bounded model and pure reducer, adds an XState transition only
-  for a real competing interaction lifecycle, then connects a small
-  feature-owned view and deterministic tests.
+  declarative bounded model and pure reducer, adds an Effect lifecycle
+  transition only for a real competing interaction lifecycle, then connects a
+  small feature-owned view and deterministic tests.
 - Terminal adapter: implement the typed Effect-backed terminal client port at
   the platform/SDK edge. Do not import it into design primitives, bypass the
   observer/controller lease and receipt rules, or replace unavailable authority
@@ -181,10 +181,12 @@ src/
   update exact focus in place; detail opens as bounded overlays rather than a
   page hierarchy. The Swarm Canvas is a rebuildable projection and never a
   workflow graph or authority source.
-- Use XState for interaction lifecycles with meaningful guarded states, such as
-  the terminal session's connection and controller lifecycle. Keep pure layout-tree
-  transformations as synchronous domain logic rather than hiding them in
-  machine actions.
+- Model an interaction lifecycle with meaningful guarded states, such as the
+  terminal session's connection and controller lifecycle, as a typed transition
+  table in which an unlisted event leaves the state unchanged, and keep its
+  state in an Effect `Ref` or `SubscriptionRef`; do not import XState. Keep
+  pure layout-tree transformations as synchronous domain logic rather than
+  hiding them in lifecycle transitions.
 - Use Effect at real SDK, cache, subscription, stream, cancellation, retry,
   timeout, and scoped-resource boundaries. Do not add Effect to a pure render
   hot path or wrap deterministic presentation transforms ceremonially.

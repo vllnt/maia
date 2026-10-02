@@ -37,8 +37,7 @@
     "react-native-safe-area-context": "5.7.0",
     "react-native-svg": "15.15.4",
     "react-native-web": "0.21.2",
-    "react-native-worklets": "0.10.1",
-    "xstate": "catalog:"
+    "react-native-worklets": "0.10.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.12.1",

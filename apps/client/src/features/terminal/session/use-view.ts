@@ -1,31 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { createActor } from "xstate";
+import { runEffectSync } from "../../../platform/runtime";
 
 import {
-  terminalSessionMachine,
+  initialTerminalSessionViewState,
+  makeTerminalSessionLifecycle,
+  type TerminalSessionLifecycle,
   type TerminalSessionViewEvent,
   type TerminalSessionViewState,
 } from "./machine";
 
+/** Projects one mounted terminal view lifecycle into React state. */
 export function useTerminalSessionView() {
-  const actor = useRef<ReturnType<typeof createActor> | undefined>(undefined);
-  const [status, setStatus] =
-    useState<TerminalSessionViewState>("disconnected");
+  const lifecycle = useRef<TerminalSessionLifecycle | undefined>(undefined);
+  const [status, setStatus] = useState<TerminalSessionViewState>(
+    initialTerminalSessionViewState,
+  );
   const send = useCallback((event: TerminalSessionViewEvent) => {
-    actor.current?.send(event);
+    const current = lifecycle.current;
+    if (current !== undefined) setStatus(runEffectSync(current.send(event)));
   }, []);
 
   useEffect(() => {
-    const machine = createActor(terminalSessionMachine).start();
-    actor.current = machine;
-    const subscription = machine.subscribe((snapshot) => {
-      setStatus(snapshot.value);
-    });
+    lifecycle.current = runEffectSync(makeTerminalSessionLifecycle);
     return () => {
-      subscription.unsubscribe();
-      machine.stop();
-      actor.current = undefined;
+      lifecycle.current = undefined;
     };
   }, []);
 
