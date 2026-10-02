@@ -10,6 +10,7 @@ import { Effect, Result } from "effect";
 
 import { launchEffect } from "../../platform/runtime";
 
+import { codeLabel } from "./lists";
 import { ConfirmAction } from "./overlays";
 
 type Phase =
@@ -31,14 +32,12 @@ const COPY: Readonly<
   archive: {
     button: "Archive Session",
     done: "Archived",
-    effect:
-      "The Session stops, its uncommitted work is committed to its branch (kept), and its worktree is removed after a delay. Merging stays with you.",
+    effect: "Stops it and commits its work to its kept branch.",
   },
   resume: {
     button: "Resume Session",
     done: "Resumed",
-    effect:
-      "The Session starts again on its recorded vendor thread when it has one.",
+    effect: "Starts it again on its thread.",
   },
   stop: {
     button: "Stop Session",
@@ -58,7 +57,7 @@ const detail = (action: LifecycleAction, target: string, phase: Phase) => {
   if (phase.kind === "preparing") return `Preparing to ${action} ${target}…`;
   const { kind, request } = phase;
   const unknown = kind === "ready" && phase.unknown;
-  return `${COPY[action].button} ${target} at revision ${request.expectedRevision} (command ${request.commandId}). ${COPY[action].effect}${unknown ? " The last attempt has an unknown outcome; this repeats the same command." : ""}`;
+  return `${codeLabel(action)} ${target} at revision ${request.expectedRevision} (command ${request.commandId}). ${COPY[action].effect}${unknown ? " The last attempt has an unknown outcome; this repeats the same command." : ""}`;
 };
 
 /** Prepares the request when the dialog opens; a refusal closes it. */

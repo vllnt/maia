@@ -71,7 +71,7 @@ export function ChangesPanel({ state }: { readonly state?: SessionViewState }) {
           flex={1}
           fontSize="$body"
           fontWeight="600"
-          level={4}
+          level={3}
         >
           Changes
         </Heading>
@@ -81,12 +81,12 @@ export function ChangesPanel({ state }: { readonly state?: SessionViewState }) {
       </View>
       {diffError === undefined ? undefined : (
         <Text color="$errorForeground" fontSize="$meta" role="alert">
-          {`The last diff read failed (${diffError}); showing the previous one.`}
+          {`Diff read failed (${diffError})`}
         </Text>
       )}
       {diff?.files.length === 0 ? (
         <Text color="$mutedForeground" fontSize="$meta">
-          No changes against the base yet.
+          No changes yet
         </Text>
       ) : undefined}
       <View gap="$space2" role="list">
@@ -96,7 +96,7 @@ export function ChangesPanel({ state }: { readonly state?: SessionViewState }) {
       </View>
       {diff !== undefined && diff.totalFiles > diff.files.length ? (
         <Text color="$mutedForeground" fontSize="$meta">
-          {`${String(diff.totalFiles - diff.files.length)} more files; run maia session diff for all.`}
+          {`+${String(diff.totalFiles - diff.files.length)} more files`}
         </Text>
       ) : undefined}
     </View>

@@ -50,6 +50,15 @@ const runtimeLine = (runtime?: SessionRuntime): string =>
 const join = (parts: readonly (string | undefined)[]) =>
   parts.filter((part) => part !== undefined && part !== "").join(" · ");
 
+/** The Node-reported Session state. */
+function StateBadge({ state }: { readonly state?: SessionViewState }) {
+  const session = state?.session;
+  if (session === undefined) return null;
+  return (
+    <Badge tone={stateTone(session.state)}>{stateLabel(session.state)}</Badge>
+  );
+}
+
 /** Title, Project, executor, model, account, time, tokens and identity. */
 function Summary({
   projectName,
@@ -66,7 +75,7 @@ function Summary({
 }) {
   return (
     <View gap="$space1" role="group" {...semanticLabelProps("Summary")}>
-      <Heading color="$foreground" fontSize="$body" fontWeight="600" level={4}>
+      <Heading color="$foreground" fontSize="$body" fontWeight="600" level={3}>
         {summary.title}
       </Heading>
       <Text color="$mutedForeground" fontSize="$control">
@@ -83,7 +92,7 @@ function Summary({
             ? undefined
             : `${summary.elapsed} elapsed`,
           summary.tokens === undefined ? undefined : `${summary.tokens} tokens`,
-          `${String(summary.turns)} turns`,
+          `${String(summary.turns)} ${summary.turns === 1 ? "turn" : "turns"}`,
           runtimeLine(runtime),
         ])}
       </Text>
@@ -92,7 +101,7 @@ function Summary({
       </Text>
       {state?.error === undefined ? undefined : (
         <Text color="$errorForeground" fontSize="$meta" role="alert">
-          {`The last read failed (${state.error}); showing what the Node last returned.`}
+          {`Read failed (${state.error})`}
         </Text>
       )}
     </View>
@@ -103,7 +112,11 @@ type Props = {
   readonly attach?: SessionAttach;
   readonly client: CockpitClient;
   readonly composerSurface: string;
-  readonly onBack: () => void;
+  /**
+   * Back to the list, with the Project title. A page whose shell header
+   * owns back and the title omits it; the state badge stays either way.
+   */
+  readonly onBack?: () => void;
   readonly onControls: (controls?: SessionDetailControls) => void;
   readonly onLifecycle: (action: LifecycleAction) => void;
   readonly projectName: string;
@@ -224,18 +237,18 @@ export function SessionDetail(props: Props) {
       role="region"
       {...semanticLabelProps(`Session ${sessionId}`)}
     >
-      <ViewHeader
-        headingLevel={3}
-        headingRef={heading}
-        onBack={onBack}
-        title={projectName}
-      >
-        {state?.session === undefined ? undefined : (
-          <Badge tone={stateTone(state.session.state)}>
-            {stateLabel(state.session.state)}
-          </Badge>
-        )}
-      </ViewHeader>
+      {onBack === undefined ? (
+        <StateBadge {...known} />
+      ) : (
+        <ViewHeader
+          headingLevel={2}
+          headingRef={heading}
+          onBack={onBack}
+          title={projectName}
+        >
+          <StateBadge {...known} />
+        </ViewHeader>
+      )}
       <Body
         conversation={
           <Conversation

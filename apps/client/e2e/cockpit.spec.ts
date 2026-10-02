@@ -49,7 +49,9 @@ const mutations = async (page: Page) => {
     .map((call) => call.method)
     .filter((method) =>
       [
+        "session.archive",
         "session.create",
+        "session.resume",
         "session.start",
         "session.stop",
         "turn.interrupt",
@@ -85,11 +87,12 @@ test("@desktop keyboard triage walks attention by exact ID and confirms a stop",
   await page.keyboard.press("Escape");
   await expect(help).toHaveCount(0);
   await page.keyboard.press("a");
+  const archive = page.getByRole("dialog", { name: "Archive Session" });
   await expect(
-    work(page).getByText(
-      /Session archive is not an operation on this Node yet/u,
-    ),
+    archive.getByText(new RegExp(`^Archive ${sessionId} in Project \\d+`, "u")),
   ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(archive).toHaveCount(0);
   await page.keyboard.press("x");
   const confirm = page.getByRole("dialog", { name: "Stop Session" });
   await expect(
@@ -159,9 +162,7 @@ test("@desktop the launcher narrows scope, opens Sessions and runs commands with
   await page.keyboard.press("Enter");
   const sheet = page.getByRole("dialog", { name: "New Session" });
   await expect(sheet).toBeVisible();
-  await expect(
-    sheet.getByText(/this Node offers no model choice yet/u),
-  ).toBeVisible();
+  await expect(sheet.getByText("Model: account default")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   expect(await mutations(page)).toEqual([]);
@@ -263,9 +264,7 @@ test("@desktop the focused Session sends with the keyboard and waits for the fin
   await page.keyboard.press("Enter");
   const detail = page.getByRole("region", { name: "Session session_1_0" });
   await expect(detail.getByText("Seed reply 2")).toBeVisible();
-  await expect(
-    detail.getByText(/session_1_0 · revision 3 · codex-cli/u),
-  ).toBeVisible();
+  await expect(detail.getByText("session_1_0 · revision 3")).toBeVisible();
   const composer = detail.getByRole("textbox", {
     name: "Message this Session",
   });
@@ -343,7 +342,7 @@ test("@desktop keyboard triage works inside the compact Work sheet", async ({
   const label = (await row.getAttribute("aria-label")) ?? "";
   const sessionId = /(session_\d+_\d+)/u.exec(label)?.[1] ?? "";
   await page.keyboard.press("Enter");
-  await expect(sheet.getByRole("heading", { level: 3 })).toBeFocused();
+  await expect(sheet.getByRole("heading", { level: 2 })).toBeFocused();
   await expect(
     sheet.getByText(new RegExp(`^${sessionId} · revision`, "u")),
   ).toBeVisible();

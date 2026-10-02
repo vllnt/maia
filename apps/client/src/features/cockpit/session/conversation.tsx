@@ -56,11 +56,17 @@ function Entry({
 
 /** An item's text so far, marked when the Node cut it at its bound. */
 const shown = ({ text, truncated }: SessionViewItem) =>
-  truncated ? `${text} … (cut by the Node)` : text;
+  truncated ? `${text} … (truncated)` : text;
 
-/** The state an item shows: running while open, otherwise how it ended. */
+/** The state an item shows: running while open, how it ended otherwise. */
 const itemState = ({ status }: SessionViewItem) =>
   status === "open" ? "running" : status;
+
+/** A badge for what differs from a plain finish; none otherwise. */
+const unusual = (entry: SessionViewItem) => {
+  const state = itemState(entry);
+  return state === "completed" ? {} : { status: state };
+};
 
 type ItemOf<TKind extends SessionViewItem["item"]["kind"]> = Extract<
   SessionViewItem["item"],
@@ -82,12 +88,6 @@ function Approval({
       status={item.decision ?? (pending ? "pending" : status)}
     >
       <MessageText text={text} />
-      {pending ? (
-        <Text color="$mutedForeground" fontSize="$meta" role="status">
-          Pending approval. Answering approvals from Desktop arrives with the
-          approvals operations; nothing is decided here.
-        </Text>
-      ) : undefined}
     </Entry>
   );
 }
@@ -103,7 +103,7 @@ function Call({
   readonly entry: SessionViewItem;
 }) {
   return (
-    <Entry author={author} status={itemState(entry)}>
+    <Entry author={author} {...unusual(entry)}>
       {call === undefined ? undefined : (
         <MonoBlock label={call.label}>{call.text}</MonoBlock>
       )}
@@ -129,13 +129,12 @@ function Item({
   readonly entry: SessionViewItem;
 }) {
   const { item } = entry;
-  const state = itemState(entry);
   switch (item.kind) {
     case "message":
       return (
         <Entry
           author={item.role === "user" ? "You" : agent}
-          {...(state === "completed" ? {} : { status: state })}
+          {...unusual(entry)}
         >
           <MessageText text={shown(entry)} />
         </Entry>
@@ -166,7 +165,7 @@ function Item({
       );
     case "file_change":
       return (
-        <Entry author="Changed files" status={state}>
+        <Entry author="Changed files" {...unusual(entry)}>
           <MonoBlock label="Changed files">{fileLines(item)}</MonoBlock>
         </Entry>
       );
@@ -219,18 +218,20 @@ function TurnEntry({
         </Entry>
       ) : undefined}
       {settled === undefined || turn.items.length === 0 ? undefined : (
-        <Badge tone={tone(settled)}>{`Turn ${codeLabel(settled)}`}</Badge>
+        <Badge tone={tone(settled)}>
+          {`Turn ${settled.replaceAll("-", " ")}`}
+        </Badge>
       )}
     </View>
   );
 }
 
 const LIVE_LINES: Readonly<Record<LiveState["status"], string>> = {
-  connecting: "Connecting to the live stream…",
-  ended: "The live stream ended",
+  connecting: "Connecting…",
+  ended: "Stream ended",
   live: "Live",
-  reconnecting: "Reconnecting to the live stream after its cursor…",
-  unavailable: "Final replies only on this client",
+  reconnecting: "Reconnecting…",
+  unavailable: "Final replies only",
 };
 
 /** Where the item stream stands, as a polite status line. */
@@ -276,6 +277,8 @@ function FollowingScroll({ children }: { readonly children: ReactNode }) {
       }}
       ref={scroll}
       scrollEventThrottle={100}
+      // Keyboard users scroll the turns, which hold no focusable control.
+      tabIndex={0}
     >
       {children}
     </ScrollSurface>
@@ -315,9 +318,9 @@ export function Conversation({
       borderColor="$border"
       borderRadius="$panel"
       borderWidth={1}
-      flex={1}
+      flex={scroll ? 1 : undefined}
       gap="$space2"
-      minHeight={240}
+      minHeight={scroll ? 0 : undefined}
       padding="$space4"
       role="region"
     >
@@ -327,7 +330,7 @@ export function Conversation({
           flex={1}
           fontSize="$body"
           fontWeight="600"
-          level={4}
+          level={3}
         >
           Conversation
         </Heading>

@@ -222,20 +222,19 @@ function ModelField({
   if (gateway !== true)
     return (
       <Text color="$mutedForeground" fontSize="$caption">
-        Model: the account’s default. Choosing a model needs a gateway
-        Connection; vendor accounts take none yet.
+        Model: account default
       </Text>
     );
   return (
     <View gap="$space1">
-      <Label>Model (served by the gateway)</Label>
+      <Label>Model</Label>
       <InputField
         {...semanticLabelProps("Model")}
         autoCapitalize="none"
         onChangeText={(model) => {
           onChange({ ...fields, model });
         }}
-        placeholder="gateway default"
+        placeholder="Gateway default"
         value={fields.model ?? ""}
       />
     </View>
@@ -251,14 +250,14 @@ function BaseRefField({
 }) {
   return (
     <View gap="$space1">
-      <Label>Base branch, tag or commit (optional)</Label>
+      <Label>Base branch (worktree)</Label>
       <InputField
         {...semanticLabelProps("Base branch")}
         autoCapitalize="none"
         onChangeText={(baseRef) => {
           onChange({ ...fields, baseRef });
         }}
-        placeholder="main: each Session codes in its own worktree"
+        placeholder="main"
         value={fields.baseRef ?? ""}
       />
     </View>

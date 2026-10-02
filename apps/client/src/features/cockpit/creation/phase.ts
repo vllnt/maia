@@ -63,7 +63,7 @@ export const previewTarget = (
   `Account: ${preview.connection === undefined ? "the Node picks the account with the most usage left" : `${preview.connection.name} (${preview.connection.connectionId})`}`,
   ...(preview.model === undefined ? [] : [`Model: ${preview.model}`]),
   preview.baseRef === undefined
-    ? "Worktree: none; Sessions run in the execution Workspace"
+    ? "Worktree: none"
     : `Worktree: one per Session, from ${preview.baseRef}`,
   `Confirm before ${expiry(preview.expiresAt)}; the preview expires then.`,
 ];

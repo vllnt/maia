@@ -1,0 +1,368 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+import { Effect } from "effect";
+
+import {
+  installCockpitFixture,
+  recordedCalls,
+  SMALL_FIXTURE,
+} from "./cockpit-fixture";
+
+const SCREENSHOTS = "../../.artifacts/session-live-screenshots";
+const STREAMING = "session_4_0";
+
+/** Console errors and uncaught exceptions fail every journey. */
+const watchErrors = (page: Page) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => {
+    errors.push(error.message);
+  });
+  return errors;
+};
+
+const work = (page: Page) =>
+  page.getByRole("region", { exact: true, name: "Work" });
+
+const calls = (page: Page) => Effect.runPromise(recordedCalls(page));
+
+type StreamControl = {
+  readonly push: (
+    sessionId: string,
+    turnId: string,
+    bodies: readonly Record<string, unknown>[],
+  ) => void;
+  readonly resync: (sessionId: string) => void;
+  readonly subscribes: readonly {
+    readonly attachId: string;
+    readonly parameters: Record<string, unknown>;
+  }[];
+};
+
+/** Appends records to the running turn, as the Node's live lane would. */
+const pushRecords = (page: Page, bodies: readonly Record<string, unknown>[]) =>
+  page.evaluate(
+    ([sessionId, records]) => {
+      const control = Reflect.get(
+        Reflect.get(globalThis, "__COCKPIT__") as object,
+        "stream",
+      ) as StreamControl;
+      control.push(sessionId, "turn_live", records);
+    },
+    [STREAMING, bodies] as const,
+  );
+
+/** Ends the attachment with `resync`, as a full queue would. */
+const resyncStream = (page: Page) =>
+  page.evaluate((sessionId) => {
+    const control = Reflect.get(
+      Reflect.get(globalThis, "__COCKPIT__") as object,
+      "stream",
+    ) as StreamControl;
+    control.resync(sessionId);
+  }, STREAMING);
+
+/** Every attach request the relay received, in order. */
+const subscribes = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        Reflect.get(
+          Reflect.get(globalThis, "__COCKPIT__") as object,
+          "stream",
+        ) as StreamControl
+      ).subscribes,
+  );
+
+const openSession = async (page: Page, sessionId: string) => {
+  await page.keyboard.press("ControlOrMeta+k");
+  await page
+    .getByRole("dialog", { name: "Launcher" })
+    .getByRole("textbox")
+    .fill(sessionId);
+  await page.keyboard.press("Enter");
+  const detail = page.getByRole("region", { name: `Session ${sessionId}` });
+  await expect(detail).toBeVisible();
+  return detail;
+};
+
+/** Opens the cockpit; `maximize` gives the Session detail the wide layout. */
+const openCockpit = async (page: Page, maximize = false) => {
+  await Effect.runPromise(installCockpitFixture(page, SMALL_FIXTURE));
+  const errors = watchErrors(page);
+  await page.goto("/");
+  if (maximize)
+    await page
+      .getByRole("button", { exact: true, name: "Maximize work" })
+      .click();
+  await expect(
+    work(page).getByRole("button", { name: /^Needs attention \d+$/u }),
+  ).toBeVisible();
+  return errors;
+};
+
+test("@desktop the Session streams every item kind, reattaches after a resync and settles an interrupt", async ({
+  page,
+}) => {
+  const errors = await openCockpit(page, true);
+  const detail = await openSession(page, STREAMING);
+  const conversation = detail.getByRole("region", { name: "Conversation" });
+  await expect(conversation.getByText("Live", { exact: true })).toBeVisible();
+  await Promise.all(
+    [
+      "Fix the failing test",
+      "Reading the failing test first.",
+      "Tool · read_file",
+      '{"path":"src/app.ts"}',
+      "$ pnpm test",
+      "1 failing: expected 2, got 1",
+      "Changed files",
+      "Approval requested",
+      "Rate limited; retrying.",
+    ].map((text) =>
+      expect(
+        conversation.getByText(text, { exact: true }).first(),
+      ).toBeVisible(),
+    ),
+  );
+  await expect(
+    conversation.getByText("Pending", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    conversation.getByText(/The test fails because app is 1\./u),
+  ).toBeVisible();
+  const summary = detail.getByRole("group", { name: "Summary" });
+  await expect(
+    summary.getByRole("heading", { name: "Fix the failing test" }),
+  ).toBeVisible();
+  await expect(summary.getByText(/Codex CLI · account-0/u)).toBeVisible();
+  await expect(summary.getByText(/4\.2k tokens · 1 turn/u)).toBeVisible();
+  const changes = detail.getByRole("region", { name: "Changes" });
+  await expect(
+    changes.getByText("maia/session_4_0 · 2 files · +128 −42"),
+  ).toBeVisible();
+  await expect(changes.getByRole("listitem")).toHaveCount(2);
+
+  await pushRecords(page, [
+    { delta: "Changing it to 2.", itemId: "item_17", type: "item.delta" },
+  ]);
+  await expect(conversation.getByText(/Changing it to 2\./u)).toBeVisible();
+  await page.screenshot({ path: `${SCREENSHOTS}/desktop-streaming.png` });
+
+  // A resync makes the viewer reattach after its cursor; nothing repeats.
+  await resyncStream(page);
+  await expect
+    .poll(async () => {
+      const requests = await subscribes(page);
+      return requests.length;
+    })
+    .toBe(2);
+  const [, reattach] = await subscribes(page);
+  const cursor = reattach?.parameters;
+  expect(cursor).toEqual({
+    after: { epoch: "instance_cockpit", sequence: 19 },
+    sessionId: STREAMING,
+  });
+  await pushRecords(page, [
+    {
+      delta: " Running the test again.",
+      itemId: "item_17",
+      type: "item.delta",
+    },
+  ]);
+  await expect(
+    conversation.getByText(/Running the test again\./u),
+  ).toBeVisible();
+  await expect(conversation.getByText(/Changing it to 2\./u)).toHaveCount(1);
+
+  // Markup in a message stays text: it never becomes an element.
+  await pushRecords(page, [
+    {
+      item: {
+        kind: "message",
+        role: "assistant",
+        text: '<img src="x" onerror="alert(1)"> [docs](javascript:alert(1))',
+      },
+      itemId: "item_xss",
+      status: "completed",
+      type: "item.completed",
+    },
+  ]);
+  await expect(
+    conversation.getByText(/<img src="x" onerror="alert\(1\)">/u),
+  ).toBeVisible();
+  await expect(page.locator('img[src="x"]')).toHaveCount(0);
+
+  await detail.getByRole("button", { exact: true, name: "Interrupt" }).click();
+  const confirm = page.getByRole("dialog", { name: "Interrupt turn" });
+  await expect(
+    confirm.getByText(/^Interrupt turn_live at revision 1 \(command command_/u),
+  ).toBeVisible();
+  await confirm
+    .getByRole("button", { exact: true, name: "Interrupt turn" })
+    .click();
+  await expect(conversation.getByText("Turn interrupted")).toBeVisible();
+  const afterInterrupt = await calls(page);
+  const interrupts = afterInterrupt.filter(
+    (call) => call.method === "turn.interrupt",
+  );
+  expect(
+    interrupts.map((call) => [
+      call.parameters.turnId,
+      call.parameters.expectedRevision,
+    ]),
+  ).toEqual([["turn_live", "1"]]);
+  const axe = await new AxeBuilder({ page })
+    .include(`[aria-label="Session ${STREAMING}"]`)
+    .analyze();
+  expect(axe.violations).toEqual([]);
+  await page.screenshot({ path: `${SCREENSHOTS}/desktop-interrupted.png` });
+  expect(errors).toEqual([]);
+});
+
+test("@desktop archive keeps the branch, then resume runs the Session again", async ({
+  page,
+}) => {
+  const errors = await openCockpit(page, true);
+  const detail = await openSession(page, STREAMING);
+  await expect(
+    detail
+      .getByRole("region", { name: "Changes" })
+      .getByText("apps/client/review.ts"),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("button", { exact: true, name: "Resume" }),
+  ).toHaveCount(0);
+  await detail.getByRole("button", { exact: true, name: "Archive" }).click();
+  const confirm = page.getByRole("dialog", { name: "Archive Session" });
+  await expect(
+    confirm.getByText(
+      new RegExp(
+        `^Archive ${STREAMING} in Project 4 at revision 3 \\(command command_[0-9a-f]+\\)\\.`,
+        "u",
+      ),
+    ),
+  ).toBeVisible();
+  await page.screenshot({ path: `${SCREENSHOTS}/desktop-archive-confirm.png` });
+  await confirm
+    .getByRole("button", { exact: true, name: "Archive Session" })
+    .click();
+  await expect(
+    work(page).getByText(
+      new RegExp(`^Archived ${STREAMING} \\(receipt receipt_command_`, "u"),
+    ),
+  ).toBeVisible();
+  await expect(detail.getByText("Stopped", { exact: true })).toBeVisible();
+  await expect(
+    detail.getByRole("button", { exact: true, name: "Archive" }),
+  ).toHaveCount(0);
+  await detail.getByRole("button", { exact: true, name: "Resume" }).click();
+  await page
+    .getByRole("dialog", { name: "Resume Session" })
+    .getByRole("button", { exact: true, name: "Resume Session" })
+    .click();
+  await expect(
+    work(page).getByText(new RegExp(`^Resumed ${STREAMING} \\(receipt`, "u")),
+  ).toBeVisible();
+  const afterResume = await calls(page);
+  const lifecycle = afterResume
+    .filter((call) =>
+      ["session.archive", "session.resume"].includes(call.method),
+    )
+    .map((call) => [call.method, call.parameters.expectedRevision]);
+  expect(lifecycle).toEqual([
+    ["session.archive", "3"],
+    ["session.resume", "4"],
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test("@desktop New Session picks the executor, a gateway model and a base branch", async ({
+  page,
+}) => {
+  const errors = await openCockpit(page);
+  await page.keyboard.press("n");
+  const sheet = page.getByRole("dialog", { name: "New Session" });
+  await expect(sheet.getByText("This Node (local)")).toBeVisible();
+  await expect(
+    sheet.getByRole("button", { name: "Codex · 1 accounts, 1 gateways" }),
+  ).toBeVisible();
+  await sheet
+    .getByRole("button", { name: "Claude Code · 1 accounts, 1 gateways" })
+    .click();
+  await sheet.getByRole("button", { exact: true, name: "Project 1" }).click();
+  await sheet.getByRole("button", { name: /^account-1 \(enabled/u }).click();
+  await expect(sheet.getByText("Model: account default")).toBeVisible();
+  await sheet
+    .getByRole("button", { name: "team-gateway (gateway, enabled)" })
+    .click();
+  await sheet.getByRole("textbox", { name: "Model" }).fill("claude-sonnet-5");
+  await sheet.getByRole("textbox", { name: "Base branch" }).fill("main");
+  await sheet
+    .getByRole("textbox", { name: "First message (optional)" })
+    .fill("Review the parser");
+  await page.screenshot({ path: `${SCREENSHOTS}/desktop-new-session.png` });
+  await sheet.getByRole("button", { exact: true, name: "Preview" }).click();
+  await Promise.all(
+    [
+      "Executor: Claude Code",
+      "Account: team-gateway (connection_gateway)",
+      "Model: claude-sonnet-5",
+      "Worktree: one per Session, from main",
+    ].map((line) =>
+      expect(sheet.getByText(line, { exact: true })).toBeVisible(),
+    ),
+  );
+  await sheet
+    .getByRole("button", { exact: true, name: "Create 1 Sessions" })
+    .click();
+  await expect(
+    sheet
+      .getByRole("list", { name: "Creation results" })
+      .getByText("sent", { exact: true }),
+  ).toBeVisible();
+  const afterCreate = await calls(page);
+  const creates = afterCreate.filter(
+    (call) => call.method === "session.create",
+  );
+  expect(creates.map((call) => call.parameters)).toEqual([
+    expect.objectContaining({
+      connectionId: "connection_gateway",
+      executor: "claude-code",
+      model: "claude-sonnet-5",
+      worktree: { baseRef: "main" },
+    }),
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test("@mobile the Session stacks summary, changes and the live conversation", async ({
+  page,
+}) => {
+  await Effect.runPromise(installCockpitFixture(page, SMALL_FIXTURE));
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await page.getByRole("button", { exact: true, name: "Work" }).click();
+  const sheet = page.getByRole("dialog", { name: "Work" });
+  await sheet.getByRole("button", { name: /^All Sessions \d+$/u }).click();
+  await sheet.getByRole("textbox", { name: "Filter Sessions" }).fill(STREAMING);
+  await sheet
+    .getByRole("button", {
+      name: new RegExp(`^running: Project 4, ${STREAMING}$`, "u"),
+    })
+    .click();
+  const detail = sheet.getByRole("region", { name: `Session ${STREAMING}` });
+  await expect(detail.getByText("Changed files")).toBeVisible();
+  await expect(detail.getByText("apps/client/review.ts")).toBeVisible();
+  await expect(detail.getByText("Live", { exact: true })).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > innerWidth,
+  );
+  expect(overflow).toBe(false);
+  await page.screenshot({ path: `${SCREENSHOTS}/mobile-session.png` });
+  await detail.getByRole("button", { exact: true, name: "Back" }).click();
+  await expect(detail).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

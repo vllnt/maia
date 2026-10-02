@@ -5,7 +5,8 @@
 /** @typedef {Record<string, unknown>} CockpitParameters */
 /** @typedef {{ messageId: string, payload: { method: string, parameters: CockpitParameters } }} CockpitEnvelope */
 /** @typedef {{ connections: number, exposed: string[], failEvery: number, maxConcurrent: number, projectsPerWorkspace: number, prompted: string[], sessionsPerProject: number, turnsPerSession: number, workspaces: number }} CockpitConfig */
-/** @typedef {{ createdAt: string, executor: { connectionId: string, kind: string }, id: string, projectId: string, revision: string, schemaVersion: number, state: string, updatedAt: string, workspaceId: string, workspaceRevision: string }} CockpitSession */
+/** @typedef {{ baseRef: string, baseRevision: string, branch: string, setup: string, state: string }} CockpitWorktree */
+/** @typedef {{ createdAt: string, executor: { connectionId: string, kind: string }, id: string, projectId: string, revision: string, schemaVersion: number, state: string, updatedAt: string, workspaceId: string, workspaceRevision: string, worktree?: CockpitWorktree }} CockpitSession */
 /** @typedef {{ createdAt: string, id: string, input: { text: string, type: string }, responseText?: string, revision: string, schemaVersion: number, sessionId: string, sessionRevision: string, state: string, updatedAt: string }} CockpitTurn */
 (() => {
   const config = /** @type {CockpitConfig} */ (
@@ -84,6 +85,33 @@
     return id;
   });
 
+  // The streaming Session (the first of Project 4) codes in a worktree and
+  // runs one turn whose items the attach relay below streams.
+  const STREAMING = "session_4_0";
+  const streaming = node.sessions.get(STREAMING);
+  if (streaming !== undefined)
+    node.sessions.set(STREAMING, {
+      ...streaming,
+      worktree: {
+        baseRef: "main",
+        baseRevision: "a".repeat(40),
+        branch: `maia/${STREAMING}`,
+        setup: "none",
+        state: "active",
+      },
+    });
+  node.turns.set("turn_live", {
+    createdAt: at,
+    id: "turn_live",
+    input: { text: "Fix the failing test", type: "text" },
+    revision: "1",
+    schemaVersion: 1,
+    sessionId: STREAMING,
+    sessionRevision: "3",
+    state: "running",
+    updatedAt: at,
+  });
+
   class CockpitRefusal extends Error {
     /** @param {string} code @param {string} [detail] */
     constructor(code, detail = "Synthetic refusal.") {
@@ -100,6 +128,7 @@
     schemaVersion: "maia.container/v1",
     updatedAt: at,
   }));
+  /** @type {{ configRoot: { kind: string, path?: string }, connectionId: string, createdAt: string, executor: string, gateway?: { baseUrl: string }, limitedUntil: null, maxConcurrentSessions: number, name: string, revision: string, schemaVersion: string, state: string, updatedAt: string }[]} */
   const connections = Array.from(
     { length: config.connections },
     (_, index) => ({
@@ -116,6 +145,21 @@
       updatedAt: at,
     }),
   );
+
+  connections.push({
+    configRoot: { kind: "maia-managed", path: "/tmp/maia-gateway" },
+    connectionId: "connection_gateway",
+    createdAt: at,
+    executor: "gateway",
+    gateway: { baseUrl: "https://gateway.example" },
+    limitedUntil: nil,
+    maxConcurrentSessions: config.maxConcurrent,
+    name: "team-gateway",
+    revision: "1",
+    schemaVersion: "maia.connection/v1",
+    state: "enabled",
+    updatedAt: at,
+  });
 
   /** @template T @param {readonly T[]} items @param {CockpitParameters} parameters */
   const page = (items, parameters) => {
@@ -198,6 +242,294 @@
     return turn;
   };
 
+  // The live item stream (`session.attach`) the native relay would carry:
+  // records per Session with owner sequences, one open attachment per
+  // Session and the Tauri channel callbacks frames go to.
+  /** @typedef {{ kind: string, [key: string]: unknown }} StreamItem */
+  /** @typedef {Record<string, unknown> & { sequence: number, type: string }} StreamRecord */
+  /** @typedef {{ attachId: string, channel: number, index: number }} Attachment */
+  const EPOCH = "instance_cockpit";
+  const streams = {
+    /** @type {Map<string, Attachment>} */
+    attachments: new Map(),
+    /** @type {Map<number, (message: unknown) => void>} */
+    callbacks: new Map(),
+    /** @type {Map<string, Map<string, { item: StreamItem, text: string }>>} */
+    open: new Map(),
+    /** @type {Map<string, StreamRecord[]>} */
+    records: new Map(),
+    /** @type {{ attachId: string, parameters: CockpitParameters }[]} */
+    subscribes: [],
+  };
+  /** @param {string} sessionId @param {Record<string, unknown>} frame */
+  const emit = (sessionId, frame) => {
+    const attachment = streams.attachments.get(sessionId);
+    if (attachment === undefined) return;
+    const callback = streams.callbacks.get(attachment.channel);
+    const text = JSON.stringify({
+      correlationId: attachment.attachId,
+      operationId: "session.attach",
+      protocolVersion: "maia.protocol/v1alpha1",
+      schemaVersion: "maia.node-api/v1",
+      streamId: `stream_${attachment.attachId}`,
+      terminal: false,
+      ...frame,
+    });
+    callback?.({ index: attachment.index, message: { kind: "frame", text } });
+    attachment.index += 1;
+  };
+  /** @param {string} sessionId */
+  const openItems = (sessionId) => {
+    const open =
+      streams.open.get(sessionId) ??
+      /** @type {Map<string, { item: StreamItem, text: string }>} */ (
+        new Map()
+      );
+    streams.open.set(sessionId, open);
+    return open;
+  };
+  /** Assigns the next owner sequence and keeps open item text. @param {string} sessionId @param {string} turnId @param {Record<string, unknown>} body */
+  const record = (sessionId, turnId, body) => {
+    const list = streams.records.get(sessionId) ?? [];
+    streams.records.set(sessionId, list);
+    const next = /** @type {StreamRecord} */ ({
+      epoch: EPOCH,
+      recordedAt: at,
+      schemaVersion: "maia.session-stream/v1",
+      sequence: list.length + 1,
+      sessionId,
+      turnId,
+      type: "",
+      ...body,
+    });
+    list.push(next);
+    const open = openItems(sessionId);
+    const itemId = text(next.itemId);
+    if (next.type === "item.started")
+      open.set(itemId, {
+        item: /** @type {StreamItem} */ (next.item),
+        text: text(Reflect.get(new Object(next.item), "text")),
+      });
+    const current = open.get(itemId);
+    if (next.type === "item.delta" && current !== undefined)
+      current.text += text(next.delta);
+    if (next.type === "item.completed") open.delete(itemId);
+    return next;
+  };
+  /** Appends records and sends them to an open attachment. @param {string} sessionId @param {string} turnId @param {Record<string, unknown>[]} bodies */
+  const push = (sessionId, turnId, bodies) => {
+    const records = bodies.map((body) => record(sessionId, turnId, body));
+    emit(sessionId, { data: { records }, kind: "records" });
+  };
+  /** The Node asks the viewer to reattach after its cursor. @param {string} sessionId */
+  const resync = (sessionId) => {
+    emit(sessionId, {
+      data: { reason: "backpressure", recovery: "reattach-after-cursor" },
+      kind: "resync",
+      terminal: true,
+    });
+    streams.attachments.delete(sessionId);
+  };
+  /** @param {string} itemId @param {StreamItem} item */
+  const finished = (itemId, item) => [
+    { item, itemId, type: "item.started" },
+    { item, itemId, status: "completed", type: "item.completed" },
+  ];
+  // The running turn of the streaming Session, every item kind included.
+  [
+    { type: "turn.started" },
+    ...finished("item_2", {
+      kind: "message",
+      role: "user",
+      text: "Fix the failing test",
+    }),
+    ...finished("item_4", {
+      kind: "reasoning",
+      text: "Reading the failing test first.",
+    }),
+    ...finished("item_6", {
+      arguments: '{"path":"src/app.ts"}',
+      kind: "tool_call",
+      name: "read_file",
+      output: "export const app = 1;",
+    }),
+    ...finished("item_8", {
+      command: "pnpm test",
+      exitCode: 1,
+      kind: "command",
+      output: "1 failing: expected 2, got 1",
+    }),
+    ...finished("item_10", {
+      changes: [{ change: "update", path: "src/app.ts" }],
+      kind: "file_change",
+    }),
+    ...finished("item_12", {
+      kind: "error",
+      message: "Rate limited; retrying.",
+      retrying: true,
+    }),
+    ...finished("item_14", {
+      cachedInputTokens: 0,
+      inputTokens: 3800,
+      kind: "usage",
+      outputTokens: 400,
+      reasoningOutputTokens: 0,
+      totalTokens: 4200,
+    }),
+    {
+      item: { kind: "approval_request", summary: "Run `rm -rf build`?" },
+      itemId: "item_16",
+      type: "item.started",
+    },
+    {
+      item: { kind: "message", role: "assistant", text: "" },
+      itemId: "item_17",
+      type: "item.started",
+    },
+    {
+      delta: "The test **fails** because `app` is 1. ",
+      itemId: "item_17",
+      type: "item.delta",
+    },
+  ].forEach((body) => record(STREAMING, "turn_live", body));
+
+  /** Attaches after the cursor: replay, `synchronized`, then live records. @param {{ attachId: string, frames: { id: number }, subscribe: { parameters: CockpitParameters } }} parameters */
+  const attach = ({ attachId, frames, subscribe }) => {
+    const sessionId = field(subscribe.parameters, "sessionId");
+    streams.subscribes.push({ attachId, parameters: subscribe.parameters });
+    streams.attachments.set(sessionId, {
+      attachId,
+      channel: frames.id,
+      index: 0,
+    });
+    const after = Number(
+      Reflect.get(new Object(subscribe.parameters.after), "sequence") ?? 0,
+    );
+    const replay = (streams.records.get(sessionId) ?? []).filter(
+      (item) => item.sequence > after,
+    );
+    emit(sessionId, {
+      data: { epoch: EPOCH, mode: "replay", sessionId },
+      kind: "attached",
+    });
+    if (replay.length > 0)
+      emit(sessionId, { data: { records: replay }, kind: "records" });
+    emit(sessionId, {
+      data: {
+        openItems: [],
+        sequence: streams.records.get(sessionId)?.length ?? 0,
+      },
+      kind: "synchronized",
+    });
+  };
+
+  /** Settles the open items and the turn as interrupted on the stream. @param {CockpitTurn} turn */
+  const streamInterrupt = (turn) => {
+    push(turn.sessionId, turn.id, [
+      ...[...openItems(turn.sessionId)].map(([itemId, open]) => ({
+        item: {
+          ...open.item,
+          ...("text" in open.item ? { text: open.text } : {}),
+        },
+        itemId,
+        status: "interrupted",
+        type: "item.completed",
+      })),
+      { status: "interrupted", type: "turn.completed" },
+    ]);
+  };
+
+  /** @param {CockpitParameters} parameters */
+  const interruptTurn = (parameters) =>
+    once(parameters, () => {
+      const turn = turnAt(field(parameters, "turnId"));
+      if (turn.revision !== parameters.expectedRevision)
+        throw new CockpitRefusal("storage_conflict");
+      const interrupted = {
+        ...turn,
+        revision: String(Number(turn.revision) + 1),
+        state: "interrupted",
+      };
+      node.turns.set(turn.id, interrupted);
+      streamInterrupt(interrupted);
+      const target = {
+        id: turn.id,
+        revision: interrupted.revision,
+        type: "turn",
+      };
+      return {
+        method: "turn.interrupt",
+        receipt: receipt(parameters, "turn.interrupt", target),
+        turn: interrupted,
+      };
+    });
+
+  /** A fixed stat of two files against the base. @param {CockpitParameters} parameters */
+  const diffSession = (parameters) => {
+    const session = sessionAt(parameters);
+    if (session.worktree === undefined)
+      throw new CockpitRefusal("invalid_state");
+    return {
+      baseRevision: session.worktree.baseRevision,
+      branch: session.worktree.branch,
+      deletions: 42,
+      files: [
+        {
+          deletions: 40,
+          insertions: 120,
+          path: "apps/client/review.ts",
+          status: "modified",
+        },
+        {
+          deletions: 2,
+          insertions: 8,
+          path: "packages/protocol/review.ts",
+          status: "added",
+        },
+      ].map((file) =>
+        file.status === "added" ? { ...file, deletions: 0 } : file,
+      ),
+      insertions: 128,
+      method: "session.diff",
+      sessionId: session.id,
+      totalFiles: 2,
+    };
+  };
+
+  /** Stops the Session and keeps its branch; the worktree goes later. @param {CockpitParameters} parameters */
+  const archiveSession = (parameters) =>
+    once(parameters, () => {
+      const current = atRevision(parameters);
+      if (current.worktree?.state !== "active")
+        throw new CockpitRefusal("invalid_state");
+      const session = {
+        ...bump(current, "stopped"),
+        worktree: { ...current.worktree, state: "archived" },
+      };
+      node.sessions.set(session.id, session);
+      return {
+        ...sessionResult("session.archive", parameters, session),
+        archive: {
+          branch: current.worktree.branch,
+          branchRevision: "b".repeat(40),
+          pruneAfter: at,
+          snapshot: "committed",
+        },
+      };
+    });
+
+  /** A gateway runs the executor the request names, on its model. @param {CockpitParameters} parameters @param {{ connectionId: string, executor: string } | undefined} connection */
+  const executorOf = (parameters, connection) => ({
+    connectionId: connection?.connectionId ?? "connection_0",
+    kind:
+      connection?.executor === "gateway"
+        ? field(parameters, "executor")
+        : (connection?.executor ?? "codex-cli"),
+    ...(parameters.model === undefined
+      ? {}
+      : { model: field(parameters, "model") }),
+  });
+
   /** @param {CockpitParameters} parameters */
   const createSession = (parameters) =>
     once(parameters, () => {
@@ -210,10 +542,7 @@
       const workspaceId = field(parameters, "workspaceId");
       const session = {
         createdAt: at,
-        executor: {
-          connectionId: connection?.connectionId ?? "connection_0",
-          kind: connection?.executor ?? "codex-cli",
-        },
+        executor: executorOf(parameters, connection),
         id: `session_new_${String(node.sessions.size)}`,
         projectId: `project_${suffix(workspaceId)}`,
         revision: "1",
@@ -377,7 +706,9 @@
         }),
       ],
       ["container.show", showContainer],
+      ["session.archive", archiveSession],
       ["session.create", createSession],
+      ["session.diff", diffSession],
       ["session.events.list", listEvents],
       [
         "session.list",
@@ -392,6 +723,17 @@
         }),
       ],
       ["session.observe", observe],
+      [
+        "session.resume",
+        (parameters) =>
+          once(parameters, () =>
+            sessionResult(
+              "session.resume",
+              parameters,
+              bump(atRevision(parameters), "running"),
+            ),
+          ),
+      ],
       [
         "session.show",
         (parameters) => {
@@ -428,6 +770,7 @@
             ),
           ),
       ],
+      ["turn.interrupt", interruptTurn],
       ["turn.send", sendTurn],
       [
         "turn.show",
@@ -567,11 +910,17 @@
     "node_cancel",
     "observation_cancel",
     "observation_subscribe",
+    "session_detach",
   ]);
+  Reflect.set(node, "stream", { push, resync, subscribes: streams.subscribes });
   Reflect.set(globalThis, "__TAURI_INTERNALS__", {
     /** @param {string} command @param {{ envelope: CockpitEnvelope }} parameters */
     invoke: (command, parameters) => {
       if (accepted.has(command)) return Promise.resolve(true);
+      if (command === "session_attach") {
+        attach(/** @type {never} */ (parameters));
+        return Promise.resolve();
+      }
       if (command === "node_status")
         return Promise.resolve(status(parameters.envelope));
       if (command === "node_request") {
@@ -597,9 +946,15 @@
       }
       return Promise.reject(new Error("Synthetic unavailable"));
     },
-    transformCallback: () => {
+    /** @param {(message: unknown) => void} callback */
+    transformCallback: (callback) => {
       callbacks.next += 1;
+      streams.callbacks.set(callbacks.next, callback);
       return callbacks.next;
+    },
+    /** @param {number} id */
+    unregisterCallback: (id) => {
+      streams.callbacks.delete(id);
     },
   });
 })();
