@@ -146,7 +146,8 @@ void test("command claims are honest against the node-operation registry", () =>
 });
 
 // S11: the import family grows the index to 2,751 bytes.
-const HELP_INDEX_BUDGET_BYTES = 2816;
+// S14: the node family grows the index to 2,868 bytes.
+const HELP_INDEX_BUDGET_BYTES = 2944;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
 // S19: the Run ledger's six usages grow the run page to 3,662 bytes.

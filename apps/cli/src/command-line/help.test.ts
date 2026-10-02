@@ -32,8 +32,9 @@ const CLI_BIN_PATH = fileURLToPath(
 );
 const PROCESS_MAX_BUFFER_BYTES = 65_536;
 const PROCESS_TIMEOUT_MS = 5000;
-// S11: the import family grows the index to 2,751 bytes.
-const HELP_INDEX_BUDGET_BYTES = 2816;
+// S11: the import family grows the index to 2,751 bytes; S14's node family
+// to 2,868.
+const HELP_INDEX_BUDGET_BYTES = 2944;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
 // S5: `--base`, `session diff` and `session archive` grow the session page
 // to 3,494 bytes after S18 added `--role`.

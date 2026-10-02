@@ -59,8 +59,9 @@ const APPROVED_ENTRY_COUNT = 71;
 // login adds two entries (login/gateway); the S19 Run ledger adds twelve
 // entries; S18 Project guards add eight (client, commands, input, output);
 // S5 coding Sessions add six.
-// S11 discovery adds ten entries (import/*).
-const SLICE_ENTRY_DELTA = 142;
+// S11 discovery adds ten entries (import/*); S14 remote Nodes add twelve
+// (remote-node client, commands, connector, index, reachability and text).
+const SLICE_ENTRY_DELTA = 154;
 // R0a source organization: the scope entry files (index.js and index.d.ts)
 // that cross-scope imports load add 60 entries and 784 standalone bytes; the
 // S18 project-guard scope and its output entry add four.

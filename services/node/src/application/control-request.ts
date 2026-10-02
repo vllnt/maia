@@ -1068,6 +1068,23 @@ const isOperatorRecordRequest = (
   isRemoteNodeRequest(request) ||
   isRunLedgerRequest(request);
 
+const executeRemoteNodeControlRequest = (
+  services: ControlServices,
+  request: RemoteNodeRequest,
+  invocationCredential?: Uint8Array,
+) =>
+  executeRemoteNodeRequest(
+    {
+      ...(services.remoteNodes === undefined
+        ? {}
+        : { jobs: services.remoteNodes }),
+      profile: services.profile,
+      store: services.database.remoteNodes,
+    },
+    request,
+    invocationCredential,
+  );
+
 /** Operator record domains share one authentication gate before storage. */
 const executeOperatorRecordRequest = (
   services: ControlServices,
@@ -1089,14 +1106,8 @@ const executeOperatorRecordRequest = (
   if (isRunLedgerRequest(request))
     return executeRunLedgerRequest(services, request, invocationCredential);
   if (isRemoteNodeRequest(request))
-    return executeRemoteNodeRequest(
-      {
-        ...(services.remoteNodes === undefined
-          ? {}
-          : { jobs: services.remoteNodes }),
-        profile: services.profile,
-        store: services.database.remoteNodes,
-      },
+    return executeRemoteNodeControlRequest(
+      services,
       request,
       invocationCredential,
     );

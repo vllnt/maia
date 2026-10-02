@@ -1355,8 +1355,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
 const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
     const { pi, providerPools } = yield* acquirePiExtensions(base);
-    const { connectionUsage, discovery, executors, gatewayModels, remoteNodes } =
-      yield* acquireVendors(input, base);
+    const vendors = yield* acquireVendors(input, base);
     const terminal = yield* acquireLiveTerminal(base);
     const executionCandidates = yield* acquireExecutionCandidates(input, base);
     const monitor = yield* acquireMonitor(input, {
@@ -1368,14 +1367,10 @@ const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
     });
     const voiceOrchestrator = yield* acquireVoiceOrchestrator(input, base, pi);
     return Object.assign(executionCandidates, {
-      connectionUsage,
-      discovery,
-      executors,
-      gatewayModels,
+      ...vendors,
       monitor,
       pi,
       providerPools: providerPools.service,
-      remoteNodes,
       terminal,
       voiceOrchestrator,
     });
