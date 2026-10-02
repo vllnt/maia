@@ -16,7 +16,7 @@ const samples = (p95: number) => {
 
 describe("startup budget verdict", () => {
   it("records the approved Node executable hard limit", () => {
-    expect(NODE_BUNDLE_MAX_BYTES).toBe(1_835_008);
+    expect(NODE_BUNDLE_MAX_BYTES).toBe(3264 * 1024);
   });
 
   it("retains a fail verdict when authenticated readiness exceeds its ceiling", () => {

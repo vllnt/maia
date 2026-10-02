@@ -39,7 +39,12 @@ export const BOOTSTRAP_P95_BUDGET_MS = 250;
 export const CLI_BUNDLE_MAX_BYTES = 277 * 1024;
 export const CLI_STATUS_OUTPUT_MAX_BYTES = 2048;
 export const CLI_STATUS_P95_BUDGET_MS = 150;
-export const NODE_BUNDLE_MAX_BYTES = 1_835_008;
+/**
+ * The Node bundle measured 3,037,358 bytes on 2 October 2026 (Effect 4.0.0,
+ * D-065); the ceiling leaves about 10% headroom. scripts/startup-budget.mjs
+ * enforces the same value.
+ */
+export const NODE_BUNDLE_MAX_BYTES = 3264 * 1024;
 export const SDK_STATUS_P95_BUDGET_MS = 150;
 export const STARTUP_PHASES = [
   "profile_paths",

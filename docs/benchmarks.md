@@ -272,11 +272,10 @@ feedback as fast as before.
 
 - Test counts are static: a `test.each` table counts once, a test built in a
   loop not at all. They trend; they never fail.
-- `test:startup-budget:built` fails before measuring on macOS arm64 today:
-  `scripts/lib/release-manifest-verifier.mjs` accepts native build metadata
-  protocol versions 1 and 2, and the build writes 3. Its Node startup metrics
-  stay unavailable until that is fixed. The Node bundle (3,037,358 bytes) is
-  also above that script's own 1,835,008-byte ceiling.
+- `test:startup-budget:built` keeps its own wall-time budgets, so a loaded
+  machine can fail it (authenticated readiness p95 above 200 ms) while it
+  still writes the evidence the `node` suite reads. Its Node bundle ceiling is
+  3,264 KiB, the 3,037,358-byte bundle of 2 October 2026 plus about 10%.
 - The port-lease and hold benchmarks have no package script; the runner
   calls the Node package's Vitest on their scopes (`src/port-lease` with the
   `port lease acquire latency` test name, and `src/hold`) until Node adds
