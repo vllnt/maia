@@ -14,6 +14,10 @@ pnpm dev:doctor   # checks the toolchain, hooks, CLI shim and dev isolation
 pnpm dev:cli      # optional: installs ~/.local/bin/maia for this checkout
 ```
 
+The install pins TypeScript 7.0.2 as every package's `tsc`, and the
+TypeScript 6 API as `typescript` (CLI `tsc6`) for ESLint, Expo, Next.js and
+repository scripts ([D-063](./decisions.md#d-063)).
+
 ## Daily loop
 
 | Command              | What it does                                                                                    |

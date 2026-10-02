@@ -15,7 +15,7 @@ accounts (D-014–D-025); orchestration and CLI (D-026–D-034); agent, context
 and retention (D-035–D-038); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
-(D-057–D-059, D-061, D-062); execution authorizations (D-060).
+(D-057–D-059, D-061–D-063); execution authorizations (D-060).
 
 <a id="d-001"></a>
 
@@ -1071,3 +1071,36 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   loads Effect at runtime (26 protocol modules, tens of milliseconds cold).
 - **Links:** [source organization](./source-organization.md#protocol-effect-schema-entries),
   [protocol rules](../packages/protocol/AGENTS.md), [D-061](#d-061).
+
+<a id="d-063"></a>
+
+## D-063 TypeScript 7 compiler beside the TypeScript 6 API (2026-10-02) — status: accepted
+
+- **Decision:** `tsc` in every package is the native TypeScript 7.0.2
+  compiler, pinned in the catalog as `@typescript/native`
+  (`npm:typescript@7.0.2`). The `typescript` name is
+  `@typescript/typescript6@6.0.2`, which re-exports the TypeScript 6 API
+  (6.0.3 in the lockfile) that typescript-eslint, Expo's config loader, the
+  Next.js build type check and repository scripts import; its only bin is
+  `tsc6`. The shared configs are the canaries
+  `@vllnt/typescript@2.0.0-canary.a1749e0` and
+  `@vllnt/eslint-config@2.0.0-canary.86cefa5`.
+- **Why:** owner direction (2026-10-02). TypeScript 7 ships no JavaScript
+  compiler API, so this is the official side-by-side arrangement the vllnt 2.x
+  configs document. Both canaries keep the 2.0.0 presets; the ESLint canary
+  also raises `eslint-plugin-functional` to ^10 and pins `typescript-eslint`
+  8.68.0.
+- **Rejected:** TypeScript 7 under the `typescript` name (it breaks every API
+  consumer); the client's own `typescript@6.0.3` beside `@typescript/native`
+  (two `tsc` bins in one package); the stable 2.0.0 configs (owner
+  direction).
+- **Consequences:** `@typescript/native` is the only package that links a
+  `tsc` into a package's `node_modules/.bin`. `pnpm lint:policy` requires it
+  through the catalog in every manifest whose scripts run `tsc` and allows
+  `typescript` only through the catalog. The TypeScript 6 package behind the
+  alias links its own `tsc` under `node_modules/.pnpm`, which is not on a
+  script's path. Emitted JavaScript is unchanged; declarations order union
+  members and properties stably, and source maps differ. Revisit the alias
+  when typescript-eslint, Expo and Next.js run on TypeScript 7.
+- **Links:** [development](./development.md#setup),
+  [lint policy](../scripts/quality/lint-policy.mjs).
