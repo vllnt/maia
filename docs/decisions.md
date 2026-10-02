@@ -11,7 +11,7 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025, D-075); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-081); agent, context
+accounts (D-014–D-025, D-075); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044, D-072, D-080); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
@@ -299,7 +299,7 @@ release and compatibility (D-042–D-044, D-072, D-080); telemetry and voice dat
 
 ## D-016 Claude Code runs through the Agent SDK with a Node-owned process (2026-09-29) — status: accepted
 
-- **Decision:** use `@anthropic-ai/claude-agent-sdk` as Tool3 does:
+- **Decision:** use `@anthropic-ai/claude-agent-sdk` with
   `pathToClaudeCodeExecutable`, a Node-owned `spawnClaudeCodeProcess`,
   `settingSources: []`, `strictMcpConfig`, never `bypassPermissions` or
   `sessionStore`.
@@ -473,7 +473,7 @@ release and compatibility (D-042–D-044, D-072, D-080); telemetry and voice dat
   classify, route and score over supplied options; it proposes, the Node
   validates and grants nothing.
 - **Why:** successful orchestrators (Orca, Conductor, Othertool5, Othertool6,
-  tool1, Tool3, container-use) converge on one small verb set; agents ignore
+  tool1, container-use) converge on one small verb set; agents ignore
   rules written only in prompts, so safety rules belong in the Node.
 - **Rejected:** a hidden planner, agent loop or scheduler inside Maia; LLM
   voting or consensus.
@@ -736,9 +736,10 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   runtime directories in. A project `.maia/` never holds secrets, state or
   installs.
 - **Why:** install, update, rollback and removal become directory operations
-  in one place. Prior art: Tool3 (`~/tool5runtime/versions/<version>`,
-  services pinned to exact versions, a database snapshot before each
-  migration) and Codex (`releases/<version>` with an atomic `current` link).
+  in one place. Prior art: desktop agent clients that keep
+  `runtime/versions/<version>`, pin services to exact versions and snapshot
+  the database before each migration, and Codex (`releases/<version>` with an
+  atomic `current` link).
 - **Rejected:** a second home such as `~/.maia-dev`; keeping the split layout;
   picking one layout when both hold live data (stop and report instead).
 - **Consequences:** RL3. Isolated tests point `MAIA_HOME` at a temporary
@@ -758,8 +759,9 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   publishing is paused: only `v0.1.0-canary.N` tags publish, and only when the
   `CANARY_ENABLED` repository variable is true; stable `v0.1.0` is blocked.
 - **Why:** a release that breaks an existing install is worse than a late one.
-  Prior art: Hermes Agent's upgrade-from-released-versions suite, Tool3's
-  channels and daemon updates, Kubernetes' skew policy; counter-example:
+  Prior art: Hermes Agent's upgrade-from-released-versions suite, desktop
+  agent clients' channels and daemon updates, Kubernetes' skew policy;
+  counter-example:
   Othertool4 releases that waived gates, renamed packages and daemons without
   shims and rejected existing state.
 - **Rejected:** forced or waived stable releases, rebuilding for stable,
@@ -1744,41 +1746,38 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 ## D-078 Adopt native sessions, don't copy them; read metadata unless asked (2026-10-02) — status: accepted
 
 - **Decision:** owner-approved as the Desktop plan's import decision. Maia
-  finds existing Claude Code, Codex and Tool3 sessions and adopts them in
-  place instead of copying transcripts.
+  finds existing Claude Code and Codex sessions and adopts them in place
+  instead of copying transcripts.
   - Discovery reads metadata through the vendors' own interfaces (Claude
     Agent SDK listing, `codex app-server` `thread/list` with
-    `useStateDbOnly`) and Tool3's `state.sqlite` opened read-only with
-    `query_only`, selecting allow-listed columns on schema version 54 and
-    refusing any other version. It never reads auth tables, `secrets/`, key
-    files or message tables. Titles, first prompts and previews are content
-    and need an explicit `includeContentFields`.
+    `useStateDbOnly`). Titles, first prompts and previews are content and
+    need an explicit `includeContentFields`.
   - `session.history.read` is its own operation: a bounded page through the
     vendor, never stored, logged or measured. The operator and their
     coordinator may call it; Maia-launched workers may not, because read
     access is not disclosure permission.
   - Adoption requires evidence that nothing else runs the session: Claude's
-    `sessions/<pid>.json`, T3's runtime status, or, for Codex, a person's
-    attestation. Confirmation rechecks it and claims the native session in
+    `sessions/<pid>.json` or, for Codex, a person's attestation. Confirmation rechecks it and claims the native session in
     `session_adoptions` (unique per executor and native ID), creating a
     stopped Session on the vendor's system-default Connection in the
     Workspace's primary checkout.
-  - T3 projects become `project.register` calls; T3 scripts and keybindings
-    are shown as untrusted text and never run or applied.
-- **Why:** onboarding from Claude Code, Codex and T3 without a second
+  - A third-party workspace importer first shipped with this entry;
+    [D-082](#d-082) removed it.
+- **Why:** onboarding from Claude Code and Codex without a second
   transcript store, without content leaving its vendor store by default, and
   without two clients resuming one session.
 - **Rejected:** copying transcripts into Maia (a second source of truth for
   personal content); reading Claude or Codex JSONL directly (vendor format
   drift; the SDK and app-server are the supported readers); process probing
   for liveness (Maia has no identity-bound process helper and never signals
-  processes it did not launch); applying T3 settings (no Maia owner exists).
+  processes it did not launch).
 - **Consequences:** a stale Claude pid record after a crash reads as live and
   blocks adoption until Claude cleans it; an unreadable record refuses
   adoption rather than reading as ended. Codex adoption depends on a
   person's attestation. Every resume of an adopted Session rechecks the same
   liveness evidence and refuses with `adoption_refused` while another client
-  runs it. Migration 49 adds `session_adoptions` and `discovery_previews`.
+  runs it. Migration 49 adds `session_adoptions` and `discovery_previews`;
+  migration 52 keeps the previews to adoptions.
   - A Codex scan writes no thread state but is not write-free. On a copy of
     `state_5.sqlite` in a temporary `CODEX_HOME`, `codex` 0.160 `thread/list`
     left the database byte-identical with an empty WAL and created no rollout
@@ -1817,7 +1816,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
     Node refusals, and retries with the same commands. A batch holds at
     most 32 items and never targets `all`.
 - **Why:** owner direction ("fast, keyboard shortcuts, easy to use, easy to
-  add tons of tasks and agents running"); T3's flat thread sidebar does not
+  add tons of tasks and agents running"); a flat thread sidebar does not
   scale to dozens of Workspaces and hundreds of agents.
 - **Rejected:** a permanent thread sidebar; one stream or poll per row or
   Project; a client-side batch operation the Node does not know.
@@ -1929,3 +1928,32 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   wait for S39 child Sessions, and the Pi adapters for S23.
 - **Links:** [roadmap S12](../ROADMAP.md#swarm-coordination-slices),
   [D-077](#d-077), [Claude Code executor](./maia-swarm/external-executors.md#claude-code-executor).
+
+<a id="d-082"></a>
+
+## D-082 Remove the third-party workspace importer; Claude Code and Codex discovery covers those sessions (2026-10-03) — status: accepted
+
+- **Decision:** owner direction (2 Oct 2026). Maia drops the importer that
+  read another desktop client's state database: its preview and confirmation
+  operations, the `maia import` subcommands other than `scan`, its discovery
+  source and liveness hint, and the listing fields it fed (its source name,
+  a per-session annotation, the unverified and several-sources counts).
+  Claude Code and Codex discovery, history reads and adoption stay as
+  [D-078](#d-078) describes.
+- **Why:** that client runs Claude Code and Codex sessions, which the
+  vendors' own listings already return, so Maia finds and adopts them
+  without reading a third party's private, unversioned schema. The owner
+  also keeps the codebase free of references to that product.
+- **Rejected:** keeping the importer behind an option (a second reader of a
+  foreign schema for metadata the vendors already provide); rewriting
+  migration 49 in place (every installed Node records its checksum).
+- **Consequences:** a breaking protocol change on the unpublished 0.1.0
+  line. Migration 52 rebuilds `discovery_previews` so its kind admits
+  adoption previews alone; open or confirmed previews of the retired kind
+  are dropped, and their receipts, events and registered Projects stay;
+  those receipts still list and show, but `receipt list --method` no longer
+  filters by the retired methods. The single-valued `kind` column stays.
+  Migration 49 keeps its original text, which still names the retired
+  preview kind.
+- **Links:** [D-078](#d-078), [CLI reference](./reference/cli.md),
+  [roadmap S11](../ROADMAP.md).

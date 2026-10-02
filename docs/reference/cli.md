@@ -480,42 +480,34 @@ Emergency holds (S20) on exact Projects and accounts.
   and deferred targets (Node, capability, peer):
   [operations](../operations.md#emergency-holds-implemented-today-source-candidate).
 
-#### Session discovery, adoption and T3 import
+#### Session discovery and adoption
 
-Find the Claude Code, Codex and Tool3 sessions on this machine, read their
-past messages, adopt an ended one as a Maia Session, and import T3 projects
-(S11, [decision](../decisions.md#d-078)).
+Find the Claude Code and Codex sessions on this machine, read their past
+messages and adopt an ended one as a Maia Session (S11,
+[decision](../decisions.md#d-078)).
 
 ```text
-… import scan [--source claude,codex,t3] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]
-… import t3 [--project <t3-project-id>[,<t3-project-id>]] [--command-id <id>]
-… import apply <t3import-preview-id>
+… import scan [--source claude,codex] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]
 … session adopt <claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>]
 … session adopt-confirm <adopt-preview-id>
 … session history <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]
 ```
 
-- One to one with `discovery.sessions.list`, `import.t3.preview`,
-  `import.t3.confirm`, `session.adopt.preview`, `session.adopt.confirm` and
-  `session.history.read`. The two reads are also coordinator MCP tools
-  (`discovery_sessions_list`, `session_history_read`); previews and
-  confirmations are human-only. A Maia-launched worker gets
-  `authentication_failed` for all six.
+- One to one with `discovery.sessions.list`, `session.adopt.preview`,
+  `session.adopt.confirm` and `session.history.read`. The two reads are also
+  coordinator MCP tools (`discovery_sessions_list`, `session_history_read`);
+  the preview and confirmation are human-only. A Maia-launched worker gets
+  `authentication_failed` for all four.
 - `scan` lists metadata: native ID, directory, Git repository and branch,
   last activity, model when known, live, ended or unknown with its evidence,
-  and the stores that know the session. Sessions are grouped by Git common
+  and the store that lists the session. Sessions are grouped by Git common
   directory, so a linked worktree joins its repository; a directory that no
   longer exists is reported as orphaned. Titles, first prompts and previews
   come from message content and appear only with `--include-content`. The
   window defaults to 30 days; pages default to 50 sessions. Maia's own
-  Sessions, Codex worker threads and T3 threads no vendor confirms are
-  counted, not listed. A store Maia cannot read (an unapproved `codex`, a T3
-  schema other than 54) reports a source error and the others still answer.
-- `t3` previews the import: each T3 project becomes a Project to register (an
-  exact repository root no Project owns), an existing one, or an unavailable
-  one. T3 scripts and keybindings print as untrusted text; Maia runs none and
-  applies none. `apply` registers the new repositories through
-  `project.register` and records the import's receipt.
+  Sessions and Codex worker threads are counted, not listed. A store Maia
+  cannot read (an unapproved `codex`, for example) reports a source error and
+  the other still answers.
 - `adopt` needs an ended session, a system-default Connection for the vendor
   (`maia connection create --name claude --executor claude-code --root
 system-default`) and a Workspace of the same repository. The Session runs

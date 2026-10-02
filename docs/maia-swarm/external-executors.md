@@ -530,17 +530,16 @@ the bootstrap and the Node API through the SSH stdio bridge
 **Discovery and adoption (S11, source candidate,
 [D-078](../decisions.md#d-078)).** `discovery.sessions.list` reads Claude
 Code sessions through the Agent SDK, Codex threads through `codex app-server`
-`thread/list` (state database only) and Tool3's state database read-only on
-its pinned schema, then dedupes on (executor, native ID) and groups by Git
-common directory, read from `.git` without running Git. It returns metadata
-(native ID, directory, repository, branch, last activity, live, ended or
-unknown); titles, first prompts and previews need `includeContentFields`.
+`thread/list` (state database only), then dedupes on (executor, native ID)
+and groups by Git common directory, read from `.git` without running Git. It
+returns metadata (native ID, directory, repository, branch, last activity,
+live, ended or unknown); titles, first prompts and previews need
+`includeContentFields`.
 Maia's own Sessions and Codex worker threads are counted, not listed.
 `session.history.read` returns a bounded page of a native session's messages
 through the vendor and keeps nothing. Adoption is explicit and applies to an
 ended session: Claude Code is live while its `sessions/<pid>.json` record
-exists (Maia reads no other file there), T3 marks the threads it runs, and
-Codex keeps no liveness Maia can read, so a person attests that it ended.
+exists (Maia reads no other file there), and Codex keeps no liveness Maia can read, so a person attests that it ended.
 Confirmation rechecks liveness and claims the native session once, then
 creates a stopped Session on the system-default Connection in the
 Workspace's primary checkout; `session resume` continues the native session
