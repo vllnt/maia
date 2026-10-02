@@ -146,7 +146,8 @@ void test("maps connection failures to an unavailable node without recovery", ()
       assert.deepEqual(result, {
         error: {
           code: "node_unavailable",
-          message: "Local Maia node unavailable.",
+          message:
+            "The local Maia node is unavailable: start it with 'maia-node --desktop', or 'pnpm dev:node' in a dev worktree, then retry.",
           retryable: true,
         },
         ok: false,

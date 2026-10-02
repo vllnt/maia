@@ -145,7 +145,8 @@ const operationError = (error: unknown): ProtocolError => {
   }
   return {
     code: "node_unavailable",
-    message: "Local Maia node unavailable.",
+    message:
+      "The local Maia node is unavailable: start it with 'maia-node --desktop', or 'pnpm dev:node' in a dev worktree, then retry.",
     retryable: true,
   };
 };

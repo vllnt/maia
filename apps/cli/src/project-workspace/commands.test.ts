@@ -26,7 +26,8 @@ const unavailable = () =>
   Effect.succeed({
     error: {
       code: "node_unavailable" as const,
-      message: "The local Maia node is unavailable.",
+      message:
+        "The local Maia node is unavailable: start it with 'maia-node --desktop', or 'pnpm dev:node' in a dev worktree, then retry.",
       retryable: true,
     },
     ok: false as const,
@@ -98,7 +99,8 @@ void test("classifies invalid cursors before I/O and renders mutation recovery",
         Effect.succeed({
           error: {
             code: "node_unavailable",
-            message: "The local Maia node is unavailable.",
+            message:
+              "The local Maia node is unavailable: start it with 'maia-node --desktop', or 'pnpm dev:node' in a dev worktree, then retry.",
             retryable: true,
           },
           ok: false,
@@ -123,7 +125,8 @@ void test("classifies invalid cursors before I/O and renders mutation recovery",
   assert.deepEqual(JSON.parse(recoveryCapture.stderr.join("")), {
     error: {
       code: "node_unavailable",
-      message: "The local Maia node is unavailable.",
+      message:
+        "The local Maia node is unavailable: start it with 'maia-node --desktop', or 'pnpm dev:node' in a dev worktree, then retry.",
       retryable: true,
     },
     ok: false,
@@ -736,7 +739,8 @@ void test("records lists and shows project context notes without a second confir
 const unavailableResult = {
   error: {
     code: "node_unavailable",
-    message: "The local Maia node is unavailable.",
+    message:
+      "The local Maia node is unavailable: start it with 'maia-node --desktop', or 'pnpm dev:node' in a dev worktree, then retry.",
     retryable: true,
   },
   ok: false,

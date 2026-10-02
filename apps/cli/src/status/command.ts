@@ -11,7 +11,8 @@ import {
 
 const createUnavailableError = (): ProtocolError => ({
   code: "node_unavailable",
-  message: "The local Maia node is unavailable.",
+  message:
+    "The local Maia node is unavailable: start it with 'maia-node --desktop', or 'pnpm dev:node' in a dev worktree, then retry.",
   retryable: true,
 });
 

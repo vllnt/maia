@@ -264,7 +264,8 @@ void test("returns a stable unavailable result", async () => {
   assert.deepEqual(JSON.parse(capture.stderr.join("")), {
     error: {
       code: "node_unavailable",
-      message: "The local Maia node is unavailable.",
+      message:
+        "The local Maia node is unavailable: start it with 'maia-node --desktop', or 'pnpm dev:node' in a dev worktree, then retry.",
       retryable: true,
     },
     ok: false,
