@@ -223,11 +223,13 @@ A coding Session (S5) writes code in a worktree of its own
 
 - Writes stay in the worktree. Codex runs profile `maia-write`. Claude Code
   gets the editors, whose real target (through the nearest existing folder,
-  never a link to nothing) must stay in the worktree and outside any `.git`
-  by any case, and Bash in its sandbox: writes to the worktree and private
-  temp only, no reads of user folders (`/Users`, `/home`, home), the Node's
-  state (account roots), sibling worktrees or the folder holding the
-  repository, no network, never unsandboxed. Paths starting with `~` are
+  never a link to nothing, never a file with another hard link, such as a
+  package-store file under `node_modules`) must stay in the worktree and
+  outside any `.git` by any case, and Bash in its sandbox: writes to the
+  worktree and private temp only, no reads of user folders (`/Users`,
+  `/home`, home), the Node's state (account roots), sibling worktrees or the
+  folder holding the repository, no network, never unsandboxed. A guard that
+  cannot check a call refuses it. Paths starting with `~` are
   refused, because Claude expands them itself. Neither worker can read or
   write the repository's Git metadata, so Git commands that need it fail
   inside the worker; the Node commits for it. Toolchains outside the minimal
@@ -235,10 +237,16 @@ A coding Session (S5) writes code in a worktree of its own
 - Known limit (cooperative tier): Claude's own file tools run in the Claude
   process, outside its sandbox; the guard decides on the path as it is when
   the call arrives, so a worker that swaps in a link between that check and
-  the write can still escape. Codex's sandbox has no such gap.
+  the write can still escape. Codex's sandbox has no such gap. Claude's Bash
+  reads are a deny list, so system-wide folders such as `/tmp`, the Node
+  user's temp folders, `/opt` and `/srv` stay readable; Codex's reads are an
+  allow list.
 - The copied files never reach the branch or the diff, even where the base
   commit does not ignore them, and a copy the base commit already holds
-  refuses creation before any worktree exists. A create that fails after
+  refuses creation before any worktree exists. This excludes the copied
+  paths only: the worker can read them, so it can write their content to
+  any other file, which then reaches the branch. The exclusion is not secret
+  containment. A create that fails after
   its worktree exists (no account free, for example) leaves the worktree
   Workspace; retrying the same command ID reuses it, and a person removes an
   abandoned one with `execution worktree remove`.
@@ -261,9 +269,12 @@ A coding Session (S5) writes code in a worktree of its own
   worktree stays and is retried every five minutes; a copied file the base
   does not ignore keeps it dirty until a person deals with it.
 - Before any Git command in a worktree the Node checks, without following a
-  link, that its `.git` file still names its own Git directory, and the
-  Session's diff and snapshot pin that directory, so a worker cannot point
-  Git at a configuration whose filters or hooks would run as the Node.
+  link, that its `.git` file still names its own Git directory, and its own
+  Git commands there (diff, snapshot, status, removal planning, checkpoint)
+  pin that directory, so a worker cannot point Git at a configuration whose
+  filters or hooks would run as the Node. Known limit: `git worktree remove`
+  rechecks the worktree itself and rereads its `.git` file; pruning runs
+  only after the archive stopped the worker.
 - Integration (rebase, tests, merge, pull request) stays with a person.
 
 ## Coordinator plugin and `maia mcp`
