@@ -1,36 +1,43 @@
 import {
+  type BridgeServerFrame,
   localNodeOperationErrorCodeSchema,
   type LocalNodeStatusResult,
   localNodeStatusResultSchema,
+  MAX_BRIDGE_FRAME_BYTES,
+  MAX_BRIDGE_IN_FLIGHT,
   type ProtocolError,
   type ProtocolRequestEnvelope,
 } from "@maiaos/protocol";
+import type * as Cause from "effect/Cause";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
+import * as Queue from "effect/Queue";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+
+import {
+  type LocalNodeEffectClient,
+  makeLocalNodeEffectClient,
+} from "../client/effect.js";
+import {
+  type MaiaEffectTransport,
+  makeLocalNodeEffectRequester,
+} from "../request/effect.js";
 import {
   MaiaClientError,
   type MaiaClientErrorCode,
   type MaiaTransport,
-} from "@maiaos/sdk";
-import {
-  type Cause,
-  Data,
-  Deferred,
-  Duration,
-  Effect,
-  Queue,
-  type Scope,
-  Stream,
-} from "effect";
-import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
+} from "../request/index.js";
 
 import {
-  type BridgeServerFrame,
   decodeServerFrame,
   encodeFrame,
   type FrameLine,
-  MAX_BRIDGE_FRAME_BYTES,
-  MAX_BRIDGE_IN_FLIGHT,
   splitFrameLines,
-} from "./frame.js";
+} from "./bridge-frame.js";
 
 const DEFAULT_HELLO_DEADLINE = Duration.seconds(20);
 /** The loopback transport behind the bridge stops at 5 s; SSH adds a margin. */
@@ -49,8 +56,12 @@ export type BridgeHello = {
 };
 
 export type NodeBridge = {
+  /** The Node's operations as Effect values, over this bridge. */
+  readonly client: LocalNodeEffectClient;
+  /** True once the bridge's output ended: every later request fails. */
+  readonly closed: Effect.Effect<boolean>;
   readonly hello: BridgeHello;
-  /** The SDK transport: `createLocalNodeClient(bridge.transport)`. */
+  /** The Promise transport: `createLocalNodeClient(bridge.transport)`. */
   readonly transport: MaiaTransport;
 };
 
@@ -297,9 +308,9 @@ const transportFor = (state: State): MaiaTransport => ({
 /**
  * Speaks the bridge protocol over a spawned `maia-node bridge` (for example
  * `ssh <host> <launcher>`). It waits for the ready frame, then exposes the
- * SDK's `MaiaTransport`, so `createLocalNodeClient(bridge.transport)` is the
- * whole remote client. Closing the scope ends standard input, which drains
- * and stops the remote bridge.
+ * Node's client over it. The caller spawns the process (this module never
+ * runs ssh). Closing the scope ends standard input, which drains and stops
+ * the remote bridge.
  */
 export const openNodeBridge = (
   handle: ChildProcessHandle,
@@ -319,5 +330,15 @@ export const openNodeBridge = (
       state,
       options.helloDeadline ?? DEFAULT_HELLO_DEADLINE,
     );
-    return { hello, transport: transportFor(state) };
+    const effectTransport: MaiaEffectTransport = {
+      request: (envelope) => request(state, envelope),
+    };
+    return {
+      client: makeLocalNodeEffectClient(
+        makeLocalNodeEffectRequester(effectTransport),
+      ),
+      closed: Effect.sync(() => state.closed),
+      hello,
+      transport: transportFor(state),
+    };
   });

@@ -162,6 +162,7 @@ import type { PresentationClient } from "../presentation/index.js";
 import type { ProjectGuardClient } from "../project-guard/index.js";
 import type { ProjectWorkspaceClient } from "../project-workspace/index.js";
 import type { ProviderPoolClient } from "../provider-pool/index.js";
+import type { RemoteNodeClient } from "../remote-node/index.js";
 import { toPromiseClient } from "../request/effect.js";
 import type {
   LocalNodeRequestOptions,
@@ -187,6 +188,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   DiscoveryClient &
   InteractionClient &
   PortLeaseClient &
+  RemoteNodeClient &
   RunLedgerClient &
   ProjectGuardClient &
   SessionMailboxClient &

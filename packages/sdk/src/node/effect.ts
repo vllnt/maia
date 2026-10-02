@@ -7,6 +7,19 @@ export {
   type SessionAttachEffectOptions,
 } from "./attach.js";
 export {
+  BridgeError,
+  type BridgeHello,
+  type NodeBridge,
+  openNodeBridge,
+} from "./bridge.js";
+export {
+  decodeRequestFrame,
+  decodeServerFrame,
+  encodeFrame,
+  type FrameLine,
+  splitFrameLines,
+} from "./bridge-frame.js";
+export {
   acknowledgeAttachedSessionDeliveryEffect,
   type AttachedLocalNodeEffectOptions,
   checkAttachedSessionInboxEffect,
@@ -21,3 +34,15 @@ export {
   type SessionNodeApiEffectConnection,
   type SessionNodeApiEffectOptions,
 } from "./session.js";
+export {
+  bootstrapArguments,
+  bridgeScript,
+  encodedScriptBytes,
+  isPlainAbsolutePath,
+  PATH_SEGMENT_PATTERN,
+  REMOTE_BOOTSTRAP,
+  remoteCommandWords,
+  shellQuote,
+  SSH_OPTIONS,
+  sshCommandArguments,
+} from "./ssh.js";

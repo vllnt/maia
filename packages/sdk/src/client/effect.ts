@@ -101,6 +101,7 @@ import { makePresentationOperations } from "../presentation/effect.js";
 import { makeProjectGuardOperations } from "../project-guard/effect.js";
 import { makeProjectWorkspaceOperations } from "../project-workspace/effect.js";
 import { makeProviderPoolOperations } from "../provider-pool/effect.js";
+import { makeRemoteNodeOperations } from "../remote-node/effect.js";
 import {
   type EffectClient,
   fromPromiseTransport,
@@ -1016,9 +1017,10 @@ const makeProjectNavigationOperations = (
   ...makePresentationOperations(request),
 });
 
-/** Node-owned host resources a client borrows: provider pools and TCP ports. */
+/** Node-owned host resources: provider pools, TCP ports and remote Nodes. */
 const makeNodeResourceOperations = (request: LocalNodeEffectRequester) => ({
   ...makePortLeaseOperations(request),
+  ...makeRemoteNodeOperations(request),
   ...makeProviderPoolOperations(request),
 });
 

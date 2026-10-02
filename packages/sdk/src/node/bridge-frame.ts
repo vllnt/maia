@@ -1,94 +1,36 @@
-import { MAX_NODE_API_BODY_BYTES } from "@maiaos/protocol";
-import { Option, Schema, Stream } from "effect";
+import { Buffer } from "node:buffer";
 
-/**
- * The SSH stdio bridge carries the Node API's own request and response
- * envelopes, one JSON object per line, between a local client and
- * `maia-node bridge` on the Node's host. The bridge adds a ready handshake
- * and transport failures and never rewrites an envelope.
- */
-export const BRIDGE_PROTOCOL = "maia.node.stdio/v1";
+import {
+  type BridgeRequestFrame,
+  bridgeRequestFrameSchema,
+  type BridgeServerFrame,
+  bridgeServerFrameSchema,
+} from "@maiaos/protocol";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
-/** One envelope plus the frame wrapper. */
-export const MAX_BRIDGE_FRAME_BYTES = MAX_NODE_API_BODY_BYTES + 64 * 1024;
-
-/** The same admission limit as the loopback HTTP transport behind it. */
-export const MAX_BRIDGE_IN_FLIGHT = 8;
-
-const messageIdSchema = Schema.String.check(Schema.isBetweenLength(1, 256));
-const objectSchema = Schema.Record(Schema.String, Schema.Unknown);
-
-const envelopeWith = (field: "correlationId" | "messageId") =>
-  objectSchema.check(
-    Schema.makeFilter(
-      (value) => {
-        const identifier = value[field];
-        return (
-          typeof identifier === "string" &&
-          identifier.length > 0 &&
-          identifier.length <= 256
-        );
-      },
-      { expected: `an envelope with a ${field}` },
-    ),
-  );
-
-export const bridgeRequestFrameSchema = Schema.Struct({
-  envelope: envelopeWith("messageId"),
-  type: Schema.Literal("request"),
-});
-
-export const bridgeReadyFrameSchema = Schema.Struct({
-  protocol: Schema.Literal(BRIDGE_PROTOCOL),
-  status: objectSchema,
-  type: Schema.Literal("ready"),
-  version: Schema.String.check(Schema.isBetweenLength(1, 64)),
-});
-
-export const bridgeUnavailableFrameSchema = Schema.Struct({
-  message: Schema.String.check(Schema.isMaxLength(1024)),
-  protocol: Schema.Literal(BRIDGE_PROTOCOL),
-  reason: Schema.Literals(["credential_unavailable", "node_unavailable"]),
-  type: Schema.Literal("unavailable"),
-});
-
-export const bridgeResponseFrameSchema = Schema.Struct({
-  envelope: envelopeWith("correlationId"),
-  type: Schema.Literal("response"),
-});
-
-export const bridgeFailureFrameSchema = Schema.Struct({
-  code: Schema.String.check(Schema.isPattern(/^[a-z][a-z_]{0,63}$/u)),
-  message: Schema.String.check(Schema.isMaxLength(1024)),
-  messageId: messageIdSchema,
-  remoteError: Schema.optional(objectSchema),
-  type: Schema.Literal("failure"),
-});
-
-export const bridgeServerFrameSchema = Schema.Union([
-  bridgeReadyFrameSchema,
-  bridgeUnavailableFrameSchema,
-  bridgeResponseFrameSchema,
-  bridgeFailureFrameSchema,
-]);
-
-export type BridgeRequestFrame = typeof bridgeRequestFrameSchema.Type;
-export type BridgeServerFrame = typeof bridgeServerFrameSchema.Type;
-
-const decodeRequest = Schema.decodeUnknownOption(
-  Schema.fromJsonString(bridgeRequestFrameSchema),
+const decodeJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Unknown),
 );
-const decodeServer = Schema.decodeUnknownOption(
-  Schema.fromJsonString(bridgeServerFrameSchema),
-);
+const parseJson = (line: string): unknown =>
+  Option.getOrUndefined(decodeJson(line));
 
+/** A request frame, or undefined for anything else. */
 export const decodeRequestFrame = (
   line: string,
-): BridgeRequestFrame | undefined => Option.getOrUndefined(decodeRequest(line));
+): BridgeRequestFrame | undefined => {
+  const parsed = bridgeRequestFrameSchema.safeParse(parseJson(line));
+  return parsed.success ? parsed.data : undefined;
+};
 
+/** A server frame, or undefined for anything else. */
 export const decodeServerFrame = (
   line: string,
-): BridgeServerFrame | undefined => Option.getOrUndefined(decodeServer(line));
+): BridgeServerFrame | undefined => {
+  const parsed = bridgeServerFrameSchema.safeParse(parseJson(line));
+  return parsed.success ? parsed.data : undefined;
+};
 
 /** One frame as a line; the envelope keeps the bytes the peer sent. */
 export const encodeFrame = (

@@ -1,9 +1,19 @@
 import {
+  BRIDGE_PROTOCOL,
+  type BridgeServerFrame,
   type LocalNodeStatusResult,
+  MAX_BRIDGE_FRAME_BYTES,
+  MAX_BRIDGE_IN_FLIGHT,
   nodeApiHttpRequestSchema,
 } from "@maiaos/protocol";
 import { MaiaClientError, type MaiaTransport } from "@maiaos/sdk";
 import { connectNodeApi, createNodeApiTransport } from "@maiaos/sdk/node";
+import {
+  decodeRequestFrame,
+  encodeFrame,
+  type FrameLine,
+  splitFrameLines,
+} from "@maiaos/sdk/node/effect";
 import {
   type Cause,
   Data,
@@ -19,17 +29,6 @@ import {
 } from "effect";
 
 import { readLocalCredential } from "../../runtime/index.js";
-
-import {
-  BRIDGE_PROTOCOL,
-  type BridgeServerFrame,
-  decodeRequestFrame,
-  encodeFrame,
-  type FrameLine,
-  MAX_BRIDGE_FRAME_BYTES,
-  MAX_BRIDGE_IN_FLIGHT,
-  splitFrameLines,
-} from "./frame.js";
 
 export const BRIDGE_EXIT_UNAVAILABLE = 69;
 export const BRIDGE_EXIT_PROTOCOL = 65;

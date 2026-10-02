@@ -3,11 +3,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { it } from "@effect/vitest";
+import { openNodeBridge } from "@maiaos/sdk/node/effect";
 import { Effect, Exit, Scope } from "effect";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 
-import { openNodeBridge } from "../bridge/index.js";
 import { serviceDefinition } from "../host/index.js";
 import {
   localHostLayer,

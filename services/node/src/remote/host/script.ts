@@ -1,3 +1,5 @@
+import { bridgeScript } from "@maiaos/sdk/node/effect";
+
 import { MANAGED_HEADER } from "./facts.js";
 import {
   type InstalledRelease,
@@ -454,12 +456,8 @@ export const renderJournalScript = (unitName: string): string =>
   ].join("\n");
 
 /** Runs the bridge launcher; its standard streams carry the bridge. */
-export const renderBridgeScript = (launcherPath: string): string => {
-  if (!isPlainAbsolutePath(launcherPath)) {
-    throw new TypeError("The launcher path is not a plain absolute path.");
-  }
-  return `exec ${shellQuote(launcherPath)}`;
-};
+export const renderBridgeScript: (launcherPath: string) => string =
+  bridgeScript;
 
 const removeListed = (kind: Kind, ids: readonly string[]): readonly string[] =>
   ids.map((id) => {

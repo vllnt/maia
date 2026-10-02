@@ -252,6 +252,28 @@ export {
   type SessionRole,
 } from "./project-guard/index.js";
 export {
+  makeRemoteNodeClient,
+  type RemoteNodeClient,
+  type RemoteNodeExecutor,
+  type RemoteNodeInstallConfirmParameters,
+  remoteNodeInstallConfirmParametersSchema,
+  type RemoteNodeInstallConfirmResult,
+  type RemoteNodeInstallPlan,
+  type RemoteNodeInstallPreviewParameters,
+  remoteNodeInstallPreviewParametersSchema,
+  type RemoteNodeInstallPreviewResult,
+  type RemoteNodeListParameters,
+  remoteNodeListParametersSchema,
+  type RemoteNodeListResult,
+  type RemoteNodeRecord,
+  type RemoteNodeRemoveConfirmParameters,
+  remoteNodeRemoveConfirmParametersSchema,
+  type RemoteNodeRemoveConfirmResult,
+  type RemoteNodeRemovePreviewParameters,
+  remoteNodeRemovePreviewParametersSchema,
+  type RemoteNodeRemovePreviewResult,
+} from "./remote-node/index.js";
+export {
   type CancellationSignal,
   createMaiaClient,
   type LocalNodeRequestOptions,

@@ -1,3 +1,4 @@
+import { sshCommandArguments } from "@maiaos/sdk/node/effect";
 import {
   Context,
   Data,
@@ -17,7 +18,6 @@ import {
 import {
   bootstrapArguments,
   encodedScriptBytes,
-  remoteCommandWords,
   SSH_HOST_PATTERN,
 } from "../host/index.js";
 
@@ -206,34 +206,6 @@ const makeService = (target: string, factory: CommandFactory) =>
     });
   });
 
-const SSH_OPTIONS = [
-  "-o",
-  "BatchMode=yes",
-  "-o",
-  "ConnectTimeout=15",
-  "-o",
-  "ServerAliveInterval=15",
-  "-o",
-  "ServerAliveCountMax=4",
-  "-o",
-  "ForwardAgent=no",
-  "-o",
-  "ForwardX11=no",
-  "-o",
-  "ClearAllForwardings=yes",
-  "-o",
-  "GSSAPIDelegateCredentials=no",
-  "-o",
-  "PermitLocalCommand=no",
-  "-o",
-  "Tunnel=no",
-  "-o",
-  "ControlMaster=no",
-  "-o",
-  "ControlPath=none",
-  "-T",
-] as const;
-
 /**
  * `ssh -- <host> sh -c '<bootstrap>' maia-remote <base64 script>`: the host
  * must match a strict pattern and follows `--`, so it can never become an
@@ -248,13 +220,7 @@ export const sshRemoteCommand = (
       ? makeService(`ssh:${host}`, (script, options) =>
           ChildProcess.make(
             "ssh",
-            [
-              ...SSH_OPTIONS,
-              ...(options.compress ? ["-o", "Compression=yes"] : []),
-              "--",
-              host,
-              ...remoteCommandWords(script),
-            ],
+            sshCommandArguments({ compress: options.compress, host, script }),
             { stderr: "pipe", stdin: options.stdin, stdout: "pipe" },
           ),
         )

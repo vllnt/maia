@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
+import * as Effect from "effect/Effect";
+
+import { createLocalNodeClient, MaiaClientError } from "../index.js";
+
+const at = "2026-10-02T00:00:00.000Z";
+const later = "2026-10-02T00:00:30.000Z";
+const digest = `sha256:${"b".repeat(64)}`;
+const proof = "p".repeat(43);
+const target = { host: "vps-master", profile: "default", root: "~/.maia" };
+const install = {
+  ...target,
+  commandId: "command_01",
+  keep: 3,
+  name: "vps",
+  nodeRuntime: "/stage/node",
+  release: "/stage/maia-node.release.json",
+};
+const record = {
+  createdAt: at,
+  executors: [],
+  host: "vps-master",
+  launcherPath: "/home/me/.maia/profiles/default/bridge",
+  name: "vps",
+  profile: "default",
+  revision: "1",
+  root: "/home/me/.maia",
+  schemaVersion: "maia.remote-node/v1",
+  state: "installing",
+  unitName: "maia-node-default.service",
+  updatedAt: at,
+} as const;
+const receipt = (method: string) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId: "command_01",
+  createdAt: at,
+  eventCursor: "1",
+  method,
+  receiptId: "receipt_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "vps", type: "remote_node" },
+  updatedAt: at,
+});
+const ready = {
+  actorId: "actor_local_user",
+  commandId: "command_01",
+  expiresAt: later,
+  inputDigest: digest,
+  issuedAt: at,
+  method: "node.remote.install.preview",
+  name: "vps",
+  plan: {
+    executorChanges: [],
+    executors: [],
+    keep: 3,
+    launcherPath: record.launcherPath,
+    maiaVersion: "0.1.0",
+    mode: "install",
+    path: "/usr/bin:/bin",
+    profile: "default",
+    prune: { releases: [], runtimes: [] },
+    releaseId: "0.1.0-abcdefabcdef",
+    root: record.root,
+    runtimeId: "node-abcdefabcdef",
+    unitName: record.unitName,
+    uploadBytes: 1,
+  },
+  planDigest: digest,
+  proof,
+  state: "ready",
+};
+const installed = {
+  actorId: "actor_local_user",
+  commandId: "command_01",
+  delivery: "new",
+  inputDigest: digest,
+  method: "node.remote.install.confirm",
+  node: record,
+  receipt: receipt("node.remote.install.confirm"),
+};
+const removal = {
+  commandId: "command_01",
+  expectedRevision: "1",
+  name: "vps",
+  purge: false,
+};
+const removePreview = {
+  ...removal,
+  actorId: "actor_local_user",
+  expiresAt: later,
+  host: "vps-master",
+  inputDigest: digest,
+  issuedAt: at,
+  method: "node.remote.remove.preview",
+  profile: "default",
+  proof,
+  root: record.root,
+  unitName: record.unitName,
+};
+const removed = {
+  ...installed,
+  method: "node.remote.remove.confirm",
+  node: { ...record, state: "removing" },
+  receipt: receipt("node.remote.remove.confirm"),
+};
+
+const clientFor = (result: unknown, capture?: (payload: unknown) => void) =>
+  createLocalNodeClient({
+    request: (envelope) =>
+      Effect.runPromise(
+        Effect.sync(() => {
+          capture?.(envelope.payload);
+          return {
+            correlationId: envelope.messageId,
+            kind: "response",
+            messageId: "response_01",
+            payload: { ok: true, result },
+            protocolVersion: MAIA_PROTOCOL_VERSION,
+          };
+        }),
+      ),
+  });
+const options = { messageId: "request_01" };
+const invalidResponse = (error: unknown) =>
+  error instanceof MaiaClientError && error.code === "invalid_response";
+
+void test("remote Node SDK maps all five methods losslessly", () =>
+  Effect.runPromise(
+    Effect.asVoid(
+      Effect.forEach(
+        [
+          {
+            invoke: (client: ReturnType<typeof clientFor>) =>
+              client.previewRemoteNodeInstall(install, options),
+            method: "node.remote.install.preview",
+            parameters: install,
+            result: ready,
+          },
+          {
+            invoke: (client: ReturnType<typeof clientFor>) =>
+              client.confirmRemoteNodeInstall(
+                { ...install, inputDigest: digest, planDigest: digest, proof },
+                options,
+              ),
+            method: "node.remote.install.confirm",
+            parameters: {
+              ...install,
+              inputDigest: digest,
+              planDigest: digest,
+              proof,
+            },
+            result: installed,
+          },
+          {
+            invoke: (client: ReturnType<typeof clientFor>) =>
+              client.listRemoteNodes({}, options),
+            method: "node.remote.list",
+            parameters: {},
+            result: { method: "node.remote.list", nodes: [record] },
+          },
+          {
+            invoke: (client: ReturnType<typeof clientFor>) =>
+              client.previewRemoteNodeRemove(removal, options),
+            method: "node.remote.remove.preview",
+            parameters: removal,
+            result: removePreview,
+          },
+          {
+            invoke: (client: ReturnType<typeof clientFor>) =>
+              client.confirmRemoteNodeRemove(
+                { ...removal, inputDigest: digest, proof },
+                options,
+              ),
+            method: "node.remote.remove.confirm",
+            parameters: { ...removal, inputDigest: digest, proof },
+            result: removed,
+          },
+        ],
+        (entry) =>
+          Effect.promise<unknown>(() =>
+            entry.invoke(
+              clientFor(entry.result, (payload) => {
+                assert.deepEqual(payload, {
+                  method: entry.method,
+                  parameters: entry.parameters,
+                });
+              }),
+            ),
+          ).pipe(
+            Effect.map((result) => {
+              assert.deepEqual(result, entry.result);
+            }),
+          ),
+      ),
+    ),
+  ));
+
+void test("remote Node SDK rejects an answer for another command, Node or purge", () =>
+  Effect.runPromise(
+    Effect.asVoid(
+      Effect.forEach(
+        [
+          () =>
+            clientFor({ ...ready, name: "other" }).previewRemoteNodeInstall(
+              install,
+              options,
+            ),
+          () =>
+            clientFor({
+              ...ready,
+              commandId: "other",
+            }).previewRemoteNodeInstall(install, options),
+          () =>
+            clientFor({
+              ...installed,
+              node: { ...record, host: "elsewhere" },
+            }).confirmRemoteNodeInstall(
+              { ...install, inputDigest: digest, planDigest: digest, proof },
+              options,
+            ),
+          () =>
+            clientFor({
+              ...removePreview,
+              purge: true,
+            }).previewRemoteNodeRemove(removal, options),
+        ],
+        (call) => Effect.promise(() => assert.rejects(call(), invalidResponse)),
+      ),
+    ),
+  ));

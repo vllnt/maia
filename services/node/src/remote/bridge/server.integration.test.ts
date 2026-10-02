@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest";
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
 import { createLocalNodeClient, MaiaClientError } from "@maiaos/sdk";
+import { openNodeBridge } from "@maiaos/sdk/node/effect";
 import { Effect, Exit, Scope, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { afterAll, beforeAll, describe, expect } from "vitest";
@@ -14,7 +15,6 @@ import {
   startBridgeTestNode,
 } from "../testing/node.js";
 
-import { openNodeBridge } from "./client.js";
 import { BRIDGE_EXIT_PROTOCOL, BRIDGE_EXIT_UNAVAILABLE } from "./server.js";
 
 let root: string;

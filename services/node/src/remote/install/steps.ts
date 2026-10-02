@@ -1,3 +1,4 @@
+import { type BridgeHello, openNodeBridge } from "@maiaos/sdk/node/effect";
 import {
   Clock,
   Data,
@@ -10,7 +11,6 @@ import {
 import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import { type BridgeHello, openNodeBridge } from "../bridge/index.js";
 import {
   RemoteCommand,
   type RemoteCommandError,
