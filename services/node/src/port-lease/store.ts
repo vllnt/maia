@@ -93,7 +93,16 @@ const mutateWith = (
     const { actor, grant, request, ttlMilliseconds } = mutation;
     const { database, nodeEpoch } = input;
     const identity = portLeaseCommandIdentity(actor.actorId, request);
-    const context = { database, identity, nodeEpoch, now, ttlMilliseconds };
+    const context = {
+      database,
+      identity,
+      nodeEpoch,
+      now,
+      ...(actor.sessionId === undefined
+        ? {}
+        : { sessionOwner: actor.sessionId }),
+      ttlMilliseconds,
+    };
     const replayed = replayPortLeaseMutation(database, identity, request);
     if (replayed !== undefined) return replayed;
     if (request.method === "port.lease.renew")

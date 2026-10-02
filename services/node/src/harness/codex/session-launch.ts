@@ -158,8 +158,13 @@ type LaunchInput = {
   /** Ports the Session already leases, announced as `MAIA_PORTS`. */
   readonly leasedPorts?: readonly number[];
   readonly prefixArguments: readonly string[];
+  /** Paths the Session's tree must not read: the runtime directory and auth file. */
+  readonly readDenials?: readonly string[];
+  /** The Session's own credential and the Node origin; never the operator's bearer. */
+  readonly sessionCredential?: Readonly<Record<string, string>>;
 };
 
+/** The exact launch allow-list plus `MAIA_PORTS` and the Session's own credential. */
 const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
   ...codexSessionEnvironment({
     base: input.base,
@@ -175,6 +180,7 @@ const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
     temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
   }),
   ...leasedPortsEnvironment(input.leasedPorts ?? []),
+  ...input.sessionCredential,
 });
 
 export const codexSessionLaunch = (input: LaunchInput): CodexSessionLaunch => ({
@@ -191,5 +197,8 @@ export const codexSessionLaunch = (input: LaunchInput): CodexSessionLaunch => ({
     sessionId: input.activation.sessionId,
     workspaceId: input.activation.workspaceId,
   },
+  ...(input.readDenials === undefined || input.readDenials.length === 0
+    ? {}
+    : { readDenials: input.readDenials }),
   workingDirectory: input.activation.workingDirectory,
 });

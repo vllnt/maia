@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import { type PortLease, portLeaseListResultSchema } from "@maiaos/protocol";
+import {
+  type PortLease,
+  portLeaseListResultSchema,
+  SESSION_ROLE_DENIED_ERROR_CODE,
+} from "@maiaos/protocol";
 import { Duration, Effect, Schedule, Semaphore } from "effect";
 
 import {
@@ -162,10 +166,29 @@ const exhausted = (
 const ownerOf = (
   actor: PortLeaseActor,
   request: AcquireRequest,
-): PortLease["owner"] =>
-  request.parameters.sessionId === undefined
+): PortLease["owner"] => {
+  if (actor.sessionId !== undefined)
+    return { kind: "session", sessionId: actor.sessionId };
+  return request.parameters.sessionId === undefined
     ? { kind: "principal", principalId: actor.principalId }
     : { kind: "session", sessionId: request.parameters.sessionId };
+};
+
+/** A Session's credential reaches its own leases; naming another Session is outside its role. */
+const requireOwnSession = (
+  actor: PortLeaseActor,
+  sessionId: string | undefined,
+): Effect.Effect<void, NodeRuntimeError> =>
+  actor.sessionId === undefined ||
+  sessionId === undefined ||
+  sessionId === actor.sessionId
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          SESSION_ROLE_DENIED_ERROR_CODE,
+          "A Session credential reaches its own port leases only.",
+        ),
+      );
 
 const grantPorts = Effect.fn("PortLease.grantPorts")(function* (
   context: Context,
@@ -195,6 +218,7 @@ const acquire = (
 ) =>
   context.acquireLock.withPermit(
     Effect.gen(function* () {
+      yield* requireOwnSession(actor, request.parameters.sessionId);
       const replayed = yield* context.store.replay(actor, request);
       if (replayed !== undefined) return replayed;
       const owner = ownerOf(actor, request);
@@ -217,11 +241,17 @@ const probeLease = (probe: PortProbe, lease: PortLease) =>
 
 const list = Effect.fn("PortLease.list")(function* (
   context: Context,
+  actor: PortLeaseActor,
   request: ListRequest,
 ) {
+  yield* requireOwnSession(actor, request.parameters.sessionId);
   const range = yield* requireRange(context.range);
   yield* expireBestEffort(context);
-  const page = yield* context.store.list(request.parameters);
+  const page = yield* context.store.list(
+    actor.sessionId === undefined
+      ? request.parameters
+      : { ...request.parameters, sessionId: actor.sessionId },
+  );
   const items = yield* Effect.forEach(page.items, (lease) =>
     probeLease(context.probe, lease),
   );
@@ -241,7 +271,8 @@ const execute =
   ): Effect.Effect<PortLeaseResult, NodeRuntimeError> => {
     if (request.method === "port.lease.acquire")
       return acquire(context, actor, request);
-    if (request.method === "port.lease.list") return list(context, request);
+    if (request.method === "port.lease.list")
+      return list(context, actor, request);
     return expireBestEffort(context).pipe(
       Effect.andThen(
         context.store.mutate({

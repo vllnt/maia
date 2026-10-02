@@ -8,7 +8,9 @@ import { describe, expect, it } from "vitest";
 import {
   applyMigrations,
   configureDatabase,
+  LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
+import { seedSessionTestProject } from "../../../testing/database.js";
 
 import {
   acknowledgeSessionDelivery,
@@ -30,9 +32,8 @@ const seedSession = (input: {
 }): void => {
   const workspaceId = input.workspaceId ?? "workspace_mailbox";
   const state = input.state ?? "running";
+  seedSessionTestProject(input.database, "project_mailbox", { recordedAt });
   input.database.exec(`
-    INSERT OR IGNORE INTO projects(project_id, name, revision, created_at, updated_at)
-    VALUES ('project_mailbox', 'Mailbox', 1, '${recordedAt}', '${recordedAt}');
     INSERT OR IGNORE INTO workspaces(
       workspace_id, project_id, name, kind, state, revision, created_at, updated_at
     ) VALUES (
@@ -43,7 +44,7 @@ const seedSession = (input: {
       session_id, workspace_id, workspace_revision, runtime, profile, state,
       revision, created_at, updated_at
     ) VALUES (
-      '${input.sessionId}', '${workspaceId}', 1, 'codex', 'codex', '${state}', 1,
+      '${input.sessionId}', '${workspaceId}', 1, 'pi', 'pi-rpc', '${state}', 1,
       '${recordedAt}', '${recordedAt}'
     );
   `);
@@ -57,7 +58,7 @@ const seedSession = (input: {
 const makeDatabase = (): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
-  applyMigrations(database, 19, recordedAt);
+  applyMigrations(database, LATEST_SCHEMA_VERSION, recordedAt);
   seedSession({ database, sessionId: "session_sender" });
   seedSession({ database, sessionId: "session_recipient" });
   return database;
@@ -70,7 +71,13 @@ const sendParameters = (commandId: string, body = "hello") => ({
   subject: "subject",
 });
 
-const send = (database: DatabaseSync, commandId: string, body?: string) => {
+const send = (
+  database: DatabaseSync,
+  commandId: string,
+  message: string | { readonly at?: string; readonly body?: string } = {},
+) => {
+  const { at = recordedAt, body } =
+    typeof message === "string" ? { body: message } : message;
   const parameters = sendParameters(commandId, body);
   return sendSessionMessage(
     database,
@@ -85,7 +92,7 @@ const send = (database: DatabaseSync, commandId: string, body?: string) => {
       senderSessionId: "session_sender",
       workspaceId: "workspace_mailbox",
     },
-    recordedAt,
+    at,
   );
 };
 
@@ -209,7 +216,7 @@ describe("Session mailbox storage", () => {
     try {
       const first = new DatabaseSync(path);
       configureDatabase(first);
-      applyMigrations(first, 19, recordedAt);
+      applyMigrations(first, LATEST_SCHEMA_VERSION, recordedAt);
       seedSession({ database: first, sessionId: "session_sender" });
       seedSession({ database: first, sessionId: "session_recipient" });
       const sent = send(first, "command_restart");
@@ -362,6 +369,48 @@ describe("Session mailbox storage", () => {
     expect(
       database.prepare("SELECT count(*) AS count FROM session_messages").get(),
     ).toEqual({ count: 0 });
+    database.close();
+  });
+
+  it("trips the Project's messages-per-minute guard for a sender and admits it again a minute later", () => {
+    const database = makeDatabase();
+    database
+      .prepare(
+        `INSERT INTO project_session_guards(project_id, max_depth,
+           max_live_children, max_messages_per_minute, max_leases_per_session,
+           updated_at)
+         VALUES ('project_mailbox', 1, 8, 2, 8, ?)`,
+      )
+      .run(recordedAt);
+    database.exec(
+      "INSERT INTO aggregate_revisions(aggregate_type, aggregate_id, revision) VALUES ('project_guard', 'project_mailbox', 1)",
+    );
+    send(database, "command_rate_one");
+    send(database, "command_rate_two", {
+      at: "2026-08-21T00:00:30.000Z",
+      body: "two",
+    });
+    expect(() =>
+      send(database, "command_rate_three", {
+        at: "2026-08-21T00:00:59.000Z",
+        body: "three",
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "guard_messages_per_minute_exceeded",
+        message: expect.stringContaining("messages limit is 2"),
+        retryable: true,
+      }),
+    );
+    expect(
+      database.prepare("SELECT count(*) AS count FROM session_messages").get(),
+    ).toEqual({ count: 2 });
+    expect(
+      send(database, "command_rate_three", {
+        at: "2026-08-21T00:01:00.001Z",
+        body: "three",
+      }).delivery,
+    ).toBe("new");
     database.close();
   });
 });

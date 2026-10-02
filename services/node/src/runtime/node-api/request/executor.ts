@@ -116,26 +116,28 @@ export const localNodeCredentialsMatch = (
   );
 };
 
-const statusResponse = Effect.fn("LocalServer.statusResponse")(function* (
-  input: NodeRequestExecutorInput,
-  correlationId: string,
-): Effect.fn.Return<LocalNodeResponseEnvelope> {
-  const status = yield* input.status();
-  const parsed = localNodeResponseEnvelopeSchema.safeParse({
-    ...responseMetadata(correlationId),
-    payload: { ok: true, result: status },
-  });
-  if (parsed.success) return parsed.data;
-  return localNodeErrorResponse(
-    makeNodeRuntimeError(
-      "internal_error",
-      "The local node status projection is invalid.",
-    ),
-    correlationId,
-  );
-});
+export const statusResponse = Effect.fn("LocalServer.statusResponse")(
+  function* (
+    input: Pick<NodeRequestExecutorInput, "status">,
+    correlationId: string,
+  ): Effect.fn.Return<LocalNodeResponseEnvelope> {
+    const status = yield* input.status();
+    const parsed = localNodeResponseEnvelopeSchema.safeParse({
+      ...responseMetadata(correlationId),
+      payload: { ok: true, result: status },
+    });
+    if (parsed.success) return parsed.data;
+    return localNodeErrorResponse(
+      makeNodeRuntimeError(
+        "internal_error",
+        "The local node status projection is invalid.",
+      ),
+      correlationId,
+    );
+  },
+);
 
-const successResponse = (
+export const successResponse = (
   result: LocalNodeSuccessResult,
   correlationId: string,
 ): LocalNodeResponseEnvelope =>
@@ -194,7 +196,9 @@ const saturatedRequest = (correlationId: string): LocalNodeRequestOutcome => ({
   stop: false,
 });
 
-const mutatingControlMethods = new Set<LocalNodeRequestPayload["method"]>([
+export const mutatingControlMethods = new Set<
+  LocalNodeRequestPayload["method"]
+>([
   "integration.apply.claude-code",
   "integration.apply.codex",
   "integration.remove.claude-code",

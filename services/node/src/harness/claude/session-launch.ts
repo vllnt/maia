@@ -100,9 +100,12 @@ export const claudeSessionEnvironment = (input: {
   readonly gateway?: GatewayLaunch;
   /** Ports the Session already leases, announced as `MAIA_PORTS`. */
   readonly leasedPorts?: readonly number[];
+  /** The Session's own credential and the Node origin; never the operator's bearer. */
+  readonly sessionCredential?: Readonly<Record<string, string>>;
 }): Record<string, string> =>
   Object.fromEntries([
     ...Object.entries(leasedPortsEnvironment(input.leasedPorts ?? [])),
+    ...Object.entries(input.sessionCredential ?? {}),
     ...inheritedKeys.flatMap((key) => {
       const value = input.base[key];
       return value === undefined ? [] : [[key, value] as const];
@@ -206,6 +209,8 @@ export type ClaudeSessionOwner = ProcessResourceOwner & {
 export const claudeSessionLaunchRequest = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly environment: NodeJS.ProcessEnv;
+  /** Paths the Session's tree must not read: the runtime directory and auth file. */
+  readonly readDenials?: readonly string[];
   readonly spawn: SpawnOptions;
 }): ProcessResourceLaunchRequest => ({
   arguments_: input.spawn.args,
@@ -218,6 +223,9 @@ export const claudeSessionLaunchRequest = (input: {
     sessionId: input.activation.sessionId,
     workspaceId: input.activation.workspaceId,
   },
+  ...(input.readDenials === undefined || input.readDenials.length === 0
+    ? {}
+    : { readDenials: input.readDenials }),
   standardInput: "pipe",
   streamLimits: claudeStreamLimits,
   workingDirectory: input.activation.workingDirectory,

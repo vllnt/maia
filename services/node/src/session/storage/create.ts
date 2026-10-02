@@ -21,6 +21,11 @@ import {
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
+  insertSessionLineage,
+  requireChildAdmission,
+  type SessionLineage,
+} from "../../session-guard/index.js";
+import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
@@ -50,6 +55,8 @@ export type CreateSessionInput = {
   readonly actorId: string;
   readonly definitionSnapshot?: AgentDefinitionSnapshot;
   readonly parameters: SessionCreateParameters;
+  /** Stamped by the Node when a Session's own credential creates a child. */
+  readonly parentSessionId?: string;
   readonly requestDigest: string;
 };
 
@@ -212,13 +219,40 @@ const decodePersistedSessionCreate = (
   }
 };
 
+/**
+ * A child passes its parent's depth and live-children guards inside the
+ * create transaction; an operator's Session starts a lineage at depth 1.
+ */
+const admitLineage = (
+  database: DatabaseSync,
+  input: Pick<CreateSessionInput, "parameters" | "parentSessionId">,
+): SessionLineage => {
+  const role = input.parameters.role ?? "worker";
+  return input.parentSessionId === undefined
+    ? { depth: 1, role }
+    : requireChildAdmission(database, {
+        parentSessionId: input.parentSessionId,
+        role,
+        workspaceId: input.parameters.workspaceId,
+      });
+};
+
+type PersistInput = Pick<
+  CreateSessionInput,
+  "parameters" | "parentSessionId"
+> & {
+  readonly session: StoredSession;
+};
+
 const persistSessionAndMailbox = (
   database: DatabaseSync,
-  session: StoredSession,
+  input: PersistInput,
   recordedAt: string,
 ): void => {
+  const { session } = input;
   requireUnchangedWorkspace(database, session);
   requireSessionAdmission(database, session);
+  const lineage = admitLineage(database, input);
   // The deferred foreign key lets the binding admit the reserved runtime pair.
   if (session.executor !== undefined)
     insertSessionExecutorBinding(database, {
@@ -233,6 +267,7 @@ const persistSessionAndMailbox = (
       sessionId: session.id,
     });
   insertSession(database, session);
+  insertSessionLineage(database, session.id, lineage);
   createSessionMailbox(database, {
     recordedAt,
     sessionId: session.id,
@@ -332,12 +367,15 @@ export const createSession = (
     return decodePersistedSessionCreate(parameters.commandId, existing);
   }
   const snapshot = requireDefinitionSnapshot(input, parameters);
+  // A tripped guard names its limit before account selection can fail first.
+  const lineage = { ...input, parameters };
+  admitLineage(database, lineage);
   const session = prepareSession(database, parameters, recordedAt);
   const result = commitCommandWithMutation({
     database,
     input: makeSessionCreateCommand({ command: input, session }),
     mutate: () => {
-      persistSessionAndMailbox(database, session, recordedAt);
+      persistSessionAndMailbox(database, { ...lineage, session }, recordedAt);
       persistSessionDefinition(database, session.id, snapshot);
     },
     recordedAt,

@@ -20,9 +20,13 @@ import {
   NODE_API_LOOPBACK_HOST,
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
+  NODE_API_SESSION_CREDENTIAL_BYTES,
+  NODE_API_SESSION_CREDENTIAL_SCHEME,
   NODE_API_WEBSOCKET_CLOSE_CODES,
   NODE_API_WEBSOCKET_PROTOCOL,
   nodeApiHttpRequestSchema,
+  SESSION_GUARD_ERROR_CODES,
+  SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
 import { INVOCATION_ATTACHMENT_CREDENTIAL_BYTES } from "@maiaos/protocol/invocation-context-candidate";
 import {
@@ -58,6 +62,7 @@ import {
   localNodeCredentialsMatch,
   localNodeErrorResponse,
   type LocalNodeRequestExecutor,
+  type SessionCredentialRequestExecutor,
 } from "./request/index.js";
 import { makeNodeApiWorkers } from "./workers.js";
 
@@ -69,6 +74,7 @@ const MAX_CONNECTIONS = 10;
 const MAX_OBSERVATIONS = MAX_CONNECTIONS - 2;
 const MAX_NON_CONTROL = MAX_CONNECTIONS - 1;
 const BEARER_PREFIX = "Bearer ";
+const SESSION_PREFIX = `${NODE_API_SESSION_CREDENTIAL_SCHEME} `;
 // Preserve a leading BOM for JSON rejection; never replace malformed bytes.
 const bodyDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
@@ -79,6 +85,8 @@ export type NodeApiServerInput = {
     "listObservationRecords" | "observationCommits" | "readEventJournalSnapshot"
   >;
   readonly executeRequest: LocalNodeRequestExecutor;
+  /** Requests a Session authenticates with its own credential; absent, they fail. */
+  readonly executeSessionRequest?: SessionCredentialRequestExecutor;
   readonly instanceId: string;
   readonly localCredential: string;
   readonly requestForce: Effect.Effect<void>;
@@ -294,6 +302,11 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["resource_not_found", 404],
   ["saturated", 429],
   ["storage_conflict", 409],
+  [SESSION_GUARD_ERROR_CODES.maxDepth, 429],
+  [SESSION_GUARD_ERROR_CODES.maxLeasesPerSession, 429],
+  [SESSION_GUARD_ERROR_CODES.maxLiveChildren, 429],
+  [SESSION_GUARD_ERROR_CODES.maxMessagesPerMinute, 429],
+  [SESSION_ROLE_DENIED_ERROR_CODE, 403],
 ]);
 
 const statusCode = (code: NodeRuntimeError["code"]): number =>
@@ -458,15 +471,55 @@ const outcomeStatus = (
         outcome.response.payload.error.code as NodeRuntimeError["code"],
       );
 
-type RequestAuthentication = {
-  readonly credential?: Uint8Array;
-  readonly token: string;
+type RequestAuthentication =
+  | { readonly credential: Uint8Array; readonly kind: "session" }
+  | {
+      readonly credential?: Uint8Array;
+      readonly kind: "operator";
+      readonly token: string;
+    };
+
+const sessionAuthenticationFailed = () =>
+  makeNodeRuntimeError(
+    "authentication_failed",
+    "Node API Session authentication failed.",
+  );
+
+/**
+ * A Session's own credential stands alone: 32 bytes in canonical base64url,
+ * and never beside an Invocation attachment.
+ */
+const sessionCredential = (
+  request: IncomingMessage,
+  encoded: string,
+): Effect.Effect<Uint8Array, NodeRuntimeError> => {
+  if (
+    request.headersDistinct[NODE_API_INVOCATION_CREDENTIAL_HEADER] !== undefined
+  )
+    return Effect.fail(sessionAuthenticationFailed());
+  const bytes = Buffer.from(encoded, "base64url");
+  if (
+    bytes.byteLength === NODE_API_SESSION_CREDENTIAL_BYTES &&
+    bytes.toString("base64url") === encoded
+  )
+    return Effect.succeed(bytes);
+  bytes.fill(0);
+  return Effect.fail(sessionAuthenticationFailed());
 };
 
 const authenticateRequest = Effect.fn("NodeApiServer.authenticate")(function* (
   request: IncomingMessage,
   input: NodeApiServerInput,
 ) {
+  const authorization = singleHeader(request, "authorization");
+  if (authorization?.startsWith(SESSION_PREFIX) === true)
+    return {
+      credential: yield* sessionCredential(
+        request,
+        authorization.slice(SESSION_PREFIX.length),
+      ),
+      kind: "session",
+    } satisfies RequestAuthentication;
   const token = yield* requireBearer(request);
   if (!localNodeCredentialsMatch(input.localCredential, token)) {
     return yield* Effect.fail(
@@ -479,9 +532,27 @@ const authenticateRequest = Effect.fn("NodeApiServer.authenticate")(function* (
   const credential = yield* readInvocationCredential(request);
   return {
     ...(credential === undefined ? {} : { credential }),
+    kind: "operator",
     token,
   } satisfies RequestAuthentication;
 });
+
+const executeAuthenticated = (
+  context: RequestContext,
+  authentication: RequestAuthentication,
+  request: Effect.Success<ReturnType<typeof parseRequest>>,
+) => {
+  if (authentication.kind === "operator")
+    return context.input.executeRequest(
+      request,
+      authentication.token,
+      authentication.credential,
+    );
+  const execute = context.input.executeSessionRequest;
+  return execute === undefined
+    ? Effect.fail(sessionAuthenticationFailed())
+    : execute(request, authentication.credential);
+};
 
 const executeParsedRequest = Effect.fn("NodeApiServer.executeParsed")(
   function* (
@@ -491,10 +562,10 @@ const executeParsedRequest = Effect.fn("NodeApiServer.executeParsed")(
   ) {
     // Operation handlers own post-dispatch interruption and reconciliation;
     // the transport must neither time them out nor mask scoped shutdown.
-    const outcome = yield* context.input.executeRequest(
+    const outcome = yield* executeAuthenticated(
+      context,
+      authentication,
       request,
-      authentication.token,
-      authentication.credential,
     );
     yield* writeJson(
       context.response,

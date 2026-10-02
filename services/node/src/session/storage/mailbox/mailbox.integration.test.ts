@@ -47,6 +47,7 @@ import type { NodeDatabaseResource } from "../../../storage/database/index.js";
 import {
   applyMigrations,
   configureDatabase,
+  LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
 import {
   codexFixtureTarget,
@@ -55,6 +56,7 @@ import {
   request,
   supportsDarwinHost,
 } from "../../../testing/darwin-native-host.js";
+import { seedSessionTestProject } from "../../../testing/database.js";
 import { quietObservationCommits } from "../../../testing/observation-commits.js";
 
 import { createSessionMailbox } from "./mailbox.js";
@@ -87,9 +89,8 @@ const profilePaths = (root: string): ResolvedProfilePaths => {
 };
 
 const seedDatabase = (database: DatabaseSync): void => {
+  seedSessionTestProject(database, "project_s1", { name: "S1", recordedAt });
   database.exec(`
-    INSERT INTO projects(project_id, name, revision, created_at, updated_at)
-    VALUES ('project_s1', 'S1', 1, '${recordedAt}', '${recordedAt}');
     INSERT INTO workspaces(
       workspace_id, project_id, name, kind, state, revision, created_at, updated_at
     ) VALUES
@@ -99,9 +100,9 @@ const seedDatabase = (database: DatabaseSync): void => {
       session_id, workspace_id, workspace_revision, runtime, profile, state,
       revision, created_at, updated_at
     ) VALUES
-      ('session_sender', 'workspace_s1', 1, 'codex', 'codex', 'running', 1, '${recordedAt}', '${recordedAt}'),
-      ('session_recipient', 'workspace_s1', 1, 'codex', 'codex', 'running', 1, '${recordedAt}', '${recordedAt}'),
-      ('session_other', 'workspace_other', 1, 'codex', 'codex', 'running', 1, '${recordedAt}', '${recordedAt}');
+      ('session_sender', 'workspace_s1', 1, 'pi', 'pi-rpc', 'running', 1, '${recordedAt}', '${recordedAt}'),
+      ('session_recipient', 'workspace_s1', 1, 'pi', 'pi-rpc', 'running', 1, '${recordedAt}', '${recordedAt}'),
+      ('session_other', 'workspace_other', 1, 'pi', 'pi-rpc', 'running', 1, '${recordedAt}', '${recordedAt}');
   `);
   [
     { sessionId: "session_sender", workspaceId: "workspace_s1" },
@@ -319,7 +320,7 @@ const runAttachedCommand = async (input: {
 }): Promise<AttachedCommandResult> => {
   const database = new DatabaseSync(input.paths.databasePath);
   configureDatabase(database);
-  applyMigrations(database, 19, recordedAt);
+  applyMigrations(database, LATEST_SCHEMA_VERSION, recordedAt);
   revokeActiveInvocationSessionAttachments(database, recordedAt);
   await Promise.all([
     rm(input.paths.connectionDescriptorPath, { force: true }),
@@ -435,7 +436,7 @@ describeDarwin("built S1 attached Session mailbox", () => {
     await mkdir(paths.runtimeDirectory, { mode: 0o700, recursive: true });
     const database = new DatabaseSync(paths.databasePath);
     configureDatabase(database);
-    applyMigrations(database, 19, recordedAt);
+    applyMigrations(database, LATEST_SCHEMA_VERSION, recordedAt);
     seedDatabase(database);
     database.close();
     try {

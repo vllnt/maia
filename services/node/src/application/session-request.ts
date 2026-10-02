@@ -1,0 +1,136 @@
+import {
+  INVOCATION_CONTEXT_SCHEMA_VERSION,
+  type InvocationContextShowResult,
+  invocationContextShowResultSchema,
+  type LocalNodeSuccessResult,
+  type ProjectGuardShowResult,
+  SESSION_ROLE_DENIED_ERROR_CODE,
+  SESSION_ROLE_OPERATIONS,
+  type SessionCreateResult,
+} from "@maiaos/protocol";
+import { Effect } from "effect";
+
+import {
+  isPortLeaseRequest,
+  type PortLeaseRequest,
+  type PortLeaseService,
+} from "../port-lease/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
+import type { SessionControlRequest } from "../runtime/node-api/request/index.js";
+import type { SessionCreator } from "../session/application/index.js";
+import type { SessionPrincipal } from "../session-credential/index.js";
+
+type ChildCreateRequest = Extract<
+  SessionControlRequest,
+  { readonly method: "session.create" }
+>;
+
+/** What a Session principal's operations reach; each one stays within the Session's scope. */
+export type SessionPrincipalServices = {
+  readonly createChild: (
+    request: ChildCreateRequest,
+    creator: SessionCreator,
+  ) => Effect.Effect<SessionCreateResult, NodeRuntimeError>;
+  readonly portLeases?: PortLeaseService;
+  readonly showProjectGuard: (
+    projectId: string,
+  ) => Effect.Effect<ProjectGuardShowResult, NodeRuntimeError>;
+};
+
+/** Receipts name the Session that acted, never the operator. */
+export const sessionActorId = (principal: SessionPrincipal): string =>
+  `actor_${principal.sessionId}`;
+
+const roleDenied = (principal: SessionPrincipal, message: string) =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      SESSION_ROLE_DENIED_ERROR_CODE,
+      `The ${principal.role} role of this Session credential ${message}`,
+    ),
+  );
+
+const showContext = (
+  principal: SessionPrincipal,
+): Effect.Effect<InvocationContextShowResult, NodeRuntimeError> =>
+  Effect.try({
+    catch: () =>
+      makeNodeRuntimeError(
+        "internal_error",
+        "The Session invocation context is invalid.",
+      ),
+    try: () =>
+      invocationContextShowResultSchema.parse({
+        actorId: "actor_local_user",
+        allowedActions: [...SESSION_ROLE_OPERATIONS[principal.role]],
+        attachmentUsed: true,
+        contextRevision: "1",
+        expiresAt: principal.expiresAt,
+        issuedAt: principal.issuedAt,
+        method: "context.show",
+        principal: { id: principal.sessionId, kind: "session" },
+        related: {
+          sessionId: principal.sessionId,
+          workspaceId: principal.workspaceId,
+        },
+        role: principal.role,
+        schemaVersion: INVOCATION_CONTEXT_SCHEMA_VERSION,
+      }),
+  });
+
+const executePortLease = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: PortLeaseRequest,
+) =>
+  services.portLeases === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "This Node does not lease ports.",
+        ),
+      )
+    : services.portLeases.execute(
+        {
+          actorId: sessionActorId(principal),
+          principalId: principal.sessionId,
+          sessionId: principal.sessionId,
+        },
+        request,
+      );
+
+const createChild = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: ChildCreateRequest,
+) =>
+  request.parameters.workspaceId === principal.workspaceId
+    ? services.createChild(request, {
+        actorId: sessionActorId(principal),
+        parentSessionId: principal.sessionId,
+      })
+    : roleDenied(principal, "creates children in its own Workspace only.");
+
+/**
+ * Runs one operation the role gate admitted, as the Session: its own
+ * context, its own leases, its own Project's guards and children in its own
+ * Workspace. Precondition: the gate checked the role's operations.
+ */
+export const executeSessionPrincipalRequest = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SessionControlRequest,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
+  if (request.method === "context.show") return showContext(principal);
+  if (isPortLeaseRequest(request))
+    return executePortLease(services, principal, request);
+  if (request.method === "project.guard.show")
+    return request.parameters.projectId === principal.projectId
+      ? services.showProjectGuard(principal.projectId)
+      : roleDenied(principal, "reads its own Project's guards only.");
+  if (request.method === "session.create")
+    return createChild(services, principal, request);
+  return roleDenied(principal, `does not allow ${request.method}.`);
+};

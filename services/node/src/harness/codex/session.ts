@@ -51,6 +51,8 @@ export type CodexExecutorDependencies = {
   readonly readConnection: (
     connectionId: string,
   ) => Effect.Effect<Connection, NodeRuntimeError>;
+  /** Paths every Session tree must not read: the runtime directory and auth file. */
+  readonly readDenials?: readonly string[];
   readonly recordLimit: (input: {
     readonly connectionId: string;
     readonly limitedUntil: string;
@@ -62,6 +64,13 @@ export type CodexExecutorDependencies = {
     },
     NodeRuntimeError
   >;
+  /**
+   * The Session-bound credential a launch mints, as launch variables; a
+   * failure fails the launch, so no worker starts without its own.
+   */
+  readonly sessionCredential?: (
+    sessionId: string,
+  ) => Effect.Effect<Readonly<Record<string, string>>, NodeRuntimeError>;
 };
 
 type OpenInput = {
@@ -321,6 +330,7 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
 
 type LaunchFor = (
   disabledMcpServers: readonly string[],
+  sessionCredential?: Readonly<Record<string, string>>,
 ) => ReturnType<typeof codexSessionLaunch>;
 
 /** A short-lived app-server names the MCP servers; no thread starts them. */
@@ -345,7 +355,7 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   const leasedPorts = yield* input.dependencies.leasedPorts?.(
     input.activation.sessionId,
   ) ?? Effect.succeed([]);
-  const launchFor: LaunchFor = (disabledMcpServers) =>
+  const launchFor: LaunchFor = (disabledMcpServers, sessionCredential) =>
     codexSessionLaunch({
       activation: input.activation,
       base: input.dependencies.environment,
@@ -355,11 +365,17 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
       ...(gateway === undefined ? {} : { gateway }),
       leasedPorts,
       prefixArguments: resolved.prefixArguments,
+      readDenials: input.dependencies.readDenials ?? [],
+      sessionCredential: sessionCredential ?? {},
     });
   const mcpServers = yield* discoverMcpServers(input, launchFor);
+  // The discovery app-server above starts no thread and gets no credential.
+  const sessionCredential = yield* input.dependencies.sessionCredential?.(
+    input.activation.sessionId,
+  ) ?? Effect.succeed({});
   const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
-    launchFor(mcpServers),
+    launchFor(mcpServers, sessionCredential),
   );
   return { gateway: gateway !== undefined, owned };
 });

@@ -426,6 +426,12 @@ export type ProcessResourceLaunchRequest = {
   };
   readonly limits: ProcessResourceLimits;
   readonly owner: ProcessResourceOwner;
+  /**
+   * Absolute paths a Codex or Claude Code worker tree must not read (the
+   * profile runtime directory and the Maia auth file). The Linux helper
+   * denies them with Landlock; other hosts have no such denial.
+   */
+  readonly readDenials?: readonly string[];
   readonly repositoryAuthority?: {
     readonly gitCommonDevice: string;
     readonly gitCommonDirectory: string;

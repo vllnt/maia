@@ -35,6 +35,7 @@ import {
   type ClaudeQueryFunction,
   openClaudeConversation,
 } from "./session.js";
+import { claudeSessionLaunchRequest } from "./session-launch.js";
 
 // A stand-in for the claude binary: echoes each stdin line and records its launch.
 const DRIVER_SOURCE = `
@@ -348,6 +349,64 @@ describe("Claude Code Session conversation", () => {
       Object.fromEntries([["MAIA_PORTS", "41003"]]),
     );
     expect(Object.keys(launch.env)).not.toContain("PORT");
+  });
+
+  it("hands the launch the Session's own credential in its environment, never in argv", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const credential = "k".repeat(43);
+    await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: activation(context.root),
+          dependencies: {
+            ...context.dependencies,
+            sessionCredential: (sessionId) =>
+              Effect.succeed(
+                sessionId === "session_claude"
+                  ? Object.fromEntries([
+                      ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
+                      ["MAIA_SESSION_CREDENTIAL", credential],
+                    ])
+                  : {},
+              ),
+          },
+        }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+      ),
+    );
+    const launch = JSON.parse(await readFile(context.log, "utf8")) as {
+      readonly argv: readonly string[];
+      readonly env: Record<string, string>;
+    };
+    expect(launch.env).toMatchObject(
+      Object.fromEntries([
+        ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
+        ["MAIA_SESSION_CREDENTIAL", credential],
+      ]),
+    );
+    expect(launch.argv.join(" ")).not.toContain(credential);
+    expect(
+      Object.keys(launch.env)
+        .filter((key) => key.startsWith("MAIA_"))
+        .sort(),
+    ).toEqual(["MAIA_NODE_ORIGIN", "MAIA_SESSION_CREDENTIAL"]);
+  });
+
+  it("asks the process host to deny the Session tree reads of the runtime directory and auth file", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const readDenials = ["/run/user/1000/maia/abc", "/home/u/.maia/auth.json"];
+    const request = claudeSessionLaunchRequest({
+      activation: activation(context.root),
+      environment: {},
+      readDenials,
+      spawn: {
+        args: [],
+        command: "/usr/bin/claude",
+        env: {},
+        signal: new AbortController().signal,
+      },
+    });
+    expect(request.readDenials).toEqual(readDenials);
+    expect(request.owner.kind).toBe("claude-code-session");
   });
 
   it("closes an idle Session whose message stream is still waiting", async () => {

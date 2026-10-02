@@ -238,3 +238,65 @@ describe("process resource launch policy", () => {
     });
   });
 });
+
+const worker = (): ProcessResourceLaunchRequest => ({
+  ...request(),
+  owner: {
+    commandId: "command_01",
+    kind: "codex-session",
+    sessionId: "session_01",
+    workspaceId: "workspace_01",
+  },
+});
+
+describe("worker read denials", () => {
+  it("keeps a Codex or Claude Code tree's exact absolute read denials in a frozen copy", () => {
+    const readDenials = ["/run/user/1000/maia/abc", "/home/u/.maia/auth.json"];
+    const normalized = normalizeProcessLaunch({ ...worker(), readDenials });
+    expect(normalized).toMatchObject({
+      request: { readDenials },
+      state: "valid",
+    });
+    readDenials.push("/etc");
+    expect(
+      normalized.state === "valid" ? normalized.request.readDenials : [],
+    ).toHaveLength(2);
+    expect(
+      validateProcessLaunch({
+        ...worker(),
+        owner: {
+          commandId: "command_01",
+          kind: "claude-code-session",
+          sessionId: "session_01",
+          workspaceId: "workspace_01",
+        },
+        readDenials: ["/tmp/maia/runtime"],
+      }),
+    ).toBeUndefined();
+  });
+
+  it("refuses read denials for other owners, relative or unbounded paths and empty or long lists", () => {
+    [
+      { ...request(), readDenials: ["/run/user/1000/maia"] },
+      { ...worker(), readDenials: ["relative/runtime"] },
+      { ...worker(), readDenials: ["/"] },
+      { ...worker(), readDenials: ["/tmp/a\nb"] },
+      { ...worker(), readDenials: [] },
+      {
+        ...worker(),
+        readDenials: Array.from(
+          { length: 9 },
+          (_, index) => `/d${String(index)}`,
+        ),
+      },
+      {
+        ...worker(),
+        readDenials: [`/${"a".repeat(processResourcePolicy.maximumPathBytes)}`],
+      },
+    ].forEach((candidate) => {
+      expect(validateProcessLaunch(candidate)).toMatchObject({
+        code: "transport_failed",
+      });
+    });
+  });
+});

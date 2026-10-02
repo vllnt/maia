@@ -55,6 +55,8 @@ export type ClaudeExecutorDependencies = {
   readonly readConnection: (
     connectionId: string,
   ) => Effect.Effect<Connection, NodeRuntimeError>;
+  /** Paths every Session tree must not read: the runtime directory and auth file. */
+  readonly readDenials?: readonly string[];
   readonly recordLimit: (input: {
     readonly connectionId: string;
     readonly limitedUntil: string;
@@ -68,6 +70,13 @@ export type ClaudeExecutorDependencies = {
     { readonly executable: string },
     NodeRuntimeError
   >;
+  /**
+   * The Session-bound credential a launch mints, as launch variables; a
+   * failure fails the launch, so no worker starts without its own.
+   */
+  readonly sessionCredential?: (
+    sessionId: string,
+  ) => Effect.Effect<Readonly<Record<string, string>>, NodeRuntimeError>;
 };
 
 type OpenInput = {
@@ -153,6 +162,9 @@ const plannedEnvironment = Effect.fn("ClaudeSession.plannedEnvironment")(
     const leasedPorts = yield* input.dependencies.leasedPorts?.(
       input.activation.sessionId,
     ) ?? Effect.succeed([]);
+    const sessionCredential = yield* input.dependencies.sessionCredential?.(
+      input.activation.sessionId,
+    ) ?? Effect.succeed({});
     return claudeSessionEnvironment({
       activation: input.activation,
       base: input.dependencies.environment,
@@ -160,6 +172,7 @@ const plannedEnvironment = Effect.fn("ClaudeSession.plannedEnvironment")(
       connection,
       ...(gateway === undefined ? {} : { gateway }),
       leasedPorts,
+      sessionCredential,
     });
   },
 );
@@ -233,6 +246,7 @@ const launchClaude = Effect.fn("ClaudeSession.launch")(function* (
         spawn.env,
         started.options.env as Record<string, string>,
       ),
+      readDenials: input.dependencies.readDenials ?? [],
       spawn,
     }),
   );

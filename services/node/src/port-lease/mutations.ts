@@ -12,6 +12,7 @@ import {
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { requireLeaseAdmission } from "../session-guard/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
@@ -36,6 +37,8 @@ export type PortLeaseMutationContext = {
   /** Instance id of the Node granting a lease. */
   readonly nodeEpoch: string;
   readonly now: string;
+  /** A Session acting through its own credential renews and releases no lease but its own. */
+  readonly sessionOwner?: string;
   readonly ttlMilliseconds: number;
 };
 type AcquireRequest = Extract<
@@ -212,6 +215,8 @@ const holdOrConflict = (
   lease: PortLease,
 ): void => {
   requireLiveOwner(context.database, lease.owner);
+  if (lease.owner.kind === "session")
+    requireLeaseAdmission(context.database, lease.owner.sessionId);
   try {
     insertGrant(context, lease);
   } catch (error) {
@@ -305,6 +310,23 @@ const updateLease = (database: DatabaseSync, next: PortLease): void => {
     );
 };
 
+/** Another owner's lease is not found for a Session, so a credential learns nothing about it. */
+const requireSessionOwnLease = (
+  context: PortLeaseMutationContext,
+  lease: PortLease,
+): void => {
+  if (
+    context.sessionOwner === undefined ||
+    (lease.owner.kind === "session" &&
+      lease.owner.sessionId === context.sessionOwner)
+  )
+    return;
+  throw makeNodeRuntimeError(
+    "port_lease_not_found",
+    "The port lease does not exist.",
+  );
+};
+
 export const renewPortLease = (
   context: PortLeaseMutationContext,
   request: RenewRequest,
@@ -313,6 +335,7 @@ export const renewPortLease = (
     context.database,
     request.parameters.leaseId,
   );
+  requireSessionOwnLease(context, lease);
   requireRenewable(lease, request);
   const next = advance(
     lease,
@@ -339,6 +362,7 @@ export const releasePortLease = (
     context.database,
     request.parameters.leaseId,
   );
+  requireSessionOwnLease(context, lease);
   const next = advance(
     lease,
     lease.state === "active"

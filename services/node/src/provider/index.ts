@@ -6,7 +6,11 @@ export {
   type ProviderCredentialLeaseAuthority,
 } from "./lease-authority.js";
 export { type PrivateProviderCredential } from "./pool-file.js";
-export { makeProviderPoolStore, type ProviderPoolStore } from "./pool-store.js";
+export {
+  defaultProviderPoolUserRoot,
+  makeProviderPoolStore,
+  type ProviderPoolStore,
+} from "./pool-store.js";
 export {
   makeProviderPoolService,
   type ProviderPoolService,

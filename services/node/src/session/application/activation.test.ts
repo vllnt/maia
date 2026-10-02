@@ -21,6 +21,7 @@ import {
 } from "../../storage/migrations/v030-v039/index.js";
 import {
   migrationFortyFourSql,
+  migrationFortySevenSql,
   sessionExecutorBindingModelSql,
 } from "../../storage/migrations/v040-v049/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
@@ -447,7 +448,8 @@ describe("session activation application recovery", () => {
             migrationThirtyOneSql +
               sessionExecutorBindingsTableSql +
               sessionExecutorBindingModelSql +
-              migrationFortyFourSql,
+              migrationFortyFourSql +
+              migrationFortySevenSql,
           );
         } finally {
           fixtureSchema.close();
@@ -486,6 +488,10 @@ describe("session activation application recovery", () => {
       DROP TABLE hold_previews;
       DROP TABLE hold_targets;
       DROP TABLE holds;
+      DROP INDEX session_messages_sender_created;
+      DROP TABLE project_session_guards;
+      DROP TABLE session_lineage;
+      DROP TABLE session_credentials;
       PRAGMA foreign_keys = OFF;
       UPDATE sessions SET runtime = 'codex', profile = 'codex'
       WHERE session_id = '${created.session.id}';

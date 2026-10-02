@@ -2,6 +2,7 @@ import type {
   LocalNodeRequestPayload,
   LocalNodeStatusResult,
   LocalNodeSuccessResult,
+  SessionCreateResult,
 } from "@maiaos/protocol";
 import {
   isMaiaFeatureNodeHandlerMethod,
@@ -95,14 +96,21 @@ import {
 } from "../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
 import {
+  createSessionRequest,
   endStoppedSessionRuntime,
   executeSessionRequest,
+  type SessionCreator,
+  type SessionRequestServices,
 } from "../session/application/index.js";
 import {
   sessionInboxAckRequestDigest,
   sessionMessageRequestDigest,
 } from "../session/storage/mailbox/index.js";
 import { executeTurnRequest } from "../session/turn/application/index.js";
+import {
+  executeProjectGuardRequest,
+  isProjectGuardRequest,
+} from "../session-guard/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 import {
   type ActivatedLiveTerminalRequest,
@@ -204,7 +212,7 @@ type LiveTerminalControlRequest =
     >
   | LiveTerminalCreateControlRequest;
 
-type ControlServices = {
+export type ControlServices = {
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
@@ -386,6 +394,25 @@ const sessionRuntime = (services: ControlServices) => ({
     : { stateDirectory: services.stateDirectory }),
 });
 
+const sessionRequestServices = (
+  services: ControlServices,
+  inspector: RepositoryInspector["Service"],
+): SessionRequestServices => ({
+  database: services.database,
+  inspector,
+  runtime: sessionRuntime(services),
+  ...(services.definitions === undefined
+    ? {}
+    : { definitions: services.definitions }),
+  ...(services.executors === undefined
+    ? {}
+    : { executors: services.executors }),
+  ...(services.pi === undefined ? {} : { pi: services.pi }),
+  ...(services.providerPools === undefined
+    ? {}
+    : { providerPools: services.providerPools }),
+});
+
 const executeSessionControlRequest = Effect.fn("LocalControl.executeSession")(
   function* (
     services: ControlServices,
@@ -397,25 +424,34 @@ const executeSessionControlRequest = Effect.fn("LocalControl.executeSession")(
   > {
     const inspector = yield* RepositoryInspector;
     return yield* executeSessionRequest(
-      {
-        database: services.database,
-        inspector,
-        runtime: sessionRuntime(services),
-        ...(services.definitions === undefined
-          ? {}
-          : { definitions: services.definitions }),
-        ...(services.executors === undefined
-          ? {}
-          : { executors: services.executors }),
-        ...(services.pi === undefined ? {} : { pi: services.pi }),
-        ...(services.providerPools === undefined
-          ? {}
-          : { providerPools: services.providerPools }),
-      },
+      sessionRequestServices(services, inspector),
       request,
     );
   },
 );
+
+/** A Session's own credential creates a child; the Node stamps its actor and parent. */
+export const executeChildSessionCreate = Effect.fn(
+  "LocalControl.executeChildSessionCreate",
+)(function* (
+  services: ControlServices,
+  request: Extract<
+    SessionControlRequest,
+    { readonly method: "session.create" }
+  >,
+  creator: SessionCreator,
+): Effect.fn.Return<
+  SessionCreateResult,
+  NodeRuntimeError,
+  RepositoryInspector
+> {
+  const inspector = yield* RepositoryInspector;
+  return yield* createSessionRequest(
+    sessionRequestServices(services, inspector),
+    request,
+    creator,
+  );
+});
 
 const rejectUnavailableLiveTerminalMethod = Effect.fn(
   "LocalControl.rejectUnavailableLiveTerminalMethod",
@@ -463,6 +499,7 @@ type RegistryControlRequest = Exclude<
       | `interaction.${string}`
       | `port.lease.${string}`
       | `presentation.${string}`
+      | `project.guard.${string}`
       | `run.ledger.${string}`;
   }
 >;
@@ -913,6 +950,8 @@ const executeNonContextRequest = (
     request.method === "runtime.probe"
   )
     return executeHarnessControlRequest(services, request, commandId);
+  if (isProjectGuardRequest(request))
+    return executeProjectGuardRequest(services.database, request);
   return executeRegistryRequest(services, request);
 };
 

@@ -18,10 +18,15 @@ export type PortLeaseResult = Extract<
   { readonly method: `port.lease.${string}` }
 >;
 
-/** Who asks: the operator's actor for receipts and its principal for free-standing leases. */
+/**
+ * Who asks: the operator's actor for receipts and its principal for
+ * free-standing leases, or a Session acting through its own credential
+ * (`sessionId`), which leases, lists, renews and releases no lease but its own.
+ */
 export type PortLeaseActor = {
   readonly actorId: string;
   readonly principalId: string;
+  readonly sessionId?: string;
 };
 
 export type PortLeaseCommandIdentity = {

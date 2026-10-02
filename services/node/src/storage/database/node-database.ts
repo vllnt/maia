@@ -200,6 +200,14 @@ import {
   type TurnInterruptRuntimeSettlement,
 } from "../../session/turn/storage/index.js";
 import {
+  makeSessionCredentialDatabaseOperations,
+  type SessionCredentialDatabaseOperations,
+} from "../../session-credential/index.js";
+import {
+  makeProjectGuardDatabaseOperations,
+  type ProjectGuardDatabaseOperations,
+} from "../../session-guard/index.js";
+import {
   acknowledgeLiveTerminalCreate,
   acknowledgeLiveTerminalNativeMutation,
   acquireLiveTerminalController,
@@ -306,6 +314,8 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
   PiRpcAuthorizationDatabaseOperations &
   PlacementDatabaseOperations &
   ProjectWorkspaceDatabaseOperations &
+  ProjectGuardDatabaseOperations &
+  SessionCredentialDatabaseOperations &
   AgentPermissionDatabaseOperations &
   SessionMailboxDatabaseOperations &
   VoicePiRelayDatabaseOperations & {
@@ -1939,6 +1949,8 @@ const makeContextOperations = (
   ...makeExecutionDatabaseOperations(database, semaphore),
   ...makePlacementDatabaseOperations(database, semaphore),
   ...makeProjectWorkspaceDatabaseOperations(database, semaphore),
+  ...makeProjectGuardDatabaseOperations(database, semaphore),
+  ...makeSessionCredentialDatabaseOperations(database, semaphore),
   ...makeEmergencyHoldOperations(database, semaphore),
   ...makeInteractionDatabaseOperations(database, semaphore),
   ...makeConnectionDatabaseOperations({

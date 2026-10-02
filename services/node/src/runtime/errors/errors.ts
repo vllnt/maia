@@ -3,6 +3,8 @@ import {
   INTERACTION_EXPIRED_ERROR_CODE,
   PORT_LEASE_ERROR_CODES,
   RUN_LEDGER_ERROR_CODES,
+  SESSION_GUARD_ERROR_CODES,
+  SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -30,7 +32,12 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   "repository_invalid",
   "repository_unavailable",
   "resource_not_found",
+  SESSION_ROLE_DENIED_ERROR_CODE,
   "saturated",
+  SESSION_GUARD_ERROR_CODES.maxDepth,
+  SESSION_GUARD_ERROR_CODES.maxLeasesPerSession,
+  SESSION_GUARD_ERROR_CODES.maxLiveChildren,
+  SESSION_GUARD_ERROR_CODES.maxMessagesPerMinute,
   "storage_conflict",
   "storage_corrupt",
   "storage_failed",

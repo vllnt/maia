@@ -380,6 +380,7 @@ const validateNormalizedLaunch = (
     validateLaunchPaths(request) ??
     validateLaunchArguments(request) ??
     validateLaunchEnvironment(request) ??
+    validateReadDenials(request) ??
     validateResourceLimits(request) ??
     validateStreamLimits(request);
   if (invalid !== undefined) return invalid;
@@ -641,8 +642,42 @@ type NormalizedLaunchFields = ProcessResourceLaunchRequest;
 
 type LaunchSnapshotContext = {
   readonly interactiveTerminalValue: unknown;
+  readonly readDenialsValue: unknown;
   readonly repositoryAuthorityValue: unknown;
 };
+
+/** Read denials name 1 to 8 exact absolute paths, one per line on the wire. */
+const MAXIMUM_READ_DENIALS = 8;
+
+const snapshotReadDenials = (value: unknown): readonly string[] | undefined => {
+  const copied = snapshotArguments(value);
+  return copied !== undefined &&
+    copied.length > 0 &&
+    copied.length <= MAXIMUM_READ_DENIALS
+    ? copied
+    : undefined;
+};
+
+const READ_DENIAL_OWNERS: ReadonlySet<string> = new Set([
+  "claude-code-session",
+  "codex-session",
+]);
+
+const validateReadDenials = (
+  request: ProcessResourceLaunchRequest,
+): NodeRuntimeError | undefined =>
+  request.readDenials === undefined ||
+  (READ_DENIAL_OWNERS.has(request.owner.kind) &&
+    request.readDenials.every(
+      (path) =>
+        isAbsolute(path) &&
+        path !== "/" &&
+        boundedText(path, processResourcePolicy.maximumPathBytes) &&
+        !path.includes("\0") &&
+        !path.includes("\n"),
+    ))
+    ? undefined
+    : invalidLaunch("The managed process read denials are invalid.");
 
 const snapshotLaunchFieldValues = (
   input: object,
@@ -656,6 +691,9 @@ const snapshotLaunchFieldValues = (
   ),
   limits: snapshotLimits(dataProperty(input, "limits")),
   owner: snapshotOwner(dataProperty(input, "owner")),
+  ...(context.readDenialsValue === undefined
+    ? {}
+    : { readDenials: snapshotReadDenials(context.readDenialsValue) }),
   repositoryAuthority: snapshotRepositoryAuthority(
     context.repositoryAuthorityValue,
   ),
@@ -679,7 +717,8 @@ const validSnapshotLaunchFields = (
   (context.interactiveTerminalValue === undefined ||
     fields.interactiveTerminal !== undefined) &&
   (context.repositoryAuthorityValue === undefined ||
-    fields.repositoryAuthority !== undefined);
+    fields.repositoryAuthority !== undefined) &&
+  (context.readDenialsValue === undefined || fields.readDenials !== undefined);
 
 const snapshotLaunchFields = (
   input: object,
@@ -689,6 +728,7 @@ const snapshotLaunchFields = (
       input,
       "interactiveTerminal",
     ),
+    readDenialsValue: optionalDataProperty(input, "readDenials"),
     repositoryAuthorityValue: optionalDataProperty(
       input,
       "repositoryAuthority",

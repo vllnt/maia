@@ -105,13 +105,35 @@ type SpawnHelperInput = {
   readonly artifact: NativeProcessHostArtifactLease;
   readonly attachmentDescriptor?: number;
   readonly detached: boolean;
+  /** Linux helpers deny the tree reads beneath these paths before it runs. */
+  readonly readDenials?: readonly string[];
   readonly targetDescriptor: number;
 };
+
+/** The Linux helper's one variable: its read denials, one absolute path per line. */
+export const PROCESS_HOST_READ_DENIALS_VARIABLE = "MAIA_PROCESS_HOST_DENY_READ";
+
+/**
+ * Helpers start with an empty environment. A Linux helper launching a
+ * worker tree with read denials gets them here, before the launch frame;
+ * the macOS helper has no read denial, so it never gets them.
+ */
+export const helperEnvironment = (
+  artifact: Pick<NativeProcessHostArtifactLease, "targetTriple">,
+  readDenials?: readonly string[],
+): Readonly<Record<string, string>> =>
+  readDenials === undefined ||
+  readDenials.length === 0 ||
+  !artifact.targetTriple.startsWith("linux-")
+    ? {}
+    : Object.fromEntries([
+        [PROCESS_HOST_READ_DENIALS_VARIABLE, readDenials.join("\n")],
+      ]);
 
 const spawnChild = (input: SpawnHelperInput): PosixHelper =>
   spawn(input.artifact.path, [], {
     detached: input.detached,
-    env: {},
+    env: helperEnvironment(input.artifact, input.readDenials),
     shell: false,
     stdio: [
       "pipe",
@@ -367,6 +389,9 @@ const spawnVouchedHelper = (input: VouchedHelperInput) =>
           ? {}
           : { attachmentDescriptor: attachment.descriptor }),
         detached: input.request.owner.kind === "interactive-terminal",
+        ...(input.request.readDenials === undefined
+          ? {}
+          : { readDenials: input.request.readDenials }),
         targetDescriptor: target.descriptor,
       });
       return yield* attachment === undefined

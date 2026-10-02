@@ -55,6 +55,7 @@ import {
   migrationFortyFiveSql,
   migrationFortyFourSql,
   migrationFortyOneSql,
+  migrationFortySevenSql,
   migrationFortySixSql,
   migrationFortySql,
   migrationFortyThreeSql,
@@ -981,6 +982,12 @@ const migrations: readonly Migration[] = [
     name: "run-ledger",
     sql: migrationFortySixSql,
     version: 46,
+  },
+  {
+    checksum: migrationChecksum(migrationFortySevenSql),
+    name: "session-credentials-and-guards",
+    sql: migrationFortySevenSql,
+    version: 47,
   },
 ];
 

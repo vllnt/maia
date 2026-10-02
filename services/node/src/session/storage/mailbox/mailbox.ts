@@ -28,6 +28,7 @@ import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { requireMessageAdmission } from "../../../session-guard/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
@@ -497,6 +498,11 @@ type SendMutationInput = {
 const applySendMutation = (
   input: SendMutationInput & InsertMessageInput,
 ): void => {
+  requireMessageAdmission(
+    input.database,
+    input.command.senderSessionId,
+    input.recordedAt,
+  );
   insertMessage(input);
   advanceMailbox(input);
 };

@@ -90,6 +90,7 @@ import {
 } from "../port-lease/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
+  defaultProviderPoolUserRoot,
   makeProviderPoolService,
   makeProviderPoolStore,
   type ProviderPoolService,
@@ -121,6 +122,7 @@ import {
 } from "../runtime/node-api/index.js";
 import {
   makeLocalNodeRequestExecutor,
+  makeSessionCredentialRequestExecutor,
   type NodeRequestExecutorInput,
 } from "../runtime/node-api/request/index.js";
 import {
@@ -144,6 +146,10 @@ import {
   type SessionRuntimeAdmission,
 } from "../session/runtime/index.js";
 import {
+  makeSessionCredentials,
+  type SessionCredentials,
+} from "../session-credential/index.js";
+import {
   type DatabaseHealth,
   NodeDatabase,
   type NodeDatabaseResource,
@@ -158,9 +164,11 @@ import {
 } from "../voice/index.js";
 
 import {
+  executeChildSessionCreate,
   executeLocalControlRequest,
   type LocalControlCommandContext,
 } from "./control-request.js";
+import { executeSessionPrincipalRequest } from "./session-request.js";
 
 export type DesktopNodeIo = {
   readonly stderr: (text: string) => void;
@@ -240,6 +248,7 @@ type LocalRuntimeResources = {
   readonly portLeases: PortLeaseService;
   readonly providerPools: ProviderPoolService;
   readonly secret: LocalCredentialResource;
+  readonly sessionCredentials: SessionCredentials;
   readonly terminal: LiveTerminalRuntimeService;
   readonly voiceOrchestrator: VoiceOrchestratorService;
 };
@@ -626,6 +635,7 @@ type NodeApiResources = {
   readonly portLeases: PortLeaseService;
   readonly providerPools: ProviderPoolService;
   readonly secret: LocalCredentialResource;
+  readonly sessionCredentials: SessionCredentials;
   readonly terminal: LiveTerminalRuntimeService;
   readonly voiceOrchestrator: VoiceOrchestratorService;
 };
@@ -680,6 +690,37 @@ const executeControlRequest = (
     Effect.provideService(RepositoryInspector, resources.inspector),
   );
 
+/**
+ * Requests a Session authenticates with its own credential: the role gate,
+ * then the operation scoped to that Session, under the same inspector.
+ */
+const makeSessionRequestExecutor = (resources: NodeApiResources) =>
+  makeSessionCredentialRequestExecutor({
+    execute: (principal, request) =>
+      executeSessionPrincipalRequest(
+        {
+          createChild: (child, creator) =>
+            executeChildSessionCreate(
+              controlServices(resources),
+              child,
+              creator,
+            ).pipe(
+              Effect.provideService(RepositoryInspector, resources.inspector),
+            ),
+          portLeases: resources.portLeases,
+          showProjectGuard: resources.database.showProjectGuard,
+        },
+        principal,
+        request,
+      ),
+    resolve: resources.sessionCredentials.resolve,
+    status: createStatus(
+      resources.input,
+      resources.database.health,
+      resources.manager,
+    ),
+  });
+
 const makeNodeRequestExecutorInput = (
   resources: NodeApiResources,
 ): NodeRequestExecutorInput => ({
@@ -725,11 +766,14 @@ const listenNodeApi = Effect.fn("DesktopNode.listenNodeApi")(function* (
     cursorSigningKey,
     database: resources.database,
     executeRequest,
+    executeSessionRequest: makeSessionRequestExecutor({ ...resources, input }),
     instanceId: input.context.instanceId,
     localCredential: resources.secret.token,
     requestForce: input.context.requestForce,
     requestStop: input.context.requestStop,
   });
+  // Launches wait for the origin, so no worker starts before the API listens.
+  yield* resources.sessionCredentials.publishOrigin(nodeApi.origin);
   return { ...resources, nodeApi } satisfies LocalRuntimeResources & {
     readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
   };
@@ -851,6 +895,27 @@ const acquirePortLeases = Effect.fn("DesktopNode.acquirePortLeases")(function* (
   });
 });
 
+/**
+ * What a Session runtime holds and gives back when its scope closes: port
+ * leases end with an ended Session, and its credential with every runtime.
+ */
+const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
+  function* (input: RuntimeInput, database: NodeDatabaseResource) {
+    const portLeases = yield* acquirePortLeases(input, database);
+    const sessionCredentials = yield* makeSessionCredentials(database);
+    const sessionAdmission = yield* makeSessionRuntimeAdmission({
+      afterRelease: (sessionId) =>
+        portLeases
+          .releaseEndedSession(sessionId)
+          .pipe(Effect.andThen(sessionCredentials.revokeEnded(sessionId))),
+    });
+    yield* Effect.forkScoped(
+      portLeases.runReconciliation(sessionAdmission.activeSessions),
+    );
+    return { portLeases, sessionAdmission, sessionCredentials };
+  },
+);
+
 const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
   function* (input: RuntimeInput) {
     const { manager: baseManager, ...runtime } =
@@ -860,13 +925,8 @@ const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
       storage.database,
       runtime.inspector,
     );
-    const portLeases = yield* acquirePortLeases(input, storage.database);
-    const sessionAdmission = yield* makeSessionRuntimeAdmission({
-      afterRelease: portLeases.releaseEndedSession,
-    });
-    yield* Effect.forkScoped(
-      portLeases.runReconciliation(sessionAdmission.activeSessions),
-    );
+    const { portLeases, sessionAdmission, sessionCredentials } =
+      yield* acquireSessionEndings(input, storage.database);
     const processResources = yield* acquireAuthorizedProcessResources(
       input,
       baseManager,
@@ -877,6 +937,7 @@ const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
       processResources,
       runtime,
       sessionAdmission,
+      sessionCredentials,
       storage,
     };
   },
@@ -1010,15 +1071,32 @@ const acquirePiExtensions = Effect.fn("DesktopNode.acquirePiExtensions")(
 );
 
 /** Vendor executor registry; each vendor adapter is one entry. */
-const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => ({
-  environment: process.env,
-  leasedPorts: base.portLeases.leasedPorts,
-  maiaVersion: input.options.version ?? "0.0.0",
-  manager: base.processResources.manager,
-  readConnection: base.storage.database.readConnection,
-  recordLimit: base.storage.database.recordConnectionLimit,
-  recordUsage: base.storage.database.recordConnectionUsage,
-});
+/**
+ * What no worker tree reads on Linux: the profile runtime directory (its
+ * connection descriptor and the operator's bearer) and the Maia auth file.
+ */
+const workerReadDenials = (
+  input: RuntimeInput,
+  environment: NodeJS.ProcessEnv,
+): readonly string[] => [
+  input.paths.runtimeDirectory,
+  join(defaultProviderPoolUserRoot(environment), "auth.json"),
+];
+
+const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
+  const environment = process.env;
+  return {
+    environment,
+    leasedPorts: base.portLeases.leasedPorts,
+    maiaVersion: input.options.version ?? "0.0.0",
+    manager: base.processResources.manager,
+    readConnection: base.storage.database.readConnection,
+    readDenials: workerReadDenials(input, environment),
+    recordLimit: base.storage.database.recordConnectionLimit,
+    recordUsage: base.storage.database.recordConnectionUsage,
+    sessionCredential: base.sessionCredentials.launchEnvironment,
+  };
+};
 
 /**
  * One runtime per vendor, each launching the binary a person approved with
@@ -1144,6 +1222,7 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       ...extensions,
       execution: base.execution,
       portLeases: base.portLeases,
+      sessionCredentials: base.sessionCredentials,
     };
   },
 );
@@ -1207,11 +1286,18 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
     input: RuntimeInput,
     resources: Pick<
       LocalRuntimeResources,
-      "database" | "executors" | "inspector" | "pi" | "portLeases"
+      | "database"
+      | "executors"
+      | "inspector"
+      | "pi"
+      | "portLeases"
+      | "sessionCredentials"
     >,
   ): Effect.fn.Return<void, NodeRuntimeError, Scope.Scope> {
     yield* waitAtTestReconciliationAdmissionBarrier(input.paths);
     yield* failClosedTestReconciliationIfRequested();
+    // No runtime survived the previous Node, so neither does its credential.
+    yield* resources.sessionCredentials.revokeAtStart;
     yield* reconcileSessionActivations(
       sessionActivationServices(input, resources),
     );

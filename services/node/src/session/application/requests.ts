@@ -144,31 +144,40 @@ const spawnSessionRequest = Effect.fn("Session.spawn")(function* (
   });
 });
 
-const createSessionRequest = Effect.fn("Session.create")(function* (
+/** Who creates: the operator, or a Session's own credential creating a child. */
+export type SessionCreator = {
+  readonly actorId: string;
+  readonly parentSessionId?: string;
+};
+
+const OPERATOR_CREATOR: SessionCreator = { actorId: LOCAL_USER_ACTOR_ID };
+
+export const createSessionRequest = Effect.fn("Session.create")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
+  creator: SessionCreator = OPERATOR_CREATOR,
 ) {
   const { database } = services;
-  const requestDigest = sessionCreateRequestDigest(request.parameters);
+  const { commandId, definitionRef } = request.parameters;
+  const requestDigest = sessionCreateRequestDigest(
+    request.parameters,
+    creator.parentSessionId,
+  );
   const existing = yield* database.findCommand({
-    actorId: LOCAL_USER_ACTOR_ID,
-    commandId: request.parameters.commandId,
+    actorId: creator.actorId,
+    commandId,
     method: request.method,
     requestDigest,
   });
-  if (existing !== undefined) {
-    return yield* decodePersistedSessionCreation(
-      request.parameters.commandId,
-      existing,
-    );
-  }
+  if (existing !== undefined)
+    return yield* decodePersistedSessionCreation(commandId, existing);
   const definitionSnapshot = yield* resolveDefinitionSnapshot(
     services,
-    request.parameters.definitionRef,
+    definitionRef,
   );
   return yield* database.createSession({
     ...(definitionSnapshot === undefined ? {} : { definitionSnapshot }),
-    actorId: LOCAL_USER_ACTOR_ID,
+    ...creator,
     parameters: request.parameters,
     requestDigest,
   });

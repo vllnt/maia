@@ -15,7 +15,10 @@ import { Effect, Redacted } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { storeGatewayKey } from "../../connection/gateway/index.js";
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import {
   type FakeGateway,
@@ -30,12 +33,14 @@ import {
   type CodexExecutorDependencies,
   openCodexConversation,
 } from "./session.js";
+import { codexSessionLaunch } from "./session-launch.js";
 
 // Emulates the subset of `codex app-server` Maia drives, logging what it sees.
 const DRIVER_SOURCE = `
 import { appendFileSync, writeFileSync } from "node:fs";
 const [log, mode, ...argv] = process.argv.slice(2);
 writeFileSync(log + ".launch", JSON.stringify({ argv, cwd: process.cwd(), env: { CODEX_HOME: process.env.CODEX_HOME ?? null, TMPDIR: process.env.TMPDIR ?? null, ...(process.env.MAIA_PORTS === undefined ? {} : { MAIA_PORTS: process.env.MAIA_PORTS }), ...(process.env.PORT === undefined ? {} : { PORT: process.env.PORT }) } }));
+appendFileSync(log + ".launches", JSON.stringify({ argv, env: Object.keys(process.env).sort(), credential: process.env.MAIA_SESSION_CREDENTIAL ?? null, origin: process.env.MAIA_NODE_ORIGIN ?? null }) + "\\n");
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 let buffer = "";
 process.stdin.setEncoding("utf8");
@@ -436,6 +441,109 @@ describe("Codex app-server Session conversation", () => {
       Object.fromEntries([["MAIA_PORTS", "41001,41002"]]),
     );
     expect(launch.env).not.toHaveProperty("PORT");
+  });
+
+  it("hands the real launch, never the discovery app-server or argv, the Session's own credential", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const minted: string[] = [];
+    await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: activation(harness.root),
+          dependencies: {
+            ...dependencies,
+            sessionCredential: (sessionId) =>
+              Effect.sync(() => {
+                minted.push(sessionId);
+                return Object.fromEntries([
+                  ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
+                  ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
+                ]);
+              }),
+          },
+        }),
+      ),
+    );
+    expect(minted).toEqual(["session_codex"]);
+    const logged = await readFile(`${harness.log}.launches`, "utf8");
+    const launches = logged
+      .trim()
+      .split("\n")
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            readonly argv: readonly string[];
+            readonly credential?: string;
+            readonly env: readonly string[];
+            readonly origin?: string;
+          },
+      );
+    expect(launches).toHaveLength(2);
+    expect(launches[0]?.credential ?? undefined).toBeUndefined();
+    expect(launches[0]?.origin ?? undefined).toBeUndefined();
+    expect(launches[1]).toMatchObject({
+      credential: "c".repeat(43),
+      origin: "http://127.0.0.1:41999",
+    });
+    expect(launches.flatMap((launch) => launch.argv).join(" ")).not.toContain(
+      "c".repeat(43),
+    );
+    expect(launches[1]?.env.filter((key) => key.startsWith("MAIA_"))).toEqual([
+      "MAIA_NODE_ORIGIN",
+      "MAIA_SESSION_CREDENTIAL",
+    ]);
+  });
+
+  it("does not launch when its credential cannot be minted", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const failure = await Effect.runPromise(
+      Effect.flip(
+        Effect.scoped(
+          openCodexConversation({
+            activation: activation(harness.root),
+            dependencies: {
+              ...dependencies,
+              sessionCredential: () =>
+                Effect.fail(
+                  makeNodeRuntimeError(
+                    "storage_conflict",
+                    "A Session that has ended gets no credential.",
+                  ),
+                ),
+            },
+          }),
+        ),
+      ),
+    );
+    expect(failure.code).toBe("storage_conflict");
+    const logged = await readFile(`${harness.log}.launches`, "utf8");
+    expect(logged.trim().split("\n")).toHaveLength(1);
+  });
+
+  it("asks the process host to deny the Session tree reads of the runtime directory and auth file", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const readDenials = ["/run/user/1000/maia/abc", "/home/u/.maia/auth.json"];
+    const launch = codexSessionLaunch({
+      activation: activation(harness.root),
+      base: dependencies.environment,
+      connection: connection(harness.root),
+      disabledMcpServers: [],
+      executable: "/usr/bin/codex",
+      prefixArguments: [],
+      readDenials,
+    });
+    expect(launch.readDenials).toEqual(readDenials);
+    expect(
+      codexSessionLaunch({
+        activation: activation(harness.root),
+        base: dependencies.environment,
+        connection: connection(harness.root),
+        disabledMcpServers: [],
+        executable: "/usr/bin/codex",
+        prefixArguments: [],
+        readDenials: [],
+      }),
+    ).not.toHaveProperty("readDenials");
   });
 
   it("resumes the recorded thread after a restart", async () => {

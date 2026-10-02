@@ -28,8 +28,13 @@ const selectionDigestPart = (
     : ["executor-kind", parameters.executor];
 };
 
+/**
+ * A role, and a parent the Node stamps for a Session that creates a child,
+ * join the digest when present, so earlier commands keep theirs.
+ */
 export const sessionCreateRequestDigest = (
   parameters: SessionCreateParameters,
+  parentSessionId?: string,
 ): string =>
   createHash("sha256")
     .update(
@@ -48,6 +53,8 @@ export const sessionCreateRequestDigest = (
                 parameters.definitionRef.contentDigest,
               ],
             ]),
+        ...(parameters.role === undefined ? [] : [["role", parameters.role]]),
+        ...(parentSessionId === undefined ? [] : [["parent", parentSessionId]]),
       ]),
     )
     .digest("hex");
