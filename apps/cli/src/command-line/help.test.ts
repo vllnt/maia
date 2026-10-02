@@ -34,7 +34,7 @@ const PROCESS_TIMEOUT_MS = 5000;
 const HELP_INDEX_BUDGET_BYTES = 2688;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
 // S5: `--base`, `session diff` and `session archive` grow the session page
-// further after S18; re-measured below.
+// to 3,494 bytes after S18 added `--role`.
 const HELP_SESSION_FAMILY_BUDGET_BYTES = 3584;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
 // S19: the Run ledger's six usages grow the run page from 2,540 to 3,662 bytes.
@@ -42,7 +42,7 @@ const HELP_RUN_FAMILY_BUDGET_BYTES = 3712;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const HELP_ERROR_BUDGET_BYTES = 768;
 const STABLE_REGISTRY_DIGEST =
-  "sha256:3cd5e55d4aec9577d1c7636aa68eae90d22a5d20b63e710f58a1ad0f611678de";
+  "sha256:9a9ee55a01c37b1442ffaff519888d39ee1b0b051f4b4a470a17944262a71230";
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "controller renew",

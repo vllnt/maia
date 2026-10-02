@@ -53,7 +53,8 @@ const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
 // login adds two entries (login/gateway); the S19 Run ledger adds twelve
-// entries; S18 Project guards add eight (client, commands, input, output); S5 coding Sessions add six.
+// entries; S18 Project guards add eight (client, commands, input, output);
+// S5 coding Sessions add six.
 const SLICE_ENTRY_DELTA = 132;
 // R0a source organization: the scope entry files (index.js and index.d.ts)
 // that cross-scope imports load add 60 entries and 784 standalone bytes; the
@@ -93,9 +94,12 @@ const EFFECT_ENTRY_DELTA = 12;
 // output grow it to 1,014,571 unpacked bytes and the standalone by 4,636
 // bytes. S18 (D-074): the Session credential connection, Project guard
 // preview, confirm and show, and `session create --role` grow it to 342,456
-// packed and 1,035,953 unpacked bytes and the standalone by 2,896 bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 342_456;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_035_953;
+// packed and 1,035,953 unpacked bytes and the standalone by 2,896 bytes. S5
+// (D-075): coding Session diff, archive and `--base`, their MCP tools and the
+// diff output grow it to 346,682 packed and 1,049,045 unpacked bytes and the
+// standalone by 2,572 bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 346_682;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_049_045;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -105,14 +109,16 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // output add 4,636 standalone bytes after S24, 3,328 above that ceiling, which
 // leaves 768 bytes. Raised from 292 KiB for S18 (D-074): the standalone is
 // one compressed bundle, so loading the family on demand saves nothing; its
-// 2,896 bytes are 2,128 above that ceiling, which leaves 1,968 bytes.
-const STANDALONE_CEILING_BYTES = 296 * 1024;
+// 2,896 bytes are 2,128 above that ceiling, which leaves 1,968 bytes. Raised
+// from 296 KiB for S5 (D-075): its 2,572 bytes are 604 above that ceiling,
+// which leaves 420 bytes; the session family already loads on demand.
+const STANDALONE_CEILING_BYTES = 297 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 301_136;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 303_708;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "f9cdb2b6111ec952bf291d64b4e04455a392d84f5b1b46106fe5eca630e939d9";
+  "3da86886ec67faf6bde0ba14867d2b967a706dd91f2ff1feee3107a8057953a6";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -345,7 +351,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 55_057);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 56_081);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
