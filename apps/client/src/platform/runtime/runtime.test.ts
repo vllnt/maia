@@ -1,16 +1,37 @@
 import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { Deferred, Effect, Exit, Fiber } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Logger } from "effect";
 
 import {
   forkEffect,
   interruptFiber,
   launchEffect,
   makeEffectOwner,
+  reportDefects,
   runEffectPromise,
   runEffectSync,
 } from "./runtime.ts";
+
+const sourceRoot = new URL("../../", import.meta.url);
+
+/** Every production source file of the client, by path relative to `src/`; tests and testing support excluded. */
+const productionSources = Effect.tryPromise(async () => {
+  const entries = await readdir(sourceRoot, { recursive: true });
+  const files = entries.filter(
+    (file) =>
+      /\.tsx?$/u.test(file) &&
+      !/\.test\.tsx?$/u.test(file) &&
+      !/(?:^|\/)testing\//u.test(file),
+  );
+  return Promise.all(
+    files.map(
+      async (file) =>
+        [file, await readFile(new URL(file, sourceRoot), "utf8")] as const,
+    ),
+  );
+});
 
 void test("a launched program reports its exit and its canceller runs its finalizers", async () => {
   const exits: string[] = [];
@@ -63,8 +84,13 @@ void test("failures reach onExit and the Promise boundary unchanged", async () =
     },
   });
   assert.equal(exits.length, 1);
-  assert.ok(exits[0] !== undefined && Exit.isFailure(exits[0]));
-  await assert.rejects(runEffectPromise(Effect.fail(failure)), failure);
+  const exit = exits[0];
+  assert.ok(exit !== undefined && Exit.isFailure(exit));
+  assert.strictEqual(Cause.squash(exit.cause), failure);
+  await assert.rejects(runEffectPromise(Effect.fail(failure)), (error) => {
+    assert.strictEqual(error, failure);
+    return true;
+  });
   assert.equal(runEffectSync(Effect.succeed("now")), "now");
 });
 
@@ -107,4 +133,58 @@ void test("an interrupted fiber ends interrupted", async () => {
   interruptFiber(fiber);
   const exit = await runEffectPromise(Fiber.await(fiber));
   assert.equal(Exit.hasInterrupts(exit), true);
+});
+
+void test("an unobserved defect is logged and a throwing exit handler cannot escape", async () => {
+  const logged: { readonly cause: unknown; readonly message: unknown }[] = [];
+  const logger = Logger.layer([
+    Logger.make(({ cause, message }) => {
+      logged.push({ cause: Cause.squash(cause), message });
+    }),
+  ]);
+  const defect = new Error("defect");
+  const exit = Effect.runSync(
+    reportDefects(Effect.die(defect)).pipe(Effect.exit, Effect.provide(logger)),
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.strictEqual(Cause.squash(exit.cause), defect);
+  assert.deepEqual(logged, [
+    { cause: defect, message: ["A client program died."] },
+  ]);
+  Effect.runSync(
+    reportDefects(Effect.fail("expected")).pipe(
+      Effect.exit,
+      Effect.provide(logger),
+    ),
+  );
+  assert.equal(logged.length, 1);
+
+  const finished = runEffectSync(Deferred.make<boolean>());
+  assert.doesNotThrow(() => {
+    launchEffect(Effect.void, {
+      onExit: () => {
+        throw new Error("exit handler");
+      },
+    });
+  });
+  launchEffect(Effect.void, {
+    onExit: () => {
+      runEffectSync(Deferred.succeed(finished, true));
+    },
+  });
+  assert.equal(await runEffectPromise(Deferred.await(finished)), true);
+});
+
+void test("only the runtime bridge starts Effect programs in the client", async () => {
+  const sources = await runEffectPromise(productionSources);
+  const starters = sources.flatMap(([file, source]) =>
+    file.startsWith("platform/runtime/") ||
+    !/Effect\.run[A-Z]|ManagedRuntime|\.run(?:Fork|Sync|Promise|Callback)\(/u.test(
+      source,
+    )
+      ? []
+      : [file],
+  );
+  assert.ok(sources.length > 100, `read ${String(sources.length)} files`);
+  assert.deepEqual(starters, []);
 });

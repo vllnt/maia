@@ -166,9 +166,12 @@ const runReservedMutation = (
   }
   input.run(effect, {
     onExit: (exit) => {
-      if (Exit.isFailure(exit))
-        handleMutationFailure(input, current, Cause.squash(exit.cause));
-      releaseTerminalMutationReservation(input.resources.current);
+      try {
+        if (Exit.isFailure(exit))
+          handleMutationFailure(input, current, Cause.squash(exit.cause));
+      } finally {
+        releaseTerminalMutationReservation(input.resources.current);
+      }
       if (Exit.isSuccess(exit)) onOutcome(exit.value);
     },
     signal: current.signal,
@@ -425,9 +428,12 @@ const finishResizeDrain = (
 const drainResize = (input: MutationInput, current: MutationSession): void => {
   input.run(resizeDrain(input, current), {
     onExit: (exit) => {
-      if (Exit.isFailure(exit))
-        handleMutationFailure(input, current, Cause.squash(exit.cause));
-      finishResizeDrain(input, current);
+      try {
+        if (Exit.isFailure(exit))
+          handleMutationFailure(input, current, Cause.squash(exit.cause));
+      } finally {
+        finishResizeDrain(input, current);
+      }
     },
     signal: current.signal,
   });

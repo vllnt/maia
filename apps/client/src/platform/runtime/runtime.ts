@@ -1,5 +1,6 @@
 import {
-  type Effect,
+  Cause,
+  Effect,
   Exit,
   Fiber,
   FiberSet,
@@ -20,20 +21,52 @@ export type LaunchOptions<TValue, TError> = {
 };
 
 /**
+ * Logs a defect of a program nobody observes, as an unhandled rejection
+ * did before; its failures and interruption stay with its owner.
+ */
+export const reportDefects = <TValue, TError>(
+  effect: Effect.Effect<TValue, TError>,
+): Effect.Effect<TValue, TError> =>
+  Effect.tapCause(effect, (cause) =>
+    Cause.hasDies(cause)
+      ? Effect.logError("A client program died.", cause)
+      : Effect.void,
+  );
+
+/** Logs a throwing exit handler, so it cannot stall the scheduler. */
+const settle = <TValue, TError>(
+  exit: Exit.Exit<TValue, TError>,
+  onExit: (exit: Exit.Exit<TValue, TError>) => void,
+): void => {
+  try {
+    onExit(exit);
+  } catch (error) {
+    clientRuntime.runFork(
+      Effect.logError("A client program exit handler threw.", error),
+    );
+  }
+};
+
+/**
  * Starts `effect` and returns the function that interrupts it, the shape a
  * React effect cleanup expects. `onExit` sees every outcome, interruption
- * included; an aborted `signal` interrupts the program.
+ * included; without it, the bridge logs a defect. An aborted `signal`
+ * interrupts the program.
  */
 export const launchEffect = <TValue, TError>(
   effect: Effect.Effect<TValue, TError>,
   options?: LaunchOptions<TValue, TError>,
 ): (() => void) => {
-  const interrupt = clientRuntime.runCallback(effect, {
-    onExit: (exit) => {
-      options?.onExit?.(exit);
+  const onExit = options?.onExit;
+  const interrupt = clientRuntime.runCallback(
+    onExit === undefined ? reportDefects(effect) : effect,
+    {
+      onExit: (exit) => {
+        if (onExit !== undefined) settle(exit, onExit);
+      },
+      ...(options?.signal === undefined ? {} : { signal: options.signal }),
     },
-    ...(options?.signal === undefined ? {} : { signal: options.signal }),
-  });
+  );
   return () => {
     interrupt();
   };
@@ -42,7 +75,7 @@ export const launchEffect = <TValue, TError>(
 /** Starts `effect` and returns its fiber, for an owner that keeps it. */
 export const forkEffect = <TValue, TError>(
   effect: Effect.Effect<TValue, TError>,
-): Fiber.Fiber<TValue, TError> => clientRuntime.runFork(effect);
+): Fiber.Fiber<TValue, TError> => clientRuntime.runFork(reportDefects(effect));
 
 /** Interrupts a fiber without waiting for its finalizers. */
 export const interruptFiber = (fiber: Fiber.Fiber<unknown, unknown>): void => {
@@ -75,7 +108,7 @@ export const makeEffectOwner = (): EffectOwner => {
       clientRuntime.runFork(Scope.close(scope, Exit.void));
     },
     run: (effect) => {
-      run(effect);
+      run(reportDefects(effect));
     },
   };
 };
