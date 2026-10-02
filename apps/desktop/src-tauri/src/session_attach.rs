@@ -60,7 +60,7 @@ fn is_cursor(value: &Value) -> bool {
             && cursor
                 .get("sequence")
                 .and_then(Value::as_u64)
-                .is_some_and(|sequence| sequence <= (1 << 53) - 1)
+                .is_some_and(|sequence| sequence < (1 << 53))
     })
 }
 
@@ -182,11 +182,16 @@ mod tests {
             subscribe(json!({ "sessionId": "session_1", "scopes": [] })),
             subscribe(json!({ "after": { "epoch": "e", "sequence": -1 }, "sessionId": "s" })),
             subscribe(json!({ "after": { "epoch": "e" }, "sessionId": "s" })),
-            subscribe(json!({ "after": { "epoch": "e", "sequence": 1, "x": 1 }, "sessionId": "s" })),
+            subscribe(
+                json!({ "after": { "epoch": "e", "sequence": 1, "x": 1 }, "sessionId": "s" }),
+            ),
             subscribe(json!(["session_1"])),
             json!("subscribe"),
         ] {
-            assert!(authenticate(&rejected, "attach_abc", &target).is_err(), "{rejected}");
+            assert!(
+                authenticate(&rejected, "attach_abc", &target).is_err(),
+                "{rejected}"
+            );
         }
         assert!(authenticate(
             &subscribe(json!({ "sessionId": "session_1" })),

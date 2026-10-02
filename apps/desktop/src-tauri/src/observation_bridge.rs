@@ -160,8 +160,11 @@ pub(crate) async fn connect(
 
 /// Sends the subscription, then forwards bounded text frames until the Node,
 /// the renderer or the transport ends the stream.
-pub(crate) async fn relay<S>(mut socket: S, message: String, mut emit: impl FnMut(RelayEvent) -> bool)
-where
+pub(crate) async fn relay<S>(
+    mut socket: S,
+    message: String,
+    mut emit: impl FnMut(RelayEvent) -> bool,
+) where
     S: Stream<Item = Result<Message, WsError>> + Sink<Message> + Unpin,
 {
     if socket.send(Message::text(message)).await.is_err() {
