@@ -1993,7 +1993,7 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Consequences:** the CLI adds `session create` with `--message`,
   `--prompt-stdin` or `--from-file`, `session list --all` with `--state`
   and `--attention`, and `session start --wait`, and prints attention in
-  `session list` and `session observe`. Its standalone grows by 5,544 bytes, so its ceiling
+  `session list` and `session observe`. Its standalone grows by 5,104 bytes, so its ceiling
   rises from 320 to 328 KiB. client-core still holds its own creation,
   attention and per-Project fan-out until a follow-up switches it.
 - **Links:** [SDK README](../packages/sdk/README.md),

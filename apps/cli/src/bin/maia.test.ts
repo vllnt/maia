@@ -56,7 +56,7 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // bridge and its remote sign-in add 18,338 packed bytes after S12b; this
 // review approves 16,000 more. Reviewed for S44 (D-083): Session tasks,
 // whole-Node lists, `session start --wait` and the SDK's Session creation and
-// error classification add 7,904 packed bytes after D-082; this review
+// error classification add 7,669 packed bytes after D-082; this review
 // approves 8,000 more.
 const APPROVED_PACKED_BYTES =
   302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000 + 8000;
@@ -125,10 +125,10 @@ const EFFECT_ENTRY_DELTA = 12;
 // third-party workspace importer (D-082) shrinks it to 380,619 packed and
 // 1,146,732 unpacked bytes and the standalone by 1,248 bytes. S44 (D-083):
 // Session tasks, whole-Node lists, `session start --wait` and the SDK's
-// Session creation and error classification grow it to 388,523 packed and
-// 1,166,012 unpacked bytes and the standalone by 5,544 bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 388_523;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_166_012;
+// Session creation and error classification grow it to 388,288 packed and
+// 1,165,782 unpacked bytes and the standalone by 5,104 bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 388_288;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_165_782;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -149,15 +149,15 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // its 11,076 bytes land in the one compressed bundle, 7,044 above that
 // ceiling; 320 KiB leaves 1,148. Raised from 320 KiB for S44 (D-083): the
 // session family already loads on demand, but its task commands and the
-// SDK's Session creation add 5,544 bytes to the one compressed bundle, 3,148
-// above that ceiling; 328 KiB leaves 5,044.
+// SDK's Session creation add 5,104 bytes to the one compressed bundle, 2,708
+// above that ceiling; 328 KiB leaves 5,484.
 const STANDALONE_CEILING_BYTES = 328 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 330_828;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 330_388;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "5c5111d72f03696bcdc5e62153fc4a20f61cfb3b67455b2fec1d776f48ae2795";
+  "97981db8e921a8d8e91806a740338865ab04c69dac36059ad54eaae944adf98f";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
