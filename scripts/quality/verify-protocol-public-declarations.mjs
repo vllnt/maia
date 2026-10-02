@@ -24,14 +24,15 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * its declarations from 180 KB to 130 KB instead of copying every literal type
  * twice. The session-guard scope entry and its contract add two more (S18),
  * the discovery scope entry and its contract two more (S11), and the S12b
- * Session item stream scope (index, contract, policy) three more, so the
- * package entry measures 119. Raise a ceiling together with its measured
+ * Session item stream scope (index, contract, policy) three more, and the S14
+ * remote Node scope entry and its contract two more, so the package entry
+ * measures 121. Raise a ceiling together with its measured
  * value and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 119,
+      ["."]: 121,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./feature-registry"]: 28,

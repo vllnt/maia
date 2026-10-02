@@ -1,7 +1,7 @@
 /**
  * The remote Nodes this Node installed over SSH (S14). A row keeps the
  * registered name, its SSH host, root and profile, its state and the
- * protocol record; its revision mirrors the `remote_node` aggregate in the
+ * protocol record; its revision mirrors the `remote_node` revision in the
  * command journal. A removed Node keeps its row, so its name and receipts
  * stay readable; one live row per host, root and profile. A preview row
  * holds the digest of a confirmation proof, never the proof itself.

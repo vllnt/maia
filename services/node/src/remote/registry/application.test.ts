@@ -55,7 +55,10 @@ const services = Effect.gen(function* () {
 const codeOf = (
   effect: Effect.Effect<unknown, { readonly code: string }>,
 ): Effect.Effect<string> =>
-  Effect.map(Effect.flip(effect), (error) => error.code);
+  Effect.flip(effect).pipe(
+    Effect.map((error) => error.code),
+    Effect.orElseSucceed(() => "succeeded"),
+  );
 
 describe("remote Node requests", () => {
   it.effect(
