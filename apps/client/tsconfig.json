@@ -13,6 +13,7 @@
     "**/*.tsx",
     "e2e/cockpit-browser.fixture.js",
     "e2e/interaction-browser.fixture.js",
+    "e2e/onboarding-browser.fixture.js",
     "e2e/presentation-browser.fixture.js",
     ".expo/types/**/*.ts",
     "expo-env.d.ts"

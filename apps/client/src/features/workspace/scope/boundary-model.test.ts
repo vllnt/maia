@@ -87,3 +87,16 @@ void test("only an explicit unavailable authority degrades to proposal mode", ()
     kind: "error",
   });
 });
+
+void test("a Node without Workspace context is empty, not an error", () => {
+  assert.deepEqual(
+    projectWorkspaceScopeFailure(
+      new WorkspaceScopeError({
+        message: "No active Workspace context exists.",
+        operation: "workspace.context.show",
+        reason: "empty",
+      }),
+    ),
+    { kind: "empty" },
+  );
+});

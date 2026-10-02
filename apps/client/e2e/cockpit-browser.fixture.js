@@ -4,7 +4,7 @@
 // every request in `globalThis.__COCKPIT__.calls`. Never part of the product.
 /** @typedef {Record<string, unknown>} CockpitParameters */
 /** @typedef {{ messageId: string, payload: { method: string, parameters: CockpitParameters } }} CockpitEnvelope */
-/** @typedef {{ connections: number, exposed: string[], failEvery: number, maxConcurrent: number, projectsPerWorkspace: number, sessionsPerProject: number, turnsPerSession: number, workspaces: number }} CockpitConfig */
+/** @typedef {{ connections: number, exposed: string[], failEvery: number, maxConcurrent: number, projectsPerWorkspace: number, prompted: string[], sessionsPerProject: number, turnsPerSession: number, workspaces: number }} CockpitConfig */
 /** @typedef {{ createdAt: string, executor: { connectionId: string, kind: string }, id: string, projectId: string, revision: string, schemaVersion: number, state: string, updatedAt: string, workspaceId: string, workspaceRevision: string }} CockpitSession */
 /** @typedef {{ createdAt: string, id: string, input: { text: string, type: string }, responseText?: string, revision: string, schemaVersion: number, sessionId: string, sessionRevision: string, state: string, updatedAt: string }} CockpitTurn */
 (() => {
@@ -18,8 +18,13 @@
     calls: [],
     /** @type {Map<string, CockpitParameters>} */
     commands: new Map(),
+    /** Answers the next emulated native confirmation with a decline. */
+    declineNextSheet: false,
     /** @type {Map<string, CockpitSession>} */
     sessions: new Map(),
+    /** Methods that met the emulated native confirmation, in order. */
+    /** @type {string[]} */
+    sheets: [],
     /** @type {Map<string, CockpitTurn>} */
     turns: new Map(),
   };
@@ -80,9 +85,9 @@
   });
 
   class CockpitRefusal extends Error {
-    /** @param {string} code */
-    constructor(code) {
-      super(code);
+    /** @param {string} code @param {string} [detail] */
+    constructor(code, detail = "Synthetic refusal.") {
+      super(detail);
       this.code = code;
     }
   }
@@ -462,11 +467,23 @@
     payload,
     protocolVersion: "maia.protocol/v1alpha1",
   });
-  /** @param {string} code @param {boolean} retryable */
-  const refusal = (code, retryable) => ({
-    error: { code, message: "Synthetic refusal.", retryable },
+  /** @param {string} code @param {boolean} retryable @param {string} [message] */
+  const refusal = (code, retryable, message = "Synthetic refusal.") => ({
+    error: { code, message, retryable },
     ok: false,
   });
+  // Another journey's fixture may add inert handlers, for example onboarding.
+  const extra =
+    /** @type {undefined | ((helpers: { at: string, refuse: (code: string, detail?: string) => Error }) => [string, CockpitHandler][])} */ (
+      Reflect.get(globalThis, "__COCKPIT_EXTRA_HANDLERS__")
+    );
+  extra?.({
+    at,
+    refuse: (code, detail) => new CockpitRefusal(code, detail),
+  }).forEach(([method, handler]) => {
+    handlers.set(method, handler);
+  });
+
   /** @param {CockpitEnvelope} envelope */
   const answer = (envelope) => {
     const { method, parameters } = envelope.payload;
@@ -478,7 +495,7 @@
       return respond(envelope, { ok: true, result: handler(parameters) });
     } catch (error) {
       if (!(error instanceof CockpitRefusal)) throw error;
-      return respond(envelope, refusal(error.code, true));
+      return respond(envelope, refusal(error.code, true, error.message));
     }
   };
   const unavailableMetric = {
@@ -563,6 +580,19 @@
           return Promise.reject(
             new Error(`request_denied: ${method} is not exposed.`),
           );
+        // Like the bridge, a reviewed consequential method meets the native
+        // sheet first; a decline sends nothing to the Node.
+        if (config.prompted.includes(method)) {
+          node.sheets.push(method);
+          if (node.declineNextSheet) {
+            node.declineNextSheet = false;
+            return Promise.reject(
+              Object.assign(new Error("Declined in the native confirmation."), {
+                reason: "confirmation_declined",
+              }),
+            );
+          }
+        }
         return Promise.resolve(answer(parameters.envelope));
       }
       return Promise.reject(new Error("Synthetic unavailable"));

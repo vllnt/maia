@@ -13,5 +13,5 @@ void test("resource labels preserve exact identifiers and explain their type", (
     "Repository ID: repository_123",
   );
   assert.equal(coordinatorResourceLabel("acme/maiaos"), "ID: acme/maiaos");
-  assert.equal(COORDINATOR_ABSENT_LABEL, "Workspace context unavailable");
+  assert.equal(COORDINATOR_ABSENT_LABEL, "No Workspace context");
 });

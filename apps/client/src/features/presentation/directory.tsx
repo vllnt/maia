@@ -60,7 +60,10 @@ function DirectoryFrame({ children }: { readonly children?: ReactNode }) {
         Workspaces
       </Text>
       {projection.page.resources.items.length === 0 ? (
-        <Text>No accessible Workspaces.</Text>
+        <Text color="$mutedForeground" fontSize="$caption">
+          No Workspaces yet. Open Get started in the Work panel to register or
+          import Projects.
+        </Text>
       ) : (
         children
       )}

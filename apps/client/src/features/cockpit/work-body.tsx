@@ -19,6 +19,7 @@ import {
   PortfolioList,
   TaskDock,
 } from "./lists";
+import { type OnboardingControls, OnboardingPanel } from "./onboarding";
 import { SessionDetail, type SessionDetailControls } from "./session";
 import type { CockpitUiAction, CockpitUiState } from "./ui.model";
 import { WorkHeader } from "./work-header";
@@ -30,6 +31,7 @@ type Props = {
   readonly dispatch: (action: CockpitUiAction) => void;
   readonly filterRef: RefObject<InputFieldHandle | null>;
   readonly node?: NodeView;
+  readonly onboarding: OnboardingControls;
   readonly onControls: (controls?: SessionDetailControls) => void;
   readonly overview?: CockpitOverview;
   readonly page?: PortfolioListPage;
@@ -164,8 +166,22 @@ function GroupView({ dispatch, overview, ui }: Props) {
   );
 }
 
+function OnboardingView({ dispatch, node, onboarding, state }: Props) {
+  return (
+    <OnboardingPanel
+      cockpit={state}
+      controls={onboarding}
+      {...(node === undefined ? {} : { node })}
+      onNewSession={() => {
+        dispatch({ overlay: { kind: "new" }, type: "overlay" });
+      }}
+    />
+  );
+}
+
 function ListViews(props: Props) {
   const { dispatch, filterRef, overview, scopeName, ui, wide } = props;
+  if (ui.view === "onboarding") return <OnboardingView {...props} />;
   if (ui.view === "attention") return <AttentionView {...props} />;
   if (ui.view === "portfolio") return <PortfolioView {...props} />;
   if (ui.view === "group") return <GroupView {...props} />;

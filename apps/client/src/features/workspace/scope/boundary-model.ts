@@ -3,8 +3,14 @@ import {
   WorkspaceScopeError,
 } from "@maiaos/client-core/workspace-scope";
 
+/**
+ * `empty`: the Node answered that it has no active Workspace context, as on
+ * first run; the client offers Get started instead of an error. It says
+ * nothing about Workspaces or Projects the Node may hold.
+ */
 export type WorkspaceScopeBoundaryState =
   | { readonly detail?: string; readonly kind: "error" }
+  | { readonly kind: "empty" }
   | { readonly kind: "loading" }
   | { readonly kind: "ready"; readonly scope: WorkspaceScope }
   | { readonly kind: "unavailable" };
@@ -40,6 +46,7 @@ export const projectWorkspaceScopeFailure = (
 ): WorkspaceScopeBoundaryState => {
   if (!(error instanceof WorkspaceScopeError)) return { kind: "error" };
   if (error.reason === "unavailable") return { kind: "unavailable" };
+  if (error.reason === "empty") return { kind: "empty" };
   const hint = Object.hasOwn(failureHints, error.reason)
     ? failureHints[error.reason]
     : undefined;

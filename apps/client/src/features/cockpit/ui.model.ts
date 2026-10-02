@@ -4,6 +4,7 @@ import {
   type LauncherResult,
   moveSelection,
   type OverviewGroupId,
+  type PortfolioIndex,
   type PortfolioListAction,
   type PortfolioListState,
   reconcileSelection,
@@ -14,10 +15,12 @@ import type { CommandContext, CommandId } from "@maiaos/client-core/commands";
 
 /**
  * `overview` groups every Session by attention, active and settled; `group`
- * lists one of those groups whole; the other two are the full attention
- * list and the paged list of all Sessions.
+ * lists one of those groups whole; `attention` and `portfolio` are the full
+ * attention list and the paged list of all Sessions; `onboarding` is Get
+ * started, the first-run view of an empty Node.
  */
-export type CockpitView = "attention" | "group" | "overview" | "portfolio";
+export type CockpitView =
+  "attention" | "group" | "onboarding" | "overview" | "portfolio";
 
 export type CockpitOverlay =
   | { readonly kind: "bulk" }
@@ -67,6 +70,12 @@ export const initialCockpitUi: CockpitUiState = {
   selection: emptySelection,
   view: "overview",
 };
+
+/** A Node with no Workspace and no Session opens on Get started. */
+export const initialCockpitUiFor = (index: PortfolioIndex): CockpitUiState =>
+  index.workspaces.size === 0 && index.sessions.size === 0
+    ? { ...initialCockpitUi, view: "onboarding" }
+    : initialCockpitUi;
 
 /**
  * Which surface owns the keyboard now. A key typed into a field, or inside
@@ -165,6 +174,7 @@ const presentationCommand = (
   if (command === "overlay.close") return withoutOverlay(state);
   if (command === "view.attention") return showView(state, "attention");
   if (command === "view.portfolio") return showView(state, "portfolio");
+  if (command === "view.onboarding") return showView(state, "onboarding");
   return state;
 };
 

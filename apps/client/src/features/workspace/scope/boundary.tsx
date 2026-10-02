@@ -166,6 +166,18 @@ export function WorkspaceScopeBoundary() {
         />
       </CoordinatorShell>
     );
+  if (state.kind === "empty")
+    return (
+      <CoordinatorShell>
+        <StatusPanel
+          actionLabel="Check again"
+          body="This Node has no active Workspace context yet. Open Get started in the Work panel to check its accounts, bring existing Claude Code and Codex sessions, register a Project and create your first Session. Voice stays off until a Workspace context exists."
+          kind="empty"
+          onAction={hydrate}
+          title="Get started"
+        />
+      </CoordinatorShell>
+    );
   if (state.kind === "unavailable")
     return (
       <CoordinatorShell>

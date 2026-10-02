@@ -53,6 +53,7 @@ const COMPACT_TOOLS = 1;
 const VIEW_TITLES: Readonly<Record<CockpitView, string | undefined>> = {
   attention: "Needs attention",
   group: undefined,
+  onboarding: "Get started",
   overview: undefined,
   portfolio: "All Sessions",
 };
@@ -86,6 +87,7 @@ function ViewTabs({
     { label: "Overview", view: "overview" },
     { label: `Needs attention ${String(attention)}`, view: "attention" },
     { label: `All Sessions ${String(total)}`, view: "portfolio" },
+    { label: "Get started", view: "onboarding" },
   ];
   return (
     <View

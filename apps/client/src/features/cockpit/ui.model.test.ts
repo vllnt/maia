@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { emptyPortfolioIndex } from "@maiaos/client-core/cockpit";
+
 import {
   type CockpitUiAction,
   initialCockpitUi,
+  initialCockpitUiFor,
   keyboardContext,
   reduceCockpitUi,
 } from "./ui.model.ts";
@@ -232,4 +235,29 @@ void test("the command dock opens New Session with its task text", () => {
     { overlay: { kind: "new", text: "Fix the login" }, type: "overlay" },
   ]);
   assert.deepEqual(state.overlay, { kind: "new", text: "Fix the login" });
+});
+
+void test("an empty Node opens on Get started; any Workspace or Session opens on the overview", () => {
+  assert.equal(
+    initialCockpitUiFor(emptyPortfolioIndex("local")).view,
+    "onboarding",
+  );
+  const withWorkspace = {
+    ...emptyPortfolioIndex("local"),
+    workspaces: new Map([
+      [
+        "container_1",
+        { id: "container_1", name: "Work", projectIds: [], revision: "1" },
+      ],
+    ]),
+  };
+  assert.equal(initialCockpitUiFor(withWorkspace).view, "overview");
+  assert.equal(
+    reduceCockpitUi(initialCockpitUi, {
+      command: "view.onboarding",
+      ids: [],
+      type: "command",
+    }).view,
+    "onboarding",
+  );
 });

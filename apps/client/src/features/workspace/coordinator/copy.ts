@@ -1,4 +1,4 @@
-export const COORDINATOR_ABSENT_LABEL = "Workspace context unavailable";
+export const COORDINATOR_ABSENT_LABEL = "No Workspace context";
 
 export const coordinatorResourceLabel = (value: string): string => {
   if (value.startsWith("project_")) return `Project ID: ${value}`;

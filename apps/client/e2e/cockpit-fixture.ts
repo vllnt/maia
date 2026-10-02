@@ -45,18 +45,38 @@ export const DOUBLE_FIXTURE: CockpitFixture = {
 const browser = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({ catch: (error) => error, try: run });
 
-/** The operations the Desktop bridge admits, read from its Rust table. */
+/**
+ * The operations the Desktop bridge admits, read from its Rust table, and
+ * the ones it holds for the native sheet: consequential or destructive and
+ * not on its exemption list.
+ */
 const exposedByBridge = browser(() =>
   readFile(
     new URL("../../desktop/src-tauri/src/node_methods.rs", import.meta.url),
     "utf8",
   ),
 ).pipe(
-  Effect.map((source) =>
-    [...source.matchAll(/\("([a-z][a-z0-9.-]+)", DesktopRisk::/gu)].map(
-      (match) => match[1] ?? "",
-    ),
-  ),
+  Effect.map((source) => {
+    const rows = [
+      ...source.matchAll(
+        /\("([a-z][a-z0-9.-]+)", DesktopRisk::([A-Za-z]+)\)/gu,
+      ),
+    ].map((match) => ({ method: match[1] ?? "", risk: match[2] ?? "" }));
+    const exempt =
+      /NATIVE_CONFIRMATION_EXEMPT_METHODS: \[&str; \d+\] = \[([^\]]*)\]/u.exec(
+        source,
+      )?.[1] ?? "";
+    return {
+      exposed: rows.map((row) => row.method),
+      prompted: rows
+        .filter(
+          (row) =>
+            (row.risk === "Consequential" || row.risk === "Destructive") &&
+            !exempt.includes(`"${row.method}"`),
+        )
+        .map((row) => row.method),
+    };
+  }),
 );
 
 /**
@@ -65,13 +85,13 @@ const exposedByBridge = browser(() =>
  */
 export const installCockpitFixture = (page: Page, fixture: CockpitFixture) =>
   Effect.gen(function* () {
-    const exposed = yield* exposedByBridge;
+    const bridge = yield* exposedByBridge;
     yield* browser(() =>
       page.addInitScript(
         (config) => {
           Reflect.set(globalThis, "__COCKPIT_FIXTURE__", config);
         },
-        { ...fixture, exposed },
+        { ...fixture, ...bridge },
       ),
     );
     yield* browser(() =>

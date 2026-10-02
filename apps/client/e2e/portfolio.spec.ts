@@ -827,7 +827,10 @@ test("@desktop @desktop-webkit late A to B to A portfolio callbacks cannot repla
 
 (
   [
-    ["empty", "No accessible Workspaces."],
+    [
+      "empty",
+      "No Workspaces yet. Open Get started in the Work panel to register or import Projects.",
+    ],
     ["denied", "Workspace directory denied. No execution focus changed."],
     ["offline", "Workspace directory offline. No execution focus changed."],
     ["invalid", "Workspace directory invalid. No execution focus changed."],

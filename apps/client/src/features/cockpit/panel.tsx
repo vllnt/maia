@@ -15,6 +15,7 @@ import type { InputFieldHandle } from "../../ui/atoms";
 import { StatusPanel } from "../../ui/molecules";
 
 import { keyboardSurface } from "./keyboard-port";
+import { useOnboarding } from "./onboarding";
 import { OverlayHost } from "./overlay-host";
 import type { CockpitPlatform } from "./platform-port";
 import {
@@ -26,7 +27,7 @@ import type { SessionDetailControls } from "./session";
 import {
   type CockpitUiAction,
   type CockpitUiState,
-  initialCockpitUi,
+  initialCockpitUiFor,
   keyboardContext,
   reduceCockpitUi,
 } from "./ui.model";
@@ -139,6 +140,10 @@ type ReadyProps = {
   readonly state: CockpitState;
 };
 
+/** An empty Node opens on Get started; otherwise on the overview. */
+const useCockpitUi = (state: CockpitState) =>
+  useReducer(reduceCockpitUi, state.index, initialCockpitUiFor);
+
 function ReadyCockpit({
   cockpit,
   node,
@@ -146,7 +151,8 @@ function ReadyCockpit({
   platform,
   state,
 }: ReadyProps) {
-  const [ui, dispatch] = useReducer(reduceCockpitUi, initialCockpitUi);
+  const [ui, dispatch] = useCockpitUi(state);
+  const onboarding = useOnboarding(platform.client);
   const controls = useRef<SessionDetailControls>(undefined);
   const filterRef = useRef<InputFieldHandle>(null);
   const { ids, overview, page } = useVisible(state, ui, dispatch);
@@ -179,6 +185,7 @@ function ReadyCockpit({
         compact={compact}
         dispatch={dispatch}
         filterRef={filterRef}
+        onboarding={onboarding}
         onControls={(next) => {
           controls.current = next;
         }}
