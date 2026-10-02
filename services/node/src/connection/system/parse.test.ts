@@ -110,8 +110,8 @@ describe("custom endpoints", () => {
     });
     const endpoint = readClaudeEndpoint(settings);
     expect(endpoint).toEqual({
-      credential: "helper",
-      host: "proxy.example.host26",
+      endpoint: { credential: "helper", host: "proxy.example.host26" },
+      kind: "endpoint",
     });
     expect(JSON.stringify(endpoint)).not.toContain("secret-token");
     expect(JSON.stringify(endpoint)).not.toContain("print-key");
@@ -121,11 +121,11 @@ describe("custom endpoints", () => {
           env: { ["ANTHROPIC_BASE_URL"]: "https://h.example" },
         }),
       ),
-    ).toBeUndefined();
-    expect(
-      readClaudeEndpoint(JSON.stringify({ apiKeyHelper: "x" })),
-    ).toBeUndefined();
-    expect(readClaudeEndpoint("{ not json")).toBeUndefined();
+    ).toEqual({ kind: "unreadable" });
+    expect(readClaudeEndpoint(JSON.stringify({ apiKeyHelper: "x" }))).toEqual({
+      kind: "none",
+    });
+    expect(readClaudeEndpoint("{ not json")).toEqual({ kind: "unreadable" });
   });
 
   it("reads the owner's Codex proxy layout with an auth command table", () => {
@@ -147,39 +147,52 @@ describe("custom endpoints", () => {
       'command = "npx"',
     ].join("\n");
     expect(readCodexEndpoint(config)).toEqual({
-      credential: "helper",
-      host: "proxy.example.host26",
+      endpoint: { credential: "helper", host: "proxy.example.host26" },
+      kind: "endpoint",
     });
   });
 
   it("reads inline and dotted auth commands and an env key", () => {
     expect(provider(['auth = { command = "x", timeout_ms = 1 }'])).toEqual({
-      credential: "helper",
-      host: "127.0.0.1:8317",
+      endpoint: { credential: "helper", host: "127.0.0.1:8317" },
+      kind: "endpoint",
     });
     expect(provider(['auth.command = "x"'])).toEqual({
-      credential: "helper",
-      host: "127.0.0.1:8317",
+      endpoint: { credential: "helper", host: "127.0.0.1:8317" },
+      kind: "endpoint",
     });
     expect(provider(['env_key = "PROXY_KEY"'])).toEqual({
-      credential: "env-key",
-      host: "127.0.0.1:8317",
+      endpoint: { credential: "env-key", host: "127.0.0.1:8317" },
+      kind: "endpoint",
     });
-    expect(provider([])).toBeUndefined();
+    expect(provider([])).toEqual({ kind: "unreadable" });
   });
 
   it("treats the default provider and a provider without a table as no endpoint", () => {
-    expect(readCodexEndpoint('model = "gpt-5.5"\n')).toBeUndefined();
-    expect(readCodexEndpoint('model_provider = "openai"\n')).toBeUndefined();
+    expect(readCodexEndpoint('model = "gpt-5.5"\n')).toEqual({ kind: "none" });
+    expect(readCodexEndpoint('model_provider = "openai"\n')).toEqual({
+      kind: "none",
+    });
+    expect(readCodexEndpoint("model_provider = proxy\n")).toEqual({
+      kind: "unreadable",
+    });
     expect(
       readCodexEndpoint(
         '[profiles.work]\nmodel_provider = "proxy"\n[model_providers.proxy]\nbase_url = "https://h.example"\nenv_key = "K"\n',
       ),
-    ).toBeUndefined();
+    ).toEqual({ kind: "none" });
     expect(
       readCodexEndpoint(
         'model_provider = "proxy"\n[model_providers.other]\nbase_url = "https://h.example"\nenv_key = "K"\n',
       ),
-    ).toBeUndefined();
+    ).toEqual({ kind: "unreadable" });
+    expect(
+      readCodexEndpoint(
+        'model_provider = "proxy"\n[[model_providers.proxy.extra]]\nbase_url = "https://h.example"\nenv_key = "K"\n',
+      ),
+    ).toEqual({ kind: "unreadable" });
+    expect(
+      readCodexEndpoint(`${"x = 1\n".repeat(10_001)}model_provider = "p"`),
+    ).toEqual({ kind: "unreadable" });
   });
 });

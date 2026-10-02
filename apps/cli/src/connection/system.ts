@@ -96,7 +96,8 @@ export const runConnectionDetect = (
 type SetupItem = ConnectionSystemPreviewResult["items"][number];
 
 const SKIPPED = new Map<NonNullable<SetupItem["reason"]>, string>([
-  ["auth-unknown", "its sign-in could not be read"],
+  ["approval-unavailable", "this Node cannot approve vendor executables"],
+  ["auth-unknown", "Maia could not read its sign-in"],
   [
     "env-key-endpoint",
     "its custom endpoint reads a key variable, which Maia Sessions do not pass",

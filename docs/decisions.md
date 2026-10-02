@@ -13,7 +13,7 @@ decision. "Planned" names the roadmap slice that implements it.
 Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
-release and compatibility (D-042–D-044, D-072, D-080); telemetry and voice data
+release and compatibility (D-042–D-044, D-072, D-080, D-082); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
@@ -1856,17 +1856,14 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Rejected:** a separate probe read (the add preview carries the facts,
   blockers and executors); the CLI installing directly (a second authority);
   copying sign-ins between Nodes (`maia --node <name> login` runs the vendor
-  sign-in there with `ssh -t`); trusting a directory a shared group can
-  write.
+  sign-in there with `ssh -t`); trusting a group-writable directory.
 - **Consequences:** the local Node spawns ssh for remote jobs outside the
   process resource manager; a job a restart cut short ends as failed and is
   resumed by running add or remove again. A Node routed with `--node` must be
   `ready`, greet as its recorded profile, and never falls back to the local
-  Node. A group-writable directory passes only when the group is the user's
-  private group (Ubuntu's 775 default with umask 002: named after the user,
-  its primary gid, no other member or primary user), so the owner never has
-  to `chmod` `~/.local/bin`; any other group- or world-writable directory
-  leaves the executor unavailable. Release artifacts are
+  Node. On a host whose `~/.local/bin` is group-writable (Ubuntu's 775
+  default) the discovered executors are unavailable until the owner tightens
+  it or passes an override from a private directory. Release artifacts are
   still passed by path until RL0 packages them.
 - **Links:** [remote install](./operations.md#remote-node-install),
   [roadmap S14](../ROADMAP.md#v1-external-brain-and-vendor-executors).
@@ -2038,12 +2035,38 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   as approval resolves it. It skips a Claude CLI whose endpoint lives in
   `settings.json`, because Claude Sessions load no user settings, and a
   Codex `env_key` endpoint, because Sessions do not pass that variable;
-  either needs a containment decision first. A confirmation needs the
-  preview's one-minute proof, actor, command and digest, re-detects and
-  refuses any change; its steps run under derived command ids, so a retry
-  replays them. A first Codex turn on the owner's Mac through a
+  either needs a containment decision first. An approval counts only for
+  the binary installed now (its SHA-256, cached by file identity), so a CLI
+  that updated itself is approved again. A confirmation needs the preview's
+  one-minute proof, actor, command and digest; it claims the proof once,
+  re-detects, refuses any change to the previewed steps, and runs each CLI
+  independently, approval before account, so a failure leaves no account
+  that cannot run; setup then previews what remains. A first Codex turn on
+  the owner's Mac through a
   system-default Connection ran through its `tool6` provider.
 - **Links:** [providers](./providers/architecture.md#one-sign-in),
   [vendor executors](./maia-swarm/external-executors.md#accounts-connections),
   [connection protocol](../packages/protocol/src/connection/README.md),
   [roadmap S26](../ROADMAP.md#v1-external-brain-and-vendor-executors).
+
+<a id="d-082"></a>
+
+## D-082 The remote executor probe trusts the user's private group (2026-10-03) — status: accepted
+
+- **Decision:** amends D-080's refusal of group-writable directories. The
+  probe accepts a directory or file that only its group can write besides
+  its owner when that group is the user's private group: named after the
+  user, the user's primary gid, listed once in `/etc/group` with no other
+  member, and no other `/etc/passwd` entry uses it as primary group. Every
+  other group- or world-writable path still leaves the executor unavailable.
+- **Why:** owner direction (2 Oct 2026): use the installed CLIs as they are,
+  without asking the owner to `chmod`. Ubuntu's user-private groups (umask 002) leave `~/.local/bin` at 775, so the VPS reported `codex` and `claude`
+  unavailable although only the owner can write there.
+- **Rejected:** trusting any group-writable directory; asking the owner to
+  tighten the mode or pass an override.
+- **Consequences:** a group the probe cannot read from the local files (a
+  directory-service group or user) fails closed. A member added later
+  through a directory service, or a group password used with `newgrp`, is
+  outside what the probe sees.
+- **Links:** [remote install](./operations.md#remote-node-install),
+  [D-080](#d-080).

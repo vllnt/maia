@@ -20,7 +20,7 @@ import {
   type LocalNodeRequestPayload,
   type LocalNodeSuccessResult,
 } from "@maiaos/protocol";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -54,7 +54,10 @@ export type SystemSetupServices = {
 type SetupItem = ConnectionSystemPreviewResult["items"][number];
 type SkipReason = NonNullable<SetupItem["reason"]>;
 type ConfirmedItem = ConnectionSystemConfirmResult["items"][number];
+/** Whether setup must approve the installed binary, or cannot on this Node. */
+type Approval = "approve" | "approved" | "unavailable";
 type Detected = {
+  readonly approval: Approval;
   readonly item: DetectedExecutor;
   readonly state: SystemSetupState;
 };
@@ -72,44 +75,87 @@ const derivedCommandId = (
 ): string =>
   `setup_${sha256(`${commandId}\u0000${executor}\u0000${step}`).slice(0, 40)}`;
 
-const nextActionIsNone = (status: {
-  readonly items: readonly [{ readonly nextAction: string }];
-}): boolean => status.items[0].nextAction === "none";
+const unexpectedAnswer = () =>
+  makeNodeRuntimeError(
+    "internal_error",
+    "An integration step answered with an unexpected result.",
+  );
+
+/** Parses an integration answer as a typed failure, never a defect. */
+const parsed = <TValue>(
+  schema: { readonly parse: (value: unknown) => TValue },
+  value: unknown,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  Effect.try({ catch: unexpectedAnswer, try: () => schema.parse(value) });
+
+type StatusItem = {
+  readonly authorization?: { readonly executableSha256: string };
+  readonly authorizationAvailable: boolean;
+  readonly nextAction: string;
+};
+
+/** The SHA-256 of the executable an active authorization approves, if one is active. */
+const activeSha256 = (status: {
+  readonly items: readonly [StatusItem];
+}): string | undefined => {
+  const [item] = status.items;
+  return item.nextAction === "none"
+    ? item.authorization?.executableSha256
+    : undefined;
+};
+
+/** The integration status request of an executor, as `maia integration <vendor> status` sends it. */
+const statusRequest = (executor: ConnectionExecutor) =>
+  executor === "codex-cli"
+    ? ({
+        method: "integration.status.codex",
+        parameters: { integration: "codex" },
+      } as const)
+    : ({
+        method: "integration.status.claude-code",
+        parameters: { integration: "claude-code" },
+      } as const);
+
+/** The active authorization's executable digest, read through the vendor's status schema. */
+const activeOf = (executor: ConnectionExecutor, value: unknown) =>
+  executor === "codex-cli"
+    ? Effect.map(
+        parsed(integrationStatusCodexResultSchema, value),
+        activeSha256,
+      )
+    : Effect.map(
+        parsed(integrationStatusClaudeCodeResultSchema, value),
+        activeSha256,
+      );
 
 const statusOf = (
   services: SystemSetupServices,
   executor: ConnectionExecutor,
-) =>
-  executor === "codex-cli"
-    ? Effect.map(
-        services.integration(
-          {
-            method: "integration.status.codex",
-            parameters: { integration: "codex" },
-          },
-          "connection-detect",
-        ),
-        integrationStatusCodexResultSchema.parse,
-      )
-    : Effect.map(
-        services.integration(
-          {
-            method: "integration.status.claude-code",
-            parameters: { integration: "claude-code" },
-          },
-          "connection-detect",
-        ),
-        integrationStatusClaudeCodeResultSchema.parse,
-      );
+): Effect.Effect<string | undefined, NodeRuntimeError> =>
+  services
+    .integration(statusRequest(executor), "connection-detect")
+    .pipe(Effect.flatMap((value) => activeOf(executor, value)));
 
-/** Active authority for the executor's integration; anything else needs approval. */
-const isApproved = (
+/**
+ * Approved when the active authorization approves this exact binary: a
+ * CLI that updated itself since needs approval again. A Node that cannot
+ * approve vendor executables (its platform, or a failing status) reports
+ * `unavailable`.
+ */
+const approvalOf = (
   services: SystemSetupServices,
   executor: ConnectionExecutor,
-): Effect.Effect<boolean> =>
+  binary: DetectedExecutor["binary"],
+): Effect.Effect<Approval> =>
   statusOf(services, executor).pipe(
-    Effect.map(nextActionIsNone),
-    Effect.orElseSucceed(() => false),
+    Effect.flatMap((approved) =>
+      approved === undefined || !binary.found
+        ? Effect.succeed<Approval>("approve")
+        : Effect.map(services.vendorCli.sha256(binary.path), (current) =>
+            Option.contains(current, approved) ? "approved" : "approve",
+          ),
+    ),
+    Effect.orElseSucceed((): Approval => "unavailable"),
   );
 
 const systemConnection = (state: SystemSetupState) =>
@@ -128,19 +174,24 @@ const detectOne = (
   executor: ConnectionExecutor,
 ) =>
   Effect.all({
-    approved: isApproved(services, executor),
     probe: services.vendorCli.detect(executor),
     state: services.database.systemSetup.state(executor),
   }).pipe(
-    Effect.map(({ approved, probe, state }): Detected => ({
-      item: {
-        ...probe,
-        ...systemConnection(state),
-        executableApproved: approved,
-        executor,
-      },
-      state,
-    })),
+    Effect.flatMap(({ probe, state }) =>
+      Effect.map(
+        approvalOf(services, executor, probe.binary),
+        (approval): Detected => ({
+          approval,
+          item: {
+            ...probe,
+            ...systemConnection(state),
+            executableApproved: approval === "approved",
+            executor,
+          },
+          state,
+        }),
+      ),
+    ),
   );
 
 const detectBoth = (services: SystemSetupServices) =>
@@ -170,12 +221,19 @@ const endpointSkip = (item: DetectedExecutor): SkipReason | undefined => {
 };
 
 /** Why setup leaves a CLI alone, if it does. */
-const skipReason = ({ item, state }: Detected): SkipReason | undefined => {
+const skipReason = ({
+  approval,
+  item,
+  state,
+}: Detected): SkipReason | undefined => {
   if (!item.binary.found) return "missing";
   if (!item.binary.onNodePath) return "not-on-node-path";
-  if (item.auth === "custom-endpoint") return endpointSkip(item);
+  const endpoint =
+    item.auth === "custom-endpoint" ? endpointSkip(item) : undefined;
+  if (endpoint !== undefined) return endpoint;
   if (item.auth === "none") return "signed-out";
   if (item.auth === "unknown") return "auth-unknown";
+  if (approval === "unavailable") return "approval-unavailable";
   return state.existing === undefined && state.freeName === undefined
     ? "name-taken"
     : undefined;
@@ -201,7 +259,7 @@ const planItem = (
   detected: Detected,
   maxConcurrentSessions: number,
 ): SetupItem => {
-  const { item, state } = detected;
+  const { approval, item, state } = detected;
   const shared = {
     auth: item.auth,
     ...(item.endpoint === undefined ? {} : { endpoint: item.endpoint }),
@@ -215,7 +273,7 @@ const planItem = (
     ...shared,
     connection: plannedConnection(state, maxConcurrentSessions),
     executable: {
-      action: item.executableApproved ? "existing" : "approve",
+      action: approval === "approved" ? "existing" : "approve",
       path,
       ...(version === undefined ? {} : { version }),
     },
@@ -223,10 +281,11 @@ const planItem = (
 };
 
 /**
- * What a confirmation must find again: each executor's skip reason or its
- * target name, binary, version and sign-in, plus the actor, command and slot
- * cap. Whether a step still waits is no part of it, so a retry after a
- * partial confirmation still matches.
+ * What a confirmation must find again: the actor, command and slot cap, and
+ * for each executor its skip reason or its exact steps (create which name or
+ * use which Connection, approve or keep which binary and version) with its
+ * sign-in. Any change, a step another command already did included, refuses
+ * the confirmation; setup then previews again.
  */
 const inputDigestOf = (
   actorId: string,
@@ -239,15 +298,7 @@ const inputDigestOf = (
       actorId,
       parameters.commandId,
       parameters.maxConcurrentSessions ?? "",
-      items.map((item) => [
-        item.executor,
-        item.reason ?? "",
-        item.auth,
-        item.endpoint?.host ?? "",
-        item.connection?.name ?? "",
-        item.executable?.path ?? "",
-        item.executable?.version ?? "",
-      ]),
+      items,
     ]),
   )}`;
 
@@ -287,11 +338,14 @@ export const previewSystemConnections = Effect.fn(
   };
 });
 
+type CommandIds = { readonly apply: string; readonly plan: string };
+
 const approveCodex = Effect.fn("Connection.approveSystemCodex")(function* (
   services: SystemSetupServices,
-  commandIds: { readonly apply: string; readonly plan: string },
+  commandIds: CommandIds,
 ) {
-  const planned = integrationPlanCodexResultSchema.parse(
+  const planned = yield* parsed(
+    integrationPlanCodexResultSchema,
     yield* services.integration(
       {
         method: "integration.plan.codex",
@@ -304,20 +358,20 @@ const approveCodex = Effect.fn("Connection.approveSystemCodex")(function* (
     commandId: commandIds.apply,
     planId: planned.plan.planId,
   };
-  return integrationApplyCodexResultSchema.parse(
+  const applied = yield* parsed(
+    integrationApplyCodexResultSchema,
     yield* services.integration(
       { method: "integration.apply.codex", parameters },
       commandIds.apply,
     ),
-  ).receipt;
+  );
+  return applied.receipt;
 });
 
 const approveClaudeCode = Effect.fn("Connection.approveSystemClaudeCode")(
-  function* (
-    services: SystemSetupServices,
-    commandIds: { readonly apply: string; readonly plan: string },
-  ) {
-    const planned = integrationPlanClaudeCodeResultSchema.parse(
+  function* (services: SystemSetupServices, commandIds: CommandIds) {
+    const planned = yield* parsed(
+      integrationPlanClaudeCodeResultSchema,
       yield* services.integration(
         {
           method: "integration.plan.claude-code",
@@ -330,12 +384,14 @@ const approveClaudeCode = Effect.fn("Connection.approveSystemClaudeCode")(
       commandId: commandIds.apply,
       planId: planned.plan.planId,
     };
-    return integrationApplyClaudeCodeResultSchema.parse(
+    const applied = yield* parsed(
+      integrationApplyClaudeCodeResultSchema,
       yield* services.integration(
         { method: "integration.apply.claude-code", parameters },
         commandIds.apply,
       ),
-    ).receipt;
+    );
+    return applied.receipt;
   },
 );
 
@@ -408,17 +464,21 @@ const useConnection = (
     : createConnection(services, input, planned);
 };
 
+/**
+ * One executor: the executable approval first, then its Connection, so a
+ * failed approval leaves no account that cannot run.
+ */
 const setUpItem = (
   services: SystemSetupServices,
   actorId: string,
   commandId: string,
 ) =>
   Effect.fn("Connection.setUpSystemItem")(function* (item: SetupItem) {
-    const used = yield* useConnection(services, { actorId, commandId, item });
     const approval =
       item.executable?.action === "approve"
         ? yield* approve(services, commandId, item.executor)
         : undefined;
+    const used = yield* useConnection(services, { actorId, commandId, item });
     return {
       ...(approval === undefined ? {} : { approvalReceipt: approval }),
       connection: used.connection,
@@ -429,7 +489,7 @@ const setUpItem = (
     } satisfies ConfirmedItem;
   });
 
-const decodeConfirmed = Schema.decodeUnknownSync(
+const decodeConfirmed = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
 
@@ -440,7 +500,11 @@ const changedSincePreview = () =>
     true,
   );
 
-/** Runs each planned step under a command id derived from the setup command. */
+/**
+ * Runs every executor's steps, each independent of the other, under command
+ * ids derived from the setup command. When one fails, what the other did
+ * stays and the first failure answers; setup then previews it as existing.
+ */
 const runPlan = Effect.fn("Connection.runSystemSetup")(function* (
   services: SystemSetupServices,
   actorId: string,
@@ -449,11 +513,15 @@ const runPlan = Effect.fn("Connection.runSystemSetup")(function* (
   const plan = yield* planSetup(services, actorId, parameters);
   if (plan.inputDigest !== parameters.inputDigest)
     return yield* Effect.fail(changedSincePreview());
-  const items = yield* Effect.forEach(
+  const settled = yield* Effect.forEach(
     plan.items.filter((item) => item.reason === undefined),
-    setUpItem(services, actorId, parameters.commandId),
+    (item) =>
+      Effect.result(setUpItem(services, actorId, parameters.commandId)(item)),
   );
-  return connectionSystemConfirmResultSchema.parse({
+  const items = yield* Effect.all(
+    settled.map((result) => Effect.fromResult(result)),
+  );
+  return yield* parsed(connectionSystemConfirmResultSchema, {
     actorId,
     commandId: parameters.commandId,
     delivery: "new",
@@ -463,11 +531,23 @@ const runPlan = Effect.fn("Connection.runSystemSetup")(function* (
   });
 });
 
+const replayed = (resultJson: string) =>
+  decodeConfirmed(resultJson).pipe(
+    Effect.mapError(unexpectedAnswer),
+    Effect.flatMap((stored) =>
+      parsed(connectionSystemConfirmResultSchema, {
+        ...stored,
+        delivery: "duplicate",
+      }),
+    ),
+  );
+
 /**
  * Confirms a preview: the proof must name this actor, command and digest,
- * and a fresh detection must yield the same digest. A retry replays steps
- * that already happened instead of doing them twice, and a confirmed proof
- * replays its result.
+ * no confirmation may have claimed it, it must not have expired, and a fresh
+ * detection must yield the same digest. A confirmed proof replays its
+ * result; Node refuses a proof another confirmation claimed, so a plan runs
+ * once.
  */
 export const confirmSystemConnections = Effect.fn(
   "Connection.confirmSystemSetup",
@@ -476,17 +556,13 @@ export const confirmSystemConnections = Effect.fn(
   actorId: string,
   parameters: ConnectionSystemConfirmParameters,
 ): Effect.fn.Return<ConnectionSystemConfirmResult, NodeRuntimeError> {
-  const preview = yield* services.database.systemSetup.readPreview({
+  const preview = yield* services.database.systemSetup.claimPreview({
     actorId,
     commandId: parameters.commandId,
     inputDigest: parameters.inputDigest,
     proof: parameters.proof,
   });
-  if (preview.state === "confirmed")
-    return connectionSystemConfirmResultSchema.parse({
-      ...decodeConfirmed(preview.resultJson),
-      delivery: "duplicate",
-    });
+  if (preview.state === "confirmed") return yield* replayed(preview.resultJson);
   const result = yield* runPlan(services, actorId, parameters);
   yield* services.database.systemSetup.recordResult(
     parameters.proof,

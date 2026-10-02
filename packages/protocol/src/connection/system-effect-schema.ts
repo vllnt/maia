@@ -107,6 +107,7 @@ export const connectionDetectResultEffectSchema = Schema.Struct({
 
 /** Why setup leaves an executor alone. */
 const skipReasonEffectSchema = Schema.Literals([
+  "approval-unavailable",
   "auth-unknown",
   "env-key-endpoint",
   "missing",

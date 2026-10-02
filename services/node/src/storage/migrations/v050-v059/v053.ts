@@ -1,8 +1,9 @@
 /**
  * Previews of `maia setup`: one row per issued proof, holding the proof's
  * digest (never the proof), the actor, command id and input digest a
- * confirmation must repeat, and the result once confirmed, so the same
- * confirmation replays it.
+ * confirmation must repeat, when a confirmation claimed it, and the result
+ * once confirmed, so the same confirmation replays it and two confirmations
+ * never run the same plan.
  */
 export const migrationFiftyThreeSql = `
 CREATE TABLE connection_setup_previews (
@@ -16,7 +17,10 @@ CREATE TABLE connection_setup_previews (
   ),
   issued_at TEXT NOT NULL,
   expires_at TEXT NOT NULL CHECK (expires_at > issued_at),
-  result_json TEXT CHECK (result_json IS NULL OR json_valid(result_json))
+  claimed_at TEXT,
+  result_json TEXT CHECK (
+    result_json IS NULL OR (claimed_at IS NOT NULL AND json_valid(result_json))
+  )
 ) STRICT;
 CREATE INDEX connection_setup_previews_expiry
   ON connection_setup_previews(expires_at);

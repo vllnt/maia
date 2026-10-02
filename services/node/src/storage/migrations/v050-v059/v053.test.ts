@@ -15,14 +15,15 @@ const insert = (
   database
     .prepare(
       `INSERT INTO connection_setup_previews(proof_digest, actor_id, command_id,
-         input_digest, issued_at, expires_at, result_json)
-       VALUES (?, 'actor_local_user', 'command_setup', ?, ?, ?, ?)`,
+         input_digest, issued_at, expires_at, claimed_at, result_json)
+       VALUES (?, 'actor_local_user', 'command_setup', ?, ?, ?, ?, ?)`,
     )
     .run(
       values.proof ?? "a".repeat(64),
       values.digest ?? `sha256:${"b".repeat(64)}`,
       now,
       values.expires ?? later,
+      values.claimed ?? nil,
       values.result ?? nil,
     );
 
@@ -40,8 +41,12 @@ describe("migration 53: setup previews", () => {
       insert(database, { expires: now, proof: "d".repeat(64) }),
     ).toThrow();
     expect(() =>
-      insert(database, { proof: "e".repeat(64), result: "{" }),
+      insert(database, { claimed: now, proof: "e".repeat(64), result: "{" }),
     ).toThrow();
+    expect(() =>
+      insert(database, { proof: "f".repeat(64), result: "{}" }),
+    ).toThrow();
+    insert(database, { claimed: now, proof: "1".repeat(64), result: "{}" });
     expect(() => insert(database, {})).toThrow();
   });
 });

@@ -8,6 +8,22 @@ import { Option, Schema } from "effect";
  */
 export type VendorAuth = Pick<DetectedExecutor, "accountKind" | "auth">;
 export type VendorEndpoint = NonNullable<DetectedExecutor["endpoint"]>;
+/**
+ * What a CLI's config says about a custom endpoint: one Maia can name, none
+ * (the vendor's own sign-in applies), or one it cannot read, which reports
+ * the sign-in as unknown instead of guessing.
+ */
+export type EndpointReading =
+  | { readonly endpoint: VendorEndpoint; readonly kind: "endpoint" }
+  | { readonly kind: "none" }
+  | { readonly kind: "unreadable" };
+
+const NONE: EndpointReading = { kind: "none" };
+const UNREADABLE: EndpointReading = { kind: "unreadable" };
+const found = (endpoint: VendorEndpoint): EndpointReading => ({
+  endpoint,
+  kind: "endpoint",
+});
 
 const VERSION_PATTERN = /\b(\d+\.\d+\.\d+[0-9A-Za-z.+-]{0,40})/u;
 const KIND_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
@@ -95,17 +111,16 @@ const decodeClaudeSettings = Schema.decodeUnknownOption(
  * other value, the other `env` entries included; Maia checks that the helper
  * exists and never runs it.
  */
-export const readClaudeEndpoint = (
-  settings: string,
-): undefined | VendorEndpoint => {
+export const readClaudeEndpoint = (settings: string): EndpointReading => {
   const decoded = decodeClaudeSettings(settings);
-  if (Option.isNone(decoded)) return undefined;
+  if (Option.isNone(decoded)) return UNREADABLE;
   const baseUrl = decoded.value.env?.[BASE_URL_KEY];
+  if (baseUrl === undefined) return NONE;
   const host = endpointHost(typeof baseUrl === "string" ? baseUrl : undefined);
   const helper = decoded.value.apiKeyHelper;
   return host !== undefined && typeof helper === "string" && helper.length > 0
-    ? { credential: "helper", host }
-    : undefined;
+    ? found({ credential: "helper", host })
+    : UNREADABLE;
 };
 
 type TomlTable = {
@@ -125,22 +140,25 @@ const stringValue = (raw: string): string | undefined =>
 
 /** Keys whose text setup reads; any other key keeps an empty marker. */
 const READ_KEYS = new Set(["base_url", "model_provider"]);
-const HEADER = /^\[([^[\]]+)\]\s*(?:#.*)?$/u;
+/** `[table]` or `[[array.of.tables]]`; an array entry keeps its own marker name. */
+const HEADER = /^(\[\[?)([^[\]]+)\]\]?\s*(?:#.*)?$/u;
 const PAIR = /^((?:"[^"]*"|'[^']*'|[A-Za-z0-9_.-])+?)\s*=\s*(.*)$/u;
+/** A config longer than this reads as unreadable rather than costing the event loop. */
+const MAXIMUM_LINES = 10_000;
 
-/** One `key = value` line: its markers, and `auth.command` for an inline auth table. */
-const pairEntries = (
+type MutableTable = { name: readonly string[]; values: Map<string, string> };
+
+/** One `key = value` line into its table: markers, and `auth.command` for an inline auth table. */
+const addPair = (
+  table: MutableTable,
   key: readonly string[],
   value: string,
-): readonly (readonly [string, string])[] => {
+) => {
   const last = key.at(-1) ?? "";
   const joined = key.join("\u0000");
-  return [
-    [joined, READ_KEYS.has(last) ? value : ""],
-    ...(last === "auth" && /^\{.*\bcommand\s*=/u.test(value)
-      ? [[`${joined}\u0000command`, ""] as const]
-      : []),
-  ];
+  table.values.set(joined, READ_KEYS.has(last) ? value : "");
+  if (last === "auth" && /^\{.*\bcommand\s*=/u.test(value))
+    table.values.set(`${joined}\u0000command`, "");
 };
 
 /**
@@ -148,25 +166,26 @@ const pairEntries = (
  * pairs. `base_url` and `model_provider` keep their text; every other key,
  * `auth`, `command` and `env_key` among them, keeps an empty marker.
  */
-const tomlTables = (text: string): readonly TomlTable[] =>
-  text.split(/\r?\n/u).reduce<readonly TomlTable[]>(
-    (tables, rawLine) => {
-      const line = rawLine.trim();
-      const header = HEADER.exec(line)?.[1];
-      if (header !== undefined)
-        return [...tables, { name: keyPath(header), values: new Map() }];
-      const pair = PAIR.exec(line);
-      const current = tables.at(-1);
-      if (pair?.[1] === undefined || pair[2] === undefined || !current)
-        return tables;
-      const values = new Map([
-        ...current.values,
-        ...pairEntries(keyPath(pair[1]), pair[2]),
-      ]);
-      return [...tables.slice(0, -1), { name: current.name, values }];
-    },
-    [{ name: [], values: new Map() }],
-  );
+const tomlTables = (lines: readonly string[]): readonly TomlTable[] => {
+  const tables: MutableTable[] = [{ name: [], values: new Map() }];
+  lines.forEach((rawLine) => {
+    const line = rawLine.trim();
+    const header = HEADER.exec(line);
+    if (header?.[2] !== undefined) {
+      const name = keyPath(header[2]);
+      tables.push({
+        name: header[1] === "[[" ? ["[[", ...name] : name,
+        values: new Map(),
+      });
+      return;
+    }
+    const pair = PAIR.exec(line);
+    const current = tables.at(-1);
+    if (pair?.[1] !== undefined && pair[2] !== undefined && current)
+      addPair(current, keyPath(pair[1]), pair[2]);
+  });
+  return tables;
+};
 
 const sameName = (left: readonly string[], right: readonly string[]) =>
   left.length === right.length &&
@@ -181,24 +200,28 @@ const tableNamed = (
 /**
  * `~/.codex/config.toml`: a custom endpoint is a top-level `model_provider`
  * other than `openai` whose `[model_providers.<name>]` table has a
- * `base_url` and either an `auth` command (a helper) or an `env_key`.
+ * `base_url` and either an `auth` command (a helper) or an `env_key`. A
+ * provider Maia cannot resolve that way reads as unreadable.
  */
-export const readCodexEndpoint = (
-  config: string,
-): undefined | VendorEndpoint => {
-  const tables = tomlTables(config);
+export const readCodexEndpoint = (config: string): EndpointReading => {
+  const lines = config.split(/\r?\n/u);
+  if (lines.length > MAXIMUM_LINES) return UNREADABLE;
+  const tables = tomlTables(lines);
   const provider = stringValue(tables[0]?.values.get("model_provider") ?? "");
   if (provider === undefined || provider === "" || provider === "openai")
-    return undefined;
+    return tables[0]?.values.has("model_provider") === true &&
+      provider === undefined
+      ? UNREADABLE
+      : NONE;
   const base = ["model_providers", provider];
   const table = tableNamed(tables, base);
   const host = endpointHost(stringValue(table?.values.get("base_url") ?? ""));
-  if (host === undefined) return undefined;
+  if (host === undefined) return UNREADABLE;
   const helper =
     tableNamed(tables, [...base, "auth"])?.values.has("command") === true ||
     table?.values.has("auth\u0000command") === true;
-  if (helper) return { credential: "helper", host };
+  if (helper) return found({ credential: "helper", host });
   return table?.values.has("env_key") === true
-    ? { credential: "env-key", host }
-    : undefined;
+    ? found({ credential: "env-key", host })
+    : UNREADABLE;
 };

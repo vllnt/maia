@@ -39,12 +39,12 @@ const requirePreviewRoom = (database: DatabaseSync, now: string): void => {
   database
     .prepare(
       `DELETE FROM connection_setup_previews
-       WHERE (result_json IS NULL AND expires_at <= ?) OR expires_at <= ?`,
+       WHERE (claimed_at IS NULL AND expires_at <= ?) OR expires_at <= ?`,
     )
     .run(now, new Date(Date.parse(now) - RETAIN_MS).toISOString());
   const open = database
     .prepare(
-      "SELECT 1 FROM connection_setup_previews WHERE result_json IS NULL LIMIT ?",
+      "SELECT 1 FROM connection_setup_previews WHERE claimed_at IS NULL LIMIT ?",
     )
     .all(MAXIMUM_OPEN_PREVIEWS).length;
   if (open >= MAXIMUM_OPEN_PREVIEWS)
@@ -80,6 +80,7 @@ export const issueSetupPreview = (
 
 const rowSchema = Schema.Struct({
   actorId: Schema.String,
+  claimedAt: Schema.NullOr(Schema.String),
   commandId: Schema.String,
   expiresAt: Schema.String,
   inputDigest: Schema.String,
@@ -89,18 +90,27 @@ const rowSchema = Schema.Struct({
 
 export type SetupPreviewState =
   | { readonly resultJson: string; readonly state: "confirmed" }
-  | { readonly state: "open" };
+  | { readonly state: "claimed" };
 
 const PREVIEW_SELECT = `SELECT actor_id AS actorId, command_id AS commandId,
     input_digest AS inputDigest, issued_at AS issuedAt,
-    expires_at AS expiresAt, result_json AS resultJson
+    expires_at AS expiresAt, claimed_at AS claimedAt, result_json AS resultJson
   FROM connection_setup_previews WHERE proof_digest = ?`;
 
+const claimedElsewhere = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "Another confirmation of this setup preview ran or is running; run setup again to see what it did.",
+    true,
+  );
+
 /**
- * The preview a proof names, when actor, command and digest match. A
- * confirmed one replays at any time; an open one must not have expired.
+ * Claims the preview a proof names for one confirmation, when actor, command
+ * and digest match and it has not expired. A confirmed one replays its result
+ * at any time; Node refuses one another confirmation claimed, so two
+ * never run the same plan.
  */
-export const readSetupPreview = (
+export const claimSetupPreview = (
   database: DatabaseSync,
   check: SetupBinding & { readonly proof: string },
   now: string,
@@ -116,9 +126,15 @@ export const readSetupPreview = (
     throw staleSetupConfirmation();
   if (preview.resultJson !== null)
     return { resultJson: preview.resultJson, state: "confirmed" };
+  if (preview.claimedAt !== null) throw claimedElsewhere();
   if (now < preview.issuedAt || now >= preview.expiresAt)
     throw staleSetupConfirmation();
-  return { state: "open" };
+  database
+    .prepare(
+      "UPDATE connection_setup_previews SET claimed_at = ? WHERE proof_digest = ?",
+    )
+    .run(now, hashOf(check.proof));
+  return { state: "claimed" };
 };
 
 /** Keeps the confirmed result with its proof; a second record fails closed. */
@@ -130,7 +146,7 @@ export const recordSetupResult = (
   const changed = database
     .prepare(
       `UPDATE connection_setup_previews SET result_json = ?
-       WHERE proof_digest = ? AND result_json IS NULL`,
+       WHERE proof_digest = ? AND claimed_at IS NOT NULL AND result_json IS NULL`,
     )
     .run(resultJson, hashOf(proof)).changes;
   if (Number(changed) !== 1) throw staleSetupConfirmation();

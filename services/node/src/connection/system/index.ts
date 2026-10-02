@@ -6,9 +6,9 @@ export {
   type SystemSetupServices,
 } from "./setup.js";
 export {
+  claimSetupPreview,
   type IssuedSetupPreview,
   issueSetupPreview,
-  readSetupPreview,
   recordSetupResult,
   type SetupBinding,
   type SetupPreviewState,

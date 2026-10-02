@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -5,7 +6,7 @@ import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChild
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Layer, Schedule } from "effect";
+import { Duration, Effect, Layer, Option, Schedule } from "effect";
 import { describe, expect } from "vitest";
 
 import {
@@ -24,6 +25,9 @@ const platform = Layer.mergeAll(
 );
 
 /** The Node's own environment, with every vendor variable a Session must not see. */
+const digestOf = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
 const nodeEnvironment = (
   fakes: VendorFakes,
   path = `${fakes.bin}:/usr/bin:/bin`,
@@ -239,5 +243,46 @@ describe("installed vendor CLI detection", () => {
           yield* Effect.promise(() => readdir(fakes.records)),
         ).not.toContain("helper-ran");
       }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "reads a sign-in as unknown when its config names an endpoint Maia cannot read",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        yield* writeFake(fakes, "codex", { state: "signed-in" });
+        yield* writeHomeFile(
+          fakes,
+          [".codex", "config.toml"],
+          'model_provider = "proxy"\n[model_providers.proxy]\nname = "no base url"\n',
+        );
+        const codex = yield* (yield* detector(fakes)).detect("codex-cli");
+        expect(codex.auth).toBe("unknown");
+        expect(codex.endpoint).toBeUndefined();
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("hashes the binary a path runs and notices a change", () =>
+    Effect.gen(function* () {
+      const fakes = yield* vendorFakes;
+      const path = yield* writeFake(fakes, "codex", { state: "signed-in" });
+      const cli = yield* detector(fakes);
+      const first = yield* cli.sha256(path);
+      expect(first).toEqual(
+        Option.some(
+          digestOf(yield* Effect.promise(() => readFile(path, "utf8"))),
+        ),
+      );
+      expect(yield* cli.sha256(path)).toEqual(first);
+      yield* writeFake(fakes, "codex", {
+        state: "signed-in",
+        version: "codex-cli 9.9.9",
+      });
+      const second = yield* cli.sha256(path);
+      expect(second).not.toEqual(first);
+      expect(yield* cli.sha256(join(fakes.bin, "absent"))).toEqual(
+        Option.none(),
+      );
+    }).pipe(Effect.scoped),
   );
 });

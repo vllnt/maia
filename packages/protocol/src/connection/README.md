@@ -74,11 +74,14 @@ operator without an Invocation attachment may call these operations.
   `executable` (`approve` or `existing`), with a one-minute `proof`, the
   `inputDigest`, the actor and the expiry.
 - `connection.system.confirm` repeats `commandId`, `maxConcurrentSessions`,
-  `inputDigest` and `proof`. Node re-detects and refuses any change, then
-  creates each Connection with `connection.create` and approves each
-  executable with `integration.plan`/`apply` under command ids derived from
-  the setup command. The result lists each used Connection with the receipts
-  this command caused; a repeated confirmation replays it as `duplicate`.
+  `inputDigest` and `proof`. Node claims the proof once, re-detects and
+  refuses any change to the previewed steps, then for each executor approves
+  the executable with `integration.plan`/`apply` and creates or reads its
+  Connection, under command ids derived from the setup command. An approval
+  counts only for the binary installed now. The result lists each used
+  Connection with the receipts this command caused; repeating the confirmed
+  proof replays it as `duplicate`, and a proof another confirmation claimed
+  fails retryably, so setup previews again.
 
 ## Gateway Connections
 

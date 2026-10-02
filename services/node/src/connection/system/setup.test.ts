@@ -73,8 +73,15 @@ const neverSpawns: IntegrationAuthorizationApplication["manager"] = {
   spawn: () => Effect.die("Setup never spawns through the manager."),
 };
 
-/** A real Node database, integration application and vendor CLI reader over the fakes. */
-const openSetup = (fakes: VendorFakes) =>
+/**
+ * A real Node database, integration application and vendor CLI reader over
+ * the fakes. Claude approval snapshots a native fake (`claude: false` leaves
+ * it out); Codex approval resolves the fake detection runs.
+ */
+const openSetup = (
+  fakes: VendorFakes,
+  options: { readonly claude?: false } = {},
+) =>
   Effect.gen(function* () {
     const database = yield* Effect.acquireRelease(
       nodeDatabaseInternals.acquireAtVersion(
@@ -84,10 +91,14 @@ const openSetup = (fakes: VendorFakes) =>
       (resource) => Effect.orDie(resource.release),
     );
     const application: IntegrationAuthorizationApplication = {
-      claudeCode: {
-        pathValue: yield* nativeClaude(fakes),
-        stateDirectory: fakes.root,
-      },
+      ...(options.claude === false
+        ? {}
+        : {
+            claudeCode: {
+              pathValue: yield* nativeClaude(fakes),
+              stateDirectory: fakes.root,
+            },
+          }),
       database,
       installedHarnesses: yield* InstalledHarnessScanner.pipe(
         Effect.provide(InstalledHarnessScanner.layerFromStartupPath(fakes.bin)),
@@ -108,38 +119,52 @@ const openSetup = (fakes: VendorFakes) =>
     return services;
   });
 
-const twoSignedIn = Effect.gen(function* () {
-  const fakes = yield* vendorFakes;
-  yield* writeFake(fakes, "claude", { state: "signed-in" });
-  yield* writeFake(fakes, "codex", { state: "signed-in" });
-  return { fakes, services: yield* openSetup(fakes) };
+const confirmationOf = (preview: {
+  readonly commandId: string;
+  readonly inputDigest: string;
+  readonly proof: string;
+}) => ({
+  commandId: preview.commandId,
+  inputDigest: preview.inputDigest,
+  proof: preview.proof,
 });
 
+const signedIn = (claude: "signed-in" | "signed-out") =>
+  Effect.gen(function* () {
+    const fakes = yield* vendorFakes;
+    yield* writeFake(fakes, "claude", { state: claude });
+    yield* writeFake(fakes, "codex", { state: "signed-in" });
+    return fakes;
+  });
+
 describe("maia setup", () => {
-  it.effect("previews, confirms and replays the use of both CLIs", () =>
+  it.effect("previews, confirms and replays the use of an installed CLI", () =>
     Effect.gen(function* () {
-      const { services } = yield* twoSignedIn;
+      const services = yield* openSetup(yield* signedIn("signed-out"));
       const preview = yield* previewSystemConnections(services, ACTOR, {
         commandId: "command_setup",
         maxConcurrentSessions: 6,
       });
-      expect(
-        preview.items.map((item) => [item.connection, item.executable?.action]),
-      ).toEqual([
-        [
-          { action: "create", maxConcurrentSessions: 6, name: "claude" },
-          "approve",
-        ],
-        [
-          { action: "create", maxConcurrentSessions: 6, name: "codex" },
-          "approve",
-        ],
+      expect(preview.items).toEqual([
+        { auth: "none", executor: "claude-code", reason: "signed-out" },
+        {
+          auth: "vendor-login",
+          connection: {
+            action: "create",
+            maxConcurrentSessions: 6,
+            name: "codex",
+          },
+          executable: {
+            action: "approve",
+            path: expect.stringMatching(/\/bin\/codex$/u),
+            version: "0.160.0",
+          },
+          executor: "codex-cli",
+        },
       ]);
       const confirmation = {
-        commandId: "command_setup",
-        inputDigest: preview.inputDigest,
+        ...confirmationOf(preview),
         maxConcurrentSessions: 6,
-        proof: preview.proof,
       };
       const confirmed = yield* confirmSystemConnections(
         services,
@@ -158,14 +183,6 @@ describe("maia setup", () => {
         ]),
       ).toEqual([
         [
-          "claude-code",
-          "claude",
-          { kind: "system-default" },
-          6,
-          "connection.create",
-          "integration.apply.claude-code",
-        ],
-        [
           "codex-cli",
           "codex",
           { kind: "system-default" },
@@ -174,49 +191,105 @@ describe("maia setup", () => {
           "integration.apply.codex",
         ],
       ]);
-      const replayed = yield* confirmSystemConnections(
-        services,
-        ACTOR,
-        confirmation,
-      );
-      expect(replayed).toEqual({ ...confirmed, delivery: "duplicate" });
+      expect(
+        yield* confirmSystemConnections(services, ACTOR, confirmation),
+      ).toEqual({
+        ...confirmed,
+        delivery: "duplicate",
+      });
 
       const detected = yield* detectSystemConnections(services);
-      expect(
-        detected.executors.map((item) => [
-          item.connection?.name,
-          item.executableApproved,
-        ]),
-      ).toEqual([
-        ["claude", true],
-        ["codex", true],
-      ]);
+      expect(detected.executors[1]).toMatchObject({
+        connection: { name: "codex", state: "enabled" },
+        executableApproved: true,
+      });
       const again = yield* previewSystemConnections(services, ACTOR, {
         commandId: "command_setup_again",
       });
-      expect(
-        again.items.map((item) => [
-          item.connection?.action,
-          item.executable?.action,
-        ]),
-      ).toEqual([
-        ["existing", "existing"],
-        ["existing", "existing"],
-      ]);
+      expect([
+        again.items[1].connection?.action,
+        again.items[1].executable?.action,
+      ]).toEqual(["existing", "existing"]);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("approves again a CLI that changed since its approval", () =>
+    Effect.gen(function* () {
+      const fakes = yield* signedIn("signed-out");
+      const services = yield* openSetup(fakes);
+      const preview = yield* previewSystemConnections(services, ACTOR, {
+        commandId: "command_setup",
+      });
+      yield* confirmSystemConnections(services, ACTOR, confirmationOf(preview));
+      yield* writeFake(fakes, "codex", {
+        state: "signed-in",
+        version: "codex-cli 0.161.0",
+      });
+      const detected = yield* detectSystemConnections(services);
+      expect(detected.executors[1].executableApproved).toBe(false);
+      const update = yield* previewSystemConnections(services, ACTOR, {
+        commandId: "command_update",
+      });
+      expect(update.items[1]).toMatchObject({
+        connection: { action: "existing", name: "codex" },
+        executable: { action: "approve", version: "0.161.0" },
+      });
+      const confirmed = yield* confirmSystemConnections(
+        services,
+        ACTOR,
+        confirmationOf(update),
+      );
+      expect(confirmed.items[0]?.approvalReceipt?.method).toBe(
+        "integration.apply.codex",
+      );
+      expect(confirmed.items[0]?.connectionReceipt).toBeUndefined();
+      expect(
+        (yield* detectSystemConnections(services)).executors[1]
+          .executableApproved,
+      ).toBe(true);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "keeps one CLI's setup when the other's approval fails, and never runs a proof twice",
+    () =>
+      Effect.gen(function* () {
+        const services = yield* openSetup(yield* signedIn("signed-in"), {
+          claude: false,
+        });
+        const preview = yield* previewSystemConnections(services, ACTOR, {
+          commandId: "command_setup",
+        });
+        expect(preview.items.map((item) => item.executable?.action)).toEqual([
+          "approve",
+          "approve",
+        ]);
+        const failed = yield* Effect.flip(
+          confirmSystemConnections(services, ACTOR, confirmationOf(preview)),
+        );
+        expect(failed.code).toBe("resource_not_found");
+        const detected = yield* detectSystemConnections(services);
+        expect(detected.executors.map((item) => item.connection?.name)).toEqual(
+          [undefined, "codex"],
+        );
+        const again = yield* Effect.flip(
+          confirmSystemConnections(services, ACTOR, confirmationOf(preview)),
+        );
+        expect(again).toMatchObject({
+          code: "storage_conflict",
+          retryable: true,
+        });
+        expect(again.message).toContain("Another confirmation");
+      }).pipe(Effect.scoped),
   );
 
   it.effect("refuses a confirmation for another actor, command or digest", () =>
     Effect.gen(function* () {
-      const { services } = yield* twoSignedIn;
+      const services = yield* openSetup(yield* signedIn("signed-in"));
       const preview = yield* previewSystemConnections(services, ACTOR, {
         commandId: "command_setup",
       });
-      const valid = {
-        commandId: "command_setup",
-        inputDigest: preview.inputDigest,
-        proof: preview.proof,
-      };
+      const valid = confirmationOf(preview);
       const refusals = yield* Effect.forEach(
         [
           { actor: "actor_other", parameters: valid },
@@ -228,7 +301,6 @@ describe("maia setup", () => {
             actor: ACTOR,
             parameters: { ...valid, inputDigest: `sha256:${"0".repeat(64)}` },
           },
-          { actor: ACTOR, parameters: { ...valid, maxConcurrentSessions: 9 } },
           { actor: ACTOR, parameters: { ...valid, proof: "b".repeat(43) } },
         ],
         ({ actor, parameters }) =>
@@ -239,13 +311,19 @@ describe("maia setup", () => {
         "storage_conflict",
         "storage_conflict",
         "storage_conflict",
-        "storage_conflict",
       ]);
       const detected = yield* detectSystemConnections(services);
       expect(detected.executors.map((item) => item.connection)).toEqual([
         undefined,
         undefined,
       ]);
+      const capped = yield* Effect.flip(
+        confirmSystemConnections(services, ACTOR, {
+          ...valid,
+          maxConcurrentSessions: 9,
+        }),
+      );
+      expect(capped.message).toContain("changed since the preview");
     }).pipe(Effect.scoped),
   );
 
@@ -253,7 +331,8 @@ describe("maia setup", () => {
     "refuses a confirmation after a CLI changed since the preview",
     () =>
       Effect.gen(function* () {
-        const { fakes, services } = yield* twoSignedIn;
+        const fakes = yield* signedIn("signed-in");
+        const services = yield* openSetup(fakes);
         const preview = yield* previewSystemConnections(services, ACTOR, {
           commandId: "command_setup",
         });
@@ -262,11 +341,7 @@ describe("maia setup", () => {
           version: "codex-cli 0.161.0",
         });
         const changed = yield* Effect.flip(
-          confirmSystemConnections(services, ACTOR, {
-            commandId: "command_setup",
-            inputDigest: preview.inputDigest,
-            proof: preview.proof,
-          }),
+          confirmSystemConnections(services, ACTOR, confirmationOf(preview)),
         );
         expect(changed).toMatchObject({
           code: "storage_conflict",
@@ -277,7 +352,7 @@ describe("maia setup", () => {
   );
 
   it.effect(
-    "skips signed-out, missing and settings-endpoint CLIs and creates nothing for them",
+    "skips signed-out, missing, settings-endpoint and unnamed CLIs",
     () =>
       Effect.gen(function* () {
         const fakes = yield* vendorFakes;
@@ -303,11 +378,11 @@ describe("maia setup", () => {
           },
           { auth: "unknown", executor: "codex-cli", reason: "missing" },
         ]);
-        const confirmed = yield* confirmSystemConnections(services, ACTOR, {
-          commandId: "command_setup",
-          inputDigest: preview.inputDigest,
-          proof: preview.proof,
-        });
+        const confirmed = yield* confirmSystemConnections(
+          services,
+          ACTOR,
+          confirmationOf(preview),
+        );
         expect(confirmed.items).toEqual([]);
 
         yield* writeFake(fakes, "codex", { state: "signed-out" });
@@ -318,6 +393,31 @@ describe("maia setup", () => {
           auth: "none",
           executor: "codex-cli",
           reason: "signed-out",
+        });
+
+        yield* writeFake(fakes, "codex", { state: "signed-out" });
+        yield* writeHomeFile(
+          fakes,
+          [".codex", "config.toml"],
+          'model_provider = "proxy"\n[model_providers.proxy]\nbase_url = "https://proxy.example.host26/v1"\n[model_providers.proxy.auth]\ncommand = "/bin/false"\n',
+        );
+        yield* Effect.forEach(["codex", "codex-system"], (name, index) =>
+          services.database.executeConnectionRequest(ACTOR, {
+            method: "connection.create",
+            parameters: {
+              commandId: `command_taken_${String(index)}`,
+              configRootKind: "maia-managed",
+              executor: "codex-cli",
+              name,
+            },
+          }),
+        );
+        const taken = yield* previewSystemConnections(services, ACTOR, {
+          commandId: "command_setup_taken",
+        });
+        expect(taken.items[1]).toMatchObject({
+          auth: "custom-endpoint",
+          reason: "name-taken",
         });
       }).pipe(Effect.scoped),
   );

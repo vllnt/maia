@@ -22,9 +22,9 @@ import {
 } from "./records.js";
 import { executeConnectionStoreRequest } from "./store.js";
 import {
+  claimSetupPreview,
   type IssuedSetupPreview,
   issueSetupPreview,
-  readSetupPreview,
   recordSetupResult,
   type SetupBinding,
   type SetupPreviewState,
@@ -66,12 +66,13 @@ export type ConnectionDatabaseOperations = {
 };
 
 export type SystemSetupOperations = {
+  /** Claims a preview for one confirmation, or returns its confirmed result. */
+  readonly claimPreview: (
+    check: SetupBinding & { readonly proof: string },
+  ) => Effect.Effect<SetupPreviewState, NodeRuntimeError>;
   readonly issuePreview: (
     binding: SetupBinding,
   ) => Effect.Effect<IssuedSetupPreview, NodeRuntimeError>;
-  readonly readPreview: (
-    check: SetupBinding & { readonly proof: string },
-  ) => Effect.Effect<SetupPreviewState, NodeRuntimeError>;
   readonly recordResult: (
     proof: string,
     resultJson: string,
@@ -150,13 +151,13 @@ const observationOperations = (
 });
 
 const systemSetupOperations = (input: StoreInput): SystemSetupOperations => ({
+  claimPreview: (check) =>
+    wrapStoreWrite(input.semaphore, Effect.void, (now) =>
+      claimSetupPreview(input.database, check, now),
+    ),
   issuePreview: (binding) =>
     wrapStoreWrite(input.semaphore, Effect.void, (now) =>
       issueSetupPreview(input.database, binding, now),
-    ),
-  readPreview: (check) =>
-    wrapStoreWrite(input.semaphore, Effect.void, (now) =>
-      readSetupPreview(input.database, check, now),
     ),
   recordResult: (proof, resultJson) =>
     wrapStoreWrite(input.semaphore, Effect.void, () => {

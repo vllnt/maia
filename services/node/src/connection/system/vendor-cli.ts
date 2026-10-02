@@ -1,20 +1,29 @@
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 import type { ConnectionExecutor, DetectedExecutor } from "@maiaos/protocol";
-import { Duration, Effect, FileSystem, Option, Stream } from "effect";
+import {
+  Duration,
+  Effect,
+  FileSystem,
+  Option,
+  Ref,
+  Semaphore,
+  Stream,
+} from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { parseHarnessSearchPath } from "../../harness/installed/index.js";
 
 import {
+  type EndpointReading,
   parseClaudeStatus,
   parseCodexStatus,
   parseVersion,
   readClaudeEndpoint,
   readCodexEndpoint,
   type VendorAuth,
-  type VendorEndpoint,
 } from "./parse.js";
 
 /** What the Node sees of one installed CLI, before Maia's own records join it. */
@@ -24,10 +33,19 @@ export type VendorCliProbe = Pick<
 >;
 
 export type VendorCliService = {
-  /** Never fails: a missing, hanging or unreadable CLI reads as missing or unknown. */
+  /**
+   * Never fails: a missing, hanging or unreadable CLI reads as missing or
+   * unknown. The service reads at most two executors at once, across requests.
+   */
   readonly detect: (
     executor: ConnectionExecutor,
   ) => Effect.Effect<VendorCliProbe>;
+  /**
+   * The SHA-256 of the file a path runs, as an approval records it; cached
+   * by file identity, so the service reads an unchanged binary once. None when
+   * it cannot read the file.
+   */
+  readonly sha256: (path: string) => Effect.Effect<Option.Option<string>>;
 };
 
 export type VendorCliInput = {
@@ -46,6 +64,8 @@ const INHERITED_KEYS = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
 const DEFAULT_TIMEOUT = Duration.seconds(3);
 const MAX_OUTPUT_BYTES = 64 * 1024;
 const MAX_CONFIG_BYTES = 1024 * 1024;
+/** One digest per installed binary path; eight cover renames. */
+const MAX_DIGESTS = 8;
 
 /** One finished command: exit code, standard output, and both streams joined. */
 type Run = {
@@ -57,7 +77,7 @@ type Run = {
 type Vendor = {
   readonly command: "claude" | "codex";
   readonly config: readonly string[];
-  readonly readEndpoint: (text: string) => Option.Option<VendorEndpoint>;
+  readonly readEndpoint: (text: string) => EndpointReading;
   readonly status: readonly string[];
   readonly statusOf: (run: Run) => VendorAuth;
 };
@@ -65,14 +85,14 @@ type Vendor = {
 const CLAUDE: Vendor = {
   command: "claude",
   config: [".claude", "settings.json"],
-  readEndpoint: (text) => Option.fromNullishOr(readClaudeEndpoint(text)),
+  readEndpoint: readClaudeEndpoint,
   status: ["auth", "status", "--json"],
   statusOf: (result) => parseClaudeStatus(result.exitCode, result.stdout),
 };
 const CODEX: Vendor = {
   command: "codex",
   config: [".codex", "config.toml"],
-  readEndpoint: (text) => Option.fromNullishOr(readCodexEndpoint(text)),
+  readEndpoint: readCodexEndpoint,
   status: ["login", "status"],
   statusOf: (result) => parseCodexStatus(result.exitCode, result.output),
 };
@@ -185,18 +205,48 @@ const run = (
     Effect.orElseSucceed(() => Option.none<Run>()),
   );
 
-const readEndpoint = (context: Context, vendor: Vendor) => {
-  if (context.home === undefined) return Effect.succeedNone;
+const NO_ENDPOINT: EndpointReading = { kind: "none" };
+const UNREADABLE: EndpointReading = { kind: "unreadable" };
+
+/** A missing config means the vendor's own sign-in; one Maia cannot read reads as unknown. */
+const readEndpoint = (
+  context: Context,
+  vendor: Vendor,
+): Effect.Effect<EndpointReading> => {
+  if (context.home === undefined) return Effect.succeed(NO_ENDPOINT);
   const path = join(context.home, ...vendor.config);
-  return context.fileSystem.stat(path).pipe(
-    Effect.flatMap((info) =>
-      info.type === "File" && Number(info.size) <= MAX_CONFIG_BYTES
-        ? context.fileSystem.readFileString(path)
-        : Effect.succeed(""),
+  return context.fileSystem.exists(path).pipe(
+    Effect.flatMap((exists) =>
+      exists
+        ? context.fileSystem
+            .stat(path)
+            .pipe(
+              Effect.flatMap((info) =>
+                info.type === "File" && Number(info.size) <= MAX_CONFIG_BYTES
+                  ? Effect.map(
+                      context.fileSystem.readFileString(path),
+                      vendor.readEndpoint,
+                    )
+                  : Effect.succeed(UNREADABLE),
+              ),
+            )
+        : Effect.succeed(NO_ENDPOINT),
     ),
-    Effect.map(vendor.readEndpoint),
-    Effect.orElseSucceed(() => Option.none<VendorEndpoint>()),
+    Effect.orElseSucceed(() => UNREADABLE),
   );
+};
+
+const signInWith = (
+  signIn: VendorAuth,
+  reading: EndpointReading,
+): Pick<VendorCliProbe, "accountKind" | "auth" | "endpoint"> => {
+  if (reading.kind === "endpoint")
+    return {
+      ...signIn,
+      auth: "custom-endpoint",
+      endpoint: reading.endpoint,
+    };
+  return reading.kind === "unreadable" ? { auth: "unknown" } : signIn;
 };
 
 const versionOf = (version: Option.Option<Run>) =>
@@ -227,14 +277,7 @@ const probeBinary = Effect.fn("VendorCli.probeBinary")(function* (
     onSome: vendor.statusOf,
   });
   return {
-    ...signIn,
-    ...Option.match(endpoint, {
-      onNone: () => ({}),
-      onSome: (value) => ({
-        auth: "custom-endpoint" as const,
-        endpoint: value,
-      }),
-    }),
+    ...signInWith(signIn, endpoint),
     binary: { found: true, ...found, ...versionOf(version) },
   } satisfies VendorCliProbe;
 });
@@ -264,6 +307,43 @@ const inheritedEnvironment = (
     }),
   );
 
+type CachedDigest = { readonly key: string; readonly sha256: string };
+
+/** Hashes the file a path runs (symbolic links followed), streaming it. */
+const hashFile = (context: Context, path: string) =>
+  context.fileSystem.stream(path).pipe(
+    Stream.runFold(
+      () => createHash("sha256"),
+      (hash, chunk: Uint8Array) => hash.update(chunk),
+    ),
+    Effect.map((hash) => hash.digest("hex")),
+  );
+
+const sha256With =
+  (context: Context, cache: Ref.Ref<ReadonlyMap<string, CachedDigest>>) =>
+  (path: string): Effect.Effect<Option.Option<string>> =>
+    Effect.gen(function* () {
+      const info = yield* context.fileSystem.stat(path);
+      const key = [
+        Option.getOrElse(info.ino, () => -1),
+        info.dev,
+        String(info.size),
+        Option.match(info.mtime, {
+          onNone: () => "",
+          onSome: (date) => date.toISOString(),
+        }),
+      ].join(":");
+      const cached = (yield* Ref.get(cache)).get(path);
+      if (cached?.key === key) return Option.some(cached.sha256);
+      const sha256 = yield* hashFile(context, path);
+      const entry: readonly [string, CachedDigest] = [path, { key, sha256 }];
+      yield* Ref.update(
+        cache,
+        (current) => new Map([...current, entry].slice(-MAX_DIGESTS)),
+      );
+      return Option.some(sha256);
+    }).pipe(Effect.orElseSucceed(() => Option.none<string>()));
+
 export const makeVendorCliService = (
   input: VendorCliInput,
 ): Effect.Effect<
@@ -281,5 +361,11 @@ export const makeVendorCliService = (
       spawner: yield* ChildProcessSpawner,
       timeout: input.timeout ?? DEFAULT_TIMEOUT,
     };
-    return { detect: detectWith(context) };
+    const readers = yield* Semaphore.make(2);
+    const detect = detectWith(context);
+    const cache = yield* Ref.make<ReadonlyMap<string, CachedDigest>>(new Map());
+    return {
+      detect: (executor) => readers.withPermits(1)(detect(executor)),
+      sha256: sha256With(context, cache),
+    };
   });

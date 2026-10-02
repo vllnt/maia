@@ -9,8 +9,8 @@ import {
 } from "../../storage/schema/index.js";
 
 import {
+  claimSetupPreview,
   issueSetupPreview,
-  readSetupPreview,
   recordSetupResult,
 } from "./store.js";
 
@@ -41,39 +41,47 @@ describe("setup previews", () => {
     );
     expect(stored).not.toContain(issued.proof);
     const check = { ...binding, proof: issued.proof };
-    expect(readSetupPreview(database, check, at(30))).toEqual({
-      state: "open",
-    });
+    expect(() => claimSetupPreview(database, check, at(60))).toThrow(
+      /current setup preview/u,
+    );
     [
       { ...check, actorId: "actor_other" },
       { ...check, commandId: "command_other" },
       { ...check, inputDigest: `sha256:${"b".repeat(64)}` },
       { ...check, proof: "c".repeat(43) },
     ].forEach((mismatch) => {
-      expect(() => readSetupPreview(database, mismatch, at(30))).toThrow(
+      expect(() => claimSetupPreview(database, mismatch, at(30))).toThrow(
         /current setup preview/u,
       );
     });
-    expect(() => readSetupPreview(database, check, at(60))).toThrow(
-      /current setup preview/u,
+    expect(claimSetupPreview(database, check, at(30))).toEqual({
+      state: "claimed",
+    });
+    expect(() => claimSetupPreview(database, check, at(31))).toThrow(
+      /Another confirmation/u,
     );
   });
 
   it("replays a confirmed result after expiry and records it once", () => {
     const database = openDatabase();
     const issued = issueSetupPreview(database, binding, NOW);
+    expect(() => {
+      recordSetupResult(database, issued.proof, '{"items":[]}');
+    }).toThrow(/current setup preview/u);
+    claimSetupPreview(database, { ...binding, proof: issued.proof }, NOW);
     recordSetupResult(database, issued.proof, '{"items":[]}');
     expect(() => {
       recordSetupResult(database, issued.proof, '{"items":[]}');
     }).toThrow(/current setup preview/u);
     expect(
-      readSetupPreview(database, { ...binding, proof: issued.proof }, at(600)),
+      claimSetupPreview(database, { ...binding, proof: issued.proof }, at(600)),
     ).toEqual({ resultJson: '{"items":[]}', state: "confirmed" });
   });
 
   it("bounds open previews and prunes expired and day-old ones", () => {
     const database = openDatabase();
     const confirmed = issueSetupPreview(database, binding, NOW);
+    claimSetupPreview(database, { ...binding, proof: confirmed.proof }, NOW);
     recordSetupResult(database, confirmed.proof, "{}");
     Array.from({ length: 64 }, (_, index) => index).forEach((index) => {
       issueSetupPreview(
