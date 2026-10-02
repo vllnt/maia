@@ -18,6 +18,8 @@ const encoder = new TextEncoder();
 
 /** One MCP request a coordinator made: what it cost and how long it took. */
 export type CoordinatorStep = {
+  /** The tool and its arguments, to tell a repeated poll from a new call. */
+  readonly call?: string;
   readonly elapsedMs: number;
   readonly isError: boolean;
   readonly method: string;
@@ -116,7 +118,9 @@ const makeRequester = (server: Server) =>
           isError: result.isError === true,
           method,
           responseBytes: Buffer.byteLength(line),
-          ...(tool === undefined ? {} : { tool }),
+          ...(tool === undefined
+            ? {}
+            : { call: JSON.stringify(parameters), tool }),
         };
         yield* Ref.update(steps, (all) => [...all, step]);
         return result;

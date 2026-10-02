@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { it } from "@effect/vitest";
@@ -26,6 +26,7 @@ import {
   runDesktopNodeWithExecutors,
 } from "../application/index.js";
 import * as nodeEntry from "../index.js";
+import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/index.js";
 
 import {
   createInteractionTestRepository,
@@ -50,15 +51,16 @@ import {
 /**
  * Usability budget of the Skill's loop: fan out two Codex and two Claude Code
  * Sessions, join them, interrupt one turn, stop and resume one Session, look
- * up a receipt. It measured 35 tool calls, at most 1.5 KiB per result and a
- * 15 KiB tool list; the call budget leaves room for slower polls. A change
- * that adds round trips or bloats a result fails here first; raise a budget
- * together with its reason in docs/maia-swarm/usability-audit.md.
+ * up a receipt. It measured 35 tool calls besides repeated polls, at most
+ * 1.5 KiB per result and a 15 KiB tool list. Polls (the same call repeated
+ * while a Session starts or a turn runs) depend on machine speed, so a hang
+ * guard bounds them instead. A change that adds round trips or bloats a result fails
+ * here first; raise a budget together with its reason in
+ * docs/maia-swarm/usability-audit.md.
  */
-const MAX_TOOL_CALLS = 40;
+const MAX_TOOL_CALLS = 35;
 const MAX_TOOL_RESULT_BYTES = 2048;
 const MAX_TOOL_LIST_BYTES = 40_960;
-const MAX_STEP_MILLISECONDS = 3000;
 const POLL_ATTEMPTS = 50;
 
 const nodeBundle = fileURLToPath(
@@ -70,6 +72,7 @@ const releaseManifest = fileURLToPath(
 
 type Release = {
   readonly artifacts: readonly {
+    readonly path: string;
     readonly role: string;
     readonly sha256: string;
   }[];
@@ -79,34 +82,39 @@ type Release = {
  * The test process host the built interaction tests use: the macOS native
  * host of this build, or the cooperative Linux fixture.
  */
-const processHostOptions: Effect.Effect<{
-  readonly environment: readonly (readonly [string, string])[];
-  readonly options: Partial<
-    Pick<
-      RunDesktopNodeOptions,
-      "nativeProcessHostIdentity" | "nodeExecutablePath"
-    >
-  >;
-}> = Effect.gen(function* () {
+const processHostOptions: Effect.Effect<
+  {
+    readonly environment: readonly (readonly [string, string])[];
+    readonly options: Partial<
+      Pick<
+        RunDesktopNodeOptions,
+        "nativeProcessHostIdentity" | "nodeExecutablePath"
+      >
+    >;
+  },
+  unknown,
+  FileSystem.FileSystem
+> = Effect.gen(function* () {
   if (process.platform === "linux")
     return {
       environment: [["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"]],
       options: {},
     };
-  const release = yield* Effect.promise(
-    async (): Promise<Release> =>
-      JSON.parse(await readFile(releaseManifest, "utf8")) as Release,
-  );
+  const fs = yield* FileSystem.FileSystem;
+  const release = JSON.parse(
+    yield* fs.readFileString(releaseManifest),
+  ) as Release;
   const helper = release.artifacts.find(
     (artifact) => artifact.role === "native-helper",
   );
-  if (helper === undefined) throw new Error("No native process host built.");
+  if (helper === undefined)
+    return yield* Effect.fail(new Error("No native process host built."));
   return {
     environment: [],
     options: {
       nativeProcessHostIdentity: {
-        basename: "maia-process-host-darwin-arm64",
-        protocolVersion: 3,
+        basename: basename(helper.path),
+        protocolVersion: PROCESS_HOST_PROTOCOL_VERSION,
         sha256: helper.sha256,
         targetTriple: "darwin-arm64" as const,
       },
@@ -141,14 +149,16 @@ const startNode = (root: string) =>
     const host = yield* processHostOptions;
     yield* withTestMode(host.environment);
     const ready = yield* Deferred.make<true>();
-    yield* Effect.acquireRelease(
+    const stdout = { text: "" };
+    const node = yield* Effect.acquireRelease(
       runDesktopNodeWithExecutors(
         {
           ...host.options,
           io: {
             stderr: constVoid,
             stdout: (text) => {
-              if (text.includes("\n"))
+              stdout.text += text;
+              if (stdout.text.includes('"maia.node-api.ready"'))
                 Deferred.doneUnsafe(ready, Effect.succeed(true));
             },
           },
@@ -160,7 +170,16 @@ const startNode = (root: string) =>
       ).pipe(Effect.forkChild),
       Fiber.interrupt,
     );
-    yield* Deferred.await(ready).pipe(Effect.timeout("8 seconds"));
+    yield* Deferred.await(ready).pipe(
+      Effect.raceFirst(
+        Fiber.join(node).pipe(
+          Effect.andThen(
+            Effect.fail(new Error("Node ended before readiness.")),
+          ),
+        ),
+      ),
+      Effect.timeout("8 seconds"),
+    );
   });
 
 /** What a person does once: add the repository and two accounts. */
@@ -317,7 +336,8 @@ const discoverWorkspace = (mcp: Mcp) =>
         yield* mcp.call("project_list", { afterCursor: "0", limit: 10 }),
       ),
     ).items;
-    if (project === undefined) throw new Error("No Project.");
+    if (project === undefined)
+      return yield* Effect.fail(new Error("No Project."));
     const [workspace] = workspaceListResultSchema.parse(
       succeeded(
         yield* mcp.call("workspace_list", {
@@ -327,7 +347,8 @@ const discoverWorkspace = (mcp: Mcp) =>
         }),
       ),
     ).items;
-    if (workspace === undefined) throw new Error("No Workspace.");
+    if (workspace === undefined)
+      return yield* Effect.fail(new Error("No Workspace."));
     return workspace.id;
   });
 
@@ -433,17 +454,23 @@ const runBrainLoop = (mcp: Mcp) =>
     expect(receipt.receipt.target.id).toBe(turnIds[0]);
   });
 
+/** A poll repeats the call right before it, with the same arguments. */
+const isPoll = (
+  step: CoordinatorStep,
+  index: number,
+  calls: readonly CoordinatorStep[],
+) => index > 0 && calls[index - 1]?.call === step.call;
+
 const assertBudget = (steps: readonly CoordinatorStep[]) => {
   const calls = steps.filter((step) => step.method === "tools/call");
   const listed = steps.find((step) => step.method === "tools/list");
   expect(calls.filter((step) => step.isError)).toEqual([]);
-  expect(calls.length).toBeLessThanOrEqual(MAX_TOOL_CALLS);
+  expect(
+    calls.filter((step, index) => !isPoll(step, index, calls)).length,
+  ).toBeLessThanOrEqual(MAX_TOOL_CALLS);
   expect(listed?.responseBytes).toBeLessThanOrEqual(MAX_TOOL_LIST_BYTES);
   expect(
     calls.filter((step) => step.responseBytes > MAX_TOOL_RESULT_BYTES),
-  ).toEqual([]);
-  expect(
-    steps.filter((step) => step.elapsedMs > MAX_STEP_MILLISECONDS),
   ).toEqual([]);
 };
 
@@ -481,8 +508,10 @@ it.live(
       expect(Object.keys(nodeEntry)).not.toContain(
         "runDesktopNodeWithExecutors",
       );
-      const bundle = yield* Effect.promise(() => readFile(nodeBundle, "utf8"));
+      const bundle = yield* (yield* FileSystem.FileSystem).readFileString(
+        nodeBundle,
+      );
       expect(bundle).not.toContain(FAKE_EXECUTOR_RUNTIME_NAME);
       expect(bundle).not.toContain("runDesktopNodeWithExecutors");
-    }),
+    }).pipe(Effect.provide(interactionTestPlatform)),
 );
