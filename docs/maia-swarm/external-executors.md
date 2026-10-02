@@ -112,9 +112,14 @@ Tool7, that holds its own accounts and models.
   Connection's Maia-managed root; the database, journal, receipts, events,
   logs and command output never carry it. The Node writes the key to a
   temporary file, syncs it and links it into place, so a reader never sees a
-  partial key and a second store keeps the first. If the key cannot be stored
-  after the record was, the error names the command id; running the same
-  command with `--command-id <id>` finishes the gateway.
+  partial key and a second store keeps the first; the result's `keyCustody`
+  says whether this call `stored` its key or `kept` an earlier one. The store
+  needs hard links in the Node state directory, so FAT, exFAT and some
+  network mounts are unsupported. If the key cannot be stored after the record
+  was, the error names the command id; running the same command with
+  `--command-id <id>` finishes the gateway. A gateway whose key file is
+  missing or unsafe fails closed: disable it and log in again under a new
+  name.
 - `maia connection models <connection>` (MCP `connection_models_list`) reads
   `/v1/models` once, at most 1 MiB in 10 seconds, without following a
   redirect, and accepts the OpenAI and Anthropic list forms.
