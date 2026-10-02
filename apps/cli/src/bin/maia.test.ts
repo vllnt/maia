@@ -117,10 +117,10 @@ const EFFECT_ENTRY_DELTA = 12;
 // S14 (D-080): the node family, the SDK's SSH bridge client, frame codec and
 // ssh arguments and the remote Node schemas grow it to 382,582 packed and
 // 1,152,630 unpacked bytes and the standalone by 11,076 bytes. Removing the
-// third-party workspace importer (D-081) shrinks it to 380,600 packed and
-// 1,146,802 unpacked bytes and the standalone by 1,228 bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 380_600;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_146_802;
+// third-party workspace importer (D-081) shrinks it to 380,619 packed and
+// 1,146,732 unpacked bytes and the standalone by 1,248 bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 380_619;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_146_732;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -144,9 +144,9 @@ const STANDALONE_CEILING_BYTES = 320 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 325_304;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 325_284;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "893424cacca17e8e2e5ab7cbd418f4a9de493d559c11e94b36b4d28f10b86156";
+  "c062f74cd17283d8263b5dc1a2ed6b1a061cdee1d5863c1ffb05fda2cea00a5a";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

@@ -142,16 +142,12 @@ export const readAdopt = (tokens: readonly string[]) => {
   };
 };
 
-/** One preview ID of the kind the command confirms. */
-export const readPreviewId = (
-  tokens: readonly string[],
-  usage: string,
-  prefix: "adopt_",
-): string => {
+/** One adoption preview ID, the form `maia session adopt` prints. */
+export const readAdoptPreviewId = (tokens: readonly string[]): string => {
   const parsed = parseOptions(tokens, new Set());
-  requirePositionals(parsed.positionals, 1, usage);
+  requirePositionals(parsed.positionals, 1, ADOPT_CONFIRM_USAGE);
   const [previewId = ""] = parsed.positionals;
-  if (!previewId.startsWith(prefix))
-    throw new CliArgumentError(`Usage: ${usage}`);
+  if (!previewId.startsWith("adopt_"))
+    throw new CliArgumentError(`Usage: ${ADOPT_CONFIRM_USAGE}`);
   return previewId;
 };

@@ -9,10 +9,9 @@ import {
 import type { CliNodeResult } from "../local-node/index.js";
 
 import {
-  ADOPT_CONFIRM_USAGE,
   readAdopt,
+  readAdoptPreviewId,
   readHistory,
-  readPreviewId,
   readScan,
 } from "./input.js";
 import {
@@ -106,7 +105,7 @@ const runHistory = (tokens: readonly string[], context: CommandContext) =>
 
 const runAdoptConfirm = (tokens: readonly string[], context: CommandContext) =>
   Effect.gen(function* () {
-    const previewId = readPreviewId(tokens, ADOPT_CONFIRM_USAGE, "adopt_");
+    const previewId = readAdoptPreviewId(tokens);
     const confirm = yield* required(context, "confirmSessionAdopt");
     return write(yield* confirm(previewId), context, {
       command: "session.adopt.confirm",
