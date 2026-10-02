@@ -28,6 +28,9 @@ const runScript = (root, script) =>
     timeoutMilliseconds: 10_000,
   });
 
+const preload = "./scripts/lib/tooling-test-environment.mjs";
+
+/** The tooling script, with its preload resolved for a fixture root. */
 const toolingScript = () => {
   const manifest = /** @type {{ scripts: Record<string, string> }} */ (
     JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8"))
@@ -35,9 +38,9 @@ const toolingScript = () => {
   const script = manifest.scripts["test:tooling"];
   assert.equal(
     script,
-    'node --test --test-concurrency=4 "scripts/**/*.test.mjs"',
+    `node --import ${preload} --test --test-concurrency=4 "scripts/**/*.test.mjs"`,
   );
-  return script;
+  return script.replace(preload, join(repositoryRoot, preload));
 };
 
 /** @param {string} root @param {string} script */
