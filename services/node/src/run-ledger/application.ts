@@ -1,4 +1,4 @@
-import { Effect, Random } from "effect";
+import { Effect, Option, Random } from "effect";
 
 import type { ExecutorRuntimes } from "../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
@@ -10,10 +10,11 @@ import {
 import { selectSessionTurnRuntime, wakeQueuedTurn } from "../session/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 
-import type {
-  RunLedgerMutationRequest,
-  RunLedgerRequest,
-  RunLedgerResult,
+import {
+  runLedgerCommandIdentity,
+  type RunLedgerMutationRequest,
+  type RunLedgerRequest,
+  type RunLedgerResult,
 } from "./contract.js";
 import type { RunLedgerIdentifiers } from "./journal.js";
 
@@ -64,6 +65,33 @@ const isMutation = (
   request.method === "run.ledger.task.dispatch" ||
   request.method === "run.ledger.task.settle";
 
+type DispatchRequest = Extract<
+  RunLedgerMutationRequest,
+  { readonly method: "run.ledger.task.dispatch" }
+>;
+
+/**
+ * Like turn.send: a recorded dispatch replays whatever runtime this Node has;
+ * for a new one, a Node that cannot run the Session's turn refuses it before
+ * it records anything.
+ */
+const dispatchRuntime = Effect.fn("RunLedger.dispatchRuntime")(function* (
+  services: RunLedgerServices,
+  actorId: string,
+  request: DispatchRequest,
+) {
+  const selected = selectSessionTurnRuntime(
+    services,
+    request.parameters.sessionId,
+  );
+  const recorded = yield* services.database.findCommand(
+    runLedgerCommandIdentity(actorId, request),
+  );
+  return recorded === undefined
+    ? yield* selected
+    : yield* Effect.option(selected).pipe(Effect.map(Option.getOrUndefined));
+});
+
 /**
  * Precondition: the Node transport authenticated the profile's operator.
  * Worker Sessions get a role-scoped credential in S18; until then an attached
@@ -82,14 +110,9 @@ export const executeRunLedgerRequest = Effect.fn("RunLedger.executeRequest")(
       return yield* Effect.fail(operatorRequired());
     const store = services.database.runLedger;
     if (!isMutation(request)) return yield* store.read(request);
-    // Like turn.send: a Node that cannot run the Session's turn refuses the
-    // dispatch before it records anything.
     const runtime =
       request.method === "run.ledger.task.dispatch"
-        ? yield* selectSessionTurnRuntime(
-            services,
-            request.parameters.sessionId,
-          )
+        ? yield* dispatchRuntime(services, client.actorId, request)
         : undefined;
     const result = yield* store.mutate({
       actorId: client.actorId,

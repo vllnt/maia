@@ -393,7 +393,12 @@ describe("Run ledger dispatch failure paths", () => {
           task: yield* taskByKey(swarm, run.run.id, "a"),
         };
         const retried = yield* dispatch(swarm, parameters);
-        return { after, parameters, refused, retried };
+        const replayedWithout = yield* ledger(
+          swarm,
+          { method: "run.ledger.task.dispatch", parameters },
+          { executors: false },
+        );
+        return { after, parameters, refused, replayedWithout, retried };
       }),
     );
     expect(outcome.refused).toBe("command_not_implemented");
@@ -405,6 +410,10 @@ describe("Run ledger dispatch failure paths", () => {
     expect(outcome.retried).toMatchObject({
       delivery: "new",
       task: { revision: "2", state: "active" },
+    });
+    expect(outcome.replayedWithout).toMatchObject({
+      delivery: "duplicate",
+      method: "run.ledger.task.dispatch",
     });
   });
 

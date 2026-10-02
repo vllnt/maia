@@ -125,8 +125,9 @@ maia run ledger task settle <run-id> <task-id> --session <session-id> --outcome 
   id. A restarted coordinator finds its open Run with `run ledger list` and
   its Sessions with `session list`, then reads every Task and dispatch, with
   its Session and turn, from `run ledger task list`.
-- A Node without the Session's executor runtime refuses a dispatch with
-  `command_not_implemented` before recording anything, as `turn send` does.
+- A Node without the Session's executor runtime refuses a new dispatch with
+  `command_not_implemented` before recording anything, as `turn send` does;
+  a retry of a recorded dispatch still replays its receipt.
 - The MCP tools `run_ledger_create`, `run_ledger_list`,
   `run_ledger_task_list`, `run_ledger_task_show`, `run_ledger_task_dispatch`
   and `run_ledger_task_settle` mirror the commands. Typed failures:
