@@ -11,6 +11,7 @@ Current source status lives in the component READMEs and the
 - [Release, update and compatibility](./release.md): channels, installer and
   updates
 - [Source organization](./source-organization.md): folder and module rules
+- [Decision log](./decisions.md): why each architectural choice was made
 
 ## Swarm coordination
 
@@ -21,19 +22,28 @@ Current source status lives in the component READMEs and the
 
 ## Components
 
-- [Maia Node](./maia-node/architecture.md) and
-  [harness configuration](./maia-node/harness-configuration.md)
-- [Maia Agent](./maia-agent/architecture.md)
+- [Maia Node](./maia-node/architecture.md),
+  [harness configuration](./maia-node/harness-configuration.md) and
+  [local telemetry](./maia-node/telemetry.md)
+- [Maia Agent](./maia-agent/architecture.md),
+  [coordinator learning](./maia-agent/coordinator-learning.md) and the
+  [Pi harness migration](./maia-agent/pi-harness-migration.md)
 - [Providers and login](./providers/architecture.md)
-- [Desktop and mobile clients](./clients/architecture.md) and the
-  [UI specification](./clients/ui.md)
+- [Desktop and mobile clients](./clients/architecture.md), the
+  [UI specification](./clients/ui.md), the
+  [presentation runtime](./clients/presentation-runtime.md) and the
+  [mobile connection proposal](./clients/mobile-connection-proposal.md)
+- Portfolio and Workspace acceptance:
+  [portfolio user stories](./clients/portfolio-user-stories.md),
+  [portfolio dogfood suites](./clients/portfolio-dogfood.md),
+  [Workspace hierarchy delivery](./clients/workspace-hierarchy-delivery.md) and
+  [Workspace and Project stories](./clients/workspace-project-stories.md)
 
 ## Reference and operations
 
 - [Normative contracts](./reference/contracts.md)
 - [CLI reference](./reference/cli.md)
 - [Operations and recovery](./operations.md)
-- [Toolset map (filterable)](./tools-map.html)
 
 ## Direction: an organization's agent hub
 
