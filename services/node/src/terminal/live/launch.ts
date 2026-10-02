@@ -9,12 +9,12 @@ import {
 } from "@maiaos/protocol";
 import { Effect, Scope } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type {
   ManagedInteractiveTerminalProcess,
   ManagedProcess,
   ProcessResourceLaunchRequest,
-} from "../../runtime/process/resource/contract/contract.js";
+} from "../../runtime/process/resource/contract/index.js";
 import {
   liveTerminalCommandRequestDigest,
   type PreparedLiveTerminalCreate,

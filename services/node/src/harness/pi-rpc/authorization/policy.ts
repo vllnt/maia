@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { comparePiRpcManifestRelativePaths } from "../contract/index.js";
 
 import type {

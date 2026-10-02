@@ -6,8 +6,8 @@ import * as Effect from "effect/Effect";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
+} from "../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
 
 import { makeCodexProbe } from "./probe.js";
 import type { CodexCommand } from "./transport/index.js";

@@ -3,8 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { MAX_TURN_RESPONSE_BYTES } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { NodeRuntimeError } from "../../../runtime/errors.js";
-import { MAX_SIGNED_SQLITE_INTEGER } from "../../../storage/journal/sqlite-integer.js";
+import { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import { MAX_SIGNED_SQLITE_INTEGER } from "../../../storage/journal/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
@@ -13,15 +13,15 @@ import {
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,
+  createSession,
   failSessionActivation,
+  listSessionEvents,
   startSession,
-} from "../../storage/activation.js";
-import { createSession } from "../../storage/create.js";
-import { listSessionEvents } from "../../storage/events.js";
+} from "../../storage/index.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../../storage/record/request-digest.js";
+} from "../../storage/record/index.js";
 
 import {
   claimNextQueuedTurn,

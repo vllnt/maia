@@ -15,7 +15,7 @@ import {
 } from "@maiaos/protocol";
 import { Effect, Exit } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
 import type { LiveTerminalMutationRecord } from "../storage/live/index.js";
 

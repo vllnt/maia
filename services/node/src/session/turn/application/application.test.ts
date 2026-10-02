@@ -6,21 +6,21 @@ import { turnInterruptResultSchema } from "@maiaos/protocol";
 import { Deferred, Effect, Exit, Fiber, Option } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/request-digest.js";
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
-import type { ResolvedProfilePaths } from "../../../runtime/profile-paths.js";
+import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../../storage/database/node-database.js";
+} from "../../../storage/database/index.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../../storage/record/request-digest.js";
+} from "../../storage/record/index.js";
 import {
   turnInterruptRequestDigest,
   turnSendRequestDigest,
-} from "../storage/request-digest.js";
+} from "../storage/index.js";
 
 import { executeTurnRequest, type TurnRequestServices } from "./requests.js";
 

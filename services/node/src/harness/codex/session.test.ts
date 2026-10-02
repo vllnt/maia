@@ -6,8 +6,8 @@ import type { Connection, Turn } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { NodeRuntimeError } from "../../runtime/errors.js";
-import { makeTestProcessResourceManager } from "../../runtime/process/resource/testing.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,

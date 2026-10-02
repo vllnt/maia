@@ -4,8 +4,8 @@ import { Deferred, Effect, Fiber, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
-import { makeSessionRuntimeAdmission } from "../../session/runtime/admission.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
 
 import type { ExecutorSessionActivationInput } from "./executor.js";
 import {

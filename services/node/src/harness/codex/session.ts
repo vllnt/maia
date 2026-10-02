@@ -6,8 +6,8 @@ import { Deferred, Effect, type Scope } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
+} from "../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
 import {
   conversationProcessUsage,
   type ConversationPromptRun,

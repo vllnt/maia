@@ -5,8 +5,8 @@ import { Effect, type Scope } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
-import type { SessionRuntimeAdmission } from "../../session/runtime/admission.js";
+} from "../../runtime/errors/index.js";
+import type { SessionRuntimeAdmission } from "../../session/runtime/index.js";
 import {
   type ExecutorRuntimeService,
   type ExecutorSessionActivationInput,

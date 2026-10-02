@@ -5,7 +5,7 @@ import { Schema } from "effect";
 
 import { listStoredExecutorConnections } from "../../../connection/index.js";
 import { findActiveHold, heldError } from "../../../hold/index.js";
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
 import type { SessionExecutor } from "./binding.js";
 

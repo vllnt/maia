@@ -16,11 +16,11 @@ import {
   prepareUserConfigurationRoot,
   readConfigurationFileHandle,
   sameConfigurationFileSnapshot,
-} from "../configuration/filesystem.js";
+} from "../configuration/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 import {
   isOwnedPrivatePoolFile,

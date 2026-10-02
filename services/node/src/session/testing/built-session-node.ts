@@ -24,12 +24,12 @@ import {
   embeddedManagedPiWorkerDefines,
   inspectManagedPiWorkerArtifact,
   releaseIdentityOf,
-} from "../../runtime/process/resource/launch/managed-pi-artifact.js";
+} from "../../runtime/process/resource/launch/index.js";
 import {
   embeddedNativeProcessHostDefines,
   type NativeProcessHostReleaseIdentity,
   validateNativeProcessHostReleaseIdentity,
-} from "../../runtime/process/resource/native-host/artifact/release-identity.js";
+} from "../../runtime/process/resource/native-host/artifact/index.js";
 
 import {
   appendBounded,

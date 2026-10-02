@@ -2,9 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { Session } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
-import { appendFollowUpEventWithMutation } from "../../storage/journal/journal.js";
-import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  advanceSignedSqliteInteger,
+  appendFollowUpEventWithMutation,
+} from "../../storage/journal/index.js";
 
 import {
   markActivationFailed,

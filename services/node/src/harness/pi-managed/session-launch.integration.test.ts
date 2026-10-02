@@ -22,9 +22,9 @@ import { describe, expect } from "vitest";
 import {
   processResourceManagerAuthorizedSpawn,
   type ProcessResourceManagerWithAuthorizedSpawn,
-} from "../../runtime/process/resource/contract/internal-spawn.js";
-import type { ResolvedManagedPiWorkerArtifact } from "../../runtime/process/resource/launch/managed-pi-artifact.js";
-import { makeTestProcessResourceManager } from "../../runtime/process/resource/testing.js";
+} from "../../runtime/process/resource/contract/index.js";
+import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import type { ResolvedManagedPiWorkerArtifact } from "../../runtime/process/resource/launch/index.js";
 import { operationChannelFixture } from "../../testing/pi-managed-operation-channel.js";
 
 import { acquireManagedPiWorkerSession } from "./session-launch.js";

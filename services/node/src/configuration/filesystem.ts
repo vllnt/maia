@@ -9,7 +9,7 @@ import {
 } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import type { ConfigurationTrust } from "./model.js";
 import { configurationPolicy } from "./policy.js";

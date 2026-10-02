@@ -1,7 +1,7 @@
 import type { RuntimeProbeResult } from "@maiaos/protocol";
 import { Duration, Effect, Metric } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 
 const PROBE_OUTCOMES = [
   "failed:resource_cleanup_failed",

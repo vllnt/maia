@@ -12,21 +12,23 @@ import {
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { AgentDefinitionResolver } from "../../agent/definition-resolver.js";
-import { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
-import { nodeDatabaseInternals } from "../../storage/database/node-database.js";
+import { AgentDefinitionResolver } from "../../agent/index.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { nodeDatabaseInternals } from "../../storage/database/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/migrations.js";
+} from "../../storage/schema/index.js";
 import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../../testing/database.js";
-import { readDefinitionSnapshot } from "../storage/record/record.js";
-import { sessionStartRequestDigest } from "../storage/record/request-digest.js";
+import {
+  readDefinitionSnapshot,
+  sessionStartRequestDigest,
+} from "../storage/record/index.js";
 
 import {
   reconcileSessionActivations,

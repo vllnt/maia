@@ -9,8 +9,8 @@ import {
 import { Duration, Effect } from "effect";
 import { type ActorRefFrom, createActor } from "xstate";
 
-import { NodeRuntimeError } from "../../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
+import { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
 
 import {
   type CodexProbeLifecycleEvent,

@@ -3,7 +3,7 @@ import { isAbsolute, join, normalize, resolve } from "node:path";
 
 import { Effect } from "effect";
 
-import type { PrivateProviderCredential } from "../../provider/pool-file.js";
+import type { PrivateProviderCredential } from "../../provider/index.js";
 
 import { PiRpcFailure, piRpcFailure } from "./contract/index.js";
 

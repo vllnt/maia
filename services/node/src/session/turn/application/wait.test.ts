@@ -4,7 +4,7 @@ import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
 import { waitTurns } from "./wait.js";
 

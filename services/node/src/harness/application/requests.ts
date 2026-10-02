@@ -10,7 +10,7 @@ import { Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 import type { CodexRuntimeProbeService } from "../codex/index.js";
 import type {
   InstalledHarnessInventoryObservation,

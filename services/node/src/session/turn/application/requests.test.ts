@@ -2,7 +2,7 @@ import type { TurnSendResult } from "@maiaos/protocol";
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
 import { executeTurnRequest } from "./requests.js";
 

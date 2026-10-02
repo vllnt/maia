@@ -8,11 +8,15 @@ import {
 } from "@maiaos/protocol/agent-definition";
 import { Effect, Semaphore } from "effect";
 
-import { AgentDefinitionResolver } from "../../../agent/definition-resolver.js";
-import { makeAgentPermissionDatabaseOperations } from "../../../agent/permission-database-operations.js";
-import { createSession } from "../../../session/storage/create.js";
-import { showSession } from "../../../session/storage/record/queries.js";
-import { sessionCreateRequestDigest } from "../../../session/storage/record/request-digest.js";
+import {
+  AgentDefinitionResolver,
+  makeAgentPermissionDatabaseOperations,
+} from "../../../agent/index.js";
+import { createSession } from "../../../session/storage/index.js";
+import {
+  sessionCreateRequestDigest,
+  showSession,
+} from "../../../session/storage/record/index.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,

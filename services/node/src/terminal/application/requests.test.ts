@@ -6,9 +6,9 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
-import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
-import { nodeDatabaseInternals } from "../../storage/database/node-database.js";
+import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
+import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import { nodeDatabaseInternals } from "../../storage/database/index.js";
 
 import { executeTerminalRequest } from "./requests.js";
 

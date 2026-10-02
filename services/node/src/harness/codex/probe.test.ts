@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { makeTestProcessResourceManager } from "../../runtime/process/resource/testing.js";
+import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 
 import { makeCodexProbe } from "./probe.js";
 import {

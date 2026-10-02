@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
 export type LiveTerminalLaunchContext = {
   readonly gitCommonDirectory: string;

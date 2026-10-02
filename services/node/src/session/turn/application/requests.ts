@@ -6,18 +6,18 @@ import type {
 import { Effect, Exit } from "effect";
 
 import type { ExecutorRuntimes } from "../../../harness/conversation/index.js";
-import type { PiManagedRuntimeService } from "../../../harness/pi-managed/service.js";
+import type { PiManagedRuntimeService } from "../../../harness/pi-managed/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../runtime/errors.js";
-import type { NodeDatabaseResource } from "../../../storage/database/node-database.js";
-import type { TurnInterruptClaim } from "../storage/interrupt.js";
+} from "../../../runtime/errors/index.js";
+import type { NodeDatabaseResource } from "../../../storage/database/index.js";
 import {
+  type TurnInterruptClaim,
   turnInterruptRequestDigest,
   turnSendRequestDigest,
-} from "../storage/request-digest.js";
-import { turnSendResultFromCommand } from "../storage/send.js";
+  turnSendResultFromCommand,
+} from "../storage/index.js";
 
 import { waitTurns } from "./wait.js";
 

@@ -10,11 +10,11 @@ import { Effect, type Scope } from "effect";
 import type {
   ProviderCredentialLease,
   ProviderCredentialLeaseAuthority,
-} from "../../provider/lease-authority.js";
+} from "../../provider/index.js";
 import type {
   PiRpcLaunchAuthorization,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract/contract.js";
+} from "../../runtime/process/resource/contract/index.js";
 import type { PiManagedSessionActivationInput } from "../pi-managed/index.js";
 
 import {

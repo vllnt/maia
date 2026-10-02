@@ -11,7 +11,7 @@ import { Schema } from "effect";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../../runtime/errors.js";
+} from "../../../runtime/errors/index.js";
 
 const turnRowSchema = Schema.Struct({
   commandId: Schema.String,

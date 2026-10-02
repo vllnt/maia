@@ -17,33 +17,37 @@ import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-pr
 import { Effect, Fiber, type Scope, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { executeLocalControlRequest } from "../../../application/control-request.js";
-import { makeInvocationAttachmentResolver } from "../../../invocation-context/application.js";
-import { revokeActiveInvocationSessionAttachments } from "../../../invocation-context/attachment-storage.js";
-import { makeInvocationAttachmentStore } from "../../../invocation-context/attachment-store.js";
-import { RepositoryInspector } from "../../../project-workspace/repository/inspector.js";
-import { makeLocalNodeRequestExecutor } from "../../../runtime/node-api/request/executor.js";
-import { NodeApiServer } from "../../../runtime/node-api/server.js";
-import type { CodexLaunchAuthorization } from "../../../runtime/process/resource/contract/contract.js";
+import { executeLocalControlRequest } from "../../../application/index.js";
 import {
+  makeInvocationAttachmentResolver,
+  makeInvocationAttachmentStore,
+  revokeActiveInvocationSessionAttachments,
+} from "../../../invocation-context/index.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
+import { NodeApiServer } from "../../../runtime/node-api/index.js";
+import { makeLocalNodeRequestExecutor } from "../../../runtime/node-api/request/index.js";
+import {
+  type CodexLaunchAuthorization,
   hasAuthorizedSpawn,
   hasInvocationAttachmentOwnerVerification,
   processResourceManagerAuthorizedSpawn,
   processResourceManagerVerifyInvocationAttachmentOwner,
-} from "../../../runtime/process/resource/contract/internal-spawn.js";
-import { unavailableProcessResourceManagerHealth } from "../../../runtime/process/resource/health.js";
+} from "../../../runtime/process/resource/contract/index.js";
+import {
+  ProcessResourceManager,
+  unavailableProcessResourceManagerHealth,
+} from "../../../runtime/process/resource/index.js";
 import {
   invocationAttachmentProcessOwnerId,
   issueInvocationAttachmentLaunchAuthorization,
-} from "../../../runtime/process/resource/launch/invocation-attachment.js";
-import { openInvocationAttachmentNativeLease } from "../../../runtime/process/resource/launch/invocation-attachment-lease.js";
-import { ProcessResourceManager } from "../../../runtime/process/resource/service.js";
-import type { ResolvedProfilePaths } from "../../../runtime/profile-paths.js";
-import type { NodeDatabaseResource } from "../../../storage/database/node-database.js";
+  openInvocationAttachmentNativeLease,
+} from "../../../runtime/process/resource/launch/index.js";
+import type { NodeDatabaseResource } from "../../../storage/database/index.js";
 import {
   applyMigrations,
   configureDatabase,
-} from "../../../storage/schema/migrations.js";
+} from "../../../storage/schema/index.js";
 import {
   codexFixtureTarget,
   collectText,

@@ -11,7 +11,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
   LIVE_TERMINAL_EXECUTION_CAPABILITY,

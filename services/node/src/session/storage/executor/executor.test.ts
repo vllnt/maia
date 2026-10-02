@@ -7,13 +7,13 @@ import type { ConnectionCreateParameters } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/request-digest.js";
-import type { ResolvedProfilePaths } from "../../../runtime/profile-paths.js";
+import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/index.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../../storage/database/node-database.js";
-import { turnSendRequestDigest } from "../../turn/storage/request-digest.js";
+} from "../../../storage/database/index.js";
+import { turnSendRequestDigest } from "../../turn/storage/index.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,

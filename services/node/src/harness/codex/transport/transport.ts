@@ -3,14 +3,14 @@ import { Effect, Queue, SchemaError, type Scope, Stream } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../runtime/errors.js";
+} from "../../../runtime/errors/index.js";
 import type {
   ManagedOrdinaryProcess,
   ManagedProcess,
   ManagedProcessInput,
   ProcessResourceManagerService,
   ProcessResourceOwner,
-} from "../../../runtime/process/resource/contract/contract.js";
+} from "../../../runtime/process/resource/contract/index.js";
 
 import { codexProbePolicy } from "./policy.js";
 import {

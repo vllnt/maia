@@ -12,7 +12,7 @@ import {
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 
 const CARRIAGE_RETURN = 13;
 const LINE_FEED = 10;

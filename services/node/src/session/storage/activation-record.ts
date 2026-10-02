@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 export type SessionActivationFailureReason =
   "activation_failed" | "activation_outcome_unknown" | "runtime_exited";

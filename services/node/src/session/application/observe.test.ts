@@ -2,8 +2,10 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
-import type { RuntimeSessionObservation } from "../../harness/conversation/observation.js";
+import type {
+  ExecutorRuntimeService,
+  RuntimeSessionObservation,
+} from "../../harness/conversation/index.js";
 
 import { describeRuntime, observeSessions } from "./observe.js";
 

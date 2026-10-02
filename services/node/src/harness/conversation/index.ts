@@ -10,6 +10,7 @@ export {
   ConversationActivityTracker,
   conversationProcessUsage,
   type RuntimeSessionObservation,
+  type RuntimeTurnObservation,
 } from "./observation.js";
 export {
   type ConversationActivation,

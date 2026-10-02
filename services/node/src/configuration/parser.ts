@@ -1,7 +1,7 @@
 import { maiaConfigDocumentSchema } from "@maiaos/protocol";
 import { type JSONVisitor, parse, type ParseError, visit } from "jsonc-parser";
 
-import { makeNodeRuntimeError } from "../runtime/errors.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 const parserOptions = {
   allowEmptyContent: false,

@@ -13,27 +13,27 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../../command-receipt/storage/codec.js";
+import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
 import { readStoredConnection } from "../../../connection/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../../runtime/errors.js";
+} from "../../../runtime/errors/index.js";
 import {
+  advanceSignedSqliteInteger,
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../../storage/journal/journal.js";
-import { advanceSignedSqliteInteger } from "../../../storage/journal/sqlite-integer.js";
-import { sessionRuntimePolicy } from "../../runtime/policy.js";
-import type { StoredSession } from "../../storage/projection/persisted-session.js";
-import { requireSessionAdmission } from "../../storage/record/hold-admission.js";
+} from "../../../storage/journal/index.js";
+import { sessionRuntimePolicy } from "../../runtime/index.js";
+import type { StoredSession } from "../../storage/projection/index.js";
 import {
   readSession,
+  requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
-} from "../../storage/record/record.js";
-import { sessionRuntimeProfile } from "../../storage/record/runtime-profile.js";
+  sessionRuntimeProfile,
+} from "../../storage/record/index.js";
 
 type SendTurnInput = {
   readonly actorId: string;

@@ -6,12 +6,12 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { NodeRuntimeError } from "../../../runtime/errors.js";
+import { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../../storage/schema/migrations.js";
+} from "../../../storage/schema/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
@@ -21,14 +21,14 @@ import {
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,
+  createSession,
+  listSessionEvents,
   startSession,
-} from "../../storage/activation.js";
-import { createSession } from "../../storage/create.js";
-import { listSessionEvents } from "../../storage/events.js";
+} from "../../storage/index.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../../storage/record/request-digest.js";
+} from "../../storage/record/index.js";
 
 import {
   acknowledgeTurnInterrupt,

@@ -5,25 +5,27 @@ import type {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { AgentDefinitionResolver } from "../../agent/definition-resolver.js";
+import { AgentDefinitionResolver } from "../../agent/index.js";
 import type { ExecutorRuntimes } from "../../harness/conversation/index.js";
-import type { PiManagedRuntimeService } from "../../harness/pi-managed/service.js";
-import type { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
-import type { ProviderPoolService } from "../../provider/service.js";
+import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
+import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import type { ProviderPoolService } from "../../provider/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
-import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
-import { sessionStartResultFromCommand } from "../storage/activation.js";
-import { sessionCreateResultFromCommand } from "../storage/create.js";
+} from "../../runtime/errors/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import {
+  sessionCreateResultFromCommand,
+  sessionSpawnResultFromCommand,
+  sessionStartResultFromCommand,
+} from "../storage/index.js";
 import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionSpawnRequestDigest,
   sessionStartRequestDigest,
-} from "../storage/record/request-digest.js";
-import { sessionSpawnResultFromCommand } from "../storage/spawn.js";
+} from "../storage/record/index.js";
 
 import {
   scheduleNewSessionActivation,

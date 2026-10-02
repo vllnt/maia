@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ManagedProcessSnapshot } from "../../runtime/process/resource/contract/contract.js";
+import type { ManagedProcessSnapshot } from "../../runtime/process/resource/contract/index.js";
 
 import {
   ConversationActivityTracker,

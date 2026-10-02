@@ -15,17 +15,17 @@ import {
   type Semaphore,
 } from "effect";
 
-import type { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
+import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
   type NodeRuntimeError as NodeRuntimeFailure,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 import type {
   ManagedInteractiveTerminalProcess,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract/contract.js";
-import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
+} from "../../runtime/process/resource/contract/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type { LiveTerminalMutationRecord } from "../storage/live/index.js";
 
 export type ActiveTerminal = {

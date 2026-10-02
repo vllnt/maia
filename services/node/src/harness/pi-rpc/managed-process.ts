@@ -1,17 +1,15 @@
 import { Effect, type Scope, Stream } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors.js";
-import type {
-  ManagedOrdinaryProcess,
-  ManagedProcess,
-  ManagedProcessInput,
-  PiRpcLaunchAuthorization,
-  ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract/contract.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   hasAuthorizedSpawn,
+  type ManagedOrdinaryProcess,
+  type ManagedProcess,
+  type ManagedProcessInput,
+  type PiRpcLaunchAuthorization,
   processResourceManagerAuthorizedSpawn,
-} from "../../runtime/process/resource/contract/internal-spawn.js";
+  type ProcessResourceManagerService,
+} from "../../runtime/process/resource/contract/index.js";
 
 import {
   type PiRpcFailure,

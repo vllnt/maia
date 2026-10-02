@@ -1,7 +1,7 @@
 import type {
   ManagedProcessSnapshot,
   ResourceValue,
-} from "../../runtime/process/resource/contract/contract.js";
+} from "../../runtime/process/resource/contract/index.js";
 
 const MAX_EVENT_KIND_LENGTH = 128;
 

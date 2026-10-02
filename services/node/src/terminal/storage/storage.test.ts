@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { afterEach, beforeEach, describe, test } from "vitest";
 
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeSessionTestDatabase } from "../../testing/database.js";
 
 import { createTerminal } from "./create.js";

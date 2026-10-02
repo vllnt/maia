@@ -19,22 +19,22 @@ import {
 } from "effect";
 
 import {
+  type PrivateProviderCredential,
   PROVIDER_CREDENTIAL_LEASE_TTL_MS,
   type ProviderCredentialLease,
   type ProviderCredentialLeaseAuthority,
-} from "../../provider/lease-authority.js";
-import type { PrivateProviderCredential } from "../../provider/pool-file.js";
+} from "../../provider/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError as NodeRuntimeErrorType,
-} from "../../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
-import type { ResolvedManagedPiWorkerArtifact } from "../../runtime/process/resource/launch/managed-pi-artifact.js";
+} from "../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import type { ResolvedManagedPiWorkerArtifact } from "../../runtime/process/resource/launch/index.js";
 import {
   makeSessionRuntimeAdmission,
   type SessionRuntimeAdmission,
-} from "../../session/runtime/admission.js";
-import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
+} from "../../session/runtime/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 
 import type {
   PiManagedRuntimeService,

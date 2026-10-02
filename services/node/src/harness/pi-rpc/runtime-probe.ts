@@ -9,17 +9,17 @@ import {
 } from "@maiaos/protocol";
 import { Clock, Effect, Ref, Semaphore } from "effect";
 
-import { piRpcIntegrationRuntimePolicy } from "../../integration-authorization/pi-rpc-application.js";
+import { piRpcIntegrationRuntimePolicy } from "../../integration-authorization/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 import type {
   PiRpcLaunchAuthorization,
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract/contract.js";
-import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
+} from "../../runtime/process/resource/contract/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type { InstalledHarnessScannerService } from "../installed/index.js";
 
 import type {

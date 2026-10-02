@@ -1,10 +1,10 @@
 import { Deferred, Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { piRpcIntegrationRuntimePolicy } from "../../integration-authorization/pi-rpc-application.js";
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
-import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
+import { piRpcIntegrationRuntimePolicy } from "../../integration-authorization/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type { InstalledHarnessScannerService } from "../installed/index.js";
 
 import type { PiRpcAuthorizationProjection } from "./authorization/index.js";

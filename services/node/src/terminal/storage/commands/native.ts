@@ -19,12 +19,12 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   commitCommandWithReceiptMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../../../storage/journal/journal.js";
+} from "../../../storage/journal/index.js";
 import {
   activatedMutationMethodSchema,
   assertLiveTerminalControllerLease,

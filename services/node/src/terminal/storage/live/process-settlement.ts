@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { LiveTerminalSession } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
   LIVE_TERMINAL_EXECUTION_CAPABILITY,

@@ -76,4 +76,5 @@ export { makeNativeProcessResourceManager } from "./native-manager.js";
 export { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 export { ProcessResourceManager } from "./service.js";
 export { makeTestRuntimeProcessResourceLayer } from "./test-runtime-layer.js";
+export { makeTestProcessResourceManager } from "./testing.js";
 export { makeWindowsSourceCandidateLayer } from "./windows-source-candidate-layer.js";

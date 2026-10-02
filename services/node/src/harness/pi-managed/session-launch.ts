@@ -17,27 +17,27 @@ import {
   Stream,
 } from "effect";
 
-import type { AgentPermissionDatabaseOperations } from "../../agent/permission-database-operations.js";
-import type { AgentWorkerReadBinding } from "../../agent/permission-storage.js";
-import { makeAgentWorkerOperationReceiver } from "../../agent/worker-operation-receiver.js";
+import {
+  type AgentPermissionDatabaseOperations,
+  type AgentWorkerReadBinding,
+  makeAgentWorkerOperationReceiver,
+} from "../../agent/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
-import type {
-  ManagedOrdinaryProcess,
-  ProcessCleanupOutcome,
-  ProcessResourceLaunchRequest,
-  ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract/contract.js";
+} from "../../runtime/errors/index.js";
 import {
   hasAuthorizedSpawn,
+  type ManagedOrdinaryProcess,
+  type ProcessCleanupOutcome,
+  type ProcessResourceLaunchRequest,
   processResourceManagerAuthorizedSpawn,
-} from "../../runtime/process/resource/contract/internal-spawn.js";
+  type ProcessResourceManagerService,
+} from "../../runtime/process/resource/contract/index.js";
 import type {
   ManagedPiWorkerReleaseIdentity,
   ResolvedManagedPiWorkerArtifact,
-} from "../../runtime/process/resource/launch/managed-pi-artifact.js";
+} from "../../runtime/process/resource/launch/index.js";
 
 import type { ManagedPiWorkerOutput } from "./jsonl.js";
 

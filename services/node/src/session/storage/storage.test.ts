@@ -6,17 +6,17 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
-import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
+import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
+import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/database/node-database.js";
-import { readPragmaNumber } from "../../storage/schema/migrations.js";
+} from "../../storage/database/index.js";
+import { readPragmaNumber } from "../../storage/schema/index.js";
 import {
   turnInterruptRequestDigest,
   turnSendRequestDigest,
-} from "../turn/storage/request-digest.js";
+} from "../turn/storage/index.js";
 
 import {
   sessionCreateRequestDigest,

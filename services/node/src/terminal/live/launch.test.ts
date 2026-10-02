@@ -18,11 +18,12 @@ import {
 } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import type {
   ManagedInteractiveTerminalProcess,
   ManagedProcessExit,
@@ -30,22 +31,23 @@ import type {
   ManagedProcessSnapshot,
   ProcessCleanupOutcome,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract/contract.js";
-import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/health.js";
-import { nativeHostCapability } from "../../runtime/process/resource/native-host/capability.js";
-import type {
-  NativeProcessHostAdapterService,
-  NativeProcessHostProcess,
-} from "../../runtime/process/resource/native-host/contract.js";
-import { processHostCapabilityBit } from "../../runtime/process/resource/native-host/protocol/contract.js";
-import { makeNativeProcessResourceManager } from "../../runtime/process/resource/native-manager.js";
-import { ProcessResourceManager } from "../../runtime/process/resource/service.js";
-import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
+} from "../../runtime/process/resource/contract/index.js";
+import {
+  makeNativeProcessResourceManager,
+  ProcessResourceManager,
+  unavailableProcessResourceManagerHealth,
+} from "../../runtime/process/resource/index.js";
+import {
+  nativeHostCapability,
+  type NativeProcessHostAdapterService,
+  type NativeProcessHostProcess,
+} from "../../runtime/process/resource/native-host/index.js";
+import { processHostCapabilityBit } from "../../runtime/process/resource/native-host/protocol/index.js";
 import {
   NodeDatabase,
   type NodeDatabaseResource,
-} from "../../storage/database/node-database.js";
-import { configureDatabase } from "../../storage/schema/migrations.js";
+} from "../../storage/database/index.js";
+import { configureDatabase } from "../../storage/schema/index.js";
 import { seedSessionTestProject } from "../../testing/database.js";
 import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
 

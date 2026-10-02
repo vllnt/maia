@@ -6,27 +6,29 @@ import { DatabaseSync } from "node:sqlite";
 import { Cause, Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { PiManagedRuntimeService } from "../../harness/pi-managed/service.js";
-import { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
-import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
-import { makeNodeRuntimeError } from "../../runtime/errors.js";
-import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
+import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/database/node-database.js";
-import { migrationThirtyOneSql } from "../../storage/migrations/v030-v039/v031.js";
-import { sessionExecutorBindingsTableSql } from "../../storage/migrations/v030-v039/v039.js";
-import { migrationFortyFourSql } from "../../storage/migrations/v040-v049/v044.js";
+} from "../../storage/database/index.js";
+import {
+  migrationThirtyOneSql,
+  sessionExecutorBindingsTableSql,
+} from "../../storage/migrations/v030-v039/index.js";
+import { migrationFortyFourSql } from "../../storage/migrations/v040-v049/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../storage/record/request-digest.js";
+} from "../storage/record/index.js";
 import {
   turnInterruptRequestDigest,
   turnSendRequestDigest,
-} from "../turn/storage/request-digest.js";
+} from "../turn/storage/index.js";
 
 import {
   reconcileSessionActivations,

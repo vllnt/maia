@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import type {
   ProviderCredentialLease,
   ProviderCredentialLeaseAuthority,
-} from "../../provider/lease-authority.js";
+} from "../../provider/index.js";
 import type { PiManagedSessionActivationInput } from "../pi-managed/index.js";
 
 import { writePiRpcAuthFile } from "./auth-file.js";

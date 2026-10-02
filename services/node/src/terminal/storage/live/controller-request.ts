@@ -11,12 +11,12 @@ import {
   TERMINAL_CONTROLLER_REQUEST_EXPIRY_MS,
 } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   commitCommandWithReceiptMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../../../storage/journal/journal.js";
+} from "../../../storage/journal/index.js";
 import {
   LIVE_TERMINAL_EXECUTION_CAPABILITY,
   nextLiveTerminalBoundedSequence,

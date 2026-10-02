@@ -6,7 +6,7 @@ import {
 } from "@maiaos/protocol/agent-definition";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   executorFromJson,
   sessionExecutorJsonColumn,

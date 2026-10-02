@@ -13,12 +13,12 @@ import {
   MAX_TERMINAL_MUTATION_SEQUENCE,
 } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   commitCommandWithReceiptMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../../../storage/journal/journal.js";
+} from "../../../storage/journal/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
   LIVE_TERMINAL_EXECUTION_CAPABILITY,

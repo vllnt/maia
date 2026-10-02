@@ -10,19 +10,19 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/codec.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 import {
+  advanceSignedSqliteInteger,
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal/journal.js";
-import { advanceSignedSqliteInteger } from "../../storage/journal/sqlite-integer.js";
-import { sessionRuntimePolicy } from "../runtime/policy.js";
+} from "../../storage/journal/index.js";
+import { sessionRuntimePolicy } from "../runtime/index.js";
 
 import type { SessionPiProviderSelection } from "./activation-record.js";
 import { requireExecutorCapacity } from "./executor/index.js";

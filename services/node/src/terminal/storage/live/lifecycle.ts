@@ -4,7 +4,7 @@ import {
 } from "@maiaos/protocol";
 import { setup, transition } from "xstate";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
 type ControllerRequestEvent =
   | { readonly type: "acquire" }

@@ -14,12 +14,12 @@ import {
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 import {
   getAggregateRevision,
   listAggregateEvents,
   type PersistedEvent,
-} from "../../storage/journal/journal.js";
+} from "../../storage/journal/index.js";
 
 import {
   requirePersistedSessionIdentity,

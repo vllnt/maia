@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   applyMigrations,
   configureDatabase,
-} from "../../../storage/schema/migrations.js";
+} from "../../../storage/schema/index.js";
 
 import {
   applyPiRpcIntegrationAuthorization,

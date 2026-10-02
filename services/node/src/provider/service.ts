@@ -1,6 +1,6 @@
-import type { ProviderPoolListResult } from "@maiaos/protocol";
 import {
   PROVIDER_SCHEMA_VERSION,
+  type ProviderPoolListResult,
   providerPoolListResultSchema,
 } from "@maiaos/protocol";
 import { DateTime, Effect } from "effect";
@@ -8,7 +8,7 @@ import { DateTime, Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 
 import {
   providerCredentialIsLeaseEligible,

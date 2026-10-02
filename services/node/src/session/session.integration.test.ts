@@ -9,12 +9,12 @@ import {
 import { Effect } from "effect";
 import { expect, it } from "vitest";
 
-import { projectWorkspaceRequestDigest } from "../project-workspace/storage/request-digest.js";
-import { ProfilePaths } from "../runtime/profile-paths.js";
+import { projectWorkspaceRequestDigest } from "../project-workspace/storage/index.js";
+import { ProfilePaths } from "../runtime/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../storage/database/node-database.js";
+} from "../storage/database/index.js";
 import {
   prepareLegacySessionFixture,
   restoreLegacySessionFixture,
@@ -23,7 +23,7 @@ import {
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "./storage/record/request-digest.js";
+} from "./storage/record/index.js";
 import {
   builtSessionTestBudgetMs,
   createOwnedBuiltSessionRoot,
@@ -33,7 +33,7 @@ import {
   shutdownBuiltSessionNode,
   startBuiltSessionNode,
 } from "./testing/built-session-node.js";
-import { turnSendRequestDigest } from "./turn/storage/request-digest.js";
+import { turnSendRequestDigest } from "./turn/storage/index.js";
 
 const actorId = "actor_local_user";
 

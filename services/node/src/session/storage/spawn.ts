@@ -10,17 +10,17 @@ import {
   sessionSpawnResultSchema,
 } from "@maiaos/protocol";
 
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/codec.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal/journal.js";
+} from "../../storage/journal/index.js";
 
 import {
   type CreateSessionInput,

@@ -9,11 +9,11 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import type {
   PersistedCommand,
   PersistedCommandResult,
-} from "../../../storage/journal/journal.js";
+} from "../../../storage/journal/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
   LIVE_TERMINAL_EXECUTION_CAPABILITY,

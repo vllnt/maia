@@ -15,11 +15,11 @@ import {
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 import {
   makeSessionRuntimeAdmission,
   type SessionRuntimeAdmission,
-} from "../../session/runtime/admission.js";
+} from "../../session/runtime/index.js";
 import type {
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,

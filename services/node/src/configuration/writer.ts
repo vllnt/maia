@@ -22,12 +22,12 @@ import {
   makeNodeRuntimeError,
   NodeRuntimeError,
   type NodeRuntimeErrorCode,
-} from "../runtime/errors.js";
+} from "../runtime/errors/index.js";
 import {
   acquireProcessOwnedLock,
   type InstanceMetadata,
   type ProcessOwnedLockResource,
-} from "../runtime/instance-lock.js";
+} from "../runtime/index.js";
 
 import {
   type ConfigurationDocumentRole,

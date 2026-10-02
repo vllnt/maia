@@ -11,11 +11,11 @@ import { leasedPortsEnvironment } from "../../port-lease/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 import type {
   ProcessResourceLaunchRequest,
   ProcessResourceOwner,
-} from "../../runtime/process/resource/contract/contract.js";
+} from "../../runtime/process/resource/contract/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import { READ_ONLY_TOOLS } from "./policy.js";

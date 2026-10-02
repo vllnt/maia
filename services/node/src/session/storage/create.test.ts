@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { NodeRuntimeError } from "../../runtime/errors.js";
+import { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,

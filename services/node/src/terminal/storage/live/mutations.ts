@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { MAX_TERMINAL_MUTATION_SEQUENCE } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
   nextLiveTerminalBoundedSequence,

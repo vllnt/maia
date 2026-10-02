@@ -3,7 +3,7 @@ import { Deferred, Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 import {
   type ConversationActivity,
   ConversationActivityTracker,

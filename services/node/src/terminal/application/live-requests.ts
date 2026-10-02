@@ -4,7 +4,7 @@ import type {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { LiveTerminalRuntimeService } from "../live/index.js";
 
 type TerminalCreateRequest = Extract<

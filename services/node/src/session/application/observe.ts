@@ -6,13 +6,13 @@ import {
 } from "@maiaos/protocol";
 import { Clock, Effect } from "effect";
 
-import type { ExecutorRuntimes } from "../../harness/conversation/index.js";
 import type {
   ConversationActivity,
+  ExecutorRuntimes,
   RuntimeSessionObservation,
   RuntimeTurnObservation,
-} from "../../harness/conversation/observation.js";
-import type { PiManagedRuntimeService } from "../../harness/pi-managed/service.js";
+} from "../../harness/conversation/index.js";
+import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
 
 const MAX_OBSERVED_SESSIONS = 64;
 

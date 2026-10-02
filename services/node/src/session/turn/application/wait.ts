@@ -6,7 +6,7 @@ import type {
 } from "@maiaos/protocol";
 import { Clock, Duration, Effect } from "effect";
 
-import type { NodeRuntimeError } from "../../../runtime/errors.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
 
 /** How often a wait rereads its turns; a wait never holds longer than asked. */
 const WAIT_POLL_MILLISECONDS = 200;

@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 
 /** The oldest app-server release whose thread/turn protocol Maia qualified. */
 export const MINIMUM_CODEX_SESSION_VERSION = [0, 153, 0] as const;

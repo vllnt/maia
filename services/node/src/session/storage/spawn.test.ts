@@ -8,7 +8,7 @@ import {
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { AgentDefinitionResolver } from "../../agent/definition-resolver.js";
+import { AgentDefinitionResolver } from "../../agent/index.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,

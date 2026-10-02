@@ -32,10 +32,10 @@ import {
   Semaphore,
 } from "effect";
 
-import type { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
-import type { NodeRuntimeError } from "../../runtime/errors.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/contract.js";
-import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
+import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
 
 import { createLiveTerminal } from "./launch.js";

@@ -10,14 +10,14 @@ import { promisify } from "node:util";
 import { Effect, Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
-import type { DarwinVouchedTargetExpectation } from "../../runtime/process/resource/launch/darwin-vouch-policy.js";
-import type { NativeProcessHostArtifactExpectation } from "../../runtime/process/resource/native-host/artifact/artifact.js";
-import { makePosixNativeProcessHostBootstrap } from "../../runtime/process/resource/native-host/posix-bootstrap.js";
-import { ProcessResourceManager } from "../../runtime/process/resource/service.js";
-import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
-import { NodeDatabase } from "../../storage/database/node-database.js";
-import { configureDatabase } from "../../storage/schema/migrations.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import { ProcessResourceManager } from "../../runtime/process/resource/index.js";
+import type { DarwinVouchedTargetExpectation } from "../../runtime/process/resource/launch/index.js";
+import type { NativeProcessHostArtifactExpectation } from "../../runtime/process/resource/native-host/artifact/index.js";
+import { makePosixNativeProcessHostBootstrap } from "../../runtime/process/resource/native-host/index.js";
+import { NodeDatabase } from "../../storage/database/index.js";
+import { configureDatabase } from "../../storage/schema/index.js";
 import { seedSessionTestProject } from "../../testing/database.js";
 
 import { makeLiveTerminalRuntime } from "./service.js";

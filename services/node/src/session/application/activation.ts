@@ -1,20 +1,20 @@
 import { Effect } from "effect";
 
-import { preflightAgentPermissions } from "../../agent/permission-preflight.js";
+import { preflightAgentPermissions } from "../../agent/index.js";
 import type { ExecutorRuntimes } from "../../harness/conversation/index.js";
 import type {
   PiManagedRuntimeService,
   PiManagedSessionBinding,
   PiManagedTurnOperations,
-} from "../../harness/pi-managed/service.js";
-import type { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
+} from "../../harness/pi-managed/index.js";
+import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
-import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
-import { sessionRuntimePolicy } from "../runtime/policy.js";
-import type { SessionRuntimeActivation } from "../storage/activation.js";
+} from "../../runtime/errors/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import { sessionRuntimePolicy } from "../runtime/index.js";
+import type { SessionRuntimeActivation } from "../storage/index.js";
 
 export type SessionActivationRuntime = {
   readonly maiaVersion: string;

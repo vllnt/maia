@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type {
   ProviderCredentialLease,
   ProviderCredentialLeaseAuthority,
-} from "../../provider/lease-authority.js";
+} from "../../provider/index.js";
 import type { PiManagedSessionActivationInput } from "../pi-managed/index.js";
 
 import { piRpcFailure } from "./contract/index.js";

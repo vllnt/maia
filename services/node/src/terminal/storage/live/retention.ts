@@ -11,7 +11,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { advanceLiveTerminalSqliteInteger } from "../record/index.js";
 
 const MAX_TERMINAL_DURABLE_EVENTS = 50_000;

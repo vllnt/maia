@@ -7,8 +7,8 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors.js";
-import { wrapStoreRead } from "../storage/journal/store-effect.js";
+} from "../runtime/errors/index.js";
+import { wrapStoreRead } from "../storage/journal/index.js";
 
 import {
   MAX_PRIVATE_PROVIDER_CREDENTIALS,

@@ -3,7 +3,7 @@ import { Effect, Semaphore } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors.js";
+} from "../../runtime/errors/index.js";
 
 import { sessionRuntimePolicy } from "./policy.js";
 
