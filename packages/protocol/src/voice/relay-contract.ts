@@ -1,4 +1,5 @@
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
+import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
   voicePiRelayParametersEffectSchema,
@@ -12,41 +13,41 @@ import {
 export const voicePiRelayPreviewParametersSchema = makeEffectRuntimeSchema(
   voicePiRelayPreviewParametersEffectSchema,
 );
-export type VoicePiRelayPreviewParameters = ReturnType<
-  typeof voicePiRelayPreviewParametersSchema.parse
+export type VoicePiRelayPreviewParameters = InferRuntimeSchema<
+  typeof voicePiRelayPreviewParametersSchema
 >;
 
 export const voicePiRelayParametersSchema = makeEffectRuntimeSchema(
   voicePiRelayParametersEffectSchema,
 );
-export type VoicePiRelayParameters = ReturnType<
-  typeof voicePiRelayParametersSchema.parse
+export type VoicePiRelayParameters = InferRuntimeSchema<
+  typeof voicePiRelayParametersSchema
 >;
 
 export const voicePiRelayReconcileParametersSchema = makeEffectRuntimeSchema(
   voicePiRelayReconcileParametersEffectSchema,
 );
-export type VoicePiRelayReconcileParameters = ReturnType<
-  typeof voicePiRelayReconcileParametersSchema.parse
+export type VoicePiRelayReconcileParameters = InferRuntimeSchema<
+  typeof voicePiRelayReconcileParametersSchema
 >;
 
 export const voicePiRelayPreviewResultSchema = makeEffectRuntimeSchema(
   voicePiRelayPreviewResultEffectSchema,
 );
-export type VoicePiRelayPreviewResult = ReturnType<
-  typeof voicePiRelayPreviewResultSchema.parse
+export type VoicePiRelayPreviewResult = InferRuntimeSchema<
+  typeof voicePiRelayPreviewResultSchema
 >;
 
 export const voicePiRelayResultSchema = makeEffectRuntimeSchema(
   voicePiRelayResultEffectSchema,
 );
-export type VoicePiRelayResult = ReturnType<
-  typeof voicePiRelayResultSchema.parse
+export type VoicePiRelayResult = InferRuntimeSchema<
+  typeof voicePiRelayResultSchema
 >;
 
 export const voicePiRelayReconcileResultSchema = makeEffectRuntimeSchema(
   voicePiRelayReconcileResultEffectSchema,
 );
-export type VoicePiRelayReconcileResult = ReturnType<
-  typeof voicePiRelayReconcileResultSchema.parse
+export type VoicePiRelayReconcileResult = InferRuntimeSchema<
+  typeof voicePiRelayReconcileResultSchema
 >;
