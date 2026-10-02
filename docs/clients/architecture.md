@@ -145,7 +145,9 @@ the Control Node runs on the user's VPS. Desktop pairs to it as a user/device
 client; a separately enrolled execution-only process on the Desktop computer
 runs local workers. Closing Desktop never stops server-owned work. Laptop sleep
 and Control Node outage are distinct stale/recovery cases. There is no automatic
-local authority fallback and no SSH-based control.
+local authority fallback. Until pairing exists, Desktop reaches a Node
+registered with `maia node add` over the SSH stdio bridge, exactly as
+`maia --node` does ([D-083](../decisions.md#d-083)).
 
 The Control Node is the only authority for identity, health, lifecycle, policy,
 Sessions, scheduling, operation results, confirmations, events and receipts.
@@ -290,8 +292,10 @@ owns text/voice parity, idempotency and retention. Client rules:
   scope, shell authority or ambient Tauri commands.
 - Each native command is listed in the default-deny capability manifest. A new
   view inherits no native authority from an existing command.
-- Remote Node access will use the SDK's authenticated remote transport, not a
-  renderer-specific socket.
+- Remote Node access goes through the native bridge: the renderer names a
+  registered Node, and Rust resolves it through the local Node, runs the
+  SDK's SSH bridge command and adds no credential of its own. The renderer
+  never names a host.
 - Closing Desktop detaches client resources; it never stops Node, Sessions or
   workers.
 - A planned Create or Pair Node journey uses a separate bootstrap port; it never

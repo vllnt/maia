@@ -59,19 +59,19 @@ Without the key, text works and microphone startup fails closed.
   `node_lifecycle_start`, `observation_subscribe`, `observation_cancel`,
   `session_attach`, `session_detach`, `voice_realtime_token`,
   `microphone_permission`) and no plugins.
-  `node_request` admits only the 71 operations whose protocol feature
+  `node_request` admits only the 72 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
   descriptors. Rust also enforces the exact SDK envelope, no `invocation` key
   anywhere, 512 KiB and 16 levels of nesting, a 30-second deadline and four
-  concurrent requests; the Node validates the parameters. Every other method
-  fails closed.
+  concurrent requests per Node; the Node validates the parameters. Every
+  other method fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
   (`interaction.respond`, `project.create.confirm`, `session.adopt.confirm`,
   `terminal.create`, `terminal.session.signal`, `terminal.session.close`,
   `voice.managed-turn.confirm`, `voice.pi.relay`) opens a native macOS sheet
-  before dispatch. It shows the method, targets, revisions (at most eight of
+  before dispatch. It shows the Node it goes to, the method, targets, revisions (at most eight of
   each, then a count), the Node-issued preview expiry when one was seen
   (matched by the preview's proof or preview ID), for an adoption what the
   Node previewed (executor and native session, working directory and its
@@ -106,6 +106,23 @@ Without the key, text works and microphone startup fails closed.
   WebSocket, which drives the live Session list; `session_attach` relays one
   Session's `session.attach` item stream (at most four at once, view-only)
   to the Session detail.
+- **Remote Nodes.** `node_request` takes an optional `target`: `local`, or
+  `remote:<name>` for a Node the local Node registered with `maia node add`
+  ([D-088](../../docs/decisions.md#d-088)). Rust reads that Node's host,
+  root, profile and launcher from the local Node's `node.remote.list`, never
+  from the renderer, runs `/usr/bin/ssh` with the SDK's options (batch mode,
+  a connection of its own, nothing forwarded, `SendEnv=-*`) and the same
+  bridge command as `maia --node`, and speaks the protocol's bridge frames.
+  The bridge to a Node opens on its first request, must greet as the
+  registered profile within 30 seconds, closes after 5 idle minutes, is not
+  reopened within 5 seconds of a failure and stops when Desktop quits. A
+  consequential request to a remote Node gets the same sheet, which names the
+  Node; after approval the registration must be unchanged. Desktop stores no
+  remote credential: `maia-node bridge` on the host adds that Node's bearer.
+  Failures reach the renderer as `node_connecting` or `node_unreachable` with
+  ssh's last line. The bridge carries no observation stream yet, so the
+  cockpit reloads a remote Node every 15 seconds. Desktop never adds a Node;
+  the cockpit shows the `maia node add` command.
 
 ## Node lifecycle
 
@@ -162,11 +179,13 @@ bridge, native confirmation, Node detection and supervision, the unsigned local
 bundle, the Node status view, the live Session list,
 Workspace scope and portfolio reads, managed text requests with explicit
 confirmation, question answers, voice through Vercel AI Gateway, and a retained
-live-terminal bridge that the current route does not mount. Planned: signing,
+live-terminal bridge that the current route does not mount, and the Work
+cockpit over this computer's Node and every registered remote Node. Planned: signing,
 notarization and a signed updater (RL5); a reviewed Linux confirmation dialog; the full-screen cockpit in
-the [UI specification](../../docs/clients/ui.md); and a "Create or Pair Node"
-journey for connecting to local and remote Control Nodes, which is designed in
-the [client architecture](../../docs/clients/architecture.md) but not
+the [UI specification](../../docs/clients/ui.md); live observation of remote
+Nodes over the bridge; and a "Create or Pair Node" journey (device pairing
+over the tailnet, for mobile first), which is designed in the
+[client architecture](../../docs/clients/architecture.md) but not
 implemented.
 
 ## Development

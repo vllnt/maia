@@ -2342,3 +2342,43 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Links:** [D-090](#d-090),
   [vendor executors](./maia-swarm/external-executors.md#stop-resume-and-wait),
   [roadmap S3](../ROADMAP.md).
+
+<a id="d-088"></a>
+
+## D-088 Desktop reaches registered remote Nodes over the SSH stdio bridge (2026-10-03) — status: accepted
+
+- **Decision:** owner direction (3 Oct 2026): one Desktop window manages this
+  computer's Node and every Node registered with `maia node add`
+  ([D-080](#d-080)). `node_request` takes an optional target, `local` or
+  `remote:<name>`. Rust resolves the name through the local Node's
+  `node.remote.list` (now exposed to Desktop as a read), runs `/usr/bin/ssh`
+  with the SDK's options and bridge command, the same as `maia --node`, and
+  speaks the protocol's bridge frames. The reviewed allowlist, bounds and
+  native sheet apply per request; the sheet names the target Node, and an
+  approved request is sent only if the registration it showed is unchanged.
+  The cockpit lists every Node's Sessions with a Node label and filter, and
+  New Session picks the Node first.
+- **Why:** the shortest path to one window over local and remote Nodes that
+  reuses one transport, one registry and one authority: no network listener,
+  and Desktop stores no remote credential, because `maia-node bridge` on the
+  host adds that Node's own bearer.
+- **Rejected:** a renderer-supplied host or command; Desktop storing remote
+  bearers or opening a tailnet connection now (device pairing over the
+  tailnet stays the later path, for mobile first); an SSH library in Rust (a
+  new crate for what the user's own `ssh` and configuration already do);
+  Desktop running `maia node add` (the CLI owns installs; the cockpit shows
+  the command).
+- **Consequences:** one ssh process per remote Node while it is used: it must
+  greet as the registered profile within 30 seconds, closes after 5 idle
+  minutes, is not reopened within 5 seconds of a failure and stops with
+  Desktop. Each Node has its own bound of four active requests (sixteen
+  overall), and Desktop reads the registry only after the local Node proves its
+  identity against its private descriptor. The bridge
+  carries no observation stream yet, so the cockpit reloads a remote Node
+  every 15 seconds. A failure reaches the renderer as `node_connecting` or
+  `node_unreachable` with ssh's last line, which the cockpit shows; a
+  registered Node that is not ready is listed as unreachable. The Rust copy of
+  the SDK's ssh arguments is pinned by a test against the SDK's output.
+- **Links:** [Desktop README](../apps/desktop/README.md#key-concepts),
+  [client architecture](./clients/architecture.md),
+  [roadmap S14](../ROADMAP.md).
