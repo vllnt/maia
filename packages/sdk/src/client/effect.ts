@@ -108,6 +108,7 @@ import {
   MaiaClientError,
   type MaiaTransport,
 } from "../request/index.js";
+import { makeRunLedgerOperations } from "../run-ledger/effect.js";
 import { makeSessionMailboxOperations } from "../session/effect.js";
 import {
   makeVoiceManagedTurnOperations,
@@ -1013,6 +1014,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
 
 /** Run records, their mailbox, questions and dispatch settlement. */
 const makeOrchestrationOperations = (request: LocalNodeEffectRequester) => ({
+  ...makeRunLedgerOperations(request),
   ...makeOrchestrationInboxOperations(request),
   ...makeOrchestrationQuestionOperations(request),
   ...makeOrchestrationRunOperations(request),

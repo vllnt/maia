@@ -161,6 +161,7 @@ import type {
   LocalNodeRequestOptions,
   MaiaTransport,
 } from "../request/index.js";
+import type { RunLedgerClient } from "../run-ledger/index.js";
 import type { SessionMailboxClient } from "../session/index.js";
 import type {
   VoiceManagedTurnClient,
@@ -179,6 +180,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   HoldClient &
   InteractionClient &
   PortLeaseClient &
+  RunLedgerClient &
   SessionMailboxClient &
   VoicePiRelayClient &
   VoiceManagedTurnClient & {
