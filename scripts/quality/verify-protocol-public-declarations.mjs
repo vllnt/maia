@@ -38,7 +38,7 @@ export const maximumGraphFilesByExport =
       ["."]: 123,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
-      ["./feature-registry"]: 30,
+      ["./feature-registry"]: 31,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

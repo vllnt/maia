@@ -1,20 +1,21 @@
 import type {
   Cockpit,
-  CockpitClient,
   CockpitState,
   CommandAvailability,
 } from "@maiaos/client-core/cockpit";
 import type { CompiledKeymap } from "@maiaos/client-core/commands";
 
-import { CreateSheet } from "./creation";
+import { CreateSheet, type CreationTarget } from "./creation";
 import { LifecycleConfirm } from "./lifecycle-confirm";
 import { Launcher, ShortcutHelp } from "./overlays";
 import type { CockpitUiAction, CockpitUiState } from "./ui.model";
 
 type Props = {
   readonly available: CommandAvailability;
-  readonly client: CockpitClient;
-  readonly cockpit?: Cockpit;
+  /** The cockpit of the Node that holds a Session. */
+  readonly cockpitFor: (sessionId: string) => Cockpit;
+  /** The Nodes New Session can start on, the shown one first. */
+  readonly creationTargets: readonly [CreationTarget, ...CreationTarget[]];
   readonly dispatch: (action: CockpitUiAction) => void;
   readonly keymap: CompiledKeymap;
   readonly mac: boolean;
@@ -33,12 +34,51 @@ const describe = (state: CockpitState, sessionId: string) => {
   return `${project} · ${agent === "claude-code" ? "Claude Code" : "Codex"}`;
 };
 
+/** New Session opens on the Node that holds the narrowed Project, if any. */
+function NewSession({
+  close,
+  dispatch,
+  mode,
+  scope,
+  targets,
+  text,
+}: {
+  readonly close: () => void;
+  readonly dispatch: Props["dispatch"];
+  readonly mode: "bulk" | "single";
+  readonly scope: Props["ui"]["list"]["scope"];
+  readonly targets: Props["creationTargets"];
+  readonly text?: string;
+}) {
+  const owner =
+    scope.kind === "project"
+      ? targets.find(({ index }) => index.projects.has(scope.projectId))
+      : undefined;
+  return (
+    <CreateSheet
+      {...(owner === undefined || scope.kind !== "project"
+        ? {}
+        : {
+            initialNodeId: owner.node.nodeId,
+            initialProjectId: scope.projectId,
+          })}
+      {...(text === undefined ? {} : { initialText: text })}
+      mode={mode}
+      onBusy={(busy) => {
+        dispatch({ busy, type: "creation-busy" });
+      }}
+      onClose={close}
+      targets={targets}
+    />
+  );
+}
+
 /** The one open overlay: launcher, help, creation or a lifecycle confirmation. */
 export function OverlayHost(props: Props) {
   const {
     available,
-    client,
-    cockpit,
+    cockpitFor,
+    creationTargets,
     dispatch,
     keymap,
     mac,
@@ -68,30 +108,23 @@ export function OverlayHost(props: Props) {
     );
   if (overlay.kind === "help")
     return <ShortcutHelp keymap={keymap} mac={mac} onClose={close} />;
-  if (overlay.kind === "new" || overlay.kind === "bulk") {
+  if (overlay.kind === "new" || overlay.kind === "bulk")
     return (
-      <CreateSheet
-        client={client}
-        index={state.index}
-        {...(scope.kind === "project"
-          ? { initialProjectId: scope.projectId }
-          : {})}
-        {...(overlay.kind === "new" && overlay.text !== undefined
-          ? { initialText: overlay.text }
-          : {})}
+      <NewSession
+        close={close}
+        dispatch={dispatch}
         mode={overlay.kind === "bulk" ? "bulk" : "single"}
-        onBusy={(busy) => {
-          dispatch({ busy, type: "creation-busy" });
-        }}
-        onClose={close}
+        scope={scope}
+        targets={creationTargets}
+        {...(overlay.kind === "new" && overlay.text !== undefined
+          ? { text: overlay.text }
+          : {})}
       />
     );
-  }
-  if (cockpit === undefined) return null;
   return (
     <LifecycleConfirm
       action={overlay.action}
-      cockpit={cockpit}
+      cockpit={cockpitFor(overlay.sessionId)}
       onClose={close}
       onNotice={onNotice}
       sessionId={overlay.sessionId}

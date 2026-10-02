@@ -1,17 +1,38 @@
 // Inert synthetic Node for the Work cockpit journeys. It answers the real
 // SDK envelopes the exported client sends through the Desktop bridge
 // commands, keeps compare-and-set and command-ID idempotency and records
-// every request in `globalThis.__COCKPIT__.calls`. Never part of the product.
+// every request in `globalThis.__COCKPIT__.calls`. Each run of this script
+// adds one Node: the local one first, then each reachable remote Node of
+// `remotes` (records in `__COCKPIT_REMOTE_<name>__`); the last run installs
+// the bridge, which routes `remote:<name>` targets. Never part of the product.
 /** @typedef {Record<string, unknown>} CockpitParameters */
 /** @typedef {{ messageId: string, payload: { method: string, parameters: CockpitParameters } }} CockpitEnvelope */
-/** @typedef {{ connections: number, exposed: string[], failEvery: number, maxConcurrent: number, projectsPerWorkspace: number, prompted: string[], sessionsPerProject: number, turnsPerSession: number, workspaces: number }} CockpitConfig */
+/** @typedef {{ fixture?: Partial<CockpitConfig>, host: string, name: string, state: string, unreachable?: string }} CockpitRemote */
+/** @typedef {{ connections: number, exposed: string[], failEvery: number, maxConcurrent: number, projectsPerWorkspace: number, prompted: string[], remotes?: CockpitRemote[], sessionsPerProject: number, turnsPerSession: number, workspaces: number }} CockpitConfig */
+/** @typedef {{ attach: (parameters: never) => void, callbacks: Map<number, (message: unknown) => void>, answer: (envelope: CockpitEnvelope) => unknown, record: { declineNextSheet: boolean, sheets: string[] }, status: (envelope: CockpitEnvelope) => unknown }} CockpitNode */
 /** @typedef {{ baseRef: string, baseRevision: string, branch: string, setup: string, state: string }} CockpitWorktree */
 /** @typedef {{ createdAt: string, executor: { connectionId: string, kind: string }, id: string, projectId: string, revision: string, schemaVersion: number, state: string, updatedAt: string, workspaceId: string, workspaceRevision: string, worktree?: CockpitWorktree }} CockpitSession */
 /** @typedef {{ createdAt: string, id: string, input: { text: string, type: string }, responseText?: string, revision: string, schemaVersion: number, sessionId: string, sessionRevision: string, state: string, updatedAt: string }} CockpitTurn */
 (() => {
-  const config = /** @type {CockpitConfig} */ (
+  const fixtureConfig = /** @type {CockpitConfig} */ (
     Reflect.get(globalThis, "__COCKPIT_FIXTURE__")
   );
+  const registered = fixtureConfig.remotes ?? [];
+  const reachable = registered.filter(
+    (remote) => remote.state === "ready" && remote.unreachable === undefined,
+  );
+  const built = /** @type {Map<string, CockpitNode>} */ (
+    Reflect.get(globalThis, "__COCKPIT_NODES__") ?? new Map()
+  );
+  Reflect.set(globalThis, "__COCKPIT_NODES__", built);
+  const remote = built.size === 0 ? undefined : reachable[built.size - 1];
+  /** @type {CockpitConfig} */
+  const config =
+    remote === undefined
+      ? fixtureConfig
+      : { ...fixtureConfig, ...remote.fixture, remotes: [] };
+  // Each Node numbers its Workspaces, Projects and Sessions from its own base.
+  const base = built.size * 1000;
   const at = "2026-10-02T10:00:00.000Z";
   const nil = /** @type {null} */ (JSON.parse("null"));
   const node = {
@@ -29,7 +50,11 @@
     /** @type {Map<string, CockpitTurn>} */
     turns: new Map(),
   };
-  Reflect.set(globalThis, "__COCKPIT__", node);
+  Reflect.set(
+    globalThis,
+    remote === undefined ? "__COCKPIT__" : `__COCKPIT_REMOTE_${remote.name}__`,
+    node,
+  );
 
   /** @param {unknown} value */
   const text = (value) => (typeof value === "string" ? value : "");
@@ -48,7 +73,7 @@
   const projectCount = config.workspaces * config.projectsPerWorkspace;
   Array.from({ length: projectCount }, (_, project) =>
     Array.from({ length: config.sessionsPerProject }, (__, index) => {
-      const id = `session_${String(project)}_${String(index)}`;
+      const id = `session_${String(base + project)}_${String(index)}`;
       node.sessions.set(id, {
         createdAt: at,
         executor: {
@@ -56,12 +81,12 @@
           kind: index % 2 === 0 ? "codex-cli" : "claude-code",
         },
         id,
-        projectId: `project_${String(project)}`,
+        projectId: `project_${String(base + project)}`,
         revision: "3",
         schemaVersion: 4,
         state: stateOf(project, index),
         updatedAt: `2026-10-02T09:${String(index % 60).padStart(2, "0")}:${String(project % 60).padStart(2, "0")}.000Z`,
-        workspaceId: `workspace_${String(project)}`,
+        workspaceId: `workspace_${String(base + project)}`,
         workspaceRevision: "1",
       });
       return id;
@@ -77,7 +102,7 @@
       responseText: `Seed reply ${String(index)}`,
       revision: "2",
       schemaVersion: 1,
-      sessionId: "session_1_0",
+      sessionId: `session_${String(base + 1)}_0`,
       sessionRevision: "3",
       state: "completed",
       updatedAt: at,
@@ -122,8 +147,8 @@
 
   const containers = Array.from({ length: config.workspaces }, (_, index) => ({
     createdAt: at,
-    id: `container_${String(index)}`,
-    name: `Workspace ${String(index)}`,
+    id: `container_${String(base + index)}`,
+    name: `Workspace ${String(base + index)}`,
     revision: "1",
     schemaVersion: "maia.container/v1",
     updatedAt: at,
@@ -608,7 +633,7 @@
       const session = {
         createdAt: at,
         executor: executorOf(parameters, connection),
-        id: `session_new_${String(node.sessions.size)}`,
+        id: `session_new_${String(base + node.sessions.size)}`,
         projectId: `project_${suffix(workspaceId)}`,
         revision: "1",
         schemaVersion: 4,
@@ -686,7 +711,7 @@
         throw new CockpitRefusal("storage_conflict");
       const turn = {
         createdAt: at,
-        id: `turn_new_${String(node.turns.size)}`,
+        id: `turn_new_${String(base + node.turns.size)}`,
         input: { text: inputText(parameters), type: "text" },
         revision: "1",
         schemaVersion: 1,
@@ -733,11 +758,11 @@
 
   /** @param {CockpitParameters} parameters */
   const showContainer = (parameters) => {
-    const index = Number(suffix(field(parameters, "containerId")));
+    const index = Number(suffix(field(parameters, "containerId"))) - base;
     const projects = Array.from(
       { length: config.projectsPerWorkspace },
       (_, offset) => {
-        const id = String(index * config.projectsPerWorkspace + offset);
+        const id = String(base + index * config.projectsPerWorkspace + offset);
         return { id: `project_${id}`, name: `Project ${id}`, revision: "1" };
       },
     );
@@ -801,6 +826,26 @@
         }),
       ],
       ["container.show", showContainer],
+      [
+        "node.remote.list",
+        () => ({
+          method: "node.remote.list",
+          nodes: (config.remotes ?? []).map((entry) => ({
+            createdAt: at,
+            executors: [],
+            host: entry.host,
+            launcherPath: "/home/deploy/.maia/profiles/default/bridge",
+            name: entry.name,
+            profile: "default",
+            revision: "1",
+            root: "/home/deploy/.maia",
+            schemaVersion: "maia.remote-node/v1",
+            state: entry.state,
+            unitName: "maia-node-default.service",
+            updatedAt: at,
+          })),
+        }),
+      ],
       ["session.archive", archiveSession],
       ["session.create", createSession],
       ["session.diff", diffSession],
@@ -1000,6 +1045,67 @@
         },
       },
     });
+  Reflect.set(node, "stream", { push, resync, subscribes: streams.subscribes });
+  built.set(remote?.name ?? "local", {
+    answer,
+    attach,
+    callbacks: streams.callbacks,
+    record: node,
+    status,
+  });
+  if (built.size <= reachable.length) return;
+  /** The native bridge's rejection: a reason, a message and bounded detail. @param {string} reason @param {string} message @param {string} [detail] */
+  const bridgeError = (reason, message, detail) =>
+    Object.assign(new Error(message), {
+      reason,
+      ...(detail === undefined ? {} : { detail }),
+    });
+  /** Like the bridge: no target is the local Node, `remote:<name>` a registered one. @param {CockpitEnvelope} envelope @param {unknown} target */
+  const route = (envelope, target) => {
+    const name =
+      typeof target === "string" && target.startsWith("remote:")
+        ? target.slice("remote:".length)
+        : undefined;
+    const entry = registered.find((candidate) => candidate.name === name);
+    const reached = built.get(target === undefined ? "local" : (name ?? ""));
+    if (reached !== undefined) return Promise.resolve(reached.answer(envelope));
+    return Promise.reject(
+      entry === undefined
+        ? bridgeError("request_denied", "The target is not a registered Node.")
+        : bridgeError(
+            "node_unreachable",
+            "The remote Maia Node is unreachable.",
+            entry.unreachable ?? `It is ${entry.state}, not ready.`,
+          ),
+    );
+  };
+  /** @param {{ envelope: CockpitEnvelope, target?: unknown }} parameters */
+  const request = (parameters) => {
+    const { method } = parameters.envelope.payload;
+    if (!config.exposed.includes(method))
+      return Promise.reject(
+        new Error(`request_denied: ${method} is not exposed.`),
+      );
+    // Like the bridge, a reviewed consequential method meets the native
+    // sheet first; a decline sends nothing to the Node. The local
+    // Node's record keeps every sheet.
+    const local = built.get("local")?.record ?? {
+      declineNextSheet: false,
+      sheets: [],
+    };
+    if (fixtureConfig.prompted.includes(method)) {
+      local.sheets.push(method);
+      if (local.declineNextSheet) {
+        local.declineNextSheet = false;
+        return Promise.reject(
+          Object.assign(new Error("Declined in the native confirmation."), {
+            reason: "confirmation_declined",
+          }),
+        );
+      }
+    }
+    return route(parameters.envelope, parameters.target);
+  };
   const callbacks = { next: 0 };
   const accepted = new Set([
     "node_cancel",
@@ -1007,49 +1113,30 @@
     "observation_subscribe",
     "session_detach",
   ]);
-  Reflect.set(node, "stream", { push, resync, subscribes: streams.subscribes });
   Reflect.set(globalThis, "__TAURI_INTERNALS__", {
-    /** @param {string} command @param {{ envelope: CockpitEnvelope }} parameters */
+    /** @param {string} command @param {{ envelope: CockpitEnvelope, target?: unknown }} parameters */
     invoke: (command, parameters) => {
       if (accepted.has(command)) return Promise.resolve(true);
       if (command === "session_attach") {
-        attach(/** @type {never} */ (parameters));
+        built.get("local")?.attach(/** @type {never} */ (parameters));
         return Promise.resolve();
       }
       if (command === "node_status")
-        return Promise.resolve(status(parameters.envelope));
+        return Promise.resolve(built.get("local")?.status(parameters.envelope));
       if (command === "node_request") {
-        const { method } = parameters.envelope.payload;
-        if (!config.exposed.includes(method))
-          return Promise.reject(
-            new Error(`request_denied: ${method} is not exposed.`),
-          );
-        // Like the bridge, a reviewed consequential method meets the native
-        // sheet first; a decline sends nothing to the Node.
-        if (config.prompted.includes(method)) {
-          node.sheets.push(method);
-          if (node.declineNextSheet) {
-            node.declineNextSheet = false;
-            return Promise.reject(
-              Object.assign(new Error("Declined in the native confirmation."), {
-                reason: "confirmation_declined",
-              }),
-            );
-          }
-        }
-        return Promise.resolve(answer(parameters.envelope));
+        return request(parameters);
       }
       return Promise.reject(new Error("Synthetic unavailable"));
     },
     /** @param {(message: unknown) => void} callback */
     transformCallback: (callback) => {
       callbacks.next += 1;
-      streams.callbacks.set(callbacks.next, callback);
+      built.get("local")?.callbacks.set(callbacks.next, callback);
       return callbacks.next;
     },
     /** @param {number} id */
     unregisterCallback: (id) => {
-      streams.callbacks.delete(id);
+      built.get("local")?.callbacks.delete(id);
     },
   });
 })();

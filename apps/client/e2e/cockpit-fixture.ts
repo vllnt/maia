@@ -4,12 +4,25 @@ import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { Effect } from "effect";
 
+/**
+ * A remote Node the local Node registered. A ready one answers as its own
+ * synthetic Node; `unreachable` makes the bridge refuse it with that reason.
+ */
+export type RemoteFixture = {
+  readonly fixture?: Partial<CockpitFixture>;
+  readonly host: string;
+  readonly name: string;
+  readonly state: "install_failed" | "ready";
+  readonly unreachable?: string;
+};
+
 export type CockpitFixture = {
   readonly connections: number;
   /** Session 0 of every n-th Project failed; Session 1 of the next waits for approval. */
   readonly failEvery: number;
   readonly maxConcurrent: number;
   readonly projectsPerWorkspace: number;
+  readonly remotes?: readonly RemoteFixture[];
   readonly sessionsPerProject: number;
   readonly turnsPerSession: number;
   readonly workspaces: number;
@@ -94,12 +107,18 @@ export const installCockpitFixture = (page: Page, fixture: CockpitFixture) =>
         { ...fixture, ...bridge },
       ),
     );
-    yield* browser(() =>
-      page.addInitScript({
-        path: fileURLToPath(
-          new URL("cockpit-browser.fixture.js", import.meta.url),
-        ),
-      }),
+    const reachable = (fixture.remotes ?? []).filter(
+      (remote) => remote.state === "ready" && remote.unreachable === undefined,
+    );
+    // One run per synthetic Node: the local one, then each reachable remote.
+    yield* Effect.forEach([undefined, ...reachable], () =>
+      browser(() =>
+        page.addInitScript({
+          path: fileURLToPath(
+            new URL("cockpit-browser.fixture.js", import.meta.url),
+          ),
+        }),
+      ),
     );
   });
 
@@ -108,11 +127,12 @@ export type RecordedCall = {
   readonly parameters: Readonly<Record<string, unknown>>;
 };
 
-export const recordedCalls = (page: Page) =>
+/** The requests one synthetic Node answered: the local one, or a remote one by name. */
+export const recordedCalls = (page: Page, remote?: string) =>
   browser(() =>
     page.evaluate(
-      () =>
-        (Reflect.get(globalThis, "__COCKPIT__") as { calls: RecordedCall[] })
-          .calls,
+      (global) =>
+        (Reflect.get(globalThis, global) as { calls: RecordedCall[] }).calls,
+      remote === undefined ? "__COCKPIT__" : `__COCKPIT_REMOTE_${remote}__`,
     ),
   );

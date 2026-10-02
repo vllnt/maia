@@ -16,6 +16,7 @@ import { space } from "../../../ui/theme";
 
 import {
   attentionTone,
+  onNode,
   overviewLabel,
   overviewStatus,
   rowDetail,
@@ -120,13 +121,14 @@ export function AttentionList({
           index.projects.get(item.projectId)?.name ?? item.projectId;
         const reason = attentionLabel(item.reason);
         const selected = item.sessionId === selectedId;
+        const node = index.sessionNodes?.get(item.sessionId)?.hostLabel;
         return (
           <Slot>
             <ListRow
-              detail={`${item.sessionId} · updated ${item.updatedAt.slice(11, 19)}`}
+              detail={`${node === undefined ? "" : `${node} · `}${item.sessionId} · updated ${item.updatedAt.slice(11, 19)}`}
               focusRef={register(item.sessionId)}
               glyph="circleAlert"
-              label={`${reason}: ${project}, ${item.sessionId}${selected ? ", selected" : ""}`}
+              label={`${reason}: ${project}, ${item.sessionId}${onNode(node)}${selected ? ", selected" : ""}`}
               onPress={() => {
                 onOpen(item.sessionId);
               }}
@@ -173,7 +175,7 @@ export function PortfolioList({
               detail={rowDetail(item)}
               focusRef={register(item.sessionId)}
               glyph={stateGlyph(item.state)}
-              label={`${item.state}: ${item.projectName}, ${item.sessionId}${selected ? ", selected" : ""}`}
+              label={`${item.state}: ${item.projectName}, ${item.sessionId}${onNode(item.node)}${selected ? ", selected" : ""}`}
               onPress={() => {
                 onOpen(item.sessionId);
               }}

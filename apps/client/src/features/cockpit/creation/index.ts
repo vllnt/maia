@@ -1,1 +1,1 @@
-export { CreateSheet } from "./create-sheet";
+export { CreateSheet, type CreationTarget } from "./create-sheet";

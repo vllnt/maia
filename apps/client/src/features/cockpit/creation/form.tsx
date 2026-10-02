@@ -108,18 +108,6 @@ function ProjectPicker({
   );
 }
 
-/** The Node a Session runs on: this Desktop reaches its local Node. */
-function NodeLine() {
-  return (
-    <View gap="$space1">
-      <Label>Node</Label>
-      <Text color="$foreground" fontSize="$caption">
-        This Node (local)
-      </Text>
-    </View>
-  );
-}
-
 function ExecutorPicker({
   choices,
   fields,
@@ -282,7 +270,6 @@ export function CreationForm({
   const textLabel = mode === "bulk" ? "Tasks, one per line" : "Task";
   return (
     <View gap="$space3">
-      <NodeLine />
       <ProjectPicker
         index={index}
         onPick={(projectId) => {

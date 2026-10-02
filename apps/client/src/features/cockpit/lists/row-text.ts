@@ -48,9 +48,13 @@ export const overviewStatus = (
     ? { label: stateLabel(row.state), tone: stateTone(row.state) }
     : { label: attentionLabel(row.reason), tone: attentionTone(row.reason) };
 
+/** Names the Session's Node in a view over more than one Node. */
+export const onNode = (node?: string): string =>
+  node === undefined ? "" : `, on ${node}`;
+
 /** An overview row's accessible name, in the triage lists' wording. */
 export const overviewLabel = (row: OverviewRow, selected: boolean): string =>
-  `${row.reason === undefined ? row.state : attentionLabel(row.reason)}: ${row.projectName}, ${row.sessionId}${selected ? ", selected" : ""}`;
+  `${row.reason === undefined ? row.state : attentionLabel(row.reason)}: ${row.projectName}, ${row.sessionId}${onNode(row.node)}${selected ? ", selected" : ""}`;
 
 export const GROUP_TITLES: Readonly<Record<OverviewGroupId, string>> = {
   active: "Active & queued",
@@ -58,9 +62,10 @@ export const GROUP_TITLES: Readonly<Record<OverviewGroupId, string>> = {
   settled: "Idle & stopped",
 };
 
-/** The second row line: exact ID, Workspaces, executor and runtime health. */
+/** The second row line: Node, exact ID, Workspaces, executor and runtime health. */
 export const rowDetail = (row: PortfolioRow): string =>
   [
+    ...(row.node === undefined ? [] : [row.node]),
     row.sessionId,
     ...row.workspaceNames,
     ...(row.executor === undefined ? [] : [row.executor]),

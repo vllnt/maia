@@ -59,7 +59,11 @@ export function OverviewSections({
             const selected = row.sessionId === selectedId;
             return (
               <ListRow
-                detail={row.sessionId}
+                detail={
+                  row.node === undefined
+                    ? row.sessionId
+                    : `${row.node} · ${row.sessionId}`
+                }
                 focusRef={register(row.sessionId)}
                 glyph={
                   row.reason === undefined

@@ -307,7 +307,9 @@ test("@desktop New Session picks the executor, a gateway model and a base branch
   const errors = await openCockpit(page);
   await page.keyboard.press("n");
   const sheet = page.getByRole("dialog", { name: "New Session" });
-  await expect(sheet.getByText("This Node (local)")).toBeVisible();
+  await expect(
+    sheet.getByRole("button", { exact: true, name: "This computer" }),
+  ).toBeVisible();
   await expect(
     sheet.getByRole("button", { name: "Codex · 1 account, 1 gateway" }),
   ).toBeVisible();

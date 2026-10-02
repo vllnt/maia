@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   codeLabel,
+  onNode,
   overviewLabel,
   overviewStatus,
   rowDetail,
@@ -26,6 +27,21 @@ void test("rows name the exact Session and color-code only alongside text", () =
     }),
     "session_1 · Company A · codex-cli · working",
   );
+  assert.equal(
+    rowDetail({
+      node: "vps",
+      projectId: "project_1",
+      projectName: "Backend",
+      sessionId: "session_1",
+      state: "idle",
+      turnRunning: false,
+      updatedAt: "2026-10-02T10:00:00.000Z",
+      workspaceNames: [],
+    }),
+    "vps · session_1",
+  );
+  assert.equal(onNode(), "");
+  assert.equal(onNode("vps"), ", on vps");
   assert.equal(stateTone("failed"), "danger");
   assert.equal(stateTone("waiting-approval"), "warning");
   assert.equal(stateTone("idle"), "neutral");

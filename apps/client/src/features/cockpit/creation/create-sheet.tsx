@@ -4,9 +4,10 @@ import type {
   CockpitClient,
   PortfolioIndex,
 } from "@maiaos/client-core/cockpit";
+import type { NodeEntry } from "@maiaos/client-core/node-registry";
 import { Text, View } from "@tamagui/core";
 
-import { Button, ScrollSurface } from "../../../ui/atoms";
+import { Button, ScrollSurface, semanticLabelProps } from "../../../ui/atoms";
 import { OverlayFrame } from "../overlays";
 
 import { type CreationFields, CreationForm } from "./form";
@@ -97,21 +98,119 @@ function PhaseBody({
   return null;
 }
 
+/** A Node New Session can start on: its client and its Projects. */
+export type CreationTarget = {
+  readonly client: CockpitClient;
+  readonly index: PortfolioIndex;
+  readonly node: NodeEntry;
+};
+
+/** Picking another Node starts the draft over with that Node's choices. */
+function NodePicker({
+  nodeId,
+  onPick,
+  targets,
+}: {
+  readonly nodeId: string;
+  readonly onPick: (nodeId: string) => void;
+  readonly targets: readonly CreationTarget[];
+}) {
+  return (
+    <View gap="$space1">
+      <Text color="$mutedForeground" fontSize="$caption" fontWeight="600">
+        Node
+      </Text>
+      <View
+        flexDirection="row"
+        flexWrap="wrap"
+        gap="$space1"
+        role="group"
+        {...semanticLabelProps("Node")}
+      >
+        {targets.map(({ node }) => (
+          <Button
+            key={node.nodeId}
+            onPress={() => {
+              onPick(node.nodeId);
+            }}
+            pressed={node.nodeId === nodeId}
+            size="compact"
+            variant={node.nodeId === nodeId ? "primary" : "secondary"}
+          >
+            {node.hostLabel}
+          </Button>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** The Node the draft starts on: the named one, else the first target. */
+function useCreationTarget(
+  targets: readonly [CreationTarget, ...CreationTarget[]],
+  initialNodeId?: string,
+) {
+  const [nodeId, setNodeId] = useState(initialNodeId ?? targets[0].node.nodeId);
+  const target =
+    targets.find((candidate) => candidate.node.nodeId === nodeId) ?? targets[0];
+  return [target, setNodeId] as const;
+}
+
 /**
- * One sheet for one Session and for a batch: pick the target, write one
- * task or one task per line, preview the exact list and confirm it once.
+ * The editable draft: the Node when there is a choice, then the form. A new
+ * Node clears the Project and account picked on the previous one.
+ */
+function Draft({
+  choices,
+  fields,
+  index,
+  mode,
+  nodeId,
+  onChange,
+  onPickNode,
+  targets,
+}: Parameters<typeof CreationForm>[0] & {
+  readonly nodeId: string;
+  readonly onPickNode: (nodeId: string) => void;
+  readonly targets: readonly CreationTarget[];
+}) {
+  const { executor, text } = fields;
+  return (
+    <>
+      <NodePicker
+        nodeId={nodeId}
+        onPick={(picked) => {
+          onPickNode(picked);
+          onChange({ executor, text });
+        }}
+        targets={targets}
+      />
+      <CreationForm
+        choices={choices}
+        fields={fields}
+        index={index}
+        mode={mode}
+        onChange={onChange}
+      />
+    </>
+  );
+}
+
+/**
+ * One sheet for one Session and for a batch: pick the Node and the target,
+ * write one task or one task per line, preview the exact list and confirm
+ * it once. The Node answers every read and the creation itself.
  */
 export function CreateSheet({
-  client,
-  index,
+  initialNodeId,
   initialProjectId,
   initialText = "",
   mode,
   onBusy,
   onClose,
+  targets,
 }: {
-  readonly client: CockpitClient;
-  readonly index: PortfolioIndex;
+  readonly initialNodeId?: string;
   readonly initialProjectId?: string;
   /** A task typed in the command dock, as the first message. */
   readonly initialText?: string;
@@ -119,7 +218,11 @@ export function CreateSheet({
   /** A running batch keeps the sheet open until every item settles. */
   readonly onBusy: (busy: boolean) => void;
   readonly onClose: () => void;
+  /** The Nodes it can start on; at least one. */
+  readonly targets: readonly [CreationTarget, ...CreationTarget[]];
 }) {
+  const [target, setNodeId] = useCreationTarget(targets, initialNodeId);
+  const { client, index, node } = target;
   const [fields, setFields] = useState<CreationFields>({
     executor: "codex-cli",
     ...(initialProjectId === undefined ? {} : { projectId: initialProjectId }),
@@ -148,12 +251,15 @@ export function CreateSheet({
       <ScrollSurface accessibilityLabel="Session settings">
         <View gap="$space3">
           {editing ? (
-            <CreationForm
+            <Draft
               choices={creation.choices}
               fields={fields}
               index={index}
               mode={mode}
+              nodeId={node.nodeId}
               onChange={setFields}
+              onPickNode={setNodeId}
+              targets={targets}
             />
           ) : undefined}
           <PhaseBody index={index} phase={creation.phase} />

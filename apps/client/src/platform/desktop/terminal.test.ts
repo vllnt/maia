@@ -235,3 +235,41 @@ void test("native cancellation preserves before-dispatch cancellation and post-d
   assert.equal(cancelled.reason, "cancelled");
   assert.equal(unknown.reason, "outcome_unknown");
 });
+
+void test("a request names its Node only as local or a registered remote name", async () => {
+  const targets: unknown[] = [];
+  const invokeNative: DesktopTerminalInvoke = <T>(
+    command: "node_cancel" | "node_request",
+    parameters: Record<string, unknown>,
+  ): Promise<T> => {
+    if (command === "node_request") targets.push(parameters.target);
+    return Effect.runPromise(
+      Effect.fail({
+        detail: "ssh: connect to host vps.example port 22: Connection refused",
+        reason: "node_unreachable",
+      }),
+    );
+  };
+  const remote = makeDesktopTerminalTransport(invokeNative, "remote:vps");
+  const local = makeDesktopTerminalTransport(invokeNative);
+  const envelope = {
+    kind: "request",
+    messageId: "request_remote_target",
+    payload: { method: "session.list", parameters: {} },
+    protocolVersion: "maia.protocol/v1alpha1",
+  } as const;
+  const failure: unknown = await remote
+    .request(envelope)
+    .catch((error: unknown) => error);
+  assert.ok(failure instanceof MaiaClientError);
+  assert.equal(failure.code, "transport_failure");
+  assert.deepEqual(failure.cause, {
+    detail: "ssh: connect to host vps.example port 22: Connection refused",
+    reason: "node_unreachable",
+  });
+  await assert.rejects(
+    local.request(envelope),
+    isClientError("transport_failure"),
+  );
+  assert.deepEqual(targets, ["remote:vps", undefined]);
+});

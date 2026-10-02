@@ -4,4 +4,4 @@ export {
   type KeyPress,
 } from "./keyboard-port";
 export { CockpitPanel } from "./panel";
-export type { CockpitPlatform } from "./platform-port";
+export type { CockpitPlatform, NodePlatform } from "./platform-port";

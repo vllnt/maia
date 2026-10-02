@@ -37,6 +37,8 @@ type NativeBridgeReason =
   | "confirmation_unavailable"
   | "credential_invalid"
   | "deadline_before_dispatch"
+  | "node_connecting"
+  | "node_unreachable"
   | "outcome_unknown"
   | "request_denied"
   | "saturated";
@@ -73,6 +75,14 @@ const nativeBridgeErrorPolicies: Record<
   ["deadline_before_dispatch"]: {
     code: "deadline_exceeded",
     message: "The Desktop request deadline expired before dispatch.",
+  },
+  ["node_connecting"]: {
+    code: "transport_failure",
+    message: "The remote Node is still connecting; nothing was sent.",
+  },
+  ["node_unreachable"]: {
+    code: "transport_failure",
+    message: "The remote Node is unreachable; nothing was sent.",
   },
   ["outcome_unknown"]: {
     code: "outcome_unknown",
@@ -163,18 +173,32 @@ const admitDesktopTerminalRequest = (
     );
 };
 
+/**
+ * Which Node a request addresses: the local Node, or a remote Node by the
+ * name its local Node registered. The native bridge resolves the name; the
+ * renderer never names a host.
+ */
+export type DesktopNodeTarget = "local" | `remote:${string}`;
+
+/** The native commands and the Node every request of a transport addresses. */
+type NativeBridge = {
+  readonly invoke: DesktopTerminalInvoke;
+  readonly target?: DesktopNodeTarget;
+};
+
 const invokeTerminalRequest = (
-  invokeNative: DesktopTerminalInvoke,
+  bridge: NativeBridge,
   currentRequestId: string,
   envelope: DesktopTerminalEnvelope,
 ) =>
   Effect.tryPromise({
     catch: bridgeClientError,
     try: () =>
-      invokeNative<unknown>("node_request", {
+      bridge.invoke<unknown>("node_request", {
         deadlineMs: desktopTerminalBridgePolicy.deadlineMs,
         envelope,
         requestId: currentRequestId,
+        ...(bridge.target === undefined ? {} : { target: bridge.target }),
       }),
   }).pipe(
     Effect.flatMap((response) =>
@@ -229,7 +253,7 @@ const makeCancellationCallback = (
   });
 
 const requestThroughNativeBridge = (
-  invokeNative: DesktopTerminalInvoke,
+  bridge: NativeBridge,
   envelope: DesktopTerminalEnvelope,
   signal?: AbortSignal,
 ) =>
@@ -242,7 +266,7 @@ const requestThroughNativeBridge = (
     });
     const currentRequestId = yield* nextCompactId("renderer");
     const cancel = yield* makeCancellationCallback(
-      invokeNative,
+      bridge.invoke,
       currentRequestId,
     );
     if (yield* ownAbortListener(signal, cancel))
@@ -252,23 +276,24 @@ const requestThroughNativeBridge = (
           "The Desktop request was cancelled before dispatch.",
         ),
       );
-    return yield* invokeTerminalRequest(
-      invokeNative,
-      currentRequestId,
-      envelope,
-    );
+    return yield* invokeTerminalRequest(bridge, currentRequestId, envelope);
   }).pipe(Effect.scoped);
-
-const makeDesktopTerminalRequest =
-  (invokeNative: DesktopTerminalInvoke): MaiaTransport["request"] =>
-  (envelope, options) =>
-    runEffectPromise(
-      requestThroughNativeBridge(invokeNative, envelope, options?.signal),
-    );
 
 export const makeDesktopTerminalTransport = (
   invokeNative: DesktopTerminalInvoke,
-): MaiaTransport => ({ request: makeDesktopTerminalRequest(invokeNative) });
+  target?: DesktopNodeTarget,
+): MaiaTransport => {
+  const bridge: NativeBridge = {
+    invoke: invokeNative,
+    ...(target === undefined ? {} : { target }),
+  };
+  return {
+    request: (envelope, options) =>
+      runEffectPromise(
+        requestThroughNativeBridge(bridge, envelope, options?.signal),
+      ),
+  };
+};
 
 const tauriAvailable = (): boolean => "__TAURI_INTERNALS__" in globalThis;
 

@@ -4,8 +4,6 @@ import type {
   CockpitState,
   PortfolioListPage,
 } from "@maiaos/client-core/cockpit";
-import type { NodeView } from "@maiaos/client-core/node-registry";
-import type { SessionAttach } from "@maiaos/client-core/session-view";
 import { Text, View } from "@tamagui/core";
 import type { RefObject } from "react";
 
@@ -23,16 +21,18 @@ import {
 import { type OnboardingControls, OnboardingPanel } from "./onboarding";
 import { SessionDetail, type SessionDetailControls } from "./session";
 import type { CockpitUiAction, CockpitUiState } from "./ui.model";
-import { WorkHeader } from "./work-header";
+import type { NodeCockpit } from "./use-cockpit";
+import { type NodeChoice, WorkHeader } from "./work-header";
 
 type Props = {
-  readonly attach?: SessionAttach;
-  readonly client: CockpitClient;
+  readonly attachFor: (sessionId: string) => NodeCockpit["attach"];
+  /** The client of the Node that holds a Session. */
+  readonly clientFor: (sessionId: string) => CockpitClient;
   /** Narrow panels condense the header. */
   readonly compact: boolean;
   readonly dispatch: (action: CockpitUiAction) => void;
   readonly filterRef: RefObject<InputFieldHandle | null>;
-  readonly node?: NodeView;
+  readonly nodes: NodeChoice;
   readonly onboarding: OnboardingControls;
   readonly onControls: (controls?: SessionDetailControls) => void;
   readonly overview?: CockpitOverview;
@@ -58,8 +58,8 @@ function Notice({ text }: { readonly text: string }) {
 }
 
 function Detail({
-  attach,
-  client,
+  attachFor,
+  clientFor,
   dispatch,
   onControls,
   sessionId,
@@ -67,15 +67,16 @@ function Detail({
   wide,
 }: Pick<
   Props,
-  "attach" | "client" | "dispatch" | "onControls" | "state" | "wide"
+  "attachFor" | "clientFor" | "dispatch" | "onControls" | "state" | "wide"
 > & {
   readonly sessionId: string;
 }) {
   const session = state.index.sessions.get(sessionId);
+  const attach = attachFor(sessionId);
   return (
     <SessionDetail
       {...(attach === undefined ? {} : { attach })}
-      client={client}
+      client={clientFor(sessionId)}
       composerSurface={keyboardSurface("composer")}
       key={sessionId}
       onBack={() => {
@@ -175,7 +176,9 @@ function GroupView({ dispatch, overview, ui }: Props) {
   );
 }
 
-function OnboardingView({ dispatch, node, onboarding, state }: Props) {
+/** First-run setup is for this computer's own Node. */
+function OnboardingView({ dispatch, nodes, onboarding, state }: Props) {
+  const node = nodes.views.find((view) => view.kind === "local");
   return (
     <OnboardingPanel
       cockpit={state}
@@ -227,7 +230,7 @@ function ListViews(props: Props) {
  * the command dock that starts a New Session from a typed task.
  */
 export function WorkBody(props: Props) {
-  const { compact, dispatch, node, scopeName, state, ui } = props;
+  const { compact, dispatch, nodes, scopeName, state, ui } = props;
   if (ui.focused !== undefined)
     return (
       <View flex={1} gap="$space2" minHeight={0}>
@@ -240,10 +243,10 @@ export function WorkBody(props: Props) {
       <WorkHeader
         compact={compact}
         dispatch={dispatch}
+        nodes={nodes}
         state={state}
         view={ui.view}
         {...(ui.group === undefined ? {} : { group: ui.group })}
-        {...(node === undefined ? {} : { node })}
         {...(scopeName === undefined ? {} : { scopeName })}
       />
       <Notice text={ui.notice ?? ""} />

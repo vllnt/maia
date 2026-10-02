@@ -1,6 +1,7 @@
-import type {
-  CockpitState,
-  OverviewGroupId,
+import {
+  ALL_NODES,
+  type CockpitState,
+  type OverviewGroupId,
 } from "@maiaos/client-core/cockpit";
 import type { CommandId } from "@maiaos/client-core/commands";
 import type { NodeView } from "@maiaos/client-core/node-registry";
@@ -22,15 +23,114 @@ type Dispatch = (action: CockpitUiAction) => void;
 
 const healthTone = (node?: NodeView) => {
   if (node?.health === "ready") return "positive" as const;
-  if (node?.health === "offline") return "danger" as const;
+  if (node?.health === "unreachable") return "danger" as const;
   return "warning" as const;
 };
 
 function NodeBadge({ node }: { readonly node?: NodeView }) {
-  const label = `${node?.hostLabel ?? "Node"} · ${node?.health ?? "unknown"}`;
+  const label = `${node?.hostLabel ?? "Node"} · ${node?.health ?? "connecting"}`;
   return (
     <View {...semanticLabelProps(`Node ${label}`)} role="status">
       <Badge tone={healthTone(node)}>{label}</Badge>
+    </View>
+  );
+}
+
+/** The Nodes the panel shows and which one it narrows to, if any. */
+export type NodeChoice = {
+  readonly filter: string;
+  readonly onFilter: (nodeId: string) => void;
+  /** Nodes with a cockpit; the filter cannot narrow to a Node that is not ready. */
+  readonly selectable: ReadonlySet<string>;
+  readonly views: readonly NodeView[];
+};
+
+/** Desktop never adds a Node itself; the CLI does (`maia node add`). */
+export const ADD_NODE_HINT =
+  "Add a Node from a terminal: maia node add <user@host> --release <maia-node.release.json> --node-runtime <node> --name <name>. It appears here within a minute.";
+
+/** Every Node with its health; pressing one narrows the view to its Sessions. */
+function NodeFilter({ nodes }: { readonly nodes: NodeChoice }) {
+  const choices = [
+    { label: "All Nodes", nodeId: ALL_NODES, selectable: true },
+    ...nodes.views.map((node) => ({
+      label: `${node.hostLabel} · ${node.health}`,
+      nodeId: node.nodeId,
+      selectable: nodes.selectable.has(node.nodeId),
+    })),
+  ];
+  return (
+    <View
+      flexDirection="row"
+      flexShrink={1}
+      flexWrap="wrap"
+      gap="$space1"
+      minWidth={0}
+      role="group"
+      {...semanticLabelProps("Nodes")}
+    >
+      {choices.map((choice) => (
+        <Button
+          disabled={!choice.selectable}
+          key={choice.nodeId}
+          onPress={() => {
+            nodes.onFilter(choice.nodeId);
+          }}
+          pressed={nodes.filter === choice.nodeId}
+          size="compact"
+          variant={nodes.filter === choice.nodeId ? "secondary" : "ghost"}
+        >
+          {choice.label}
+        </Button>
+      ))}
+    </View>
+  );
+}
+
+/** Why each unreachable Node is unreachable, in ssh's or the Node's words. */
+function NodeReasons({ nodes }: { readonly nodes: readonly NodeView[] }) {
+  return nodes
+    .filter((node) => node.health === "unreachable")
+    .map((node) => (
+      <Text
+        color="$mutedForeground"
+        fontSize="$caption"
+        key={node.nodeId}
+        role="status"
+      >
+        {`${node.hostLabel}${node.address === undefined ? "" : ` (${node.address})`} is unreachable: ${node.lastFailure ?? "no reason given"}`}
+      </Text>
+    ));
+}
+
+/** The Node filter, the way to add a Node and why any Node is unreachable. */
+function NodeRow({
+  dispatch,
+  nodes,
+}: {
+  readonly dispatch: Dispatch;
+  readonly nodes: NodeChoice;
+}) {
+  return (
+    <View gap="$space1">
+      <View
+        alignItems="center"
+        flexDirection="row"
+        flexWrap="wrap"
+        gap="$space2"
+      >
+        {nodes.views.length > 1 ? <NodeFilter nodes={nodes} /> : undefined}
+        <Button
+          onPress={() => {
+            dispatch({ notice: ADD_NODE_HINT, type: "notice" });
+          }}
+          size="compact"
+          variant="ghost"
+        >
+          Add a Node
+        </Button>
+      </View>
+      <NodeReasons nodes={nodes.views} />
     </View>
   );
 }
@@ -153,7 +253,7 @@ export function WorkHeader({
   compact,
   dispatch,
   group,
-  node,
+  nodes,
   scopeName,
   state,
   view,
@@ -163,12 +263,13 @@ export function WorkHeader({
   readonly dispatch: Dispatch;
   /** The overview group a `group` view lists. */
   readonly group?: OverviewGroupId;
-  readonly node?: NodeView;
+  readonly nodes: NodeChoice;
   /** The narrowed Workspace or Project, if any. */
   readonly scopeName?: string;
   readonly state: CockpitState;
   readonly view: CockpitView;
 }) {
+  const [single] = nodes.views.length === 1 ? nodes.views : [];
   return (
     <View gap="$space2">
       <ViewHeader
@@ -182,8 +283,8 @@ export function WorkHeader({
             })}
         title={viewTitle(view, group, scopeName)}
       >
-        {compact ? undefined : (
-          <NodeBadge {...(node === undefined ? {} : { node })} />
+        {compact || single === undefined ? undefined : (
+          <NodeBadge node={single} />
         )}
         <Tools compact={compact} dispatch={dispatch} />
       </ViewHeader>
@@ -193,8 +294,8 @@ export function WorkHeader({
         flexWrap="wrap"
         gap="$space2"
       >
-        {compact ? (
-          <NodeBadge {...(node === undefined ? {} : { node })} />
+        {compact && single !== undefined ? (
+          <NodeBadge node={single} />
         ) : undefined}
         <ViewTabs
           attention={state.attention.length}
@@ -209,6 +310,7 @@ export function WorkHeader({
           <Badge tone="warning">Runtime list capped</Badge>
         ) : undefined}
       </View>
+      <NodeRow dispatch={dispatch} nodes={nodes} />
     </View>
   );
 }
