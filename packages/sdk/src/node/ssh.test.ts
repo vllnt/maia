@@ -93,6 +93,7 @@ void test("ssh arguments put the host after -- and the script behind the bootstr
   assert.ok(words.slice(0, separator).includes("-T"));
   assert.ok(words.includes("ControlPath=none"));
   assert.ok(words.includes("ForwardAgent=no"));
+  assert.ok(words.includes("SendEnv=-*"));
   assert.ok(
     sshCommandArguments({
       host: "vps",

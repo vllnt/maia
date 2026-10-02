@@ -5,7 +5,8 @@ import { REMOTE_NODE_SSH_HOST_PATTERN } from "@maiaos/protocol";
 /**
  * How a client reaches a remote Node's host: `ssh` with the user's own
  * configuration and keys, on a connection of its own (never a shared
- * ControlMaster), forwarding no agent, port, X11 display or credential.
+ * ControlMaster), forwarding no agent, port, X11 display, credential or
+ * environment variable.
  * This module builds the arguments; the caller spawns the process.
  */
 export const SSH_OPTIONS = [
@@ -33,6 +34,8 @@ export const SSH_OPTIONS = [
   "ControlMaster=no",
   "-o",
   "ControlPath=none",
+  "-o",
+  "SendEnv=-*",
 ] as const;
 
 /** One path segment Maia creates or names on a host. */

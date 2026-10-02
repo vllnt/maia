@@ -12,6 +12,7 @@ import {
   bridgeScript,
   type LocalNodeEffectClient,
   type NodeApiEffectDiscoveryOptions,
+  type NodeBridge,
   openNodeBridge,
   shellQuote,
   sshCommandArguments,
@@ -22,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 
 import {
   type CliNodeConnection,
@@ -72,6 +74,8 @@ export type RemoteBridge = {
   readonly version: string;
 };
 
+const STDERR_TAIL_BYTES = 512;
+
 /** `ssh` with the user's own configuration runs the profile's launcher. */
 const spawnBridge = (node: RemoteNodeRecord) =>
   ChildProcess.make(
@@ -80,43 +84,79 @@ const spawnBridge = (node: RemoteNodeRecord) =>
       host: node.host,
       script: bridgeScript(node.launcherPath),
     }),
-    { stderr: "ignore", stdin: "pipe", stdout: "pipe" },
+    { stderr: "pipe", stdin: "pipe", stdout: "pipe" },
   );
 
+/** Keeps the last bytes ssh printed, so a failure says why. */
+const keepStderrTail = (
+  stderr: Stream.Stream<Uint8Array, unknown>,
+  tail: { text: string },
+) =>
+  stderr.pipe(
+    Stream.decodeText(),
+    Stream.runForEach((chunk) =>
+      Effect.sync(() => {
+        tail.text = `${tail.text}${chunk}`.slice(-STDERR_TAIL_BYTES);
+      }),
+    ),
+    Effect.ignore,
+    Effect.forkScoped,
+  );
+
+const reasonOf = (
+  error: { readonly message: string },
+  tail: string,
+): string => {
+  const said = tail.trim().split("\n").at(-1) ?? "";
+  return said === "" ? `${error.message}.` : `${error.message}: ${said}`;
+};
+
+/** The bridge's Node, when it greets as the recorded profile. */
+const asRecorded = (node: RemoteNodeRecord, bridge: NodeBridge) => {
+  const { client, closed, hello } = bridge;
+  return hello.status.profile === node.profile
+    ? Effect.succeed({
+        client,
+        closed,
+        status: hello.status,
+        version: hello.version,
+      })
+    : Effect.fail(
+        unreachable(node.name, "the bridge answers for another profile."),
+      );
+};
+
 /**
- * Opens the SSH stdio bridge to a ready Node in `scope`: `ssh` with the
- * user's own configuration runs the profile's launcher, and the bridge must
- * greet as that profile. Anything else fails closed; nothing falls back to
- * the local Node.
+ * Opens the SSH stdio bridge to a ready Node in `scope`: the bridge must
+ * greet as the recorded profile. Anything else fails closed, with the last
+ * line ssh printed; nothing falls back to the local Node.
  */
 export const openRemoteBridge = (
   node: RemoteNodeRecord,
   scope: Scope.Scope,
-): Effect.Effect<RemoteBridge, MaiaClientError> =>
-  Effect.gen(function* () {
-    if (node.state !== "ready")
-      return yield* Effect.fail(
-        unreachable(node.name, `it is ${node.state}, not ready.`),
-      );
+): Effect.Effect<RemoteBridge, MaiaClientError> => {
+  if (node.state !== "ready")
+    return Effect.fail(
+      unreachable(node.name, `it is ${node.state}, not ready.`),
+    );
+  const tail = { text: "" };
+  return Effect.gen(function* () {
     const handle = yield* spawnBridge(node);
+    yield* keepStderrTail(handle.stderr, tail);
     const bridge = yield* openNodeBridge(handle, {
       helloDeadline: BRIDGE_DEADLINE,
     });
-    const { client, closed, hello } = bridge;
-    return hello.status.profile === node.profile
-      ? { client, closed, status: hello.status, version: hello.version }
-      : yield* Effect.fail(
-          unreachable(node.name, "the bridge answers for another profile."),
-        );
+    return yield* asRecorded(node, bridge);
   }).pipe(
     Effect.provide(spawner),
     Effect.provideService(Scope.Scope, scope),
     Effect.mapError((error) =>
       error instanceof MaiaClientError
         ? error
-        : unreachable(node.name, `${error.message}.`),
+        : unreachable(node.name, reasonOf(error, tail.text)),
     ),
   );
+};
 
 /**
  * Routes a command to a registered Node: the local Node names its host and
