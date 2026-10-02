@@ -16,6 +16,7 @@ export type CockpitClient = Pick<
   | "listConnections"
   | "listContainers"
   | "listDiscoveredSessions"
+  | "listRemoteNodes"
   | "listSessionEvents"
   | "listSessions"
   | "listWorkspaces"
@@ -47,6 +48,7 @@ export const COCKPIT_OPERATIONS = [
   "container.list",
   "container.show",
   "discovery.sessions.list",
+  "node.remote.list",
   "project.register",
   "session.adopt.confirm",
   "session.adopt.preview",

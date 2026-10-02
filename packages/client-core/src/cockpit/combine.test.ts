@@ -5,9 +5,10 @@ import { Effect } from "effect";
 
 import { LOCAL_NODE, remoteNodeEntry } from "../node-registry/index.js";
 import { makeFakeNode } from "../testing/fake-node.js";
+import { scriptedClient } from "../testing/scripted-client.js";
 
 import type { CockpitState } from "./cockpit.js";
-import { ALL_NODES, combineCockpits } from "./combine.js";
+import { ALL_NODES, combineCockpits, readRemoteNodes } from "./combine.js";
 import { loadPortfolioIndex, type PortfolioIndex } from "./portfolio-index.js";
 import {
   initialPortfolioList,
@@ -167,5 +168,47 @@ void test("the combined status is ready once any Node answered", () =>
         error: "offline",
         status: "error",
       });
+    }),
+  ));
+
+const at = "2026-10-02T00:00:00.000Z";
+const registered = (name: string, state: string) => ({
+  createdAt: at,
+  executors: [],
+  host: `deploy@${name}.example`,
+  launcherPath: `/home/deploy/.maia/profiles/default/bridge`,
+  name,
+  profile: "default",
+  revision: "2",
+  root: "/home/deploy/.maia",
+  schemaVersion: "maia.remote-node/v1",
+  state,
+  unitName: "maia-node-default.service",
+  updatedAt: at,
+});
+
+void test("registered remote Nodes come from node.remote.list, removed ones left out", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const methods: string[] = [];
+      const client = scriptedClient((request) =>
+        Effect.sync(() => {
+          methods.push(request.method);
+          return {
+            method: "node.remote.list",
+            nodes: [
+              registered("vps", "ready"),
+              registered("lab", "install_failed"),
+              registered("old", "removed"),
+            ],
+          };
+        }),
+      );
+      const nodes = yield* readRemoteNodes(client);
+      assert.deepEqual(methods, ["node.remote.list"]);
+      assert.deepEqual(nodes, [
+        { host: "deploy@vps.example", name: "vps", state: "ready" },
+        { host: "deploy@lab.example", name: "lab", state: "install_failed" },
+      ]);
     }),
   ));

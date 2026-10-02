@@ -1,8 +1,10 @@
-import type { Session } from "@maiaos/sdk";
+import type { RemoteNodeRecord, Session } from "@maiaos/sdk";
+import { Effect } from "effect";
 
 import type { NodeEntry } from "../node-registry/index.js";
 
 import { deriveAttention, type SessionRuntime } from "./attention.js";
+import { type CockpitClient, type CockpitError, read } from "./client.js";
 import type { CockpitState } from "./cockpit.js";
 import type {
   IndexedProject,
@@ -15,6 +17,29 @@ export type NodeCockpitState = {
   readonly node: NodeEntry;
   readonly state: CockpitState;
 };
+
+/** A registered remote Node as the cockpit needs it. */
+export type RemoteNodeSummary = Pick<
+  RemoteNodeRecord,
+  "host" | "name" | "state"
+>;
+
+/**
+ * The remote Nodes the local Node registered, removed ones left out. A Node
+ * that is not `ready` stays listed so the view can say why nothing reaches it.
+ */
+export const readRemoteNodes = (
+  client: Pick<CockpitClient, "listRemoteNodes">,
+): Effect.Effect<readonly RemoteNodeSummary[], CockpitError> =>
+  read("node.remote.list", (options) =>
+    client.listRemoteNodes({}, options),
+  ).pipe(
+    Effect.map((result) =>
+      result.nodes
+        .filter((node) => node.state !== "removed")
+        .map(({ host, name, state }) => ({ host, name, state })),
+    ),
+  );
 
 /** The node ID of the combined view; no single Node answers for it. */
 export const ALL_NODES = "all";
