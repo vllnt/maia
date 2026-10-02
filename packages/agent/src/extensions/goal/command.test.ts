@@ -18,9 +18,13 @@ void test("reads status by default and rewrites from plain prose", () => {
     action: "rewrite",
     objective: "ship the dashboard",
   });
-  assert.deepEqual(parseGoalCommand("set ship it\nsafely"), {
+  assert.deepEqual(parseGoalCommand("rewrite ship it\nsafely"), {
     action: "rewrite",
     objective: "ship it\nsafely",
+  });
+  assert.deepEqual(parseGoalCommand("set up CI"), {
+    action: "rewrite",
+    objective: "set up CI",
   });
   assert.deepEqual(parseGoalCommand("pause"), { action: "pause" });
   assert.deepEqual(parseGoalCommand("done"), { action: "done" });

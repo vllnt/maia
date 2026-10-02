@@ -85,9 +85,14 @@ export const sanitizeTitle = (raw: string): string => {
   return title.split(" ").length >= MINIMUM_TITLE_WORDS ? title : "";
 };
 
-/** A title from the first sentence of a request, or "" for an acknowledgement. */
+/**
+ * A title from the first sentence of a request, or "" for an acknowledgement
+ * or an expanded resource such as a `<skill ...>` block, whose markup would
+ * otherwise leak attribute values and paths into the name.
+ */
 export const heuristicTitle = (text: string): string => {
-  if (ACKNOWLEDGEMENT.test(text.trim())) return "";
+  const trimmed = text.trim();
+  if (ACKNOWLEDGEMENT.test(trimmed) || trimmed.startsWith("<")) return "";
   const request = text
     .replace(/^\/\S+\s*/u, "")
     .replace(/^(?:please|hey|hi|hello|ok|okay|so)\b[\s,:-]*/iu, "");

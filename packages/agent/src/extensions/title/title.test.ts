@@ -36,5 +36,11 @@ void test("titles a request from its first sentence and skips acknowledgements",
     "Refactor the Session Store",
   );
   assert.equal(heuristicTitle("thanks!"), "");
+  assert.equal(
+    heuristicTitle(
+      '<skill name="review" location="/Users/someone/.maia/skills/review/SKILL.md">Review the diff</skill>',
+    ),
+    "",
+  );
   assert.equal(heuristicTitle("ok"), "");
 });

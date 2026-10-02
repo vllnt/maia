@@ -2,7 +2,10 @@
 // extensions/pi-goal/actions.ts (parseCommandArgs, commandCompletions) at
 // commit b90808fbd2e51301ab8351367c69c5166c44ead7, reduced to Maia's goal
 // actions (D-068). A human rewrite stores the given words: Maia has no
-// second model to rewrite them, and `raw` and `clear` stay rejected.
+// second model to rewrite them, and `raw` and `clear` stay rejected. The
+// source's `start`, `block`, `complete` and `cancel` verbs and the reason
+// and evidence arguments have no Maia goal field to fill. Its `set` alias is
+// dropped so that `/goal set up CI` keeps every word.
 import type { GoalSnapshot } from "./section.js";
 
 const MAXIMUM_OBJECTIVE_LENGTH = 2048;
@@ -12,12 +15,11 @@ const ACTIONS = [
   "pause",
   "resume",
   "rewrite",
-  "set",
   "show",
   "status",
 ] as const;
 const VERB =
-  /^(abandon|clear|done|pause|raw|resume|rewrite|set|show|status)(?:\s+([\s\S]+))?$/iu;
+  /^(abandon|clear|done|pause|raw|resume|rewrite|show|status)(?:\s+([\s\S]+))?$/iu;
 
 /** A `/goal` request: a read or a mutation the goal tool also accepts. */
 export type GoalCommand =
@@ -47,7 +49,7 @@ const verb = (
   action: string,
   rest: string | undefined,
 ): GoalCommand | GoalCommandRejection => {
-  if (action === "rewrite" || action === "set") {
+  if (action === "rewrite") {
     return rest === undefined
       ? { rejected: "Usage: /goal rewrite <objective>" }
       : rewrite(rest);
