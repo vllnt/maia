@@ -21,13 +21,16 @@ const at = (ids: readonly string[], position: number): TriageSelection => {
     : { position: clamped, selectedId };
 };
 
-/** Keeps the selection on its ID, or on its old position when it left. */
+/**
+ * Keeps the selection on its ID, or on its old position when it left. No
+ * selection stays none: a list never selects a row by itself.
+ */
 export const reconcileSelection = (
   ids: readonly string[],
   selection: TriageSelection,
 ): TriageSelection => {
-  const position =
-    selection.selectedId === undefined ? -1 : ids.indexOf(selection.selectedId);
+  if (selection.selectedId === undefined) return emptySelection;
+  const position = ids.indexOf(selection.selectedId);
   return at(ids, position === -1 ? selection.position : position);
 };
 

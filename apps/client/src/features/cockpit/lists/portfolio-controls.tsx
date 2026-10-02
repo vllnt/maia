@@ -6,16 +6,27 @@ import type { InputFieldHandle } from "../../../ui/atoms";
 import { Button, InputField, semanticLabelProps } from "../../../ui/atoms";
 
 function Pager({
+  filter,
   onPage,
   page,
 }: {
+  readonly filter: string;
   readonly onPage: (page: number) => void;
   readonly page: PortfolioListPage;
 }) {
+  const count = `${String(page.total)} Sessions · page ${String(page.page + 1)} of ${String(page.pageCount)}`;
   return (
     <>
-      <Text color="$mutedForeground" flex={1} fontSize="$caption" role="status">
-        {`${String(page.total)} Sessions · page ${String(page.page + 1)} of ${String(page.pageCount)}`}
+      <Text
+        {...semanticLabelProps(
+          `Session count: ${count}${filter === "" ? "" : ` matching “${filter}”`}`,
+        )}
+        color="$mutedForeground"
+        flex={1}
+        fontSize="$caption"
+        role="status"
+      >
+        {count}
       </Text>
       <Button
         disabled={page.page === 0}
@@ -79,7 +90,7 @@ export function PortfolioControls({
             {`Scope: ${scope} (clear)`}
           </Button>
         )}
-        <Pager onPage={onPage} page={page} />
+        <Pager filter={text} onPage={onPage} page={page} />
       </View>
     </View>
   );

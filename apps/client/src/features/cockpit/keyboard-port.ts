@@ -7,6 +7,8 @@ export type KeyPress = {
   readonly inDialog: boolean;
   readonly key: string;
   readonly mod: boolean;
+  /** Whether a button, link or other control had focus. */
+  readonly onControl: boolean;
   readonly shift: boolean;
 };
 

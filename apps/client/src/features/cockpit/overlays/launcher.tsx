@@ -113,7 +113,7 @@ export function Launcher({
         value={query}
       />
       <Text color="$mutedForeground" fontSize="$caption" role="status">
-        {`${String(results.length)} results. Up and Down move, Enter opens, Esc closes.`}
+        {`${String(results.length)} results${query === "" ? "" : ` for “${query}”`}. Up and Down move, Enter opens, Esc closes.`}
       </Text>
       <ScrollSurface accessibilityLabel="Launcher results">
         {results.map((result, position) => (

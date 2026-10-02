@@ -27,4 +27,5 @@ void test("when the selected item leaves, its neighbour takes over", () => {
   assert.equal(reconcileSelection(["a", "b"], selection).selectedId, "b");
   assert.equal(reconcileSelection([], selection).selectedId, undefined);
   assert.equal(selectId(["a"], "z").selectedId, undefined);
+  assert.equal(reconcileSelection(["a"], emptySelection).selectedId, undefined);
 });
