@@ -367,7 +367,7 @@ describeDarwin("Pi RPC native manager primitives", () => {
               ),
               artifact: {
                 ...authorization(probeRequest, events).artifact,
-                packageVersion: "0.85.1",
+                packageVersion: "0.87.1",
               },
               launchRequest: sessionRequest,
               nativeSession: {

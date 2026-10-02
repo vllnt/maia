@@ -75,7 +75,7 @@ const isPiRelease = (manifest) =>
     "@earendil-works/pi-coding-agent",
     "@earendil-works/pi-telemetry",
     "@earendil-works/pi-tui",
-  ].includes(manifest.name) && manifest.version === "0.85.1";
+  ].includes(manifest.name) && manifest.version === "0.87.1";
 
 /** @param {string} repositoryRoot
  * @param {{ name: string; version: string; license?: string }} manifest */
@@ -92,7 +92,7 @@ const retainedComponentNotices = (repositoryRoot, manifest) => {
       resolve(
         repositoryRoot,
         piRelease
-          ? "third-party/pi/0.85.1"
+          ? "third-party/pi/0.87.1"
           : "third-party/standardwebhooks/1.1.1",
         name,
       ),
@@ -109,7 +109,7 @@ const piNotices = [
   ],
   [
     "PROVENANCE.txt",
-    "b7c62f1c26167f2d0c6070c1a73ec5a3e273cb589e3586894772ac9119570107",
+    "b51bbcae38e4afe2476ef4884f470b5b9d301a5694a4bb2c51d6db12cbef574b",
   ],
 ];
 /** @type {ReadonlyArray<readonly [string, string]>} */

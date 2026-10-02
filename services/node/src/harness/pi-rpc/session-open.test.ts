@@ -98,10 +98,10 @@ const preparePlanTree = async (plan: PiRpcLaunchPlan): Promise<void> => {
 };
 
 describe("bundled Pi RPC session artifact", () => {
-  it("resolves official Pi 0.85.1 from the Agent package closure", () => {
+  it("resolves official Pi 0.87.1 from the Agent package closure", () => {
     const artifact = resolveBundledPiRpcArtifact();
     expect(artifact.packageName).toBe("@earendil-works/pi-coding-agent");
-    expect(artifact.packageVersion).toBe("0.85.1");
+    expect(artifact.packageVersion).toBe("0.87.1");
     expect(artifact.entryPath.endsWith("/dist/bundle/cli.js")).toBe(true);
     expect(artifact.interpreterVersion).toBe("24.19.0");
   });

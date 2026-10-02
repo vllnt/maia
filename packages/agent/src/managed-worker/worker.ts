@@ -170,6 +170,7 @@ const readOnlyServices = (input: ManagedPiSessionFactoryInput) =>
       modelRuntime,
       resourceLoader: readOnlyResources(),
       settingsManager: SettingsManager.inMemory({
+        cacheWarming: "off",
         enableInstallTelemetry: false,
         quietStartup: true,
       }),

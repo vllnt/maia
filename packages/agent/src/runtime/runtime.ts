@@ -138,6 +138,7 @@ const createRuntimeServices = async (input: CreateMaiaAgentSessionInput) => {
       join(input.agentDirectory, "state"),
     ),
     settingsManager: SettingsManager.inMemory({
+      cacheWarming: "off",
       enableInstallTelemetry: false,
       quietStartup: input.verbose !== true,
     }),

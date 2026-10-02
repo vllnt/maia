@@ -20,10 +20,10 @@ const releases = [
     "pi-agent-core",
     "chord",
   ].map((name) => ({
-    directory: "pi/0.85.1",
+    directory: "pi/0.87.1",
     license: "MIT",
     name: `@earendil-works/${name}`,
-    version: "0.85.1",
+    version: "0.87.1",
   })),
   {
     directory: "standardwebhooks/1.1.1",

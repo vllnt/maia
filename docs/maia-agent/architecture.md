@@ -1,6 +1,6 @@
 # Maia Agent architecture
 
-Status: **Implemented** (verified in code): local `maia agent` on the official Pi SDK 0.85.1 with digest-pinned resources from `.maia/maia.json`. **Source candidate:** the `maia-agent-worker` managed worker, Node's two Pi Session adapters and `maia login <model-provider>` ([current implementation](#current-implementation)). **Planned:** the context and resource contract (R1, R11 AG1–AG3), owner-aware Sessions and delegation (R3), `maia session attach` (S12), coordinator learning (R4), agent-callable evaluation (R10a) and the daily Pi-harness replacement (R11). Everything outside "Current implementation" is target design.
+Status: **Implemented** (verified in code): local `maia agent` on the official Pi SDK 0.87.1 with digest-pinned resources from `.maia/maia.json`. **Source candidate:** the `maia-agent-worker` managed worker, Node's two Pi Session adapters and `maia login <model-provider>` ([current implementation](#current-implementation)). **Planned:** the context and resource contract (R1, R11 AG1–AG3), owner-aware Sessions and delegation (R3), `maia session attach` (S12), coordinator learning (R4), agent-callable evaluation (R10a) and the daily Pi-harness replacement (R11). Everything outside "Current implementation" is target design.
 
 ## Outcome
 
@@ -53,7 +53,7 @@ The [Agent README](../../packages/agent/README.md) owns package details. The lau
 
 - `maia-agent-worker` (`packages/agent/src/managed-worker/`) runs one official Pi session over NDJSON protocol version 1. The Pi session and credentials stay in memory; durable history comes from Maia; the worker never writes `auth.json`. `task` and `goal` state go under the Node-supplied agent directory. Protocol v1 bounds input frames to 64 KiB, prompts to 48 KiB, responses to 32 KiB and output to 1 MiB ([Agent README](../../packages/agent/README.md)); the [target worker protocol](../reference/contracts.md#worker-protocol) replaces it.
 - Node picks a Pi adapter by host ([harness README](../../services/node/src/harness/README.md)):
-  - macOS: `harness/pi-rpc/` runs the bundled official `@earendil-works/pi-coding-agent` 0.85.1 CLI in `--mode rpc` under the cooperative `cooperative_pi_rpc_conversation` tier, with tools, extensions, Skills, prompt templates, themes and context files disabled. Node issues each launch authorization itself.
+  - macOS: `harness/pi-rpc/` runs the bundled official `@earendil-works/pi-coding-agent` 0.87.1 CLI in `--mode rpc` under the cooperative `cooperative_pi_rpc_conversation` tier, with tools, extensions, Skills, prompt templates, themes and context files disabled. Node issues each launch authorization itself.
   - Linux x64 and Windows x64: `harness/pi-managed/` launches the packaged `maia-agent-worker` under hard containment.
 - Without a tool projection the worker builds the same kernel session as local mode. The internal `session.show/v1` selector instead gives it only a zero-argument `session_show` tool backed by an operation port to Node. Node-bound activation stays denied pending policy integration; the README lists the remaining denials.
 

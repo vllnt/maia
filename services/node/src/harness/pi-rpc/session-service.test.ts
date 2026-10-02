@@ -105,7 +105,7 @@ describe("Pi RPC session scheduler", () => {
         Effect.gen(function* () {
           const completed = yield* Deferred.make<true>();
           const service = yield* makePiRpcRuntimeService({
-            executableVersion: "0.85.1",
+            executableVersion: "0.87.1",
             openConversation: () =>
               Effect.succeed(
                 fakeConversation({
@@ -166,7 +166,7 @@ describe("Pi RPC session scheduler", () => {
 
     expect(prompts).toEqual(["rpc prompt"]);
     expect(callbacks).toEqual([
-      `activation.started:0.85.1:pi_rpc_native:${sessionFile}`,
+      `activation.started:0.87.1:pi_rpc_native:${sessionFile}`,
       "turn.revalidated",
       "turn.claimed",
       "turn.revalidated",

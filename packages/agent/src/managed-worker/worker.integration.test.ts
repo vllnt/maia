@@ -108,7 +108,11 @@ void test("official Pi construction exposes only the explicit Node read tool and
         assert.deepEqual(loader.getPrompts().prompts, []);
         assert.deepEqual(loader.getAppendSystemPrompt(), []);
         assert.equal(
-          result.session.agent.state.systemPrompt.includes("AMBIENT_POISON"),
+          result.services.settingsManager.getCacheWarmingMode(),
+          "off",
+        );
+        assert.equal(
+          result.session.systemPrompt.includes("AMBIENT_POISON"),
           false,
         );
         const tool = result.session.agent.state.tools[0];
@@ -170,7 +174,7 @@ void test("selected loader never reads or scans ambient metadata, including on r
         yield* Effect.tryPromise(() => services.resourceLoader.reload());
         assert.deepEqual(services.resourceLoader.getSkills().skills, []);
         assert.ok(
-          session.agent.state.systemPrompt.startsWith(
+          session.systemPrompt.startsWith(
             "You are a Maia assistant. Use only the explicitly provided Node read tool.",
           ),
         );

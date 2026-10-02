@@ -180,6 +180,10 @@ void test("binds Pi config dir to the Maia agent directory", async () => {
     try {
       assert.equal(getAgentDir(), agentDirectory);
       assert.equal(getAgentDir().includes(join(".pi", "agent")), false);
+      assert.equal(
+        result.services.settingsManager.getCacheWarmingMode(),
+        "off",
+      );
     } finally {
       result.session.dispose();
     }
