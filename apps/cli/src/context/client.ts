@@ -3,8 +3,13 @@ import {
   INVOCATION_CONTEXT_ERROR_NODE_UNAVAILABLE,
   invocationContextShowParametersSchema,
 } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
-import type { CliNodeOperations, CliNodeResult } from "../local-node/index.js";
+import type {
+  CliNodeEffect,
+  CliNodeOperations,
+  CliNodeResult,
+} from "../local-node/index.js";
 
 const mapUnavailableContext = <TValue>(
   result: CliNodeResult<TValue>,
@@ -21,16 +26,17 @@ const mapUnavailableContext = <TValue>(
     : result;
 
 export const makeContextClient = (node: CliNodeOperations) => ({
-  showAttachedCurrentContext: (): Promise<
-    CliNodeResult<InvocationContextShowResult>
-  > =>
+  showAttachedCurrentContext: (): CliNodeEffect<InvocationContextShowResult> =>
     node
-      .runDiscoveryOperation(async (options) => {
-        const { showAttachedCurrentContext } = await import("@maiaos/sdk/node");
-        return showAttachedCurrentContext(options);
-      })
-      .then(mapUnavailableContext),
-  showCurrentContext: (): Promise<CliNodeResult<InvocationContextShowResult>> =>
+      .runDiscoveryOperation((options) =>
+        Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
+          Effect.flatMap((sdk) =>
+            sdk.showAttachedCurrentContextEffect(options),
+          ),
+        ),
+      )
+      .pipe(Effect.map(mapUnavailableContext)),
+  showCurrentContext: (): CliNodeEffect<InvocationContextShowResult> =>
     node
       .runValidatedNodeOperation(
         {},
@@ -38,5 +44,5 @@ export const makeContextClient = (node: CliNodeOperations) => ({
         (client, parameters, options) =>
           client.showCurrentContext(parameters, options),
       )
-      .then(mapUnavailableContext),
+      .pipe(Effect.map(mapUnavailableContext)),
 });

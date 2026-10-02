@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  type Connection,
-  createLocalNodeClient,
-  MAIA_PROTOCOL_VERSION,
-} from "@maiaos/sdk";
+import { type Connection, MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect, Ref } from "effect";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
-import { makeCliNodeOperations } from "../local-node/index.js";
+import { type CliIo, makeCli } from "../index.js";
+import {
+  scriptedConnection,
+  scriptedConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
 
-import { makeConnectionClient } from "./client.js";
 import { vendorEnvironment, vendorLoginArguments } from "./login.js";
 
 const nil = JSON.parse("null") as null;
@@ -81,8 +80,11 @@ const fixture = (result: unknown, logins: unknown[] = []) =>
         Effect.runSync(Ref.update(stdout, (values) => [...values, text]));
       },
     };
-    const client = createLocalNodeClient({
-      request: (envelope) =>
+    const transport = {
+      request: (envelope: {
+        readonly messageId: string;
+        readonly payload: unknown;
+      }) =>
         Effect.runPromise(
           Ref.update(requests, (values) => [...values, envelope.payload]).pipe(
             Effect.as({
@@ -94,37 +96,19 @@ const fixture = (result: unknown, logins: unknown[] = []) =>
             }),
           ),
         ),
-    });
+    };
     const cli = makeCli(
-      (profile): CliDependencies =>
-        ({
-          ...makeConnectionClient(
-            makeCliNodeOperations({
-              connector: () =>
-                Promise.resolve({
-                  client,
-                  get descriptor(): never {
-                    throw new Error("Unexpected descriptor access.");
-                  },
-                  get status(): never {
-                    throw new Error("Unexpected status read.");
-                  },
-                }),
-              discoveryOptions: {
-                ...(profile === undefined ? {} : { profile }),
-              },
-            }),
-          ),
-          runVendorLogin: (value, options) => {
+      scriptedDependencies(scriptedConnector(scriptedConnection(transport)), {
+        runVendorLogin: (value, options) =>
+          Effect.sync(() => {
             logins.push({ connectionId: value.connectionId, options });
-            return Promise.resolve(0);
-          },
-        }) as CliDependencies,
+            return 0;
+          }),
+      }),
     );
     return {
       requests,
-      run: (argv: readonly string[]) =>
-        Effect.promise(() => cli(argv, "0.0.0", io)),
+      run: (argv: readonly string[]) => cli(argv, "0.0.0", io),
       stderr,
       stdout,
     };

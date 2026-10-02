@@ -1,17 +1,23 @@
+import * as Effect from "effect/Effect";
+
 import {
+  type CliServices,
   type CommandContext,
+  type CommandEffect,
   requireNoArguments,
 } from "../command-line/index.js";
 import type { CliNodeOperations } from "../local-node/index.js";
 
 export type McpCliDependencies = {
-  readonly serveMcp: (version: string) => Promise<number>;
+  readonly serveMcp: (
+    version: string,
+  ) => Effect.Effect<number, unknown, CliServices>;
 };
 
 export const makeMcpClient = (node: CliNodeOperations): McpCliDependencies => ({
   serveMcp: (version) =>
-    import("./server.js").then((module) =>
-      module.serveCoordinatorMcp(node, version),
+    Effect.promise(() => import("./server.js")).pipe(
+      Effect.flatMap((module) => module.serveCoordinatorMcp(node, version)),
     ),
 });
 
@@ -19,10 +25,10 @@ export const makeMcpClient = (node: CliNodeOperations): McpCliDependencies => ({
 export const runMcpCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   requireNoArguments(tokens, "MCP");
   const { serveMcp } = context.dependencies;
   if (serveMcp === undefined)
-    return Promise.reject(new Error("The MCP server is unavailable."));
-  return serveMcp(context.version);
+    return Effect.die(new Error("The MCP server is unavailable."));
+  return Effect.orDie(serveMcp(context.version));
 };

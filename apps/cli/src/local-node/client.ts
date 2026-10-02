@@ -1,18 +1,19 @@
-import { randomUUID } from "node:crypto";
-
 import type {
-  LocalNodeClient,
   LocalNodeRequestOptions,
+  LocalNodeStatusResult,
   ProtocolError,
 } from "@maiaos/sdk";
 import { protocolErrorSchema } from "@maiaos/sdk";
 import type {
-  DiscoveredNodeApiConnection,
-  NodeApiDiscoveryOptions,
-} from "@maiaos/sdk/node";
-import * as Context from "effect/Context";
+  DiscoveredNodeApiEffectConnection,
+  LocalNodeEffectClient,
+  NodeApiEffectDiscoveryOptions,
+} from "@maiaos/sdk/node/effect";
+import * as Cause from "effect/Cause";
+import * as Config from "effect/Config";
+import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 export type CliMutationRecovery = {
   readonly commandId: string;
@@ -26,52 +27,68 @@ export type CliNodeResult<TValue> =
     }
   | { readonly ok: true; readonly value: TValue };
 
-type CliDiscoveryOptions = Omit<NodeApiDiscoveryOptions, "signal">;
+/** Opens the Node a command addresses; the SDK's Effect discovery by default. */
+export type CliNodeConnector = (
+  options: NodeApiEffectDiscoveryOptions,
+) => Effect.Effect<DiscoveredNodeApiEffectConnection, unknown, Crypto.Crypto>;
 
-type CliNodeConnector = (
-  options: NodeApiDiscoveryOptions,
-) => Promise<DiscoveredNodeApiConnection>;
-
-type CliNodeDiscoveryService = {
-  readonly connect: Effect.Effect<DiscoveredNodeApiConnection, unknown>;
-  readonly options: CliDiscoveryOptions;
-};
-
-class CliNodeDiscovery extends Context.Service<
-  CliNodeDiscovery,
-  CliNodeDiscoveryService
->()("@maiaos/cli/CliNodeDiscovery") {}
-
-export const newCliIdentifier = (prefix: "command" | "request"): string =>
-  `${prefix}_${randomUUID().replaceAll("-", "")}`;
-
-const resolveCliDiscoveryOptions = (): CliDiscoveryOptions => {
-  if (process.env.MAIA_CLI_TEST_MODE !== "1") return {};
-  const runtimeRootOverride = process.env.MAIA_CLI_TEST_RUNTIME_ROOT;
-  if (runtimeRootOverride === undefined) {
-    throw new Error("The CLI test runtime root is missing.");
-  }
-  return { runtimeRootOverride };
-};
-
-const connectNode: CliNodeConnector = async (options) => {
-  const { connectNodeApi } = await import("@maiaos/sdk/node");
-  return connectNodeApi(options);
-};
-
-const makeCliNodeDiscoveryLayer = (
-  options: CliDiscoveryOptions,
-  connector: CliNodeConnector = connectNode,
-): Layer.Layer<CliNodeDiscovery> => {
-  const immutableOptions = Object.freeze({ ...options });
-  return Layer.succeed(CliNodeDiscovery, {
-    connect: Effect.tryPromise({
-      catch: (error) => error,
-      try: (signal) => connector({ ...immutableOptions, signal }),
-    }),
-    options: immutableOptions,
+/** A CLI identifier from the Crypto service: `<prefix>_` and 32 hexadecimal digits. */
+export const newCliIdentifier = (
+  prefix: "command" | "request",
+): Effect.Effect<string, never, Crypto.Crypto> =>
+  Effect.gen(function* () {
+    const crypto = yield* Crypto.Crypto;
+    const uuid = yield* Effect.orDie(crypto.randomUUIDv4);
+    return `${prefix}_${uuid.replaceAll("-", "")}`;
   });
-};
+
+/** The caller's command ID, or a fresh one that a retry must reuse. */
+export const commandIdentifier = (
+  commandId: string | undefined,
+): Effect.Effect<string, never, Crypto.Crypto> =>
+  commandId === undefined
+    ? newCliIdentifier("command")
+    : Effect.succeed(commandId);
+
+/**
+ * Parsed input whose `commandId` key is present but empty gets a fresh
+ * command ID in the same key position; other input passes unchanged.
+ */
+export const fillCommandIdentifier = (
+  input: unknown,
+): Effect.Effect<unknown, never, Crypto.Crypto> =>
+  typeof input === "object" &&
+  input !== null &&
+  "commandId" in input &&
+  input.commandId === undefined
+    ? Effect.map(newCliIdentifier("command"), (commandId) => ({
+        ...input,
+        commandId,
+      }))
+    : Effect.succeed(input);
+
+const testRuntimeRootMissing = () =>
+  new Error("The CLI test runtime root is missing.");
+
+/** Discovery options from the environment: a test runtime root in CLI test mode. */
+const cliDiscoveryOptions: Effect.Effect<
+  NodeApiEffectDiscoveryOptions,
+  unknown
+> = Effect.gen(function* () {
+  const testMode = yield* Config.option(Config.String("MAIA_CLI_TEST_MODE"));
+  if (Option.getOrUndefined(testMode) !== "1") return {};
+  const root = yield* Config.option(
+    Config.String("MAIA_CLI_TEST_RUNTIME_ROOT"),
+  );
+  return Option.isSome(root)
+    ? { runtimeRootOverride: root.value }
+    : yield* Effect.fail(testRuntimeRootMissing());
+});
+
+const connectNode: CliNodeConnector = (options) =>
+  Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
+    Effect.flatMap((sdk) => sdk.connectNodeApiEffect(options)),
+  );
 
 const LOCAL_DEADLINE_ERROR: ProtocolError = {
   code: "deadline_exceeded",
@@ -135,15 +152,18 @@ const operationError = (error: unknown): ProtocolError => {
 export const outcomeCanBeAmbiguous = (error: unknown): boolean =>
   maiaClientErrorCode(error) === "outcome_unknown";
 
-export const invalidNodeInput = <TValue>(): Promise<CliNodeResult<TValue>> =>
-  Promise.resolve({
-    error: {
-      code: "invalid_argument",
-      message: "The command input is invalid.",
-      retryable: false,
-    },
-    ok: false,
-  });
+const INVALID_NODE_INPUT: CliNodeResult<never> = {
+  error: {
+    code: "invalid_argument",
+    message: "The command input is invalid.",
+    retryable: false,
+  },
+  ok: false,
+};
+
+export const invalidNodeInput = <TValue>(): Effect.Effect<
+  CliNodeResult<TValue>
+> => Effect.succeed(INVALID_NODE_INPUT);
 
 export type ParameterSchema<TParameters> = {
   readonly safeParse: (
@@ -153,188 +173,174 @@ export type ParameterSchema<TParameters> = {
     | { readonly success: false };
 };
 
+/** A Node operation of a command: never fails; its result carries the Node's error. */
+export type CliNodeEffect<TValue> = Effect.Effect<
+  CliNodeResult<TValue>,
+  never,
+  Crypto.Crypto
+>;
+
 export type CliNodeOperations = {
-  readonly readStatus: () => Promise<DiscoveredNodeApiConnection["status"]>;
+  readonly readStatus: Effect.Effect<
+    LocalNodeStatusResult,
+    unknown,
+    Crypto.Crypto
+  >;
   readonly runDiscoveryOperation: <TValue>(
-    operation: (options: NodeApiDiscoveryOptions) => Promise<TValue>,
+    operation: (
+      options: NodeApiEffectDiscoveryOptions,
+    ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
     recovery?: CliMutationRecovery,
-  ) => Promise<CliNodeResult<TValue>>;
+  ) => CliNodeEffect<TValue>;
   readonly runNodeClientOperation: <TValue>(
     operation: (
-      client: LocalNodeClient,
+      client: LocalNodeEffectClient,
       options: LocalNodeRequestOptions,
-    ) => Promise<TValue>,
+    ) => Effect.Effect<TValue, unknown>,
     recovery?: CliMutationRecovery,
-  ) => Promise<CliNodeResult<TValue>>;
-  readonly runNodeOperation: <TValue>(
-    operation: (signal: AbortSignal) => Promise<TValue>,
-    recovery?: CliMutationRecovery,
-  ) => Promise<CliNodeResult<TValue>>;
+  ) => CliNodeEffect<TValue>;
   // eslint-disable-next-line max-params -- Input, validator, SDK operation, and optional recovery are the established boundary.
   readonly runValidatedNodeOperation: <TParameters, TValue>(
     input: unknown,
     schema: ParameterSchema<TParameters>,
     operation: (
-      client: LocalNodeClient,
+      client: LocalNodeEffectClient,
       parameters: TParameters,
       options: LocalNodeRequestOptions,
-    ) => Promise<TValue>,
+    ) => Effect.Effect<TValue, unknown>,
     recovery?: CliMutationRecovery,
-  ) => Promise<CliNodeResult<TValue>>;
+  ) => CliNodeEffect<TValue>;
 };
 
-type CliNodeOperationsOptions = {
+export type CliNodeOperationsOptions = {
   readonly connector?: CliNodeConnector;
-  readonly discoveryOptions?: (() => CliDiscoveryOptions) | CliDiscoveryOptions;
+  readonly discoveryOptions?:
+    | Effect.Effect<NodeApiEffectDiscoveryOptions, unknown>
+    | NodeApiEffectDiscoveryOptions;
+};
+
+/** How dependencies bound on first use reach a Node: a profile and, for tests, a connector. */
+export type CliNodeBinding = {
+  readonly connector?: CliNodeConnector;
+  readonly profile?: string;
 };
 
 type LazyNodeDependencyInput<TModule, TClient> = {
   readonly arguments_: readonly unknown[];
+  readonly binding: CliNodeBinding;
   readonly loadClient: () => Promise<TModule>;
   readonly makeClient: (module: TModule, node: CliNodeOperations) => TClient;
   readonly name: keyof TClient;
-  readonly profile?: string;
 };
 
-// eslint-disable-next-line max-lines-per-function -- One factory closes all operations over the same immutable discovery service.
+const failedOperation = <TValue>(
+  error: unknown,
+  recovery?: CliMutationRecovery,
+): CliNodeResult<TValue> => ({
+  error: operationError(error),
+  ok: false,
+  ...(recovery !== undefined && outcomeCanBeAmbiguous(error)
+    ? { recovery }
+    : {}),
+});
+
+/** Any failure or defect becomes the result's error; interruption stays interruption. */
+const completeOperation = <TValue>(
+  program: Effect.Effect<TValue, unknown, Crypto.Crypto>,
+  recovery?: CliMutationRecovery,
+): CliNodeEffect<TValue> =>
+  program.pipe(
+    Effect.map((value): CliNodeResult<TValue> => ({ ok: true, value })),
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.succeed(
+            failedOperation<TValue>(Cause.squash(cause), recovery),
+          ),
+    ),
+  );
+
+const discoveryOptionsOf = (
+  source: CliNodeOperationsOptions["discoveryOptions"],
+): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> => {
+  if (source === undefined) return cliDiscoveryOptions;
+  return Effect.isEffect(source) ? source : Effect.succeed(source);
+};
+
+/** Runs an SDK operation on the connected client under a fresh request ID. */
+const nodeClientOperation =
+  (
+    connect: Effect.Effect<
+      DiscoveredNodeApiEffectConnection,
+      unknown,
+      Crypto.Crypto
+    >,
+  ): CliNodeOperations["runNodeClientOperation"] =>
+  (operation, recovery) =>
+    completeOperation(
+      Effect.gen(function* () {
+        const connection = yield* connect;
+        const messageId = yield* newCliIdentifier("request");
+        return yield* operation(connection.client, { messageId });
+      }),
+      recovery,
+    );
+
+/** Validates the input before any discovery, then runs the SDK operation. */
+const validatedNodeOperation =
+  (
+    runNodeClientOperation: CliNodeOperations["runNodeClientOperation"],
+  ): CliNodeOperations["runValidatedNodeOperation"] =>
+  // eslint-disable-next-line max-params -- Input, validator, SDK operation, and optional recovery are the established boundary.
+  (input, schema, operation, recovery) => {
+    const parameters = schema.safeParse(input);
+    if (!parameters.success) return invalidNodeInput();
+    return runNodeClientOperation(
+      (client, requestOptions) =>
+        operation(client, parameters.data, requestOptions),
+      recovery,
+    );
+  };
+
+/** The Node operations of one command, sharing its discovery options and connector. */
 export const makeCliNodeOperations = (
   options: CliNodeOperationsOptions = {},
 ): CliNodeOperations => {
-  const optionsSource = options.discoveryOptions ?? resolveCliDiscoveryOptions;
-  const resolveOptions = (): CliDiscoveryOptions =>
-    typeof optionsSource === "function" ? optionsSource() : optionsSource;
-  const provideDiscovery = <TValue>(
-    program: Effect.Effect<TValue, unknown, CliNodeDiscovery>,
-  ): Effect.Effect<TValue, unknown> =>
-    Effect.try({
-      catch: (error) => error,
-      try: resolveOptions,
-    }).pipe(
-      Effect.flatMap((discoveryOptions) =>
-        program.pipe(
-          Effect.provide(
-            makeCliNodeDiscoveryLayer(
-              discoveryOptions,
-              options.connector ?? connectNode,
-            ),
-          ),
-        ),
-      ),
-    );
-
-  const complete = <TValue>(
-    program: Effect.Effect<TValue, unknown, CliNodeDiscovery>,
-    recovery?: CliMutationRecovery,
-  ): Promise<CliNodeResult<TValue>> =>
-    Effect.runPromise(
-      provideDiscovery(program).pipe(
-        Effect.map((value): CliNodeResult<TValue> => ({ ok: true, value })),
-        Effect.catch((error) =>
-          Effect.succeed<CliNodeResult<TValue>>({
-            error: operationError(error),
-            ok: false,
-            ...(recovery !== undefined && outcomeCanBeAmbiguous(error)
-              ? { recovery }
-              : {}),
-          }),
-        ),
-      ),
-    );
-
-  const runNodeOperation: CliNodeOperations["runNodeOperation"] = (
-    operation,
-    recovery,
-  ) =>
-    complete(
-      Effect.tryPromise({
-        catch: (error) => error,
-        try: operation,
-      }),
-      recovery,
-    );
-
-  const runDiscoveryOperation: CliNodeOperations["runDiscoveryOperation"] = (
-    operation,
-    recovery,
-  ) =>
-    complete(
-      Effect.gen(function* () {
-        const discovery = yield* CliNodeDiscovery;
-        return yield* Effect.tryPromise({
-          catch: (error) => error,
-          try: (signal) => operation({ ...discovery.options, signal }),
-        });
-      }),
-      recovery,
-    );
-
-  const runNodeClientOperation: CliNodeOperations["runNodeClientOperation"] = (
-    operation,
-    recovery,
-  ) =>
-    complete(
-      Effect.gen(function* () {
-        const discovery = yield* CliNodeDiscovery;
-        const connection = yield* discovery.connect;
-        return yield* Effect.tryPromise({
-          catch: (error) => error,
-          try: (signal) =>
-            operation(connection.client, {
-              messageId: newCliIdentifier("request"),
-              signal,
-            }),
-        });
-      }),
-      recovery,
-    );
-
-  const runValidatedNodeOperation: CliNodeOperations["runValidatedNodeOperation"] =
-    // eslint-disable-next-line max-params -- Input, validator, SDK operation, and optional recovery are the established boundary.
-    (input, schema, operation, recovery) => {
-      const parameters = schema.safeParse(input);
-      if (!parameters.success) return invalidNodeInput();
-      return runNodeClientOperation(
-        (client, requestOptions) =>
-          operation(client, parameters.data, requestOptions),
-        recovery,
-      );
-    };
-
+  const discoveryOptions = discoveryOptionsOf(options.discoveryOptions);
+  const connect = Effect.flatMap(
+    discoveryOptions,
+    options.connector ?? connectNode,
+  );
+  const runNodeClientOperation = nodeClientOperation(connect);
   return {
-    readStatus: () =>
-      Effect.runPromise(
-        provideDiscovery(
-          Effect.gen(function* () {
-            const discovery = yield* CliNodeDiscovery;
-            return (yield* discovery.connect).status;
-          }),
-        ),
-      ),
-    runDiscoveryOperation,
+    readStatus: Effect.map(connect, (connection) => connection.status),
+    runDiscoveryOperation: (operation, recovery) =>
+      completeOperation(Effect.flatMap(discoveryOptions, operation), recovery),
     runNodeClientOperation,
-    runNodeOperation,
-    runValidatedNodeOperation,
+    runValidatedNodeOperation: validatedNodeOperation(runNodeClientOperation),
   };
 };
 
+/** Loads a command module on first use and runs one of its Node operations. */
 export const runLazyNodeDependency = <TModule, TClient>(
   input: LazyNodeDependencyInput<TModule, TClient>,
-): Promise<unknown> =>
-  Effect.runPromise(
-    Effect.promise(input.loadClient).pipe(
-      Effect.flatMap((clientModule) => {
-        const discoveryOptions = (): NodeApiDiscoveryOptions => ({
-          ...resolveCliDiscoveryOptions(),
-          ...(input.profile === undefined ? {} : { profile: input.profile }),
-        });
-        const client = input.makeClient(
-          clientModule,
-          makeCliNodeOperations({ discoveryOptions }),
-        );
-        const operation = client[input.name] as (
-          ...arguments_: readonly unknown[]
-        ) => Promise<unknown>;
-        return Effect.promise(() => operation(...input.arguments_));
-      }),
-    ),
+): Effect.Effect<unknown, unknown, Crypto.Crypto> =>
+  Effect.promise(input.loadClient).pipe(
+    Effect.flatMap((clientModule) => {
+      const { connector, profile } = input.binding;
+      const client = input.makeClient(
+        clientModule,
+        makeCliNodeOperations({
+          ...(connector === undefined ? {} : { connector }),
+          discoveryOptions: Effect.map(cliDiscoveryOptions, (options) => ({
+            ...options,
+            ...(profile === undefined ? {} : { profile }),
+          })),
+        }),
+      );
+      const operation = client[input.name] as (
+        ...arguments_: readonly unknown[]
+      ) => Effect.Effect<unknown, unknown, Crypto.Crypto>;
+      return operation(...input.arguments_);
+    }),
   );

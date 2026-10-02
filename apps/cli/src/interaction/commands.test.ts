@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  createLocalNodeClient,
   MAIA_PROTOCOL_VERSION,
   MaiaClientError,
+  type MaiaTransport,
 } from "@maiaos/sdk";
 import { Effect, Ref } from "effect";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
-import { makeCliNodeOperations } from "../local-node/index.js";
-
-import { makeInteractionClient } from "./client.js";
+import { type CliIo, makeCli } from "../index.js";
+import {
+  scriptedConnection,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
 
 const nil = JSON.parse("null") as null;
 const digest = `sha256:${"a".repeat(64)}`;
@@ -154,29 +155,26 @@ const fixture = (input: FixtureInput = {}) =>
         Effect.runSync(Ref.update(stderr, (values) => [...values, text]));
       },
       stdin: (bounds) =>
-        Effect.runPromise(
-          Effect.sync(() => {
-            assert.deepEqual(bounds, {
-              label: "interaction input",
-              maxBytes: 131_072,
-              maxChunks: 32,
-            });
-            return input.text ?? JSON.stringify(create);
-          }),
-        ),
+        Effect.sync(() => {
+          assert.deepEqual(bounds, {
+            label: "interaction input",
+            maxBytes: 131_072,
+            maxChunks: 32,
+          });
+          return input.text ?? JSON.stringify(create);
+        }),
       stdout: (text) => {
         Effect.runSync(Ref.update(stdout, (values) => [...values, text]));
       },
     };
-    const client = createLocalNodeClient({
-      request: (envelope, options) =>
+    const transport: MaiaTransport = {
+      request: (envelope) =>
         Effect.runPromise(
           Effect.gen(function* () {
             yield* Ref.update(requests, (values) => [
               ...values,
               envelope.payload,
             ]);
-            assert.ok(options?.signal instanceof AbortSignal);
             if (input.reject)
               return yield* Effect.fail(
                 new MaiaClientError("outcome_unknown", answer.value),
@@ -199,38 +197,20 @@ const fixture = (input: FixtureInput = {}) =>
             };
           }),
         ),
-    });
+    };
+    const connection = scriptedConnection(transport);
     const cli = makeCli(
-      (profile) =>
-        makeInteractionClient(
-          makeCliNodeOperations({
-            connector: (options) =>
-              Effect.runPromise(
-                Ref.update(profiles, (values) => [
-                  ...values,
-                  options.profile,
-                ]).pipe(
-                  Effect.as({
-                    client,
-                    get descriptor(): never {
-                      throw new Error("Unexpected descriptor access.");
-                    },
-                    get status(): never {
-                      throw new Error("Unexpected status read.");
-                    },
-                  }),
-                ),
-              ),
-            discoveryOptions: { ...(profile === undefined ? {} : { profile }) },
-          }),
-        ) as CliDependencies,
+      scriptedDependencies((options) =>
+        Ref.update(profiles, (values) => [...values, options.profile]).pipe(
+          Effect.as(connection),
+        ),
+      ),
     );
     return {
       io,
       profiles,
       requests,
-      run: (argv: readonly string[]) =>
-        Effect.promise(() => cli(argv, "0.0.0", io)),
+      run: (argv: readonly string[]) => cli(argv, "0.0.0", io),
       stderr,
       stdout,
     };

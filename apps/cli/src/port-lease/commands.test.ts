@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createLocalNodeClient, MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect, Ref } from "effect";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
-import { makeCliNodeOperations } from "../local-node/index.js";
-
-import { makePortLeaseClient } from "./client.js";
+import { type CliIo, makeCli } from "../index.js";
+import {
+  scriptedConnection,
+  scriptedConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
 
 const at = "2026-10-01T12:00:00.000Z";
 const lease = {
@@ -89,8 +91,11 @@ const fixture = (result: unknown) =>
         Effect.runSync(Ref.update(stdout, (values) => [...values, text]));
       },
     };
-    const client = createLocalNodeClient({
-      request: (envelope) =>
+    const transport = {
+      request: (envelope: {
+        readonly messageId: string;
+        readonly payload: unknown;
+      }) =>
         Effect.runPromise(
           Ref.update(requests, (values) => [...values, envelope.payload]).pipe(
             Effect.as({
@@ -102,27 +107,13 @@ const fixture = (result: unknown) =>
             }),
           ),
         ),
-    });
-    const node = makeCliNodeOperations({
-      connector: () =>
-        Promise.resolve({
-          client,
-          get descriptor(): never {
-            throw new Error("Unexpected descriptor access.");
-          },
-          get status(): never {
-            throw new Error("Unexpected status read.");
-          },
-        }),
-      discoveryOptions: {},
-    });
+    };
     const cli = makeCli(
-      () => makePortLeaseClient(node) as unknown as CliDependencies,
+      scriptedDependencies(scriptedConnector(scriptedConnection(transport))),
     );
     return {
       requests,
-      run: (argv: readonly string[]) =>
-        Effect.promise(() => cli(argv, "0.0.0", io)),
+      run: (argv: readonly string[]) => cli(argv, "0.0.0", io),
       stderr,
       stdout,
     };

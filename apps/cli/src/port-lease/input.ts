@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+
 import {
   CliArgumentError,
   parseOptions,
@@ -5,7 +7,7 @@ import {
   readPageSize,
   requirePositionals,
 } from "../command-line/index.js";
-import { newCliIdentifier } from "../local-node/index.js";
+import { commandIdentifier } from "../local-node/index.js";
 
 const PORT_LEASE_USAGE =
   "maia port lease --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>] [--command-id <id>]";
@@ -15,8 +17,15 @@ const PORT_RELEASE_USAGE = "maia port release <lease-id> [--command-id <id>]";
 const PORT_LIST_USAGE =
   "maia port list [--session <session-id>] [--limit <1..100>] [--after <cursor>]";
 
-const commandIdFrom = (options: ReadonlyMap<string, string>): string =>
-  options.get("--command-id") ?? newCliIdentifier("command");
+/** The parsed input with its command ID first: the caller's, or a fresh one. */
+const withCommandId = <TInput extends object>(
+  options: ReadonlyMap<string, string>,
+  input: TInput,
+) =>
+  Effect.map(commandIdentifier(options.get("--command-id")), (commandId) => ({
+    commandId,
+    ...input,
+  }));
 
 const readCount = (value: string | undefined) => {
   if (value === undefined) return {};
@@ -54,13 +63,12 @@ export const readPortLease = (tokens: readonly string[]) => {
   const purpose = parsed.options.get("--purpose");
   if (purpose === undefined)
     throw new CliArgumentError("Option '--purpose' is required.");
-  return {
-    commandId: commandIdFrom(parsed.options),
+  return withCommandId(parsed.options, {
     purpose,
     ...readCount(parsed.options.get("--count")),
     ...readPreferred(parsed.options.get("--preferred")),
     ...readSession(parsed.options.get("--session")),
-  };
+  });
 };
 
 export const readPortRenew = (tokens: readonly string[]) => {
@@ -69,22 +77,20 @@ export const readPortRenew = (tokens: readonly string[]) => {
     new Set(["--command-id", "--expected-revision"]),
   );
   requirePositionals(parsed.positionals, 1, PORT_RENEW_USAGE);
-  return {
-    commandId: commandIdFrom(parsed.options),
+  return withCommandId(parsed.options, {
     expectedRevision: readExpectedRevision(
       parsed.options.get("--expected-revision"),
     ),
     leaseId: parsed.positionals[0] ?? "",
-  };
+  });
 };
 
 export const readPortRelease = (tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, new Set(["--command-id"]));
   requirePositionals(parsed.positionals, 1, PORT_RELEASE_USAGE);
-  return {
-    commandId: commandIdFrom(parsed.options),
+  return withCommandId(parsed.options, {
     leaseId: parsed.positionals[0] ?? "",
-  };
+  });
 };
 
 export const readPortList = (tokens: readonly string[]) => {
@@ -94,9 +100,9 @@ export const readPortList = (tokens: readonly string[]) => {
   );
   requirePositionals(parsed.positionals, 0, PORT_LIST_USAGE);
   const afterCursor = parsed.options.get("--after");
-  return {
+  return Effect.succeed({
     limit: readPageSize(parsed.options.get("--limit")),
     ...(afterCursor === undefined ? {} : { afterCursor }),
     ...readSession(parsed.options.get("--session")),
-  };
+  });
 };

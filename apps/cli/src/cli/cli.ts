@@ -1,11 +1,16 @@
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import type { ProtocolError } from "@maiaos/sdk";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
 
 import {
   argumentsAreBounded,
   CliArgumentError,
   type CliDependencies,
   type CliIo,
+  type CliServices,
   type CommandContext,
+  type CommandEffect,
   createHelpResult,
   parseArguments,
   type ParsedArguments,
@@ -15,7 +20,11 @@ import {
   writeSuccess,
 } from "../command-line/index.js";
 import { runReceiptCommand } from "../command-receipt/index.js";
-import type { CliNodeOperations } from "../local-node/index.js";
+import type {
+  CliNodeBinding,
+  CliNodeConnector,
+  CliNodeOperations,
+} from "../local-node/index.js";
 
 export type {
   CliDependencies,
@@ -37,153 +46,159 @@ const createArgumentError = (message: string): ProtocolError => ({
   retryable: false,
 });
 
-const runHelpCommand = (
-  rest: readonly string[],
+type CliCommand = (
+  tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  writeSuccess(
-    createHelpResult(context.version, rest),
-    context.json,
-    context.io,
-  );
-  return Promise.resolve(0);
-};
+) => CommandEffect;
 
-const runVersionCommand = (
-  rest: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
-  requireNoArguments(rest, "Version");
-  writeSuccess(
-    { command: "version", name: "maia", version: context.version },
-    context.json,
-    context.io,
-  );
-  return Promise.resolve(0);
-};
+const runHelpCommand: CliCommand = (rest, context) =>
+  Effect.sync(() => {
+    writeSuccess(
+      createHelpResult(context.version, rest),
+      context.json,
+      context.io,
+    );
+    return 0;
+  });
 
-const runAgentCommand = (
-  rest: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
+const runVersionCommand: CliCommand = (rest, context) =>
+  Effect.sync(() => {
+    requireNoArguments(rest, "Version");
+    writeSuccess(
+      { command: "version", name: "maia", version: context.version },
+      context.json,
+      context.io,
+    );
+    return 0;
+  });
+
+const runAgentCommand: CliCommand = (rest, context) => {
   if (context.json) {
-    throw new CliArgumentError(
-      "Global '--json' is not supported by maia agent; use '--json-events' with print mode.",
+    return Effect.fail(
+      new CliArgumentError(
+        "Global '--json' is not supported by maia agent; use '--json-events' with print mode.",
+      ),
     );
   }
   const operation = context.dependencies.runAgent;
   if (operation === undefined) {
-    throw new CliArgumentError("The Maia agent harness is unavailable.");
+    return Effect.fail(
+      new CliArgumentError("The Maia agent harness is unavailable."),
+    );
   }
-  return operation(rest, context.io);
+  return Effect.orDie(operation(rest, context.io));
 };
 
-const runMonitorCommand = (
-  rest: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
+const runMonitorCommand: CliCommand = (rest, context) => {
   requireNoArguments(rest, "Monitor");
-  return (
-    context.dependencies.createMonitorBootstrap?.().then((result) =>
-      writeNodeResult(result, context, (value) => ({
-        command: "monitor",
-        result: value,
-      })),
-    ) ?? Promise.reject(new Error("No monitor."))
-  );
+  const create = context.dependencies.createMonitorBootstrap;
+  return create === undefined
+    ? Effect.die(new Error("No monitor."))
+    : Effect.map(create(), (result) =>
+        writeNodeResult(result, context, (value) => ({
+          command: "monitor",
+          result: value,
+        })),
+      );
 };
 
-const runStatus = (
-  rest: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
+/** A command whose module loads when the command runs. */
+const lazyCommand =
+  <TModule>(
+    load: () => Promise<TModule>,
+    command: (module: TModule) => CliCommand,
+  ): CliCommand =>
+  (tokens, context) =>
+    Effect.promise(load).pipe(
+      Effect.flatMap((module) => command(module)(tokens, context)),
+    );
+
+const runStatus: CliCommand = (rest, context) => {
   requireNoArguments(rest, "Status");
-  return import("../status/index.js").then((module) =>
-    module.runStatusCommand(context),
-  );
+  return lazyCommand(
+    () => import("../status/index.js"),
+    (module) => () => module.runStatusCommand(context),
+  )(rest, context);
 };
 
 const PRODUCT_COMMANDS = {
   agent: runAgentCommand,
-  connection: (tokens: readonly string[], context: CommandContext) =>
-    import("../connection/index.js").then((module) =>
-      module.runConnectionCommand(tokens, context),
-    ),
-  container: (tokens: readonly string[], context: CommandContext) =>
-    import("../container/index.js").then((module) =>
-      module.runContainerCommand(tokens, context),
-    ),
-  context: (tokens: readonly string[], context: CommandContext) =>
-    import("../context/index.js").then((module) =>
-      module.runContextCommand(tokens, context),
-    ),
-  execution: (tokens: readonly string[], context: CommandContext) =>
-    import("../project-workspace/index.js").then((module) =>
-      module.runExecutionCommand(tokens, context),
-    ),
-  hold: (tokens: readonly string[], context: CommandContext) =>
-    import("../hold/index.js").then((module) =>
-      module.runHoldCommand(tokens, context),
-    ),
-  integration: (tokens: readonly string[], context: CommandContext) =>
-    import("../integration/index.js").then((module) =>
-      module.runIntegrationCommand(tokens, context),
-    ),
-  interaction: (tokens: readonly string[], context: CommandContext) =>
-    import("../interaction/index.js").then((module) =>
-      module.runInteractionCommand(tokens, context),
-    ),
-  login: (tokens: readonly string[], context: CommandContext) =>
-    import("../login/index.js").then((module) =>
-      module.runLoginCommand(tokens, context),
-    ),
-  mcp: (tokens: readonly string[], context: CommandContext) =>
-    import("../mcp/index.js").then((module) =>
-      module.runMcpCommand(tokens, context),
-    ),
-  port: (tokens: readonly string[], context: CommandContext) =>
-    import("../port-lease/index.js").then((module) =>
-      module.runPortCommand(tokens, context),
-    ),
-  presentation: (tokens: readonly string[], context: CommandContext) =>
-    import("../presentation/index.js").then((module) =>
-      module.runPresentationCommand(tokens, context),
-    ),
-  project: (tokens: readonly string[], context: CommandContext) =>
-    import("../project-workspace/index.js").then((module) =>
-      module.runProjectCommand(tokens, context),
-    ),
-  provider: (tokens: readonly string[], context: CommandContext) =>
-    import("../provider/index.js").then((module) =>
-      module.runProviderCommand(tokens, context),
-    ),
+  connection: lazyCommand(
+    () => import("../connection/index.js"),
+    (module) => module.runConnectionCommand,
+  ),
+  container: lazyCommand(
+    () => import("../container/index.js"),
+    (module) => module.runContainerCommand,
+  ),
+  context: lazyCommand(
+    () => import("../context/index.js"),
+    (module) => module.runContextCommand,
+  ),
+  execution: lazyCommand(
+    () => import("../project-workspace/index.js"),
+    (module) => module.runExecutionCommand,
+  ),
+  hold: lazyCommand(
+    () => import("../hold/index.js"),
+    (module) => module.runHoldCommand,
+  ),
+  integration: lazyCommand(
+    () => import("../integration/index.js"),
+    (module) => module.runIntegrationCommand,
+  ),
+  interaction: lazyCommand(
+    () => import("../interaction/index.js"),
+    (module) => module.runInteractionCommand,
+  ),
+  login: lazyCommand(
+    () => import("../login/index.js"),
+    (module) => module.runLoginCommand,
+  ),
+  mcp: lazyCommand(
+    () => import("../mcp/index.js"),
+    (module) => module.runMcpCommand,
+  ),
+  port: lazyCommand(
+    () => import("../port-lease/index.js"),
+    (module) => module.runPortCommand,
+  ),
+  presentation: lazyCommand(
+    () => import("../presentation/index.js"),
+    (module) => module.runPresentationCommand,
+  ),
+  project: lazyCommand(
+    () => import("../project-workspace/index.js"),
+    (module) => module.runProjectCommand,
+  ),
+  provider: lazyCommand(
+    () => import("../provider/index.js"),
+    (module) => module.runProviderCommand,
+  ),
   receipt: runReceiptCommand,
-  run: (tokens: readonly string[], context: CommandContext) =>
-    import("../orchestration/index.js").then((module) =>
-      module.runOrchestrationCommand(tokens, context),
-    ),
-  session: (tokens: readonly string[], context: CommandContext) =>
-    import("../session/index.js").then((module) =>
-      module.runSessionCommand(tokens, context),
-    ),
-  terminal: (tokens: readonly string[], context: CommandContext) =>
-    import("../terminal/index.js").then((module) =>
-      module.runTerminalCommand(tokens, context),
-    ),
-  turn: (tokens: readonly string[], context: CommandContext) =>
-    import("../turn/index.js").then((module) =>
-      module.runTurnCommand(tokens, context),
-    ),
-  workspace: (tokens: readonly string[], context: CommandContext) =>
-    import("../project-workspace/index.js").then((module) =>
-      module.runWorkspaceCommand(tokens, context),
-    ),
+  run: lazyCommand(
+    () => import("../orchestration/index.js"),
+    (module) => module.runOrchestrationCommand,
+  ),
+  session: lazyCommand(
+    () => import("../session/index.js"),
+    (module) => module.runSessionCommand,
+  ),
+  terminal: lazyCommand(
+    () => import("../terminal/index.js"),
+    (module) => module.runTerminalCommand,
+  ),
+  turn: lazyCommand(
+    () => import("../turn/index.js"),
+    (module) => module.runTurnCommand,
+  ),
+  workspace: lazyCommand(
+    () => import("../project-workspace/index.js"),
+    (module) => module.runWorkspaceCommand,
+  ),
 } as const;
 
-const runCommand = (
-  tokens: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
+const runCommand: CliCommand = (tokens, context) => {
   const [command, ...rest] = tokens;
   if (command === undefined || HELP_ALIASES.has(command))
     return runHelpCommand(rest, context);
@@ -194,8 +209,8 @@ const runCommand = (
     (typeof PRODUCT_COMMANDS)[keyof typeof PRODUCT_COMMANDS] | undefined;
   if (product !== undefined) return product(rest, context);
   if (command.startsWith("-"))
-    throw new CliArgumentError("Command has an unknown option.");
-  return Promise.resolve(
+    return Effect.fail(new CliArgumentError("Command has an unknown option."));
+  return Effect.sync(() =>
     reportError(
       {
         code: "command_not_implemented",
@@ -314,39 +329,59 @@ const commandContext = (
   version: input.version,
 });
 
-const executeCli = async (input: CliInvocation): Promise<number> => {
-  const invocation = parseInvocation(input);
-  if (!invocation.ok) return invocation.exitCode;
-  const errorContext = {
-    io: input.io,
-    json: invocation.parsed.json,
-  };
-  try {
-    return await runCommand(
-      invocation.parsed.tokens,
-      commandContext(input, invocation.parsed),
-    );
-  } catch (error) {
-    return error instanceof CliArgumentError
-      ? reportError(createArgumentError(error.message), errorContext)
-      : reportError(
-          {
-            code: "internal_error",
-            message: "Maia CLI command failed.",
-            retryable: false,
-          },
-          errorContext,
-        );
-  }
+type ErrorContext = { readonly io: CliIo; readonly json: boolean };
+
+/** A usage error reports invalid_argument (exit 64); anything else, internal_error (70). */
+const reportFailure = (error: unknown, context: ErrorContext): number =>
+  error instanceof CliArgumentError
+    ? reportError(createArgumentError(error.message), context)
+    : reportError(
+        {
+          code: "internal_error",
+          message: "Maia CLI command failed.",
+          retryable: false,
+        },
+        context,
+      );
+
+/** Runs one parsed command; a thrown CliArgumentError joins the typed channel. */
+const runInvocation = (
+  input: CliInvocation,
+  parsed: ParsedArguments,
+): Effect.Effect<number, never, CliServices> => {
+  const errorContext = { io: input.io, json: parsed.json };
+  return Effect.suspend(() =>
+    runCommand(parsed.tokens, commandContext(input, parsed)),
+  ).pipe(
+    Effect.catchDefect((defect) =>
+      defect instanceof CliArgumentError
+        ? Effect.fail(defect)
+        : Effect.die(defect),
+    ),
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.sync(() => reportFailure(Cause.squash(cause), errorContext)),
+    ),
+  );
 };
 
+const executeCli = (input: CliInvocation): Effect.Effect<number> =>
+  Effect.suspend(() => {
+    const invocation = parseInvocation(input);
+    return invocation.ok
+      ? runInvocation(input, invocation.parsed)
+      : Effect.succeed(invocation.exitCode);
+  }).pipe(Effect.provide(NodeCrypto.layer));
+
+/** The CLI over a dependency binding: one Effect per invocation, failing never. */
 export const makeCli =
   (dependencies: CliDependencySource) =>
   (
     arguments_: readonly string[],
     version: string,
     io: CliIo,
-  ): Promise<number> =>
+  ): Effect.Effect<number> =>
     executeCli({
       arguments_,
       dependencies,
@@ -371,7 +406,6 @@ const loadPresentation = () => import("../presentation/index.js");
 const loadMcp = () => import("../mcp/index.js");
 const loadPortLease = () => import("../port-lease/index.js");
 
-/* eslint-disable max-params -- The four inputs are the lazy binding contract. */
 const lazyDependencies = <
   TModule,
   const TNames extends readonly (keyof CliDependencies)[],
@@ -381,262 +415,292 @@ const lazyDependencies = <
     module: TModule,
     node: CliNodeOperations,
   ) => Pick<CliDependencies, TNames[number]>,
-  names: TNames,
-  profile: string | undefined,
+  binding: CliNodeBinding & { readonly names: TNames },
 ): Pick<CliDependencies, TNames[number]> =>
   Object.fromEntries(
-    names.map((name) => [
+    binding.names.map((name) => [
       name,
       (...arguments_: unknown[]) =>
-        import("../local-node/index.js").then((module) =>
-          module.runLazyNodeDependency({
-            arguments_,
-            loadClient: load,
-            makeClient,
-            name,
-            ...(profile === undefined ? {} : { profile }),
-          }),
+        Effect.promise(() => import("../local-node/index.js")).pipe(
+          Effect.flatMap((module) =>
+            module.runLazyNodeDependency({
+              arguments_,
+              binding,
+              loadClient: load,
+              makeClient,
+              name,
+            }),
+          ),
         ),
     ]),
   ) as Pick<CliDependencies, TNames[number]>;
-/* eslint-enable max-params */
 
 // eslint-disable-next-line max-lines-per-function -- The explicit inventory mechanically binds every Node-backed dependency.
 const makeDefaultCliDependencies = (
-  profile: string | undefined,
+  binding: CliNodeBinding,
 ): CliDependencies => ({
   runAgent: (arguments_, io) =>
-    import("@maiaos/agent").then((module) =>
-      module.runMaiaAgent(arguments_, { io }),
-    ),
+    Effect.tryPromise({
+      catch: (error) => error,
+      try: () =>
+        import("@maiaos/agent").then((module) =>
+          module.runMaiaAgent(arguments_, { io }),
+        ),
+    }),
   ...lazyDependencies(
     loadPresentation,
     (module, node) => module.makePresentationClient(node),
-    [
-      "showPresentationCatalog",
-      "showWorkspaceDirectory",
-      "showProjectList",
-      "showSessionList",
-    ],
-    profile,
+    {
+      ...binding,
+      names: [
+        "showPresentationCatalog",
+        "showWorkspaceDirectory",
+        "showProjectList",
+        "showSessionList",
+      ],
+    },
   ),
   ...lazyDependencies(
     loadIntegration,
     (module, node) => module.makeIntegrationClient(node),
-    [
-      "planCodexIntegration",
-      "statusCodexIntegration",
-      "applyCodexIntegration",
-      "removeCodexIntegration",
-      "planClaudeCodeIntegration",
-      "statusClaudeCodeIntegration",
-      "applyClaudeCodeIntegration",
-      "removeClaudeCodeIntegration",
-    ],
-    profile,
+    {
+      ...binding,
+      names: [
+        "planCodexIntegration",
+        "statusCodexIntegration",
+        "applyCodexIntegration",
+        "removeCodexIntegration",
+        "planClaudeCodeIntegration",
+        "statusClaudeCodeIntegration",
+        "applyClaudeCodeIntegration",
+        "removeClaudeCodeIntegration",
+      ],
+    },
   ),
   ...lazyDependencies(
     loadConnection,
     (module, node) => module.makeConnectionClient(node),
-    [
-      "createConnection",
-      "listConnections",
-      "showConnection",
-      "showConnectionUsage",
-      "setConnectionCapacity",
-      "setConnectionState",
-      "startConnectionLogin",
-    ],
-    profile,
+    {
+      ...binding,
+      names: [
+        "createConnection",
+        "listConnections",
+        "showConnection",
+        "showConnectionUsage",
+        "setConnectionCapacity",
+        "setConnectionState",
+        "startConnectionLogin",
+      ],
+    },
   ),
   ...lazyDependencies(
     loadInteraction,
     (module, node) => module.makeInteractionClient(node),
-    [
-      "createInteraction",
-      "listInteractions",
-      "showInteraction",
-      "respondToInteraction",
-      "cancelInteraction",
-    ],
-    profile,
+    {
+      ...binding,
+      names: [
+        "createInteraction",
+        "listInteractions",
+        "showInteraction",
+        "respondToInteraction",
+        "cancelInteraction",
+      ],
+    },
   ),
   ...lazyDependencies(
     loadContainer,
     (module, node) => module.makeContainerClient(node),
-    [
-      "listContainers",
-      "showContainer",
-      "previewContainerCreate",
-      "confirmContainerCreate",
-      "previewContainerRename",
-      "confirmContainerRename",
-    ],
-    profile,
+    {
+      ...binding,
+      names: [
+        "listContainers",
+        "showContainer",
+        "previewContainerCreate",
+        "confirmContainerCreate",
+        "previewContainerRename",
+        "confirmContainerRename",
+      ],
+    },
   ),
-  ...lazyDependencies(
-    loadHold,
-    (module, node) => module.makeHoldClient(node),
-    [
+  ...lazyDependencies(loadHold, (module, node) => module.makeHoldClient(node), {
+    ...binding,
+    names: [
       "listHolds",
       "previewHoldPlace",
       "confirmHoldPlace",
       "previewHoldRelease",
       "confirmHoldRelease",
     ],
-    profile,
-  ),
+  }),
   ...lazyDependencies(
     () => import("../project-workspace/index.js"),
     (module, node) => module.makeProjectMetadataClient(node),
-    [
-      "previewProjectCreate",
-      "confirmProjectCreate",
-      "previewProjectRename",
-      "confirmProjectRename",
-    ],
-    profile,
+    {
+      ...binding,
+      names: [
+        "previewProjectCreate",
+        "confirmProjectCreate",
+        "previewProjectRename",
+        "confirmProjectRename",
+      ],
+    },
   ),
   ...lazyDependencies(
     loadProjectWorkspace,
     (module, node) => module.makeProjectWorkspaceClient(node),
-    [
-      "attachWorkspaceMembership",
-      "attachWorkspaceRepository",
-      "configureWorkspaceExecution",
-      "createExecutionCheckpoint",
-      "createExecutionPlacement",
-      "createExecutionWorktree",
-      "getReceipt",
-      "importExecutionWorktree",
-      "listProjectContext",
-      "listProjects",
-      "listReceipts",
-      "listWorkspaces",
-      "readExecutionCatalog",
-      "readExecutionFile",
-      "reconcileExecutionWorktree",
-      "recordProjectContext",
-      "registerProject",
-      "removeExecutionWorktree",
-      "runExecutionCommand",
-      "selectWorkspace",
-      "planExecutionWorktreeRemove",
-      "showExecutionCheckpoint",
-      "showExecutionPlacement",
-      "showExecutionWorktreeStatus",
-      "showProject",
-      "showProjectContext",
-      "showWorkspace",
-      "showWorkspaceContext",
-      "showWorkspaceExecution",
-    ],
-    profile,
+    {
+      ...binding,
+      names: [
+        "attachWorkspaceMembership",
+        "attachWorkspaceRepository",
+        "configureWorkspaceExecution",
+        "createExecutionCheckpoint",
+        "createExecutionPlacement",
+        "createExecutionWorktree",
+        "getReceipt",
+        "importExecutionWorktree",
+        "listProjectContext",
+        "listProjects",
+        "listReceipts",
+        "listWorkspaces",
+        "readExecutionCatalog",
+        "readExecutionFile",
+        "reconcileExecutionWorktree",
+        "recordProjectContext",
+        "registerProject",
+        "removeExecutionWorktree",
+        "runExecutionCommand",
+        "selectWorkspace",
+        "planExecutionWorktreeRemove",
+        "showExecutionCheckpoint",
+        "showExecutionPlacement",
+        "showExecutionWorktreeStatus",
+        "showProject",
+        "showProjectContext",
+        "showWorkspace",
+        "showWorkspaceContext",
+        "showWorkspaceExecution",
+      ],
+    },
   ),
   ...lazyDependencies(
     loadProvider,
     (module, node) => module.makeProviderClient(node),
-    ["listProviderPools"],
-    profile,
+    { ...binding, names: ["listProviderPools"] },
   ),
   ...lazyDependencies(
     loadOrchestration,
     (module, node) => module.makeOrchestrationClient(node),
-    [
-      "acknowledgeRunDelivery",
-      "cancelRunQuestion",
-      "checkRunInbox",
-      "createRun",
-      "listRuns",
-      "listTasks",
-      "openRunQuestion",
-      "replyRunQuestion",
-      "settleRunDispatchTerminal",
-      "showDispatch",
-      "showRun",
-      "showTask",
-    ],
-    profile,
+    {
+      ...binding,
+      names: [
+        "acknowledgeRunDelivery",
+        "cancelRunQuestion",
+        "checkRunInbox",
+        "createRun",
+        "listRuns",
+        "listTasks",
+        "openRunQuestion",
+        "replyRunQuestion",
+        "settleRunDispatchTerminal",
+        "showDispatch",
+        "showRun",
+        "showTask",
+      ],
+    },
   ),
   ...lazyDependencies(
     loadSession,
     (module, node) => module.makeSessionClient(node),
-    [
-      "acknowledgeAttachedSessionDelivery",
-      "checkAttachedSessionInbox",
-      "applyExecutionRelocation",
-      "confirmAgentPermission",
-      "previewAgentPermission",
-      "createSession",
-      "listSessionEvents",
-      "planExecutionRelocation",
-      "reconcileExecutionRelocation",
-      "listSessions",
-      "observeSessions",
-      "resumeSession",
-      "sendAttachedSessionMessage",
-      "showExecutionRelocation",
-      "showSession",
-      "startSession",
-      "stopSession",
-    ],
-    profile,
+    {
+      ...binding,
+      names: [
+        "acknowledgeAttachedSessionDelivery",
+        "checkAttachedSessionInbox",
+        "applyExecutionRelocation",
+        "confirmAgentPermission",
+        "previewAgentPermission",
+        "createSession",
+        "listSessionEvents",
+        "planExecutionRelocation",
+        "reconcileExecutionRelocation",
+        "listSessions",
+        "observeSessions",
+        "resumeSession",
+        "sendAttachedSessionMessage",
+        "showExecutionRelocation",
+        "showSession",
+        "startSession",
+        "stopSession",
+      ],
+    },
   ),
   ...lazyDependencies(
     loadTerminal,
     (module, node) => module.makeTerminalClient(node),
-    [
-      "acquireTerminalController",
-      "closeTerminal",
-      "createTerminal",
-      "listTerminalEvents",
-      "listTerminals",
-      "readTerminal",
-      "releaseTerminalController",
-      "requestTerminalController",
-      "resizeTerminal",
-      "showTerminal",
-      "showTerminalControllerRequest",
-      "signalTerminal",
-      "writeTerminalInput",
-    ],
-    profile,
+    {
+      ...binding,
+      names: [
+        "acquireTerminalController",
+        "closeTerminal",
+        "createTerminal",
+        "listTerminalEvents",
+        "listTerminals",
+        "readTerminal",
+        "releaseTerminalController",
+        "requestTerminalController",
+        "resizeTerminal",
+        "showTerminal",
+        "showTerminalControllerRequest",
+        "signalTerminal",
+        "writeTerminalInput",
+      ],
+    },
   ),
-  ...lazyDependencies(
-    loadTurn,
-    (module, node) => module.makeTurnClient(node),
-    ["interruptTurn", "sendTurn", "showTurn", "waitTurns"],
-    profile,
-  ),
+  ...lazyDependencies(loadTurn, (module, node) => module.makeTurnClient(node), {
+    ...binding,
+    names: ["interruptTurn", "sendTurn", "showTurn", "waitTurns"],
+  }),
   ...lazyDependencies(
     loadContext,
     (module, node) => module.makeContextClient(node),
-    ["showAttachedCurrentContext", "showCurrentContext"],
-    profile,
+    { ...binding, names: ["showAttachedCurrentContext", "showCurrentContext"] },
   ),
   ...lazyDependencies(
     loadPortLease,
     (module, node) => module.makePortLeaseClient(node),
-    [
-      "acquirePortLease",
-      "listPortLeases",
-      "releasePortLease",
-      "renewPortLease",
-    ],
-    profile,
+    {
+      ...binding,
+      names: [
+        "acquirePortLease",
+        "listPortLeases",
+        "releasePortLease",
+        "renewPortLease",
+      ],
+    },
   ),
-  ...lazyDependencies(
-    loadMcp,
-    (module, node) => module.makeMcpClient(node),
-    ["serveMcp"],
-    profile,
-  ),
+  ...lazyDependencies(loadMcp, (module, node) => module.makeMcpClient(node), {
+    ...binding,
+    names: ["serveMcp"],
+  }),
   ...lazyDependencies(
     loadStatus,
     (module, node) => module.makeStatusClient(node),
-    ["createMonitorBootstrap", "readStatus"],
-    profile,
+    { ...binding, names: ["createMonitorBootstrap", "readStatus"] },
   ),
 });
 
-export const runCli = makeCli(makeDefaultCliDependencies);
+/**
+ * The default dependencies, each loading its command module on first use. A
+ * connector replaces the SDK's Node discovery; tests use one to reach a
+ * scripted Node.
+ */
+export const makeCliDependencies =
+  (connector?: CliNodeConnector): CliDependencyResolver =>
+  (profile) =>
+    makeDefaultCliDependencies({
+      ...(connector === undefined ? {} : { connector }),
+      ...(profile === undefined ? {} : { profile }),
+    });
+
+export const runCli = makeCli(makeCliDependencies());

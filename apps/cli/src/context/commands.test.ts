@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { InvocationContextShowResult } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
-
-const unexpected = (): Promise<never> =>
-  Promise.reject(new Error("The dependency should not be called."));
+import type { CliDependencies, CliIo } from "../index.js";
+import { makeTestCli, unexpected } from "../testing/cli.js";
 
 const projection: InvocationContextShowResult = {
   actorId: "actor_local_user",
@@ -83,10 +82,9 @@ const captureIo = () => {
 
 void test("prints a compact deterministic context.show JSON projection", async () => {
   const capture = captureIo();
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
-      showCurrentContext: () =>
-        Promise.resolve({ ok: true, value: projection }),
+      showCurrentContext: () => Effect.succeed({ ok: true, value: projection }),
     }),
   );
   assert.equal(
@@ -129,10 +127,10 @@ void test("prints a bounded attached Session projection without private authorit
     },
     schemaVersion: "maia.invocation-context/v1",
   };
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       showAttachedCurrentContext: () =>
-        Promise.resolve({ ok: true, value: attached }),
+        Effect.succeed({ ok: true, value: attached }),
     }),
   );
   assert.equal(
@@ -162,10 +160,9 @@ void test("prints a bounded attached Session projection without private authorit
 
 void test("prints human TSV without a node identity", async () => {
   const capture = captureIo();
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
-      showCurrentContext: () =>
-        Promise.resolve({ ok: true, value: projection }),
+      showCurrentContext: () => Effect.succeed({ ok: true, value: projection }),
     }),
   );
   assert.equal(await cli(["context", "show"], "0.0.0", capture.io), 0);
@@ -179,7 +176,7 @@ void test("prints human TSV without a node identity", async () => {
 
 void test("rejects identity selectors and unknown options", async () => {
   const capture = captureIo();
-  const cli = makeCli(makeDependencies());
+  const cli = makeTestCli(makeDependencies());
   assert.equal(
     await cli(
       ["context", "show", "--session-id", "session_01", "--json"],
@@ -199,7 +196,7 @@ void test("rejects descriptor, credential, and identity selectors beside attache
     ["--fd", "--credential", "--attachment-id", "--session-id"].map(
       async (option) => {
         const capture = captureIo();
-        const cli = makeCli(makeDependencies());
+        const cli = makeTestCli(makeDependencies());
         assert.equal(
           await cli(
             ["context", "show", "--attached", option, "spoofed", "--json"],
@@ -219,10 +216,10 @@ void test("rejects descriptor, credential, and identity selectors beside attache
 
 void test("maps an unreachable node to node_context_unavailable", async () => {
   const capture = captureIo();
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       showCurrentContext: () =>
-        Promise.resolve({
+        Effect.succeed({
           error: {
             code: "node_context_unavailable",
             message: "The authenticated Maia node is unavailable.",

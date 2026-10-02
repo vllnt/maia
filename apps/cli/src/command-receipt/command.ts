@@ -2,10 +2,12 @@ import {
   DEFAULT_RECEIPT_LIST_PAGE_SIZE,
   type ReceiptListParameters,
 } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
   parseOptions,
   requirePositionals,
   writeNodeResult,
@@ -61,41 +63,44 @@ const readReceiptListParameters = (
   };
 };
 
-const runReceiptList = async (
+const runReceiptList = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const result = await context.dependencies.listReceipts(
-    readReceiptListParameters(tokens),
-  );
-  return writeNodeResult(result, context, projectReceiptListResult);
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const result = yield* context.dependencies.listReceipts(
+      readReceiptListParameters(tokens),
+    );
+    return writeNodeResult(result, context, projectReceiptListResult);
+  });
 
-const runReceiptShow = async (
+const runReceiptShow = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set());
-  requirePositionals(parsed.positionals, 1, RECEIPT_SHOW_USAGE);
-  const commandId = parsed.positionals[0];
-  if (commandId === undefined) {
-    throw new CliArgumentError("The command identifier is missing.");
-  }
-  const result = await context.dependencies.getReceipt(commandId);
-  return writeNodeResult(result, context, (value) => ({
-    command: "receipt.show",
-    result: value,
-  }));
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set());
+    requirePositionals(parsed.positionals, 1, RECEIPT_SHOW_USAGE);
+    const commandId = parsed.positionals[0];
+    if (commandId === undefined) {
+      throw new CliArgumentError("The command identifier is missing.");
+    }
+    const result = yield* context.dependencies.getReceipt(commandId);
+    return writeNodeResult(result, context, (value) => ({
+      command: "receipt.show",
+      result: value,
+    }));
+  });
 
-export const runReceiptCommand = async (
+export const runReceiptCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const [subcommand, ...rest] = tokens;
-  if (subcommand === "list") return runReceiptList(rest, context);
-  if (subcommand === "show") return runReceiptShow(rest, context);
-  throw new CliArgumentError(
-    `Usage: ${RECEIPT_LIST_USAGE} | ${RECEIPT_SHOW_USAGE}`,
-  );
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const [subcommand, ...rest] = tokens;
+    if (subcommand === "list") return yield* runReceiptList(rest, context);
+    if (subcommand === "show") return yield* runReceiptShow(rest, context);
+    throw new CliArgumentError(
+      `Usage: ${RECEIPT_LIST_USAGE} | ${RECEIPT_SHOW_USAGE}`,
+    );
+  });

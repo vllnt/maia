@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import {
   CliArgumentError,
   type CommandContext,
+  recoverStdin,
 } from "../command-line/index.js";
 
 import { safeLoginError } from "./failure.js";
@@ -18,21 +19,30 @@ import { safeLoginError } from "./failure.js";
  * stores one credential per provider, so a second sign-in replaces the first.
  */
 export type AgentProviderAccess = {
-  readonly list: () => Promise<readonly MaiaAgentProvider[]>;
+  readonly list: () => Effect.Effect<readonly MaiaAgentProvider[], unknown>;
   readonly login: (input: {
     readonly authType: MaiaProviderAuthType;
     readonly interaction: MaiaLoginInteraction;
     readonly providerId: string;
-  }) => Promise<void>;
+  }) => Effect.Effect<void, unknown>;
 };
 
+/** The agent package's Promise API, lifted once. */
 const defaultAccess: AgentProviderAccess = {
   list: () =>
-    import("@maiaos/agent").then((agent) => agent.listMaiaAgentProviders()),
+    Effect.tryPromise({
+      catch: (error) => error,
+      try: () =>
+        import("@maiaos/agent").then((agent) => agent.listMaiaAgentProviders()),
+    }),
   login: (input) =>
-    import("@maiaos/agent").then((agent) =>
-      agent.loginMaiaAgentProvider(input),
-    ),
+    Effect.tryPromise({
+      catch: (error) => error,
+      try: () =>
+        import("@maiaos/agent").then((agent) =>
+          agent.loginMaiaAgentProvider(input),
+        ),
+    }),
 };
 
 const access = (context: CommandContext): AgentProviderAccess =>
@@ -43,15 +53,20 @@ const isSafeError = (error: unknown): error is Error =>
   error instanceof CliArgumentError ||
   (error instanceof Error && error.name === "MaiaLoginError");
 
-const fromPromise = <TValue>(run: () => Promise<TValue>, failure: string) =>
-  Effect.tryPromise({
-    catch: (error) => (isSafeError(error) ? error : safeLoginError(failure)),
-    try: run,
-  });
+/** Keeps a safe error; any other failure becomes `failure`, a fixed message. */
+const safely =
+  (failure: string) =>
+  (error: unknown): Error =>
+    isSafeError(error) ? error : safeLoginError(failure);
+
+const safeEffect = <TValue>(
+  effect: Effect.Effect<TValue, unknown>,
+  failure: string,
+) => Effect.mapError(effect, safely(failure));
 
 export const listAgentProviders = (context: CommandContext) =>
-  fromPromise(
-    () => access(context).list(),
+  safeEffect(
+    access(context).list(),
     "Maia could not read the Maia agent's model providers.",
   );
 
@@ -61,40 +76,50 @@ const authLabel = (type: MaiaProviderAuthType): string =>
 const cancelled = () => new CliArgumentError("Sign-in cancelled.");
 
 /** A numbered choice resolves to its id; an unknown answer refuses rather than guess. */
-const chosen = (question: MaiaLoginQuestion, answer: string): string => {
+const chosen = (
+  question: MaiaLoginQuestion,
+  answer: string,
+): Effect.Effect<string, CliArgumentError> => {
   const choices = question.choices ?? [];
-  if (choices.length === 0) return answer;
+  if (choices.length === 0) return Effect.succeed(answer);
   const choice =
     choices[Number(answer) - 1] ?? choices.find((item) => item.id === answer);
-  if (choice === undefined)
-    throw new CliArgumentError(
-      `Choose a number from 1 to ${String(choices.length)}.`,
-    );
-  return choice.id;
+  return choice === undefined
+    ? Effect.fail(
+        new CliArgumentError(
+          `Choose a number from 1 to ${String(choices.length)}.`,
+        ),
+      )
+    : Effect.succeed(choice.id);
 };
 
-/** Asks at the terminal; Ctrl-C or Ctrl-D cancels the sign-in instead of answering. */
-const askTerminal = async (
-  context: CommandContext,
-  question: MaiaLoginQuestion,
-): Promise<string> => {
-  context.io.stderr(
-    (question.choices ?? [])
-      .map((choice, index) => `  ${String(index + 1)}) ${choice.label}\n`)
-      .join(""),
-  );
-  const answer = await context.io.prompt?.(`${question.message} `, {
+const promptAnswer = (context: CommandContext, question: MaiaLoginQuestion) =>
+  context.io.prompt?.(`${question.message} `, {
     secret: question.secret,
     ...(question.signal === undefined ? {} : { signal: question.signal }),
-  });
-  if (answer === undefined) throw cancelled();
-  return chosen(question, answer);
-};
+  }) ?? Effect.undefined;
 
+/** Asks at the terminal; Ctrl-C or Ctrl-D cancels the sign-in instead of answering. */
+const askTerminal = (
+  context: CommandContext,
+  question: MaiaLoginQuestion,
+): Effect.Effect<string, CliArgumentError> =>
+  Effect.gen(function* () {
+    context.io.stderr(
+      (question.choices ?? [])
+        .map((choice, index) => `  ${String(index + 1)}) ${choice.label}\n`)
+        .join(""),
+    );
+    const answer = yield* promptAnswer(context, question);
+    if (answer === undefined) return yield* cancelled();
+    return yield* chosen(question, answer);
+  });
+
+/** Pi's sign-in asks through Promise callbacks; each answer runs one prompt. */
 const terminalInteraction = (
   context: CommandContext,
 ): MaiaLoginInteraction => ({
-  ask: (question) => askTerminal(context, question),
+  ask: (question) => Effect.runPromise(askTerminal(context, question)),
   show: (text) => {
     context.io.stderr(`${text}\n`);
   },
@@ -136,16 +161,15 @@ const askAuthType = (
   context: CommandContext,
   provider: MaiaAgentProvider,
 ): Effect.Effect<MaiaProviderAuthType, Error> =>
-  fromPromise(
-    () =>
-      askTerminal(context, {
-        choices: provider.authTypes.map((type) => ({
-          id: type,
-          label: authLabel(type),
-        })),
-        message: `Sign ${provider.name} in with:`,
-        secret: false,
-      }),
+  safeEffect(
+    askTerminal(context, {
+      choices: provider.authTypes.map((type) => ({
+        id: type,
+        label: authLabel(type),
+      })),
+      message: `Sign ${provider.name} in with:`,
+      secret: false,
+    }),
     "Sign-in cancelled.",
   ).pipe(Effect.map((answer) => (answer === "oauth" ? "oauth" : "api_key")));
 
@@ -184,9 +208,9 @@ const readKey = (context: CommandContext) => {
   const stdin = context.io.stdin;
   return stdin === undefined
     ? Effect.fail(new CliArgumentError("Standard input is unavailable."))
-    : fromPromise(
-        () => stdin({ label: "API key", maxBytes: 8 * 1024, maxChunks: 8 }),
-        "Maia could not read the key from standard input.",
+    : recoverStdin(
+        stdin({ label: "API key", maxBytes: 8 * 1024, maxChunks: 8 }),
+        safely("Maia could not read the key from standard input."),
       );
 };
 
@@ -222,13 +246,12 @@ export const signInAgentProvider = (
       return yield* refuseWithoutTerminal(provider);
     const authType = yield* authTypeFor(context, provider, input.keyFromStdin);
     const interaction = yield* interactionFor(context, input);
-    yield* fromPromise(
-      () =>
-        access(context).login({
-          authType,
-          interaction,
-          providerId: provider.id,
-        }),
+    yield* safeEffect(
+      access(context).login({
+        authType,
+        interaction,
+        providerId: provider.id,
+      }),
       `The ${provider.name} sign-in did not complete.`,
     );
     return provider;

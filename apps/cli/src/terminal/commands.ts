@@ -1,8 +1,10 @@
 import type { TerminalCreateResult } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
   type ParsedOptions,
   parseOptions,
   readCursor,
@@ -116,23 +118,21 @@ const makeTerminalCreateInput = (
       };
 };
 
-const runTerminalCreate = async (
+const runTerminalCreate = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const { parsed, workspaceId } = parseTerminalCreate(tokens);
-  const input = makeTerminalCreateInput(parsed, workspaceId);
-  const result = await context.dependencies.createTerminal(input);
-  return writeNodeResult(result, context, (value) => ({
-    command: "terminal.create",
-    result: summarizeTerminalCreation(value),
-  }));
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { parsed, workspaceId } = parseTerminalCreate(tokens);
+    const input = makeTerminalCreateInput(parsed, workspaceId);
+    const result = yield* context.dependencies.createTerminal(input);
+    return writeNodeResult(result, context, (value) => ({
+      command: "terminal.create",
+      result: summarizeTerminalCreation(value),
+    }));
+  });
 
-const runTerminalList = async (
-  tokens: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
+const parseTerminalList = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
     new Set(["--after", "--limit", "--workspace"]),
@@ -146,82 +146,103 @@ const runTerminalList = async (
   if (workspaceId === undefined) {
     throw new CliArgumentError("Option '--workspace' is required.");
   }
-  const result = await context.dependencies.listTerminals({
+  return {
     afterCursor: readCursor(parsed.options.get("--after")),
     limit: readPageSize(parsed.options.get("--limit")),
     workspaceId,
-  });
-  return writeNodeResult(result, context, (value) =>
-    projectTerminalListResult(
-      value,
-      workspaceId,
-      terminalOutputAudience(context.json),
-    ),
-  );
+  };
 };
 
-const runTerminalShow = async (
+const runTerminalList = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set());
-  requirePositionals(parsed.positionals, 1, "maia terminal show <terminal-id>");
-  const terminalId = parsed.positionals[0];
-  if (terminalId === undefined) {
-    throw new CliArgumentError("The terminal identifier is missing.");
-  }
-  const result = await context.dependencies.showTerminal(terminalId);
-  return writeNodeResult(result, context, (value) =>
-    projectTerminalShowResult(value, terminalOutputAudience(context.json)),
-  );
-};
-
-const runTerminalEvents = async (
-  tokens: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-  requirePositionals(
-    parsed.positionals,
-    1,
-    "maia terminal events <terminal-id>",
-  );
-  const terminalId = parsed.positionals[0];
-  if (terminalId === undefined) {
-    throw new CliArgumentError("The terminal identifier is missing.");
-  }
-  const result = await context.dependencies.listTerminalEvents({
-    afterTerminalCursor: readCursor(parsed.options.get("--after")),
-    limit: readTerminalEventPageSize(parsed.options.get("--limit")),
-    terminalId,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const page = parseTerminalList(tokens);
+    const { workspaceId } = page;
+    const result = yield* context.dependencies.listTerminals(page);
+    return writeNodeResult(result, context, (value) =>
+      projectTerminalListResult(
+        value,
+        workspaceId,
+        terminalOutputAudience(context.json),
+      ),
+    );
   });
-  return writeNodeResult(result, context, (value) =>
-    projectTerminalEventsResult(value, terminalOutputAudience(context.json)),
-  );
-};
 
-const runTerminalRead = async (
+const runTerminalShow = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-  requirePositionals(parsed.positionals, 1, "maia terminal read <terminal-id>");
-  const terminalId = parsed.positionals[0];
-  if (terminalId === undefined) {
-    throw new CliArgumentError("The terminal identifier is missing.");
-  }
-  const result = await context.dependencies.readTerminal({
-    afterChunkCursor: readCursor(parsed.options.get("--after")),
-    limit: readTerminalChunkPageSize(parsed.options.get("--limit")),
-    terminalId,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set());
+    requirePositionals(
+      parsed.positionals,
+      1,
+      "maia terminal show <terminal-id>",
+    );
+    const terminalId = parsed.positionals[0];
+    if (terminalId === undefined) {
+      throw new CliArgumentError("The terminal identifier is missing.");
+    }
+    const result = yield* context.dependencies.showTerminal(terminalId);
+    return writeNodeResult(result, context, (value) =>
+      projectTerminalShowResult(value, terminalOutputAudience(context.json)),
+    );
   });
-  return writeNodeResult(result, context, projectTerminalReadResult);
-};
+
+const runTerminalEvents = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
+    requirePositionals(
+      parsed.positionals,
+      1,
+      "maia terminal events <terminal-id>",
+    );
+    const terminalId = parsed.positionals[0];
+    if (terminalId === undefined) {
+      throw new CliArgumentError("The terminal identifier is missing.");
+    }
+    const result = yield* context.dependencies.listTerminalEvents({
+      afterTerminalCursor: readCursor(parsed.options.get("--after")),
+      limit: readTerminalEventPageSize(parsed.options.get("--limit")),
+      terminalId,
+    });
+    return writeNodeResult(result, context, (value) =>
+      projectTerminalEventsResult(value, terminalOutputAudience(context.json)),
+    );
+  });
+
+const runTerminalRead = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
+    requirePositionals(
+      parsed.positionals,
+      1,
+      "maia terminal read <terminal-id>",
+    );
+    const terminalId = parsed.positionals[0];
+    if (terminalId === undefined) {
+      throw new CliArgumentError("The terminal identifier is missing.");
+    }
+    const result = yield* context.dependencies.readTerminal({
+      afterChunkCursor: readCursor(parsed.options.get("--after")),
+      limit: readTerminalChunkPageSize(parsed.options.get("--limit")),
+      terminalId,
+    });
+    return writeNodeResult(result, context, projectTerminalReadResult);
+  });
 
 export const runTerminalCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   const [subcommand, ...rest] = tokens;
   if (subcommand === "close") return runTerminalClose(rest, context);
   if (subcommand === "controller")

@@ -6,10 +6,12 @@ import {
   type TurnShowResult,
   type TurnTokenUsage,
 } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
   parseOptions,
   readExpectedRevision,
   requirePositionals,
@@ -68,25 +70,26 @@ const parseTurnSendArguments = (
   };
 };
 
-const runTurnSend = async (
+const runTurnSend = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const input = parseTurnSendArguments(tokens);
-  if (context.io.stdin === undefined) {
-    throw new CliArgumentError("Standard input is unavailable.");
-  }
-  const prompt = await context.io.stdin({
-    label: "turn prompt",
-    maxBytes: MAX_TURN_INPUT_BYTES,
-    maxChunks: 1024,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = parseTurnSendArguments(tokens);
+    if (context.io.stdin === undefined) {
+      throw new CliArgumentError("Standard input is unavailable.");
+    }
+    const prompt = yield* context.io.stdin({
+      label: "turn prompt",
+      maxBytes: MAX_TURN_INPUT_BYTES,
+      maxChunks: 1024,
+    });
+    const result = yield* context.dependencies.sendTurn({ ...input, prompt });
+    return writeNodeResult(result, context, (value) => ({
+      command: "turn.send",
+      result: summarizeTurnMutation(value),
+    }));
   });
-  const result = await context.dependencies.sendTurn({ ...input, prompt });
-  return writeNodeResult(result, context, (value) => ({
-    command: "turn.send",
-    result: summarizeTurnMutation(value),
-  }));
-};
 
 type TurnInterruptArguments = {
   readonly commandId?: string;
@@ -120,17 +123,18 @@ const parseTurnInterruptArguments = (
   };
 };
 
-const runTurnInterrupt = async (
+const runTurnInterrupt = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const input = parseTurnInterruptArguments(tokens);
-  const result = await context.dependencies.interruptTurn(input);
-  return writeNodeResult(result, context, (value) => ({
-    command: "turn.interrupt",
-    result: summarizeTurnMutation(value),
-  }));
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = parseTurnInterruptArguments(tokens);
+    const result = yield* context.dependencies.interruptTurn(input);
+    return writeNodeResult(result, context, (value) => ({
+      command: "turn.interrupt",
+      result: summarizeTurnMutation(value),
+    }));
+  });
 
 type TurnShowArguments = {
   readonly includeContent: boolean;
@@ -199,17 +203,18 @@ const summarizeTurnShow = (value: TurnShowResult, includeContent: boolean) =>
     ? { ...value, contentIncluded: true as const }
     : projectTurnWithoutContent(value);
 
-const runTurnShow = async (
+const runTurnShow = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const input = parseTurnShowArguments(tokens, context.json);
-  const result = await context.dependencies.showTurn(input.turnId);
-  return writeNodeResult(result, context, (value) => ({
-    command: "turn.show",
-    result: summarizeTurnShow(value, input.includeContent),
-  }));
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = parseTurnShowArguments(tokens, context.json);
+    const result = yield* context.dependencies.showTurn(input.turnId);
+    return writeNodeResult(result, context, (value) => ({
+      command: "turn.show",
+      result: summarizeTurnShow(value, input.includeContent),
+    }));
+  });
 
 const TURN_WAIT_USAGE =
   "maia turn wait <turn-id>... [--any] [--timeout <1..86400 seconds>]";
@@ -246,21 +251,22 @@ const parseTurnWaitArguments = (tokens: readonly string[]): WaitTurnsInput => {
 };
 
 /** Blocks until every (or, with --any, one) listed turn settles or the timeout ends. */
-const runTurnWait = async (
+const runTurnWait = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const input = parseTurnWaitArguments(tokens);
-  const { waitTurns } = context.dependencies;
-  if (waitTurns === undefined)
-    throw new CliArgumentError("Turn wait is unavailable.");
-  return writeTurnWaitResult(await waitTurns(input), context);
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = parseTurnWaitArguments(tokens);
+    const { waitTurns } = context.dependencies;
+    if (waitTurns === undefined)
+      throw new CliArgumentError("Turn wait is unavailable.");
+    return writeTurnWaitResult(yield* waitTurns(input), context);
+  });
 
 export const runTurnCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   const [subcommand, ...rest] = tokens;
   if (subcommand === "interrupt") return runTurnInterrupt(rest, context);
   if (subcommand === "send") return runTurnSend(rest, context);

@@ -1,16 +1,11 @@
-import type {
-  LocalNodeStatusResult,
-  MonitorBootstrapCreateResult,
-} from "@maiaos/sdk";
+import type { MonitorBootstrapCreateResult } from "@maiaos/sdk";
 
-import type { CliNodeOperations, CliNodeResult } from "../local-node/index.js";
+import type { CliNodeEffect, CliNodeOperations } from "../local-node/index.js";
 
 export const makeStatusClient = (node: CliNodeOperations) => ({
-  createMonitorBootstrap: (): Promise<
-    CliNodeResult<MonitorBootstrapCreateResult>
-  > =>
+  createMonitorBootstrap: (): CliNodeEffect<MonitorBootstrapCreateResult> =>
     node.runNodeClientOperation((client, options) =>
       client.createMonitorBootstrap(options),
     ),
-  readStatus: (): Promise<LocalNodeStatusResult> => node.readStatus(),
+  readStatus: () => node.readStatus,
 });

@@ -80,6 +80,7 @@ import type {
   WorkspaceSelectResult,
   WorkspaceShowResult,
 } from "@maiaos/sdk";
+import type * as Effect from "effect/Effect";
 
 import type { CliReceiptListResult } from "../command-receipt/index.js";
 import {
@@ -171,7 +172,11 @@ import type {
   CliHelpResult,
 } from "./help.js";
 import { HELP_USAGE } from "./help.js";
-import type { BoundedStdinRequest, PromptOptions } from "./input/index.js";
+import type {
+  BoundedStdinRequest,
+  CliArgumentError,
+  PromptOptions,
+} from "./input/index.js";
 
 const EXIT_DATA_NOT_FOUND = 66;
 const EXIT_USAGE = 64;
@@ -189,9 +194,12 @@ export type CliIo = {
   readonly prompt?: (
     question: string,
     options?: PromptOptions,
-  ) => Promise<string | undefined>;
+  ) => Effect.Effect<string | undefined>;
   readonly stderr: (text: string) => void;
-  readonly stdin?: (request: BoundedStdinRequest) => Promise<string>;
+  /** Reads standard input to its end within the request's bounds. */
+  readonly stdin?: (
+    request: BoundedStdinRequest,
+  ) => Effect.Effect<string, CliArgumentError>;
   readonly stdout: (text: string) => void;
 };
 

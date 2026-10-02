@@ -13,21 +13,21 @@ import {
   type PresentationSessionListResult,
 } from "@maiaos/sdk";
 
-import type { CliNodeOperations, CliNodeResult } from "../local-node/index.js";
+import type { CliNodeEffect, CliNodeOperations } from "../local-node/index.js";
 
 export type PresentationCliDependencies = {
   readonly showPresentationCatalog: (
     input: PresentationCatalogParameters,
-  ) => Promise<CliNodeResult<PresentationCatalogResult>>;
+  ) => CliNodeEffect<PresentationCatalogResult>;
   readonly showProjectList: (
     input: PresentationProjectListParameters,
-  ) => Promise<CliNodeResult<PresentationProjectListResult>>;
+  ) => CliNodeEffect<PresentationProjectListResult>;
   readonly showSessionList: (
     input: PresentationSessionListParameters,
-  ) => Promise<CliNodeResult<PresentationSessionListResult>>;
+  ) => CliNodeEffect<PresentationSessionListResult>;
   readonly showWorkspaceDirectory: (
     input: PresentationDirectoryParameters,
-  ) => Promise<CliNodeResult<PresentationDirectoryResult>>;
+  ) => CliNodeEffect<PresentationDirectoryResult>;
 };
 
 const catalog = (

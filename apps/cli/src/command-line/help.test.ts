@@ -3,7 +3,8 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { type CliIo, runCli } from "../index.js";
+import type { CliIo } from "../index.js";
+import { runTestCli } from "../testing/cli.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_OPERATION_USAGE,
@@ -271,7 +272,10 @@ void test("runCli JSON help is the classified index and family pages", async () 
   const unknownCapture = createIo();
   const extraCapture = createIo();
 
-  assert.equal(await runCli(["help", "--json"], "0.0.0", indexCapture.io), 0);
+  assert.equal(
+    await runTestCli(["help", "--json"], "0.0.0", indexCapture.io),
+    0,
+  );
   assert.deepEqual(JSON.parse(indexCapture.stdout.join("")), {
     ok: true,
     result: createHelpIndex("0.0.0"),
@@ -287,7 +291,7 @@ void test("runCli JSON help is the classified index and family pages", async () 
   );
 
   assert.equal(
-    await runCli(["help", "session", "--json"], "0.0.0", familyCapture.io),
+    await runTestCli(["help", "session", "--json"], "0.0.0", familyCapture.io),
     0,
   );
   assert.deepEqual(JSON.parse(familyCapture.stdout.join("")), {
@@ -296,7 +300,7 @@ void test("runCli JSON help is the classified index and family pages", async () 
   });
 
   assert.equal(
-    await runCli(["help", "turn", "--json"], "0.0.0", unknownCapture.io),
+    await runTestCli(["help", "turn", "--json"], "0.0.0", unknownCapture.io),
     0,
   );
   assert.deepEqual(JSON.parse(unknownCapture.stdout.join("")), {
@@ -310,7 +314,7 @@ void test("runCli JSON help is the classified index and family pages", async () 
   );
 
   assert.equal(
-    await runCli(
+    await runTestCli(
       ["help", "status", "project", "--json"],
       "0.0.0",
       extraCapture.io,
@@ -327,7 +331,7 @@ void test("keeps human help exhaustive and prints family usage without dumping t
   const indexCapture = createIo();
   const familyCapture = createIo();
 
-  assert.equal(await runCli(["help"], "0.0.0", indexCapture.io), 0);
+  assert.equal(await runTestCli(["help"], "0.0.0", indexCapture.io), 0);
   const humanIndex = indexCapture.stdout.join("");
   assert.deepEqual(
     HELP_USAGE.filter((usage) => !humanIndex.includes(usage)),
@@ -335,7 +339,10 @@ void test("keeps human help exhaustive and prints family usage without dumping t
   );
   assert.match(humanIndex, /Show command index/u);
 
-  assert.equal(await runCli(["help", "status"], "0.0.0", familyCapture.io), 0);
+  assert.equal(
+    await runTestCli(["help", "status"], "0.0.0", familyCapture.io),
+    0,
+  );
   assert.match(
     familyCapture.stdout.join(""),
     /maia \[--json\] \[--profile <name>\] status/u,

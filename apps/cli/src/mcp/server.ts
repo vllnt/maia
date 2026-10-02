@@ -3,7 +3,16 @@ import {
   type CoordinatorToolDefinition,
   coordinatorToolDefinitions,
 } from "@maiaos/sdk";
-import { Cause, Context, Effect, Exit, Layer, Logger } from "effect";
+import {
+  Cause,
+  Context,
+  Crypto,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Logger,
+} from "effect";
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 import type { Stdio } from "effect/Stdio";
 
@@ -60,6 +69,7 @@ const callFor = (
 const registerTools = (node: CliNodeOperations) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
+    const crypto = yield* Crypto.Crypto;
     yield* Effect.forEach(
       coordinatorToolDefinitions(),
       (definition) =>
@@ -67,7 +77,8 @@ const registerTools = (node: CliNodeOperations) =>
           server.addTool({
             annotations: Context.empty(),
             handle: (payload: unknown) =>
-              Effect.promise(() => call(node, payload)).pipe(
+              call(node, payload).pipe(
+                Effect.provideService(Crypto.Crypto, crypto),
                 Effect.map(toolResult),
               ),
             tool: toolFor(definition),
@@ -81,7 +92,7 @@ const registerTools = (node: CliNodeOperations) =>
 export const coordinatorMcpLayer = (
   node: CliNodeOperations,
   version: string,
-): Layer.Layer<never, Cause.IllegalArgumentError, Stdio> =>
+): Layer.Layer<never, Cause.IllegalArgumentError, Crypto.Crypto | Stdio> =>
   Layer.effectDiscard(registerTools(node)).pipe(
     Layer.provide(
       McpServer.layerStdio({
@@ -95,17 +106,20 @@ export const coordinatorMcpLayer = (
 /**
  * Serves until the client closes standard input, which ends the server cleanly.
  * Standard output carries the protocol alone, so logs go to standard error.
+ * The server runs on its own child fiber: the stdio protocol ends by
+ * interrupting the fiber that built it, and that must not be the caller's.
  */
 export const serveCoordinatorMcp = (
   node: CliNodeOperations,
   version: string,
   stdio: Layer.Layer<Stdio> = NodeStdio.layer,
-): Promise<number> =>
-  Effect.runPromiseExit(
-    Layer.launch(coordinatorMcpLayer(node, version)).pipe(
-      Effect.provide(stdio),
-      Effect.provideService(Logger.LogToStderr, true),
+): Effect.Effect<number, never, Crypto.Crypto> =>
+  Layer.launch(coordinatorMcpLayer(node, version)).pipe(
+    Effect.provide(stdio),
+    Effect.provideService(Logger.LogToStderr, true),
+    Effect.forkChild,
+    Effect.flatMap(Fiber.await),
+    Effect.map((exit) =>
+      Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause) ? 0 : 1,
     ),
-  ).then((exit) =>
-    Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause) ? 0 : 1,
   );

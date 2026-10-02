@@ -13,6 +13,7 @@ import { Effect } from "effect";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 import { makeCliNodeOperations } from "../local-node/index.js";
+import { runWithCliServices } from "../testing/cli.js";
 
 import { makePresentationClient } from "./client.js";
 
@@ -95,16 +96,14 @@ const capture = (body = JSON.stringify(parameters)) => {
       stderr.push(text);
     },
     stdin: (bounds) =>
-      Effect.runPromise(
-        Effect.sync(() => {
-          assert.deepEqual(bounds, {
-            label: "presentation input",
-            maxBytes: 8192,
-            maxChunks: 32,
-          });
-          return body;
-        }),
-      ),
+      Effect.sync(() => {
+        assert.deepEqual(bounds, {
+          label: "presentation input",
+          maxBytes: 8192,
+          maxChunks: 32,
+        });
+        return body;
+      }),
     stdout: (text) => {
       stdout.push(text);
     },
@@ -145,21 +144,17 @@ void test("Session presentation CLI forwards exact membership and Session cursor
       };
       const dependencies: Partial<CliDependencies> = {
         showSessionList: (value) =>
-          Effect.runPromise(
-            Effect.sync(() => {
-              assert.deepEqual(value, input);
-              return { ok: true, value: result } as const;
-            }),
-          ),
+          Effect.sync(() => {
+            assert.deepEqual(value, input);
+            return { ok: true, value: result } as const;
+          }),
       };
       const cli = makeCli(dependencies as CliDependencies);
       const output = capture(JSON.stringify(input));
-      const code = yield* Effect.promise(() =>
-        cli(
-          ["presentation", "sessions", "--input-stdin", "--json"],
-          "0.0.0",
-          output.io,
-        ),
+      const code = yield* cli(
+        ["presentation", "sessions", "--input-stdin", "--json"],
+        "0.0.0",
+        output.io,
       );
       assert.equal(code, 0);
       assert.deepEqual(JSON.parse(output.stdout.join("")), {
@@ -175,26 +170,20 @@ void test("presentation CLI preserves all read results and exact bounded inputs"
       const calls: unknown[] = [];
       const dependencies: Partial<CliDependencies> = {
         showPresentationCatalog: (input) =>
-          Effect.runPromise(
-            Effect.sync(() => {
-              calls.push(input);
-              return { ok: true, value: catalog } as const;
-            }),
-          ),
+          Effect.sync(() => {
+            calls.push(input);
+            return { ok: true, value: catalog } as const;
+          }),
         showProjectList: (input) =>
-          Effect.runPromise(
-            Effect.sync(() => {
-              calls.push(input);
-              return { ok: true, value: projects } as const;
-            }),
-          ),
+          Effect.sync(() => {
+            calls.push(input);
+            return { ok: true, value: projects } as const;
+          }),
         showWorkspaceDirectory: (input) =>
-          Effect.runPromise(
-            Effect.sync(() => {
-              calls.push(input);
-              return { ok: true, value: directory } as const;
-            }),
-          ),
+          Effect.sync(() => {
+            calls.push(input);
+            return { ok: true, value: directory } as const;
+          }),
       };
       const cli = makeCli((profile) => {
         assert.equal(profile, "fixture");
@@ -215,12 +204,10 @@ void test("presentation CLI preserves all read results and exact bounded inputs"
                   : parameters,
               ),
             );
-            const code = yield* Effect.promise(() =>
-              cli(
-                ["--profile", "fixture", "presentation", ...tokens, "--json"],
-                "0.0.0",
-                output.io,
-              ),
+            const code = yield* cli(
+              ["--profile", "fixture", "presentation", ...tokens, "--json"],
+              "0.0.0",
+              output.io,
             );
             assert.equal(code, 0);
             assert.deepEqual(JSON.parse(output.stdout.join("")), {
@@ -240,19 +227,15 @@ void test("presentation CLI rejects malformed input, authority and unsupported g
       let calls = 0;
       const dependencies: Partial<CliDependencies> = {
         showPresentationCatalog: () =>
-          Effect.runPromise(
-            Effect.sync(() => {
-              calls += 1;
-              return { ok: true, value: catalog } as const;
-            }),
-          ),
+          Effect.sync(() => {
+            calls += 1;
+            return { ok: true, value: catalog } as const;
+          }),
         showWorkspaceDirectory: () =>
-          Effect.runPromise(
-            Effect.sync(() => {
-              calls += 1;
-              return { ok: true, value: directory } as const;
-            }),
-          ),
+          Effect.sync(() => {
+            calls += 1;
+            return { ok: true, value: directory } as const;
+          }),
       };
       const cli = makeCli(dependencies as CliDependencies);
       const cases = [
@@ -297,12 +280,10 @@ void test("presentation CLI rejects malformed input, authority and unsupported g
         Effect.gen(function* () {
           const output = capture(entry.body);
           assert.notEqual(
-            yield* Effect.promise(() =>
-              cli(
-                ["presentation", ...entry.tokens, "--json"],
-                "0.0.0",
-                output.io,
-              ),
+            yield* cli(
+              ["presentation", ...entry.tokens, "--json"],
+              "0.0.0",
+              output.io,
             ),
             0,
           );
@@ -323,25 +304,21 @@ void test("presentation CLI preserves failure codes without exposing server diag
       const output = capture();
       const dependencies: Partial<CliDependencies> = {
         showWorkspaceDirectory: () =>
-          Effect.runPromise(
-            Effect.succeed({
-              error: {
-                code: "authentication_failed",
-                message: "private server diagnostic",
-                retryable: false,
-              },
-              ok: false,
-            } as const),
-          ),
+          Effect.succeed({
+            error: {
+              code: "authentication_failed",
+              message: "private server diagnostic",
+              retryable: false,
+            },
+            ok: false,
+          } as const),
       };
       const cli = makeCli(dependencies as CliDependencies);
       assert.notEqual(
-        yield* Effect.promise(() =>
-          cli(
-            ["presentation", "directory", "--input-stdin", "--json"],
-            "0.0.0",
-            output.io,
-          ),
+        yield* cli(
+          ["presentation", "directory", "--input-stdin", "--json"],
+          "0.0.0",
+          output.io,
         ),
         0,
       );
@@ -358,24 +335,23 @@ void test("presentation CLI preserves failure codes without exposing server diag
   ));
 
 void test("presentation client rejects invalid page before SDK discovery", () =>
-  Effect.runPromise(
+  runWithCliServices(
     Effect.gen(function* () {
       let discoveries = 0;
       const client = makePresentationClient(
         makeCliNodeOperations({
           connector: () =>
-            Effect.runPromise(
-              Effect.gen(function* () {
-                discoveries += 1;
-                return yield* Effect.fail(new Error("Unexpected discovery"));
-              }),
-            ),
+            Effect.gen(function* () {
+              discoveries += 1;
+              return yield* Effect.fail(new Error("Unexpected discovery"));
+            }),
           discoveryOptions: {},
         }),
       );
-      const result = yield* Effect.promise(() =>
-        client.showWorkspaceDirectory({ ...parameters, page: { limit: 101 } }),
-      );
+      const result = yield* client.showWorkspaceDirectory({
+        ...parameters,
+        page: { limit: 101 },
+      });
       assert.equal(result.ok, false);
       if (result.ok) throw new Error("Invalid request succeeded");
       assert.equal(result.error.code, "invalid_argument");

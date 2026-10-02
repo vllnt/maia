@@ -1,6 +1,5 @@
 import type {
   CoordinatorToolOperation,
-  LocalNodeClient,
   LocalNodeRequestOptions,
 } from "@maiaos/sdk";
 import {
@@ -29,12 +28,13 @@ import {
   workspaceListParametersSchema,
   workspaceShowParametersSchema,
 } from "@maiaos/sdk";
-import { Predicate } from "effect";
+import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
+import { type Effect, Predicate } from "effect";
 
 import {
   type CliMutationRecovery,
+  type CliNodeEffect,
   type CliNodeOperations,
-  type CliNodeResult,
   invalidNodeInput,
   type ParameterSchema,
 } from "../local-node/index.js";
@@ -43,7 +43,7 @@ import {
 export type CoordinatorCall = (
   node: CliNodeOperations,
   input: unknown,
-) => Promise<CliNodeResult<unknown>>;
+) => CliNodeEffect<unknown>;
 
 /** A mutation whose outcome is unknown reports its command id for reconciliation. */
 const recoveryOf = (input: unknown): CliMutationRecovery | undefined =>
@@ -56,10 +56,10 @@ const validated =
   <TParameters, TValue>(
     schema: ParameterSchema<TParameters>,
     run: (
-      client: LocalNodeClient,
+      client: LocalNodeEffectClient,
       parameters: TParameters,
       options: LocalNodeRequestOptions,
-    ) => Promise<TValue>,
+    ) => Effect.Effect<TValue, unknown>,
   ): CoordinatorCall =>
   (node, input) =>
     node.runValidatedNodeOperation(input, schema, run, recoveryOf(input));

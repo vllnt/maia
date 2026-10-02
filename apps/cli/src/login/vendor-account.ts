@@ -43,15 +43,17 @@ const createAccount = (
   name: string,
 ) =>
   callNode(context.dependencies.createConnection, (create) =>
-    create({
-      commandId: newCliIdentifier("command"),
-      configRootKind: "maia-managed",
-      executor: input.executor,
-      name,
-      ...(input.maxConcurrentSessions === undefined
-        ? {}
-        : { maxConcurrentSessions: input.maxConcurrentSessions }),
-    }),
+    Effect.flatMap(newCliIdentifier("command"), (commandId) =>
+      create({
+        commandId,
+        configRootKind: "maia-managed",
+        executor: input.executor,
+        name,
+        ...(input.maxConcurrentSessions === undefined
+          ? {}
+          : { maxConcurrentSessions: input.maxConcurrentSessions }),
+      }),
+    ),
   ).pipe(Effect.map((result) => result.connection));
 
 /** Maia reuses an account with this name when it can take this vendor's sign-in. */
@@ -93,13 +95,12 @@ const vendorSignIn = (
   connection: Connection,
   input: VendorLoginInput,
 ) =>
-  Effect.tryPromise({
-    catch: () => safeLoginError("The vendor sign-in could not start."),
-    try: () =>
-      (context.dependencies.runVendorLogin ?? runVendorLogin)(connection, {
-        deviceCode: input.deviceCode,
-      }),
+  (context.dependencies.runVendorLogin ?? runVendorLogin)(connection, {
+    deviceCode: input.deviceCode,
   }).pipe(
+    Effect.mapError(() =>
+      safeLoginError("The vendor sign-in could not start."),
+    ),
     Effect.flatMap((status) =>
       status === 0
         ? Effect.void
@@ -150,6 +151,22 @@ export const writeSignedIn = (
   return 0;
 };
 
+/** The Node's device-code sign-in of the account, under a fresh command ID. */
+const startDeviceCodeLogin = (
+  context: CommandContext,
+  connection: Connection,
+) =>
+  callNode(context.dependencies.startConnectionLogin, (start) =>
+    Effect.flatMap(newCliIdentifier("command"), (commandId) =>
+      start({
+        commandId,
+        connectionId: connection.connectionId,
+        expectedRevision: connection.revision,
+        flow: "device-code",
+      }),
+    ),
+  );
+
 /**
  * Without a terminal (an agent, a script), the Node starts a Codex device-code
  * sign-in and keeps it alive; the caller shows the link and code to a person.
@@ -166,16 +183,7 @@ export const signInThroughNode = (
         ),
       );
     const connection = yield* signableAccount(context, input);
-    const started = yield* callNode(
-      context.dependencies.startConnectionLogin,
-      (start) =>
-        start({
-          commandId: newCliIdentifier("command"),
-          connectionId: connection.connectionId,
-          expectedRevision: connection.revision,
-          flow: "device-code",
-        }),
-    );
+    const started = yield* startDeviceCodeLogin(context, connection);
     writeSuccess(
       { command: started.method, result: redactConnectionResult(started) },
       context.json,

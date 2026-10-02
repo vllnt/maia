@@ -3,28 +3,35 @@ import test from "node:test";
 
 import {
   COORDINATOR_TOOL_OPERATIONS,
-  type LocalNodeClient,
   MaiaClientError,
+  type MaiaTransport,
 } from "@maiaos/sdk";
-import type { DiscoveredNodeApiConnection } from "@maiaos/sdk/node";
+import * as Effect from "effect/Effect";
 
 import {
   type CliNodeOperations,
   makeCliNodeOperations,
 } from "../local-node/index.js";
+import { runWithCliServices } from "../testing/cli.js";
+import { NODE_STATUS } from "../testing/node-status.js";
+import {
+  answeringTransport,
+  scriptedConnection,
+  scriptedTransport,
+} from "../testing/scripted-node.js";
 
 import { COORDINATOR_CALLS } from "./calls.js";
 
-const nodeWith = (client: Partial<LocalNodeClient>) => {
+/** Coordinator calls over the real SDK client and `transport`, counting discoveries. */
+const nodeWith = (transport: MaiaTransport) => {
   const discoveries: string[] = [];
+  const connection = scriptedConnection(transport);
   const node: CliNodeOperations = makeCliNodeOperations({
-    connector: () => {
-      discoveries.push("connect");
-      return Promise.resolve({
-        client,
-        status: {},
-      } as unknown as DiscoveredNodeApiConnection);
-    },
+    connector: () =>
+      Effect.sync(() => {
+        discoveries.push("connect");
+        return connection;
+      }),
     discoveryOptions: {},
   });
   return { discoveries, node };
@@ -48,18 +55,24 @@ const withNullConnection: unknown = JSON.parse(
 );
 
 void test("invalid tool arguments fail before Node discovery", async () => {
-  const { discoveries, node } = nodeWith({});
-  const results = await Promise.all([
-    call("node.status")(node, { extra: true }),
-    call("turn.wait")(node, { mode: "all", turnIds: [], waitMilliseconds: 1 }),
-    call("turn.wait")(node, {
-      mode: "all",
-      turnIds: ["turn_a"],
-      waitMilliseconds: 4001,
-    }),
-    call("session.create")(node, withNullConnection),
-    call("session.list")(node, "project_a"),
-  ]);
+  const { discoveries, node } = nodeWith(answeringTransport(NODE_STATUS));
+  const results = await runWithCliServices(
+    Effect.all([
+      call("node.status")(node, { extra: true }),
+      call("turn.wait")(node, {
+        mode: "all",
+        turnIds: [],
+        waitMilliseconds: 1,
+      }),
+      call("turn.wait")(node, {
+        mode: "all",
+        turnIds: ["turn_a"],
+        waitMilliseconds: 4001,
+      }),
+      call("session.create")(node, withNullConnection),
+      call("session.list")(node, "project_a"),
+    ]),
+  );
   results.forEach((result) => {
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.error.code, "invalid_argument");
@@ -69,23 +82,31 @@ void test("invalid tool arguments fail before Node discovery", async () => {
 
 void test("valid tool arguments reach the matching SDK method", async () => {
   const seen: unknown[] = [];
-  const { node } = nodeWith({
-    status: () => Promise.resolve({ method: "node.status" } as never),
-    waitTurns: (parameters) => {
-      seen.push(parameters);
-      return Promise.resolve({
-        method: "turn.wait",
-        satisfied: true,
-        turns: [],
-      });
-    },
-  });
-  const wait = await call("turn.wait")(node, {
-    mode: "any",
-    turnIds: ["turn_a"],
-    waitMilliseconds: 4000,
-  });
-  const status = await call("node.status")(node, {});
+  const { node } = nodeWith(
+    scriptedTransport((payload) => {
+      const request = payload as {
+        readonly method: string;
+        readonly parameters?: unknown;
+      };
+      if (request.method !== "turn.wait")
+        return { ok: true, result: NODE_STATUS };
+      seen.push(request.parameters);
+      return {
+        ok: true,
+        result: { method: "turn.wait", satisfied: true, turns: [] },
+      };
+    }),
+  );
+  const [wait, status] = await runWithCliServices(
+    Effect.all([
+      call("turn.wait")(node, {
+        mode: "any",
+        turnIds: ["turn_a"],
+        waitMilliseconds: 4000,
+      }),
+      call("node.status")(node, {}),
+    ]),
+  );
   assert.deepEqual(wait, {
     ok: true,
     value: { method: "turn.wait", satisfied: true, turns: [] },
@@ -93,19 +114,21 @@ void test("valid tool arguments reach the matching SDK method", async () => {
   assert.deepEqual(seen, [
     { mode: "any", turnIds: ["turn_a"], waitMilliseconds: 4000 },
   ]);
-  assert.deepEqual(status, { ok: true, value: { method: "node.status" } });
+  assert.deepEqual(status, { ok: true, value: NODE_STATUS });
 });
 
 void test("an unknown mutation outcome returns the command id to reconcile", async () => {
   const { node } = nodeWith({
-    createSession: () =>
+    request: () =>
       Promise.reject(new MaiaClientError("outcome_unknown", "Lost.")),
   });
-  const result = await call("session.create")(node, {
-    commandId: "command_create_a",
-    expectedRevision: "0",
-    workspaceId: "workspace_a",
-  });
+  const result = await runWithCliServices(
+    call("session.create")(node, {
+      commandId: "command_create_a",
+      expectedRevision: "0",
+      workspaceId: "workspace_a",
+    }),
+  );
   assert.deepEqual(result, {
     error: {
       code: "outcome_unknown",

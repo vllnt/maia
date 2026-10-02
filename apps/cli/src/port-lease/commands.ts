@@ -1,9 +1,13 @@
+import * as Effect from "effect/Effect";
+
 import {
   CliArgumentError,
+  type CliServices,
   type CommandContext,
+  type CommandEffect,
   writeNodeResult,
 } from "../command-line/index.js";
-import type { CliNodeResult } from "../local-node/index.js";
+import type { CliNodeEffect } from "../local-node/index.js";
 
 import {
   readPortLease,
@@ -13,23 +17,28 @@ import {
 } from "./input.js";
 import type { PortLeaseCliResult } from "./output/index.js";
 
-const run = async <TInput>(
-  operation:
-    ((input: TInput) => Promise<CliNodeResult<PortLeaseCliResult>>) | undefined,
-  input: TInput,
+const run = <TInput>(
+  operation: ((input: TInput) => CliNodeEffect<PortLeaseCliResult>) | undefined,
+  input: Effect.Effect<TInput, never, CliServices>,
   context: CommandContext,
-): Promise<number> => {
-  if (operation === undefined) throw new Error("Missing port lease client.");
-  return writeNodeResult(await operation(input), context, (value) => ({
-    command: value.method,
-    result: value,
-  }));
+): CommandEffect => {
+  if (operation === undefined)
+    return Effect.die(new Error("Missing port lease client."));
+  return input.pipe(
+    Effect.flatMap(operation),
+    Effect.map((result) =>
+      writeNodeResult(result, context, (value) => ({
+        command: value.method,
+        result: value,
+      })),
+    ),
+  );
 };
 
 type PortAction = (
   rest: readonly string[],
   context: CommandContext,
-) => Promise<number>;
+) => CommandEffect;
 
 const actions: ReadonlyMap<string, PortAction> = new Map<string, PortAction>([
   [
@@ -62,7 +71,7 @@ const actions: ReadonlyMap<string, PortAction> = new Map<string, PortAction>([
 export const runPortCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   const [action = "", ...rest] = tokens;
   const selected = actions.get(action);
   if (selected === undefined)

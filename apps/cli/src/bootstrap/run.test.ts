@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import * as Effect from "effect/Effect";
+
 import type { CliIo } from "../command-line/index.js";
 
 import {
@@ -51,7 +53,9 @@ void test("starts Agent without importing the product CLI", async () => {
   };
 
   assert.equal(
-    await runMaiaBootstrap(input(["agent", "-ne"], capture.io), dependencies),
+    await Effect.runPromise(
+      runMaiaBootstrap(input(["agent", "-ne"], capture.io), dependencies),
+    ),
     17,
   );
   assert.equal(productLoads, 0);
@@ -75,9 +79,11 @@ void test("routes normal Agent invocations directly to the agent", async () => {
   };
 
   assert.equal(
-    await runMaiaBootstrap(
-      input(["agent", "-e", "review.ts", "--plan"], capture.io),
-      dependencies,
+    await Effect.runPromise(
+      runMaiaBootstrap(
+        input(["agent", "-e", "review.ts", "--plan"], capture.io),
+        dependencies,
+      ),
     ),
     19,
   );
@@ -101,15 +107,17 @@ void test("routes a profile-prefixed Agent invocation to product validation", as
             "agent",
             "prompt",
           ]);
-          return Promise.resolve(64);
+          return Effect.succeed(64);
         },
       }),
   };
 
   assert.equal(
-    await runMaiaBootstrap(
-      input(["--profile", "runtime-a", "agent", "prompt"], capture.io),
-      dependencies,
+    await Effect.runPromise(
+      runMaiaBootstrap(
+        input(["--profile", "runtime-a", "agent", "prompt"], capture.io),
+        dependencies,
+      ),
     ),
     64,
   );
@@ -121,14 +129,17 @@ void test("runs recovery before enforcing the Node version", async () => {
   const dependencies: MaiaBootstrapDependencies = {
     loadAgent: () =>
       Promise.resolve({ runMaiaAgent: () => Promise.resolve(0) }),
-    loadProductCli: () => Promise.resolve({ runCli: () => Promise.resolve(0) }),
+    loadProductCli: () => Promise.resolve({ runCli: () => Effect.succeed(0) }),
   };
 
   const recoveryInput = {
     ...input(["--json", "recovery"], capture.io),
     currentNodeVersion: "0.0.0",
   };
-  assert.equal(await runMaiaBootstrap(recoveryInput, dependencies), 70);
+  assert.equal(
+    await Effect.runPromise(runMaiaBootstrap(recoveryInput, dependencies)),
+    70,
+  );
   const output = JSON.parse(capture.stdout.join("")) as {
     readonly result: {
       readonly checks: readonly {
@@ -159,13 +170,15 @@ void test("routes ordinary commands through the product CLI", async () => {
       Promise.resolve({
         runCli: (arguments_) => {
           assert.deepEqual(arguments_, ["status"]);
-          return Promise.resolve(31);
+          return Effect.succeed(31);
         },
       }),
   };
 
   assert.equal(
-    await runMaiaBootstrap(input(["status"], capture.io), dependencies),
+    await Effect.runPromise(
+      runMaiaBootstrap(input(["status"], capture.io), dependencies),
+    ),
     31,
   );
   assert.equal(agentLoads, 0);

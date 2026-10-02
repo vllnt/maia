@@ -6,13 +6,11 @@ import * as Effect from "effect/Effect";
 
 import type { CliDependencies, CliIo } from "../command-line/index.js";
 import { makeCli } from "../index.js";
+import { runWithCliServices, unexpected } from "../testing/cli.js";
+import { NODE_STATUS } from "../testing/node-status.js";
 
 import { runStatusCommand } from "./command.js";
 import { projectStatusResult } from "./output/index.js";
-import { NODE_STATUS } from "./testing/node-status.js";
-
-const unexpected = (): Promise<never> =>
-  Promise.reject(new Error("The dependency should not be called."));
 
 const makeDependencies = (
   readStatus: CliDependencies["readStatus"],
@@ -85,14 +83,17 @@ void test("prints the monitor URL for humans and the exact bootstrap result for 
   const dependencies = {
     ...makeDependencies(unexpected),
     createMonitorBootstrap: () =>
-      Promise.resolve({ ok: true, value: result } as const),
+      Effect.succeed({ ok: true, value: result } as const),
   };
   const cli = makeCli(dependencies);
   const human = createIo();
   const json = createIo();
-  assert.equal(await cli(["monitor"], "0.0.0", human.io), 0);
+  assert.equal(await Effect.runPromise(cli(["monitor"], "0.0.0", human.io)), 0);
   assert.deepEqual(human.stdout, [`${result.url}\n`]);
-  assert.equal(await cli(["monitor", "--json"], "0.0.0", json.io), 0);
+  assert.equal(
+    await Effect.runPromise(cli(["monitor", "--json"], "0.0.0", json.io)),
+    0,
+  );
   assert.deepEqual(JSON.parse(json.stdout.join("")), {
     ok: true,
     result: { command: "monitor", result },
@@ -102,15 +103,17 @@ void test("prints the monitor URL for humans and the exact bootstrap result for 
 void test("renders bounded human and JSON status results", async () => {
   const human = createIo();
   const json = createIo();
-  const dependencies = makeDependencies(() => Promise.resolve(NODE_STATUS));
+  const dependencies = makeDependencies(() => Effect.succeed(NODE_STATUS));
 
   assert.equal(
-    await runStatusCommand({
-      dependencies,
-      io: human.io,
-      json: false,
-      version: "0.0.0",
-    }),
+    await runWithCliServices(
+      runStatusCommand({
+        dependencies,
+        io: human.io,
+        json: false,
+        version: "0.0.0",
+      }),
+    ),
     0,
   );
   assert.match(human.stdout.join(""), /Maia node ready/u);
@@ -131,12 +134,14 @@ void test("renders bounded human and JSON status results", async () => {
   assert.match(human.stdout.join(""), /cpu-ms unavailable/u);
   assert.match(human.stdout.join(""), /rss-bytes unavailable/u);
   assert.equal(
-    await runStatusCommand({
-      dependencies,
-      io: json.io,
-      json: true,
-      version: "0.0.0",
-    }),
+    await runWithCliServices(
+      runStatusCommand({
+        dependencies,
+        io: json.io,
+        json: true,
+        version: "0.0.0",
+      }),
+    ),
     0,
   );
   const compactOutput = json.stdout.join("");
@@ -207,9 +212,7 @@ void test("isolates simultaneous profile-selected CLI invocations", async () => 
   const cli = makeCli((profile) => {
     selected.push(profile);
     return makeDependencies(() =>
-      Effect.runPromise(
-        Effect.succeed({ ...NODE_STATUS, profile: profile ?? "default" }),
-      ),
+      Effect.succeed({ ...NODE_STATUS, profile: profile ?? "default" }),
     );
   });
   const first = createIo();
@@ -219,15 +222,9 @@ void test("isolates simultaneous profile-selected CLI invocations", async () => 
   const [firstExit, secondExit, defaultExit] = await Effect.runPromise(
     Effect.all(
       [
-        Effect.promise(() =>
-          cli(["--profile", "alpha", "status", "--json"], "0.0.0", first.io),
-        ),
-        Effect.promise(() =>
-          cli(["--json", "--profile", "beta", "status"], "0.0.0", second.io),
-        ),
-        Effect.promise(() =>
-          cli(["status", "--json"], "0.0.0", defaultCapture.io),
-        ),
+        cli(["--profile", "alpha", "status", "--json"], "0.0.0", first.io),
+        cli(["--json", "--profile", "beta", "status"], "0.0.0", second.io),
+        cli(["status", "--json"], "0.0.0", defaultCapture.io),
       ],
       { concurrency: "unbounded" },
     ),
@@ -249,16 +246,18 @@ void test("isolates simultaneous profile-selected CLI invocations", async () => 
 void test("returns a stable unavailable result", async () => {
   const capture = createIo();
   const dependencies = makeDependencies(() =>
-    Promise.reject(new Error("private detail")),
+    Effect.fail(new Error("private detail")),
   );
 
   assert.equal(
-    await runStatusCommand({
-      dependencies,
-      io: capture.io,
-      json: true,
-      version: "0.0.0",
-    }),
+    await runWithCliServices(
+      runStatusCommand({
+        dependencies,
+        io: capture.io,
+        json: true,
+        version: "0.0.0",
+      }),
+    ),
     69,
   );
   assert.deepEqual(capture.stdout, []);

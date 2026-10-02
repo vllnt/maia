@@ -11,13 +11,16 @@ import { Effect } from "effect";
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
+  decodeJsonText,
   parseOptions,
   readPageSize,
+  recoverStdin,
   reportError,
   requirePositionals,
   writeSuccess,
 } from "../command-line/index.js";
-import type { CliNodeResult } from "../local-node/index.js";
+import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
 
 import type { HoldResult } from "./output/index.js";
 
@@ -35,17 +38,10 @@ const readInput = (tokens: readonly string[], context: CommandContext) => {
   const stdin = context.io.stdin;
   if (!parsed.flags.has("--input-stdin") || stdin === undefined)
     throw invalidInput();
-  return Effect.tryPromise({
-    catch: invalidInput,
-    try: () => stdin({ label: "hold input", maxBytes: 8192, maxChunks: 32 }),
-  }).pipe(
-    Effect.flatMap((text) =>
-      Effect.try({
-        catch: invalidInput,
-        try: (): unknown => JSON.parse(text),
-      }),
-    ),
-  );
+  return recoverStdin(
+    stdin({ label: "hold input", maxBytes: 8192, maxChunks: 32 }),
+    invalidInput,
+  ).pipe(Effect.flatMap((text) => decodeJsonText(text, invalidInput)));
 };
 
 const readList = (tokens: readonly string[]) => {
@@ -73,9 +69,7 @@ const readList = (tokens: readonly string[]) => {
 
 type Operation<TParameters, TResult extends HoldResult> = {
   readonly input: Effect.Effect<unknown, CliArgumentError>;
-  readonly operation?: (
-    parameters: TParameters,
-  ) => Promise<CliNodeResult<TResult>>;
+  readonly operation?: (parameters: TParameters) => CliNodeEffect<TResult>;
   readonly parameters: Parser<TParameters>;
 };
 
@@ -123,10 +117,7 @@ const invoke = <TParameters, TResult extends HoldResult>(
     const operation = spec.operation;
     if (operation === undefined)
       return yield* Effect.fail(new Error("Missing hold client."));
-    const response = yield* Effect.tryPromise({
-      catch: () => new Error("Hold request failed."),
-      try: () => operation(parameters),
-    });
+    const response = yield* operation(parameters);
     return yield* Effect.try({
       catch: () => new Error("Invalid hold result."),
       try: () => writeResponse(response, parameters, context),
@@ -202,25 +193,23 @@ const commandProgram = (tokens: readonly string[], context: CommandContext) => {
 export const runHoldCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> =>
-  Effect.runPromise(
-    commandProgram(tokens, context).pipe(
-      Effect.catch((error) =>
-        Effect.sync(() =>
-          reportError(
-            {
-              code:
-                error instanceof CliArgumentError
-                  ? "invalid_argument"
-                  : "internal_error",
-              message:
-                error instanceof CliArgumentError
-                  ? error.message
-                  : "Hold command failed.",
-              retryable: false,
-            },
-            context,
-          ),
+): CommandEffect =>
+  commandProgram(tokens, context).pipe(
+    Effect.catch((error) =>
+      Effect.sync(() =>
+        reportError(
+          {
+            code:
+              error instanceof CliArgumentError
+                ? "invalid_argument"
+                : "internal_error",
+            message:
+              error instanceof CliArgumentError
+                ? error.message
+                : "Hold command failed.",
+            retryable: false,
+          },
+          context,
         ),
       ),
     ),

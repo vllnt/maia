@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+import * as Effect from "effect/Effect";
+
+import type { CliIo } from "../index.js";
+import { makeTestCli } from "../testing/cli.js";
+import {
+  absentNodeConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
 
 const runCli = async (argv: readonly string[]) => {
   const served: string[] = [];
@@ -11,14 +18,16 @@ const runCli = async (argv: readonly string[]) => {
     stderr: (text) => output.push(text),
     stdout: (text) => output.push(text),
   };
-  const code = await makeCli((profile): CliDependencies => {
-    profiles.push(profile);
-    return {
-      serveMcp: (version: string) => {
+  const serving = scriptedDependencies(absentNodeConnector, {
+    serveMcp: (version) =>
+      Effect.sync(() => {
         served.push(version);
-        return Promise.resolve(0);
-      },
-    } as unknown as CliDependencies;
+        return 0;
+      }),
+  });
+  const code = await makeTestCli((profile) => {
+    profiles.push(profile);
+    return serving(profile);
   })(argv, "1.2.3", io);
   return { code, output: output.join(""), profiles, served };
 };

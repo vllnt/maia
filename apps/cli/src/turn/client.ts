@@ -15,9 +15,9 @@ import {
 import { Effect } from "effect";
 
 import {
+  type CliNodeEffect,
   type CliNodeOperations,
-  type CliNodeResult,
-  newCliIdentifier,
+  commandIdentifier,
 } from "../local-node/index.js";
 
 export type InterruptTurnInput = {
@@ -43,39 +43,39 @@ export type WaitTurnsInput = {
 export const makeTurnClient = (node: CliNodeOperations) => {
   const interruptTurn = (
     input: InterruptTurnInput,
-  ): Promise<CliNodeResult<TurnInterruptResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      {
-        commandId,
-        expectedRevision: input.expectedRevision,
-        turnId: input.turnId,
-      },
-      turnInterruptParametersSchema,
-      (client, parameters, options) =>
-        client.interruptTurn(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<TurnInterruptResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        {
+          commandId,
+          expectedRevision: input.expectedRevision,
+          turnId: input.turnId,
+        },
+        turnInterruptParametersSchema,
+        (client, parameters, options) =>
+          client.interruptTurn(parameters, options),
+        { commandId },
+      );
+    });
   };
 
-  const sendTurn = (
-    input: SendTurnInput,
-  ): Promise<CliNodeResult<TurnSendResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      {
-        commandId,
-        expectedRevision: input.expectedRevision,
-        input: { text: input.prompt, type: "text" },
-        sessionId: input.sessionId,
-      },
-      turnSendParametersSchema,
-      (client, parameters, options) => client.sendTurn(parameters, options),
-      { commandId },
-    );
+  const sendTurn = (input: SendTurnInput): CliNodeEffect<TurnSendResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        {
+          commandId,
+          expectedRevision: input.expectedRevision,
+          input: { text: input.prompt, type: "text" },
+          sessionId: input.sessionId,
+        },
+        turnSendParametersSchema,
+        (client, parameters, options) => client.sendTurn(parameters, options),
+        { commandId },
+      );
+    });
   };
 
-  const showTurn = (turnId: string): Promise<CliNodeResult<TurnShowResult>> =>
+  const showTurn = (turnId: string): CliNodeEffect<TurnShowResult> =>
     node.runValidatedNodeOperation(
       { turnId },
       turnShowParametersSchema,
@@ -84,7 +84,7 @@ export const makeTurnClient = (node: CliNodeOperations) => {
 
   const waitTurnsOnce = (
     parameters: TurnWaitParameters,
-  ): Promise<CliNodeResult<TurnWaitResult>> =>
+  ): CliNodeEffect<TurnWaitResult> =>
     node.runValidatedNodeOperation(
       parameters,
       turnWaitParametersSchema,
@@ -92,30 +92,21 @@ export const makeTurnClient = (node: CliNodeOperations) => {
     );
 
   /** Repeats bounded Node waits until the turns settle or the budget ends. */
-  const waitWithin = (
-    input: WaitTurnsInput,
-  ): Effect.Effect<CliNodeResult<TurnWaitResult>> =>
+  const waitWithin = (input: WaitTurnsInput): CliNodeEffect<TurnWaitResult> =>
     Effect.gen(function* () {
       const waitMilliseconds = Math.min(
         MAX_TURN_WAIT_MILLISECONDS,
         input.timeoutMilliseconds,
       );
-      const result = yield* Effect.promise(() =>
-        waitTurnsOnce({
-          mode: input.mode,
-          turnIds: input.turnIds,
-          waitMilliseconds,
-        }),
-      );
+      const result = yield* waitTurnsOnce({
+        mode: input.mode,
+        turnIds: input.turnIds,
+        waitMilliseconds,
+      });
       const remaining = input.timeoutMilliseconds - waitMilliseconds;
       if (!result.ok || result.value.satisfied || remaining <= 0) return result;
       return yield* waitWithin({ ...input, timeoutMilliseconds: remaining });
     });
 
-  const waitTurns = (
-    input: WaitTurnsInput,
-  ): Promise<CliNodeResult<TurnWaitResult>> =>
-    Effect.runPromise(waitWithin(input));
-
-  return { interruptTurn, sendTurn, showTurn, waitTurns };
+  return { interruptTurn, sendTurn, showTurn, waitTurns: waitWithin };
 };

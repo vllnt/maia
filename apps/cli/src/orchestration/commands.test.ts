@@ -5,12 +5,12 @@ import type {
   OrchestrationInboxAckResult,
   OrchestrationInboxCheckResult,
 } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 
 import { readBoundedStdin } from "../command-line/index.js";
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
-
-const unexpected = (): Promise<never> =>
-  Promise.reject(new Error("The dependency should not be called."));
+import type { CliDependencies, CliIo } from "../index.js";
+import { makeTestCli, unexpected } from "../testing/cli.js";
 
 const makeDependencies = (
   overrides: Partial<CliDependencies> = {},
@@ -75,18 +75,7 @@ const captureIo = (stdin?: CliIo["stdin"]) => {
   return { io, stderr, stdout };
 };
 
-const asyncInput = (bytes: Uint8Array): AsyncIterable<Uint8Array> => ({
-  [Symbol.asyncIterator]() {
-    let emitted = false;
-    return {
-      next: () => {
-        if (emitted) return Promise.resolve({ done: true, value: undefined });
-        emitted = true;
-        return Promise.resolve({ done: false, value: bytes });
-      },
-    };
-  },
-});
+const asyncInput = (bytes: Uint8Array) => Stream.make(bytes);
 
 const withoutOption = (values: readonly string[], option: string) => {
   const index = values.indexOf(option);
@@ -108,7 +97,7 @@ void test("preserves exact graph stdin overflow and invalid UTF-8 errors", async
   const oversized = captureIo((request) =>
     readBoundedStdin(asyncInput(new Uint8Array(64 * 1024 + 1)), request),
   );
-  const cli = makeCli(makeDependencies());
+  const cli = makeTestCli(makeDependencies());
   assert.equal(
     await cli(
       [
@@ -180,11 +169,11 @@ void test("lists Runs through the compact workspace-scoped page contract", async
     method: "run.list" as const,
     nextCursor: "2",
   };
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       listRuns: (input) => {
         captured.push(input);
-        return Promise.resolve({ ok: true, value });
+        return Effect.succeed({ ok: true, value });
       },
     }),
   );
@@ -262,9 +251,9 @@ void test("prints compact Run list JSON and human TSV without a protocol dump", 
     method: "run.list" as const,
     nextCursor: "2",
   };
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
-      listRuns: () => Promise.resolve({ ok: true, value }),
+      listRuns: () => Effect.succeed({ ok: true, value }),
     }),
   );
   const human = captureIo();
@@ -285,10 +274,10 @@ void test("prints compact Run list JSON and human TSV without a protocol dump", 
     ].join("\n"),
   );
   const empty = captureIo();
-  const emptyCli = makeCli(
+  const emptyCli = makeTestCli(
     makeDependencies({
       listRuns: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: { items: [], method: "run.list" as const },
         }),
@@ -326,7 +315,7 @@ void test("prints compact Run list JSON and human TSV without a protocol dump", 
 });
 
 void test("rejects --scope, unknown flags, and maps unknown workspace without mailbox_not_applicable", async () => {
-  const cli = makeCli(makeDependencies());
+  const cli = makeTestCli(makeDependencies());
   const usageCases = [
     [
       "--json",
@@ -357,10 +346,10 @@ void test("rejects --scope, unknown flags, and maps unknown workspace without ma
     }),
   );
   const missing = captureIo();
-  const missingCli = makeCli(
+  const missingCli = makeTestCli(
     makeDependencies({
       listRuns: () =>
-        Promise.resolve({
+        Effect.succeed({
           error: {
             code: "resource_not_found",
             message: "The Workspace was not found.",
@@ -420,11 +409,11 @@ void test("prints a compact deterministic empty Task list JSON projection", asyn
     method: "run.task.list" as const,
     runId: "run_01",
   };
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       listTasks: (input) => {
         captured.push(input);
-        return Promise.resolve({ ok: true, value });
+        return Effect.succeed({ ok: true, value });
       },
     }),
   );
@@ -475,9 +464,9 @@ void test("prints compact Task list JSON and human TSV without objectives", asyn
     nextCursor: "1",
     runId: "run_01",
   };
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
-      listTasks: () => Promise.resolve({ ok: true, value }),
+      listTasks: () => Effect.succeed({ ok: true, value }),
     }),
   );
   const json = captureIo();
@@ -543,10 +532,10 @@ void test("prints compact Task list JSON and human TSV without objectives", asyn
     ),
   );
   const empty = captureIo();
-  const emptyCli = makeCli(
+  const emptyCli = makeTestCli(
     makeDependencies({
       listTasks: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: {
             items: [],
@@ -576,11 +565,11 @@ void test("prints compact deterministic Task show JSON without a protocol wrappe
     task: shownTask,
     taskId: "task_root",
   };
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       showTask: (input) => {
         captured.push(input);
-        return Promise.resolve({ ok: true, value });
+        return Effect.succeed({ ok: true, value });
       },
     }),
   );
@@ -635,10 +624,10 @@ void test("prints compact deterministic Task show JSON without a protocol wrappe
 });
 
 void test("prints two-line human Task show TSV and sanitizes only the objective", async () => {
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       showTask: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: {
             method: "run.task.show" as const,
@@ -669,7 +658,7 @@ void test("prints two-line human Task show TSV and sanitizes only the objective"
 });
 
 void test("rejects --scope, --run, omitted identifiers, and unknown Task show IDs", async () => {
-  const cli = makeCli(makeDependencies());
+  const cli = makeTestCli(makeDependencies());
   const usageCases = [
     ["--json", "run", "task", "show", "run_01", "--scope", "current"],
     ["--json", "run", "task", "show", "run_01", "--run", "run_01"],
@@ -684,10 +673,10 @@ void test("rejects --scope, --run, omitted identifiers, and unknown Task show ID
     }),
   );
   const missing = captureIo();
-  const missingCli = makeCli(
+  const missingCli = makeTestCli(
     makeDependencies({
       showTask: () =>
-        Promise.resolve({
+        Effect.succeed({
           error: {
             code: "resource_not_found",
             message: "The orchestration Task was not found.",
@@ -736,11 +725,11 @@ void test("prints compact deterministic Dispatch show JSON without a protocol wr
     method: "run.dispatch.show" as const,
     runId: "run_01",
   };
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       showDispatch: (runId) => {
         captured.push(runId);
-        return Promise.resolve({ ok: true, value });
+        return Effect.succeed({ ok: true, value });
       },
     }),
   );
@@ -800,9 +789,9 @@ void test("includes alphabetical failure in compact JSON and a second TSV line",
     method: "run.dispatch.show" as const,
     runId: "run_01",
   };
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
-      showDispatch: () => Promise.resolve({ ok: true, value }),
+      showDispatch: () => Effect.succeed({ ok: true, value }),
     }),
   );
   const json = captureIo();
@@ -847,10 +836,10 @@ void test("includes alphabetical failure in compact JSON and a second TSV line",
 });
 
 void test("prints one-line human Dispatch show TSV without sanitizing enums", async () => {
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       showDispatch: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: {
             dispatch: shownDispatch,
@@ -872,7 +861,7 @@ void test("prints one-line human Dispatch show TSV without sanitizing enums", as
 });
 
 void test("rejects --scope, --run, --from, --task, --preamble, omitted run-id, and unknown Dispatch show IDs", async () => {
-  const cli = makeCli(makeDependencies());
+  const cli = makeTestCli(makeDependencies());
   const usageCases = [
     ["--json", "run", "dispatch", "show", "run_01", "--scope", "current"],
     ["--json", "run", "dispatch", "show", "run_01", "--run", "run_01"],
@@ -888,10 +877,10 @@ void test("rejects --scope, --run, --from, --task, --preamble, omitted run-id, a
     }),
   );
   const missing = captureIo();
-  const missingCli = makeCli(
+  const missingCli = makeTestCli(
     makeDependencies({
       showDispatch: () =>
-        Promise.resolve({
+        Effect.succeed({
           error: {
             code: "resource_not_found",
             message: "The orchestration Dispatch was not found.",
@@ -912,7 +901,7 @@ void test("rejects --scope, --run, --from, --task, --preamble, omitted run-id, a
 });
 
 void test("rejects --scope, --run, omitted run-id, and limit 33 on Task list", async () => {
-  const cli = makeCli(makeDependencies());
+  const cli = makeTestCli(makeDependencies());
   const cases = [
     ["--json", "run", "task", "list", "run_01", "--scope", "current"],
     ["--json", "run", "task", "list", "run_01", "--run", "run_01"],
@@ -929,7 +918,7 @@ void test("rejects --scope, --run, omitted run-id, and limit 33 on Task list", a
 });
 
 void test("rejects irrelevant options and never admits Question body or answer through argv", async () => {
-  const cli = makeCli(makeDependencies());
+  const cli = makeTestCli(makeDependencies());
   const cases = [
     [
       "run",
@@ -980,11 +969,11 @@ void test("rejects irrelevant options and never admits Question body or answer t
 
 void test("reads coordinator Question body from bounded stdin without a caller-selected sender", async () => {
   let observed: Parameters<CliDependencies["openRunQuestion"]>[0] | undefined;
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       openRunQuestion: (input) => {
         observed = input;
-        return Promise.resolve({
+        return Effect.succeed({
           error: {
             code: "node_unavailable",
             message: "stop after parsing",
@@ -995,7 +984,7 @@ void test("reads coordinator Question body from bounded stdin without a caller-s
       },
     }),
   );
-  const capture = captureIo(() => Promise.resolve("private body"));
+  const capture = captureIo(() => Effect.succeed("private body"));
   const arguments_ = [
     "run",
     "question",
@@ -1020,11 +1009,13 @@ void test("reads coordinator Question body from bounded stdin without a caller-s
 
 void test("validates all Question metadata before reading private stdin", async () => {
   let stdinCalls = 0;
-  const cli = makeCli(makeDependencies());
-  const input = captureIo(() => {
-    stdinCalls += 1;
-    return Promise.resolve("must remain unread");
-  });
+  const cli = makeTestCli(makeDependencies());
+  const input = captureIo(() =>
+    Effect.sync(() => {
+      stdinCalls += 1;
+      return "must remain unread";
+    }),
+  );
   const validOpen = [
     "run",
     "question",
@@ -1226,11 +1217,11 @@ const wrapLegacyInboxJson = (value: OrchestrationInboxCheckResult): string =>
 void test("prints a compact deterministic empty inbox check JSON projection", async () => {
   const value = inboxCheckResult();
   const captured: unknown[] = [];
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       checkRunInbox: (input) => {
         captured.push(input);
-        return Promise.resolve({ ok: true, value });
+        return Effect.succeed({ ok: true, value });
       },
     }),
   );
@@ -1301,9 +1292,9 @@ void test("retains body and delivery order for all four inbox types", async () =
     }),
   ] as const;
   const value = inboxCheckResult([...items]);
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
-      checkRunInbox: () => Promise.resolve({ ok: true, value }),
+      checkRunInbox: () => Effect.succeed({ ok: true, value }),
     }),
   );
   const capture = captureIo();
@@ -1366,10 +1357,10 @@ void test("retains body and delivery order for all four inbox types", async () =
 });
 
 void test("prints human TSV header and one stable line per delivery", async () => {
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       checkRunInbox: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: inboxCheckResult([
             pendingDelivery("delivery_dispatch", "dispatch"),
@@ -1412,10 +1403,10 @@ void test("prints human TSV header and one stable line per delivery", async () =
   );
   assert.doesNotMatch(capture.stdout.join(""), /\{|schemaVersion|method/u);
   const empty = captureIo();
-  const emptyCli = makeCli(
+  const emptyCli = makeTestCli(
     makeDependencies({
       checkRunInbox: () =>
-        Promise.resolve({ ok: true, value: inboxCheckResult() }),
+        Effect.succeed({ ok: true, value: inboxCheckResult() }),
     }),
   );
   assert.equal(
@@ -1458,10 +1449,10 @@ void test("sanitizes only the human TSV inbox subject while keeping JSON lossles
     "--coordinator-epoch",
     "1",
   ] as const;
-  const hostileCli = makeCli(
+  const hostileCli = makeTestCli(
     makeDependencies({
       checkRunInbox: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: inboxCheckResult([
             pendingDelivery("delivery_dispatch", "dispatch", {
@@ -1518,10 +1509,10 @@ void test("sanitizes only the human TSV inbox subject while keeping JSON lossles
   assert.equal(parsed.result.items[0]?.subject, hostileSubject);
 
   const work = captureIo();
-  const workCli = makeCli(
+  const workCli = makeTestCli(
     makeDependencies({
       checkRunInbox: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: inboxCheckResult([
             pendingDelivery("delivery_dispatch", "dispatch"),
@@ -1600,11 +1591,11 @@ const wrapLegacyAckJson = (value: OrchestrationInboxAckResult): string =>
 void test("prints compact deterministic inbox ack JSON without a protocol wrapper", async () => {
   const value = inboxAckResult();
   const captured: unknown[] = [];
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       acknowledgeRunDelivery: (input) => {
         captured.push(input);
-        return Promise.resolve({ ok: true, value });
+        return Effect.succeed({ ok: true, value });
       },
     }),
   );
@@ -1642,10 +1633,10 @@ void test("prints compact deterministic inbox ack JSON without a protocol wrappe
 });
 
 void test("prints compact inbox ack human TSV and keeps questionId on JSON", async () => {
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       acknowledgeRunDelivery: () =>
-        Promise.resolve({ ok: true, value: inboxAckResult("question") }),
+        Effect.succeed({ ok: true, value: inboxAckResult("question") }),
     }),
   );
   const json = captureIo();
@@ -1679,7 +1670,7 @@ void test("prints compact inbox ack human TSV and keeps questionId on JSON", asy
 });
 
 void test("rejects --scope, --run, and identity selectors on explicit inbox ack", async () => {
-  const cli = makeCli(makeDependencies());
+  const cli = makeTestCli(makeDependencies());
   const cases = [
     [...inboxAckArguments, "--scope", "current"],
     [...inboxAckArguments, "--brief"],
@@ -1697,7 +1688,7 @@ void test("rejects --scope, --run, and identity selectors on explicit inbox ack"
 });
 
 void test("rejects --scope, --run, and identity selectors on explicit inbox check", async () => {
-  const cli = makeCli(makeDependencies());
+  const cli = makeTestCli(makeDependencies());
   const cases = [
     [...inboxCheckArguments, "--scope", "current"],
     [...inboxCheckArguments, "--run", "run_01"],
@@ -1715,10 +1706,10 @@ void test("rejects --scope, --run, and identity selectors on explicit inbox chec
 
 void test("maps explicit inbox check failures without inventing mailbox_not_applicable", async () => {
   const missing = captureIo();
-  const missingCli = makeCli(
+  const missingCli = makeTestCli(
     makeDependencies({
       checkRunInbox: () =>
-        Promise.resolve({
+        Effect.succeed({
           error: {
             code: "resource_not_found",
             message: "The Run mailbox was not found.",
@@ -1742,10 +1733,10 @@ void test("maps explicit inbox check failures without inventing mailbox_not_appl
   });
 
   const saturated = captureIo();
-  const saturatedCli = makeCli(
+  const saturatedCli = makeTestCli(
     makeDependencies({
       checkRunInbox: () =>
-        Promise.resolve({
+        Effect.succeed({
           error: {
             code: "mailbox_saturated",
             message: "The mailbox is saturated.",
@@ -1834,9 +1825,9 @@ const compactAggregate = {
 void test("wires run show through the shared compact projector", async () => {
   const { projectRunShowResult } = await import("./output/index.js");
   const value = { aggregate: compactAggregate, method: "run.show" as const };
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
-      showRun: () => Promise.resolve({ ok: true, value }),
+      showRun: () => Effect.succeed({ ok: true, value }),
     }),
   );
   const capture = captureIo();
@@ -1851,7 +1842,7 @@ void test("wires run show through the shared compact projector", async () => {
 });
 
 void test("rejects --brief, --full, --include, --scope, and --run on aggregate commands", async () => {
-  const cli = makeCli(makeDependencies());
+  const cli = makeTestCli(makeDependencies());
   const cases = [
     ["--json", "run", "show", "run_01", "--brief"],
     ["--json", "run", "show", "run_01", "--full"],

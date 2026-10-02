@@ -1,7 +1,13 @@
 export {
   type CliMutationRecovery,
+  type CliNodeBinding,
+  type CliNodeConnector,
+  type CliNodeEffect,
   type CliNodeOperations,
+  type CliNodeOperationsOptions,
   type CliNodeResult,
+  commandIdentifier,
+  fillCommandIdentifier,
   invalidNodeInput,
   makeCliNodeOperations,
   newCliIdentifier,

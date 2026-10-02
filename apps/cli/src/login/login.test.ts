@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { MaiaAgentProvider, MaiaLoginInteraction } from "@maiaos/agent";
+import type { MaiaAgentProvider } from "@maiaos/agent";
 import type { Connection } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+import type { CliIo } from "../index.js";
+import { makeTestCli } from "../testing/cli.js";
+import {
+  scriptedConnection,
+  scriptedConnector,
+  scriptedDependencies,
+  scriptedTransport,
+} from "../testing/scripted-node.js";
 
 const nil = JSON.parse("null") as null;
 const at = "2026-10-01T10:00:00.000Z";
@@ -36,8 +44,116 @@ const PROVIDERS: readonly MaiaAgentProvider[] = [
   { authTypes: ["oauth", "api_key"], id: "xai", name: "xAI", stored: "oauth" },
 ];
 
-const ok = <TValue>(value: TValue) =>
-  Promise.resolve({ ok: true as const, value });
+const receipt = (
+  method: string,
+  commandId: string,
+  connection: Connection,
+) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: connection.revision,
+  commandId,
+  createdAt: at,
+  eventCursor: "1",
+  method,
+  receiptId: "receipt_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: connection.connectionId, type: "connection" },
+  updatedAt: at,
+});
+
+type ConnectionRequest = {
+  readonly method: string;
+  readonly parameters: {
+    readonly commandId: string;
+    readonly connectionId: string;
+    readonly executor: Connection["executor"];
+    readonly expectedRevision: string;
+    readonly name: string;
+  };
+};
+
+const SHORT_METHODS: ReadonlyMap<string, string> = new Map([
+  ["connection.create", "create"],
+  ["connection.list", "list"],
+  ["connection.login.start", "signin"],
+  ["connection.usage.show", "usage"],
+]);
+
+/** A Node that keeps the worker accounts and answers the connection operations. */
+const accountsNode = (
+  accounts: Connection[],
+  calls: Call[],
+  nodeDown: boolean,
+) => {
+  const answer = ({ method, parameters }: ConnectionRequest): unknown => {
+    if (method === "connection.list") return { items: [...accounts], method };
+    if (method === "connection.create") {
+      const created = account({
+        connectionId: `connection_${parameters.name.replaceAll("-", "")}`,
+        executor: parameters.executor,
+        name: parameters.name,
+      });
+      accounts.push(created);
+      return {
+        commandId: parameters.commandId,
+        connection: created,
+        delivery: "new",
+        method,
+        receipt: receipt(method, parameters.commandId, created),
+      };
+    }
+    const stored = accounts.find(
+      (item) => item.connectionId === parameters.connectionId,
+    );
+    if (method === "connection.usage.show")
+      return {
+        connection: account({
+          ...stored,
+          usage: {
+            checkedAt: at,
+            windows: [{ id: "primary", kind: "weekly", usedPercent: 4 }],
+          },
+        }),
+        method,
+      };
+    const signedIn = account({
+      ...stored,
+      revision: String(BigInt(parameters.expectedRevision) + 1n),
+    });
+    return {
+      commandId: parameters.commandId,
+      connection: signedIn,
+      delivery: "new",
+      expectedRevision: parameters.expectedRevision,
+      login: {
+        expiresAt: at,
+        loginId: "login_1",
+        userCode: "ABCD-EFGH",
+        verificationUrl: "https://auth.openai.com/codex/device",
+      },
+      method,
+      receipt: receipt(method, parameters.commandId, signedIn),
+    };
+  };
+  return scriptedTransport((payload) => {
+    const request = payload as ConnectionRequest;
+    calls.push({
+      input: request.parameters,
+      method: SHORT_METHODS.get(request.method) ?? request.method,
+    });
+    return nodeDown
+      ? {
+          error: {
+            code: "node_unavailable",
+            message: "Maia Node is not running.",
+            retryable: true,
+          },
+          ok: false,
+        }
+      : { ok: true, result: answer(request) };
+  });
+};
 
 const harness = (
   existing: readonly Connection[],
@@ -52,104 +168,53 @@ const harness = (
   const stdout: string[] = [];
   const stderr: string[] = [];
   const answers = [...(options.answers ?? [])];
-  const accounts = [...existing];
   const io: CliIo = {
     interactive: options.interactive ?? true,
-    prompt: (question, promptOptions) => {
-      calls.push({ input: question, method: "prompt" });
-      if (promptOptions?.secret === true)
-        calls.push({ input: question, method: "secret" });
-      return Promise.resolve(answers.shift());
-    },
+    prompt: (question, promptOptions) =>
+      Effect.sync(() => {
+        calls.push({ input: question, method: "prompt" });
+        if (promptOptions?.secret === true)
+          calls.push({ input: question, method: "secret" });
+        return answers.shift();
+      }),
     stderr: (text) => stderr.push(text),
-    stdin: () => Promise.resolve("sk-stdin"),
+    stdin: () => Effect.succeed("sk-stdin"),
     stdout: (text) => stdout.push(text),
   };
-  const dependencies = {
-    agentProviders: {
-      list: () => Promise.resolve(PROVIDERS),
-      login: async (input: {
-        readonly authType: string;
-        readonly interaction: MaiaLoginInteraction;
-        readonly providerId: string;
-      }) => {
-        if (options.loginFailure !== undefined) throw options.loginFailure;
-        const key = await input.interaction.ask({
-          message: "API key:",
-          secret: true,
-        });
-        calls.push({
-          input: [input.providerId, input.authType, key],
-          method: "agent-login",
-        });
+  const node = accountsNode([...existing], calls, options.nodeDown === true);
+  const dependencies = scriptedDependencies(
+    scriptedConnector(scriptedConnection(node)),
+    {
+      agentProviders: {
+        list: () => Effect.succeed(PROVIDERS),
+        login: (input) =>
+          options.loginFailure === undefined
+            ? Effect.tryPromise({
+                catch: (error) => error,
+                try: () =>
+                  input.interaction.ask({ message: "API key:", secret: true }),
+              }).pipe(
+                Effect.map((key) => {
+                  calls.push({
+                    input: [input.providerId, input.authType, key],
+                    method: "agent-login",
+                  });
+                }),
+              )
+            : Effect.fail(options.loginFailure),
       },
-    },
-    createConnection: (input: {
-      readonly executor: Connection["executor"];
-      readonly name: string;
-    }) => {
-      calls.push({ input, method: "create" });
-      const created = account({
-        connectionId: `connection_${input.name.replaceAll("-", "")}`,
-        executor: input.executor,
-        name: input.name,
-      });
-      accounts.push(created);
-      return ok({ connection: created, method: "connection.create" });
-    },
-    listConnections: (input: unknown) => {
-      calls.push({ input, method: "list" });
-      return options.nodeDown === true
-        ? Promise.resolve({
-            error: {
-              code: "node_unavailable",
-              message: "Maia Node is not running.",
-              retryable: true,
-            },
-            ok: false as const,
-          })
-        : ok({ items: [...accounts], method: "connection.list" });
-    },
-    runVendorLogin: (connection: Connection, login: unknown) => {
-      calls.push({ input: [connection.name, login], method: "vendor-login" });
-      return Promise.resolve(0);
-    },
-    showConnectionUsage: (input: { readonly connectionId: string }) => {
-      calls.push({ input, method: "usage" });
-      const stored = accounts.find(
-        (item) => item.connectionId === input.connectionId,
-      );
-      return ok({
-        connection: account({
-          ...stored,
-          usage: {
-            checkedAt: at,
-            windows: [{ id: "primary", kind: "weekly", usedPercent: 4 }],
-          },
+      runVendorLogin: (connection, login) =>
+        Effect.sync(() => {
+          calls.push({
+            input: [connection.name, login],
+            method: "vendor-login",
+          });
+          return 0;
         }),
-        method: "connection.usage.show",
-      });
     },
-    startConnectionLogin: (input: unknown) => {
-      calls.push({ input, method: "signin" });
-      return ok({
-        commandId: "command_s",
-        connection: account({ revision: "2" }),
-        delivery: "new",
-        expectedRevision: "1",
-        login: {
-          expiresAt: at,
-          loginId: "login_1",
-          userCode: "ABCD-EFGH",
-          verificationUrl: "https://auth.openai.com/codex/device",
-        },
-        method: "connection.login.start",
-        receipt: {},
-      });
-    },
-  } as unknown as CliDependencies;
+  );
   const run = (argv: readonly string[]) =>
-    makeCli(() => dependencies)(argv, "0.0.0", io);
+    makeTestCli(dependencies)(argv, "0.0.0", io);
   const methods = () =>
     calls
       .filter((call) => call.method !== "prompt" && call.method !== "secret")

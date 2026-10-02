@@ -2,13 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { ReceiptListParameters, ReceiptListResult } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
 import type { CliDependencies, CliIo } from "../command-line/index.js";
+import { runWithCliServices, unexpected } from "../testing/cli.js";
 
 import { runReceiptCommand } from "./command.js";
-
-const unexpected = (): Promise<never> =>
-  Promise.reject(new Error("The dependency should not be called."));
 
 const recordedAt = "2026-08-15T12:00:00.000Z";
 
@@ -89,7 +88,7 @@ void test("parses and renders a receipt lookup beside its command", async () => 
   const dependencies = makeDependencies({
     getReceipt: (commandId) => {
       observedCommandId = commandId;
-      return Promise.resolve({
+      return Effect.succeed({
         ok: true,
         value: {
           method: "receipt.get",
@@ -113,12 +112,14 @@ void test("parses and renders a receipt lookup beside its command", async () => 
   });
 
   assert.equal(
-    await runReceiptCommand(["show", "command_01"], {
-      dependencies,
-      io: capture.io,
-      json: true,
-      version: "0.0.0",
-    }),
+    await runWithCliServices(
+      runReceiptCommand(["show", "command_01"], {
+        dependencies,
+        io: capture.io,
+        json: true,
+        version: "0.0.0",
+      }),
+    ),
     0,
   );
   assert.equal(observedCommandId, "command_01");
@@ -139,7 +140,7 @@ void test("lists receipts through listReceipts with the default page size", asyn
   const dependencies = makeDependencies({
     listReceipts: (parameters) => {
       observed = parameters;
-      return Promise.resolve({
+      return Effect.succeed({
         ok: true,
         value: {
           items: [listedReceipt],
@@ -151,12 +152,14 @@ void test("lists receipts through listReceipts with the default page size", asyn
   });
 
   assert.equal(
-    await runReceiptCommand(["list"], {
-      dependencies,
-      io: capture.io,
-      json: true,
-      version: "0.0.0",
-    }),
+    await runWithCliServices(
+      runReceiptCommand(["list"], {
+        dependencies,
+        io: capture.io,
+        json: true,
+        version: "0.0.0",
+      }),
+    ),
     0,
   );
   assert.deepEqual(observed, { limit: 8 });
@@ -185,7 +188,7 @@ void test("forwards bounded receipt list filters to listReceipts", async () => {
   const dependencies = makeDependencies({
     listReceipts: (parameters) => {
       observed = parameters;
-      return Promise.resolve({
+      return Effect.succeed({
         ok: true,
         value: { items: [], method: "receipt.list" },
       });
@@ -193,28 +196,30 @@ void test("forwards bounded receipt list filters to listReceipts", async () => {
   });
 
   assert.equal(
-    await runReceiptCommand(
-      [
-        "list",
-        "--limit",
-        "1",
-        "--after",
-        "cursor_01",
-        "--actor",
-        "actor_local_user",
-        "--method",
-        "run.inbox.ack",
-        "--since",
-        recordedAt,
-        "--until",
-        recordedAt,
-      ],
-      {
-        dependencies,
-        io: createIo().io,
-        json: true,
-        version: "0.0.0",
-      },
+    await runWithCliServices(
+      runReceiptCommand(
+        [
+          "list",
+          "--limit",
+          "1",
+          "--after",
+          "cursor_01",
+          "--actor",
+          "actor_local_user",
+          "--method",
+          "run.inbox.ack",
+          "--since",
+          recordedAt,
+          "--until",
+          recordedAt,
+        ],
+        {
+          dependencies,
+          io: createIo().io,
+          json: true,
+          version: "0.0.0",
+        },
+      ),
     ),
     0,
   );
@@ -234,12 +239,14 @@ void test("rejects receipt list page sizes outside 1..32 before I/O", async () =
     ["0", "33"].map(async (limit) => {
       const capture = createIo();
       await assert.rejects(
-        runReceiptCommand(["list", "--limit", limit], {
-          dependencies,
-          io: capture.io,
-          json: true,
-          version: "0.0.0",
-        }),
+        runWithCliServices(
+          runReceiptCommand(["list", "--limit", limit], {
+            dependencies,
+            io: capture.io,
+            json: true,
+            version: "0.0.0",
+          }),
+        ),
         (error: unknown) =>
           error instanceof Error &&
           error.message === "Option '--limit' must be an integer from 1 to 32.",
@@ -253,7 +260,7 @@ void test("prints compact human TSV without result, digest, or paths", async () 
   const capture = createIo();
   const dependencies = makeDependencies({
     listReceipts: () =>
-      Promise.resolve({
+      Effect.succeed({
         ok: true,
         value: {
           items: [listedReceipt],
@@ -264,12 +271,14 @@ void test("prints compact human TSV without result, digest, or paths", async () 
   });
 
   assert.equal(
-    await runReceiptCommand(["list"], {
-      dependencies,
-      io: capture.io,
-      json: false,
-      version: "0.0.0",
-    }),
+    await runWithCliServices(
+      runReceiptCommand(["list"], {
+        dependencies,
+        io: capture.io,
+        json: false,
+        version: "0.0.0",
+      }),
+    ),
     0,
   );
   assert.equal(

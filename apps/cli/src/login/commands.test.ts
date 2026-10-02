@@ -5,8 +5,14 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { resolveMaiaAuthPath } from "@maiaos/agent";
+import * as Effect from "effect/Effect";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+import type { CliIo } from "../index.js";
+import { makeTestCli } from "../testing/cli.js";
+import {
+  absentNodeConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
 
 const createIo = (stdin?: CliIo["stdin"]) => {
   const stderr: string[] = [];
@@ -23,10 +29,8 @@ const createIo = (stdin?: CliIo["stdin"]) => {
   return { io, stderr, stdout };
 };
 
-const makeDependencies = (): CliDependencies =>
-  ({
-    listProviderPools: () => Promise.reject(new Error("unused")),
-  }) as unknown as CliDependencies;
+/** The production dependencies over no Node: a Node operation fails the test command. */
+const makeDependencies = () => scriptedDependencies(absentNodeConnector);
 
 /** Runs with `MAIA_HOME` in a temporary directory and restores the previous value. */
 const withMaiaHome = async (run: (root: string) => Promise<void>) => {
@@ -46,8 +50,8 @@ const withMaiaHome = async (run: (root: string) => Promise<void>) => {
 
 void test("stores a Vercel AI Gateway key through Pi without Node", async () => {
   await withMaiaHome(async (root) => {
-    const capture = createIo(() => Promise.resolve("vck_cli_test_key\n"));
-    const exitCode = await makeCli(makeDependencies())(
+    const capture = createIo(() => Effect.succeed("vck_cli_test_key\n"));
+    const exitCode = await makeTestCli(makeDependencies())(
       ["--json", "login", "vercel-ai-gateway", "--api-key-stdin"],
       "0.0.0",
       capture.io,
@@ -66,8 +70,8 @@ void test("stores a Vercel AI Gateway key through Pi without Node", async () => 
 
 void test("refuses an API key for a subscription-only provider and unknown targets", async () => {
   await withMaiaHome(async (root) => {
-    const capture = createIo(() => Promise.resolve("secret"));
-    const exitCode = await makeCli(makeDependencies())(
+    const capture = createIo(() => Effect.succeed("secret"));
+    const exitCode = await makeTestCli(makeDependencies())(
       ["login", "openai-codex", "--api-key-stdin"],
       "0.0.0",
       capture.io,
@@ -77,9 +81,9 @@ void test("refuses an API key for a subscription-only provider and unknown targe
       capture.stderr.join(""),
       /signs in with a subscription: run 'maia login openai-codex' at a terminal/u,
     );
-    const unknown = createIo(() => Promise.resolve("secret"));
+    const unknown = createIo(() => Effect.succeed("secret"));
     assert.equal(
-      await makeCli(makeDependencies())(
+      await makeTestCli(makeDependencies())(
         ["login", "gemini", "--api-key-stdin"],
         "0.0.0",
         unknown.io,

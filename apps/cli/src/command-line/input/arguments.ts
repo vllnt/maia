@@ -1,5 +1,7 @@
 import { Buffer } from "node:buffer";
 
+import * as Data from "effect/Data";
+
 const MAX_ARGUMENT_BYTES = 16 * 1024;
 const MAX_ARGUMENT_COUNT = 32;
 const MAX_TOKEN_BYTES = 4096;
@@ -19,7 +21,14 @@ export type ParsedOptions = {
   readonly positionals: readonly string[];
 };
 
-export class CliArgumentError extends Error {}
+/** Invalid command input: usage, exit 64. Pure parsers throw it; Effect code fails with it. */
+export class CliArgumentError extends Data.TaggedError("CliArgumentError")<{
+  readonly message: string;
+}> {
+  public constructor(message: string) {
+    super({ message });
+  }
+}
 
 export const argumentsAreBounded = (arguments_: readonly string[]): boolean =>
   arguments_.length <= MAX_ARGUMENT_COUNT &&

@@ -147,16 +147,14 @@ const capture = (input: unknown) => {
       stderr.push(text);
     },
     stdin: (request) =>
-      Effect.runPromise(
-        Effect.sync(() => {
-          assert.deepEqual(request, {
-            label: "hold input",
-            maxBytes: 8192,
-            maxChunks: 32,
-          });
-          return JSON.stringify(input);
-        }),
-      ),
+      Effect.sync(() => {
+        assert.deepEqual(request, {
+          label: "hold input",
+          maxBytes: 8192,
+          maxChunks: 32,
+        });
+        return JSON.stringify(input);
+      }),
     stdout: (text) => {
       stdout.push(text);
     },
@@ -166,7 +164,7 @@ const capture = (input: unknown) => {
 
 const dependencies = (
   operation: string,
-  run: (input: unknown) => Promise<CliNodeResult<HoldResult>>,
+  run: (input: unknown) => Effect.Effect<CliNodeResult<HoldResult>>,
 ) => ({ [operation]: run }) as Partial<CliDependencies> as CliDependencies;
 
 cases.forEach((entry) => {
@@ -177,18 +175,14 @@ cases.forEach((entry) => {
         const calls: unknown[] = [];
         const cli = makeCli(
           dependencies(entry.operation, (input) =>
-            Effect.runPromise(
-              Effect.sync(() => {
-                calls.push(input);
-                return { ok: true, value: entry.result };
-              }),
-            ),
+            Effect.sync(() => {
+              calls.push(input);
+              return { ok: true, value: entry.result };
+            }),
           ),
         );
         assert.equal(
-          yield* Effect.promise(() =>
-            cli(["--json", "hold", ...entry.action], "0.0.0", output.io),
-          ),
+          yield* cli(["--json", "hold", ...entry.action], "0.0.0", output.io),
           0,
         );
         assert.deepEqual(calls, [entry.input]);
@@ -210,15 +204,11 @@ void test("hold text output never carries the confirmation proof", () =>
           const output = capture(entry.input);
           const cli = makeCli(
             dependencies(entry.operation, () =>
-              Effect.runPromise(
-                Effect.succeed({ ok: true, value: entry.result }),
-              ),
+              Effect.succeed({ ok: true, value: entry.result }),
             ),
           );
           assert.equal(
-            yield* Effect.promise(() =>
-              cli(["hold", ...entry.action], "0.0.0", output.io),
-            ),
+            yield* cli(["hold", ...entry.action], "0.0.0", output.io),
             0,
           );
           const text = output.stdout.join("");
@@ -247,9 +237,7 @@ invalidSyntax.forEach((action) => {
         const output = capture(placeInput);
         const cli = makeCli({} as CliDependencies);
         assert.equal(
-          yield* Effect.promise(() =>
-            cli(["--json", "hold", ...action], "0.0.0", output.io),
-          ),
+          yield* cli(["--json", "hold", ...action], "0.0.0", output.io),
           64,
         );
         assert.deepEqual(output.stdout, []);
@@ -274,12 +262,10 @@ invalidSyntax.forEach((action) => {
         const output = capture(input);
         const cli = makeCli({} as CliDependencies);
         assert.equal(
-          yield* Effect.promise(() =>
-            cli(
-              ["--json", "hold", "place-confirm", "--input-stdin"],
-              "0.0.0",
-              output.io,
-            ),
+          yield* cli(
+            ["--json", "hold", "place-confirm", "--input-stdin"],
+            "0.0.0",
+            output.io,
           ),
           64,
         );
@@ -297,25 +283,21 @@ void test("an unverified hold confirmation keeps its exact recovery command ID",
       const output = capture({ ...placeInput, ...confirmation });
       const cli = makeCli(
         dependencies("confirmHoldPlace", () =>
-          Effect.runPromise(
-            Effect.succeed({
-              error: {
-                code: "outcome_unknown",
-                message: "The mutation result could not be verified.",
-                retryable: false,
-              },
-              ok: false,
-            }),
-          ),
+          Effect.succeed({
+            error: {
+              code: "outcome_unknown",
+              message: "The mutation result could not be verified.",
+              retryable: false,
+            },
+            ok: false,
+          }),
         ),
       );
       assert.equal(
-        yield* Effect.promise(() =>
-          cli(
-            ["--json", "hold", "place-confirm", "--input-stdin"],
-            "0.0.0",
-            output.io,
-          ),
+        yield* cli(
+          ["--json", "hold", "place-confirm", "--input-stdin"],
+          "0.0.0",
+          output.io,
         ),
         76,
       );
@@ -331,21 +313,17 @@ void test("a held admission exits temporary and names the hold", () =>
       const output = capture({});
       const cli = makeCli({
         createSession: () =>
-          Effect.runPromise(
-            Effect.succeed({
-              error: {
-                code: "held",
-                message: `Project project_01 is held by ${holdId}; release the hold to admit new work.`,
-                retryable: false,
-              },
-              ok: false,
-            }),
-          ),
+          Effect.succeed({
+            error: {
+              code: "held",
+              message: `Project project_01 is held by ${holdId}; release the hold to admit new work.`,
+              retryable: false,
+            },
+            ok: false,
+          }),
       } as Partial<CliDependencies> as CliDependencies);
       assert.equal(
-        yield* Effect.promise(() =>
-          cli(["session", "create", "workspace_01"], "0.0.0", output.io),
-        ),
+        yield* cli(["session", "create", "workspace_01"], "0.0.0", output.io),
         75,
       );
       assert.ok(output.stderr.join("").includes(holdId));

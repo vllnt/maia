@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createLocalNodeClient, MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect, Ref } from "effect";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
-import { makeCliNodeOperations } from "../local-node/index.js";
-
-import { makeProjectMetadataClient } from "./metadata-client.js";
+import {
+  absentNodeConnector,
+  scriptedConnection,
+  scriptedConnector,
+  scriptedDependencies,
+  scriptedTransport,
+} from "../testing/scripted-node.js";
 
 const create = {
   commandId: "command_01",
@@ -118,16 +121,14 @@ const capture = (input: unknown) => {
       stderr.push(text);
     },
     stdin: (request) =>
-      Effect.runPromise(
-        Effect.sync(() => {
-          assert.deepEqual(request, {
-            label: "Project input",
-            maxBytes: 8192,
-            maxChunks: 32,
-          });
-          return JSON.stringify(input);
-        }),
-      ),
+      Effect.sync(() => {
+        assert.deepEqual(request, {
+          label: "Project input",
+          maxBytes: 8192,
+          maxChunks: 32,
+        });
+        return JSON.stringify(input);
+      }),
     stdout: (text) => {
       stdout.push(text);
     },
@@ -142,32 +143,35 @@ cases.forEach((entry) => {
         yield* Effect.forEach([true, false], (json) =>
           Effect.gen(function* () {
             const output = capture(entry.input);
-            const calls: unknown[] = [];
-            const cli = makeCli({
-              [entry.operation]: (input: unknown) =>
-                Effect.runPromise(
-                  Effect.sync(() => {
-                    calls.push(input);
-                    return { ok: true, value: entry.result };
-                  }),
+            const requests: unknown[] = [];
+            const cli = makeCli(
+              scriptedDependencies(
+                scriptedConnector(
+                  scriptedConnection(
+                    scriptedTransport(
+                      () => ({ ok: true, result: entry.result }),
+                      requests,
+                    ),
+                  ),
                 ),
-            } as unknown as CliDependencies);
+              ),
+            );
             assert.equal(
-              yield* Effect.promise(() =>
-                cli(
-                  [
-                    ...(json ? ["--json"] : []),
-                    "project",
-                    entry.action,
-                    "--input-stdin",
-                  ],
-                  "0.0.0",
-                  output.io,
-                ),
+              yield* cli(
+                [
+                  ...(json ? ["--json"] : []),
+                  "project",
+                  entry.action,
+                  "--input-stdin",
+                ],
+                "0.0.0",
+                output.io,
               ),
               0,
             );
-            assert.deepEqual(calls, [entry.input]);
+            assert.deepEqual(requests, [
+              { method: entry.result.method, parameters: entry.input },
+            ]);
             assert.deepEqual(output.stderr, []);
             if (json)
               assert.deepEqual(JSON.parse(output.stdout.join("")), {
@@ -210,12 +214,10 @@ void test("Project rejects shortcuts, forged fields, entire previews, missing fe
         Effect.gen(function* () {
           const output = capture(entry.input);
           assert.equal(
-            yield* Effect.promise(() =>
-              makeCli({} as CliDependencies)(
-                ["--json", "project", ...entry.args],
-                "0.0.0",
-                output.io,
-              ),
+            yield* makeCli({} as CliDependencies)(
+              ["--json", "project", ...entry.args],
+              "0.0.0",
+              output.io,
             ),
             64,
           );
@@ -233,9 +235,9 @@ void test("Project error projection hides diagnostics and binds ambiguous recove
   Effect.runPromise(
     Effect.gen(function* () {
       const output = capture({ ...create, ...confirmation });
-      const cli = makeCli({
-        confirmProjectCreate: () =>
-          Effect.runPromise(
+      const cli = makeCli(
+        scriptedDependencies(absentNodeConnector, {
+          confirmProjectCreate: () =>
             Effect.succeed({
               error: {
                 code: "outcome_unknown",
@@ -245,15 +247,13 @@ void test("Project error projection hides diagnostics and binds ambiguous recove
               ok: false,
               recovery: { commandId: "forged" },
             }),
-          ),
-      } as unknown as CliDependencies);
+        }),
+      );
       assert.equal(
-        yield* Effect.promise(() =>
-          cli(
-            ["--json", "project", "create-confirm", "--input-stdin"],
-            "0.0.0",
-            output.io,
-          ),
+        yield* cli(
+          ["--json", "project", "create-confirm", "--input-stdin"],
+          "0.0.0",
+          output.io,
         ),
         76,
       );
@@ -278,55 +278,26 @@ void test("Project committed-but-invalid acknowledgements preserve exact command
         (entry) =>
           Effect.gen(function* () {
             const commits = yield* Ref.make<readonly unknown[]>([]);
-            const client = createLocalNodeClient({
-              request: (envelope) =>
-                Effect.runPromise(
-                  Ref.update(commits, (values) => [
-                    ...values,
-                    entry.result,
-                  ]).pipe(
-                    Effect.as({
-                      correlationId: envelope.messageId,
-                      kind: "response",
-                      messageId: "response_01",
-                      payload: {
-                        ok: true,
-                        result: {
-                          ...entry.result,
-                          containerId: "container_other",
-                        },
-                      },
-                      protocolVersion: MAIA_PROTOCOL_VERSION,
-                    }),
-                  ),
-                ),
+            const transport = scriptedTransport(() => {
+              Effect.runSync(
+                Ref.update(commits, (values) => [...values, entry.result]),
+              );
+              return {
+                ok: true,
+                result: { ...entry.result, containerId: "container_other" },
+              };
             });
-            const dependencies = makeProjectMetadataClient(
-              makeCliNodeOperations({
-                connector: () =>
-                  Effect.runPromise(
-                    Effect.succeed({
-                      client,
-                      get descriptor(): never {
-                        throw new Error("Unexpected descriptor access.");
-                      },
-                      get status(): never {
-                        throw new Error("Unexpected status read.");
-                      },
-                    }),
-                  ),
-                discoveryOptions: {},
-              }),
-            );
             const output = capture(entry.input);
-            const cli = makeCli(dependencies as CliDependencies);
+            const cli = makeCli(
+              scriptedDependencies(
+                scriptedConnector(scriptedConnection(transport)),
+              ),
+            );
             assert.equal(
-              yield* Effect.promise(() =>
-                cli(
-                  ["--json", "project", entry.action, "--input-stdin"],
-                  "0.0.0",
-                  output.io,
-                ),
+              yield* cli(
+                ["--json", "project", entry.action, "--input-stdin"],
+                "0.0.0",
+                output.io,
               ),
               76,
             );
@@ -352,31 +323,26 @@ void test("Project stdin and SDK failures never reflect raw causes", () =>
       yield* Effect.forEach(["json", "stdin", "sdk"], (failure) =>
         Effect.gen(function* () {
           const output = capture(create);
-          const cli = makeCli({
-            previewProjectCreate: () =>
-              Effect.runPromise(Effect.fail(new Error(confirmation.proof))),
-          } as unknown as CliDependencies);
+          const cli = makeCli(
+            scriptedDependencies(absentNodeConnector, {
+              previewProjectCreate: () =>
+                Effect.die(new Error(confirmation.proof)),
+            }),
+          );
           const io = {
             ...output.io,
-            ...(failure === "json"
-              ? { stdin: () => Effect.runPromise(Effect.succeed("{")) }
-              : {}),
+            ...(failure === "json" ? { stdin: () => Effect.succeed("{") } : {}),
             ...(failure === "stdin"
               ? {
-                  stdin: () =>
-                    Effect.runPromise(
-                      Effect.fail(new Error(confirmation.proof)),
-                    ),
+                  stdin: () => Effect.die(new Error(confirmation.proof)),
                 }
               : {}),
           };
           assert.equal(
-            yield* Effect.promise(() =>
-              cli(
-                ["--json", "project", "create-preview", "--input-stdin"],
-                "0.0.0",
-                io,
-              ),
+            yield* cli(
+              ["--json", "project", "create-preview", "--input-stdin"],
+              "0.0.0",
+              io,
             ),
             failure === "sdk" ? 70 : 64,
           );

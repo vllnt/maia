@@ -3,26 +3,28 @@ import test from "node:test";
 
 import { Effect, Ref } from "effect";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+import { type CliIo, makeCli } from "../index.js";
+import {
+  absentNodeConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
 
 const fixture = () =>
   Effect.gen(function* () {
     const calls = yield* Ref.make<readonly unknown[]>([]);
     const stdout = yield* Ref.make<readonly string[]>([]);
     const record = (name: string) => (input: unknown) =>
-      Effect.runPromise(
-        Ref.update(calls, (values) => [...values, { input, name }]).pipe(
-          Effect.as({
-            error: {
-              code: "resource_not_found",
-              message: "none",
-              retryable: false,
-            },
-            ok: false as const,
-          }),
-        ),
+      Ref.update(calls, (values) => [...values, { input, name }]).pipe(
+        Effect.as({
+          error: {
+            code: "resource_not_found",
+            message: "none",
+            retryable: false,
+          },
+          ok: false as const,
+        }),
       );
-    const dependencies = {
+    const dependencies = scriptedDependencies(absentNodeConnector, {
       applyClaudeCodeIntegration: record("claude.apply"),
       applyCodexIntegration: record("apply"),
       planClaudeCodeIntegration: record("claude.plan"),
@@ -31,7 +33,7 @@ const fixture = () =>
       removeCodexIntegration: record("remove"),
       statusClaudeCodeIntegration: record("claude.status"),
       statusCodexIntegration: record("status"),
-    } as unknown as CliDependencies;
+    });
     const io: CliIo = {
       stderr: (text) => {
         Effect.runSync(Ref.update(stdout, (values) => [...values, text]));
@@ -43,8 +45,7 @@ const fixture = () =>
     const cli = makeCli(dependencies);
     return {
       calls,
-      run: (argv: readonly string[]) =>
-        Effect.promise(() => cli(argv, "0.0.0", io)),
+      run: (argv: readonly string[]) => cli(argv, "0.0.0", io),
     };
   });
 

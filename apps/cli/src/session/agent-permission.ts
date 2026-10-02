@@ -9,6 +9,8 @@ import { Effect } from "effect";
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
+  decodeJsonText,
   parseOptions,
   requirePositionals,
   writeNodeResult,
@@ -59,20 +61,18 @@ const requireAgentPermissionInvocation = (
 
 const readAgentPermissionInput = (stdin: AgentPermissionStdin) =>
   Effect.gen(function* () {
-    const text = yield* Effect.promise(() =>
-      stdin({
-        label: "Agent permission input",
-        maxBytes: 8192,
-        maxChunks: 32,
-      }),
-    );
-    return yield* Effect.try({
-      catch: () =>
+    const text = yield* stdin({
+      label: "Agent permission input",
+      maxBytes: 8192,
+      maxChunks: 32,
+    });
+    return yield* decodeJsonText(
+      text,
+      () =>
         new CliArgumentError(
           "Agent permission input must be a strict JSON operation input.",
         ),
-      try: () => JSON.parse(text) as unknown,
-    });
+    );
   });
 
 const previewAgentPermission = (input: unknown, context: CommandContext) =>
@@ -81,7 +81,7 @@ const previewAgentPermission = (input: unknown, context: CommandContext) =>
     const operation = context.dependencies.previewAgentPermission;
     if (!parameters.success || operation === undefined)
       throw new CliArgumentError("Invalid Agent permission preview input.");
-    const result = yield* Effect.promise(() => operation(parameters.data));
+    const result = yield* operation(parameters.data);
     return yield* Effect.sync(() =>
       writeNodeResult(result, context, (value) => ({
         command: "session.agent-permission.preview",
@@ -98,7 +98,7 @@ const confirmAgentPermission = (input: unknown, context: CommandContext) =>
       throw new CliArgumentError(
         "Invalid Agent permission confirmation input.",
       );
-    const result = yield* Effect.promise(() => operation(parameters.data));
+    const result = yield* operation(parameters.data);
     return yield* Effect.sync(() =>
       writeNodeResult(result, context, (value) => ({
         command: "session.agent-permission.confirm",
@@ -110,14 +110,12 @@ const confirmAgentPermission = (input: unknown, context: CommandContext) =>
 export const runAgentPermissionCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   const { action, stdin } = requireAgentPermissionInvocation(tokens, context);
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const input = yield* readAgentPermissionInput(stdin);
-      return yield* action === "preview"
-        ? previewAgentPermission(input, context)
-        : confirmAgentPermission(input, context);
-    }),
-  );
+  return Effect.gen(function* () {
+    const input = yield* readAgentPermissionInput(stdin);
+    return yield* action === "preview"
+      ? previewAgentPermission(input, context)
+      : confirmAgentPermission(input, context);
+  });
 };

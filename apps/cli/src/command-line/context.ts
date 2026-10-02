@@ -82,6 +82,8 @@ import type {
   WorkspaceSelectResult,
   WorkspaceShowResult,
 } from "@maiaos/sdk";
+import type * as Crypto from "effect/Crypto";
+import type * as Effect from "effect/Effect";
 
 import type {
   ConnectionCliDependencies,
@@ -91,6 +93,7 @@ import type { ContainerCliDependencies } from "../container/index.js";
 import type { HoldCliDependencies } from "../hold/index.js";
 import type { IntegrationCliDependencies } from "../integration/index.js";
 import type { InteractionCliDependencies } from "../interaction/index.js";
+import type { CliNodeEffect } from "../local-node/index.js";
 import type { AgentProviderAccess } from "../login/index.js";
 import type { McpCliDependencies } from "../mcp/index.js";
 import type { makeOrchestrationClient } from "../orchestration/index.js";
@@ -99,7 +102,6 @@ import type { PresentationCliDependencies } from "../presentation/index.js";
 import type {
   AttachRepositoryInput,
   AttachWorkspaceMembershipInput,
-  CliNodeResult,
   ConfigureWorkspaceExecutionInput,
   CreateExecutionCheckpointInput,
   CreateExecutionPlacementInput,
@@ -132,6 +134,7 @@ import type {
   WaitTurnsInput,
 } from "../turn/index.js";
 
+import type { CliArgumentError } from "./input/index.js";
 import type { CliIo } from "./output.js";
 
 type OrchestrationClient = ReturnType<typeof makeOrchestrationClient>;
@@ -151,270 +154,265 @@ export type CliDependencies = Partial<
 > & {
   readonly acknowledgeAttachedSessionDelivery?: (
     input: Parameters<SessionClient["acknowledgeAttachedSessionDelivery"]>[0],
-  ) => Promise<CliNodeResult<SessionInboxAckResult>>;
+  ) => CliNodeEffect<SessionInboxAckResult>;
   readonly acknowledgeRunDelivery: (
     input: Parameters<OrchestrationClient["acknowledgeRunDelivery"]>[0],
-  ) => Promise<CliNodeResult<OrchestrationInboxAckResult>>;
+  ) => CliNodeEffect<OrchestrationInboxAckResult>;
   readonly acquireTerminalController: (
     input: Parameters<TerminalClient["acquireTerminalController"]>[0],
-  ) => Promise<CliNodeResult<LiveTerminalControllerAcquireResult>>;
+  ) => CliNodeEffect<LiveTerminalControllerAcquireResult>;
   /** The Maia agent's model-provider sign-in; defaults to `@maiaos/agent`. */
   readonly agentProviders?: AgentProviderAccess;
   readonly applyExecutionRelocation?: (
     input: ApplyExecutionRelocationInput,
-  ) => Promise<CliNodeResult<ExecutionRelocationApplyResult>>;
+  ) => CliNodeEffect<ExecutionRelocationApplyResult>;
   readonly attachWorkspaceMembership?: (
     input: AttachWorkspaceMembershipInput,
-  ) => Promise<CliNodeResult<WorkspaceMembershipAttachResult>>;
+  ) => CliNodeEffect<WorkspaceMembershipAttachResult>;
   readonly attachWorkspaceRepository: (
     input: AttachRepositoryInput,
-  ) => Promise<CliNodeResult<WorkspaceRepositoryAttachResult>>;
+  ) => CliNodeEffect<WorkspaceRepositoryAttachResult>;
   readonly cancelRunQuestion: (
     input: Parameters<OrchestrationClient["cancelRunQuestion"]>[0],
-  ) => Promise<CliNodeResult<OrchestrationQuestionCancelResult>>;
+  ) => CliNodeEffect<OrchestrationQuestionCancelResult>;
   readonly checkAttachedSessionInbox?: (
     input: Parameters<SessionClient["checkAttachedSessionInbox"]>[0],
-  ) => Promise<CliNodeResult<SessionInboxCheckResult>>;
+  ) => CliNodeEffect<SessionInboxCheckResult>;
   readonly checkRunInbox: (
     input: Parameters<OrchestrationClient["checkRunInbox"]>[0],
-  ) => Promise<CliNodeResult<OrchestrationInboxCheckResult>>;
+  ) => CliNodeEffect<OrchestrationInboxCheckResult>;
   readonly closeTerminal: (
     input: Parameters<TerminalClient["closeTerminal"]>[0],
-  ) => Promise<CliNodeResult<LiveTerminalCloseResult>>;
+  ) => CliNodeEffect<LiveTerminalCloseResult>;
   readonly configureWorkspaceExecution?: (
     input: ConfigureWorkspaceExecutionInput,
-  ) => Promise<CliNodeResult<WorkspaceExecutionConfigureResult>>;
+  ) => CliNodeEffect<WorkspaceExecutionConfigureResult>;
   readonly confirmAgentPermission?: (
     input: AgentPermissionConfirmParameters,
-  ) => Promise<CliNodeResult<AgentPermissionConfirmResult>>;
+  ) => CliNodeEffect<AgentPermissionConfirmResult>;
   readonly createExecutionCheckpoint?: (
     input: CreateExecutionCheckpointInput,
-  ) => Promise<CliNodeResult<ExecutionWorktreeCheckpointCreateResult>>;
+  ) => CliNodeEffect<ExecutionWorktreeCheckpointCreateResult>;
   readonly createExecutionPlacement?: (
     input: CreateExecutionPlacementInput,
-  ) => Promise<CliNodeResult<ExecutionPlacementCreateResult>>;
+  ) => CliNodeEffect<ExecutionPlacementCreateResult>;
   readonly createExecutionWorktree?: (
     input: CreateExecutionWorktreeInput,
-  ) => Promise<CliNodeResult<ExecutionWorktreeCreateResult>>;
-  readonly createMonitorBootstrap?: () => Promise<
-    CliNodeResult<MonitorBootstrapCreateResult>
-  >;
+  ) => CliNodeEffect<ExecutionWorktreeCreateResult>;
+  readonly createMonitorBootstrap?: () => CliNodeEffect<MonitorBootstrapCreateResult>;
   readonly createRun: (
     input: Parameters<OrchestrationClient["createRun"]>[0],
-  ) => Promise<CliNodeResult<OrchestrationRunCreateResult>>;
+  ) => CliNodeEffect<OrchestrationRunCreateResult>;
   readonly createSession: (
     input: CreateSessionInput,
-  ) => Promise<CliNodeResult<SessionCreateResult>>;
+  ) => CliNodeEffect<SessionCreateResult>;
   readonly createTerminal: (
     input: CreateTerminalInput,
-  ) => Promise<CliNodeResult<TerminalCreateResult>>;
-  readonly getReceipt: (
-    commandId: string,
-  ) => Promise<CliNodeResult<ReceiptGetResult>>;
+  ) => CliNodeEffect<TerminalCreateResult>;
+  readonly getReceipt: (commandId: string) => CliNodeEffect<ReceiptGetResult>;
   readonly importExecutionWorktree?: (
     input: ImportExecutionWorktreeInput,
-  ) => Promise<CliNodeResult<ExecutionWorktreeImportResult>>;
+  ) => CliNodeEffect<ExecutionWorktreeImportResult>;
   readonly interruptTurn: (
     input: InterruptTurnInput,
-  ) => Promise<CliNodeResult<TurnInterruptResult>>;
+  ) => CliNodeEffect<TurnInterruptResult>;
   readonly listProjectContext: (input: {
     readonly afterCursor: string;
     readonly limit: number;
     readonly projectId: string;
-  }) => Promise<CliNodeResult<ProjectContextListResult>>;
+  }) => CliNodeEffect<ProjectContextListResult>;
   readonly listProjects: (input: {
     readonly afterCursor: string;
     readonly limit: number;
-  }) => Promise<CliNodeResult<ProjectListResult>>;
-  readonly listProviderPools?: () => Promise<
-    CliNodeResult<ProviderPoolListResult>
-  >;
+  }) => CliNodeEffect<ProjectListResult>;
+  readonly listProviderPools?: () => CliNodeEffect<ProviderPoolListResult>;
   readonly listReceipts: (
     parameters: ReceiptListParameters,
-  ) => Promise<CliNodeResult<ReceiptListResult>>;
+  ) => CliNodeEffect<ReceiptListResult>;
   readonly listRuns: (input: {
     readonly afterCursor: string;
     readonly limit: number;
     readonly workspaceId: string;
-  }) => Promise<CliNodeResult<OrchestrationRunListResult>>;
+  }) => CliNodeEffect<OrchestrationRunListResult>;
   readonly listSessionEvents: (input: {
     readonly afterSessionCursor: string;
     readonly limit: number;
     readonly sessionId: string;
-  }) => Promise<CliNodeResult<SessionEventsListResult>>;
+  }) => CliNodeEffect<SessionEventsListResult>;
   readonly listSessions: (input: {
     readonly afterCursor: string;
     readonly limit: number;
     readonly projectId: string;
-  }) => Promise<CliNodeResult<SessionListResult>>;
+  }) => CliNodeEffect<SessionListResult>;
   readonly listTasks: (input: {
     readonly afterCursor: string;
     readonly limit: number;
     readonly runId: string;
-  }) => Promise<CliNodeResult<OrchestrationTaskListResult>>;
+  }) => CliNodeEffect<OrchestrationTaskListResult>;
   readonly listTerminalEvents: (input: {
     readonly afterTerminalCursor: string;
     readonly limit: number;
     readonly terminalId: string;
-  }) => Promise<CliNodeResult<TerminalEventsListResult>>;
+  }) => CliNodeEffect<TerminalEventsListResult>;
   readonly listTerminals: (input: {
     readonly afterCursor: string;
     readonly limit: number;
     readonly workspaceId: string;
-  }) => Promise<CliNodeResult<TerminalListResult>>;
+  }) => CliNodeEffect<TerminalListResult>;
   readonly listWorkspaces: (input: {
     readonly afterCursor: string;
     readonly limit: number;
     readonly projectId: string;
-  }) => Promise<CliNodeResult<WorkspaceListResult>>;
+  }) => CliNodeEffect<WorkspaceListResult>;
   readonly observeSessions?: (input: {
     readonly sessionIds?: readonly string[];
     readonly stallAfterSeconds?: number;
-  }) => Promise<CliNodeResult<SessionObserveResult>>;
+  }) => CliNodeEffect<SessionObserveResult>;
   readonly openRunQuestion: (
     input: Parameters<OrchestrationClient["openRunQuestion"]>[0],
-  ) => Promise<CliNodeResult<OrchestrationQuestionOpenResult>>;
+  ) => CliNodeEffect<OrchestrationQuestionOpenResult>;
   readonly planExecutionRelocation?: (
     input: PlanExecutionRelocationInput,
-  ) => Promise<CliNodeResult<ExecutionRelocationPlanResult>>;
+  ) => CliNodeEffect<ExecutionRelocationPlanResult>;
   readonly planExecutionWorktreeRemove?: (
     workspaceId: string,
-  ) => Promise<CliNodeResult<ExecutionWorktreeRemovePlanResult>>;
+  ) => CliNodeEffect<ExecutionWorktreeRemovePlanResult>;
   readonly previewAgentPermission?: (
     input: AgentPermissionPreviewParameters,
-  ) => Promise<CliNodeResult<AgentPermissionPreviewResult>>;
-  readonly readExecutionCatalog?: () => Promise<
-    CliNodeResult<ExecutionCatalogGetResult>
-  >;
+  ) => CliNodeEffect<AgentPermissionPreviewResult>;
+  readonly readExecutionCatalog?: () => CliNodeEffect<ExecutionCatalogGetResult>;
   readonly readExecutionFile?: (
     input: ReadExecutionFileInput,
-  ) => Promise<CliNodeResult<ExecutionFileReadResult>>;
-  readonly readStatus: () => Promise<LocalNodeStatusResult>;
+  ) => CliNodeEffect<ExecutionFileReadResult>;
+  readonly readStatus: () => Effect.Effect<
+    LocalNodeStatusResult,
+    unknown,
+    Crypto.Crypto
+  >;
   readonly readTerminal: (input: {
     readonly afterChunkCursor: string;
     readonly limit: number;
     readonly terminalId: string;
-  }) => Promise<CliNodeResult<TerminalReadResult>>;
+  }) => CliNodeEffect<TerminalReadResult>;
   readonly reconcileExecutionRelocation?: (
     input: ReconcileExecutionRelocationInput,
-  ) => Promise<CliNodeResult<ExecutionRelocationReconcileResult>>;
+  ) => CliNodeEffect<ExecutionRelocationReconcileResult>;
   readonly reconcileExecutionWorktree?: (
     input: ReconcileExecutionWorktreeInput,
-  ) => Promise<CliNodeResult<ExecutionWorktreeReconcileResult>>;
+  ) => CliNodeEffect<ExecutionWorktreeReconcileResult>;
   readonly recordProjectContext: (
     input: RecordProjectContextInput,
-  ) => Promise<CliNodeResult<ProjectContextRecordResult>>;
+  ) => CliNodeEffect<ProjectContextRecordResult>;
   readonly registerProject: (
     input: RegisterProjectInput,
-  ) => Promise<CliNodeResult<ProjectRegisterResult>>;
+  ) => CliNodeEffect<ProjectRegisterResult>;
   readonly releaseTerminalController: (
     input: Parameters<TerminalClient["releaseTerminalController"]>[0],
-  ) => Promise<CliNodeResult<LiveTerminalControllerReleaseResult>>;
+  ) => CliNodeEffect<LiveTerminalControllerReleaseResult>;
   readonly removeExecutionWorktree?: (
     input: RemoveExecutionWorktreeInput,
-  ) => Promise<CliNodeResult<ExecutionWorktreeRemoveApplyResult>>;
+  ) => CliNodeEffect<ExecutionWorktreeRemoveApplyResult>;
   readonly replyRunQuestion: (
     input: Parameters<OrchestrationClient["replyRunQuestion"]>[0],
-  ) => Promise<CliNodeResult<OrchestrationQuestionReplyResult>>;
+  ) => CliNodeEffect<OrchestrationQuestionReplyResult>;
   readonly requestTerminalController: (
     input: Parameters<TerminalClient["requestTerminalController"]>[0],
-  ) => Promise<CliNodeResult<LiveTerminalControllerRequestResult>>;
+  ) => CliNodeEffect<LiveTerminalControllerRequestResult>;
   readonly resizeTerminal: (
     input: Parameters<TerminalClient["resizeTerminal"]>[0],
-  ) => Promise<CliNodeResult<LiveTerminalResizeResult>>;
+  ) => CliNodeEffect<LiveTerminalResizeResult>;
   readonly resumeSession?: (
     input: StartSessionInput,
-  ) => Promise<CliNodeResult<SessionResumeResult>>;
+  ) => CliNodeEffect<SessionResumeResult>;
   readonly runAgent?: (
     arguments_: readonly string[],
     io: CliIo,
-  ) => Promise<number>;
+  ) => Effect.Effect<number, unknown>;
   readonly runExecutionCommand?: (
     input: RunExecutionCommandInput,
-  ) => Promise<CliNodeResult<ExecutionCommandRunResult>>;
+  ) => CliNodeEffect<ExecutionCommandRunResult>;
   readonly runVendorLogin?: VendorLogin;
   readonly selectWorkspace?: (
     input: SelectWorkspaceInput,
-  ) => Promise<CliNodeResult<WorkspaceSelectResult>>;
+  ) => CliNodeEffect<WorkspaceSelectResult>;
   readonly sendAttachedSessionMessage?: (
     input: Parameters<SessionClient["sendAttachedSessionMessage"]>[0],
-  ) => Promise<CliNodeResult<SessionMessageSendResult>>;
-  readonly sendTurn: (
-    input: SendTurnInput,
-  ) => Promise<CliNodeResult<TurnSendResult>>;
+  ) => CliNodeEffect<SessionMessageSendResult>;
+  readonly sendTurn: (input: SendTurnInput) => CliNodeEffect<TurnSendResult>;
   readonly settleRunDispatchTerminal: (
     input: Parameters<OrchestrationClient["settleRunDispatchTerminal"]>[0],
-  ) => Promise<CliNodeResult<OrchestrationDispatchSettleTerminalResult>>;
-  readonly showAttachedCurrentContext?: () => Promise<
-    CliNodeResult<InvocationContextShowResult>
-  >;
-  readonly showCurrentContext: () => Promise<
-    CliNodeResult<InvocationContextShowResult>
-  >;
+  ) => CliNodeEffect<OrchestrationDispatchSettleTerminalResult>;
+  readonly showAttachedCurrentContext?: () => CliNodeEffect<InvocationContextShowResult>;
+  readonly showCurrentContext: () => CliNodeEffect<InvocationContextShowResult>;
   readonly showDispatch: (
     runId: string,
-  ) => Promise<CliNodeResult<OrchestrationDispatchShowResult>>;
+  ) => CliNodeEffect<OrchestrationDispatchShowResult>;
   readonly showExecutionCheckpoint?: (
     checkpointId: string,
-  ) => Promise<CliNodeResult<ExecutionWorktreeCheckpointShowResult>>;
+  ) => CliNodeEffect<ExecutionWorktreeCheckpointShowResult>;
   readonly showExecutionPlacement?: (input: {
     readonly kind: "attempt" | "session";
     readonly ownerId: string;
-  }) => Promise<CliNodeResult<ExecutionPlacementShowResult>>;
+  }) => CliNodeEffect<ExecutionPlacementShowResult>;
   readonly showExecutionRelocation?: (
     relocationId: string,
-  ) => Promise<CliNodeResult<ExecutionRelocationShowResult>>;
+  ) => CliNodeEffect<ExecutionRelocationShowResult>;
   readonly showExecutionWorktreeStatus?: (
     workspaceId: string,
-  ) => Promise<CliNodeResult<ExecutionWorktreeStatusResult>>;
-  readonly showProject: (
-    projectId: string,
-  ) => Promise<CliNodeResult<ProjectShowResult>>;
+  ) => CliNodeEffect<ExecutionWorktreeStatusResult>;
+  readonly showProject: (projectId: string) => CliNodeEffect<ProjectShowResult>;
   readonly showProjectContext: (
     noteId: string,
-  ) => Promise<CliNodeResult<ProjectContextShowResult>>;
+  ) => CliNodeEffect<ProjectContextShowResult>;
   readonly showRun: (
     runId: string,
-  ) => Promise<CliNodeResult<OrchestrationRunShowResult>>;
-  readonly showSession: (
-    sessionId: string,
-  ) => Promise<CliNodeResult<SessionShowResult>>;
+  ) => CliNodeEffect<OrchestrationRunShowResult>;
+  readonly showSession: (sessionId: string) => CliNodeEffect<SessionShowResult>;
   readonly showTask: (input: {
     readonly runId: string;
     readonly taskId: string;
-  }) => Promise<CliNodeResult<OrchestrationTaskShowResult>>;
+  }) => CliNodeEffect<OrchestrationTaskShowResult>;
   readonly showTerminal: (
     terminalId: string,
-  ) => Promise<CliNodeResult<TerminalShowResult>>;
+  ) => CliNodeEffect<TerminalShowResult>;
   readonly showTerminalControllerRequest: (
     input: Parameters<TerminalClient["showTerminalControllerRequest"]>[0],
-  ) => Promise<CliNodeResult<LiveTerminalControllerRequestShowResult>>;
-  readonly showTurn: (turnId: string) => Promise<CliNodeResult<TurnShowResult>>;
+  ) => CliNodeEffect<LiveTerminalControllerRequestShowResult>;
+  readonly showTurn: (turnId: string) => CliNodeEffect<TurnShowResult>;
   readonly showWorkspace: (
     workspaceId: string,
-  ) => Promise<CliNodeResult<WorkspaceShowResult>>;
-  readonly showWorkspaceContext?: () => Promise<
-    CliNodeResult<WorkspaceContextShowResult>
-  >;
+  ) => CliNodeEffect<WorkspaceShowResult>;
+  readonly showWorkspaceContext?: () => CliNodeEffect<WorkspaceContextShowResult>;
   readonly showWorkspaceExecution?: (
     workspaceId: string,
-  ) => Promise<CliNodeResult<WorkspaceExecutionShowResult>>;
+  ) => CliNodeEffect<WorkspaceExecutionShowResult>;
   readonly signalTerminal: (
     input: Parameters<TerminalClient["signalTerminal"]>[0],
-  ) => Promise<CliNodeResult<LiveTerminalSignalResult>>;
+  ) => CliNodeEffect<LiveTerminalSignalResult>;
   readonly startSession: (
     input: StartSessionInput,
-  ) => Promise<CliNodeResult<SessionStartResult>>;
+  ) => CliNodeEffect<SessionStartResult>;
   readonly stopSession?: (
     input: StartSessionInput,
-  ) => Promise<CliNodeResult<SessionStopResult>>;
-  readonly waitTurns?: (
-    input: WaitTurnsInput,
-  ) => Promise<CliNodeResult<TurnWaitResult>>;
+  ) => CliNodeEffect<SessionStopResult>;
+  readonly waitTurns?: (input: WaitTurnsInput) => CliNodeEffect<TurnWaitResult>;
   readonly writeTerminalInput: (
     input: Parameters<TerminalClient["writeTerminalInput"]>[0],
-  ) => Promise<CliNodeResult<LiveTerminalWriteResult>>;
+  ) => CliNodeEffect<LiveTerminalWriteResult>;
 };
+
+/** The services every command may use: identifiers come from Crypto. */
+export type CliServices = Crypto.Crypto;
+
+/**
+ * A command as an Effect: its exit code, or a usage error. Pure parsers throw
+ * CliArgumentError; the dispatcher lifts a thrown one into this channel.
+ */
+export type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  CliServices
+>;
 
 export type CommandContext = {
   readonly dependencies: CliDependencies;

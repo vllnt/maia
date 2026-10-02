@@ -9,6 +9,7 @@ import {
   outcomeCanBeAmbiguous,
   runLazyNodeDependency,
 } from "../local-node/index.js";
+import { runWithCliServices, testEnvironment } from "../testing/cli.js";
 
 import { makeProjectWorkspaceClient } from "./client.js";
 
@@ -17,7 +18,9 @@ const {
   attachWorkspaceRepository,
   registerProject,
 } = makeProjectWorkspaceClient(makeCliNodeOperations());
-const { runNodeOperation } = makeCliNodeOperations();
+const { runDiscoveryOperation } = makeCliNodeOperations({
+  discoveryOptions: {},
+});
 const { configureWorkspaceExecution, showWorkspaceExecution } =
   makeProjectWorkspaceClient(makeCliNodeOperations());
 
@@ -54,17 +57,23 @@ void test("keeps mutation recovery only for explicit unknown outcomes", () => {
     ["saturated", true, false],
   ] as const
 ).forEach(([code, retryable, recoveryExpected]) => {
-  void test(`maps ${code} without collapsing its machine category`, async () => {
-    const result = await runNodeOperation(
-      () => Promise.reject(new MaiaClientError(code, "bounded failure")),
-      { commandId: "command_category_01" },
-    );
+  void test(`maps ${code} without collapsing its machine category`, () =>
+    runWithCliServices(
+      Effect.gen(function* () {
+        const result = yield* runDiscoveryOperation(
+          () => Effect.fail(new MaiaClientError(code, "bounded failure")),
+          { commandId: "command_category_01" },
+        );
 
-    assert.equal(result.ok, false);
-    assert.equal(result.error.code, code);
-    assert.equal(result.error.retryable, retryable);
-    assert.equal(result.recovery?.commandId !== undefined, recoveryExpected);
-  });
+        assert.equal(result.ok, false);
+        assert.equal(result.error.code, code);
+        assert.equal(result.error.retryable, retryable);
+        assert.equal(
+          result.recovery?.commandId !== undefined,
+          recoveryExpected,
+        );
+      }),
+    ));
 });
 
 void test("keeps profile selection inside immutable operation runners", async () => {
@@ -75,18 +84,14 @@ void test("keeps profile selection inside immutable operation runners", async ()
     discoveryOptions: { profile: "profile-two" },
   });
 
-  const [firstResult, secondResult] = await Effect.runPromise(
+  const [firstResult, secondResult] = await runWithCliServices(
     Effect.all(
       [
-        Effect.promise(() =>
-          first.runDiscoveryOperation((options) =>
-            Effect.runPromise(Effect.succeed(options.profile)),
-          ),
+        first.runDiscoveryOperation((options) =>
+          Effect.succeed(options.profile),
         ),
-        Effect.promise(() =>
-          second.runDiscoveryOperation((options) =>
-            Effect.runPromise(Effect.succeed(options.profile)),
-          ),
+        second.runDiscoveryOperation((options) =>
+          Effect.succeed(options.profile),
         ),
       ],
       { concurrency: "unbounded" },
@@ -98,70 +103,66 @@ void test("keeps profile selection inside immutable operation runners", async ()
 });
 
 void test("lifts lazy client loading and invocation into Effect", async () => {
-  const result = await runLazyNodeDependency({
-    arguments_: [],
-    loadClient: () => Effect.runPromise(Effect.succeed({ loaded: true })),
-    makeClient: (_module, node) => ({
-      inspectProfile: () =>
-        node.runDiscoveryOperation((options) =>
-          Effect.runPromise(Effect.succeed(options.profile)),
-        ),
+  const result = await runWithCliServices(
+    runLazyNodeDependency({
+      arguments_: [],
+      binding: { profile: "lazy-profile" },
+      loadClient: () => Effect.runPromise(Effect.succeed({ loaded: true })),
+      makeClient: (_module, node) => ({
+        inspectProfile: () =>
+          node.runDiscoveryOperation((options) =>
+            Effect.succeed(options.profile),
+          ),
+      }),
+      name: "inspectProfile",
     }),
-    name: "inspectProfile",
-    profile: "lazy-profile",
-  });
+  );
 
   assert.deepEqual(result, { ok: true, value: "lazy-profile" });
 });
 
-void test("rejects invalid mutation input before local-node discovery", async () => {
-  const previousMode = process.env.MAIA_CLI_TEST_MODE;
-  const previousRoot = process.env.MAIA_CLI_TEST_RUNTIME_ROOT;
-  process.env.MAIA_CLI_TEST_MODE = "1";
-  delete process.env.MAIA_CLI_TEST_RUNTIME_ROOT;
-  try {
-    const registration = await registerProject({
-      name: "invalid\nname",
-      path: ".",
-    });
-    const attachment = await attachWorkspaceRepository({
-      expectedRevision: "9223372036854775808",
-      path: ".",
-      workspaceId: "workspace_valid",
-    });
-    const membership = await attachWorkspaceMembership({
-      expectedContextRevision: "0",
-      expectedWorkspaceRevision: "1",
-      projectId: "project_valid",
-      repositoryId: "repository_valid",
-      workspaceId: "workspace_valid",
-    });
+void test("rejects invalid mutation input before local-node discovery", () =>
+  runWithCliServices(
+    Effect.gen(function* () {
+      const registration = yield* registerProject({
+        name: "invalid\nname",
+        path: ".",
+      });
+      const attachment = yield* attachWorkspaceRepository({
+        expectedRevision: "9223372036854775808",
+        path: ".",
+        workspaceId: "workspace_valid",
+      });
+      const membership = yield* attachWorkspaceMembership({
+        expectedContextRevision: "0",
+        expectedWorkspaceRevision: "1",
+        projectId: "project_valid",
+        repositoryId: "repository_valid",
+        workspaceId: "workspace_valid",
+      });
 
-    assert.equal(registration.ok, false);
-    assert.equal(registration.error.code, "invalid_argument");
-    assert.equal(attachment.ok, false);
-    assert.equal(attachment.error.code, "invalid_argument");
-    assert.equal(membership.ok, false);
-    assert.equal(membership.error.code, "invalid_argument");
-  } finally {
-    if (previousMode === undefined) delete process.env.MAIA_CLI_TEST_MODE;
-    else process.env.MAIA_CLI_TEST_MODE = previousMode;
-    if (previousRoot === undefined)
-      delete process.env.MAIA_CLI_TEST_RUNTIME_ROOT;
-    else process.env.MAIA_CLI_TEST_RUNTIME_ROOT = previousRoot;
-  }
-});
+      assert.equal(registration.ok, false);
+      assert.equal(registration.error.code, "invalid_argument");
+      assert.equal(attachment.ok, false);
+      assert.equal(attachment.error.code, "invalid_argument");
+      assert.equal(membership.ok, false);
+      assert.equal(membership.error.code, "invalid_argument");
+    }).pipe(Effect.provide(testEnvironment([["MAIA_CLI_TEST_MODE", "1"]]))),
+  ));
 
-void test("rejects malformed execution input before node discovery", async () => {
-  const invalidShow = await showWorkspaceExecution("bad workspace");
-  const invalidConfigure = await configureWorkspaceExecution({
-    expectedRevision: "9223372036854775808",
-    operation: "clear",
-    workspaceId: "workspace_01",
-  });
+void test("rejects malformed execution input before node discovery", () =>
+  runWithCliServices(
+    Effect.gen(function* () {
+      const invalidShow = yield* showWorkspaceExecution("bad workspace");
+      const invalidConfigure = yield* configureWorkspaceExecution({
+        expectedRevision: "9223372036854775808",
+        operation: "clear",
+        workspaceId: "workspace_01",
+      });
 
-  assert.equal(invalidShow.ok, false);
-  assert.equal(invalidShow.error.code, "invalid_argument");
-  assert.equal(invalidConfigure.ok, false);
-  assert.equal(invalidConfigure.error.code, "invalid_argument");
-});
+      assert.equal(invalidShow.ok, false);
+      assert.equal(invalidShow.error.code, "invalid_argument");
+      assert.equal(invalidConfigure.ok, false);
+      assert.equal(invalidConfigure.error.code, "invalid_argument");
+    }),
+  ));

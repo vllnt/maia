@@ -9,13 +9,16 @@ import { Effect } from "effect";
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
+  decodeJsonText,
   parseOptions,
+  recoverStdin,
   reportError,
   requireNoArguments,
   requirePositionals,
   writeSuccess,
 } from "../command-line/index.js";
-import type { CliNodeResult } from "../local-node/index.js";
+import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
 
 import type { PresentationResult } from "./output/index.js";
 
@@ -63,30 +66,22 @@ const readPresentationInput = (
     const stdin = context.io.stdin;
     if (!parsed.flags.has("--input-stdin") || stdin === undefined)
       return yield* Effect.fail(invalidInput());
-    const text = yield* Effect.tryPromise({
-      catch: invalidInput,
-      try: () =>
-        stdin({ label: "presentation input", maxBytes: 8192, maxChunks: 32 }),
-    });
-    return yield* Effect.try({
-      catch: invalidInput,
-      try: () => JSON.parse(text) as unknown,
-    });
+    const text = yield* recoverStdin(
+      stdin({ label: "presentation input", maxBytes: 8192, maxChunks: 32 }),
+      invalidInput,
+    );
+    return yield* decodeJsonText(text, invalidInput);
   });
 
 const invoke = <TParameters, TResult extends PresentationResult>(
-  operation:
-    ((parameters: TParameters) => Promise<CliNodeResult<TResult>>) | undefined,
+  operation: ((parameters: TParameters) => CliNodeEffect<TResult>) | undefined,
   parameters: TParameters,
   context: CommandContext,
 ) =>
   Effect.gen(function* () {
     if (operation === undefined)
       return yield* Effect.fail(new Error("Missing presentation client."));
-    const response = yield* Effect.tryPromise({
-      catch: () => new Error("Presentation request failed."),
-      try: () => operation(parameters),
-    });
+    const response = yield* operation(parameters);
     return yield* Effect.try({
       catch: () => new Error("Invalid presentation result."),
       try: () => writeResponse(response, context),
@@ -114,9 +109,7 @@ const readPage = <TParameters, TResult extends PresentationResult>(
     operation,
     schema,
   }: {
-    readonly operation?: (
-      parameters: TParameters,
-    ) => Promise<CliNodeResult<TResult>>;
+    readonly operation?: (parameters: TParameters) => CliNodeEffect<TResult>;
     readonly schema: { readonly parse: (input: unknown) => TParameters };
   },
 ) =>
@@ -157,25 +150,23 @@ const commandProgram = (tokens: readonly string[], context: CommandContext) =>
 export const runPresentationCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> =>
-  Effect.runPromise(
-    commandProgram(tokens, context).pipe(
-      Effect.catch((error) =>
-        Effect.sync(() =>
-          reportError(
-            {
-              code:
-                error instanceof CliArgumentError
-                  ? "invalid_argument"
-                  : "internal_error",
-              message:
-                error instanceof CliArgumentError
-                  ? error.message
-                  : "Presentation command failed.",
-              retryable: false,
-            },
-            context,
-          ),
+): CommandEffect =>
+  commandProgram(tokens, context).pipe(
+    Effect.catch((error) =>
+      Effect.sync(() =>
+        reportError(
+          {
+            code:
+              error instanceof CliArgumentError
+                ? "invalid_argument"
+                : "internal_error",
+            message:
+              error instanceof CliArgumentError
+                ? error.message
+                : "Presentation command failed.",
+            retryable: false,
+          },
+          context,
         ),
       ),
     ),

@@ -5,9 +5,10 @@ import {
   type CommandContext,
   writeSuccess,
 } from "../command-line/index.js";
+import { commandIdentifier } from "../local-node/index.js";
 
 import { readConnectionSignin } from "./input.js";
-import { hasLocalBrowser } from "./login.js";
+import { localBrowserAvailable } from "./login.js";
 import { redactConnectionResult } from "./output/index.js";
 import { callNode, resolveConnectionId } from "./resolve.js";
 
@@ -29,14 +30,15 @@ const startSignin = (context: CommandContext, input: SigninInput) =>
     const shown = yield* callNode(context.dependencies.showConnection, (show) =>
       show({ connectionId }),
     );
+    const commandId = yield* commandIdentifier(input.commandId);
+    const localBrowser = yield* localBrowserAvailable;
     return yield* callNode(context.dependencies.startConnectionLogin, (start) =>
       start({
-        commandId: input.commandId,
+        commandId,
         connectionId,
         expectedRevision: shown.connection.revision,
         flow:
-          input.flow === "device-code" ||
-          !hasLocalBrowser(process.env, process.platform)
+          input.flow === "device-code" || !localBrowser
             ? "device-code"
             : "browser",
       }),

@@ -1,23 +1,42 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CliArgumentError } from "./arguments.js";
-import { readBoundedStdin } from "./stdin.js";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 
+import { CliArgumentError } from "./arguments.js";
+import type { BoundedStdinRequest } from "./stdin.js";
+import { readBoundedStdin as readBoundedStream } from "./stdin.js";
+
+/** Reads an async iterable the way the process reads its stdin stream. */
+const readBoundedStdin = (
+  input: AsyncIterable<Uint8Array>,
+  request: BoundedStdinRequest,
+): Promise<string> =>
+  Effect.runPromise(
+    readBoundedStream(
+      Stream.fromAsyncIterable(input, (error) => error),
+      request,
+    ),
+  );
+
+/** An input that records whether a reader closed it before its end. */
 const trackedInput = (chunks: readonly Uint8Array[]) => {
   let index = 0;
+  let ended = false;
   let returned = false;
   const iterator: AsyncIterator<Uint8Array> = {
     next: () => {
       const value = chunks[index];
       if (value === undefined) {
+        ended = true;
         return Promise.resolve({ done: true, value: undefined });
       }
       index += 1;
       return Promise.resolve({ done: false, value });
     },
     return: () => {
-      returned = true;
+      returned ||= !ended;
       return Promise.resolve({ done: true, value: undefined });
     },
   };

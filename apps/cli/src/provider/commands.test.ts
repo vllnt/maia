@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+import * as Effect from "effect/Effect";
+
+import type { CliDependencies, CliIo } from "../index.js";
+import { makeTestCli } from "../testing/cli.js";
+import {
+  absentNodeConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
 
 const SENTINEL_ACCESS_TOKEN = "sentinel-access-token-never-print";
 const SENTINEL_REFRESH_TOKEN = "sentinel-refresh-token-never-print";
@@ -16,30 +23,30 @@ const createIo = () => {
   return { io, stderr, stdout };
 };
 
-const dependencies = {
-  listProviderPools: () =>
-    Promise.resolve({
-      ok: true as const,
-      value: {
-        method: "provider.pool.list" as const,
-        pools: [
-          {
-            accessToken: SENTINEL_ACCESS_TOKEN,
-            availableCredentialCount: 2,
-            credentialCount: 3,
-            default: true,
-            model: "openai-codex/gpt-5.5",
-            poolId: "codex-primary",
-            providerId: "openai-codex",
-            refreshToken: SENTINEL_REFRESH_TOKEN,
-          },
-        ],
-        releaseQualified: false as const,
-        schemaVersion: 1 as const,
-        sourceCredential: SENTINEL_ACCESS_TOKEN,
-      },
-    }),
-} as unknown as CliDependencies;
+/** A Node answer carrying credentials the CLI projection must drop. */
+const poolsWithCredentials = {
+  method: "provider.pool.list" as const,
+  pools: [
+    {
+      accessToken: SENTINEL_ACCESS_TOKEN,
+      availableCredentialCount: 2,
+      credentialCount: 3,
+      default: true,
+      model: "openai-codex/gpt-5.5",
+      poolId: "codex-primary",
+      providerId: "openai-codex",
+      refreshToken: SENTINEL_REFRESH_TOKEN,
+    },
+  ],
+  releaseQualified: false as const,
+  schemaVersion: "maia.provider/v1" as const,
+  sourceCredential: SENTINEL_ACCESS_TOKEN,
+};
+const listProviderPools: CliDependencies["listProviderPools"] = () =>
+  Effect.succeed({ ok: true, value: poolsWithCredentials });
+const dependencies = scriptedDependencies(absentNodeConnector, {
+  listProviderPools,
+});
 
 const assertNoCredentials = (capture: ReturnType<typeof createIo>): void => {
   const output = `${capture.stdout.join("")}\n${capture.stderr.join("")}`;
@@ -48,7 +55,7 @@ const assertNoCredentials = (capture: ReturnType<typeof createIo>): void => {
 
 void test("lists provider pool summaries as concise text without credentials", async () => {
   const capture = createIo();
-  const exitCode = await makeCli(dependencies)(
+  const exitCode = await makeTestCli(dependencies)(
     ["provider", "list"],
     "0.0.0",
     capture.io,
@@ -65,7 +72,7 @@ void test("lists provider pool summaries as concise text without credentials", a
 
 void test("lists provider pool summaries as bounded JSON without credentials", async () => {
   const capture = createIo();
-  const exitCode = await makeCli(dependencies)(
+  const exitCode = await makeTestCli(dependencies)(
     ["provider", "list", "--json"],
     "0.0.0",
     capture.io,
@@ -103,7 +110,7 @@ void test("lists provider pool summaries as bounded JSON without credentials", a
 ).forEach((arguments_) => {
   void test(`rejects unsupported provider list input: ${arguments_.join(" ")}`, async () => {
     const capture = createIo();
-    const exitCode = await makeCli(dependencies)(
+    const exitCode = await makeTestCli(dependencies)(
       arguments_,
       "0.0.0",
       capture.io,

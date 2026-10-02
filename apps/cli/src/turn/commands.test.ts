@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { HELP_FAMILY_NAMES } from "../command-line/index.js";
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+import * as Effect from "effect/Effect";
 
-const unexpected = (): Promise<never> =>
-  Promise.reject(new Error("The dependency should not be called."));
+import { HELP_FAMILY_NAMES } from "../command-line/index.js";
+import type { CliDependencies, CliIo } from "../index.js";
+import { makeTestCli, unexpected } from "../testing/cli.js";
 
 const makeDependencies = (
   overrides: Partial<CliDependencies> = {},
@@ -64,7 +64,7 @@ const createIo = (prompt = "Inspect the repository.") => {
   const stdout: string[] = [];
   const io: CliIo = {
     stderr: (text) => stderr.push(text),
-    stdin: () => Promise.resolve(prompt),
+    stdin: () => Effect.succeed(prompt),
     stdout: (text) => stdout.push(text),
   };
   return { io, stderr, stdout };
@@ -115,11 +115,11 @@ void test("parses compact turn send, show, and interrupt commands", async () => 
     commandId: "command_t01",
     method: "turn.interrupt",
   } as const;
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       interruptTurn: (input) => {
         interruptInput = input;
-        return Promise.resolve({
+        return Effect.succeed({
           ok: true,
           value: {
             delivery: "new",
@@ -131,14 +131,14 @@ void test("parses compact turn send, show, and interrupt commands", async () => 
       },
       sendTurn: (input) => {
         sendInput = input;
-        return Promise.resolve({
+        return Effect.succeed({
           ok: true,
           value: { delivery: "new", method: "turn.send", receipt, turn },
         });
       },
       showTurn: (turnId) => {
         shownTurnId = turnId;
-        return Promise.resolve({
+        return Effect.succeed({
           ok: true,
           value: { method: "turn.show", turn },
         });
@@ -316,7 +316,7 @@ void test("parses compact turn send, show, and interrupt commands", async () => 
 
 void test("rejects invalid turn input before SDK I/O", async () => {
   let calls = 0;
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       interruptTurn: () => {
         calls += 1;
@@ -444,14 +444,15 @@ void test("routes ordinary turn commands to the node boundary", async () => {
       return unexpected();
     },
   });
-  const cli = makeCli(dependencies);
+  const cli = makeTestCli(dependencies);
   const capture = createIo();
   const io: CliIo = {
     ...capture.io,
-    stdin: () => {
-      stdinCalls += 1;
-      return Promise.resolve("This must not be read.");
-    },
+    stdin: () =>
+      Effect.sync(() => {
+        stdinCalls += 1;
+        return "This must not be read.";
+      }),
   };
 
   assert.equal(

@@ -3,12 +3,14 @@ import test from "node:test";
 
 import { Effect } from "effect";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+import type { CliDependencies, CliIo } from "../index.js";
+import { makeTestCli, unexpected } from "../testing/cli.js";
+import {
+  absentNodeConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
 
 import { observed } from "./testing/observation.js";
-
-const unexpected = (): Promise<never> =>
-  Promise.reject(new Error("The dependency should not be called."));
 
 const makeDependencies = (
   overrides: Partial<CliDependencies> = {},
@@ -148,42 +150,36 @@ void test("grant CLI preserves bounded stdin and exact preview/confirm JSON; hum
   Effect.runPromise(
     Effect.gen(function* () {
       let calls = 0;
-      const cli = makeCli(
+      const cli = makeTestCli(
         makeDependencies({
           confirmAgentPermission: (input) =>
-            Effect.runPromise(
-              Effect.sync(() => {
-                calls += 1;
-                assert.deepEqual(input, grantConfirmation);
-                return { ok: true as const, value: grantResult };
-              }),
-            ),
+            Effect.sync(() => {
+              calls += 1;
+              assert.deepEqual(input, grantConfirmation);
+              return { ok: true as const, value: grantResult };
+            }),
           previewAgentPermission: (input) =>
-            Effect.runPromise(
-              Effect.sync(() => {
-                calls += 1;
-                assert.deepEqual(input, grantInput);
-                return { ok: true as const, value: grantPreview };
-              }),
-            ),
+            Effect.sync(() => {
+              calls += 1;
+              assert.deepEqual(input, grantInput);
+              return { ok: true as const, value: grantPreview };
+            }),
         }),
       );
       yield* Effect.forEach(["preview", "confirm"] as const, (action) =>
         Effect.forEach([false, true], (json) =>
           Effect.gen(function* () {
             const capture = createIo((options) =>
-              Effect.runPromise(
-                Effect.sync(() => {
-                  assert.deepEqual(options, {
-                    label: "Agent permission input",
-                    maxBytes: 8192,
-                    maxChunks: 32,
-                  });
-                  return JSON.stringify(
-                    action === "preview" ? grantInput : grantConfirmation,
-                  );
-                }),
-              ),
+              Effect.sync(() => {
+                assert.deepEqual(options, {
+                  label: "Agent permission input",
+                  maxBytes: 8192,
+                  maxChunks: 32,
+                });
+                return JSON.stringify(
+                  action === "preview" ? grantInput : grantConfirmation,
+                );
+              }),
             );
             const code = yield* Effect.promise(() =>
               cli(
@@ -219,22 +215,18 @@ void test("grant CLI rejects malformed stdin and authority before calling the SD
   Effect.runPromise(
     Effect.gen(function* () {
       let calls = 0;
-      const cli = makeCli(
+      const cli = makeTestCli(
         makeDependencies({
           confirmAgentPermission: () =>
-            Effect.runPromise(
-              Effect.sync(() => {
-                calls += 1;
-                return { ok: true as const, value: grantResult };
-              }),
-            ),
+            Effect.sync(() => {
+              calls += 1;
+              return { ok: true as const, value: grantResult };
+            }),
           previewAgentPermission: () =>
-            Effect.runPromise(
-              Effect.sync(() => {
-                calls += 1;
-                return { ok: true as const, value: grantPreview };
-              }),
-            ),
+            Effect.sync(() => {
+              calls += 1;
+              return { ok: true as const, value: grantPreview };
+            }),
         }),
       );
       yield* Effect.forEach(
@@ -277,9 +269,7 @@ void test("grant CLI rejects malformed stdin and authority before calling the SD
         ] as const,
         ([action, text, flags]) =>
           Effect.gen(function* () {
-            const capture = createIo(() =>
-              Effect.runPromise(Effect.succeed(text)),
-            );
+            const capture = createIo(() => Effect.succeed(text));
             const code = yield* Effect.promise(() =>
               cli(
                 ["session", "agent-permission", action, ...flags, "--json"],
@@ -301,7 +291,7 @@ void test("grant CLI rejects malformed stdin and authority before calling the SD
 
 void test("preserves pinned selection and returned definition metadata", async () => {
   const capture = createIo();
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       createSession: (input) => {
         assert.deepEqual(input, {
@@ -309,7 +299,7 @@ void test("preserves pinned selection and returned definition metadata", async (
           definitionRef,
           workspaceId: session.workspaceId,
         });
-        return Promise.resolve({
+        return Effect.succeed({
           ok: true,
           value: {
             delivery: "new",
@@ -355,7 +345,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
     connectionId: "connection_codex_2",
     kind: "codex-cli",
   } as const;
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       createSession: (input) => {
         assert.deepEqual(input, {
@@ -363,7 +353,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
           executor: "codex-cli",
           workspaceId: session.workspaceId,
         });
-        return Promise.resolve({
+        return Effect.succeed({
           ok: true,
           value: {
             delivery: "new",
@@ -433,7 +423,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
         Effect.gen(function* () {
           const refused = createIo();
           const exitCode = yield* Effect.promise(() =>
-            makeCli(makeDependencies())(
+            makeTestCli(makeDependencies())(
               ["session", "create", session.workspaceId, ...options, "--json"],
               "0.0.0",
               refused.io,
@@ -480,7 +470,7 @@ void test("rejects partial, malformed, duplicate, and unknown selection flags be
         Effect.gen(function* () {
           const capture = createIo();
           const exitCode = yield* Effect.promise(() =>
-            makeCli(makeDependencies())(
+            makeTestCli(makeDependencies())(
               ["session", "create", session.workspaceId, ...options, "--json"],
               "0.0.0",
               capture.io,
@@ -503,7 +493,7 @@ void test("session spawn fails closed for every harness without dispatch", () =>
       Effect.gen(function* () {
         const capture = createIo();
         const exitCode = yield* Effect.promise(() =>
-          makeCli(makeDependencies())(
+          makeTestCli(makeDependencies())(
             [
               "session",
               "spawn",
@@ -537,7 +527,7 @@ void test("parses compact durable session commands", async () => {
   const dependencies = makeDependencies({
     createSession: (input) => {
       createInput = input;
-      return Promise.resolve({
+      return Effect.succeed({
         ok: true,
         value: {
           delivery: "new",
@@ -549,7 +539,7 @@ void test("parses compact durable session commands", async () => {
     },
     listSessionEvents: (input) => {
       eventInput = input;
-      return Promise.resolve({
+      return Effect.succeed({
         ok: true,
         value: {
           headSessionCursor: "1",
@@ -561,7 +551,7 @@ void test("parses compact durable session commands", async () => {
     },
     startSession: (input) => {
       startInput = input;
-      return Promise.resolve({
+      return Effect.succeed({
         ok: true,
         value: {
           delivery: "new",
@@ -580,7 +570,7 @@ void test("parses compact durable session commands", async () => {
       });
     },
   });
-  const cli = makeCli(dependencies);
+  const cli = makeTestCli(dependencies);
   const createCapture = createIo();
   const piCreateCapture = createIo();
   const eventCapture = createIo();
@@ -702,7 +692,7 @@ void test("routes explicit attached Session send, check, and ack", async () => {
   const dependencies = makeDependencies({
     acknowledgeAttachedSessionDelivery: (input) => {
       calls.push(input);
-      return Promise.resolve({
+      return Effect.succeed({
         ok: true,
         value: {
           delivery: "new",
@@ -726,7 +716,7 @@ void test("routes explicit attached Session send, check, and ack", async () => {
     },
     checkAttachedSessionInbox: (input) => {
       calls.push(input);
-      return Promise.resolve({
+      return Effect.succeed({
         ok: true,
         value: {
           deliveries: [pending],
@@ -747,7 +737,7 @@ void test("routes explicit attached Session send, check, and ack", async () => {
     },
     sendAttachedSessionMessage: (input) => {
       calls.push(input);
-      return Promise.resolve({
+      return Effect.succeed({
         ok: true,
         value: {
           delivery: "new",
@@ -761,8 +751,8 @@ void test("routes explicit attached Session send, check, and ack", async () => {
       });
     },
   });
-  const cli = makeCli(dependencies);
-  const sendCapture = createIo(() => Promise.resolve(message.body));
+  const cli = makeTestCli(dependencies);
+  const sendCapture = createIo(() => Effect.succeed(message.body));
   assert.equal(
     await cli(
       [
@@ -829,7 +819,7 @@ void test("routes explicit attached Session send, check, and ack", async () => {
 
 void test("rejects attached Session identity overrides before I/O", async () => {
   let calls = 0;
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       checkAttachedSessionInbox: () => {
         calls += 1;
@@ -881,7 +871,7 @@ void test("rejects unsupported runtime and cursor input before I/O", async () =>
       return unexpected();
     },
   });
-  const cli = makeCli(dependencies);
+  const cli = makeTestCli(dependencies);
   const runtimeCapture = createIo();
   const cursorCapture = createIo();
 
@@ -943,8 +933,10 @@ void test("rejects unsupported runtime and cursor input before I/O", async () =>
   assert.equal(calls, 0);
 });
 
-const lifecycleResult = (method: "session.resume" | "session.stop") => ({
-  delivery: "new",
+const lifecycleResult = <TMethod extends "session.resume" | "session.stop">(
+  method: TMethod,
+) => ({
+  delivery: "new" as const,
   method,
   receipt: {
     actorId: "actor_local_user",
@@ -954,40 +946,53 @@ const lifecycleResult = (method: "session.resume" | "session.stop") => ({
     eventCursor: "40",
     method,
     receiptId: "receipt_lifecycle",
-    targetId: "session_a",
-    targetType: "session",
+    schemaVersion: 1 as const,
+    state: "succeeded" as const,
+    target: { id: "session_a", type: "session" },
+    updatedAt: "2026-09-30T08:00:00.000Z",
   },
   session: {
+    createdAt: "2026-09-30T07:00:00.000Z",
     id: "session_a",
+    projectId: "project_a",
     revision: "8",
-    state: method === "session.stop" ? "stopped" : "recovering",
+    schemaVersion: 4 as const,
+    state:
+      method === "session.stop"
+        ? ("stopped" as const)
+        : ("recovering" as const),
+    updatedAt: "2026-09-30T08:00:00.000Z",
+    workspaceId: "workspace_a",
+    workspaceRevision: "1",
   },
 });
 
 const runLifecycle = async (argv: readonly string[]) => {
   const calls: (readonly [string, unknown])[] = [];
   const output: string[] = [];
-  const dependencies = {
-    resumeSession: (input: unknown) => {
-      calls.push(["resume", input]);
-      return Promise.resolve({
-        ok: true as const,
-        value: lifecycleResult("session.resume"),
-      });
-    },
-    stopSession: (input: unknown) => {
-      calls.push(["stop", input]);
-      return Promise.resolve({
-        ok: true as const,
-        value: lifecycleResult("session.stop"),
-      });
-    },
-  } as unknown as CliDependencies;
+  const dependencies = scriptedDependencies(absentNodeConnector, {
+    resumeSession: (input) =>
+      Effect.sync(() => {
+        calls.push(["resume", input]);
+        return {
+          ok: true as const,
+          value: lifecycleResult("session.resume"),
+        };
+      }),
+    stopSession: (input) =>
+      Effect.sync(() => {
+        calls.push(["stop", input]);
+        return {
+          ok: true as const,
+          value: lifecycleResult("session.stop"),
+        };
+      }),
+  });
   const io: CliIo = {
     stderr: (text) => output.push(text),
     stdout: (text) => output.push(text),
   };
-  const code = await makeCli(dependencies)(argv, "0.0.0", io);
+  const code = await makeTestCli(dependencies)(argv, "0.0.0", io);
   return { calls, code, output: output.join("") };
 };
 
@@ -1054,17 +1059,18 @@ void test("session stop and resume require a Session and its revision", async ()
 const runObserve = async (argv: readonly string[]) => {
   const calls: unknown[] = [];
   const stdout: string[] = [];
-  const dependencies = {
-    observeSessions: (input: unknown) => {
-      calls.push(input);
-      return Promise.resolve({ ok: true as const, value: observed });
-    },
-  } as unknown as CliDependencies;
+  const dependencies = scriptedDependencies(absentNodeConnector, {
+    observeSessions: (input) =>
+      Effect.sync(() => {
+        calls.push(input);
+        return { ok: true as const, value: observed };
+      }),
+  });
   const io: CliIo = {
     stderr: (text) => stdout.push(text),
     stdout: (text) => stdout.push(text),
   };
-  const code = await makeCli(dependencies)(argv, "0.0.0", io);
+  const code = await makeTestCli(dependencies)(argv, "0.0.0", io);
   return { calls, code, output: stdout.join("") };
 };
 

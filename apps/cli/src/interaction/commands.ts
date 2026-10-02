@@ -6,15 +6,16 @@ import {
   interactionShowParametersSchema,
   protocolErrorSchema,
 } from "@maiaos/sdk";
-import { Effect } from "effect";
+import { Cause, Effect } from "effect";
 
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
   reportError,
   writeSuccess,
 } from "../command-line/index.js";
-import type { CliNodeResult } from "../local-node/index.js";
+import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
 
 import {
   invalidInteractionInput,
@@ -27,9 +28,7 @@ import type { InteractionResult } from "./output/index.js";
 type Input = Effect.Effect<unknown, CliArgumentError>;
 type Operation<TParameters, TResult extends InteractionResult> = {
   readonly input: Input;
-  readonly operation?: (
-    parameters: TParameters,
-  ) => Promise<CliNodeResult<TResult>>;
+  readonly operation?: (parameters: TParameters) => CliNodeEffect<TResult>;
   readonly parameters: { readonly parse: (input: unknown) => TParameters };
 };
 const recoveryFor = (parameters: unknown) =>
@@ -79,6 +78,18 @@ const writeResponse = (
   );
   return 0;
 };
+/** The Node's answer; a failure or defect of the call is a boundary failure. */
+const callNode = <TParameters, TResult extends InteractionResult>(
+  operation: (parameters: TParameters) => CliNodeEffect<TResult>,
+  parameters: TParameters,
+): CliNodeEffect<TResult> =>
+  operation(parameters).pipe(
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.succeed(boundaryFailure(parameters)),
+    ),
+  );
 const invoke = <TParameters, TResult extends InteractionResult>(
   spec: Operation<TParameters, TResult>,
   context: CommandContext,
@@ -92,10 +103,7 @@ const invoke = <TParameters, TResult extends InteractionResult>(
     const operation = spec.operation;
     if (operation === undefined)
       return yield* Effect.fail(new Error("Missing interaction client."));
-    const response = yield* Effect.tryPromise({
-      catch: () => new Error("Interaction request failed."),
-      try: () => operation(parameters),
-    }).pipe(Effect.catch(() => Effect.succeed(boundaryFailure(parameters))));
+    const response = yield* callNode(operation, parameters);
     return yield* Effect.try({
       catch: () => new Error("Invalid interaction response."),
       try: () => writeResponse(response, parameters, context),
@@ -169,25 +177,23 @@ const program = (tokens: readonly string[], context: CommandContext) => {
 export const runInteractionCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> =>
-  Effect.runPromise(
-    program(tokens, context).pipe(
-      Effect.catch((error) =>
-        Effect.sync(() =>
-          reportError(
-            {
-              code:
-                error instanceof CliArgumentError
-                  ? "invalid_argument"
-                  : "internal_error",
-              message:
-                error instanceof CliArgumentError
-                  ? error.message
-                  : "Interaction command failed.",
-              retryable: false,
-            },
-            context,
-          ),
+): CommandEffect =>
+  program(tokens, context).pipe(
+    Effect.catch((error) =>
+      Effect.sync(() =>
+        reportError(
+          {
+            code:
+              error instanceof CliArgumentError
+                ? "invalid_argument"
+                : "internal_error",
+            message:
+              error instanceof CliArgumentError
+                ? error.message
+                : "Interaction command failed.",
+            retryable: false,
+          },
+          context,
         ),
       ),
     ),

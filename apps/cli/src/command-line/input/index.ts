@@ -17,4 +17,8 @@ export {
   type PromptOptions,
   terminalIsInteractive,
 } from "./prompt.js";
-export { type BoundedStdinRequest, readBoundedStdin } from "./stdin.js";
+export {
+  type BoundedStdinRequest,
+  readBoundedStdin,
+  recoverStdin,
+} from "./stdin.js";

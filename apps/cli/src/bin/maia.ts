@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 
-import { runMaiaBootstrap } from "../bootstrap/index.js";
 import {
-  promptLine,
-  readBoundedStdin,
-  terminalIsInteractive,
-} from "../command-line/input/index.js";
+  processIo,
+  runMaiaBootstrap,
+  runProcessMain,
+} from "../bootstrap/index.js";
 
 declare const MAIA_CLI_NODE_VERSION: string;
 declare const MAIA_CLI_VERSION: string;
@@ -26,31 +25,19 @@ const readEmbeddedRuntime = (): {
   };
 };
 
-const io = {
-  interactive: terminalIsInteractive(),
-  prompt: promptLine,
-  stderr(text: string) {
-    process.stderr.write(text);
-  },
-  stdin(request: Parameters<typeof readBoundedStdin>[1]) {
-    return readBoundedStdin(process.stdin, request);
-  },
-  stdout(text: string) {
-    process.stdout.write(text);
-  },
-};
-
 const runtime = readEmbeddedRuntime();
-process.exitCode = await runMaiaBootstrap(
-  {
-    arguments_: process.argv.slice(2),
-    currentNodeVersion: process.versions.node,
-    expectedNodeVersion: runtime.nodeVersion,
-    io,
-    version: runtime.packageVersion,
-  },
-  {
-    loadAgent: () => import("@maiaos/agent"),
-    loadProductCli: () => import("../index.js"),
-  },
+runProcessMain(
+  runMaiaBootstrap(
+    {
+      arguments_: process.argv.slice(2),
+      currentNodeVersion: process.versions.node,
+      expectedNodeVersion: runtime.nodeVersion,
+      io: processIo(),
+      version: runtime.packageVersion,
+    },
+    {
+      loadAgent: () => import("@maiaos/agent"),
+      loadProductCli: () => import("../index.js"),
+    },
+  ),
 );

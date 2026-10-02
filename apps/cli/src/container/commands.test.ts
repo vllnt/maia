@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createLocalNodeClient, MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
+import { createLocalNodeEffectClient } from "@maiaos/sdk/node/effect";
 import { Effect } from "effect";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 import type { CliNodeResult } from "../local-node/index.js";
+import { answeringTransport } from "../testing/scripted-node.js";
 
 import type { ContainerCliDependencies } from "./client.js";
 import type { ContainerResult } from "./output/index.js";
@@ -131,16 +132,14 @@ const capture = (input: unknown = createInput) => {
       stderr.push(text);
     },
     stdin: (request) =>
-      Effect.runPromise(
-        Effect.sync(() => {
-          assert.deepEqual(request, {
-            label: "container input",
-            maxBytes: 8192,
-            maxChunks: 32,
-          });
-          return JSON.stringify(input);
-        }),
-      ),
+      Effect.sync(() => {
+        assert.deepEqual(request, {
+          label: "container input",
+          maxBytes: 8192,
+          maxChunks: 32,
+        });
+        return JSON.stringify(input);
+      }),
     stdout: (text) => {
       stdout.push(text);
     },
@@ -150,7 +149,7 @@ const capture = (input: unknown = createInput) => {
 
 const dependencies = (
   operation: string,
-  run: (input: unknown) => Promise<CliNodeResult<ContainerResult>>,
+  run: (input: unknown) => Effect.Effect<CliNodeResult<ContainerResult>>,
 ) => ({ [operation]: run }) as Partial<CliDependencies> as CliDependencies;
 
 cases.forEach((entry) => {
@@ -161,17 +160,17 @@ cases.forEach((entry) => {
         const calls: unknown[] = [];
         const cli = makeCli(
           dependencies(entry.operation, (input) =>
-            Effect.runPromise(
-              Effect.sync(() => {
-                calls.push(input);
-                return { ok: true, value: entry.result };
-              }),
-            ),
+            Effect.sync(() => {
+              calls.push(input);
+              return { ok: true, value: entry.result };
+            }),
           ),
         );
         assert.equal(
-          yield* Effect.promise(() =>
-            cli(["--json", "container", ...entry.action], "0.0.0", output.io),
+          yield* cli(
+            ["--json", "container", ...entry.action],
+            "0.0.0",
+            output.io,
           ),
           0,
         );
@@ -207,32 +206,21 @@ void test("container never formats malformed public SDK responses", () =>
       (result) =>
         Effect.gen(function* () {
           const output = capture();
-          const sdk = createLocalNodeClient({
-            request: (envelope) =>
-              Effect.runPromise(
-                Effect.succeed({
-                  correlationId: envelope.messageId,
-                  kind: "response",
-                  messageId: "response_container_test",
-                  payload: { ok: true, result },
-                  protocolVersion: MAIA_PROTOCOL_VERSION,
-                }),
-              ),
-          });
-          const cli = makeCli({
-            listContainers: (parameters) =>
-              Effect.runPromise(
-                Effect.promise(() =>
-                  sdk.listContainers(parameters, {
-                    messageId: "request_container_bad",
-                  }),
-                ).pipe(Effect.map((value) => ({ ok: true, value }) as const)),
-              ),
-          } as CliDependencies);
+          const sdk = createLocalNodeEffectClient(answeringTransport(result));
+          const listContainers: ContainerCliDependencies["listContainers"] = (
+            parameters,
+          ) =>
+            sdk
+              .listContainers(parameters, {
+                messageId: "request_container_bad",
+              })
+              .pipe(
+                Effect.map((value) => ({ ok: true, value }) as const),
+                Effect.orDie,
+              );
+          const cli = makeCli({ listContainers } as CliDependencies);
           assert.equal(
-            yield* Effect.promise(() =>
-              cli(["--json", "container", "list"], "0.0.0", output.io),
-            ),
+            yield* cli(["--json", "container", "list"], "0.0.0", output.io),
             70,
           );
           assert.deepEqual(output.stdout, []);
@@ -270,9 +258,7 @@ invalidSyntax.forEach((action) => {
         const output = capture();
         const cli = makeCli({} as CliDependencies);
         assert.equal(
-          yield* Effect.promise(() =>
-            cli(["--json", "container", ...action], "0.0.0", output.io),
-          ),
+          yield* cli(["--json", "container", ...action], "0.0.0", output.io),
           64,
         );
         assert.deepEqual(output.stdout, []);
@@ -300,12 +286,10 @@ invalidSyntax.forEach((action) => {
         const output = capture(input);
         const cli = makeCli({} as CliDependencies);
         assert.equal(
-          yield* Effect.promise(() =>
-            cli(
-              ["--json", "container", "create-confirm", "--input-stdin"],
-              "0.0.0",
-              output.io,
-            ),
+          yield* cli(
+            ["--json", "container", "create-confirm", "--input-stdin"],
+            "0.0.0",
+            output.io,
           ),
           64,
         );
@@ -326,15 +310,11 @@ void test("container preview text omits capability proof; confirmation never emi
           const output = capture(entry.input);
           const cli = makeCli(
             dependencies(entry.operation, () =>
-              Effect.runPromise(
-                Effect.succeed({ ok: true, value: entry.result }),
-              ),
+              Effect.succeed({ ok: true, value: entry.result }),
             ),
           );
           assert.equal(
-            yield* Effect.promise(() =>
-              cli(["container", ...entry.action], "0.0.0", output.io),
-            ),
+            yield* cli(["container", ...entry.action], "0.0.0", output.io),
             0,
           );
           assert.equal(
@@ -353,26 +333,22 @@ void test("container errors are bounded and ambiguous confirmation preserves exa
       const output = capture({ ...createInput, ...confirmation });
       const cli = makeCli(
         dependencies("confirmContainerCreate", () =>
-          Effect.runPromise(
-            Effect.succeed({
-              error: {
-                code: "outcome_unknown",
-                message: confirmation.proof,
-                retryable: false,
-              },
-              ok: false,
-              recovery: { commandId: "forged_recovery" },
-            }),
-          ),
+          Effect.succeed({
+            error: {
+              code: "outcome_unknown",
+              message: confirmation.proof,
+              retryable: false,
+            },
+            ok: false,
+            recovery: { commandId: "forged_recovery" },
+          }),
         ),
       );
       assert.equal(
-        yield* Effect.promise(() =>
-          cli(
-            ["--json", "container", "create-confirm", "--input-stdin"],
-            "0.0.0",
-            output.io,
-          ),
+        yield* cli(
+          ["--json", "container", "create-confirm", "--input-stdin"],
+          "0.0.0",
+          output.io,
         ),
         76,
       );
@@ -397,25 +373,18 @@ void test("container handles malformed JSON, stdin rejection, SDK rejection and 
           const output = capture();
           const operation: ContainerCliDependencies["previewContainerCreate"] =
             () =>
-              Effect.runPromise(
-                failure === "sdk"
-                  ? Effect.fail(new Error(confirmation.proof))
-                  : Effect.succeed({ ok: true, value: preview }),
-              );
+              failure === "sdk"
+                ? Effect.die(new Error(confirmation.proof))
+                : Effect.succeed({ ok: true, value: preview });
           const cli = makeCli({
             previewContainerCreate: operation,
           } as CliDependencies);
           const io: CliIo = {
             ...output.io,
-            ...(failure === "json"
-              ? { stdin: () => Effect.runPromise(Effect.succeed("{")) }
-              : {}),
+            ...(failure === "json" ? { stdin: () => Effect.succeed("{") } : {}),
             ...(failure === "stdin"
               ? {
-                  stdin: () =>
-                    Effect.runPromise(
-                      Effect.fail(new Error(confirmation.proof)),
-                    ),
+                  stdin: () => Effect.die(new Error(confirmation.proof)),
                 }
               : {}),
             ...(failure === "output"
@@ -427,12 +396,10 @@ void test("container handles malformed JSON, stdin rejection, SDK rejection and 
               : {}),
           };
           assert.equal(
-            yield* Effect.promise(() =>
-              cli(
-                ["--json", "container", "create-preview", "--input-stdin"],
-                "0.0.0",
-                io,
-              ),
+            yield* cli(
+              ["--json", "container", "create-preview", "--input-stdin"],
+              "0.0.0",
+              io,
             ),
             failure === "json" || failure === "stdin" ? 64 : 70,
           );

@@ -4,6 +4,7 @@ import { Effect } from "effect";
 
 import {
   CliArgumentError,
+  type CliServices,
   type CommandContext,
 } from "../command-line/index.js";
 import {
@@ -50,7 +51,7 @@ const ask = (
   const prompt = context.io.prompt;
   return prompt === undefined
     ? Effect.fail(new CliArgumentError("Sign-in cancelled."))
-    : Effect.promise(() => prompt(question)).pipe(
+    : prompt(question).pipe(
         Effect.flatMap((answer) =>
           answer === undefined
             ? Effect.fail(new CliArgumentError("Sign-in cancelled."))
@@ -195,7 +196,9 @@ const choose = (context: CommandContext, choice: string, logins: Logins) => {
 };
 
 /** One round: show accounts, take a choice; a failed sign-in keeps the menu open. */
-const round = (context: CommandContext): Effect.Effect<number, unknown> =>
+const round = (
+  context: CommandContext,
+): Effect.Effect<number, unknown, CliServices> =>
   Effect.gen(function* () {
     const logins: Logins = {
       ...(yield* listAccounts(context)),

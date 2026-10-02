@@ -5,7 +5,6 @@ import {
   readPageSize,
   requirePositionals,
 } from "../command-line/index.js";
-import { newCliIdentifier } from "../local-node/index.js";
 
 const CONNECTION_CREATE_USAGE =
   "maia connection create --name <name> --executor <codex-cli|claude-code> --root <maia-managed|system-default> [--max-sessions <1..16>] [--command-id <id>]";
@@ -41,8 +40,7 @@ export const readConnectionCreate = (tokens: readonly string[]) => {
   );
   requirePositionals(parsed.positionals, 0, CONNECTION_CREATE_USAGE);
   return {
-    commandId:
-      parsed.options.get("--command-id") ?? newCliIdentifier("command"),
+    commandId: parsed.options.get("--command-id"),
     configRootKind: requireOption(parsed.options, "--root"),
     executor: requireOption(parsed.options, "--executor"),
     name: requireOption(parsed.options, "--name"),
@@ -92,8 +90,7 @@ export const readConnectionCapacity = (tokens: readonly string[]) => {
   );
   requirePositionals(parsed.positionals, 1, CONNECTION_LIMIT_USAGE);
   return {
-    commandId:
-      parsed.options.get("--command-id") ?? newCliIdentifier("command"),
+    commandId: parsed.options.get("--command-id"),
     connectionId: parsed.positionals[0],
     expectedRevision: readExpectedRevision(
       parsed.options.get("--expected-revision"),
@@ -123,8 +120,7 @@ export const readConnectionSignin = (tokens: readonly string[]) => {
   );
   requirePositionals(parsed.positionals, 1, CONNECTION_SIGNIN_USAGE);
   return {
-    commandId:
-      parsed.options.get("--command-id") ?? newCliIdentifier("command"),
+    commandId: parsed.options.get("--command-id"),
     connection: parsed.positionals[0] ?? "",
     flow: parsed.flags.has("--device-code")
       ? ("device-code" as const)
@@ -146,8 +142,7 @@ export const readConnectionState = (
     `maia connection ${state === "enabled" ? "enable" : "disable"} <connection-id> --expected-revision <revision> [--command-id <id>]`,
   );
   return {
-    commandId:
-      parsed.options.get("--command-id") ?? newCliIdentifier("command"),
+    commandId: parsed.options.get("--command-id"),
     connectionId: parsed.positionals[0],
     expectedRevision: readExpectedRevision(
       parsed.options.get("--expected-revision"),

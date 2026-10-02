@@ -1,0 +1,89 @@
+import {
+  type LocalNodeStatusResult,
+  MAIA_PROTOCOL_VERSION,
+  type MaiaTransport,
+} from "@maiaos/sdk";
+import {
+  createLocalNodeEffectClient,
+  type DiscoveredNodeApiEffectConnection,
+} from "@maiaos/sdk/node/effect";
+import * as Effect from "effect/Effect";
+
+import {
+  type CliDependencies,
+  type CliDependencyResolver,
+  makeCliDependencies,
+} from "../cli/index.js";
+import type { CliNodeConnector } from "../local-node/index.js";
+
+import { NODE_STATUS } from "./node-status.js";
+
+/** What a scripted Node answers one request payload with: a result or a protocol error. */
+export type ScriptedAnswer =
+  | { readonly error: unknown; readonly ok: false }
+  | { readonly ok: true; readonly result: unknown };
+
+/**
+ * A protocol transport that records each request payload in `requests` and
+ * answers it with `answer(payload)`, as a Node's response envelope.
+ */
+export const scriptedTransport = (
+  answer: (payload: unknown) => ScriptedAnswer,
+  requests: unknown[] = [],
+): MaiaTransport => ({
+  request: (envelope) => {
+    requests.push(envelope.payload);
+    return Promise.resolve({
+      correlationId: envelope.messageId,
+      kind: "response",
+      messageId: "response_01",
+      payload: answer(envelope.payload),
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+    });
+  },
+});
+
+/** A transport whose every request succeeds with `result`. */
+export const answeringTransport = (
+  result: unknown,
+  requests: unknown[] = [],
+): MaiaTransport => scriptedTransport(() => ({ ok: true, result }), requests);
+
+/**
+ * A discovered Node connection: the real SDK client over `transport`, with
+ * `status` as the status discovery read. Its descriptor is never read.
+ */
+export const scriptedConnection = (
+  transport: MaiaTransport,
+  status: LocalNodeStatusResult = NODE_STATUS,
+): DiscoveredNodeApiEffectConnection => ({
+  client: createLocalNodeEffectClient(transport),
+  get descriptor(): never {
+    throw new Error("Unexpected descriptor access.");
+  },
+  status,
+});
+
+/** A connector that opens `connection` for every command. */
+export const scriptedConnector =
+  (connection: DiscoveredNodeApiEffectConnection): CliNodeConnector =>
+  () =>
+    Effect.succeed(connection);
+
+/** A connector that finds no Node: every Node-backed command reports it unavailable. */
+export const absentNodeConnector: CliNodeConnector = () =>
+  Effect.fail(new Error("No Node in this test."));
+
+/**
+ * The CLI's production dependencies over `connector`, with `overrides`
+ * replacing single members.
+ */
+export const scriptedDependencies =
+  (
+    connector: CliNodeConnector,
+    overrides: Partial<CliDependencies> = {},
+  ): CliDependencyResolver =>
+  (profile) => ({
+    ...makeCliDependencies(connector)(profile),
+    ...overrides,
+  });

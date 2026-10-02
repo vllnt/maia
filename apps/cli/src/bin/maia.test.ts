@@ -43,7 +43,9 @@ const MAX_SKILL_BYTES = 64 * 1024;
 const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for S4c: the coordinator MCP server bundles Effect's MCP, RPC and
 // HTTP modules (about 65 KB packed), loaded when `maia mcp` runs, not at startup.
-const APPROVED_PACKED_BYTES = 302_159;
+// Reviewed again for EF2 (D-068): the CLI runs as Effect programs, which grows
+// the package by 23,073 packed bytes over the S4c review (see below).
+const APPROVED_PACKED_BYTES = 302_159 + 23_073;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes.
@@ -52,6 +54,12 @@ const SLICE_ENTRY_DELTA = 104;
 // that cross-scope imports load add 60 entries and 784 standalone bytes.
 const SCOPE_ENTRY_DELTA = 60;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
+// EF2: the process runtime and its deferred Stdio reader (bootstrap/process,
+// bootstrap/stdio), the JSON decoder and its deferred Schema half
+// (command-line/json, command-line/json-decoder) and the deferred stdin fold
+// (command-line/input/stdin-stream) add ten entries, a module and a
+// declaration each.
+const EFFECT_ENTRY_DELTA = 10;
 // R0a protocol migration (SO6d): Effect-free scope entries and private Effect
 // Schema entries add 380 packed, 384 unpacked and 384 standalone bytes.
 // Deleting unused exports removes 710 packed and 4,678 unpacked bytes. The
@@ -64,19 +72,26 @@ const OMITTED_BUILD_ENTRY_COUNT = 2;
 // by 78,555 bytes and drop msgpackr, so the compressed standalone grows by
 // 19,360 bytes. Its notices and SBOM shrink by 18,816 bytes, so the package
 // grows by 10,515 packed and 526 unpacked bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 312_355;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 925_539;
+// EF2 (D-068): commands run as Effect programs on one process runtime. Effect's
+// Node child-process spawner, file system, path, crypto and stdio services,
+// Config and the SDK's Effect core grow the bundled program by 24,354 bytes;
+// the compressed standalone grows by 11,880 bytes. Effect-typed
+// declarations and the new entries grow the package to 325,232 packed and
+// 958,296 unpacked bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 325_232;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 958_296;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
-// above the old ceiling, plus about 4 KiB of headroom.
-const STANDALONE_CEILING_BYTES = 277 * 1024;
+// above the old ceiling, plus about 4 KiB of headroom. Raised from 277 KiB for
+// EF2 (D-068): the 7,292 bytes it needs above that ceiling, plus about 4 KiB.
+const STANDALONE_CEILING_BYTES = 288 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 279_060;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 290_940;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "4104c13ec402cf9ff12d7dd313ebe07587fc210c9875c3250caf92bcaa7fd518";
+  "975d1c13ea40b4018f00398cd8cf28d474768668f537c34a09a8dcabe7915091";
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
 const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
@@ -292,7 +307,8 @@ void test("keeps current product pack growth under the review trigger", () => {
     inventory.entryCount,
     APPROVED_ENTRY_COUNT +
       SLICE_ENTRY_DELTA +
-      SCOPE_ENTRY_DELTA -
+      SCOPE_ENTRY_DELTA +
+      EFFECT_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });
@@ -304,7 +320,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 35_601);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 46_865);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>

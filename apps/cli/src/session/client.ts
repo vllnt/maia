@@ -27,11 +27,12 @@ import {
   sessionStartParametersSchema,
   sessionStopParametersSchema,
 } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
 import {
+  type CliNodeEffect,
   type CliNodeOperations,
-  type CliNodeResult,
-  newCliIdentifier,
+  commandIdentifier,
 } from "../local-node/index.js";
 
 import { makeAgentPermissionCliClient } from "./agent-permission.js";
@@ -76,33 +77,34 @@ type AcknowledgeAttachedSessionDeliveryInput = {
 export const makeSessionClient = (node: CliNodeOperations) => {
   const createSession = (
     input: CreateSessionInput,
-  ): Promise<CliNodeResult<SessionCreateResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      {
-        commandId,
-        ...(input.connectionId === undefined
-          ? {}
-          : { connectionId: input.connectionId }),
-        expectedRevision: "0",
-        ...(input.definitionRef === undefined
-          ? {}
-          : { definitionRef: input.definitionRef }),
-        ...(input.executor === undefined ? {} : { executor: input.executor }),
-        workspaceId: input.workspaceId,
-      },
-      sessionCreateParametersSchema,
-      (client, parameters, options) =>
-        client.createSession(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<SessionCreateResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        {
+          commandId,
+          ...(input.connectionId === undefined
+            ? {}
+            : { connectionId: input.connectionId }),
+          expectedRevision: "0",
+          ...(input.definitionRef === undefined
+            ? {}
+            : { definitionRef: input.definitionRef }),
+          ...(input.executor === undefined ? {} : { executor: input.executor }),
+          workspaceId: input.workspaceId,
+        },
+        sessionCreateParametersSchema,
+        (client, parameters, options) =>
+          client.createSession(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   const listSessions = (input: {
     readonly afterCursor: string;
     readonly limit: number;
     readonly projectId: string;
-  }): Promise<CliNodeResult<SessionListResult>> => {
+  }): CliNodeEffect<SessionListResult> => {
     return node.runValidatedNodeOperation(
       input,
       sessionListParametersSchema,
@@ -110,9 +112,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     );
   };
 
-  const showSession = (
-    sessionId: string,
-  ): Promise<CliNodeResult<SessionShowResult>> => {
+  const showSession = (sessionId: string): CliNodeEffect<SessionShowResult> => {
     return node.runValidatedNodeOperation(
       { sessionId },
       sessionShowParametersSchema,
@@ -123,7 +123,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
   const observeSessions = (input: {
     readonly sessionIds?: readonly string[];
     readonly stallAfterSeconds?: number;
-  }): Promise<CliNodeResult<SessionObserveResult>> =>
+  }): CliNodeEffect<SessionObserveResult> =>
     node.runValidatedNodeOperation(
       input,
       sessionObserveParametersSchema,
@@ -135,7 +135,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     readonly afterSessionCursor: string;
     readonly limit: number;
     readonly sessionId: string;
-  }): Promise<CliNodeResult<SessionEventsListResult>> => {
+  }): CliNodeEffect<SessionEventsListResult> => {
     return node.runValidatedNodeOperation(
       input,
       sessionEventsListParametersSchema,
@@ -146,108 +146,125 @@ export const makeSessionClient = (node: CliNodeOperations) => {
 
   const sendAttachedSessionMessage = (
     input: SendAttachedSessionMessageInput,
-  ): Promise<CliNodeResult<SessionMessageSendResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    const parameters = sessionMessageSendParametersSchema.parse({
-      ...input,
-      commandId,
-    });
-    return node.runDiscoveryOperation(async (options) => {
-      const { sendAttachedSessionMessage } = await import("@maiaos/sdk/node");
-      return sendAttachedSessionMessage(parameters, options);
+  ): CliNodeEffect<SessionMessageSendResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      const parameters = sessionMessageSendParametersSchema.parse({
+        ...input,
+        commandId,
+      });
+      return node.runDiscoveryOperation((options) =>
+        Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
+          Effect.flatMap((sdk) =>
+            sdk.sendAttachedSessionMessageEffect(parameters, options),
+          ),
+        ),
+      );
     });
   };
 
   const checkAttachedSessionInbox = (input: {
     readonly limit?: number;
-  }): Promise<CliNodeResult<SessionInboxCheckResult>> => {
+  }): CliNodeEffect<SessionInboxCheckResult> => {
     const parameters = sessionInboxCheckParametersSchema.parse(input);
-    return node.runDiscoveryOperation(async (options) => {
-      const { checkAttachedSessionInbox } = await import("@maiaos/sdk/node");
-      return checkAttachedSessionInbox(parameters, options);
-    });
+    return node.runDiscoveryOperation((options) =>
+      Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
+        Effect.flatMap((sdk) =>
+          sdk.checkAttachedSessionInboxEffect(parameters, options),
+        ),
+      ),
+    );
   };
 
   const acknowledgeAttachedSessionDelivery = (
     input: AcknowledgeAttachedSessionDeliveryInput,
-  ): Promise<CliNodeResult<SessionInboxAckResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    const parameters = sessionInboxAckParametersSchema.parse({
-      ...input,
-      commandId,
-    });
-    return node.runDiscoveryOperation(async (options) => {
-      const { acknowledgeAttachedSessionDelivery } =
-        await import("@maiaos/sdk/node");
-      return acknowledgeAttachedSessionDelivery(parameters, options);
+  ): CliNodeEffect<SessionInboxAckResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      const parameters = sessionInboxAckParametersSchema.parse({
+        ...input,
+        commandId,
+      });
+      return node.runDiscoveryOperation((options) =>
+        Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
+          Effect.flatMap((sdk) =>
+            sdk.acknowledgeAttachedSessionDeliveryEffect(parameters, options),
+          ),
+        ),
+      );
     });
   };
 
   const spawnSession = (
     input: SpawnSessionInput,
-  ): Promise<CliNodeResult<SessionSpawnResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      {
-        commandId,
-        expectedRevision: "0",
-        harness: input.harness,
-        parentSessionId: input.parentSessionId,
-        workspaceId: input.workspaceId,
-      },
-      sessionSpawnParametersSchema,
-      (client, parameters, options) => client.spawnSession(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<SessionSpawnResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        {
+          commandId,
+          expectedRevision: "0",
+          harness: input.harness,
+          parentSessionId: input.parentSessionId,
+          workspaceId: input.workspaceId,
+        },
+        sessionSpawnParametersSchema,
+        (client, parameters, options) =>
+          client.spawnSession(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   const startSession = (
     input: StartSessionInput,
-  ): Promise<CliNodeResult<SessionStartResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      {
-        commandId,
-        expectedRevision: input.expectedRevision,
-        sessionId: input.sessionId,
-      },
-      sessionStartParametersSchema,
-      (client, parameters, options) => client.startSession(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<SessionStartResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        {
+          commandId,
+          expectedRevision: input.expectedRevision,
+          sessionId: input.sessionId,
+        },
+        sessionStartParametersSchema,
+        (client, parameters, options) =>
+          client.startSession(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   const stopSession = (
     input: StartSessionInput,
-  ): Promise<CliNodeResult<SessionStopResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      {
-        commandId,
-        expectedRevision: input.expectedRevision,
-        sessionId: input.sessionId,
-      },
-      sessionStopParametersSchema,
-      (client, parameters, options) => client.stopSession(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<SessionStopResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        {
+          commandId,
+          expectedRevision: input.expectedRevision,
+          sessionId: input.sessionId,
+        },
+        sessionStopParametersSchema,
+        (client, parameters, options) =>
+          client.stopSession(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   const resumeSession = (
     input: StartSessionInput,
-  ): Promise<CliNodeResult<SessionResumeResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      {
-        commandId,
-        expectedRevision: input.expectedRevision,
-        sessionId: input.sessionId,
-      },
-      sessionResumeParametersSchema,
-      (client, parameters, options) =>
-        client.resumeSession(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<SessionResumeResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        {
+          commandId,
+          expectedRevision: input.expectedRevision,
+          sessionId: input.sessionId,
+        },
+        sessionResumeParametersSchema,
+        (client, parameters, options) =>
+          client.resumeSession(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   return {

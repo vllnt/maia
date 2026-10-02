@@ -1,4 +1,9 @@
-export { type CliDependencies, type CommandContext } from "./context.js";
+export {
+  type CliDependencies,
+  type CliServices,
+  type CommandContext,
+  type CommandEffect,
+} from "./context.js";
 export {
   AGENT_HELP_USAGE,
   createHelpIndex,
@@ -22,9 +27,11 @@ export {
   readExpectedRevision,
   readPageSize,
   readRevisionOption,
+  recoverStdin,
   requireNoArguments,
   requirePositionals,
 } from "./input/index.js";
+export { decodeJsonText } from "./json.js";
 export {
   type CliErrorOutput,
   type CliHelpResult,

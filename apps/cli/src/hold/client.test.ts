@@ -7,22 +7,21 @@ import {
   type CliNodeResult,
   makeCliNodeOperations,
 } from "../local-node/index.js";
+import { runWithCliServices } from "../testing/cli.js";
 
 import { makeHoldClient } from "./client.js";
 
 void test("hold client validates all five inputs before discovery", () =>
-  Effect.runPromise(
+  runWithCliServices(
     Effect.gen(function* () {
       const discoveries: string[] = [];
       const client = makeHoldClient(
         makeCliNodeOperations({
           connector: () =>
-            Effect.runPromise(
-              Effect.gen(function* () {
-                discoveries.push("unexpected");
-                return yield* Effect.fail(new Error("Discovery must not run."));
-              }),
-            ),
+            Effect.gen(function* () {
+              discoveries.push("unexpected");
+              return yield* Effect.fail(new Error("Discovery must not run."));
+            }),
           discoveryOptions: {},
         }),
       );
@@ -50,8 +49,7 @@ void test("hold client validates all five inputs before discovery", () =>
       ];
       yield* Effect.forEach(operations, (operation) =>
         Effect.gen(function* () {
-          const result =
-            yield* Effect.promise<CliNodeResult<unknown>>(operation);
+          const result: CliNodeResult<unknown> = yield* operation();
           assert.equal(result.ok, false);
           if (result.ok) throw new Error("Invalid request succeeded.");
           assert.equal(result.error.code, "invalid_argument");

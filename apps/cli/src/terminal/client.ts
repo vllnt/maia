@@ -36,11 +36,12 @@ import {
   terminalReadParametersSchema,
   terminalShowParametersSchema,
 } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
 import {
+  type CliNodeEffect,
   type CliNodeOperations,
-  type CliNodeResult,
-  newCliIdentifier,
+  commandIdentifier,
 } from "../local-node/index.js";
 
 export type CreateTerminalInput =
@@ -61,28 +62,29 @@ export type CreateTerminalInput =
 export const makeTerminalClient = (node: CliNodeOperations) => {
   const createTerminal = (
     input: CreateTerminalInput,
-  ): Promise<CliNodeResult<TerminalCreateResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      input.interactive === true
-        ? {
-            columns: input.columns,
-            commandId,
-            expectedRevision: "0",
-            mode: "interactive",
-            rows: input.rows,
-            workspaceId: input.workspaceId,
-          }
-        : {
-            commandId,
-            expectedRevision: "0",
-            workspaceId: input.workspaceId,
-          },
-      terminalCreateParametersSchema,
-      (client, parameters, options) =>
-        client.createTerminal(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<TerminalCreateResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        input.interactive === true
+          ? {
+              columns: input.columns,
+              commandId,
+              expectedRevision: "0",
+              mode: "interactive",
+              rows: input.rows,
+              workspaceId: input.workspaceId,
+            }
+          : {
+              commandId,
+              expectedRevision: "0",
+              workspaceId: input.workspaceId,
+            },
+        terminalCreateParametersSchema,
+        (client, parameters, options) =>
+          client.createTerminal(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   type OptionalCommandId<TParameters extends { readonly commandId: string }> =
@@ -99,21 +101,22 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
     operation: Parameters<
       typeof node.runValidatedNodeOperation<TParameters, TResult>
     >[2],
-  ): Promise<CliNodeResult<TResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      { ...input, commandId },
-      schema,
-      operation,
-      {
-        commandId,
-      },
-    );
+  ): CliNodeEffect<TResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        { ...input, commandId },
+        schema,
+        operation,
+        {
+          commandId,
+        },
+      );
+    });
   };
 
   const requestTerminalController = (
     input: OptionalCommandId<LiveTerminalControllerRequestParameters>,
-  ): Promise<CliNodeResult<LiveTerminalControllerRequestResult>> =>
+  ): CliNodeEffect<LiveTerminalControllerRequestResult> =>
     runValidatedTerminalMutation(
       input,
       liveTerminalControllerRequestParametersSchema,
@@ -123,7 +126,7 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
 
   const showTerminalControllerRequest = (
     input: LiveTerminalControllerRequestShowParameters,
-  ): Promise<CliNodeResult<LiveTerminalControllerRequestShowResult>> => {
+  ): CliNodeEffect<LiveTerminalControllerRequestShowResult> => {
     return node.runValidatedNodeOperation(
       input,
       liveTerminalControllerRequestShowParametersSchema,
@@ -134,7 +137,7 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
 
   const acquireTerminalController = (
     input: OptionalCommandId<LiveTerminalControllerAcquireParameters>,
-  ): Promise<CliNodeResult<LiveTerminalControllerAcquireResult>> =>
+  ): CliNodeEffect<LiveTerminalControllerAcquireResult> =>
     runValidatedTerminalMutation(
       input,
       liveTerminalControllerAcquireParametersSchema,
@@ -144,7 +147,7 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
 
   const releaseTerminalController = (
     input: OptionalCommandId<LiveTerminalControllerReleaseParameters>,
-  ): Promise<CliNodeResult<LiveTerminalControllerReleaseResult>> =>
+  ): CliNodeEffect<LiveTerminalControllerReleaseResult> =>
     runValidatedTerminalMutation(
       input,
       liveTerminalControllerReleaseParametersSchema,
@@ -154,7 +157,7 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
 
   const writeTerminalInput = (
     input: OptionalCommandId<LiveTerminalWriteParameters>,
-  ): Promise<CliNodeResult<LiveTerminalWriteResult>> =>
+  ): CliNodeEffect<LiveTerminalWriteResult> =>
     runValidatedTerminalMutation(
       input,
       liveTerminalWriteParametersSchema,
@@ -164,7 +167,7 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
 
   const resizeTerminal = (
     input: OptionalCommandId<LiveTerminalResizeParameters>,
-  ): Promise<CliNodeResult<LiveTerminalResizeResult>> =>
+  ): CliNodeEffect<LiveTerminalResizeResult> =>
     runValidatedTerminalMutation(
       input,
       liveTerminalResizeParametersSchema,
@@ -174,7 +177,7 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
 
   const signalTerminal = (
     input: OptionalCommandId<LiveTerminalSignalParameters>,
-  ): Promise<CliNodeResult<LiveTerminalSignalResult>> =>
+  ): CliNodeEffect<LiveTerminalSignalResult> =>
     runValidatedTerminalMutation(
       input,
       liveTerminalSignalParametersSchema,
@@ -184,7 +187,7 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
 
   const closeTerminal = (
     input: OptionalCommandId<LiveTerminalCloseParameters>,
-  ): Promise<CliNodeResult<LiveTerminalCloseResult>> =>
+  ): CliNodeEffect<LiveTerminalCloseResult> =>
     runValidatedTerminalMutation(
       input,
       liveTerminalCloseParametersSchema,
@@ -196,7 +199,7 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
     readonly afterCursor: string;
     readonly limit: number;
     readonly workspaceId: string;
-  }): Promise<CliNodeResult<TerminalListResult>> => {
+  }): CliNodeEffect<TerminalListResult> => {
     return node.runValidatedNodeOperation(
       input,
       terminalListParametersSchema,
@@ -207,7 +210,7 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
 
   const showTerminal = (
     terminalId: string,
-  ): Promise<CliNodeResult<TerminalShowResult>> => {
+  ): CliNodeEffect<TerminalShowResult> => {
     return node.runValidatedNodeOperation(
       { terminalId },
       terminalShowParametersSchema,
@@ -219,7 +222,7 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
     readonly afterTerminalCursor: string;
     readonly limit: number;
     readonly terminalId: string;
-  }): Promise<CliNodeResult<TerminalEventsListResult>> => {
+  }): CliNodeEffect<TerminalEventsListResult> => {
     return node.runValidatedNodeOperation(
       input,
       terminalEventsListParametersSchema,
@@ -232,7 +235,7 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
     readonly afterChunkCursor: string;
     readonly limit: number;
     readonly terminalId: string;
-  }): Promise<CliNodeResult<TerminalReadResult>> => {
+  }): CliNodeEffect<TerminalReadResult> => {
     return node.runValidatedNodeOperation(
       input,
       terminalReadParametersSchema,

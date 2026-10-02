@@ -1,11 +1,18 @@
 import process from "node:process";
-import { createInterface } from "node:readline/promises";
+import { createInterface, type Interface } from "node:readline/promises";
 import { Writable } from "node:stream";
+
+import * as Effect from "effect/Effect";
 
 /** `secret` hides what the person types; `signal` withdraws a pending question. */
 export type PromptOptions = {
   readonly secret?: boolean;
   readonly signal?: AbortSignal;
+};
+
+type PromptSession = {
+  readonly lines: Interface;
+  readonly state: { muted: boolean };
 };
 
 /** Standard error that stops echoing typed characters while `muted` holds. */
@@ -22,37 +29,62 @@ const promptStream = (state: { muted: boolean }) =>
     },
   });
 
+const openPrompt = Effect.sync((): PromptSession => {
+  const state = { muted: false };
+  return {
+    lines: createInterface({
+      input: process.stdin,
+      output: promptStream(state),
+      terminal: true,
+    }),
+    state,
+  };
+});
+
+const ask = (
+  { lines, state }: PromptSession,
+  question: string,
+  options: PromptOptions,
+) =>
+  Effect.tryPromise({
+    catch: (error) => error,
+    try: (interrupted) => {
+      const pending = lines.question(question, {
+        signal: options.signal ?? interrupted,
+      });
+      state.muted = options.secret === true;
+      return pending;
+    },
+  }).pipe(
+    Effect.map((answer) => {
+      if (state.muted) process.stderr.write("\n");
+      return answer.trim();
+    }),
+    Effect.catch(() =>
+      Effect.andThen(
+        Effect.sync(() => process.stderr.write("\n")),
+        Effect.undefined,
+      ),
+    ),
+  );
+
 /**
  * Asks one question on the terminal. Questions go to standard error, which
  * keeps standard output for results; ended or withdrawn input answers
- * `undefined`.
+ * `undefined`, and interruption withdraws the question.
  */
-export const promptLine = async (
+export const promptLine = (
   question: string,
   options: PromptOptions = {},
-): Promise<string | undefined> => {
-  const state = { muted: false };
-  const lines = createInterface({
-    input: process.stdin,
-    output: promptStream(state),
-    terminal: true,
-  });
-  try {
-    const pending = lines.question(
-      question,
-      options.signal === undefined ? {} : { signal: options.signal },
-    );
-    state.muted = options.secret === true;
-    const answer = await pending;
-    if (state.muted) process.stderr.write("\n");
-    return answer.trim();
-  } catch {
-    process.stderr.write("\n");
-    return undefined;
-  } finally {
-    lines.close();
-  }
-};
+): Effect.Effect<string | undefined> =>
+  Effect.acquireUseRelease(
+    openPrompt,
+    (session) => ask(session, question, options),
+    ({ lines }) =>
+      Effect.sync(() => {
+        lines.close();
+      }),
+  );
 
 /** A person can answer prompts: both input and the prompt stream are terminals. */
 /** Node leaves `isTTY` unset, not `false`, on a pipe. */

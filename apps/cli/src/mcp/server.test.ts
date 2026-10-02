@@ -7,7 +7,6 @@ import { createInterface } from "node:readline";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import type { DiscoveredNodeApiConnection } from "@maiaos/sdk/node";
 import {
   type Cause,
   Effect,
@@ -20,6 +19,13 @@ import {
 import * as Stdio from "effect/Stdio";
 
 import { makeCliNodeOperations } from "../local-node/index.js";
+import { runWithCliServices } from "../testing/cli.js";
+import { NODE_STATUS } from "../testing/node-status.js";
+import {
+  answeringTransport,
+  scriptedConnection,
+  scriptedConnector,
+} from "../testing/scripted-node.js";
 
 import {
   coordinatorMcpLayer,
@@ -34,13 +40,9 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 const node = makeCliNodeOperations({
-  connector: () =>
-    Promise.resolve({
-      client: {
-        status: () => Promise.resolve({ method: "node.status", ready: true }),
-      },
-      status: {},
-    } as unknown as DiscoveredNodeApiConnection),
+  connector: scriptedConnector(
+    scriptedConnection(answeringTransport(NODE_STATUS)),
+  ),
   discoveryOptions: {},
 });
 
@@ -124,7 +126,7 @@ const resultOf = (response: Readonly<Record<string, unknown>>) => {
 };
 
 void test("the MCP server lists coordinator tools and answers calls over stdio", () =>
-  Effect.runPromise(
+  runWithCliServices(
     Effect.scoped(
       Effect.gen(function* () {
         const { layer, wire } = yield* makeWire;
@@ -163,24 +165,23 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     assert.ok(names.includes("port_lease_acquire"));
     assert.ok(names.includes("turn_send"));
     assert.ok(names.includes("session_events_list"));
-    assert.deepEqual(status.content, [
-      {
-        text: JSON.stringify({ method: "node.status", ready: true }),
-        type: "text",
-      },
-    ]);
+    const [content] = Array.isArray(status.content) ? status.content : [];
+    assert.deepEqual(
+      Predicate.hasProperty(content, "text")
+        ? { ...content, text: JSON.parse(String(content.text)) }
+        : content,
+      { text: NODE_STATUS, type: "text" },
+    );
     assert.equal(invalid.isError, true);
     assert.match(JSON.stringify(invalid.content), /invalid_argument/u);
   }));
 
 void test("closing standard input ends the server with exit code 0", () =>
-  Effect.runPromise(
+  runWithCliServices(
     Effect.gen(function* () {
       const { layer, wire } = yield* makeWire;
       yield* Queue.end(wire.input);
-      return yield* Effect.promise(() =>
-        serveCoordinatorMcp(node, "0.0.0-test", layer),
-      );
+      return yield* serveCoordinatorMcp(node, "0.0.0-test", layer);
     }).pipe(Effect.timeout("10 seconds")),
   ).then((code) => {
     assert.equal(code, 0);
@@ -205,13 +206,11 @@ void test("a failed call reports the Node error and the command id to reconcile"
 });
 
 void test("a server that cannot start exits with code 1", () =>
-  Effect.runPromise(
-    Effect.promise(() =>
-      serveCoordinatorMcp(
-        node,
-        "0.0.0-test",
-        Layer.effect(Stdio.Stdio, Effect.die(new Error("No stdio."))),
-      ),
+  runWithCliServices(
+    serveCoordinatorMcp(
+      node,
+      "0.0.0-test",
+      Layer.effect(Stdio.Stdio, Effect.die(new Error("No stdio."))),
     ).pipe(Effect.timeout("10 seconds")),
   ).then((code) => {
     assert.equal(code, 1);

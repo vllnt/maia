@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type {
-  LocalNodeClient,
-  TurnWaitParameters,
-  TurnWaitResult,
-} from "@maiaos/sdk";
+import type { TurnWaitParameters, TurnWaitResult } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
-import type { CliNodeOperations } from "../local-node/index.js";
+import type { CliIo } from "../index.js";
+import { makeCliNodeOperations } from "../local-node/index.js";
+import { makeTestCli, runWithCliServices } from "../testing/cli.js";
+import {
+  absentNodeConnector,
+  scriptedConnection,
+  scriptedConnector,
+  scriptedDependencies,
+  scriptedTransport,
+} from "../testing/scripted-node.js";
 
 import { makeTurnClient } from "./client.js";
 
@@ -41,45 +46,31 @@ const settled: TurnWaitResult = {
   ],
 };
 
+/** The production Node operations over the real SDK client and a scripted Node. */
 const scriptedNode = (results: readonly TurnWaitResult[]) => {
   const requests: TurnWaitParameters[] = [];
   const remaining = [...results];
-  const client = {
-    waitTurns: (parameters: TurnWaitParameters) => {
-      requests.push(parameters);
-      return Promise.resolve(remaining.shift() ?? running);
-    },
-  } as unknown as LocalNodeClient;
-  const node = {
-    runValidatedNodeOperation: async (
-      input: unknown,
-      schema: {
-        readonly safeParse: (value: unknown) => {
-          readonly data?: unknown;
-          readonly success: boolean;
-        };
-      },
-      operation: (
-        nodeClient: LocalNodeClient,
-        parameters: unknown,
-        options: object,
-      ) => Promise<unknown>,
-    ) => {
-      const parsed = schema.safeParse(input);
-      assert.equal(parsed.success, true);
-      return { ok: true, value: await operation(client, parsed.data, {}) };
-    },
-  } as unknown as CliNodeOperations;
+  const transport = scriptedTransport((payload) => {
+    const request = payload as { readonly parameters: TurnWaitParameters };
+    requests.push(request.parameters);
+    return { ok: true, result: remaining.shift() ?? running };
+  });
+  const node = makeCliNodeOperations({
+    connector: scriptedConnector(scriptedConnection(transport)),
+    discoveryOptions: {},
+  });
   return { node, requests };
 };
 
 void test("turn wait repeats bounded Node waits until the turns settle", async () => {
   const { node, requests } = scriptedNode([running, running, settled]);
-  const result = await makeTurnClient(node).waitTurns({
-    mode: "all",
-    timeoutMilliseconds: 60_000,
-    turnIds: ["turn_a"],
-  });
+  const result = await runWithCliServices(
+    makeTurnClient(node).waitTurns({
+      mode: "all",
+      timeoutMilliseconds: 60_000,
+      turnIds: ["turn_a"],
+    }),
+  );
   assert.deepEqual(result, { ok: true, value: settled });
   assert.deepEqual(
     requests.map((request) => request.waitMilliseconds),
@@ -89,11 +80,13 @@ void test("turn wait repeats bounded Node waits until the turns settle", async (
 
 void test("turn wait stops at its budget and never asks past it", async () => {
   const { node, requests } = scriptedNode([]);
-  const result = await makeTurnClient(node).waitTurns({
-    mode: "any",
-    timeoutMilliseconds: 9000,
-    turnIds: ["turn_a", "turn_b"],
-  });
+  const result = await runWithCliServices(
+    makeTurnClient(node).waitTurns({
+      mode: "any",
+      timeoutMilliseconds: 9000,
+      turnIds: ["turn_a", "turn_b"],
+    }),
+  );
   assert.deepEqual(result, { ok: true, value: running });
   assert.deepEqual(
     requests.map((request) => [request.mode, request.waitMilliseconds]),
@@ -108,17 +101,18 @@ void test("turn wait stops at its budget and never asks past it", async () => {
 const runCli = async (argv: readonly string[], value: TurnWaitResult) => {
   const calls: unknown[] = [];
   const output: string[] = [];
-  const dependencies = {
-    waitTurns: (input: unknown) => {
-      calls.push(input);
-      return Promise.resolve({ ok: true as const, value });
-    },
-  } as unknown as CliDependencies;
+  const dependencies = scriptedDependencies(absentNodeConnector, {
+    waitTurns: (input) =>
+      Effect.sync(() => {
+        calls.push(input);
+        return { ok: true as const, value };
+      }),
+  });
   const io: CliIo = {
     stderr: (text) => output.push(text),
     stdout: (text) => output.push(text),
   };
-  const code = await makeCli(dependencies)(argv, "0.0.0", io);
+  const code = await makeTestCli(dependencies)(argv, "0.0.0", io);
   return { calls, code, output: output.join("") };
 };
 

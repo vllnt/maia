@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+import * as Effect from "effect/Effect";
+
+import type { CliDependencies, CliIo } from "../index.js";
+import { makeTestCli, unexpected } from "../testing/cli.js";
 
 const createIo = (stdin?: CliIo["stdin"]) => {
   const stderr: string[] = [];
@@ -19,11 +22,8 @@ const createIo = (stdin?: CliIo["stdin"]) => {
   return { io, stderr, stdout };
 };
 
-const unexpected = (): Promise<never> =>
-  Promise.reject(new Error("The dependency should not be called."));
-
 const unavailable = () =>
-  Promise.resolve({
+  Effect.succeed({
     error: {
       code: "node_unavailable" as const,
       message: "The local Maia node is unavailable.",
@@ -88,14 +88,14 @@ void test("classifies invalid cursors before I/O and renders mutation recovery",
   const invalidCapture = createIo();
   const recoveryCapture = createIo();
   let listCalls = 0;
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       listProjects: () => {
         listCalls += 1;
         return unexpected();
       },
       registerProject: () =>
-        Promise.resolve({
+        Effect.succeed({
           error: {
             code: "node_unavailable",
             message: "The local Maia node is unavailable.",
@@ -185,14 +185,14 @@ void test("parses compact commands through injected project operations", async (
   const dependencies = makeDependencies({
     listWorkspaces: (input) => {
       listInput = input;
-      return Promise.resolve({
+      return Effect.succeed({
         ok: true,
         value: { items: [workspace], method: "workspace.list" },
       });
     },
     registerProject: (input) => {
       registrationInput = input;
-      return Promise.resolve({
+      return Effect.succeed({
         ok: true,
         value: {
           checkout,
@@ -218,7 +218,7 @@ void test("parses compact commands through injected project operations", async (
       });
     },
   });
-  const cli = makeCli(dependencies);
+  const cli = makeTestCli(dependencies);
   const addCapture = createIo();
   const listCapture = createIo();
 
@@ -276,7 +276,7 @@ void test("parses compact commands through injected project operations", async (
 
 void test("parses multi-project Workspace control with exact revision fences", async () => {
   const inputs: unknown[] = [];
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       attachWorkspaceMembership: (input) => {
         inputs.push(input);
@@ -358,7 +358,7 @@ void test("parses multi-project Workspace control with exact revision fences", a
 
 void test("rejects incomplete Workspace selection before I/O", async () => {
   let calls = 0;
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       selectWorkspace: () => {
         calls += 1;
@@ -401,7 +401,7 @@ void test("bounds default list output and neutralizes terminal controls", async 
   const dependencies = makeDependencies({
     listProjects: (input) => {
       requestedLimit = input.limit;
-      return Promise.resolve({
+      return Effect.succeed({
         ok: true,
         value: {
           items: [makeProject("界".repeat(128)), makeProject("界".repeat(128))],
@@ -413,7 +413,7 @@ void test("bounds default list output and neutralizes terminal controls", async 
   });
   const jsonCapture = createIo();
   const humanCapture = createIo();
-  const cli = makeCli(dependencies);
+  const cli = makeTestCli(dependencies);
 
   assert.equal(
     await cli(["project", "list", "--json"], "0.0.0", jsonCapture.io),
@@ -424,7 +424,7 @@ void test("bounds default list output and neutralizes terminal controls", async 
 
   const unsafeDependencies = makeDependencies({
     listProjects: () =>
-      Promise.resolve({
+      Effect.succeed({
         ok: true,
         value: {
           items: [
@@ -437,7 +437,7 @@ void test("bounds default list output and neutralizes terminal controls", async 
       }),
   });
   assert.equal(
-    await makeCli(unsafeDependencies)(
+    await makeTestCli(unsafeDependencies)(
       ["project", "list"],
       "0.0.0",
       humanCapture.io,
@@ -455,7 +455,7 @@ void test("parses the exact W2 worktree and checkpoint command surface", async (
   const calls: { readonly input: unknown; readonly name: string }[] = [];
   const succeed = (name: string) => (input: unknown) => {
     calls.push({ input, name });
-    return Promise.resolve({
+    return Effect.succeed({
       error: {
         code: "node_unavailable" as const,
         message: "test stop after parse",
@@ -474,7 +474,7 @@ void test("parses the exact W2 worktree and checkpoint command surface", async (
     showExecutionCheckpoint: succeed("checkpoint.show"),
     showExecutionWorktreeStatus: succeed("worktree.status"),
   });
-  const cli = makeCli(dependencies);
+  const cli = makeTestCli(dependencies);
   const invoke = (arguments_: readonly string[]) =>
     cli([...arguments_, "--json"], "0.0.0", createIo().io);
   const head = "a".repeat(40);
@@ -648,18 +648,18 @@ void test("records lists and shows project context notes without a second confir
   let recordInput: unknown;
   let listInput: unknown;
   let showInput: unknown;
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       listProjectContext: (input) => {
         listInput = input;
-        return Promise.resolve({
+        return Effect.succeed({
           ok: true,
           value: { items: [note], method: "project.context.list" },
         });
       },
       recordProjectContext: (input) => {
         recordInput = input;
-        return Promise.resolve({
+        return Effect.succeed({
           ok: true,
           value: {
             delivery: "new",
@@ -671,7 +671,7 @@ void test("records lists and shows project context notes without a second confir
       },
       showProjectContext: (noteId) => {
         showInput = noteId;
-        return Promise.resolve({
+        return Effect.succeed({
           ok: true,
           value: { method: "project.context.show", note },
         });
@@ -679,7 +679,7 @@ void test("records lists and shows project context notes without a second confir
     }),
   );
   const recordCapture = createIo(() =>
-    Promise.resolve("Prefer receipts over chat memory."),
+    Effect.succeed("Prefer receipts over chat memory."),
   );
   assert.equal(
     await cli(
@@ -747,15 +747,15 @@ void test("routes catalog and workspace show through their exact operations", as
   const showCapture = createIo();
   let catalogCalls = 0;
   const shown: string[] = [];
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       readExecutionCatalog: () => {
         catalogCalls += 1;
-        return Promise.resolve(unavailableResult);
+        return Effect.succeed(unavailableResult);
       },
       showWorkspaceExecution: (workspaceId) => {
         shown.push(workspaceId);
-        return Promise.resolve(unavailableResult);
+        return Effect.succeed(unavailableResult);
       },
     }),
   );
@@ -779,11 +779,11 @@ void test("routes catalog and workspace show through their exact operations", as
 void test("parses a bounded execution command after the argv separator", async () => {
   const capture = createIo();
   const inputs: unknown[] = [];
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       runExecutionCommand: (input) => {
         inputs.push(input);
-        return Promise.resolve({
+        return Effect.succeed({
           ...unavailableResult,
           recovery: { commandId: input.commandId ?? "generated" },
         });
@@ -826,15 +826,15 @@ void test("parses a bounded execution command after the argv separator", async (
 void test("parses initial Session/Attempt placement create and show", async () => {
   const created: unknown[] = [];
   const shown: unknown[] = [];
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       createExecutionPlacement: (input) => {
         created.push(input);
-        return Promise.resolve(unavailableResult);
+        return Effect.succeed(unavailableResult);
       },
       showExecutionPlacement: (input) => {
         shown.push(input);
-        return Promise.resolve(unavailableResult);
+        return Effect.succeed(unavailableResult);
       },
     }),
   );
@@ -914,11 +914,11 @@ void test("parses initial Session/Attempt placement create and show", async () =
 
 void test("rejects placement revision flags for the wrong owner kind", async () => {
   let calls = 0;
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       createExecutionPlacement: () => {
         calls += 1;
-        return Promise.resolve(unavailableResult);
+        return Effect.succeed(unavailableResult);
       },
     }),
   );
@@ -977,11 +977,11 @@ void test("rejects placement revision flags for the wrong owner kind", async () 
 void test("parses one bounded registered-folder file read", async () => {
   const capture = createIo();
   const inputs: unknown[] = [];
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       readExecutionFile: (input) => {
         inputs.push(input);
-        return Promise.resolve({
+        return Effect.succeed({
           ...unavailableResult,
           recovery: { commandId: input.commandId ?? "generated" },
         });
@@ -1020,11 +1020,11 @@ void test("parses one bounded registered-folder file read", async () => {
 void test("parses separate set and clear commands into one mutation", async () => {
   const captures = [createIo(), createIo()];
   const inputs: unknown[] = [];
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       configureWorkspaceExecution: (input) => {
         inputs.push(input);
-        return Promise.resolve({
+        return Effect.succeed({
           ...unavailableResult,
           recovery: { commandId: input.commandId ?? "generated" },
         });
@@ -1090,7 +1090,7 @@ void test("parses separate set and clear commands into one mutation", async () =
 void test("rejects ambiguous set input before dependency I/O", async () => {
   const capture = createIo();
   let calls = 0;
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       configureWorkspaceExecution: () => {
         calls += 1;

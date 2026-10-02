@@ -1,6 +1,9 @@
+import * as Effect from "effect/Effect";
+
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
   parseOptions,
   readRevisionOption,
   requirePositionals,
@@ -27,34 +30,35 @@ const readFenceOptions = (options: ReadonlyMap<string, string>) => ({
   ),
 });
 
-const runSessionRelocatePlan = async (
+const runSessionRelocatePlan = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const usage =
-    "maia session relocate plan <session-id> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch>";
-  const parsed = parseOptions(
-    tokens,
-    new Set([
-      "--expected-epoch",
-      "--expected-placement-revision",
-      "--expected-session-revision",
-    ]),
-  );
-  requirePositionals(parsed.positionals, 1, usage);
-  const sessionId = parsed.positionals[0];
-  if (sessionId === undefined) throw new CliArgumentError(`Usage: ${usage}`);
-  const operation = context.dependencies.planExecutionRelocation;
-  if (operation === undefined) throw new Error("Missing relocation client.");
-  const result = await operation({
-    ...readFenceOptions(parsed.options),
-    sessionId,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const usage =
+      "maia session relocate plan <session-id> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch>";
+    const parsed = parseOptions(
+      tokens,
+      new Set([
+        "--expected-epoch",
+        "--expected-placement-revision",
+        "--expected-session-revision",
+      ]),
+    );
+    requirePositionals(parsed.positionals, 1, usage);
+    const sessionId = parsed.positionals[0];
+    if (sessionId === undefined) throw new CliArgumentError(`Usage: ${usage}`);
+    const operation = context.dependencies.planExecutionRelocation;
+    if (operation === undefined) throw new Error("Missing relocation client.");
+    const result = yield* operation({
+      ...readFenceOptions(parsed.options),
+      sessionId,
+    });
+    return writeNodeResult(result, context, (value) => ({
+      command: "execution.relocation.plan",
+      result: value,
+    }));
   });
-  return writeNodeResult(result, context, (value) => ({
-    command: "execution.relocation.plan",
-    result: value,
-  }));
-};
 
 const APPLY_USAGE =
   "maia session relocate apply <session-id> <plan-id> --plan-digest <digest> --expected-session-revision <revision> --expected-placement-revision <revision> --expected-epoch <epoch> [--command-id <id>]";
@@ -83,83 +87,88 @@ const readApplyArguments = (tokens: readonly string[]) => {
   return { parsed, planDigest, planId, sessionId };
 };
 
-const runSessionRelocateApply = async (
+const runSessionRelocateApply = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const { parsed, planDigest, planId, sessionId } = readApplyArguments(tokens);
-  const operation = context.dependencies.applyExecutionRelocation;
-  if (operation === undefined) throw new Error("Missing relocation client.");
-  const result = await operation({
-    ...readFenceOptions(parsed.options),
-    planDigest,
-    planId,
-    sessionId,
-    ...worktreeCommandId(parsed.options),
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { parsed, planDigest, planId, sessionId } =
+      readApplyArguments(tokens);
+    const operation = context.dependencies.applyExecutionRelocation;
+    if (operation === undefined) throw new Error("Missing relocation client.");
+    const result = yield* operation({
+      ...readFenceOptions(parsed.options),
+      planDigest,
+      planId,
+      sessionId,
+      ...worktreeCommandId(parsed.options),
+    });
+    return writeNodeResult(result, context, (value) => ({
+      command: "execution.relocation.apply",
+      result: value,
+    }));
   });
-  return writeNodeResult(result, context, (value) => ({
-    command: "execution.relocation.apply",
-    result: value,
-  }));
-};
 
-const runSessionRelocateShow = async (
+const runSessionRelocateShow = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set());
-  requirePositionals(
-    parsed.positionals,
-    1,
-    "maia session relocate show <relocation-id>",
-  );
-  const relocationId = parsed.positionals[0];
-  if (relocationId === undefined)
-    throw new CliArgumentError(
-      "Usage: maia session relocate show <relocation-id>",
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set());
+    requirePositionals(
+      parsed.positionals,
+      1,
+      "maia session relocate show <relocation-id>",
     );
-  const operation = context.dependencies.showExecutionRelocation;
-  if (operation === undefined) throw new Error("Missing relocation client.");
-  const result = await operation(relocationId);
-  return writeNodeResult(result, context, (value) => ({
-    command: "execution.relocation.show",
-    result: value,
-  }));
-};
+    const relocationId = parsed.positionals[0];
+    if (relocationId === undefined)
+      throw new CliArgumentError(
+        "Usage: maia session relocate show <relocation-id>",
+      );
+    const operation = context.dependencies.showExecutionRelocation;
+    if (operation === undefined) throw new Error("Missing relocation client.");
+    const result = yield* operation(relocationId);
+    return writeNodeResult(result, context, (value) => ({
+      command: "execution.relocation.show",
+      result: value,
+    }));
+  });
 
-const runSessionRelocateReconcile = async (
+const runSessionRelocateReconcile = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const usage =
-    "maia session relocate reconcile <relocation-id> --expected-operation-revision <revision> [--command-id <id>]";
-  const parsed = parseOptions(
-    tokens,
-    new Set(["--command-id", "--expected-operation-revision"]),
-  );
-  requirePositionals(parsed.positionals, 1, usage);
-  const relocationId = parsed.positionals[0];
-  if (relocationId === undefined) throw new CliArgumentError(`Usage: ${usage}`);
-  const operation = context.dependencies.reconcileExecutionRelocation;
-  if (operation === undefined) throw new Error("Missing relocation client.");
-  const result = await operation({
-    expectedOperationRevision: readRevisionOption(
-      parsed.options.get("--expected-operation-revision"),
-      "--expected-operation-revision",
-    ),
-    relocationId,
-    ...worktreeCommandId(parsed.options),
+): CommandEffect =>
+  Effect.gen(function* () {
+    const usage =
+      "maia session relocate reconcile <relocation-id> --expected-operation-revision <revision> [--command-id <id>]";
+    const parsed = parseOptions(
+      tokens,
+      new Set(["--command-id", "--expected-operation-revision"]),
+    );
+    requirePositionals(parsed.positionals, 1, usage);
+    const relocationId = parsed.positionals[0];
+    if (relocationId === undefined)
+      throw new CliArgumentError(`Usage: ${usage}`);
+    const operation = context.dependencies.reconcileExecutionRelocation;
+    if (operation === undefined) throw new Error("Missing relocation client.");
+    const result = yield* operation({
+      expectedOperationRevision: readRevisionOption(
+        parsed.options.get("--expected-operation-revision"),
+        "--expected-operation-revision",
+      ),
+      relocationId,
+      ...worktreeCommandId(parsed.options),
+    });
+    return writeNodeResult(result, context, (value) => ({
+      command: "execution.relocation.reconcile",
+      result: value,
+    }));
   });
-  return writeNodeResult(result, context, (value) => ({
-    command: "execution.relocation.reconcile",
-    result: value,
-  }));
-};
 
 export const runSessionRelocateCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   const [subcommand, ...rest] = tokens;
   if (subcommand === "apply") return runSessionRelocateApply(rest, context);
   if (subcommand === "plan") return runSessionRelocatePlan(rest, context);

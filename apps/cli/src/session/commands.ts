@@ -20,6 +20,7 @@ import { Effect } from "effect";
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
   parseOptions,
   readCursor,
   readExpectedRevision,
@@ -149,63 +150,65 @@ const readDefinitionSelection = (
 const runSessionCreate = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   const input = readSessionCreateOptions(tokens);
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const result = yield* Effect.promise(() =>
-        context.dependencies.createSession(input),
-      );
-      return yield* Effect.sync(() =>
-        writeNodeResult(result, context, (value) => ({
-          command: "session.create",
-          result: summarizeSessionCreation(value),
-        })),
-      );
-    }),
-  );
-};
-
-const runSessionList = async (
-  tokens: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(
-    tokens,
-    new Set(["--after", "--limit", "--project"]),
-  );
-  requirePositionals(parsed.positionals, 0, "maia session list --project <id>");
-  const projectId = parsed.options.get("--project");
-  if (projectId === undefined) {
-    throw new CliArgumentError("Option '--project' is required.");
-  }
-  const result = await context.dependencies.listSessions({
-    afterCursor: readCursor(parsed.options.get("--after")),
-    limit: readPageSize(parsed.options.get("--limit")),
-    projectId,
+  return Effect.gen(function* () {
+    const result = yield* context.dependencies.createSession(input);
+    return yield* Effect.sync(() =>
+      writeNodeResult(result, context, (value) => ({
+        command: "session.create",
+        result: summarizeSessionCreation(value),
+      })),
+    );
   });
-  return writeNodeResult(result, context, (value) => ({
-    command: "session.list",
-    result: value,
-  }));
 };
 
-const runSessionShow = async (
+const runSessionList = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set());
-  requirePositionals(parsed.positionals, 1, "maia session show <session-id>");
-  const sessionId = parsed.positionals[0];
-  if (sessionId === undefined) {
-    throw new CliArgumentError("The session identifier is missing.");
-  }
-  const result = await context.dependencies.showSession(sessionId);
-  return writeNodeResult(result, context, (value) => ({
-    command: "session.show",
-    result: value,
-  }));
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(
+      tokens,
+      new Set(["--after", "--limit", "--project"]),
+    );
+    requirePositionals(
+      parsed.positionals,
+      0,
+      "maia session list --project <id>",
+    );
+    const projectId = parsed.options.get("--project");
+    if (projectId === undefined) {
+      throw new CliArgumentError("Option '--project' is required.");
+    }
+    const result = yield* context.dependencies.listSessions({
+      afterCursor: readCursor(parsed.options.get("--after")),
+      limit: readPageSize(parsed.options.get("--limit")),
+      projectId,
+    });
+    return writeNodeResult(result, context, (value) => ({
+      command: "session.list",
+      result: value,
+    }));
+  });
+
+const runSessionShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set());
+    requirePositionals(parsed.positionals, 1, "maia session show <session-id>");
+    const sessionId = parsed.positionals[0];
+    if (sessionId === undefined) {
+      throw new CliArgumentError("The session identifier is missing.");
+    }
+    const result = yield* context.dependencies.showSession(sessionId);
+    return writeNodeResult(result, context, (value) => ({
+      command: "session.show",
+      result: value,
+    }));
+  });
 
 const parseSessionLifecycle = (
   verb: "resume" | "start" | "stop",
@@ -234,70 +237,78 @@ const parseSessionLifecycle = (
   };
 };
 
-const runSessionStart = async (
+const runSessionStart = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const input = parseSessionLifecycle("start", tokens);
-  const result = await context.dependencies.startSession(input);
-  return writeNodeResult(result, context, (value) => ({
-    command: "session.start",
-    result: summarizeSessionLifecycle(value),
-  }));
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = parseSessionLifecycle("start", tokens);
+    const result = yield* context.dependencies.startSession(input);
+    return writeNodeResult(result, context, (value) => ({
+      command: "session.start",
+      result: summarizeSessionLifecycle(value),
+    }));
+  });
 
 /** Ends a Session's runtime: queued turns fail and in-flight turns settle unknown. */
-const runSessionStop = async (
+const runSessionStop = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const input = parseSessionLifecycle("stop", tokens);
-  const { stopSession } = context.dependencies;
-  if (stopSession === undefined)
-    throw new CliArgumentError("Session stop is unavailable.");
-  const result = await stopSession(input);
-  return writeNodeResult(result, context, (value) => ({
-    command: "session.stop",
-    result: summarizeSessionLifecycle(value),
-  }));
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = parseSessionLifecycle("stop", tokens);
+    const { stopSession } = context.dependencies;
+    if (stopSession === undefined)
+      throw new CliArgumentError("Session stop is unavailable.");
+    const result = yield* stopSession(input);
+    return writeNodeResult(result, context, (value) => ({
+      command: "session.stop",
+      result: summarizeSessionLifecycle(value),
+    }));
+  });
 
 /** Relaunches a stopped or failed Session, on its recorded thread when it has one. */
-const runSessionResume = async (
+const runSessionResume = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const input = parseSessionLifecycle("resume", tokens);
-  const { resumeSession } = context.dependencies;
-  if (resumeSession === undefined)
-    throw new CliArgumentError("Session resume is unavailable.");
-  const result = await resumeSession(input);
-  return writeNodeResult(result, context, (value) => ({
-    command: "session.resume",
-    result: summarizeSessionLifecycle(value),
-  }));
-};
-
-const runSessionEvents = async (
-  tokens: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-  requirePositionals(parsed.positionals, 1, "maia session events <session-id>");
-  const sessionId = parsed.positionals[0];
-  if (sessionId === undefined) {
-    throw new CliArgumentError("The session identifier is missing.");
-  }
-  const result = await context.dependencies.listSessionEvents({
-    afterSessionCursor: readCursor(parsed.options.get("--after")),
-    limit: readSessionEventPageSize(parsed.options.get("--limit")),
-    sessionId,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = parseSessionLifecycle("resume", tokens);
+    const { resumeSession } = context.dependencies;
+    if (resumeSession === undefined)
+      throw new CliArgumentError("Session resume is unavailable.");
+    const result = yield* resumeSession(input);
+    return writeNodeResult(result, context, (value) => ({
+      command: "session.resume",
+      result: summarizeSessionLifecycle(value),
+    }));
   });
-  return writeNodeResult(result, context, (value) => ({
-    command: "session.events",
-    result: value,
-  }));
-};
+
+const runSessionEvents = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
+    requirePositionals(
+      parsed.positionals,
+      1,
+      "maia session events <session-id>",
+    );
+    const sessionId = parsed.positionals[0];
+    if (sessionId === undefined) {
+      throw new CliArgumentError("The session identifier is missing.");
+    }
+    const result = yield* context.dependencies.listSessionEvents({
+      afterSessionCursor: readCursor(parsed.options.get("--after")),
+      limit: readSessionEventPageSize(parsed.options.get("--limit")),
+      sessionId,
+    });
+    return writeNodeResult(result, context, (value) => ({
+      command: "session.events",
+      result: value,
+    }));
+  });
 
 const SESSION_OBSERVE_USAGE =
   "maia session observe [<session-id>...] [--stall-after <seconds>]";
@@ -316,28 +327,31 @@ const readStallAfter = (value: string | undefined): number | undefined => {
 };
 
 /** Live runtime view of every running Session, or of the named ones. */
-const runSessionObserve = async (
+const runSessionObserve = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set(["--stall-after"]));
-  if (parsed.positionals.length > MAX_SESSION_OBSERVE_IDS)
-    throw new CliArgumentError(`Usage: ${SESSION_OBSERVE_USAGE}`);
-  const stallAfterSeconds = readStallAfter(parsed.options.get("--stall-after"));
-  const { observeSessions } = context.dependencies;
-  if (observeSessions === undefined)
-    throw new CliArgumentError("Session observation is unavailable.");
-  const result = await observeSessions({
-    ...(parsed.positionals.length === 0
-      ? {}
-      : { sessionIds: parsed.positionals }),
-    ...(stallAfterSeconds === undefined ? {} : { stallAfterSeconds }),
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set(["--stall-after"]));
+    if (parsed.positionals.length > MAX_SESSION_OBSERVE_IDS)
+      throw new CliArgumentError(`Usage: ${SESSION_OBSERVE_USAGE}`);
+    const stallAfterSeconds = readStallAfter(
+      parsed.options.get("--stall-after"),
+    );
+    const { observeSessions } = context.dependencies;
+    if (observeSessions === undefined)
+      throw new CliArgumentError("Session observation is unavailable.");
+    const result = yield* observeSessions({
+      ...(parsed.positionals.length === 0
+        ? {}
+        : { sessionIds: parsed.positionals }),
+      ...(stallAfterSeconds === undefined ? {} : { stallAfterSeconds }),
+    });
+    return writeNodeResult(result, context, (value) => ({
+      command: "session.observe",
+      result: value,
+    }));
   });
-  return writeNodeResult(result, context, (value) => ({
-    command: "session.observe",
-    result: value,
-  }));
-};
 
 const requireSessionOption = (
   options: ReadonlyMap<string, string>,
@@ -369,7 +383,7 @@ const summarizeMessageSend = (result: SessionMessageSendResult) => ({
   sequence: result.sequence,
 });
 
-const readSessionMessageBody = async (context: CommandContext) => {
+const readSessionMessageBody = (context: CommandContext) => {
   if (context.io.stdin === undefined)
     throw new CliArgumentError("Session message body requires standard input.");
   return context.io.stdin({
@@ -404,23 +418,24 @@ const parseSessionMessageSend = (tokens: readonly string[]) => {
   };
 };
 
-const runSessionMessageSend = async (
+const runSessionMessageSend = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const input = parseSessionMessageSend(tokens);
-  const operation = context.dependencies.sendAttachedSessionMessage;
-  if (operation === undefined)
-    throw new CliArgumentError("Attached Session messaging is unavailable.");
-  const result = await operation({
-    ...input,
-    body: await readSessionMessageBody(context),
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = parseSessionMessageSend(tokens);
+    const operation = context.dependencies.sendAttachedSessionMessage;
+    if (operation === undefined)
+      throw new CliArgumentError("Attached Session messaging is unavailable.");
+    const result = yield* operation({
+      ...input,
+      body: yield* readSessionMessageBody(context),
+    });
+    return writeNodeResult(result, context, (value) => ({
+      command: "session.message.send",
+      result: summarizeMessageSend(value),
+    }));
   });
-  return writeNodeResult(result, context, (value) => ({
-    command: "session.message.send",
-    result: summarizeMessageSend(value),
-  }));
-};
 
 const projectInboxDelivery = (
   delivery: SessionInboxCheckResult["deliveries"][number],
@@ -462,24 +477,25 @@ const parseSessionInboxCheck = (tokens: readonly string[]) => {
   };
 };
 
-const runSessionInboxCheck = async (
+const runSessionInboxCheck = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const operation = context.dependencies.checkAttachedSessionInbox;
-  if (operation === undefined)
-    throw new CliArgumentError("Attached Session inbox is unavailable.");
-  const result = await operation(parseSessionInboxCheck(tokens));
-  return writeNodeResult(result, context, (value) => ({
-    command: "session.inbox.check",
-    result: {
-      count: value.deliveries.length,
-      deliveries: value.deliveries.map(projectInboxDelivery),
-      mailboxId: value.mailbox.id,
-      mailboxRevision: value.mailbox.revision,
-    },
-  }));
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const operation = context.dependencies.checkAttachedSessionInbox;
+    if (operation === undefined)
+      throw new CliArgumentError("Attached Session inbox is unavailable.");
+    const result = yield* operation(parseSessionInboxCheck(tokens));
+    return writeNodeResult(result, context, (value) => ({
+      command: "session.inbox.check",
+      result: {
+        count: value.deliveries.length,
+        deliveries: value.deliveries.map(projectInboxDelivery),
+        mailboxId: value.mailbox.id,
+        mailboxRevision: value.mailbox.revision,
+      },
+    }));
+  });
 
 const summarizeInboxAck = (result: SessionInboxAckResult) => ({
   delivery: result.delivery,
@@ -521,26 +537,27 @@ const parseSessionInboxAck = (tokens: readonly string[]) => {
   };
 };
 
-const runSessionInboxAck = async (
+const runSessionInboxAck = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const operation = context.dependencies.acknowledgeAttachedSessionDelivery;
-  if (operation === undefined)
-    throw new CliArgumentError(
-      "Attached Session acknowledgement is unavailable.",
-    );
-  const result = await operation(parseSessionInboxAck(tokens));
-  return writeNodeResult(result, context, (value) => ({
-    command: "session.inbox.ack",
-    result: summarizeInboxAck(value),
-  }));
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const operation = context.dependencies.acknowledgeAttachedSessionDelivery;
+    if (operation === undefined)
+      throw new CliArgumentError(
+        "Attached Session acknowledgement is unavailable.",
+      );
+    const result = yield* operation(parseSessionInboxAck(tokens));
+    return writeNodeResult(result, context, (value) => ({
+      command: "session.inbox.ack",
+      result: summarizeInboxAck(value),
+    }));
+  });
 
 const runSessionInbox = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   const [subcommand, ...rest] = tokens;
   if (subcommand === "ack") return runSessionInboxAck(rest, context);
   if (subcommand === "check") return runSessionInboxCheck(rest, context);
@@ -550,7 +567,7 @@ const runSessionInbox = (
 const runSessionMessage = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   const [subcommand, ...rest] = tokens;
   if (subcommand === "send") return runSessionMessageSend(rest, context);
   throw new CliArgumentError("Usage: maia session message send");
@@ -559,7 +576,7 @@ const runSessionMessage = (
 export const runSessionCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   const [subcommand, ...rest] = tokens;
   if (subcommand === "agent-permission")
     return runAgentPermissionCommand(rest, context);

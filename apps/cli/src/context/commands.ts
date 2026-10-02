@@ -1,6 +1,9 @@
+import * as Effect from "effect/Effect";
+
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
   requireNoArguments,
   writeCurrentContextResult,
 } from "../command-line/index.js";
@@ -8,7 +11,7 @@ import {
 export const runContextCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   const [subcommand, ...rest] = tokens;
   if (subcommand !== "show") {
     throw new CliArgumentError("Usage: maia context show");
@@ -21,7 +24,7 @@ export const runContextCommand = (
   if (operation === undefined) {
     throw new CliArgumentError("Attached context is unavailable.");
   }
-  return operation().then((result) =>
+  return Effect.map(operation(), (result) =>
     writeCurrentContextResult(result, context),
   );
 };

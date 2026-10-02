@@ -29,12 +29,13 @@ import {
   orchestrationTaskListParametersSchema,
   orchestrationTaskShowParametersSchema,
 } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
 import {
+  type CliNodeEffect,
   type CliNodeOperations,
-  type CliNodeResult,
+  commandIdentifier,
   invalidNodeInput,
-  newCliIdentifier,
 } from "../local-node/index.js";
 
 type MutationInput = { readonly commandId?: string };
@@ -68,21 +69,22 @@ const admittedRunCreateParameters = (
 export const makeOrchestrationClient = (node: CliNodeOperations) => {
   const createRun = (
     input: CreateRunInput,
-  ): Promise<CliNodeResult<OrchestrationRunCreateResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    const parameters = admittedRunCreateParameters(input, commandId);
-    if (parameters === undefined) return invalidNodeInput();
-    return node.runNodeClientOperation(
-      (client, options) => client.createOrchestrationRun(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<OrchestrationRunCreateResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      const parameters = admittedRunCreateParameters(input, commandId);
+      if (parameters === undefined) return invalidNodeInput();
+      return node.runNodeClientOperation(
+        (client, options) => client.createOrchestrationRun(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   const listRuns = (input: {
     readonly afterCursor: string;
     readonly limit: number;
     readonly workspaceId: string;
-  }): Promise<CliNodeResult<OrchestrationRunListResult>> => {
+  }): CliNodeEffect<OrchestrationRunListResult> => {
     return node.runValidatedNodeOperation(
       input,
       orchestrationRunListParametersSchema,
@@ -93,7 +95,7 @@ export const makeOrchestrationClient = (node: CliNodeOperations) => {
 
   const showRun = (
     runId: string,
-  ): Promise<CliNodeResult<OrchestrationRunShowResult>> => {
+  ): CliNodeEffect<OrchestrationRunShowResult> => {
     return node.runValidatedNodeOperation(
       { runId },
       orchestrationRunShowParametersSchema,
@@ -106,7 +108,7 @@ export const makeOrchestrationClient = (node: CliNodeOperations) => {
     readonly afterCursor: string;
     readonly limit: number;
     readonly runId: string;
-  }): Promise<CliNodeResult<OrchestrationTaskListResult>> => {
+  }): CliNodeEffect<OrchestrationTaskListResult> => {
     return node.runValidatedNodeOperation(
       input,
       orchestrationTaskListParametersSchema,
@@ -117,7 +119,7 @@ export const makeOrchestrationClient = (node: CliNodeOperations) => {
 
   const showDispatch = (
     runId: string,
-  ): Promise<CliNodeResult<OrchestrationDispatchShowResult>> => {
+  ): CliNodeEffect<OrchestrationDispatchShowResult> => {
     return node.runValidatedNodeOperation(
       { runId },
       orchestrationDispatchShowParametersSchema,
@@ -129,7 +131,7 @@ export const makeOrchestrationClient = (node: CliNodeOperations) => {
   const showTask = (input: {
     readonly runId: string;
     readonly taskId: string;
-  }): Promise<CliNodeResult<OrchestrationTaskShowResult>> => {
+  }): CliNodeEffect<OrchestrationTaskShowResult> => {
     return node.runValidatedNodeOperation(
       input,
       orchestrationTaskShowParametersSchema,
@@ -140,7 +142,7 @@ export const makeOrchestrationClient = (node: CliNodeOperations) => {
 
   const checkRunInbox = (
     input: OrchestrationInboxCheckParameters,
-  ): Promise<CliNodeResult<OrchestrationInboxCheckResult>> => {
+  ): CliNodeEffect<OrchestrationInboxCheckResult> => {
     return node.runValidatedNodeOperation(
       input,
       orchestrationInboxCheckParametersSchema,
@@ -157,15 +159,16 @@ export const makeOrchestrationClient = (node: CliNodeOperations) => {
       readonly owner: OrchestrationInboxCheckParameters["owner"];
       readonly runId: string;
     },
-  ): Promise<CliNodeResult<OrchestrationInboxAckResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      { ...input, commandId },
-      orchestrationInboxAckParametersSchema,
-      (client, parameters, options) =>
-        client.acknowledgeOrchestrationDelivery(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<OrchestrationInboxAckResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        { ...input, commandId },
+        orchestrationInboxAckParametersSchema,
+        (client, parameters, options) =>
+          client.acknowledgeOrchestrationDelivery(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   type QuestionScopeInput = MutationInput & {
@@ -181,15 +184,16 @@ export const makeOrchestrationClient = (node: CliNodeOperations) => {
       readonly body: string;
       readonly subject: string;
     },
-  ): Promise<CliNodeResult<OrchestrationQuestionOpenResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      { ...input, commandId },
-      orchestrationQuestionOpenParametersSchema,
-      (client, parameters, options) =>
-        client.openOrchestrationQuestion(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<OrchestrationQuestionOpenResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        { ...input, commandId },
+        orchestrationQuestionOpenParametersSchema,
+        (client, parameters, options) =>
+          client.openOrchestrationQuestion(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   const replyRunQuestion = (
@@ -198,15 +202,16 @@ export const makeOrchestrationClient = (node: CliNodeOperations) => {
       readonly expectedQuestionRevision: string;
       readonly questionId: string;
     },
-  ): Promise<CliNodeResult<OrchestrationQuestionReplyResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      { ...input, commandId },
-      orchestrationQuestionReplyParametersSchema,
-      (client, parameters, options) =>
-        client.replyOrchestrationQuestion(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<OrchestrationQuestionReplyResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        { ...input, commandId },
+        orchestrationQuestionReplyParametersSchema,
+        (client, parameters, options) =>
+          client.replyOrchestrationQuestion(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   const cancelRunQuestion = (
@@ -214,28 +219,30 @@ export const makeOrchestrationClient = (node: CliNodeOperations) => {
       readonly expectedQuestionRevision: string;
       readonly questionId: string;
     },
-  ): Promise<CliNodeResult<OrchestrationQuestionCancelResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      { ...input, commandId },
-      orchestrationQuestionCancelParametersSchema,
-      (client, parameters, options) =>
-        client.cancelOrchestrationQuestion(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<OrchestrationQuestionCancelResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        { ...input, commandId },
+        orchestrationQuestionCancelParametersSchema,
+        (client, parameters, options) =>
+          client.cancelOrchestrationQuestion(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   const settleRunDispatchTerminal = (
     input: QuestionScopeInput,
-  ): Promise<CliNodeResult<OrchestrationDispatchSettleTerminalResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      { ...input, commandId },
-      orchestrationDispatchSettleTerminalParametersSchema,
-      (client, parameters, options) =>
-        client.settleOrchestrationDispatchTerminal(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<OrchestrationDispatchSettleTerminalResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        { ...input, commandId },
+        orchestrationDispatchSettleTerminalParametersSchema,
+        (client, parameters, options) =>
+          client.settleOrchestrationDispatchTerminal(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   return {

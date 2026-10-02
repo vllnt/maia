@@ -8,15 +8,20 @@ import {
   connectionUsageShowParametersSchema,
   protocolErrorSchema,
 } from "@maiaos/sdk";
-import { Effect } from "effect";
+import { Cause, Effect } from "effect";
 
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
   reportError,
   writeSuccess,
 } from "../command-line/index.js";
-import type { CliNodeResult } from "../local-node/index.js";
+import {
+  type CliNodeEffect,
+  type CliNodeResult,
+  fillCommandIdentifier,
+} from "../local-node/index.js";
 
 import {
   readConnectionCapacity,
@@ -44,9 +49,7 @@ const invalidInput = (error?: unknown) =>
       );
 type Operation<TParameters, TResult extends ConnectionResult> = {
   readonly input: () => unknown;
-  readonly operation?: (
-    parameters: TParameters,
-  ) => Promise<CliNodeResult<TResult>>;
+  readonly operation?: (parameters: TParameters) => CliNodeEffect<TResult>;
   readonly parameters: { readonly parse: (input: unknown) => TParameters };
 };
 const recoveryFor = (parameters: unknown) =>
@@ -89,7 +92,8 @@ const request = <TParameters, TResult extends ConnectionResult>(
   context: CommandContext,
 ) =>
   Effect.gen(function* () {
-    const raw = yield* Effect.try({ catch: invalidInput, try: spec.input });
+    const parsed = yield* Effect.try({ catch: invalidInput, try: spec.input });
+    const raw = yield* fillCommandIdentifier(parsed);
     const exact = yield* withExactConnection(context, raw);
     const parameters = yield* Effect.try({
       catch: invalidInput,
@@ -98,10 +102,13 @@ const request = <TParameters, TResult extends ConnectionResult>(
     const operation = spec.operation;
     if (operation === undefined)
       return yield* Effect.fail(new Error("Missing connection client."));
-    const response = yield* Effect.tryPromise({
-      catch: () => new Error("Connection request failed."),
-      try: () => operation(parameters),
-    }).pipe(Effect.catch(() => Effect.succeed(boundaryFailure(parameters))));
+    const response = yield* operation(parameters).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.succeed(boundaryFailure(parameters)),
+      ),
+    );
     return { parameters, response };
   });
 const writeResponse = (
@@ -176,14 +183,13 @@ const signIn = (
   context: CommandContext,
 ) =>
   connection.state === "enabled"
-    ? Effect.tryPromise({
-        catch: () => new Error("The vendor sign-in could not start."),
-        try: () =>
-          (context.dependencies.runVendorLogin ?? runVendorLogin)(
-            connection,
-            options,
-          ),
-      }).pipe(Effect.map((status) => writeLogin(connection, status, context)))
+    ? (context.dependencies.runVendorLogin ?? runVendorLogin)(
+        connection,
+        options,
+      ).pipe(
+        Effect.mapError(() => new Error("The vendor sign-in could not start.")),
+        Effect.map((status) => writeLogin(connection, status, context)),
+      )
     : Effect.fail(
         new CliArgumentError("Enable the connection before signing in."),
       );
@@ -330,14 +336,12 @@ const reportFailure = (error: unknown, context: CommandContext): number => {
 export const runConnectionCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> =>
-  Effect.runPromise(
-    program(tokens, context).pipe(
-      Effect.catch((error) => Effect.sync(() => reportFailure(error, context))),
-    ),
+): CommandEffect =>
+  program(tokens, context).pipe(
+    Effect.catch((error) => Effect.sync(() => reportFailure(error, context))),
   );
 
 export type VendorLogin = (
   connection: Connection,
   options: VendorLoginOptions,
-) => Promise<number>;
+) => Effect.Effect<number, unknown>;

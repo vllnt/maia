@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
   parseOptions,
   reportError,
   requirePositionals,
@@ -169,11 +170,9 @@ const reportFailure = (error: unknown, context: CommandContext): number => {
 export const runLoginCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> =>
-  Effect.runPromise(
-    login(tokens, context).pipe(
-      Effect.catch((error: unknown) =>
-        Effect.sync(() => reportFailure(error, context)),
-      ),
+): CommandEffect =>
+  login(tokens, context).pipe(
+    Effect.catch((error: unknown) =>
+      Effect.sync(() => reportFailure(error, context)),
     ),
   );

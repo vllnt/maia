@@ -4,10 +4,13 @@ import {
   orchestrationQuestionReplyParametersSchema,
   orchestrationTaskGraphSchema,
 } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
 import {
   CliArgumentError,
   type CommandContext,
+  type CommandEffect,
+  decodeJsonText,
   parseOptions,
   readCursor,
   readExpectedRevision,
@@ -84,75 +87,85 @@ const parseRunCreateScope = (tokens: readonly string[]) => {
   return { parsed, terminalId, workspaceId } as const;
 };
 
-const readTaskGraph = async (context: CommandContext) => {
-  if (context.io.stdin === undefined) {
+const readTaskGraph = (context: CommandContext) => {
+  const stdin = context.io.stdin;
+  if (stdin === undefined) {
     throw new CliArgumentError("Standard input is unavailable.");
   }
-  const graphText = await context.io.stdin({
+  return stdin({
     label: "orchestration graph",
     maxBytes: 64 * 1024,
     maxChunks: 1024,
-  });
-  let rawGraph: unknown;
-  try {
-    rawGraph = JSON.parse(graphText);
-  } catch {
-    throw new CliArgumentError("Standard input must be one valid JSON graph.");
-  }
-  const graph = orchestrationTaskGraphSchema.safeParse(rawGraph);
-  if (!graph.success) {
-    throw new CliArgumentError("Standard input is not a valid Task graph.");
-  }
-  return graph.data;
-};
-
-const runCreate = async (
-  tokens: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
-  const { parsed, terminalId, workspaceId } = parseRunCreateScope(tokens);
-  const graph = await readTaskGraph(context);
-  const result = await context.dependencies.createRun({
-    graph,
-    terminalId,
-    workspaceId,
-    ...mutationCommandId(parsed),
-  });
-  return writeRunCreateResult(result, context);
-};
-
-const runShow = async (
-  tokens: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set());
-  requirePositionals(parsed.positionals, 1, "maia run show <run-id>");
-  const runId = parsed.positionals[0];
-  if (runId === undefined) throw new CliArgumentError("The Run ID is missing.");
-  const result = await context.dependencies.showRun(runId);
-  return writeRunShowResult(result, context);
-};
-
-const runList = async (
-  tokens: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(
-    tokens,
-    new Set(["--after", "--limit", "--workspace"]),
+  }).pipe(
+    Effect.flatMap((graphText) =>
+      decodeJsonText(
+        graphText,
+        () =>
+          new CliArgumentError("Standard input must be one valid JSON graph."),
+      ),
+    ),
+    Effect.flatMap((rawGraph) => {
+      const graph = orchestrationTaskGraphSchema.safeParse(rawGraph);
+      return graph.success
+        ? Effect.succeed(graph.data)
+        : Effect.fail(
+            new CliArgumentError("Standard input is not a valid Task graph."),
+          );
+    }),
   );
-  requirePositionals(parsed.positionals, 0, "maia run list --workspace <id>");
-  const workspaceId = parsed.options.get("--workspace");
-  if (workspaceId === undefined) {
-    throw new CliArgumentError("Option '--workspace' is required.");
-  }
-  const result = await context.dependencies.listRuns({
-    afterCursor: readCursor(parsed.options.get("--after")),
-    limit: readPageSize(parsed.options.get("--limit")),
-    workspaceId,
-  });
-  return writeRunListResult(result, context, workspaceId);
 };
+
+const runCreate = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { parsed, terminalId, workspaceId } = parseRunCreateScope(tokens);
+    const graph = yield* readTaskGraph(context);
+    const result = yield* context.dependencies.createRun({
+      graph,
+      terminalId,
+      workspaceId,
+      ...mutationCommandId(parsed),
+    });
+    return writeRunCreateResult(result, context);
+  });
+
+const runShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set());
+    requirePositionals(parsed.positionals, 1, "maia run show <run-id>");
+    const runId = parsed.positionals[0];
+    if (runId === undefined)
+      throw new CliArgumentError("The Run ID is missing.");
+    const result = yield* context.dependencies.showRun(runId);
+    return writeRunShowResult(result, context);
+  });
+
+const runList = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(
+      tokens,
+      new Set(["--after", "--limit", "--workspace"]),
+    );
+    requirePositionals(parsed.positionals, 0, "maia run list --workspace <id>");
+    const workspaceId = parsed.options.get("--workspace");
+    if (workspaceId === undefined) {
+      throw new CliArgumentError("Option '--workspace' is required.");
+    }
+    const result = yield* context.dependencies.listRuns({
+      afterCursor: readCursor(parsed.options.get("--after")),
+      limit: readPageSize(parsed.options.get("--limit")),
+      workspaceId,
+    });
+    return writeRunListResult(result, context, workspaceId);
+  });
 
 const readTaskListPageSize = (value: string | undefined): number => {
   if (value === undefined) return DEFAULT_ORCHESTRATION_TASK_LIST_PAGE_SIZE;
@@ -164,39 +177,42 @@ const readTaskListPageSize = (value: string | undefined): number => {
   return Number(value);
 };
 
-const runTaskList = async (
+const runTaskList = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-  requirePositionals(parsed.positionals, 1, "maia run task list <run-id>");
-  const runId = parsed.positionals[0];
-  if (runId === undefined) throw new CliArgumentError("The Run ID is missing.");
-  const result = await context.dependencies.listTasks({
-    afterCursor: readCursor(parsed.options.get("--after")),
-    limit: readTaskListPageSize(parsed.options.get("--limit")),
-    runId,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
+    requirePositionals(parsed.positionals, 1, "maia run task list <run-id>");
+    const runId = parsed.positionals[0];
+    if (runId === undefined)
+      throw new CliArgumentError("The Run ID is missing.");
+    const result = yield* context.dependencies.listTasks({
+      afterCursor: readCursor(parsed.options.get("--after")),
+      limit: readTaskListPageSize(parsed.options.get("--limit")),
+      runId,
+    });
+    return writeTaskListResult(result, context);
   });
-  return writeTaskListResult(result, context);
-};
 
-const runTaskShow = async (
+const runTaskShow = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set());
-  requirePositionals(
-    parsed.positionals,
-    2,
-    "maia run task show <run-id> <task-id>",
-  );
-  const [runId, taskId] = parsed.positionals;
-  if (runId === undefined || taskId === undefined) {
-    throw new CliArgumentError("The Task show scope is incomplete.");
-  }
-  const result = await context.dependencies.showTask({ runId, taskId });
-  return writeTaskShowResult(result, context);
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set());
+    requirePositionals(
+      parsed.positionals,
+      2,
+      "maia run task show <run-id> <task-id>",
+    );
+    const [runId, taskId] = parsed.positionals;
+    if (runId === undefined || taskId === undefined) {
+      throw new CliArgumentError("The Task show scope is incomplete.");
+    }
+    const result = yield* context.dependencies.showTask({ runId, taskId });
+    return writeTaskShowResult(result, context);
+  });
 
 const inboxOwner = (parsed: Parsed, runId: string) => {
   const kind = requireOption(parsed, "--owner");
@@ -210,29 +226,31 @@ const inboxOwner = (parsed: Parsed, runId: string) => {
   return { id, kind } as const;
 };
 
-const inboxCheck = async (
+const inboxCheck = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(
-    tokens,
-    new Set(["--coordinator-epoch", "--limit", "--owner", "--owner-id"]),
-  );
-  requirePositionals(parsed.positionals, 1, "maia run inbox check <run-id>");
-  const runId = parsed.positionals[0];
-  if (runId === undefined) throw new CliArgumentError("The Run ID is missing.");
-  const limitValue = parsed.options.get("--limit") ?? "8";
-  if (!/^(?:[1-9]|1[0-6])$/u.test(limitValue)) {
-    throw new CliArgumentError("Option '--limit' must be from 1 to 16.");
-  }
-  const result = await context.dependencies.checkRunInbox({
-    coordinatorEpoch: coordinatorEpoch(parsed),
-    limit: Number(limitValue),
-    owner: inboxOwner(parsed, runId),
-    runId,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(
+      tokens,
+      new Set(["--coordinator-epoch", "--limit", "--owner", "--owner-id"]),
+    );
+    requirePositionals(parsed.positionals, 1, "maia run inbox check <run-id>");
+    const runId = parsed.positionals[0];
+    if (runId === undefined)
+      throw new CliArgumentError("The Run ID is missing.");
+    const limitValue = parsed.options.get("--limit") ?? "8";
+    if (!/^(?:[1-9]|1[0-6])$/u.test(limitValue)) {
+      throw new CliArgumentError("Option '--limit' must be from 1 to 16.");
+    }
+    const result = yield* context.dependencies.checkRunInbox({
+      coordinatorEpoch: coordinatorEpoch(parsed),
+      limit: Number(limitValue),
+      owner: inboxOwner(parsed, runId),
+      runId,
+    });
+    return writeInboxCheckResult(result, context);
   });
-  return writeInboxCheckResult(result, context);
-};
 
 const inboxAckOptions = new Set([
   "--command-id",
@@ -243,24 +261,26 @@ const inboxAckOptions = new Set([
   "--owner-id",
 ]);
 
-const inboxAck = async (
+const inboxAck = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, inboxAckOptions);
-  requirePositionals(parsed.positionals, 1, "maia run inbox ack <run-id>");
-  const runId = parsed.positionals[0];
-  if (runId === undefined) throw new CliArgumentError("The Run ID is missing.");
-  const result = await context.dependencies.acknowledgeRunDelivery({
-    coordinatorEpoch: coordinatorEpoch(parsed),
-    deliveryId: requireOption(parsed, "--delivery-id"),
-    expectedMailboxRevision: revision(parsed, "--expected-mailbox-revision"),
-    owner: inboxOwner(parsed, runId),
-    runId,
-    ...mutationCommandId(parsed),
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, inboxAckOptions);
+    requirePositionals(parsed.positionals, 1, "maia run inbox ack <run-id>");
+    const runId = parsed.positionals[0];
+    if (runId === undefined)
+      throw new CliArgumentError("The Run ID is missing.");
+    const result = yield* context.dependencies.acknowledgeRunDelivery({
+      coordinatorEpoch: coordinatorEpoch(parsed),
+      deliveryId: requireOption(parsed, "--delivery-id"),
+      expectedMailboxRevision: revision(parsed, "--expected-mailbox-revision"),
+      owner: inboxOwner(parsed, runId),
+      runId,
+      ...mutationCommandId(parsed),
+    });
+    return writeInboxAckResult(result, context);
   });
-  return writeInboxAckResult(result, context);
-};
 
 const questionScopeOptions = [
   "--command-id",
@@ -325,25 +345,26 @@ const parseQuestionOpen = (tokens: readonly string[]) => {
   return input;
 };
 
-const questionOpen = async (
+const questionOpen = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const input = parseQuestionOpen(tokens);
-  if (context.io.stdin === undefined) {
-    throw new CliArgumentError("Standard input is unavailable.");
-  }
-  const body = await context.io.stdin({
-    label: "Question body",
-    maxBytes: 4 * 1024,
-    maxChunks: 256,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = parseQuestionOpen(tokens);
+    if (context.io.stdin === undefined) {
+      throw new CliArgumentError("Standard input is unavailable.");
+    }
+    const body = yield* context.io.stdin({
+      label: "Question body",
+      maxBytes: 4 * 1024,
+      maxChunks: 256,
+    });
+    const result = yield* context.dependencies.openRunQuestion({
+      ...input,
+      body,
+    });
+    return writeQuestionOpenResult(result, context);
   });
-  const result = await context.dependencies.openRunQuestion({
-    ...input,
-    body,
-  });
-  return writeQuestionOpenResult(result, context);
-};
 
 const parseQuestionReply = (tokens: readonly string[]) => {
   const parsed = parseOptions(
@@ -375,79 +396,91 @@ const parseQuestionReply = (tokens: readonly string[]) => {
   return input;
 };
 
-const questionReply = async (
+const questionReply = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const input = parseQuestionReply(tokens);
-  if (context.io.stdin === undefined) {
-    throw new CliArgumentError("Standard input is unavailable.");
-  }
-  const answer = await context.io.stdin({
-    label: "Question answer",
-    maxBytes: 4 * 1024,
-    maxChunks: 256,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = parseQuestionReply(tokens);
+    if (context.io.stdin === undefined) {
+      throw new CliArgumentError("Standard input is unavailable.");
+    }
+    const answer = yield* context.io.stdin({
+      label: "Question answer",
+      maxBytes: 4 * 1024,
+      maxChunks: 256,
+    });
+    const result = yield* context.dependencies.replyRunQuestion({
+      ...input,
+      answer,
+    });
+    return writeQuestionReplyResult(result, context);
   });
-  const result = await context.dependencies.replyRunQuestion({
-    ...input,
-    answer,
+
+const questionCancel = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(
+      tokens,
+      new Set([...questionScopeOptions, "--expected-question-revision"]),
+    );
+    const { dispatchId, questionId, runId } = questionIdentifiers(
+      parsed,
+      "maia run question cancel <run-id> <dispatch-id> <question-id>",
+    );
+    const result = yield* context.dependencies.cancelRunQuestion({
+      ...questionScope(parsed, runId, dispatchId),
+      expectedQuestionRevision: revision(
+        parsed,
+        "--expected-question-revision",
+      ),
+      questionId,
+    });
+    return writeQuestionCancelResult(result, context);
   });
-  return writeQuestionReplyResult(result, context);
-};
 
-const questionCancel = async (
+const runDispatchShow = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(
-    tokens,
-    new Set([...questionScopeOptions, "--expected-question-revision"]),
-  );
-  const { dispatchId, questionId, runId } = questionIdentifiers(
-    parsed,
-    "maia run question cancel <run-id> <dispatch-id> <question-id>",
-  );
-  const result = await context.dependencies.cancelRunQuestion({
-    ...questionScope(parsed, runId, dispatchId),
-    expectedQuestionRevision: revision(parsed, "--expected-question-revision"),
-    questionId,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set());
+    requirePositionals(
+      parsed.positionals,
+      1,
+      "maia run dispatch show <run-id>",
+    );
+    const runId = parsed.positionals[0];
+    if (runId === undefined)
+      throw new CliArgumentError("The Run ID is missing.");
+    const result = yield* context.dependencies.showDispatch(runId);
+    return writeDispatchShowResult(result, context);
   });
-  return writeQuestionCancelResult(result, context);
-};
 
-const runDispatchShow = async (
+const dispatchSettle = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set());
-  requirePositionals(parsed.positionals, 1, "maia run dispatch show <run-id>");
-  const runId = parsed.positionals[0];
-  if (runId === undefined) throw new CliArgumentError("The Run ID is missing.");
-  const result = await context.dependencies.showDispatch(runId);
-  return writeDispatchShowResult(result, context);
-};
-
-const dispatchSettle = async (
-  tokens: readonly string[],
-  context: CommandContext,
-): Promise<number> => {
-  const parsed = parseOptions(tokens, new Set(questionScopeOptions));
-  const { dispatchId, runId } = runDispatchIdentifiers(
-    parsed,
-    "maia run dispatch settle-terminal <run-id> <dispatch-id>",
-    "Dispatch",
-  );
-  const result = await context.dependencies.settleRunDispatchTerminal(
-    questionScope(parsed, runId, dispatchId),
-  );
-  return writeDispatchSettleResult(result, context);
-};
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set(questionScopeOptions));
+    const { dispatchId, runId } = runDispatchIdentifiers(
+      parsed,
+      "maia run dispatch settle-terminal <run-id> <dispatch-id>",
+      "Dispatch",
+    );
+    const result = yield* context.dependencies.settleRunDispatchTerminal(
+      questionScope(parsed, runId, dispatchId),
+    );
+    return writeDispatchSettleResult(result, context);
+  });
 
 const runDispatchCommand = (
   nested: string | undefined,
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   if (nested === "show") return runDispatchShow(tokens, context);
   if (nested === "settle-terminal") return dispatchSettle(tokens, context);
   throw new CliArgumentError(
@@ -458,7 +491,7 @@ const runDispatchCommand = (
 export const runOrchestrationCommand = (
   tokens: readonly string[],
   context: CommandContext,
-): Promise<number> => {
+): CommandEffect => {
   const [subcommand, nested, ...rest] = tokens;
   if (subcommand === "create") return runCreate(tokens.slice(1), context);
   if (subcommand === "list") return runList(tokens.slice(1), context);

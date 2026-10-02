@@ -1,5 +1,9 @@
 import { Buffer } from "node:buffer";
 
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import type * as Stream from "effect/Stream";
+
 import { CliArgumentError } from "./arguments.js";
 
 export type BoundedStdinRequest = {
@@ -8,52 +12,78 @@ export type BoundedStdinRequest = {
   readonly maxChunks: number;
 };
 
+/** One read's accumulator: chunks append in place, so collection stays linear. */
 type CollectedStdin = {
   bytes: number;
-  chunks: Buffer[];
+  readonly chunks: Buffer[];
 };
 
-type BoundedCollectionStep = {
-  readonly collected: CollectedStdin;
-  readonly iterator: AsyncIterator<string | Uint8Array>;
-  readonly request: BoundedStdinRequest;
-};
-
-const collectNextChunk = async (step: BoundedCollectionStep): Promise<void> => {
-  const next = await step.iterator.next();
-  if (next.done === true) return;
-  const buffer = Buffer.from(next.value);
-  const nextBytes = step.collected.bytes + buffer.byteLength;
-  if (
-    nextBytes > step.request.maxBytes ||
-    step.collected.chunks.length >= step.request.maxChunks
-  ) {
-    throw new CliArgumentError(
-      `Standard input exceeds the bounded ${step.request.label} limit.`,
-    );
-  }
-  step.collected.bytes = nextBytes;
-  step.collected.chunks.push(buffer);
-  await collectNextChunk(step);
-};
-
-export const readBoundedStdin = async (
-  input: AsyncIterable<string | Uint8Array>,
+const collectChunk = (
   request: BoundedStdinRequest,
-): Promise<string> => {
-  const iterator = input[Symbol.asyncIterator]();
-  const collected: CollectedStdin = { bytes: 0, chunks: [] };
-  try {
-    await collectNextChunk({ collected, iterator, request });
-  } catch (error) {
-    await Promise.resolve(iterator.return?.()).catch(() => false);
-    throw error;
-  }
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(
-      Buffer.concat(collected.chunks, collected.bytes),
+  collected: CollectedStdin,
+  chunk: string | Uint8Array,
+): Effect.Effect<CollectedStdin, CliArgumentError> => {
+  const buffer = Buffer.from(chunk);
+  const bytes = collected.bytes + buffer.byteLength;
+  if (bytes > request.maxBytes || collected.chunks.length >= request.maxChunks)
+    return Effect.fail(
+      new CliArgumentError(
+        `Standard input exceeds the bounded ${request.label} limit.`,
+      ),
     );
-  } catch {
-    throw new CliArgumentError("Standard input must contain valid UTF-8.");
-  }
+  collected.bytes = bytes;
+  collected.chunks.push(buffer);
+  return Effect.succeed(collected);
 };
+
+const decodeUtf8 = (collected: CollectedStdin) =>
+  Effect.try({
+    catch: () =>
+      new CliArgumentError("Standard input must contain valid UTF-8."),
+    try: () =>
+      new TextDecoder("utf-8", { fatal: true }).decode(
+        Buffer.concat(collected.chunks, collected.bytes),
+      ),
+  });
+
+/**
+ * The Stream module loads with the first read. This scope is on the startup
+ * path, and evaluating Stream there would cost every invocation about 13 ms.
+ */
+const loadStreamFold = () => import("./stdin-stream.js");
+
+/**
+ * Reads standard input to its end within a byte and chunk bound; reading
+ * stops at the first chunk past the bound. A failure of the input stream is a
+ * defect, not a usage error.
+ */
+export const readBoundedStdin = (
+  input: Stream.Stream<string | Uint8Array, unknown>,
+  request: BoundedStdinRequest,
+): Effect.Effect<string, CliArgumentError> =>
+  Effect.promise(loadStreamFold).pipe(
+    Effect.flatMap(({ foldStream }) =>
+      foldStream(
+        input,
+        (): CollectedStdin => ({ bytes: 0, chunks: [] }),
+        (collected, chunk) => collectChunk(request, collected, chunk),
+      ),
+    ),
+    Effect.flatMap(decodeUtf8),
+  );
+
+/**
+ * A command's own stdin failure: any failure of the read, a stream error
+ * included, becomes `recover(error)`; interruption stays interruption.
+ */
+export const recoverStdin = <TError>(
+  read: Effect.Effect<string, CliArgumentError>,
+  recover: (error: unknown) => TError,
+): Effect.Effect<string, TError> =>
+  read.pipe(
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.fail(recover(Cause.squash(cause))),
+    ),
+  );

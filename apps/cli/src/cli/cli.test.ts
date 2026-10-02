@@ -19,11 +19,16 @@ import {
   RECOVERY_HELP_USAGE,
   reportError,
 } from "../command-line/index.js";
-import { type CliDependencies, type CliIo, makeCli, runCli } from "../index.js";
+import type { CliIo } from "../index.js";
+import { makeTestCli, runTestCli } from "../testing/cli.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_OPERATION_USAGE,
 } from "../testing/node-operation-registry.js";
+import {
+  absentNodeConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
 
 const CLI_BIN_PATH = fileURLToPath(
   new URL("../../dist/bin/maia.mjs", import.meta.url),
@@ -56,7 +61,7 @@ const createIo = () => {
 void test("prints truthful human help when no command is provided", async () => {
   const capture = createIo();
 
-  assert.equal(await runCli([], "0.0.0", capture.io), 0);
+  assert.equal(await runTestCli([], "0.0.0", capture.io), 0);
   assert.match(capture.stdout.join(""), /status\s+Inspect Maia node/u);
   assert.match(capture.stdout.join(""), /same durable node state/u);
   assert.deepEqual(capture.stderr, []);
@@ -66,7 +71,10 @@ void test("prints stable JSON help and version results", async () => {
   const helpCapture = createIo();
   const versionCapture = createIo();
 
-  assert.equal(await runCli(["help", "--json"], "0.0.0", helpCapture.io), 0);
+  assert.equal(
+    await runTestCli(["help", "--json"], "0.0.0", helpCapture.io),
+    0,
+  );
   assert.deepEqual(JSON.parse(helpCapture.stdout.join("")), {
     ok: true,
     result: createHelpIndex("0.0.0"),
@@ -77,7 +85,7 @@ void test("prints stable JSON help and version results", async () => {
   );
 
   assert.equal(
-    await runCli(["--json", "--version"], "0.0.0", versionCapture.io),
+    await runTestCli(["--json", "--version"], "0.0.0", versionCapture.io),
     0,
   );
   assert.deepEqual(JSON.parse(versionCapture.stdout.join("")), {
@@ -178,20 +186,20 @@ void test("rejects unknown options, duplicate flags, and extra arguments", async
   const optionCapture = createIo();
   const oversizedCapture = createIo();
 
-  assert.equal(await runCli(["--verbose"], "0.0.0", optionCapture.io), 64);
+  assert.equal(await runTestCli(["--verbose"], "0.0.0", optionCapture.io), 64);
   assert.match(optionCapture.stderr.join(""), /unknown option/u);
   assert.equal(
-    await runCli(["version", "extra"], "0.0.0", extraCapture.io),
+    await runTestCli(["version", "extra"], "0.0.0", extraCapture.io),
     64,
   );
   assert.match(extraCapture.stderr.join(""), /does not accept additional/u);
   assert.equal(
-    await runCli(["--json", "--json"], "0.0.0", duplicateCapture.io),
+    await runTestCli(["--json", "--json"], "0.0.0", duplicateCapture.io),
     64,
   );
   assert.equal(JSON.parse(duplicateCapture.stderr.join("")).ok, false);
   assert.equal(
-    await runCli(
+    await runTestCli(
       ["project", "show", "x".repeat(4097), "--json"],
       "0.0.0",
       oversizedCapture.io,
@@ -210,7 +218,7 @@ void test("validates a leading Node profile without consuming command or Agent t
   const version = createIo();
 
   assert.equal(
-    await runCli(
+    await runTestCli(
       ["--json", "--profile", "bad/name", "status"],
       "0.0.0",
       invalid.io,
@@ -222,11 +230,11 @@ void test("validates a leading Node profile without consuming command or Agent t
     "invalid_argument",
   );
   assert.equal(
-    await runCli(["--profile", "--json", "status"], "0.0.0", missing.io),
+    await runTestCli(["--profile", "--json", "status"], "0.0.0", missing.io),
     64,
   );
   assert.equal(
-    await runCli(
+    await runTestCli(
       ["--profile", "one", "--profile", "two", "status"],
       "0.0.0",
       duplicate.io,
@@ -234,11 +242,11 @@ void test("validates a leading Node profile without consuming command or Agent t
     64,
   );
   assert.equal(
-    await runCli(["--profile", "one", "help"], "0.0.0", help.io),
+    await runTestCli(["--profile", "one", "help"], "0.0.0", help.io),
     64,
   );
   assert.equal(
-    await runCli(["--profile", "one", "version"], "0.0.0", version.io),
+    await runTestCli(["--profile", "one", "version"], "0.0.0", version.io),
     64,
   );
 
@@ -269,12 +277,15 @@ void test("validates a leading Node profile without consuming command or Agent t
   );
 
   const agentArguments: (readonly string[])[] = [];
-  const agentCli = makeCli({
-    runAgent: (arguments_: readonly string[]) => {
-      agentArguments.push(arguments_);
-      return Promise.resolve(23);
-    },
-  } as unknown as CliDependencies);
+  const agentCli = makeTestCli(
+    scriptedDependencies(absentNodeConnector, {
+      runAgent: (arguments_) =>
+        Effect.sync(() => {
+          agentArguments.push(arguments_);
+          return 23;
+        }),
+    }),
+  );
   const directAgent = createIo();
   const prefixedAgent = createIo();
   assert.equal(
@@ -391,7 +402,7 @@ void test("built turn interruption reports unavailable for an empty runtime root
 void test("ordinary runCli exposes the release-disabled turn grammar", async () => {
   const capture = createIo();
 
-  assert.equal(await runCli(["turn"], "0.0.0", capture.io), 64);
+  assert.equal(await runTestCli(["turn"], "0.0.0", capture.io), 64);
   assert.match(
     capture.stderr.join(""),
     /maia turn <interrupt\|send\|show\|wait>/u,
@@ -417,7 +428,7 @@ void test("keeps concrete default wiring out of the published index", async () =
   assert.match(declaration, /export declare const makeCli:/u);
   assert.match(
     declaration,
-    /export declare const runCli: \(arguments_: readonly string\[\], version: string, io: CliIo\) => Promise<number>;/u,
+    /export declare const runCli: \(arguments_: readonly string\[\], version: string, io: CliIo\) => Effect\.Effect<number>;/u,
   );
   assert.doesNotMatch(declaration, /defaultCliDependencies/u);
   assert.doesNotMatch(

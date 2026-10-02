@@ -1,7 +1,14 @@
-import { spawn } from "node:child_process";
 import process from "node:process";
 
+import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import * as NodePath from "@effect/platform-node-shared/NodePath";
 import type { Connection } from "@maiaos/sdk";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as ChildProcess from "effect/process/ChildProcess";
 
 type Vendor = {
   readonly command: string;
@@ -17,18 +24,27 @@ const vendorFor = (executor: Connection["executor"]): Vendor =>
         variable: "CLAUDE_CONFIG_DIR",
       };
 
+/** The account variable of a vendor CLI: set for maia-managed, unset for system-default. */
+export const vendorEnvironmentChanges = (
+  connection: Connection,
+): Readonly<Record<string, string | undefined>> => ({
+  [vendorFor(connection.executor).variable]:
+    connection.configRoot.kind === "maia-managed"
+      ? connection.configRoot.path
+      : undefined,
+});
+
 /** The environment a vendor CLI sees for one account; system-default unsets the variable. */
 export const vendorEnvironment = (
   connection: Connection,
   base: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv => {
-  const { variable } = vendorFor(connection.executor);
-  const kept = Object.entries(base).filter(([name]) => name !== variable);
-  return Object.fromEntries(
-    connection.configRoot.kind === "maia-managed"
-      ? [...kept, [variable, connection.configRoot.path]]
-      : kept,
-  );
+  const changes = vendorEnvironmentChanges(connection);
+  const kept = Object.entries(base).filter(([name]) => !(name in changes));
+  return Object.fromEntries([
+    ...kept,
+    ...Object.entries(changes).filter(([, value]) => value !== undefined),
+  ]);
 };
 
 export type VendorLoginOptions = { readonly deviceCode: boolean };
@@ -65,6 +81,31 @@ export const hasLocalBrowser = (
   );
 };
 
+const BROWSER_VARIABLES = [
+  "DISPLAY",
+  "SSH_CLIENT",
+  "SSH_CONNECTION",
+  "SSH_TTY",
+  "WAYLAND_DISPLAY",
+] as const;
+
+/** Whether a local browser can reach the person, from the configured environment. */
+export const localBrowserAvailable: Effect.Effect<boolean> = Effect.forEach(
+  BROWSER_VARIABLES,
+  (name) =>
+    Config.option(Config.String(name)).pipe(
+      Effect.map((value) => [name, Option.getOrUndefined(value)] as const),
+    ),
+).pipe(
+  Effect.map((entries) =>
+    hasLocalBrowser(
+      Object.fromEntries(entries.filter(([, value]) => value !== undefined)),
+      process.platform,
+    ),
+  ),
+  Effect.orElseSucceed(() => hasLocalBrowser({}, process.platform)),
+);
+
 /** Without a local browser, Codex signs in with its device code. */
 export const effectiveLoginOptions = (
   options: VendorLoginOptions,
@@ -79,28 +120,39 @@ export const headlessLoginHint = (executor: Connection["executor"]): string =>
     ? "No browser on this machine: open the link below on any device and enter the code."
     : "No browser on this machine: open the link Claude prints on any device, sign in, then paste the code here.";
 
-/** Runs the vendor's own interactive sign-in; Maia never sees the credential. */
+const spawner = NodeChildProcessSpawner.layer.pipe(
+  Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+);
+
+/**
+ * Runs the vendor's own interactive sign-in in this terminal's process group;
+ * Maia never sees the credential. A spawn failure fails; a signal exit is 1.
+ */
 export const runVendorLogin = (
   connection: Connection,
   options: VendorLoginOptions,
-): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const localBrowser = hasLocalBrowser(process.env, process.platform);
+): Effect.Effect<number, unknown> =>
+  Effect.gen(function* () {
+    const localBrowser = yield* localBrowserAvailable;
     if (!localBrowser)
       process.stderr.write(`${headlessLoginHint(connection.executor)}\n`);
-    const child = spawn(
+    const handle = yield* ChildProcess.make(
       vendorFor(connection.executor).command,
       vendorLoginArguments(
         connection,
         effectiveLoginOptions(options, localBrowser),
       ),
       {
-        env: vendorEnvironment(connection, process.env),
-        stdio: "inherit",
+        detached: false,
+        env: vendorEnvironmentChanges(connection),
+        extendEnv: true,
+        stderr: "inherit",
+        stdin: "inherit",
+        stdout: "inherit",
       },
     );
-    child.once("error", reject);
-    child.once("exit", (code) => {
-      resolve(code ?? 1);
-    });
-  });
+    return yield* handle.exitCode.pipe(
+      Effect.map(Number),
+      Effect.orElseSucceed(() => 1),
+    );
+  }).pipe(Effect.scoped, Effect.provide(spawner));

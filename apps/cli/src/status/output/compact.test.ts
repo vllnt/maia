@@ -3,7 +3,7 @@ import test from "node:test";
 
 import type { LocalNodeStatusResult } from "@maiaos/sdk";
 
-import { NODE_STATUS } from "../testing/node-status.js";
+import { NODE_STATUS } from "../../testing/node-status.js";
 
 import { projectStatusResult, sumObservationWarningTrees } from "./compact.js";
 
@@ -29,21 +29,17 @@ void test("aggregates observation warningTrees without inventing samples", () =>
       },
     };
   assert.equal(sumObservationWarningTrees(observations), 3);
-  const omitted = {
+  const unsampled: LocalNodeStatusResult["processResources"]["observations"] = {
     ...observations,
     ioReadBytes: {
       availableTrees: 0,
-      budget: "unavailable_not_declared" as const,
-      state: "unavailable" as const,
+      budget: "unavailable_not_declared",
+      state: "unavailable",
       unavailableTrees: 0,
+      warningTrees: 0,
     },
   };
-  assert.equal(
-    sumObservationWarningTrees(
-      omitted as unknown as LocalNodeStatusResult["processResources"]["observations"],
-    ),
-    3,
-  );
+  assert.equal(sumObservationWarningTrees(unsampled), 3);
   const nodeWithWarnings: LocalNodeStatusResult = {
     ...NODE_STATUS,
     processResources: { ...NODE_STATUS.processResources, observations },

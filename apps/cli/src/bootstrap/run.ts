@@ -1,3 +1,6 @@
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+
 import type { CliIo } from "../command-line/index.js";
 
 type AgentModule = {
@@ -14,9 +17,10 @@ type ProductCliModule = {
     arguments_: readonly string[],
     version: string,
     io: CliIo,
-  ) => Promise<number>;
+  ) => Effect.Effect<number>;
 };
 
+/** The two payloads the bootstrap loads on demand; module loading is a Promise. */
 export type MaiaBootstrapDependencies = {
   readonly loadAgent: () => Promise<AgentModule>;
   readonly loadProductCli: () => Promise<ProductCliModule>;
@@ -57,25 +61,31 @@ const reportBootstrapFailure = (
   return EXIT_SOFTWARE;
 };
 
-const safeProbe = async (probe: () => Promise<boolean>): Promise<boolean> => {
-  try {
-    return await probe();
-  } catch {
-    return false;
-  }
-};
+const load = <TModule>(loader: () => Promise<TModule>) =>
+  Effect.tryPromise({ catch: (error) => error, try: loader });
 
-const probePayloads = async (dependencies: MaiaBootstrapDependencies) => {
-  const cliPayload = await safeProbe(async () => {
-    const module = await dependencies.loadProductCli();
-    return typeof module.runCli === "function";
-  });
-  const agent = await safeProbe(async () => {
-    const module = await dependencies.loadAgent();
-    return typeof module.runMaiaAgent === "function";
-  });
-  return { agent, cliPayload };
-};
+/** A payload probe passes when its module loads and exports its entry; any failure fails it. */
+const probe = <TModule>(
+  loader: () => Promise<TModule>,
+  passes: (module: TModule) => boolean,
+): Effect.Effect<boolean> =>
+  load(loader).pipe(
+    Effect.map(passes),
+    Effect.catchCause(() => Effect.succeed(false)),
+  );
+
+/** Probes the CLI payload, then the agent, one after the other. */
+const probePayloads = (dependencies: MaiaBootstrapDependencies) =>
+  Effect.all([
+    probe(
+      dependencies.loadProductCli,
+      (module) => typeof module.runCli === "function",
+    ),
+    probe(
+      dependencies.loadAgent,
+      (module) => typeof module.runMaiaAgent === "function",
+    ),
+  ]).pipe(Effect.map(([cliPayload, agent]) => ({ agent, cliPayload })));
 
 const formatRecovery = (
   ok: boolean,
@@ -111,27 +121,30 @@ const writeRecoveryResult = (output: RecoveryOutput): boolean => {
   return ok;
 };
 
-const runRecovery = async (
+const runRecovery = (
   arguments_: readonly string[],
   input: MaiaBootstrapInput,
   dependencies: MaiaBootstrapDependencies,
-): Promise<number> => {
+): Effect.Effect<number> => {
   const option = arguments_.join(",");
   if (option !== "" && option !== "--json") {
     input.io.stderr("maia recovery: Usage: maia [--json] recovery\n");
-    return EXIT_USAGE;
+    return Effect.succeed(EXIT_USAGE);
   }
-  const payloads = await probePayloads(dependencies);
-  const checks = [
-    { code: "bootstrap", ok: true },
-    {
-      code: "node_runtime",
-      ok: input.currentNodeVersion === input.expectedNodeVersion,
-    },
-    { code: "cli_payload", ok: payloads.cliPayload },
-    { code: "agent", ok: payloads.agent },
-  ];
-  return writeRecoveryResult({ arguments_, checks, input }) ? 0 : EXIT_SOFTWARE;
+  return Effect.map(probePayloads(dependencies), (payloads) => {
+    const checks = [
+      { code: "bootstrap", ok: true },
+      {
+        code: "node_runtime",
+        ok: input.currentNodeVersion === input.expectedNodeVersion,
+      },
+      { code: "cli_payload", ok: payloads.cliPayload },
+      { code: "agent", ok: payloads.agent },
+    ];
+    return writeRecoveryResult({ arguments_, checks, input })
+      ? 0
+      : EXIT_SOFTWARE;
+  });
 };
 
 const requireSupportedNode = (
@@ -144,49 +157,81 @@ const requireSupportedNode = (
   return EXIT_UNAVAILABLE;
 };
 
-const runAgent = async (
-  input: MaiaBootstrapInput,
-  dependencies: MaiaBootstrapDependencies,
-): Promise<number> => {
-  try {
-    const module = await dependencies.loadAgent();
-    if (typeof module.runMaiaAgent !== "function") {
-      return reportBootstrapFailure("Agent", input.io);
-    }
-    return await module.runMaiaAgent(input.arguments_.slice(1), {
-      io: input.io,
-    });
-  } catch {
-    return reportBootstrapFailure("Agent", input.io);
-  }
+const missingEntry = Effect.fail(new Error("The payload lacks its entry."));
+
+type Payload<TModule> = {
+  readonly input: MaiaBootstrapInput;
+  readonly loader: () => Promise<TModule>;
+  readonly run: (module: TModule) => Effect.Effect<number, unknown>;
+  readonly subject: "Agent" | "CLI";
 };
 
-const runProductCli = async (
-  input: MaiaBootstrapInput,
-  dependencies: MaiaBootstrapDependencies,
-): Promise<number> => {
-  try {
-    const module = await dependencies.loadProductCli();
-    if (typeof module.runCli !== "function") {
-      return reportBootstrapFailure("CLI", input.io);
-    }
-    return await module.runCli(input.arguments_, input.version, input.io);
-  } catch {
-    return reportBootstrapFailure("CLI", input.io);
-  }
-};
+/** A payload that fails to load, lacks its entry or fails while running reports a bootstrap failure. */
+const runPayload = <TModule>({
+  input,
+  loader,
+  run,
+  subject,
+}: Payload<TModule>): Effect.Effect<number> =>
+  load(loader).pipe(
+    Effect.flatMap(run),
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.sync(() => reportBootstrapFailure(subject, input.io)),
+    ),
+  );
 
-export const runMaiaBootstrap = async (
+const runAgent = (
   input: MaiaBootstrapInput,
   dependencies: MaiaBootstrapDependencies,
-): Promise<number> => {
-  const recovery = recoveryArguments(input.arguments_);
-  if (recovery !== undefined) {
-    return runRecovery(recovery, input, dependencies);
-  }
-  const unsupportedNode = requireSupportedNode(input);
-  if (unsupportedNode !== undefined) return unsupportedNode;
-  return isAgentInvocation(input.arguments_)
-    ? runAgent(input, dependencies)
-    : runProductCli(input, dependencies);
-};
+) =>
+  runPayload({
+    input,
+    loader: dependencies.loadAgent,
+    run: (module) => {
+      const runMaiaAgent = module.runMaiaAgent;
+      return typeof runMaiaAgent === "function"
+        ? Effect.tryPromise({
+            catch: (error) => error,
+            try: () =>
+              runMaiaAgent(input.arguments_.slice(1), { io: input.io }),
+          })
+        : missingEntry;
+    },
+    subject: "Agent",
+  });
+
+const runProductCli = (
+  input: MaiaBootstrapInput,
+  dependencies: MaiaBootstrapDependencies,
+) =>
+  runPayload({
+    input,
+    loader: dependencies.loadProductCli,
+    run: (module) =>
+      typeof module.runCli === "function"
+        ? module.runCli(input.arguments_, input.version, input.io)
+        : missingEntry,
+    subject: "CLI",
+  });
+
+/**
+ * The process program: recovery, the Node version gate, then the agent or the
+ * product CLI, each loaded when it runs. It never fails; every outcome
+ * is an exit code.
+ */
+export const runMaiaBootstrap = (
+  input: MaiaBootstrapInput,
+  dependencies: MaiaBootstrapDependencies,
+): Effect.Effect<number> =>
+  Effect.suspend(() => {
+    const recovery = recoveryArguments(input.arguments_);
+    if (recovery !== undefined)
+      return runRecovery(recovery, input, dependencies);
+    const unsupportedNode = requireSupportedNode(input);
+    if (unsupportedNode !== undefined) return Effect.succeed(unsupportedNode);
+    return isAgentInvocation(input.arguments_)
+      ? runAgent(input, dependencies)
+      : runProductCli(input, dependencies);
+  });

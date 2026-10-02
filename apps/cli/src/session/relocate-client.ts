@@ -11,11 +11,12 @@ import {
   executionRelocationShowParametersSchema,
   LOCAL_HOST_PROFILE_ID,
 } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
 import {
+  type CliNodeEffect,
   type CliNodeOperations,
-  type CliNodeResult,
-  newCliIdentifier,
+  commandIdentifier,
 } from "../local-node/index.js";
 
 export type PlanExecutionRelocationInput = {
@@ -41,7 +42,7 @@ export type ReconcileExecutionRelocationInput = {
 export const makeRelocateClient = (node: CliNodeOperations) => {
   const planExecutionRelocation = (
     input: PlanExecutionRelocationInput,
-  ): Promise<CliNodeResult<ExecutionRelocationPlanResult>> =>
+  ): CliNodeEffect<ExecutionRelocationPlanResult> =>
     node.runValidatedNodeOperation(
       { ...input, targetProfileId: LOCAL_HOST_PROFILE_ID },
       executionRelocationPlanParametersSchema,
@@ -51,20 +52,21 @@ export const makeRelocateClient = (node: CliNodeOperations) => {
 
   const applyExecutionRelocation = (
     input: ApplyExecutionRelocationInput,
-  ): Promise<CliNodeResult<ExecutionRelocationApplyResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      { ...input, commandId },
-      executionRelocationApplyParametersSchema,
-      (client, parameters, options) =>
-        client.applyExecutionRelocation(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<ExecutionRelocationApplyResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        { ...input, commandId },
+        executionRelocationApplyParametersSchema,
+        (client, parameters, options) =>
+          client.applyExecutionRelocation(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   const showExecutionRelocation = (
     relocationId: string,
-  ): Promise<CliNodeResult<ExecutionRelocationShowResult>> =>
+  ): CliNodeEffect<ExecutionRelocationShowResult> =>
     node.runValidatedNodeOperation(
       { relocationId },
       executionRelocationShowParametersSchema,
@@ -74,15 +76,16 @@ export const makeRelocateClient = (node: CliNodeOperations) => {
 
   const reconcileExecutionRelocation = (
     input: ReconcileExecutionRelocationInput,
-  ): Promise<CliNodeResult<ExecutionRelocationReconcileResult>> => {
-    const commandId = input.commandId ?? newCliIdentifier("command");
-    return node.runValidatedNodeOperation(
-      { ...input, commandId },
-      executionRelocationReconcileParametersSchema,
-      (client, parameters, options) =>
-        client.reconcileExecutionRelocation(parameters, options),
-      { commandId },
-    );
+  ): CliNodeEffect<ExecutionRelocationReconcileResult> => {
+    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
+      return node.runValidatedNodeOperation(
+        { ...input, commandId },
+        executionRelocationReconcileParametersSchema,
+        (client, parameters, options) =>
+          client.reconcileExecutionRelocation(parameters, options),
+        { commandId },
+      );
+    });
   };
 
   return {

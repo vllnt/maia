@@ -7,11 +7,10 @@ import {
   MAX_TERMINAL_INPUT_SEQUENCE,
   MAX_TERMINAL_ROWS,
 } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
-
-const unexpected = (): Promise<never> =>
-  Promise.reject(new Error("The dependency should not be called."));
+import type { CliDependencies, CliIo } from "../index.js";
+import { makeTestCli, unexpected } from "../testing/cli.js";
 
 const makeDependencies = (
   overrides: Partial<CliDependencies> = {},
@@ -130,7 +129,7 @@ const controllerFenceArguments = [
 ] as const;
 
 const nodeUnavailable = () =>
-  Promise.resolve({
+  Effect.succeed({
     error: {
       code: "node_unavailable" as const,
       message: "The node is unavailable.",
@@ -142,11 +141,11 @@ const nodeUnavailable = () =>
 void test("renders a durable typed terminal rejection", async () => {
   const capture = createIo();
   let observedCommandId = "";
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       createTerminal: (input) => {
         observedCommandId = input.commandId ?? "";
-        return Promise.resolve({
+        return Effect.succeed({
           ok: true,
           value: {
             accepted: false,
@@ -258,10 +257,10 @@ void test("projects compact list, show, read, and events JSON", async () => {
     type: "output",
   } as const;
   const capture = createIo();
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       listTerminalEvents: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: {
             headTerminalCursor: "1",
@@ -271,7 +270,7 @@ void test("projects compact list, show, read, and events JSON", async () => {
           },
         }),
       listTerminals: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: {
             items: [live, { ...live, id: "terminal_live_02" }],
@@ -279,7 +278,7 @@ void test("projects compact list, show, read, and events JSON", async () => {
           },
         }),
       readTerminal: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: {
             headChunkCursor: "1",
@@ -289,7 +288,7 @@ void test("projects compact list, show, read, and events JSON", async () => {
           },
         }),
       showTerminal: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: { method: "terminal.show", terminal: live },
         }),
@@ -434,10 +433,10 @@ void test("prints legacy human TSV for live list, show, and events", async () =>
     terminalId: terminal.id,
   } as const;
   const capture = createIo();
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       listTerminalEvents: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: {
             headTerminalCursor: "1",
@@ -447,7 +446,7 @@ void test("prints legacy human TSV for live list, show, and events", async () =>
           },
         }),
       listTerminals: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: {
             items: [live, terminal],
@@ -455,7 +454,7 @@ void test("prints legacy human TSV for live list, show, and events", async () =>
           },
         }),
       showTerminal: () =>
-        Promise.resolve({
+        Effect.succeed({
           ok: true,
           value: { method: "terminal.show", terminal: live },
         }),
@@ -496,10 +495,10 @@ void test("prints legacy human TSV for live list, show, and events", async () =>
 
 void test("classifies unexpected terminal command failures as software errors", async () => {
   const capture = createIo();
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       showTerminal: () =>
-        Promise.reject(new Error("private implementation failure")),
+        Effect.die(new Error("private implementation failure")),
     }),
   );
 
@@ -529,7 +528,7 @@ void test("classifies unexpected terminal command failures as software errors", 
 void test("rejects argv and oversized terminal pages before I/O", async () => {
   const capture = createIo();
   let calls = 0;
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       createTerminal: () => {
         calls += 1;
@@ -565,7 +564,7 @@ void test("rejects argv and oversized terminal pages before I/O", async () => {
 void test("parses the bounded interactive create and controller lifecycle", async () => {
   const inputs: Record<string, unknown> = {};
   const capture = createIo();
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       acquireTerminalController: (input) => {
         inputs.acquire = input;
@@ -708,7 +707,7 @@ void test("parses the bounded interactive create and controller lifecycle", asyn
 void test("parses exact fenced resize, signal, and close commands", async () => {
   const inputs: Record<string, unknown> = {};
   const capture = createIo();
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       closeTerminal: (input) => {
         inputs.close = input;
@@ -779,13 +778,13 @@ void test("reads terminal bytes only from bounded stdin and preserves unknown tr
       maxBytes: 32 * 1024,
       maxChunks: 1024,
     });
-    return Promise.resolve("printf 'ready\\n'\n");
+    return Effect.succeed("printf 'ready\\n'\n");
   });
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       writeTerminalInput: (input) => {
         observedInput = input;
-        return Promise.resolve({
+        return Effect.succeed({
           ok: true,
           value: {
             byteLength: Buffer.byteLength("printf 'ready\\n'\n"),
@@ -860,11 +859,13 @@ void test("reads terminal bytes only from bounded stdin and preserves unknown tr
 void test("rejects invalid terminal metadata before consuming stdin", async () => {
   let stdinCalls = 0;
   let dependencyCalls = 0;
-  const capture = createIo(() => {
-    stdinCalls += 1;
-    return Promise.resolve("private\n");
-  });
-  const cli = makeCli(
+  const capture = createIo(() =>
+    Effect.sync(() => {
+      stdinCalls += 1;
+      return "private\n";
+    }),
+  );
+  const cli = makeTestCli(
     makeDependencies({
       writeTerminalInput: () => {
         dependencyCalls += 1;
@@ -917,7 +918,7 @@ void test("enforces viewport and lease caps and rejects unexposed methods", asyn
   let createCalls = 0;
   let requestCalls = 0;
   const capture = createIo();
-  const cli = makeCli(
+  const cli = makeTestCli(
     makeDependencies({
       createTerminal: () => {
         createCalls += 1;

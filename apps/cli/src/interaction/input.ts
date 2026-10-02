@@ -5,8 +5,10 @@ import { Effect } from "effect";
 import {
   CliArgumentError,
   type CommandContext,
+  decodeJsonText,
   parseOptions,
   readPageSize,
+  recoverStdin,
   requirePositionals,
 } from "../command-line/index.js";
 
@@ -19,11 +21,10 @@ const stdinBounds = {
   maxBytes: 131_072,
   maxChunks: 32,
 } as const;
-const parseInput = (text: string): unknown => {
-  if (Buffer.byteLength(text, "utf8") > stdinBounds.maxBytes)
-    throw invalidInteractionInput();
-  return JSON.parse(text) as unknown;
-};
+const parseInput = (text: string): Effect.Effect<unknown, CliArgumentError> =>
+  Buffer.byteLength(text, "utf8") > stdinBounds.maxBytes
+    ? Effect.fail(invalidInteractionInput())
+    : decodeJsonText(text, invalidInteractionInput);
 const requireStdin = (tokens: readonly string[], context: CommandContext) => {
   const parsed = parseOptions(tokens, new Set(), new Set(["--input-stdin"]));
   requirePositionals(
@@ -44,14 +45,11 @@ export const readInteractionInput = (
       catch: invalidInteractionInput,
       try: () => requireStdin(tokens, context),
     });
-    const text = yield* Effect.tryPromise({
-      catch: invalidInteractionInput,
-      try: () => stdin(stdinBounds),
-    });
-    return yield* Effect.try({
-      catch: invalidInteractionInput,
-      try: () => parseInput(text),
-    });
+    const text = yield* recoverStdin(
+      stdin(stdinBounds),
+      invalidInteractionInput,
+    );
+    return yield* parseInput(text);
   });
 export const readInteractionList = (tokens: readonly string[]) => {
   const parsed = parseOptions(
