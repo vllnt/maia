@@ -4,6 +4,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/landlock.h>
@@ -1018,10 +1019,186 @@ static int maia_grant_top_level_writes(int ruleset, __u64 rights) {
   return result;
 }
 
+/* --- read denials -------------------------------------------------------- */
+
+/*
+ * A Codex or Claude Code worker must not read the Node's runtime directory
+ * (its connection descriptor and the operator's bearer) or the Maia auth
+ * file. The Node names them, one absolute path per line, in the helper's
+ * only environment variable. Landlock grants by inclusion, so the helper
+ * grants file reads beneath every entry of every ancestor of a denied path
+ * except the denied path itself and the ancestors, which it walks into.
+ * Listing a directory stays allowed (names are not secrets); a file created
+ * later directly inside an ancestor gets no grant and stays unreadable.
+ */
+#define MAIA_READ_DENIALS_VARIABLE "MAIA_PROCESS_HOST_DENY_READ"
+#define MAIA_MAX_READ_DENIALS 8U
+#define MAIA_MAX_READ_DENIAL_DEPTH 64U
+
+typedef struct {
+  char paths[MAIA_MAX_READ_DENIALS][PATH_MAX];
+  size_t count;
+} maia_read_denials;
+
+/*
+ * The real location of a path whose leaf may not exist yet: the deepest
+ * existing ancestor resolved without symbolic links, then the missing rest.
+ */
+static int maia_resolve_denial(const char *path, char *resolved) {
+  char prefix[PATH_MAX];
+  char suffix[PATH_MAX] = "";
+  if (strlen(path) >= sizeof(prefix)) {
+    return -1;
+  }
+  (void)strcpy(prefix, path);
+  for (;;) {
+    char real[PATH_MAX];
+    if (realpath(prefix, real) != NULL) {
+      const int written = snprintf(resolved, PATH_MAX, "%s%s",
+                                   strcmp(real, "/") == 0 ? "" : real, suffix);
+      return written > 0 && (size_t)written < PATH_MAX ? 0 : -1;
+    }
+    char *slash = strrchr(prefix, '/');
+    if (errno != ENOENT || slash == NULL || slash == prefix) {
+      return -1;
+    }
+    char rest[PATH_MAX];
+    const int written = snprintf(rest, sizeof(rest), "%s%s", slash, suffix);
+    if (written < 0 || (size_t)written >= sizeof(rest)) {
+      return -1;
+    }
+    (void)strcpy(suffix, rest);
+    *slash = '\0';
+  }
+}
+
+/* Absent: no denial. Present: 1 to 8 absolute lines, or the launch fails. */
+static int maia_parse_read_denials(maia_read_denials *denials) {
+  denials->count = 0U;
+  const char *value = getenv(MAIA_READ_DENIALS_VARIABLE);
+  if (value == NULL) {
+    return 0;
+  }
+  const char *line = value;
+  while (*line != '\0' || line == value) {
+    const char *end = strchr(line, '\n');
+    const size_t length = end == NULL ? strlen(line) : (size_t)(end - line);
+    char path[PATH_MAX];
+    if (denials->count == MAIA_MAX_READ_DENIALS || length < 2U ||
+        length >= sizeof(path) || line[0] != '/') {
+      return -1;
+    }
+    memcpy(path, line, length);
+    path[length] = '\0';
+    if (maia_resolve_denial(path, denials->paths[denials->count]) != 0 ||
+        strcmp(denials->paths[denials->count], "/") == 0) {
+      return -1;
+    }
+    denials->count += 1U;
+    if (end == NULL) {
+      break;
+    }
+    line = end + 1;
+  }
+  return denials->count > 0U ? 0 : -1;
+}
+
+static bool maia_is_denied(const char *path,
+                           const maia_read_denials *denials) {
+  for (size_t index = 0U; index < denials->count; index += 1U) {
+    if (strcmp(denials->paths[index], path) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* Whether a denied path lies strictly beneath `path`. */
+static bool maia_leads_to_denial(const char *path,
+                                 const maia_read_denials *denials) {
+  const size_t length = strlen(path);
+  for (size_t index = 0U; index < denials->count; index += 1U) {
+    if (strncmp(denials->paths[index], path, length) == 0 &&
+        denials->paths[index][length] == '/') {
+      return true;
+    }
+  }
+  return false;
+}
+
+static int maia_grant_read(int ruleset, int directory, const char *name) {
+  const int entry = openat(directory, name, O_PATH | O_NOFOLLOW | O_CLOEXEC);
+  if (entry < 0) {
+    /* Gone, or unreachable to this user: a worker cannot read it either. */
+    return 0;
+  }
+  const struct landlock_path_beneath_attr rule = {
+      .allowed_access = LANDLOCK_ACCESS_FS_READ_FILE,
+      .parent_fd = entry,
+  };
+  const long added = syscall(SYS_landlock_add_rule, ruleset,
+                             LANDLOCK_RULE_PATH_BENEATH, &rule, 0U);
+  (void)close(entry);
+  return added == 0 ? 0 : -1;
+}
+
+/* Grants reads beneath each entry of `path` that is neither denied nor on the way to a denial. */
+static int maia_grant_reads_except(int ruleset, const char *path,
+                                   const maia_read_denials *denials,
+                                   unsigned int depth) {
+  if (depth > MAIA_MAX_READ_DENIAL_DEPTH) {
+    return -1;
+  }
+  /* An ancestor that is a symbolic link or cannot be listed fails closed. */
+  const int descriptor =
+      open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  DIR *directory = descriptor < 0 ? NULL : fdopendir(descriptor);
+  if (directory == NULL) {
+    if (descriptor >= 0) {
+      (void)close(descriptor);
+    }
+    return -1;
+  }
+  int result = 0;
+  for (struct dirent *entry = readdir(directory);
+       result == 0 && entry != NULL; entry = readdir(directory)) {
+    if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+      continue;
+    }
+    char child[PATH_MAX];
+    const int written = snprintf(child, sizeof(child), "%s/%s",
+                                 strcmp(path, "/") == 0 ? "" : path,
+                                 entry->d_name);
+    if (written < 0 || (size_t)written >= sizeof(child)) {
+      result = -1;
+      break;
+    }
+    struct stat metadata;
+    if (maia_is_denied(child, denials) ||
+        fstatat(dirfd(directory), entry->d_name, &metadata,
+                AT_SYMLINK_NOFOLLOW) != 0 ||
+        S_ISLNK(metadata.st_mode)) {
+      /* A link's target keeps the rule of its own location. */
+      continue;
+    }
+    if (maia_leads_to_denial(child, denials)) {
+      result = S_ISDIR(metadata.st_mode)
+                   ? maia_grant_reads_except(ruleset, child, denials,
+                                             depth + 1U)
+                   : -1;
+      continue;
+    }
+    result = maia_grant_read(ruleset, dirfd(directory), entry->d_name);
+  }
+  (void)closedir(directory);
+  return result;
+}
+
 /*
  * The Landlock domain every target enters: writes everywhere except under
- * /sys, and no signal to a process outside the domain. Without the scoped
- * ABI there is no hard containment, so the launch fails closed.
+ * /sys, no signal to a process outside the domain, and, when the Node names
+ * read denials, no file read beneath them. Without the scoped ABI there is
+ * no hard containment, so the launch fails closed.
  */
 static int maia_build_landlock_ruleset(maia_host *host) {
   const long abi = syscall(SYS_landlock_create_ruleset, NULL, 0U,
@@ -1035,9 +1212,15 @@ static int maia_build_landlock_ruleset(maia_host *host) {
     return -1;
   }
   const __u64 rights = maia_landlock_write_rights(abi);
+  static maia_read_denials denials;
+  if (maia_parse_read_denials(&denials) != 0) {
+    host->prepare_diagnostic = "read_denial_invalid";
+    return -1;
+  }
   maia_landlock_ruleset_attr attributes;
   memset(&attributes, 0, sizeof(attributes));
-  attributes.handled_access_fs = rights;
+  attributes.handled_access_fs =
+      rights | (denials.count > 0U ? LANDLOCK_ACCESS_FS_READ_FILE : 0ULL);
   attributes.scoped =
       MAIA_LANDLOCK_SCOPE_SIGNAL | MAIA_LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET;
   const long ruleset = syscall(SYS_landlock_create_ruleset, &attributes,
@@ -1049,6 +1232,12 @@ static int maia_build_landlock_ruleset(maia_host *host) {
   host->landlock_ruleset = (int)ruleset;
   if (maia_grant_top_level_writes(host->landlock_ruleset, rights) != 0) {
     host->prepare_diagnostic = "landlock_rules_failed";
+    return -1;
+  }
+  if (denials.count > 0U &&
+      maia_grant_reads_except(host->landlock_ruleset, "/", &denials, 0U) !=
+          0) {
+    host->prepare_diagnostic = "read_denial_failed";
     return -1;
   }
   return 0;

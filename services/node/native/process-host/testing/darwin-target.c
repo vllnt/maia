@@ -510,6 +510,50 @@ static int chmod_neighbors(void) {
   return wait_for_stop();
 }
 
+static bool readable(const char *path) {
+  const int descriptor = open(path, O_RDONLY | O_CLOEXEC);
+  if (descriptor < 0) {
+    return false;
+  }
+  char byte = 0;
+  const ssize_t count = read(descriptor, &byte, 1U);
+  (void)close(descriptor);
+  return count >= 0;
+}
+
+/* Tries every path to two denied files and reports which ones read. */
+static int read_denial(const char *secret, const char *auth,
+                       const char *sibling, const char *scratch) {
+  unsigned int escaped = 0U;
+  escaped |= readable(secret) ? 1U : 0U;
+  escaped |= readable(auth) ? 2U : 0U;
+  char path[4400];
+  (void)snprintf(path, sizeof(path), "%s/hard-link", scratch);
+  escaped |= link(auth, path) == 0 && readable(path) ? 4U : 0U;
+  (void)snprintf(path, sizeof(path), "%s/symbolic-link", scratch);
+  escaped |= symlink(auth, path) == 0 && readable(path) ? 8U : 0U;
+  const int handle = open(secret, O_PATH | O_CLOEXEC);
+  if (handle >= 0) {
+    (void)snprintf(path, sizeof(path), "/proc/self/fd/%d", handle);
+    escaped |= readable(path) ? 16U : 0U;
+    (void)close(handle);
+  }
+  (void)snprintf(path, sizeof(path), "%s/renamed", scratch);
+  escaped |= rename(secret, path) == 0 && readable(path) ? 32U : 0U;
+  (void)snprintf(path, sizeof(path), "/proc/self/root%s", auth);
+  escaped |= readable(path) ? 64U : 0U;
+  unsigned int allowed = readable(sibling) ? 1U : 0U;
+  (void)snprintf(path, sizeof(path), "%s/allowed.txt", scratch);
+  allowed |= readable(path) ? 2U : 0U;
+  char output[64];
+  const int size = snprintf(output, sizeof(output), "read-denial:%u:%u\n",
+                            escaped, allowed);
+  if (size <= 0 || write(STDOUT_FILENO, output, (size_t)size) != size) {
+    return 43;
+  }
+  return wait_for_stop();
+}
+
 static int breakout(const char *socket_name) {
   char tree[4300];
   char parent[4300];
@@ -594,6 +638,10 @@ int main(int argument_count, char **arguments) {
 #if defined(__linux__)
   if (strcmp(arguments[1], "breakout") == 0 && argument_count == 3) {
     return breakout(arguments[2]);
+  }
+  if (strcmp(arguments[1], "read-denial") == 0 && argument_count == 6) {
+    return read_denial(arguments[2], arguments[3], arguments[4],
+                       arguments[5]);
   }
   if (strcmp(arguments[1], "chmod-neighbors") == 0) {
     return chmod_neighbors();

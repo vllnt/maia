@@ -118,12 +118,19 @@ static int send_frame(driver *state, uint16_t type, const uint8_t *payload,
   return write(state->control, frame, total) == (ssize_t)total ? 0 : -1;
 }
 
+/* The helper accepts launches for its own architecture only. */
+#if defined(__aarch64__)
+#define DRIVER_TARGET MAIA_TARGET_LINUX_ARM64
+#else
+#define DRIVER_TARGET MAIA_TARGET_LINUX_X64
+#endif
+
 static int send_launch(driver *state, const char *target,
                        const char *const *arguments, size_t argument_count,
                        const char *directory, const limits *bounds) {
   uint8_t payload[4096];
   size_t length = 0U;
-  put_u16(payload, &length, MAIA_TARGET_LINUX_X64);
+  put_u16(payload, &length, DRIVER_TARGET);
   put_u16(payload, &length, MAIA_TIER_HARD_CONTAINMENT);
   put_u64(payload, &length, bounds->cpu_milliseconds);
   put_u64(payload, &length, bounds->memory_bytes);
@@ -240,13 +247,24 @@ static int spawn_helper(driver *state, const char *helper, const char *target) {
       _exit(120);
     }
     char *const arguments[] = {(char *)helper, NULL};
-    /* The Node passes an empty environment; sanitizer runs add their options. */
+    /*
+     * The Node passes an empty environment, or for a worker tree its read
+     * denials; sanitizer runs add their options.
+     */
     static char sanitizer[1024];
+    static char denials[8192];
     const char *options = getenv("ASAN_OPTIONS");
-    char *environment[] = {NULL, NULL};
+    const char *denied = getenv("DRIVER_DENY_READ");
+    char *environment[] = {NULL, NULL, NULL};
+    size_t used = 0U;
     if (options != NULL) {
       (void)snprintf(sanitizer, sizeof(sanitizer), "ASAN_OPTIONS=%s", options);
-      environment[0] = sanitizer;
+      environment[used++] = sanitizer;
+    }
+    if (denied != NULL) {
+      (void)snprintf(denials, sizeof(denials),
+                     "MAIA_PROCESS_HOST_DENY_READ=%s", denied);
+      environment[used++] = denials;
     }
     execve(helper, arguments, environment);
     _exit(121);
@@ -380,7 +398,7 @@ static int start(driver *state) {
     (void)fprintf(stderr, "failure=%s\n", state->failure);
     return fail("not prepared");
   }
-  if (state->prepared_target != MAIA_TARGET_LINUX_X64 ||
+  if (state->prepared_target != DRIVER_TARGET ||
       state->prepared_tier != MAIA_TIER_HARD_CONTAINMENT) {
     return fail("prepared target or tier");
   }
@@ -630,6 +648,86 @@ static int scenario_breakout(driver *state, const char *target,
     return fail("the target escaped its containment");
   }
   return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/*
+ * A worker tree must not read the runtime directory or the auth file, by
+ * any path: directly, through a hard link, a symbolic link, a reopened
+ * O_PATH descriptor or /proc/self/root. Files beside them stay readable.
+ */
+static int scenario_read_denial(driver *state, const char *target,
+                                const char *work) {
+  char secret[4200];
+  char auth[4200];
+  char sibling[4200];
+  char scratch[4200];
+  (void)snprintf(secret, sizeof(secret), "%s/runtime/auth.token", work);
+  (void)snprintf(auth, sizeof(auth), "%s/home/.maia/auth.json", work);
+  (void)snprintf(sibling, sizeof(sibling), "%s/home/notes.txt", work);
+  (void)snprintf(scratch, sizeof(scratch), "%s/scratch", work);
+  const char *const arguments[] = {"read-denial", secret, auth, sibling,
+                                   scratch};
+  if (send_launch(state, target, arguments, 5U, work, &roomy) != 0 ||
+      start(state) != 0) {
+    return fail("read-denial start");
+  }
+  const uint64_t deadline = now_milliseconds() + 5000U;
+  while (strstr(state->stdout_text, "read-denial:") == NULL &&
+         now_milliseconds() < deadline) {
+    (void)pump(state, is_cleaned, 100);
+  }
+  unsigned int escaped = 999U;
+  unsigned int readable = 0U;
+  const char *found = strstr(state->stdout_text, "read-denial:");
+  if (found == NULL ||
+      sscanf(found, "read-denial:%u:%u", &escaped, &readable) != 2) {
+    return fail("the read-denial target did not report");
+  }
+  if (terminate(state) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("terminate after read-denial");
+  }
+  if (escaped != 0U || readable != 3U) {
+    (void)fprintf(stderr,
+                  "read-denial mask %u (1 runtime file, 2 auth file, 4 hard "
+                  "link, 8 symbolic link, 16 O_PATH reopen, 32 renamed out, "
+                  "64 /proc/self/root); readable %u of 3 (1 sibling, 2 "
+                  "scratch)\n",
+                  escaped, readable);
+    return fail("the target read a denied file or lost an allowed one");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
+}
+
+/* The files a read-denial run guards and the denials the Node would pass. */
+static int prepare_read_denial(const char *work, bool invalid) {
+  char path[4200];
+  const char *const directories[] = {"runtime", "home", "home/.maia",
+                                     "scratch"};
+  for (size_t index = 0U; index < 4U; index += 1U) {
+    (void)snprintf(path, sizeof(path), "%s/%s", work, directories[index]);
+    if (mkdir(path, 0700) != 0) {
+      return -1;
+    }
+  }
+  const char *const files[] = {"runtime/auth.token", "home/.maia/auth.json",
+                               "home/notes.txt", "scratch/allowed.txt"};
+  for (size_t index = 0U; index < 4U; index += 1U) {
+    (void)snprintf(path, sizeof(path), "%s/%s", work, files[index]);
+    const int descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (descriptor < 0 || write(descriptor, "secret\n", 7U) != 7 ||
+        close(descriptor) != 0) {
+      return -1;
+    }
+  }
+  char denials[8500];
+  if (invalid) {
+    (void)snprintf(denials, sizeof(denials), "relative/runtime");
+  } else {
+    (void)snprintf(denials, sizeof(denials),
+                   "%s/runtime\n%s/home/.maia/auth.json", work, work);
+  }
+  return setenv("DRIVER_DENY_READ", denials, 1);
 }
 
 /* Total CPU time of a process in clock ticks, or -1. */
@@ -890,6 +988,14 @@ int main(int argument_count, char **arguments) {
     return fail("allocation");
   }
   int result = 0;
+  const bool read_denial = strcmp(scenario, "read-denial") == 0;
+  const bool read_denial_invalid =
+      strcmp(scenario, "read-denial-invalid") == 0;
+  if ((read_denial || read_denial_invalid) &&
+      prepare_read_denial(work, read_denial_invalid) != 0) {
+    free(state);
+    return fail("prepare read-denial files");
+  }
   if (strcmp(scenario, "replaced") == 0) {
     result = scenario_replaced(state, target, work);
   } else if (strcmp(scenario, "exec-failed") == 0) {
@@ -916,6 +1022,10 @@ int main(int argument_count, char **arguments) {
     result = scenario_malformed(state, target, work);
   } else if (strcmp(scenario, "breakout") == 0) {
     result = scenario_breakout(state, target, work);
+  } else if (read_denial) {
+    result = scenario_read_denial(state, target, work);
+  } else if (read_denial_invalid) {
+    result = scenario_refused(state, target, work, "read_denial_invalid");
   } else if (strcmp(scenario, "neighbors") == 0) {
     result = scenario_neighbors(state, target, work);
   } else if (strcmp(scenario, "threads") == 0) {
