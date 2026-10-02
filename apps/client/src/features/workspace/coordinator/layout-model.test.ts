@@ -17,6 +17,8 @@ void test("wide panes do not become open drawers when resized", () => {
     inspectorSection: "details",
     inspectorTab: "project",
     sidebarOpen: false,
+    workMaximized: false,
+    workOpen: false,
   });
 });
 
@@ -94,4 +96,21 @@ void test("inspector tab selection opens the inspector", () => {
   );
   assert.equal(next.inspectorOpen, true);
   assert.equal(next.inspectorTab, "workspace");
+});
+
+void test("the work panel opens as one sheet on compact layouts and maximizes on wide ones", () => {
+  const compact = createCoordinatorChromeState("compact");
+  const opened = reduceCoordinatorChrome(
+    reduceCoordinatorChrome(compact, { type: "toggle-sidebar" }),
+    { type: "toggle-work" },
+  );
+  assert.deepEqual([opened.workOpen, opened.sidebarOpen], [true, false]);
+  assert.equal(
+    reduceCoordinatorChrome(opened, { type: "close-drawers" }).workOpen,
+    false,
+  );
+  const maximized = reduceCoordinatorChrome(compact, {
+    type: "toggle-work-maximized",
+  });
+  assert.equal(maximized.workMaximized, true);
 });

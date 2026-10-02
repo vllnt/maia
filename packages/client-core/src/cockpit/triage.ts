@@ -31,12 +31,16 @@ export const reconcileSelection = (
   return at(ids, position === -1 ? selection.position : position);
 };
 
-/** Moves by `delta` rows and stops at either end. */
+/**
+ * Moves by `delta` rows and stops at either end. The first move from no
+ * selection selects the first row.
+ */
 export const moveSelection = (
   ids: readonly string[],
   selection: TriageSelection,
   delta: number,
 ): TriageSelection => {
+  if (selection.selectedId === undefined) return at(ids, 0);
   const current = reconcileSelection(ids, selection);
   return at(ids, current.position + delta);
 };

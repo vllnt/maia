@@ -96,7 +96,7 @@ function assertReactNativeBoundaryOwners(sources) {
     "src/ui/atoms/scroll-surface.tsx",
   ]);
   assert.deepEqual(reactNativeValueImportOwners(sources, "TextInput"), [
-    "src/ui/atoms/text-field.tsx",
+    "src/ui/atoms/fields/text-field.tsx",
   ]);
   assert.deepEqual(reactNativeValueImportOwners(sources, "Text"), []);
   assert.deepEqual(reactNativeValueImportOwners(sources, "View"), []);
@@ -158,6 +158,7 @@ function assertRendererTeardown(source) {
 }
 
 const desktopProjections = new Set([
+  path.join(sourceDirectory, "platform/cockpit.web.ts"),
   path.join(sourceDirectory, "platform/node-status-client.web.tsx"),
   path.join(sourceDirectory, "platform/single-session-client.web.tsx"),
   path.join(sourceDirectory, "platform/terminal-client.web.tsx"),

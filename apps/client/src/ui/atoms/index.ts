@@ -1,5 +1,11 @@
 export { Badge } from "./badge";
 export { Button, type ButtonProps } from "./button";
+export {
+  InputField,
+  type InputFieldHandle,
+  type InputFieldProps,
+  TextField,
+} from "./fields";
 export { Heading, type HeadingProps } from "./heading";
 export { Icon, type IconProps } from "./icon";
 export { IconButton, type IconButtonProps } from "./icon-button";
@@ -15,4 +21,4 @@ export {
 } from "./presentation-state-accessibility";
 export { ScrollSurface } from "./scroll-surface";
 export { semanticLabelProps } from "./semantic-accessibility";
-export { TextField } from "./text-field";
+export { VirtualList, type VirtualListProps } from "./virtual-list";

@@ -6,6 +6,7 @@ import { useWindowDimensions } from "react-native";
 
 import { Button, semanticLabelProps } from "../../../ui/atoms";
 import { ScopedModal as Modal } from "../../../ui/molecules";
+import { CockpitPanel } from "../../cockpit";
 import {
   initialDemoAutomations,
   reduceDemoAutomations,
@@ -37,6 +38,15 @@ const ChatColumn = styled(View, {
   minHeight: 0,
   minWidth: 0,
   name: "CoordinatorChat",
+});
+
+const WorkColumn = styled(View, {
+  borderLeftColor: "$border",
+  borderLeftWidth: 1,
+  flex: 1,
+  minHeight: 0,
+  minWidth: 0,
+  name: "CoordinatorWork",
 });
 
 const CompactBar = styled(View, {
@@ -84,14 +94,18 @@ function CompactDrawer({
   onClose,
 }: {
   readonly accessibilityLabel: string;
-  readonly align: "end" | "start";
+  readonly align: "end" | "full" | "start";
   readonly children: ReactNode;
   readonly closeLabel: string;
   readonly onClose: () => void;
 }) {
   const dismiss = <View flex={1} />;
   const panel = (
-    <View backgroundColor="$background" minWidth={0}>
+    <View
+      backgroundColor="$background"
+      flex={align === "full" ? 1 : undefined}
+      minWidth={0}
+    >
       <Button onPress={onClose}>{closeLabel}</Button>
       {children}
     </View>
@@ -106,11 +120,73 @@ function CompactDrawer({
     >
       <DrawerScrim>
         <View flex={1} flexDirection="row">
-          {align === "start" ? panel : dismiss}
-          {align === "start" ? dismiss : panel}
+          {align === "end" ? dismiss : panel}
+          {align === "start" ? dismiss : undefined}
+          {align === "end" ? panel : undefined}
         </View>
       </DrawerScrim>
     </Modal>
+  );
+}
+
+/** Wide layouts maximize the work panel; compact ones open it as a sheet. */
+function WorkToggle({
+  chrome,
+  density,
+  dispatch,
+}: {
+  readonly chrome: CoordinatorChromeState;
+  readonly density: CoordinatorDensity;
+  readonly dispatch: ChromeDispatch;
+}) {
+  if (density === "compact")
+    return (
+      <Button
+        onPress={() => {
+          dispatch({ type: "toggle-work" });
+        }}
+        variant={chrome.workOpen ? "secondary" : "ghost"}
+      >
+        Work
+      </Button>
+    );
+  return (
+    <Button
+      onPress={() => {
+        dispatch({ type: "toggle-work-maximized" });
+      }}
+      variant={chrome.workMaximized ? "secondary" : "ghost"}
+    >
+      {chrome.workMaximized ? "Restore chat" : "Maximize work"}
+    </Button>
+  );
+}
+
+function WorkSheet({ onClose }: { readonly onClose: () => void }) {
+  return (
+    <CompactDrawer
+      accessibilityLabel="Work"
+      align="full"
+      closeLabel="Close work"
+      onClose={onClose}
+    >
+      <View flex={1} minHeight={0} width="100%">
+        <CockpitPanel />
+      </View>
+    </CompactDrawer>
+  );
+}
+
+/** The wide work column; maximizing hides the chat without unmounting it. */
+function WideWork({ dispatch }: { readonly dispatch: ChromeDispatch }) {
+  return (
+    <WorkColumn role="region" {...semanticLabelProps("Work")}>
+      <CockpitPanel
+        onToggleMaximized={() => {
+          dispatch({ type: "toggle-work-maximized" });
+        }}
+      />
+    </WorkColumn>
   );
 }
 
@@ -156,6 +232,7 @@ function CoordinatorChrome({
         >
           {contextLabel}
         </Text>
+        <WorkToggle chrome={chrome} density={density} dispatch={dispatch} />
         <Button
           onPress={() => {
             dispatch({ type: "toggle-inspector" });
@@ -165,6 +242,9 @@ function CoordinatorChrome({
           Inspector
         </Button>
       </CompactBar>
+      {density === "compact" && chrome.workOpen ? (
+        <WorkSheet onClose={close} />
+      ) : undefined}
       {density === "compact" && coordinatorSidebarVisible(density, chrome) ? (
         <CompactDrawer
           accessibilityLabel="Projects and workspaces"
@@ -240,8 +320,16 @@ export function CoordinatorShell({
         sidebar={sidebar}
       />
       <ShellRow role="region" {...semanticLabelProps("Coordinator workspace")}>
-        {density === "wide" ? sidebar : undefined}
-        <CoordinatorChat>{children}</CoordinatorChat>
+        {density === "wide" && !chrome.workMaximized ? sidebar : undefined}
+        <View
+          display={density === "wide" && chrome.workMaximized ? "none" : "flex"}
+          flex={1}
+          minHeight={0}
+          minWidth={0}
+        >
+          <CoordinatorChat>{children}</CoordinatorChat>
+        </View>
+        {density === "wide" ? <WideWork dispatch={dispatch} /> : undefined}
         {density === "wide" && coordinatorInspectorVisible(density, chrome)
           ? inspector
           : undefined}

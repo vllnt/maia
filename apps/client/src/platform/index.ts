@@ -1,3 +1,4 @@
+export { createPlatformCockpit } from "./cockpit";
 export {
   browserErrorClipboardLayer,
   ClipboardUnavailable,
@@ -6,6 +7,7 @@ export {
 } from "./error-clipboard";
 export { createPlatformInteractionLayer } from "./interaction";
 export { interactionActivity } from "./interaction-activity";
+export { platformKeyboard } from "./keyboard";
 export {
   createPlatformManagedSessionReads,
   createPlatformManagedTurnService,

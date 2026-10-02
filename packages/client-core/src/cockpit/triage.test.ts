@@ -10,7 +10,7 @@ import {
 
 void test("selection follows the item ID and stops at both ends", () => {
   const ids = ["a", "b", "c"];
-  const first = moveSelection(ids, emptySelection, 0);
+  const first = moveSelection(ids, emptySelection, 1);
   assert.equal(first.selectedId, "a");
   assert.equal(moveSelection(ids, first, -1).selectedId, "a");
   const last = moveSelection(ids, selectId(ids, "b"), 5);

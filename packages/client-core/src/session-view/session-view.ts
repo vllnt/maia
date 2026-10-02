@@ -32,7 +32,8 @@ export type SessionViewNotice =
       readonly kind: "failed";
       readonly reason: CockpitErrorReason;
     }
-  | { readonly kind: "settled" | "still-running" };
+  | { readonly kind: "settled" }
+  | { readonly kind: "still-running" };
 
 /**
  * The focused Session. The draft lives in this view's memory and is

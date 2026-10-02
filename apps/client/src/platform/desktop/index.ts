@@ -1,3 +1,4 @@
+export { createDesktopCockpit } from "./cockpit";
 export { createDesktopInteractionLayer } from "./interaction";
 export { createDesktopManagedSessionReads } from "./managed-session";
 export { createDesktopManagedTurnService } from "./managed-turn";

@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  type CockpitUiAction,
+  initialCockpitUi,
+  keyboardContext,
+  reduceCockpitUi,
+} from "./ui.model.ts";
+
+const run = (actions: readonly CockpitUiAction[]) =>
+  actions.reduce(reduceCockpitUi, initialCockpitUi);
+
+const ids = ["session_a", "session_b", "session_c"];
+
+void test("j, k and Enter triage the visible list by exact ID", () => {
+  const state = run([
+    { command: "attention.next", ids, type: "command" },
+    { command: "attention.next", ids, type: "command" },
+    { command: "attention.previous", ids, type: "command" },
+    { command: "attention.open", ids, type: "command" },
+  ]);
+  assert.equal(state.selection.selectedId, "session_a");
+  assert.equal(state.focused, "session_a");
+  const back = reduceCockpitUi(state, {
+    command: "detail.close",
+    ids,
+    type: "command",
+  });
+  assert.equal(back.focused, undefined);
+});
+
+void test("x asks to stop the exact selected or focused Session", () => {
+  const listed = run([
+    { command: "attention.next", ids, type: "command" },
+    { command: "session.stop", ids, type: "command" },
+  ]);
+  assert.deepEqual(listed.overlay, { kind: "stop", sessionId: "session_a" });
+  const empty = run([{ command: "session.stop", ids: [], type: "command" }]);
+  assert.equal(empty.overlay, undefined);
+});
+
+void test("an unavailable command explains itself and changes nothing else", () => {
+  const state = run([
+    { command: "attention.next", ids, type: "command" },
+    {
+      command: "session.archive",
+      ids,
+      type: "command",
+      unavailable: "Not on this Node.",
+    },
+  ]);
+  assert.equal(state.notice, "Not on this Node.");
+  assert.equal(state.overlay, undefined);
+  assert.equal(state.selection.selectedId, "session_a");
+});
+
+void test("overlays own the keyboard; editors keep single-key shortcuts out", () => {
+  const launcher = run([{ command: "launcher.open", ids, type: "command" }]);
+  assert.equal(
+    keyboardContext(launcher, { editable: true, inDialog: true }),
+    "overlay",
+  );
+  assert.equal(
+    keyboardContext(initialCockpitUi, { editable: true, inDialog: false }),
+    "editor",
+  );
+  assert.equal(
+    keyboardContext(initialCockpitUi, { editable: false, inDialog: true }),
+    "editor",
+  );
+  assert.equal(
+    keyboardContext(initialCockpitUi, { editable: false, inDialog: false }),
+    "list",
+  );
+  const closed = reduceCockpitUi(launcher, {
+    command: "overlay.close",
+    ids,
+    type: "command",
+  });
+  assert.equal(closed.overlay, undefined);
+});
+
+void test("switching views clears focus and selection; the list reconciles to new IDs", () => {
+  const state = run([
+    { command: "attention.next", ids, type: "command" },
+    { sessionId: "session_c", type: "focus" },
+    { type: "view", view: "portfolio" },
+  ]);
+  assert.deepEqual(
+    [state.view, state.focused, state.selection.selectedId],
+    ["portfolio", undefined, undefined],
+  );
+  const selected = run([
+    { command: "attention.next", ids, type: "command" },
+    { command: "attention.next", ids, type: "command" },
+    { ids: ["session_a", "session_c"], type: "reconcile" },
+  ]);
+  assert.equal(selected.selection.selectedId, "session_c");
+  const scoped = run([
+    { action: { page: 3, type: "page" }, type: "list" },
+    {
+      action: {
+        scope: { kind: "project", projectId: "project_1" },
+        type: "scope",
+      },
+      type: "list",
+    },
+  ]);
+  assert.deepEqual(
+    [scoped.list.page, scoped.list.scope],
+    [0, { kind: "project", projectId: "project_1" }],
+  );
+});
+
+void test("choosing a launcher result narrows, opens or runs, and closes the launcher", () => {
+  const open = run([{ command: "launcher.open", ids, type: "command" }]);
+  const scoped = reduceCockpitUi(open, {
+    result: {
+      detail: "Workspace",
+      kind: "workspace",
+      title: "Personal",
+      workspaceId: "container_1",
+    },
+    type: "choose",
+  });
+  assert.deepEqual(
+    [scoped.overlay, scoped.view, scoped.list.scope],
+    [undefined, "portfolio", { kind: "workspace", workspaceId: "container_1" }],
+  );
+  const session = reduceCockpitUi(open, {
+    result: {
+      detail: "Session",
+      kind: "session",
+      projectId: "project_1",
+      sessionId: "session_b",
+      title: "session_b",
+    },
+    type: "choose",
+  });
+  assert.deepEqual(
+    [session.focused, session.overlay],
+    ["session_b", undefined],
+  );
+  const command = reduceCockpitUi(open, {
+    result: {
+      commandId: "session.new",
+      detail: "Command",
+      kind: "command",
+      title: "New Session",
+    },
+    type: "choose",
+  });
+  assert.deepEqual(command.overlay, { kind: "new" });
+});

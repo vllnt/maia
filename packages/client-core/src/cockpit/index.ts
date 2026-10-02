@@ -27,6 +27,8 @@ export type {
   CreationPreview,
   CreationReport,
   CreationStage,
+  ExecutionWorkspace,
+  ExecutorConnection,
   ExecutorKind,
   LineRefusal,
   SessionCreation,

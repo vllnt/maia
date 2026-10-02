@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { CreationOutcome } from "@maiaos/client-core/cockpit";
+
+import { outcomeDetail, stageTone, unfinished } from "./phase.ts";
+
+const outcome = (stage: CreationOutcome["stage"]): CreationOutcome => ({
+  index: 0,
+  receipts: [],
+  sent: {},
+  stage,
+});
+
+void test("per-item results show receipts or the exact refusal", () => {
+  assert.equal(
+    outcomeDetail({ ...outcome("sent"), sessionId: "session_1" }),
+    "0 receipts · session_1",
+  );
+  assert.equal(
+    outcomeDetail({
+      ...outcome("refused"),
+      error: {
+        code: "saturated",
+        operation: "session.start",
+        reason: "refused",
+      },
+    }),
+    "session.start: saturated",
+  );
+  assert.equal(stageTone("unknown"), "warning");
+  assert.equal(unfinished([outcome("sent"), outcome("unknown")]), true);
+  assert.equal(unfinished([outcome("sent")]), false);
+});

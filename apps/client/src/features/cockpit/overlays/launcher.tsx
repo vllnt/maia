@@ -1,0 +1,132 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import {
+  type CockpitScope,
+  type LauncherResult,
+  type PortfolioIndex,
+  searchLauncher,
+} from "@maiaos/client-core/cockpit";
+import { Text, View } from "@tamagui/core";
+
+import type { InputFieldHandle } from "../../../ui/atoms";
+import {
+  InputField,
+  InteractiveFrame,
+  ScrollSurface,
+  semanticLabelProps,
+} from "../../../ui/atoms";
+
+import { OverlayFrame } from "./overlay-frame";
+
+const resultTitle = (result: LauncherResult): string =>
+  result.kind === "command" && result.unavailable !== undefined
+    ? `${result.title} (unavailable)`
+    : result.title;
+
+const resultKey = (result: LauncherResult): string => {
+  if (result.kind === "command") return `command:${result.commandId}`;
+  if (result.kind === "session") return `session:${result.sessionId}`;
+  if (result.kind === "project") return `project:${result.projectId}`;
+  return `workspace:${result.workspaceId}`;
+};
+
+function ResultRow({
+  active,
+  onChoose,
+  result,
+}: {
+  readonly active: boolean;
+  readonly onChoose: () => void;
+  readonly result: LauncherResult;
+}) {
+  return (
+    <InteractiveFrame
+      label={`${resultTitle(result)}; ${result.detail}${active ? ", active" : ""}`}
+      onPress={onChoose}
+    >
+      {() => (
+        <View
+          backgroundColor={active ? "$accent" : "$background"}
+          borderRadius="$md"
+          paddingHorizontal="$space2"
+          paddingVertical="$space1"
+        >
+          <Text color="$foreground" fontSize="$bodySmall">
+            {resultTitle(result)}
+          </Text>
+          <Text color="$mutedForeground" fontSize="$caption">
+            {result.detail}
+          </Text>
+        </View>
+      )}
+    </InteractiveFrame>
+  );
+}
+
+type KeyEvent = { readonly nativeEvent: { readonly key: string } };
+
+/** One searchable launcher for scopes, Projects, Sessions and commands. */
+export function Launcher({
+  index,
+  onChoose,
+  onClose,
+  scope,
+}: {
+  readonly index: PortfolioIndex;
+  readonly onChoose: (result: LauncherResult) => void;
+  readonly onClose: () => void;
+  readonly scope: CockpitScope;
+}) {
+  const input = useRef<InputFieldHandle>(null);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const results = useMemo(
+    () => searchLauncher(index, scope, query),
+    [index, query, scope],
+  );
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
+  const choose = (position: number) => {
+    const result = results[position];
+    if (result !== undefined) onChoose(result);
+  };
+  const handleKey = ({ nativeEvent: { key } }: KeyEvent) => {
+    if (key === "ArrowDown")
+      setActive((value) => Math.min(value + 1, results.length - 1));
+    if (key === "ArrowUp") setActive((value) => Math.max(value - 1, 0));
+    if (key === "Enter") choose(active);
+  };
+  return (
+    <OverlayFrame label="Launcher" onClose={onClose}>
+      <InputField
+        {...semanticLabelProps(
+          "Search Workspaces, Projects, Sessions and commands",
+        )}
+        inputRef={input}
+        onChangeText={(text) => {
+          setQuery(text);
+          setActive(0);
+        }}
+        onKeyPress={handleKey}
+        placeholder="Jump to a Workspace, Project or Session; > for commands"
+        value={query}
+      />
+      <Text color="$mutedForeground" fontSize="$caption" role="status">
+        {`${String(results.length)} results. Up and Down move, Enter opens, Esc closes.`}
+      </Text>
+      <ScrollSurface accessibilityLabel="Launcher results">
+        {results.map((result, position) => (
+          <ResultRow
+            active={position === active}
+            key={resultKey(result)}
+            onChoose={() => {
+              choose(position);
+            }}
+            result={result}
+          />
+        ))}
+      </ScrollSurface>
+    </OverlayFrame>
+  );
+}
