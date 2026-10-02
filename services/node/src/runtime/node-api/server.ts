@@ -57,6 +57,7 @@ import {
 import {
   makeNodeApiObservationWebSocket,
   serveNodeApiObservation,
+  type SessionAttachInput,
 } from "./observation/index.js";
 import {
   localNodeCredentialsMatch,
@@ -79,6 +80,8 @@ const SESSION_PREFIX = `${NODE_API_SESSION_CREDENTIAL_SCHEME} `;
 const bodyDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export type NodeApiServerInput = {
+  /** The Session item streams; without them `session.attach` fails. */
+  readonly attach?: SessionAttachInput;
   readonly cursorSigningKey: Uint8Array;
   readonly database: Pick<
     NodeDatabaseResource,
@@ -969,6 +972,7 @@ const observeWebSocket = (
 ) => {
   trackWebSocket(socket, webSockets);
   return serveNodeApiObservation(socket, {
+    ...(input.attach === undefined ? {} : { attach: input.attach }),
     cursorSigningKey: input.cursorSigningKey,
     database: input.database,
     instanceId: input.instanceId,

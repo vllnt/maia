@@ -5,13 +5,12 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import type { NodeWS } from "@effect/platform-node-shared/NodeSocket";
 import {
   MAIA_PROTOCOL_VERSION,
   MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
   MAX_NODE_API_OBSERVATION_FRAME_BYTES,
   NODE_API_OBSERVATION_HEARTBEAT_MS,
-  NODE_API_OBSERVATION_MAX_MISSED_HEARTBEATS,
   NODE_API_SCHEMA_VERSION,
   NODE_API_WEBSOCKET_CLOSE_CODES,
   type NodeApiObservationCheckpoint,
@@ -21,6 +20,8 @@ import {
   type NodeApiObservationScope,
   type NodeApiObservationSubscribe,
   nodeApiObservationSubscribeSchema,
+  type SessionAttachSubscribe,
+  sessionAttachSubscribeSchema,
 } from "@maiaos/protocol";
 import { Clock, Duration, Effect, Ref, Schema } from "effect";
 
@@ -32,11 +33,10 @@ import {
 } from "../../errors/index.js";
 import { localNodeCredentialsMatch } from "../request/index.js";
 
+import { serveSessionAttach, type SessionAttachInput } from "./attach.js";
 import { serveNodeApiObservationPongs } from "./pong.js";
-import {
-  writeNodeApiObservationControl,
-  writeNodeApiObservationText,
-} from "./write.js";
+import { closeSocket, heartbeatGuard, websocketClosed } from "./socket.js";
+import { writeNodeApiObservationText } from "./write.js";
 
 const PRINCIPAL_ID = "principal_local";
 const POLICY_REVISION = "0";
@@ -56,6 +56,8 @@ type CursorClaims = typeof cursorClaimsSchema.Type;
 const decodeCursorClaims = Schema.decodeUnknownSync(cursorClaimsSchema);
 
 export type NodeApiObservationInput = {
+  /** The Session item streams `session.attach` reads; without them, attach fails. */
+  readonly attach?: SessionAttachInput;
   readonly cursorSigningKey: Uint8Array;
   readonly database: Pick<
     NodeDatabaseResource,
@@ -162,36 +164,6 @@ const checkpoint = (
   scopeDigest: session.scopeDigest,
 });
 
-const websocketClosed = (socket: NodeWS.WebSocket): boolean =>
-  socket.readyState !== NodeWS.WebSocket.OPEN;
-
-const closeSocket = (
-  socket: NodeWS.WebSocket,
-  code: number,
-  reason: string,
-): Effect.Effect<void> =>
-  socket.readyState === NodeWS.WebSocket.CLOSED
-    ? Effect.void
-    : Effect.callback((resume) => {
-        const onClose = (): void => {
-          socket.off("close", onClose);
-          resume(Effect.void);
-        };
-        socket.once("close", onClose);
-        if (socket.readyState === NodeWS.WebSocket.OPEN) {
-          socket.close(code, reason);
-        }
-        return Effect.sync(() => socket.off("close", onClose));
-      }).pipe(
-        Effect.timeoutOrElse({
-          duration: "1 second",
-          orElse: () =>
-            Effect.sync(() => {
-              socket.terminate();
-            }),
-        }),
-      );
-
 // Own native errors even when no subscription receiver or writer is active.
 // Peer termination cancels initial reads, streaming, and terminal recovery.
 const awaitSocketEnd = (socket: NodeWS.WebSocket): Effect.Effect<void> =>
@@ -222,9 +194,37 @@ const sendFrame = (
     try: () => JSON.stringify(nodeApiObservationFrameSchema.parse(frame)),
   }).pipe(Effect.flatMap((text) => writeNodeApiObservationText(socket, text)));
 
+/** The first message names the stream: observation or one Session attach. */
+type StreamSubscribe =
+  | {
+      readonly operationId: "observe.events";
+      readonly subscribe: NodeApiObservationSubscribe;
+    }
+  | {
+      readonly operationId: "session.attach";
+      readonly subscribe: SessionAttachSubscribe;
+    };
+
 type SubscribeResume = (
-  effect: Effect.Effect<NodeApiObservationSubscribe, NodeRuntimeError>,
+  effect: Effect.Effect<StreamSubscribe, NodeRuntimeError>,
 ) => void;
+
+const isAttachSubscribe = (value: unknown): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  "operationId" in value &&
+  value.operationId === "session.attach";
+
+const parseSubscribe = (value: unknown): StreamSubscribe =>
+  isAttachSubscribe(value)
+    ? {
+        operationId: "session.attach",
+        subscribe: sessionAttachSubscribeSchema.parse(value),
+      }
+    : {
+        operationId: "observe.events",
+        subscribe: nodeApiObservationSubscribeSchema.parse(value),
+      };
 
 const rawDataBytes = (data: NodeWS.RawData): Buffer => {
   if (Buffer.isBuffer(data)) return data;
@@ -235,7 +235,7 @@ const rawDataBytes = (data: NodeWS.RawData): Buffer => {
 const decodeSubscribe = (
   data: NodeWS.RawData,
   binary: boolean,
-): Effect.Effect<NodeApiObservationSubscribe, NodeRuntimeError> => {
+): Effect.Effect<StreamSubscribe, NodeRuntimeError> => {
   const bytes = rawDataBytes(data);
   if (binary || bytes.byteLength > MAX_NODE_API_OBSERVATION_FRAME_BYTES) {
     const code =
@@ -256,10 +256,7 @@ const decodeSubscribe = (
         "frame_invalid",
         "The Node API observation subscription is invalid.",
       ),
-    try: () =>
-      nodeApiObservationSubscribeSchema.parse(
-        JSON.parse(bytes.toString("utf8")) as unknown,
-      ),
+    try: () => parseSubscribe(JSON.parse(bytes.toString("utf8")) as unknown),
   });
 };
 
@@ -313,7 +310,7 @@ class SubscribeReceiver {
   }
 
   private settle(
-    effect: Effect.Effect<NodeApiObservationSubscribe, NodeRuntimeError>,
+    effect: Effect.Effect<StreamSubscribe, NodeRuntimeError>,
   ): void {
     this.cleanup();
     this.resume(effect);
@@ -322,8 +319,8 @@ class SubscribeReceiver {
 
 const receiveSubscribe = (
   socket: NodeWS.WebSocket,
-): Effect.Effect<NodeApiObservationSubscribe, NodeRuntimeError> =>
-  Effect.callback<NodeApiObservationSubscribe, NodeRuntimeError>((resume) =>
+): Effect.Effect<StreamSubscribe, NodeRuntimeError> =>
+  Effect.callback<StreamSubscribe, NodeRuntimeError>((resume) =>
     new SubscribeReceiver(socket, resume).register(),
   ).pipe(
     Effect.timeout(SUBSCRIBE_DEADLINE),
@@ -586,53 +583,6 @@ const streamEvents = (
     ),
   );
 
-const sendPing = (
-  session: ObservationSession,
-  missed: number,
-): Effect.Effect<void, NodeRuntimeError> => {
-  // Shutdown owns the close-handshake deadline; do not force it through a ping.
-  if (websocketClosed(session.socket)) return Effect.never;
-  return missed > NODE_API_OBSERVATION_MAX_MISSED_HEARTBEATS
-    ? Effect.fail(
-        makeNodeRuntimeError(
-          "deadline_exceeded",
-          "The Node API observation peer missed its heartbeat deadline.",
-          true,
-        ),
-      )
-    : writeNodeApiObservationControl(session.socket, {
-        kind: "ping",
-        payload: new Uint8Array(0),
-      });
-};
-
-const heartbeatGuard = (
-  session: ObservationSession,
-): Effect.Effect<never, NodeRuntimeError> => {
-  let missed = 0;
-  const onPong = (): void => {
-    missed = 0;
-  };
-  session.socket.on("pong", onPong);
-  return Effect.forever(
-    Effect.sleep(NODE_API_OBSERVATION_HEARTBEAT_MS).pipe(
-      Effect.andThen(
-        Effect.suspend(() => {
-          // Count before native send so a pong during the write resets the count.
-          missed += 1;
-          return sendPing(session, missed);
-        }),
-      ),
-    ),
-  ).pipe(
-    Effect.ensuring(
-      Effect.sync(() => {
-        session.socket.off("pong", onPong);
-      }),
-    ),
-  );
-};
-
 const terminalErrorFrame = (
   session: ObservationSession,
   error: NodeRuntimeError,
@@ -821,7 +771,7 @@ const runObservationStream = Effect.fn("NodeApiObservation.stream")(function* (
       heartbeatDueAt: yield* heartbeatDeadline,
       position: { eventCursor, sequence: 0n },
     }),
-    heartbeatGuard(session),
+    heartbeatGuard(session.socket),
   );
   yield* stream.pipe(
     Effect.catch((error) =>
@@ -952,9 +902,16 @@ const receiveAndServe = Effect.fn("NodeApiObservation.receiveAndServe")(
         ),
       ),
     );
-    if (subscribe !== false) {
-      yield* runSubscribedSession(socket, input, subscribe);
+    if (subscribe === false) return;
+    if (subscribe.operationId === "session.attach") {
+      yield* serveSessionAttach(socket, {
+        ...(input.attach === undefined ? {} : { attach: input.attach }),
+        localCredential: input.localCredential,
+        subscribe: subscribe.subscribe,
+      });
+      return;
     }
+    yield* runSubscribedSession(socket, input, subscribe.subscribe);
   },
 );
 

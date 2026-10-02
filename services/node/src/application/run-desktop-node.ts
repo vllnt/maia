@@ -159,6 +159,10 @@ import {
   type SessionRuntimeAdmission,
 } from "../session/runtime/index.js";
 import {
+  makeSessionStreamHub,
+  type SessionStreamHub,
+} from "../session/stream/index.js";
+import {
   makeSessionCredentials,
   type SessionCredentials,
 } from "../session-credential/index.js";
@@ -262,6 +266,7 @@ type LocalRuntimeResources = {
   readonly providerPools: ProviderPoolService;
   readonly secret: LocalCredentialResource;
   readonly sessionCredentials: SessionCredentials;
+  readonly sessionStreams: SessionStreamHub;
   readonly sessionWorktrees: SessionWorktreeService;
   readonly terminal: LiveTerminalRuntimeService;
   readonly voiceOrchestrator: VoiceOrchestratorService;
@@ -783,6 +788,10 @@ const listenNodeApi = Effect.fn("DesktopNode.listenNodeApi")(function* (
     (key) => Effect.sync(() => key.fill(0)),
   );
   const nodeApi = yield* resources.nodeApiServer.acquire({
+    attach: {
+      hub: resources.sessionStreams,
+      sessionExists: resources.database.sessionStreamSessionExists,
+    },
     cursorSigningKey,
     database: resources.database,
     executeRequest,
@@ -938,6 +947,16 @@ const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
   },
 );
 
+/** The Session item streams; this Node instance is their epoch. */
+const acquireSessionStreams = (
+  input: RuntimeInput,
+  storage: { readonly database: NodeDatabaseResource },
+) =>
+  makeSessionStreamHub({
+    epoch: input.context.instanceId,
+    store: storage.database,
+  });
+
 const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
   function* (input: RuntimeInput) {
     const { manager: baseManager, ...runtime } =
@@ -947,6 +966,7 @@ const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
       storage.database,
       runtime.inspector,
     );
+    const sessionStreams = yield* acquireSessionStreams(input, storage);
     const { portLeases, sessionAdmission, sessionCredentials } =
       yield* acquireSessionEndings(input, storage.database);
     const processResources = yield* acquireAuthorizedProcessResources(
@@ -960,6 +980,7 @@ const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
       runtime,
       sessionAdmission,
       sessionCredentials,
+      sessionStreams,
       storage,
     };
   },
@@ -1189,7 +1210,7 @@ const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
           database.showCodexIntegrationAuthorization(),
         ),
       },
-      options,
+      { ...options, streams: base.sessionStreams },
     );
     const claude = yield* makeClaudeExecutorRuntime(
       {
@@ -1350,6 +1371,7 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       execution: base.execution,
       portLeases: base.portLeases,
       sessionCredentials: base.sessionCredentials,
+      sessionStreams: base.sessionStreams,
     };
   },
 );
