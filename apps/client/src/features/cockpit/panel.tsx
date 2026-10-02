@@ -13,9 +13,14 @@ import { launchEffect } from "../../platform/runtime";
 import type { InputFieldHandle } from "../../ui/atoms";
 import { StatusPanel } from "../../ui/molecules";
 
+import { keyboardSurface } from "./keyboard-port";
 import { OverlayHost } from "./overlay-host";
 import type { CockpitPlatform } from "./platform-port";
-import { runCommand } from "./run-command";
+import {
+  commandAvailable,
+  type CommandTargets,
+  runCommand,
+} from "./run-command";
 import type { SessionDetailControls } from "./session";
 import {
   type CockpitUiAction,
@@ -26,7 +31,6 @@ import {
 } from "./ui.model";
 import { useCockpit } from "./use-cockpit";
 import { useKeyboardCommands } from "./use-keyboard-commands";
-import { useStop } from "./use-stop";
 import { WorkBody } from "./work-body";
 import { WorkHeader } from "./work-header";
 
@@ -59,8 +63,8 @@ function useVisible(
 }
 
 /** A polite live region for short command feedback. */
-function Notice({ text }: { readonly text?: string }) {
-  return text === undefined || text === "" ? null : (
+function Notice({ text }: { readonly text: string }) {
+  return text === "" ? null : (
     <Text
       aria-live="polite"
       color="$mutedForeground"
@@ -72,19 +76,32 @@ function Notice({ text }: { readonly text?: string }) {
   );
 }
 
-function ReadyCockpit({
-  api,
-  node,
-  onToggleMaximized,
-  platform,
-  state,
-}: {
-  readonly api: React.RefObject<Cockpit | undefined>;
+const uiTargets = (
+  ui: CockpitUiState,
+  onToggleMaximized?: () => void,
+): Pick<CommandTargets, "focused" | "onToggleMaximized" | "selectedId"> => ({
+  ...(ui.focused === undefined ? {} : { focused: ui.focused }),
+  ...(onToggleMaximized === undefined ? {} : { onToggleMaximized }),
+  ...(ui.selection.selectedId === undefined
+    ? {}
+    : { selectedId: ui.selection.selectedId }),
+});
+
+type ReadyProps = {
+  readonly cockpit?: Cockpit;
   readonly node?: NodeView;
   readonly onToggleMaximized?: () => void;
   readonly platform: Ready;
   readonly state: CockpitState;
-}) {
+};
+
+function ReadyCockpit({
+  cockpit,
+  node,
+  onToggleMaximized,
+  platform,
+  state,
+}: ReadyProps) {
   const [ui, dispatch] = useReducer(reduceCockpitUi, initialCockpitUi);
   const controls = useRef<SessionDetailControls>(undefined);
   const filterRef = useRef<InputFieldHandle>(null);
@@ -94,26 +111,28 @@ function ReadyCockpit({
     dispatch,
     filterRef,
     ids,
-    ...(ui.focused === undefined ? {} : { focused: ui.focused }),
-    ...(onToggleMaximized === undefined ? {} : { onToggleMaximized }),
+    ...uiTargets(ui, onToggleMaximized),
   };
   const keymap = useKeyboardCommands(
     platformKeyboard,
     (press) => keyboardContext(ui, press),
-    (command) => runCommand(targets, command),
+    (command, press) => runCommand(targets, command, press),
   );
-  const stop = useStop(api, (notice) => {
-    dispatch({ notice, type: "notice" });
-  });
   return (
-    <View flex={1} gap="$space2" minHeight={0} padding="$space2">
+    <View
+      flex={1}
+      gap="$space2"
+      id={keyboardSurface("work")}
+      minHeight={0}
+      padding="$space2"
+    >
       <WorkHeader
         dispatch={dispatch}
         state={state}
         view={ui.view}
         {...(node === undefined ? {} : { node })}
       />
-      <Notice {...(ui.notice === undefined ? {} : { text: ui.notice })} />
+      <Notice text={ui.notice ?? ""} />
       <WorkBody
         client={platform.client}
         dispatch={dispatch}
@@ -126,15 +145,16 @@ function ReadyCockpit({
         ui={ui}
       />
       <OverlayHost
+        available={(command) => commandAvailable(targets, command)}
         client={platform.client}
         dispatch={dispatch}
         keymap={keymap}
         mac={platformKeyboard.mac}
-        onInterrupt={() => {
-          controls.current?.interrupt();
+        onNotice={(notice) => {
+          dispatch({ notice, type: "notice" });
         }}
-        onStop={stop}
         state={state}
+        {...(cockpit === undefined ? {} : { cockpit })}
         ui={ui}
       />
     </View>
@@ -152,7 +172,7 @@ export function CockpitPanel({
   readonly onToggleMaximized?: () => void;
 }) {
   const platform = useMemo(() => createPlatformCockpit(), []);
-  const { api, nodes, state } = useCockpit(platform);
+  const { cockpit, nodes, state } = useCockpit(platform);
   if (platform.availability === "unavailable")
     return (
       <StatusPanel
@@ -179,7 +199,7 @@ export function CockpitPanel({
         body={`The Node did not return the portfolio (${state.error ?? "unknown"}). Nothing changed.`}
         kind="error"
         onAction={() => {
-          if (api.current !== undefined) launchEffect(api.current.reload);
+          if (cockpit !== undefined) launchEffect(cockpit.reload);
         }}
         title="Couldn’t load work"
       />
@@ -187,7 +207,7 @@ export function CockpitPanel({
   const [node] = nodes;
   return (
     <ReadyCockpit
-      api={api}
+      {...(cockpit === undefined ? {} : { cockpit })}
       platform={platform}
       state={state}
       {...(node === undefined ? {} : { node })}

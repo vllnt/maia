@@ -6,10 +6,8 @@ import {
   type CreationDraft,
   type CreationOutcome,
   type CreationPreview,
-  type ExecutionWorkspace,
   type ExecutorConnection,
   type ExecutorKind,
-  listExecutionWorkspaces,
   listExecutorConnections,
   makeSessionCreation,
 } from "@maiaos/client-core/cockpit";
@@ -21,7 +19,6 @@ import type { CreationPhase } from "./phase";
 
 export type CreationChoices = {
   readonly connections?: readonly ExecutorConnection[];
-  readonly workspaces?: readonly ExecutionWorkspace[];
 };
 
 export type CreationDraftInput = Omit<
@@ -29,29 +26,26 @@ export type CreationDraftInput = Omit<
   "projectId" | "workspaceId"
 > & { readonly projectId?: string };
 
-/** Reads what a Project and executor offer; a newer selection wins. */
-function useChoices(
-  client: CockpitClient,
-  executor: ExecutorKind,
-  projectId?: string,
-) {
-  const [choices, setChoices] = useState<CreationChoices>({});
-  useEffect(() => {
-    if (projectId === undefined) return;
-    const read = Effect.result(
-      Effect.all({
-        connections: listExecutorConnections(client, executor),
-        workspaces: listExecutionWorkspaces(client, projectId),
+/**
+ * The accounts that can run the chosen executor. Each answer carries the
+ * executor it belongs to, so a late answer never fills a newer choice.
+ */
+function useChoices(client: CockpitClient, executor: ExecutorKind) {
+  const [read, setRead] = useState<{
+    readonly connections: readonly ExecutorConnection[];
+    readonly executor: ExecutorKind;
+  }>();
+  useEffect(
+    () =>
+      launchEffect(Effect.result(listExecutorConnections(client, executor)), {
+        onExit: (exit) => {
+          if (exit._tag === "Success" && Result.isSuccess(exit.value))
+            setRead({ connections: exit.value.success, executor });
+        },
       }),
-    );
-    return launchEffect(read, {
-      onExit: (exit) => {
-        if (exit._tag === "Success")
-          setChoices(Result.isSuccess(exit.value) ? exit.value.success : {});
-      },
-    });
-  }, [client, executor, projectId]);
-  return choices;
+    [client, executor],
+  );
+  return read?.executor === executor ? { connections: read.connections } : {};
 }
 
 type Reporter = (outcomes: readonly CreationOutcome[]) => Effect.Effect<void>;
@@ -107,7 +101,7 @@ const requestPreview = (
 const actions = (
   creation: Creation,
   setPhase: (phase: CreationPhase) => void,
-  target: { readonly draft: CreationDraftInput; readonly workspaceId?: string },
+  draft: CreationDraftInput,
 ) => ({
   confirm: (confirmed: CreationPreview) => {
     execute(setPhase, confirmed, (report) =>
@@ -115,10 +109,9 @@ const actions = (
     );
   },
   preview: () => {
-    const { draft, workspaceId } = target;
     const { projectId } = draft;
-    if (workspaceId !== undefined && projectId !== undefined)
-      requestPreview(creation, { ...draft, projectId, workspaceId }, setPhase);
+    if (projectId !== undefined)
+      requestPreview(creation, { ...draft, projectId }, setPhase);
   },
   reset: () => {
     setPhase({ kind: "draft" });
@@ -140,14 +133,7 @@ export function useCreation(client: CockpitClient, draft: CreationDraftInput) {
     () => runEffectSync(makeSessionCreation(client)),
     [client],
   );
-  const choices = useChoices(client, draft.executor, draft.projectId);
+  const choices = useChoices(client, draft.executor);
   const [phase, setPhase] = useState<CreationPhase>({ kind: "draft" });
-  const workspaceId = choices.workspaces?.[0]?.id;
-  const target = workspaceId === undefined ? { draft } : { draft, workspaceId };
-  return {
-    ...actions(creation, setPhase, target),
-    choices,
-    phase,
-    workspaceId,
-  };
+  return { ...actions(creation, setPhase, draft), choices, phase };
 }

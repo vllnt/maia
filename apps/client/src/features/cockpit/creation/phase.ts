@@ -39,3 +39,27 @@ export const unfinished = (outcomes: readonly CreationOutcome[]): boolean =>
   outcomes.some(
     (outcome) => outcome.stage === "unknown" || outcome.stage === "refused",
   );
+
+/** Tasks longer than this show their head and an explicit size marker. */
+const SHOWN_TASK_CHARACTERS = 2000;
+const utf8 = new TextEncoder();
+
+/** The whole task, or its head and "N bytes, truncated in this view". */
+export const shownTask = (task?: string): string => {
+  if (task === undefined) return "(no first message)";
+  if (task.length <= SHOWN_TASK_CHARACTERS) return task;
+  return `${task.slice(0, SHOWN_TASK_CHARACTERS)}… (${String(utf8.encode(task).byteLength)} bytes, truncated in this view; the full text is sent)`;
+};
+
+/** Where the batch lands, as the confirmation must show it. */
+export const previewTarget = (
+  preview: CreationPreview,
+  projectName: string,
+  expiry: (at: number) => string,
+): readonly string[] => [
+  `Project: ${projectName} (${preview.projectId})`,
+  `Execution Workspace: ${preview.workspaceName} (${preview.workspaceId})`,
+  `Executor: ${preview.executor === "claude-code" ? "Claude Code" : "Codex"}`,
+  `Account: ${preview.connection === undefined ? "the Node picks the account with the most usage left" : `${preview.connection.name} (${preview.connection.connectionId})`}`,
+  `Confirm before ${expiry(preview.expiresAt)}; the preview expires then.`,
+];

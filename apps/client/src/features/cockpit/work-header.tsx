@@ -56,6 +56,7 @@ function ViewTabs({
         onPress={() => {
           dispatch({ type: "view", view: "attention" });
         }}
+        pressed={view === "attention"}
         size="compact"
         variant={view === "attention" ? "primary" : "ghost"}
       >
@@ -65,6 +66,7 @@ function ViewTabs({
         onPress={() => {
           dispatch({ type: "view", view: "portfolio" });
         }}
+        pressed={view === "portfolio"}
         size="compact"
         variant={view === "portfolio" ? "primary" : "ghost"}
       >

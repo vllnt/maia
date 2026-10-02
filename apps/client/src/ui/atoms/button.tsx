@@ -22,6 +22,8 @@ export type ButtonProps = {
   icon?: IconGlyph;
   labelStyle?: StyleProp<TextStyle>;
   onPress?: () => void;
+  /** Marks a toggle button and announces its on or off state. */
+  pressed?: boolean;
   size?: ButtonSize;
   style?: StyleProp<ViewStyle>;
   variant?: ButtonVariant;
@@ -114,6 +116,7 @@ export function Button({
   icon: glyph,
   labelStyle,
   onPress,
+  pressed: toggled,
   size = "default",
   style,
   variant = "secondary",
@@ -135,6 +138,7 @@ export function Button({
       focusRef={focusRef}
       label={accessibilityLabel ?? String(children)}
       onPress={onPress}
+      {...(toggled === undefined ? {} : { pressed: toggled })}
       style={style}
     >
       {({ focused, pressed }) => (

@@ -58,19 +58,53 @@ void test("an unavailable command explains itself and changes nothing else", () 
 void test("overlays own the keyboard; editors keep single-key shortcuts out", () => {
   const launcher = run([{ command: "launcher.open", ids, type: "command" }]);
   assert.equal(
-    keyboardContext(launcher, { editable: true, inDialog: true }),
+    keyboardContext(launcher, {
+      editable: true,
+      inDialog: true,
+      nowhere: true,
+    }),
     "overlay",
   );
   assert.equal(
-    keyboardContext(initialCockpitUi, { editable: true, inDialog: false }),
+    keyboardContext(initialCockpitUi, {
+      editable: true,
+      inDialog: false,
+      nowhere: true,
+    }),
     "editor",
   );
   assert.equal(
-    keyboardContext(initialCockpitUi, { editable: false, inDialog: true }),
+    keyboardContext(initialCockpitUi, {
+      editable: false,
+      inDialog: true,
+      nowhere: true,
+    }),
     "editor",
   );
   assert.equal(
-    keyboardContext(initialCockpitUi, { editable: false, inDialog: false }),
+    keyboardContext(initialCockpitUi, {
+      editable: false,
+      inDialog: false,
+      nowhere: true,
+    }),
+    "list",
+  );
+  // A key on a control outside the cockpit never moves its selection.
+  assert.equal(
+    keyboardContext(initialCockpitUi, {
+      editable: false,
+      inDialog: false,
+      nowhere: false,
+    }),
+    "editor",
+  );
+  assert.equal(
+    keyboardContext(initialCockpitUi, {
+      editable: false,
+      inDialog: false,
+      nowhere: false,
+      surface: "work",
+    }),
     "list",
   );
   const closed = reduceCockpitUi(launcher, {

@@ -16,14 +16,17 @@ export type CockpitView = "attention" | "portfolio";
 export type CockpitOverlay =
   | { readonly kind: "bulk" }
   | { readonly kind: "help" }
-  | { readonly kind: "interrupt"; readonly sessionId: string }
   | { readonly kind: "launcher" }
   | { readonly kind: "new" }
   | { readonly kind: "stop"; readonly sessionId: string };
 
 /** Presentation state: what is open, selected and filtered. */
 export type CockpitUiState = {
+  /** A batch is running; the creation sheet stays open until it settles. */
+  readonly creationBusy?: boolean;
   readonly focused?: string;
+  /** Bumped when keyboard focus should move to the selected row. */
+  readonly focusRequest: number;
   readonly list: PortfolioListState;
   /** A short status, for example why a key changed nothing. */
   readonly notice?: string;
@@ -34,6 +37,7 @@ export type CockpitUiState = {
 
 export type CockpitUiAction =
   | { readonly action: PortfolioListAction; readonly type: "list" }
+  | { readonly busy: boolean; readonly type: "creation-busy" }
   | {
       readonly command: CommandId;
       readonly ids: readonly string[];
@@ -48,6 +52,7 @@ export type CockpitUiAction =
   | { readonly type: "view"; readonly view: CockpitView };
 
 export const initialCockpitUi: CockpitUiState = {
+  focusRequest: 0,
   list: initialPortfolioList,
   selection: emptySelection,
   view: "attention",
@@ -59,19 +64,30 @@ export const initialCockpitUi: CockpitUiState = {
  */
 export const keyboardContext = (
   state: CockpitUiState,
-  press: { readonly editable: boolean; readonly inDialog: boolean },
+  press: {
+    readonly editable: boolean;
+    readonly inDialog: boolean;
+    readonly nowhere: boolean;
+    readonly surface?: "composer" | "work";
+  },
 ): Exclude<CommandContext, "global"> => {
   if (state.overlay !== undefined) return "overlay";
-  return press.editable || press.inDialog ? "editor" : "list";
+  if (press.editable || press.inDialog) return "editor";
+  // List keys act on the cockpit: focus inside it, or nothing focused.
+  return press.surface === "work" || press.nowhere ? "list" : "editor";
 };
 
 const selected = (state: CockpitUiState, ids: readonly string[]) =>
   reconcileSelection(ids, state.selection).selectedId;
 
+/** Closing a detail returns keyboard focus to its row. */
 const withoutFocus = ({
   focused: _focused,
   ...state
-}: CockpitUiState): CockpitUiState => state;
+}: CockpitUiState): CockpitUiState => ({
+  ...state,
+  focusRequest: state.focusRequest + 1,
+});
 
 const withoutOverlay = ({
   overlay: _overlay,
@@ -111,10 +127,16 @@ const presentationCommand = (
 ): CockpitUiState => {
   const overlay = OVERLAYS.get(command);
   if (overlay !== undefined) return { ...state, overlay };
-  if (command === "attention.next")
-    return { ...state, selection: moveSelection(ids, state.selection, 1) };
-  if (command === "attention.previous")
-    return { ...state, selection: moveSelection(ids, state.selection, -1) };
+  if (command === "attention.next" || command === "attention.previous")
+    return {
+      ...state,
+      focusRequest: state.focusRequest + 1,
+      selection: moveSelection(
+        ids,
+        state.selection,
+        command === "attention.next" ? 1 : -1,
+      ),
+    };
   if (command === "attention.open") return openSelected(state, ids);
   if (command === "session.stop") return stopTarget(state, ids);
   if (command === "detail.close") return withoutFocus(state);
@@ -175,25 +197,54 @@ const launcherActions = (
   ];
 };
 
+const BUSY_NOTICE =
+  "Sessions are being created; the sheet stays open until every item settles.";
+
+/** While a batch runs, nothing may close or replace its sheet. */
+const changesOverlay = (action: CockpitUiAction): boolean =>
+  action.type === "overlay" ||
+  action.type === "choose" ||
+  (action.type === "command" &&
+    (OVERLAYS.has(action.command) || action.command === "overlay.close"));
+
 export const reduceCockpitUi = (
+  state: CockpitUiState,
+  action: CockpitUiAction,
+): CockpitUiState =>
+  state.creationBusy === true && changesOverlay(action)
+    ? { ...state, notice: BUSY_NOTICE }
+    : reduceAction(state, action);
+
+/** Opening a Session also selects its row, so closing returns there. */
+const focusOn = (state: CockpitUiState, sessionId?: string) =>
+  sessionId === undefined
+    ? withoutFocus(state)
+    : {
+        ...withoutOverlay(state),
+        focused: sessionId,
+        selection: {
+          position: state.selection.position,
+          selectedId: sessionId,
+        },
+      };
+
+const reduceAction = (
   state: CockpitUiState,
   action: CockpitUiAction,
 ): CockpitUiState => {
   switch (action.type) {
+    case "creation-busy":
+      return { ...state, creationBusy: action.busy };
     case "choose":
       return launcherActions(action.result).reduce(reduceCockpitUi, state);
     case "command":
       return applyCommand(state, action);
     case "focus":
-      return action.sessionId === undefined
-        ? withoutFocus(state)
-        : { ...withoutOverlay(state), focused: action.sessionId };
+      return focusOn(state, action.sessionId);
     case "list":
       return { ...state, list: reducePortfolioList(state.list, action.action) };
     case "notice":
-      return action.notice === undefined
-        ? { ...state, notice: "" }
-        : { ...state, notice: action.notice };
+      return { ...state, notice: action.notice ?? "" };
     case "overlay":
       return action.overlay === undefined
         ? withoutOverlay(state)

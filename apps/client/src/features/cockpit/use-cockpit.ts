@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   type Cockpit,
@@ -19,7 +19,7 @@ import type { CockpitPlatform } from "./platform-port";
 type Ready = Extract<CockpitPlatform, { availability: "desktop-local" }>;
 
 type Sinks = {
-  readonly api: { current?: Cockpit };
+  readonly setCockpit: (cockpit?: Cockpit) => void;
   readonly setNodes: (nodes: readonly NodeView[]) => void;
   readonly setState: (state: CockpitState) => void;
 };
@@ -44,7 +44,9 @@ const run = (platform: Ready, sinks: Sinks) =>
       nodeId: LOCAL_NODE.nodeId,
       registry,
     }).pipe(Effect.provide(platform.changes));
-    sinks.api.current = cockpit;
+    yield* Effect.sync(() => {
+      sinks.setCockpit(cockpit);
+    });
     yield* Effect.forkScoped(mirror(registry.watch, sinks.setNodes));
     yield* mirror(cockpit.changes, sinks.setState);
   }).pipe(Effect.scoped);
@@ -54,16 +56,18 @@ const run = (platform: Ready, sinks: Sinks) =>
  * which ends the change feed and the runtime reads.
  */
 export function useCockpit(platform: CockpitPlatform) {
-  const api = useRef<Cockpit>(undefined);
+  const [cockpit, setCockpit] = useState<Cockpit>();
   const [state, setState] = useState<CockpitState>();
   const [nodes, setNodes] = useState<readonly NodeView[]>([]);
   useEffect(() => {
     if (platform.availability !== "desktop-local") return;
-    const interrupt = launchEffect(run(platform, { api, setNodes, setState }));
+    const interrupt = launchEffect(
+      run(platform, { setCockpit, setNodes, setState }),
+    );
     return () => {
-      api.current = undefined;
+      setCockpit(undefined);
       interrupt();
     };
   }, [platform]);
-  return { api, nodes, state };
+  return { cockpit, nodes, state };
 }

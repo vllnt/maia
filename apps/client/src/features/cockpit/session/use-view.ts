@@ -39,7 +39,9 @@ const viewActions = (view?: SessionView) => {
     if (view !== undefined) launchEffect(pick(view));
   };
   return {
+    cancelInterrupt: run((current) => current.cancelInterrupt),
     interrupt: run((current) => current.interrupt),
+    prepareInterrupt: run((current) => current.prepareInterrupt),
     refresh: run((current) => current.refresh),
     send: run((current) => current.send),
     setDraft: (text: string) => {

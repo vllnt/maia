@@ -66,6 +66,7 @@ function ProjectPicker({
             onPress={() => {
               onPick(project.id);
             }}
+            pressed={project.id === projectId}
             size="compact"
             variant={project.id === projectId ? "primary" : "secondary"}
           >
@@ -97,6 +98,7 @@ function AccountPicker({
             onPress={() => {
               onChange({ ...withoutConnection, executor: option.kind });
             }}
+            pressed={withoutConnection.executor === option.kind}
             size="compact"
             variant={
               withoutConnection.executor === option.kind
@@ -113,6 +115,7 @@ function AccountPicker({
           onPress={() => {
             onChange(withoutConnection);
           }}
+          pressed={connectionId === undefined}
           size="compact"
           variant={connectionId === undefined ? "primary" : "secondary"}
         >
@@ -124,6 +127,7 @@ function AccountPicker({
             onPress={() => {
               onChange({ ...fields, connectionId: connection.connectionId });
             }}
+            pressed={connectionId === connection.connectionId}
             size="compact"
             variant={
               connectionId === connection.connectionId ? "primary" : "secondary"
@@ -144,14 +148,12 @@ export function CreationForm({
   index,
   mode,
   onChange,
-  workspaceId,
 }: {
   readonly choices: CreationChoices;
   readonly fields: CreationFields;
   readonly index: PortfolioIndex;
   readonly mode: "bulk" | "single";
   readonly onChange: (fields: CreationFields) => void;
-  readonly workspaceId?: string;
 }) {
   const textLabel =
     mode === "bulk" ? "Tasks, one per line" : "First message (optional)";
@@ -168,7 +170,8 @@ export function CreationForm({
       />
       <AccountPicker choices={choices} fields={fields} onChange={onChange} />
       <Text color="$mutedForeground" fontSize="$caption">
-        {`Model: Node default; this Node offers no model choice yet. Execution Workspace: ${workspaceId ?? (fields.projectId === undefined ? "pick a Project" : "none ready")}.`}
+        Model: Node default; this Node offers no model choice yet. The preview
+        names the Project’s ready execution Workspace.
       </Text>
       <View gap="$space1">
         <Label>{textLabel}</Label>

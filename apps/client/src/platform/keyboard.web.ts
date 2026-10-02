@@ -1,36 +1,62 @@
 import type { KeyboardPort, KeyPress } from "../features/cockpit";
 
-const editableTarget = (target: EventTarget | null): boolean => {
-  if (!(target instanceof HTMLElement)) return false;
-  return (
-    target.isContentEditable ||
+const mac = /mac|iphone|ipad/iu.test(navigator.platform);
+
+const element = (target: EventTarget | null): Element | undefined =>
+  target instanceof Element ? target : undefined;
+
+const editableTarget = (target?: Element): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable ||
     target instanceof HTMLInputElement ||
     target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement
+    target instanceof HTMLSelectElement);
+
+const surfaceOf = (target?: Element): KeyPress["surface"] => {
+  const surface = target?.closest('[id^="keyboard-surface-"]')?.id;
+  if (surface === "keyboard-surface-composer") return "composer";
+  return surface === "keyboard-surface-work" ? "work" : undefined;
+};
+
+const scrolls = (target?: Element): boolean => {
+  if (!(target instanceof HTMLElement) || target === document.body)
+    return false;
+  const { overflowX, overflowY } = getComputedStyle(target);
+  return (
+    (/auto|scroll/u.test(overflowY) &&
+      target.scrollHeight > target.clientHeight) ||
+    (/auto|scroll/u.test(overflowX) && target.scrollWidth > target.clientWidth)
   );
 };
 
-const mac = /mac|iphone|ipad/iu.test(navigator.platform);
+const ARROW_OWNERS =
+  '[role="tab"], [role="tablist"], [role="radio"], [role="radiogroup"], [role="slider"], [role="listbox"], [role="menu"]';
+const CONTROLS =
+  'button, a[href], [role="button"], [role="link"], [role="tab"]';
 
-const inDialog = (target: EventTarget | null): boolean =>
-  target instanceof Element &&
-  target.closest('[role="dialog"], [aria-modal="true"]') !== null;
+const within = (target: Element | undefined, selector: string): boolean =>
+  target?.closest(selector) instanceof Element;
 
-const onControl = (target: EventTarget | null): boolean =>
-  target instanceof Element &&
-  target.closest(
-    'button, a[href], [role="button"], [role="link"], [role="tab"]',
-  ) !== null;
-
-const press = (event: KeyboardEvent): KeyPress => ({
-  alt: event.altKey,
-  editable: editableTarget(event.target),
-  inDialog: inDialog(event.target),
-  key: event.key,
-  mod: mac ? event.metaKey : event.ctrlKey,
-  onControl: onControl(event.target),
-  shift: event.shiftKey,
-});
+const press = (event: KeyboardEvent): KeyPress => {
+  const target = element(event.target);
+  const surface = surfaceOf(target);
+  return {
+    alt: event.altKey,
+    editable: editableTarget(target),
+    extraModifier: mac ? event.ctrlKey : event.metaKey,
+    inDialog:
+      surface === undefined &&
+      within(target, '[role="dialog"], [aria-modal="true"]'),
+    inTerminal: within(target, ".xterm"),
+    key: event.key,
+    mod: mac ? event.metaKey : event.ctrlKey,
+    nowhere: target === undefined || target === document.body,
+    onControl: within(target, CONTROLS),
+    ownsArrows: within(target, ARROW_OWNERS) || scrolls(target),
+    shift: event.shiftKey,
+    ...(surface === undefined ? {} : { surface }),
+  };
+};
 
 /**
  * One window-level listener for the whole client, in the capture phase:

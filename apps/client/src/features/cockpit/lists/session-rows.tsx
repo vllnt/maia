@@ -23,6 +23,7 @@ export const ROW_HEIGHT = 64;
 type RowProps = {
   readonly badge: { readonly label: string; readonly tone: BadgeTone };
   readonly detail: string;
+  readonly focusRef: (handle: null | RowHandle) => void;
   readonly label: string;
   readonly onPress: () => void;
   readonly selected: boolean;
@@ -32,13 +33,19 @@ type RowProps = {
 function SessionRow({
   badge,
   detail,
+  focusRef,
   label,
   onPress,
   selected,
   title,
 }: RowProps) {
   return (
-    <InteractiveFrame label={label} onPress={onPress} role="button">
+    <InteractiveFrame
+      focusRef={focusRef}
+      label={label}
+      onPress={onPress}
+      role="button"
+    >
       {({ focused, pressed }) => (
         <View
           backgroundColor={selected || pressed ? "$accent" : "$background"}
@@ -79,28 +86,49 @@ function SessionRow({
 }
 
 /** Keeps the selected row in view as the keyboard moves it. */
-const useScrollToSelected = <TItem,>(
+type RowHandle = { readonly focus: () => void };
+
+/**
+ * Keeps the selected row in view and, when `focusRequest` changes, moves
+ * real keyboard focus to it (a roving focus), so a screen reader follows.
+ */
+const useSelectedRow = <TItem,>(
   items: readonly TItem[],
-  selectedIndex: number,
+  selected: {
+    readonly focusRequest: number;
+    readonly id?: string;
+    readonly index: number;
+  },
 ) => {
   const list = useRef<FlatList<TItem>>(null);
+  const rows = useRef(new Map<string, RowHandle>());
+  const { focusRequest, id, index } = selected;
   useEffect(() => {
-    if (selectedIndex >= 0 && selectedIndex < items.length)
+    if (index >= 0 && index < items.length)
       list.current?.scrollToIndex({
         animated: false,
-        index: selectedIndex,
+        index,
         viewPosition: 0.5,
       });
-  }, [items.length, selectedIndex]);
-  return list;
+  }, [items.length, index]);
+  useEffect(() => {
+    if (focusRequest > 0 && id !== undefined) rows.current.get(id)?.focus();
+  }, [focusRequest, id]);
+  const register = (rowId: string) => (handle: null | RowHandle) => {
+    if (handle === null) rows.current.delete(rowId);
+    else rows.current.set(rowId, handle);
+  };
+  return { list, register };
 };
 
 export function AttentionList({
+  focusRequest,
   index,
   items,
   onOpen,
   selectedId,
 }: {
+  readonly focusRequest: number;
   readonly index: PortfolioIndex;
   readonly items: readonly AttentionItem[];
   readonly onOpen: (sessionId: string) => void;
@@ -109,7 +137,11 @@ export function AttentionList({
   const selectedIndex = items.findIndex(
     (item) => item.sessionId === selectedId,
   );
-  const list = useScrollToSelected(items, selectedIndex);
+  const { list, register } = useSelectedRow(items, {
+    focusRequest,
+    index: selectedIndex,
+    ...(selectedId === undefined ? {} : { id: selectedId }),
+  });
   return (
     <VirtualList
       data={items}
@@ -124,6 +156,7 @@ export function AttentionList({
           <SessionRow
             badge={{ label: reason, tone: attentionTone(item.reason) }}
             detail={`${item.sessionId} · updated ${item.updatedAt.slice(11, 19)}`}
+            focusRef={register(item.sessionId)}
             label={`${reason}: ${project}, ${item.sessionId}${selected ? ", selected" : ""}`}
             onPress={() => {
               onOpen(item.sessionId);
@@ -139,16 +172,22 @@ export function AttentionList({
 }
 
 export function PortfolioList({
+  focusRequest,
   onOpen,
   rows,
   selectedId,
 }: {
+  readonly focusRequest: number;
   readonly onOpen: (sessionId: string) => void;
   readonly rows: readonly PortfolioRow[];
   readonly selectedId?: string;
 }) {
   const selectedIndex = rows.findIndex((row) => row.sessionId === selectedId);
-  const list = useScrollToSelected(rows, selectedIndex);
+  const { list, register } = useSelectedRow(rows, {
+    focusRequest,
+    index: selectedIndex,
+    ...(selectedId === undefined ? {} : { id: selectedId }),
+  });
   return (
     <VirtualList
       data={rows}
@@ -161,6 +200,7 @@ export function PortfolioList({
           <SessionRow
             badge={{ label: item.state, tone: stateTone(item.state) }}
             detail={detail}
+            focusRef={register(item.sessionId)}
             label={`${item.state}: ${item.projectName}, ${item.sessionId}${selected ? ", selected" : ""}`}
             onPress={() => {
               onOpen(item.sessionId);

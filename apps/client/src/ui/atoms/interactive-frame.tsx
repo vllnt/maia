@@ -23,6 +23,8 @@ export type InteractiveFrameProps = {
   onFocus?: () => void;
   onHoverIn?: () => void;
   onPress?: () => void;
+  /** A toggle's state, announced as `aria-pressed`. */
+  pressed?: boolean;
   role?: AccessibilityRole;
   selected?: boolean;
   style?:
@@ -38,6 +40,7 @@ export function InteractiveFrame({
   onFocus,
   onHoverIn,
   onPress,
+  pressed,
   role,
   selected,
   style,
@@ -46,6 +49,7 @@ export function InteractiveFrame({
   return (
     <Pressable
       {...interactiveAccessibilityProps({ disabled, label, role, selected })}
+      aria-pressed={pressed}
       aria-selected={role === "tab" ? selected : undefined}
       onBlur={() => {
         setFocused(false);

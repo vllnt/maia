@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type {
   CockpitClient,
@@ -77,8 +77,15 @@ function PhaseActions({
   );
 }
 
-function PhaseBody({ phase }: { readonly phase: CreationPhase }) {
-  if (phase.kind === "preview") return <PreviewList preview={phase.preview} />;
+function PhaseBody({
+  index,
+  phase,
+}: {
+  readonly index: PortfolioIndex;
+  readonly phase: CreationPhase;
+}) {
+  if (phase.kind === "preview")
+    return <PreviewList index={index} preview={phase.preview} />;
   if (phase.kind === "running" || phase.kind === "done")
     return <OutcomeList outcomes={phase.outcomes} preview={phase.preview} />;
   if (phase.kind === "failed")
@@ -99,12 +106,15 @@ export function CreateSheet({
   index,
   initialProjectId,
   mode,
+  onBusy,
   onClose,
 }: {
   readonly client: CockpitClient;
   readonly index: PortfolioIndex;
   readonly initialProjectId?: string;
   readonly mode: "bulk" | "single";
+  /** A running batch keeps the sheet open until every item settles. */
+  readonly onBusy: (busy: boolean) => void;
   readonly onClose: () => void;
 }) {
   const [fields, setFields] = useState<CreationFields>({
@@ -119,10 +129,16 @@ export function CreateSheet({
     mode === "bulk" ? "Create Sessions from task lines" : "New Session";
   const canPreview =
     fields.projectId !== undefined &&
-    creation.workspaceId !== undefined &&
     (mode === "single" || fields.text.trim() !== "");
+  const busy = creation.phase.kind === "running";
+  useEffect(() => {
+    onBusy(busy);
+  }, [busy, onBusy]);
+  const close = () => {
+    if (!busy) onClose();
+  };
   return (
-    <OverlayFrame label={title} onClose={onClose} width={640}>
+    <OverlayFrame label={title} onClose={close} width={640}>
       <Text color="$foreground" fontSize="$body" fontWeight="600">
         {title}
       </Text>
@@ -135,18 +151,15 @@ export function CreateSheet({
               index={index}
               mode={mode}
               onChange={setFields}
-              {...(creation.workspaceId === undefined
-                ? {}
-                : { workspaceId: creation.workspaceId })}
             />
           ) : undefined}
-          <PhaseBody phase={creation.phase} />
+          <PhaseBody index={index} phase={creation.phase} />
         </View>
       </ScrollSurface>
       <PhaseActions
         canPreview={canPreview}
         creation={creation}
-        onClose={onClose}
+        onClose={close}
       />
     </OverlayFrame>
   );

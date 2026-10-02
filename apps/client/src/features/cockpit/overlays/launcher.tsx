@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type CockpitScope,
+  type CommandAvailability,
   type LauncherResult,
   type PortfolioIndex,
   searchLauncher,
@@ -67,11 +68,13 @@ type KeyEvent = { readonly nativeEvent: { readonly key: string } };
 
 /** One searchable launcher for scopes, Projects, Sessions and commands. */
 export function Launcher({
+  available,
   index,
   onChoose,
   onClose,
   scope,
 }: {
+  readonly available: CommandAvailability;
   readonly index: PortfolioIndex;
   readonly onChoose: (result: LauncherResult) => void;
   readonly onClose: () => void;
@@ -81,8 +84,8 @@ export function Launcher({
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const results = useMemo(
-    () => searchLauncher(index, scope, query),
-    [index, query, scope],
+    () => searchLauncher(index, scope, { available, input: query }),
+    [available, index, query, scope],
   );
   useEffect(() => {
     input.current?.focus();

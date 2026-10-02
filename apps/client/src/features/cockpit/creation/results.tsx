@@ -1,21 +1,46 @@
 import type {
   CreationOutcome,
   CreationPreview,
+  PortfolioIndex,
 } from "@maiaos/client-core/cockpit";
 import { Text, View } from "@tamagui/core";
 
 import { Badge, semanticLabelProps } from "../../../ui/atoms";
 
-import { outcomeDetail, stageTone, taskOf } from "./phase";
+import {
+  outcomeDetail,
+  previewTarget,
+  shownTask,
+  stageTone,
+  taskOf,
+} from "./phase";
+
+const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
 
 /** The exact list a person confirms, with what the client left out. */
 export function PreviewList({
+  index,
   preview,
 }: {
+  readonly index: PortfolioIndex;
   readonly preview: CreationPreview;
 }) {
+  const projectName =
+    index.projects.get(preview.projectId)?.name ?? preview.projectId;
   return (
     <View gap="$space1">
+      {previewTarget(preview, projectName, (at) => clock.format(at)).map(
+        (line) => (
+          <Text
+            color="$foreground"
+            fontSize="$caption"
+            key={line}
+            userSelect="text"
+          >
+            {line}
+          </Text>
+        ),
+      )}
       <Text
         color="$foreground"
         fontSize="$bodySmall"
@@ -43,9 +68,9 @@ export function PreviewList({
           color="$foreground"
           fontSize="$caption"
           key={item.index}
-          numberOfLines={2}
+          userSelect="text"
         >
-          {`${String(item.index + 1)}. ${taskOf(preview, item.index)}`}
+          {`${String(item.index + 1)}. ${shownTask(item.task)}`}
         </Text>
       ))}
     </View>

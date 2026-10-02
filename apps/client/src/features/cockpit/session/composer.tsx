@@ -31,10 +31,13 @@ export function Composer({
   actions,
   open,
   state,
+  surfaceId,
 }: {
   readonly actions: ComposerActions;
   readonly open: boolean;
   readonly state?: SessionViewState;
+  /** The keyboard-surface ID that lets mod+Enter send from this field. */
+  readonly surfaceId: string;
 }) {
   const { onDraft, onInterrupt, onRefresh, onSend, onStop, onWait } = actions;
   const [text, setText] = useDraftText(state?.draft ?? "");
@@ -52,6 +55,7 @@ export function Composer({
         {...semanticLabelProps("Message this Session")}
         minHeight={72}
         multiline
+        nativeID={surfaceId}
         onChangeText={(next) => {
           setText(next);
           onDraft(next);
@@ -70,8 +74,11 @@ export function Composer({
         <Button disabled={!open || busy} onPress={onInterrupt}>
           Interrupt
         </Button>
-        <Button disabled={!open || busy} onPress={onWait}>
-          Wait
+        <Button
+          disabled={!open || busy || state?.waiting === true}
+          onPress={onWait}
+        >
+          {state?.waiting === true ? "Waiting…" : "Wait"}
         </Button>
         <Button onPress={onRefresh} variant="ghost">
           Refresh

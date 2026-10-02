@@ -8,6 +8,7 @@ import type { RefObject } from "react";
 
 import type { InputFieldHandle } from "../../ui/atoms";
 
+import { keyboardSurface } from "./keyboard-port";
 import { AttentionList, PortfolioControls, PortfolioList } from "./lists";
 import { SessionDetail, type SessionDetailControls } from "./session";
 import type { CockpitUiAction, CockpitUiState } from "./ui.model";
@@ -43,17 +44,12 @@ function Detail({
   return (
     <SessionDetail
       client={client}
+      composerSurface={keyboardSurface("composer")}
       key={sessionId}
       onBack={() => {
         dispatch({ type: "focus" });
       }}
       onControls={onControls}
-      onInterrupt={() => {
-        dispatch({
-          overlay: { kind: "interrupt", sessionId },
-          type: "overlay",
-        });
-      }}
       onStop={() => {
         dispatch({ overlay: { kind: "stop", sessionId }, type: "overlay" });
       }}
@@ -86,6 +82,7 @@ export function WorkBody(props: Props) {
       </Text>
     ) : (
       <AttentionList
+        focusRequest={ui.focusRequest}
         index={state.index}
         items={state.attention}
         onOpen={open}
@@ -115,7 +112,12 @@ export function WorkBody(props: Props) {
           {...(scope === undefined ? {} : { scope })}
         />
       )}
-      <PortfolioList onOpen={open} rows={page?.rows ?? []} {...selection} />
+      <PortfolioList
+        focusRequest={ui.focusRequest}
+        onOpen={open}
+        rows={page?.rows ?? []}
+        {...selection}
+      />
     </View>
   );
 }

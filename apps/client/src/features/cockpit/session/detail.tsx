@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { type ComponentRef, useEffect, useRef } from "react";
 
 import type {
   CockpitClient,
@@ -14,13 +14,14 @@ import {
   ScrollSurface,
   semanticLabelProps,
 } from "../../../ui/atoms";
+import { ConfirmAction } from "../overlays";
 
 import { Composer } from "./composer";
 import { TurnEntry } from "./turn-entry";
 import { useSessionView } from "./use-view";
 
 export type SessionDetailControls = {
-  readonly interrupt: () => void;
+  readonly prepareInterrupt: () => void;
   readonly send: () => void;
   readonly wait: () => void;
 };
@@ -46,6 +47,11 @@ function DetailHeader({
   readonly state?: SessionViewState;
 }) {
   const session = state?.session;
+  const heading = useRef<ComponentRef<typeof Heading>>(null);
+  // Opening a Session moves focus to its heading.
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
   return (
     <>
       <View
@@ -64,6 +70,8 @@ function DetailHeader({
           fontWeight="600"
           level={3}
           numberOfLines={1}
+          ref={heading}
+          tabIndex={-1}
         >
           {projectName}
         </Heading>
@@ -99,9 +107,9 @@ function Timeline({ state }: { readonly state?: SessionViewState }) {
 
 type Props = {
   readonly client: CockpitClient;
+  readonly composerSurface: string;
   readonly onBack: () => void;
   readonly onControls: (controls?: SessionDetailControls) => void;
-  readonly onInterrupt: () => void;
   readonly onStop: () => void;
   readonly projectName: string;
   readonly runtime?: SessionRuntime;
@@ -115,22 +123,28 @@ type Props = {
  */
 export function SessionDetail({
   client,
+  composerSurface,
   onControls,
-  onInterrupt,
   onStop,
   sessionId,
   ...header
 }: Props) {
-  const { interrupt, refresh, send, setDraft, state, wait } = useSessionView(
-    client,
-    sessionId,
-  );
+  const {
+    cancelInterrupt,
+    interrupt,
+    prepareInterrupt,
+    refresh,
+    send,
+    setDraft,
+    state,
+    wait,
+  } = useSessionView(client, sessionId);
   useEffect(() => {
-    onControls({ interrupt, send, wait });
+    onControls({ prepareInterrupt, send, wait });
     return () => {
       onControls();
     };
-  }, [interrupt, onControls, send, wait]);
+  }, [onControls, prepareInterrupt, send, wait]);
   const open = state?.turns.some((turn) => OPEN.has(turn.state)) ?? false;
   const known = state === undefined ? {} : { state };
   return (
@@ -147,15 +161,47 @@ export function SessionDetail({
       <Composer
         actions={{
           onDraft: setDraft,
-          onInterrupt,
+          onInterrupt: prepareInterrupt,
           onRefresh: refresh,
           onSend: send,
           onStop,
           onWait: wait,
         }}
         open={open}
+        surfaceId={composerSurface}
+        {...known}
+      />
+      <InterruptConfirm
+        onCancel={cancelInterrupt}
+        onConfirm={interrupt}
         {...known}
       />
     </View>
+  );
+}
+
+/** Shows the exact turn, revision and command an interrupt will use. */
+function InterruptConfirm({
+  onCancel,
+  onConfirm,
+  state,
+}: {
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+  readonly state?: SessionViewState;
+}) {
+  const request = state?.pendingInterrupt;
+  if (request === undefined) return null;
+  const retry =
+    state?.notice?.kind === "failed" &&
+    state.notice.action === "interrupt" &&
+    state.notice.reason === "outcome_unknown";
+  return (
+    <ConfirmAction
+      action={retry ? "Retry interrupt" : "Interrupt turn"}
+      detail={`Interrupt ${request.turnId} at revision ${request.expectedRevision} (command ${request.commandId}). The turn settles as interrupted.${retry ? " The last attempt has an unknown outcome; this repeats the same command." : ""}`}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    />
   );
 }
