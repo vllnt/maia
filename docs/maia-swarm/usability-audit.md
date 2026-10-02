@@ -1,9 +1,10 @@
 # Codex and Claude Code usability audit
 
 Status: audit of 2 October 2026 on `f1868f8`, with the quick wins it found
-fixed ([decision](../decisions.md#d-070)). It asks one question: how fast does a newcomer get from a checkout to
-Claude Code or Codex driving a fan-out of Codex and Claude Code workers through
-Maia, and where does a person or an LLM brain get stuck?
+fixed ([decision](../decisions.md#d-070)). It asks one question: how fast does
+a newcomer get from a checkout to Claude Code or Codex driving a fan-out of
+Codex and Claude Code workers through Maia, and where does a person or an LLM
+brain get stuck?
 
 **Method.** Every run used throwaway state: a temporary `MAIA_HOME` and Node
 runtime root, the fake vendor executors of
@@ -38,7 +39,7 @@ grows.
 
    | Measure                         | Before this pass                   | Now                    |
    | ------------------------------- | ---------------------------------- | ---------------------- |
-   | Tool calls                      | 43 (counted from the old Skill)    | 35                     |
+   | Tool calls, besides polls       | 43 (counted from the old Skill)    | 35                     |
    | Interrupt                       | failed, and failed the Session     | settles `interrupted`  |
    | Largest tool result             | 2.3 KiB (`node_status`)            | 1.5 KiB (`observe`)    |
    | Result bytes for the whole loop | about 33 KiB                       | 27 KiB (≈ 6.8k tokens) |
@@ -46,8 +47,10 @@ grows.
    | Latency per call (fakes)        | 3–26 ms; `initialize` 111 ms       | same                   |
    | Ids from results the brain uses | Workspace, 4 Sessions, 6 turns     | same                   |
 
-   The brain also chooses 16 command ids. The whole test, Node start
-   included, runs in about 3.5 seconds.
+   The brain also chooses 16 command ids. Polls (re-reading a starting
+   Session or a running turn) come on top and depend on the real workers;
+   with the fakes there were none. The whole test, Node start included, runs
+   in about 4 seconds.
 
 4. **Codex as the brain.** "Codex Skill packaging pending" turned out to need
    no new package: Codex 0.160 reads `.claude-plugin/marketplace.json`, so
@@ -63,18 +66,18 @@ grows.
 
 ## Friction, ranked
 
-| #   | Friction                                                                                                                                   | Status                                                                                    |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| 1   | Interrupting a Codex or Claude Code turn failed the whole Session: the turn worker settled the interrupted turn a second time              | Fixed, with a scheduler regression test and the end-to-end test                           |
-| 2   | `turn_interrupt` was documented with the turn's revision; following the docs always failed with a conflict                                 | Fixed in the tool description, the Skill and the CLI reference                            |
-| 3   | Revision tax: the old Skill re-read each Session before every send, stop and resume, and a conflict did not say the current revision       | Fixed: the Skill names the result that carries each revision; conflicts name the revision |
-| 4   | `invalid_argument` said only "The command input is invalid."                                                                               | Fixed: the message names each failing field, never its value                              |
-| 5   | `node_unavailable` gave no next step                                                                                                       | Fixed: it says how to start the Node                                                      |
-| 6   | "Every account is busy, limited or used up" named no account; the default cap of 2 Sessions per account stayed hidden                      | Fixed: the message names each account's state and how to free a slot                      |
-| 7   | Codex packaging was listed as pending                                                                                                      | Fixed: documented, checked with Codex 0.160.0, guarded by a tooling test                  |
-| 8   | `pnpm dev:cli` and `dev:doctor` did not notice `~/.local/bin` missing from `PATH`                                                          | Fixed: both print the `export PATH` line                                                  |
-| 9   | Mutation results embed the full receipt (about 40% of each 1 KiB result), and `tools/list` costs ≈ 3.9k tokens                             | Next: compact results or a receipt reference; the test keeps the budget                   |
-| 10  | A brain polls `session_show` until `running`, `turn_wait` holds at most 4 s per MCP call, and `turn_send` refuses a Session still starting | Roadmap: S12a live lane, or a bounded wait for `running`                                  |
+| #   | Friction                                                                                                                                                                           | Status                                                                                    |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| 1   | Interrupting a Codex or Claude Code turn failed the whole Session: the turn worker settled the interrupted turn a second time; the next queued turn could also vanish from observe | Fixed, with scheduler regression tests and the end-to-end test                            |
+| 2   | `turn_interrupt` was documented with the turn's revision; following the docs always failed with a conflict                                                                         | Fixed in the tool description, the Skill and the CLI reference                            |
+| 3   | Revision tax: the old Skill re-read each Session before every send, stop and resume, and a conflict did not say the current revision                                               | Fixed: the Skill names the result that carries each revision; conflicts name the revision |
+| 4   | `invalid_argument` said only "The command input is invalid."                                                                                                                       | Fixed: the message names each failing field, never its value                              |
+| 5   | `node_unavailable` gave no next step                                                                                                                                               | Fixed: it says how to start the Node                                                      |
+| 6   | "Every account is busy, limited or used up" named no account; the default cap of 2 Sessions per account stayed hidden                                                              | Fixed: the message names each account's state and how to free a slot                      |
+| 7   | Codex packaging was listed as pending                                                                                                                                              | Fixed: documented, checked with Codex 0.160.0, guarded by a tooling test                  |
+| 8   | `pnpm dev:cli` and `dev:doctor` did not notice `~/.local/bin` missing from `PATH`                                                                                                  | Fixed: both print the `export PATH` line                                                  |
+| 9   | Mutation results embed the full receipt (about 40% of each 1 KiB result), and `tools/list` costs ≈ 3.9k tokens                                                                     | Next: compact results or a receipt reference; the test keeps the budget                   |
+| 10  | A brain polls `session_show` until `running`, `turn_wait` holds at most 4 s per MCP call, and `turn_send` refuses a Session still starting                                         | Roadmap: S12a live lane, or a bounded wait for `running`                                  |
 
 Smaller items:
 
