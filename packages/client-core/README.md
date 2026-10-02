@@ -41,8 +41,9 @@ platform transport; React components only render its state.
 | `interaction`, `interaction-view`  | Record-only questions and answers, with recovery of unknown outcomes  |
 | `presentation`, `portfolio`        | Bounded Workspace, Project and Session list reads                     |
 
-- **Deadlines and uncertainty.** Every request gets a unique message ID and a
-  5.5-second client deadline. A timed-out query is retryable; a timed-out
+- **Deadlines and uncertainty.** Every request gets a unique message ID from
+  the package `IdGenerator` (Effect `Random` by default) and a 5.5-second
+  client deadline. A timed-out query is retryable; a timed-out
   mutation is `outcome_unknown` and is reconciled with its original command
   ID, never retried as a new one.
 - **Fail closed.** Token, Workspace, orchestrator and relay services are

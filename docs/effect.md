@@ -35,7 +35,10 @@ Write a workflow as `Effect.fn` or `Effect.gen` and `yield*` its steps. Lift a
 third-party Promise once, in its adapter, with `Effect.tryPromise` (or
 `Effect.promise` when it cannot fail), and a callback API with
 `Effect.callback`. Run a program once at the process entry, not in every
-function.
+function. The Expo client has no single entry: its React hooks, event
+handlers and vendor callbacks start programs only through the runtime bridge
+in `apps/client/src/platform/runtime`, which returns a canceller for effect
+cleanup and reports every exit.
 
 ## Restricted imports
 
@@ -62,7 +65,8 @@ one instead of setting variables. JSON is decoded with
 `Schema.decodeUnknownEffect(Schema.fromJsonString(schema))`. Time comes from
 `Clock.currentTimeMillis` or `DateTime.now`, random numbers from `Random`, and
 identifiers from the `Crypto` service or one `IdGenerator` service per
-package.
+package (client-core and the client each define one as a context reference
+whose default draws from `Random`, so tests seed or replace it).
 
 ## Module state
 
