@@ -14,7 +14,10 @@ import {
 import { builtinModules } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { makeNodeRuntimeError, NodeRuntimeError } from "../../../errors.js";
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../../../errors/index.js";
 
 const MANAGED_PI_WORKER_PACKAGE = "@maiaos/agent";
 const MANAGED_PI_WORKER_ENTRY = "dist/managed-worker/main.js";

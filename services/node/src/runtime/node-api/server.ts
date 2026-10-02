@@ -1,0 +1,1095 @@
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http";
+import type { Socket } from "node:net";
+import type { Duplex } from "node:stream";
+
+import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import {
+  localNodeRequestChannel,
+  MAX_NODE_API_BODY_BYTES,
+  MAX_NODE_API_HEADER_BYTES,
+  MAX_NODE_API_HEADER_COUNT,
+  MAX_NODE_API_OBSERVATION_FRAME_BYTES,
+  NODE_API_HTTP_METHOD,
+  NODE_API_INVOCATION_CREDENTIAL_HEADER,
+  NODE_API_JSON_CONTENT_TYPE,
+  NODE_API_LOOPBACK_HOST,
+  NODE_API_OBSERVATION_PATH,
+  NODE_API_OPERATION_PATH,
+  NODE_API_WEBSOCKET_CLOSE_CODES,
+  NODE_API_WEBSOCKET_PROTOCOL,
+  nodeApiHttpRequestSchema,
+} from "@maiaos/protocol";
+import { INVOCATION_ATTACHMENT_CREDENTIAL_BYTES } from "@maiaos/protocol/invocation-context-candidate";
+import {
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  type Scope,
+  Semaphore,
+} from "effect";
+
+import type { NodeDatabaseResource } from "../../storage/database/node-database.js";
+import {
+  asNodeRuntimeError,
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../errors/index.js";
+
+import {
+  makeNodeApiHeaderDeadline,
+  makeNodeApiPipelineRejectionHandler,
+  rejectNodeApiUpgrade,
+  writeNodeApiHttpBody,
+} from "./http/index.js";
+import {
+  makeNodeApiObservationWebSocket,
+  serveNodeApiObservation,
+} from "./observation/index.js";
+import {
+  localNodeCredentialsMatch,
+  localNodeErrorResponse,
+  type LocalNodeRequestExecutor,
+} from "./request/index.js";
+import { makeNodeApiWorkers } from "./workers.js";
+
+const REQUEST_DEADLINE = "5 seconds";
+const GRACEFUL_CLOSE_DEADLINE = "7 seconds";
+const FORCED_CLOSE_DEADLINE = "2 seconds";
+const MAX_CONNECTIONS = 10;
+// Observations must leave two connection slots for HTTP operations.
+const MAX_OBSERVATIONS = MAX_CONNECTIONS - 2;
+const MAX_NON_CONTROL = MAX_CONNECTIONS - 1;
+const BEARER_PREFIX = "Bearer ";
+// Preserve a leading BOM for JSON rejection; never replace malformed bytes.
+const bodyDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+export type NodeApiServerInput = {
+  readonly cursorSigningKey: Uint8Array;
+  readonly database: Pick<
+    NodeDatabaseResource,
+    "listObservationRecords" | "observationCommits" | "readEventJournalSnapshot"
+  >;
+  readonly executeRequest: LocalNodeRequestExecutor;
+  readonly instanceId: string;
+  readonly localCredential: string;
+  readonly requestForce: Effect.Effect<void>;
+  readonly requestStop: Effect.Effect<void>;
+};
+
+export type NodeApiServerResource = {
+  readonly origin: string;
+};
+
+export const NODE_API_MAX_CONNECTIONS = MAX_CONNECTIONS;
+
+type RuntimeServer = {
+  readonly httpServer: Server;
+  readonly sockets: Set<Socket>;
+  readonly webSockets: Set<NodeWS.WebSocket>;
+  readonly webSocketServer: NodeWS.WebSocketServer;
+};
+
+type RequestRunner = (effect: Effect.Effect<void, unknown>) => unknown;
+
+type RequestAdmission = {
+  readonly awaitIdle: Effect.Effect<void>;
+  readonly connections: Semaphore.Semaphore;
+  readonly dropPipeline: (request: IncomingMessage, socket: Socket) => void;
+  readonly forceTeardown: Effect.Effect<void>;
+  readonly headers: Effect.Success<typeof makeNodeApiHeaderDeadline>;
+  readonly nonControl: Semaphore.Semaphore;
+  readonly observations: Semaphore.Semaphore;
+  readonly run: RequestRunner;
+  readonly unarySockets: WeakSet<Socket>;
+};
+
+type RequestContext = {
+  readonly admission: RequestAdmission;
+  readonly input: NodeApiServerInput;
+  readonly request: IncomingMessage;
+  readonly response: ServerResponse;
+};
+
+const headerBudget = (request: IncomingMessage): number =>
+  request.rawHeaders.reduce(
+    (total, value) => total + Buffer.byteLength(value, "utf8"),
+    0,
+  );
+
+const hasSafeHeaders = (request: IncomingMessage): boolean =>
+  request.rawHeaders.length / 2 <= MAX_NODE_API_HEADER_COUNT &&
+  headerBudget(request) <= MAX_NODE_API_HEADER_BYTES;
+
+const singleHeader = (
+  request: IncomingMessage,
+  name: string,
+): string | undefined => {
+  const values = request.headersDistinct[name];
+  return values?.length === 1 ? values[0] : undefined;
+};
+
+const hasNoBrowserAuthority = (request: IncomingMessage): boolean =>
+  request.headers.origin === undefined &&
+  request.headers.cookie === undefined &&
+  request.headers["sec-fetch-site"] === undefined;
+
+const hasExpectedAuthority = (request: IncomingMessage): boolean => {
+  const host = singleHeader(request, "host");
+  if (host === undefined || !/^127\.0\.0\.1:[1-9][0-9]{0,4}$/u.test(host)) {
+    return false;
+  }
+  const port = Number(host.slice(host.lastIndexOf(":") + 1));
+  return (
+    Number.isSafeInteger(port) &&
+    port >= 1 &&
+    port <= 65_535 &&
+    request.socket.localAddress === NODE_API_LOOPBACK_HOST &&
+    request.socket.localPort === port
+  );
+};
+
+const hasJsonContentType = (request: IncomingMessage): boolean =>
+  singleHeader(request, "content-type") === NODE_API_JSON_CONTENT_TYPE;
+
+const bearerToken = (request: IncomingMessage): string | undefined => {
+  const value = singleHeader(request, "authorization");
+  return value?.startsWith(BEARER_PREFIX)
+    ? value.slice(BEARER_PREFIX.length)
+    : undefined;
+};
+
+const invocationCredential = (
+  request: IncomingMessage,
+): Uint8Array | undefined => {
+  // Absence is optional; ambiguity must not discard an attachment restriction.
+  if (
+    request.headersDistinct[NODE_API_INVOCATION_CREDENTIAL_HEADER] === undefined
+  )
+    return;
+  const encoded = singleHeader(request, NODE_API_INVOCATION_CREDENTIAL_HEADER);
+  if (encoded === undefined) {
+    throw makeNodeRuntimeError(
+      "authentication_failed",
+      "The Node API Invocation attachment must occur exactly once.",
+    );
+  }
+  const bytes = Buffer.from(encoded, "base64url");
+  if (
+    bytes.byteLength !== INVOCATION_ATTACHMENT_CREDENTIAL_BYTES ||
+    bytes.toString("base64url") !== encoded
+  ) {
+    bytes.fill(0);
+    throw makeNodeRuntimeError(
+      "authentication_failed",
+      "The Node API Invocation attachment is invalid.",
+    );
+  }
+  return bytes;
+};
+
+type BodyResume = (effect: Effect.Effect<Buffer, NodeRuntimeError>) => void;
+
+class HttpBodyReader {
+  private readonly chunks: Buffer[] = [];
+  private settled = false;
+  private total = 0;
+
+  readonly onAborted = (): void => {
+    this.finish(
+      Effect.fail(
+        makeNodeRuntimeError(
+          "transport_failed",
+          "The Node API request was aborted.",
+          true,
+        ),
+      ),
+    );
+  };
+
+  readonly onData = (chunk: Buffer): void => {
+    this.total += chunk.byteLength;
+    if (this.total <= MAX_NODE_API_BODY_BYTES) {
+      this.chunks.push(chunk);
+      return;
+    }
+    this.finish(
+      Effect.fail(
+        makeNodeRuntimeError(
+          "frame_too_large",
+          "The Node API request exceeds its body limit.",
+        ),
+      ),
+    );
+    this.request.pause();
+  };
+
+  readonly onEnd = (): void => {
+    this.finish(Effect.succeed(Buffer.concat(this.chunks)));
+  };
+
+  readonly onError = (error: Error): void => {
+    this.finish(
+      Effect.fail(
+        asNodeRuntimeError(
+          error,
+          "transport_failed",
+          "The Node API request body could not be read.",
+        ),
+      ),
+    );
+  };
+
+  constructor(
+    private readonly request: IncomingMessage,
+    private readonly resume: BodyResume,
+  ) {}
+
+  register(): Effect.Effect<unknown> {
+    this.request.on("aborted", this.onAborted);
+    this.request.on("data", this.onData);
+    this.request.on("end", this.onEnd);
+    this.request.on("error", this.onError);
+    return Effect.sync(() => {
+      this.cleanup();
+    });
+  }
+
+  private cleanup(): void {
+    this.request.off("aborted", this.onAborted);
+    this.request.off("data", this.onData);
+    this.request.off("end", this.onEnd);
+    this.request.off("error", this.onError);
+  }
+
+  private finish(effect: Effect.Effect<Buffer, NodeRuntimeError>): void {
+    if (this.settled) return;
+    this.settled = true;
+    this.cleanup();
+    this.resume(effect);
+  }
+}
+
+const readBody = (
+  request: IncomingMessage,
+): Effect.Effect<Buffer, NodeRuntimeError> =>
+  Effect.callback<Buffer, NodeRuntimeError>((resume) =>
+    new HttpBodyReader(request, resume).register(),
+  );
+
+const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
+  ["authentication_failed", 401],
+  ["command_not_implemented", 404],
+  ["deadline_exceeded", 504],
+  ["frame_invalid", 400],
+  ["frame_too_large", 413],
+  ["resource_not_found", 404],
+  ["saturated", 429],
+  ["storage_conflict", 409],
+]);
+
+const statusCode = (code: NodeRuntimeError["code"]): number =>
+  STATUS_CODES.get(code) ?? 500;
+
+const encodeHttpResponse = (value: unknown) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "internal_error",
+        "The Node API response could not be encoded.",
+      ),
+    try: () => JSON.stringify(value),
+  }).pipe(
+    Effect.filterOrFail(
+      (body) => Buffer.byteLength(body, "utf8") <= MAX_NODE_API_BODY_BYTES,
+      () =>
+        makeNodeRuntimeError(
+          "frame_too_large",
+          "The Node API response exceeds its body limit.",
+        ),
+    ),
+  );
+
+const writeJson = Effect.fn("NodeApiServer.writeJson")(function* (
+  response: ServerResponse,
+  value: unknown,
+  status: number,
+) {
+  const body = yield* encodeHttpResponse(value);
+  yield* Effect.sync(() => {
+    response.statusCode = status;
+    // Close unary responses so idle sockets cannot exhaust connection capacity.
+    response.shouldKeepAlive = false;
+    response.setHeader("cache-control", "no-store");
+    response.setHeader("content-length", Buffer.byteLength(body, "utf8"));
+    response.setHeader("content-type", NODE_API_JSON_CONTENT_TYPE);
+    response.setHeader("cross-origin-resource-policy", "same-origin");
+    response.setHeader("x-content-type-options", "nosniff");
+  });
+  yield* writeNodeApiHttpBody(response, body);
+});
+
+const writeError = (
+  response: ServerResponse,
+  error: NodeRuntimeError,
+  correlationId?: string,
+) =>
+  writeJson(
+    response,
+    localNodeErrorResponse(error, correlationId),
+    statusCode(error.code),
+  );
+
+const parseRequest = Effect.fn("NodeApiServer.parseRequest")(function* (
+  request: IncomingMessage,
+) {
+  const bytes = yield* readBody(request).pipe(
+    Effect.timeoutOrElse({
+      duration: REQUEST_DEADLINE,
+      orElse: () =>
+        Effect.fail(
+          makeNodeRuntimeError(
+            "deadline_exceeded",
+            "The Node API request body deadline expired before dispatch.",
+            true,
+          ),
+        ),
+    }),
+  );
+  return yield* Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "frame_invalid",
+        "The Node API request does not match the protocol schema.",
+      ),
+    try: () =>
+      nodeApiHttpRequestSchema.parse(
+        JSON.parse(bodyDecoder.decode(bytes)) as unknown,
+      ),
+  });
+});
+
+const validateRequestHeaders = (
+  request: IncomingMessage,
+): Effect.Effect<void, NodeRuntimeError> => {
+  if (!hasSafeHeaders(request)) {
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "frame_too_large",
+        "The Node API request headers exceed their limits.",
+      ),
+    );
+  }
+  if (!hasExpectedAuthority(request)) {
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "authentication_failed",
+        "The Node API Host authority is invalid.",
+      ),
+    );
+  }
+  if (!hasNoBrowserAuthority(request)) {
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "authentication_failed",
+        "Browser-origin Node API requests are not admitted.",
+      ),
+    );
+  }
+  return Effect.void;
+};
+
+const validOperationRoute = (request: IncomingMessage): boolean =>
+  request.method === NODE_API_HTTP_METHOD &&
+  request.url === NODE_API_OPERATION_PATH &&
+  hasJsonContentType(request);
+
+const requireOperationRoute = (request: IncomingMessage) =>
+  validOperationRoute(request)
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "frame_invalid",
+          "The Node API operation route is invalid.",
+        ),
+      );
+
+const requireBearer = (
+  request: IncomingMessage,
+): Effect.Effect<string, NodeRuntimeError> => {
+  const token = bearerToken(request);
+  return token === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "authentication_failed",
+          "Node API bearer authentication is required.",
+        ),
+      )
+    : Effect.succeed(token);
+};
+
+const readInvocationCredential = (request: IncomingMessage) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "authentication_failed",
+        "The Node API Invocation attachment is invalid.",
+      ),
+    try: () => invocationCredential(request),
+  });
+
+const outcomeStatus = (
+  outcome: Effect.Success<ReturnType<LocalNodeRequestExecutor>>,
+): number =>
+  outcome.response.payload.ok
+    ? 200
+    : statusCode(
+        outcome.response.payload.error.code as NodeRuntimeError["code"],
+      );
+
+type RequestAuthentication = {
+  readonly credential?: Uint8Array;
+  readonly token: string;
+};
+
+const authenticateRequest = Effect.fn("NodeApiServer.authenticate")(function* (
+  request: IncomingMessage,
+  input: NodeApiServerInput,
+) {
+  const token = yield* requireBearer(request);
+  if (!localNodeCredentialsMatch(input.localCredential, token)) {
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "authentication_failed",
+        "Node API bearer authentication failed.",
+      ),
+    );
+  }
+  const credential = yield* readInvocationCredential(request);
+  return {
+    ...(credential === undefined ? {} : { credential }),
+    token,
+  } satisfies RequestAuthentication;
+});
+
+const executeParsedRequest = Effect.fn("NodeApiServer.executeParsed")(
+  function* (
+    context: RequestContext,
+    authentication: RequestAuthentication,
+    request: Effect.Success<ReturnType<typeof parseRequest>>,
+  ) {
+    // Operation handlers own post-dispatch interruption and reconciliation;
+    // the transport must neither time them out nor mask scoped shutdown.
+    const outcome = yield* context.input.executeRequest(
+      request,
+      authentication.token,
+      authentication.credential,
+    );
+    yield* writeJson(
+      context.response,
+      outcome.response,
+      outcomeStatus(outcome),
+    );
+    if (outcome.stop) yield* context.input.requestStop;
+  },
+);
+
+const dispatchParsedRequest = (
+  context: RequestContext,
+  authentication: RequestAuthentication,
+  request: Effect.Success<ReturnType<typeof parseRequest>>,
+) => {
+  const execute = executeParsedRequest(context, authentication, request);
+  return localNodeRequestChannel(request.payload) === "control"
+    ? execute
+    : withAdmission(
+        context.admission.nonControl,
+        execute,
+        Effect.fail(
+          makeNodeRuntimeError(
+            "saturated",
+            "The Node API ordinary operation limit was reached.",
+            true,
+          ),
+        ),
+      );
+};
+
+const executeOperation = Effect.fn("NodeApiServer.executeOperation")(function* (
+  context: RequestContext,
+) {
+  yield* requireOperationRoute(context.request);
+  const authentication = yield* authenticateRequest(
+    context.request,
+    context.input,
+  );
+  yield* Effect.gen(function* () {
+    const request = yield* parseRequest(context.request);
+    yield* dispatchParsedRequest(context, authentication, request).pipe(
+      Effect.catch((error) =>
+        writeError(context.response, error, request.messageId),
+      ),
+    );
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        authentication.credential?.fill(0);
+      }),
+    ),
+  );
+});
+
+const handleRequest = (context: RequestContext) =>
+  validateRequestHeaders(context.request).pipe(
+    Effect.andThen(executeOperation(context)),
+    Effect.catch((error) =>
+      context.response.headersSent
+        ? Effect.sync(() => context.response.destroy())
+        : writeError(
+            context.response,
+            asNodeRuntimeError(
+              error,
+              "transport_failed",
+              "The Node API request could not be served.",
+            ),
+          ),
+    ),
+    // Defects and interruption bypass typed error envelopes. Release the socket
+    // without inventing an operation result or replacing the failed Effect.
+    Effect.onError(() =>
+      Effect.sync(() => {
+        context.response.destroy();
+      }),
+    ),
+    Effect.withSpan("maia.node.http.request", { root: true }),
+  );
+
+const requestedWebSocketProtocols = (request: IncomingMessage): string[] =>
+  (singleHeader(request, "sec-websocket-protocol") ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0);
+
+const validateUpgrade = (request: IncomingMessage): boolean =>
+  hasSafeHeaders(request) &&
+  hasExpectedAuthority(request) &&
+  hasNoBrowserAuthority(request) &&
+  request.method === "GET" &&
+  request.url === NODE_API_OBSERVATION_PATH &&
+  requestedWebSocketProtocols(request).includes(NODE_API_WEBSOCKET_PROTOCOL);
+
+const beginHttpClose = (
+  runtime: RuntimeServer,
+  closed: Deferred.Deferred<true>,
+): void => {
+  if (!runtime.httpServer.listening) {
+    Deferred.doneUnsafe(closed, Effect.succeed(true));
+    return;
+  }
+  runtime.webSockets.forEach((socket) => {
+    if (socket.readyState === NodeWS.WebSocket.OPEN) {
+      socket.close(
+        NODE_API_WEBSOCKET_CLOSE_CODES.serverShutdown,
+        "server_shutdown",
+      );
+    }
+  });
+  runtime.httpServer.close((error) => {
+    Deferred.doneUnsafe(
+      closed,
+      error === undefined
+        ? Effect.succeed(true)
+        : Effect.logError(
+            "maia.node.http_close_failed",
+            new Map<string, unknown>([["code", "transport_failed"]]),
+          ).pipe(Effect.as(true)),
+    );
+  });
+};
+
+const forceNativeClose = (
+  runtime: RuntimeServer,
+  closed: Deferred.Deferred<true>,
+) =>
+  Effect.gen(function* () {
+    yield* Effect.sync(() => {
+      runtime.webSockets.forEach((socket) => {
+        socket.terminate();
+      });
+      runtime.sockets.forEach((socket) => socket.destroy());
+    });
+    const forced = yield* Deferred.await(closed).pipe(
+      Effect.timeoutOption(FORCED_CLOSE_DEADLINE),
+    );
+    if (Option.isNone(forced)) {
+      yield* Effect.logError("maia.node.http_forced_close_deadline");
+    }
+  });
+
+type ForceCloseRuntimeInput = {
+  readonly closed: Deferred.Deferred<true>;
+  readonly forceTeardown: Effect.Effect<void>;
+  readonly requestForce: Effect.Effect<void>;
+  readonly runtime: RuntimeServer;
+};
+
+const forceCloseRuntime = Effect.fn("NodeApiServer.forceClose")(function* (
+  input: ForceCloseRuntimeInput,
+) {
+  // Force notification and native closure progress independently. Owned worker
+  // teardown starts after both settle, preserving callback ownership.
+  const [forceExit, nativeCloseExit] = yield* Effect.all(
+    [
+      input.requestForce.pipe(Effect.exit),
+      forceNativeClose(input.runtime, input.closed).pipe(Effect.exit),
+    ],
+    { concurrency: "unbounded" },
+  );
+  const teardownExit = yield* input.forceTeardown.pipe(Effect.exit);
+  const failureCauses: Cause.Cause<never>[] = [];
+  if (Exit.isFailure(forceExit)) failureCauses.push(forceExit.cause);
+  if (Exit.isFailure(nativeCloseExit))
+    failureCauses.push(nativeCloseExit.cause);
+  if (Exit.isFailure(teardownExit)) failureCauses.push(teardownExit.cause);
+  const firstFailure = failureCauses[0];
+  if (firstFailure !== undefined) {
+    return yield* Effect.failCause(
+      failureCauses
+        .slice(1)
+        .reduce(
+          (combined, cause) => Cause.combine(combined, cause),
+          firstFailure,
+        ),
+    );
+  }
+});
+
+type CloseRuntimeInput = {
+  readonly awaitIdle: Effect.Effect<void>;
+  readonly forceTeardown: Effect.Effect<void>;
+  readonly requestForce: Effect.Effect<void>;
+  readonly runtime: RuntimeServer;
+};
+
+const closeRuntime = Effect.fn("NodeApiServer.close")(function* (
+  input: CloseRuntimeInput,
+) {
+  const closed = yield* Deferred.make<true>();
+  yield* Effect.sync(() => {
+    beginHttpClose(input.runtime, closed);
+  });
+  // Disconnected callers can leave dispatched work behind after native close.
+  // Both transport and owned fibers must drain within the same grace budget.
+  const graceful = yield* Deferred.await(closed).pipe(
+    Effect.andThen(input.awaitIdle),
+    Effect.timeoutOption(GRACEFUL_CLOSE_DEADLINE),
+  );
+  if (Option.isSome(graceful)) return;
+  yield* forceCloseRuntime({
+    closed,
+    forceTeardown: input.forceTeardown,
+    requestForce: input.requestForce,
+    runtime: input.runtime,
+  });
+});
+
+const withAdmission = <TValue, TError>(
+  permits: Semaphore.Semaphore,
+  operation: Effect.Effect<TValue, TError>,
+  saturated: Effect.Effect<TValue, TError>,
+): Effect.Effect<TValue, TError> =>
+  permits
+    .withPermitsIfAvailable(1)(operation)
+    .pipe(
+      Effect.flatMap((result) =>
+        Option.isSome(result) ? Effect.succeed(result.value) : saturated,
+      ),
+    );
+
+type PortResume = (effect: Effect.Effect<number, NodeRuntimeError>) => void;
+
+class HttpListenerStartup {
+  readonly onError = (error: Error): void => {
+    this.cleanup();
+    this.resume(
+      Effect.fail(
+        asNodeRuntimeError(
+          error,
+          "transport_failed",
+          "The Node API loopback listener could not start.",
+        ),
+      ),
+    );
+  };
+
+  readonly onListening = (): void => {
+    this.cleanup();
+    const address = this.server.address();
+    this.resume(
+      address === null || typeof address === "string"
+        ? Effect.fail(
+            makeNodeRuntimeError(
+              "transport_failed",
+              "The Node API loopback listener did not expose a TCP port.",
+            ),
+          )
+        : Effect.succeed(address.port),
+    );
+  };
+
+  constructor(
+    private readonly server: Server,
+    private readonly resume: PortResume,
+  ) {}
+
+  register(): Effect.Effect<unknown> {
+    this.server.once("error", this.onError);
+    this.server.once("listening", this.onListening);
+    this.server.listen({ host: NODE_API_LOOPBACK_HOST, port: 0 });
+    return Effect.sync(() => {
+      this.cleanup();
+    });
+  }
+
+  private cleanup(): void {
+    this.server.off("error", this.onError);
+    this.server.off("listening", this.onListening);
+  }
+}
+
+const listenHttpServer = (
+  server: Server,
+): Effect.Effect<number, NodeRuntimeError> =>
+  Effect.callback<number, NodeRuntimeError>((resume) =>
+    new HttpListenerStartup(server, resume).register(),
+  );
+
+const saturatedConnection = (response: ServerResponse) =>
+  writeError(
+    response,
+    makeNodeRuntimeError(
+      "saturated",
+      "The Node API connection limit was reached.",
+      true,
+    ),
+  );
+
+const makeHttpHandler =
+  (input: NodeApiServerInput, admission: RequestAdmission) =>
+  (request: IncomingMessage, response: ServerResponse): void => {
+    admission.headers.complete(request.socket);
+    admission.unarySockets.add(request.socket);
+    void admission.run(
+      withAdmission(
+        admission.connections,
+        handleRequest({ admission, input, request, response }),
+        saturatedConnection(response),
+      ),
+    );
+  };
+
+type UpgradeRequest = {
+  readonly head: Buffer;
+  readonly request: IncomingMessage;
+  readonly socket: Duplex;
+};
+
+type UpgradeResume = (
+  effect: Effect.Effect<NodeWS.WebSocket, NodeRuntimeError>,
+) => void;
+
+class WebSocketUpgradeReceiver {
+  private settled = false;
+
+  constructor(
+    private readonly server: NodeWS.WebSocketServer,
+    private readonly upgrade: UpgradeRequest,
+    private readonly resume: UpgradeResume,
+  ) {}
+
+  readonly onClose = (): void => {
+    this.fail();
+  };
+
+  readonly onError = (error: Error): void => {
+    this.fail(error);
+  };
+
+  register(): Effect.Effect<void> {
+    this.upgrade.socket.once("close", this.onClose);
+    this.upgrade.socket.once("error", this.onError);
+    try {
+      this.server.handleUpgrade(
+        this.upgrade.request,
+        this.upgrade.socket,
+        this.upgrade.head,
+        (webSocket) => {
+          this.settle(Effect.succeed(webSocket));
+        },
+      );
+    } catch (error) {
+      this.fail(error);
+    }
+    return Effect.sync(() => {
+      this.cleanup();
+    });
+  }
+
+  private cleanup(): void {
+    this.upgrade.socket.off("close", this.onClose);
+    this.upgrade.socket.off("error", this.onError);
+  }
+
+  private fail(error?: unknown): void {
+    this.settle(
+      Effect.fail(
+        asNodeRuntimeError(
+          error,
+          "transport_failed",
+          "The Node API observation upgrade failed.",
+        ),
+      ),
+    );
+  }
+
+  private settle(
+    effect: Effect.Effect<NodeWS.WebSocket, NodeRuntimeError>,
+  ): void {
+    if (this.settled) return;
+    this.settled = true;
+    this.cleanup();
+    this.resume(effect);
+  }
+}
+
+const upgradeWebSocket = (
+  server: NodeWS.WebSocketServer,
+  upgrade: UpgradeRequest,
+) =>
+  Effect.callback<NodeWS.WebSocket, NodeRuntimeError>((resume) =>
+    new WebSocketUpgradeReceiver(server, upgrade, resume).register(),
+  );
+
+const trackWebSocket = (
+  socket: NodeWS.WebSocket,
+  webSockets: Set<NodeWS.WebSocket>,
+): void => {
+  webSockets.add(socket);
+  socket.once("close", () => {
+    webSockets.delete(socket);
+  });
+};
+
+const observeWebSocket = (
+  socket: NodeWS.WebSocket,
+  input: NodeApiServerInput,
+  webSockets: Set<NodeWS.WebSocket>,
+) => {
+  trackWebSocket(socket, webSockets);
+  return serveNodeApiObservation(socket, {
+    cursorSigningKey: input.cursorSigningKey,
+    database: input.database,
+    instanceId: input.instanceId,
+    localCredential: input.localCredential,
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        webSockets.delete(socket);
+        if (socket.readyState !== NodeWS.WebSocket.CLOSED) socket.terminate();
+      }),
+    ),
+    Effect.withSpan("maia.node.websocket.observation", { root: true }),
+  );
+};
+
+type UpgradeContext = {
+  readonly admission: RequestAdmission;
+  readonly input: NodeApiServerInput;
+  readonly runtime: RuntimeServer;
+};
+
+const admitObservation = (context: UpgradeContext, upgrade: UpgradeRequest) =>
+  withAdmission(
+    context.admission.connections,
+    withAdmission(
+      context.admission.observations,
+      upgradeWebSocket(context.runtime.webSocketServer, upgrade).pipe(
+        Effect.flatMap((webSocket) =>
+          observeWebSocket(
+            webSocket,
+            context.input,
+            context.runtime.webSockets,
+          ),
+        ),
+      ),
+      rejectNodeApiUpgrade(
+        upgrade.socket,
+        400,
+        "The Node API observation limit was reached.",
+      ),
+    ),
+    rejectNodeApiUpgrade(
+      upgrade.socket,
+      400,
+      "The Node API connection limit was reached.",
+    ),
+  );
+
+const admitUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) =>
+  withAdmission(
+    context.admission.nonControl,
+    admitObservation(context, upgrade),
+    rejectNodeApiUpgrade(
+      upgrade.socket,
+      400,
+      "The Node API non-control limit was reached.",
+    ),
+  );
+
+const handleUpgrade =
+  (
+    runtime: RuntimeServer,
+    admission: RequestAdmission,
+    input: NodeApiServerInput,
+  ) =>
+  (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
+    admission.headers.complete(request.socket);
+    // An upgrade must not bypass the unary limit or write ahead of its response.
+    if (admission.unarySockets.has(request.socket)) {
+      socket.pause();
+      return;
+    }
+    if (!validateUpgrade(request)) {
+      void admission.run(
+        rejectNodeApiUpgrade(
+          socket,
+          400,
+          "Invalid Node API observation upgrade.",
+        ),
+      );
+      return;
+    }
+    void admission.run(
+      admitUpgrade({ admission, input, runtime }, { head, request, socket }),
+    );
+  };
+
+const installRuntimeHandlers = (
+  runtime: RuntimeServer,
+  admission: RequestAdmission,
+  input: NodeApiServerInput,
+) =>
+  Effect.sync(() => {
+    runtime.httpServer.on("connection", (socket) => {
+      runtime.sockets.add(socket);
+      socket.once("close", () => {
+        runtime.sockets.delete(socket);
+      });
+      void admission.run(admission.headers.guard(socket));
+    });
+    runtime.httpServer.on("upgrade", handleUpgrade(runtime, admission, input));
+    runtime.httpServer.on("dropRequest", admission.dropPipeline);
+    return runtime;
+  });
+
+const makeHttpServer = (
+  input: NodeApiServerInput,
+  admission: RequestAdmission,
+): Server => {
+  const server = createServer(
+    {
+      maxHeaderSize: MAX_NODE_API_HEADER_BYTES,
+      requireHostHeader: true,
+    },
+    makeHttpHandler(input, admission),
+  );
+  server.headersTimeout = 5000;
+  server.maxConnections = MAX_CONNECTIONS;
+  server.maxHeadersCount = MAX_NODE_API_HEADER_COUNT;
+  // Later pipelined operations must not execute behind an undeliverable response.
+  server.maxRequestsPerSocket = 1;
+  server.requestTimeout = 5000;
+  return server;
+};
+
+const makeWebSocketServer = (
+  webSocketConstructor: typeof NodeWS.WebSocket,
+): NodeWS.WebSocketServer =>
+  new NodeWS.WebSocketServer({
+    autoPong: false,
+    clientTracking: false,
+    handleProtocols: (protocols) =>
+      protocols.has(NODE_API_WEBSOCKET_PROTOCOL)
+        ? NODE_API_WEBSOCKET_PROTOCOL
+        : false,
+    maxPayload: MAX_NODE_API_OBSERVATION_FRAME_BYTES,
+    noServer: true,
+    perMessageDeflate: false,
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- ws defines this constructor option name.
+    WebSocket: webSocketConstructor,
+  });
+
+const makeAdmission = Effect.gen(function* () {
+  const workers = yield* makeNodeApiWorkers;
+  return {
+    ...workers,
+    connections: yield* Semaphore.make(MAX_CONNECTIONS),
+    dropPipeline: yield* makeNodeApiPipelineRejectionHandler,
+    headers: yield* makeNodeApiHeaderDeadline,
+    nonControl: yield* Semaphore.make(MAX_NON_CONTROL),
+    observations: yield* Semaphore.make(MAX_OBSERVATIONS),
+    unarySockets: new WeakSet<Socket>(),
+  } satisfies RequestAdmission;
+});
+
+const acquire = Effect.fn("NodeApiServer.acquire")(function* (
+  input: NodeApiServerInput,
+): Effect.fn.Return<NodeApiServerResource, NodeRuntimeError, Scope.Scope> {
+  const admission = yield* makeAdmission;
+  const runtime: RuntimeServer = {
+    httpServer: makeHttpServer(input, admission),
+    sockets: new Set<Socket>(),
+    webSockets: new Set<NodeWS.WebSocket>(),
+    webSocketServer: makeWebSocketServer(
+      yield* makeNodeApiObservationWebSocket,
+    ),
+  };
+  yield* Effect.acquireRelease(
+    installRuntimeHandlers(runtime, admission, input),
+    () =>
+      closeRuntime({
+        awaitIdle: admission.awaitIdle,
+        forceTeardown: admission.forceTeardown,
+        requestForce: input.requestForce,
+        runtime,
+      }),
+  );
+  const port = yield* listenHttpServer(runtime.httpServer);
+  const origin = `http://${NODE_API_LOOPBACK_HOST}:${String(port)}`;
+  yield* Effect.logInfo(
+    "maia.node.http_ready",
+    new Map<string, unknown>([["origin", origin]]),
+  );
+  return { origin };
+});
+
+export class NodeApiServer extends Context.Service<
+  NodeApiServer,
+  { readonly acquire: typeof acquire }
+>()("@maiaos/node/runtime/NodeApiServer") {
+  static readonly layer = Layer.succeed(
+    NodeApiServer,
+    NodeApiServer.of({ acquire }),
+  );
+}

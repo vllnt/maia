@@ -4,7 +4,10 @@ import * as NodeStream from "@effect/platform-node-shared/NodeStream";
 import { Deferred, Effect, Ref } from "effect";
 import * as Semaphore from "effect/Semaphore";
 
-import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../errors/index.js";
 
 import {
   type ManagedOrdinaryProcess,

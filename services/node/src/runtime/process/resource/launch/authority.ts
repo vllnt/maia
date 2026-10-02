@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors.js";
+} from "../../../errors/index.js";
 import type { RegisteredProcessResourceLaunchRequest } from "../contract/index.js";
 
 const repositoryChangedError = (): NodeRuntimeError =>

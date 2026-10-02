@@ -5,7 +5,7 @@ import { Deferred, Effect, type Fiber, Semaphore } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors.js";
+} from "../../../errors/index.js";
 import {
   processResourcePolicy,
   type ResourceUnavailableReason,

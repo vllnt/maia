@@ -104,13 +104,13 @@ import {
   type LocalCredentialResource,
 } from "../runtime/local-credential.js";
 import {
-  NodeApiServer,
-  type NodeApiServerResource,
-} from "../runtime/node-api-server.js";
-import {
   makeLocalNodeRequestExecutor,
   type NodeRequestExecutorInput,
-} from "../runtime/node-request-executor.js";
+} from "../runtime/node-api/request/executor.js";
+import {
+  NodeApiServer,
+  type NodeApiServerResource,
+} from "../runtime/node-api/server.js";
 import {
   type LifecycleMetricState,
   makeNodeObservability,

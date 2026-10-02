@@ -22,8 +22,8 @@ import { makeInvocationAttachmentResolver } from "../../invocation-context/appli
 import { revokeActiveInvocationSessionAttachments } from "../../invocation-context/attachment-storage.js";
 import { makeInvocationAttachmentStore } from "../../invocation-context/attachment-store.js";
 import { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
-import { NodeApiServer } from "../../runtime/node-api-server.js";
-import { makeLocalNodeRequestExecutor } from "../../runtime/node-request-executor.js";
+import { makeLocalNodeRequestExecutor } from "../../runtime/node-api/request/executor.js";
+import { NodeApiServer } from "../../runtime/node-api/server.js";
 import type { CodexLaunchAuthorization } from "../../runtime/process/resource/contract/contract.js";
 import {
   hasAuthorizedSpawn,

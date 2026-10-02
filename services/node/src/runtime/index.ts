@@ -4,7 +4,7 @@ export {
   makeNodeRuntimeError,
   NodeRuntimeError,
   type NodeRuntimeErrorCode,
-} from "./errors.js";
+} from "./errors/index.js";
 export {
   acquireProcessOwnedLock,
   InstanceLock,
@@ -16,14 +16,11 @@ export {
   LocalCredential,
   type LocalCredentialResource,
 } from "./local-credential.js";
-export {
-  NodeApiServer,
-  type NodeApiServerResource,
-} from "./node-api-server.js";
+export { NodeApiServer, type NodeApiServerResource } from "./node-api/index.js";
 export {
   makeLocalNodeRequestExecutor,
   type NodeRequestExecutorInput,
-} from "./node-request-executor.js";
+} from "./node-api/request/index.js";
 export {
   type LifecycleMetricState,
   makeNodeObservability,

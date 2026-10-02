@@ -3,7 +3,7 @@ import { Cause, Effect, MutableRef, Queue, Stream } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors.js";
+} from "../../../errors/index.js";
 import { processResourcePolicy } from "../contract/index.js";
 
 type OutputKind = "stderr" | "stdout";

@@ -1,4 +1,4 @@
-import { makeNodeRuntimeError } from "../../../errors.js";
+import { makeNodeRuntimeError } from "../../../errors/index.js";
 
 import type {
   AuthorizationProjection,

@@ -4,7 +4,10 @@ import { localNodeStatusResultSchema } from "@maiaos/protocol";
 import { Deferred, Effect, Fiber, Ref, type Scope, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../errors/index.js";
 
 import {
   type CodexLaunchAuthorization,

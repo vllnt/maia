@@ -5,7 +5,7 @@ import { Effect, Predicate } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors.js";
+} from "../../../errors/index.js";
 
 const WINDOWS_TREE_KILL_DEADLINE_MS = 750;
 const PROCESS_REAP_DEADLINE_MS = 1000;

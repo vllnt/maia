@@ -9,7 +9,7 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../../errors.js";
+} from "../../../../errors/index.js";
 import {
   PROCESS_HOST_PROTOCOL_VERSION,
   type ProcessHostTargetTriple,

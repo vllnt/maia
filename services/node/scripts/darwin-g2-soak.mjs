@@ -34,7 +34,7 @@ import { verifyReleaseManifest } from "../../../scripts/lib/release-manifest-ver
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
-} from "../dist/runtime/errors.js";
+} from "../dist/runtime/errors/errors.js";
 import { makePosixNativeProcessHostBootstrap } from "../dist/runtime/process/resource/native-host/posix-bootstrap.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "../dist/runtime/process/resource/native-host/protocol/contract.js";
 import { ProcessResourceManager } from "../dist/runtime/process/resource/service.js";
@@ -66,7 +66,7 @@ const digestPattern = /^[0-9a-f]{64}$/u;
 const maximumRuntimeModuleFiles = 256;
 
 /**
- * @typedef {import("../dist/runtime/errors.js").NodeRuntimeError} NodeRuntimeError
+ * @typedef {import("../dist/runtime/errors/errors.js").NodeRuntimeError} NodeRuntimeError
  * @typedef {import("../dist/runtime/process/resource/contract/contract.js").ManagedProcess} ManagedProcess
  * @typedef {import("../dist/runtime/process/resource/contract/contract.js").ManagedProcessSamplingDiagnostics} ManagedProcessSamplingDiagnostics
  * @typedef {import("../dist/runtime/process/resource/contract/contract.js").ProcessCleanupOutcome} ProcessCleanupOutcome
@@ -911,7 +911,7 @@ try {
       helperPath,
       helperSha256: await sha256(helperPath),
       managerErrorsModuleSha256: await sha256(
-        join(packageDirectory, "dist/runtime/errors.js"),
+        join(packageDirectory, "dist/runtime/errors/errors.js"),
       ),
       managerRuntimeModules: runtimeModules,
       soakRunnerSha256: await sha256(fileURLToPath(import.meta.url)),

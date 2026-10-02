@@ -15,7 +15,7 @@ import {
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors.js";
+} from "../../../errors/index.js";
 import {
   type ProcessLaunchAuthorization,
   processResourcePolicy,

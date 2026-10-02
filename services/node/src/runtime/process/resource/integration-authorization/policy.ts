@@ -1,6 +1,6 @@
 import { isAbsolute, normalize } from "node:path";
 
-import { makeNodeRuntimeError } from "../../../errors.js";
+import { makeNodeRuntimeError } from "../../../errors/index.js";
 
 import {
   type CommandInput,

@@ -4,7 +4,7 @@ import { PassThrough } from "node:stream";
 import { Deferred, Effect, Semaphore } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { NodeRuntimeError } from "../../../errors.js";
+import type { NodeRuntimeError } from "../../../errors/index.js";
 import {
   processResourcePolicy,
   type RegisteredProcessResourceLaunchRequest,

@@ -10,7 +10,7 @@ import {
   fixture,
   supportsDarwinHost,
 } from "../../../testing/darwin-native-host.js";
-import { makeNodeRuntimeError } from "../../errors.js";
+import { makeNodeRuntimeError } from "../../errors/index.js";
 
 import { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
 import { ProcessResourceManager } from "./service.js";

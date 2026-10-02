@@ -1,6 +1,6 @@
 import type { Effect, Scope, Stream } from "effect";
 
-import type { NodeRuntimeError } from "../../../errors.js";
+import type { NodeRuntimeError } from "../../../errors/index.js";
 import type {
   InvocationAttachmentLaunchAuthorization,
   ResolvedManagedPiWorkerArtifact,

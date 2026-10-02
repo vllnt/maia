@@ -18,8 +18,8 @@ import { Effect, Fiber, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../runtime/errors.js";
-import { NodeApiServer } from "../runtime/node-api-server.js";
-import { makeLocalNodeRequestExecutor } from "../runtime/node-request-executor.js";
+import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/executor.js";
+import { NodeApiServer } from "../runtime/node-api/server.js";
 import type { CodexLaunchAuthorization } from "../runtime/process/resource/contract/contract.js";
 import {
   hasAuthorizedSpawn,

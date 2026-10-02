@@ -9,11 +9,11 @@ import {
 import type { VoicePiRelayResult } from "@maiaos/protocol/voice-pi-relay";
 import { Effect, Exit } from "effect";
 
-import { issuePreviewProof } from "../application/preview-proof.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors.js";
+import { issuePreviewProof } from "../runtime/preview-proof.js";
 import type { NodeDatabaseResource } from "../storage/database/node-database.js";
 
 import type { VoicePiRelayEffect } from "./effect.js";

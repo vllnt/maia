@@ -11,7 +11,7 @@ import {
   stderrTelemetryWriter,
 } from "../telemetry/index.js";
 
-import type { NodeRuntimeErrorCode } from "./errors.js";
+import type { NodeRuntimeErrorCode } from "./errors/index.js";
 
 export type LifecycleMetricState =
   "draining" | "draining.forced" | "failed" | "ready" | "starting" | "stopped";

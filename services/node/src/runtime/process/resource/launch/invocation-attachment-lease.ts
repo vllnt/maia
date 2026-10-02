@@ -10,7 +10,10 @@ import { join } from "node:path";
 
 import { Effect, type Scope } from "effect";
 
-import { asNodeRuntimeError, type NodeRuntimeError } from "../../../errors.js";
+import {
+  asNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../../errors/index.js";
 
 import type { InvocationAttachmentNativeLease } from "./invocation-attachment.js";
 

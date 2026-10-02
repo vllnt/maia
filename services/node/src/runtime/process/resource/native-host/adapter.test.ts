@@ -11,7 +11,7 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors.js";
+} from "../../../errors/index.js";
 import type { RegisteredProcessResourceLaunchRequest } from "../contract/index.js";
 
 import {

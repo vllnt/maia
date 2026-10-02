@@ -1,6 +1,9 @@
 import { Effect, Layer } from "effect";
 
-import { makeNodeRuntimeError, type NodeRuntimeError } from "../../errors.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../errors/index.js";
 
 import {
   type DarwinVouchedTargetExpectation,

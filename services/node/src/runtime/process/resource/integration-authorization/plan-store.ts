@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import { makeNodeRuntimeError } from "../../../errors.js";
+import { makeNodeRuntimeError } from "../../../errors/index.js";
 
 import {
   CODEX_INTEGRATION,

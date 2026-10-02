@@ -21,7 +21,7 @@ import {
   supportsDarwinHost,
   waitForActiveCount,
 } from "../../../testing/darwin-native-host.js";
-import { makeNodeRuntimeError } from "../../errors.js";
+import { makeNodeRuntimeError } from "../../errors/index.js";
 
 import {
   hasAuthorizedSpawn,

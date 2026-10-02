@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 
-import { makeNodeRuntimeError, NodeRuntimeError } from "../../../errors.js";
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../../../errors/index.js";
 
 import type {
   PlanRow,

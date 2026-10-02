@@ -3,7 +3,7 @@ import { Clock, Deferred, Effect, type Stream } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors.js";
+} from "../../../errors/index.js";
 import {
   type ManagedProcessExit,
   type ProcessCleanupOutcome,

@@ -1,6 +1,6 @@
 import type { Effect, Scope } from "effect";
 
-import type { NodeRuntimeError } from "../../../errors.js";
+import type { NodeRuntimeError } from "../../../errors/index.js";
 import type { VendorIntegration } from "../integration-authorization/index.js";
 
 import type {

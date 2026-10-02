@@ -3,7 +3,7 @@ import { Clock, Effect, Result, type Semaphore } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors.js";
+} from "../../../errors/index.js";
 import type {
   ProcessTerminationReason,
   ProcessTreeSnapshot,

@@ -10,7 +10,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../../../storage/schema/migrations.js";
-import { NodeRuntimeError } from "../../../errors.js";
+import { NodeRuntimeError } from "../../../errors/index.js";
 
 import {
   applyCodexIntegrationAuthorization,

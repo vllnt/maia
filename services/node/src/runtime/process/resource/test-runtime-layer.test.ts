@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeNodeRuntimeError } from "../../errors.js";
+import { makeNodeRuntimeError } from "../../errors/index.js";
 
 import {
   hasAuthorizedSpawn,

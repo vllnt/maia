@@ -3,7 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { Deferred } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { NodeRuntimeError } from "../../../errors.js";
+import type { NodeRuntimeError } from "../../../errors/index.js";
 import {
   processResourcePolicy,
   type RegisteredProcessResourceLaunchRequest,

@@ -16,7 +16,7 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "./errors.js";
+} from "./errors/index.js";
 import type { ResolvedProfilePaths } from "./profile-paths.js";
 
 const MAX_ACQUIRE_ATTEMPTS = 64;
