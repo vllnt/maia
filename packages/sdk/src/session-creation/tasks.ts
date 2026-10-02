@@ -7,7 +7,7 @@ import {
 } from "@maiaos/protocol";
 
 import type { LocalNodeClient } from "../client/index.js";
-import type { ClientErrorKind } from "../request/index.js";
+import type { MaiaError } from "../request/index.js";
 
 /** One batch never exceeds what `session.observe` follows by ID. */
 export const MAX_SESSION_CREATION_TASKS = 32;
@@ -77,10 +77,9 @@ export type SessionCreationOperation =
   "session.create" | "session.show" | "session.start" | "turn.send";
 
 export type SessionCreationOutcome = {
-  readonly error?: {
-    readonly code?: string;
-    readonly kind: ClientErrorKind;
-    readonly operation: SessionCreationOperation;
+  /** Why the item stopped; `operationId` names the step that failed. */
+  readonly error?: MaiaError & {
+    readonly operationId: SessionCreationOperation;
   };
   readonly index: number;
   /** The requests already sent, replayed unchanged on retry. */

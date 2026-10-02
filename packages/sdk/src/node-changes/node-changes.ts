@@ -1,5 +1,11 @@
-import type { NodeApiObservationSubscribe } from "@maiaos/protocol";
+import type {
+  NodeApiObservationFrame,
+  NodeApiObservationSubscribe,
+} from "@maiaos/protocol";
+import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+
+import type { StreamRelay } from "../stream/index.js";
 
 import { watchNodeChangesStream } from "./effect.js";
 
@@ -25,33 +31,46 @@ export type NodeChangesSubscribe = Omit<
   "authentication"
 >;
 
-/** One raw Node frame from the relay, or why the relay closed. */
-export type NodeChangesRelayEvent =
-  | { readonly kind: "closed"; readonly reason: string }
-  | { readonly kind: "frame"; readonly text: string };
+/** Commits and snapshots are the frames that can leave a client's copy stale. */
+export const reduceNodeChanges = (
+  frame: NodeApiObservationFrame,
+): NodeChange | undefined => {
+  if (frame.kind === "event")
+    return {
+      aggregateTypes: frame.data.records.map((record) => record.aggregateType),
+      changed: frame.data.records.map((record) => ({
+        id: record.aggregateId,
+        revision: record.aggregateRevision,
+        type: record.aggregateType,
+      })),
+      kind: "records",
+    };
+  if (frame.kind === "snapshot") return { kind: "resync" };
+  return undefined;
+};
 
 /**
- * A platform's observation relay: it sends `subscribe` to the Node with its
- * own credential, passes each text frame to `onEvent`, and resolves to a
- * function that cancels the subscription.
- */
-export type NodeChangesTransport = (
-  subscribe: NodeChangesSubscribe,
-  onEvent: (event: NodeChangesRelayEvent) => void,
-) => Promise<() => Promise<void> | void>;
-
-/**
- * Change signals of one Node instance. The SDK builds the subscribe message
- * and validates every frame's size, schema and correlation. Iteration ends
- * after a terminal frame and throws `MaiaClientError` when the relay closes
- * or sends an invalid frame; stopping the iteration cancels the subscription.
+ * Change signals of one Node instance. The SDK builds each subscribe
+ * message, validates every frame's size, schema and correlation, and
+ * resubscribes from the last cursor when the relay closes; a gap or reset
+ * becomes one `resync`. Iteration throws `MaiaClientError` on an invalid
+ * frame or the Node's error frame; stopping it cancels the subscription.
  *
  * @example
- * for await (const change of watchNodeChanges(relay, { instanceId, messageId }))
+ * for await (const change of watchNodeChanges(relay, { instanceId, newId }))
  *   refresh(change);
  */
 export const watchNodeChanges = (
-  transport: NodeChangesTransport,
-  options: { readonly instanceId: string; readonly messageId: string },
+  relay: StreamRelay<NodeChangesSubscribe>,
+  options: {
+    readonly instanceId: string;
+    /** Fresh message IDs, one per subscription, from the caller's generator. */
+    readonly newId: (prefix: "request") => string;
+  },
 ): AsyncIterable<NodeChange> =>
-  Stream.toAsyncIterable(watchNodeChangesStream(transport, options));
+  Stream.toAsyncIterable(
+    watchNodeChangesStream(relay, {
+      instanceId: options.instanceId,
+      nextId: (prefix) => Effect.sync(() => options.newId(prefix)),
+    }),
+  );

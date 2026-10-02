@@ -167,9 +167,8 @@ export {
 export {
   type ChangedAggregate,
   type NodeChange,
-  type NodeChangesRelayEvent,
   type NodeChangesSubscribe,
-  type NodeChangesTransport,
+  reduceNodeChanges,
   watchNodeChanges,
 } from "./node-changes/index.js";
 export {
@@ -277,13 +276,13 @@ export {
 export {
   type CancellationSignal,
   classifyClientError,
-  type ClientErrorClass,
-  type ClientErrorKind,
   createMaiaClient,
   type LocalNodeRequestOptions,
   type MaiaClient,
   MaiaClientError,
   type MaiaClientErrorCode,
+  type MaiaError,
+  type MaiaErrorKind,
   type MaiaRequest,
   type MaiaTransport,
   type RuntimeSchema,
@@ -357,6 +356,7 @@ export {
   type SessionViewItem,
   type SessionViewTurn,
 } from "./session-view/index.js";
+export type { StreamRelay, StreamRelayEvent } from "./stream/index.js";
 export type {
   CapabilityDescriptor,
   ExecutionCatalogGetParameters,

@@ -19,6 +19,7 @@ void test("names a Node refusal by its code and keeps its retry advice", () => {
   assert.deepEqual(
     classifyClientError(remote("saturated", true), { mutation: true }),
     {
+      _tag: "MaiaError",
       code: "saturated",
       kind: "refused",
       retryable: true,
@@ -26,11 +27,21 @@ void test("names a Node refusal by its code and keeps its retry advice", () => {
   );
   assert.deepEqual(
     classifyClientError(remote("role_denied"), { mutation: false }),
-    { code: "role_denied", kind: "denied", retryable: false },
+    {
+      _tag: "MaiaError",
+      code: "role_denied",
+      kind: "denied",
+      retryable: false,
+    },
   );
   assert.deepEqual(
     classifyClientError(remote("command_not_implemented"), { mutation: true }),
-    { code: "command_not_implemented", kind: "unavailable", retryable: false },
+    {
+      _tag: "MaiaError",
+      code: "command_not_implemented",
+      kind: "unavailable",
+      retryable: false,
+    },
   );
   assert.equal(
     classifyClientError(remote("outcome_unknown"), { mutation: true }).kind,
@@ -68,23 +79,78 @@ void test("a request that never left is cancelled, offline or invalid, never unk
       new MaiaClientError("outcome_unknown", "Lost after dispatch."),
     ].map((error) => classifyClientError(error, { mutation: true })),
     [
-      { code: "cancelled", kind: "cancelled", retryable: true },
-      { code: "deadline_exceeded", kind: "offline", retryable: true },
-      { code: "saturated", kind: "offline", retryable: true },
-      { code: "invalid_request", kind: "invalid", retryable: false },
-      { code: "outcome_unknown", kind: "outcome_unknown", retryable: true },
+      {
+        _tag: "MaiaError",
+        code: "cancelled",
+        kind: "cancelled",
+        retryable: true,
+      },
+      {
+        _tag: "MaiaError",
+        code: "deadline_exceeded",
+        kind: "offline",
+        retryable: true,
+      },
+      {
+        _tag: "MaiaError",
+        code: "saturated",
+        kind: "offline",
+        retryable: true,
+      },
+      {
+        _tag: "MaiaError",
+        code: "invalid_request",
+        kind: "invalid",
+        retryable: false,
+      },
+      {
+        _tag: "MaiaError",
+        code: "outcome_unknown",
+        kind: "outcome_unknown",
+        retryable: true,
+      },
     ],
+  );
+});
+
+void test("a stale revision is a conflict and a missing target is not_found, named by operation", () => {
+  assert.deepEqual(
+    classifyClientError(remote("storage_conflict"), {
+      mutation: true,
+      operationId: "session.start",
+    }),
+    {
+      _tag: "MaiaError",
+      code: "storage_conflict",
+      kind: "conflict",
+      operationId: "session.start",
+      retryable: false,
+    },
+  );
+  assert.equal(
+    classifyClientError(remote("resource_not_found"), { mutation: false }).kind,
+    "not_found",
   );
 });
 
 void test("a platform's own reason wins over the transport code", () => {
   assert.deepEqual(
     classifyClientError(native("confirmation_declined"), { mutation: true }),
-    { code: "confirmation_declined", kind: "declined", retryable: false },
+    {
+      _tag: "MaiaError",
+      code: "confirmation_declined",
+      kind: "declined",
+      retryable: false,
+    },
   );
   assert.deepEqual(
     classifyClientError(native("confirmation_unavailable"), { mutation: true }),
-    { code: "confirmation_unavailable", kind: "refused", retryable: true },
+    {
+      _tag: "MaiaError",
+      code: "confirmation_unavailable",
+      kind: "refused",
+      retryable: true,
+    },
   );
   assert.equal(
     classifyClientError(native("request_denied"), { mutation: false }).kind,
@@ -123,6 +189,7 @@ const respond = (reason: string) =>
 
 void test("a declined native confirmation stays declined through a mutation, not outcome_unknown", async () => {
   assert.deepEqual(await respond("confirmation_declined"), {
+    _tag: "MaiaError",
     code: "confirmation_declined",
     kind: "declined",
     retryable: false,

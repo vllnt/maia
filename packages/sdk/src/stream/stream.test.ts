@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { Effect, Exit, Fiber, Option, Stream } from "effect";
+import { TestClock } from "effect/testing";
+
+import type { StreamRelayEvent } from "../index.js";
+
+import { type ResumeStep, resumeStream } from "./effect.js";
+import type { StreamRelay } from "./stream.js";
+
+type Frame = {
+  readonly cursor?: string;
+  readonly id: string;
+  readonly kind: "error" | "frame" | "gap";
+  readonly terminal?: boolean;
+};
+
+type Subscribe = { readonly cursor?: string; readonly messageId: string };
+
+const text = (frame: Frame, messageId: string): StreamRelayEvent => ({
+  kind: "frame",
+  text: JSON.stringify({ ...frame, messageId }),
+});
+
+/**
+ * A relay that answers its n-th subscription with `scripts[n]`, each frame
+ * correlated with that subscription's message ID.
+ */
+const scriptedRelay = (scripts: readonly (readonly ("closed" | Frame)[])[]) => {
+  const subscribed: Subscribe[] = [];
+  const cancelled = { count: 0 };
+  const relay: StreamRelay<Subscribe> = (subscribe, onEvent) => {
+    const script = scripts[subscribed.length] ?? [];
+    subscribed.push(subscribe);
+    script.forEach((entry) => {
+      onEvent(
+        entry === "closed"
+          ? { kind: "closed", reason: "lost" }
+          : text(entry, subscribe.messageId),
+      );
+    });
+    return Promise.resolve(() => {
+      cancelled.count += 1;
+    });
+  };
+  return { cancelled, relay, subscribed };
+};
+
+const decode = (raw: string, messageId: string): Option.Option<Frame> => {
+  const parsed = JSON.parse(raw) as Frame & { readonly messageId: string };
+  return parsed.messageId === messageId
+    ? Option.some({
+        id: parsed.id,
+        kind: parsed.kind,
+        ...(parsed.cursor === undefined ? {} : { cursor: parsed.cursor }),
+        ...(parsed.terminal === undefined ? {} : { terminal: parsed.terminal }),
+      })
+    : Option.none();
+};
+
+const step = (frame: Frame): ResumeStep => {
+  if (frame.kind === "gap") return { kind: "resnapshot" };
+  if (frame.kind === "error")
+    return {
+      error: { code: "policy_denied", message: "Denied.", retryable: false },
+      kind: "error",
+    };
+  return {
+    ...(frame.cursor === undefined ? {} : { cursor: frame.cursor }),
+    kind: "frame",
+  };
+};
+
+const resume = (relay: StreamRelay<Subscribe>) => {
+  let next = 0;
+  return resumeStream({
+    decode,
+    nextId: () =>
+      Effect.sync(() => {
+        next += 1;
+        return `request_${String(next)}`;
+      }),
+    relay,
+    step,
+    subscribe: (messageId, cursor) => ({
+      messageId,
+      ...(cursor === undefined ? {} : { cursor }),
+    }),
+    terminal: (frame) => frame.terminal === true,
+  });
+};
+
+/** Lets the relay's promises resolve before the test clock moves. */
+const settle = Effect.promise(
+  () =>
+    new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    }),
+);
+
+const ids = (items: Iterable<Frame | { readonly kind: "resnapshot" }>) =>
+  [...items].map((item) => ("id" in item ? item.id : item.kind));
+
+void test("resubscribes from the last cursor after a lost relay or a terminal frame, and from none after a gap", async () => {
+  const { cancelled, relay, subscribed } = scriptedRelay([
+    [{ cursor: "c1", id: "a", kind: "frame" }, "closed"],
+    [
+      { cursor: "c2", id: "b", kind: "frame" },
+      { cursor: "c3", id: "c", kind: "frame", terminal: true },
+    ],
+    [{ id: "d", kind: "gap", terminal: true }],
+    [{ cursor: "c4", id: "e", kind: "frame" }],
+  ]);
+  const collected = await Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        Stream.runCollect(Stream.take(resume(relay), 5)),
+      );
+      yield* Effect.forEach(
+        Array.from({ length: 8 }),
+        () => Effect.andThen(settle, TestClock.adjust("500 millis")),
+        { discard: true },
+      );
+      return yield* Fiber.join(fiber);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+  assert.deepEqual(ids(collected), ["a", "b", "c", "resnapshot", "e"]);
+  assert.deepEqual(subscribed, [
+    { messageId: "request_1" },
+    { cursor: "c1", messageId: "request_2" },
+    { cursor: "c3", messageId: "request_3" },
+    { messageId: "request_4" },
+  ]);
+  assert.equal(cancelled.count, 4);
+});
+
+void test("an invalid or foreign frame and the Node's error frame fail the stream", async () => {
+  const foreign = scriptedRelay([]);
+  const invalid: StreamRelay<Subscribe> = (subscribe, onEvent) => {
+    onEvent(text({ id: "x", kind: "frame" }, "request_other"));
+    return foreign.relay(subscribe, onEvent);
+  };
+  const refused = scriptedRelay([[{ id: "x", kind: "error", terminal: true }]]);
+  const exits = await Promise.all(
+    [invalid, refused.relay].map((relay) =>
+      Effect.runPromise(Effect.exit(Stream.runCollect(resume(relay)))),
+    ),
+  );
+  assert.deepEqual(
+    exits.map((exit) =>
+      Exit.isFailure(exit)
+        ? Option.getOrUndefined(Exit.findErrorOption(exit))?.code
+        : "succeeded",
+    ),
+    ["invalid_response", "remote_error"],
+  );
+});

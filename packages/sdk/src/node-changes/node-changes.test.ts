@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Effect, Stream } from "effect";
-
 import {
-  MaiaClientError,
-  type NodeChange,
-  type NodeChangesRelayEvent,
   type NodeChangesSubscribe,
+  type StreamRelayEvent,
   watchNodeChanges,
 } from "../index.js";
 
-const frame = (patch: Record<string, unknown>): NodeChangesRelayEvent => ({
+const frame = (patch: Record<string, unknown>): StreamRelayEvent => ({
   kind: "frame",
   text: JSON.stringify({
     checkpoint: {
@@ -51,20 +47,31 @@ const sessionEvent = frame({
   kind: "event",
 });
 
-/** A relay that replays `events` once subscribed and records what it saw. */
-const relay = (events: readonly NodeChangesRelayEvent[]) => {
-  const seen: { cancelled: number; subscribe?: NodeChangesSubscribe } = {
+/** A relay that answers every subscription with `events` and records what it saw. */
+const relay = (events: readonly StreamRelayEvent[]) => {
+  const seen: { cancelled: number; subscribed: NodeChangesSubscribe[] } = {
     cancelled: 0,
+    subscribed: [],
   };
   return {
     seen,
     transport: (
       subscribe: NodeChangesSubscribe,
-      onEvent: (event: NodeChangesRelayEvent) => void,
+      onEvent: (event: StreamRelayEvent) => void,
     ) => {
-      seen.subscribe = subscribe;
-      queueMicrotask(() => {
-        events.forEach(onEvent);
+      seen.subscribed.push(subscribe);
+      events.forEach((event) => {
+        onEvent(
+          event.kind === "frame"
+            ? {
+                kind: "frame",
+                text: event.text.replace(
+                  "observation_one",
+                  subscribe.messageId,
+                ),
+              }
+            : event,
+        );
       });
       return Promise.resolve(() => {
         seen.cancelled += 1;
@@ -73,60 +80,55 @@ const relay = (events: readonly NodeChangesRelayEvent[]) => {
   };
 };
 
-const collect = async (
-  events: readonly NodeChangesRelayEvent[],
-): Promise<{
-  readonly changes: readonly NodeChange[];
-  readonly error?: unknown;
-  readonly seen: ReturnType<typeof relay>["seen"];
-}> => {
+/** The first `count` changes; leaving the loop cancels the subscription. */
+const firstChanges = async (
+  events: readonly StreamRelayEvent[],
+  count: number,
+) => {
   const { seen, transport } = relay(events);
-  try {
-    const changes = await Effect.runPromise(
-      Stream.runCollect(
-        Stream.fromAsyncIterable(
-          watchNodeChanges(transport, {
-            instanceId: "instance_one",
-            messageId: "observation_one",
-          }),
-          (error) => error,
-        ),
-      ),
-    );
-    return { changes, seen };
-  } catch (error) {
-    return { changes: [], error, seen };
-  }
+  let next = 0;
+  const changes: unknown[] = [];
+  const iterator = watchNodeChanges(transport, {
+    instanceId: "instance_one",
+    newId: () => {
+      next += 1;
+      return `observation_${String(next)}`;
+    },
+  })[Symbol.asyncIterator]();
+  const take = async (): Promise<void> => {
+    if (changes.length >= count) return;
+    const result = await iterator.next();
+    if (result.done === true) return;
+    changes.push(result.value);
+    await take();
+  };
+  await take();
+  await iterator.return?.();
+  return { changes, seen };
 };
 
-void test("subscribes to one Node instance without a credential and turns commits into changes", async () => {
-  const { changes, error, seen } = await collect([
-    frame({ data: { aggregates: [] }, kind: "snapshot", sequence: "0" }),
-    sessionEvent,
-    frame({ data: {}, kind: "heartbeat" }),
-    frame({
-      data: {
-        headEventCursor: "9",
-        oldestAvailableEventCursor: "1",
-        reason: "cursor_expired",
-        recovery: "resubscribe-without-cursor",
+void test("subscribes to one Node instance without a credential and turns commits and snapshots into changes", async () => {
+  const { changes, seen } = await firstChanges(
+    [
+      frame({ data: { aggregates: [] }, kind: "snapshot", sequence: "0" }),
+      sessionEvent,
+      frame({ data: {}, kind: "heartbeat" }),
+    ],
+    2,
+  );
+  assert.deepEqual(seen.subscribed, [
+    {
+      kind: "subscribe",
+      messageId: "observation_1",
+      operationId: "observe.events",
+      parameters: {
+        maxBatchRecords: seen.subscribed[0]?.parameters.maxBatchRecords,
+        scopes: [{ instanceId: "instance_one", kind: "node" }],
       },
-      kind: "gap",
-      terminal: true,
-    }),
-  ]);
-  assert.equal(error, undefined);
-  assert.deepEqual(seen.subscribe, {
-    kind: "subscribe",
-    messageId: "observation_one",
-    operationId: "observe.events",
-    parameters: {
-      maxBatchRecords: seen.subscribe?.parameters.maxBatchRecords,
-      scopes: [{ instanceId: "instance_one", kind: "node" }],
+      protocolVersion: "maia.protocol/v1alpha1",
+      schemaVersion: "maia.node-api/v1",
     },
-    protocolVersion: "maia.protocol/v1alpha1",
-    schemaVersion: "maia.node-api/v1",
-  });
+  ]);
   assert.deepEqual(changes, [
     { kind: "resync" },
     {
@@ -138,32 +140,53 @@ void test("subscribes to one Node instance without a credential and turns commit
   assert.equal(seen.cancelled, 1);
 });
 
-void test("fails on a closed relay, a foreign correlation or a malformed frame", async () => {
-  const failures = await Promise.all([
-    collect([{ kind: "closed", reason: "lost" }]),
-    collect([
+void test("a gap becomes one resync and the next subscription starts without a cursor", async () => {
+  const { changes, seen } = await firstChanges(
+    [
+      sessionEvent,
+      frame({
+        data: {
+          headEventCursor: "9",
+          oldestAvailableEventCursor: "1",
+          reason: "cursor_expired",
+          recovery: "resubscribe-without-cursor",
+        },
+        kind: "gap",
+        terminal: true,
+      }),
+    ],
+    3,
+  );
+  assert.deepEqual(
+    changes.map((change) => (change as { readonly kind: string }).kind),
+    ["records", "resync", "records"],
+  );
+  assert.deepEqual(
+    seen.subscribed.map((subscribe) => subscribe.parameters.afterCursor),
+    [undefined, undefined],
+  );
+});
+
+void test("a foreign or malformed frame fails the iteration", async () => {
+  const failures = await Promise.all(
+    [
       frame({
         correlationId: "observation_other",
         data: {},
         kind: "heartbeat",
       }),
-    ]),
-    collect([{ kind: "frame", text: "{not json" }]),
-    collect([{ kind: "frame", text: "x".repeat(2 * 1024 * 1024) }]),
-  ]);
-  assert.deepEqual(
-    failures.map(({ error }) =>
-      error instanceof MaiaClientError ? error.code : error,
+      { kind: "frame" as const, text: "{not json" },
+      { kind: "frame" as const, text: "x".repeat(2 * 1024 * 1024) },
+    ].map((event) =>
+      firstChanges([event], 1).then(
+        () => "succeeded",
+        (error: unknown) => (error as { readonly code?: string }).code,
+      ),
     ),
-    [
-      "transport_failure",
-      "invalid_response",
-      "invalid_response",
-      "invalid_response",
-    ],
   );
-  assert.deepEqual(
-    failures.map(({ seen }) => seen.cancelled),
-    [1, 1, 1, 1],
-  );
+  assert.deepEqual(failures, [
+    "invalid_response",
+    "invalid_response",
+    "invalid_response",
+  ]);
 });

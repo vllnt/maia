@@ -348,20 +348,24 @@ const sendStep = <TError>(
 
 /** A Session that never ran counts as refused; `classifyClientError` names any other failure. */
 const failedOutcome = (outcome: Outcome, failure: StepFailure): Outcome => {
-  const { code, kind } =
+  const operationId = failure.operation;
+  const error =
     failure.state === undefined
       ? classifyClientError(failure.cause, {
-          mutation: failure.operation !== "session.show",
+          mutation: operationId !== "session.show",
+          operationId,
         })
-      : { code: `session_${failure.state}`, kind: "refused" as const };
+      : {
+          _tag: "MaiaError" as const,
+          code: `session_${failure.state}`,
+          kind: "refused" as const,
+          operationId,
+          retryable: false,
+        };
   return {
     ...outcome,
-    error: {
-      ...(code === undefined ? {} : { code }),
-      kind,
-      operation: failure.operation,
-    },
-    stage: kind === "outcome_unknown" ? "unknown" : "refused",
+    error: { ...error, operationId },
+    stage: error.kind === "outcome_unknown" ? "unknown" : "refused",
   };
 };
 

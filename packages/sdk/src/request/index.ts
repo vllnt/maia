@@ -1,7 +1,7 @@
 export {
   classifyClientError,
-  type ClientErrorClass,
-  type ClientErrorKind,
+  type MaiaError,
+  type MaiaErrorKind,
 } from "./classify.js";
 export { MaiaClientError, type MaiaClientErrorCode } from "./client-error.js";
 export {

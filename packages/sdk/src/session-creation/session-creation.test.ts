@@ -374,9 +374,11 @@ void test("a retry replays only unsettled items with the same IDs and never send
   const firstRun = await createSessions(node.client, plan, { newId });
   assert.deepEqual(stages(firstRun), ["sent", "unknown", "unknown"]);
   assert.deepEqual(firstRun[1]?.error, {
+    _tag: "MaiaError",
     code: "outcome_unknown",
     kind: "outcome_unknown",
-    operation: "turn.send",
+    operationId: "turn.send",
+    retryable: true,
   });
   assert.equal(node.turns.length, 2);
 
@@ -420,9 +422,11 @@ void test("a Session that fails to start is refused with its state, and a task-l
   const [refused] = await createSessions(node.client, plan, { newId });
   assert.equal(refused?.stage, "refused");
   assert.deepEqual(refused?.error, {
+    _tag: "MaiaError",
     code: "session_failed",
     kind: "refused",
-    operation: "session.show",
+    operationId: "session.show",
+    retryable: false,
   });
   assert.equal(node.turns.length, 0);
 

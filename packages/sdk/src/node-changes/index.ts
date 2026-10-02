@@ -1,8 +1,7 @@
 export {
   type ChangedAggregate,
   type NodeChange,
-  type NodeChangesRelayEvent,
   type NodeChangesSubscribe,
-  type NodeChangesTransport,
+  reduceNodeChanges,
   watchNodeChanges,
 } from "./node-changes.js";
