@@ -7,6 +7,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { SessionRuntimeAdmission } from "../../session/runtime/index.js";
+import type { SessionStreamHub } from "../../session/stream/index.js";
 import {
   type ExecutorRuntimeService,
   type ExecutorSessionActivationInput,
@@ -46,16 +47,26 @@ export const authorizedClaudeExecutable = (
     return { executable: shown.authorization.executablePath };
   });
 
-/** Claude Code vendor executor: one Agent SDK session per durable Session. */
+/**
+ * Claude Code vendor executor: one Agent SDK session per durable Session, its
+ * items streamed to attached viewers when the Node passes its streams.
+ */
 export const makeClaudeExecutorRuntime = (
   dependencies: ClaudeExecutorDependencies,
-  options: { readonly admission?: SessionRuntimeAdmission } = {},
+  options: {
+    readonly admission?: SessionRuntimeAdmission;
+    readonly streams?: Pick<SessionStreamHub, "openIngest">;
+  } = {},
 ): Effect.Effect<ExecutorRuntimeService, never, Scope.Scope> =>
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
       executableVersion: "claude-code",
-      openConversation: ({ activation }) =>
-        openClaudeConversation({ activation, dependencies }),
+      openConversation: ({ activation, items }) =>
+        openClaudeConversation({
+          activation,
+          dependencies,
+          ...(items === undefined ? {} : { items }),
+        }),
       runtimeName: "claude_session",
     },
     {
@@ -63,5 +74,6 @@ export const makeClaudeExecutorRuntime = (
         ? {}
         : { admission: options.admission }),
       requestIdFor: turnRequestId,
+      ...(options.streams === undefined ? {} : { streams: options.streams }),
     },
   );

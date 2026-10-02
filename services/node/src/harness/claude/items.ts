@@ -1,0 +1,411 @@
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  SessionItem,
+  SessionItemExtension,
+  SessionItemStatus,
+} from "@maiaos/protocol";
+import { Predicate, Schema } from "effect";
+
+import type { SessionItemSink } from "../../session/stream/index.js";
+
+type AssistantMessage = Extract<SDKMessage, { type: "assistant" }>;
+type StreamEvent = Extract<SDKMessage, { type: "stream_event" }>["event"];
+type ResultMessage = Extract<SDKMessage, { type: "result" }>;
+type UserMessage = Extract<SDKMessage, { type: "user" }>;
+
+const decodeWith =
+  <TValue>(schema: Schema.Codec<TValue>) =>
+  (value: unknown): TValue | undefined => {
+    const decoded = Schema.decodeUnknownOption(schema)(value);
+    return decoded._tag === "Some" ? decoded.value : undefined;
+  };
+
+/** A string field of a tool's input, which Claude names in snake case. */
+const stringField = (input: unknown, name: string): string | undefined => {
+  const value = Predicate.isObject(input)
+    ? Reflect.get(input, name)
+    : undefined;
+  return typeof value === "string" ? value : undefined;
+};
+
+const pathFields = new Map([
+  ["Edit", "file_path"],
+  ["NotebookEdit", "notebook_path"],
+  ["Write", "file_path"],
+]);
+const hunkSchema = Schema.Struct({
+  lines: Schema.Array(Schema.String),
+  newLines: Schema.Number,
+  newStart: Schema.Number,
+  oldLines: Schema.Number,
+  oldStart: Schema.Number,
+});
+/** The structured result of Edit (no `type`) and Write (`create` or `update`). */
+const decodeFileOutput = decodeWith(
+  Schema.Struct({
+    content: Schema.optional(Schema.String),
+    filePath: Schema.String,
+    structuredPatch: Schema.Array(hunkSchema),
+    type: Schema.optional(Schema.Literals(["create", "update"])),
+  }),
+);
+const decodeTextPart = decodeWith(
+  Schema.Struct({ text: Schema.String, type: Schema.Literal("text") }),
+);
+
+type FileOutput = NonNullable<ReturnType<typeof decodeFileOutput>>;
+
+const unifiedDiff = (output: FileOutput): string | undefined => {
+  if (output.structuredPatch.length === 0)
+    return output.type === "create" ? output.content : undefined;
+  return output.structuredPatch
+    .map(
+      (hunk) =>
+        `@@ -${String(hunk.oldStart)},${String(hunk.oldLines)} +${String(hunk.newStart)},${String(hunk.newLines)} @@\n${hunk.lines.join("\n")}\n`,
+    )
+    .join("");
+};
+
+const fileChange = (path: string): SessionItem => ({
+  changes: [{ change: "update", path }],
+  kind: "file_change",
+});
+
+/** Bash is a command, the editors a file change, any other tool a call. */
+const toolItem = (name: string, input: unknown): SessionItem => {
+  const command = name === "Bash" ? stringField(input, "command") : undefined;
+  if (command !== undefined) return { command, kind: "command" };
+  const pathField = pathFields.get(name);
+  const path =
+    pathField === undefined ? undefined : stringField(input, pathField);
+  if (path !== undefined && path.length > 0) return fileChange(path);
+  return {
+    ...(input === undefined ? {} : { arguments: JSON.stringify(input) }),
+    kind: "tool_call",
+    name,
+  };
+};
+
+/** The text a tool result shows the model, without images or documents. */
+const toolResultText = (content: unknown): string => {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .flatMap((part) => {
+      const text = decodeTextPart(part);
+      return text === undefined ? [] : [text.text];
+    })
+    .join("\n");
+};
+
+const completedToolItem = (
+  item: SessionItem,
+  output: string,
+  structured: unknown,
+): SessionItem => {
+  const withOutput = output.length === 0 ? {} : { output };
+  if (item.kind === "command" || item.kind === "tool_call")
+    return { ...item, ...withOutput };
+  if (item.kind !== "file_change") return item;
+  const file = decodeFileOutput(structured);
+  if (file === undefined) return item;
+  const diff = unifiedDiff(file);
+  return {
+    changes: [
+      {
+        change: file.type === "create" ? "add" : "update",
+        ...(diff === undefined || diff.length === 0 ? {} : { diff }),
+        path: file.filePath,
+      },
+    ],
+    kind: "file_change",
+  };
+};
+
+const count = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value)
+    ? Math.max(0, Math.round(value))
+    : 0;
+
+/**
+ * Claude reports input tokens without its cache reads and writes; the
+ * vocabulary, like Codex, counts them in. Thinking tokens are part of output.
+ */
+const usageItem = (usage: ResultMessage["usage"]): SessionItem => {
+  const cached = count(usage.cache_read_input_tokens);
+  const input =
+    count(usage.input_tokens) +
+    count(usage.cache_creation_input_tokens) +
+    cached;
+  const output = count(usage.output_tokens);
+  return {
+    cachedInputTokens: cached,
+    inputTokens: input,
+    kind: "usage",
+    outputTokens: output,
+    reasoningOutputTokens: 0,
+    totalTokens: input + output,
+  };
+};
+
+const resultError = (result: ResultMessage): string | undefined => {
+  if (result.subtype === "success")
+    return result.is_error ? result.result : undefined;
+  return result.errors.length === 0 ? result.subtype : result.errors.join("\n");
+};
+
+const extension = (itemType: string, tool?: string): SessionItemExtension => ({
+  data: tool === undefined ? { itemType } : { itemType, tool },
+  namespace: "claude",
+});
+
+type TextBlock = {
+  readonly key: string;
+  readonly kind: "message" | "reasoning";
+  started: boolean;
+};
+
+const emptyItem = (kind: TextBlock["kind"]): SessionItem =>
+  kind === "message"
+    ? { kind: "message", role: "assistant", text: "" }
+    : { kind: "reasoning", text: "" };
+
+/**
+ * Reads one Claude Agent SDK conversation's messages and reports its items,
+ * with their deltas, to the Session's stream. Thinking keeps the text Claude
+ * shows (its summary) and nothing more: signatures and redacted thinking
+ * never reach the stream. Maia's workers have no agent tool, so the stream
+ * ignores subagent frames.
+ */
+export class ClaudeItemStream {
+  #blocks = new Map<number, TextBlock>();
+  readonly #declined = new Set<string>();
+  #errors = 0;
+  #interrupted = false;
+  #messageId = "";
+  #prompts = 0;
+  /** Messages whose text arrived as partial stream events. */
+  readonly #streamed = new Set<string>();
+  readonly #tools = new Map<
+    string,
+    { readonly item: SessionItem; readonly name: string }
+  >();
+
+  constructor(private readonly sink: SessionItemSink) {}
+
+  /** The Maia guard refused this tool call. */
+  declined(toolUseId: string): void {
+    this.#declined.add(toolUseId);
+  }
+
+  /** Maia interrupted the turn, so its error result is no failure to show. */
+  interrupted(): void {
+    this.#interrupted = true;
+  }
+
+  /** The prompt Maia sent for the current turn. */
+  prompted(text: string): void {
+    this.#prompts += 1;
+    this.#once(`claude.prompt.${String(this.#prompts)}`, {
+      kind: "message",
+      role: "user",
+      text,
+    });
+  }
+
+  observe(message: SDKMessage): void {
+    if ("parent_tool_use_id" in message && message.parent_tool_use_id !== null)
+      return;
+    switch (message.type) {
+      case "assistant":
+        this.#assistant(message);
+        return;
+      case "result":
+        this.#result(message);
+        return;
+      case "stream_event":
+        this.#streamEvent(message.event);
+        return;
+      case "system":
+        this.#system(message);
+        return;
+      case "user":
+        this.#toolResults(message);
+        return;
+      case "auth_status":
+      case "conversation_reset":
+      case "prompt_suggestion":
+      case "rate_limit_event":
+      case "tool_progress":
+      case "tool_use_summary":
+    }
+  }
+
+  #system(message: Extract<SDKMessage, { type: "system" }>): void {
+    if (message.subtype === "api_retry")
+      this.#error(
+        `Claude API ${message.error} error; retry ${String(message.attempt)} of ${String(message.max_retries)}.`,
+        true,
+      );
+    if (message.subtype === "permission_denied")
+      this.#declined.add(message.tool_use_id);
+  }
+
+  #assistant(message: AssistantMessage): void {
+    const streamed = this.#streamed.has(message.message.id);
+    message.message.content.forEach((block, index) => {
+      const key = `${message.message.id}.${String(index)}`;
+      if (block.type === "tool_use") {
+        const item = toolItem(block.name, block.input);
+        this.#tools.set(block.id, { item, name: block.name });
+        this.sink.itemStarted({
+          extension: extension("tool_use", block.name),
+          item,
+          key: block.id,
+        });
+      } else if (!streamed && block.type === "text" && block.text.length > 0)
+        this.#once(
+          key,
+          { kind: "message", role: "assistant", text: block.text },
+          "text",
+        );
+      else if (
+        !streamed &&
+        block.type === "thinking" &&
+        block.thinking.length > 0
+      )
+        this.#once(
+          key,
+          { kind: "reasoning", text: block.thinking },
+          "thinking",
+        );
+    });
+  }
+
+  #streamEvent(event: StreamEvent): void {
+    switch (event.type) {
+      case "message_start":
+        this.#messageId = event.message.id;
+        this.#streamed.add(event.message.id);
+        this.#blocks = new Map();
+        return;
+      case "content_block_start":
+        this.#blockStart(event.index, event.content_block.type);
+        return;
+      case "content_block_delta":
+        this.#blockDelta(event.index, event.delta);
+        return;
+      case "content_block_stop":
+        this.#blockStop(event.index);
+        return;
+      case "message_delta":
+      case "message_stop":
+    }
+  }
+
+  #blockStart(index: number, type: string): void {
+    if (type === "text" || type === "thinking")
+      this.#blocks.set(index, {
+        key: `${this.#messageId}.${String(index)}`,
+        kind: type === "text" ? "message" : "reasoning",
+        started: false,
+      });
+  }
+
+  /** Text and thinking summaries stream; signatures and tool input do not. */
+  #blockDelta(
+    index: number,
+    delta: Extract<StreamEvent, { type: "content_block_delta" }>["delta"],
+  ): void {
+    if (delta.type === "text_delta") this.#delta(index, delta.text);
+    if (delta.type === "thinking_delta") this.#delta(index, delta.thinking);
+  }
+
+  #blockStop(index: number): void {
+    const block = this.#blocks.get(index);
+    this.#blocks.delete(index);
+    if (block?.started !== true) return;
+    this.sink.itemCompleted({
+      extension: extension(block.kind === "message" ? "text" : "thinking"),
+      item: emptyItem(block.kind),
+      key: block.key,
+      status: "completed",
+    });
+  }
+
+  /** A block starts with its first visible text: an omitted summary shows nothing. */
+  #delta(index: number, text: string): void {
+    const block = this.#blocks.get(index);
+    if (block === undefined || text.length === 0) return;
+    if (!block.started) {
+      block.started = true;
+      this.sink.itemStarted({
+        extension: extension(block.kind === "message" ? "text" : "thinking"),
+        item: emptyItem(block.kind),
+        key: block.key,
+      });
+    }
+    this.sink.itemDelta({ key: block.key, text });
+  }
+
+  /** A message carrying one result carries that result's structure too. */
+  #toolResults(message: UserMessage): void {
+    const { content } = message.message;
+    if (typeof content === "string") return;
+    const results = content.flatMap((block) =>
+      block.type === "tool_result" ? [block] : [],
+    );
+    results.forEach((block) => {
+      const tool = this.#tools.get(block.tool_use_id);
+      if (tool === undefined) return;
+      this.#tools.delete(block.tool_use_id);
+      const status = this.#toolStatus(block.tool_use_id, block.is_error);
+      this.sink.itemCompleted({
+        extension: extension("tool_use", tool.name),
+        item: completedToolItem(
+          tool.item,
+          toolResultText(block.content),
+          results.length === 1 ? message.tool_use_result : undefined,
+        ),
+        key: block.tool_use_id,
+        status,
+      });
+    });
+  }
+
+  #toolStatus(
+    toolUseId: string,
+    isError: boolean | undefined,
+  ): SessionItemStatus {
+    if (this.#declined.has(toolUseId)) return "declined";
+    return isError === true ? "failed" : "completed";
+  }
+
+  #result(result: ResultMessage): void {
+    const error = this.#interrupted ? undefined : resultError(result);
+    if (error !== undefined) this.#error(error, false);
+    this.#once("claude.usage", usageItem(result.usage));
+    this.#blocks = new Map();
+    this.#declined.clear();
+    this.#interrupted = false;
+    this.#streamed.clear();
+    this.#tools.clear();
+  }
+
+  #error(message: string, retrying: boolean): void {
+    this.#errors += 1;
+    this.#once(`claude.error.${String(this.#errors)}`, {
+      kind: "error",
+      message,
+      retrying,
+    });
+  }
+
+  /** Reports an item that is whole the moment Claude reports it. */
+  #once(key: string, item: SessionItem, itemType?: string): void {
+    const tagged =
+      itemType === undefined ? {} : { extension: extension(itemType) };
+    this.sink.itemStarted({ ...tagged, item, key });
+    this.sink.itemCompleted({ ...tagged, item, key, status: "completed" });
+  }
+}

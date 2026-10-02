@@ -10,6 +10,7 @@ import {
   type ConversationSettlement,
 } from "../conversation/index.js";
 
+import type { ClaudeItemStream } from "./items.js";
 import { activityKind, rejectedUntil, turnOutcome } from "./messages.js";
 import {
   editPathChain,
@@ -78,7 +79,8 @@ const turnFailure = (reason: "error" | "interrupted" | "limited") => {
 /**
  * Turn state for one Claude conversation: one user prompt at a time, each
  * settled by Claude's result message, plus the activity `session observe`
- * reports. Content never leaves this object except as the settled answer.
+ * reports. Content leaves this object as the settled answer and, when the
+ * Node streams the Session, through its item stream; nowhere else.
  */
 export class ClaudeTurns {
   readonly activity = new ConversationActivityTracker();
@@ -87,6 +89,8 @@ export class ClaudeTurns {
   limitedUntil: string | undefined;
   readonly prompts = new PromptQueue();
   #active: ActiveTurn | undefined;
+
+  constructor(private readonly items?: ClaudeItemStream) {}
 
   /** Ends the conversation and fails a turn that was still waiting. */
   end(error: NodeRuntimeError): void {
@@ -119,16 +123,17 @@ export class ClaudeTurns {
             ),
             Effect.catchCause(() => Effect.succeed(deniedOnFailure)),
             Effect.map((decision) =>
-              this.hookOutput(event.tool_name, decision),
+              this.hookOutput(event.tool_name, event.tool_use_id, decision),
             ),
           ),
       );
     };
   }
 
-  private hookOutput(tool: string, decision: ToolDecision) {
+  private hookOutput(tool: string, toolUseId: string, decision: ToolDecision) {
     if (decision.allowed) return allowedHookOutput(decision);
     this.activity.declined(`denied:${tool}`);
+    this.items?.declined(toolUseId);
     return {
       hookSpecificOutput: {
         hookEventName: "PreToolUse" as const,
@@ -141,11 +146,14 @@ export class ClaudeTurns {
   markInterrupted(requestId: string): boolean {
     if (this.#active?.requestId !== requestId) return false;
     this.#active.interrupted = true;
+    this.items?.interrupted();
     return true;
   }
 
+  /** Streams the message's items before a result settles, and so ends, the turn. */
   observe(message: SDKMessage): void {
     this.activity.record(activityKind(message));
+    this.items?.observe(message);
     if (message.type === "rate_limit_event") {
       const limitedUntil = rejectedUntil(message);
       if (limitedUntil === undefined) return;
@@ -167,6 +175,7 @@ export class ClaudeTurns {
       NodeRuntimeError
     >();
     this.#active = { deferred, interrupted: false, limited: false, requestId };
+    this.items?.prompted(text);
     this.prompts.push(text);
     return deferred;
   }

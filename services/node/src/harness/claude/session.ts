@@ -24,6 +24,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import type { SessionItemSink } from "../../session/stream/index.js";
 import {
   conversationProcessUsage,
   type ConversationPromptRun,
@@ -32,6 +33,7 @@ import {
 } from "../conversation/index.js";
 import { type GatewayLaunch, resolveGatewayLaunch } from "../gateway/index.js";
 
+import { ClaudeItemStream } from "./items.js";
 import { ClaudeProcessBridge } from "./process-bridge.js";
 import { connectClaudeProcess } from "./process-connection.js";
 import {
@@ -95,6 +97,8 @@ export type ClaudeExecutorDependencies = {
 type OpenInput = {
   readonly activation: ExecutorSessionActivationInput;
   readonly dependencies: ClaudeExecutorDependencies;
+  /** Where the conversation reports its items, when the Node streams them. */
+  readonly items?: SessionItemSink;
 };
 
 const INITIALIZE_TIMEOUT = "60 seconds";
@@ -270,7 +274,9 @@ const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
     executable,
     files: yield* fileSystem,
     sessionUuid: sessionUuidFor(input.activation),
-    turns: new ClaudeTurns(),
+    turns: new ClaudeTurns(
+      input.items === undefined ? undefined : new ClaudeItemStream(input.items),
+    ),
   };
   const options = queryOptions(input, launch);
   const query = input.dependencies.query({

@@ -1229,7 +1229,7 @@ const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
           database.showClaudeCodeIntegrationAuthorization(),
         ),
       },
-      options,
+      { ...options, streams: base.sessionStreams },
     );
     const executors: ExecutorRuntimes = (kind) =>
       kind === "codex-cli" ? codex : claude;
