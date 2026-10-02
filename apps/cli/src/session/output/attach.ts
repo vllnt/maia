@@ -110,13 +110,12 @@ const writeItemText = (
 ): Rendered => {
   const shown = rendered.state.written.get(itemId) ?? "";
   const extendsShown = text.startsWith(shown);
-  if (cut && !(extendsShown && shown.length > 0)) {
-    const separator = shown.length === 0 ? "" : "\n";
-    return withShown(
-      emit(onItemLine(rendered, itemId), `${separator}…${text}`),
-      itemId,
-      text,
-    );
+  // A cut text that does not continue the printed text is a tail: it prints on
+  // its own line after an ellipsis. Otherwise the new end prints in place.
+  if (cut && !extendsShown) {
+    const positioned = onItemLine(rendered, itemId);
+    const separator = positioned.state.lineOpen ? "\n" : "";
+    return withShown(emit(positioned, `${separator}…${text}`), itemId, text);
   }
   if (!extendsShown || text.length === shown.length) return rendered;
   return withShown(

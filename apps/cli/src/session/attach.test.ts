@@ -248,7 +248,7 @@ void test("session attach reports a Node error frame and rejects a malformed cur
   assert.deepEqual(malformed.calls, []);
 });
 
-void test("session attach prints a cut open item as a tail and continues it", async () => {
+void test("session attach prints a cut open item's text once and continues it", async () => {
   const run = await runAttach(
     ["session", "attach", "session_cli", "--no-follow"],
     [
@@ -282,7 +282,7 @@ void test("session attach prints a cut open item as a tail and continues it", as
   assert.equal(run.code, 0);
   assert.equal(
     run.stdout,
-    "## turn turn_01\nassistant> …end of a long answer\n",
+    "## turn turn_01\nassistant> end of a long answer\n",
   );
 });
 
