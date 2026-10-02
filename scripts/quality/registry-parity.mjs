@@ -364,6 +364,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   compactFiles: ReadonlyArray<string>;
  *   compactSources: Readonly<Record<string, string>>;
  *   contractMethods: ReadonlyArray<string>;
+ *   desktopExemptions: ReadonlyArray<string> | false;
  *   desktopMethods: ReadonlyArray<DesktopMethod>;
  *   featureOperations: ReadonlyArray<FeatureOperation>;
  *   helpRows: ReadonlyArray<HelpUsageRow>;
@@ -390,6 +391,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 /**
  * @typedef {Readonly<{
  *   contractMethods: ReadonlyArray<string>;
+ *   desktopExemptions: ReadonlyArray<string> | false;
  *   desktopMethods: ReadonlyArray<DesktopMethod>;
  *   families: ReadonlyArray<string>;
  *   featureOperations: ReadonlyArray<FeatureOperation>;
@@ -921,6 +923,22 @@ export const parseDesktopReviewedMethods = (source) => {
   });
 };
 
+/**
+ * The consequential Desktop methods sent without a native sheet, or `false`
+ * when the reviewed exemption table is missing.
+ * @param {string} source
+ * @returns {ReadonlyArray<string> | false}
+ */
+export const parseDesktopConfirmationExemptions = (source) => {
+  const block =
+    /const NATIVE_CONFIRMATION_EXEMPT_METHODS:[\s\S]*?=\s*\[([\s\S]*?)\];/u.exec(
+      stripSourceComments(source),
+    );
+  return block === null
+    ? false
+    : quotedMatches(block[1] ?? "", /"([a-z][a-z0-9.-]*)"/gu);
+};
+
 /** @param {string} usage @param {string} flag */
 const usageHasFlag = (usage, flag) => usage.includes(flag);
 
@@ -1285,6 +1303,23 @@ const inspectFeatureNodeCatalog = (sources) => {
 };
 
 /** @param {CatalogSources} sources */
+const inspectDesktopConfirmationExemptions = (sources) => {
+  if (sources.desktopExemptions === false)
+    return ["Desktop native confirmation exemptions could not be parsed"];
+  return sources.desktopExemptions.flatMap((method) => {
+    const reviewed = sources.desktopMethods.find(
+      (candidate) => candidate.method === method,
+    );
+    return reviewed !== undefined &&
+      (reviewed.risk === "consequential" || reviewed.risk === "destructive")
+      ? []
+      : [
+          `Desktop confirmation exemption is not a reviewed gated method ${method}`,
+        ];
+  });
+};
+
+/** @param {CatalogSources} sources */
 const inspectFeatureDesktopCatalog = (sources) => {
   const registered = sources.featureOperations.flatMap(({ desktop, method }) =>
     desktop === false ? [] : [method],
@@ -1317,6 +1352,7 @@ const inspectFeatureRegistry = (sources) => {
     ...inspectFeatureSdkCatalog(sources),
     ...inspectFeatureNodeCatalog(sources),
     ...inspectFeatureDesktopCatalog(sources),
+    ...inspectDesktopConfirmationExemptions(sources),
     ...sources.featureOperations.flatMap((operation) =>
       inspectFeatureOperation(sources, operation),
     ),
@@ -1976,6 +2012,9 @@ const parseAllSdkOperations = (required) => {
 /** @param {RegistrySources} required @returns {ParsedSources} */
 const parseLoadedSources = (required) => ({
   contractMethods: parseContractMethods(requiredText(required.contract)),
+  desktopExemptions: parseDesktopConfirmationExemptions(
+    requiredText(required.desktopBridge),
+  ),
   desktopMethods: parseDesktopReviewedMethods(
     requiredText(required.desktopBridge),
   ),
@@ -2001,6 +2040,7 @@ const catalogFromParsed = (parsed, snapshot) => ({
   compactFiles: snapshot.compactFiles,
   compactSources: {},
   contractMethods: parsed.contractMethods,
+  desktopExemptions: parsed.desktopExemptions,
   desktopMethods: parsed.desktopMethods,
   featureOperations: parsed.featureOperations,
   helpRows: parsed.helpRows,

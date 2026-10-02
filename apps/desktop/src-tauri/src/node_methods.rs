@@ -92,6 +92,17 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 60] = [
     ("workspace.show", DesktopRisk::Read),
 ];
 
+/// Consequential methods the owner chose to send without a native sheet, like
+/// the CLI: daily chat speed over protection against a compromised renderer
+/// sending messages (D-075). Their descriptor risk class is unchanged, and
+/// registry parity checks that each entry is a reviewed consequential method.
+const NATIVE_CONFIRMATION_EXEMPT_METHODS: [&str; 2] = ["terminal.input.write", "turn.send"];
+
+/// Whether a reviewed request must wait for the user's answer in the native sheet.
+pub(crate) fn requires_native_confirmation(method: &str, risk: DesktopRisk) -> bool {
+    risk.requires_native_confirmation() && !NATIVE_CONFIRMATION_EXEMPT_METHODS.contains(&method)
+}
+
 /// The reviewed risk class of an allowed method, or `None` when denied.
 pub(crate) fn desktop_method_risk(method: &str) -> Option<DesktopRisk> {
     DESKTOP_NODE_METHODS
@@ -145,5 +156,24 @@ mod tests {
             desktop_method_risk("turn.send"),
             Some(DesktopRisk::Consequential)
         );
+        let prompted = DESKTOP_NODE_METHODS
+            .iter()
+            .filter(|(method, risk)| requires_native_confirmation(method, *risk))
+            .map(|(method, _)| *method)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            prompted,
+            [
+                "interaction.respond",
+                "project.create.confirm",
+                "terminal.session.close",
+                "terminal.session.signal",
+                "voice.managed-turn.confirm",
+                "voice.pi.relay",
+            ]
+        );
+        assert!(NATIVE_CONFIRMATION_EXEMPT_METHODS
+            .iter()
+            .all(|method| { desktop_method_risk(method) == Some(DesktopRisk::Consequential) }));
     }
 }

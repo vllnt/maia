@@ -1645,8 +1645,16 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
     `interaction.respond` are consequential (an agent acts on them);
     starting, stopping or resuming a Session, interrupting a turn, cancelling
     a question and registering a Project are reversible and not prompted.
-    Terminal input, signals and close are gated too, until the P3 terminal
-    mount designs a controller-lease grant.
+    Terminal signals and close are gated too.
+  - Owner decision (2 October 2026): `turn.send` and `terminal.input.write`
+    are exempt from the sheet and go through `node_request` like the CLI.
+    Their risk class stays consequential; the exemption is an explicit Rust
+    list that registry parity checks against the descriptors. Daily chat
+    speed is chosen over protection against a compromised renderer sending
+    messages. The compensating controls are the content security policy (no
+    remote scripts, `script-src 'self'` with no `unsafe-inline` or
+    `unsafe-eval`) and agent output rendered as plain text or sanitized
+    markdown with no raw HTML.
   - Desktop uses the profile's ready Node or starts the configured
     `maia-node --desktop` as a supervised child and stops it on exit; it
     never installs a service (RL3). `MAIA_DESKTOP_PROFILE` selects a named
@@ -1659,9 +1667,10 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   message (its effect is an agent acting, which is not reversible); adding
   the Tauri dialog plugin (the sheet uses AppKit through the existing
   Objective-C helper build, with no new dependency); a time-boxed per-Session
-  send grant, left as an owner decision.
-- **Consequences:** every message sent from Desktop needs one native
-  approval (Cmd+Return). Linux fails consequential requests closed until a
-  reviewed dialog exists. A batch-scoped confirmation for bulk Session
-  creation is a follow-up. The native sheet has no automated visual
+  send grant (the owner chose the exemption instead).
+- **Consequences:** a compromised renderer can send messages to agents and
+  type into terminals it controls. Bulk Session creation needs no sheet,
+  because create, start and the first `turn.send` are all unprompted.
+  Linux fails the remaining gated requests closed until a reviewed dialog
+  exists. The native sheet has no automated visual
   qualification yet.

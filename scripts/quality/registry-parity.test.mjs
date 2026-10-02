@@ -29,6 +29,7 @@ import {
   MAXIMUM_SOURCE_BYTES,
   parseCliInventory,
   parseContractMethods,
+  parseDesktopConfirmationExemptions,
   parseDesktopReviewedMethods,
   parseFeatureOperations,
   parseHelpFamilyNames,
@@ -589,6 +590,21 @@ void test("parses the Desktop reviewed method table with its risk classes", () =
       { method: "turn.send", risk: "consequential" },
       { method: "terminal.session.close", risk: "destructive" },
     ],
+  );
+});
+
+void test("parses the Desktop native confirmation exemption table", () => {
+  assert.deepEqual(
+    parseDesktopConfirmationExemptions(
+      'const NATIVE_CONFIRMATION_EXEMPT_METHODS: [&str; 2] = ["terminal.input.write", "turn.send"];',
+    ),
+    ["terminal.input.write", "turn.send"],
+  );
+  assert.equal(
+    parseDesktopConfirmationExemptions(
+      '/* const NATIVE_CONFIRMATION_EXEMPT_METHODS: [&str; 1] = ["turn.send"]; */',
+    ),
+    false,
   );
 });
 

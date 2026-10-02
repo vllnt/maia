@@ -341,7 +341,9 @@ void test("routes every reviewed renderer operation through authenticated Node A
 
 void test("gates consequential requests behind the native sheet before dispatch", () => {
   const bridge = readFileSync(resolve(tauriRoot, "src/node_bridge.rs"), "utf8");
-  const gate = bridge.indexOf("if risk.requires_native_confirmation() {");
+  const gate = bridge.indexOf(
+    "if requires_native_confirmation(method, risk) {",
+  );
   const confirm = bridge.indexOf(
     "confirmations.confirm(surface, prompt).await?;",
   );

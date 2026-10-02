@@ -67,10 +67,16 @@ Without the key, text works and microphone startup fails closed.
   concurrent requests; the Node validates the parameters. Every other method
   fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
-  (`turn.send`, `interaction.respond`, `project.create.confirm`,
-  `voice.managed-turn.confirm`, `voice.pi.relay`, `terminal.input.write`,
-  `terminal.session.signal`, `terminal.session.close`) opens a native macOS
-  sheet before dispatch. It shows the method, targets, revisions, the
+  (`interaction.respond`, `project.create.confirm`,
+  `voice.managed-turn.confirm`, `voice.pi.relay`, `terminal.session.signal`,
+  `terminal.session.close`) opens a native macOS sheet before dispatch. By
+  owner decision, sending a message (`turn.send`) and typing into a terminal
+  (`terminal.input.write`) are exempt and go straight to the Node, as from the
+  CLI: their risk class stays consequential, and the reviewed exemption list in
+  `node_methods.rs` is checked by registry parity. A compromised renderer can
+  therefore send messages to agents; the strict content security policy and
+  plain-text or sanitized rendering of agent output are the compensating
+  controls ([D-075](../../docs/decisions.md#d-075)). It shows the method, targets, revisions, the
   Node-issued preview expiry when one was seen, the command ID, a digest of
   the exact parameters and the parameters themselves, with renderer text
   escaped and bounded. Approve needs Cmd+Return or a click; Return alone never

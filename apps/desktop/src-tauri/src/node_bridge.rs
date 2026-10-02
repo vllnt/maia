@@ -24,7 +24,7 @@ use tauri::{State, WebviewWindow};
 use crate::native_confirmation::{
     confirmation_prompt, ConfirmationSurface, NativeConfirmationGate, WindowConfirmationSurface,
 };
-use crate::node_methods::{desktop_method_risk, DesktopRisk};
+use crate::node_methods::{desktop_method_risk, requires_native_confirmation, DesktopRisk};
 use crate::renderer_origin::is_trusted_renderer_window;
 
 #[cfg(test)]
@@ -585,7 +585,7 @@ async fn request_node(
     })?;
     let admission = context.admit(request_id)?;
     let method = envelope["payload"]["method"].as_str().unwrap_or_default();
-    if risk.requires_native_confirmation() {
+    if requires_native_confirmation(method, risk) {
         let parameters = &envelope["payload"]["parameters"];
         let expiry = confirmations.preview_expiry(parameters);
         let prompt = confirmation_prompt(method, risk, parameters, expiry.as_deref());
@@ -3199,9 +3199,9 @@ mod tests {
             for envelope in [
                 forged_managed_turn_confirm(),
                 request_envelope(
-                    "turn.send",
+                    "interaction.respond",
                     json!({"commandId":"command_2","expectedRevision":"4",
-                        "input":{"kind":"text","text":"rm -rf"},"sessionId":"session_1"}),
+                        "interactionId":"interaction_1","answer":{"kind":"text","value":"approve"}}),
                 ),
             ] {
                 let surface = ScriptedSurface::answering(decision);
@@ -3237,11 +3237,16 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
-    fn reads_and_reversible_requests_never_prompt() {
+    fn reads_reversible_and_exempt_requests_never_prompt() {
         use crate::native_confirmation::testing::ScriptedSurface;
 
         for envelope in [
             request_envelope("session.show", json!({"sessionId":"session_1"})),
+            request_envelope(
+                "turn.send",
+                json!({"commandId":"command_2","expectedRevision":"4",
+                    "input":{"kind":"text","text":"run the tests"},"sessionId":"session_1"}),
+            ),
             request_envelope(
                 "turn.interrupt",
                 json!({"commandId":"command_3","expectedRevision":"2","turnId":"turn_1"}),
