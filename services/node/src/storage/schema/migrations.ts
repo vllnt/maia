@@ -55,6 +55,7 @@ import {
   migrationFortyEightSql,
   migrationFortyFiveSql,
   migrationFortyFourSql,
+  migrationFortyNineSql,
   migrationFortyOneSql,
   migrationFortySevenSql,
   migrationFortySixSql,
@@ -995,6 +996,12 @@ const migrations: readonly Migration[] = [
     name: "session-worktrees",
     sql: migrationFortyEightSql,
     version: 48,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyNineSql),
+    name: "session-adoption",
+    sql: migrationFortyNineSql,
+    version: 49,
   },
 ];
 

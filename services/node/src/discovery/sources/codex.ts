@@ -1,0 +1,325 @@
+import { Effect, type FileSystem, Option, Schema } from "effect";
+
+import {
+  type CodexRouteBudget,
+  type CodexSessionChannel,
+  openCodexReadChannel,
+} from "../../harness/codex/index.js";
+import {
+  makeNodeRuntimeError,
+  NodeRuntimeError,
+} from "../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+
+/** One Codex thread as discovery keeps it; `preview` and `name` are content. */
+export type CodexThread = {
+  readonly active: boolean;
+  readonly branch?: string;
+  readonly createdAt: number;
+  readonly cwd: string;
+  readonly id: string;
+  readonly model?: string;
+  readonly name?: string;
+  readonly preview: string;
+  readonly updatedAt: number;
+};
+
+export type CodexThreadListing = {
+  readonly maiaOwned: number;
+  readonly subagent: number;
+  readonly threads: readonly CodexThread[];
+};
+
+export type CodexThreadStore = {
+  /** Raw thread items in order, for one bounded history page. */
+  readonly items: (
+    threadId: string,
+  ) => Effect.Effect<readonly unknown[], NodeRuntimeError>;
+  /** User threads updated at or after `since` (epoch milliseconds). */
+  readonly list: (
+    since: number,
+  ) => Effect.Effect<CodexThreadListing, NodeRuntimeError>;
+  readonly show: (
+    threadId: string,
+  ) => Effect.Effect<CodexThread | undefined, NodeRuntimeError>;
+};
+
+export type CodexDiscoveryDependencies = {
+  readonly environment: Readonly<NodeJS.ProcessEnv>;
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly maiaVersion: string;
+  readonly manager: ProcessResourceManagerService;
+  readonly resolveExecutable: () => Effect.Effect<
+    {
+      readonly executable: string;
+      readonly prefixArguments: readonly string[];
+    },
+    NodeRuntimeError
+  >;
+  /** A Node-private directory for the app-server that discovery runs. */
+  readonly temporaryDirectory: string;
+};
+
+const PAGE_SIZE = 50;
+const MAXIMUM_PAGES = 60;
+const HISTORY_BUDGET: CodexRouteBudget = {
+  maximumBytes: 16 * 1024 * 1024,
+  maximumChunks: 65_536,
+  maximumRecords: 65_536,
+};
+const LISTED_SOURCE_KINDS = [
+  "appServer",
+  "cli",
+  "subAgent",
+  "subAgentCompact",
+  "subAgentOther",
+  "subAgentReview",
+  "subAgentThreadSpawn",
+  "unknown",
+  "vscode",
+] as const;
+/** `threadSource` values of threads a person started; anything else is a worker. */
+const USER_THREAD_SOURCES = new Set(["realtime_voice", "user", "voice_chat"]);
+/** Maia's own Codex workers identify as this client. */
+const MAIA_ORIGINATOR = "maia_node";
+
+const nullable = <TSchema extends Schema.Top>(schema: TSchema) =>
+  Schema.optional(Schema.NullOr(schema));
+
+const threadSchema = Schema.Struct({
+  createdAt: Schema.Number,
+  cwd: Schema.String,
+  ephemeral: Schema.Boolean,
+  gitInfo: nullable(Schema.Struct({ branch: nullable(Schema.String) })),
+  id: Schema.String,
+  model: nullable(Schema.String),
+  name: nullable(Schema.String),
+  originator: nullable(Schema.String),
+  parentThreadId: nullable(Schema.String),
+  preview: Schema.String,
+  source: Schema.Unknown,
+  status: Schema.Struct({ type: Schema.String }),
+  threadSource: nullable(Schema.String),
+  updatedAt: Schema.Number,
+});
+type RawThread = typeof threadSchema.Type;
+
+const decodeOptions = { onExcessProperty: "ignore" } as const;
+const decodeList = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    data: Schema.Array(threadSchema),
+    nextCursor: nullable(Schema.String),
+  }),
+  decodeOptions,
+);
+const decodeRead = Schema.decodeUnknownEffect(
+  Schema.Struct({ thread: threadSchema }),
+  decodeOptions,
+);
+const decodeTurns = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    thread: Schema.Struct({
+      turns: Schema.Array(
+        Schema.Struct({ items: Schema.Array(Schema.Unknown) }),
+      ),
+    }),
+  }),
+  decodeOptions,
+);
+
+const invalidAnswer = () =>
+  makeNodeRuntimeError(
+    "configuration_invalid",
+    "Codex returned a thread shape this Maia does not read.",
+  );
+
+const isSubagent = (thread: RawThread): boolean =>
+  thread.ephemeral ||
+  (thread.parentThreadId ?? undefined) !== undefined ||
+  (typeof thread.source === "object" &&
+    thread.source !== null &&
+    "subAgent" in thread.source) ||
+  (thread.threadSource !== undefined &&
+    thread.threadSource !== null &&
+    !USER_THREAD_SOURCES.has(thread.threadSource));
+
+const toThread = (thread: RawThread): CodexThread => {
+  const branch = thread.gitInfo?.branch ?? undefined;
+  const model = thread.model ?? undefined;
+  const name = thread.name ?? undefined;
+  return {
+    active: thread.status.type === "active",
+    ...(branch === undefined ? {} : { branch }),
+    createdAt: thread.createdAt * 1000,
+    cwd: thread.cwd,
+    id: thread.id,
+    ...(model === undefined ? {} : { model }),
+    ...(name === undefined ? {} : { name }),
+    preview: thread.preview,
+    updatedAt: thread.updatedAt * 1000,
+  };
+};
+
+const prepareDirectory = (dependencies: CodexDiscoveryDependencies) =>
+  dependencies.fileSystem
+    .makeDirectory(dependencies.temporaryDirectory, {
+      mode: 0o700,
+      recursive: true,
+    })
+    .pipe(
+      Effect.mapError(() =>
+        makeNodeRuntimeError(
+          "storage_failed",
+          "The discovery directory could not be prepared.",
+        ),
+      ),
+    );
+
+const withChannel = <TValue>(
+  dependencies: CodexDiscoveryDependencies,
+  use: (
+    channel: CodexSessionChannel,
+  ) => Effect.Effect<TValue, NodeRuntimeError>,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* prepareDirectory(dependencies);
+      const channel = yield* openCodexReadChannel({
+        commandId: "discovery.codex",
+        configRoot: { kind: "system-default" },
+        environment: dependencies.environment,
+        executable: yield* dependencies.resolveExecutable(),
+        maiaVersion: dependencies.maiaVersion,
+        manager: dependencies.manager,
+        temporaryDirectory: dependencies.temporaryDirectory,
+      });
+      return yield* use(channel);
+    }),
+  );
+
+const schemaFailure = (
+  error: NodeRuntimeError | Schema.SchemaError,
+): NodeRuntimeError =>
+  error instanceof NodeRuntimeError ? error : invalidAnswer();
+
+/**
+ * Every source kind but `exec` (scripted one-shot runs), so worker threads
+ * arrive and discovery counts them. `useStateDbOnly` keeps Codex from repairing its
+ * state database during a read.
+ */
+const listPage = (channel: CodexSessionChannel, cursor: string | undefined) =>
+  channel
+    .request({
+      method: "thread/list",
+      params: {
+        ...(cursor === undefined ? {} : { cursor }),
+        limit: PAGE_SIZE,
+        sortDirection: "desc",
+        sortKey: "updated_at",
+        sourceKinds: LISTED_SOURCE_KINDS,
+        useStateDbOnly: true,
+      },
+    })
+    .pipe(Effect.flatMap(decodeList), Effect.mapError(schemaFailure));
+
+type Accumulated = {
+  readonly maiaOwned: number;
+  readonly page: number;
+  readonly raw: readonly RawThread[];
+};
+
+const accumulate = (
+  accumulated: Accumulated,
+  recent: readonly RawThread[],
+): Accumulated => ({
+  maiaOwned:
+    accumulated.maiaOwned +
+    recent.filter((thread) => thread.originator === MAIA_ORIGINATOR).length,
+  page: accumulated.page + 1,
+  raw: [
+    ...accumulated.raw,
+    ...recent.filter((thread) => thread.originator !== MAIA_ORIGINATOR),
+  ],
+});
+
+/** Newest first, until a thread falls outside the window or pages run out. */
+const listPages = (
+  channel: CodexSessionChannel,
+  since: number,
+  state: Accumulated & { readonly cursor?: string },
+): Effect.Effect<Accumulated, NodeRuntimeError> =>
+  listPage(channel, state.cursor).pipe(
+    Effect.flatMap((answer) => {
+      const recent = answer.data.filter(
+        (thread) => thread.updatedAt * 1000 >= since,
+      );
+      const next = accumulate(state, recent);
+      const cursor = answer.nextCursor ?? undefined;
+      return cursor === undefined ||
+        recent.length < answer.data.length ||
+        next.page >= MAXIMUM_PAGES
+        ? Effect.succeed(next)
+        : listPages(channel, since, { ...next, cursor });
+    }),
+  );
+
+const readThread = (
+  channel: CodexSessionChannel,
+  threadId: string,
+  includeTurns: boolean,
+) =>
+  channel.request({
+    ...(includeTurns ? { budget: HISTORY_BUDGET } : {}),
+    method: "thread/read",
+    params: { includeTurns, threadId },
+  });
+
+const listingOf = (accumulated: Accumulated): CodexThreadListing => ({
+  maiaOwned: accumulated.maiaOwned,
+  subagent: accumulated.raw.filter(isSubagent).length,
+  threads: accumulated.raw
+    .filter((thread) => !isSubagent(thread))
+    .map(toThread),
+});
+
+const userThread = (thread: RawThread): CodexThread | undefined =>
+  isSubagent(thread) || thread.originator === MAIA_ORIGINATOR
+    ? undefined
+    : toThread(thread);
+
+/** A thread Codex does not know reads as absent; a malformed one fails. */
+const showThread = (channel: CodexSessionChannel, threadId: string) =>
+  readThread(channel, threadId, false).pipe(
+    Effect.map(Option.some),
+    Effect.orElseSucceed(() => Option.none<unknown>()),
+    Effect.flatMap((answer) =>
+      Option.isNone(answer)
+        ? Effect.undefined
+        : decodeRead(answer.value).pipe(
+            Effect.map(({ thread }) => userThread(thread)),
+            Effect.mapError(invalidAnswer),
+          ),
+    ),
+  );
+
+/** Codex threads through `codex app-server`, on the system-default account root. */
+export const makeCodexThreadStore = (
+  dependencies: CodexDiscoveryDependencies,
+): CodexThreadStore => ({
+  items: (threadId) =>
+    withChannel(dependencies, (channel) =>
+      readThread(channel, threadId, true).pipe(
+        Effect.flatMap(decodeTurns),
+        Effect.map((answer) =>
+          answer.thread.turns.flatMap((turn) => turn.items),
+        ),
+        Effect.mapError(schemaFailure),
+      ),
+    ),
+  list: (since) =>
+    withChannel(dependencies, (channel) =>
+      listPages(channel, since, { maiaOwned: 0, page: 0, raw: [] }),
+    ).pipe(Effect.map(listingOf)),
+  show: (threadId) =>
+    withChannel(dependencies, (channel) => showThread(channel, threadId)),
+});

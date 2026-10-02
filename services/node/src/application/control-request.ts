@@ -2,6 +2,7 @@ import type {
   LocalNodeRequestPayload,
   LocalNodeStatusResult,
   LocalNodeSuccessResult,
+  ProjectRegisterParameters,
   SessionCreateResult,
 } from "@maiaos/protocol";
 import {
@@ -20,6 +21,11 @@ import {
   type GatewayModelsService,
   isConnectionRequest,
 } from "../connection/index.js";
+import {
+  type DiscoveryServices,
+  executeDiscoveryRequest,
+  isDiscoveryRequest,
+} from "../discovery/index.js";
 import {
   executeExecutionRequest,
   type ExecutionCommandRunner,
@@ -220,6 +226,8 @@ export type ControlServices = {
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
   readonly definitions?: AgentDefinitionResolver["Service"];
+  /** Native session stores; absent in Nodes built without discovery. */
+  readonly discovery?: Omit<DiscoveryServices, "database">;
   readonly execution: ExecutionSelection["Service"];
   readonly executionCommand?: ExecutionCommandRunner["Service"];
   readonly executionFileReader?: ExecutionFileReader["Service"];
@@ -509,7 +517,8 @@ type RegistryControlRequest = Exclude<
       | `port.lease.${string}`
       | `presentation.${string}`
       | `project.guard.${string}`
-      | `run.ledger.${string}`;
+      | `run.ledger.${string}`
+      | DiscoveryControlRequest["method"];
   }
 >;
 
@@ -926,6 +935,12 @@ type NonContextControlRequest = Exclude<
   {
     readonly method:
       | "context.show"
+      | "discovery.sessions.list"
+      | "import.t3.confirm"
+      | "import.t3.preview"
+      | "session.adopt.confirm"
+      | "session.adopt.preview"
+      | "session.history.read"
       | `connection.${string}`
       | `interaction.${string}`
       | `port.lease.${string}`
@@ -964,12 +979,72 @@ const executeNonContextRequest = (
   return executeRegistryRequest(services, request);
 };
 
+type DiscoveryControlRequest = Extract<
+  LocalControlRequest,
+  {
+    readonly method:
+      | "discovery.sessions.list"
+      | "import.t3.confirm"
+      | "import.t3.preview"
+      | "session.adopt.confirm"
+      | "session.adopt.preview"
+      | "session.history.read";
+  }
+>;
+
+/** T3 import registers Projects through the same path as `project.register`. */
+const registerProjectForImport =
+  (services: ControlServices) => (parameters: ProjectRegisterParameters) =>
+    executeProjectWorkspaceRequest(services.database, {
+      method: "project.register",
+      parameters,
+    }).pipe(
+      Effect.flatMap((result) =>
+        result.method === "project.register"
+          ? Effect.succeed(result)
+          : Effect.fail(
+              makeNodeRuntimeError(
+                "internal_error",
+                "Project registration answered another method.",
+              ),
+            ),
+      ),
+    );
+
+const executeDiscoveryControlRequest = (
+  services: ControlServices,
+  request: DiscoveryControlRequest,
+  invocationCredential?: Uint8Array,
+) =>
+  services.discovery === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "Session discovery is unavailable on this Node.",
+        ),
+      )
+    : executeDiscoveryRequest(
+        {
+          ...services.discovery,
+          database: services.database,
+          profile: services.profile,
+          register: registerProjectForImport(services),
+        },
+        request,
+        invocationCredential,
+      );
+
 type OperatorRecordRequest =
-  ConnectionRequest | InteractionRequest | PortLeaseRequest | RunLedgerRequest;
+  | ConnectionRequest
+  | DiscoveryControlRequest
+  | InteractionRequest
+  | PortLeaseRequest
+  | RunLedgerRequest;
 
 const isOperatorRecordRequest = (
   request: LocalControlRequest,
 ): request is OperatorRecordRequest =>
+  isDiscoveryRequest(request) ||
   isInteractionRequest(request) ||
   isConnectionRequest(request) ||
   isPortLeaseRequest(request) ||
@@ -980,7 +1055,17 @@ const executeOperatorRecordRequest = (
   services: ControlServices,
   request: OperatorRecordRequest,
   invocationCredential?: Uint8Array,
-): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
+): Effect.Effect<
+  LocalNodeSuccessResult,
+  NodeRuntimeError,
+  RepositoryInspector
+> => {
+  if (isDiscoveryRequest(request))
+    return executeDiscoveryControlRequest(
+      services,
+      request,
+      invocationCredential,
+    );
   if (isPortLeaseRequest(request))
     return executePortLeaseRequest(services, request, invocationCredential);
   if (isRunLedgerRequest(request))

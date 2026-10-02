@@ -98,7 +98,7 @@ const inheritedKeys = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
  * gateway Session its own empty `CODEX_HOME` and the key's variable.
  */
 const accountEntries = (input: {
-  readonly connection: Connection;
+  readonly connection: Pick<Connection, "configRoot">;
   readonly gateway?: { readonly home: string; readonly launch: GatewayLaunch };
 }) => {
   if (input.gateway !== undefined)
@@ -114,7 +114,7 @@ const accountEntries = (input: {
 /** Environment for one Session: explicit account root, private temp, no ambient CODEX_HOME. */
 export const codexSessionEnvironment = (input: {
   readonly base: Readonly<NodeJS.ProcessEnv>;
-  readonly connection: Connection;
+  readonly connection: Pick<Connection, "configRoot">;
   readonly gateway?: { readonly home: string; readonly launch: GatewayLaunch };
   readonly temporaryDirectory: string;
 }): NodeJS.ProcessEnv => {

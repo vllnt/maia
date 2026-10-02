@@ -1,0 +1,117 @@
+import {
+  type Session,
+  type SessionAdoptConfirmParameters,
+  type SessionAdoptConfirmResult,
+  sessionAdoptConfirmResultSchema,
+  type SessionAdoptPreviewResult,
+  sessionAdoptPreviewResultSchema,
+} from "@maiaos/protocol";
+import { Effect } from "effect";
+
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  type DiscoveryServices,
+  readNativeSession,
+  refused,
+  requireEnded,
+} from "../sessions/index.js";
+
+import { requireUnclaimed } from "./preview.js";
+import {
+  confirmationOf,
+  readStoredPreview,
+  replayConfirmation,
+  requireUnexpired,
+} from "./stored-preview.js";
+
+const METHOD = "session.adopt.confirm";
+
+const parseResult = (value: unknown) =>
+  sessionAdoptConfirmResultSchema.parse(value);
+
+/** Liveness and the claim again, now: the preview may be minutes old. */
+const recheck = Effect.fn("Discovery.recheckAdoption")(function* (
+  services: DiscoveryServices,
+  preview: SessionAdoptPreviewResult,
+) {
+  const now = yield* requireUnexpired(preview.expiresAt);
+  yield* requireUnclaimed(services, preview);
+  const native = yield* readNativeSession(services, { ...preview, now });
+  if (native === undefined)
+    return yield* Effect.fail(
+      refused("The native session disappeared after the preview."),
+    );
+  yield* requireEnded(native, preview.attestEnded);
+});
+
+/** The result kept with the receipt; a replay answers with it. */
+const resultOf = (preview: SessionAdoptPreviewResult, session: Session) => ({
+  actorId: preview.actorId,
+  adoption: {
+    connectionId: preview.connectionId,
+    executor: preview.executor,
+    nativeId: preview.nativeId,
+    workingDirectory: preview.workingDirectory,
+    workingDirectoryOrigin: preview.workingDirectoryOrigin,
+  },
+  commandId: preview.commandId,
+  inputDigest: preview.inputDigest,
+  session,
+});
+
+const commit = (
+  services: DiscoveryServices,
+  preview: SessionAdoptPreviewResult,
+) =>
+  services.database
+    .confirmAdoption({
+      actorId: preview.actorId,
+      claim: { executor: preview.executor, nativeId: preview.nativeId },
+      commandId: preview.commandId,
+      connectionId: preview.connectionId,
+      previewId: preview.previewId,
+      requestDigest: preview.inputDigest.slice("sha256:".length),
+      result: (session) => resultOf(preview, session),
+      workingDirectory: preview.workingDirectory,
+      workingDirectoryOrigin: preview.workingDirectoryOrigin,
+      workspaceId: preview.workspaceId,
+    })
+    .pipe(
+      Effect.flatMap((persisted) =>
+        confirmationOf(persisted, {
+          commandId: preview.commandId,
+          method: METHOD,
+          parse: parseResult,
+        }),
+      ),
+    );
+
+/**
+ * Commits a previewed adoption once: Maia rechecks liveness and the claim,
+ * then the Session, its stopped activation on the native identity, the claim
+ * and the receipt commit together. A repeat replays the receipt.
+ */
+export const confirmAdoption = Effect.fn("Discovery.confirmAdoption")(
+  function* (
+    services: DiscoveryServices,
+    actorId: string,
+    parameters: SessionAdoptConfirmParameters,
+  ): Effect.fn.Return<SessionAdoptConfirmResult, NodeRuntimeError> {
+    const { preview, state } = yield* readStoredPreview(services, {
+      actorId,
+      kind: "adopt",
+      parse: (value) => sessionAdoptPreviewResultSchema.parse(value),
+      previewId: parameters.previewId,
+    });
+    if (state === "confirmed") {
+      const replayed = yield* replayConfirmation(services, {
+        ...preview,
+        method: METHOD,
+        parse: parseResult,
+      });
+      if (replayed !== undefined) return replayed;
+    }
+    yield* recheck(services, preview);
+    return yield* commit(services, preview);
+  },
+);

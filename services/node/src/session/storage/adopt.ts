@@ -1,0 +1,214 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import type { Session } from "@maiaos/protocol";
+import { Schema } from "effect";
+
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  commitCommandWithMutation,
+  type PersistedCommand,
+  type PersistedCommandResult,
+} from "../../storage/journal/index.js";
+
+import {
+  makeSession,
+  persistSessionAndMailbox,
+  readWorkspaceSnapshot,
+} from "./create.js";
+import type { SessionExecutor } from "./executor/index.js";
+import {
+  projectStoredSession,
+  type StoredSession,
+} from "./projection/index.js";
+import {
+  SESSION_AGGREGATE_TYPE,
+  sessionRuntimeProfile,
+} from "./record/index.js";
+
+/** Native session identities Maia never adopts twice. */
+export type NativeSessionClaim = {
+  readonly executor: SessionExecutor["kind"];
+  readonly nativeId: string;
+};
+
+export type AdoptSessionInput = {
+  readonly actorId: string;
+  readonly claim: NativeSessionClaim;
+  readonly commandId: string;
+  readonly connectionId: string;
+  /** Runs inside the adoption's transaction, such as using up its preview. */
+  readonly consume: () => void;
+  readonly requestDigest: string;
+  /** The rest of the confirmation result, kept with the receipt for replay. */
+  readonly result: (session: Session) => Record<string, unknown>;
+  readonly workingDirectory: string;
+  readonly workingDirectoryOrigin: "original" | "relocated";
+  readonly workspaceId: string;
+};
+
+const claimRowSchema = Schema.Struct({ sessionId: Schema.String });
+
+/** The Maia Session that adopted a native session, if one did. */
+export const findSessionAdoption = (
+  database: DatabaseSync,
+  claim: NativeSessionClaim,
+): string | undefined => {
+  const row = database
+    .prepare(
+      `SELECT session_id AS sessionId FROM session_adoptions
+       WHERE executor = ? AND native_id = ?`,
+    )
+    .get(claim.executor, claim.nativeId);
+  return row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(claimRowSchema)(row).sessionId;
+};
+
+const adoptedSession = (
+  database: DatabaseSync,
+  input: AdoptSessionInput,
+  recordedAt: string,
+): StoredSession => ({
+  ...makeSession({
+    executor: { connectionId: input.connectionId, kind: input.claim.executor },
+    parameters: {
+      commandId: input.commandId,
+      expectedRevision: "0",
+      workspaceId: input.workspaceId,
+    },
+    recordedAt,
+    workspace: readWorkspaceSnapshot(database, input.workspaceId),
+  }),
+  state: "stopped",
+});
+
+type AdoptionWrite = {
+  readonly database: DatabaseSync;
+  readonly input: AdoptSessionInput;
+  readonly recordedAt: string;
+  readonly session: StoredSession;
+};
+
+/**
+ * A stopped activation on the native identity: `session resume` reopens it,
+ * and Codex or Claude Code resumes the native session in that directory.
+ */
+const insertStoppedActivation = ({
+  database,
+  input,
+  recordedAt,
+  session,
+}: AdoptionWrite): void => {
+  database
+    .prepare(
+      `INSERT INTO session_runtime_activations(
+        session_id, command_id, runtime, profile, status, working_directory,
+        runtime_thread_id, runtime_session_id, executable_version,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, 'stopped', ?, ?, ?, 'adopted', ?, ?)`,
+    )
+    .run(
+      session.id,
+      input.commandId,
+      session.runtime,
+      sessionRuntimeProfile(session).profile,
+      input.workingDirectory,
+      input.claim.nativeId,
+      input.claim.nativeId,
+      recordedAt,
+      recordedAt,
+    );
+};
+
+const insertClaim = ({
+  database,
+  input,
+  recordedAt,
+  session,
+}: AdoptionWrite): void => {
+  if (findSessionAdoption(database, input.claim) !== undefined)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "Another Maia Session already adopted this native session.",
+    );
+  database
+    .prepare(
+      `INSERT INTO session_adoptions(
+        executor, native_id, session_id, working_directory_origin,
+        command_id, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      input.claim.executor,
+      input.claim.nativeId,
+      session.id,
+      input.workingDirectoryOrigin,
+      input.commandId,
+      recordedAt,
+    );
+};
+
+/** `session.created` names the native session the Session resumes. */
+const adoptionCommand = (
+  input: AdoptSessionInput,
+  session: StoredSession,
+): PersistedCommand => {
+  const projected = projectStoredSession(session);
+  return {
+    actorId: input.actorId,
+    aggregateId: session.id,
+    aggregateType: SESSION_AGGREGATE_TYPE,
+    commandId: input.commandId,
+    eventPayloadJson: JSON.stringify({
+      adoptedFrom: {
+        nativeId: input.claim.nativeId,
+        workingDirectory: input.workingDirectoryOrigin,
+      },
+      executor: projected.executor,
+      projectId: session.projectId,
+      ...sessionRuntimeProfile(session),
+      workspaceId: session.workspaceId,
+      workspaceRevision: session.workspaceRevision,
+    }),
+    eventType: "session.created",
+    expectedRevision: 0n,
+    method: "session.adopt.confirm",
+    requestDigest: input.requestDigest,
+    resultJson: JSON.stringify(input.result(projected)),
+    targetId: session.id,
+    targetType: SESSION_AGGREGATE_TYPE,
+  };
+};
+
+/**
+ * Creates a stopped executor Session bound to a native session in one
+ * transaction with its claim, its activation and its receipt. The claim is
+ * exclusive: a second adoption of the same native session fails.
+ */
+export const adoptSession = (
+  database: DatabaseSync,
+  input: AdoptSessionInput,
+  recordedAt: string,
+): PersistedCommandResult => {
+  const session = adoptedSession(database, input, recordedAt);
+  const write = { database, input, recordedAt, session };
+  return commitCommandWithMutation({
+    database,
+    input: adoptionCommand(input, session),
+    mutate: () => {
+      persistSessionAndMailbox(database, {
+        parameters: {
+          commandId: input.commandId,
+          expectedRevision: "0",
+          workspaceId: input.workspaceId,
+        },
+        recordedAt,
+        session,
+      });
+      insertStoppedActivation(write);
+      insertClaim(write);
+      input.consume();
+    },
+    recordedAt,
+  });
+};

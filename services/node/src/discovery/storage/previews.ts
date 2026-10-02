@@ -1,0 +1,110 @@
+import { createHash } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+
+import { Schema } from "effect";
+
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+
+import type { PreviewInput, PreviewKind, StoredPreview } from "./model.js";
+
+/** Open previews one Node keeps; confirmed ones go a day after expiry. */
+const MAXIMUM_OPEN_PREVIEWS = 256;
+const CONFIRMED_RETENTION_MILLISECONDS = 24 * 60 * 60 * 1000;
+
+const previewDigest = (previewId: string): string =>
+  createHash("sha256").update(previewId).digest("hex");
+
+const conflict = (message: string) =>
+  makeNodeRuntimeError("storage_conflict", message);
+
+const previewRowSchema = Schema.Struct({
+  actorId: Schema.String,
+  commandId: Schema.String,
+  expiresAt: Schema.String,
+  previewJson: Schema.String,
+  state: Schema.Literals(["confirmed", "open"]),
+});
+
+export const readPreview = (
+  database: DatabaseSync,
+  kind: PreviewKind,
+  previewId: string,
+): StoredPreview | undefined => {
+  const row = database
+    .prepare(
+      `SELECT actor_id AS actorId, command_id AS commandId,
+         expires_at AS expiresAt, preview_json AS previewJson, state
+       FROM discovery_previews WHERE preview_digest = ? AND kind = ?`,
+    )
+    .get(previewDigest(previewId), kind);
+  return row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(previewRowSchema)(row);
+};
+
+const prunePreviews = (database: DatabaseSync, now: string): void => {
+  const retained = new Date(
+    Date.parse(now) - CONFIRMED_RETENTION_MILLISECONDS,
+  ).toISOString();
+  database
+    .prepare(
+      `DELETE FROM discovery_previews
+       WHERE (state = 'open' AND expires_at <= ?)
+         OR (state = 'confirmed' AND expires_at <= ?)`,
+    )
+    .run(now, retained);
+};
+
+const requireCapacity = (database: DatabaseSync, commandId: string): void => {
+  const open = database
+    .prepare("SELECT 1 FROM discovery_previews WHERE state = 'open' LIMIT ?")
+    .all(MAXIMUM_OPEN_PREVIEWS).length;
+  const used =
+    database
+      .prepare("SELECT 1 FROM command_receipts WHERE command_id = ?")
+      .get(commandId) !== undefined ||
+    database
+      .prepare("SELECT 1 FROM discovery_previews WHERE command_id = ?")
+      .get(commandId) !== undefined;
+  if (open >= MAXIMUM_OPEN_PREVIEWS || used)
+    throw conflict("The preview command or preview capacity is used up.");
+};
+
+export const storePreview = (
+  database: DatabaseSync,
+  input: PreviewInput,
+  now: string,
+): void => {
+  prunePreviews(database, now);
+  requireCapacity(database, input.commandId);
+  database
+    .prepare(
+      `INSERT INTO discovery_previews(
+        preview_digest, kind, actor_id, command_id, preview_json, expires_at,
+        state
+      ) VALUES (?, ?, ?, ?, ?, ?, 'open')`,
+    )
+    .run(
+      previewDigest(input.previewId),
+      input.kind,
+      input.actorId,
+      input.commandId,
+      input.previewJson,
+      input.expiresAt,
+    );
+};
+
+/** A preview confirms once; the row stays so a retry replays its receipt. */
+export const consumePreview = (
+  database: DatabaseSync,
+  previewId: string,
+): void => {
+  const changed = database
+    .prepare(
+      `UPDATE discovery_previews SET state = 'confirmed'
+       WHERE preview_digest = ? AND state = 'open'`,
+    )
+    .run(previewDigest(previewId)).changes;
+  if (Number(changed) !== 1)
+    throw conflict("The confirmation no longer matches an open preview.");
+};

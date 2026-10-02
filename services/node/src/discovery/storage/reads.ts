@@ -1,0 +1,169 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { Schema } from "effect";
+
+import {
+  type AdoptionTarget,
+  type MaiaKnowledge,
+  nativeKey,
+  type SessionNativeIdentity,
+  type SystemDefaultConnection,
+} from "./model.js";
+
+const decodeRows = <TValue, TEncoded>(
+  schema: Schema.Codec<TValue, TEncoded>,
+  rows: readonly unknown[],
+): readonly TValue[] =>
+  rows.map((row) => Schema.decodeUnknownSync(schema)(row));
+
+const executorSchema = Schema.Literals(["claude-code", "codex-cli"]);
+
+const ownedSchema = Schema.Struct({
+  executor: executorSchema,
+  nativeId: Schema.String,
+});
+
+/** Native IDs of the executor Sessions Maia runs, adopted ones included. */
+const readOwned = (database: DatabaseSync) =>
+  decodeRows(
+    ownedSchema,
+    database
+      .prepare(
+        `SELECT binding.executor AS executor,
+           activation.runtime_thread_id AS nativeId
+         FROM session_runtime_activations AS activation
+         JOIN session_executor_bindings AS binding
+           ON binding.session_id = activation.session_id
+         WHERE activation.runtime_thread_id IS NOT NULL`,
+      )
+      .all(),
+  );
+
+const readAdoptions = (database: DatabaseSync) =>
+  decodeRows(
+    Schema.Struct({
+      executor: executorSchema,
+      nativeId: Schema.String,
+      sessionId: Schema.String,
+    }),
+    database
+      .prepare(
+        `SELECT executor, native_id AS nativeId, session_id AS sessionId
+         FROM session_adoptions`,
+      )
+      .all(),
+  );
+
+const readRepositories = (database: DatabaseSync) =>
+  decodeRows(
+    Schema.Struct({ common: Schema.String, projectId: Schema.String }),
+    database
+      .prepare(
+        `SELECT git_common_directory AS common, project_id AS projectId
+         FROM repositories ORDER BY sequence`,
+      )
+      .all(),
+  );
+
+export const readKnowledge = (database: DatabaseSync): MaiaKnowledge => {
+  const owned = readOwned(database);
+  const adoptions = readAdoptions(database);
+  const repositories = readRepositories(database);
+  return {
+    adoptions: new Map(
+      adoptions.map((row) => [
+        nativeKey(row.executor, row.nativeId),
+        row.sessionId,
+      ]),
+    ),
+    maiaNativeKeys: new Set(
+      owned.map((row) => nativeKey(row.executor, row.nativeId)),
+    ),
+    projectsByCommonDirectory: new Map(
+      repositories.map((row) => [row.common, row.projectId]),
+    ),
+  };
+};
+
+const targetSchema = Schema.Struct({
+  checkoutPath: Schema.String,
+  gitCommonDirectory: Schema.String,
+  projectId: Schema.String,
+  workspaceId: Schema.String,
+});
+
+export const readTarget = (
+  database: DatabaseSync,
+  workspaceId: string,
+): AdoptionTarget | undefined => {
+  const row = database
+    .prepare(
+      `SELECT workspaces.workspace_id AS workspaceId,
+         workspaces.project_id AS projectId,
+         workspace_checkouts.path AS checkoutPath,
+         repositories.git_common_directory AS gitCommonDirectory
+       FROM workspaces
+       JOIN workspace_checkouts
+         ON workspace_checkouts.workspace_id = workspaces.workspace_id
+         AND workspace_checkouts.role = 'primary'
+         AND workspace_checkouts.state = 'ready'
+       JOIN repositories
+         ON repositories.repository_id = workspace_checkouts.repository_id
+       WHERE workspaces.workspace_id = ? AND workspaces.state = 'ready'`,
+    )
+    .get(workspaceId);
+  return row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(targetSchema)(row);
+};
+
+export const readConnection = (
+  database: DatabaseSync,
+  executor: "claude-code" | "codex-cli",
+): SystemDefaultConnection | undefined => {
+  const row = database
+    .prepare(
+      `SELECT connection_id AS connectionId, state FROM connections
+       WHERE executor = ? AND config_root_kind = 'system-default'`,
+    )
+    .get(executor);
+  if (row === undefined) return undefined;
+  const decoded = Schema.decodeUnknownSync(
+    Schema.Struct({ connectionId: Schema.String, state: Schema.String }),
+  )(row);
+  return {
+    connectionId: decoded.connectionId,
+    enabled: decoded.state === "enabled",
+  };
+};
+
+const identitySchema = Schema.Struct({
+  executor: executorSchema,
+  nativeId: Schema.NullOr(Schema.String),
+  rootKind: Schema.String,
+});
+
+export const readNativeIdentity = (
+  database: DatabaseSync,
+  sessionId: string,
+): SessionNativeIdentity | undefined => {
+  const row = database
+    .prepare(
+      `SELECT binding.executor AS executor,
+         activation.runtime_thread_id AS nativeId,
+         connections.config_root_kind AS rootKind
+       FROM session_executor_bindings AS binding
+       JOIN connections ON connections.connection_id = binding.connection_id
+       LEFT JOIN session_runtime_activations AS activation
+         ON activation.session_id = binding.session_id
+       WHERE binding.session_id = ?`,
+    )
+    .get(sessionId);
+  if (row === undefined) return undefined;
+  const decoded = Schema.decodeUnknownSync(identitySchema)(row);
+  return {
+    executor: decoded.executor,
+    ...(decoded.nativeId === null ? {} : { nativeId: decoded.nativeId }),
+    systemDefault: decoded.rootKind === "system-default",
+  };
+};

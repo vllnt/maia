@@ -81,6 +81,10 @@ import {
   makeConnectionDatabaseOperations,
 } from "../../connection/index.js";
 import {
+  type DiscoveryDatabaseOperations,
+  makeDiscoveryDatabaseOperations,
+} from "../../discovery/index.js";
+import {
   type ExecutionDatabaseOperations,
   makeExecutionDatabaseOperations,
   makePlacementDatabaseOperations,
@@ -309,6 +313,7 @@ export type DatabaseHealth = {
 
 export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
   ConnectionDatabaseOperations &
+  DiscoveryDatabaseOperations &
   SessionLifecycleDatabaseOperations &
   ExecutionDatabaseOperations &
   HoldDatabaseOperations &
@@ -1956,6 +1961,7 @@ const makeContextOperations = (
   ...makeProjectGuardDatabaseOperations(database, semaphore),
   ...makeSessionCredentialDatabaseOperations(database, semaphore),
   ...makeEmergencyHoldOperations(database, semaphore),
+  ...makeDiscoveryDatabaseOperations(database, semaphore),
   ...makeInteractionDatabaseOperations(database, semaphore),
   ...makeConnectionDatabaseOperations({
     accountsDirectory: join(paths.stateDirectory, "accounts"),

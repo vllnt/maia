@@ -49,6 +49,12 @@ import {
   makeGatewayModelsService,
 } from "../connection/index.js";
 import {
+  claudeConfigRoot,
+  type DiscoveryServices,
+  makeCodexThreadStore,
+  sdkClaudeSessionStore,
+} from "../discovery/index.js";
+import {
   ExecutionCommandRunner,
   ExecutionFileReader,
   ExecutionSelection,
@@ -628,6 +634,7 @@ type NodeApiResources = {
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
+  readonly discovery?: Omit<DiscoveryServices, "database">;
   readonly execution: ExecutionSelection["Service"];
   readonly executionCommand?: ExecutionCommandRunner["Service"];
   readonly executionFileReader?: ExecutionFileReader["Service"];
@@ -666,6 +673,9 @@ const controlServices = (resources: NodeApiResources) =>
     codex: resources.codex,
     connectionUsage: resources.connectionUsage,
     database: resources.database,
+    ...(resources.discovery === undefined
+      ? {}
+      : { discovery: resources.discovery }),
     execution: resources.execution,
     executionWorktree: resources.executionWorktree,
     executors: resources.executors,
@@ -1238,9 +1248,61 @@ const acquireVoiceOrchestrator = (
     )(),
   });
 
+/** Codex discovery runs the approved `codex app-server`, like Codex workers. */
+const discoveryCodex = (
+  input: RuntimeInput,
+  base: LocalPrerequisites,
+  fileSystem: FileSystem.FileSystem,
+) => {
+  const shared = executorBase(input, base);
+  const database = base.storage.database;
+  return makeCodexThreadStore({
+    environment: shared.environment,
+    fileSystem,
+    maiaVersion: shared.maiaVersion,
+    manager: shared.manager,
+    resolveExecutable: authorizedCodexExecutable(() =>
+      database.showCodexIntegrationAuthorization(),
+    ),
+    temporaryDirectory: join(
+      input.paths.stateDirectory,
+      "harness",
+      "discovery",
+      "tmp",
+    ),
+  });
+};
+
+/**
+ * Native session stores in the operator's own account roots: Claude Code
+ * through the Agent SDK, Codex through `codex app-server`, and Tool3's
+ * state opened read-protected. Maia reads them when an operator asks.
+ */
+const acquireDiscovery = Effect.fn("DesktopNode.acquireDiscovery")(function* (
+  input: RuntimeInput,
+  base: LocalPrerequisites,
+) {
+  const { environment } = executorBase(input, base);
+  const fileSystem = yield* FileSystem.FileSystem.pipe(
+    Effect.provide(NodeFileSystem.layer),
+  );
+  const claudeRoot = claudeConfigRoot(environment);
+  const home = environment.HOME;
+  return {
+    claude: sdkClaudeSessionStore,
+    ...(claudeRoot === undefined ? {} : { claudeConfigRoot: claudeRoot }),
+    codex: discoveryCodex(input, base, fileSystem),
+    fileSystem,
+    ...(home === undefined || home.length === 0
+      ? {}
+      : { t3Home: join(home, ".t3") }),
+  } satisfies Omit<DiscoveryServices, "database">;
+});
+
 const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
   Effect.all({
     connectionUsage: acquireConnectionUsage(input, base),
+    discovery: acquireDiscovery(input, base),
     executors: acquireExecutors(input, base),
     gatewayModels: makeGatewayModelsService().pipe(
       Effect.provide(gatewayHttpClientLayer),
@@ -1250,10 +1312,8 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
 const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
     const { pi, providerPools } = yield* acquirePiExtensions(base);
-    const { connectionUsage, executors, gatewayModels } = yield* acquireVendors(
-      input,
-      base,
-    );
+    const { connectionUsage, discovery, executors, gatewayModels } =
+      yield* acquireVendors(input, base);
     const terminal = yield* acquireLiveTerminal(base);
     const executionCandidates = yield* acquireExecutionCandidates(input, base);
     const monitor = yield* acquireMonitor(input, {
@@ -1266,6 +1326,7 @@ const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
     const voiceOrchestrator = yield* acquireVoiceOrchestrator(input, base, pi);
     return Object.assign(executionCandidates, {
       connectionUsage,
+      discovery,
       executors,
       gatewayModels,
       monitor,

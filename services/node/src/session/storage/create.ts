@@ -82,7 +82,7 @@ const decodeWorkspaceSnapshotRow = Schema.decodeUnknownSync(
 const newSessionId = (): string =>
   `session_${randomUUID().replaceAll("-", "")}`;
 
-const readWorkspaceSnapshot = (
+export const readWorkspaceSnapshot = (
   database: DatabaseSync,
   workspaceId: string,
 ): typeof workspaceSnapshotRowSchema.Type => {
@@ -147,7 +147,7 @@ const sessionSelection = (
   ...(executor === undefined ? {} : { executor }),
 });
 
-const makeSession = ({
+export const makeSession = ({
   executor,
   parameters,
   recordedAt,
@@ -316,7 +316,7 @@ type PersistInput = Pick<
   readonly worktree?: CreateSessionWorktree;
 };
 
-const persistSessionAndMailbox = (
+export const persistSessionAndMailbox = (
   database: DatabaseSync,
   input: PersistInput,
 ): void => {

@@ -1,0 +1,101 @@
+import type { Effect } from "effect";
+
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { AdoptSessionInput } from "../../session/index.js";
+import type { PersistedCommandResult } from "../../storage/journal/index.js";
+
+/** What Maia itself knows: its own native IDs, adoptions and Projects. */
+export type MaiaKnowledge = {
+  readonly adoptions: ReadonlyMap<string, string>;
+  readonly maiaNativeKeys: ReadonlySet<string>;
+  readonly projectsByCommonDirectory: ReadonlyMap<string, string>;
+};
+
+/** One native session's identity across stores: (executor, native ID). */
+export const nativeKey = (
+  executor: "claude-code" | "codex-cli",
+  nativeId: string,
+): string => `${executor}\u0000${nativeId}`;
+
+export type PreviewKind = "adopt" | "t3import";
+
+/** One preview to keep until its confirmation or expiry. */
+export type PreviewInput = {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly expiresAt: string;
+  readonly kind: PreviewKind;
+  readonly previewId: string;
+  readonly previewJson: string;
+};
+
+/** The import receipt and the preview it uses up. */
+export type T3ImportInput = {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly previewId: string;
+  readonly requestDigest: string;
+  readonly resultJson: string;
+};
+
+export type StoredPreview = {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly expiresAt: string;
+  readonly previewJson: string;
+  readonly state: "confirmed" | "open";
+};
+
+export type AdoptionTarget = {
+  readonly checkoutPath: string;
+  readonly gitCommonDirectory: string;
+  readonly projectId: string;
+  readonly workspaceId: string;
+};
+
+/** The native session behind an executor Session, and its account root kind. */
+export type SessionNativeIdentity = {
+  readonly executor: "claude-code" | "codex-cli";
+  readonly nativeId?: string;
+  readonly systemDefault: boolean;
+};
+
+export type SystemDefaultConnection = {
+  readonly connectionId: string;
+  readonly enabled: boolean;
+};
+
+export type DiscoveryDatabaseOperations = {
+  readonly confirmAdoption: (
+    input: Omit<AdoptSessionInput, "consume"> & { readonly previewId: string },
+  ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
+  readonly confirmT3Import: (
+    input: T3ImportInput,
+  ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
+  readonly findDiscoveryCommand: (input: {
+    readonly actorId: string;
+    readonly commandId: string;
+    readonly method: string;
+    readonly requestDigest: string;
+  }) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
+  readonly readAdoptionTarget: (
+    workspaceId: string,
+  ) => Effect.Effect<AdoptionTarget | undefined, NodeRuntimeError>;
+  readonly readDiscoveryKnowledge: Effect.Effect<
+    MaiaKnowledge,
+    NodeRuntimeError
+  >;
+  readonly readDiscoveryPreview: (
+    kind: PreviewKind,
+    previewId: string,
+  ) => Effect.Effect<StoredPreview | undefined, NodeRuntimeError>;
+  readonly readSessionNativeIdentity: (
+    sessionId: string,
+  ) => Effect.Effect<SessionNativeIdentity | undefined, NodeRuntimeError>;
+  readonly readSystemDefaultConnection: (
+    executor: "claude-code" | "codex-cli",
+  ) => Effect.Effect<SystemDefaultConnection | undefined, NodeRuntimeError>;
+  readonly storeDiscoveryPreview: (
+    input: PreviewInput,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+};

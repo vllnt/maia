@@ -13,6 +13,12 @@ export {
   startSession,
 } from "./activation-command.js";
 export {
+  adoptSession,
+  type AdoptSessionInput,
+  findSessionAdoption,
+  type NativeSessionClaim,
+} from "./adopt.js";
+export {
   createSession,
   type CreateSessionInput,
   type CreateSessionWorktree,

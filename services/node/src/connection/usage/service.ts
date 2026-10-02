@@ -10,12 +10,10 @@ import {
 import { DateTime, Effect, Exit, Scope } from "effect";
 
 import {
-  CodexSessionChannel,
-  codexSessionEnvironment,
+  type CodexSessionChannel,
   codexUsageFromResponses,
-  requireSupportedCodexVersion,
+  openCodexReadChannel,
 } from "../../harness/codex/index.js";
-import { acquireCodexSessionProcess } from "../../harness/codex/transport/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -102,51 +100,21 @@ const prepareDirectories = (
     return directory;
   });
 
-const initializeCodex = (channel: CodexSessionChannel, maiaVersion: string) =>
-  channel
-    .request({
-      method: "initialize",
-      params: {
-        clientInfo: {
-          name: "maia_node",
-          title: "Maia Node",
-          version: maiaVersion,
-        },
-      },
-    })
-    .pipe(
-      Effect.flatMap(requireSupportedCodexVersion),
-      Effect.tap(() =>
-        Effect.sync(() => {
-          channel.notify("initialized", {});
-        }),
-      ),
-    );
-
 /** `codex app-server` on the account's own root under the `codex-probe` owner; no thread. */
 const openCodexChannel = Effect.fn("ConnectionUsage.openCodex")(function* (
   dependencies: ConnectionUsageDependencies,
   connection: Connection,
 ) {
-  const resolved = yield* dependencies.codex.resolveExecutable();
-  const directory = yield* prepareDirectories(dependencies, connection);
-  const owned = yield* acquireCodexSessionProcess(dependencies.codex.manager, {
-    arguments_: [...resolved.prefixArguments, "app-server", "--stdio"],
-    environment: codexSessionEnvironment({
-      base: dependencies.codex.environment,
-      connection,
-      temporaryDirectory: directory,
-    }),
-    executable: resolved.executable,
-    owner: {
-      commandId: `connection.probe.${connection.connectionId}`,
-      kind: "codex-probe",
-    },
-    workingDirectory: directory,
+  const executable = yield* dependencies.codex.resolveExecutable();
+  return yield* openCodexReadChannel({
+    commandId: `connection.probe.${connection.connectionId}`,
+    configRoot: connection.configRoot,
+    environment: dependencies.codex.environment,
+    executable,
+    maiaVersion: dependencies.codex.maiaVersion,
+    manager: dependencies.codex.manager,
+    temporaryDirectory: yield* prepareDirectories(dependencies, connection),
   });
-  const channel = new CodexSessionChannel(owned.transport);
-  yield* initializeCodex(channel, dependencies.codex.maiaVersion);
-  return channel;
 });
 
 export const readCodexUsage = (

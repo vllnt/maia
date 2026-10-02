@@ -149,13 +149,15 @@ export class CodexSessionChannel {
   }
 
   request(input: {
+    /** A larger answer than one exchange's default, such as a thread's history. */
+    readonly budget?: CodexRouteBudget;
     readonly method: string;
     readonly params: unknown;
   }): Effect.Effect<unknown, NodeRuntimeError> {
     const id = this.nextId();
     const done = Deferred.makeUnsafe<unknown, NodeRuntimeError>();
     const route = this.route({
-      budget: codexRequestBudget,
+      budget: input.budget ?? codexRequestBudget,
       onFailure: (failure) => Deferred.doneUnsafe(done, failure),
       onRecord: (record) => {
         if (record.kind !== "response" || record.id !== id) return;

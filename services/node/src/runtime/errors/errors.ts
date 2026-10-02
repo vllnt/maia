@@ -1,4 +1,5 @@
 import {
+  ADOPTION_REFUSED_ERROR_CODE,
   HOLD_ADMISSION_ERROR_CODE,
   INTERACTION_EXPIRED_ERROR_CODE,
   PORT_LEASE_ERROR_CODES,
@@ -9,6 +10,7 @@ import {
 import { Schema } from "effect";
 
 export const nodeRuntimeErrorCodeSchema = Schema.Literals([
+  ADOPTION_REFUSED_ERROR_CODE,
   "already_running",
   "authentication_failed",
   "command_not_implemented",

@@ -1,0 +1,201 @@
+import {
+  type SessionAdoptPreviewParameters,
+  type SessionAdoptPreviewResult,
+  sessionAdoptPreviewResultSchema,
+} from "@maiaos/protocol";
+import { Effect } from "effect";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
+import {
+  type DiscoveryServices,
+  type NativeExecutor,
+  type NativeSession,
+  readNativeSession,
+  refused,
+  requireEnded,
+} from "../sessions/index.js";
+import { locateSession } from "../sources/index.js";
+import { nativeKey } from "../storage/index.js";
+
+import {
+  inputDigest,
+  iso,
+  issuePreview,
+  storePreview,
+} from "./stored-preview.js";
+
+/** What a confirmation commits, independent of the liveness it observed. */
+type Binding = Pick<
+  SessionAdoptPreviewResult,
+  | "actorId"
+  | "attestEnded"
+  | "commandId"
+  | "connectionId"
+  | "executor"
+  | "nativeId"
+  | "projectId"
+  | "workingDirectory"
+  | "workingDirectoryOrigin"
+  | "workspaceId"
+>;
+
+const connectionName = (executor: NativeExecutor) =>
+  executor === "claude-code" ? "claude" : "codex";
+
+const requireConnection = Effect.fn("Discovery.requireAdoptionConnection")(
+  function* (services: DiscoveryServices, executor: NativeExecutor) {
+    const connection =
+      yield* services.database.readSystemDefaultConnection(executor);
+    if (connection === undefined)
+      return yield* Effect.fail(
+        refused(
+          `Adoption needs a system-default ${executor} Connection, the account the session already uses. Create it: maia connection create --name ${connectionName(executor)} --executor ${executor} --root system-default`,
+        ),
+      );
+    if (!connection.enabled)
+      return yield* Effect.fail(
+        refused(
+          `The system-default ${executor} Connection ${connection.connectionId} is disabled; enable it first.`,
+        ),
+      );
+    return connection.connectionId;
+  },
+);
+
+/** No earlier adoption and no Maia-run Session holds this native session. */
+export const requireUnclaimed = Effect.fn("Discovery.requireUnclaimed")(
+  function* (
+    services: DiscoveryServices,
+    claim: { readonly executor: NativeExecutor; readonly nativeId: string },
+  ) {
+    const knowledge = yield* services.database.readDiscoveryKnowledge;
+    const key = nativeKey(claim.executor, claim.nativeId);
+    const adopted = knowledge.adoptions.get(key);
+    if (adopted !== undefined)
+      return yield* Effect.fail(
+        refused(`Maia Session ${adopted} already adopted this session.`),
+      );
+    if (knowledge.maiaNativeKeys.has(key))
+      return yield* Effect.fail(refused("Maia already runs this session."));
+  },
+);
+
+const requireTarget = Effect.fn("Discovery.requireAdoptionTarget")(function* (
+  services: DiscoveryServices,
+  workspaceId: string,
+) {
+  const target = yield* services.database.readAdoptionTarget(workspaceId);
+  if (target === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "resource_not_found",
+        "The Workspace was not found or has no ready primary checkout.",
+      ),
+    );
+  return target;
+});
+
+/**
+ * The adopted Session runs in the Workspace's primary checkout, the one
+ * directory whose identity Maia revalidates before every launch. Claude
+ * Code resumes a session from its own directory and nowhere else.
+ */
+const placement = Effect.fn("Discovery.adoptionPlacement")(function* (
+  services: DiscoveryServices,
+  parameters: SessionAdoptPreviewParameters,
+  cwd: string,
+) {
+  const target = yield* requireTarget(services, parameters.workspaceId);
+  const location = yield* locateSession(services.fileSystem, cwd);
+  if (location.repository?.gitCommonDirectory !== target.gitCommonDirectory)
+    return yield* Effect.fail(
+      refused(
+        location.orphaned
+          ? "The session's directory no longer exists."
+          : "The session ran in another repository than this Workspace; pick a Workspace of that repository.",
+      ),
+    );
+  const origin =
+    location.directory === target.checkoutPath ? "original" : "relocated";
+  if (origin === "relocated" && parameters.executor === "claude-code")
+    return yield* Effect.fail(
+      refused(
+        `Claude Code resumes a session from its own directory, and this one ran outside the Workspace checkout ${target.checkoutPath}.`,
+      ),
+    );
+  return { origin, target } as const;
+});
+
+const requireNative = (
+  native: NativeSession | undefined,
+): Effect.Effect<NativeSession, NodeRuntimeError> =>
+  native === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "resource_not_found",
+          "No such user session: it is missing, a worker or sidechain, or Maia's own.",
+        ),
+      )
+    : Effect.succeed(native);
+
+const bindingOf = Effect.fn("Discovery.adoptionBinding")(function* (
+  services: DiscoveryServices,
+  input: {
+    readonly actorId: string;
+    readonly native: NativeSession;
+    readonly parameters: SessionAdoptPreviewParameters;
+  },
+) {
+  const { actorId, native, parameters } = input;
+  const connectionId = yield* requireConnection(services, parameters.executor);
+  const { origin, target } = yield* placement(services, parameters, native.cwd);
+  return {
+    actorId,
+    attestEnded: parameters.attestEnded === true,
+    commandId: parameters.commandId,
+    connectionId,
+    executor: parameters.executor,
+    nativeId: parameters.nativeId,
+    projectId: target.projectId,
+    workingDirectory: target.checkoutPath,
+    workingDirectoryOrigin: origin,
+    workspaceId: target.workspaceId,
+  } satisfies Binding;
+});
+
+/**
+ * Checks everything adoption needs and stores the exact adoption a person
+ * confirms: an ended native session, a system-default account, no earlier
+ * claim, and a Workspace of the same repository.
+ */
+export const previewAdoption = Effect.fn("Discovery.previewAdoption")(
+  function* (
+    services: DiscoveryServices,
+    actorId: string,
+    parameters: SessionAdoptPreviewParameters,
+  ): Effect.fn.Return<SessionAdoptPreviewResult, NodeRuntimeError> {
+    const issued = yield* issuePreview("adopt");
+    yield* requireUnclaimed(services, parameters);
+    const native = yield* requireNative(
+      yield* readNativeSession(services, { ...parameters, now: issued.now }),
+    );
+    yield* requireEnded(native, parameters.attestEnded === true);
+    const binding = yield* bindingOf(services, { actorId, native, parameters });
+    const preview = sessionAdoptPreviewResultSchema.parse({
+      ...binding,
+      expiresAt: issued.expiresAt,
+      inputDigest: inputDigest({ ...binding, method: "session.adopt.confirm" }),
+      issuedAt: issued.issuedAt,
+      lastActivityAt: iso(native.lastActivity),
+      liveness: native.liveness,
+      livenessEvidence: native.livenessEvidence,
+      method: "session.adopt.preview",
+      previewId: issued.previewId,
+    });
+    yield* storePreview(services, { actorId, kind: "adopt", preview });
+    return preview;
+  },
+);
