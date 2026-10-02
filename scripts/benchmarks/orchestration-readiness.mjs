@@ -784,31 +784,33 @@ const hostField = (result, reason) =>
     ? result.stdout.trim()
     : unavailable(reason);
 
-/** @param {ReturnType<observeHostIdentity>} host @param {Observer} observe */
-const completeHostIdentity = (host, observe) => ({
-  arch: host.arch,
-  cpuCount: host.cpuCount,
-  cpuModel: host.cpuModel,
-  hardwareModel: hostField(
-    observeDarwinHostField(observe, "host-model"),
-    "hardware_model_unavailable",
-  ),
-  memoryBytes: host.memoryBytes,
-  osBuild: hostField(
-    observeDarwinHostField(observe, "host-build"),
-    "os_build_unavailable",
-  ),
-  osRelease: host.osRelease,
-  platform: host.platform,
-  referenceClass: host.referenceClass,
-  status: "observed",
-});
+/** @param {Observer} observe */
+const completeHostIdentity = (observe) => {
+  const host = observeHostIdentity("local-unqualified");
+  return {
+    arch: host.arch,
+    cpuCount: host.cpuCount,
+    cpuModel: host.cpuModel,
+    hardwareModel: hostField(
+      observeDarwinHostField(observe, "host-model"),
+      "hardware_model_unavailable",
+    ),
+    memoryBytes: host.memoryBytes,
+    osBuild: hostField(
+      observeDarwinHostField(observe, "host-build"),
+      "os_build_unavailable",
+    ),
+    osRelease: host.osRelease,
+    platform: host.platform,
+    referenceClass: host.referenceClass,
+    status: "observed",
+  };
+};
 
 /** @param {Observer} observe */
 const collectHostIdentity = (observe) => {
   try {
-    const host = observeHostIdentity("local-unqualified");
-    return completeHostIdentity(host, observe);
+    return completeHostIdentity(observe);
   } catch {
     return unavailable("host_identity_unavailable");
   }
@@ -1071,7 +1073,7 @@ const collectOrcaIdentity = (paths, observe, platform) => {
   };
 };
 
-/** @param {ReturnType<collectReadinessIdentity>} identity */
+/** @param {{ readonly host: unknown; readonly maia: { readonly releaseArtifacts: unknown }; readonly orca: { readonly bundle: unknown; readonly catalog: unknown; readonly guides: unknown }; readonly source: unknown }} identity */
 const identityIsQualificationEligible = (identity) =>
   process.version === REQUIRED_NODE_VERSION &&
   sourceIsClean(identity.source) &&

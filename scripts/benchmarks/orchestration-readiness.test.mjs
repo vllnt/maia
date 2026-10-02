@@ -67,7 +67,7 @@ const allOrcaCommands = [
 /** @typedef {{ readonly app: string; readonly asar: string; readonly cli: string; readonly electron: string; readonly info: string; readonly wrapper: string }} TestOrcaPaths */
 /** @typedef {{ readonly calls?: string[]; readonly mutateOnDisplay?: () => void; readonly mutateOnGuide?: () => void }} FixtureOptions */
 /** @typedef {{ readonly kind: string; readonly topic?: string }} FixtureRequest */
-/** @typedef {(request: FixtureRequest, options: FixtureOptions) => ReturnType<observation>} FixtureHandler */
+/** @typedef {(request: FixtureRequest, options: FixtureOptions) => import("./orchestration-readiness.mjs").ObservationResult} FixtureHandler */
 
 /** @param {string} root */
 const makeOrcaPaths = (root) => ({
@@ -339,8 +339,13 @@ void test("the default observer rejects commands outside the static read-only al
   );
 });
 
-/** @param {ReturnType<collectOrcaBundleIdentity>} observed */
-const assertObservedOrcaBundle = (observed) => {
+/** @param {TestOrcaPaths} paths */
+const assertObservedOrcaBundle = (paths) => {
+  const observed = collectOrcaBundleIdentity({
+    observe: fixtureObserver(),
+    paths,
+    platform: "darwin",
+  });
   assert.equal(observed.status, "observed");
   assert.ok("shortVersion" in observed);
   assert.equal(observed.shortVersion, "1.4.182");
@@ -357,12 +362,7 @@ void test("collects a signed full Orca bundle and detects mid-observation replac
   });
   const paths = makeOrcaPaths(root);
   createOrcaFixture(paths);
-  const observed = collectOrcaBundleIdentity({
-    observe: fixtureObserver(),
-    paths,
-    platform: "darwin",
-  });
-  assertObservedOrcaBundle(observed);
+  assertObservedOrcaBundle(paths);
 
   const replaced = collectOrcaBundleIdentity({
     observe: fixtureObserver({
@@ -540,7 +540,7 @@ void test("classifies blocked, diagnostic, and measurable readiness without runn
   assertReadinessClassifications();
 });
 
-/** @param {ReturnType<createOrchestrationReadinessReport>} report @param {readonly string[]} calls */
+/** @param {{ readonly effects: unknown; readonly identity: { readonly orca: { readonly status: { readonly status: string } } }; readonly schemaVersion: string; readonly winClaim: boolean }} report @param {readonly string[]} calls */
 const assertReadOnlyReport = (report, calls) => {
   assert.equal(report.schemaVersion, REPORT_SCHEMA_VERSION);
   assert.deepEqual(report.effects, {
