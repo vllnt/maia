@@ -44,8 +44,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for S4c: the coordinator MCP server bundles Effect's MCP, RPC and
 // HTTP modules (about 65 KB packed), loaded when `maia mcp` runs, not at startup.
 // Reviewed again for EF2 (D-068): the CLI runs as Effect programs, which grows
-// the package by 23,262 packed bytes over the S4c review (see below).
-const APPROVED_PACKED_BYTES = 302_159 + 23_262;
+// the package by 23,784 packed bytes over the S4c review (see below).
+const APPROVED_PACKED_BYTES = 302_159 + 23_784;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes.
@@ -55,11 +55,12 @@ const SLICE_ENTRY_DELTA = 104;
 const SCOPE_ENTRY_DELTA = 60;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
 // EF2: the process runtime and its deferred Stdio reader (bootstrap/process,
-// bootstrap/stdio), the JSON decoder and its deferred Schema half
-// (command-line/json, command-line/json-decoder) and the deferred stdin fold
-// (command-line/input/stdin-stream) add ten entries, a module and a
+// bootstrap/stdio), the deferred CLI services (cli/services), the JSON
+// decoder and its deferred Schema half (command-line/json,
+// command-line/json-decoder) and the deferred stdin fold
+// (command-line/input/stdin-stream) add twelve entries, a module and a
 // declaration each.
-const EFFECT_ENTRY_DELTA = 10;
+const EFFECT_ENTRY_DELTA = 12;
 // R0a protocol migration (SO6d): Effect-free scope entries and private Effect
 // Schema entries add 380 packed, 384 unpacked and 384 standalone bytes.
 // Deleting unused exports removes 710 packed and 4,678 unpacked bytes. The
@@ -74,24 +75,24 @@ const EFFECT_ENTRY_DELTA = 10;
 // grows by 10,515 packed and 526 unpacked bytes.
 // EF2 (D-068): commands run as Effect programs on one process runtime. Effect's
 // Node child-process spawner, file system, path, crypto and stdio services,
-// Config and the SDK's Effect core grow the bundled program by 24,887 bytes;
-// the compressed standalone grows by 11,856 bytes. Effect-typed
-// declarations and the new entries grow the package to 325,421 packed and
-// 959,004 unpacked bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 325_421;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 959_004;
+// Config and the SDK's Effect core grow the bundled program by 25,086 bytes;
+// the compressed standalone grows by 12,264 bytes. Effect-typed
+// declarations and the new entries grow the package to 325,943 packed and
+// 960,033 unpacked bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 325_943;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 960_033;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
 // above the old ceiling, plus about 4 KiB of headroom. Raised from 277 KiB for
-// EF2 (D-068): the 7,268 bytes it needs above that ceiling, plus about 4 KiB.
+// EF2 (D-068): the 7,676 bytes it needs above that ceiling, plus about 4 KiB.
 const STANDALONE_CEILING_BYTES = 288 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 290_916;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 291_324;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "1742968b2e1c20372be411f50b664df098ecbecf1b318514270d2295b620792c";
+  "60c805887df4a37a74814ebeb5e72b02147394a3b21088f5f0eed1fa61cfd755";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 28 ms.
 const DEFERRED_EFFECT_MODULES =

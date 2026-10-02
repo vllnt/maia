@@ -1,4 +1,3 @@
-import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import type { ProtocolError } from "@maiaos/sdk";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -8,7 +7,6 @@ import {
   CliArgumentError,
   type CliDependencies,
   type CliIo,
-  type CliServices,
   type CommandContext,
   type CommandEffect,
   createHelpResult,
@@ -51,7 +49,13 @@ type CliCommand = (
   context: CommandContext,
 ) => CommandEffect;
 
-const runHelpCommand: CliCommand = (rest, context) =>
+/** A command that needs none of the CLI's services. */
+type PlainCommand = (
+  tokens: readonly string[],
+  context: CommandContext,
+) => Effect.Effect<number, CliArgumentError>;
+
+const runHelpCommand: PlainCommand = (rest, context) =>
   Effect.sync(() => {
     writeSuccess(
       createHelpResult(context.version, rest),
@@ -61,7 +65,7 @@ const runHelpCommand: CliCommand = (rest, context) =>
     return 0;
   });
 
-const runVersionCommand: CliCommand = (rest, context) =>
+const runVersionCommand: PlainCommand = (rest, context) =>
   Effect.sync(() => {
     requireNoArguments(rest, "Version");
     writeSuccess(
@@ -198,16 +202,28 @@ const PRODUCT_COMMANDS = {
   ),
 } as const;
 
-const runCommand: CliCommand = (tokens, context) => {
+/**
+ * Runs a command with the CLI's services, which load with the first such
+ * command: `help` and `--version` never load them.
+ */
+const withCliServices = (
+  command: CommandEffect,
+): Effect.Effect<number, CliArgumentError> =>
+  Effect.promise(() => import("./services.js")).pipe(
+    Effect.flatMap((services) => services.provideCliServices(command)),
+  );
+
+const runCommand: PlainCommand = (tokens, context) => {
   const [command, ...rest] = tokens;
   if (command === undefined || HELP_ALIASES.has(command))
     return runHelpCommand(rest, context);
   if (VERSION_ALIASES.has(command)) return runVersionCommand(rest, context);
-  if (command === "status") return runStatus(rest, context);
-  if (command === "monitor") return runMonitorCommand(rest, context);
+  if (command === "status") return withCliServices(runStatus(rest, context));
+  if (command === "monitor")
+    return withCliServices(runMonitorCommand(rest, context));
   const product = PRODUCT_COMMANDS[command as keyof typeof PRODUCT_COMMANDS] as
     (typeof PRODUCT_COMMANDS)[keyof typeof PRODUCT_COMMANDS] | undefined;
-  if (product !== undefined) return product(rest, context);
+  if (product !== undefined) return withCliServices(product(rest, context));
   if (command.startsWith("-"))
     return Effect.fail(new CliArgumentError("Command has an unknown option."));
   return Effect.sync(() =>
@@ -348,7 +364,7 @@ const reportFailure = (error: unknown, context: ErrorContext): number =>
 const runInvocation = (
   input: CliInvocation,
   parsed: ParsedArguments,
-): Effect.Effect<number, never, CliServices> => {
+): Effect.Effect<number> => {
   const errorContext = { io: input.io, json: parsed.json };
   return Effect.suspend(() =>
     runCommand(parsed.tokens, commandContext(input, parsed)),
@@ -372,7 +388,7 @@ const executeCli = (input: CliInvocation): Effect.Effect<number> =>
     return invocation.ok
       ? runInvocation(input, invocation.parsed)
       : Effect.succeed(invocation.exitCode);
-  }).pipe(Effect.provide(NodeCrypto.layer));
+  });
 
 /** The CLI over a dependency binding: one Effect per invocation, failing never. */
 export const makeCli =
