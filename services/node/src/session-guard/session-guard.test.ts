@@ -1,4 +1,8 @@
-import type { DatabaseSync } from "node:sqlite";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import {
   DEFAULT_SESSION_GUARD_LIMITS,
@@ -11,7 +15,13 @@ import {
   sessionCreateRequestDigest,
 } from "../session/storage/index.js";
 import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../storage/schema/index.js";
+import {
   makeSessionTestDatabase,
+  seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../testing/database.js";
 
@@ -222,5 +232,89 @@ describe("fan-out guards", () => {
         parentSessionId: parent.session.id,
       }),
     ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+  });
+});
+
+/**
+ * Another connection holds the write lock with a live child it has not
+ * committed. The create's pre-check reads the committed state and passes;
+ * its transaction waits for the lock, then sees the child and trips: the
+ * guard inside the transaction, not the pre-check, is what bounds fan-out.
+ */
+const CONTENDER_SOURCE = `
+const { DatabaseSync } = require("node:sqlite");
+const [path, parent, at] = process.argv.slice(1);
+const database = new DatabaseSync(path);
+database.exec("PRAGMA busy_timeout = 1000");
+database.exec("BEGIN IMMEDIATE");
+database.prepare(
+  "INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime, profile, state, revision, created_at, updated_at) VALUES ('session_contender', 'workspace_01', 2, 'pi', 'pi-rpc', 'idle', 1, ?, ?)",
+).run(at, at);
+database.prepare(
+  "INSERT INTO session_lineage(session_id, role, parent_session_id, depth) VALUES ('session_contender', 'worker', ?, 2)",
+).run(parent);
+process.stdout.write("locked\\n");
+const deadline = setTimeout(() => {
+  database.exec("COMMIT");
+  database.close();
+}, 200);
+void deadline;
+`;
+
+describe("fan-out guard isolation", () => {
+  it("trips inside the transaction when another connection commits a child first", async () => {
+    const root = mkdtempSync(join(tmpdir(), "maia-s18-contend-"));
+    const path = join(root, "maia.sqlite");
+    const database = new DatabaseSync(path);
+    try {
+      configureDatabase(database);
+      applyMigrations(database, LATEST_SCHEMA_VERSION, at);
+      seedSessionTestWorkspace(database, {
+        projectId: "project_01",
+        revision: 2n,
+        workspaceId: "workspace_01",
+      });
+      setGuard(database, { maxDepth: 2, maxLiveChildren: 1 });
+      const parent = create(database, "command_parent", {
+        role: "orchestrator",
+      });
+      const contender = spawn(
+        process.execPath,
+        ["-e", CONTENDER_SOURCE, path, parent.session.id, at],
+        { stdio: ["ignore", "pipe", "inherit"] },
+      );
+      const exited = new Promise<null | number>((resolve) => {
+        contender.once("exit", resolve);
+      });
+      await new Promise<void>((resolve, reject) => {
+        contender.stdout.once("data", () => {
+          resolve();
+        });
+        contender.once("error", reject);
+      });
+      expect(() =>
+        create(database, "command_child", {
+          parentSessionId: parent.session.id,
+        }),
+      ).toThrow(
+        expect.objectContaining({ code: "guard_live_children_exceeded" }),
+      );
+      expect(await exited).toBe(0);
+      expect(
+        count(
+          database,
+          "SELECT COUNT(*) AS count FROM session_lineage WHERE parent_session_id IS NOT NULL",
+        ),
+      ).toBe(1);
+      expect(
+        count(
+          database,
+          "SELECT COUNT(*) AS count FROM command_receipts WHERE command_id = 'command_child'",
+        ),
+      ).toBe(0);
+    } finally {
+      database.close();
+      rmSync(root, { force: true, recursive: true });
+    }
   });
 });
