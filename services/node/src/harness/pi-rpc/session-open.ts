@@ -35,6 +35,7 @@ import {
   releasePiRpcProviderLeaseAfterCleanup,
 } from "./session-lease.js";
 import type { PiRpcSessionOpener } from "./session-service.js";
+import { writePiRpcSettingsFile } from "./settings-file.js";
 
 const digest = (value: string): string =>
   createHash("sha256").update(value).digest("hex").slice(0, 48);
@@ -297,6 +298,7 @@ const openConversation = Effect.fn("PiRpcSession.openConversation")(function* (
   const activation = { ...input.activation, nodePrivateRoot };
   const plan = launchPlanFor(activation, artifact);
   yield* preparePlanDirectories(plan, nodePrivateRoot);
+  yield* writePiRpcSettingsFile(plan.agentDirectory);
   const guard: LeaseGuard = {};
   yield* attachProviderLease({
     ...input,
