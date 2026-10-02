@@ -117,7 +117,7 @@ const EFFECT_ENTRY_DELTA = 12;
 // S14 (D-080): the node family, the SDK's SSH bridge client, frame codec and
 // ssh arguments and the remote Node schemas grow it to 382,582 packed and
 // 1,152,630 unpacked bytes and the standalone by 11,076 bytes. Removing the
-// third-party workspace importer (D-081) shrinks it to 380,619 packed and
+// third-party workspace importer (D-082) shrinks it to 380,619 packed and
 // 1,146,732 unpacked bytes and the standalone by 1,248 bytes.
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 380_619;
 const CURRENT_PRODUCT_UNPACKED_BYTES = 1_146_732;
