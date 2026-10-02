@@ -203,7 +203,9 @@ import type {
   AgentPermissionConfirmResult,
   AgentPermissionPreviewParameters,
   AgentPermissionPreviewResult,
+  SessionArchiveParameters,
   SessionCreateParameters,
+  SessionDiffParameters,
   SessionEventsListParameters,
   SessionInboxAckParameters,
   SessionInboxCheckParameters,
@@ -537,7 +539,9 @@ export type LocalNodeRequestPayload =
       "session.agent-permission.preview",
       AgentPermissionPreviewParameters
     >
+  | LocalNodeRequest<"session.archive", SessionArchiveParameters>
   | LocalNodeRequest<"session.create", SessionCreateParameters>
+  | LocalNodeRequest<"session.diff", SessionDiffParameters>
   | LocalNodeRequest<"session.events.list", SessionEventsListParameters>
   | LocalNodeRequest<"session.inbox.ack", SessionInboxAckParameters>
   | LocalNodeRequest<"session.inbox.check", SessionInboxCheckParameters>

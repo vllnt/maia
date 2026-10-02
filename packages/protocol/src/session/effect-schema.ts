@@ -25,6 +25,16 @@ import {
   SESSION_EVENT_SCHEMA_VERSION,
   SESSION_SCHEMA_VERSION,
 } from "./version.js";
+import {
+  sessionArchiveEffectSchema,
+  sessionArchiveParametersEffectSchema,
+  sessionDiffParametersEffectSchema,
+  sessionDiffResultEffectSchema,
+  sessionWorktreeCreatedEffectSchema,
+  sessionWorktreeEffectSchema,
+  sessionWorktreeRemovedEffectSchema,
+  sessionWorktreeRequestEffectSchema,
+} from "./worktree-effect-schema.js";
 
 const MAX_PAGE_SIZE = 100;
 const MAX_EVENT_PAGE_SIZE = 32;
@@ -96,11 +106,18 @@ export const sessionEffectSchema = Schema.Struct({
   agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   executor: Schema.optional(sessionExecutorEffectSchema),
   schemaVersion: Schema.Literal(SESSION_SCHEMA_VERSION),
+  /** A coding Session's own worktree; a reading Session has none. */
+  worktree: Schema.optional(sessionWorktreeEffectSchema),
 }).check(
   Schema.makeFilter(
     (value) =>
-      value.executor === undefined || value.agentDefinitionRef === undefined,
-    { expected: "an executor Session without an Agent definition" },
+      (value.executor === undefined ||
+        value.agentDefinitionRef === undefined) &&
+      (value.worktree === undefined || value.executor !== undefined),
+    {
+      expected:
+        "an executor Session without an Agent definition, and a worktree only for an executor Session",
+    },
   ),
 );
 
@@ -113,6 +130,8 @@ const createdPayloadEffectSchema = Schema.Struct({
   projectId: protocolIdentifierEffectSchema,
   workspaceId: protocolIdentifierEffectSchema,
   workspaceRevision: revisionEffectSchema,
+  /** The worktree Maia created for a coding Session. */
+  worktree: Schema.optional(sessionWorktreeCreatedEffectSchema),
 });
 
 const runtimeReadyPayloadEffectSchema = Schema.Struct({
@@ -194,6 +213,19 @@ const sessionRuntimeFailedEventEffectSchema =
     }),
   );
 
+/** A person or coordinator archived a coding Session; its work stays on the branch. */
+const sessionArchivedEventEffectSchema = sessionEventWithPayloadEffectSchema(
+  "session.archived",
+  sessionArchiveEffectSchema,
+);
+
+/** The Node pruned an archived coding Session's worktree with a cleanup proof. */
+const sessionWorktreeRemovedEventEffectSchema =
+  sessionEventWithPayloadEffectSchema(
+    "session.worktree.removed",
+    sessionWorktreeRemovedEffectSchema,
+  );
+
 export const sessionEventEffectSchema = Schema.Union([
   sessionCreatedEventEffectSchema,
   sessionStartRequestedEventEffectSchema,
@@ -203,6 +235,8 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionRuntimeFailedEventEffectSchema,
   sessionStoppedEventEffectSchema,
   sessionResumeRequestedEventEffectSchema,
+  sessionArchivedEventEffectSchema,
+  sessionWorktreeRemovedEventEffectSchema,
   sessionTurnEventEffectSchema,
 ]);
 
@@ -218,6 +252,9 @@ const sessionCreateBaseFields = {
  * an Agent definition. A gateway Connection serves any executor, so it takes
  * both `connectionId` and `executor`, and optionally the `model`. `role`
  * (default `worker`) bounds what the Session's own credential reaches.
+ * A vendor executor Session with `worktree` is a coding Session: it gets its
+ * own worktree from the base ref of the Workspace's repository and may write
+ * inside it.
  */
 export const sessionCreateParametersEffectSchema = Schema.Struct({
   ...sessionCreateBaseFields,
@@ -226,15 +263,19 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   executor: Schema.optional(sessionExecutorKindEffectSchema),
   model: Schema.optional(connectionModelIdEffectSchema),
   role: Schema.optional(sessionRoleEffectSchema),
+  worktree: Schema.optional(sessionWorktreeRequestEffectSchema),
 }).check(
   Schema.makeFilter(
     (value) =>
       (value.definitionRef === undefined ||
         (value.connectionId === undefined && value.executor === undefined)) &&
-      (value.model === undefined || value.connectionId !== undefined),
+      (value.model === undefined || value.connectionId !== undefined) &&
+      (value.worktree === undefined ||
+        value.connectionId !== undefined ||
+        value.executor !== undefined),
     {
       expected:
-        "an Agent definition alone, or an executor connection or kind; a model only with a connection",
+        "an Agent definition alone, or an executor connection or kind; a model only with a connection; a worktree only for an executor Session",
     },
   ),
 );
@@ -520,6 +561,25 @@ export const sessionResumeResultEffectSchema = Schema.Struct({
   session: sessionEffectSchema,
 });
 
+export const sessionArchiveResultEffectSchema = Schema.Struct({
+  archive: sessionArchiveEffectSchema,
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.archive"),
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.receipt.method === result.method &&
+      result.receipt.target.type === "session" &&
+      result.receipt.target.id === result.session.id &&
+      result.session.worktree !== undefined &&
+      result.session.worktree.state !== "active" &&
+      result.session.worktree.branch === result.archive.branch,
+    { expected: "an archived coding Session matching its receipt and branch" },
+  ),
+);
+
 export const sessionRequestPayloadEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("session.create"),
@@ -569,6 +629,14 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     method: Schema.Literal("session.resume"),
     parameters: sessionResumeParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("session.diff"),
+    parameters: sessionDiffParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("session.archive"),
+    parameters: sessionArchiveParametersEffectSchema,
+  }),
 ]);
 
 export const sessionSuccessResultEffectSchema = Schema.Union([
@@ -584,6 +652,8 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionStartResultEffectSchema,
   sessionStopResultEffectSchema,
   sessionResumeResultEffectSchema,
+  sessionDiffResultEffectSchema,
+  sessionArchiveResultEffectSchema,
 ]);
 
 export {
@@ -594,3 +664,8 @@ export {
   sessionObservationEffectSchema,
   sessionObserveResultEffectSchema,
 } from "./observation-effect-schema.js";
+export {
+  sessionArchiveParametersEffectSchema,
+  sessionDiffParametersEffectSchema,
+  sessionDiffResultEffectSchema,
+} from "./worktree-effect-schema.js";

@@ -74,6 +74,19 @@ describe("coordinator tool registry", () => {
     expect(stop?.destructive).toBe(true);
   });
 
+  it("offers coding Session review as a read and archive as a destructive tool", () => {
+    const tools = coordinatorToolDefinitions();
+    const diff = tools.find((tool) => tool.operation === "session.diff");
+    const archive = tools.find((tool) => tool.operation === "session.archive");
+    expect([diff?.readOnly, diff?.destructive]).toEqual([true, false]);
+    expect([archive?.readOnly, archive?.destructive]).toEqual([false, true]);
+    expect(archive?.inputSchema.required).toEqual(
+      expect.arrayContaining(["commandId", "expectedRevision", "sessionId"]),
+    );
+    const create = tools.find((tool) => tool.operation === "session.create");
+    expect(JSON.stringify(create?.inputSchema)).toContain('"baseRef"');
+  });
+
   it("drops null branches and keeps the remaining alternatives", () => {
     expect(
       withoutNullBranches({

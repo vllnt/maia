@@ -12,12 +12,22 @@ export {
 } from "./agent-permission-contract.js";
 export {
   type Session,
+  type SessionArchiveParameters,
+  sessionArchiveParametersSchema,
+  type SessionArchiveResult,
+  sessionArchiveResultSchema,
+  type SessionBaseRef,
+  sessionBaseRefSchema,
   type SessionCreateParameters,
   sessionCreateParametersSchema,
   type SessionCreateResult,
   sessionCreateResultSchema,
   type SessionDelivery,
   sessionDeliverySchema,
+  type SessionDiffParameters,
+  sessionDiffParametersSchema,
+  type SessionDiffResult,
+  sessionDiffResultSchema,
   type SessionEvent,
   sessionEventSchema,
   type SessionEventsListParameters,
@@ -58,6 +68,8 @@ export {
   sessionStartParametersSchema,
   type SessionStartResult,
   sessionStartResultSchema,
+  type SessionWorktree,
+  sessionWorktreeSchema,
 } from "./contract.js";
 export {
   type SessionAttention,
@@ -71,6 +83,9 @@ export {
 export {
   DEFAULT_SESSION_INBOX_CHECK_LIMIT,
   DEFAULT_SESSION_STALL_AFTER_SECONDS,
+  MAX_SESSION_BASE_REF_BYTES,
+  MAX_SESSION_DIFF_FILES,
+  MAX_SESSION_DIFF_PATCH_BYTES,
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_INBOX_CHECK_RESULT_BYTES,
   MAX_SESSION_MAILBOX_CONTENT_BYTES,

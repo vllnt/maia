@@ -10,6 +10,11 @@ export const MAX_SESSION_OBSERVE_ITEMS = 64;
 export const DEFAULT_SESSION_STALL_AFTER_SECONDS = 180;
 export const MIN_SESSION_STALL_AFTER_SECONDS = 10;
 export const MAX_SESSION_STALL_AFTER_SECONDS = 86_400;
+export const MAX_SESSION_BASE_REF_BYTES = 255;
+export const MAX_SESSION_DIFF_FILES = 256;
+export const MAX_SESSION_DIFF_PATCH_BYTES = 48 * 1024;
+export const MAX_SESSION_DIFF_PATH_BYTES = 4096;
+
 /**
  * Why an orchestrator should look at a Session now, most urgent first; a
  * Session that needs nothing carries no attention value.

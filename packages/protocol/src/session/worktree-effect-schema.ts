@@ -1,0 +1,179 @@
+import * as Schema from "effect/Schema";
+
+import {
+  aggregateRevisionEffectSchema,
+  protocolIdentifierEffectSchema,
+  recordedAtEffectSchema,
+} from "../envelope/effect-schema.js";
+
+import {
+  MAX_SESSION_BASE_REF_BYTES,
+  MAX_SESSION_DIFF_FILES,
+  MAX_SESSION_DIFF_PATCH_BYTES,
+  MAX_SESSION_DIFF_PATH_BYTES,
+} from "./policy.js";
+
+const utf8 = new TextEncoder();
+
+/**
+ * A Git branch, tag, remote branch or commit name. The grammar is stricter
+ * than Git's: no option-like leading `-`, no `..` ranges or traversal, no
+ * revision suffixes (`^`, `~`, `@{`), no hidden components and no spaces.
+ */
+const isSafeBaseRef = (value: string): boolean =>
+  utf8.encode(value).byteLength <= MAX_SESSION_BASE_REF_BYTES &&
+  /^[A-Za-z0-9_][A-Za-z0-9._/@+-]*$/u.test(value) &&
+  !value.includes("..") &&
+  !value.includes("//") &&
+  !value.includes("/.") &&
+  !value.endsWith("/") &&
+  !value.endsWith(".") &&
+  !value.endsWith(".lock");
+
+export const sessionBaseRefEffectSchema = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.makeFilter(isSafeBaseRef, {
+    expected:
+      "a Git branch, tag or commit name of up to 255 bytes without ranges, revision suffixes or a leading dash",
+  }),
+);
+
+const gitRevisionEffectSchema = Schema.String.check(
+  Schema.isPattern(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u),
+);
+
+/** The branch Maia created for a Session worktree; kept after archive. */
+const sessionBranchEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(6, 160),
+  Schema.isPattern(/^maia\/[A-Za-z0-9][A-Za-z0-9._:-]*$/u),
+);
+
+/** A coding Session asks for its own worktree from a base ref. */
+export const sessionWorktreeRequestEffectSchema = Schema.Struct({
+  baseRef: sessionBaseRefEffectSchema,
+});
+
+/**
+ * The worktree a coding Session owns: `active` while it may run, `archived`
+ * once stopped with its work on the kept branch, `removed` after pruning.
+ */
+export const sessionWorktreeEffectSchema = Schema.Struct({
+  baseRef: sessionBaseRefEffectSchema,
+  baseRevision: gitRevisionEffectSchema,
+  branch: sessionBranchEffectSchema,
+  state: Schema.Literals(["active", "archived", "removed"]),
+});
+
+export const sessionWorktreeCreatedEffectSchema = Schema.Struct({
+  baseRef: sessionBaseRefEffectSchema,
+  baseRevision: gitRevisionEffectSchema,
+  branch: sessionBranchEffectSchema,
+});
+
+const diffPathEffectSchema = Schema.String.check(
+  Schema.makeFilter(
+    (value) =>
+      value.length > 0 &&
+      !value.includes("\0") &&
+      utf8.encode(value).byteLength <= MAX_SESSION_DIFF_PATH_BYTES,
+    { expected: "a worktree-relative path of up to 4096 bytes" },
+  ),
+);
+
+const lineCountEffectSchema = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
+/** Line counts are absent for a binary file. */
+export const sessionDiffFileEffectSchema = Schema.Struct({
+  deletions: Schema.optional(lineCountEffectSchema),
+  insertions: Schema.optional(lineCountEffectSchema),
+  path: diffPathEffectSchema,
+  previousPath: Schema.optional(diffPathEffectSchema),
+  status: Schema.Literals([
+    "added",
+    "copied",
+    "deleted",
+    "modified",
+    "renamed",
+    "type_changed",
+  ]),
+}).check(
+  Schema.makeFilter(
+    (file) =>
+      (file.insertions === undefined) === (file.deletions === undefined) &&
+      (file.previousPath !== undefined) ===
+        (file.status === "copied" || file.status === "renamed"),
+    {
+      expected:
+        "both line counts or neither, and a previous path only for a rename or copy",
+    },
+  ),
+);
+
+/** `stat` returns the file list without the patch. */
+export const sessionDiffParametersEffectSchema = Schema.Struct({
+  sessionId: protocolIdentifierEffectSchema,
+  stat: Schema.optional(Schema.Boolean),
+});
+
+export const sessionDiffResultEffectSchema = Schema.Struct({
+  baseRevision: gitRevisionEffectSchema,
+  branch: sessionBranchEffectSchema,
+  deletions: lineCountEffectSchema,
+  files: Schema.Array(sessionDiffFileEffectSchema).check(
+    Schema.isMaxLength(MAX_SESSION_DIFF_FILES),
+  ),
+  insertions: lineCountEffectSchema,
+  method: Schema.Literal("session.diff"),
+  patch: Schema.optional(
+    Schema.String.check(
+      Schema.makeFilter(
+        (value) =>
+          utf8.encode(value).byteLength <= MAX_SESSION_DIFF_PATCH_BYTES,
+        { expected: "a patch of up to 48 KiB" },
+      ),
+    ),
+  ),
+  patchTruncated: Schema.optional(Schema.Literal(true)),
+  sessionId: protocolIdentifierEffectSchema,
+  totalFiles: lineCountEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.totalFiles >= result.files.length &&
+      (result.patchTruncated === undefined || result.patch !== undefined),
+    {
+      expected:
+        "a total covering the listed files and a truncation mark only with a patch",
+    },
+  ),
+);
+
+export const sessionArchiveParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema,
+  expectedRevision: aggregateRevisionEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+});
+
+/**
+ * Archive keeps the work on the Session branch: `committed` when Maia
+ * committed uncommitted changes there, `clean` when there were none. After
+ * `pruneAfter` the Node removes the worktree itself with a cleanup proof.
+ */
+export const sessionArchiveEffectSchema = Schema.Struct({
+  branch: sessionBranchEffectSchema,
+  branchRevision: gitRevisionEffectSchema,
+  pruneAfter: recordedAtEffectSchema,
+  snapshot: Schema.Literals(["clean", "committed"]),
+});
+
+/**
+ * The Node removed an archived coding Session's worktree after its delay;
+ * `cleanupOperationId` names the worktree removal that proved the folder is
+ * gone and unregistered. The branch stays.
+ */
+export const sessionWorktreeRemovedEffectSchema = Schema.Struct({
+  branch: sessionBranchEffectSchema,
+  cleanupOperationId: protocolIdentifierEffectSchema,
+});

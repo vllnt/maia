@@ -2,6 +2,7 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  sessionArchiveResultEffectSchema,
   sessionCreateParametersEffectSchema,
   sessionCreateResultEffectSchema,
   sessionDeliveryEffectSchema,
@@ -31,6 +32,13 @@ import type {
   SessionResumeResult,
   SessionStopResult,
 } from "./stop-resume-contract.js";
+import {
+  sessionArchiveParametersEffectSchema,
+  sessionBaseRefEffectSchema,
+  sessionDiffParametersEffectSchema,
+  sessionDiffResultEffectSchema,
+  sessionWorktreeEffectSchema,
+} from "./worktree-effect-schema.js";
 
 export const sessionSchema = makeEffectRuntimeSchema(sessionEffectSchema);
 export type Session = InferRuntimeSchema<typeof sessionSchema>;
@@ -182,7 +190,9 @@ export type SessionStartResult = InferRuntimeSchema<
 >;
 
 export type SessionResult =
+  | SessionArchiveResult
   | SessionCreateResult
+  | SessionDiffResult
   | SessionEventsListResult
   | SessionInboxAckResult
   | SessionInboxCheckResult
@@ -194,3 +204,47 @@ export type SessionResult =
   | SessionSpawnResult
   | SessionStartResult
   | SessionStopResult;
+
+export const sessionBaseRefSchema = makeEffectRuntimeSchema(
+  sessionBaseRefEffectSchema,
+);
+
+export type SessionBaseRef = InferRuntimeSchema<typeof sessionBaseRefSchema>;
+
+export const sessionWorktreeSchema = makeEffectRuntimeSchema(
+  sessionWorktreeEffectSchema,
+);
+
+export type SessionWorktree = InferRuntimeSchema<typeof sessionWorktreeSchema>;
+
+export const sessionDiffParametersSchema = makeEffectRuntimeSchema(
+  sessionDiffParametersEffectSchema,
+);
+
+export type SessionDiffParameters = InferRuntimeSchema<
+  typeof sessionDiffParametersSchema
+>;
+
+export const sessionDiffResultSchema = makeEffectRuntimeSchema(
+  sessionDiffResultEffectSchema,
+);
+
+export type SessionDiffResult = InferRuntimeSchema<
+  typeof sessionDiffResultSchema
+>;
+
+export const sessionArchiveParametersSchema = makeEffectRuntimeSchema(
+  sessionArchiveParametersEffectSchema,
+);
+
+export type SessionArchiveParameters = InferRuntimeSchema<
+  typeof sessionArchiveParametersSchema
+>;
+
+export const sessionArchiveResultSchema = makeEffectRuntimeSchema(
+  sessionArchiveResultEffectSchema,
+);
+
+export type SessionArchiveResult = InferRuntimeSchema<
+  typeof sessionArchiveResultSchema
+>;

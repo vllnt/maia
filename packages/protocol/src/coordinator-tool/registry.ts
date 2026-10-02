@@ -91,7 +91,7 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
-      'Create a Session in a Workspace. Set executor ("codex-cli" or "claude-code") to let the Node pick the account with the most usage left, or connectionId to bind one account; a gateway connectionId also needs executor and may take a model; expectedRevision is "0". Choose a unique commandId and reuse it to retry.',
+      'Create a Session in a Workspace. Set executor ("codex-cli" or "claude-code") to let the Node pick the account with the most usage left, or connectionId to bind one account; a gateway connectionId also needs executor and may take a model; expectedRevision is "0". Without worktree the worker only reads the Workspace; with worktree.baseRef (a branch, tag or commit) it codes in its own new worktree on branch maia/<workspace-id>. Choose a unique commandId and reuse it to retry.',
     operation: "session.create",
   },
   {
@@ -121,6 +121,18 @@ const COORDINATOR_TOOLS = [
     description:
       "Resume a stopped or failed Session at its current revision, on its recorded vendor thread when it has one.",
     operation: "session.resume",
+  },
+  {
+    description:
+      "Show what a coding Session changed against its base revision: each file with its line counts and, unless stat is true, the patch (truncated past 48 KiB).",
+    operation: "session.diff",
+    readOnly: true,
+  },
+  {
+    description:
+      "Archive a coding Session at its current revision: stop it, commit any uncommitted work to its branch (kept) and remove its worktree after a delay. Merging, rebasing and pull requests stay with a person.",
+    destructive: true,
+    operation: "session.archive",
   },
   {
     description:
