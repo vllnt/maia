@@ -166,22 +166,6 @@ const HELP_USAGE_ROWS = [
   [candidate, 24, "hold place-confirm --input-stdin"],
   [candidate, 24, "hold release-preview --input-stdin"],
   [candidate, 24, "hold release-confirm --input-stdin"],
-  [
-    candidate,
-    25,
-    "import scan [--source claude,codex,t3] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
-  ],
-  [candidate, 25, "import apply <preview-id>"],
-  [
-    candidate,
-    6,
-    "session adopt <claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>]",
-  ],
-  [
-    candidate,
-    6,
-    "session history <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]",
-  ],
   [candidate, 17, "interaction create --input-stdin"],
   [
     candidate,
@@ -566,6 +550,28 @@ const HELP_USAGE_ROWS = [
     implemented,
     10,
     `workspace repo add <workspace-id> <repository>${expectedRevisionOption} [--name <name>]${commandIdOption}`,
+  ],
+  [
+    candidate,
+    25,
+    "import scan [--source claude,codex,t3] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]",
+  ],
+  [
+    candidate,
+    25,
+    "import t3 [--project <t3-project-id>[,<t3-project-id>]] [--command-id <id>]",
+  ],
+  [candidate, 25, "import apply <t3import-preview-id>"],
+  [
+    candidate,
+    6,
+    "session adopt <claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>]",
+  ],
+  [candidate, 6, "session adopt-confirm <adopt-preview-id>"],
+  [
+    candidate,
+    6,
+    "session history <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]",
   ],
   [implemented, 9, "version"],
   [implemented, 15, "recovery"],

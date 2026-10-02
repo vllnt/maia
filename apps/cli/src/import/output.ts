@@ -130,8 +130,8 @@ export const formatAdoptPreview = (preview: SessionAdoptPreviewResult) =>
       `${preview.liveness}/${preview.livenessEvidence}`,
     ),
     line(
-      "apply",
-      `maia import apply ${preview.previewId}`,
+      "confirm",
+      `maia session adopt-confirm ${preview.previewId}`,
       `expires ${preview.expiresAt}`,
     ),
   ].join("");

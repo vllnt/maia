@@ -630,9 +630,16 @@ const runSessionMessage = (
   throw new CliArgumentError("Usage: maia session message send");
 };
 
+const DISCOVERY_SUBCOMMANDS = ["adopt", "adopt-confirm", "history"] as const;
+
+const isDiscoverySubcommand = (
+  value: string | undefined,
+): value is (typeof DISCOVERY_SUBCOMMANDS)[number] =>
+  new Set<string | undefined>(DISCOVERY_SUBCOMMANDS).has(value);
+
 /** History and adoption load with their first use, like a command family. */
 const runSessionDiscovery = (
-  subcommand: "adopt" | "history",
+  subcommand: "adopt" | "adopt-confirm" | "history",
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -647,7 +654,7 @@ export const runSessionCommand = (
   context: CommandContext,
 ): CommandEffect => {
   const [subcommand, ...rest] = tokens;
-  if (subcommand === "adopt" || subcommand === "history")
+  if (isDiscoverySubcommand(subcommand))
     return runSessionDiscovery(subcommand, rest, context);
   if (subcommand === "agent-permission")
     return runAgentPermissionCommand(rest, context);
@@ -671,6 +678,6 @@ export const runSessionCommand = (
   if (subcommand === "start") return runSessionStart(rest, context);
   if (subcommand === "stop") return runSessionStop(rest, context);
   throw new CliArgumentError(
-    "Usage: maia session <adopt|archive|create|diff|events|history|inbox|list|message|observe|resume|show|start|stop>",
+    "Usage: maia session <adopt|adopt-confirm|archive|create|diff|events|history|inbox|list|message|observe|resume|show|start|stop>",
   );
 };

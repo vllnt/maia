@@ -10,13 +10,15 @@ import {
   requirePositionals,
 } from "../command-line/index.js";
 
-export const SCAN_USAGE =
-  "maia import scan [--source claude,codex,t3] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]";
-export const APPLY_USAGE = "maia import apply <preview-id>";
+export const SCAN_USAGE = "maia import scan [options] (maia help import)";
+export const T3_USAGE = "maia import t3 [options] (maia help import)";
+export const APPLY_USAGE = "maia import apply <t3import-preview-id>";
+export const ADOPT_CONFIRM_USAGE =
+  "maia session adopt-confirm <adopt-preview-id>";
 export const HISTORY_USAGE =
-  "maia session history <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]";
+  "maia session history <session-id|claude:<id>|codex:<id>> [options]";
 export const ADOPT_USAGE =
-  "maia session adopt <claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--command-id <id>]";
+  "maia session adopt <claude|codex>:<id> --workspace <id> [options]";
 
 type Source = DiscoverySessionsListParameters["sources"][number];
 const SOURCES: readonly Source[] = ["claude", "codex", "t3"];
@@ -142,15 +144,27 @@ export const readAdopt = (tokens: readonly string[]) => {
   };
 };
 
-export const readApply = (tokens: readonly string[]) => {
+/** One preview ID of the kind the command confirms. */
+export const readPreviewId = (
+  tokens: readonly string[],
+  usage: string,
+  prefix: "adopt_" | "t3import_",
+): string => {
   const parsed = parseOptions(tokens, new Set());
-  requirePositionals(parsed.positionals, 1, APPLY_USAGE);
+  requirePositionals(parsed.positionals, 1, usage);
   const [previewId = ""] = parsed.positionals;
-  if (previewId.startsWith("adopt_"))
-    return { kind: "adopt" as const, previewId };
-  if (previewId.startsWith("t3import_"))
-    return { kind: "t3import" as const, previewId };
-  throw new CliArgumentError(
-    "A preview ID starts with adopt_ or t3import_; run 'maia import scan' or 'maia session adopt' first.",
-  );
+  if (!previewId.startsWith(prefix))
+    throw new CliArgumentError(`Usage: ${usage}`);
+  return previewId;
+};
+
+export const readT3 = (tokens: readonly string[]) => {
+  const parsed = parseOptions(tokens, new Set(["--command-id", "--project"]));
+  requirePositionals(parsed.positionals, 0, T3_USAGE);
+  const commandId = parsed.options.get("--command-id");
+  const project = parsed.options.get("--project");
+  return {
+    ...(commandId === undefined ? {} : { commandId }),
+    ...(project === undefined ? {} : { projectIds: project.split(",") }),
+  };
 };
