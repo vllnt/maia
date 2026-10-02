@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import { getVariable, styled, Text, useTheme, View } from "@tamagui/core";
 import { Effect, type Layer } from "effect";
-import { CircleSlash2, LoaderCircle, TriangleAlert } from "lucide-react-native";
 
 import {
   copyDisplayedError,
@@ -11,10 +10,18 @@ import {
 import {
   Button,
   Heading,
+  Icon,
+  type IconGlyph,
   presentationStateAccessibility,
   type PresentationStateKind,
 } from "../atoms";
 import { icon } from "../theme";
+
+const statusGlyphs = {
+  empty: "circleSlash",
+  error: "triangleAlert",
+  loading: "loaderCircle",
+} as const satisfies Record<PresentationStateKind, IconGlyph>;
 
 const PanelViewport = styled(View, {
   alignItems: "center",
@@ -123,12 +130,6 @@ export function StatusPanel({
     `${title}\n\n${body}`,
     copyError,
   );
-  const Icon =
-    kind === "error"
-      ? TriangleAlert
-      : kind === "loading"
-        ? LoaderCircle
-        : CircleSlash2;
   const iconColor = getVariable(
     kind === "error" ? theme.destructive : theme.mutedForeground,
   );
@@ -138,10 +139,9 @@ export function StatusPanel({
       <PanelCard>
         <PanelHeadingRow>
           <Icon
-            aria-hidden
             color={iconColor}
+            glyph={statusGlyphs[kind]}
             size={icon.large}
-            strokeWidth={icon.strokeWidth}
           />
           <PanelHeading level={1} userSelect="text">
             {title}

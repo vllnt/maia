@@ -1,0 +1,14 @@
+Retained upstream license for the glyph geometry that
+apps/client/src/ui/atoms/icon-glyphs.ts copies from lucide-react-native 1.30.0
+(ISC; "triangle-alert" derives from Feather's "alert-triangle", MIT).
+
+Package: https://registry.npmjs.org/lucide-react-native/-/lucide-react-native-1.30.0.tgz
+Integrity: sha512-rhi4+L7guZuQxCnU01QWQAE6SNBJWH9CDtx4/AZuHHaJjFbb1Pcm2MJrzcheWpDBDxRsnpomHUeEsS31oqMe8A==
+LICENSE: the package's own LICENSE file, unchanged.
+LICENSE SHA-256: b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57
+
+Copied glyphs, from the package's dist/esm/icons files: circle-slash-2,
+loader-circle, mic, mic-off, send and triangle-alert (named circleSlash,
+loaderCircle, mic, micOff, send and triangleAlert in Maia). The mic body,
+a rect at (9, 2), 6 by 13 with rx 3, is kept as the equivalent path
+"M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z".

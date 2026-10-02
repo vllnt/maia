@@ -127,6 +127,12 @@ test("@desktop opens the text-first managed request surface", async ({
     page.getByRole("button", { name: "Start microphone" }),
   ).toBeVisible();
   await expect(
+    page.getByRole("button", { name: "Start microphone" }).locator("svg"),
+  ).toHaveAttribute("aria-hidden", "true");
+  await expect(
+    page.getByRole("button", { name: "Review message" }).locator("svg"),
+  ).toHaveAttribute("aria-hidden", "true");
+  await expect(
     page.getByRole("button", { name: "Mute spoken feedback" }),
   ).toBeVisible();
   await expect(

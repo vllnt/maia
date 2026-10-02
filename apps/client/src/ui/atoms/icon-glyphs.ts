@@ -1,0 +1,77 @@
+/**
+ * Glyph geometry from lucide-react-native 1.30.0, under the ISC and MIT
+ * notices kept in third-party/lucide/1.30.0.
+ */
+export type IconShape =
+  | {
+      readonly cx: number;
+      readonly cy: number;
+      readonly kind: "circle";
+      readonly r: number;
+    }
+  | { readonly d: string; readonly kind: "path" };
+
+/** Stroked shapes on a 24-unit grid. */
+export const iconGlyphs = {
+  circleSlash: [
+    { cx: 12, cy: 12, kind: "circle", r: 10 },
+    { d: "M22 2 2 22", kind: "path" },
+  ],
+  loaderCircle: [{ d: "M21 12a9 9 0 1 1-6.219-8.56", kind: "path" }],
+  mic: [
+    { d: "M12 19v3", kind: "path" },
+    { d: "M19 10v2a7 7 0 0 1-14 0v-2", kind: "path" },
+    { d: "M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z", kind: "path" },
+  ],
+  micOff: [
+    { d: "M12 19v3", kind: "path" },
+    { d: "M15 9.34V5a3 3 0 0 0-5.68-1.33", kind: "path" },
+    { d: "M16.95 16.95A7 7 0 0 1 5 12v-2", kind: "path" },
+    { d: "M18.89 13.23A7 7 0 0 0 19 12v-2", kind: "path" },
+    { d: "m2 2 20 20", kind: "path" },
+    { d: "M9 9v3a3 3 0 0 0 5.12 2.12", kind: "path" },
+  ],
+  send: [
+    {
+      d: "M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z",
+      kind: "path",
+    },
+    { d: "m21.854 2.147-10.94 10.939", kind: "path" },
+  ],
+  triangleAlert: [
+    {
+      d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3",
+      kind: "path",
+    },
+    { d: "M12 9v4", kind: "path" },
+    { d: "M12 17h.01", kind: "path" },
+  ],
+} as const satisfies Readonly<Record<string, readonly IconShape[]>>;
+
+export type IconGlyph = keyof typeof iconGlyphs;
+
+const ariaHiddenProperty = "aria-hidden" as const;
+
+/**
+ * Root SVG attributes of a decorative glyph. The control or heading beside it
+ * carries the label, so the glyph stays out of the accessibility tree.
+ */
+export function iconFrameProps(input: {
+  readonly color: string;
+  readonly size: number;
+  readonly strokeWidth: number;
+}) {
+  return {
+    accessibilityElementsHidden: true,
+    [ariaHiddenProperty]: true,
+    fill: "none",
+    height: input.size,
+    importantForAccessibility: "no-hide-descendants",
+    stroke: input.color,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    strokeWidth: input.strokeWidth,
+    viewBox: "0 0 24 24",
+    width: input.size,
+  } as const;
+}

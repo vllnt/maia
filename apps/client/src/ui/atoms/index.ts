@@ -1,7 +1,9 @@
 export { Badge } from "./badge";
 export { Button, type ButtonProps } from "./button";
 export { Heading, type HeadingProps } from "./heading";
+export { Icon, type IconProps } from "./icon";
 export { IconButton, type IconButtonProps } from "./icon-button";
+export type { IconGlyph } from "./icon-glyphs";
 export {
   InteractiveFrame,
   type InteractiveFrameProps,

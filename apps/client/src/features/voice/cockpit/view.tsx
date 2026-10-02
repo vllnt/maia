@@ -3,7 +3,6 @@ import { type RefObject, useRef, useState } from "react";
 import { MAX_VOICE_PROPOSAL_BYTES } from "@maiaos/client-core/single-session";
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { Text, View } from "@tamagui/core";
-import { Mic, MicOff, Send } from "lucide-react-native";
 import { Modal, type TextInput as NativeTextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -11,6 +10,7 @@ import { browserErrorClipboardLayer } from "../../../platform/error-clipboard";
 import {
   Button,
   Heading,
+  Icon,
   IconButton,
   ScrollSurface as ScrollView,
   semanticLabelProps,
@@ -126,7 +126,7 @@ function TextComposer({
       <Button
         accessibilityLabel="Review message"
         disabled={controller.state.draft.trim().length === 0}
-        icon={Send}
+        icon="send"
         onPress={handleReviewPress}
         style={styles.composerAction}
         variant="primary"
@@ -167,11 +167,11 @@ function VoiceDock({ colors, controller, scope, styles }: ViewProps) {
           controller.listening && styles.microphoneButtonActive,
         ]}
       >
-        {controller.listening ? (
-          <Mic color={colors.primaryForeground} size={24} />
-        ) : (
-          <MicOff color={colors.primaryForeground} size={24} />
-        )}
+        <Icon
+          color={colors.primaryForeground}
+          glyph={controller.listening ? "mic" : "micOff"}
+          size={24}
+        />
       </IconButton>
       <View
         {...semanticLabelProps(`Voice state: ${status}`)}

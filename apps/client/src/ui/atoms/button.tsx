@@ -1,19 +1,15 @@
 import { getVariable, styled, Text, useTheme, View } from "@tamagui/core";
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { StyleProp, TextStyle, ViewStyle } from "react-native";
 
 import { icon } from "../theme";
 
+import { Icon } from "./icon";
+import type { IconGlyph } from "./icon-glyphs";
 import {
   InteractiveFrame,
   type InteractiveFrameProps,
 } from "./interactive-frame";
-
-type IconComponent = ComponentType<{
-  color?: string;
-  size?: number;
-  strokeWidth?: number;
-}>;
 
 type ButtonSize = "compact" | "default";
 type ButtonVariant = "danger" | "ghost" | "primary" | "secondary";
@@ -23,7 +19,7 @@ export type ButtonProps = {
   children: ReactNode;
   disabled?: boolean;
   focusRef?: InteractiveFrameProps["focusRef"];
-  icon?: IconComponent;
+  icon?: IconGlyph;
   labelStyle?: StyleProp<TextStyle>;
   onPress?: () => void;
   size?: ButtonSize;
@@ -115,7 +111,7 @@ export function Button({
   children,
   disabled,
   focusRef,
-  icon: Icon,
+  icon: glyph,
   labelStyle,
   onPress,
   size = "default",
@@ -149,11 +145,11 @@ export function Button({
           size={size}
           variant={variant}
         >
-          {Icon === undefined ? null : (
+          {glyph === undefined ? null : (
             <Icon
               color={iconColor}
+              glyph={glyph}
               size={size === "compact" ? icon.compact : icon.default}
-              strokeWidth={icon.strokeWidth}
             />
           )}
           <ButtonLabel size={size} style={labelStyle} variant={variant}>
