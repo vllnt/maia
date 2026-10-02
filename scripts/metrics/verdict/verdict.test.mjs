@@ -152,11 +152,14 @@ void test("wall time from another run only trends, and timing never fails", () =
 });
 
 void test("reports unavailable, platform-bound and uncatalogued metrics", () => {
-  const missing = verdict(cli(1), {
-    metric: "cli.standalone.bytes",
-    reason: "not built",
-    status: "unavailable",
-  });
+  const missing = verdict(
+    {
+      metric: "cli.standalone.bytes",
+      reason: "not built",
+      status: "unavailable",
+    },
+    cli(1),
+  );
   assert.deepEqual(
     [missing.verdict, missing.note],
     ["unavailable", "not built"],
@@ -211,4 +214,44 @@ void test("does not compare a platform-bound metric across platforms", () => {
     mode: "stored",
   });
   assert.equal(crossPlatform[0]?.verdict, "not comparable");
+});
+
+void test("fails an exact metric the head can no longer measure", () => {
+  const lost = verdict(cli(259_640), {
+    metric: "cli.standalone.bytes",
+    reason: "apps/cli/dist/bin/maia.mjs is missing",
+    status: "unavailable",
+  });
+  assert.deepEqual(
+    [lost.verdict, lost.note],
+    ["fail", "no longer measured: apps/cli/dist/bin/maia.mjs is missing"],
+  );
+  const timing = verdict(help([60, 61]), {
+    metric: "cli.start.help.ms",
+    reason: "maia help failed",
+    status: "unavailable",
+  });
+  assert.equal(timing.verdict, "unavailable");
+});
+
+void test("grades a new package's dependencies from zero, and a new metric as new", () => {
+  const rows = compareSnapshots({
+    base: snapshot([
+      { metric: "dependencies.production", subject: "@maiaos/cli", value: 4 },
+    ]),
+    head: snapshot([
+      { metric: "dependencies.production", subject: "@maiaos/cli", value: 4 },
+      { metric: "dependencies.production", subject: "@maiaos/new", value: 3 },
+      { metric: "tests.files", subject: "@maiaos/new", value: 2 },
+    ]),
+    mode: "stored",
+  });
+  assert.deepEqual(
+    rows.map(({ key, verdict: result }) => [key, result]),
+    [
+      ["dependencies.production[@maiaos/new]", "fail"],
+      ["tests.files[@maiaos/new]", "new"],
+      ["dependencies.production[@maiaos/cli]", "unchanged"],
+    ],
+  );
 });

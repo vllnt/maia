@@ -45,6 +45,7 @@ void test("never lets wall time fail a run", () => {
 void test("parses suite lists and rejects unknown ones", () => {
   assert.deepEqual(parseSuites("all"), suites);
   assert.deepEqual(parseSuites("size,health"), ["size", "health"]);
+  assert.deepEqual(parseSuites("size,size"), ["size"]);
   assert.throws(() => parseSuites("size,speed"), /Unknown suite speed/u);
   assert.deepEqual(defaultSuites, ["size", "health", "startup"]);
 });

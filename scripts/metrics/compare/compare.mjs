@@ -11,6 +11,7 @@ import {
   collectPair,
   contextFor,
   createSnapshot,
+  isInterruption,
   loadNote,
   parseRuns,
   snapshotCheckout,
@@ -151,34 +152,27 @@ const compareWithSnapshot = ({ build, runs, snapshot, suites }) => {
  * @returns {Comparison}
  */
 const measureBoth = ({ baseCommit, runs, suites, worktree }) => {
-  const pair = withThrowawayHome((home) =>
-    collectPair({
-      base: contextFor(worktree, home),
-      head: contextFor(repositoryRoot, home),
-      ...(runs === undefined ? {} : { runs }),
-      suites,
-    }),
+  // One home per side, so neither tree reads state the other wrote.
+  const pair = withThrowawayHome((baseHome) =>
+    withThrowawayHome((headHome) =>
+      collectPair({
+        base: contextFor(worktree, baseHome),
+        head: contextFor(repositoryRoot, headHome),
+        ...(runs === undefined ? {} : { runs }),
+        suites,
+      }),
+    ),
   );
-  const base = createSnapshot({
-    measurements: pair.base,
-    root: worktree,
-    suites,
-  });
-  const head = createSnapshot({
-    measurements: pair.head,
-    root: repositoryRoot,
-    suites,
-  });
+  const [base, head] = [
+    createSnapshot({ measurements: pair.base, root: worktree, suites }),
+    createSnapshot({ measurements: pair.head, root: repositoryRoot, suites }),
+  ];
   recordSnapshot(repositoryRoot, base);
   recordSnapshot(repositoryRoot, head);
   const acceptances = readAcceptances(repositoryRoot, baseCommit);
-  const rows = compareSnapshots({
-    acceptances,
-    base,
-    head,
-    mode: "same-machine",
-  });
-  return { base, head, mode: "same-machine", rows };
+  const mode = "same-machine";
+  const rows = compareSnapshots({ acceptances, base, head, mode });
+  return { base, head, mode, rows };
 };
 
 /**
@@ -264,6 +258,6 @@ if (isDirectRun(import.meta.url)) {
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
+    process.exitCode = isInterruption(error) ? 130 : 1;
   }
 }

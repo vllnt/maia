@@ -109,7 +109,9 @@ const isRecord = (value) =>
 
 /**
  * @typedef {Readonly<{ createdAt: string; runId: string; sha: string }>} BaselineCandidate
- * @typedef {Readonly<{ runId: string; sha: string } | { reason: string }>} Baseline
+ * A baseline, none (the first run, or every artifact expired), or a failure
+ * to look, which must fail the job rather than pass it without comparing.
+ * @typedef {Readonly<{ runId: string; sha: string } | { reason: string; status: "error" | "none" }>} Baseline
  */
 
 /** @param {unknown} artifact @param {string} branch @returns {ReadonlyArray<BaselineCandidate>} */
@@ -142,7 +144,10 @@ const newestBaseline = (body, { branch, current, isAncestor }) => {
       right.createdAt.localeCompare(left.createdAt),
     )[0];
   return newest === undefined
-    ? { reason: `no ${baselineArtifactName} artifact for an ancestor of HEAD` }
+    ? {
+        reason: `no ${baselineArtifactName} artifact for an ancestor of HEAD`,
+        status: "none",
+      }
     : { runId: newest.runId, sha: newest.sha };
 };
 
@@ -162,6 +167,7 @@ export const findBaselineArtifact = async ({
   if ([branch, environment.GITHUB_REPOSITORY ?? "", token].includes("")) {
     return {
       reason: "GITHUB_TOKEN, GITHUB_REPOSITORY or GITHUB_REF_NAME is missing",
+      status: "error",
     };
   }
   const url = repositoryApiUrl(environment, "actions/artifacts");
@@ -176,6 +182,7 @@ export const findBaselineArtifact = async ({
   } catch (error) {
     return {
       reason: `the GitHub API failed: ${error instanceof Error ? error.message : String(error)}`,
+      status: "error",
     };
   }
 };
@@ -200,6 +207,13 @@ const runBaselineStep = async (environment) => {
     environment,
     isAncestor: ancestorOf(repositoryRoot),
   });
+  if ("status" in baseline && baseline.status === "error") {
+    console.error(
+      `Metrics baseline: ${baseline.reason}; failing rather than passing without a comparison.`,
+    );
+    process.exitCode = 1;
+    return;
+  }
   console.info(
     "sha" in baseline
       ? `Metrics baseline: ${baseline.sha} from run ${baseline.runId}`

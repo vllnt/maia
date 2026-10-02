@@ -178,6 +178,25 @@ const catalogedOutcome = ({
 };
 
 /**
+ * A measurement one side could not take. An exact metric the base measured
+ * and the head no longer can fails: a broken collector or a missing artifact
+ * must not pass, and then become the next baseline, unnoticed.
+ * @param {Readonly<{ acceptance: string | undefined; base: Measurement; head: Measurement }>} input
+ * @returns {Outcome}
+ */
+const unavailableOutcome = ({ acceptance, base, head }) => {
+  const note = [base, head]
+    .flatMap((entry) => (isUnavailable(entry) ? [entry.reason] : []))
+    .join("; ");
+  const lost =
+    !isUnavailable(base) && findMetric(head.metric)?.noise === "exact";
+  if (!lost) return { note, verdict: "unavailable" };
+  return acceptance === undefined
+    ? { note: `no longer measured: ${note}`, verdict: "fail" }
+    : { note: `accepted: ${acceptance}`, verdict: "accepted" };
+};
+
+/**
  * The outcome of a measurement both snapshots have.
  * @param {Readonly<{
  *   acceptances: ReadonlyMap<string, string>;
@@ -198,16 +217,13 @@ const availableOutcome = ({
   platformsDiffer,
 }) => {
   const [baseValue, headValue] = [valueOf(base), valueOf(head)];
+  const acceptance = acceptances.get(key) ?? acceptances.get(head.metric);
   if (baseValue === undefined || headValue === undefined) {
-    const reasons = [base, head].flatMap((entry) =>
-      isUnavailable(entry) ? [entry.reason] : [],
-    );
-    return { note: reasons.join("; "), verdict: "unavailable" };
+    return unavailableOutcome({ acceptance, base, head });
   }
   const delta = headValue - baseValue;
   const values = { base: baseValue, delta, head: headValue };
   const relative = baseValue === 0 ? {} : { relative: delta / baseValue };
-  const acceptance = acceptances.get(key) ?? acceptances.get(head.metric);
   const definition = findMetric(head.metric);
   const context = { acceptance, base, definition, head, mode, platformsDiffer };
   return {
@@ -218,9 +234,24 @@ const availableOutcome = ({
 };
 
 /**
+ * The base of a measurement the head has and the base lacks. A new subject of an exact
+ * metric the base measured (a new package's dependencies or pack) starts
+ * from zero, so it meets the same thresholds as growth; anything else is new.
+ * @param {Measurement} head @param {boolean} baseHasMetric
+ * @returns {Measurement | undefined}
+ */
+const zeroBase = (head, baseHasMetric) =>
+  baseHasMetric &&
+  !isUnavailable(head) &&
+  findMetric(head.metric)?.noise === "exact"
+    ? { ...head, value: 0 }
+    : undefined;
+
+/**
  * @param {Readonly<{
  *   acceptances: ReadonlyMap<string, string>;
  *   base: Measurement | undefined;
+ *   baseHasMetric?: boolean;
  *   head: Measurement | undefined;
  *   mode: ComparisonMode;
  *   platformsDiffer: boolean;
@@ -230,6 +261,7 @@ const availableOutcome = ({
 export const compareMeasurement = ({
   acceptances,
   base,
+  baseHasMetric = false,
   head,
   mode,
   platformsDiffer,
@@ -239,19 +271,11 @@ export const compareMeasurement = ({
   const subject =
     identity.subject === undefined ? {} : { subject: identity.subject };
   const row = { key, metric: identity.metric, ...subject };
-  if (base === undefined) return { ...row, verdict: "new" };
   if (head === undefined) return { ...row, verdict: "removed" };
-  return {
-    ...row,
-    ...availableOutcome({
-      acceptances,
-      base,
-      head,
-      key,
-      mode,
-      platformsDiffer,
-    }),
-  };
+  const compared = base ?? zeroBase(head, baseHasMetric);
+  if (compared === undefined) return { ...row, verdict: "new" };
+  const context = { acceptances, head, key, mode, platformsDiffer };
+  return { ...row, ...availableOutcome({ ...context, base: compared }) };
 };
 
 /** @param {Snapshot} base @param {Snapshot} head */
@@ -282,16 +306,19 @@ export const compareSnapshots = ({
     head.measurements.map((entry) => [measurementKey(entry), entry]),
   );
   const differ = platformsDiffer(base, head);
+  const baseMetrics = new Set(base.measurements.map(({ metric }) => metric));
   return [...new Set([...baseByKey.keys(), ...headByKey.keys()])]
-    .map((key) =>
-      compareMeasurement({
+    .map((key) => {
+      const entry = headByKey.get(key);
+      return compareMeasurement({
         acceptances,
         base: baseByKey.get(key),
-        head: headByKey.get(key),
+        baseHasMetric: entry !== undefined && baseMetrics.has(entry.metric),
+        head: entry,
         mode,
         platformsDiffer: differ,
-      }),
-    )
+      });
+    })
     .toSorted(byUrgency);
 };
 

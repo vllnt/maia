@@ -44,7 +44,7 @@ export const readAcceptances = (root, base) => {
   const result = runRepositoryGit({
     arguments: [
       "log",
-      `--format=%(trailers:key=${acceptanceTrailer},valueonly)`,
+      `--format=%(trailers:key=${acceptanceTrailer},valueonly,unfold)`,
       `${base}..HEAD`,
     ],
     cwd: root,

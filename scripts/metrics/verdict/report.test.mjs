@@ -104,6 +104,10 @@ void test("annotates failures as errors and warnings as warnings", () => {
   );
   assert.match(annotations[1] ?? "", /^::warning title=Metrics warn::/u);
   assert.doesNotMatch(annotations.join(""), /\n/u);
+  const fromZero = workflowAnnotations([
+    { base: 0, delta: 3, head: 3, key: "x.y", metric: "x.y", verdict: "fail" },
+  ]);
+  assert.match(fromZero[0] ?? "", /x\.y changed by \+3; fix it/u);
 });
 
 void test("renders a snapshot with values, sample counts and owners", () => {

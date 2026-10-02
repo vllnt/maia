@@ -149,7 +149,7 @@ export const workflowAnnotations = (rows) =>
     const change =
       row.delta === undefined
         ? ""
-        : ` changed by ${formatDelta(row.delta, row.metric)} (${formatPercent(row.relative)})`;
+        : ` changed by ${formatDelta(row.delta, row.metric)}${row.relative === undefined ? "" : ` (${formatPercent(row.relative)})`}`;
     const command = row.verdict === "fail" ? "error" : "warning";
     return [
       `::${command} title=Metrics ${row.verdict}::${escapeData(`${row.key}${change}; fix it or accept it with a "Metrics-Accepted: ${row.key} <reason>" commit trailer (docs/benchmarks.md)`)}`,

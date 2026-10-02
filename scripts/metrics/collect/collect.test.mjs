@@ -80,6 +80,21 @@ void test("interleaves base and head after a warm-up of each", () => {
   ]);
 });
 
+void test("compares a suite that runs once with two rounds per side", () => {
+  const pair = measureInterleaved({
+    base: context("base"),
+    collector: {
+      runs: 1,
+      sample: () => [{ metric: "port_lease.acquire.p95.ms", value: 1 }],
+      warmup: false,
+    },
+    head: context("head"),
+  });
+  assert.deepEqual(pair.base, [
+    { metric: "port_lease.acquire.p95.ms", samples: [1, 1], value: 1 },
+  ]);
+});
+
 void test("measures exact metrics once per side", () => {
   const exact = measureInterleaved({
     base: context("base"),

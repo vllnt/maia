@@ -63,10 +63,9 @@ void test("stores the comparison, writes the job summary and fails on a failing 
   });
   const summary = join(root, "summary.md");
   writeFileSync(summary, "");
-  const environment = {
-    ["GITHUB_ACTIONS"]: "true",
-    ["GITHUB_STEP_SUMMARY"]: summary,
-  };
+  // Without GITHUB_ACTIONS: the annotations would print, and a CI test run
+  // would show them as real errors. report.test.mjs covers their text.
+  const environment = { ["GITHUB_STEP_SUMMARY"]: summary };
   assert.equal(reportComparison(comparison("fail"), { environment, root }), 1);
   const stored = readStored(root);
   assert.equal(stored.schema, comparisonSchemaVersion);

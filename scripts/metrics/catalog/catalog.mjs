@@ -422,5 +422,5 @@ export const parseSuites = (value) => {
       `Unknown suite ${unknown.join(", ")}; use all or ${suites.join(", ")}.`,
     );
   }
-  return /** @type {ReadonlyArray<Suite>} */ (names);
+  return /** @type {ReadonlyArray<Suite>} */ ([...new Set(names)]);
 };

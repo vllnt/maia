@@ -7,8 +7,8 @@ source of product authority.
 
 Expected children are purpose-specific: `dev/` for setup and diagnosis,
 `build/` for artifact construction, `benchmarks/` for evidence, `metrics/` for
-the continuous measurement behind `pnpm metrics` (one scope per folder, each
-with an export-only `index.mjs`), `quality/` for policy gates, `hooks/` for
+the continuous measurement behind `pnpm metrics` (one scope per folder; a
+scope that other scopes import has an export-only `index.mjs`), `quality/` for policy gates, `hooks/` for
 hook implementations, and `lib/` for narrowly shared tooling support. Tests remain beside the script as `*.test.mjs`; avoid generic
 catch-all modules or unbounded filesystem traversal.
 

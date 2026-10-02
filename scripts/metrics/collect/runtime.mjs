@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
 
+import { throwIfInterrupted } from "./interrupt.mjs";
 import { unavailable } from "./measurement.mjs";
 
 /**
@@ -45,6 +46,7 @@ const timed = (context, run) => {
     maxBuffer: 64 * 1024 * 1024,
     timeout: run.timeout,
   });
+  throwIfInterrupted(result);
   return {
     milliseconds: performance.now() - started,
     output: `${result.stdout}\n${result.stderr}`,

@@ -7,6 +7,7 @@ import { parse } from "yaml";
 import { runCommand } from "../../lib/process.mjs";
 import { measureProtocolDeclarationGraph } from "../../quality/verify-protocol-public-declarations.mjs";
 
+import { throwIfInterrupted } from "./interrupt.mjs";
 import { measured, unavailable } from "./measurement.mjs";
 
 /**
@@ -89,6 +90,7 @@ const packInventory = (directory) => {
     maximumBufferBytes: 16 * 1024 * 1024,
     timeoutMilliseconds: 120_000,
   });
+  throwIfInterrupted(result);
   return result.status === 0
     ? { pack: parsePackOutput(result.stdout) }
     : { reason: "npm pack failed" };

@@ -26,6 +26,11 @@ import { renderSnapshotTable } from "../verdict/index.mjs";
 
 import { baselineCounts, dependencyCounts, testCounts } from "./health.mjs";
 import {
+  isInterruption,
+  throwIfInterrupted,
+  withInterruptCleanup,
+} from "./interrupt.mjs";
+import {
   cliStartSamples,
   developerLoopSamples,
   holdSamples,
@@ -137,6 +142,14 @@ const runCount = (collector, runs) =>
   "runs" in collector ? (runs ?? collector.runs) : 1;
 
 /**
+ * Rounds per side in a comparison: Welch's test needs two samples on each
+ * side, so a suite that runs once by default runs twice here.
+ * @param {Collector} collector @param {number | undefined} runs
+ */
+const pairRunCount = (collector, runs) =>
+  runs ?? Math.max(2, "runs" in collector ? collector.runs : 1);
+
+/**
  * Measures the suites in one checkout.
  * @param {Readonly<{ context: CollectContext; runs?: number; suites: ReadonlyArray<Suite> }>} input
  * @returns {ReadonlyArray<Measurement>}
@@ -172,7 +185,7 @@ export const measureInterleaved = ({ base, collector, head, runs }) => {
     collector.sample(head);
   }
   const rounds = Array.from(
-    { length: runCount(collector, runs) },
+    { length: pairRunCount(collector, runs) },
     (_, round) => {
       const [first, second] = round % 2 === 0 ? [base, head] : [head, base];
       const firstSamples = collector.sample(first);
@@ -264,7 +277,7 @@ export const contextFor = (root, home) => ({
 export const withThrowawayHome = (work) => {
   const home = mkdtempSync(join(tmpdir(), "maia-metrics-home-"));
   try {
-    return work(home);
+    return withInterruptCleanup(() => work(home));
   } finally {
     rmSync(home, { force: true, recursive: true });
   }
@@ -300,6 +313,7 @@ export const buildCheckout = (root, extra = []) => {
     cwd: root,
     stdio: "inherit",
   });
+  throwIfInterrupted(result);
   if (result.status !== 0)
     throw new Error(`pnpm exec turbo run build failed in ${root}.`);
 };
@@ -386,6 +400,6 @@ if (isDirectRun(import.meta.url)) {
     run();
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
+    process.exitCode = isInterruption(error) ? 130 : 1;
   }
 }

@@ -3,10 +3,13 @@ import console from "node:console";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import process from "node:process";
 
 import { runRepositoryGit } from "../../lib/process.mjs";
-import { buildCheckout } from "../collect/index.mjs";
+import {
+  buildCheckout,
+  throwIfInterrupted,
+  withInterruptCleanup,
+} from "../collect/index.mjs";
 
 /**
  * The base side of `pnpm metrics:compare`: a detached linked worktree under
@@ -73,7 +76,8 @@ export const removeBaseWorktree = (root, path) => {
 
 /**
  * Runs `work` in a temporary worktree of `commit` and removes the worktree
- * afterwards, on Ctrl-C too, unless `keep` asks to keep it.
+ * afterwards, also after Ctrl-C (an interrupted child throws, see
+ * collect/interrupt.mjs), unless `keep` asks to keep it.
  * @template T
  * @param {Readonly<{ commit: string; keep: boolean; root: string }>} worktree
  * @param {(path: string) => T} work
@@ -81,27 +85,20 @@ export const removeBaseWorktree = (root, path) => {
  */
 export const withBaseWorktree = ({ commit, keep, root }, work) => {
   const path = addBaseWorktree(root, commit);
-  const cleanup = () => {
+  try {
+    return withInterruptCleanup(() => work(path));
+  } finally {
     if (keep) console.info(`Base worktree kept at ${path}`);
     else removeBaseWorktree(root, path);
-  };
-  // After cleaning up, end as the interrupt would have.
-  const interrupted = () => {
-    cleanup();
-    process.kill(process.pid, "SIGINT");
-  };
-  process.once("SIGINT", interrupted);
-  try {
-    return work(path);
-  } finally {
-    process.off("SIGINT", interrupted);
-    cleanup();
   }
 };
 
 /** @param {string} cwd @param {ReadonlyArray<string>} arguments_ */
-const pnpm = (cwd, arguments_) =>
-  spawnSync("pnpm", arguments_, { cwd, stdio: "inherit" }).status === 0;
+const pnpm = (cwd, arguments_) => {
+  const result = spawnSync("pnpm", arguments_, { cwd, stdio: "inherit" });
+  throwIfInterrupted(result);
+  return result.status === 0;
+};
 
 /**
  * Installs offline from the shared store (online when the store lacks a

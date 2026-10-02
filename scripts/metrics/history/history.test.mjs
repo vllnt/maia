@@ -160,26 +160,29 @@ void test("finds the newest baseline artifact of an ancestor on this branch", as
   ]);
 });
 
-void test("explains why there is no baseline", async () => {
+void test("tells no baseline apart from a lookup that failed", async () => {
   const empty = await findBaselineArtifact({
     environment,
     fetchJson: () => Promise.resolve({ artifacts: [] }),
     isAncestor: () => true,
   });
-  assert.match(
-    "reason" in empty ? empty.reason : "",
-    /no maia-metrics-baseline artifact/u,
-  );
+  assert.deepEqual(empty, {
+    reason: "no maia-metrics-baseline artifact for an ancestor of HEAD",
+    status: "none",
+  });
   const failing = await findBaselineArtifact({
     environment,
     fetchJson: () => Promise.reject(new Error("HTTP 403")),
     isAncestor: () => true,
   });
-  assert.deepEqual(failing, { reason: "the GitHub API failed: HTTP 403" });
+  assert.deepEqual(failing, {
+    reason: "the GitHub API failed: HTTP 403",
+    status: "error",
+  });
   const outside = await findBaselineArtifact({
     environment: {},
     fetchJson: () => Promise.reject(new Error("never called")),
     isAncestor: () => true,
   });
-  assert.match("reason" in outside ? outside.reason : "", /GITHUB_TOKEN/u);
+  assert.equal("status" in outside ? outside.status : "", "error");
 });

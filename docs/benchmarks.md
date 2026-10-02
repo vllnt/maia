@@ -29,9 +29,10 @@ other suites on the same revision and machine adds to that snapshot.
 system temp directory (installed from the shared pnpm store, built through
 this checkout's Turborepo cache), measures both trees on this machine, prints
 the comparison, writes `compare-<base>-<head>.json` beside the snapshots,
-and removes the worktree, also on Ctrl-C (`--keep-worktree` keeps it). Every
-subprocess gets a throwaway `MAIA_HOME`; nothing touches a running Node or
-`~/.maia`. The command exits 1 when a metric fails its policy.
+and removes the worktree, also on Ctrl-C (`--keep-worktree` keeps it). Each
+side's subprocesses get their own throwaway `MAIA_HOME`; nothing touches a
+running Node or `~/.maia`. The command exits 1 when a metric fails its
+policy and 130 when interrupted.
 
 Wall time on a busy machine is noisy: both commands say so when the load
 average passes 70% of the CPUs. Compare wall time with
@@ -183,9 +184,12 @@ A new field or meaning needs `maia.metrics/v2`.
 - **In CI:** each passing `metrics` job uploads its snapshot as the
   `maia-metrics-baseline` artifact (kept 90 days). The next run asks the
   Actions API for the newest such artifact whose commit is an ancestor of
-  HEAD, downloads it and compares. A failed job uploads no baseline, so its
-  regression stays in scope until a commit fixes or accepts it, as
-  change-scope keeps a failed run's changes in scope.
+  HEAD, downloads it and compares. The job checks out the full history (a
+  few megabytes), so the baseline commit and the trailers since it are always
+  present. A failed job uploads no baseline, so its regression stays in scope
+  until a commit fixes or accepts it, as change-scope keeps a failed run's
+  changes in scope. A failed lookup (the API, the token) fails the job; only
+  "no baseline yet" records a snapshot without comparing.
 - **Why artifacts, not a branch or a service:** exact metrics can be measured
   again from any commit, so Git already holds their full history; a snapshot
   only saves the rebuild. Wall time never compares across runs. Artifacts need
@@ -203,11 +207,18 @@ A new field or meaning needs `maia.metrics/v2`.
   falls on both sides. Welch's t-test compares the means; the report shows the
   means, the change, its 95% confidence interval relative to the base, the
   p-value and Node.js-style stars. A change counts when p < 0.01 and it passes
-  the metric's `warn` threshold. One sample per side gives `insufficient`.
+  the metric's `warn` threshold. A suite that samples once by default
+  samples twice per side here; `--runs 1` gives `insufficient`.
 - **Timing metrics, stored snapshot** (CI): `trend`, never a verdict.
 - **Per-platform metrics** across platforms: `not comparable`.
-- Other verdicts: `new`, `removed`, `unavailable` (with both reasons) and
-  `trend` for a metric the catalog no longer has.
+- **Lost and new measurements:** an exact metric the base measured and the
+  head cannot fails (`no longer measured`), so a broken collector or a
+  missing artifact cannot pass and become the next baseline. A new subject of
+  an exact metric the base measured (a new package's dependencies or pack)
+  is graded from zero against the same thresholds.
+- Other verdicts: `new` (a metric the base did not measure), `removed`,
+  `unavailable` (with both reasons) and `trend` for a metric the catalog no
+  longer has.
 
 ## Regression policy
 
@@ -245,7 +256,9 @@ it passes, the next baseline (90 days).
 Estimated from today's CI step timings (pnpm and Node setup about 30 s,
 install 40-100 s, cache restore a few seconds) plus about 40 s of
 measurement: 2.5-4 minutes of wall time, billed as 3-4 Linux minutes per run
-(GitHub rounds each job up to a minute). The repository is private, so these
+(GitHub rounds each job up to a minute). When the Turborepo cache lacks the
+client's export, building it adds 1-2 minutes. Re-running the job uploads a
+report of its own and replaces the baseline. The repository is private, so these
 count against the plan's minutes at the Linux rate; macOS minutes cost ten
 times as much, and this job never uses macOS. A full CI run today bills about
 55 minutes (the macOS job alone 20), so the job adds about 6%. Running the

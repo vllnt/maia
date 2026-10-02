@@ -25,6 +25,7 @@ import {
 
 /**
  * @typedef {Readonly<{
+ *   signal: NodeJS.Signals | null;
  *   status: number;
  *   stderr: string;
  *   stdout: string;
@@ -50,22 +51,21 @@ export const runCommand = ({
   timeoutMilliseconds,
 }) => {
   const mergedEnvironment = { ...process.env, ...environment };
+  const childEnvironment = isolatedGit
+    ? isolatedGitFixtureEnvironment(mergedEnvironment)
+    : mergedEnvironment;
   const result = spawnSync(command, commandArguments, {
     cwd,
     encoding: "utf8",
-    env: isolatedGit
-      ? isolatedGitFixtureEnvironment(mergedEnvironment)
-      : mergedEnvironment,
+    env: childEnvironment,
     input,
     maxBuffer: maximumBufferBytes,
     timeout: timeoutMilliseconds,
   });
 
-  if (result.error) {
-    throw result.error;
-  }
-
+  if (result.error) throw result.error;
   return {
+    signal: result.signal,
     status: result.status ?? 1,
     stderr: result.stderr,
     stdout: result.stdout,

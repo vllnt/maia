@@ -14,3 +14,8 @@ export {
   suiteCollectors,
   withThrowawayHome,
 } from "./collect.mjs";
+export {
+  isInterruption,
+  throwIfInterrupted,
+  withInterruptCleanup,
+} from "./interrupt.mjs";
