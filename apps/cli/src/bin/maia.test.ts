@@ -54,8 +54,12 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Session stream schemas add 8,650 packed bytes after S11, approved here.
 // Reviewed for S14 (D-080): `maia node add|list|remove`, the --node SSH
 // bridge and its remote sign-in add 18,338 packed bytes after S12b; this
-// review approves 16,000 more.
-const APPROVED_PACKED_BYTES = 302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000;
+// review approves 16,000 more. Reviewed for S44 (D-083): Session tasks,
+// whole-Node lists, `session start --wait` and the SDK's Session creation and
+// error classification add 7,904 packed bytes after D-082; this review
+// approves 8,000 more.
+const APPROVED_PACKED_BYTES =
+  302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000 + 8000;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -64,7 +68,8 @@ const APPROVED_ENTRY_COUNT = 71;
 // S5 coding Sessions add six.
 // S11 discovery adds ten entries (import/*); S14 remote Nodes add twelve
 // (remote-node client, commands, connector, index, reachability and text).
-const SLICE_ENTRY_DELTA = 154;
+// S44 adds six (session create-tasks, task-file and output/tasks).
+const SLICE_ENTRY_DELTA = 160;
 // R0a source organization: the scope entry files (index.js and index.d.ts)
 // that cross-scope imports load add 60 entries and 784 standalone bytes; the
 // S18 project-guard scope and its output entry add four.
@@ -118,9 +123,12 @@ const EFFECT_ENTRY_DELTA = 12;
 // ssh arguments and the remote Node schemas grow it to 382,582 packed and
 // 1,152,630 unpacked bytes and the standalone by 11,076 bytes. Removing the
 // third-party workspace importer (D-082) shrinks it to 380,619 packed and
-// 1,146,732 unpacked bytes and the standalone by 1,248 bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 380_619;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_146_732;
+// 1,146,732 unpacked bytes and the standalone by 1,248 bytes. S44 (D-083):
+// Session tasks, whole-Node lists, `session start --wait` and the SDK's
+// Session creation and error classification grow it to 388,523 packed and
+// 1,166,012 unpacked bytes and the standalone by 5,544 bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 388_523;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_166_012;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -139,14 +147,17 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // to the one compressed bundle, 2,112 above that ceiling; 312 KiB leaves 4,032.
 // Raised from 312 KiB for S14 (D-080): the node family loads on demand, but
 // its 11,076 bytes land in the one compressed bundle, 7,044 above that
-// ceiling; 320 KiB leaves 1,148.
-const STANDALONE_CEILING_BYTES = 320 * 1024;
+// ceiling; 320 KiB leaves 1,148. Raised from 320 KiB for S44 (D-083): the
+// session family already loads on demand, but its task commands and the
+// SDK's Session creation add 5,544 bytes to the one compressed bundle, 3,148
+// above that ceiling; 328 KiB leaves 5,044.
+const STANDALONE_CEILING_BYTES = 328 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 325_284;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 330_828;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "c062f74cd17283d8263b5dc1a2ed6b1a061cdee1d5863c1ffb05fda2cea00a5a";
+  "5c5111d72f03696bcdc5e62153fc4a20f61cfb3b67455b2fec1d776f48ae2795";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -380,7 +391,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 79_633);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 87_825);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
