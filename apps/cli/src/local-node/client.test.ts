@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MaiaClientError } from "@maiaos/sdk";
+import { MaiaClientError, turnSendParametersSchema } from "@maiaos/sdk";
 import type { NodeApiEffectDiscoveryOptions } from "@maiaos/sdk/node/effect";
 import * as Effect from "effect/Effect";
 
@@ -90,6 +90,43 @@ void test("rejects invalid validated input before discovery", () =>
 
       assert.deepEqual(result, yield* invalidNodeInput());
       assert.equal(calls.length, 0);
+    }),
+  ));
+
+void test("names the invalid field, never its value, so a coordinator can fix its call", () =>
+  runWithCliServices(
+    Effect.gen(function* () {
+      const node = makeCliNodeOperations({
+        connector: rejectingConnector,
+        discoveryOptions: {},
+      });
+      const run = (input: unknown) =>
+        node.runValidatedNodeOperation(input, turnSendParametersSchema, () =>
+          Effect.succeed("unreachable"),
+        );
+
+      const missing = yield* run({ afterCursor: "0" });
+      const wrong = yield* run({
+        commandId: "command_send_01",
+        expectedRevision: "1",
+        input: "secret prompt",
+        sessionId: "session_01",
+      });
+
+      assert.deepEqual(missing, {
+        error: {
+          code: "invalid_argument",
+          message:
+            'The command input is invalid: Expected no excess property at ["afterCursor"] Missing key at ["commandId"] Missing key at ["expectedRevision"] Missing key at ["input"] Missing key at ["sessionId"].',
+          retryable: false,
+        },
+        ok: false,
+      });
+      assert.ok(!wrong.ok);
+      assert.equal(
+        wrong.error.message,
+        'The command input is invalid: Expected object at ["input"].',
+      );
     }),
   ));
 

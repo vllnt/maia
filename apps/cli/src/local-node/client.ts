@@ -14,6 +14,7 @@ import * as Config from "effect/Config";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 
 export type CliMutationRecovery = {
   readonly commandId: string;
@@ -152,25 +153,39 @@ const operationError = (error: unknown): ProtocolError => {
 export const outcomeCanBeAmbiguous = (error: unknown): boolean =>
   maiaClientErrorCode(error) === "outcome_unknown";
 
-const INVALID_NODE_INPUT: CliNodeResult<never> = {
-  error: {
-    code: "invalid_argument",
-    message: "The command input is invalid.",
-    retryable: false,
-  },
-  ok: false,
+const MAX_INPUT_ISSUE_LENGTH = 512;
+
+/**
+ * Names the fields that failed, never their values (the protocol schemas do
+ * not report input), so a coordinator can fix its call without guessing.
+ */
+const inputIssue = (error: unknown): string => {
+  const text =
+    Predicate.hasProperty(error, "message") && Predicate.isString(error.message)
+      ? error.message.replaceAll(/\s*\n\s*/gu, " ").trim()
+      : "";
+  if (text === "") return "";
+  return `: ${text.length > MAX_INPUT_ISSUE_LENGTH ? `${text.slice(0, MAX_INPUT_ISSUE_LENGTH)}…` : text}`;
 };
 
-export const invalidNodeInput = <TValue>(): Effect.Effect<
-  CliNodeResult<TValue>
-> => Effect.succeed(INVALID_NODE_INPUT);
+export const invalidNodeInput = <TValue>(
+  schemaError?: unknown,
+): Effect.Effect<CliNodeResult<TValue>> =>
+  Effect.succeed({
+    error: {
+      code: "invalid_argument",
+      message: `The command input is invalid${inputIssue(schemaError)}.`,
+      retryable: false,
+    },
+    ok: false,
+  });
 
 export type ParameterSchema<TParameters> = {
   readonly safeParse: (
     input: unknown,
   ) =>
     | { readonly data: TParameters; readonly success: true }
-    | { readonly success: false };
+    | { readonly error?: unknown; readonly success: false };
 };
 
 /** A Node operation of a command: never fails; its result carries the Node's error. */
@@ -294,7 +309,7 @@ const validatedNodeOperation =
   // eslint-disable-next-line max-params -- Input, validator, SDK operation, and optional recovery are the established boundary.
   (input, schema, operation, recovery) => {
     const parameters = schema.safeParse(input);
-    if (!parameters.success) return invalidNodeInput();
+    if (!parameters.success) return invalidNodeInput(parameters.error);
     return runNodeClientOperation(
       (client, requestOptions) =>
         operation(client, parameters.data, requestOptions),
