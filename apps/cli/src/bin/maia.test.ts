@@ -102,9 +102,9 @@ const EFFECT_ENTRY_DELTA = 12;
 // diff output grow it to 346,682 packed and 1,049,045 unpacked bytes and the
 // standalone by 2,572 bytes. S11 (D-078): the import family, session adopt
 // and history and two MCP reads grow it to 355,546 packed and 1,077,557
-// unpacked bytes and the standalone by 5,740 bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 355_546;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_077_557;
+// unpacked bytes and the standalone by 5,832 bytes (355,594, 1,077,686).
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 355_594;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_077_686;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -123,9 +123,9 @@ const STANDALONE_CEILING_BYTES = 306 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 309_448;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 309_540;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "c748fe11b4aa95a7e6b12cc266dcc3ca055cae6824de54793a3815c2c733f423";
+  "4ce042c0b504e7df3f1190b79cdc27a19950138b37e36b773c0b2f5212d04f34";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
