@@ -15,6 +15,7 @@ export {
 export {
   createSession,
   type CreateSessionInput,
+  type CreateSessionWorktree,
   sessionCreateResultFromCommand,
 } from "./create.js";
 export { listSessionEvents } from "./events.js";
@@ -52,3 +53,13 @@ export {
   spawnSession,
   type SpawnSessionInput,
 } from "./spawn.js";
+export {
+  type ArchiveSessionInput,
+  makeSessionWorktreeStore,
+  sessionArchiveResultFromCommand,
+  type SessionArchiveSnapshot,
+  type SessionWorktreeRecord,
+  type SessionWorktreeRemoval,
+  type SessionWorktreeSource,
+  type SessionWorktreeStore,
+} from "./worktree/index.js";

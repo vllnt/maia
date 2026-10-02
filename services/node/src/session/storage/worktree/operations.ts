@@ -1,0 +1,109 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import type { SessionArchiveResult } from "@maiaos/protocol";
+import { DateTime, Effect, type Semaphore } from "effect";
+
+import {
+  asNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../../runtime/errors/index.js";
+
+import {
+  archiveSession,
+  type ArchiveSessionInput,
+  recordSessionWorktreeRemoved,
+  type SessionWorktreeRemoval,
+} from "./command.js";
+import {
+  listDueSessionWorktrees,
+  readSessionWorktree,
+  recordSessionWorktreeSetup,
+  type SessionWorktreeRecord,
+} from "./record.js";
+import {
+  readSessionWorktreeSource,
+  type SessionWorktreeSource,
+} from "./source.js";
+
+/** Coding Session worktree storage, serialized with every other write. */
+export type SessionWorktreeStore = {
+  readonly archive: (
+    input: ArchiveSessionInput,
+  ) => Effect.Effect<SessionArchiveResult, NodeRuntimeError>;
+  readonly listDue: (
+    now: string,
+    limit: number,
+  ) => Effect.Effect<readonly SessionWorktreeRecord[], NodeRuntimeError>;
+  readonly read: (
+    sessionId: string,
+  ) => Effect.Effect<SessionWorktreeRecord | undefined, NodeRuntimeError>;
+  readonly readSource: (
+    workspaceId: string,
+  ) => Effect.Effect<SessionWorktreeSource, NodeRuntimeError>;
+  readonly recordRemoved: (
+    input: SessionWorktreeRemoval,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly recordSetup: (input: {
+    readonly sessionId: string;
+    readonly state: "failed" | "succeeded";
+  }) => Effect.Effect<void, NodeRuntimeError>;
+};
+
+const read = <TValue>(
+  operation: () => TValue,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "The coding Session worktree store could not be read.",
+      ),
+    try: operation,
+  });
+
+const write = <TValue>(
+  semaphore: Semaphore.Semaphore,
+  message: string,
+  operation: (recordedAt: string) => TValue,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  semaphore.withPermit(
+    Effect.gen(function* () {
+      const recordedAt = DateTime.formatIso(yield* DateTime.now);
+      return yield* Effect.try({
+        catch: (error) => asNodeRuntimeError(error, "storage_failed", message),
+        try: () => operation(recordedAt),
+      });
+    }),
+  );
+
+export const makeSessionWorktreeStore = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): SessionWorktreeStore => ({
+  archive: (input) =>
+    write(semaphore, "The Maia session archive could not be persisted.", (at) =>
+      archiveSession(database, input, at),
+    ),
+  listDue: (now, limit) =>
+    read(() => listDueSessionWorktrees(database, now, limit)),
+  read: (sessionId) => read(() => readSessionWorktree(database, sessionId)),
+  readSource: (workspaceId) =>
+    read(() => readSessionWorktreeSource(database, workspaceId)),
+  recordRemoved: (input) =>
+    write(
+      semaphore,
+      "The Maia session worktree removal could not be persisted.",
+      (at) => {
+        recordSessionWorktreeRemoved(database, input, at);
+      },
+    ),
+  recordSetup: (input) =>
+    write(
+      semaphore,
+      "The Maia session worktree setup could not be persisted.",
+      (at) => {
+        recordSessionWorktreeSetup(database, { ...input, recordedAt: at });
+      },
+    ),
+});

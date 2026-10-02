@@ -18,3 +18,13 @@ export {
   sessionStartRequestDigest,
 } from "./request-digest.js";
 export { sessionRuntimeProfile } from "./runtime-profile.js";
+export {
+  inTransaction,
+  nextSession,
+  updateSessionState,
+} from "./transition.js";
+export {
+  sessionWorktreeJsonColumn,
+  type SessionWorktreeProjection,
+  worktreeFromJson,
+} from "./worktree-projection.js";

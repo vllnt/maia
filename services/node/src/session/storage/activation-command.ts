@@ -38,6 +38,7 @@ import {
   sessionRuntimeProfile,
   statementWithBigInts,
 } from "./record/index.js";
+import { requireActiveWorktreeIfAny } from "./worktree/index.js";
 
 type StartSessionInput = {
   readonly actorId: string;
@@ -263,6 +264,7 @@ const requireStartableSession = (
       true,
     );
   }
+  requireActiveWorktreeIfAny(database, current.id);
   return current;
 };
 

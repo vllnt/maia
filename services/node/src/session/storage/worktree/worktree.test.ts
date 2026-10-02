@@ -1,0 +1,400 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import { Effect } from "effect";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/index.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
+import {
+  nodeDatabaseInternals,
+  type NodeDatabaseResource,
+} from "../../../storage/database/index.js";
+import {
+  sessionCreateRequestDigest,
+  sessionLifecycleRequestDigest,
+  sessionStartRequestDigest,
+} from "../record/index.js";
+
+const actorId = "actor_local_user";
+const baseRevision = "a".repeat(40);
+const branchRevision = "b".repeat(40);
+const roots: string[] = [];
+const releases: NodeDatabaseResource[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    releases
+      .splice(0)
+      .map((database) =>
+        Effect.runPromise(database.release.pipe(Effect.ignore)),
+      ),
+  );
+  await Promise.all(
+    roots.splice(0).map((root) => rm(root, { force: true, recursive: true })),
+  );
+});
+
+const run = <TValue, TError>(effect: Effect.Effect<TValue, TError>) =>
+  Effect.runPromise(effect);
+
+const makePaths = async (): Promise<ResolvedProfilePaths> => {
+  const root = await mkdtemp(join(tmpdir(), "maia-s5-storage-"));
+  roots.push(root);
+  return {
+    connectionDescriptorPath: join(root, "connection.json"),
+    credentialPath: join(root, "auth.token"),
+    databasePath: join(root, "maia.sqlite"),
+    endpointAddress: join(root, "node.sock"),
+    lockPath: join(root, "instance.lock"),
+    observabilityPath: join(root, "events.ndjson"),
+    profile: "test",
+    runtimeDirectory: root,
+    stateDirectory: root,
+    transport: "unix",
+  };
+};
+
+const registerWorkspace = async (database: NodeDatabaseResource) => {
+  const parameters = {
+    commandId: "command_s5_project",
+    expectedRevision: "0" as const,
+    name: "Coder",
+    rootPath: "/repositories/coder",
+  };
+  const registered = await run(
+    database.registerProject({
+      actorId,
+      inspected: {
+        branch: "main",
+        dirty: false,
+        gitCommonDirectory: "/repositories/coder/.git",
+        gitCommonDirectoryIdentity: { device: 1n, inode: 2n },
+        headRevision: baseRevision,
+        rootIdentity: { device: 1n, inode: 1n },
+        rootPath: parameters.rootPath,
+      },
+      parameters,
+      requestDigest: projectWorkspaceRequestDigest({
+        method: "project.register",
+        parameters,
+      }),
+      verifyRepositoryIdentity: Effect.void,
+    }),
+  );
+  return registered.workspace.id;
+};
+
+const createConnection = async (database: NodeDatabaseResource) => {
+  const result = await run(
+    database.executeConnectionRequest(actorId, {
+      method: "connection.create",
+      parameters: {
+        commandId: "command_s5_connection",
+        configRootKind: "maia-managed",
+        executor: "codex-cli",
+        maxConcurrentSessions: 16,
+        name: "coder",
+      },
+    }),
+  );
+  if (!("connection" in result)) throw new Error("Connection missing.");
+  return result.connection.connectionId;
+};
+
+const fixture = async () => {
+  const paths = await makePaths();
+  const database = await run(
+    nodeDatabaseInternals.acquireAtVersion(
+      paths,
+      nodeDatabaseInternals.latestSchemaVersion,
+    ),
+  );
+  releases.push(database);
+  const workspaceId = await registerWorkspace(database);
+  const connectionId = await createConnection(database);
+  return { connectionId, database, paths, workspaceId };
+};
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+const createCoding = (
+  current: Fixture,
+  options: { readonly commandId?: string; readonly prepared?: boolean } = {},
+) => {
+  const parameters = {
+    commandId: options.commandId ?? "command_s5_create",
+    connectionId: current.connectionId,
+    expectedRevision: "0" as const,
+    workspaceId: current.workspaceId,
+    worktree: { baseRef: "main" },
+  };
+  return current.database.createSession({
+    actorId,
+    parameters,
+    requestDigest: sessionCreateRequestDigest(parameters),
+    ...(options.prepared === false
+      ? {}
+      : {
+          worktree: {
+            baseRef: "main",
+            baseRevision,
+            branch: `maia/${current.workspaceId}`,
+            sourceWorkspaceId: current.workspaceId,
+            workspaceId: current.workspaceId,
+          },
+        }),
+  });
+};
+
+const archive = (
+  current: Fixture,
+  input: {
+    readonly commandId?: string;
+    readonly currentRevision: string;
+    readonly sessionId: string;
+  },
+) => {
+  const parameters = {
+    commandId: input.commandId ?? "command_s5_archive",
+    expectedRevision: input.currentRevision,
+    sessionId: input.sessionId,
+  };
+  return current.database.sessionWorktrees.archive({
+    actorId,
+    currentRevision: input.currentRevision,
+    parameters,
+    pruneAfter: "2026-10-02T13:00:00.000Z",
+    requestDigest: sessionLifecycleRequestDigest("session.archive", parameters),
+    snapshot: { branchRevision, snapshot: "committed" },
+  });
+};
+
+describe("coding Session worktree storage", () => {
+  it("records the worktree with the Session and journals what Maia made", async () => {
+    const current = await fixture();
+    const created = await run(createCoding(current));
+    expect(created.session.worktree).toEqual({
+      baseRef: "main",
+      baseRevision,
+      branch: `maia/${current.workspaceId}`,
+      setup: "none",
+      state: "active",
+    });
+    const events = await run(
+      current.database.listSessionEvents({
+        afterSessionCursor: "0",
+        limit: 8,
+        sessionId: created.session.id,
+      }),
+    );
+    expect(events.items[0]?.payload).toMatchObject({
+      worktree: { baseRef: "main", baseRevision },
+    });
+  });
+
+  it("refuses a coding Session without a worktree the Node prepared", async () => {
+    const current = await fixture();
+    await expect(
+      run(createCoding(current, { prepared: false })),
+    ).rejects.toMatchObject({ code: "configuration_invalid" });
+  });
+
+  it("archives at the exact revision, once, and replays the same receipt", async () => {
+    const current = await fixture();
+    const { session } = await run(createCoding(current));
+    await expect(
+      run(archive(current, { currentRevision: "9", sessionId: session.id })),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    const archived = await run(
+      archive(current, {
+        currentRevision: session.revision,
+        sessionId: session.id,
+      }),
+    );
+    expect(archived).toMatchObject({
+      archive: { branchRevision, snapshot: "committed" },
+      delivery: "new",
+      session: { state: "stopped", worktree: { state: "archived" } },
+    });
+    const replay = await run(
+      archive(current, {
+        currentRevision: session.revision,
+        sessionId: session.id,
+      }),
+    );
+    expect(replay.delivery).toBe("duplicate");
+    expect(replay.receipt.receiptId).toBe(archived.receipt.receiptId);
+    await expect(
+      run(
+        archive(current, {
+          commandId: "command_s5_archive_again",
+          currentRevision: archived.session.revision,
+          sessionId: session.id,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+  });
+
+  it("refuses to archive a running Session and to restart an archived one", async () => {
+    const current = await fixture();
+    const { session } = await run(createCoding(current));
+    const start = {
+      commandId: "command_s5_start",
+      expectedRevision: session.revision,
+      sessionId: session.id,
+    };
+    const started = await run(
+      current.database.startSession({
+        actorId,
+        parameters: start,
+        requestDigest: sessionStartRequestDigest(start),
+      }),
+    );
+    await expect(
+      run(
+        archive(current, {
+          currentRevision: started.session.revision,
+          sessionId: session.id,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    const stop = {
+      commandId: "command_s5_stop",
+      expectedRevision: started.session.revision,
+      sessionId: session.id,
+    };
+    const stopped = await run(
+      current.database.stopSession({
+        actorId,
+        parameters: stop,
+        requestDigest: sessionLifecycleRequestDigest("session.stop", stop),
+      }),
+    );
+    const archived = await run(
+      archive(current, {
+        currentRevision: stopped.session.revision,
+        sessionId: session.id,
+      }),
+    );
+    const resume = {
+      commandId: "command_s5_resume",
+      expectedRevision: archived.session.revision,
+      sessionId: session.id,
+    };
+    await expect(
+      run(
+        current.database.resumeSession({
+          actorId,
+          parameters: resume,
+          requestDigest: sessionLifecycleRequestDigest(
+            "session.resume",
+            resume,
+          ),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+  });
+
+  it("records a removal once, with a proof that cites a real receipt, only after the archive", async () => {
+    const current = await fixture();
+    const { session } = await run(createCoding(current));
+    const removal = {
+      cleanupCommandId: "command_s5_archive",
+      cleanupOperationId: "operation_s5_remove",
+      sessionId: session.id,
+    };
+    await expect(
+      run(current.database.sessionWorktrees.recordRemoved(removal)),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    await run(
+      archive(current, {
+        currentRevision: session.revision,
+        sessionId: session.id,
+      }),
+    );
+    await expect(
+      run(
+        current.database.sessionWorktrees.recordRemoved({
+          ...removal,
+          cleanupCommandId: "command_without_receipt",
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_failed" });
+    await run(current.database.sessionWorktrees.recordRemoved(removal));
+    const removed = await run(current.database.showSession(session.id));
+    await run(current.database.sessionWorktrees.recordRemoved(removal));
+    const replayed = await run(current.database.showSession(session.id));
+    expect(replayed.session).toEqual(removed.session);
+    expect(removed.session.worktree?.state).toBe("removed");
+    const record = await run(
+      current.database.sessionWorktrees.read(session.id),
+    );
+    expect(record).toMatchObject({
+      cleanupOperationId: "operation_s5_remove",
+      state: "removed",
+    });
+    await expect(
+      run(
+        current.database.sessionWorktrees.recordRemoved({
+          ...removal,
+          cleanupOperationId: "operation_other",
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+  });
+
+  it("lists only archived worktrees whose delay has passed", async () => {
+    const current = await fixture();
+    const { session } = await run(createCoding(current));
+    await run(
+      archive(current, {
+        currentRevision: session.revision,
+        sessionId: session.id,
+      }),
+    );
+    const early = await run(
+      current.database.sessionWorktrees.listDue("2026-10-02T12:59:59.000Z", 8),
+    );
+    const due = await run(
+      current.database.sessionWorktrees.listDue("2026-10-02T13:00:00.000Z", 8),
+    );
+    expect([early.length, due.map((record) => record.sessionId)]).toEqual([
+      0,
+      [session.id],
+    ]);
+  });
+
+  it("keeps the record: identity fixed, state forward, rows never deleted", async () => {
+    const current = await fixture();
+    const { session } = await run(createCoding(current));
+    await run(
+      archive(current, {
+        currentRevision: session.revision,
+        sessionId: session.id,
+      }),
+    );
+    const raw = new DatabaseSync(current.paths.databasePath);
+    try {
+      const statements = [
+        "UPDATE session_worktrees SET state = 'active' WHERE session_id = ?",
+        "UPDATE session_worktrees SET branch = 'maia/other' WHERE session_id = ?",
+        "DELETE FROM session_worktrees WHERE session_id = ?",
+      ];
+      expect(
+        statements.map((sql) => {
+          try {
+            raw.prepare(sql).run(session.id);
+            return "applied";
+          } catch {
+            return "refused";
+          }
+        }),
+      ).toEqual(["refused", "refused", "refused"]);
+    } finally {
+      raw.close();
+    }
+  });
+});

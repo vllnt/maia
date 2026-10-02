@@ -31,7 +31,25 @@ describe("Session request digests", () => {
     ).toBe("d59b9a510b5c4e428504e4def00d437012daf9d98d8e9baf329937425ad18a62");
   });
 
-  it("binds start, stop and resume to their method", () => {
+  it("binds a coding Session creation to its base ref", () => {
+    const coding = sessionCreateRequestDigest({
+      ...create,
+      executor: "codex-cli",
+      worktree: { baseRef: "main" },
+    });
+    expect(coding).not.toBe(
+      sessionCreateRequestDigest({ ...create, executor: "codex-cli" }),
+    );
+    expect(coding).not.toBe(
+      sessionCreateRequestDigest({
+        ...create,
+        executor: "codex-cli",
+        worktree: { baseRef: "release" },
+      }),
+    );
+  });
+
+  it("binds start, stop, resume and archive to their method", () => {
     expect(sessionStartRequestDigest(start)).toBe(
       "1c7d65e6ab7a51700b75c7fca5780c82b7aed89411cf2313c9110ad68f4178c2",
     );
@@ -40,6 +58,9 @@ describe("Session request digests", () => {
     );
     expect(sessionLifecycleRequestDigest("session.resume", start)).toBe(
       "70daa82d48f06954b9301faf26f0e58c3a9d8061324e3a582c2dce2f970e1742",
+    );
+    expect(sessionLifecycleRequestDigest("session.archive", start)).not.toBe(
+      sessionLifecycleRequestDigest("session.stop", start),
     );
   });
 });

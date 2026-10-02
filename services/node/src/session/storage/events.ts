@@ -29,6 +29,7 @@ import { readSession, SESSION_AGGREGATE_TYPE } from "./record/index.js";
 
 const MAX_EVENT_PAGE_BYTES = 256 * 1024;
 const SESSION_EVENT_TYPES = new Set([
+  "session.archived",
   "session.created",
   "session.runtime.failed",
   "session.runtime.recovery.requested",
@@ -37,6 +38,7 @@ const SESSION_EVENT_TYPES = new Set([
   "session.resume.requested",
   "session.start.requested",
   "session.stopped",
+  "session.worktree.removed",
   "turn.completed",
   "turn.dispatching",
   "turn.failed",

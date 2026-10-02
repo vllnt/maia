@@ -50,6 +50,15 @@ import {
   sessionRuntimeProfile,
   statementWithBigInts,
 } from "./record/index.js";
+import {
+  insertSessionWorktree,
+  type NewSessionWorktree,
+} from "./worktree/index.js";
+
+/** The worktree Workspace the Node prepared for a coding Session. */
+export type CreateSessionWorktree = NewSessionWorktree & {
+  readonly workspaceId: string;
+};
 
 export type CreateSessionInput = {
   readonly actorId: string;
@@ -58,6 +67,7 @@ export type CreateSessionInput = {
   /** Stamped by the Node when a Session's own credential creates a child. */
   readonly parentSessionId?: string;
   readonly requestDigest: string;
+  readonly worktree?: CreateSessionWorktree;
 };
 
 const workspaceSnapshotRowSchema = Schema.Struct({
@@ -98,31 +108,70 @@ const readWorkspaceSnapshot = (
   return workspace;
 };
 
+/** A new coding Session's worktree: active, its setup not yet run. */
+const newWorktreeProjection = (
+  worktree: CreateSessionWorktree | undefined,
+): Pick<StoredSession, "worktree"> =>
+  worktree === undefined
+    ? {}
+    : {
+        worktree: {
+          baseRef: worktree.baseRef,
+          baseRevision: worktree.baseRevision,
+          branch: worktree.branch,
+          setup: worktree.setupCommand === undefined ? "none" : "pending",
+          state: "active",
+        },
+      };
+
+/** What `session.created` records about the worktree Maia made. */
+const createdWorktreePayload = (session: StoredSession) =>
+  session.worktree === undefined
+    ? {}
+    : {
+        worktree: {
+          baseRef: session.worktree.baseRef,
+          baseRevision: session.worktree.baseRevision,
+          branch: session.worktree.branch,
+        },
+      };
+
+/** The account or Agent definition a new Session binds to. */
+const sessionSelection = (
+  parameters: SessionCreateParameters,
+  executor: SessionExecutor | undefined,
+): Pick<StoredSession, "agentDefinitionRef" | "executor"> => ({
+  ...(parameters.definitionRef === undefined
+    ? {}
+    : { agentDefinitionRef: parameters.definitionRef }),
+  ...(executor === undefined ? {} : { executor }),
+});
+
 const makeSession = ({
   executor,
   parameters,
   recordedAt,
   workspace,
+  worktree,
 }: {
   readonly executor?: SessionExecutor;
   readonly parameters: SessionCreateParameters;
   readonly recordedAt: string;
   readonly workspace: typeof workspaceSnapshotRowSchema.Type;
+  readonly worktree?: CreateSessionWorktree;
 }): StoredSession => ({
   ...sessionSchema.parse({
     createdAt: recordedAt,
-    ...(parameters.definitionRef === undefined
-      ? {}
-      : { agentDefinitionRef: parameters.definitionRef }),
-    ...(executor === undefined ? {} : { executor }),
+    ...sessionSelection(parameters, executor),
     id: newSessionId(),
     projectId: workspace.projectId,
     revision: "1",
     schemaVersion: SESSION_SCHEMA_VERSION,
     state: "idle",
     updatedAt: recordedAt,
-    workspaceId: parameters.workspaceId,
+    workspaceId: worktree?.workspaceId ?? parameters.workspaceId,
     workspaceRevision: workspace.revision.toString(),
+    ...newWorktreeProjection(worktree),
   }),
   ...(executor === undefined
     ? { profile: "pi-rpc", runtime: "pi" }
@@ -148,6 +197,7 @@ const makeSessionCreateCommand = (input: {
     ...sessionRuntimeProfile(input.session),
     workspaceId: input.session.workspaceId,
     workspaceRevision: input.session.workspaceRevision,
+    ...createdWorktreePayload(input.session),
   }),
   eventType: "session.created",
   expectedRevision: 0n,
@@ -237,37 +287,52 @@ const admitLineage = (
       });
 };
 
+/** The deferred foreign key lets the binding admit the reserved runtime pair. */
+const insertExecutorBindingIfAny = (
+  database: DatabaseSync,
+  session: StoredSession,
+  recordedAt: string,
+): void => {
+  if (session.executor === undefined) return;
+  insertSessionExecutorBinding(database, {
+    executor: requireBindableConnection(database, {
+      connectionId: session.executor.connectionId,
+      executor: session.executor.kind,
+      ...(session.executor.model === undefined
+        ? {}
+        : { model: session.executor.model }),
+    }),
+    recordedAt,
+    sessionId: session.id,
+  });
+};
+
 type PersistInput = Pick<
   CreateSessionInput,
   "parameters" | "parentSessionId"
 > & {
+  readonly recordedAt: string;
   readonly session: StoredSession;
+  readonly worktree?: CreateSessionWorktree;
 };
 
 const persistSessionAndMailbox = (
   database: DatabaseSync,
   input: PersistInput,
-  recordedAt: string,
 ): void => {
-  const { session } = input;
+  const { recordedAt, session, worktree } = input;
   requireUnchangedWorkspace(database, session);
   requireSessionAdmission(database, session);
   const lineage = admitLineage(database, input);
-  // The deferred foreign key lets the binding admit the reserved runtime pair.
-  if (session.executor !== undefined)
-    insertSessionExecutorBinding(database, {
-      executor: requireBindableConnection(database, {
-        connectionId: session.executor.connectionId,
-        executor: session.executor.kind,
-        ...(session.executor.model === undefined
-          ? {}
-          : { model: session.executor.model }),
-      }),
-      recordedAt,
-      sessionId: session.id,
-    });
+  insertExecutorBindingIfAny(database, session, recordedAt);
   insertSession(database, session);
   insertSessionLineage(database, session.id, lineage);
+  if (worktree !== undefined)
+    insertSessionWorktree(database, {
+      recordedAt,
+      sessionId: session.id,
+      worktree,
+    });
   createSessionMailbox(database, {
     recordedAt,
     sessionId: session.id,
@@ -339,17 +404,87 @@ const executorFor = (
       };
 };
 
+/**
+ * A coding Session runs in the worktree Workspace the Node prepared from the
+ * requested one; a reading Session runs in the requested Workspace itself.
+ */
+const requireMatchingWorktree = (
+  parameters: SessionCreateParameters,
+  worktree: CreateSessionWorktree | undefined,
+): void => {
+  if (
+    (parameters.worktree === undefined) === (worktree === undefined) &&
+    (worktree === undefined ||
+      (worktree.sourceWorkspaceId === parameters.workspaceId &&
+        worktree.baseRef === parameters.worktree?.baseRef &&
+        worktree.branch === `maia/${worktree.workspaceId}`))
+  )
+    return;
+  throw makeNodeRuntimeError(
+    "configuration_invalid",
+    "A Node-prepared worktree is required for a coding Session.",
+  );
+};
+
 const prepareSession = (
   database: DatabaseSync,
-  parameters: SessionCreateParameters,
-  recordedAt: string,
-): StoredSession =>
-  makeSession({
+  input: {
+    readonly parameters: SessionCreateParameters;
+    readonly recordedAt: string;
+    readonly worktree?: CreateSessionWorktree;
+  },
+): StoredSession => {
+  const { parameters, recordedAt, worktree } = input;
+  requireMatchingWorktree(parameters, worktree);
+  if (worktree !== undefined)
+    readWorkspaceSnapshot(database, parameters.workspaceId);
+  return makeSession({
     ...executorFor(database, parameters, recordedAt),
     parameters,
     recordedAt,
-    workspace: readWorkspaceSnapshot(database, parameters.workspaceId),
+    workspace: readWorkspaceSnapshot(
+      database,
+      worktree?.workspaceId ?? parameters.workspaceId,
+    ),
+    ...(worktree === undefined ? {} : { worktree }),
   });
+};
+
+const commitSessionCreation = (
+  database: DatabaseSync,
+  creation: {
+    readonly input: CreateSessionInput;
+    readonly parameters: SessionCreateParameters;
+    readonly recordedAt: string;
+  },
+): PersistedCommandResult => {
+  const { input, parameters, recordedAt } = creation;
+  const snapshot = requireDefinitionSnapshot(input, parameters);
+  const worktree =
+    input.worktree === undefined ? {} : { worktree: input.worktree };
+  // A tripped guard names its limit before account selection can fail first.
+  const lineage = { ...input, parameters };
+  admitLineage(database, lineage);
+  const session = prepareSession(database, {
+    parameters,
+    recordedAt,
+    ...worktree,
+  });
+  return commitCommandWithMutation({
+    database,
+    input: makeSessionCreateCommand({ command: input, session }),
+    mutate: () => {
+      persistSessionAndMailbox(database, {
+        ...lineage,
+        recordedAt,
+        session,
+        ...worktree,
+      });
+      persistSessionDefinition(database, session.id, snapshot);
+    },
+    recordedAt,
+  });
+};
 
 export const createSession = (
   database: DatabaseSync,
@@ -366,21 +501,10 @@ export const createSession = (
   if (existing !== undefined) {
     return decodePersistedSessionCreate(parameters.commandId, existing);
   }
-  const snapshot = requireDefinitionSnapshot(input, parameters);
-  // A tripped guard names its limit before account selection can fail first.
-  const lineage = { ...input, parameters };
-  admitLineage(database, lineage);
-  const session = prepareSession(database, parameters, recordedAt);
-  const result = commitCommandWithMutation({
-    database,
-    input: makeSessionCreateCommand({ command: input, session }),
-    mutate: () => {
-      persistSessionAndMailbox(database, { ...lineage, session }, recordedAt);
-      persistSessionDefinition(database, session.id, snapshot);
-    },
-    recordedAt,
-  });
-  return decodePersistedSessionCreate(parameters.commandId, result);
+  return decodePersistedSessionCreate(
+    parameters.commandId,
+    commitSessionCreation(database, { input, parameters, recordedAt }),
+  );
 };
 
 export const sessionCreateResultFromCommand = (

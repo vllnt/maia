@@ -91,6 +91,7 @@ export const projectStoredSession = (session: StoredSession): Session =>
     updatedAt: session.updatedAt,
     workspaceId: session.workspaceId,
     workspaceRevision: session.workspaceRevision,
+    ...(session.worktree === undefined ? {} : { worktree: session.worktree }),
   });
 
 export const requirePersistedSessionIdentity = (input: {

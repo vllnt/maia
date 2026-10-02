@@ -1,0 +1,73 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import {
+  type Session,
+  SESSION_SCHEMA_VERSION,
+  sessionSchema,
+} from "@maiaos/protocol";
+
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { advanceSignedSqliteInteger } from "../../../storage/journal/index.js";
+import {
+  projectStoredSession,
+  type StoredSession,
+} from "../projection/index.js";
+
+import { sessionRuntimeProfile } from "./runtime-profile.js";
+
+/** The Session one revision later, in `state`. */
+export const nextSession = (
+  session: StoredSession,
+  input: { readonly recordedAt: string; readonly state: Session["state"] },
+): StoredSession => ({
+  ...sessionSchema.parse({
+    ...projectStoredSession(session),
+    revision: advanceSignedSqliteInteger(session.revision).toString(),
+    schemaVersion: SESSION_SCHEMA_VERSION,
+    state: input.state,
+    updatedAt: input.recordedAt,
+  }),
+  ...sessionRuntimeProfile(session),
+});
+
+/** Compare-and-set on the Session row; a missed row never gets a receipt. */
+export const updateSessionState = (
+  database: DatabaseSync,
+  session: StoredSession,
+  recordedAt: string,
+): void => {
+  const { changes } = database
+    .prepare(
+      `UPDATE sessions SET state = ?, revision = ?, updated_at = ?
+       WHERE session_id = ? AND revision = ?`,
+    )
+    .run(
+      session.state,
+      BigInt(session.revision),
+      recordedAt,
+      session.id,
+      BigInt(session.revision) - 1n,
+    );
+  if (changes !== 1 && changes !== 1n)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The session changed before its lifecycle was persisted.",
+      true,
+    );
+};
+
+/** Runs `body` in one immediate transaction, rolled back on any failure. */
+export const inTransaction = <TValue>(
+  database: DatabaseSync,
+  body: () => TValue,
+): TValue => {
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const value = body();
+    database.exec("COMMIT");
+    return value;
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+};

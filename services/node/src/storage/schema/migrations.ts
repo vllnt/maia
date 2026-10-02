@@ -52,6 +52,7 @@ import {
   migrationThirtyTwoSql,
 } from "../migrations/v030-v039/index.js";
 import {
+  migrationFortyEightSql,
   migrationFortyFiveSql,
   migrationFortyFourSql,
   migrationFortyOneSql,
@@ -988,6 +989,12 @@ const migrations: readonly Migration[] = [
     name: "session-credentials-and-guards",
     sql: migrationFortySevenSql,
     version: 47,
+  },
+  {
+    checksum: migrationChecksum(migrationFortyEightSql),
+    name: "session-worktrees",
+    sql: migrationFortyEightSql,
+    version: 48,
   },
 ];
 

@@ -1,0 +1,190 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { Schema } from "effect";
+
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { SessionWorktreeProjection } from "../record/index.js";
+
+export type SessionWorktreeSetupState =
+  "failed" | "none" | "pending" | "succeeded";
+
+/** What creation records for a coding Session's own worktree. */
+export type NewSessionWorktree = {
+  readonly baseRef: string;
+  readonly baseRevision: string;
+  readonly branch: string;
+  /** The Project setup command as read at creation; absent means none. */
+  readonly setupCommand?: readonly string[];
+  readonly sourceWorkspaceId: string;
+};
+
+/** The Node-private record behind a coding Session's public worktree. */
+export type SessionWorktreeRecord = SessionWorktreeProjection & {
+  readonly branchRevision?: string;
+  readonly cleanupOperationId?: string;
+  readonly pruneAfter?: string;
+  readonly sessionId: string;
+  readonly setupCommand?: readonly string[];
+  readonly snapshot?: "clean" | "committed";
+  readonly sourceWorkspaceId: string;
+  readonly workspaceId: string;
+};
+
+const corrupt = () =>
+  makeNodeRuntimeError("storage_corrupt", "The Session worktree is invalid.");
+
+export const insertSessionWorktree = (
+  database: DatabaseSync,
+  input: {
+    readonly recordedAt: string;
+    readonly sessionId: string;
+    readonly worktree: NewSessionWorktree;
+  },
+): void => {
+  database
+    .prepare(
+      `INSERT INTO session_worktrees(
+        session_id, source_workspace_id, base_ref, base_revision, branch,
+        setup_command_json, setup_state, state, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, 'active', ?, ?)`,
+    )
+    .run(
+      input.sessionId,
+      input.worktree.sourceWorkspaceId,
+      input.worktree.baseRef,
+      input.worktree.baseRevision,
+      input.worktree.branch,
+      input.worktree.setupCommand === undefined
+        ? ""
+        : JSON.stringify(input.worktree.setupCommand),
+      input.worktree.setupCommand === undefined ? "none" : "pending",
+      input.recordedAt,
+      input.recordedAt,
+    );
+};
+
+const recordRowSchema = Schema.Struct({
+  baseRef: Schema.String,
+  baseRevision: Schema.String,
+  branch: Schema.String,
+  branchRevision: Schema.NullOr(Schema.String),
+  cleanupOperationId: Schema.NullOr(Schema.String),
+  pruneAfter: Schema.NullOr(Schema.String),
+  sessionId: Schema.String,
+  setupCommandJson: Schema.NullOr(
+    Schema.fromJsonString(Schema.Array(Schema.String)),
+  ),
+  setupState: Schema.Literals(["failed", "none", "pending", "succeeded"]),
+  snapshot: Schema.NullOr(Schema.Literals(["clean", "committed"])),
+  sourceWorkspaceId: Schema.String,
+  state: Schema.Literals(["active", "archived", "removed"]),
+  workspaceId: Schema.String,
+});
+const decodeRecordRow = Schema.decodeUnknownSync(recordRowSchema);
+
+const recordSelect = `SELECT worktree.session_id AS sessionId,
+  sessions.workspace_id AS workspaceId,
+  worktree.source_workspace_id AS sourceWorkspaceId,
+  worktree.base_ref AS baseRef, worktree.base_revision AS baseRevision,
+  worktree.branch, worktree.setup_state AS setupState, worktree.state,
+  worktree.setup_command_json AS setupCommandJson,
+  worktree.snapshot, worktree.branch_revision AS branchRevision,
+  worktree.prune_after AS pruneAfter,
+  worktree.cleanup_operation_id AS cleanupOperationId
+  FROM session_worktrees AS worktree
+  JOIN sessions ON sessions.session_id = worktree.session_id`;
+
+const optional = <TKey extends string, TValue>(
+  key: TKey,
+  value: null | TValue,
+): Partial<Record<TKey, TValue>> =>
+  value === null ? {} : ({ [key]: value } as Record<TKey, TValue>);
+
+const recordFromRow = (row: unknown): SessionWorktreeRecord => {
+  try {
+    const value = decodeRecordRow(row);
+    return {
+      baseRef: value.baseRef,
+      baseRevision: value.baseRevision,
+      branch: value.branch,
+      ...optional("branchRevision", value.branchRevision),
+      ...optional("cleanupOperationId", value.cleanupOperationId),
+      ...optional("pruneAfter", value.pruneAfter),
+      sessionId: value.sessionId,
+      setup: value.setupState,
+      ...optional("setupCommand", value.setupCommandJson),
+      ...optional("snapshot", value.snapshot),
+      sourceWorkspaceId: value.sourceWorkspaceId,
+      state: value.state,
+      workspaceId: value.workspaceId,
+    };
+  } catch {
+    throw corrupt();
+  }
+};
+
+export const readSessionWorktree = (
+  database: DatabaseSync,
+  sessionId: string,
+): SessionWorktreeRecord | undefined => {
+  const row = database
+    .prepare(`${recordSelect} WHERE worktree.session_id = ?`)
+    .get(sessionId);
+  return row === undefined ? undefined : recordFromRow(row);
+};
+
+export const requireSessionWorktree = (
+  database: DatabaseSync,
+  sessionId: string,
+): SessionWorktreeRecord => {
+  const record = readSessionWorktree(database, sessionId);
+  if (record !== undefined) return record;
+  throw makeNodeRuntimeError(
+    "configuration_invalid",
+    "The Session has no worktree of its own; only a coding Session does.",
+  );
+};
+
+/** Archived worktrees whose delay has passed, oldest first. */
+export const listDueSessionWorktrees = (
+  database: DatabaseSync,
+  now: string,
+  limit: number,
+): readonly SessionWorktreeRecord[] =>
+  database
+    .prepare(
+      `${recordSelect} WHERE worktree.state = 'archived'
+       AND worktree.prune_after <= ? ORDER BY worktree.prune_after LIMIT ?`,
+    )
+    .all(now, limit)
+    .map(recordFromRow);
+
+/** The one-time setup moves from pending to its outcome; a failure may retry. */
+export const recordSessionWorktreeSetup = (
+  database: DatabaseSync,
+  input: {
+    readonly recordedAt: string;
+    readonly sessionId: string;
+    readonly state: "failed" | "succeeded";
+  },
+): void => {
+  database
+    .prepare(
+      `UPDATE session_worktrees SET setup_state = ?, updated_at = ?
+       WHERE session_id = ? AND setup_state IN ('pending', 'failed')`,
+    )
+    .run(input.state, input.recordedAt, input.sessionId);
+};
+
+/** Start and resume refuse a coding Session after its archive. */
+export const requireActiveWorktreeIfAny = (
+  database: DatabaseSync,
+  sessionId: string,
+): void => {
+  const record = readSessionWorktree(database, sessionId);
+  if (record === undefined || record.state === "active") return;
+  throw makeNodeRuntimeError(
+    "storage_conflict",
+    "The coding Session is archived; create a new Session from its branch.",
+  );
+};

@@ -2,10 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import {
   type Session,
-  SESSION_SCHEMA_VERSION,
   type SessionResumeResult,
   sessionResumeResultSchema,
-  sessionSchema,
   type SessionStopParameters,
   type SessionStopResult,
   sessionStopResultSchema,
@@ -17,7 +15,6 @@ import {
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
-  advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
   commitCommandInCurrentTransaction,
   findPersistedCommand,
@@ -38,10 +35,14 @@ import {
 } from "./projection/index.js";
 import {
   HOLD_FENCED_SESSION_STATES,
+  inTransaction,
+  nextSession,
   readSession,
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
+  updateSessionState,
 } from "./record/index.js";
+import { requireActiveWorktreeIfAny } from "./worktree/index.js";
 
 type LifecycleMethod = "session.resume" | "session.stop";
 
@@ -77,42 +78,6 @@ const requireLifecycleSession = (
   return current;
 };
 
-const nextSession = (
-  session: StoredSession,
-  input: { readonly recordedAt: string; readonly state: Session["state"] },
-): StoredSession => ({
-  ...sessionSchema.parse({
-    ...projectStoredSession(session),
-    revision: advanceSignedSqliteInteger(session.revision).toString(),
-    schemaVersion: SESSION_SCHEMA_VERSION,
-    state: input.state,
-    updatedAt: input.recordedAt,
-  }),
-  ...sessionRuntimeProfile(session),
-});
-
-/** Compare-and-set on the Session row; a missed row never gets a receipt. */
-const updateSessionState = (
-  database: DatabaseSync,
-  session: StoredSession,
-  recordedAt: string,
-): void => {
-  const { changes } = database
-    .prepare(
-      `UPDATE sessions SET state = ?, revision = ?, updated_at = ?
-       WHERE session_id = ? AND revision = ?`,
-    )
-    .run(
-      session.state,
-      BigInt(session.revision),
-      recordedAt,
-      session.id,
-      BigInt(session.revision) - 1n,
-    );
-  if (changes !== 1 && changes !== 1n)
-    throw conflict("The session changed before its lifecycle was persisted.");
-};
-
 const lifecycleCommand = (input: {
   readonly command: SessionLifecycleInput;
   readonly eventType: "session.resume.requested" | "session.stopped";
@@ -131,21 +96,6 @@ const lifecycleCommand = (input: {
   targetId: input.next.id,
   targetType: SESSION_AGGREGATE_TYPE,
 });
-
-const inTransaction = <TValue>(
-  database: DatabaseSync,
-  body: () => TValue,
-): TValue => {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const value = body();
-    database.exec("COMMIT");
-    return value;
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
-};
 
 const decodeLifecycle = <TResult>(decode: () => TResult): TResult => {
   try {
@@ -356,6 +306,7 @@ const commitResume = (
     input.parameters,
     RESUMABLE_STATES,
   );
+  requireActiveWorktreeIfAny(database, current.id);
   const activation = requireResumableActivation(database, current);
   requireStartCapacity(database, current, recordedAt);
   const next = nextSession(current, {

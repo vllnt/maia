@@ -9,3 +9,4 @@ export {
 } from "./v045.js";
 export { migrationFortySixSql } from "./v046.js";
 export { migrationFortySevenSql } from "./v047.js";
+export { migrationFortyEightSql } from "./v048.js";

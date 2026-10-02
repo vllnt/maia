@@ -17,11 +17,23 @@ import {
   type StoredSession,
 } from "../projection/index.js";
 
+import {
+  sessionWorktreeJsonColumn,
+  worktreeFromJson,
+} from "./worktree-projection.js";
+
 const executorProjection = (
   value: null | string,
 ): Pick<StoredSession, "executor"> => {
   const executor = executorFromJson(value);
   return executor === undefined ? {} : { executor };
+};
+
+const worktreeProjection = (
+  value: null | string,
+): Pick<StoredSession, "worktree"> => {
+  const worktree = worktreeFromJson(value);
+  return worktree === undefined ? {} : { worktree };
 };
 
 export const SESSION_AGGREGATE_TYPE = "session";
@@ -40,6 +52,7 @@ const sessionRowSchema = Schema.Struct({
   updatedAt: Schema.String,
   workspaceId: Schema.String,
   workspaceRevision: Schema.BigInt,
+  worktreeJson: Schema.NullOr(Schema.String),
 });
 
 export type SessionRow = typeof sessionRowSchema.Type;
@@ -62,6 +75,7 @@ export const sessionSelect = `SELECT sessions.sequence,
   (SELECT json_extract(snapshot_json, '$.reference') FROM session_agent_definitions
     WHERE session_id = sessions.session_id) AS definitionRefJson,
   ${sessionExecutorJsonColumn},
+  ${sessionWorktreeJsonColumn},
   sessions.state, sessions.revision, sessions.created_at AS createdAt,
   sessions.updated_at AS updatedAt, workspaces.project_id AS projectId
   FROM sessions
@@ -94,6 +108,7 @@ export const sessionFromRow = (row: SessionRow): StoredSession => {
           ),
         }),
     ...executorProjection(row.executorJson),
+    ...worktreeProjection(row.worktreeJson),
   };
 };
 

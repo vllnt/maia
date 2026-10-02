@@ -17,6 +17,8 @@ export type SessionPiProviderSelection = {
 };
 
 export type SessionRuntimeActivation = {
+  /** `write` for a coding Session whose own worktree is still active. */
+  readonly access: "read" | "write";
   readonly commandId: string;
   readonly createdAt: string;
   readonly executableVersion?: string;
@@ -48,6 +50,7 @@ export type SessionRuntimeActivation = {
 };
 
 const activationRowSchema = Schema.Struct({
+  coding: Schema.Literals([0, 1]),
   commandId: Schema.String,
   createdAt: Schema.String,
   executableVersion: Schema.NullOr(Schema.String),
@@ -172,6 +175,7 @@ const executorFromRow = (
 const activationFromRow = (row: unknown): SessionRuntimeActivation => {
   const value = decodePersistedActivation(row);
   return {
+    access: value.coding === 1 ? "write" : "read",
     commandId: value.commandId,
     createdAt: value.createdAt,
     ...(value.executableVersion === null
@@ -199,6 +203,10 @@ const activationFromRow = (row: unknown): SessionRuntimeActivation => {
   };
 };
 
+/**
+ * A Maia-created or imported worktree checkout has its own root identity;
+ * a canonical checkout shares the registered repository's.
+ */
 const activationSelect = `SELECT activation.session_id AS sessionId,
   activation.command_id AS commandId, activation.runtime, activation.profile,
   sessions.workspace_id AS workspaceId,
@@ -213,11 +221,14 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   binding.connection_id AS executorConnectionId,
   binding.model AS executorModel,
   activation.created_at AS createdAt, activation.updated_at AS updatedAt,
-  repositories.root_device AS rootDevice,
-  repositories.root_inode AS rootInode,
+  COALESCE(worktree_identity.root_device, repositories.root_device) AS rootDevice,
+  COALESCE(worktree_identity.root_inode, repositories.root_inode) AS rootInode,
   repositories.git_common_directory AS gitCommonDirectory,
   repositories.git_common_device AS gitCommonDevice,
-  repositories.git_common_inode AS gitCommonInode
+  repositories.git_common_inode AS gitCommonInode,
+  EXISTS (SELECT 1 FROM session_worktrees
+    WHERE session_worktrees.session_id = activation.session_id
+      AND session_worktrees.state = 'active') AS coding
   FROM session_runtime_activations AS activation
   JOIN sessions ON sessions.session_id = activation.session_id
   LEFT JOIN session_executor_bindings AS binding
@@ -226,7 +237,10 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
     workspace_checkouts.workspace_id = sessions.workspace_id AND
     workspace_checkouts.role = 'primary'
   JOIN repositories ON
-    repositories.repository_id = workspace_checkouts.repository_id`;
+    repositories.repository_id = workspace_checkouts.repository_id
+  LEFT JOIN execution_worktree_identities AS worktree_identity ON
+    worktree_identity.checkout_id = workspace_checkouts.checkout_id AND
+    worktree_identity.lifecycle_state = 'ready'`;
 
 export const readSessionActivation = (
   database: DatabaseSync,

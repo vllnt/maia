@@ -55,6 +55,9 @@ export const sessionCreateRequestDigest = (
             ]),
         ...(parameters.role === undefined ? [] : [["role", parameters.role]]),
         ...(parentSessionId === undefined ? [] : [["parent", parentSessionId]]),
+        ...(parameters.worktree === undefined
+          ? []
+          : [["worktree", parameters.worktree.baseRef]]),
       ]),
     )
     .digest("hex");
@@ -84,9 +87,9 @@ export const sessionSpawnRequestDigest = (
     )
     .digest("hex");
 
-/** Stop and resume share start's compare-and-set input, bound to their method. */
+/** Stop, resume and archive share start's compare-and-set input, bound to their method. */
 export const sessionLifecycleRequestDigest = (
-  method: "session.resume" | "session.stop",
+  method: "session.archive" | "session.resume" | "session.stop",
   parameters: SessionStartParameters,
 ): string =>
   createHash("sha256")

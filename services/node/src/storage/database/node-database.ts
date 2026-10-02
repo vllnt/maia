@@ -149,10 +149,12 @@ import {
   listSessionActivations,
   listSessionEvents,
   makeSessionLifecycleDatabaseOperations,
+  makeSessionWorktreeStore,
   type SessionActivationFailureReason,
   type SessionLifecycleDatabaseOperations,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
+  type SessionWorktreeStore,
   spawnSession,
   type SpawnSessionInput,
   startSession,
@@ -622,6 +624,8 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
       readonly parameters: TurnSendParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<TurnSendResult, NodeRuntimeError>;
+    /** Coding Session worktrees: source, setup, archive and pruning. */
+    readonly sessionWorktrees: SessionWorktreeStore;
     readonly settleCodexIntegrationRevocation: (input: {
       readonly commandId: string;
       readonly outcome: "cleanup_unknown" | "revoked";
@@ -1961,6 +1965,7 @@ const makeContextOperations = (
   ...makeOrchestrationOperations(database, semaphore),
   ...makeSessionOperations(database, semaphore),
   ...makeSessionLifecycleDatabaseOperations(database, semaphore),
+  sessionWorktrees: makeSessionWorktreeStore(database, semaphore),
   ...makeAgentPermissionDatabaseOperations(database, semaphore),
   ...makeVoicePiRelayDatabaseOperations(database, semaphore),
   ...makeTerminalOperations(database, semaphore),
