@@ -124,3 +124,31 @@ describe("maia-node desktop runtime profiles", () => {
     });
   });
 });
+
+describe("maia-node remote and bridge commands", () => {
+  it.each([
+    [["remote", "probe"]],
+    [["remote", "install", "vps", "--release", "r"]],
+    [["bridge", "--profile", "../x"]],
+  ])("rejects %j as usage before touching a host", (arguments_) => {
+    expectInvalidWithoutStartup([...arguments_, "--json"]);
+  });
+
+  it("lists the bridge and remote commands in help", () => {
+    const harness = createHarness();
+
+    expect(harness.execute(["--json", "--help"])).toBe(0);
+    const help = JSON.parse(harness.stdout.join("")) as {
+      readonly result: {
+        readonly commands: readonly { readonly name: string }[];
+      };
+    };
+    expect(help.result.commands.map((command) => command.name)).toEqual([
+      "bridge",
+      "desktop",
+      "help",
+      "remote",
+      "version",
+    ]);
+  });
+});

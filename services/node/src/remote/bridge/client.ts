@@ -1,0 +1,310 @@
+import {
+  localNodeOperationErrorCodeSchema,
+  type LocalNodeStatusResult,
+  localNodeStatusResultSchema,
+  type ProtocolError,
+  type ProtocolRequestEnvelope,
+} from "@maiaos/protocol";
+import {
+  MaiaClientError,
+  type MaiaClientErrorCode,
+  type MaiaTransport,
+} from "@maiaos/sdk";
+import {
+  type Cause,
+  Data,
+  Deferred,
+  Duration,
+  Effect,
+  Queue,
+  type Scope,
+  Stream,
+} from "effect";
+import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
+
+import {
+  type BridgeServerFrame,
+  decodeServerFrame,
+  encodeFrame,
+  type FrameLine,
+  MAX_BRIDGE_FRAME_BYTES,
+  MAX_BRIDGE_IN_FLIGHT,
+  splitFrameLines,
+} from "./frame.js";
+
+const DEFAULT_HELLO_DEADLINE = Duration.seconds(20);
+/** The loopback transport behind the bridge stops at 5 s; SSH adds a margin. */
+const REQUEST_DEADLINE = Duration.seconds(15);
+
+export class BridgeError extends Data.TaggedError("BridgeError")<{
+  readonly message: string;
+  readonly reason:
+    "closed" | "deadline_exceeded" | "node_unavailable" | "protocol_invalid";
+}> {}
+
+export type BridgeHello = {
+  readonly status: LocalNodeStatusResult;
+  /** The maia-node version that serves the bridge on the host. */
+  readonly version: string;
+};
+
+export type NodeBridge = {
+  readonly hello: BridgeHello;
+  /** The SDK transport: `createLocalNodeClient(bridge.transport)`. */
+  readonly transport: MaiaTransport;
+};
+
+const BASE_CLIENT_CODES = new Set<string>([
+  "cancelled",
+  "correlation_mismatch",
+  "invalid_request",
+  "invalid_response",
+  "remote_error",
+  "transport_failure",
+]);
+
+const isClientCode = (code: string): code is MaiaClientErrorCode =>
+  BASE_CLIENT_CODES.has(code) ||
+  localNodeOperationErrorCodeSchema.safeParse(code).success;
+
+const remoteError = (
+  value: Readonly<Record<string, unknown>> | undefined,
+): ProtocolError | undefined =>
+  value !== undefined &&
+  typeof value.code === "string" &&
+  typeof value.message === "string" &&
+  typeof value.retryable === "boolean"
+    ? { code: value.code, message: value.message, retryable: value.retryable }
+    : undefined;
+
+const clientError = (
+  frame: Extract<BridgeServerFrame, { type: "failure" }>,
+): MaiaClientError => {
+  const remote = remoteError(frame.remoteError);
+  return new MaiaClientError(
+    isClientCode(frame.code) ? frame.code : "transport_failure",
+    frame.message,
+    remote === undefined ? undefined : { remoteError: remote },
+  );
+};
+
+const outcomeUnknown = (): MaiaClientError =>
+  new MaiaClientError(
+    "outcome_unknown",
+    "The bridged request outcome is unknown.",
+  );
+
+type State = {
+  closed: boolean;
+  readonly hello: Deferred.Deferred<BridgeHello, BridgeError>;
+  readonly outgoing: Queue.Queue<string, Cause.Done>;
+  readonly pending: Map<string, Deferred.Deferred<unknown, MaiaClientError>>;
+};
+
+const protocolInvalid = (message: string) =>
+  new BridgeError({ message, reason: "protocol_invalid" });
+
+const acceptHello = (state: State, frame: BridgeServerFrame) => {
+  if (frame.type === "unavailable") {
+    return Deferred.fail(
+      state.hello,
+      new BridgeError({ message: frame.message, reason: "node_unavailable" }),
+    );
+  }
+  const status =
+    frame.type === "ready"
+      ? localNodeStatusResultSchema.safeParse(frame.status)
+      : undefined;
+  return status?.success === true && frame.type === "ready"
+    ? Deferred.succeed(state.hello, {
+        status: status.data,
+        version: frame.version,
+      })
+    : Deferred.fail(
+        state.hello,
+        protocolInvalid("The bridge greeted without a valid node.status."),
+      );
+};
+
+const settle = (state: State, frame: BridgeServerFrame) => {
+  if (frame.type === "response") {
+    const deferred = state.pending.get(String(frame.envelope.correlationId));
+    return deferred === undefined
+      ? Effect.void
+      : Deferred.succeed(deferred, frame.envelope);
+  }
+  if (frame.type === "failure") {
+    const deferred = state.pending.get(frame.messageId);
+    return deferred === undefined
+      ? Effect.void
+      : Deferred.fail(deferred, clientError(frame));
+  }
+  return Effect.fail(protocolInvalid("The bridge greeted twice."));
+};
+
+const onLine = (state: State) => (line: FrameLine) => {
+  const frame = line._tag === "Line" ? decodeServerFrame(line.text) : undefined;
+  if (frame === undefined) {
+    return Effect.fail(protocolInvalid("The bridge sent an invalid frame."));
+  }
+  return Deferred.isDone(state.hello).pipe(
+    Effect.flatMap((greeted) =>
+      greeted ? settle(state, frame) : acceptHello(state, frame),
+    ),
+  );
+};
+
+/** Fails every waiting caller once the bridge's output ends. */
+const close = (state: State) =>
+  Effect.suspend(() => {
+    state.closed = true;
+    const waiting = [...state.pending.values()];
+    state.pending.clear();
+    return Effect.all(
+      [
+        Deferred.fail(
+          state.hello,
+          new BridgeError({
+            message: "The bridge closed before it greeted.",
+            reason: "closed",
+          }),
+        ),
+        ...waiting.map((deferred) => Deferred.fail(deferred, outcomeUnknown())),
+      ],
+      { discard: true },
+    );
+  });
+
+const readFrames = (state: State, handle: ChildProcessHandle) =>
+  handle.stdout.pipe(
+    splitFrameLines(MAX_BRIDGE_FRAME_BYTES),
+    Stream.runForEach((lines) =>
+      Effect.forEach(lines, onLine(state), { discard: true }),
+    ),
+    Effect.ignore,
+    Effect.ensuring(close(state)),
+  );
+
+const admissionFailure = (
+  state: State,
+  messageId: string,
+): MaiaClientError | undefined => {
+  if (state.closed) {
+    return new MaiaClientError(
+      "transport_failure",
+      "The Maia Node bridge is closed.",
+    );
+  }
+  if (state.pending.has(messageId)) {
+    return new MaiaClientError(
+      "invalid_request",
+      "A bridged request with this message ID is already in flight.",
+    );
+  }
+  return state.pending.size >= MAX_BRIDGE_IN_FLIGHT
+    ? new MaiaClientError(
+        "saturated",
+        "The Maia Node bridge reached its concurrency limit.",
+      )
+    : undefined;
+};
+
+const dispatch = (
+  state: State,
+  envelope: ProtocolRequestEnvelope<unknown>,
+): Effect.Effect<unknown, MaiaClientError> =>
+  Effect.gen(function* () {
+    const deferred = yield* Deferred.make<unknown, MaiaClientError>();
+    state.pending.set(envelope.messageId, deferred);
+    yield* Queue.offer(
+      state.outgoing,
+      encodeFrame({ envelope: { ...envelope }, type: "request" }),
+    );
+    return yield* Deferred.await(deferred);
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: REQUEST_DEADLINE,
+      orElse: () => Effect.fail(outcomeUnknown()),
+    }),
+    Effect.ensuring(
+      Effect.sync(() => state.pending.delete(envelope.messageId)),
+    ),
+  );
+
+const request = (
+  state: State,
+  envelope: ProtocolRequestEnvelope<unknown>,
+): Effect.Effect<unknown, MaiaClientError> =>
+  Effect.suspend(() => {
+    const refused = admissionFailure(state, envelope.messageId);
+    return refused === undefined
+      ? dispatch(state, envelope)
+      : Effect.fail(refused);
+  });
+
+const startStreams = (state: State, handle: ChildProcessHandle) =>
+  Effect.all(
+    [
+      Effect.addFinalizer(() => Queue.end(state.outgoing)),
+      Stream.fromQueue(state.outgoing).pipe(
+        Stream.encodeText,
+        Stream.run(handle.stdin),
+        Effect.ignore,
+        Effect.forkScoped,
+      ),
+      Effect.forkScoped(readFrames(state, handle)),
+    ],
+    { discard: true },
+  );
+
+const awaitHello = (state: State, deadline: Duration.Input) =>
+  Deferred.await(state.hello).pipe(
+    Effect.timeoutOrElse({
+      duration: deadline,
+      orElse: () =>
+        Effect.fail(
+          new BridgeError({
+            message: "The bridge did not greet in time.",
+            reason: "deadline_exceeded",
+          }),
+        ),
+    }),
+  );
+
+/** The SDK's Promise facade over the bridge; an abort signal cancels the wait. */
+const transportFor = (state: State): MaiaTransport => ({
+  request: (envelope, requestOptions) =>
+    Effect.runPromise(request(state, envelope), {
+      ...(requestOptions?.signal === undefined
+        ? {}
+        : { signal: requestOptions.signal }),
+    }),
+});
+
+/**
+ * Speaks the bridge protocol over a spawned `maia-node bridge` (for example
+ * `ssh <host> <launcher>`). It waits for the ready frame, then exposes the
+ * SDK's `MaiaTransport`, so `createLocalNodeClient(bridge.transport)` is the
+ * whole remote client. Closing the scope ends standard input, which drains
+ * and stops the remote bridge.
+ */
+export const openNodeBridge = (
+  handle: ChildProcessHandle,
+  options: { readonly helloDeadline?: Duration.Input } = {},
+): Effect.Effect<NodeBridge, BridgeError, Scope.Scope> =>
+  Effect.gen(function* () {
+    const state: State = {
+      closed: false,
+      hello: yield* Deferred.make<BridgeHello, BridgeError>(),
+      outgoing: yield* Queue.bounded<string, Cause.Done>(
+        MAX_BRIDGE_IN_FLIGHT * 2,
+      ),
+      pending: new Map(),
+    };
+    yield* startStreams(state, handle);
+    const hello = yield* awaitHello(
+      state,
+      options.helloDeadline ?? DEFAULT_HELLO_DEADLINE,
+    );
+    return { hello, transport: transportFor(state) };
+  });

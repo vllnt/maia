@@ -1,0 +1,267 @@
+import { Effect, type FileSystem } from "effect";
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+
+import type { RemoteCommand } from "./command/index.js";
+import {
+  assessHost,
+  type Blocker,
+  DEFAULT_KEEP_RELEASES,
+  type HostFacts,
+  type InstallPlan,
+  planInstall,
+  type RootSpec,
+} from "./host/index.js";
+import {
+  installRemoteNode,
+  type InstallReport,
+  probeHost,
+  readReleaseArtifacts,
+  type RemoteInstallError,
+  rollbackRemoteNode,
+  uninstallRemoteNode,
+} from "./install/index.js";
+
+const EXIT_OK = 0;
+const EXIT_USAGE = 64;
+const EXIT_UNAVAILABLE = 69;
+const EXIT_TEMPORARY = 75;
+
+export type RemoteCliIo = {
+  readonly stderr: (text: string) => void;
+  readonly stdout: (text: string) => void;
+};
+
+export type RemoteTarget = {
+  readonly host: string;
+  readonly json: boolean;
+  readonly profile: string;
+  readonly root: RootSpec;
+  readonly rootText: string;
+};
+
+/** A command's exit code, its human text and its `--json` result. */
+export type Reply = {
+  readonly code: number;
+  readonly human: string;
+  readonly result: unknown;
+};
+
+type ReplyEffect = Effect.Effect<
+  Reply,
+  RemoteInstallError,
+  ChildProcessSpawner | FileSystem.FileSystem | RemoteCommand
+>;
+
+const mebibytes = (bytes: number): string =>
+  `${(bytes / 1_048_576).toFixed(1)} MiB`;
+
+const seconds = (milliseconds: number): string =>
+  `${(milliseconds / 1000).toFixed(1)} s`;
+
+const remedyLine = (blocker: Blocker): string =>
+  blocker.remedy === undefined ? "" : `\n    ${blocker.remedy}`;
+
+const blockerLines = (blockers: readonly Blocker[]): string =>
+  blockers
+    .map(
+      (blocker) =>
+        `  - ${blocker.code}: ${blocker.message}${remedyLine(blocker)}`,
+    )
+    .join("\n");
+
+const supportedLine = (host: string, facts: HostFacts): string =>
+  `${host} can run a contained Maia Node (${facts.distro || facts.os}, Linux ${facts.kernel}, Landlock ABI ${String(facts.landlockAbi ?? "unknown")}).\n`;
+
+type ProbeCommand = RemoteTarget & {
+  readonly release?: string;
+  readonly runtime?: string;
+};
+
+type ProbeResult = {
+  readonly blockers: readonly Blocker[];
+  readonly facts: HostFacts;
+  readonly plan?: InstallPlan;
+};
+
+const planned = (command: ProbeCommand, facts: HostFacts) =>
+  command.release === undefined || command.runtime === undefined
+    ? Effect.succeed<ProbeResult>({
+        blockers: assessHost(facts, command.profile),
+        facts,
+      })
+    : readReleaseArtifacts({
+        releaseManifest: command.release,
+        runtime: command.runtime,
+      }).pipe(
+        Effect.map((artifacts): ProbeResult => {
+          const outcome = planInstall({
+            artifacts,
+            facts,
+            request: {
+              host: command.host,
+              keepReleases: DEFAULT_KEEP_RELEASES,
+              profile: command.profile,
+            },
+          });
+          return outcome._tag === "Blocked"
+            ? { blockers: outcome.blockers, facts }
+            : { blockers: [], facts, plan: outcome.plan };
+        }),
+      );
+
+/** Changes nothing: facts, blockers and, given the artifacts, the plan. */
+export const probeReply = (command: ProbeCommand): ReplyEffect =>
+  probeHost(command).pipe(
+    Effect.flatMap((facts) => planned(command, facts)),
+    Effect.map((result) => {
+      const supported = result.blockers.length === 0;
+      return {
+        code: supported ? EXIT_OK : EXIT_UNAVAILABLE,
+        human: supported
+          ? supportedLine(command.host, result.facts)
+          : `${command.host} cannot run a contained Maia Node:\n${blockerLines(result.blockers)}\n`,
+        result: {
+          command: "remote.probe",
+          host: command.host,
+          supported,
+          ...result,
+        },
+      };
+    }),
+  );
+
+const uploadedText = (plan: InstallPlan): string =>
+  plan.uploadBytes === 0
+    ? "nothing (release and runtime already installed)"
+    : mebibytes(plan.uploadBytes);
+
+const timingText = (timings: InstallReport["timings"]): string =>
+  `probe ${seconds(timings.probeMs)}, upload ${seconds(timings.uploadMs)}, verify ${seconds(timings.verifyMs)}, activate ${seconds(timings.activateMs)}, ready ${seconds(timings.readyMs)}, total ${seconds(timings.totalMs)}`;
+
+const installSummary = (host: string, report: InstallReport): string => {
+  const { changed, plan, pruned, ready, restarted, timings } = report;
+  return [
+    `Maia Node ${plan.release.id} on ${host} (${plan.mode}), profile ${plan.profile}, unit ${plan.service.unitName}`,
+    `  root:      ${plan.root}`,
+    `  uploaded:  ${uploadedText(plan)}`,
+    `  service:   ${changed ? "unit written" : "unit unchanged"}, ${restarted ? "restarted" : "not restarted"}`,
+    `  ready:     pid ${String(ready.hello.status.pid)}, ${ready.hello.status.processResources.capability.mode}`,
+    `  bridge:    ssh ${host} ${plan.service.launcherPath}`,
+    `  pruned:    ${pruned.length === 0 ? "none" : pruned.join(", ")}`,
+    `  time:      ${timingText(timings)}`,
+    "",
+  ].join("\n");
+};
+
+export const installReply = (
+  command: RemoteTarget & {
+    readonly keep: number;
+    readonly release: string;
+    readonly runtime: string;
+  },
+): ReplyEffect =>
+  readReleaseArtifacts({
+    releaseManifest: command.release,
+    runtime: command.runtime,
+  }).pipe(
+    Effect.flatMap((artifacts) =>
+      installRemoteNode({
+        artifacts,
+        request: {
+          host: command.host,
+          keepReleases: command.keep,
+          profile: command.profile,
+        },
+        root: command.root,
+      }),
+    ),
+    Effect.map((report) => ({
+      code: EXIT_OK,
+      human: installSummary(command.host, report),
+      result: { command: "remote.install", host: command.host, ...report },
+    })),
+  );
+
+export const rollbackReply = (command: RemoteTarget): ReplyEffect =>
+  rollbackRemoteNode(command).pipe(
+    Effect.map((report) => ({
+      code: EXIT_OK,
+      human: `Rolled ${command.host} back from ${report.from} to ${report.to}; pid ${String(report.ready.hello.status.pid)} ready in ${seconds(report.readyMs)}.\n`,
+      result: { command: "remote.rollback", host: command.host, ...report },
+    })),
+  );
+
+const remainingLine = (remaining: readonly string[]): string =>
+  remaining.length === 0
+    ? "  Nothing Maia installed remains."
+    : `  Kept (not installed by Maia, or state kept without --purge): ${remaining.join(", ")}`;
+
+export const uninstallReply = (
+  command: RemoteTarget & { readonly purge: boolean },
+): ReplyEffect =>
+  uninstallRemoteNode(command).pipe(
+    Effect.map((report) => ({
+      code: EXIT_OK,
+      human: [
+        `Removed the Maia install from ${command.host}:${command.rootText}:`,
+        ...report.removed.map((path) => `  - ${path}`),
+        remainingLine(report.remaining),
+        "",
+      ].join("\n"),
+      result: { command: "remote.uninstall", host: command.host, ...report },
+    })),
+  );
+
+export const writeReply = (
+  io: RemoteCliIo,
+  json: boolean,
+  reply: Reply,
+): number => {
+  io.stdout(
+    json
+      ? `${JSON.stringify({ ok: reply.code === EXIT_OK, result: reply.result })}\n`
+      : reply.human,
+  );
+  return reply.code;
+};
+
+const exitCodeFor = (error: RemoteInstallError): number => {
+  if (error.code === "blocked" || error.code === "not_installed") {
+    return EXIT_UNAVAILABLE;
+  }
+  return error.code === "artifacts_invalid" ? EXIT_USAGE : EXIT_TEMPORARY;
+};
+
+const failureJson = (error: RemoteInstallError, code: number): string =>
+  `${JSON.stringify({
+    error: {
+      code: error.code,
+      message: error.message,
+      retryable: code === EXIT_TEMPORARY,
+    },
+    ok: false,
+    ...(error.blockers === undefined ? {} : { blockers: error.blockers }),
+    ...(error.detail === undefined ? {} : { detail: error.detail }),
+    ...(error.facts === undefined ? {} : { facts: error.facts }),
+  })}\n`;
+
+const failureText = (error: RemoteInstallError): string =>
+  [
+    `maia-node: ${error.message}`,
+    ...(error.blockers === undefined ? [] : [blockerLines(error.blockers)]),
+    ...(error.detail === undefined || error.detail === ""
+      ? []
+      : [error.detail]),
+    "",
+  ].join("\n");
+
+/** Writes the error with its blockers or diagnostics and returns the exit code. */
+export const writeFailure = (
+  io: RemoteCliIo,
+  json: boolean,
+  error: RemoteInstallError,
+): number => {
+  const code = exitCodeFor(error);
+  io.stderr(json ? failureJson(error, code) : failureText(error));
+  return code;
+};

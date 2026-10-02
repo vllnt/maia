@@ -1,0 +1,181 @@
+import { it } from "@effect/vitest";
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
+import { createLocalNodeClient, MaiaClientError } from "@maiaos/sdk";
+import { Effect, Exit, Scope, Stream } from "effect";
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import { afterAll, beforeAll, describe, expect } from "vitest";
+
+import { platformLayer } from "../testing/host.js";
+import {
+  BRIDGE_TEST_PROFILE,
+  builtNodeCommand,
+  makeNodeRoot,
+  removeNodeRoot,
+  startBridgeTestNode,
+} from "../testing/node.js";
+
+import { openNodeBridge } from "./client.js";
+import { BRIDGE_EXIT_PROTOCOL, BRIDGE_EXIT_UNAVAILABLE } from "./server.js";
+
+let root: string;
+let nodeScope: Scope.Closeable;
+
+beforeAll(async () => {
+  root = await makeNodeRoot();
+  nodeScope = await Effect.runPromise(Scope.make());
+  await Effect.runPromise(
+    startBridgeTestNode(root).pipe(
+      Scope.provide(nodeScope),
+      Effect.provide(platformLayer),
+    ),
+  );
+}, 30_000);
+
+afterAll(async () => {
+  await Effect.runPromise(Scope.close(nodeScope, Exit.void));
+  await removeNodeRoot(root);
+});
+
+const spawnBridge = (profile: string) =>
+  Effect.flatMap(ChildProcessSpawner, (spawner) =>
+    spawner.spawn(builtNodeCommand(root, ["bridge", "--profile", profile])),
+  );
+
+const call = <TValue>(run: (signal: AbortSignal) => Promise<TValue>) =>
+  Effect.tryPromise({ catch: (error) => error, try: run });
+
+const live = <TValue, TError>(
+  name: string,
+  effect: () => Effect.Effect<
+    TValue,
+    TError,
+    ChildProcessSpawner | Scope.Scope
+  >,
+) => {
+  it.live(
+    name,
+    () => effect().pipe(Effect.scoped, Effect.provide(platformLayer)),
+    60_000,
+  );
+};
+
+describe("SSH stdio bridge against a real Node", () => {
+  live("carries node.status, a read and a replayed mutation", () =>
+    Effect.gen(function* () {
+      const bridge = yield* openNodeBridge(
+        yield* spawnBridge(BRIDGE_TEST_PROFILE),
+      );
+      expect(bridge.hello.status).toMatchObject({
+        lifecycle: "ready",
+        profile: BRIDGE_TEST_PROFILE,
+      });
+      const client = createLocalNodeClient(bridge.transport);
+      const status = yield* call((signal) =>
+        client.status({ messageId: "bridge_status_1", signal }),
+      );
+      expect(status.instanceId).toBe(bridge.hello.status.instanceId);
+      const parameters = {
+        commandId: "bridge_lease_1",
+        purpose: "bridge-test",
+      };
+      const first = yield* call((signal) =>
+        client.acquirePortLease(parameters, {
+          messageId: "bridge_lease_a",
+          signal,
+        }),
+      );
+      const replay = yield* call((signal) =>
+        client.acquirePortLease(parameters, {
+          messageId: "bridge_lease_b",
+          signal,
+        }),
+      );
+      expect(replay.lease.leaseId).toBe(first.lease.leaseId);
+      const leases = yield* call((signal) =>
+        client.listPortLeases(
+          { limit: 10 },
+          { messageId: "bridge_list_1", signal },
+        ),
+      );
+      expect(leases.items.map((item) => item.lease.leaseId)).toContain(
+        first.lease.leaseId,
+      );
+    }),
+  );
+
+  live("answers concurrent requests by correlation", () =>
+    Effect.gen(function* () {
+      const bridge = yield* openNodeBridge(
+        yield* spawnBridge(BRIDGE_TEST_PROFILE),
+      );
+      const client = createLocalNodeClient(bridge.transport);
+      const statuses = yield* Effect.forEach(
+        Array.from({ length: 8 }, (_, index) => index),
+        (index) =>
+          call((signal) =>
+            client.status({
+              messageId: `bridge_many_${String(index)}`,
+              signal,
+            }),
+          ),
+        { concurrency: "unbounded" },
+      );
+      expect(new Set(statuses.map((status) => status.pid)).size).toBe(1);
+    }),
+  );
+
+  live(
+    "reports a malformed envelope as invalid_request without reaching the Node",
+    () =>
+      Effect.gen(function* () {
+        const bridge = yield* openNodeBridge(
+          yield* spawnBridge(BRIDGE_TEST_PROFILE),
+        );
+        const error = yield* call(() =>
+          bridge.transport.request({
+            kind: "request",
+            messageId: "bridge_bad_1",
+            payload: { method: "node.erase" },
+            protocolVersion: MAIA_PROTOCOL_VERSION,
+          }),
+        ).pipe(Effect.flip);
+        expect(error).toBeInstanceOf(MaiaClientError);
+        expect(error).toMatchObject({ code: "invalid_request" });
+      }),
+  );
+
+  live("drains and exits 0 when its input ends", () =>
+    Effect.gen(function* () {
+      const handle = yield* spawnBridge(BRIDGE_TEST_PROFILE);
+      yield* Stream.empty.pipe(Stream.run(handle.stdin));
+      const [output, code] = yield* Effect.all(
+        [
+          handle.stdout.pipe(Stream.decodeText, Stream.mkString),
+          handle.exitCode,
+        ],
+        { concurrency: "unbounded" },
+      );
+      expect(Number(code)).toBe(0);
+      expect(JSON.parse(output.trim())).toMatchObject({ type: "ready" });
+    }),
+  );
+
+  live("closes with a protocol error on an oversized frame", () =>
+    Effect.gen(function* () {
+      const handle = yield* spawnBridge(BRIDGE_TEST_PROFILE);
+      yield* Stream.make(new Uint8Array(1_200_000).fill(120)).pipe(
+        Stream.run(handle.stdin),
+      );
+      expect(Number(yield* handle.exitCode)).toBe(BRIDGE_EXIT_PROTOCOL);
+    }),
+  );
+
+  live("tells the caller when no Node answers for the profile", () =>
+    Effect.gen(function* () {
+      const handle = yield* spawnBridge("absent-profile");
+      const error = yield* openNodeBridge(handle).pipe(Effect.flip);
+      expect(error).toMatchObject({ reason: "node_unavailable" });
+      expect(Number(yield* handle.exitCode)).toBe(BRIDGE_EXIT_UNAVAILABLE);
+    }),
+  );
+});

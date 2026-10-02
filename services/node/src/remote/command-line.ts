@@ -1,0 +1,325 @@
+import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import * as NodePath from "@effect/platform-node-shared/NodePath";
+import * as NodeStdio from "@effect/platform-node-shared/NodeStdio";
+import { Effect, type FileSystem, Layer, type Stdio } from "effect";
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+
+import { serveBridge } from "./bridge/index.js";
+import { sshRemoteCommand } from "./command/index.js";
+import {
+  DEFAULT_KEEP_RELEASES,
+  MAX_KEEP_RELEASES,
+  MIN_KEEP_RELEASES,
+  parseRootSpec,
+  PROFILE_PATTERN,
+  SSH_HOST_PATTERN,
+} from "./host/index.js";
+import {
+  installReply,
+  probeReply,
+  type RemoteCliIo,
+  type RemoteTarget,
+  rollbackReply,
+  uninstallReply,
+  writeFailure,
+  writeReply,
+} from "./output.js";
+
+const EXIT_SOFTWARE = 70;
+const MAX_ARGUMENTS = 16;
+const MAX_ARGUMENT_LENGTH = 1024;
+const DEFAULT_ROOT = "~/.maia";
+const DEFAULT_PROFILE = "default";
+
+export type RemoteCommandLine =
+  | (RemoteTarget & {
+      readonly command: "install";
+      readonly keep: number;
+      readonly release: string;
+      readonly runtime: string;
+    })
+  | (RemoteTarget & {
+      readonly command: "probe";
+      readonly release?: string;
+      readonly runtime?: string;
+    })
+  | (RemoteTarget & { readonly command: "rollback" })
+  | (RemoteTarget & { readonly command: "uninstall"; readonly purge: boolean })
+  | { readonly command: "bridge"; readonly profile: string };
+
+export const REMOTE_USAGE = [
+  "maia-node bridge [--profile <name>]",
+  "maia-node remote probe <ssh-host> [--root <dir>] [--profile <name>] [--release <maia-node.release.json> --node-runtime <node>] [--json]",
+  "maia-node remote install <ssh-host> --release <maia-node.release.json> --node-runtime <node> [--root <dir>] [--profile <name>] [--keep <n>] [--json]",
+  "maia-node remote rollback <ssh-host> [--root <dir>] [--profile <name>] [--json]",
+  "maia-node remote uninstall <ssh-host> [--root <dir>] [--profile <name>] [--purge] [--json]",
+] as const;
+
+type Options = ReadonlyMap<string, string | true>;
+type ReadOptions = {
+  readonly options: Options;
+  readonly positional: readonly string[];
+};
+
+const VALUE_OPTIONS = new Set([
+  "--keep",
+  "--node-runtime",
+  "--profile",
+  "--release",
+  "--root",
+]);
+const FLAG_OPTIONS = new Set(["--json", "--purge"]);
+
+const EMPTY_READ: ReadOptions = { options: new Map(), positional: [] };
+
+const withOption = (
+  read: ReadOptions,
+  name: string,
+  value: string | true,
+): ReadOptions => ({
+  ...read,
+  options: new Map([...read.options, [name, value]]),
+});
+
+const readOption = (
+  tokens: readonly string[],
+  read: ReadOptions,
+): ReadOptions | string => {
+  const [token = "", value, ...rest] = tokens;
+  if (read.options.has(token)) return `Option '${token}' may be used once.`;
+  if (FLAG_OPTIONS.has(token)) {
+    return readOptions(tokens.slice(1), withOption(read, token, true));
+  }
+  if (!VALUE_OPTIONS.has(token)) {
+    return `Unknown option '${token.slice(0, 64)}'.`;
+  }
+  return value === undefined || value.startsWith("--")
+    ? `Option '${token}' requires a value.`
+    : readOptions(rest, withOption(read, token, value));
+};
+
+const readOptions = (
+  tokens: readonly string[],
+  read: ReadOptions = EMPTY_READ,
+): ReadOptions | string => {
+  const [token] = tokens;
+  if (token === undefined) return read;
+  return token.startsWith("--")
+    ? readOption(tokens, read)
+    : readOptions(tokens.slice(1), {
+        ...read,
+        positional: [...read.positional, token],
+      });
+};
+
+const text = (options: Options, name: string): string | undefined => {
+  const value = options.get(name);
+  return typeof value === "string" ? value : undefined;
+};
+
+const unexpectedOption = (
+  options: Options,
+  names: readonly string[],
+): string | undefined =>
+  [...options.keys()].find((name) => !names.includes(name));
+
+const parseTarget = (read: ReadOptions): RemoteTarget | string => {
+  const [host, ...rest] = read.positional;
+  if (host === undefined || rest.length > 0 || !SSH_HOST_PATTERN.test(host)) {
+    return "Name one SSH host (letters, digits, '.', '_', '@' and '-').";
+  }
+  const profile = text(read.options, "--profile") ?? DEFAULT_PROFILE;
+  if (!PROFILE_PATTERN.test(profile)) return "The profile name is invalid.";
+  const rootText = text(read.options, "--root") ?? DEFAULT_ROOT;
+  const root = parseRootSpec(rootText);
+  return root === undefined
+    ? "The root must be '~/<dir>' or an absolute path of plain names."
+    : { host, json: read.options.has("--json"), profile, root, rootText };
+};
+
+const COMMAND_OPTIONS = {
+  install: [
+    "--json",
+    "--keep",
+    "--node-runtime",
+    "--profile",
+    "--release",
+    "--root",
+  ],
+  probe: ["--json", "--node-runtime", "--profile", "--release", "--root"],
+  rollback: ["--json", "--profile", "--root"],
+  uninstall: ["--json", "--profile", "--purge", "--root"],
+} as const;
+
+type Subcommand = keyof typeof COMMAND_OPTIONS;
+
+const isSubcommand = (value: string | undefined): value is Subcommand =>
+  value === "install" ||
+  value === "probe" ||
+  value === "rollback" ||
+  value === "uninstall";
+
+const parseKeep = (options: Options): number | string => {
+  const raw = text(options, "--keep") ?? String(DEFAULT_KEEP_RELEASES);
+  const keep = /^\d{1,2}$/u.test(raw) ? Number(raw) : Number.NaN;
+  return keep >= MIN_KEEP_RELEASES && keep <= MAX_KEEP_RELEASES
+    ? keep
+    : `--keep must be ${String(MIN_KEEP_RELEASES)}-${String(MAX_KEEP_RELEASES)}.`;
+};
+
+const parseInstall = (
+  target: RemoteTarget,
+  options: Options,
+): RemoteCommandLine | string => {
+  const keep = parseKeep(options);
+  const release = text(options, "--release");
+  const runtime = text(options, "--node-runtime");
+  if (typeof keep === "string") return keep;
+  return release === undefined || runtime === undefined
+    ? "remote install needs --release and --node-runtime."
+    : { ...target, command: "install", keep, release, runtime };
+};
+
+const parseProbe = (
+  target: RemoteTarget,
+  options: Options,
+): RemoteCommandLine | string => {
+  const release = text(options, "--release");
+  const runtime = text(options, "--node-runtime");
+  if (release === undefined || runtime === undefined) {
+    return release === runtime
+      ? { ...target, command: "probe" }
+      : "Give --release and --node-runtime together.";
+  }
+  return { ...target, command: "probe", release, runtime };
+};
+
+const parseSubcommand = (
+  subcommand: Subcommand,
+  target: RemoteTarget,
+  options: Options,
+): RemoteCommandLine | string => {
+  if (subcommand === "install") return parseInstall(target, options);
+  if (subcommand === "probe") return parseProbe(target, options);
+  return subcommand === "rollback"
+    ? { ...target, command: "rollback" }
+    : { ...target, command: "uninstall", purge: options.has("--purge") };
+};
+
+const parseRemote = (
+  subcommand: string | undefined,
+  tokens: readonly string[],
+): RemoteCommandLine | string => {
+  if (!isSubcommand(subcommand)) {
+    return "Use remote probe, install, rollback or uninstall.";
+  }
+  const read = readOptions(tokens);
+  if (typeof read === "string") return read;
+  const unexpected = unexpectedOption(
+    read.options,
+    COMMAND_OPTIONS[subcommand],
+  );
+  if (unexpected !== undefined) {
+    return `Option '${unexpected}' does not apply to remote ${subcommand}.`;
+  }
+  const target = parseTarget(read);
+  return typeof target === "string"
+    ? target
+    : parseSubcommand(subcommand, target, read.options);
+};
+
+const parseBridge = (tokens: readonly string[]): RemoteCommandLine | string => {
+  const read = readOptions(tokens);
+  if (typeof read === "string") return read;
+  const profile = text(read.options, "--profile") ?? DEFAULT_PROFILE;
+  return read.positional.length === 0 &&
+    unexpectedOption(read.options, ["--profile"]) === undefined &&
+    PROFILE_PATTERN.test(profile)
+    ? { command: "bridge", profile }
+    : "Usage: maia-node bridge [--profile <name>]";
+};
+
+/** Parses `maia-node bridge ...` and `maia-node remote ...`; a string is a usage error. */
+export const parseRemoteCommandLine = (
+  arguments_: readonly string[],
+): RemoteCommandLine | string => {
+  if (
+    arguments_.length > MAX_ARGUMENTS ||
+    arguments_.some((argument) => argument.length > MAX_ARGUMENT_LENGTH)
+  ) {
+    return "Too many or too long arguments.";
+  }
+  const [command, subcommand, ...rest] = arguments_;
+  return command === "bridge"
+    ? parseBridge(arguments_.slice(1))
+    : parseRemote(subcommand, rest);
+};
+
+export type RemotePlatform =
+  ChildProcessSpawner | FileSystem.FileSystem | Stdio.Stdio;
+
+export const remotePlatformLayer: Layer.Layer<RemotePlatform> = Layer.mergeAll(
+  NodeFileSystem.layer,
+  NodeStdio.layer,
+  NodeChildProcessSpawner.layer.pipe(
+    Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+  ),
+);
+
+type TargetCommand = Exclude<RemoteCommandLine, { command: "bridge" }>;
+
+const replyFor = (command: TargetCommand) => {
+  switch (command.command) {
+    case "install":
+      return installReply(command);
+
+    case "probe":
+      return probeReply(command);
+
+    case "rollback":
+      return rollbackReply(command);
+
+    case "uninstall":
+      return uninstallReply(command);
+  }
+};
+
+const runTarget = (
+  command: TargetCommand,
+  io: RemoteCliIo,
+): Effect.Effect<number, never, ChildProcessSpawner | FileSystem.FileSystem> =>
+  replyFor(command).pipe(
+    Effect.provide(sshRemoteCommand(command.host)),
+    Effect.map((reply) => writeReply(io, command.json, reply)),
+    Effect.catchTag("RemoteInstallError", (error) =>
+      Effect.sync(() => writeFailure(io, command.json, error)),
+    ),
+    Effect.catchDefect((defect) =>
+      Effect.sync(() => {
+        io.stderr(
+          `maia-node: The remote command failed unexpectedly: ${defect instanceof Error ? defect.message : "unknown defect"}\n`,
+        );
+        return EXIT_SOFTWARE;
+      }),
+    ),
+  );
+
+/** Runs a parsed bridge or remote command on the Node platform layer. */
+export const runRemoteCommandLine = (
+  command: RemoteCommandLine,
+  options: {
+    readonly io: RemoteCliIo;
+    readonly runtimeRootOverride?: string;
+    readonly version: string;
+  },
+): Effect.Effect<number, never, RemotePlatform> =>
+  command.command === "bridge"
+    ? serveBridge({
+        profile: command.profile,
+        ...(options.runtimeRootOverride === undefined
+          ? {}
+          : { runtimeRootOverride: options.runtimeRootOverride }),
+        version: options.version,
+      })
+    : runTarget(command, options.io);

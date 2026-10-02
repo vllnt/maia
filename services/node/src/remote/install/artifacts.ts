@@ -1,0 +1,235 @@
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import { basename, dirname, join, resolve, sep } from "node:path";
+
+import { Effect, FileSystem, Schema, Stream } from "effect";
+
+import {
+  type AgentPackage,
+  type ArtifactFile,
+  HELPER_FILE,
+  packageDigest,
+  type ReleaseArtifacts,
+} from "../host/index.js";
+
+import { RemoteInstallError } from "./error.js";
+
+const BUNDLE_BASENAME = "maia-node.mjs";
+const RELEASE_MANIFEST_SCHEMA = "maia.release-manifest/v1";
+const MAX_RELEASE_MANIFEST_BYTES = 1024 * 1024;
+const MAX_ARTIFACT_BYTES = 512 * 1024 * 1024;
+
+const sha256Schema = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
+
+/** The fields of `maia-node.release.json` the installer relies on. */
+const releaseManifestSchema = Schema.Struct({
+  application: Schema.Struct({
+    name: Schema.Literal("@maiaos/node"),
+    path: Schema.String,
+    sha256: sha256Schema,
+    version: Schema.String.check(Schema.isPattern(/^[0-9A-Za-z.-]{1,64}$/u)),
+  }),
+  artifacts: Schema.Array(
+    Schema.Struct({
+      path: Schema.String,
+      role: Schema.String,
+      sha256: sha256Schema,
+    }),
+  ),
+  schemaVersion: Schema.Literal(RELEASE_MANIFEST_SCHEMA),
+});
+
+type ReleaseManifest = typeof releaseManifestSchema.Type;
+
+const decodeReleaseManifest = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(releaseManifestSchema),
+);
+
+const invalid = (message: string) =>
+  new RemoteInstallError({ code: "artifacts_invalid", message });
+
+/** SHA-256 and size of a local file, read as a stream. */
+export const hashFile = (
+  path: string,
+): Effect.Effect<ArtifactFile, RemoteInstallError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const info = yield* fileSystem.stat(path);
+    if (info.type !== "File" || Number(info.size) > MAX_ARTIFACT_BYTES) {
+      return yield* Effect.fail(
+        invalid(`${path} is not a bounded regular file.`),
+      );
+    }
+    const hash = createHash("sha256");
+    yield* Stream.runForEach(fileSystem.stream(path), (chunk) =>
+      Effect.sync(() => hash.update(chunk)),
+    );
+    return { bytes: Number(info.size), path, sha256: hash.digest("hex") };
+  }).pipe(
+    Effect.catchTag("PlatformError", (error) =>
+      Effect.fail(invalid(`Could not read ${path}: ${error.message}`)),
+    ),
+  );
+
+const hashExpected = (path: string, expected: string) =>
+  hashFile(path).pipe(
+    Effect.flatMap((file) =>
+      file.sha256 === expected
+        ? Effect.succeed(file)
+        : Effect.fail(
+            invalid(
+              `${basename(path)} does not match the SHA-256 in the release manifest.`,
+            ),
+          ),
+    ),
+  );
+
+const readManifest = (path: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const info = yield* fileSystem.stat(path);
+    if (Number(info.size) > MAX_RELEASE_MANIFEST_BYTES) {
+      return yield* Effect.fail(invalid("The release manifest is too large."));
+    }
+    return yield* fileSystem.readFileString(path).pipe(
+      Effect.flatMap(decodeReleaseManifest),
+      Effect.mapError(() => invalid("The release manifest is invalid.")),
+    );
+  });
+
+const helperDigest = (manifest: ReleaseManifest) =>
+  Effect.gen(function* () {
+    const helper = manifest.artifacts.find(
+      (artifact) =>
+        artifact.role === "native-helper" &&
+        basename(artifact.path) === HELPER_FILE,
+    );
+    if (basename(manifest.application.path) !== BUNDLE_BASENAME) {
+      return yield* Effect.fail(
+        invalid("The release has no maia-node bundle."),
+      );
+    }
+    return helper === undefined
+      ? yield* Effect.fail(
+          invalid(`The release has no ${HELPER_FILE}; build it on linux-x64.`),
+        )
+      : helper.sha256;
+  });
+
+const MANAGED_WORKER_ENTRY = "dist/managed-worker/main.js";
+const MAX_PACKAGE_FILES = 4096;
+
+const packageRootOf = (bundlePath: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const entry = yield* Effect.try({
+      catch: () =>
+        invalid(
+          "The bundle cannot resolve @maiaos/agent/managed-worker; install or copy the package beside it.",
+        ),
+      try: () =>
+        createRequire(bundlePath).resolve("@maiaos/agent/managed-worker"),
+    });
+    const root = yield* fileSystem.realPath(
+      resolve(entry, ...MANAGED_WORKER_ENTRY.split("/").map(() => "..")),
+    );
+    return root;
+  });
+
+/** Every regular file of the package the worker closure covers, refusing links. */
+const packageFiles = (root: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const distribution = yield* fileSystem.readDirectory(join(root, "dist"), {
+      recursive: true,
+    });
+    const candidates = [
+      "package.json",
+      "README.md",
+      ...distribution.map((path) => `dist/${path.split(sep).join("/")}`),
+    ];
+    if (candidates.length > MAX_PACKAGE_FILES) {
+      return yield* Effect.fail(
+        invalid("The @maiaos/agent package is too large."),
+      );
+    }
+    const files = yield* Effect.forEach(candidates, (path) =>
+      packageFile(root, path),
+    );
+    return files.filter((file) => file !== undefined);
+  });
+
+const packageFile = (root: string, path: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const linked = yield* fileSystem.readLink(join(root, path)).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    if (linked) {
+      return yield* Effect.fail(
+        invalid(`The @maiaos/agent package holds a symbolic link: ${path}.`),
+      );
+    }
+    const info = yield* fileSystem.stat(join(root, path));
+    if (info.type === "Directory") return;
+    const file = yield* hashFile(join(root, path));
+    return { bytes: file.bytes, path, sha256: file.sha256 };
+  });
+
+/**
+ * The `@maiaos/agent` package the bundle resolves, as the Node will on the
+ * host: package.json, README.md and dist, hashed file by file.
+ */
+export const readAgentPackage = (
+  bundlePath: string,
+): Effect.Effect<AgentPackage, RemoteInstallError, FileSystem.FileSystem> =>
+  packageRootOf(bundlePath).pipe(
+    Effect.flatMap((root) =>
+      packageFiles(root).pipe(
+        Effect.map((files) => ({
+          bytes: files.reduce((sum, file) => sum + file.bytes, 0),
+          files,
+          root,
+          sha256: packageDigest(files),
+        })),
+      ),
+    ),
+    Effect.catchTag("PlatformError", (error) =>
+      Effect.fail(
+        invalid(`Could not read the @maiaos/agent package: ${error.message}`),
+      ),
+    ),
+  );
+
+/**
+ * Reads a Linux build's `maia-node.release.json` and the bundle and native
+ * helper beside it, and checks both digests against the manifest. The host
+ * later checks that the given Node.js runtime runs this bundle.
+ */
+export const readReleaseArtifacts = (input: {
+  readonly releaseManifest: string;
+  readonly runtime: string;
+}): Effect.Effect<
+  ReleaseArtifacts,
+  RemoteInstallError,
+  FileSystem.FileSystem
+> =>
+  Effect.gen(function* () {
+    const manifest = yield* readManifest(input.releaseManifest);
+    const helperSha256 = yield* helperDigest(manifest);
+    const directory = dirname(input.releaseManifest);
+    const bundlePath = join(directory, BUNDLE_BASENAME);
+    const [bundle, helper, runtime, agent] = yield* Effect.all([
+      hashExpected(bundlePath, manifest.application.sha256),
+      hashExpected(join(directory, HELPER_FILE), helperSha256),
+      hashFile(input.runtime),
+      readAgentPackage(bundlePath),
+    ]);
+    const maiaVersion = manifest.application.version;
+    return { agent, bundle, helper, maiaVersion, runtime };
+  }).pipe(
+    Effect.catchTag("PlatformError", (error) =>
+      Effect.fail(invalid(`Could not read the release: ${error.message}`)),
+    ),
+  );

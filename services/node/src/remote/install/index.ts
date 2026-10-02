@@ -1,0 +1,22 @@
+export { hashFile, readReleaseArtifacts } from "./artifacts.js";
+export { RemoteInstallError, type RemoteInstallErrorCode } from "./error.js";
+export {
+  activateRelease,
+  installRemoteNode,
+  type InstallReport,
+  pruneReleases,
+  uploadRelease,
+  verifyRelease,
+} from "./install.js";
+export {
+  rollbackRemoteNode,
+  type RollbackReport,
+  uninstallRemoteNode,
+  type UninstallReport,
+} from "./lifecycle.js";
+export {
+  awaitNodeReady,
+  probeHost,
+  type ReadyReport,
+  type ServiceState,
+} from "./steps.js";

@@ -15,6 +15,7 @@ export {
 export {
   LocalCredential,
   type LocalCredentialResource,
+  readLocalCredential,
 } from "./local-credential.js";
 export { NodeApiServer, type NodeApiServerResource } from "./node-api/index.js";
 export {

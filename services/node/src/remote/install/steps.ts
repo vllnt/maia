@@ -1,0 +1,372 @@
+import {
+  Clock,
+  Data,
+  Duration,
+  Effect,
+  FileSystem,
+  Random,
+  Schedule,
+} from "effect";
+import * as ChildProcess from "effect/process/ChildProcess";
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+
+import { type BridgeHello, openNodeBridge } from "../bridge/index.js";
+import {
+  RemoteCommand,
+  type RemoteCommandError,
+  type RemoteRunOptions,
+  type RemoteScriptResult,
+} from "../command/index.js";
+import {
+  type AgentPackage,
+  type HostFacts,
+  parseProbeOutput,
+  renderBridgeScript,
+  renderJournalScript,
+  renderLockScript,
+  renderProbeScript,
+  renderServiceStateScript,
+  renderUnlockScript,
+  type RootSpec,
+  type ServiceDefinition,
+  unitNameFor,
+} from "../host/index.js";
+
+import { RemoteInstallError } from "./error.js";
+
+const READY_DEADLINE = Duration.seconds(90);
+const MAX_DETAIL_LENGTH = 2048;
+
+/** The trailing part of a script's diagnostics, for an error report. */
+const tail = (text: string): string =>
+  text.length > MAX_DETAIL_LENGTH ? text.slice(-MAX_DETAIL_LENGTH) : text;
+
+const pair = (line: string): readonly [string, string] => {
+  const separator = line.indexOf("=");
+  return separator < 0
+    ? ["", line]
+    : [line.slice(0, separator), line.slice(separator + 1)];
+};
+
+/** The `key=value` lines a step prints, last value per key. */
+export const keyValues = (stdout: string): ReadonlyMap<string, string> =>
+  new Map(stdout.split("\n").map(pair));
+
+/** Every value a step printed for a repeated key, such as `removed`. */
+export const listedValues = (stdout: string, key: string): readonly string[] =>
+  stdout
+    .split("\n")
+    .filter((line) => line.startsWith(`${key}=`))
+    .map((line) => line.slice(key.length + 1));
+
+const commandFailure = (step: string) => (error: RemoteCommandError) =>
+  new RemoteInstallError({
+    code: "step_failed",
+    message: `${step}: ${error.message}`,
+  });
+
+/** Runs one remote step and fails with its diagnostics on a non-zero exit. */
+export const runStep = (
+  step: string,
+  script: string,
+  options?: RemoteRunOptions,
+): Effect.Effect<RemoteScriptResult, RemoteInstallError, RemoteCommand> =>
+  Effect.gen(function* () {
+    const command = yield* RemoteCommand;
+    const result = yield* command
+      .run(script, options)
+      .pipe(Effect.mapError(commandFailure(step)));
+    if (result.exitCode !== 0) {
+      return yield* Effect.fail(
+        new RemoteInstallError({
+          code: "step_failed",
+          detail: tail(result.stderr.trim()),
+          message: `${step} failed on ${command.target} (exit ${String(result.exitCode)}).`,
+        }),
+      );
+    }
+    return result;
+  });
+
+/** The probe never creates or changes anything on the host. */
+export const probeHost = (input: {
+  readonly profile: string;
+  readonly root: RootSpec;
+}): Effect.Effect<HostFacts, RemoteInstallError, RemoteCommand> =>
+  runStep(
+    "Probe",
+    renderProbeScript({ root: input.root, unit: unitNameFor(input.profile) }),
+    { deadline: Duration.seconds(60) },
+  ).pipe(
+    Effect.flatMap((result) => {
+      const parsed = parseProbeOutput(result.stdout);
+      return parsed.ok
+        ? Effect.succeed(parsed.facts)
+        : Effect.fail(
+            new RemoteInstallError({
+              code: "probe_failed",
+              message: parsed.message,
+            }),
+          );
+    }),
+  );
+
+/** 32 hexadecimal digits that name the holder of the install lock. */
+export const lockNonce = Effect.forEach(Array.from({ length: 32 }), () =>
+  Random.nextIntBetween(0, 15),
+).pipe(
+  Effect.map((digits) => digits.map((digit) => digit.toString(16)).join("")),
+);
+
+/**
+ * Runs `use` while holding the root's install lock. The unlock step checks
+ * the lock's nonce, and runs after failure or interruption too.
+ */
+export const withInstallLock = <TValue, TError, TContext>(
+  root: string,
+  use: (owner: string) => Effect.Effect<TValue, TError, TContext>,
+): Effect.Effect<
+  TValue,
+  RemoteInstallError | TError,
+  RemoteCommand | TContext
+> =>
+  lockNonce.pipe(
+    Effect.flatMap((owner) =>
+      Effect.acquireUseRelease(
+        runStep("Lock", renderLockScript(root, owner)),
+        () => use(owner),
+        () =>
+          runStep("Unlock", renderUnlockScript(root, owner)).pipe(
+            Effect.ignore,
+          ),
+      ),
+    ),
+  );
+
+/** Streams one local file into a remote upload script. */
+export const uploadFile = (
+  step: string,
+  script: string,
+  source: string,
+): Effect.Effect<
+  RemoteScriptResult,
+  RemoteInstallError,
+  FileSystem.FileSystem | RemoteCommand
+> =>
+  Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+    runStep(step, script, {
+      compress: true,
+      deadline: Duration.minutes(15),
+      stdin: fileSystem.stream(source),
+    }),
+  );
+
+const archiveCommand = (agent: AgentPackage) =>
+  ChildProcess.make(
+    "tar",
+    [
+      "--format",
+      "ustar",
+      "-cf",
+      "-",
+      "-C",
+      agent.root,
+      "--",
+      ...agent.files.map((file) => file.path),
+    ],
+    {
+      env: { ["COPYFILE_DISABLE"]: "1" },
+      extendEnv: true,
+      stderr: "ignore",
+      stdin: "ignore",
+      stdout: "pipe",
+    },
+  );
+
+const archiveFailure = (message: string) =>
+  new RemoteInstallError({ code: "artifacts_invalid", message });
+
+/**
+ * Streams a POSIX tar of the package's listed files (no extended
+ * attributes) into a remote unpack script, and requires the local tar to
+ * succeed too.
+ */
+export const uploadArchive = (
+  step: string,
+  script: string,
+  agent: AgentPackage,
+): Effect.Effect<
+  RemoteScriptResult,
+  RemoteInstallError,
+  ChildProcessSpawner | RemoteCommand
+> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner;
+      const archive = yield* spawner
+        .spawn(archiveCommand(agent))
+        .pipe(Effect.mapError((error) => archiveFailure(error.message)));
+      const result = yield* runStep(step, script, {
+        compress: true,
+        deadline: Duration.minutes(15),
+        stdin: archive.stdout,
+      });
+      const code = yield* archive.exitCode.pipe(
+        Effect.mapError((error) => archiveFailure(error.message)),
+      );
+      return Number(code) === 0
+        ? result
+        : yield* Effect.fail(
+            archiveFailure("tar could not archive the package."),
+          );
+    }),
+  );
+
+class NotReadyYet extends Data.TaggedError("NotReadyYet")<{
+  readonly message: string;
+}> {}
+
+export type ServiceState = {
+  readonly activeState: string;
+  readonly mainPid: number;
+  readonly restarts: number;
+  readonly subState: string;
+};
+
+const readServiceState = (unitName: string) =>
+  runStep("Service state", renderServiceStateScript(unitName)).pipe(
+    Effect.map((result): ServiceState => {
+      const values = keyValues(result.stdout);
+      return {
+        activeState: values.get("ActiveState") ?? "unknown",
+        mainPid: Number(values.get("MainPID") ?? "0") || 0,
+        restarts: Number(values.get("NRestarts") ?? "0") || 0,
+        subState: values.get("SubState") ?? "unknown",
+      };
+    }),
+  );
+
+const journal = (unitName: string) =>
+  runStep("Journal", renderJournalScript(unitName)).pipe(
+    Effect.map((result) => tail(result.stdout.trim())),
+    Effect.orElseSucceed(() => ""),
+  );
+
+const notReady = (error: { readonly message: string }) =>
+  new NotReadyYet({ message: error.message });
+
+/** Opens the bridge through the launcher and returns its ready frame. */
+const greet = (launcherPath: string) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const command = yield* RemoteCommand;
+      const handle = yield* command
+        .spawn(renderBridgeScript(launcherPath))
+        .pipe(Effect.mapError(notReady));
+      const bridge = yield* openNodeBridge(handle).pipe(
+        Effect.mapError(notReady),
+      );
+      return bridge.hello;
+    }),
+  );
+
+export type ReadyReport = {
+  readonly hello: BridgeHello;
+  readonly service: ServiceState;
+};
+
+const failedUnit = (unitName: string) =>
+  journal(unitName).pipe(
+    Effect.flatMap((detail) =>
+      Effect.fail(
+        new RemoteInstallError({
+          code: "not_ready",
+          detail,
+          message: `${unitName} failed to start.`,
+        }),
+      ),
+    ),
+  );
+
+const attemptReady = (service: ServiceDefinition) =>
+  Effect.gen(function* () {
+    const state = yield* readServiceState(service.unitName);
+    if (state.activeState === "failed") {
+      return yield* failedUnit(service.unitName);
+    }
+    if (state.activeState !== "active" || state.mainPid === 0) {
+      return yield* Effect.fail(
+        notReady({ message: `${service.unitName} is ${state.activeState}.` }),
+      );
+    }
+    const hello = yield* greet(service.launcherPath);
+    return hello.status.pid === state.mainPid &&
+      hello.status.lifecycle === "ready"
+      ? { hello, service: state }
+      : yield* Effect.fail(
+          notReady({
+            message: "The answering Node is not the unit's process.",
+          }),
+        );
+  });
+
+const requireHardContainment = (report: ReadyReport) => {
+  const mode = report.hello.status.processResources.capability.mode;
+  return mode === "hard_containment"
+    ? Effect.succeed(report)
+    : Effect.fail(
+        new RemoteInstallError({
+          code: "not_ready",
+          message: `The Node runs but reports ${mode} process containment, not hard containment.`,
+        }),
+      );
+};
+
+const readyTimeout = (unitName: string) =>
+  journal(unitName).pipe(
+    Effect.flatMap((detail) =>
+      Effect.fail(
+        new RemoteInstallError({
+          code: "not_ready",
+          detail,
+          message: `${unitName} did not become ready within ${Duration.format(READY_DEADLINE)}.`,
+        }),
+      ),
+    ),
+  );
+
+/**
+ * Waits until systemd reports the unit active and the Node that answers
+ * node.status through the SSH bridge is that unit's main process, ready and
+ * under hard containment.
+ */
+export const awaitNodeReady = (
+  service: ServiceDefinition,
+): Effect.Effect<ReadyReport, RemoteInstallError, RemoteCommand> =>
+  attemptReady(service).pipe(
+    Effect.retry({
+      schedule: Schedule.spaced(Duration.seconds(1)),
+      while: (error) => error._tag === "NotReadyYet",
+    }),
+    Effect.catchTag("NotReadyYet", (error) =>
+      Effect.fail(
+        new RemoteInstallError({ code: "not_ready", message: error.message }),
+      ),
+    ),
+    Effect.timeoutOrElse({
+      duration: READY_DEADLINE,
+      orElse: () => readyTimeout(service.unitName),
+    }),
+    Effect.flatMap(requireHardContainment),
+  );
+
+/** Milliseconds `effect` took, with its value. */
+export const timed = <TValue, TError, TContext>(
+  effect: Effect.Effect<TValue, TError, TContext>,
+): Effect.Effect<readonly [TValue, number], TError, TContext> =>
+  Effect.gen(function* () {
+    const started = yield* Clock.currentTimeMillis;
+    const value = yield* effect;
+    const finished = yield* Clock.currentTimeMillis;
+    return [value, finished - started] as const;
+  });

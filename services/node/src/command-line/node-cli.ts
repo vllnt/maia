@@ -1,11 +1,18 @@
 import type { ProtocolError } from "@maiaos/protocol";
 import { LOCAL_NODE_MAX_PROFILE_LENGTH } from "@maiaos/protocol/node-profile";
-import { Effect } from "effect";
+import { Effect, type Layer } from "effect";
 
 import {
   runDesktopNode,
   type RunDesktopNodeOptions,
 } from "../application/index.js";
+import {
+  parseRemoteCommandLine,
+  REMOTE_USAGE,
+  type RemotePlatform,
+  remotePlatformLayer,
+  runRemoteCommandLine,
+} from "../remote/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
 
@@ -23,7 +30,7 @@ export type NodeCliIo = {
 export type NodeHelpResult = {
   readonly command: "help";
   readonly commands: readonly {
-    readonly name: "desktop" | "help" | "version";
+    readonly name: "bridge" | "desktop" | "help" | "remote" | "version";
     readonly summary: string;
   }[];
   readonly name: "maia-node";
@@ -62,6 +69,8 @@ export type RunNodeCliOptions = {
   readonly nodeExecutablePath?: string;
   /** The raw `MAIA_PORT_RANGE` value; the Node validates it at start. */
   readonly portLeaseRange?: string;
+  /** Child processes, files and standard streams for `bridge` and `remote`. */
+  readonly remotePlatform?: Layer.Layer<RemotePlatform>;
   readonly runtimeRootOverride?: string;
   readonly version: string;
 };
@@ -86,15 +95,26 @@ const HELP_USAGE = [
   "maia-node [--json] --version",
   "maia-node [--json] version",
   "maia-node [--json] --desktop [--profile <name>]",
+  ...REMOTE_USAGE,
 ] as const;
 
 const HELP_COMMANDS = [
+  {
+    name: "bridge",
+    summary:
+      "Serve this host's Node API over standard input and output for one SSH session (the SSH stdio bridge).",
+  },
   {
     name: "desktop",
     summary:
       "Run the authenticated desktop-local node sidecar with an optional runtime profile (not configuration).",
   },
   { name: "help", summary: "Show the implemented command surface." },
+  {
+    name: "remote",
+    summary:
+      "Probe a Linux host over SSH, install a pinned Node as a systemd user service, roll it back or uninstall it.",
+  },
   { name: "version", summary: "Show the installed node package version." },
 ] as const;
 
@@ -126,7 +146,8 @@ Implemented commands:
 ${commandLines}
 
 Desktop-local lifecycle, readiness, status, and shutdown are implemented.
-Background and remote server modes remain planned and unavailable.
+A remote Node runs as a systemd user service reached over the SSH stdio
+bridge; it never listens beyond loopback.
 `;
 };
 
@@ -320,10 +341,36 @@ const runParsedCommand = (
   });
 };
 
+const runRemote = (
+  arguments_: readonly string[],
+  options: RunNodeCliOptions,
+): Effect.Effect<number> => {
+  const parsed = parseRemoteCommandLine(arguments_);
+  if (typeof parsed === "string") {
+    return Effect.sync(() =>
+      reportError({
+        error: argumentError(parsed),
+        io: options.io,
+        json: arguments_.includes("--json"),
+      }),
+    );
+  }
+  return runRemoteCommandLine(parsed, {
+    io: options.io,
+    ...(options.runtimeRootOverride === undefined
+      ? {}
+      : { runtimeRootOverride: options.runtimeRootOverride }),
+    version: options.version,
+  }).pipe(Effect.provide(options.remotePlatform ?? remotePlatformLayer));
+};
+
 export const runNodeCli = (
   arguments_: readonly string[],
   options: RunNodeCliOptions,
 ): Effect.Effect<number> => {
+  if (arguments_[0] === "bridge" || arguments_[0] === "remote") {
+    return runRemote(arguments_, options);
+  }
   const validationError = validateArguments(arguments_);
   if (validationError !== undefined) {
     return Effect.sync(() =>
