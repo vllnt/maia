@@ -52,7 +52,10 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // 8,864 packed bytes (346,682 to 355,546), approved here. Reviewed for S12b
 // (D-077): `maia session attach`, the SDK attach stream and reducer and the
 // Session stream schemas add 8,650 packed bytes after S11, approved here.
-const APPROVED_PACKED_BYTES = 302_159 + 23_784 + 6000 + 8864 + 8650;
+// Reviewed for S14 (D-080): `maia node add|list|remove`, the --node SSH
+// bridge and its remote sign-in add 18,338 packed bytes after S12b; this
+// review approves 16,000 more.
+const APPROVED_PACKED_BYTES = 302_159 + 23_784 + 6000 + 8864 + 8650 + 16_000;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
@@ -111,8 +114,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // S12b (D-077): `maia session attach`, its renderer and attach client, the SDK
 // attach stream and reducer and the Session stream schemas grow it to 364,244
 // packed and 1,097,028 unpacked bytes and the standalone by 5,916 bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 364_244;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_097_028;
+// S14 (D-080): the node family, the SDK's SSH bridge client, frame codec and
+// ssh arguments and the remote Node schemas grow it to 382,582 packed and
+// 1,152,630 unpacked bytes and the standalone by 11,076 bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 382_582;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_152_630;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -129,13 +135,16 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // family add 5,740 bytes, 5,320 above that ceiling; 306 KiB leaves 3,896.
 // Raised from 306 KiB for S12b (D-077): `maia session attach` adds 5,916 bytes
 // to the one compressed bundle, 2,112 above that ceiling; 312 KiB leaves 4,032.
-const STANDALONE_CEILING_BYTES = 312 * 1024;
+// Raised from 312 KiB for S14 (D-080): the node family loads on demand, but
+// its 11,076 bytes land in the one compressed bundle, 7,044 above that
+// ceiling; 320 KiB leaves 1,148.
+const STANDALONE_CEILING_BYTES = 320 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 315_456;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 326_532;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "5336cbd943dcb7e2006685abb143b4295d6d051e8912b90d16f2a0c9c037f12e";
+  "3fb5c47f1f0c01df853ec1d6477dd90cfd07d332c501a39ee24bb7b6108f1ccf";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -369,7 +378,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 71_441);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 79_633);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
@@ -403,7 +412,7 @@ void test("keeps Node clients off the startup and help paths", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 157);
+  assert.equal(HELP_USAGE.length, 160);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -419,7 +428,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    157,
+    160,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),
