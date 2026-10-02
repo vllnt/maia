@@ -39,7 +39,7 @@ const HELP_RUN_FAMILY_BUDGET_BYTES = 2560;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const HELP_ERROR_BUDGET_BYTES = 768;
 const STABLE_REGISTRY_DIGEST =
-  "sha256:fb7f82744aabfe1fbd77b9ba9d136f3423f1198161418ba85ffda16933c35e29";
+  "sha256:d17ef01d946819345641f0b08388cd749ab2a57728f2cecb11e0fc7f2a86f7b0";
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "controller renew",
@@ -106,7 +106,7 @@ void test("classifies every usage from the executable node-operation registry", 
     ),
   );
 
-  assert.equal(inventoryByUsage.size, 127);
+  assert.equal(inventoryByUsage.size, 129);
   assert.deepEqual(
     HELP_USAGE.map((usage) => helpUsageAvailability(usage)),
     HELP_USAGE.map((usage) => {

@@ -48,8 +48,9 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 const APPROVED_PACKED_BYTES = 302_159 + 23_784;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
-// emergency holds add six entries and 2,228 standalone bytes.
-const SLICE_ENTRY_DELTA = 104;
+// emergency holds add six entries and 2,228 standalone bytes; S24 gateway
+// login adds two entries (login/gateway).
+const SLICE_ENTRY_DELTA = 106;
 // R0a source organization: the scope entry files (index.js and index.d.ts)
 // that cross-scope imports load add 60 entries and 784 standalone bytes.
 const SCOPE_ENTRY_DELTA = 60;
@@ -361,7 +362,7 @@ void test("keeps Node clients off the startup and help paths", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 137);
+  assert.equal(HELP_USAGE.length, 139);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -377,7 +378,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    137,
+    139,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

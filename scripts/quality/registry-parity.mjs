@@ -8,12 +8,12 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 137;
+export const EXPECTED_HELP_USAGE_COUNT = 139;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 24;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 113;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 115;
 export const EXPECTED_HELP_FAMILY_COUNT = 25;
 export const EXPECTED_REGISTRY_DIGEST =
-  "sha256:fb7f82744aabfe1fbd77b9ba9d136f3423f1198161418ba85ffda16933c35e29";
+  "sha256:d17ef01d946819345641f0b08388cd749ab2a57728f2cecb11e0fc7f2a86f7b0";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
@@ -1430,10 +1430,14 @@ const inspectLockedInvariants = (cases, families, digest) => {
  */
 const buildRegistryCases = (helpRows, inventory) => {
   const helpByUsage = new Map(helpRows.map((row) => [row.usage, row]));
+  // `login gateway` is a login usage that one Node operation also owns.
+  const operationUsages = new Set(inventory.map((row) => row.usage));
   return [
     ...inventory.map((row) => buildInventoryCase(row, helpByUsage)),
     ...helpRows
-      .filter((row) => isHelpOnlyUsage(row.usage))
+      .filter(
+        (row) => isHelpOnlyUsage(row.usage) && !operationUsages.has(row.usage),
+      )
       .map(buildHelpOnlyCase),
   ];
 };
