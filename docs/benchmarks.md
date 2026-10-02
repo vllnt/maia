@@ -275,7 +275,7 @@ feedback as fast as before.
 - `test:startup-budget:built` fails before measuring on macOS arm64 today:
   `scripts/lib/release-manifest-verifier.mjs` accepts native build metadata
   protocol versions 1 and 2, and the build writes 3. Its Node startup metrics
-  stay unavailable until that is fixed. The Node bundle (2,999,442 bytes) is
+  stay unavailable until that is fixed. The Node bundle (3,036,859 bytes) is
   also above that script's own 1,835,008-byte ceiling.
 - The port-lease and hold benchmarks have no package script; the runner
   calls the Node package's Vitest on their scopes (`src/port-lease` with the

@@ -52,7 +52,8 @@ const startupEvidenceHistory = resolve(
   "../../.artifacts/benchmarks/node-startup-history",
 );
 const maximumNodeBundleBytes = 1_835_008;
-const maximumCliBundleBytes = 256 * 1024;
+// The CLI standalone ceiling of apps/cli/src/bin/maia.test.ts (D-065).
+const maximumCliBundleBytes = 277 * 1024;
 const maximumStartupEvidenceBytes = 256 * 1024;
 const maximumStartupBudgetMilliseconds = 90_000;
 const maximumSupportingArtifactBytes = 8 * 1024 * 1024;

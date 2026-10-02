@@ -35,7 +35,8 @@ const observeStartupLoadAverage = () => {
 
 export const AUTHENTICATED_READINESS_P95_BUDGET_MS = 200;
 export const BOOTSTRAP_P95_BUDGET_MS = 250;
-export const CLI_BUNDLE_MAX_BYTES = 256 * 1024;
+/** The CLI standalone ceiling of apps/cli/src/bin/maia.test.ts (D-065). */
+export const CLI_BUNDLE_MAX_BYTES = 277 * 1024;
 export const CLI_STATUS_OUTPUT_MAX_BYTES = 2048;
 export const CLI_STATUS_P95_BUDGET_MS = 150;
 export const NODE_BUNDLE_MAX_BYTES = 1_835_008;
