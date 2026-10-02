@@ -285,3 +285,38 @@ void test("session attach prints a cut open item as a tail and continues it", as
     "## turn turn_01\nassistant> …end of a long answer\n",
   );
 });
+
+void test("session attach keeps a long streamed text whole when completion repeats it", async () => {
+  const run = await runAttach(
+    ["session", "attach", "session_cli", "--no-follow"],
+    [
+      [
+        attached("snapshot"),
+        records(
+          { ...fields(1), type: "turn.started" },
+          started(2, { kind: "message", role: "assistant", text: "" }),
+          delta(3, "item_2", "abc"),
+        ),
+        {
+          ...shell,
+          data: {
+            openItems: [
+              {
+                itemId: "item_2",
+                kind: "message",
+                sequence: 3,
+                text: "abcdef",
+                truncated: true,
+                turnId: "turn_01",
+              },
+            ],
+            sequence: 3,
+          },
+          kind: "synchronized",
+          terminal: false,
+        },
+      ],
+    ],
+  );
+  assert.equal(run.stdout, "## turn turn_01\nassistant> abcdef\n");
+});

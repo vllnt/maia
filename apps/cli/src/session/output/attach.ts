@@ -16,8 +16,8 @@ export type AttachRenderState = {
   /** The item whose text the last write printed. */
   readonly openItem?: string;
   readonly view: SessionAttachView;
-  /** Characters of each item's streamed text already written. */
-  readonly written: ReadonlyMap<string, number>;
+  /** Each open item's streamed text as the terminal shows it. */
+  readonly written: ReadonlyMap<string, string>;
 };
 
 type Rendered = { readonly state: AttachRenderState; readonly text: string };
@@ -86,22 +86,44 @@ const onItemLine = (rendered: Rendered, itemId: string): Rendered => {
   return { ...closed, state: { ...closed.state, openItem: itemId } };
 };
 
+const withShown = (
+  rendered: Rendered,
+  itemId: string,
+  shown: string,
+): Rendered => ({
+  ...rendered,
+  state: {
+    ...rendered.state,
+    written: new Map(rendered.state.written).set(itemId, shown),
+  },
+});
+
+/**
+ * Prints what `text` adds to the item's shown text. A text that does not
+ * extend it (a tail the Node cut to fit a frame) prints after an ellipsis on
+ * a fresh line; a text the terminal already ends with prints nothing.
+ */
 const writeItemText = (
   rendered: Rendered,
   itemId: string,
-  text: string,
+  { cut = false, text }: { readonly cut?: boolean; readonly text: string },
 ): Rendered => {
-  const shown = rendered.state.written.get(itemId) ?? 0;
-  if (text.length <= shown) return rendered;
-  const positioned = onItemLine(rendered, itemId);
-  const appended = emit(positioned, text.slice(shown));
-  return {
-    ...appended,
-    state: {
-      ...appended.state,
-      written: new Map(appended.state.written).set(itemId, text.length),
-    },
-  };
+  const shown = rendered.state.written.get(itemId) ?? "";
+  const extendsShown = text.startsWith(shown);
+  if (cut && !(extendsShown && shown.length > 0)) {
+    const separator = shown.length === 0 ? "" : "\n";
+    return withShown(
+      emit(onItemLine(rendered, itemId), `${separator}…${text}`),
+      itemId,
+      text,
+    );
+  }
+  if (!extendsShown || text.length === shown.length) return rendered;
+  return withShown(
+    emit(onItemLine(rendered, itemId), text.slice(shown.length)),
+    itemId,
+    text,
+  );
 };
 
 const renderStarted = (rendered: Rendered, record: StartedRecord): Rendered => {
@@ -112,11 +134,11 @@ const renderStarted = (rendered: Rendered, record: StartedRecord): Rendered => {
       state: {
         ...opened.state,
         openItem: record.itemId,
-        written: new Map(opened.state.written).set(record.itemId, 0),
+        written: new Map(opened.state.written).set(record.itemId, ""),
       },
     },
     record.itemId,
-    sessionItemText(record.item),
+    { text: sessionItemText(record.item) },
   );
 };
 
@@ -133,7 +155,7 @@ const renderDelta = (
       ...appended.state,
       written: new Map(appended.state.written).set(
         record.itemId,
-        shown + record.delta.length,
+        shown + record.delta,
       ),
     },
   };
@@ -146,12 +168,13 @@ const renderCompleted = (
   const started = rendered.state.written.has(record.itemId)
     ? rendered
     : renderStarted(rendered, { ...record, type: "item.started" });
-  const finished = writeItemText(
-    started,
-    record.itemId,
-    sessionItemText(record.item),
-  );
-  return emit(closeLine(finished), footer(record));
+  const finished = writeItemText(started, record.itemId, {
+    text: sessionItemText(record.item),
+  });
+  const closed = emit(closeLine(finished), footer(record));
+  const written = new Map(closed.state.written);
+  written.delete(record.itemId);
+  return { ...closed, state: { ...closed.state, written } };
 };
 
 const renderRecord = (
@@ -175,24 +198,6 @@ const renderRecord = (
   }
 };
 
-/**
- * A tail the Node cut to fit the frame: it prints after an ellipsis, live
- * deltas continue it, and the item's final text adds nothing more.
- */
-const writeTail = (rendered: Rendered, open: SessionOpenItem): Rendered => {
-  const appended = emit(onItemLine(rendered, open.itemId), `…${open.text}`);
-  return {
-    ...appended,
-    state: {
-      ...appended.state,
-      written: new Map(appended.state.written).set(
-        open.itemId,
-        Number.MAX_SAFE_INTEGER,
-      ),
-    },
-  };
-};
-
 /** A late viewer sees each open item's text so far, then its live deltas. */
 const renderOpenItems = (
   rendered: Rendered,
@@ -200,9 +205,10 @@ const renderOpenItems = (
 ): Rendered =>
   openItems.reduce((current, open) => {
     if (!current.state.written.has(open.itemId)) return current;
-    return open.truncated === true
-      ? writeTail(current, open)
-      : writeItemText(current, open.itemId, open.text);
+    return writeItemText(current, open.itemId, {
+      cut: open.truncated === true,
+      text: open.text,
+    });
   }, rendered);
 
 const renderFrameText = (
