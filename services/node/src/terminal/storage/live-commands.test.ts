@@ -12,7 +12,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
   migrationInternals,
-} from "../../storage/migrations.js";
+} from "../../storage/schema/migrations.js";
 import { seedSessionTestProject } from "../../testing/database.js";
 
 import {

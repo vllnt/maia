@@ -14,12 +14,12 @@ import { expect } from "vitest";
 
 import { AgentDefinitionResolver } from "../../agent/definition-resolver.js";
 import { RepositoryInspector } from "../../project-workspace/repository/inspector.js";
+import { nodeDatabaseInternals } from "../../storage/node-database.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../storage/migrations.js";
-import { nodeDatabaseInternals } from "../../storage/node-database.js";
+} from "../../storage/schema/migrations.js";
 import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,

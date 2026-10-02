@@ -8,7 +8,7 @@ import { expect } from "vitest";
 import {
   applyMigrations,
   configureDatabase,
-} from "../../storage/migrations.js";
+} from "../../storage/schema/migrations.js";
 import { makeProjectWorkspaceDatabaseOperations } from "../database-operations.js";
 
 import { executeProjectWorkspaceContainerRequest } from "./requests.js";

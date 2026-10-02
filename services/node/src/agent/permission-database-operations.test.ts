@@ -13,12 +13,12 @@ import { executeLocalControlRequest } from "../application/control-request.js";
 import { RepositoryInspector } from "../project-workspace/repository/inspector.js";
 import { createSession } from "../session/storage/create.js";
 import { sessionCreateRequestDigest } from "../session/storage/request-digest.js";
+import type { NodeDatabaseResource } from "../storage/node-database.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/migrations.js";
-import type { NodeDatabaseResource } from "../storage/node-database.js";
+} from "../storage/schema/migrations.js";
 import {
   seedSessionTestWorkspace,
   sessionTestRecordedAt,

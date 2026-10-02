@@ -274,16 +274,6 @@ import {
   readEventJournalSnapshot,
 } from "./journal.js";
 import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-  readPragmaNumber,
-  readPragmaString,
-  readSchemaTag,
-  schemaTagForVersion,
-  verifyIntegrity,
-} from "./migrations.js";
-import {
   acquireObservationCommits,
   type ObservationCommitResource,
   type ObservationCommitSignal,
@@ -294,15 +284,25 @@ import {
 } from "./pi-rpc-authorization-operations.js";
 import { recoverNodeRuntimeStorage } from "./recovery.js";
 import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+  readPragmaNumber,
+  readPragmaString,
+  readSchemaTag,
+  schemaTagForVersion,
+  verifyIntegrity,
+} from "./schema/index.js";
+import {
   makeVoicePiRelayDatabaseOperations,
   type VoicePiRelayDatabaseOperations,
 } from "./voice-pi-relay-operations.js";
-export type {
-  PersistedCommand,
-  PersistedCommandResult,
-  PersistedEvent,
+export {
+  type PersistedCommand,
+  type PersistedCommandResult,
+  persistedCommandSchema,
+  type PersistedEvent,
 } from "./journal.js";
-export { persistedCommandSchema } from "./journal.js";
 
 export type DatabaseHealth = {
   readonly integrity: "ok";

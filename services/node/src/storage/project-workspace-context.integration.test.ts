@@ -9,11 +9,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { projectWorkspaceRequestDigest } from "../project-workspace/storage/request-digest.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
 
-import { configureDatabase } from "./migrations.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "./node-database.js";
+import { configureDatabase } from "./schema/index.js";
 
 const roots: string[] = [];
 

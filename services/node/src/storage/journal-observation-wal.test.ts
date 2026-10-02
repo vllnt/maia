@@ -21,7 +21,7 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "./migrations.js";
+} from "./schema/index.js";
 import { wrapStoreRead } from "./store-effect.js";
 
 const recordedAt = "2026-09-04T00:00:00.000Z";

@@ -1,0 +1,11 @@
+export { migrationNineSql } from "./v009.js";
+export { migrationTenSql } from "./v010.js";
+export { migrationElevenSql } from "./v011.js";
+export { migrationTwelveSql } from "./v012.js";
+export { migrationThirteenSql } from "./v013.js";
+export { migrationFourteenFreshSql, migrationFourteenSql } from "./v014.js";
+export { migrationFifteenSql } from "./v015.js";
+export { migrationSixteenSql } from "./v016.js";
+export { migrationSeventeenSql } from "./v017.js";
+export { migrationEighteenSql } from "./v018.js";
+export { migrationNineteenSql } from "./v019.js";

@@ -18,7 +18,7 @@ export default [
   ...turbo,
   sourceOrganization,
   {
-    files: ["services/node/src/storage/migration-fourteen.ts"],
+    files: ["services/node/src/storage/migrations/v009-v019/v014.ts"],
     rules: {
       // Keep shared historical DDL readable without splitting SQL definitions.
       "max-lines-per-function": "off",

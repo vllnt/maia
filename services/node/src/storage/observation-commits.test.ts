@@ -15,12 +15,12 @@ import {
   getAggregateRevision,
   type PersistedCommand,
 } from "./journal.js";
-import { applyMigrations, LATEST_SCHEMA_VERSION } from "./migrations.js";
 import { NodeDatabase } from "./node-database.js";
 import {
   makeObservationCommitSignal,
   type ObservationCommitSignal,
 } from "./observation-commits.js";
+import { applyMigrations, LATEST_SCHEMA_VERSION } from "./schema/index.js";
 
 const recordedAt = "2026-10-01T00:00:00.000Z";
 const aggregateId = "session_signal";

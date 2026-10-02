@@ -11,7 +11,7 @@ import {
   LATEST_SCHEMA_VERSION,
   readPragmaNumber,
   schemaTagForVersion,
-} from "../../storage/migrations.js";
+} from "../../storage/schema/migrations.js";
 
 import { receiptListItemFromPersisted } from "./codec.js";
 import {

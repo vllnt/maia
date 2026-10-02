@@ -14,15 +14,7 @@ export {
   type PersistedEvent,
   readEventJournalSnapshot,
 } from "./journal.js";
-export { migrationThirtyOneSql } from "./migration-thirty-one.js";
-export {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-  migrationInternals,
-  readPragmaNumber,
-  schemaTagForVersion,
-} from "./migrations.js";
+export { migrationThirtyOneSql } from "./migrations/v030-v039/index.js";
 export {
   type DatabaseHealth,
   NodeDatabase,
@@ -33,7 +25,15 @@ export {
   makeObservationCommitSignal,
   type ObservationCommitSignal,
 } from "./observation-commits.js";
-export { sqlitePolicy } from "./policy.js";
+export {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+  migrationInternals,
+  readPragmaNumber,
+  schemaTagForVersion,
+  sqlitePolicy,
+} from "./schema/index.js";
 export {
   advanceSignedSqliteInteger,
   MAX_SIGNED_SQLITE_INTEGER,

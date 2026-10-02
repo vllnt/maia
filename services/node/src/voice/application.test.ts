@@ -34,17 +34,17 @@ import { executeTurnRequest } from "../session/turn/application/requests.js";
 import { turnSendRequestDigest } from "../session/turn/storage/request-digest.js";
 import { sendTurn } from "../session/turn/storage/send.js";
 import {
-  prepareLegacySessionFixture,
-  restoreLegacySessionFixture,
-} from "../storage/legacy-session-fixture.test-support.js";
-import {
-  applyMigrations,
-  LATEST_SCHEMA_VERSION,
-} from "../storage/migrations.js";
-import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../storage/node-database.js";
+import {
+  applyMigrations,
+  LATEST_SCHEMA_VERSION,
+} from "../storage/schema/migrations.js";
+import {
+  prepareLegacySessionFixture,
+  restoreLegacySessionFixture,
+} from "../testing/legacy-session.js";
 
 import {
   executeVoicePiRelayRequest,

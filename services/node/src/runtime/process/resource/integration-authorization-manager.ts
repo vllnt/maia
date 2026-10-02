@@ -7,7 +7,7 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../../storage/migrations.js";
+} from "../../../storage/schema/migrations.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,

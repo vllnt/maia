@@ -20,7 +20,7 @@ import { connectNodeApi } from "@maiaos/sdk/node";
 import * as Predicate from "effect/Predicate";
 import { afterEach, expect, it } from "vitest";
 
-import { configureDatabase } from "../storage/migrations.js";
+import { configureDatabase } from "../storage/schema/migrations.js";
 
 import {
   claimPreparedExecutionWorktreeOperation,

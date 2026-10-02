@@ -2,7 +2,7 @@ import { MAX_INTERACTION_RESULT_BYTES } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors.js";
-import { sqlitePolicy } from "../storage/policy.js";
+import { sqlitePolicy } from "../storage/schema/policy.js";
 
 import type { InteractionStoreContext } from "./contract.js";
 

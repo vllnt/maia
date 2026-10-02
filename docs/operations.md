@@ -137,8 +137,8 @@ SQLite holds current domain state, events, receipts and the trace outbox
 APFS or ext4-class disk; network filesystems, synchronized folders, removable
 media and multiple writer processes are unsupported.
 
-Implemented today ([policy](../services/node/src/storage/policy.ts),
-[migrations](../services/node/src/storage/migrations.ts)):
+Implemented today ([policy](../services/node/src/storage/schema/policy.ts),
+[migrations](../services/node/src/storage/schema/migrations.ts)):
 
 - `foreign_keys = ON`, `journal_mode = WAL`, `synchronous = FULL`,
   `busy_timeout = 1000` ms, `temp_store = MEMORY`, `trusted_schema = OFF`,

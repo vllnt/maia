@@ -14,7 +14,7 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/migrations.js";
+} from "../storage/schema/migrations.js";
 import { createTerminal } from "../terminal/storage/create.js";
 import { terminalCreateRequestDigest } from "../terminal/storage/request-digest.js";
 import {

@@ -41,11 +41,11 @@ import type {
 import { makeNativeProcessResourceManager } from "../runtime/process/resource/native-manager.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
-import { configureDatabase } from "../storage/migrations.js";
 import {
   NodeDatabase,
   type NodeDatabaseResource,
 } from "../storage/node-database.js";
+import { configureDatabase } from "../storage/schema/migrations.js";
 import { seedSessionTestProject } from "../testing/database.js";
 
 import { liveTerminalLaunchInternals } from "./live-launch.js";

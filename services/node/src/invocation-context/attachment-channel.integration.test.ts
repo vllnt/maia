@@ -43,8 +43,11 @@ import {
 import { openInvocationAttachmentNativeLease } from "../runtime/process/resource/invocation-attachment-native-lease.js";
 import { ProcessResourceManager } from "../runtime/process/resource/service.js";
 import type { ResolvedProfilePaths } from "../runtime/profile-paths.js";
-import { applyMigrations, configureDatabase } from "../storage/migrations.js";
 import { quietObservationCommits } from "../storage/observation-commits.test-support.js";
+import {
+  applyMigrations,
+  configureDatabase,
+} from "../storage/schema/migrations.js";
 
 import { makeInvocationAttachmentContextResolver } from "./application.js";
 import { makeInvocationAttachmentStore } from "./attachment-store.js";

@@ -1071,7 +1071,7 @@ are not part of this chain.
 
 Target tables, grouped by area, with the keys that carry a contract (every
 table also has its primary key and lookup indexes). Today's schema is defined
-by the [migrations](../../services/node/src/storage/migrations.ts): some names
+by the [migrations](../../services/node/src/storage/schema/migrations.ts): some names
 already exist (`projects`, `interactions`, `command_receipts`), and other parts
 are built under different names (`sessions`, `session_turns`, `domain_events`,
 `interaction_resolutions`).

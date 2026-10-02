@@ -8,11 +8,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
 import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
-import { readPragmaNumber } from "../../storage/migrations.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../storage/node-database.js";
+import { readPragmaNumber } from "../../storage/schema/migrations.js";
 import {
   turnInterruptRequestDigest,
   turnSendRequestDigest,

@@ -8,7 +8,7 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../storage/migrations.js";
+} from "../../storage/schema/migrations.js";
 import type { ProjectMetadataRequest } from "../project-metadata-contract.js";
 
 import {

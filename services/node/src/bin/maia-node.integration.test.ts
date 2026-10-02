@@ -30,7 +30,7 @@ import { connectNodeApi } from "@maiaos/sdk/node";
 import * as Predicate from "effect/Predicate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { LATEST_SCHEMA_VERSION } from "../storage/migrations.js";
+import { LATEST_SCHEMA_VERSION } from "../storage/schema/migrations.js";
 
 import {
   AUTHENTICATED_READINESS_P95_BUDGET_MS,

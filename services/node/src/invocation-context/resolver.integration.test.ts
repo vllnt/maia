@@ -6,7 +6,10 @@ import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../runtime/errors.js";
 import { invocationAttachmentProcessOwnerId } from "../runtime/process/resource/invocation-attachment-launch.js";
-import { applyMigrations, configureDatabase } from "../storage/migrations.js";
+import {
+  applyMigrations,
+  configureDatabase,
+} from "../storage/schema/migrations.js";
 
 import { makeInvocationAttachmentContextResolver } from "./application.js";
 import { InvocationAttachmentChannel } from "./attachment-channel.js";

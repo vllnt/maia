@@ -12,13 +12,13 @@ import { expect, it } from "vitest";
 import { projectWorkspaceRequestDigest } from "../project-workspace/storage/request-digest.js";
 import { ProfilePaths } from "../runtime/profile-paths.js";
 import {
-  prepareLegacySessionFixture,
-  restoreLegacySessionFixture,
-} from "../storage/legacy-session-fixture.test-support.js";
-import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../storage/node-database.js";
+import {
+  prepareLegacySessionFixture,
+  restoreLegacySessionFixture,
+} from "../testing/legacy-session.js";
 
 import {
   sessionCreateRequestDigest,

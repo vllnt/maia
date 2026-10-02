@@ -11,9 +11,9 @@ import { RepositoryInspector } from "../../project-workspace/repository/inspecto
 import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/request-digest.js";
 import { makeNodeRuntimeError } from "../../runtime/errors.js";
 import type { ResolvedProfilePaths } from "../../runtime/profile-paths.js";
-import { migrationFortyFourSql } from "../../storage/migration-forty-four.js";
-import { sessionExecutorBindingsTableSql } from "../../storage/migration-thirty-nine.js";
-import { migrationThirtyOneSql } from "../../storage/migration-thirty-one.js";
+import { migrationThirtyOneSql } from "../../storage/migrations/v030-v039/v031.js";
+import { sessionExecutorBindingsTableSql } from "../../storage/migrations/v030-v039/v039.js";
+import { migrationFortyFourSql } from "../../storage/migrations/v040-v049/v044.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,

@@ -50,7 +50,7 @@ Acceptance stories live in [portfolio stories](./portfolio-user-stories.md) and
 
 ## Preserving migration rules
 
-Migration 35 (`services/node/src/storage/migration-thirty-five.ts`) is the
+Migration 35 (`services/node/src/storage/migrations/v030-v039/v035.ts`) is the
 reference. Any later hierarchy migration, including R1b's, follows the same
 rules:
 

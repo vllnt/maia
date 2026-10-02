@@ -23,7 +23,7 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/migrations.js";
+} from "../storage/schema/migrations.js";
 import { seedSessionTestProject } from "../testing/database.js";
 
 import { makeExecutionDatabaseOperations } from "./database-operations.js";

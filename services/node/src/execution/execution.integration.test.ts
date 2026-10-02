@@ -25,7 +25,7 @@ import * as Predicate from "effect/Predicate";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { createOrchestrationRun } from "../orchestration/storage.js";
-import { configureDatabase } from "../storage/migrations.js";
+import { configureDatabase } from "../storage/schema/migrations.js";
 import { createTerminal } from "../terminal/storage/create.js";
 import { terminalCreateRequestDigest } from "../terminal/storage/request-digest.js";
 

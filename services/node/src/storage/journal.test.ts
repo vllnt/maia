@@ -12,7 +12,7 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "./migrations.js";
+} from "./schema/index.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "./sqlite-integer.js";
 
 const digest = (value: string): string =>

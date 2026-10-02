@@ -48,15 +48,11 @@
       "services/node/src/runtime": 20,
       "services/node/src/runtime/process/resource": 53,
       "services/node/src/session/storage": 21,
-      "services/node/src/storage": 51,
       "services/node/src/terminal/storage": 21
     },
     "maia-source/prefix-cluster": {
       "services/node/src/runtime/node-api-*": 13,
       "services/node/src/runtime/process/resource/native-host-*": 12,
-      "services/node/src/storage/migration-forty-*": 5,
-      "services/node/src/storage/migration-thirty-*": 10,
-      "services/node/src/storage/migration-twenty-*": 10,
       "services/node/src/terminal/storage/live-controller-*": 5
     },
     "maia-source/scope-entry-imports": {
@@ -336,7 +332,7 @@
       "services/node/src/session/application/requests.test.ts": 6,
       "services/node/src/session/application/requests.ts": 10,
       "services/node/src/session/runtime/admission.ts": 1,
-      "services/node/src/session/session.integration.test.ts": 6,
+      "services/node/src/session/session.integration.test.ts": 5,
       "services/node/src/session/storage/activation-command.ts": 5,
       "services/node/src/session/storage/activation-record.ts": 1,
       "services/node/src/session/storage/activation-state.ts": 3,
@@ -377,10 +373,9 @@
       "services/node/src/storage/database-release.ts": 1,
       "services/node/src/storage/integration-authorization-operations.ts": 2,
       "services/node/src/storage/journal.ts": 1,
-      "services/node/src/storage/migration-thirteen.test.ts": 1,
-      "services/node/src/storage/migration-twenty-eight.test.ts": 1,
-      "services/node/src/storage/migration-twenty-nine.test.ts": 4,
-      "services/node/src/storage/migrations.ts": 1,
+      "services/node/src/storage/migrations/v009-v019/v013.test.ts": 1,
+      "services/node/src/storage/migrations/v020-v029/v028.test.ts": 1,
+      "services/node/src/storage/migrations/v020-v029/v029.test.ts": 4,
       "services/node/src/storage/node-database.test.ts": 3,
       "services/node/src/storage/node-database.ts": 38,
       "services/node/src/storage/observation-commits.ts": 1,
@@ -388,6 +383,7 @@
       "services/node/src/storage/project-context.integration.test.ts": 2,
       "services/node/src/storage/project-workspace-context.integration.test.ts": 2,
       "services/node/src/storage/recovery.ts": 6,
+      "services/node/src/storage/schema/migrations.ts": 1,
       "services/node/src/storage/sqlite-integer.ts": 1,
       "services/node/src/storage/store-effect.ts": 1,
       "services/node/src/storage/voice-pi-relay-operations.ts": 2,
@@ -425,7 +421,7 @@
       "services/node/src/terminal/storage/storage.test.ts": 1,
       "services/node/src/testing/database.ts": 1,
       "services/node/src/testing/pi-managed-operation-channel.ts": 4,
-      "services/node/src/voice/application.test.ts": 13,
+      "services/node/src/voice/application.test.ts": 12,
       "services/node/src/voice/application.ts": 3,
       "services/node/src/voice/effect.ts": 1,
       "services/node/src/voice/orchestrator.test.ts": 2,
@@ -461,10 +457,8 @@
       "services/node/src/storage/journal-event-cursor.test.ts": 1,
       "services/node/src/storage/journal-observation-wal.test.ts": 1,
       "services/node/src/storage/journal-observation.test.ts": 1,
-      "services/node/src/storage/migration-fresh-fourteen.test.ts": 1,
       "services/node/src/storage/project-context.integration.test.ts": 1,
-      "services/node/src/storage/project-workspace-context.integration.test.ts": 1,
-      "services/node/src/terminal/storage/live-schema.test.ts": 1
+      "services/node/src/storage/project-workspace-context.integration.test.ts": 1
     }
   }
 }
