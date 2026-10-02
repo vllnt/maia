@@ -2,6 +2,7 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  connectionModelDisplayNameEffectSchema,
   connectionModelIdEffectSchema,
   MAX_CONNECTION_MODELS as maximumModels,
   MAX_GATEWAY_BASE_URL_LENGTH as maximumBaseUrlLength,
@@ -137,6 +138,12 @@ export type ConnectionStateSetResult = InferRuntimeSchema<
   typeof connectionStateSetResultSchema
 >;
 
+export const connectionModelDisplayNameSchema = makeEffectRuntimeSchema(
+  connectionModelDisplayNameEffectSchema,
+);
+export type ConnectionModelDisplayName = InferRuntimeSchema<
+  typeof connectionModelDisplayNameSchema
+>;
 export const connectionModelIdSchema = makeEffectRuntimeSchema(
   connectionModelIdEffectSchema,
 );

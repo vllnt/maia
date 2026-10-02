@@ -7,6 +7,7 @@ import {
 } from "../envelope/effect-schema.js";
 
 import {
+  connectionModelDisplayNameEffectSchema,
   connectionModelIdEffectSchema,
   MAX_CONNECTION_MODELS,
 } from "./gateway-effect-schema.js";
@@ -91,13 +92,13 @@ export const connectionGatewayCreateResultEffectSchema = gatewayCreation.check(
 );
 /** One model a gateway lists; the id is what `session create --model` takes. */
 const connectionModelEffectSchema = Schema.Struct({
-  displayName: Schema.optional(boundedText(256)),
+  displayName: Schema.optional(connectionModelDisplayNameEffectSchema),
   id: connectionModelIdEffectSchema,
 });
 /**
  * A bounded read of the gateway's `/v1/models`, in OpenAI or Anthropic form.
  * `omitted` counts entries Maia could not use as a model id; `truncated`
- * says the gateway listed more than Maia keeps.
+ * says the gateway listed more than Maia keeps, or has another page.
  */
 export const connectionModelsListResultEffectSchema = Schema.Struct({
   connectionId: id,

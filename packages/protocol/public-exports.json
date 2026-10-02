@@ -50,6 +50,8 @@
     "connectionLoginStartParametersSchema": "value",
     "ConnectionLoginStartResult": "type",
     "connectionLoginStartResultSchema": "value",
+    "ConnectionModelDisplayName": "type",
+    "connectionModelDisplayNameSchema": "value",
     "ConnectionModelId": "type",
     "connectionModelIdSchema": "value",
     "ConnectionModelsListParameters": "type",

@@ -13,7 +13,8 @@ const isLoopbackHost = (hostname: string): boolean =>
 
 /**
  * A gateway's root URL in canonical form: `https://`, or `http://` to a
- * loopback host; no credentials, query or fragment; no trailing slash. The
+ * loopback host; no credentials, query or fragment; no trailing slash and no
+ * trailing `/v1`, which Maia appends itself. The
  * canonical check also refuses dot segments, upper-case hosts, default ports
  * and anything else the WHATWG parser would rewrite.
  */
@@ -38,6 +39,7 @@ export const isGatewayBaseUrl = (value: string): boolean => {
     !value.includes("?") &&
     !value.includes("#") &&
     !path.endsWith("/") &&
+    !path.endsWith("/v1") &&
     `${url.origin}${path}` === value
   );
 };
@@ -45,7 +47,7 @@ export const isGatewayBaseUrl = (value: string): boolean => {
 export const gatewayBaseUrlEffectSchema = Schema.String.check(
   Schema.makeFilter(isGatewayBaseUrl, {
     expected:
-      "an https URL, or http to a loopback host, without credentials, query, fragment or trailing slash",
+      "an https URL, or http to a loopback host, without credentials, query, fragment, trailing slash or trailing /v1",
   }),
 );
 
@@ -62,4 +64,13 @@ export const gatewayApiKeyEffectSchema = Schema.String.check(
 export const connectionModelIdEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, 256),
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/u),
+);
+
+/**
+ * A model's display name as a gateway reports it: no control or format
+ * characters, so it cannot rewrite a terminal line or reorder text.
+ */
+export const connectionModelDisplayNameEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(1, 256),
+  Schema.isPattern(/^[^\p{Cc}\p{Cf}]+$/u),
 );

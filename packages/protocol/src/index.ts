@@ -63,6 +63,8 @@ export {
   connectionLoginStartParametersSchema,
   type ConnectionLoginStartResult,
   connectionLoginStartResultSchema,
+  type ConnectionModelDisplayName,
+  connectionModelDisplayNameSchema,
   type ConnectionModelId,
   connectionModelIdSchema,
   type ConnectionModelsListParameters,

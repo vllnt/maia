@@ -90,6 +90,8 @@ describe("gateway base URLs", () => {
       "https://gateway.example.com/#fragment",
       "https://gateway.example.com/",
       "https://gateway.example.com/v1/",
+      "https://gateway.example.com/v1",
+      "https://openrouter.ai/api/v1",
       "https://Gateway.Example.com",
       "https://gateway.example.com:443",
       "https://gateway.example.com/a/../b",
@@ -231,6 +233,8 @@ describe("gateway results", () => {
     [
       { ...listed, models: [listed.models[0], listed.models[0]] },
       { ...listed, models: [{ id: "bad model" }] },
+      { ...listed, models: [{ displayName: "x\u001B[2J", id: "m" }] },
+      { ...listed, models: [{ displayName: "x\u202Ey", id: "m" }] },
       { ...listed, format: "gemini" },
       { ...listed, omitted: -1 },
       {
