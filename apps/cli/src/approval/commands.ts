@@ -154,7 +154,7 @@ const confirmed = (
     return Effect.succeed(true);
   const scope =
     decision.decision === "approve_for_session"
-      ? "for the rest of this Session"
+      ? "for this Session until its worker restarts"
       : "once";
   const prompt = context.io.prompt;
   if (prompt === undefined) return Effect.succeed(false);

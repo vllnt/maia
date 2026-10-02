@@ -477,7 +477,8 @@ Status: source candidate (S1, S4b, [decision](../decisions.md#d-083)).
   `requestDigest` covers that text; `approval.respond` refuses any other
   digest (`approval_request_changed`). A request too long to show (8 KiB),
   a patch Maia never saw, several or secret questions at once, or text with
-  terminal controls is declined without asking.
+  terminal controls, invisible format characters or line separators is
+  declined without asking.
 - **Where it shows.** Each request is an `approval_request` item naming its
   `approvalId` on the Session's stream and makes `session observe` report
   `attention: approval_pending` (a question: `question`). `maia approvals
@@ -490,8 +491,8 @@ list`, the MCP tool `approval_list` and Desktop read them.
   Node admits only for the coordinator tool operations; `approval.respond`,
   interaction answers and every confirmation are `role_denied`. Session
   credentials never reach `approval.respond` either.
-- **Decisions.** Approve once, approve for the rest of the Session where the
-  vendor offers it (Codex `acceptForSession`), deny with an optional reason,
+- **Decisions.** Approve once, approve for the Session until its worker
+  restarts where the vendor offers it (Codex `acceptForSession`), deny with an optional reason,
   or answer a question. The worker resumes with the decision; anything but a
   person's yes (a denial, a failure, an unreadable request) declines.
 - **Expiry and stops.** A request waits 10 minutes, then the Node denies it

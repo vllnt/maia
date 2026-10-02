@@ -442,8 +442,8 @@ What running workers wait on a person for (S1, S4b;
   coordinator principal and every Session credential. Each first shows the
   request, then sends its `requestDigest`, so the Node applies the decision
   only to the request the person read; `approve` also asks `[y/N]`.
-  `--for-session` approves the same request for the rest of the Session where
-  the vendor offers it (Codex). `--option` answers with that option's label.
+  `--for-session` approves the same request for the Session until its worker
+  restarts, where the vendor offers it (Codex). `--option` answers with that option's label.
 - A decision is final: a retry with the same command id replays its receipt;
   any other decision on a resolved request is `approval_closed`, after the
   expiry `approval_expired`, and on a changed request
