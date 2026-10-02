@@ -355,6 +355,10 @@ void test("measures pushes that change a package against the last baseline", () 
     "github.event_name == 'push' && needs.quality.outputs.packages == 'true'",
   );
   assert.equal(metrics["runs-on"], "ubuntu-latest");
+  const checkout = requireRecord(
+    workflowStep(metrics, "Check out source").with,
+  );
+  assert.equal(checkout["fetch-depth"], 0, "the baseline is always fetched");
   assert.deepEqual(
     workflowSteps(metrics).map(({ name }) => name),
     [
@@ -415,12 +419,18 @@ void test("keeps a passing snapshot as the next baseline and every report", () =
     ["if-no-files-found"]: "error",
     ["include-hidden-files"]: false,
     name: baselineArtifactName,
+    overwrite: true,
     path: `${metricsDirectory}/\${{ github.sha }}.json`,
     ["retention-days"]: 90,
   });
   const report = workflowStep(metrics, "Upload the metrics report");
   assert.equal(report.uses, uploadAction);
   assert.equal(report.if, "always()");
+  assert.equal(
+    requireRecord(report.with).name,
+    "maia-metrics-report-${{ github.sha }}-${{ github.run_attempt }}",
+    "a re-run uploads its own report",
+  );
   assert.equal(
     rootManifest.scripts.metrics,
     "node scripts/metrics/collect/collect.mjs",

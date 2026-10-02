@@ -302,7 +302,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 100
+          # Full history (small) so the baseline commit and its trailers are
+          # always present, however far back the last passing run is.
+          fetch-depth: 0
           persist-credentials: false
           set-safe-directory: false
       - name: Install pnpm
@@ -356,7 +358,7 @@ jobs:
         with:
           if-no-files-found: ignore
           include-hidden-files: false
-          name: maia-metrics-report-${{ github.sha }}
+          name: maia-metrics-report-${{ github.sha }}-${{ github.run_attempt }}
           path: .artifacts/metrics/*.json
           retention-days: 30
       - name: Keep this snapshot as the next baseline
@@ -365,5 +367,6 @@ jobs:
           if-no-files-found: error
           include-hidden-files: false
           name: maia-metrics-baseline
+          overwrite: true
           path: .artifacts/metrics/${{ github.sha }}.json
           retention-days: 90
