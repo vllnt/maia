@@ -1623,3 +1623,45 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Links:** [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
   [isolation and review](./maia-swarm/coordination.md#isolation-and-review),
   [roadmap S5](../ROADMAP.md#swarm-coordination-slices).
+
+## D-NNN Desktop reaches the Node through descriptor exposure and native confirmation (2026-10-02) — status: accepted
+
+- **Decision:** desktop-plan P0 and P1.1–P1.3, P1.6, under the owner's
+  direction to make Desktop a fast daily driver for many Sessions.
+  - Protocol feature descriptors are the Desktop allowlist. An operation that
+    exists on the Node is exposed to the renderer only with
+    `desktop: "reviewed-renderer-local-node"`; Rust keeps the same list with
+    each risk class in `node_methods.rs`, and registry parity fails on any
+    difference. 60 operations are exposed; `terminal.observer.attach`,
+    `terminal.observer.resync` and `terminal.controller.renew` are not,
+    because the Node reports them unavailable.
+  - One `node_request` command replaces the per-method native validators.
+    Rust keeps the exact SDK envelope, the `invocation` ban, size, nesting,
+    deadline and concurrency bounds and the bearer; the Node's strict decoding
+    owns parameter validation.
+  - The descriptor risk class decides native confirmation: `consequential`
+    and `destructive` requests wait for the user's answer in a native macOS
+    sheet that renders the exact request Rust will send. `turn.send` and
+    `interaction.respond` are consequential (an agent acts on them);
+    starting, stopping or resuming a Session, interrupting a turn, cancelling
+    a question and registering a Project are reversible and not prompted.
+    Terminal input, signals and close are gated too, until the P3 terminal
+    mount designs a controller-lease grant.
+  - Desktop uses the profile's ready Node or starts the configured
+    `maia-node --desktop` as a supervised child and stops it on exit; it
+    never installs a service (RL3). `MAIA_DESKTOP_PROFILE` selects a named
+    profile.
+- **Why:** the renderer shows untrusted agent output, so it must not be able
+  to approve its own consequential requests, and hand-written per-method
+  validators duplicated the Node's schemas without a parity check.
+- **Rejected:** a renderer-side confirmation (a compromised renderer can
+  forge it); classifying `turn.send` as reversible to avoid a prompt per
+  message (its effect is an agent acting, which is not reversible); adding
+  the Tauri dialog plugin (the sheet uses AppKit through the existing
+  Objective-C helper build, with no new dependency); a time-boxed per-Session
+  send grant, left as an owner decision.
+- **Consequences:** every message sent from Desktop needs one native
+  approval (Cmd+Return). Linux fails consequential requests closed until a
+  reviewed dialog exists. A batch-scoped confirmation for bulk Session
+  creation is a follow-up. The native sheet has no automated visual
+  qualification yet.

@@ -5,8 +5,8 @@ you can watch and steer your swarm of AI coding agents (Claude Code and Codex
 workers) on the same Maia Node state that the CLI uses.
 
 > **Status:** source candidate, macOS first and Linux second. It is not
-> packaged, signed or release-qualified, and it does not start or supervise
-> Maia Node.
+> signed or release-qualified. An unsigned local `.app` can be built for
+> dogfooding, and Desktop can start and supervise its own Maia Node.
 
 Desktop is a projection: it renders Node state and submits operations through
 `@maiaos/sdk` and a narrow native bridge; it never owns Projects, Sessions,
@@ -15,8 +15,11 @@ results and answer questions.
 
 ## Run it
 
-You need the repository prerequisites and a running Node (`pnpm dev:node` in a
-dev worktree; see the [quick start](../../README.md#quick-start)).
+You need the repository prerequisites and a Node: either a running one
+(`pnpm dev:node` in a dev worktree; see the
+[quick start](../../README.md#quick-start)) or a `maia-node` Desktop may start
+(see [Node lifecycle](#node-lifecycle)). A dev worktree's Node uses the
+worktree's own profile, so pass it: `MAIA_DESKTOP_PROFILE=<profile>`.
 
 ```sh
 pnpm dev:setup
@@ -36,13 +39,14 @@ Without the key, text works and microphone startup fails closed.
 
 ## Commands
 
-| Command                    | What it does                                                        |
-| -------------------------- | ------------------------------------------------------------------- |
-| `pnpm dev:desktop`         | Expo and Tauri in development                                       |
-| `pnpm test:desktop`        | Build the Expo export and run the Desktop journey headlessly        |
-| `pnpm test:desktop:headed` | Interactive diagnosis; only with explicit authorization             |
-| `pnpm build:desktop`       | Unsigned, unbundled native development executable                   |
-| `pnpm check:desktop`       | Configuration and security tests, Rust format, Clippy, tests, build |
+| Command                                   | What it does                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------- |
+| `pnpm dev:desktop`                        | Expo and Tauri in development                                       |
+| `pnpm test:desktop`                       | Build the Expo export and run the Desktop journey headlessly        |
+| `pnpm test:desktop:headed`                | Interactive diagnosis; only with explicit authorization             |
+| `pnpm build:desktop`                      | Unsigned, unbundled native development executable                   |
+| `pnpm --filter @maiaos/desktop build:app` | Unsigned local `Maia.app` for dogfooding (macOS)                    |
+| `pnpm check:desktop`                      | Configuration and security tests, Rust format, Clippy, tests, build |
 
 ## Key concepts
 
@@ -50,26 +54,92 @@ Without the key, text works and microphone startup fails closed.
   `apps/client/dist`; no remote document is configured. A strict content
   security policy allows only local transports and the exact Vercel AI Gateway
   WebSocket.
-- **Narrow native bridge.** Seven Tauri commands (`node_status`,
-  `terminal_request`, `terminal_cancel`, `observation_subscribe`,
-  `observation_cancel`, `voice_realtime_token`, `microphone_permission`), no
-  plugins, and an allowlist of reviewed Node methods: terminals, Workspace
-  context, voice, Session and turn reads, receipts, Workspace containers,
-  questions and presentation reads. Every other method fails closed.
+- **Narrow native bridge.** Nine Tauri commands (`node_request`,
+  `node_cancel`, `node_status`, `node_lifecycle_status`,
+  `node_lifecycle_start`, `observation_subscribe`, `observation_cancel`,
+  `voice_realtime_token`, `microphone_permission`) and no plugins.
+  `node_request` admits only the 60 operations whose protocol feature
+  descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
+  allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
+  the registry parity check in `pnpm test:tooling` fails when it drifts from the
+  descriptors. Rust also enforces the exact SDK envelope, no `invocation` key
+  anywhere, 512 KiB and 16 levels of nesting, a 30-second deadline and four
+  concurrent requests; the Node validates the parameters. Every other method
+  fails closed.
+- **Native confirmation.** A `consequential` or `destructive` request
+  (`turn.send`, `interaction.respond`, `project.create.confirm`,
+  `voice.managed-turn.confirm`, `voice.pi.relay`, `terminal.input.write`,
+  `terminal.session.signal`, `terminal.session.close`) opens a native macOS
+  sheet before dispatch. It shows the method, targets, revisions, the
+  Node-issued preview expiry when one was seen, the command ID, a digest of
+  the exact parameters and the parameters themselves, with renderer text
+  escaped and bounded. Approve needs Cmd+Return or a click; Return alone never
+  approves and Escape cancels. One sheet is open at a time, and an unanswered
+  sheet declines itself after 2 minutes. The renderer gets
+  `confirmation_declined` or `confirmation_unavailable` and nothing is sent.
+  The renderer can therefore never confirm its own preview. Linux has no
+  reviewed dialog yet, so these requests fail closed there.
 - **Credentials stay native.** The Rust process reads the Node's private
   descriptor and credential and adds the bearer itself; the renderer never
   sees them. Voice uses a short-lived Gateway client token minted natively.
 - **Live state.** `observation_subscribe` relays the Node's `observe.events`
   WebSocket, which drives the live Session list.
-- **No Node lifecycle.** Closing the app does not stop the Node.
+
+## Node lifecycle
+
+At launch, and on `node_lifecycle_start`, Desktop uses the profile's ready
+Node if its descriptor and an authenticated `node.status` agree (`owner:
+"external"`; Desktop never stops it). Otherwise, if
+`MAIA_DESKTOP_NODE_EXECUTABLE` names an absolute executable owned by you (or
+root) and writable by nobody else, Desktop runs it as
+`<executable> --desktop --profile <profile>`, waits up to 60 seconds for its
+readiness record, checks that the descriptor and `node.status` report the same
+process and instance, and supervises it (`owner: "desktop"`). On quit it sends
+SIGTERM, then SIGKILL after 10 seconds. A failed start is reported as
+`failed` with a reason (`spawn_failed`, `exited_before_ready`,
+`readiness_invalid`, `readiness_timeout`, `identity_mismatch`,
+`exited_after_ready`) and is not retried within 5 seconds. Without a Node or
+an executable the state is `unavailable` (`node_not_running`). Desktop never
+installs a LaunchAgent or service; that is the CLI's job (RL3). If Desktop
+crashes, its Node keeps running and the next launch adopts it as external.
+
+- `MAIA_DESKTOP_PROFILE` selects a named profile (default `default`). A
+  descriptor is accepted only from its own profile's runtime directory.
+- `MAIA_DESKTOP_NODE_EXECUTABLE` must work without your shell's `PATH`. For a
+  repository build, point it at a private wrapper such as
+  `exec /absolute/path/to/node /absolute/path/to/services/node/dist/bin/maia-node.mjs "$@"`.
+
+## Dogfooding build (unsigned, macOS)
+
+```sh
+pnpm --filter @maiaos/node build
+pnpm --filter @maiaos/desktop build:app
+```
+
+The app is written to
+`apps/desktop/src-tauri/target/release/bundle/macos/Maia.app`. It is unsigned
+(ad hoc), has no updater and is for your own Mac only; Gatekeeper may ask you
+to open it from Finder's context menu the first time. Apps opened from Finder
+do not inherit your shell environment, so either start a Node first
+(`maia-node --desktop`) or set the variables for GUI apps before opening it:
+
+```sh
+launchctl setenv MAIA_DESKTOP_NODE_EXECUTABLE "$HOME/.local/bin/maia-node"
+open apps/desktop/src-tauri/target/release/bundle/macos/Maia.app
+```
+
+Keychain access rebuilt across builds needs a stable signing identity, which
+this build does not have (planned with RL5).
 
 ## Status and direction
 
-Implemented as source candidates: the Node status view, the live Session list,
+Implemented as source candidates: the descriptor-derived `node_request`
+bridge, native confirmation, Node detection and supervision, the unsigned local
+bundle, the Node status view, the live Session list,
 Workspace scope and portfolio reads, managed text requests with explicit
 confirmation, question answers, voice through Vercel AI Gateway, and a retained
-live-terminal bridge that the current route does not mount. Planned: packaging,
-signing, notarization and a signed updater (RL5); the full-screen cockpit in
+live-terminal bridge that the current route does not mount. Planned: signing,
+notarization and a signed updater (RL5); a reviewed Linux confirmation dialog; the full-screen cockpit in
 the [UI specification](../../docs/clients/ui.md); and a "Create or Pair Node"
 journey for connecting to local and remote Control Nodes, which is designed in
 the [client architecture](../../docs/clients/architecture.md) but not

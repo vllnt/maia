@@ -15,14 +15,19 @@ the SDK-generated envelope: the native adapter validates the ordinary Node API
 v1 descriptor, adds its bearer, and sends the read over fixed authenticated
 numeric-loopback HTTP.
 `terminal.ts` composes the public SDK with the Tauri
-`terminal_request` and `terminal_cancel` commands. `workspace.ts` reuses
+`node_request` and `node_cancel` commands; it is the one Desktop SDK transport
+for every reviewed Node operation. `workspace.ts` reuses
 that exact bounded SDK transport for Workspace context show/select; it adds no
 native command. `voice.ts` invokes
 `voice_realtime_token`, validates the returned bounded short-lived setup
 through client-core, and exposes SDK-backed Workspace context, voice
 orchestrator, and Pi relay services on `SingleSessionPlatform`. All Node
-requests reuse `terminal_request` and `terminal_cancel` without a renderer
-bearer credential. This transport grants no mutation authority;
+requests reuse `node_request` and `node_cancel` without a renderer bearer
+credential. Consequential and destructive requests wait for the native
+confirmation sheet; a decline maps to `cancelled` and an unavailable sheet to
+`saturated`, with the native reason (`confirmation_declined`,
+`confirmation_unavailable`) kept as the error cause. Nothing is sent in either
+case. This transport grants no mutation authority;
 `sessionAvailability` remains `unavailable`, so final relay dispatch stays
 disabled while Maia Node omits its external Pi adapter.
 
@@ -67,11 +72,10 @@ by the web voice-input projection before browser capture. It returns only
 `authorized`, `denied`, `unavailable`, or `not_required` outside the Desktop
 host, and imports the Tauri API on first use.
 
-Only the exact `node.status` read, the 13 active terminal methods, the two
-Workspace context methods, the two internal voice-orchestrator methods, the
-three bounded voice Pi relay methods, and one token-minting command can traverse
-the native allowlist, alongside the read-only Session/portfolio projections and
-the three exact interaction methods described above.
+The native allowlist is the set of protocol feature descriptors with
+`desktop: "reviewed-renderer-local-node"`, plus the exact `node.status` read
+and one token-minting command; see the
+[Desktop README](../../../../desktop/README.md).
 `managed-session.ts` reuses the public SDK and existing native transport
 for bounded managed-history reads. It obtains the current Node Workspace context,
 queries its focus Project, filters other Workspaces, checks exact show identity,
@@ -81,7 +85,8 @@ in the voice UI; no authoritative picker or production fixture replacement is
 claimed. All other Session methods and every turn method remain denied. Maia Node remains the sole relay authority and fails final dispatch
 closed until the external adapter is explicitly composed and qualified.
 Windows, observer attach or resync, controller renew, restart, delete,
-reconcile, device capabilities, and node supervision are unsupported. Outside the reviewed Desktop host, both
+reconcile and device capabilities are unsupported; Node supervision belongs to
+the native `node_lifecycle_*` commands, not to this adapter. Outside the reviewed Desktop host, both
 Realtime token issuance and Workspace scope access fail closed.
 
 Run focused verification with Node 24.19.0:

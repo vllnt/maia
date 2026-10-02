@@ -255,6 +255,32 @@ void test("keeps production content local and denies executable web content", ()
   assert.equal(objectValue(configuration.bundle).active, false);
 });
 
+void test("bundles only an unsigned local app through an explicit overlay", () => {
+  const desktopManifest = readJsonObject(resolve(desktopRoot, "package.json"));
+  assert.equal(
+    objectValue(desktopManifest.scripts)["build:app"],
+    "tauri build --bundles app --config src-tauri/tauri.bundle.conf.json",
+  );
+  const bundle = objectValue(
+    readJsonObject(resolve(tauriRoot, "tauri.bundle.conf.json")).bundle,
+  );
+  assert.equal(bundle.active, true);
+  assert.deepEqual(stringArray(bundle.targets), ["app"]);
+  assert.equal(bundle.createUpdaterArtifacts, false);
+  assert.equal(
+    JSON.stringify(objectValue(bundle.macOS).signingIdentity),
+    "null",
+  );
+  const base = objectValue(
+    readJsonObject(resolve(tauriRoot, "tauri.conf.json")).bundle,
+  );
+  assert.equal(objectValue(base.macOS).minimumSystemVersion, "11.0");
+  assert.doesNotMatch(
+    JSON.stringify(bundle),
+    /updater|pubkey|signingIdentity":"/u,
+  );
+});
+
 void test("registers only bounded transports and no plugin or bundled sidecar", () => {
   const rustSources = desktopRustSources();
   const buildSource = readFileSync(resolve(tauriRoot, "build.rs"), "utf8");

@@ -63,7 +63,8 @@
   "bundle": {
     "active": false,
     "macOS": {
-      "entitlements": "Entitlements.plist"
+      "entitlements": "Entitlements.plist",
+      "minimumSystemVersion": "11.0"
     }
   },
   "plugins": {}

@@ -45,10 +45,15 @@ Verified in source; not release-qualified:
     explicit confirmation;
   - an optional inspector with Project and Workspace details and a local-only
     Automations demo (no Node operation).
-- Desktop reaches Node only through seven Tauri commands: `node_status`,
-  `terminal_request` (35 reviewed operation methods), `terminal_cancel`,
-  `observation_subscribe`, `observation_cancel`, `voice_realtime_token` and
-  `microphone_permission`. Credentials stay in Rust.
+- Desktop reaches Node only through nine Tauri commands: `node_request` (the
+  60 operations whose feature descriptor has reviewed Desktop exposure),
+  `node_cancel`, `node_status`, `node_lifecycle_status`,
+  `node_lifecycle_start`, `observation_subscribe`, `observation_cancel`,
+  `voice_realtime_token` and `microphone_permission`. Credentials stay in
+  Rust. Consequential and destructive operations need the user's answer in a
+  native macOS sheet; the renderer cannot confirm them.
+- Desktop uses the profile's running Node or starts and supervises
+  `maia-node --desktop` as its child; it never installs a service.
 - Voice: Rust mints a 60-second Vercel AI Gateway client token; the renderer
   lazy-loads GPT Realtime and receives only the protocol-generated `maia` tool.
   Audio and transcripts stay in memory. Pi relay dispatch stays release-disabled.
