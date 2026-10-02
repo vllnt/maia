@@ -1,0 +1,11 @@
+void test("a", () => {});
+test.skip("b", () => {});
+it.todo("c");
+it.runIf(process.env.BENCH === "1")("d", () => {});
+describe.skipIf(isWindows)("e", () => {});
+test("f", { skip: true }, () => {});
+test("g", { skip: process.platform === "win32" }, () => {});
+it.each([1, 2])("h %d", () => {});
+xit("i", () => {});
+const ok = /x/u.test(value);
+submit(form); await(wait); split(text);

@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { URL } from "node:url";
 
 import {
   baselineCounts,
@@ -27,19 +34,11 @@ const put = (root, path, content) => {
 };
 
 void test("counts declared, skipped and conditional tests in a source", () => {
-  const source = [
-    'void test("a", () => {});',
-    'test.skip("b", () => {});',
-    'it.todo("c");',
-    'it.runIf(process.env.BENCH === "1")("d", () => {});',
-    'describe.skipIf(isWindows)("e", () => {});',
-    'test("f", { skip: true }, () => {});',
-    'test("g", { skip: process.platform === "win32" }, () => {});',
-    'it.each([1, 2])("h %d", () => {});',
-    'xit("i", () => {});',
-    "const ok = /x/u.test(value);",
-    "submit(form); await(wait); split(text);",
-  ].join("\n");
+  // A fixture file, not inline strings: the collector would count those here.
+  const source = readFileSync(
+    new URL("testing/counted-tests.txt", import.meta.url),
+    "utf8",
+  );
   assert.deepEqual(countTests(source), {
     conditional: 3,
     declared: 7,
