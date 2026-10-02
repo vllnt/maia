@@ -1066,6 +1066,8 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   with no public surface give their Effect Schema to another scope (the shared
   wire primitives now sit in `envelope/`). The protocol build verifies every
   package export against its own declaration ceiling and every scope entry for
-  `effect`, and a tooling test locks the public export names.
+  `effect`, and a tooling test locks the public export names. Only the
+  declarations stay Effect-free: importing the `./feature-registry` subpath
+  now loads Effect at runtime (26 protocol modules, about 50 ms cold).
 - **Links:** [source organization](./source-organization.md#protocol-effect-schema-entries),
   [protocol rules](../packages/protocol/AGENTS.md), [D-061](#d-061).
