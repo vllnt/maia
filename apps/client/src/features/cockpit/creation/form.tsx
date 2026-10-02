@@ -28,12 +28,15 @@ const EXECUTOR_LABELS: Readonly<Record<ExecutorKind, string>> = {
   ["codex-cli"]: "Codex",
 };
 
+const counted = (count: number, noun: string) =>
+  count === 0 ? "" : `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
+
 /** An executor's readiness from its accounts; the Node still decides. */
 const statusLabel = (status?: ExecutorStatus) => {
   if (status === undefined) return "reading accounts…";
   const parts = [
-    status.accounts === 0 ? "" : `${String(status.accounts)} accounts`,
-    status.gateways === 0 ? "" : `${String(status.gateways)} gateways`,
+    counted(status.accounts, "account"),
+    counted(status.gateways, "gateway"),
   ].filter((part) => part !== "");
   return parts.length === 0 ? "no account yet" : parts.join(", ");
 };
