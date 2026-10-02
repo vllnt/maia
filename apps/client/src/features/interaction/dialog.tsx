@@ -38,7 +38,7 @@ export function InteractionDialog({
           accessibilityViewIsModal
           backgroundColor="$background"
           borderColor="$border"
-          borderRadius="$lg"
+          borderRadius="$card"
           borderWidth={1}
           maxHeight="90%"
           maxWidth={760}

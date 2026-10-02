@@ -59,7 +59,7 @@ const RowDetail = styled(Text, {
 });
 
 const NavItem = styled(View, {
-  borderRadius: "$md",
+  borderRadius: "$control",
   name: "CoordinatorSidebarItem",
   paddingHorizontal: "$space2",
   paddingVertical: "$space2",
@@ -79,7 +79,7 @@ const Footer = styled(View, {
 });
 
 const StatusDot = styled(View, {
-  borderRadius: "$full",
+  borderRadius: "$pill",
   height: 8,
   name: "CoordinatorSidebarStatusDot",
   variants: {

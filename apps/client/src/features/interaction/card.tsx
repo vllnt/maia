@@ -32,7 +32,7 @@ function AnswerControls({ answer, disabled, item, onChange, onSubmit }: Props) {
           accessibilityLabel={`Answer: ${item.subject}`}
           backgroundColor="$background"
           borderColor="$border"
-          borderRadius="$md"
+          borderRadius="$control"
           borderWidth={1}
           editable={!disabled}
           focusStyle={{ borderColor: "$focusRing" }}

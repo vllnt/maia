@@ -1,4 +1,4 @@
-export { Badge } from "./badge";
+export { Badge, type BadgeTone } from "./badge";
 export { Button, type ButtonProps } from "./button";
 export {
   InputField,
@@ -8,7 +8,11 @@ export {
 } from "./fields";
 export { Heading, type HeadingProps } from "./heading";
 export { Icon, type IconProps } from "./icon";
-export { IconButton, type IconButtonProps } from "./icon-button";
+export {
+  IconButton,
+  type IconButtonProps,
+  type IconButtonVariant,
+} from "./icon-button";
 export type { IconGlyph } from "./icon-glyphs";
 export {
   InteractiveFrame,

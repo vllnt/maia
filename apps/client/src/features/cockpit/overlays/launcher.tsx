@@ -48,7 +48,7 @@ function ResultRow({
       {() => (
         <View
           backgroundColor={active ? "$accent" : "$background"}
-          borderRadius="$md"
+          borderRadius="$control"
           paddingHorizontal="$space2"
           paddingVertical="$space1"
         >

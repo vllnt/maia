@@ -35,12 +35,26 @@ void test("icon glyphs stay decorative and draw on the 24-unit grid", () => {
     importantForAccessibility: "no-hide-descendants",
   });
   assert.deepEqual(Object.keys(iconGlyphs).toSorted(), [
+    "activity",
+    "arrowLeft",
+    "arrowUp",
+    "chevronRight",
+    "circleAlert",
+    "circleCheck",
     "circleSlash",
+    "circleStop",
+    "clock",
+    "ellipsis",
+    "listFilter",
+    "listPlus",
     "loaderCircle",
     "mic",
     "micOff",
+    "plus",
+    "search",
     "send",
     "triangleAlert",
+    "x",
   ]);
   assert.ok(Object.values(iconGlyphs).flat().every(shapeOnGrid));
 });

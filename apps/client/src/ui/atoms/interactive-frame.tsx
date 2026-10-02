@@ -12,6 +12,8 @@ import { interactiveAccessibilityProps } from "./interactive-frame-accessibility
 
 export type InteractiveFrameState = {
   focused: boolean;
+  /** A pointer rests on the control; touch never sets it. */
+  hovered: boolean;
   pressed: boolean;
 };
 
@@ -46,6 +48,7 @@ export function InteractiveFrame({
   style,
 }: InteractiveFrameProps) {
   const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
   return (
     <Pressable
       {...interactiveAccessibilityProps({ disabled, label, role, selected })}
@@ -58,15 +61,23 @@ export function InteractiveFrame({
         setFocused(true);
         onFocus?.();
       }}
-      onHoverIn={onHoverIn}
+      onHoverIn={() => {
+        setHovered(true);
+        onHoverIn?.();
+      }}
+      onHoverOut={() => {
+        setHovered(false);
+      }}
       onPress={disabled ? undefined : onPress}
       ref={focusRef}
       style={({ pressed }) => [
         interactionBoundaryLayout,
-        typeof style === "function" ? style({ focused, pressed }) : style,
+        typeof style === "function"
+          ? style({ focused, hovered, pressed })
+          : style,
       ]}
     >
-      {({ pressed }) => children({ focused, pressed })}
+      {({ pressed }) => children({ focused, hovered, pressed })}
     </Pressable>
   );
 }

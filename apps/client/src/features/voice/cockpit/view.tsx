@@ -10,7 +10,6 @@ import { browserErrorClipboardLayer } from "../../../platform/error-clipboard";
 import {
   Button,
   Heading,
-  Icon,
   IconButton,
   ScrollSurface as ScrollView,
   semanticLabelProps,
@@ -137,7 +136,7 @@ function TextComposer({
   );
 }
 
-function VoiceDock({ colors, controller, scope, styles }: ViewProps) {
+function VoiceDock({ controller, scope, styles }: ViewProps) {
   const handleMicrophonePress = controller.toggleMicrophone;
   const microphoneLabel = controller.starting
     ? "Starting microphone"
@@ -160,19 +159,12 @@ function VoiceDock({ colors, controller, scope, styles }: ViewProps) {
           scope === undefined ||
           controller.platform.realtimeAvailability !== "desktop-local"
         }
+        glyph={controller.listening ? "mic" : "micOff"}
         label={microphoneLabel}
         onPress={handleMicrophonePress}
-        style={[
-          styles.microphoneButton,
-          controller.listening && styles.microphoneButtonActive,
-        ]}
-      >
-        <Icon
-          color={colors.primaryForeground}
-          glyph={controller.listening ? "mic" : "micOff"}
-          size={24}
-        />
-      </IconButton>
+        style={controller.listening ? styles.microphoneButtonActive : undefined}
+        variant="primary"
+      />
       <View
         {...semanticLabelProps(`Voice state: ${status}`)}
         role="status"

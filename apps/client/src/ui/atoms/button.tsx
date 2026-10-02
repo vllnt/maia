@@ -2,7 +2,7 @@ import { getVariable, styled, Text, useTheme, View } from "@tamagui/core";
 import type { ReactNode } from "react";
 import type { StyleProp, TextStyle, ViewStyle } from "react-native";
 
-import { icon } from "../theme";
+import { elevation, icon } from "../theme";
 
 import { Icon } from "./icon";
 import type { IconGlyph } from "./icon-glyphs";
@@ -31,35 +31,22 @@ export type ButtonProps = {
 
 const ButtonFrame = styled(View, {
   alignItems: "center",
-  borderRadius: "$md",
+  borderRadius: "$control",
   borderWidth: 1,
   flexDirection: "row",
-  focusStyle: {
-    borderColor: "$focusRing",
-  },
   justifyContent: "center",
   name: "MaiaButton",
-  pressStyle: { opacity: 0.72 },
   variants: {
-    disabledStyle: {
-      true: { opacity: 0.52 },
-    },
-    focusedStyle: {
-      true: { borderColor: "$focusRing", borderWidth: 2 },
-    },
-    pressedStyle: {
-      true: { opacity: 0.72 },
-    },
     size: {
       compact: {
         gap: "$space1",
         minHeight: "$controlCompact",
-        paddingHorizontal: "$space2",
+        paddingHorizontal: "$space3",
       },
       default: {
         gap: "$space2",
         minHeight: "$controlDefault",
-        paddingHorizontal: "$space3",
+        paddingHorizontal: "$space4",
       },
     },
     variant: {
@@ -70,16 +57,35 @@ const ButtonFrame = styled(View, {
       ghost: {
         backgroundColor: "$controlQuiet",
         borderColor: "$controlQuiet",
-        hoverStyle: { backgroundColor: "$accent" },
       },
       primary: {
         backgroundColor: "$primary",
         borderColor: "$primary",
+        boxShadow: elevation.d1,
       },
       secondary: {
         backgroundColor: "$secondary",
         borderColor: "$border",
+        boxShadow: elevation.d1,
       },
+    },
+    /**
+     * Applied after `variant` (props resolve in order): hover and press tint
+     * quiet and surface buttons, filled ones dim, disabled flattens.
+     */
+    visualState: {
+      disabled: {
+        backgroundColor: "$disabled",
+        borderColor: "$disabled",
+        boxShadow: "none",
+      },
+      filled: { opacity: 0.84 },
+      hover: { backgroundColor: "$hover" },
+      pressed: { backgroundColor: "$pressed" },
+      rest: {},
+    },
+    withFocus: {
+      true: { borderColor: "$focusRing", borderWidth: 2 },
     },
   } as const,
 });
@@ -91,12 +97,12 @@ const ButtonLabel = styled(Text, {
   variants: {
     size: {
       compact: {
-        fontSize: "$caption",
-        lineHeight: 16,
+        fontSize: "$meta",
+        lineHeight: "$meta",
       },
       default: {
-        fontSize: "$bodySmall",
-        lineHeight: 20,
+        fontSize: "$control",
+        lineHeight: "$control",
       },
     },
     variant: {
@@ -105,8 +111,28 @@ const ButtonLabel = styled(Text, {
       primary: { color: "$primaryForeground" },
       secondary: { color: "$secondaryForeground" },
     },
+    withDisabled: {
+      true: { color: "$disabledForeground" },
+    },
   } as const,
 });
+
+const FILLED = new Set<ButtonVariant>(["danger", "primary"]);
+
+/** What a hovered, pressed or disabled button shows over its variant. */
+const visualStateFor = (
+  variant: ButtonVariant,
+  state: {
+    readonly disabled: boolean;
+    readonly hovered: boolean;
+    readonly pressed: boolean;
+  },
+) => {
+  if (state.disabled) return "disabled";
+  if (!state.hovered && !state.pressed) return "rest";
+  if (FILLED.has(variant)) return "filled";
+  return state.pressed ? "pressed" : "hover";
+};
 
 export function Button({
   accessibilityLabel,
@@ -124,13 +150,15 @@ export function Button({
   const isDisabled = disabled === true;
   const theme = useTheme();
   const iconColor = getVariable(
-    variant === "danger"
-      ? theme.destructiveForeground
-      : variant === "ghost"
-        ? theme.foreground
-        : variant === "primary"
-          ? theme.primaryForeground
-          : theme.secondaryForeground,
+    isDisabled
+      ? theme.disabledForeground
+      : variant === "danger"
+        ? theme.destructiveForeground
+        : variant === "ghost"
+          ? theme.foreground
+          : variant === "primary"
+            ? theme.primaryForeground
+            : theme.secondaryForeground,
   );
   return (
     <InteractiveFrame
@@ -141,13 +169,16 @@ export function Button({
       {...(toggled === undefined ? {} : { pressed: toggled })}
       style={style}
     >
-      {({ focused, pressed }) => (
+      {({ focused, hovered, pressed }) => (
         <ButtonFrame
-          disabledStyle={isDisabled}
-          focusedStyle={focused}
-          pressedStyle={pressed}
           size={size}
           variant={variant}
+          visualState={visualStateFor(variant, {
+            disabled: isDisabled,
+            hovered,
+            pressed,
+          })}
+          withFocus={focused}
         >
           {glyph === undefined ? null : (
             <Icon
@@ -156,7 +187,12 @@ export function Button({
               size={size === "compact" ? icon.compact : icon.default}
             />
           )}
-          <ButtonLabel size={size} style={labelStyle} variant={variant}>
+          <ButtonLabel
+            size={size}
+            style={labelStyle}
+            variant={variant}
+            withDisabled={isDisabled}
+          >
             {children}
           </ButtonLabel>
         </ButtonFrame>

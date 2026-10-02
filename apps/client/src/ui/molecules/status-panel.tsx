@@ -38,7 +38,7 @@ const PanelCard = styled(View, {
   alignItems: "flex-start",
   backgroundColor: "$surfaceRaised",
   borderColor: "$border",
-  borderRadius: "$lg",
+  borderRadius: "$card",
   borderWidth: 1,
   gap: "$space3",
   maxWidth: 560,

@@ -14,7 +14,7 @@ const createFrameStyles = (colors: ColorTokens, layout: VoiceCockpitLayout) =>
     brandMark: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: radius.md,
+      borderRadius: radius.control,
       height: 32,
       justifyContent: "center",
       width: 32,
@@ -71,7 +71,7 @@ const createHeaderTextStyles = (colors: ColorTokens) =>
 
 const createStatusStyles = (colors: ColorTokens, layout: VoiceCockpitLayout) =>
   StyleSheet.create({
-    statusDot: { borderRadius: radius.full, height: 8, width: 8 },
+    statusDot: { borderRadius: radius.pill, height: 8, width: 8 },
     statusDotReady: { backgroundColor: colors.statusPositiveForeground },
     statusDotUnavailable: { backgroundColor: colors.mutedForeground },
     statusGroup: {
@@ -84,7 +84,7 @@ const createStatusStyles = (colors: ColorTokens, layout: VoiceCockpitLayout) =>
     statusPill: {
       alignItems: "center",
       backgroundColor: colors.muted,
-      borderRadius: radius.full,
+      borderRadius: radius.pill,
       flexDirection: "row",
       gap: space.space2,
       paddingHorizontal: space.space3,
@@ -151,7 +151,7 @@ const createMessageFrameStyles = (
     message: {
       backgroundColor: colors.controlQuiet,
       borderColor: colors.controlQuiet,
-      borderRadius: radius.lg,
+      borderRadius: radius.card,
       borderWidth: 1,
       gap: space.space1,
       maxWidth: layout === "compact" ? "94%" : 720,
@@ -208,7 +208,7 @@ const createComposerStyles = (
       alignItems: layout === "compact" ? "stretch" : "flex-end",
       backgroundColor: colors.surfaceRaised,
       borderColor: colors.border,
-      borderRadius: radius.lg,
+      borderRadius: radius.card,
       borderWidth: 1,
       flexDirection: layout === "compact" ? "column" : "row",
       gap: space.space2,
@@ -275,15 +275,7 @@ const createDockStyles = (colors: ColorTokens) =>
     dockButton: {
       alignItems: "center",
       backgroundColor: colors.secondary,
-      borderRadius: radius.full,
-      height: 44,
-      justifyContent: "center",
-      width: 44,
-    },
-    microphoneButton: {
-      alignItems: "center",
-      backgroundColor: colors.primary,
-      borderRadius: radius.full,
+      borderRadius: radius.pill,
       height: 44,
       justifyContent: "center",
       width: 44,
@@ -318,7 +310,7 @@ const createConfirmationFrameStyles = (
     confirmation: {
       backgroundColor: colors.surfaceRaised,
       borderColor: colors.border,
-      borderRadius: radius.lg,
+      borderRadius: radius.card,
       borderWidth: 1,
       gap: space.space3,
       maxHeight: "90%",
@@ -345,7 +337,7 @@ const createConfirmationTextStyles = (colors: ColorTokens) =>
     },
     confirmationBodyScroll: {
       backgroundColor: colors.surfaceInset,
-      borderRadius: radius.md,
+      borderRadius: radius.control,
       flexShrink: 1,
       maxHeight: 240,
     },

@@ -7,7 +7,14 @@ void test("the input field draws every color from the active theme", async () =>
     new URL("input-field.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(source, /borderColor: getVariable\(theme\.input\)/u);
+  assert.match(
+    source,
+    /borderColor: getVariable\(\s*focused && surface \? theme\.focusRing : theme\.input,\s*\)/u,
+  );
+  assert.match(
+    source,
+    /backgroundColor: surface \? getVariable\(theme\.card\)/u,
+  );
   assert.match(source, /color: getVariable\(theme\.foreground\)/u);
   assert.match(
     source,

@@ -97,6 +97,14 @@ const textPairs = [
   ["diffRemovedForeground", "diffRemoved"],
   ["statusPositiveForeground", "statusPositive"],
   ["statusWarningForeground", "statusWarning"],
+  ["statusNegativeForeground", "statusNegative"],
+  ["statusPositiveForeground", "card"],
+  ["statusWarningForeground", "card"],
+  ["statusNegativeForeground", "card"],
+  ["foreground", "hover"],
+  ["foreground", "pressed"],
+  ["foreground", "card"],
+  ["mutedForeground", "card"],
   ["terminalForeground", "terminalBackground"],
 ] as const;
 

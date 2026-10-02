@@ -80,7 +80,7 @@ function PageRows({
             <View
               backgroundColor={pressed ? "$accent" : "$controlQuiet"}
               borderColor={focused ? "$focusRing" : "$controlQuiet"}
-              borderRadius="$md"
+              borderRadius="$control"
               borderWidth={1}
               justifyContent="center"
               minHeight="$controlDefault"

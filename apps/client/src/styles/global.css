@@ -1,23 +1,16 @@
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.1445 0 0);
-  --card: oklch(1 0 0);
-  --muted: oklch(0.9703 0 0);
-  --muted-foreground: oklch(0.44 0 0);
-  --border: oklch(0.88 0 0);
-  --ring: oklch(0.1445 0 0);
+  /* Mirrors the canvas, content and focus roles in tamagui.config.ts. */
+  --background: #f7f7f7;
+  --foreground: #171717;
+  --ring: #171717;
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: oklch(0.12 0 0);
-    --foreground: oklch(0.9848 0 0);
-    --card: oklch(0.1445 0 0);
-    --muted: oklch(0.2686 0 0);
-    --muted-foreground: oklch(0.76 0 0);
-    --border: oklch(0.34 0 0);
-    --ring: oklch(0.8697 0 0);
+    --background: #000000;
+    --foreground: #ffffff;
+    --ring: #ffffff;
   }
 }
 
@@ -34,6 +27,7 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family:
+    Inter,
     system-ui,
     -apple-system,
     BlinkMacSystemFont,

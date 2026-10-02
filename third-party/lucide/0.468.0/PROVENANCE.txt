@@ -1,0 +1,17 @@
+Retained upstream license for the glyph geometry that
+apps/client/src/ui/atoms/icon-glyphs.ts copies from lucide-react 0.468.0
+(ISC). The package is already in the workspace lockfile as a transitive
+dependency of @vllnt/ui; the client does not depend on it.
+
+Package: https://registry.npmjs.org/lucide-react/-/lucide-react-0.468.0.tgz
+Integrity: sha512-6koYRhnM2N0GGZIdXzSeiNwguv1gt/FAjZOiPl76roBi3xKEXa4WmfpxgQwTTL4KipXjefrnf3oV4IsYhi4JFA==
+LICENSE: the package's own LICENSE file, unchanged.
+LICENSE SHA-256: 1e7290b35280a048667bbf0ebabac1c7fd52a75300e8b2946ac165715997f2bc
+
+Copied glyphs, from the package's dist/esm/icons files: activity,
+arrow-left, arrow-up, chevron-right, circle-alert, circle-check,
+circle-stop, clock-3, ellipsis, list-filter, list-plus, plus, search and x
+(named in camelCase in Maia; clock-3 as clock). Lines, the clock-3 polyline
+and the circle-stop rect are kept as equivalent paths:
+circle-alert "M12 8v4" and "M12 16h.01"; clock-3 "M12 6v6h4.5"; circle-stop
+"M10 9h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z".
