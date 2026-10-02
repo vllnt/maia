@@ -122,22 +122,27 @@ const completedToolItem = (
   };
 };
 
-const count = (value: unknown): number =>
-  typeof value === "number" && Number.isFinite(value)
+/** A token count Claude reported, or zero; the adapter never throws. */
+const tokens = (usage: unknown, name: string): number => {
+  const value = Predicate.isObject(usage)
+    ? Reflect.get(usage, name)
+    : undefined;
+  return typeof value === "number" && Number.isFinite(value)
     ? Math.max(0, Math.round(value))
     : 0;
+};
 
 /**
  * Claude reports input tokens without its cache reads and writes; the
  * vocabulary, like Codex, counts them in. Thinking tokens are part of output.
  */
-const usageItem = (usage: ResultMessage["usage"]): SessionItem => {
-  const cached = count(usage.cache_read_input_tokens);
+const usageItem = (usage: unknown): SessionItem => {
+  const cached = tokens(usage, "cache_read_input_tokens");
   const input =
-    count(usage.input_tokens) +
-    count(usage.cache_creation_input_tokens) +
+    tokens(usage, "input_tokens") +
+    tokens(usage, "cache_creation_input_tokens") +
     cached;
-  const output = count(usage.output_tokens);
+  const output = tokens(usage, "output_tokens");
   return {
     cachedInputTokens: cached,
     inputTokens: input,
@@ -151,7 +156,11 @@ const usageItem = (usage: ResultMessage["usage"]): SessionItem => {
 const resultError = (result: ResultMessage): string | undefined => {
   if (result.subtype === "success")
     return result.is_error ? result.result : undefined;
-  return result.errors.length === 0 ? result.subtype : result.errors.join("\n");
+  const errors: unknown = Reflect.get(result, "errors");
+  const texts = Array.isArray(errors)
+    ? errors.filter((error): error is string => typeof error === "string")
+    : [];
+  return texts.length === 0 ? result.subtype : texts.join("\n");
 };
 
 const extension = (itemType: string, tool?: string): SessionItemExtension => ({
@@ -251,10 +260,12 @@ export class ClaudeItemStream {
       this.#declined.add(message.tool_use_id);
   }
 
+  /** An API error's stand-in answer is no answer: the result reports it. */
   #assistant(message: AssistantMessage): void {
-    const streamed = this.#streamed.has(message.message.id);
-    message.message.content.forEach((block, index) => {
-      const key = `${message.message.id}.${String(index)}`;
+    if (message.error !== undefined) return;
+    const { content, id } = message.message;
+    const streamed = this.#streamed.has(id);
+    content.forEach((block, index) => {
       if (block.type === "tool_use") {
         const item = toolItem(block.name, block.input);
         this.#tools.set(block.id, { item, name: block.name });
@@ -263,23 +274,23 @@ export class ClaudeItemStream {
           item,
           key: block.id,
         });
-      } else if (!streamed && block.type === "text" && block.text.length > 0)
-        this.#once(
-          key,
-          { kind: "message", role: "assistant", text: block.text },
-          "text",
-        );
-      else if (
-        !streamed &&
-        block.type === "thinking" &&
-        block.thinking.length > 0
-      )
-        this.#once(
-          key,
-          { kind: "reasoning", text: block.thinking },
-          "thinking",
-        );
+      } else if (!streamed) this.#wholeBlock(`${id}.${String(index)}`, block);
     });
+  }
+
+  /** Text or a thinking summary that arrived without partial messages. */
+  #wholeBlock(
+    key: string,
+    block: AssistantMessage["message"]["content"][number],
+  ): void {
+    if (block.type === "text" && block.text.length > 0)
+      this.#once(
+        key,
+        { kind: "message", role: "assistant", text: block.text },
+        "text",
+      );
+    if (block.type === "thinking" && block.thinking.length > 0)
+      this.#once(key, { kind: "reasoning", text: block.thinking }, "thinking");
   }
 
   #streamEvent(event: StreamEvent): void {
@@ -384,7 +395,7 @@ export class ClaudeItemStream {
   #result(result: ResultMessage): void {
     const error = this.#interrupted ? undefined : resultError(result);
     if (error !== undefined) this.#error(error, false);
-    this.#once("claude.usage", usageItem(result.usage));
+    this.#once("claude.usage", usageItem(Reflect.get(result, "usage")));
     this.#blocks = new Map();
     this.#declined.clear();
     this.#interrupted = false;

@@ -21,17 +21,23 @@ import type {
   SpawnedProcess,
 } from "@anthropic-ai/claude-agent-sdk";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import type { Connection, Turn } from "@maiaos/protocol";
-import { Effect, FileSystem, Redacted } from "effect";
+import type { Connection, SessionStreamRecord, Turn } from "@maiaos/protocol";
+import { Effect, FileSystem, Redacted, Semaphore } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { storeGatewayKey } from "../../connection/gateway/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import {
+  makeSessionStreamDatabaseOperations,
+  makeSessionStreamHub,
+} from "../../session/stream/index.js";
+import { makeSessionTestDatabase } from "../../testing/database.js";
+import {
   type FakeGateway,
   startFakeGateway,
 } from "../../testing/fake-gateway.js";
+import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
@@ -41,6 +47,7 @@ import {
   unsafeLinkIn,
 } from "./session.js";
 import { claudeSessionLaunchRequest } from "./session-launch.js";
+import { loadClaudeRecording } from "./testing/agent-sdk.js";
 import { ClaudeTurns } from "./turns.js";
 
 // A stand-in for the claude binary: echoes each stdin line and records its launch.
@@ -597,6 +604,80 @@ const gatewaySetup = async (
   };
   return { ...context, activation: gatewayActivation, dependencies, usage };
 };
+
+const throughTurnEnd = (
+  take: Effect.Effect<readonly SessionStreamRecord[], unknown>,
+): Effect.Effect<SessionStreamRecord[], unknown> =>
+  take.pipe(
+    Effect.flatMap((records) =>
+      records.some((record) => record.type === "turn.completed")
+        ? Effect.succeed([...records])
+        : throughTurnEnd(take).pipe(
+            Effect.map((rest) => [...records, ...rest]),
+          ),
+    ),
+  );
+
+describe("Claude Code Session item stream", () => {
+  it("streams the prompt and Claude's messages to an attached viewer", async () => {
+    const recording = await loadClaudeRecording("tools");
+    const context = await setup({
+      beforeResult: recording.messages.filter(
+        (message) => message.type !== "result",
+      ),
+      subscriptionType: "Claude Max",
+    });
+    const records = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const hub = yield* makeSessionStreamHub({
+            epoch: "instance_claude",
+            store: makeSessionStreamDatabaseOperations(
+              makeSessionTestDatabase(),
+              yield* Semaphore.make(1),
+            ),
+          });
+          const viewer = yield* hub.attach("session_claude");
+          const ingest = yield* hub.openIngest("session_claude");
+          const conversation = yield* openClaudeConversation({
+            activation: activation(context.root),
+            dependencies: context.dependencies,
+            items: ingest.items,
+          });
+          ingest.turnStarted("turn_claude");
+          const settled = yield* settle(conversation, "read the README");
+          ingest.turnCompleted(
+            settled._tag === "Success" ? "completed" : "failed",
+          );
+          return yield* throughTurnEnd(viewer.take);
+        }),
+      ),
+    );
+    expect(sessionStreamOrderingViolations(records)).toEqual([]);
+    const completed = records.flatMap((record) =>
+      record.type === "item.completed" ? [record.item] : [],
+    );
+    expect(completed.map((item) => item.kind)).toEqual([
+      "message",
+      "tool_call",
+      "command",
+      "file_change",
+      "file_change",
+      "command",
+      "message",
+      "usage",
+    ]);
+    expect(completed[0]).toEqual({
+      kind: "message",
+      role: "user",
+      text: "read the README",
+    });
+    expect(records.at(-1)).toMatchObject({
+      status: "completed",
+      type: "turn.completed",
+    });
+  });
+});
 
 describe("Claude Code Session on a gateway Connection", () => {
   let fake: FakeGateway | undefined;
