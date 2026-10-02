@@ -1,3 +1,7 @@
+export type {
+  AttachSessionInput,
+  SessionAttachStream,
+} from "./attach-client.js";
 export {
   type CreateSessionInput,
   makeSessionClient,

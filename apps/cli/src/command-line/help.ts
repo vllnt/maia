@@ -573,6 +573,12 @@ const HELP_USAGE_ROWS = [
     6,
     "session history <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]",
   ],
+  // Node stream operations follow the unary inventory, in the same order.
+  [
+    candidate,
+    6,
+    "session attach <session-id> [--after <epoch>:<sequence>] [--no-follow]",
+  ],
   [implemented, 9, "version"],
   [implemented, 15, "recovery"],
   [candidate, 21, "mcp"],

@@ -36,6 +36,7 @@ import {
 } from "../local-node/index.js";
 
 import { makeAgentPermissionCliClient } from "./agent-permission.js";
+import { makeAttachClient } from "./attach-client.js";
 import { makeCodingSessionClient } from "./coding-client.js";
 import { makeRelocateClient } from "./relocate-client.js";
 
@@ -298,5 +299,6 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     ...makeRelocateClient(node),
     ...makeAgentPermissionCliClient(node),
     ...makeCodingSessionClient(node),
+    ...makeAttachClient(node),
   };
 };

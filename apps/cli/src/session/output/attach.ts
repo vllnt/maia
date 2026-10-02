@@ -1,0 +1,233 @@
+import {
+  isNewSessionRecord,
+  reduceSessionAttach,
+  type SessionAttachFrame,
+  type SessionAttachView,
+  type SessionItem,
+  sessionItemText,
+  type SessionOpenItem,
+  type SessionStreamRecord,
+} from "@maiaos/sdk";
+
+/** What the terminal shows: the item on the last line and each item's text. */
+export type AttachRenderState = {
+  /** The last written character was not a line feed. */
+  readonly lineOpen: boolean;
+  /** The item whose text the last write printed. */
+  readonly openItem?: string;
+  readonly view: SessionAttachView;
+  /** Characters of each item's streamed text already written. */
+  readonly written: ReadonlyMap<string, number>;
+};
+
+type Rendered = { readonly state: AttachRenderState; readonly text: string };
+
+type CompletedRecord = Extract<
+  SessionStreamRecord,
+  { readonly type: "item.completed" }
+>;
+type StartedRecord = Extract<
+  SessionStreamRecord,
+  { readonly type: "item.started" }
+>;
+
+const MAX_ARGUMENTS_SHOWN = 200;
+
+const header = (item: SessionItem): string => {
+  switch (item.kind) {
+    case "message":
+      return item.role === "user" ? "user> " : "assistant> ";
+    case "reasoning":
+      return "thinking> ";
+    case "command":
+      return `$ ${item.command}\n`;
+    case "tool_call":
+      return `tool ${item.name} ${(item.arguments ?? "").slice(0, MAX_ARGUMENTS_SHOWN)}\n`;
+    case "approval_request":
+      return "approval? ";
+    case "error":
+      return "error: ";
+    case "file_change":
+    case "usage":
+      return "";
+  }
+};
+
+const footer = (record: CompletedRecord): string => {
+  const { item } = record;
+  const status = record.status === "completed" ? "" : `[${record.status}]\n`;
+  if (item.kind === "command" && item.exitCode !== undefined)
+    return `[exit ${String(item.exitCode)}]\n${status}`;
+  if (item.kind === "file_change")
+    return `${item.changes.map((change) => `${change.change} ${change.path}\n`).join("")}${status}`;
+  if (item.kind === "usage")
+    return `tokens: ${String(item.inputTokens)} in, ${String(item.outputTokens)} out\n`;
+  return status;
+};
+
+/** Appends terminal text and remembers whether its last line is still open. */
+const emit = (rendered: Rendered, text: string): Rendered =>
+  text.length === 0
+    ? rendered
+    : {
+        state: { ...rendered.state, lineOpen: !text.endsWith("\n") },
+        text: `${rendered.text}${text}`,
+      };
+
+const closeLine = (rendered: Rendered): Rendered => {
+  const closed = rendered.state.lineOpen ? emit(rendered, "\n") : rendered;
+  return { ...closed, state: { ...closed.state, openItem: undefined } };
+};
+
+/** Moves to the item's line, opening a fresh one if another item printed last. */
+const onItemLine = (rendered: Rendered, itemId: string): Rendered => {
+  if (rendered.state.openItem === itemId) return rendered;
+  const closed = closeLine(rendered);
+  return { ...closed, state: { ...closed.state, openItem: itemId } };
+};
+
+const writeItemText = (
+  rendered: Rendered,
+  itemId: string,
+  text: string,
+): Rendered => {
+  const shown = rendered.state.written.get(itemId) ?? 0;
+  if (text.length <= shown) return rendered;
+  const positioned = onItemLine(rendered, itemId);
+  const appended = emit(positioned, text.slice(shown));
+  return {
+    ...appended,
+    state: {
+      ...appended.state,
+      written: new Map(appended.state.written).set(itemId, text.length),
+    },
+  };
+};
+
+const renderStarted = (rendered: Rendered, record: StartedRecord): Rendered => {
+  const opened = emit(closeLine(rendered), header(record.item));
+  return writeItemText(
+    {
+      ...opened,
+      state: {
+        ...opened.state,
+        openItem: record.itemId,
+        written: new Map(opened.state.written).set(record.itemId, 0),
+      },
+    },
+    record.itemId,
+    sessionItemText(record.item),
+  );
+};
+
+const renderDelta = (
+  rendered: Rendered,
+  record: Extract<SessionStreamRecord, { readonly type: "item.delta" }>,
+): Rendered => {
+  const shown = rendered.state.written.get(record.itemId);
+  if (shown === undefined) return rendered;
+  const appended = emit(onItemLine(rendered, record.itemId), record.delta);
+  return {
+    ...appended,
+    state: {
+      ...appended.state,
+      written: new Map(appended.state.written).set(
+        record.itemId,
+        shown + record.delta.length,
+      ),
+    },
+  };
+};
+
+const renderCompleted = (
+  rendered: Rendered,
+  record: CompletedRecord,
+): Rendered => {
+  const started = rendered.state.written.has(record.itemId)
+    ? rendered
+    : renderStarted(rendered, { ...record, type: "item.started" });
+  const finished = writeItemText(
+    started,
+    record.itemId,
+    sessionItemText(record.item),
+  );
+  return emit(closeLine(finished), footer(record));
+};
+
+const renderRecord = (
+  rendered: Rendered,
+  record: SessionStreamRecord,
+): Rendered => {
+  switch (record.type) {
+    case "turn.started":
+      return emit(closeLine(rendered), `## turn ${record.turnId}\n`);
+    case "turn.completed":
+      return emit(
+        closeLine(rendered),
+        `## turn ${record.turnId} ${record.status}\n`,
+      );
+    case "item.started":
+      return renderStarted(rendered, record);
+    case "item.delta":
+      return renderDelta(rendered, record);
+    case "item.completed":
+      return renderCompleted(rendered, record);
+  }
+};
+
+/** A late viewer sees each open item's text so far, then its live deltas. */
+const renderOpenItems = (
+  rendered: Rendered,
+  openItems: readonly SessionOpenItem[],
+): Rendered =>
+  openItems.reduce(
+    (current, open) =>
+      current.state.written.has(open.itemId)
+        ? writeItemText(current, open.itemId, open.text)
+        : current,
+    rendered,
+  );
+
+const renderFrameText = (
+  state: AttachRenderState,
+  frame: SessionAttachFrame,
+): Rendered => {
+  const start: Rendered = { state, text: "" };
+  if (frame.kind === "records")
+    return frame.data.records
+      .filter((record) => isNewSessionRecord(state.view, record))
+      .reduce(renderRecord, start);
+  if (frame.kind === "synchronized")
+    return renderOpenItems(start, frame.data.openItems);
+  if (frame.kind === "attached" && frame.data.mode === "snapshot")
+    return state.view.sequence === 0
+      ? start
+      : emit(
+          closeLine({ state: { ...state, written: new Map() }, text: "" }),
+          "-- resynchronized --\n",
+        );
+  return start;
+};
+
+export const initialAttachRenderState = (
+  view: SessionAttachView,
+): AttachRenderState => ({ lineOpen: false, view, written: new Map() });
+
+/**
+ * Renders one frame as terminal text and reduces it into the view with the
+ * shared reducer. A delta prints at once on its item's line.
+ */
+export const renderSessionAttachFrame = (
+  state: AttachRenderState,
+  frame: SessionAttachFrame,
+): Rendered => {
+  const rendered = renderFrameText(state, frame);
+  return {
+    state: { ...rendered.state, view: reduceSessionAttach(state.view, frame) },
+    text: rendered.text,
+  };
+};
+
+/** Ends any line the stream left open. */
+export const finishSessionAttachRender = (state: AttachRenderState): string =>
+  state.lineOpen ? "\n" : "";

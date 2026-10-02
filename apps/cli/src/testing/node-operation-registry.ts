@@ -1,7 +1,10 @@
 import type {
   LocalNodeClient,
   localNodeRequestPayloadSchema,
+  NodeApiObservationFrame,
+  SessionAttachFrame,
 } from "@maiaos/sdk";
+import type * as SdkNodeEffect from "@maiaos/sdk/node/effect";
 import type { VoiceOrchestratorClient } from "@maiaos/sdk/voice-orchestrator";
 
 type LocalNodeProtocolMethod = ReturnType<
@@ -1014,6 +1017,40 @@ export const CLI_NODE_OPERATION_INVENTORY: readonly CliNodeOperationInventoryEnt
       })
     : [];
 
-export const CLI_NODE_OPERATION_USAGE = CLI_NODE_OPERATION_INVENTORY.flatMap(
-  (entry) => ("usage" in entry ? [entry.usage, ...entry.additionalUsages] : []),
-);
+type StreamInventoryRow = readonly [
+  operationId:
+    NodeApiObservationFrame["operationId"] | SessionAttachFrame["operationId"],
+  sdkStream: keyof typeof SdkNodeEffect,
+  usage: string,
+];
+
+/**
+ * CLI commands of Node stream operations: the WebSocket operation they attach
+ * to and the SDK Effect stream they read.
+ */
+const streamInventoryRows = [
+  [
+    "session.attach",
+    "attachSessionEffect",
+    "maia [--json] [--profile <name>] session attach <session-id> [--after <epoch>:<sequence>] [--no-follow]",
+  ],
+] as const satisfies readonly StreamInventoryRow[];
+
+export const CLI_NODE_STREAM_INVENTORY: readonly {
+  readonly classification: "callable_source_candidate_release_disabled";
+  readonly operationId: StreamInventoryRow[0];
+  readonly sdkStream: StreamInventoryRow[1];
+  readonly usage: string;
+}[] = streamInventoryRows.map(([operationId, sdkStream, usage]) => ({
+  classification: "callable_source_candidate_release_disabled" as const,
+  operationId,
+  sdkStream,
+  usage,
+}));
+
+export const CLI_NODE_OPERATION_USAGE = [
+  ...CLI_NODE_OPERATION_INVENTORY.flatMap((entry) =>
+    "usage" in entry ? [entry.usage, ...entry.additionalUsages] : [],
+  ),
+  ...CLI_NODE_STREAM_INVENTORY.map((entry) => entry.usage),
+];

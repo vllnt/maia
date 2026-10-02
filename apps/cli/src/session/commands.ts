@@ -31,6 +31,7 @@ import {
 } from "../command-line/index.js";
 
 import { runAgentPermissionCommand } from "./agent-permission.js";
+import { runSessionAttach } from "./attach.js";
 import type { CreateSessionInput, StartSessionInput } from "./client.js";
 import { runSessionArchive, runSessionDiff } from "./coding-commands.js";
 import { runSessionRelocateCommand } from "./relocate-commands.js";
@@ -638,7 +639,7 @@ const isDiscoverySubcommand = (
   new Set<string | undefined>(DISCOVERY_SUBCOMMANDS).has(value);
 
 const SESSION_USAGE =
-  "Usage: maia session <adopt|adopt-confirm|archive|create|diff|events|history|inbox|list|message|observe|resume|show|start|stop>";
+  "Usage: maia session <adopt|adopt-confirm|archive|attach|create|diff|events|history|inbox|list|message|observe|resume|show|start|stop>";
 
 /** History and adoption load with their first use, like a command family. */
 const runSessionDiscovery = (
@@ -652,33 +653,40 @@ const runSessionDiscovery = (
     ),
   );
 
+const SESSION_SUBCOMMANDS = new Map<
+  string,
+  (tokens: readonly string[], context: CommandContext) => CommandEffect
+>([
+  ["agent-permission", runAgentPermissionCommand],
+  ["archive", runSessionArchive],
+  ["attach", runSessionAttach],
+  ["create", runSessionCreate],
+  ["diff", runSessionDiff],
+  ["events", runSessionEvents],
+  ["inbox", runSessionInbox],
+  ["list", runSessionList],
+  ["message", runSessionMessage],
+  ["observe", runSessionObserve],
+  ["relocate", runSessionRelocateCommand],
+  ["resume", runSessionResume],
+  ["show", runSessionShow],
+  ["start", runSessionStart],
+  ["stop", runSessionStop],
+]);
+
 export const runSessionCommand = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect => {
-  const [subcommand, ...rest] = tokens;
+  const [subcommand = "", ...rest] = tokens;
   if (isDiscoverySubcommand(subcommand))
     return runSessionDiscovery(subcommand, rest, context);
-  if (subcommand === "agent-permission")
-    return runAgentPermissionCommand(rest, context);
-  if (subcommand === "archive") return runSessionArchive(rest, context);
-  if (subcommand === "create") return runSessionCreate(rest, context);
-  if (subcommand === "diff") return runSessionDiff(rest, context);
-  if (subcommand === "relocate")
-    return runSessionRelocateCommand(rest, context);
-  if (subcommand === "events") return runSessionEvents(rest, context);
-  if (subcommand === "inbox") return runSessionInbox(rest, context);
-  if (subcommand === "list") return runSessionList(rest, context);
-  if (subcommand === "message") return runSessionMessage(rest, context);
-  if (subcommand === "observe") return runSessionObserve(rest, context);
-  if (subcommand === "resume") return runSessionResume(rest, context);
-  if (subcommand === "show") return runSessionShow(rest, context);
   if (subcommand === "spawn") {
     throw new CliArgumentError(
       "Session spawn is unavailable in the CLI; runtime qualification is incomplete.",
     );
   }
-  if (subcommand === "start") return runSessionStart(rest, context);
-  if (subcommand === "stop") return runSessionStop(rest, context);
-  throw new CliArgumentError(SESSION_USAGE);
+  const run = SESSION_SUBCOMMANDS.get(subcommand);
+  if (run === undefined) throw new CliArgumentError(SESSION_USAGE);
+  return run(rest, context);
 };

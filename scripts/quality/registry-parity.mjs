@@ -8,9 +8,9 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 156;
+export const EXPECTED_HELP_USAGE_COUNT = 157;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 24;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 132;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 133;
 export const EXPECTED_HELP_FAMILY_COUNT = 26;
 export const EXPECTED_REGISTRY_DIGEST =
   "sha256:acc677337ea124afc4e38d70a3c42372d6d72414658bbdc43d1d0024c4123f9b";
@@ -375,6 +375,8 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   protocolMethods: ReadonlyArray<string>;
  *   sdkFeatureBindings: ReadonlyArray<SdkFeatureBinding>;
  *   sdkOperations: ReadonlyArray<string>;
+ *   streamInventory?: ReadonlyArray<StreamInventoryRow>;
+ *   streamOperations?: ReadonlyArray<string>;
  *   voiceToolBindings: ReadonlyArray<VoiceToolBinding>;
  * }>} CatalogSources
  */
@@ -403,6 +405,8 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   protocolMethods: ReadonlyArray<string>;
  *   sdkFeatureBindings: ReadonlyArray<SdkFeatureBinding>;
  *   sdkOperations: ReadonlyArray<string>;
+ *   streamInventory: ReadonlyArray<StreamInventoryRow>;
+ *   streamOperations: ReadonlyArray<string>;
  *   voiceToolBindings: ReadonlyArray<VoiceToolBinding>;
  * }>} ParsedSources
  */
@@ -702,6 +706,44 @@ export const parseCliInventory = (source) => {
   return [...(block[1] ?? "").matchAll(pattern)].flatMap((match) =>
     parseInventoryMatch(match, suffix),
   );
+};
+
+/**
+ * @typedef {Readonly<{
+ *   operationId: string;
+ *   sdkStream: string;
+ *   usage: string;
+ * }>} StreamInventoryRow
+ */
+
+/**
+ * CLI commands of Node stream operations: `[operation, SDK stream, usage]`.
+ * @param {string} source
+ * @returns {ReadonlyArray<StreamInventoryRow>}
+ */
+export const parseCliStreamInventory = (source) => {
+  const block =
+    /const streamInventoryRows = \[([\s\S]*?)\] as const satisfies readonly StreamInventoryRow\[\]/u.exec(
+      source,
+    );
+  if (block === null) return [];
+  const pattern =
+    /\[\s*"([a-z][a-z0-9.-]*)"\s*,\s*"([A-Za-z][A-Za-z0-9]*)"\s*,\s*"([^"]+)"\s*,?\s*\]/gu;
+  return [...(block[1] ?? "").matchAll(pattern)].flatMap((match) =>
+    match[1] === undefined || match[2] === undefined || match[3] === undefined
+      ? []
+      : [{ operationId: match[1], sdkStream: match[2], usage: match[3] }],
+  );
+};
+
+/** @param {string} source @returns {ReadonlyArray<string>} */
+export const parseStreamOperationIds = (source) => {
+  const block = /NODE_API_STREAM_OPERATION_IDS = \[([\s\S]*?)\] as const/u.exec(
+    source,
+  );
+  return block === null
+    ? []
+    : quotedMatches(block[1] ?? "", /"([a-z][a-z0-9.-]*)"/gu);
 };
 
 /**
@@ -1152,9 +1194,12 @@ const inspectMethodPairs = (sources) => {
 /** @param {CatalogSources} sources */
 const inspectUsagePairs = (sources) => {
   const helpUsages = sources.helpRows.map((row) => row.usage);
-  const inventoryUsages = sources.inventory.flatMap((row) =>
-    row.usage === false ? [] : [row.usage],
-  );
+  const inventoryUsages = [
+    ...sources.inventory.flatMap((row) =>
+      row.usage === false ? [] : [row.usage],
+    ),
+    ...(sources.streamInventory ?? []).map((row) => row.usage),
+  ];
   const publicHelp = helpUsages.filter((usage) => !isHelpOnlyUsage(usage));
   return [
     ...inspectPair(
@@ -1373,10 +1418,19 @@ const inspectFeatureRegistry = (sources) => {
   ];
 };
 
+/** Each stream command names a protocol stream operation; TypeScript checks its SDK stream. @param {CatalogSources} sources */
+const inspectStreamInventory = (sources) =>
+  (sources.streamInventory ?? []).flatMap((row) => [
+    ...((sources.streamOperations ?? []).includes(row.operationId)
+      ? []
+      : [`CLI stream inventory names unknown operation ${row.operationId}`]),
+  ]);
+
 /** @param {CatalogSources} sources */
 const inspectCatalogPairs = (sources) => [
   ...inspectMethodPairs(sources),
   ...inspectUsagePairs(sources),
+  ...inspectStreamInventory(sources),
   ...inspectVoiceToolBindings(sources),
   ...inspectFeatureRegistry(sources),
 ];
@@ -1524,15 +1578,39 @@ const inspectLockedInvariants = (cases, families, digest) => {
 };
 
 /**
+ * A CLI command of a Node stream operation: a read that resumes from a cursor.
+ * @param {StreamInventoryRow} row
+ * @param {ReadonlyMap<string, HelpUsageRow>} helpByUsage
+ * @returns {RegistryParityCase}
+ */
+const buildStreamCase = (row, helpByUsage) => {
+  const help = helpByUsage.get(row.usage) ?? false;
+  return {
+    classification: "callable_source_candidate_release_disabled",
+    helpAvailability: help === false ? "omitted" : help.availability,
+    helpFamily: help === false ? false : help.family,
+    helpUsage: row.usage,
+    kind: "read",
+    method: row.operationId,
+    presentation: { cli: "lossless", sdk: "lossless" },
+    recovery: "cursor_replay",
+    releaseStatus: "source_implemented_candidate",
+    sdkOperation: row.sdkStream,
+  };
+};
+
+/**
  * @param {ReadonlyArray<HelpUsageRow>} helpRows
  * @param {ReadonlyArray<InventoryRow>} inventory
+ * @param {ReadonlyArray<StreamInventoryRow>} [streamInventory]
  */
-const buildRegistryCases = (helpRows, inventory) => {
+const buildRegistryCases = (helpRows, inventory, streamInventory = []) => {
   const helpByUsage = new Map(helpRows.map((row) => [row.usage, row]));
   // `login gateway` is a login usage that one Node operation also owns.
   const operationUsages = new Set(inventory.map((row) => row.usage));
   return [
     ...inventory.map((row) => buildInventoryCase(row, helpByUsage)),
+    ...streamInventory.map((row) => buildStreamCase(row, helpByUsage)),
     ...helpRows
       .filter(
         (row) => isHelpOnlyUsage(row.usage) && !operationUsages.has(row.usage),
@@ -2050,6 +2128,8 @@ const parseLoadedSources = (required) => ({
     requiredText(required.sdkFeatureBindings),
   ),
   sdkOperations: parseAllSdkOperations(required),
+  streamInventory: parseCliStreamInventory(requiredText(required.inventory)),
+  streamOperations: parseStreamOperationIds(requiredText(required.methods)),
   voiceToolBindings: parseVoiceToolBindings(requiredText(required.voicePolicy)),
 });
 
@@ -2067,6 +2147,8 @@ const catalogFromParsed = (parsed, snapshot) => ({
   protocolMethods: parsed.protocolMethods,
   sdkFeatureBindings: parsed.sdkFeatureBindings,
   sdkOperations: parsed.sdkOperations,
+  streamInventory: parsed.streamInventory,
+  streamOperations: parsed.streamOperations,
   voiceToolBindings: parsed.voiceToolBindings,
 });
 
@@ -2093,11 +2175,20 @@ const loadedParseFindings = (parsed) => [
     parsed.sdkFeatureBindings.length,
   ),
   ...emptyParseFinding("voice tool bindings", parsed.voiceToolBindings.length),
+  ...emptyParseFinding("CLI stream inventory", parsed.streamInventory.length),
+  ...emptyParseFinding(
+    "Node API stream operations",
+    parsed.streamOperations.length,
+  ),
 ];
 
 /** @param {ParsedSources} parsed @param {SnapshotDrift} snapshot @param {string} root */
 const loadedFindings = (parsed, snapshot, root) => {
-  const cases = buildRegistryCases(parsed.helpRows, parsed.inventory);
+  const cases = buildRegistryCases(
+    parsed.helpRows,
+    parsed.inventory,
+    parsed.streamInventory,
+  );
   const digest = createHelpRegistryDigest(
     parsed.helpRows.map((row) => row.usage),
   );

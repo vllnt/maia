@@ -664,6 +664,7 @@ const makeDefaultCliDependencies = (
       names: [
         "acknowledgeAttachedSessionDelivery",
         "archiveSession",
+        "attachSession",
         "checkAttachedSessionInbox",
         "applyExecutionRelocation",
         "confirmAgentPermission",

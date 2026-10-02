@@ -64,6 +64,8 @@ const SLICE_ENTRY_DELTA = 142;
 // S18 project-guard scope and its output entry add four.
 const SCOPE_ENTRY_DELTA = 64;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
+// S12b: `maia session attach`, its renderer and attach client.
+const S12B_ENTRY_DELTA = 6;
 // EF2: the process runtime and its deferred Stdio reader (bootstrap/process,
 // bootstrap/stdio), the deferred CLI services (cli/services), the JSON
 // decoder and its deferred Schema half (command-line/json,
@@ -346,7 +348,8 @@ void test("keeps current product pack growth under the review trigger", () => {
     APPROVED_ENTRY_COUNT +
       SLICE_ENTRY_DELTA +
       SCOPE_ENTRY_DELTA +
-      EFFECT_ENTRY_DELTA -
+      EFFECT_ENTRY_DELTA +
+      S12B_ENTRY_DELTA -
       OMITTED_BUILD_ENTRY_COUNT,
   );
 });
@@ -392,7 +395,7 @@ void test("keeps Node clients off the startup and help paths", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 156);
+  assert.equal(HELP_USAGE.length, 157);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -408,7 +411,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    156,
+    157,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

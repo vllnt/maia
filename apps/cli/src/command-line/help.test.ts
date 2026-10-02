@@ -8,6 +8,7 @@ import { runTestCli } from "../testing/cli.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_OPERATION_USAGE,
+  CLI_NODE_STREAM_INVENTORY,
 } from "../testing/node-operation-registry.js";
 
 import {
@@ -81,7 +82,7 @@ const familyBudget = (family: string): number => {
 };
 
 void test("keeps the canonical usage rows in HELP_USAGE order", () => {
-  assert.equal(HELP_USAGE.length, 156);
+  assert.equal(HELP_USAGE.length, 157);
   assert.deepEqual(HELP_USAGE, [
     ...AGENT_HELP_USAGE,
     ...CLI_NODE_OPERATION_USAGE,
@@ -111,8 +112,13 @@ void test("classifies every usage from the executable node-operation registry", 
         : [],
     ),
   );
+  const streamByUsage = new Map<string, string>(
+    CLI_NODE_STREAM_INVENTORY.map(
+      (entry) => [entry.usage, entry.classification] as const,
+    ),
+  );
 
-  assert.equal(inventoryByUsage.size, 146);
+  assert.equal(inventoryByUsage.size + streamByUsage.size, 147);
   assert.deepEqual(
     HELP_USAGE.map((usage) => helpUsageAvailability(usage)),
     HELP_USAGE.map((usage) => {
@@ -127,7 +133,8 @@ void test("classifies every usage from the executable node-operation registry", 
         return "source_implemented_candidate";
       if ((LOGIN_HELP_USAGE as readonly string[]).includes(usage))
         return "source_implemented_candidate";
-      const classification = inventoryByUsage.get(usage);
+      const classification =
+        inventoryByUsage.get(usage) ?? streamByUsage.get(usage);
       assert.ok(
         classification === "callable_foundation" ||
           classification === "callable_source_candidate_release_disabled",
@@ -183,7 +190,7 @@ void test("projects a classified JSON index without a usage dump", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    156,
+    157,
   );
   assert.equal(
     result.commands.find((command) => command.name === "agent")
@@ -198,7 +205,7 @@ void test("projects a classified JSON index without a usage dump", () => {
   assert.equal(
     result.commands.find((command) => command.name === "session")
       ?.candidateUsageCount,
-    17,
+    18,
   );
   assert.equal(
     result.commands.find((command) => command.name === "turn")
@@ -436,9 +443,10 @@ void test("help registry availability matches the executable operation inventory
         ]
       : [],
   );
+  const callable = [...rows, ...CLI_NODE_STREAM_INVENTORY];
   assert.deepEqual(
-    rows.map((entry) => helpUsageAvailability(entry.usage)),
-    rows.map((entry) =>
+    callable.map((entry) => helpUsageAvailability(entry.usage)),
+    callable.map((entry) =>
       entry.classification === "callable_foundation"
         ? "implemented"
         : "source_implemented_candidate",

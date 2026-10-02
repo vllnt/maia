@@ -124,11 +124,13 @@ import type { RunLedgerCliDependencies } from "../run-ledger/index.js";
 import type {
   ApplyExecutionRelocationInput,
   ArchiveSessionInput,
+  AttachSessionInput,
   CreateSessionInput,
   DiffSessionInput,
   makeSessionClient,
   PlanExecutionRelocationInput,
   ReconcileExecutionRelocationInput,
+  SessionAttachStream,
   StartSessionInput,
 } from "../session/index.js";
 import type {
@@ -179,6 +181,10 @@ export type CliDependencies = Partial<
   readonly archiveSession?: (
     input: ArchiveSessionInput,
   ) => CliNodeEffect<SessionArchiveResult>;
+  /** One Session's item stream; the command reattaches after its cursor. */
+  readonly attachSession?: (
+    input: AttachSessionInput,
+  ) => CliNodeEffect<SessionAttachStream>;
   readonly attachWorkspaceMembership?: (
     input: AttachWorkspaceMembershipInput,
   ) => CliNodeEffect<WorkspaceMembershipAttachResult>;
