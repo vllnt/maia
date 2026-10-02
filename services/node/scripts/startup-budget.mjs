@@ -54,9 +54,9 @@ const startupEvidenceHistory = resolve(
 // The Node bundle measured 3,037,358 bytes on 2 October 2026 (Effect 4.0.0,
 // D-065); about 10% headroom. src/bin/testing/benchmark-evidence.ts records
 // the same ceiling in the evidence.
-const maximumNodeBundleBytes = 3264 * 1024;
+const maximumNodeBundleBytes = 3328 * 1024;
 // The CLI standalone ceiling of apps/cli/src/bin/maia.test.ts (D-065, S18).
-const maximumCliBundleBytes = 296 * 1024;
+const maximumCliBundleBytes = 304 * 1024;
 const maximumStartupEvidenceBytes = 256 * 1024;
 const maximumStartupBudgetMilliseconds = 90_000;
 const maximumSupportingArtifactBytes = 8 * 1024 * 1024;

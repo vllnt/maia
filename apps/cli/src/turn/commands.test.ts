@@ -497,7 +497,7 @@ void test("routes ordinary turn commands to the node boundary", async () => {
     help.result.commands.map((command) => command.name),
     [...HELP_FAMILY_NAMES],
   );
-  assert.equal(help.result.commands.length, 25);
+  assert.equal(help.result.commands.length, 26);
   assert.equal(
     help.result.commands.some((command) => command.name === "turn"),
     true,
