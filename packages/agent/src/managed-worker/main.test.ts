@@ -10,15 +10,23 @@ import { fileURLToPath } from "node:url";
 import { encodeManagedPiWorkerCommand } from "./protocol.js";
 
 const workerEntry = join(dirname(fileURLToPath(import.meta.url)), "main.js");
-const timeout = <T>(promise: Promise<T>, milliseconds: number): Promise<T> =>
-  Promise.race([
+// A hang guard, not a sleep: the test waits for the worker's own events. A cold
+// Pi worker starts in about 1 s on a laptop and took 6.7 s on a loaded CI
+// runner, so the guard leaves room for that cold start.
+const WORKER_HANG_GUARD_MS = 30_000;
+const timeout = <T>(promise: Promise<T>, milliseconds: number): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
     promise,
-    new Promise<never>((_, reject) =>
-      setTimeout(() => {
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
         reject(new Error("worker deadline expired"));
-      }, milliseconds),
-    ),
-  ]);
+      }, milliseconds);
+    }),
+  ]).finally(() => {
+    clearTimeout(timer);
+  });
+};
 
 void test("delivers a credential to a real worker without files or output leakage", async () => {
   const root = await mkdtemp(join(tmpdir(), "maia-worker-credential-"));
@@ -51,6 +59,12 @@ void test("delivers a credential to a real worker without files or output leakag
   const exited = new Promise<null | number>((resolve) =>
     child.once("exit", resolve),
   );
+  const exitedBeforeInitialization = exited.then((code) => {
+    if (!stdout.includes('"type":"initialized"'))
+      throw new Error(
+        `worker exited with ${String(code)} before initializing: ${stderr}`,
+      );
+  });
   try {
     child.stdin.write(
       encodeManagedPiWorkerCommand({
@@ -74,7 +88,10 @@ void test("delivers a credential to a real worker without files or output leakag
         workingDirectory: root,
       }),
     );
-    await timeout(initialized, 10_000);
+    await timeout(
+      Promise.race([initialized, exitedBeforeInitialization]),
+      WORKER_HANG_GUARD_MS,
+    );
     child.stdin.write(
       encodeManagedPiWorkerCommand({
         requestId: "shutdown-process",
@@ -82,7 +99,7 @@ void test("delivers a credential to a real worker without files or output leakag
       }),
     );
     child.stdin.end();
-    assert.equal(await timeout(exited, 10_000), 0);
+    assert.equal(await timeout(exited, WORKER_HANG_GUARD_MS), 0);
     assert.match(stdout, /"type":"initialized"/u);
     assert.match(stdout, /"type":"shutdown.complete"/u);
     const secrets = [access, refresh, accountId];
