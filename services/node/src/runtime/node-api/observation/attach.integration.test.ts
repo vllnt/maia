@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
 import { type CliDependencies, type CliIo, makeCli } from "@maiaos/cli";
 import {
@@ -21,9 +22,11 @@ import { attachSession } from "@maiaos/sdk/node";
 import { Effect, Exit, Fiber, type Scope, Semaphore, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { ClaudeItemStream } from "../../../harness/claude/index.js";
 import {
   makeSessionStreamDatabaseOperations,
   makeSessionStreamHub,
+  type SessionItemSink,
   type SessionStreamDatabaseOperations,
   type SessionStreamHub,
 } from "../../../session/stream/index.js";
@@ -235,6 +238,79 @@ const percentile = (values: readonly number[], fraction: number): number => {
 
 type Emitted = Map<string, number>;
 
+/** How a synthetic harness reports one streamed answer. */
+type SyntheticHarness = {
+  readonly complete: (key: string) => void;
+  readonly delta: (key: string, text: string) => void;
+  readonly start: (key: string) => void;
+};
+
+/** Reports straight to the Session's item sink, as an adapter does. */
+const directHarness = (items: SessionItemSink): SyntheticHarness => ({
+  complete: (key) => {
+    items.itemCompleted({
+      item: { kind: "message", role: "assistant", text: "done" },
+      key,
+      status: "completed",
+    });
+  },
+  delta: (key, text) => {
+    items.itemDelta({ key, text });
+  },
+  start: (key) => {
+    items.itemStarted({
+      item: { kind: "message", role: "assistant", text: "" },
+      key,
+    });
+  },
+});
+
+const claudeEvent = (event: Record<string, unknown>): SDKMessage =>
+  Object.fromEntries<unknown>([
+    ["event", event],
+    ["parent_tool_use_id", JSON.parse("null") as null],
+    ["session_id", "11111111-1111-4111-8111-111111111111"],
+    ["type", "stream_event"],
+    ["uuid", "00000000-0000-4000-8000-000000000000"],
+  ]) as unknown as SDKMessage;
+
+/** Claude Agent SDK partial messages, one answer per message, through its adapter. */
+const claudeHarness = (items: SessionItemSink): SyntheticHarness => {
+  const stream = new ClaudeItemStream(items);
+  return {
+    complete: () => {
+      stream.observe(claudeEvent({ index: 0, type: "content_block_stop" }));
+      stream.observe(claudeEvent({ type: "message_stop" }));
+    },
+    delta: (_key, text) => {
+      stream.observe(
+        claudeEvent({
+          delta: { text, type: "text_delta" },
+          index: 0,
+          type: "content_block_delta",
+        }),
+      );
+    },
+    start: (key) => {
+      stream.observe(
+        claudeEvent({ message: { id: key }, type: "message_start" }),
+      );
+      stream.observe(
+        claudeEvent(
+          Object.fromEntries<unknown>([
+            ["content_block", { text: "", type: "text" }],
+            ["index", 0],
+            ["type", "content_block_start"],
+          ]),
+        ),
+      );
+    },
+  };
+};
+
+const HARNESSES = { claude: claudeHarness, direct: directHarness };
+type HarnessName = keyof typeof HARNESSES;
+
 /**
  * A synthetic harness: every Session streams one answer, a delta every 20 ms,
  * and completes it every five deltas so the durable lane commits too.
@@ -244,12 +320,14 @@ const streamSession = (
   input: {
     readonly durationMs: number;
     readonly emitted: Emitted;
+    readonly harness: HarnessName;
     readonly sessionId: string;
   },
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
       const ingest = yield* fixture.hub.openIngest(input.sessionId);
+      const harness = HARNESSES[input.harness](ingest.items);
       ingest.turnStarted("turn_bench");
       const steps = Math.floor(input.durationMs / 20);
       yield* Effect.forEach(
@@ -257,20 +335,11 @@ const streamSession = (
         (index) =>
           Effect.gen(function* () {
             const key = `item_${String(Math.floor(index / 5))}`;
-            if (index % 5 === 0)
-              ingest.items.itemStarted({
-                item: { kind: "message", role: "assistant", text: "" },
-                key,
-              });
+            if (index % 5 === 0) harness.start(key);
             const marker = `<${input.sessionId}:${String(index)}>`;
             input.emitted.set(marker, performance.now());
-            ingest.items.itemDelta({ key, text: marker });
-            if (index % 5 === 4)
-              ingest.items.itemCompleted({
-                item: { kind: "message", role: "assistant", text: "done" },
-                key,
-                status: "completed",
-              });
+            harness.delta(key, marker);
+            if (index % 5 === 4) harness.complete(key);
             yield* Effect.sleep("20 millis");
           }),
         { discard: true },
@@ -288,7 +357,11 @@ type LatencyRun = {
 
 const measureCliLatency = (
   fixture: Fixture,
-  input: { readonly sessions: number; readonly viewers: number },
+  input: {
+    readonly harness: HarnessName;
+    readonly sessions: number;
+    readonly viewers: number;
+  },
 ) =>
   Effect.gen(function* () {
     const ids = sessionIds(input.sessions);
@@ -309,7 +382,13 @@ const measureCliLatency = (
     const started = performance.now();
     yield* Effect.forEach(
       ids,
-      (sessionId) => streamSession(fixture, { durationMs, emitted, sessionId }),
+      (sessionId) =>
+        streamSession(fixture, {
+          durationMs,
+          emitted,
+          harness: input.harness,
+          sessionId,
+        }),
       { concurrency: "unbounded", discard: true },
     );
     const seconds = (performance.now() - started) / 1000;
@@ -356,17 +435,17 @@ const untilSynchronized = (
   );
 
 describe("session.attach over the real Node API", () => {
-  it(
-    "renders harness deltas as CLI lines within the latency budget at 1 and 100 Sessions",
-    async () => {
+  it.each(["direct", "claude"] as const)(
+    "renders %s harness deltas as CLI lines within the latency budget at 1 and 100 Sessions",
+    async (harness) => {
       const one = await withFixture(1, (fixture) =>
-        measureCliLatency(fixture, { sessions: 1, viewers: 1 }),
+        measureCliLatency(fixture, { harness, sessions: 1, viewers: 1 }),
       );
       const hundred = await withFixture(100, (fixture) =>
-        measureCliLatency(fixture, { sessions: 100, viewers: 6 }),
+        measureCliLatency(fixture, { harness, sessions: 100, viewers: 6 }),
       );
-      report("1 Session", one);
-      report("100 Sessions", hundred);
+      report(`${harness}, 1 Session`, one);
+      report(`${harness}, 100 Sessions`, hundred);
       expect(one.latencies.length).toBeGreaterThan(100);
       expect(hundred.latencies.length).toBeGreaterThan(600);
       expect(percentile(one.latencies, 0.95)).toBeLessThan(100);
