@@ -23,6 +23,7 @@ Current source status lives in the component READMEs and the
 
 - [Swarm coordination: primitives and Skills](./maia-swarm/coordination.md)
 - [External brain and vendor executors (v1)](./maia-swarm/external-executors.md)
+- [Codex and Claude Code usability audit](./maia-swarm/usability-audit.md)
 - [Maia Swarm architecture](./maia-swarm/architecture.md)
 - [Coordinator](./coordinator.md)
 

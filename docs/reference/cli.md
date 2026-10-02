@@ -276,6 +276,9 @@ Vendor executor Sessions (S3, S4a, S4c, S6).
 … mcp
 ```
 
+- Every Session mutation takes the Session's revision, `turn interrupt`
+  included: `turn show` returns it as `sessionRevision`. A stale revision
+  fails with exit 75, and the message names the current one.
 - Stop, resume and wait semantics are in
   [vendor executors](../maia-swarm/external-executors.md#stop-resume-and-wait).
   CLI specifics: `session stop` waits at most 3 seconds for runtime teardown;

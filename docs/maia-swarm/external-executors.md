@@ -93,8 +93,10 @@ process belongs to Maia's process manager
   `session observe`, and interrupt, stop or resume. Its `registry-lock.json`
   claims only registered commands and is checked by the HPS0 bundle contract.
   Load it with `claude --plugin-dir plugins/maia`, or add the repository as a
-  marketplace and install `maia@maiaos`. A Codex packaging of the Skill is
-  pending (S4a).
+  marketplace and install `maia@maiaos`. Codex 0.160 and later install the
+  same plugin from the same marketplace (`codex plugin marketplace add
+<checkout>`, then `codex plugin add maia@maiaos`), Skill and MCP server
+  included ([usability audit](./usability-audit.md)).
 - The Skill never runs `integration` commands; a person approves
   executables. When the user asks, it lists accounts, creates a Codex account
   and hands the user its device code, or stores a model-provider key from

@@ -25,22 +25,22 @@ built so that path stays open; see [Direction](#direction-an-agent-hub).
 
 ## Status
 
-| Capability                                                                                                                              | Status                         |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| Maia Node: SQLite state, authenticated loopback HTTP API, ordered events, receipts and restart recovery                                 | Implemented (source candidate) |
-| Worker Sessions for Claude Code (Agent SDK) and Codex (`codex app-server`), read-only in a Maia-created Git worktree                    | Implemented (source candidate) |
-| `maia login`: one sign-in for worker accounts and model providers; `session create --executor` picks the account with most usage left   | Implemented (source candidate) |
-| Fan-out and join: `session create`, `start`, `stop`, `resume`, `observe`; `turn send`, `wait`, `interrupt`                              | Implemented (source candidate) |
-| `maia mcp`: 21 coordinator tools generated from the protocol registry; the `maia` Claude Code plugin and its `maia-orchestration` Skill | Implemented (source candidate) |
-| `maia agent`: Maia's own interactive coding agent on the official Pi SDK                                                                | Implemented (source candidate) |
-| Native process hosts: macOS (cooperative) and Linux (cgroup v2 with Landlock and seccomp); Windows is unsupported in v1                 | Implemented (source candidate) |
-| Desktop app (Tauri) and shared Expo client: live Session list and Node status; not packaged or signed                                   | Implemented (source candidate) |
-| Advisory port and lock leases for agents sharing one machine (S16)                                                                      | In progress                    |
-| Live Session streaming and `maia session attach` (S12); host and agent observability (S15)                                              | Planned                        |
-| Run ledger (S19), agent messaging (S17), roles and guards (S18), emergency hold (S20)                                                   | Planned                        |
-| Coding workers with write access and review (S5); one harness configurator for Claude Code, Codex, Pi and Cursor (S13); Skills (S22)    | Planned                        |
-| Fleet setup over SSH (S14); release channels, installer and `maia update` (RL0–RL5); Maia Agent as a Node worker                        | Planned                        |
-| Organization agent hub: team Workspaces, principals and grants, A2A interop, Control and Execution Nodes                                | Designed, planned              |
+| Capability                                                                                                                                         | Status                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| Maia Node: SQLite state, authenticated loopback HTTP API, ordered events, receipts and restart recovery                                            | Implemented (source candidate) |
+| Worker Sessions for Claude Code (Agent SDK) and Codex (`codex app-server`), read-only in a Maia-created Git worktree                               | Implemented (source candidate) |
+| `maia login`: one sign-in for worker accounts and model providers; `session create --executor` picks the account with most usage left              | Implemented (source candidate) |
+| Fan-out and join: `session create`, `start`, `stop`, `resume`, `observe`; `turn send`, `wait`, `interrupt`                                         | Implemented (source candidate) |
+| `maia mcp`: coordinator tools generated from the protocol registry; the `maia` plugin and its `maia-orchestration` Skill for Claude Code and Codex | Implemented (source candidate) |
+| `maia agent`: Maia's own interactive coding agent on the official Pi SDK                                                                           | Implemented (source candidate) |
+| Native process hosts: macOS (cooperative) and Linux (cgroup v2 with Landlock and seccomp); Windows is unsupported in v1                            | Implemented (source candidate) |
+| Desktop app (Tauri) and shared Expo client: live Session list and Node status; not packaged or signed                                              | Implemented (source candidate) |
+| Advisory port and lock leases for agents sharing one machine (S16)                                                                                 | In progress                    |
+| Live Session streaming and `maia session attach` (S12); host and agent observability (S15)                                                         | Planned                        |
+| Run ledger (S19), agent messaging (S17), roles and guards (S18), emergency hold (S20)                                                              | Planned                        |
+| Coding workers with write access and review (S5); one harness configurator for Claude Code, Codex, Pi and Cursor (S13); Skills (S22)               | Planned                        |
+| Fleet setup over SSH (S14); release channels, installer and `maia update` (RL0–RL5); Maia Agent as a Node worker                                   | Planned                        |
+| Organization agent hub: team Workspaces, principals and grants, A2A interop, Control and Execution Nodes                                           | Designed, planned              |
 
 The [roadmap](./ROADMAP.md#v1-external-brain-and-vendor-executors) tracks each
 slice and its acceptance criteria.
@@ -60,6 +60,9 @@ pnpm dev:doctor   # checks the toolchain, hooks, CLI shim and dev isolation
 pnpm dev:cli      # installs ~/.local/bin/maia for this checkout
 ```
 
+`pnpm dev:cli` prints the `export PATH` line to add when `~/.local/bin` is not
+on your `PATH`.
+
 ### 2. Run a Node in an isolated worktree
 
 `pnpm dev:node` runs only in a dev worktree, which has its own Maia profile and
@@ -69,6 +72,15 @@ pnpm dev:cli      # installs ~/.local/bin/maia for this checkout
 pnpm dev:worktree create try-maia
 cd ../maiaos-worktrees/try-maia
 pnpm dev:node     # builds this worktree's Node and runs it in the foreground
+```
+
+That Node serves `maia` only inside its worktree. To drive workers from a
+Claude Code or Codex session started in another repository, run a Node on
+your real profile (`~/.maia`) from the main checkout instead:
+
+```sh
+pnpm --filter "@maiaos/node..." build
+node services/node/dist/bin/maia-node.mjs --desktop
 ```
 
 ### 3. Sign in and check
@@ -89,26 +101,51 @@ Maia never reads or stores the vendor credential: `maia login claude` and
 `maia login codex` run the vendor's own sign-in for a Maia-managed account
 root.
 
-### 4. Drive Maia from Claude Code
+### 4. Drive Maia from Claude Code or Codex
 
-The [`maia` plugin](./plugins/maia) gives Claude Code the `maia-orchestration`
-Skill and starts `maia mcp` as an MCP server. From the worktree:
+The [`maia` plugin](./plugins/maia) gives Claude Code and Codex the
+`maia-orchestration` Skill and starts `maia mcp` as an MCP server. In Claude
+Code, load it for one session or install it from the repository's
+marketplace:
 
 ```sh
-claude --plugin-dir plugins/maia
+claude --plugin-dir /path/to/maiaos/plugins/maia
 ```
-
-Or add the repository as a plugin marketplace inside Claude Code:
 
 ```text
 /plugin marketplace add /path/to/maiaos
 /plugin install maia@maiaos
 ```
 
-Then ask, for example: "Use Maia to start two Claude Code workers on this
-Project, ask each one to review a different package, and report both answers."
-The Skill creates the Sessions, sends one turn to each, joins them with
-`turn wait` and reads the results. The same loop works from a shell:
+Codex 0.160 or later installs the same plugin from the same marketplace:
+
+```sh
+codex plugin marketplace add /path/to/maiaos
+codex plugin add maia@maiaos
+codex mcp list                      # lists the maia server
+```
+
+Without the plugin command, add the server to `~/.codex/config.toml` and
+link the Skill:
+
+```toml
+[mcp_servers.maia]
+command = "maia"
+args = ["mcp"]
+```
+
+```sh
+mkdir -p ~/.agents/skills
+ln -s /path/to/maiaos/plugins/maia/skills/maia-orchestration ~/.agents/skills/maia-orchestration
+```
+
+Then ask, for example: "Use Maia to start two Codex and two Claude Code
+workers on this Project, ask each one to review a different package, and
+report the answers." (In Codex, mention `$maia:maia-orchestration`.) The Skill
+creates the Sessions, sends one turn to each, joins them with `turn_wait` and
+reads the results; the
+[usability audit](./docs/maia-swarm/usability-audit.md) measures that loop.
+The same loop works from a shell:
 
 ```sh
 maia --json session create <workspace-id> --executor claude-code --command-id create-1
