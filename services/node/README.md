@@ -63,8 +63,8 @@ also points at a canary build.
   `domain_events` signals every append on the Node's connection, and a burst
   coalesces into one wake. The five-second heartbeat proves liveness and
   publishes filtered progress.
-- **Live Session items (S12b, source candidate).** A per-Session writer
-  assigns each Codex item record its owner sequence. The live lane coalesces
+- **Live Session items (S12b and S12c, source candidates).** A per-Session
+  writer assigns each Codex or Claude Code item record its owner sequence. The live lane coalesces
   deltas for 33 ms and offers them to bounded attachment queues (256 records,
   2 MiB); a full queue gets `resync`. The durable lane commits finished items
   in one transaction per 400 ms (`session_stream_records`, migration v50), and
@@ -153,7 +153,7 @@ Implemented as source candidates, not release-qualified:
 - Session-bound worker credentials with roles and per-Project fan-out guards
   (`project.guard.*`, S18a and S18b).
 
-Planned: Claude Code and Pi item adapters (S12c) and the Desktop timeline
+Planned: Pi item adapters and the Desktop timeline
 (S12d) on the S12b stream, host and agent observability
 (S15), advisory leases (S16, in progress), Node and capability holds with `capability.revoke`, coding
 workers (S5), the installer and
@@ -219,7 +219,14 @@ until the CLI writes it. Same machine and load conditions:
 | Viewer beside a stalled subscriber                | p95 36.1 ms; stalled one: `resync` |
 
 At 100 Sessions six viewers attach (the observation socket admits eight), and
-every Session streams a delta every 20 ms.
+every Session streams a delta every 20 ms. S12c runs the same test with each
+delta sent as an Agent SDK partial message through the Claude adapter:
+
+| Measure (S12c, Claude adapter)                    | Result                         |
+| ------------------------------------------------- | ------------------------------ |
+| Harness delta to CLI line, 1 streaming Session    | p50 18.6 ms, p95 33.9 ms (150) |
+| Harness delta to CLI line, 100 streaming Sessions | p50 17.4 ms, p95 35.7 ms (900) |
+| Durable writes per streaming Session              | at most 2.55 per second        |
 
 Tests use deterministic clocks, identifiers, transports and disposable SQLite.
 Package tests get a throwaway `MAIA_HOME`; never point a test at your real

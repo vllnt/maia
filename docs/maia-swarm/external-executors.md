@@ -68,6 +68,10 @@ process belongs to Maia's process manager
   more than one link. `plan` therefore copies the resolved binary into a
   Maia-owned, content-addressed file; Sessions launch that copy, which also
   pins the approved version against Claude's auto-updates.
+- Partial messages are on, and the Node streams each Session's items (text,
+  thinking summaries, tool calls, Bash commands, file edits, usage and
+  errors) to `maia session attach`
+  ([stream](../maia-node/architecture.md#live-session-item-stream)).
 - A rejected subscription window (`rate_limit_event` with `status: rejected`)
   marks the account `limitedUntil` its reset and fails the turn as
   `failed/runtime_failed`. The Session also reads the plan's 5-hour and weekly

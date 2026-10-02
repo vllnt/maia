@@ -639,9 +639,10 @@ interface ObservationProcessor {
 
 ### Live Session item stream
 
-Source candidate for Codex (S12b, [decision](../decisions.md#d-077)); the
-Claude Code and Pi adapters (S12c) and the Desktop timeline (S12d) are
-planned, so their Sessions stream turn boundaries only. `observe.events`
+Source candidate for Codex (S12b, [decision](../decisions.md#d-077)) and
+Claude Code (S12c, [decision](../decisions.md#d-081)); the Pi adapters and
+the Desktop timeline (S12d) are planned, so Pi Sessions stream turn
+boundaries only. `observe.events`
 still pushes change signals without content (S12a wakes an idle reader at
 each journal commit); full item streams go through `session.attach`.
 `services/node/src/session/stream` owns the writer and both lanes, and the
@@ -679,7 +680,7 @@ client's cursor, or send a snapshot when the gap exceeds 1,000 records or
 duplicates by sequence. A changed `epoch` means the Node restarted and the
 client resynchronizes. An open approval request is an open item, so
 `synchronized` lists it on every attach (no adapter produces one yet: Codex
-runs with approvals off). A slow subscriber gets `resync` instead of slowing the producer or
+runs with approvals off and Claude Code with `dontAsk`). A slow subscriber gets `resync` instead of slowing the producer or
 other viewers. One controller holds input and approvals; any number of
 viewers observe. `sessions.watch` carries only state and activity for
 dashboards; full item streams go to attached Sessions only.
@@ -710,6 +711,21 @@ re-exports it unchanged.
   environment notifications never become items. Recorded app-server fixtures
   (Codex 0.160.0 against a scripted Responses model on loopback) prove the
   mapping, and one shared ordering check applies to every adapter.
+- The Claude Code adapter (S12c) reads the Agent SDK's messages with partial
+  messages on: text and thinking deltas stream into `message` and `reasoning`
+  items; a `tool_use` starts an item and its `tool_result` completes it, as
+  `command` for Bash, `file_change` for Edit, Write and NotebookEdit (the
+  diff from the tool's structured patch, or a new file's content) and
+  `tool_call` otherwise, `declined` when Maia's guard or Claude refused it.
+  The prompt Maia sends becomes the user `message`, and each result adds a
+  `usage` item (input counts cache reads and writes, as Codex does) and an
+  `error` item unless Maia interrupted the turn; API retries are `error`
+  items with `retrying`. Thinking keeps the summary Claude shows: signatures
+  and redacted thinking never enter a record. Subagent frames are skipped
+  (workers have no agent tool), and with `permissionMode: "dontAsk"` Claude
+  asks nothing, so no `approval_request` either. Synthetic fixtures shaped
+  after Agent SDK 0.3.285 prove the mapping
+  ([decision](../decisions.md#d-081)).
 - `synchronized` carries each open item's text so far (its newest 96 KiB
   across all open items), so a late viewer starts from the partial answer and
   appends live deltas. A cut tail sets `truncated`; the CLI prints it after

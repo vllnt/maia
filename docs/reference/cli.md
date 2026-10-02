@@ -362,8 +362,8 @@ live item stream (S12b).
   snapshot. An item that started before that record prints when it
   completes, not as it streams. `--no-follow` exits 0 at the `synchronized` frame. On `resync`
   (a slow terminal) or a lost connection the command reattaches after its
-  cursor; five reattaches without progress exit 69. An unknown Session exits 66. Codex Sessions stream today; Claude Code and Pi Sessions show turn
-  boundaries only until S12c.
+  cursor; five reattaches without progress exit 69. An unknown Session exits 66. Codex and Claude Code Sessions stream today; Pi Sessions show turn
+  boundaries only.
 - `session agent-permission` previews and confirms a human-only Agent grant
   ([README](../../apps/cli/README.md)); it enables no bound worker.
 - `maia mcp` serves the coordinator tools of the protocol registry over
