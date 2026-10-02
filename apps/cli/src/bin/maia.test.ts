@@ -54,17 +54,20 @@ const SCOPE_ENTRY_DELTA = 60;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
 // R0a protocol migration (SO6d): Effect-free scope entries and private Effect
 // Schema entries add 380 packed, 384 unpacked and 384 standalone bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 302_539;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 929_498;
+// Deleting unused exports removes 710 packed and 4,678 unpacked bytes. The
+// bundled program shrinks by 228 bytes, but esbuild renames its identifiers
+// and the compressed standalone grows by 60 bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 301_829;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 924_820;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 const STANDALONE_CEILING_BYTES = 256 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 259_640;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 259_700;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "cf22d1be18232bcb60517074f9895aef28ac7aa086f18c04634bffe866c2d0da";
+  "d490b0bb7311895a88070d9438e828f1d28a45d25a66cdaf8c25a96182a0b45a";
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
 const HELP_PROCESS_MAX_BUFFER_BYTES = 65_536;
