@@ -1334,9 +1334,9 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   Node child-process spawner and file system for the vendor sign-in, so its
   ceiling rises from 277 to 288 KiB, and Node's startup budget, which
   mirrors it, moves with it. Starting the Effect runtime before every command
-  adds about 15 ms to the cold start of `help` and `--version`; Effect
+  adds about 10 ms to the cold start of `help` and `--version`; Effect
   Schema, `Stream` and Node's `Stdio` load on first use, because on the
-  startup path they would add about 28 ms more.
+  startup path they would add about 10 ms more.
 - **Links:** [SDK](../packages/sdk/README.md),
   [SDK rules](../packages/sdk/AGENTS.md),
   [source organization](./source-organization.md#private-effect-entries),

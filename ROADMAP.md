@@ -425,10 +425,10 @@ and `@maiaos/sdk/node/effect` is the one public Effect entry. Every CLI command
 runs as an Effect program on one runtime at the process entry, with `Config`,
 `Crypto`, `Stdio`, `FileSystem` and `ChildProcess` services; its tests build
 the real Effect SDK client over a scripted transport instead of 19 owned
-casts. Coverage: SDK 90.49/91.05% (from 91.17/90.30%), CLI 88.34/86.74%
+casts. Coverage: SDK 90.49/91.05% (from 91.17/90.30%), CLI 88.55/86.86%
 (from 88.17/86.25%). The CLI standalone grows from 279,060 to 291,324 bytes
-under a ceiling raised to 288 KiB, and the cold start of `help` from 73 to 90
-ms (`pnpm metrics:compare`, load average 60).
+under a ceiling raised to 288 KiB, and the cold start of `help` and
+`--version` from 73 to 84 ms (`pnpm metrics:compare`, load average 29).
 
 **DEP1, Pi 1.0.0 (2 October 2026, [D-067](./docs/decisions.md#d-067)).** Pi
 moves from 0.87.1 to 1.0.0 under a name-level release-age exclusion for

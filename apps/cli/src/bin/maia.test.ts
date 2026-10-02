@@ -94,7 +94,7 @@ const CURRENT_PRODUCT_STANDALONE_BYTES = 291_324;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
   "60c805887df4a37a74814ebeb5e72b02147394a3b21088f5f0eed1fa61cfd755";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
-// startup path they would cost every invocation about 28 ms.
+// startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
   /\/effect\/dist\/(?:Schema|Stream|Stdio)\.js$|\/platform-node-shared\/dist\/NodeStdio\.js$/u;
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
