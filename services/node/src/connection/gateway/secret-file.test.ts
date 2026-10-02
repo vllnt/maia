@@ -3,6 +3,7 @@ import {
   link,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   stat,
@@ -71,6 +72,29 @@ describe("gateway key custody", () => {
     await store(KEY);
     await expect(store("gw_other_key_0123456789")).resolves.toBe("kept");
     await expect(read()).resolves.toBe(KEY);
+  });
+
+  it("stores atomically: concurrent stores keep one key and leave no temporary file", async () => {
+    const results = await Promise.all([
+      store(KEY),
+      store("gw_other_key_0123456789"),
+    ]);
+    expect(results.toSorted()).toEqual(["kept", "stored"]);
+    const first = results[0] === "stored" ? KEY : "gw_other_key_0123456789";
+    await expect(read()).resolves.toBe(first);
+    expect(await readdir(root)).toEqual([GATEWAY_KEY_FILE_NAME]);
+  });
+
+  it("recovers a key linked just before a crash left its temporary file", async () => {
+    const temporary = join(root, `${GATEWAY_KEY_FILE_NAME}.crashed.tmp`);
+    await writeFile(temporary, `${KEY}\n`, { mode: 0o600 });
+    await link(temporary, join(root, GATEWAY_KEY_FILE_NAME));
+    await expect(read()).rejects.toMatchObject({
+      code: "configuration_invalid",
+    });
+    await expect(store("gw_retry_key_0123456789")).resolves.toBe("kept");
+    await expect(read()).resolves.toBe(KEY);
+    expect(await readdir(root)).toEqual([GATEWAY_KEY_FILE_NAME]);
   });
 
   it("fails closed on a missing, linked, widened or malformed key file", async () => {

@@ -69,7 +69,8 @@ const provider = `model_providers.${GATEWAY_PROVIDER_ID}`;
  * `-c` overrides that give Codex a Maia-managed `model_provider` speaking
  * the Responses API to the gateway and naming the key's variable. Codex runs
  * on an empty per-Session `CODEX_HOME`, so no user configuration mixes in,
- * and Maia writes no file: the key never reaches a disk Codex reads.
+ * and Maia writes no file: the key never reaches a disk Codex reads. The
+ * shell environment policy keeps the key out of every command Codex runs.
  */
 export const codexGatewayArguments = (
   gateway: GatewayLaunch,
@@ -80,6 +81,7 @@ export const codexGatewayArguments = (
     `${provider}.base_url=${tomlString(`${gateway.baseUrl}/v1`)}`,
     `${provider}.env_key=${tomlString(GATEWAY_API_KEY_VARIABLE)}`,
     `${provider}.wire_api=${tomlString("responses")}`,
+    `shell_environment_policy.exclude=[${tomlString(GATEWAY_API_KEY_VARIABLE)}]`,
     ...(gateway.model === undefined
       ? []
       : [`model=${tomlString(gateway.model)}`]),

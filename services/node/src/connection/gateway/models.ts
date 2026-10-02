@@ -1,4 +1,5 @@
 import {
+  connectionModelDisplayNameSchema,
   connectionModelIdSchema,
   type ConnectionModelsListResult,
   connectionModelsListResultSchema,
@@ -77,16 +78,19 @@ const usableEntries = (data: readonly unknown[]): readonly Entry[] => {
   });
 };
 
+/** A display name the result schema accepts; Maia drops any other one. */
 const displayName = (entry: Entry) => {
   const name = entry.display_name;
-  return name === undefined || name.length === 0 || name.length > 256
-    ? {}
-    : { displayName: name };
+  return name !== undefined &&
+    connectionModelDisplayNameSchema.safeParse(name).success
+    ? { displayName: name }
+    : {};
 };
 
 /**
  * The OpenAI and Anthropic list forms both carry `data[].id`; Anthropic adds
- * `type: "model"`, `display_name` and `has_more`.
+ * `type: "model"`, `display_name` and `has_more`; Maia reads the first page
+ * and reports another page as `truncated`.
  */
 const project = (
   connectionId: string,
@@ -104,7 +108,7 @@ const project = (
       .slice(0, MAX_CONNECTION_MODELS)
       .map((entry) => ({ ...displayName(entry), id: entry.id })),
     omitted: body.data.length - usable.length,
-    truncated: usable.length > MAX_CONNECTION_MODELS,
+    truncated: usable.length > MAX_CONNECTION_MODELS || body.has_more === true,
   });
 };
 

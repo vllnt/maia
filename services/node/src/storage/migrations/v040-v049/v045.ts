@@ -24,8 +24,16 @@ CREATE TABLE connection_gateways (
   connection_id TEXT PRIMARY KEY NOT NULL
     REFERENCES connections(connection_id) ON DELETE RESTRICT,
   base_url TEXT NOT NULL CHECK (
-    length(base_url) BETWEEN 8 AND 2048
-    AND (base_url GLOB 'https://*' OR base_url GLOB 'http://*')
+    length(base_url) BETWEEN 9 AND 2048
+    AND (
+      base_url GLOB 'https://?*'
+      OR base_url = 'http://localhost'
+      OR base_url GLOB 'http://localhost[:/]*'
+      OR base_url GLOB 'http://127.[0-9]*'
+      OR base_url GLOB 'http://[[]::1]*'
+    )
+    AND base_url NOT GLOB '*/'
+    AND base_url NOT GLOB '*/v1'
   ),
   created_at TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;

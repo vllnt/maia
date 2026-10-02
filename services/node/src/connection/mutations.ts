@@ -139,17 +139,19 @@ const insertGateway = (
   context: ConnectionStoreContext,
   connection: Connection,
 ): void => {
+  const baseUrl = connection.gateway?.baseUrl;
+  if (baseUrl === undefined)
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "A gateway record needs its base URL.",
+    );
   insertConnection(context, { ...connection, executor: "codex-cli" });
   context.database
     .prepare(
       `INSERT INTO connection_gateways(connection_id, base_url, created_at)
        VALUES (?, ?, ?)`,
     )
-    .run(
-      connection.connectionId,
-      connection.gateway?.baseUrl ?? "",
-      connection.createdAt,
-    );
+    .run(connection.connectionId, baseUrl, connection.createdAt);
 };
 const gatewayRecord = (
   context: ConnectionStoreContext,

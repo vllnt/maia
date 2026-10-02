@@ -72,10 +72,11 @@ describe("gateway launch inputs", () => {
       'model_providers.maia-gateway.base_url="https://gateway.example.com/team/v1"',
       `model_providers.maia-gateway.env_key="${GATEWAY_API_KEY_VARIABLE}"`,
       'model_providers.maia-gateway.wire_api="responses"',
+      `shell_environment_policy.exclude=["${GATEWAY_API_KEY_VARIABLE}"]`,
       'model="anthropic/claude-sonnet-4.5"',
     ]);
     expect(overrides.filter((_, index) => index % 2 === 0)).toEqual(
-      Array.from({ length: 6 }, () => "-c"),
+      Array.from({ length: 7 }, () => "-c"),
     );
     expect(codexGatewayEnvironment(launch)).toEqual([
       [GATEWAY_API_KEY_VARIABLE, KEY],

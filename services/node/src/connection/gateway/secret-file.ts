@@ -2,8 +2,17 @@ import { constants, type Stats } from "node:fs";
 import { type FileHandle, lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection } from "@maiaos/protocol";
-import { Effect, Option, Redacted } from "effect";
+import {
+  Crypto,
+  Effect,
+  FileSystem,
+  Option,
+  type PlatformError,
+  Redacted,
+} from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -56,9 +65,6 @@ const isPrivateKeyFile = (metadata: Stats): boolean =>
 
 const sameFile = (left: Stats, right: Stats): boolean =>
   left.dev === right.dev && left.ino === right.ino;
-
-const alreadyExists = (error: unknown): boolean =>
-  error instanceof Error && "code" in error && error.code === "EEXIST";
 
 const requirePrivateRoot = (root: string, failure: () => NodeRuntimeError) =>
   Effect.tryPromise({ catch: failure, try: () => lstat(root) }).pipe(
@@ -119,33 +125,95 @@ export const readGatewayKey = Effect.fn("GatewayKey.read")(function* (
   return yield* decodeKey(bytes);
 });
 
+const TEMPORARY_PREFIX = `${GATEWAY_KEY_FILE_NAME}.`;
+const TEMPORARY_SUFFIX = ".tmp";
+const isTemporary = (name: string): boolean =>
+  name.startsWith(TEMPORARY_PREFIX) && name.endsWith(TEMPORARY_SUFFIX);
+
+const isAlreadyExists = (error: PlatformError.PlatformError): boolean =>
+  error.reason._tag === "AlreadyExists";
+
+/**
+ * Removes temporary files an interrupted store left behind, so a key linked
+ * before a crash has one hard link again and reads.
+ */
+const removeStaleTemporaries = (
+  fileSystem: FileSystem.FileSystem,
+  root: string,
+) =>
+  fileSystem.readDirectory(root).pipe(
+    Effect.flatMap((names) =>
+      Effect.forEach(
+        names.filter(isTemporary),
+        (name) => fileSystem.remove(join(root, name)),
+        { discard: true },
+      ),
+    ),
+    Effect.mapError(storeFailure),
+  );
+
+const writeTemporary = (path: string, key: Redacted.Redacted) =>
+  Effect.acquireUseRelease(
+    promised(() => open(path, createFlags, 0o600)),
+    (handle) => writeKey(handle, key),
+    closeHandle,
+  );
+
+/** Makes the new directory entry durable; Windows has no directory handle. */
+const syncDirectory = (root: string) =>
+  process.platform === "win32"
+    ? Effect.void
+    : Effect.acquireUseRelease(
+        promised(() => open(root, constants.O_RDONLY | noFollow)),
+        (handle) => promised(() => handle.sync()),
+        closeHandle,
+      );
+
+/**
+ * Writes the key to a fresh temporary file, syncs it, then links it onto
+ * `gateway-key`. The link fails if a key exists, so the first key stays and
+ * a reader never sees a partial file. Returns what it did.
+ */
+const linkNewKey = Effect.fn("GatewayKey.link")(function* (
+  root: string,
+  key: Redacted.Redacted,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const crypto = yield* Crypto.Crypto;
+  const suffix = yield* crypto.randomUUIDv4.pipe(Effect.mapError(storeFailure));
+  const temporary = join(
+    root,
+    `${TEMPORARY_PREFIX}${suffix}${TEMPORARY_SUFFIX}`,
+  );
+  const linked = yield* writeTemporary(temporary, key).pipe(
+    Effect.andThen(
+      fileSystem.link(temporary, join(root, GATEWAY_KEY_FILE_NAME)).pipe(
+        Effect.as(true),
+        Effect.catchIf(isAlreadyExists, () => Effect.succeed(false)),
+        Effect.mapError(storeFailure),
+      ),
+    ),
+    Effect.ensuring(fileSystem.remove(temporary).pipe(Effect.ignore)),
+  );
+  yield* syncDirectory(root);
+  return linked;
+});
+
 /**
  * Stores the key unless the Connection already holds a valid one, so a
  * retried creation never replaces the first key. Returns what it did.
  */
-export const storeGatewayKey = Effect.fn("GatewayKey.store")(function* (
-  root: string,
-  key: Redacted.Redacted,
-) {
-  yield* requirePrivateRoot(root, storeFailure);
-  const path = join(root, GATEWAY_KEY_FILE_NAME);
-  const created = yield* Effect.tryPromise({
-    catch: (error) => (alreadyExists(error) ? "exists" : storeFailure()),
-    try: () => open(path, createFlags, 0o600),
-  }).pipe(
-    Effect.map(Option.some),
-    Effect.catchIf(
-      (error): error is "exists" => error === "exists",
-      () => Effect.succeed(Option.none<FileHandle>()),
-    ),
-  );
-  if (Option.isNone(created))
-    return yield* readGatewayKey(root).pipe(Effect.as("kept" as const));
-  yield* writeKey(created.value, key).pipe(
-    Effect.ensuring(closeHandle(created.value)),
-  );
-  return "stored" as const;
-});
+export const storeGatewayKey = Effect.fn("GatewayKey.store")(
+  function* (root: string, key: Redacted.Redacted) {
+    yield* requirePrivateRoot(root, storeFailure);
+    const fileSystem = yield* FileSystem.FileSystem;
+    yield* removeStaleTemporaries(fileSystem, root);
+    const stored = yield* linkNewKey(root, key);
+    yield* readGatewayKey(root);
+    return stored ? ("stored" as const) : ("kept" as const);
+  },
+  Effect.provide([NodeFileSystem.layer, NodeCrypto.layer]),
+);
 
 /** Where a gateway Connection sends requests, with its key read now. */
 export type GatewayAccess = {

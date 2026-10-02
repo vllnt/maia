@@ -105,6 +105,10 @@ const startLogin = Effect.fn("Connection.startLogin")(function* (
     request,
   );
   if (replay !== undefined) return replay;
+  const connection = yield* services.database.readConnection(
+    request.parameters.connectionId,
+  );
+  yield* requireLoginTarget(connection, request);
   const usage = services.connectionUsage;
   if (usage === undefined)
     return yield* Effect.fail(
@@ -113,10 +117,6 @@ const startLogin = Effect.fn("Connection.startLogin")(function* (
         "This Node cannot start vendor sign-ins.",
       ),
     );
-  const connection = yield* services.database.readConnection(
-    request.parameters.connectionId,
-  );
-  yield* requireLoginTarget(connection, request);
   const login = yield* usage.startLogin(connection, request.parameters.flow);
   return yield* services.database.recordConnectionLogin(
     actorId,

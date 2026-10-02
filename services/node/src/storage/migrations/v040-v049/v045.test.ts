@@ -65,9 +65,15 @@ describe("v45 gateway Connections", () => {
       markGateway(database, "connection_system", "https://gateway.example.com"),
     ).toThrow(/placeholder/u);
     insertConnection(database, "connection_gw", "maia-managed");
-    expect(() =>
-      markGateway(database, "connection_gw", "ftp://gateway.example.com"),
-    ).toThrow();
+    [
+      "ftp://gateway.example.com",
+      "http://gateway.example.com",
+      "http://localhost.evil.example",
+      "https://gateway.example.com/",
+      "https://gateway.example.com/v1",
+    ].forEach((baseUrl) => {
+      expect(() => markGateway(database, "connection_gw", baseUrl)).toThrow();
+    });
     markGateway(database, "connection_gw", "https://gateway.example.com");
     expect(() => {
       database.exec(
@@ -77,6 +83,45 @@ describe("v45 gateway Connections", () => {
     expect(() => {
       database.exec("DELETE FROM connection_gateways");
     }).toThrow(/never deleted/u);
+    database.close();
+  });
+
+  it("binds a vendor account only to its own executor without a model, and a gateway to either with one", () => {
+    const database = openAt(45);
+    insertConnection(database, "connection_vendor", "maia-managed");
+    insertConnection(database, "connection_gw", "maia-managed");
+    markGateway(database, "connection_gw", "https://gateway.example.com");
+    const bind = (
+      session: string,
+      binding: readonly [string, string, null | string],
+    ) =>
+      database
+        .prepare(
+          `INSERT INTO session_executor_bindings(session_id, executor, connection_id, model, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(session, ...binding, now);
+    database.exec("BEGIN");
+    expect(() =>
+      bind("session_a", ["codex-cli", "connection_vendor", nil]),
+    ).not.toThrow();
+    expect(() =>
+      bind("session_b", ["claude-code", "connection_vendor", nil]),
+    ).toThrow(/does not match/u);
+    expect(() =>
+      bind("session_c", ["codex-cli", "connection_vendor", "gpt-5"]),
+    ).toThrow(/does not match/u);
+    expect(() =>
+      bind("session_d", [
+        "claude-code",
+        "connection_gw",
+        "anthropic/claude-sonnet-4.5",
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      bind("session_e", ["codex-cli", "connection_gw", "bad model"]),
+    ).toThrow();
+    database.exec("ROLLBACK");
     database.close();
   });
 });
