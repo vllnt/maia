@@ -523,13 +523,23 @@ harness discovery, and enrollment (MN1). Until enrollment exists, SSH carries
 the bootstrap and the Node API through the SSH stdio bridge
 ([decision](../decisions.md#d-072)); it is not a control protocol of its own.
 
-**Discovery and adoption (S11).** Claude Code keeps one transcript per session
-under `<config root>/projects/<encoded directory>/<session id>.jsonl`; Codex
-keeps dated rollouts under `<CODEX_HOME>/sessions`. Discovery reads metadata
-only (session ID, working directory, Git root and branch, last activity,
-whether a process still runs there), never message content, and lists
-repositories to propose as Projects. Adoption is explicit and applies to an
-ended session: Maia creates a Session on the matching Connection and resumes
-that session ID, so the conversation keeps its context under Maia's policy
-(read-only today). A session still running outside Maia is shown as external
-and read-only; Maia never signals or takes over a process it did not launch.
+**Discovery and adoption (S11, source candidate,
+[D-076](../decisions.md#d-076)).** `discovery.sessions.list` reads Claude
+Code sessions through the Agent SDK, Codex threads through `codex app-server`
+`thread/list` (state database only) and Tool3's state database read-only on
+its pinned schema, then dedupes on (executor, native ID) and groups by Git
+common directory, read from `.git` without running Git. It returns metadata
+(native ID, directory, repository, branch, last activity, live, ended or
+unknown); titles, first prompts and previews need `includeContentFields`.
+Maia's own Sessions and Codex worker threads are counted, not listed.
+`session.history.read` returns a bounded page of a native session's messages
+through the vendor and keeps nothing. Adoption is explicit and applies to an
+ended session: Claude Code is live while its `sessions/<pid>.json` record
+exists (Maia reads no other file there), T3 marks the threads it runs, and
+Codex keeps no liveness Maia can read, so a person attests that it ended.
+Confirmation rechecks liveness and claims the native session once, then
+creates a stopped Session on the system-default Connection in the
+Workspace's primary checkout; `session resume` continues the native session
+under Maia's policy. A session still running outside Maia is shown as live
+and stays read-only; Maia never signals or takes over a process it did not
+launch.

@@ -1682,3 +1682,44 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
   Linux fails the remaining gated requests closed until a reviewed dialog
   exists. The native sheet has no automated visual
   qualification yet.
+
+<a id="d-078"></a>
+
+## D-078 Adopt native sessions, don't copy them; read metadata unless asked (2026-10-02) — status: accepted
+
+- **Decision:** owner-approved as the Desktop plan's import decision. Maia
+  finds existing Claude Code, Codex and Tool3 sessions and adopts them in
+  place instead of copying transcripts.
+  - Discovery reads metadata through the vendors' own interfaces (Claude
+    Agent SDK listing, `codex app-server` `thread/list` with
+    `useStateDbOnly`) and Tool3's `state.sqlite` opened read-only with
+    `query_only`, selecting allow-listed columns on schema version 54 and
+    refusing any other version. It never reads auth tables, `secrets/`, key
+    files or message tables. Titles, first prompts and previews are content
+    and need an explicit `includeContentFields`.
+  - `session.history.read` is its own operation: a bounded page through the
+    vendor, never stored, logged or measured. The operator and their
+    coordinator may call it; Maia-launched workers may not, because read
+    access is not disclosure permission.
+  - Adoption requires evidence that nothing else runs the session: Claude's
+    `sessions/<pid>.json`, T3's runtime status, or, for Codex, a person's
+    attestation. Confirmation rechecks it and claims the native session in
+    `session_adoptions` (unique per executor and native ID), creating a
+    stopped Session on the vendor's system-default Connection in the
+    Workspace's primary checkout.
+  - T3 projects become `project.register` calls; T3 scripts and keybindings
+    are shown as untrusted text and never run or applied.
+- **Why:** onboarding from Claude Code, Codex and T3 without a second
+  transcript store, without content leaving its vendor store by default, and
+  without two clients resuming one session.
+- **Rejected:** copying transcripts into Maia (a second source of truth for
+  personal content); reading Claude or Codex JSONL directly (vendor format
+  drift; the SDK and app-server are the supported readers); process probing
+  for liveness (Maia has no identity-bound process helper and never signals
+  processes it did not launch); applying T3 settings (no Maia owner exists).
+- **Consequences:** a stale Claude pid record after a crash reads as live and
+  blocks adoption until Claude cleans it. Codex adoption depends on a
+  person's attestation. Resuming an adopted Session does not recheck
+  liveness. Migration 49 adds `session_adoptions` and `discovery_previews`.
+- **Links:** [vendor executors](./maia-swarm/external-executors.md),
+  [CLI](./reference/cli.md), [roadmap S11](../ROADMAP.md).
