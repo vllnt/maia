@@ -30,6 +30,7 @@ export const HELP_FAMILY_NAMES = [
   "hold",
   "import",
   "node",
+  "setup",
 ] as const;
 
 type CliHelpFamilyName = (typeof HELP_FAMILY_NAMES)[number];
@@ -98,7 +99,8 @@ type HelpFamily =
   | 23
   | 24
   | 25
-  | 26;
+  | 26
+  | 27;
 
 const implemented = "implemented";
 const candidate = "source_implemented_candidate";
@@ -212,6 +214,8 @@ const HELP_USAGE_ROWS = [
     19,
     `connection signin <connection-id> [--device-code]${commandIdOption}`,
   ],
+  [candidate, 19, "connection detect"],
+  [candidate, 27, `setup [--max-sessions <1..16>] [--yes]${commandIdOption}`],
   [
     candidate,
     23,
@@ -637,6 +641,7 @@ const HELP_SUMMARIES = [
   "Emergency holds.",
   "Find Claude Code and Codex sessions to adopt.",
   "Remote Nodes over SSH (--node <name>).",
+  "Use the installed vendor CLIs.",
 ] as const;
 
 export const createHelpRegistryDigest = (

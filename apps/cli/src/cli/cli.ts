@@ -203,6 +203,10 @@ const PRODUCT_COMMANDS = {
     () => import("../session/index.js"),
     (module) => module.runSessionCommand,
   ),
+  setup: lazyCommand(
+    () => import("../connection/index.js"),
+    (module) => module.runSetupCommand,
+  ),
   terminal: lazyCommand(
     () => import("../terminal/index.js"),
     (module) => module.runTerminalCommand,
@@ -332,6 +336,7 @@ const NODE_BACKED_COMMANDS = new Set([
   "receipt",
   "run",
   "session",
+  "setup",
   "status",
   "terminal",
   "turn",
@@ -567,6 +572,9 @@ const makeDefaultCliDependencies = (
         "setConnectionCapacity",
         "setConnectionState",
         "startConnectionLogin",
+        "detectConnections",
+        "previewSystemConnections",
+        "confirmSystemConnections",
       ],
     },
   ),

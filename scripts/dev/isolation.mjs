@@ -51,6 +51,7 @@ export const nodeBackedCommands = Object.freeze([
   "receipt",
   "run",
   "session",
+  "setup",
   "status",
   "terminal",
   "turn",

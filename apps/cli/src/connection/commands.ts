@@ -42,6 +42,7 @@ import {
 } from "./output/index.js";
 import { ConnectionNodeError, resolveConnectionId } from "./resolve.js";
 import { signInThroughNode } from "./signin.js";
+import { runConnectionDetect } from "./system.js";
 
 const invalidInput = (error?: unknown) =>
   error instanceof CliArgumentError
@@ -262,6 +263,7 @@ const readOperations = (
       context,
     );
   if (action === "show") return showOne(rest, context);
+  if (action === "detect") return runConnectionDetect(rest, context);
   if (action === "models")
     return invoke(
       {

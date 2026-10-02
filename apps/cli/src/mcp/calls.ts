@@ -3,6 +3,7 @@ import type {
   LocalNodeRequestOptions,
 } from "@maiaos/sdk";
 import {
+  connectionDetectParametersSchema,
   connectionListParametersSchema,
   connectionModelsListParametersSchema,
   connectionShowParametersSchema,
@@ -88,6 +89,12 @@ export const COORDINATOR_CALLS: ReadonlyMap<
   CoordinatorToolOperation,
   CoordinatorCall
 > = new Map<CoordinatorToolOperation, CoordinatorCall>([
+  [
+    "connection.detect",
+    validated(connectionDetectParametersSchema, (client, parameters, options) =>
+      client.detectConnections(parameters, options),
+    ),
+  ],
   [
     "connection.list",
     validated(connectionListParametersSchema, (client, parameters, options) =>

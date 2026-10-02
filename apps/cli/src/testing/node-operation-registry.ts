@@ -260,6 +260,24 @@ const inventoryRows = [
   ],
   [
     1,
+    "connection.detect",
+    "detectConnections",
+    "maia [--json] [--profile <name>] connection detect",
+  ],
+  [
+    1,
+    "connection.system.preview",
+    "previewSystemConnections",
+    "maia [--json] [--profile <name>] setup [--max-sessions <1..16>] [--yes] [--command-id <id>]",
+  ],
+  [
+    1,
+    "connection.system.confirm",
+    "confirmSystemConnections",
+    "maia [--json] [--profile <name>] setup [--max-sessions <1..16>] [--yes] [--command-id <id>]",
+  ],
+  [
+    1,
     "port.lease.acquire",
     "acquirePortLease",
     "maia [--json] [--profile <name>] port lease --purpose <label> [--session <session-id>] [--count <1..8>] [--preferred <port>] [--command-id <id>]",

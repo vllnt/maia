@@ -1,0 +1,344 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { Effect } from "effect";
+
+import { type CliIo, makeCli } from "../index.js";
+import {
+  scriptedConnection,
+  scriptedConnector,
+  scriptedDependencies,
+  scriptedTransport,
+} from "../testing/scripted-node.js";
+
+const nil = JSON.parse("null") as null;
+const at = "2026-10-02T10:00:00.000Z";
+const digest = `sha256:${"b".repeat(64)}`;
+const proof = "p".repeat(43);
+
+const detected = {
+  executors: [
+    {
+      accountKind: "api_key_helper",
+      auth: "custom-endpoint",
+      binary: {
+        found: true,
+        onNodePath: true,
+        path: "/Users/example/.local/bin/claude",
+        version: "2.1.287",
+      },
+      endpoint: { credential: "helper", host: "proxy.example.host26" },
+      executableApproved: false,
+      executor: "claude-code",
+    },
+    {
+      accountKind: "chatgpt",
+      auth: "vendor-login",
+      binary: {
+        found: true,
+        onNodePath: true,
+        path: "/Users/example/.local/bin/codex",
+        version: "0.160.0",
+      },
+      executableApproved: false,
+      executor: "codex-cli",
+    },
+  ],
+  method: "connection.detect",
+} as const;
+
+const previewOf = (codex: Record<string, unknown>) => ({
+  actorId: "actor_local_user",
+  commandId: "command_setup",
+  expiresAt: "2026-10-02T10:01:00.000Z",
+  inputDigest: digest,
+  issuedAt: at,
+  items: [
+    {
+      auth: "custom-endpoint",
+      endpoint: { credential: "helper", host: "proxy.example.host26" },
+      executor: "claude-code",
+      reason: "settings-endpoint",
+    },
+    { auth: "vendor-login", executor: "codex-cli", ...codex },
+  ],
+  method: "connection.system.preview",
+  proof,
+});
+const toCreate = previewOf({
+  connection: { action: "create", maxConcurrentSessions: 6, name: "codex" },
+  executable: {
+    action: "approve",
+    path: "/Users/example/.local/bin/codex",
+    version: "0.160.0",
+  },
+});
+const receipt = (method: string, target: { id: string; type: string }) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId: "setup_0123",
+  createdAt: at,
+  eventCursor: "4",
+  method,
+  receiptId: "receipt_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target,
+  updatedAt: at,
+});
+const confirmed = {
+  actorId: "actor_local_user",
+  commandId: "command_setup",
+  delivery: "new",
+  inputDigest: digest,
+  items: [
+    {
+      approvalReceipt: receipt("integration.apply.codex", {
+        id: "codex",
+        type: "integration-authorization",
+      }),
+      connection: {
+        configRoot: { kind: "system-default" },
+        connectionId: "connection_codex",
+        createdAt: at,
+        executor: "codex-cli",
+        limitedUntil: nil,
+        maxConcurrentSessions: 6,
+        name: "codex",
+        revision: "1",
+        schemaVersion: "maia.connection/v1",
+        state: "enabled",
+        updatedAt: at,
+      },
+      connectionReceipt: receipt("connection.create", {
+        id: "connection_codex",
+        type: "connection",
+      }),
+      executor: "codex-cli",
+    },
+  ],
+  method: "connection.system.confirm",
+};
+
+type Answers = Readonly<Record<string, unknown>>;
+
+const fixture = (
+  answers: Answers,
+  terminal: { readonly answer?: string; readonly interactive?: boolean } = {},
+) => {
+  const out: string[] = [];
+  const error: string[] = [];
+  const asked: string[] = [];
+  const requests: unknown[] = [];
+  const io: CliIo = {
+    interactive: terminal.interactive ?? false,
+    prompt: (question) =>
+      Effect.sync(() => {
+        asked.push(question);
+        return terminal.answer;
+      }),
+    stderr: (text) => {
+      error.push(text);
+    },
+    stdout: (text) => {
+      out.push(text);
+    },
+  };
+  const transport = scriptedTransport((payload) => {
+    const method = (payload as { readonly method: string }).method;
+    return method in answers
+      ? { ok: true, result: answers[method] }
+      : {
+          error: {
+            code: "storage_conflict",
+            message: "Stale.",
+            retryable: false,
+          },
+          ok: false,
+        };
+  }, requests);
+  const cli = makeCli(
+    scriptedDependencies(scriptedConnector(scriptedConnection(transport))),
+  );
+  return {
+    asked,
+    errors: error,
+    out,
+    requests,
+    run: (argv: readonly string[]) => Effect.runPromise(cli(argv, "0.0.0", io)),
+  };
+};
+
+void test("connection detect prints kinds, versions and hosts, never an account", async () => {
+  const text = fixture({ ["connection.detect"]: detected });
+  assert.equal(await text.run(["connection", "detect"]), 0);
+  assert.deepEqual(text.requests, [
+    { method: "connection.detect", parameters: {} },
+  ]);
+  assert.equal(
+    text.out.join(""),
+    [
+      "claude-code 2.1.287 /Users/example/.local/bin/claude",
+      "  custom endpoint proxy.example.host26 (credential helper); no system-default account; executable not approved",
+      "codex-cli 0.160.0 /Users/example/.local/bin/codex",
+      "  signed in (chatgpt); no system-default account; executable not approved",
+      "",
+    ].join("\n"),
+  );
+  const json = fixture({ ["connection.detect"]: detected });
+  assert.equal(await json.run(["--json", "connection", "detect"]), 0);
+  assert.deepEqual(JSON.parse(json.out.join("")), {
+    ok: true,
+    result: { command: "connection.detect", result: detected },
+  });
+});
+
+void test("setup --yes previews, then confirms the exact preview", async () => {
+  const run = fixture({
+    ["connection.system.confirm"]: confirmed,
+    ["connection.system.preview"]: toCreate,
+  });
+  const argv = [
+    "setup",
+    "--yes",
+    "--max-sessions",
+    "6",
+    "--command-id",
+    "command_setup",
+  ];
+  assert.equal(await run.run(argv), 0);
+  assert.deepEqual(run.requests, [
+    {
+      method: "connection.system.preview",
+      parameters: { commandId: "command_setup", maxConcurrentSessions: 6 },
+    },
+    {
+      method: "connection.system.confirm",
+      parameters: {
+        commandId: "command_setup",
+        inputDigest: digest,
+        maxConcurrentSessions: 6,
+        proof,
+      },
+    },
+  ]);
+  const shown = run.out.join("");
+  assert.match(
+    shown,
+    /claude-code: skipped, its custom endpoint lives in ~\/\.claude\/settings\.json/u,
+  );
+  assert.match(
+    shown,
+    /codex-cli 0\.160\.0: create account codex \(system default, 6 Sessions\); approve \/Users\/example\/\.local\/bin\/codex/u,
+  );
+  assert.match(
+    shown,
+    /codex-cli: account codex \(connection_codex\), created, executable approved/u,
+  );
+  assert.equal(run.asked.length, 0);
+});
+
+void test("setup asks a person and changes nothing on no", async () => {
+  const declined = fixture(
+    { ["connection.system.preview"]: toCreate },
+    { answer: "n", interactive: true },
+  );
+  assert.equal(
+    await declined.run(["setup", "--command-id", "command_setup"]),
+    1,
+  );
+  assert.deepEqual(declined.asked, ["Use them? [y/N] "]);
+  assert.equal(declined.requests.length, 1);
+  assert.match(declined.errors.join(""), /Cancelled; nothing changed/u);
+
+  const accepted = fixture(
+    {
+      ["connection.system.confirm"]: confirmed,
+      ["connection.system.preview"]: toCreate,
+    },
+    { answer: "yes", interactive: true },
+  );
+  assert.equal(
+    await accepted.run(["setup", "--command-id", "command_setup"]),
+    0,
+  );
+  assert.equal(accepted.requests.length, 2);
+});
+
+void test("setup without a person needs --yes and --json prints both results", async () => {
+  const refused = fixture({ ["connection.system.preview"]: toCreate });
+  assert.equal(
+    await refused.run(["--json", "setup", "--command-id", "command_setup"]),
+    64,
+  );
+  assert.equal(refused.requests.length, 1);
+  assert.match(
+    refused.out.join("") + refused.errors.join(""),
+    /Confirm with --yes/u,
+  );
+
+  const json = fixture({
+    ["connection.system.confirm"]: confirmed,
+    ["connection.system.preview"]: toCreate,
+  });
+  assert.equal(
+    await json.run([
+      "--json",
+      "setup",
+      "--yes",
+      "--command-id",
+      "command_setup",
+    ]),
+    0,
+  );
+  assert.deepEqual(JSON.parse(json.out.join("")), {
+    ok: true,
+    result: {
+      command: "setup",
+      result: { preview: toCreate, result: confirmed },
+    },
+  });
+});
+
+void test("setup with nothing to do confirms nothing", async () => {
+  const done = fixture({
+    ["connection.system.preview"]: previewOf({
+      connection: {
+        action: "existing",
+        connectionId: "connection_codex",
+        name: "codex",
+      },
+      executable: {
+        action: "existing",
+        path: "/Users/example/.local/bin/codex",
+      },
+    }),
+  });
+  assert.equal(await done.run(["setup", "--command-id", "command_setup"]), 0);
+  assert.equal(done.requests.length, 1);
+  assert.match(
+    done.out.join(""),
+    /use account codex; executable already approved[\s\S]*Already set up\./u,
+  );
+
+  const none = fixture({
+    ["connection.system.preview"]: previewOf({
+      auth: "none",
+      reason: "signed-out",
+    }),
+  });
+  assert.equal(await none.run(["setup", "--command-id", "command_setup"]), 69);
+  assert.match(none.out.join(""), /codex-cli: skipped, signed out/u);
+});
+
+void test("setup reports a stale confirmation and bad input", async () => {
+  const stale = fixture({ ["connection.system.preview"]: toCreate });
+  assert.notEqual(
+    await stale.run(["setup", "--yes", "--command-id", "command_setup"]),
+    0,
+  );
+  assert.match(stale.errors.join(""), /Stale\./u);
+  const bad = fixture({});
+  assert.equal(await bad.run(["setup", "--max-sessions", "17"]), 64);
+  assert.equal(bad.requests.length, 0);
+});

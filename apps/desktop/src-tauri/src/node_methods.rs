@@ -29,8 +29,11 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 63] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 66] = [
+    ("connection.detect", DesktopRisk::Read),
     ("connection.list", DesktopRisk::Read),
+    ("connection.system.confirm", DesktopRisk::Consequential),
+    ("connection.system.preview", DesktopRisk::Reversible),
     ("connection.usage.show", DesktopRisk::Read),
     ("container.list", DesktopRisk::Read),
     ("container.show", DesktopRisk::Read),
@@ -133,6 +136,7 @@ mod tests {
         assert_eq!(
             confirmed,
             [
+                "connection.system.confirm",
                 "interaction.respond",
                 "project.create.confirm",
                 "session.adopt.confirm",
@@ -171,6 +175,7 @@ mod tests {
         assert_eq!(
             prompted,
             [
+                "connection.system.confirm",
                 "interaction.respond",
                 "project.create.confirm",
                 "session.adopt.confirm",

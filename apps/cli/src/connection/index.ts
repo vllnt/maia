@@ -14,3 +14,4 @@ export {
   ConnectionNodeError,
   findConnectionByName,
 } from "./resolve.js";
+export { runSetupCommand } from "./system.js";

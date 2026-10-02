@@ -3,6 +3,8 @@ import {
   connectionCapacitySetParametersSchema,
   type ConnectionCreateParameters,
   connectionCreateParametersSchema,
+  type ConnectionDetectParameters,
+  connectionDetectParametersSchema,
   type ConnectionGatewayCreateParameters,
   connectionGatewayCreateParametersSchema,
   type ConnectionListParameters,
@@ -15,6 +17,10 @@ import {
   connectionShowParametersSchema,
   type ConnectionStateSetParameters,
   connectionStateSetParametersSchema,
+  type ConnectionSystemConfirmParameters,
+  connectionSystemConfirmParametersSchema,
+  type ConnectionSystemPreviewParameters,
+  connectionSystemPreviewParametersSchema,
   type ConnectionUsageShowParameters,
   connectionUsageShowParametersSchema,
 } from "@maiaos/sdk";
@@ -98,10 +104,37 @@ const signInClient = (node: CliNodeOperations) => ({
     ),
 });
 
+/** Detect the installed CLIs, then preview and confirm their use (`maia setup`). */
+const systemClient = (node: CliNodeOperations) => ({
+  confirmSystemConnections: (input: ConnectionSystemConfirmParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionSystemConfirmParametersSchema,
+      (client, parameters, options) =>
+        client.confirmSystemConnections(parameters, options),
+      { commandId: input.commandId },
+    ),
+  detectConnections: (input: ConnectionDetectParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionDetectParametersSchema,
+      (client, parameters, options) =>
+        client.detectConnections(parameters, options),
+    ),
+  previewSystemConnections: (input: ConnectionSystemPreviewParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      connectionSystemPreviewParametersSchema,
+      (client, parameters, options) =>
+        client.previewSystemConnections(parameters, options),
+    ),
+});
+
 // Extends the invocation-owned CliNodeDiscovery Effect layer and SDK boundary.
 export const makeConnectionClient = (node: CliNodeOperations) => ({
   ...readClient(node),
   ...mutationClient(node),
   ...signInClient(node),
+  ...systemClient(node),
 });
 export type ConnectionCliDependencies = ReturnType<typeof makeConnectionClient>;
