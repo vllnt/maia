@@ -100,6 +100,31 @@ const service = (
     { requestIdFor: (turnId) => `executor.${turnId}` },
   );
 
+/** Records the stream's turn reports beside the ledger callbacks, in order. */
+const recordingStreams = (state: Harness) => ({
+  openIngest: () =>
+    Effect.succeed({
+      items: {
+        itemCompleted: ({ key }: { readonly key: string }) => {
+          state.callbacks.push(`stream.item.completed:${key}`);
+        },
+        itemDelta: ({ key }: { readonly key: string }) => {
+          state.callbacks.push(`stream.item.delta:${key}`);
+        },
+        itemStarted: ({ key }: { readonly key: string }) => {
+          state.callbacks.push(`stream.item.started:${key}`);
+        },
+      },
+      turnCompleted: (status: string) => {
+        state.callbacks.push(`stream.turn.${status}`);
+        Deferred.doneUnsafe(state.done, Effect.succeed(true));
+      },
+      turnStarted: (turnId: string) => {
+        state.callbacks.push(`stream.turn.started:${turnId}`);
+      },
+    }),
+});
+
 const harness = Effect.gen(function* () {
   return { callbacks: [], done: yield* Deferred.make<true>() };
 });
@@ -591,6 +616,101 @@ describe("shared Session conversation scheduler", () => {
       ),
     );
     expect(callbacks).toContain("activation.failed:runtime_exited");
+  });
+
+  it.each([
+    {
+      label: "an answer",
+      recorded: "turn.completed:done",
+      responseText: "done",
+      status: "completed",
+    },
+    {
+      label: "no answer",
+      recorded: "turn.failed:protocol_invalid:outcome-unknown",
+      responseText: "",
+      status: "failed",
+    },
+  ] as const)(
+    "streams a turn that settles with $label after the ledger records it",
+    async ({ recorded, responseText, status }) => {
+      const callbacks = await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const state = yield* harness;
+            const runtime =
+              yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+                {
+                  executableVersion: "0.153.4",
+                  openConversation: () =>
+                    Effect.succeed(
+                      conversation((input) =>
+                        Effect.succeed({
+                          requestId: input.requestId,
+                          settled: Effect.succeed({ responseText }),
+                        }),
+                      ),
+                    ),
+                  runtimeName: "test_executor",
+                },
+                {
+                  requestIdFor: (turnId) => `executor.${turnId}`,
+                  streams: recordingStreams(state),
+                },
+              );
+            yield* runtime.activateSession(activation(state, "stream.turn."));
+            yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+            return state.callbacks;
+          }),
+        ),
+      );
+      expect(callbacks.slice(-2)).toEqual([recorded, `stream.turn.${status}`]);
+    },
+  );
+
+  it("streams a turn whose answer the ledger refuses as failed", async () => {
+    const callbacks = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const runtime =
+            yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
+              {
+                executableVersion: "0.153.4",
+                openConversation: () =>
+                  Effect.succeed(
+                    conversation((input) =>
+                      Effect.succeed({
+                        requestId: input.requestId,
+                        settled: Effect.succeed({ responseText: "done" }),
+                      }),
+                    ),
+                  ),
+                runtimeName: "test_executor",
+              },
+              {
+                requestIdFor: (turnId) => `executor.${turnId}`,
+                streams: recordingStreams(state),
+              },
+            );
+          const input = activation(state, "stream.turn.");
+          yield* runtime.activateSession({
+            ...input,
+            turns: {
+              ...input.turns,
+              onCompleted: () =>
+                Effect.fail(
+                  makeNodeRuntimeError("storage_conflict", "Already settled."),
+                ),
+            },
+          });
+          yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+          return state.callbacks;
+        }),
+      ),
+    );
+    expect(callbacks).toContain("stream.turn.failed");
+    expect(callbacks).not.toContain("stream.turn.completed");
   });
 
   it("streams an interrupted turn as the ledger records it, even when it settled with an answer", async () => {

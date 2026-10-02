@@ -1,9 +1,11 @@
 import type { SessionTurnStatus, Turn } from "@maiaos/protocol";
 import {
+  Cause,
   Clock,
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   FiberSet,
   Option,
@@ -260,13 +262,28 @@ const streamTurn = (
       });
 };
 
-const settledTurnStatus = (
+type TurnSettlement = Result.Result<ConversationSettlement, NodeRuntimeError>;
+
+const recordSettlement = (
+  context: TurnContext,
   live: LiveTurn,
-  settled: Result.Result<ConversationSettlement, NodeRuntimeError>,
-): SessionTurnStatus => {
-  // The stream follows the Turn ledger: an interrupt that recorded the turn
-  // (and marked it settled) owns it; otherwise the settlement decides.
-  if (live.settled) return "interrupted";
+  settled: TurnSettlement,
+) =>
+  Result.isFailure(settled)
+    ? failTurn(context.activation, live.turn, settled.failure)
+    : persistSettlement(context, live, settled.success);
+
+/**
+ * The status the stream reports once the ledger has recorded a settlement: a
+ * refused ledger write fails the Session, and an interruption leaves the
+ * turn to the ingest's close, which records it as interrupted.
+ */
+const recordedTurnStatus = (
+  settled: TurnSettlement,
+  exit: Exit.Exit<unknown, unknown>,
+): SessionTurnStatus | undefined => {
+  if (Exit.isFailure(exit))
+    return Cause.hasInterruptsOnly(exit.cause) ? undefined : "failed";
   return Result.isSuccess(settled) && settled.success.responseText.length > 0
     ? "completed"
     : "failed";
@@ -277,17 +294,26 @@ const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
   live: LiveTurn,
 ) {
   const settled = yield* Effect.result(live.prompt.settled);
-  yield* streamTurn(context, (ingest) => {
-    ingest.turnCompleted(settledTurnStatus(live, settled));
-  });
-  if (live.settled) return;
-  live.settled = true;
-  context.state.liveTurns.delete(context.activation.sessionId);
-  if (settled._tag === "Failure") {
-    yield* failTurn(context.activation, live.turn, settled.failure);
+  // An interrupt that recorded the turn owns it, so the stream follows it.
+  if (live.settled) {
+    yield* streamTurn(context, (ingest) => {
+      ingest.turnCompleted("interrupted");
+    });
     return;
   }
-  yield* persistSettlement(context, live, settled.success);
+  live.settled = true;
+  context.state.liveTurns.delete(context.activation.sessionId);
+  // The stream reports the end after the ledger records it, never before.
+  yield* recordSettlement(context, live, settled).pipe(
+    Effect.onExit((exit) => {
+      const status = recordedTurnStatus(settled, exit);
+      return status === undefined
+        ? Effect.void
+        : streamTurn(context, (ingest) => {
+            ingest.turnCompleted(status);
+          });
+    }),
+  );
 });
 
 const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
