@@ -1,3 +1,6 @@
+import type { Effect } from "effect";
+
+import { nextCompactId } from "../../../platform/runtime/index.ts";
 import type {
   LiveTerminalControllerLease,
   LiveTerminalSession,
@@ -11,8 +14,8 @@ export type TerminalMutationAuthority = {
   readonly session: LiveTerminalSession;
 };
 
-export const terminalCommandId = (kind: string): string =>
-  `desktop_${kind}_${globalThis.crypto.randomUUID().replaceAll("-", "")}`;
+export const terminalCommandId = (kind: string): Effect.Effect<string> =>
+  nextCompactId(`desktop_${kind}`);
 
 export const terminalResultAcknowledged = (result: {
   readonly outcome?: string;

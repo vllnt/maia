@@ -26,11 +26,11 @@ void test("shared voice behavior delegates capture to platform Effect adapters",
       assert.doesNotMatch(controller, /navigator|mediaDevices|getUserMedia/u);
       assert.match(nativeCapture, /Effect\.fail/u);
       assert.match(nativeCapture, /Layer\.succeed/u);
-      assert.match(nativeCapture, /Effect\.runForkWith/u);
+      assert.match(nativeCapture, /forkEffect\(\s*Effect\.provideService/u);
       assert.match(nativeCapture, /VoiceInputCaptureError\("unavailable"\)/u);
       assert.match(webCapture, /Effect\.tryPromise/u);
       assert.match(webCapture, /Layer\.succeed/u);
-      assert.match(webCapture, /Effect\.runForkWith/u);
+      assert.match(webCapture, /forkEffect\(\s*Effect\.provideService/u);
       assert.match(webCapture, /mediaDevices\.getUserMedia/u);
       assert.match(webCapture, /requestDesktopMicrophonePermission\(\)/u);
       assert.doesNotMatch(webCapture, /@tauri-apps|microphone_permission/u);

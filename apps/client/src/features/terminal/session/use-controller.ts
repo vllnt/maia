@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 
-import { DateTime, Effect, Option } from "effect";
+import { Cause, DateTime, Effect, Exit, Option } from "effect";
 
 import type {
   LiveTerminalControllerAcquireResult,
@@ -94,60 +94,59 @@ const waitForControllerRequest = (
   }).pipe(Effect.flatMap(() => Effect.sync(() => request)));
 };
 
-const requestController = async (
+const requestController = (
   input: ControllerInput,
   current: CurrentControllerSession,
-): Promise<ControllerRequest | undefined> => {
-  const requested = await input.run(
-    beginControllerRequest(input.service, current),
-    current.signal,
-  );
-  if (!isCurrentControllerSession(input, current)) return;
-  if (
-    !terminalResultAcknowledged(requested) ||
-    !("controllerRequest" in requested)
-  ) {
-    fenceTerminalSession(
-      input,
-      "mutation-outcome-unknown",
-      "Controller request outcome is unknown; it will not be replayed.",
-    );
-    return;
-  }
-  return input.run(
-    waitForControllerRequest(
+) =>
+  Effect.gen(function* () {
+    const requested = yield* beginControllerRequest(input.service, current);
+    if (!isCurrentControllerSession(input, current)) return;
+    if (
+      !terminalResultAcknowledged(requested) ||
+      !("controllerRequest" in requested)
+    ) {
+      fenceTerminalSession(
+        input,
+        "mutation-outcome-unknown",
+        "Controller request outcome is unknown; it will not be replayed.",
+      );
+      return;
+    }
+    return yield* waitForControllerRequest(
       requested.controllerRequest,
       current.session,
       input.service,
-    ),
-    current.signal,
-  );
-};
+    );
+  });
 
 const beginControllerRequest = (
   service: TerminalClientService,
   current: CurrentControllerSession,
 ) =>
-  service.requestController({
-    commandId: terminalCommandId("control_request"),
-    requestedLeaseDurationMs: controllerLeaseMs,
-    terminalGeneration: current.session.generation,
-    terminalId: current.session.id,
-  });
+  Effect.flatMap(terminalCommandId("control_request"), (commandId) =>
+    service.requestController({
+      commandId,
+      requestedLeaseDurationMs: controllerLeaseMs,
+      terminalGeneration: current.session.generation,
+      terminalId: current.session.id,
+    }),
+  );
 
 const acquireControllerEffect = (
   input: ControllerInput,
   current: CurrentControllerSession,
   request: Extract<ControllerRequest, { readonly state: "ready" }>,
 ) =>
-  input.service.acquireController({
-    commandId: terminalCommandId("control_acquire"),
-    controllerRequestId: request.id,
-    expectedTerminalRevision:
-      input.resources.current.terminalRevision ?? current.session.revision,
-    terminalGeneration: current.session.generation,
-    terminalId: current.session.id,
-  });
+  Effect.flatMap(terminalCommandId("control_acquire"), (commandId) =>
+    input.service.acquireController({
+      commandId,
+      controllerRequestId: request.id,
+      expectedTerminalRevision:
+        input.resources.current.terminalRevision ?? current.session.revision,
+      terminalGeneration: current.session.generation,
+      terminalId: current.session.id,
+    }),
+  );
 
 const commitControllerAcquisition = (
   input: ControllerInput,
@@ -175,28 +174,24 @@ const commitControllerAcquisition = (
   input.setDetail("Input control acquired for this bounded lease.");
 };
 
-const acquireController = async (
+const acquireController = (
   input: ControllerInput,
   current: CurrentControllerSession,
   request: Extract<ControllerRequest, { readonly state: "ready" }>,
-): Promise<void> => {
-  const acquired = await input.run(
-    acquireControllerEffect(input, current, request),
-    current.signal,
-  );
-  commitControllerAcquisition(input, current, acquired);
-  if (
-    "lease" in acquired &&
-    input.resources.current.controller?.id === acquired.lease.id
-  ) {
-    void input
-      .run(
-        watchControllerLeaseExpiry(input, current, acquired.lease),
-        current.signal,
-      )
-      .catch(() => false);
-  }
-};
+) =>
+  Effect.gen(function* () {
+    const acquired = yield* acquireControllerEffect(input, current, request);
+    commitControllerAcquisition(input, current, acquired);
+    if (
+      "lease" in acquired &&
+      input.resources.current.controller?.id === acquired.lease.id
+    ) {
+      // The lease watch outlives this request; the session signal ends it.
+      input.run(watchControllerLeaseExpiry(input, current, acquired.lease), {
+        signal: current.signal,
+      });
+    }
+  });
 
 // Expo Metro's WebKit bundle cannot execute Effect.fn's traced parent-span
 // wrapper reliably. This renderer timer retains Effect interruption and Clock
@@ -229,49 +224,64 @@ const watchControllerLeaseExpiry = Effect.fnUntraced(function* (
   });
 });
 
-const handleControllerRequest = async (
+const handleControllerRequest = (
   input: ControllerInput,
   current: CurrentControllerSession,
-): Promise<void> => {
-  const request = await requestController(input, current);
-  if (request === undefined || !isCurrentControllerSession(input, current))
+) =>
+  Effect.gen(function* () {
+    const request = yield* requestController(input, current);
+    if (request === undefined || !isCurrentControllerSession(input, current))
+      return;
+    if (request.state !== "ready") {
+      input.send({ type: "controlDenied" });
+      input.setDetail(
+        request.state === "denied"
+          ? "Input control was denied by the Maia node."
+          : "Input control request expired.",
+      );
+      return;
+    }
+    yield* acquireController(input, current, request);
+  });
+
+const handleControllerRequestFailure = (
+  input: ControllerInput,
+  current: CurrentControllerSession,
+  error: unknown,
+): void => {
+  if (
+    !isCurrentTerminalGeneration(
+      input.resources.current,
+      current.generation,
+      current.signal,
+    )
+  )
     return;
-  if (request.state !== "ready") {
-    input.send({ type: "controlDenied" });
-    input.setDetail(
-      request.state === "denied"
-        ? "Input control was denied by the Maia node."
-        : "Input control request expired.",
-    );
-    return;
+  const detail = projectTerminalOperatorError(error, "controller");
+  if (terminalErrorReason(error) === "outcome_unknown") {
+    fenceTerminalSession(input, "mutation-outcome-unknown", detail);
+  } else {
+    input.send({ type: "goOffline" });
+    input.setDetail(detail);
   }
-  await acquireController(input, current, request);
 };
 
-const takeTerminalControl = async (input: ControllerInput): Promise<void> => {
+const takeTerminalControl = (input: ControllerInput): void => {
   const current = currentSession(input);
   if (current === undefined) return;
   input.send({ type: "controllerRequested" });
   input.setDetail("Waiting for node-owned input control…");
-  try {
-    await handleControllerRequest(input, current);
-  } catch (error) {
-    if (
-      !isCurrentTerminalGeneration(
-        input.resources.current,
-        current.generation,
-        current.signal,
-      )
-    )
-      return;
-    const detail = projectTerminalOperatorError(error, "controller");
-    if (terminalErrorReason(error) === "outcome_unknown") {
-      fenceTerminalSession(input, "mutation-outcome-unknown", detail);
-    } else {
-      input.send({ type: "goOffline" });
-      input.setDetail(detail);
-    }
-  }
+  input.run(handleControllerRequest(input, current), {
+    onExit: (exit) => {
+      if (Exit.isFailure(exit))
+        handleControllerRequestFailure(
+          input,
+          current,
+          Cause.squash(exit.cause),
+        );
+    },
+    signal: current.signal,
+  });
 };
 
 const releasableController = (input: ControllerInput) => {
@@ -293,12 +303,14 @@ const releaseControllerEffect = (
   service: TerminalClientService,
 ) =>
   serializeTerminalMutation(release.resources, () =>
-    service.releaseController({
-      commandId: terminalCommandId("release"),
-      controller: terminalControllerParameters(release.lease),
-      expectedTerminalRevision: release.revision,
-      terminalId: release.session.id,
-    }),
+    Effect.flatMap(terminalCommandId("release"), (commandId) =>
+      service.releaseController({
+        commandId,
+        controller: terminalControllerParameters(release.lease),
+        expectedTerminalRevision: release.revision,
+        terminalId: release.session.id,
+      }),
+    ),
   );
 
 const fenceUnknownControllerRelease = (input: ControllerInput): void => {
@@ -336,32 +348,36 @@ const handleControllerReleaseFailure = (
   input.setDetail(projectTerminalOperatorError(error, "controller"));
 };
 
-const releaseTerminalControl = async (
-  input: ControllerInput,
-): Promise<void> => {
+const releaseDeadline = "2 seconds";
+
+const releaseTerminalControl = (input: ControllerInput): void => {
   const release = releasableController(input);
   if (release === undefined) return;
   input.send({ type: "releaseControl" });
   input.setDetail("Releasing node-owned input control…");
-  const controller = new AbortController();
-  const timeout = globalThis.setTimeout(() => {
-    controller.abort();
-  }, 2000);
-  try {
-    const result = await input.run(
-      releaseControllerEffect(release, input.service),
-      controller.signal,
-    );
-    commitControllerRelease(input, release, result);
-  } catch (error) {
-    handleControllerReleaseFailure(input, release, error);
-  } finally {
-    globalThis.clearTimeout(timeout);
-  }
+  input.run(
+    releaseControllerEffect(release, input.service).pipe(
+      Effect.timeout(releaseDeadline),
+    ),
+    {
+      onExit: Exit.match({
+        onFailure: (cause) => {
+          handleControllerReleaseFailure(input, release, Cause.squash(cause));
+        },
+        onSuccess: (result) => {
+          commitControllerRelease(input, release, result);
+        },
+      }),
+    },
+  );
 };
 
 export function useTerminalSessionController(input: ControllerInput) {
-  const release = useCallback(() => releaseTerminalControl(input), [input]);
-  const takeControl = useCallback(() => takeTerminalControl(input), [input]);
+  const release = useCallback(() => {
+    releaseTerminalControl(input);
+  }, [input]);
+  const takeControl = useCallback(() => {
+    takeTerminalControl(input);
+  }, [input]);
   return { release, takeControl };
 }

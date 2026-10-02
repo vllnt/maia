@@ -7,6 +7,7 @@ import {
   copyDisplayedError,
   type ErrorClipboard,
 } from "../../platform/error-clipboard";
+import { launchEffect } from "../../platform/runtime";
 import {
   Button,
   Heading,
@@ -94,7 +95,7 @@ export function useErrorCopy(
     if (copyError === undefined || copying) return;
     setCopying(true);
     setResult({ feedback: "", text });
-    void Effect.runPromise(
+    launchEffect(
       copyDisplayedError(text).pipe(
         Effect.provide(copyError),
         Effect.tap((feedback) =>

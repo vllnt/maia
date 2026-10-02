@@ -1,15 +1,15 @@
-import { Context, type Effect } from "effect";
+import { Context, Data, type Effect } from "effect";
 
 type VoiceInputCaptureErrorReason = "denied" | "unavailable";
 
-export class VoiceInputCaptureError extends Error {
-  readonly _tag = "VoiceInputCaptureError";
+export class VoiceInputCaptureError extends Data.TaggedError(
+  "VoiceInputCaptureError",
+)<{
+  readonly message: string;
   readonly reason: VoiceInputCaptureErrorReason;
-
+}> {
   constructor(reason: VoiceInputCaptureErrorReason) {
-    super("Microphone capture is unavailable.");
-    this.name = "VoiceInputCaptureError";
-    this.reason = reason;
+    super({ message: "Microphone capture is unavailable.", reason });
   }
 }
 

@@ -20,9 +20,15 @@ import {
   type VoiceOrchestratorContext,
 } from "@maiaos/client-core/single-session";
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
-import { Effect, Fiber } from "effect";
+import { Cause, Effect, type Fiber } from "effect";
 
 import { runVoiceInputEffect } from "../../../platform";
+import {
+  forkEffect,
+  interruptFiber,
+  nextCompactId,
+  runEffectSync,
+} from "../../../platform/runtime";
 import {
   observeVoiceStartup,
   VoiceInput,
@@ -88,7 +94,7 @@ export type VoiceSessionController = {
 };
 
 const releaseVoiceInput = (capture: undefined | VoiceInputCapture): void => {
-  if (capture !== undefined) Effect.runSync(capture.release);
+  if (capture !== undefined) runEffectSync(capture.release);
 };
 
 const useProposalAdmission = () => {
@@ -435,7 +441,7 @@ const useRealtimeStartFiber = () => {
   const interruptStart = useCallback(() => {
     const fiber = startFiber.current;
     startFiber.current = undefined;
-    if (fiber !== undefined) Effect.runFork(Fiber.interrupt(fiber));
+    if (fiber !== undefined) interruptFiber(fiber);
   }, []);
   useEffect(() => interruptStart, [interruptStart]);
   return { interruptStart, startFiber };
@@ -508,18 +514,14 @@ const reportRealtimeError = (input: {
   readonly proposal: ProposalControls;
   readonly realtime: RealtimeControls;
 }): void => {
-  Effect.runSync(
-    Effect.sync(() => {
-      clearRealtimeSession(input.realtime, input.ownedStream, "error");
-      const reason = input.diagnostic ?? { code: "provider_error" };
-      const parameter =
-        reason.parameter === undefined ? "" : `:${reason.parameter}`;
-      input.proposal.dispatch({
-        message: `Realtime voice disconnected safely. [realtime:${reason.code}${parameter}] ${realtimeRecoveryAction(reason.code)}`,
-        type: "failed",
-      });
-    }),
-  );
+  clearRealtimeSession(input.realtime, input.ownedStream, "error");
+  const reason = input.diagnostic ?? { code: "provider_error" };
+  const parameter =
+    reason.parameter === undefined ? "" : `:${reason.parameter}`;
+  input.proposal.dispatch({
+    message: `Realtime voice disconnected safely. [realtime:${reason.code}${parameter}] ${realtimeRecoveryAction(reason.code)}`,
+    type: "failed",
+  });
 };
 
 const toggleMicrophone = (
@@ -556,13 +558,6 @@ const useRealtimeStatusHandler = (
   );
 };
 
-let relayCommandSequence = 0;
-const nextRelayCommandId = (): string => {
-  relayCommandSequence = (relayCommandSequence + 1) % 1_000_000_000;
-  const random = globalThis.crypto?.randomUUID?.().replaceAll("-", "");
-  return `voice_relay_${random ?? `${Date.now().toString(36)}_${String(relayCommandSequence)}`}`;
-};
-
 type RelayConfirmationInput = VoiceRelayLifecycleInput & {
   readonly platform: SingleSessionPlatform;
   readonly proposal: ProposalControls;
@@ -591,28 +586,27 @@ const requestRelayPreview = (
   input: StageProposalInput & { readonly scope: WorkspaceScope },
   proposal: { readonly body: string; readonly commandId: string },
   scopeToken: symbol,
-): void => {
-  void Effect.runPromise(
-    input.platform.piRelay.preview({ ...proposal, scope: input.scope }),
-  ).then(
-    (confirmation) => {
-      if (input.scopeGuard.isCurrent(scopeToken))
-        input.dispatch({
-          commandId: proposal.commandId,
-          confirmation,
-          type: "previewed",
-        });
-    },
-    (error: unknown) => {
-      if (input.scopeGuard.isCurrent(scopeToken))
-        input.dispatch({
-          commandId: proposal.commandId,
-          message: publicVoiceRelayError(error),
-          type: "failed",
-        });
-    },
+) =>
+  input.platform.piRelay.preview({ ...proposal, scope: input.scope }).pipe(
+    Effect.matchCause({
+      onFailure: (cause) => {
+        if (input.scopeGuard.isCurrent(scopeToken))
+          input.dispatch({
+            commandId: proposal.commandId,
+            message: publicVoiceRelayError(Cause.squash(cause)),
+            type: "failed",
+          });
+      },
+      onSuccess: (confirmation) => {
+        if (input.scopeGuard.isCurrent(scopeToken))
+          input.dispatch({
+            commandId: proposal.commandId,
+            confirmation,
+            type: "previewed",
+          });
+      },
+    }),
   );
-};
 
 const admitProposal = (
   input: StageProposalInput,
@@ -641,9 +635,9 @@ const stageValidProposal = (
     readonly source: ProposalSource;
   },
   scopeToken: symbol,
-): void => {
-  if (!input.scopeGuard.isCurrent(scopeToken)) return;
-  if (!admitProposal(input, proposal.commandId)) return;
+): Effect.Effect<void> => {
+  if (!input.scopeGuard.isCurrent(scopeToken)) return Effect.void;
+  if (!admitProposal(input, proposal.commandId)) return Effect.void;
   input.dispatch({ proposal, type: "stage" });
   if (input.scope === undefined) {
     if (input.scopeGuard.isCurrent(scopeToken))
@@ -652,30 +646,48 @@ const stageValidProposal = (
         message: "Workspace authority is unavailable.",
         type: "failed",
       });
-    return;
+    return Effect.void;
   }
-  requestRelayPreview({ ...input, scope: input.scope }, proposal, scopeToken);
+  return requestRelayPreview(
+    { ...input, scope: input.scope },
+    proposal,
+    scopeToken,
+  );
 };
+
+const validateAndStage = (
+  input: StageProposalInput,
+  proposal: { readonly body: string; readonly source: ProposalSource },
+  scopeToken: symbol,
+) =>
+  nextCompactId("voice_relay").pipe(
+    Effect.flatMap((commandId) =>
+      validateVoiceProposal({ body: proposal.body }).pipe(
+        Effect.matchCauseEffect({
+          onFailure: () =>
+            Effect.sync(() => {
+              dispatchCurrentFailure(
+                input,
+                scopeToken,
+                "Enter a non-empty message within the 4 KiB limit.",
+              );
+            }),
+          onSuccess: () =>
+            Effect.suspend(() =>
+              stageValidProposal(input, { ...proposal, commandId }, scopeToken),
+            ),
+        }),
+      ),
+    ),
+  );
 
 const stageProposal = (
   input: StageProposalInput,
   body: string,
   source: ProposalSource,
 ): void => {
-  const proposal = { body, commandId: nextRelayCommandId(), source };
   const scopeToken = input.scopeGuard.capture();
-  void Effect.runPromise(validateVoiceProposal({ body })).then(
-    () => {
-      stageValidProposal(input, proposal, scopeToken);
-    },
-    () => {
-      dispatchCurrentFailure(
-        input,
-        scopeToken,
-        "Enter a non-empty message within the 4 KiB limit.",
-      );
-    },
-  );
+  forkEffect(validateAndStage(input, { body, source }, scopeToken));
 };
 
 const useStageProposal = (input: StageProposalInput) =>
@@ -702,7 +714,7 @@ const useRelayRecovery = (input: RelayConfirmationInput): void => {
       record !== undefined &&
       input.proposal.admission.tryAdmit(record.confirmation.commandId)
     )
-      void Effect.runPromise(
+      forkEffect(
         reconcileVoiceRelayRecovery({
           ...input,
           record,
@@ -721,7 +733,7 @@ const useRelayActions = (input: RelayConfirmationInput) => {
       dismissPendingVoiceRelay(input, relayAttempt);
     },
     confirm: () => {
-      void Effect.runPromise(confirmVoiceRelay(input, relayAttempt));
+      forkEffect(confirmVoiceRelay(input, relayAttempt));
     },
   };
 };

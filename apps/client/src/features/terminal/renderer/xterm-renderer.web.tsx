@@ -3,6 +3,7 @@ import { type RefObject, useEffect, useRef } from "react";
 import { Terminal as XtermTerminal } from "@xterm/xterm";
 import { Effect } from "effect";
 
+import { launchEffect } from "../../../platform/runtime";
 import {
   MAX_TERMINAL_COLUMNS,
   MAX_TERMINAL_ROWS,
@@ -184,7 +185,7 @@ export function TerminalXtermRenderer(props: TerminalRendererProps) {
       () => Effect.never,
       (handle) => Effect.sync(handle.dispose),
     );
-    const interrupt = Effect.runCallback(program, {
+    const interrupt = launchEffect(program, {
       onExit: () => {
         resource.current = undefined;
         lastOutputDeliveryId.current = undefined;

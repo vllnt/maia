@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 
-import { DateTime, Effect } from "effect";
+import { Cause, DateTime, Effect, Exit } from "effect";
 
 import {
   type LiveTerminalCloseResult,
@@ -145,11 +145,17 @@ const handleMutationFailure = (
   }
 };
 
-const runReservedMutation = async (
+type ReservedMutation = {
+  readonly effect: Effect.Effect<MutationOutcome, unknown>;
+  readonly onOutcome: (outcome: MutationOutcome) => void;
+};
+
+/** Runs a reserved mutation; `onOutcome` sees it unless it failed. */
+const runReservedMutation = (
   input: MutationInput,
   current: MutationSession,
-  effect: Effect.Effect<MutationOutcome, unknown>,
-): Promise<MutationOutcome | undefined> => {
+  { effect, onOutcome }: ReservedMutation,
+): void => {
   if (!reserveTerminalMutation(input.resources.current)) {
     fenceTerminalSession(
       input,
@@ -158,14 +164,15 @@ const runReservedMutation = async (
     );
     return;
   }
-  try {
-    return await input.run(effect, current.signal);
-  } catch (error) {
-    handleMutationFailure(input, current, error);
-    return;
-  } finally {
-    releaseTerminalMutationReservation(input.resources.current);
-  }
+  input.run(effect, {
+    onExit: (exit) => {
+      if (Exit.isFailure(exit))
+        handleMutationFailure(input, current, Cause.squash(exit.cause));
+      releaseTerminalMutationReservation(input.resources.current);
+      if (Exit.isSuccess(exit)) onOutcome(exit.value);
+    },
+    signal: current.signal,
+  });
 };
 
 type WriteContext = {
@@ -205,19 +212,24 @@ const admitTerminalWrite = Effect.fnUntraced(function* (
 const writeRequest = (context: WriteContext) => {
   const { authority, bytes, current, resources, service } = context;
   resources.inputSequence += 1;
-  return service
-    .write({
-      bytesBase64: encodeTerminalBase64(bytes),
-      commandId: terminalCommandId("input"),
-      controller: terminalControllerParameters(authority.lease),
-      expectedTerminalRevision: authority.revision,
-      inputId: terminalCommandId("input_id"),
-      inputSequence: resources.inputSequence,
-      terminalId: authority.session.id,
-    })
-    .pipe(
-      Effect.map((result) => commitMutationResult(resources, current, result)),
-    );
+  const inputSequence = resources.inputSequence;
+  return Effect.all([
+    terminalCommandId("input"),
+    terminalCommandId("input_id"),
+  ]).pipe(
+    Effect.flatMap(([commandId, inputId]) =>
+      service.write({
+        bytesBase64: encodeTerminalBase64(bytes),
+        commandId,
+        controller: terminalControllerParameters(authority.lease),
+        expectedTerminalRevision: authority.revision,
+        inputId,
+        inputSequence,
+        terminalId: authority.session.id,
+      }),
+    ),
+    Effect.map((result) => commitMutationResult(resources, current, result)),
+  );
 };
 
 const writeMutation = (
@@ -245,10 +257,7 @@ const writeMutation = (
     );
   });
 
-const writeTerminal = async (
-  input: MutationInput,
-  text: string,
-): Promise<void> => {
+const writeTerminal = (input: MutationInput, text: string): void => {
   const bytes = new TextEncoder().encode(text);
   if (!isTerminalRendererWriteChunkAllowed(bytes)) {
     input.setDetail(
@@ -258,16 +267,14 @@ const writeTerminal = async (
   }
   const current = currentMutationSession(input);
   if (current === undefined) return;
-  const outcome = await runReservedMutation(
-    input,
-    current,
-    writeMutation(input, current, bytes),
-  );
-  if (outcome !== undefined) {
-    applyMutationOutcome(input, outcome, {
-      unknown: "Input outcome is unknown; the bytes will not be replayed.",
-    });
-  }
+  runReservedMutation(input, current, {
+    effect: writeMutation(input, current, bytes),
+    onOutcome: (outcome) => {
+      applyMutationOutcome(input, outcome, {
+        unknown: "Input outcome is unknown; the bytes will not be replayed.",
+      });
+    },
+  });
 };
 
 const sessionMutation = (
@@ -296,25 +303,31 @@ const sessionMutationRequest = (
   authority: TerminalMutationAuthority,
   operation: "close" | "signal",
   service: TerminalClientService,
-): Effect.Effect<
-  LiveTerminalCloseResult | LiveTerminalSignalResult,
-  unknown
-> => {
-  const fence = {
-    commandId: terminalCommandId(operation),
-    controller: terminalControllerParameters(authority.lease),
-    expectedTerminalRevision: authority.revision,
-    terminalId: authority.session.id,
-  };
-  return operation === "close"
-    ? service.close(fence)
-    : service.signal({ ...fence, signal: "interrupt" });
-};
+): Effect.Effect<LiveTerminalCloseResult | LiveTerminalSignalResult, unknown> =>
+  Effect.flatMap(
+    terminalCommandId(operation),
+    (
+      commandId,
+    ): Effect.Effect<
+      LiveTerminalCloseResult | LiveTerminalSignalResult,
+      unknown
+    > => {
+      const fence = {
+        commandId,
+        controller: terminalControllerParameters(authority.lease),
+        expectedTerminalRevision: authority.revision,
+        terminalId: authority.session.id,
+      };
+      return operation === "close"
+        ? service.close(fence)
+        : service.signal({ ...fence, signal: "interrupt" });
+    },
+  );
 
-const runSessionMutation = async (
+const runSessionMutation = (
   input: MutationInput,
   operation: "close" | "signal",
-): Promise<void> => {
+): void => {
   const current = currentMutationSession(input);
   if (current === undefined) {
     input.setDetail(
@@ -322,18 +335,17 @@ const runSessionMutation = async (
     );
     return;
   }
-  const outcome = await runReservedMutation(
-    input,
-    current,
-    sessionMutation(input, current, operation),
-  );
-  if (outcome === undefined) return;
-  applyMutationOutcome(input, outcome, {
-    acknowledged:
-      operation === "close"
-        ? "Node-owned terminal close was acknowledged."
-        : "Interrupt signal was acknowledged by the terminal host.",
-    unknown: `${operation} outcome is unknown; it will not be replayed.`,
+  runReservedMutation(input, current, {
+    effect: sessionMutation(input, current, operation),
+    onOutcome: (outcome) => {
+      applyMutationOutcome(input, outcome, {
+        acknowledged:
+          operation === "close"
+            ? "Node-owned terminal close was acknowledged."
+            : "Interrupt signal was acknowledged by the terminal host.",
+        unknown: `${operation} outcome is unknown; it will not be replayed.`,
+      });
+    },
   });
 };
 
@@ -364,14 +376,16 @@ const resizeMutationRequest = (
   viewport: TerminalViewport,
   service: TerminalClientService,
 ) =>
-  service.resize({
-    columns: viewport.columns,
-    commandId: terminalCommandId("resize"),
-    controller: terminalControllerParameters(authority.lease),
-    expectedTerminalRevision: authority.revision,
-    rows: viewport.rows,
-    terminalId: authority.session.id,
-  });
+  Effect.flatMap(terminalCommandId("resize"), (commandId) =>
+    service.resize({
+      columns: viewport.columns,
+      commandId,
+      controller: terminalControllerParameters(authority.lease),
+      expectedTerminalRevision: authority.revision,
+      rows: viewport.rows,
+      terminalId: authority.session.id,
+    }),
+  );
 
 const resizeDrain = (input: MutationInput, current: MutationSession) => {
   let draining = true;
@@ -395,24 +409,28 @@ const resizeDrain = (input: MutationInput, current: MutationSession) => {
   });
 };
 
-const drainResize = async (
+const finishResizeDrain = (
   input: MutationInput,
   current: MutationSession,
-): Promise<void> => {
-  try {
-    await input.run(resizeDrain(input, current), current.signal);
-  } catch (error) {
-    handleMutationFailure(input, current, error);
-  } finally {
-    const resources = input.resources.current;
-    if (!mutationIsStale(resources, current)) {
-      resources.resizeRunning = false;
-      if (resources.resizePending !== undefined) {
-        resources.resizeRunning = true;
-        void drainResize(input, current);
-      }
-    }
+): void => {
+  const resources = input.resources.current;
+  if (mutationIsStale(resources, current)) return;
+  resources.resizeRunning = false;
+  if (resources.resizePending !== undefined) {
+    resources.resizeRunning = true;
+    drainResize(input, current);
   }
+};
+
+const drainResize = (input: MutationInput, current: MutationSession): void => {
+  input.run(resizeDrain(input, current), {
+    onExit: (exit) => {
+      if (Exit.isFailure(exit))
+        handleMutationFailure(input, current, Cause.squash(exit.cause));
+      finishResizeDrain(input, current);
+    },
+    signal: current.signal,
+  });
 };
 
 const queueResize = (
@@ -430,15 +448,16 @@ const queueResize = (
   const current = currentMutationSession(input);
   if (current === undefined) return;
   input.resources.current.resizeRunning = true;
-  void drainResize(input, current);
+  drainResize(input, current);
 };
 
 export function useTerminalSessionMutations(input: MutationInput) {
-  const close = useCallback(() => runSessionMutation(input, "close"), [input]);
-  const interrupt = useCallback(
-    () => runSessionMutation(input, "signal"),
-    [input],
-  );
+  const close = useCallback(() => {
+    runSessionMutation(input, "close");
+  }, [input]);
+  const interrupt = useCallback(() => {
+    runSessionMutation(input, "signal");
+  }, [input]);
   const resize = useCallback(
     (viewport: TerminalViewport) => {
       queueResize(input, viewport);
@@ -446,7 +465,9 @@ export function useTerminalSessionMutations(input: MutationInput) {
     [input],
   );
   const write = useCallback(
-    (text: string) => writeTerminal(input, text),
+    (text: string) => {
+      writeTerminal(input, text);
+    },
     [input],
   );
   return { close, interrupt, resize, write };

@@ -1,7 +1,6 @@
 import {
   Data,
   Effect,
-  Fiber,
   Option,
   Ref,
   type Scope,
@@ -9,6 +8,11 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+
+import {
+  launchEffect,
+  runEffectSync,
+} from "../../../platform/runtime/index.ts";
 
 type RealtimeOwnedSession = {
   readonly connect: () => Promise<void>;
@@ -92,7 +96,7 @@ const ownSession = <TSession extends RealtimeOwnedSession>(
   Effect.gen(function* () {
     const session = yield* activation.options.makeSession({
       onSdkError: () => {
-        Effect.runSync(notifyActivation(activation, permitOwner, "sdk-error"));
+        runEffectSync(notifyActivation(activation, permitOwner, "sdk-error"));
       },
     });
     activation.session = session;
@@ -137,16 +141,12 @@ const subscribeCurrent =
   <TSession>(
     current: SubscriptionRef.SubscriptionRef<Option.Option<TSession>>,
   ) =>
-  (onChange: () => void): (() => void) => {
-    const fiber = Effect.runFork(
+  (onChange: () => void): (() => void) =>
+    launchEffect(
       SubscriptionRef.changes(current).pipe(
         Stream.runForEach(() => Effect.sync(onChange)),
       ),
     );
-    return () => {
-      Effect.runFork(Fiber.interrupt(fiber));
-    };
-  };
 
 const revokeActivation = <TSession extends RealtimeOwnedSession>(
   activation: Activation<TSession>,
@@ -157,9 +157,9 @@ const revokeActivation = <TSession extends RealtimeOwnedSession>(
   const session = activation.session;
   if (session !== undefined) {
     session.revoke();
-    Effect.runSync(clearCurrent(current, session));
+    runEffectSync(clearCurrent(current, session));
     // Stop a created socket, but await setup settlement before disposal.
-    if (Effect.runSync(Ref.get(activation.pending))) session.disconnect();
+    if (runEffectSync(Ref.get(activation.pending))) session.disconnect();
   }
   activation.controller.abort();
 };
@@ -176,7 +176,7 @@ export const makeRealtimeConnectionSupervisor = <
 >() => {
   const semaphore = Semaphore.makeUnsafe(1);
   const permitOwner = Ref.makeUnsafe(Option.none<Activation<TSession>>());
-  const current = Effect.runSync(SubscriptionRef.make(Option.none<TSession>()));
+  const current = runEffectSync(SubscriptionRef.make(Option.none<TSession>()));
 
   return {
     activate: (options: RealtimeActivation<TSession>): (() => void) => {
@@ -189,7 +189,7 @@ export const makeRealtimeConnectionSupervisor = <
       const activationEffect = semaphore.withPermit(
         Effect.scoped(ownPermit(activation, permitOwner, current)),
       );
-      Effect.runFork(activationEffect, {
+      launchEffect(activationEffect, {
         signal: activation.controller.signal,
       });
 

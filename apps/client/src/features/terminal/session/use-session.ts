@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { Effect } from "effect";
+import { launchEffect } from "../../../platform/runtime";
 
 import { useTerminalClientService } from "./client-provider";
 import type { TerminalSessionRecoveryReason } from "./recovery";
@@ -8,21 +8,11 @@ import {
   createTerminalSessionResources,
   type TerminalSessionResourceRef,
 } from "./resources";
-import {
-  type RunTerminalEffect,
-  useTerminalSessionConnection,
-} from "./use-connection";
+import { useTerminalSessionConnection } from "./use-connection";
 import { useTerminalSessionController } from "./use-controller";
 import { useTerminalSessionMutations } from "./use-mutations";
 import { useTerminalSessionProjection } from "./use-projection";
 import { useTerminalSessionView } from "./use-view";
-
-const useTerminalEffectRunner = (): RunTerminalEffect => {
-  return useCallback(
-    (effect, signal) => Effect.runPromise(effect, { signal }),
-    [],
-  );
-};
 
 type TerminalSessionInput = {
   readonly enabled: boolean;
@@ -42,19 +32,18 @@ const useTerminalOperationInput = (input: {
   readonly resources: TerminalSessionResourceRef;
   readonly send: TerminalOperationInput["send"];
 }): TerminalOperationInput => {
-  const run = useTerminalEffectRunner();
   const service = useTerminalClientService();
   const { onRecoveryRequired, projection, resources, send } = input;
   return useMemo(
     () => ({
       onRecoveryRequired,
       resources,
-      run,
+      run: launchEffect,
       send,
       service,
       setDetail: projection.setDetail,
     }),
-    [onRecoveryRequired, projection.setDetail, resources, run, send, service],
+    [onRecoveryRequired, projection.setDetail, resources, send, service],
   );
 };
 

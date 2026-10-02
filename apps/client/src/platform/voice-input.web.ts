@@ -8,6 +8,7 @@ import {
 } from "../features/voice/capture";
 
 import { requestDesktopMicrophonePermission } from "./desktop";
+import { forkEffect } from "./runtime";
 
 const releaseMediaStream = (stream: MediaStream): Effect.Effect<void> => {
   let released = false;
@@ -69,9 +70,10 @@ export const platformVoiceInputLayer = Layer.succeed(
   VoiceInput,
   platformVoiceInputService,
 );
-const platformVoiceInputContext = VoiceInput.context(platformVoiceInputService);
 
 export const runVoiceInputEffect = <TSuccess, TError>(
   program: Effect.Effect<TSuccess, TError, VoiceInput>,
 ): Fiber.Fiber<TSuccess, TError> =>
-  Effect.runForkWith(platformVoiceInputContext)(program);
+  forkEffect(
+    Effect.provideService(program, VoiceInput, platformVoiceInputService),
+  );

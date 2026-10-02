@@ -7,12 +7,13 @@ import type {
   PresentationApi,
   PresentationError,
 } from "@maiaos/client-core/presentation";
-import { Effect, Fiber, type Scope } from "effect";
+import { Effect, type Scope } from "effect";
 
 import {
   createPlatformNodeChangesLayer,
   createPlatformPresentationLayer,
 } from "../../platform/presentation";
+import { launchEffect } from "../../platform/runtime";
 
 import { fault, type Mount, publish, type Snapshot } from "./lifecycle";
 
@@ -94,10 +95,10 @@ const mountCollection = <TPage, TSelection extends Selection, TTarget>(
     binding,
     emit,
   };
-  const fiber = Effect.runFork(open(mount, binding));
+  const interrupt = launchEffect(open(mount, binding));
   return () => {
     mount.active = false;
-    Effect.runFork(Fiber.interrupt(fiber));
+    interrupt();
   };
 };
 export const useCollection = <TPage, TSelection extends Selection, TTarget>(

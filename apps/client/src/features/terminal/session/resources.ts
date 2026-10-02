@@ -16,6 +16,8 @@ export type TerminalSessionResources = {
   generation: number;
   inputSequence: number;
   mutationSemaphore: Semaphore.Semaphore;
+  /** Identifies each output batch this session hands to its renderer. */
+  outputDeliverySequence: number;
   pendingMutations: number;
   renderedBytes: number;
   renderedLines: number;
@@ -33,6 +35,7 @@ export const createTerminalSessionResources = (): TerminalSessionResources => ({
   generation: 0,
   inputSequence: 0,
   mutationSemaphore: Semaphore.makeUnsafe(1),
+  outputDeliverySequence: 0,
   pendingMutations: 0,
   renderedBytes: 0,
   renderedLines: 0,

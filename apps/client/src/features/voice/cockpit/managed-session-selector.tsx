@@ -1,15 +1,16 @@
-/* eslint-disable max-lines-per-function -- Bounded mounted selector and its scope-owned Effect runtime stay together. */
+/* eslint-disable max-lines-per-function -- Bounded mounted selector and its scope-owned Effect programs stay together. */
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { VoiceOrchestratorContext } from "@maiaos/client-core/single-session";
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
 import { Text, View } from "@tamagui/core";
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer } from "effect";
 
 import {
   createPlatformManagedSessionReads,
   createPlatformManagedTurnService,
 } from "../../../platform";
+import { makeEffectOwner, runEffectSync } from "../../../platform/runtime";
 import {
   Button,
   ScrollSurface,
@@ -68,10 +69,15 @@ export function useManagedSessionSelection(scope?: WorkspaceScope) {
     if (reads === undefined) return;
     const service = createPlatformManagedTurnService(scope);
     const turnController = makeManagedTurnController(setTurn);
-    const turnRuntime =
+    const owner = makeEffectOwner();
+    const runTurn =
       service === undefined
         ? undefined
-        : ManagedRuntime.make(Layer.succeed(ManagedTurnService, service));
+        : (effect: Effect.Effect<unknown, unknown, ManagedTurnService>) => {
+            owner.run(
+              Effect.provideService(effect, ManagedTurnService, service),
+            );
+          };
     voiceCapture.current =
       service === undefined
         ? undefined
@@ -86,52 +92,53 @@ export function useManagedSessionSelection(scope?: WorkspaceScope) {
             );
           };
     turnActions.current =
-      turnRuntime === undefined
+      runTurn === undefined
         ? undefined
         : {
             cancel: () => {
-              turnRuntime.runFork(turnController.cancel());
+              runTurn(turnController.cancel());
             },
             checkResult: () => {
-              turnRuntime.runFork(turnController.checkResult());
+              runTurn(turnController.checkResult());
             },
             confirm: () => {
-              turnRuntime.runFork(turnController.confirm());
+              runTurn(turnController.confirm());
             },
             edit: (text) => {
-              turnRuntime.runFork(turnController.edit(text));
+              runTurn(turnController.edit(text));
             },
             newRequest: () => {
-              turnRuntime.runFork(turnController.newRequest());
+              runTurn(turnController.newRequest());
             },
             preview: () => {
-              turnRuntime.runFork(turnController.preview());
+              runTurn(turnController.preview());
             },
           };
-    const runtime = ManagedRuntime.make(
-      Layer.succeed(ManagedSessionService, reads),
-    );
+    const runSelection = (
+      effect: Effect.Effect<unknown, unknown, ManagedSessionService>,
+    ) => {
+      owner.run(Effect.provideService(effect, ManagedSessionService, reads));
+    };
     const selection = makeManagedSessionSelection((next) => {
       setState(next);
-      Effect.runSync(turnController.select(next.selected));
+      runEffectSync(turnController.select(next.selected));
     });
     actions.current = {
       refresh: () => {
-        runtime.runFork(selection.refresh());
+        runSelection(selection.refresh());
       },
       select: (id) => {
-        runtime.runFork(selection.select(id));
+        runSelection(selection.select(id));
       },
     };
-    runtime.runFork(selection.refresh());
+    runSelection(selection.refresh());
     return () => {
       actions.current = undefined;
       selection.dispose();
       turnController.dispose();
       voiceCapture.current = undefined;
       turnActions.current = undefined;
-      void turnRuntime?.dispose();
-      void runtime.dispose();
+      owner.dispose();
     };
   }, [scope]);
   return {

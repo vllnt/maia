@@ -6,6 +6,8 @@ import type {
 } from "@maiaos/client-core/node-status";
 import { Effect } from "effect";
 
+import { launchEffect } from "../../platform/runtime";
+
 import { useNodeStatusClient } from "./client-provider";
 
 export type NodeStatusViewState =
@@ -19,21 +21,22 @@ const observeNodeStatus = (
   platform: NodeStatusPlatform,
   setStatus: SetNodeStatus,
 ): (() => void) => {
-  const controller = new AbortController();
   let active = true;
-  void Effect.runPromise(platform.service.read(), {
-    signal: controller.signal,
-  }).then(
-    (snapshot) => {
-      if (active) setStatus({ snapshot, state: "ready" });
-    },
-    () => {
-      if (active) setStatus({ state: "unavailable" });
-    },
+  const interrupt = launchEffect(
+    platform.service.read().pipe(
+      Effect.matchCause({
+        onFailure: () => {
+          if (active) setStatus({ state: "unavailable" });
+        },
+        onSuccess: (snapshot) => {
+          if (active) setStatus({ snapshot, state: "ready" });
+        },
+      }),
+    ),
   );
   return () => {
     active = false;
-    controller.abort();
+    interrupt();
   };
 };
 

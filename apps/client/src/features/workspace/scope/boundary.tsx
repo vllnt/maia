@@ -13,6 +13,7 @@ import type {
 import { Effect } from "effect";
 
 import { browserErrorClipboardLayer } from "../../../platform/error-clipboard";
+import { launchEffect, nextCompactId } from "../../../platform/runtime";
 import { StatusPanel } from "../../../ui/molecules";
 import { useSingleSessionClient, VoiceSessionCockpit } from "../../voice";
 import { CoordinatorShell } from "../coordinator";
@@ -23,14 +24,6 @@ import {
   type WorkspaceScopeBoundaryState,
   workspaceScopeErrorBody,
 } from "./boundary-model";
-
-let commandSequence = 0;
-
-const nextSelectionCommandId = (): string => {
-  commandSequence = (commandSequence + 1) % 1_000_000_000;
-  const random = globalThis.crypto?.randomUUID?.().replaceAll("-", "");
-  return `workspace_select_${random ?? `${Date.now().toString(36)}_${String(commandSequence)}`}`;
-};
 
 type PendingSelection = {
   readonly projectId: string;
@@ -48,36 +41,31 @@ type SelectFocusInput = PendingSelection & {
 const selectWorkspaceFocus = (input: SelectFocusInput): void => {
   const expectedGeneration = input.generation.current + 1;
   input.generation.current = expectedGeneration;
-  void Effect.runPromise(
-    input.service.select({
-      commandId: nextSelectionCommandId(),
-      expectedActiveContextRevision: input.scope.context.contextRevision,
-      expectedActiveWorkspaceId: input.scope.workspace.id,
-      expectedContextRevision: input.scope.context.contextRevision,
-      expectedWorkspaceRevision: input.scope.workspace.revision,
-      projectId: input.projectId,
-      repositoryId: input.repositoryId,
-      workspaceId: input.scope.workspace.id,
-    }),
-  ).then(
-    (scope) => {
-      if (
-        isCurrentWorkspaceScopeLoad(
-          input.generation.current,
-          expectedGeneration,
-        )
-      )
-        input.setScope(scope);
-    },
-    () => {
-      if (
-        isCurrentWorkspaceScopeLoad(
-          input.generation.current,
-          expectedGeneration,
-        )
-      )
-        input.reconcile();
-    },
+  const current = () =>
+    isCurrentWorkspaceScopeLoad(input.generation.current, expectedGeneration);
+  launchEffect(
+    nextCompactId("workspace_select").pipe(
+      Effect.flatMap((commandId) =>
+        input.service.select({
+          commandId,
+          expectedActiveContextRevision: input.scope.context.contextRevision,
+          expectedActiveWorkspaceId: input.scope.workspace.id,
+          expectedContextRevision: input.scope.context.contextRevision,
+          expectedWorkspaceRevision: input.scope.workspace.revision,
+          projectId: input.projectId,
+          repositoryId: input.repositoryId,
+          workspaceId: input.scope.workspace.id,
+        }),
+      ),
+      Effect.matchCause({
+        onFailure: () => {
+          if (current()) input.reconcile();
+        },
+        onSuccess: (scope) => {
+          if (current()) input.setScope(scope);
+        },
+      }),
+    ),
   );
 };
 
@@ -95,7 +83,7 @@ const useWorkspaceScopeBoundary = () => {
     selectionInFlight.current = false;
     setPendingSelection(undefined);
     setState({ kind: "loading" });
-    void Effect.runPromise(
+    launchEffect(
       service.refresh().pipe(
         Effect.match({
           onFailure: projectWorkspaceScopeFailure,

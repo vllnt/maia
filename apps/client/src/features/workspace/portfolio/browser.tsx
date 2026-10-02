@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Text, View } from "@tamagui/core";
-import { Effect, Fiber } from "effect";
+import { Effect } from "effect";
 
 import { createPlatformPortfolioService } from "../../../platform";
+import { launchEffect } from "../../../platform/runtime";
 import { Button, InteractiveFrame } from "../../../ui/atoms";
 import { InteractionPanel, useOwnedInteractions } from "../../interaction";
 import {
@@ -28,7 +29,7 @@ const usePortfolio = (selection: PortfolioSelection) => {
   useEffect(() => {
     if (selection.kind !== "session") return;
     let current = true;
-    const fiber = Effect.runFork(
+    const interrupt = launchEffect(
       loadPortfolioPage(service, selection).pipe(
         Effect.match({
           onFailure: (error) => {
@@ -42,7 +43,7 @@ const usePortfolio = (selection: PortfolioSelection) => {
     );
     return () => {
       current = false;
-      Effect.runFork(Fiber.interrupt(fiber));
+      interrupt();
     };
   }, [service, selection]);
   return state?.owner === selection ? state : undefined;

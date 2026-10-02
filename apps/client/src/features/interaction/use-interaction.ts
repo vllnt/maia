@@ -7,18 +7,19 @@ import {
   type InteractionViewState,
   makeInteractionOwner,
 } from "@maiaos/client-core/interaction-view";
-import { Effect, Fiber, Stream } from "effect";
+import { Effect, Stream } from "effect";
 
 import {
   createPlatformInteractionLayer,
   interactionActivity,
 } from "../../platform";
+import { interruptFiber, launchEffect } from "../../platform/runtime";
 
 export const useInteractionOwner = () => {
   const [owner, setOwner] = useState<InteractionOwner>();
   useEffect(() => {
     let current = true;
-    const fiber = Effect.runFork(
+    const interrupt = launchEffect(
       Effect.gen(function* () {
         const owned = yield* makeInteractionOwner;
         yield* Effect.sync(() => {
@@ -29,7 +30,7 @@ export const useInteractionOwner = () => {
     );
     return () => {
       current = false;
-      Effect.runFork(Fiber.interrupt(fiber));
+      interrupt();
     };
   }, []);
   return owner;
@@ -38,7 +39,7 @@ const useActivity = () => {
   const [activity, setActivity] = useState({ visible: false });
   useEffect(() => {
     let current = true;
-    const fiber = Effect.runFork(
+    const interrupt = launchEffect(
       Stream.runForEach(interactionActivity, (value) =>
         Effect.sync(() => {
           if (current) setActivity(value);
@@ -47,7 +48,7 @@ const useActivity = () => {
     );
     return () => {
       current = false;
-      Effect.runFork(Fiber.interrupt(fiber));
+      interrupt();
     };
   }, []);
   return activity;
@@ -100,7 +101,7 @@ const mountView = (
   );
   return () => {
     current = false;
-    Effect.runFork(Fiber.interrupt(fiber));
+    interruptFiber(fiber);
   };
 };
 const currentSnapshot = <TValue>(

@@ -187,6 +187,9 @@ src/
   state in an Effect `Ref` or `SubscriptionRef`; do not import XState. Keep
   pure layout-tree transformations as synchronous domain logic rather than
   hiding them in lifecycle transitions.
+- Run Effect programs from hooks, handlers and vendor callbacks only through
+  the runtime bridge in `src/platform/runtime`; draw identifiers from its
+  `IdGenerator`, never from `crypto.randomUUID` or a module counter.
 - Use Effect at real SDK, cache, subscription, stream, cancellation, retry,
   timeout, and scoped-resource boundaries. Do not add Effect to a pure render
   hot path or wrap deterministic presentation transforms ceremonially.

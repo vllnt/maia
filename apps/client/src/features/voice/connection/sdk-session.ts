@@ -16,6 +16,12 @@ import {
 } from "effect";
 
 import {
+  forkEffect,
+  interruptFiber,
+  runEffectPromise,
+  runEffectSync,
+} from "../../../platform/runtime/index.ts";
+import {
   classifyRealtimeError,
   type RealtimePublicDiagnostic,
 } from "../realtime/index.ts";
@@ -118,25 +124,19 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
   #recordEvent(
     event: Parameters<NonNullable<RealtimeSessionOptions["onEvent"]>>[0],
   ): void {
-    Effect.runSync(
-      Effect.sync(() => {
-        if (!this.#active) return;
-        if (event.type === "audio-delta")
-          this.#health.record({ type: "audio" });
-        if (
-          event.type === "input-transcription-completed" ||
-          event.type === "audio-transcript-delta" ||
-          event.type === "audio-transcript-done"
-        )
-          this.#health.record({ type: "transcription" });
-        if (event.type === "session-updated")
-          this.#acknowledgeContext(event.raw);
-        if (event.type === "error") {
-          this.#health.record({ type: "failure" });
-          this.#diagnostic = classifyRealtimeError(event);
-        }
-      }),
-    );
+    if (!this.#active) return;
+    if (event.type === "audio-delta") this.#health.record({ type: "audio" });
+    if (
+      event.type === "input-transcription-completed" ||
+      event.type === "audio-transcript-delta" ||
+      event.type === "audio-transcript-done"
+    )
+      this.#health.record({ type: "transcription" });
+    if (event.type === "session-updated") this.#acknowledgeContext(event.raw);
+    if (event.type === "error") {
+      this.#health.record({ type: "failure" });
+      this.#diagnostic = classifyRealtimeError(event);
+    }
   }
 
   #acknowledgeContext(raw: unknown): void {
@@ -154,14 +154,10 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
   }
 
   #reportError(error: Error, onError: () => void): void {
-    Effect.runSync(
-      Effect.sync(() => {
-        if (!this.#active) return;
-        this.#health.record({ type: "failure" });
-        this.#diagnostic ??= classifyRealtimeError(error);
-        onError();
-      }),
-    );
+    if (!this.#active) return;
+    this.#health.record({ type: "failure" });
+    this.#diagnostic ??= classifyRealtimeError(error);
+    onError();
   }
 
   getHealthSnapshot = () => this.#health.snapshot();
@@ -173,7 +169,7 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
     SubscriptionRef.getUnsafe(this.#projection);
 
   subscribe = (onChange: () => void): (() => void) => {
-    const fiber = Effect.runSync(
+    const fiber = runEffectSync(
       Effect.forkIn(
         SubscriptionRef.changes(this.#projection).pipe(
           Stream.runForEach(() => Effect.sync(onChange)),
@@ -182,7 +178,7 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
       ),
     );
     return () => {
-      Effect.runFork(Fiber.interrupt(fiber));
+      interruptFiber(fiber);
     };
   };
 
@@ -219,13 +215,13 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
         status: this.state.status,
         type: "state",
       });
-      Effect.runSync(SubscriptionRef.set(this.#projection, this.state));
+      runEffectSync(SubscriptionRef.set(this.#projection, this.state));
     }
   }
 
   #closeToolScope(): void {
     if (this.#toolCleanup !== undefined) return;
-    this.#toolCleanup = Effect.runFork(Scope.close(this.#toolScope, Exit.void));
+    this.#toolCleanup = forkEffect(Scope.close(this.#toolScope, Exit.void));
   }
 
   /** Waits for every revoked tool call and its finalizers to settle. */
@@ -258,8 +254,8 @@ export class RealtimeSdkSession extends AbstractRealtimeSession {
         ),
       );
     });
-    const fiber = Effect.runSync(Effect.forkIn(guarded, this.#toolScope));
-    return Effect.runPromise(Fiber.join(fiber));
+    const fiber = runEffectSync(Effect.forkIn(guarded, this.#toolScope));
+    return runEffectPromise(Fiber.join(fiber));
   }
 }
 

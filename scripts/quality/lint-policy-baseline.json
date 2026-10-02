@@ -60,9 +60,6 @@
       "apps/cli/src/presentation/commands.ts": 1,
       "apps/cli/src/project-workspace/metadata-commands.ts": 1,
       "apps/cli/src/session/agent-permission.ts": 1,
-      "apps/client/src/features/terminal/session/command.ts": 1,
-      "apps/client/src/features/voice/cockpit/use-controller.ts": 2,
-      "apps/client/src/features/workspace/scope/boundary.tsx": 2,
       "packages/agent/src/auth/maia-auth.ts": 1,
       "packages/agent/src/extensions/goal/extension.ts": 5,
       "packages/agent/src/extensions/process/manager.ts": 3,
@@ -186,7 +183,6 @@
     "maia-effect/error-classes": {
       "apps/cli/src/command-line/input/arguments.ts": 1,
       "apps/cli/src/connection/resolve.ts": 1,
-      "apps/client/src/features/voice/capture/capture.ts": 1,
       "packages/agent/src/login/provider-login.ts": 1,
       "packages/agent/src/managed-worker/operation-channel.ts": 1,
       "packages/agent/src/managed-worker/protocol.ts": 1,
@@ -199,11 +195,6 @@
       "services/node/src/runtime/instance-lock.ts": 2,
       "services/node/src/runtime/process/resource/native-host/protocol/contract.ts": 1,
       "services/node/src/runtime/process/resource/tree/ps-snapshot.ts": 1
-    },
-    "maia-effect/module-state": {
-      "apps/client/src/features/terminal/session/use-connection.ts": 1,
-      "apps/client/src/features/voice/cockpit/use-controller.ts": 1,
-      "apps/client/src/features/workspace/scope/boundary.tsx": 1
     },
     "maia-effect/promise-orchestration": {
       "apps/cli/src/bin/maia.ts": 1,
@@ -229,9 +220,6 @@
       "apps/cli/src/terminal/commands.ts": 10,
       "apps/cli/src/terminal/control-commands.ts": 18,
       "apps/cli/src/turn/commands.ts": 9,
-      "apps/client/src/features/terminal/session/use-connection.ts": 2,
-      "apps/client/src/features/terminal/session/use-controller.ts": 11,
-      "apps/client/src/features/terminal/session/use-mutations.ts": 8,
       "packages/agent/src/extensions/goal/extension.ts": 10,
       "packages/agent/src/extensions/process/manager.ts": 9,
       "packages/agent/src/extensions/tasks/extension.ts": 10,
@@ -277,7 +265,6 @@
       "services/node/src/voice/pi-relay-http-adapter.ts": 9
     },
     "maia-effect/raw-globals": {
-      "apps/client/src/features/terminal/session/use-controller.ts": 1,
       "packages/agent/src/extensions/process/manager.ts": 2,
       "packages/sdk/src/node/transport.ts": 1,
       "services/node/src/admin-monitor/listener.ts": 1,

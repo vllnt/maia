@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 
-import { Effect } from "effect";
+import { Cause, Effect, Exit } from "effect";
 
+import type { LaunchOptions } from "../../../platform/runtime";
 import type {
   LiveTerminalSession,
   TerminalChunk,
@@ -39,10 +40,11 @@ import {
 const pollIntervalMs = 200;
 const pollPageSize = 8;
 
+/** Starts a terminal program on the client runtime; see `launchEffect`. */
 export type RunTerminalEffect = <TValue, TError>(
   effect: Effect.Effect<TValue, TError>,
-  signal: AbortSignal,
-) => Promise<TValue>;
+  options: LaunchOptions<TValue, TError>,
+) => void;
 
 type PollCursor = {
   readonly chunk: string;
@@ -68,7 +70,7 @@ type ConnectionInput = {
   readonly connectionKey: number;
   readonly enabled: boolean;
   readonly onRecoveryRequired: (reason: TerminalSessionRecoveryReason) => void;
-  readonly release: () => Promise<void>;
+  readonly release: () => void;
   readonly resources: TerminalSessionResourceRef;
   readonly run: RunTerminalEffect;
   readonly send: (event: TerminalSessionViewEvent) => void;
@@ -213,8 +215,6 @@ const retentionDetail = (
     ? "The renderer output queue saturated before it accepted the complete batch. The durable cursor was not advanced; reload durable output in this pane."
     : "The bounded renderer retention limit was reached before the complete batch was accepted. The durable cursor was not advanced; reload durable output in this pane.";
 
-let outputDeliverySequence = 0;
-
 type OutputDelivery = {
   readonly accepted: boolean;
   readonly deliveryId: number;
@@ -225,14 +225,20 @@ type PollPageCommit = {
   readonly retention: OutputRetention;
 };
 
+const nextDeliveryId = (input: ConnectionInput): number => {
+  const resources = input.resources.current;
+  resources.outputDeliverySequence =
+    (resources.outputDeliverySequence + 1) % 1_000_000_000;
+  return resources.outputDeliverySequence;
+};
+
 const deliverTerminalOutput = (
   input: ConnectionInput,
   bytes: readonly Uint8Array[],
   cursor: string,
 ) =>
   Effect.callback<OutputDelivery>((resume) => {
-    outputDeliverySequence = (outputDeliverySequence + 1) % 1_000_000_000;
-    const deliveryId = outputDeliverySequence;
+    const deliveryId = nextDeliveryId(input);
     let settled = false;
     const settle = (accepted: boolean) => {
       if (settled) return;
@@ -440,23 +446,25 @@ const handleConnectionFailure = (
   }
 };
 
-const runConnection = async (
+const runConnection = (
   input: ConnectionInput,
   generation: number,
   signal: AbortSignal,
-): Promise<void> => {
-  try {
-    await input.run(
-      connectTerminal(input.service, { generation, input, signal }),
-      signal,
-    );
-  } catch (error) {
-    handleConnectionFailure({ generation, input, signal }, error);
-  }
+): void => {
+  input.run(connectTerminal(input.service, { generation, input, signal }), {
+    onExit: (exit) => {
+      if (Exit.isFailure(exit))
+        handleConnectionFailure(
+          { generation, input, signal },
+          Cause.squash(exit.cause),
+        );
+    },
+    signal,
+  });
 };
 
 const startConnection = (input: ConnectionInput) => {
-  void input.release();
+  input.release();
   const generation = resetTerminalSessionResources(input.resources.current);
   input.clearOutput();
   input.send({ type: "disconnect" });
@@ -464,12 +472,12 @@ const startConnection = (input: ConnectionInput) => {
   const controller = new AbortController();
   input.resources.current.abort = controller;
   input.send({ type: "connect" });
-  void runConnection(input, generation, controller.signal);
+  runConnection(input, generation, controller.signal);
   return () => {
     controller.abort();
     if (input.resources.current.abort === controller)
       input.resources.current.abort = undefined;
-    void input.release();
+    input.release();
     input.send({ type: "disconnect" });
   };
 };
