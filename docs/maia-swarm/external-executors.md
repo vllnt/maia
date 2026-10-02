@@ -195,7 +195,7 @@ reaches the Node only with its own credential, never the operator's bearer.
 ## Coding Sessions
 
 A coding Session (S5) writes code in a worktree of its own
-([decision](../decisions.md#d-nnn)).
+([decision](../decisions.md#d-075)).
 
 - `session create <workspace-id> --executor <kind> --base <ref>` (MCP
   `session_create` with `worktree.baseRef`) resolves the ref to a commit in

@@ -1584,9 +1584,9 @@ MAIA_GATEWAY_API_KEY`) through `-c` overrides on an empty per-Session
 - **Links:** [worker credential](./maia-swarm/external-executors.md#session-bound-worker-credential),
   [safety](./maia-swarm/coordination.md#safety).
 
-<a id="d-nnn"></a>
+<a id="d-075"></a>
 
-## D-NNN Coding Sessions write in a Node-created worktree of their own (2026-10-02) — status: accepted
+## D-075 Coding Sessions write in a Node-created worktree of their own (2026-10-02) — status: accepted
 
 - **Decision:** a coding Session (S5) is a vendor executor Session created
   with a base ref. The Node creates a worktree Workspace for it through the
