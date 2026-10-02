@@ -20,7 +20,7 @@ const capture = () => {
 
 const failure = new RemoteInstallError({
   code: "not_ready",
-  detail: "journal: boom\u001B]0;owned\u0007 \u009B31m",
+  detail: "journal: boom\u001B]0;owned\u0007 \u009B31m \u202Etxt.exe",
   message: "maia-node-dev.service failed to start.",
   remedy:
     "maia-node-dev.service stays enabled; maia-node remote rollback vps --root /home/u/.maia --profile dev returns to 0.0.0-0123456789ab.",
@@ -33,7 +33,7 @@ describe("remote command failures", () => {
     expect(written.join("")).toBe(
       [
         "maia-node: maia-node-dev.service failed to start.",
-        "journal: boom?]0;owned? ?31m",
+        "journal: boom?]0;owned? ?31m ?txt.exe",
         failure.remedy,
         "",
       ].join("\n"),
@@ -44,7 +44,9 @@ describe("remote command failures", () => {
     const { io, written } = capture();
     writeFailure(io, true, failure);
     const line = written.join("");
-    expect(line).toContain(String.raw`\u001b]0;owned\u0007 \u009b31m`);
+    expect(line).toContain(
+      String.raw`\u001b]0;owned\u0007 \u009b31m \u202etxt.exe`,
+    );
     expect(line).not.toMatch(/[\u007F-\u009F]/u);
     expect(JSON.parse(line)).toMatchObject({
       detail: failure.detail,

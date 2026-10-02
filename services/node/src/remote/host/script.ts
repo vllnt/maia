@@ -275,6 +275,7 @@ const placeStaging = (input: CommitInput): readonly string[] => {
     `rm -f ${staging}/${CHECKSUM_FILE}`,
     `printf '%s\\n' "$expected" > ${staging}/${CHECKSUM_FILE}`,
     `chmod 700 ${staging}`,
+    "holds_lock",
     `mv ${staging} ${releaseDirectory(input.kind, input.id)}`,
     "fi",
   ];
@@ -389,21 +390,29 @@ const unitLocation = (service: ServiceLocation): readonly string[] => [
   `if [ -e "$unit_path" ] && ! grep -qxF ${shellQuote(`WorkingDirectory=${service.workingDirectory}`)} "$unit_path"; then fail "$unit_path serves another Maia root."; fi`,
 ];
 
+/**
+ * Writes the unit when it differs. A changed unit leaves `.restart-pending`
+ * in the profile directory until a restart succeeds, so a retry after a
+ * failure between the write and the restart still restarts the Node.
+ */
 const writeUnit = (
   service: ServiceDefinition,
   description: string,
 ): readonly string[] => [
   ...unitLocation(service),
+  `pending=${shellQuote(`${service.workingDirectory}/.restart-pending`)}`,
+  'no_link "$pending"',
   'mkdir -p "$unit_dir"',
   ...writeFile('"$unit_dir/.$unit.maia-new"', renderUnit(service, description)),
-  'if cmp -s "$unit_dir/.$unit.maia-new" "$unit_path"; then changed=0; rm -f "$unit_dir/.$unit.maia-new"; else changed=1; mv -f "$unit_dir/.$unit.maia-new" "$unit_path"; fi',
+  "holds_lock",
+  'if cmp -s "$unit_dir/.$unit.maia-new" "$unit_path"; then changed=0; rm -f "$unit_dir/.$unit.maia-new"; else changed=1; : > "$pending"; mv -f "$unit_dir/.$unit.maia-new" "$unit_path"; fi',
 ];
 
 const START_SERVICE = [
   "holds_lock",
-  'if [ "$changed" = 1 ]; then systemctl --user daemon-reload; fi',
+  'if [ "$changed" = 1 ] || [ -e "$pending" ]; then systemctl --user daemon-reload; fi',
   'systemctl --user is-enabled --quiet "$unit" 2>/dev/null || systemctl --user enable "$unit" 2>&1',
-  'if [ "$changed" = 1 ] || ! systemctl --user is-active --quiet "$unit"; then systemctl --user restart "$unit"; restarted=1; else restarted=0; fi',
+  'if [ "$changed" = 1 ] || [ -e "$pending" ] || ! systemctl --user is-active --quiet "$unit"; then systemctl --user restart "$unit"; rm -f "$pending"; restarted=1; else restarted=0; fi',
   `printf 'changed=%s\\nrestarted=%s\\n' "$changed" "$restarted"`,
 ];
 

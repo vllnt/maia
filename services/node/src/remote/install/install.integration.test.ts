@@ -54,6 +54,7 @@ let home: TestHome;
 let helperA: string;
 let helperB: string;
 let helperC: string;
+let helperD: string;
 let maiaVersion: string;
 
 beforeAll(async () => {
@@ -61,6 +62,8 @@ beforeAll(async () => {
   helperA = join(home.home, "helper-a");
   helperB = join(home.home, "helper-b");
   helperC = join(home.home, "helper-c");
+  helperD = join(home.home, "helper-d");
+  await writeFile(helperD, "helper release D\n");
   await writeFile(helperA, "helper release A\n");
   await writeFile(helperB, "helper release B\n");
   await writeFile(helperC, "helper release C\n");
@@ -345,6 +348,31 @@ describe("remote install steps on a local host", () => {
     expect(pruned).toEqual([`versions/${dropped ?? ""}`]);
     expect(await readManifest()).toEqual(third.manifest);
     expect(await readdir(join(rootPath(), "versions"))).not.toContain(dropped);
+  });
+
+  it("restarts on a retry when a failure followed the unit write", async () => {
+    const plan = await run(planFor(helperD));
+    const failed = await runWith(
+      { ["MAIA_FAKE_FAIL"]: "daemon-reload" },
+      stageAndActivate(plan).pipe(Effect.flip),
+    );
+    expect(failed.detail).toContain("Failed to daemon-reload");
+    expect(await readdir(plan.service.workingDirectory)).toContain(
+      ".restart-pending",
+    );
+    const retry = await run(planFor(helperD));
+    await resetSystemctlLog();
+    expect(
+      await run(
+        withInstallLock(lockOf(retry), (nonce) =>
+          activateRelease(retry, nonce),
+        ),
+      ),
+    ).toEqual({ changed: false, restarted: true });
+    expect(await systemctlCalls()).toContain(`--user restart ${UNIT}`);
+    expect(await readdir(retry.service.workingDirectory)).not.toContain(
+      ".restart-pending",
+    );
   });
 
   it("refuses to take the lock when install.json changed since the probe", async () => {

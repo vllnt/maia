@@ -18,8 +18,14 @@ export const PATH_SEGMENT_PATTERN = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,128}$/u;
 export const RELEASE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 
 /** C0 (below 32), DEL (127) and C1 (128-159): controls a terminal may act on. */
+/** U+200E, U+200F, U+202A-U+202E and U+2066-U+2069. */
+const BIDI_CONTROLS = new Set([
+  8206, 8207, 8234, 8235, 8236, 8237, 8238, 8294, 8295, 8296, 8297,
+]);
+
+/** Also the bidirectional controls, which can make text read as other text. */
 const isControlCode = (code: number): boolean =>
-  code < 32 || (code >= 127 && code <= 159);
+  code < 32 || (code >= 127 && code <= 159) || BIDI_CONTROLS.has(code);
 
 const TAB = 9;
 const NEWLINE = 10;
@@ -36,14 +42,14 @@ export const hasControlCharacter = (text: string): boolean =>
   codeUnits(text).some((code) => isControlCode(code));
 
 /**
- * One line of JSON with DEL and C1 controls escaped too; `JSON.stringify`
+ * One line of JSON with DEL, C1 and bidirectional controls escaped too; `JSON.stringify`
  * escapes C0 controls alone. It decodes to the same value.
  */
 export const jsonLine = (value: unknown): string => {
   const json = JSON.stringify(value);
   const escaped = codeUnits(json)
     .map((code, index) =>
-      code >= 127 && code <= 159
+      code >= 127 && isControlCode(code)
         ? `\\u${code.toString(16).padStart(4, "0")}`
         : json.charAt(index),
     )
