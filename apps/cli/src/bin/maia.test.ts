@@ -49,8 +49,9 @@ const APPROVED_PACKED_BYTES = 302_159 + 23_784;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
-// login adds two entries (login/gateway).
-const SLICE_ENTRY_DELTA = 106;
+// login adds two entries (login/gateway); the S19 Run ledger adds twelve
+// entries.
+const SLICE_ENTRY_DELTA = 118;
 // R0a source organization: the scope entry files (index.js and index.d.ts)
 // that cross-scope imports load add 60 entries and 784 standalone bytes.
 const SCOPE_ENTRY_DELTA = 60;
@@ -84,7 +85,8 @@ const EFFECT_ENTRY_DELTA = 12;
 // to 960,883 unpacked bytes and the standalone by 24 bytes. S24 (D-071):
 // gateway login, model listing and the gateway Session options grow it to
 // 330,490 packed and 976,734 unpacked bytes and the standalone by 2,256
-// bytes, 1,308 bytes under the ceiling.
+// bytes, 1,308 bytes under the ceiling. S19: the Run ledger scope and its
+// output (re-measured below).
 const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 330_490;
 const CURRENT_PRODUCT_UNPACKED_BYTES = 976_734;
 const PACK_REVIEW_RELATIVE = 0.05;
@@ -92,7 +94,9 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
 // above the old ceiling, plus about 4 KiB of headroom. Raised from 277 KiB for
 // EF2 (D-068): the 7,676 bytes it needs above that ceiling, plus about 4 KiB.
-const STANDALONE_CEILING_BYTES = 288 * 1024;
+// Raised from 288 KiB for S19: the Run ledger commands, MCP tools and text
+// output add 4,152 standalone bytes, 564 above that ceiling, plus about 3 KiB.
+const STANDALONE_CEILING_BYTES = 292 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
@@ -331,7 +335,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 46_865);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 50_961);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
@@ -365,7 +369,7 @@ void test("keeps Node clients off the startup and help paths", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 139);
+  assert.equal(HELP_USAGE.length, 145);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -381,7 +385,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    139,
+    145,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),

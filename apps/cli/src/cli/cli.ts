@@ -180,10 +180,16 @@ const PRODUCT_COMMANDS = {
     (module) => module.runProviderCommand,
   ),
   receipt: runReceiptCommand,
-  run: lazyCommand(
-    () => import("../orchestration/index.js"),
-    (module) => module.runOrchestrationCommand,
-  ),
+  run: ((tokens, context) =>
+    tokens[0] === "ledger"
+      ? lazyCommand(
+          () => import("../run-ledger/index.js"),
+          (module) => module.runLedgerCommand,
+        )(tokens.slice(1), context)
+      : lazyCommand(
+          () => import("../orchestration/index.js"),
+          (module) => module.runOrchestrationCommand,
+        )(tokens, context)) satisfies CliCommand,
   session: lazyCommand(
     () => import("../session/index.js"),
     (module) => module.runSessionCommand,
@@ -421,6 +427,7 @@ const loadIntegration = () => import("../integration/index.js");
 const loadPresentation = () => import("../presentation/index.js");
 const loadMcp = () => import("../mcp/index.js");
 const loadPortLease = () => import("../port-lease/index.js");
+const loadRunLedger = () => import("../run-ledger/index.js");
 
 const lazyDependencies = <
   TModule,
@@ -694,6 +701,21 @@ const makeDefaultCliDependencies = (
         "listPortLeases",
         "releasePortLease",
         "renewPortLease",
+      ],
+    },
+  ),
+  ...lazyDependencies(
+    loadRunLedger,
+    (module, node) => module.makeRunLedgerClient(node),
+    {
+      ...binding,
+      names: [
+        "createRunLedger",
+        "dispatchRunLedgerTask",
+        "listRunLedgerTasks",
+        "listRunLedgers",
+        "settleRunLedgerTask",
+        "showRunLedgerTask",
       ],
     },
   ),

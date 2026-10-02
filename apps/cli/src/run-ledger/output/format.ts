@@ -1,0 +1,71 @@
+import type {
+  RunLedgerCreateResult,
+  RunLedgerListResult,
+  RunLedgerRun,
+  RunLedgerTaskDispatchResult,
+  RunLedgerTaskListResult,
+  RunLedgerTaskSettleResult,
+  RunLedgerTaskShowResult,
+  RunLedgerTaskSummary,
+} from "@maiaos/sdk";
+
+export type RunLedgerCliResult =
+  | RunLedgerCreateResult
+  | RunLedgerListResult
+  | RunLedgerTaskDispatchResult
+  | RunLedgerTaskListResult
+  | RunLedgerTaskSettleResult
+  | RunLedgerTaskShowResult;
+
+/** JSON output is the lossless SDK result; text keeps one line per Run or Task. */
+export type CliRunLedgerResult = {
+  readonly command: RunLedgerCliResult["method"];
+  readonly result: RunLedgerCliResult;
+};
+
+export const isRunLedgerResult = (result: {
+  readonly command: string;
+}): result is CliRunLedgerResult => result.command.startsWith("run.ledger.");
+
+const runLine = (run: RunLedgerRun): string => {
+  const counts = Object.entries(run.taskCounts)
+    .filter(([, count]) => count > 0)
+    .map(([state, count]) => `${state}=${String(count)}`)
+    .join(" ");
+  return `${run.id}\t${run.state}\t${counts}`;
+};
+
+/** The last dispatch names the Session and turn to watch or settle. */
+const taskLine = (task: RunLedgerTaskSummary): string => {
+  const last = task.dispatches.at(-1);
+  const dispatch =
+    last === undefined
+      ? ""
+      : `\t${last.state}:${last.sessionId}:${last.turnId}`;
+  return `${task.id}\t${task.clientKey}\t${task.state}\trevision=${task.revision}\tfailed=${String(task.failedDispatches)}${dispatch}`;
+};
+
+const lines = (result: RunLedgerCliResult): readonly string[] => {
+  switch (result.method) {
+    case "run.ledger.create":
+      return [runLine(result.run), ...result.tasks.map(taskLine)];
+    case "run.ledger.list":
+      return [
+        ...result.items.map(runLine),
+        ...(result.nextCursor === undefined
+          ? []
+          : [`next: --after ${result.nextCursor}`]),
+      ];
+    case "run.ledger.task.dispatch":
+      return [taskLine(result.task), `turn: ${result.turn.id}`];
+    case "run.ledger.task.list":
+      return [runLine(result.run), ...result.items.map(taskLine)];
+    case "run.ledger.task.settle":
+      return [taskLine(result.task)];
+    case "run.ledger.task.show":
+      return [taskLine(result.task), result.task.objective];
+  }
+};
+
+export const formatRunLedgerResult = ({ result }: CliRunLedgerResult): string =>
+  `${lines(result).join("\n")}\n`;

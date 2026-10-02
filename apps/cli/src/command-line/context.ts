@@ -116,6 +116,7 @@ import type {
   RunExecutionCommandInput,
   SelectWorkspaceInput,
 } from "../project-workspace/index.js";
+import type { RunLedgerCliDependencies } from "../run-ledger/index.js";
 import type {
   ApplyExecutionRelocationInput,
   CreateSessionInput,
@@ -150,7 +151,8 @@ export type CliDependencies = Partial<
     McpCliDependencies &
     InteractionCliDependencies &
     PortLeaseCliDependencies &
-    ProjectMetadataCliDependencies
+    ProjectMetadataCliDependencies &
+    RunLedgerCliDependencies
 > & {
   readonly acknowledgeAttachedSessionDelivery?: (
     input: Parameters<SessionClient["acknowledgeAttachedSessionDelivery"]>[0],

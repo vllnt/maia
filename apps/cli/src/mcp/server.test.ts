@@ -161,8 +161,9 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     const names = tools.map((tool: unknown) =>
       Predicate.hasProperty(tool, "name") ? tool.name : undefined,
     );
-    assert.equal(names.length, 26);
+    assert.equal(names.length, 32);
     assert.ok(names.includes("port_lease_acquire"));
+    assert.ok(names.includes("run_ledger_task_settle"));
     assert.ok(names.includes("turn_send"));
     assert.ok(names.includes("session_events_list"));
     const contents: unknown[] = Array.isArray(status.content)
@@ -311,7 +312,7 @@ void test("the built maia mcp serves over real stdio, reports a missing Node and
           : undefined,
         "maia",
       );
-      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 26);
+      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 32);
       assert.equal(status.isError, true);
       assert.match(JSON.stringify(status.content), /node_unavailable/u);
       assert.equal(code, 0);

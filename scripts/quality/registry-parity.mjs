@@ -8,9 +8,9 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v2";
-export const EXPECTED_HELP_USAGE_COUNT = 139;
+export const EXPECTED_HELP_USAGE_COUNT = 145;
 export const EXPECTED_HELP_IMPLEMENTED_COUNT = 24;
-export const EXPECTED_HELP_CANDIDATE_COUNT = 115;
+export const EXPECTED_HELP_CANDIDATE_COUNT = 121;
 export const EXPECTED_HELP_FAMILY_COUNT = 25;
 export const EXPECTED_REGISTRY_DIGEST =
   "sha256:91ec6e7670af7f37f20aeec44450fe235539e062b339facf60a91963673e7bd7";
@@ -64,6 +64,7 @@ const SOURCE_PATHS = {
     "packages/sdk/src/project-workspace/project-workspace.ts",
   sdkProviderPool: "packages/sdk/src/provider-pool/provider-pool.ts",
   sdkRelocation: "packages/sdk/src/execution/relocation.ts",
+  sdkRunLedger: "packages/sdk/src/run-ledger/run-ledger.ts",
   sdkSessionMailbox: "packages/sdk/src/session/mailbox.ts",
   sdkVoiceManagedTurn: "packages/sdk/src/voice/managed-turn.ts",
   sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
@@ -315,6 +316,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkHold: RequiredSource;
  *   sdkInteraction: RequiredSource;
  *   sdkPortLease: RequiredSource;
+ *   sdkRunLedger: RequiredSource;
  *   sdkPresentation: RequiredSource;
  *   sdkFeatureBindings: RequiredSource;
  *   sdkProjectWorkspace: RequiredSource;
@@ -1729,35 +1731,41 @@ const readRequiredSource = (root, path) => {
     : { content, finding: false };
 };
 
+/** @param {(path: string) => RequiredSource} read */
+const loadSdkSources = (read) => ({
+  sdk: read(SOURCE_PATHS.sdk),
+  sdkAgentPermission: read(SOURCE_PATHS.sdkAgentPermission),
+  sdkConnection: read(SOURCE_PATHS.sdkConnection),
+  sdkContainer: read(SOURCE_PATHS.sdkContainer),
+  sdkFeatureBindings: read(SOURCE_PATHS.sdkFeatureBindings),
+  sdkHold: read(SOURCE_PATHS.sdkHold),
+  sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
+  sdkPortLease: read(SOURCE_PATHS.sdkPortLease),
+  sdkPresentation: read(SOURCE_PATHS.sdkPresentation),
+  sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),
+  sdkProviderPool: read(SOURCE_PATHS.sdkProviderPool),
+  sdkRelocation: read(SOURCE_PATHS.sdkRelocation),
+  sdkRunLedger: read(SOURCE_PATHS.sdkRunLedger),
+  sdkSessionMailbox: read(SOURCE_PATHS.sdkSessionMailbox),
+  sdkVoiceManagedTurn: read(SOURCE_PATHS.sdkVoiceManagedTurn),
+  sdkVoiceOrchestrator: read(SOURCE_PATHS.sdkVoiceOrchestrator),
+  sdkVoicePiRelay: read(SOURCE_PATHS.sdkVoicePiRelay),
+});
+
 /** @param {string} root @returns {RegistrySources} */
 const loadRegistrySources = (root) => {
   const read = (/** @type {string} */ path) => readRequiredSource(root, path);
   return {
-    contract: readRequiredSource(root, SOURCE_PATHS.contract),
-    desktopBridge: readRequiredSource(root, SOURCE_PATHS.desktopBridge),
-    feature: readRequiredSource(root, SOURCE_PATHS.feature),
-    help: readRequiredSource(root, SOURCE_PATHS.help),
-    inventory: readRequiredSource(root, SOURCE_PATHS.inventory),
-    methods: readRequiredSource(root, SOURCE_PATHS.methods),
+    ...loadSdkSources(read),
+    contract: read(SOURCE_PATHS.contract),
+    desktopBridge: read(SOURCE_PATHS.desktopBridge),
+    feature: read(SOURCE_PATHS.feature),
+    help: read(SOURCE_PATHS.help),
+    inventory: read(SOURCE_PATHS.inventory),
+    methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
     portfolioFeature: read(SOURCE_PATHS.portfolioFeature),
-    sdk: read(SOURCE_PATHS.sdk),
-    sdkAgentPermission: read(SOURCE_PATHS.sdkAgentPermission),
-    sdkConnection: read(SOURCE_PATHS.sdkConnection),
-    sdkContainer: read(SOURCE_PATHS.sdkContainer),
-    sdkFeatureBindings: read(SOURCE_PATHS.sdkFeatureBindings),
-    sdkHold: read(SOURCE_PATHS.sdkHold),
-    sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
-    sdkPortLease: read(SOURCE_PATHS.sdkPortLease),
-    sdkPresentation: read(SOURCE_PATHS.sdkPresentation),
-    sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),
-    sdkProviderPool: readRequiredSource(root, SOURCE_PATHS.sdkProviderPool),
-    sdkRelocation: readRequiredSource(root, SOURCE_PATHS.sdkRelocation),
-    sdkSessionMailbox: readRequiredSource(root, SOURCE_PATHS.sdkSessionMailbox),
-    sdkVoiceManagedTurn: read(SOURCE_PATHS.sdkVoiceManagedTurn),
-    sdkVoiceOrchestrator: read(SOURCE_PATHS.sdkVoiceOrchestrator),
-    sdkVoicePiRelay: readRequiredSource(root, SOURCE_PATHS.sdkVoicePiRelay),
-    voicePolicy: readRequiredSource(root, SOURCE_PATHS.voicePolicy),
+    voicePolicy: read(SOURCE_PATHS.voicePolicy),
   };
 };
 
@@ -1779,6 +1787,7 @@ const requiredSourceFindings = (sources) =>
     sources.sdkHold,
     sources.sdkInteraction,
     sources.sdkPortLease,
+    sources.sdkRunLedger,
     sources.sdkPresentation,
     sources.sdkFeatureBindings,
     sources.sdkProjectWorkspace,
@@ -1808,6 +1817,7 @@ const sourcesAreComplete = (sources) =>
   sources.sdkHold.content !== false &&
   sources.sdkInteraction.content !== false &&
   sources.sdkPortLease.content !== false &&
+  sources.sdkRunLedger.content !== false &&
   sources.sdkPresentation.content !== false &&
   sources.sdkFeatureBindings.content !== false &&
   sources.sdkProjectWorkspace.content !== false &&
@@ -1900,6 +1910,7 @@ const parseAllSdkOperations = (required) => {
     [required.sdkHold, "HoldClient"],
     [required.sdkInteraction, "InteractionClient"],
     [required.sdkPortLease, "PortLeaseClient"],
+    [required.sdkRunLedger, "RunLedgerClient"],
     [required.sdkPresentation, "PresentationClient"],
     [required.sdkProjectWorkspace, "ProjectWorkspaceClient"],
     [required.sdkProviderPool, "ProviderPoolClient"],

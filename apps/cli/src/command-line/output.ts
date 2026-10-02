@@ -149,6 +149,11 @@ import {
   formatProjectMetadataResult,
   isProjectMetadataResult,
 } from "../project-workspace/output/index.js";
+import {
+  type CliRunLedgerResult,
+  formatRunLedgerResult,
+  isRunLedgerResult,
+} from "../run-ledger/output/index.js";
 import { formatSessionObservation } from "../session/output/index.js";
 import {
   type CliCompactStatusResult,
@@ -657,6 +662,7 @@ export type CliSuccessResult =
   | CliProjectResult
   | CliProviderResult
   | CliReceiptResult
+  | CliRunLedgerResult
   | CliSessionResult
   | CliStatusResult
   | CliTerminalResult
@@ -1089,6 +1095,7 @@ type CliNodeSuccessResult = Exclude<
   | CliPortLeaseResult
   | CliPresentationResult
   | CliProjectMetadataResult
+  | CliRunLedgerResult
   | CliStatusResult
   | CliVersionResult
 >;
@@ -1518,6 +1525,7 @@ const formatHumanSuccess = (result: CliSuccessResult): string => {
   if (isInteractionResult(result)) return formatInteractionResult(result);
   if (isConnectionResult(result)) return formatConnectionResult(result);
   if (isPortLeaseResult(result)) return formatPortLeaseResult(result);
+  if (isRunLedgerResult(result)) return formatRunLedgerResult(result);
   if (isLoginListResult(result)) return formatLoginList(result);
   if (result.command === "help") return formatHumanHelp(result);
   if (result.command === "status") {

@@ -350,6 +350,28 @@ const HELP_USAGE_ROWS = [
     `run dispatch settle-terminal <run-id> <dispatch-id>${orchestrationRevisionOptions}${coordinatorOption}${commandIdOption}`,
   ],
   [
+    candidate,
+    5,
+    `run ledger create <workspace-id> --graph-stdin${commandIdOption}`,
+  ],
+  [
+    candidate,
+    5,
+    "run ledger list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]",
+  ],
+  [candidate, 5, "run ledger task list <run-id> [--ready]"],
+  [candidate, 5, "run ledger task show <run-id> <task-id>"],
+  [
+    candidate,
+    5,
+    `run ledger task dispatch <run-id> <task-id> --session <session-id> --expected-task-revision <revision> --expected-session-revision <revision>${commandIdOption}`,
+  ],
+  [
+    candidate,
+    5,
+    `run ledger task settle <run-id> <task-id> --session <session-id> --outcome <succeeded|failed> --expected-task-revision <revision> --evidence-stdin [--turn <turn-id>]${commandIdOption}`,
+  ],
+  [
     implemented,
     6,
     `session create <workspace-id>${commandIdOption} [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]`,

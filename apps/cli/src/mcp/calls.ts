@@ -14,6 +14,12 @@ import {
   projectListParametersSchema,
   projectShowParametersSchema,
   receiptGetParametersSchema,
+  runLedgerCreateParametersSchema,
+  runLedgerListParametersSchema,
+  runLedgerTaskDispatchParametersSchema,
+  runLedgerTaskListParametersSchema,
+  runLedgerTaskSettleParametersSchema,
+  runLedgerTaskShowParametersSchema,
   sessionCreateParametersSchema,
   sessionEventsListParametersSchema,
   sessionListParametersSchema,
@@ -146,6 +152,50 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     "receipt.get",
     validated(receiptGetParametersSchema, (client, parameters, options) =>
       client.getReceipt(parameters, options),
+    ),
+  ],
+  [
+    "run.ledger.create",
+    validated(runLedgerCreateParametersSchema, (client, parameters, options) =>
+      client.createRunLedger(parameters, options),
+    ),
+  ],
+  [
+    "run.ledger.list",
+    validated(runLedgerListParametersSchema, (client, parameters, options) =>
+      client.listRunLedgers(parameters, options),
+    ),
+  ],
+  [
+    "run.ledger.task.dispatch",
+    validated(
+      runLedgerTaskDispatchParametersSchema,
+      (client, parameters, options) =>
+        client.dispatchRunLedgerTask(parameters, options),
+    ),
+  ],
+  [
+    "run.ledger.task.list",
+    validated(
+      runLedgerTaskListParametersSchema,
+      (client, parameters, options) =>
+        client.listRunLedgerTasks(parameters, options),
+    ),
+  ],
+  [
+    "run.ledger.task.settle",
+    validated(
+      runLedgerTaskSettleParametersSchema,
+      (client, parameters, options) =>
+        client.settleRunLedgerTask(parameters, options),
+    ),
+  ],
+  [
+    "run.ledger.task.show",
+    validated(
+      runLedgerTaskShowParametersSchema,
+      (client, parameters, options) =>
+        client.showRunLedgerTask(parameters, options),
     ),
   ],
   [
