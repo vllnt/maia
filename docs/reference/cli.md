@@ -330,7 +330,7 @@ catalog itself is planned with R10
   `custom-endpoint` with the endpoint host and whether a helper or a key
   variable supplies the credential, `none` or `unknown`), the system-default
   account and whether the executable is approved. It reads no credential and
-  shows no account identity ([decision](../decisions.md#d-082)).
+  shows no account identity ([decision](../decisions.md#d-083)).
 - `setup` uses them as they are: it previews, for each usable CLI, the
   system-default account it creates (`claude` or `codex`, else
   `claude-system` or `codex-system`; `--max-sessions` sets its cap, default 2) and the executable it approves, asks (or takes `--yes`), then confirms
