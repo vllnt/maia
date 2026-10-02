@@ -624,13 +624,32 @@ describe("coding Session worktrees", () => {
     const opened = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const seen = yield* Deferred.make<ExecutorSessionActivationInput>();
+          const seen = yield* Deferred.make<{
+            readonly activation: ExecutorSessionActivationInput;
+            readonly preparation?: unknown;
+            readonly skillOnDisk: string;
+          }>();
           const runtime =
             yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
               {
                 executableVersion: "fixture",
-                openConversation: ({ activation }) =>
-                  Deferred.succeed(seen, activation).pipe(
+                openConversation: ({ activation, preparation }) =>
+                  Effect.promise(() =>
+                    readFile(
+                      join(
+                        activation.workingDirectory,
+                        WORKER_SKILL_WORKTREE_PATH,
+                      ),
+                      "utf8",
+                    ),
+                  ).pipe(
+                    Effect.flatMap((skillOnDisk) =>
+                      Deferred.succeed(seen, {
+                        activation,
+                        preparation,
+                        skillOnDisk,
+                      }),
+                    ),
                     Effect.andThen(
                       Effect.fail(
                         makeNodeRuntimeError(
@@ -666,7 +685,14 @@ describe("coding Session worktrees", () => {
       ),
     );
     const root = await worktreeRoot(fixture, session.workspaceId);
-    expect(opened).toMatchObject({ access: "write", workingDirectory: root });
+    expect(opened.activation).toMatchObject({
+      access: "write",
+      workingDirectory: root,
+    });
     expect(await readFile(join(root, "setup-ran.txt"), "utf8")).toBe("ready");
+    expect(opened.skillOnDisk).toBe(MAIA_WORKER_SKILL.markdown);
+    expect(opened.preparation).toEqual({
+      skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
+    });
   });
 });
