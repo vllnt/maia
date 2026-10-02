@@ -39,8 +39,7 @@ src/
 ├── ui/
 │   ├── theme/
 │   │   ├── tamagui.config.ts    # sole theme/token/font/responsive design authority
-│   │   ├── design-system-provider.tsx # universal Tamagui provider composition
-│   │   └── tokens.ts            # compatibility re-export during source migration
+│   │   └── design-system-provider.tsx # universal Tamagui provider composition
 │   ├── atoms/                   # indivisible accessible controls with no product policy
 │   ├── molecules/               # proven compositions reused by multiple contexts
 │   └── hooks/                   # cross-feature presentation hooks only

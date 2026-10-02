@@ -291,10 +291,13 @@ void test("one typed config owns design values and feature models stay presentat
   assertReactDomBoundaryOwners(sources);
   assertReactNativeBoundaryOwners(sources);
 
-  const compatibilityFacade = await readFile(
-    path.join(sourceDirectory, "ui/theme/tokens.ts"),
+  const themeEntry = await readFile(
+    path.join(sourceDirectory, "ui/theme/index.ts"),
     "utf8",
   );
-  assert.match(compatibilityFacade, /from "\.\/tamagui\.config";/u);
-  assert.doesNotMatch(compatibilityFacade, /(?:createTokens|const\s+\w+\s*=)/u);
+  assert.match(
+    themeEntry,
+    /export \{[^}]*\blightColors\b[^}]*\bspace\b[^}]*\} from "\.\/tamagui\.config";/u,
+  );
+  assert.doesNotMatch(themeEntry, /(?:createTokens|const\s+\w+\s*=)/u);
 });

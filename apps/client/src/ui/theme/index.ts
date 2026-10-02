@@ -2,7 +2,6 @@ export {
   MaiaDesignSystemProvider,
   useMaiaThemeColors,
 } from "./design-system-provider";
-export { type MaiaTamaguiConfig, maiaTamaguiConfig } from "./tamagui.config";
 export {
   type ColorTokens,
   controlSize,
@@ -11,8 +10,10 @@ export {
   elevation,
   icon,
   lightColors,
+  type MaiaTamaguiConfig,
+  maiaTamaguiConfig,
   motion,
   radius,
   space,
   type,
-} from "./tokens";
+} from "./tamagui.config";
