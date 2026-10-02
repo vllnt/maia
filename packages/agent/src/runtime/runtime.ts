@@ -17,7 +17,7 @@ import {
 } from "../auth/index.js";
 import { resolveAgentResourcePlan } from "../resources/index.js";
 
-import { kernelExtensionFactories, kernelSettings } from "./kernel.js";
+import { kernelExtensionFactories } from "./kernel.js";
 import {
   bindMaiaOwnedPiAgentDirectory,
   enforcePiStartupNetworkPolicy,
@@ -142,7 +142,6 @@ const createRuntimeServices = async (input: CreateMaiaAgentSessionInput) => {
       cacheWarming: "off",
       enableInstallTelemetry: false,
       quietStartup: input.verbose !== true,
-      ...kernelSettings(input),
     }),
   });
   const fatal = services.diagnostics.find(({ type }) => type === "error");
