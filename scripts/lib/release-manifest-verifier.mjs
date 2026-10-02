@@ -168,7 +168,7 @@ const requireStringRecord = (value, label) => {
   });
 };
 
-/** @param {unknown} value @returns {1 | 2} */
+/** @param {unknown} value @returns {1 | 2 | 3} */
 const parseNativeProtocolVersion = (value) => {
   const protocolVersion = requirePositiveSafeInteger(
     value,
@@ -179,6 +179,8 @@ const parseNativeProtocolVersion = (value) => {
       return 1;
     case 2:
       return 2;
+    case 3:
+      return 3;
     default:
       throw new TypeError("Native protocol version is invalid.");
   }
@@ -249,7 +251,7 @@ const parseNativeTargetTriple = (value) => {
   return targetTriple;
 };
 
-/** @param {Record<string, unknown>} value @param {1 | 2} protocolVersion @returns {NativeBuildMetadataIdentity} */
+/** @param {Record<string, unknown>} value @param {1 | 2 | 3} protocolVersion @returns {NativeBuildMetadataIdentity} */
 const parseNativeBuildMetadataLayout = (value, protocolVersion) => {
   const artifact = parseNativeBuildArtifact(value.artifact);
   const targetTriple = parseNativeTargetTriple(value.targetTriple);
@@ -291,6 +293,8 @@ const parseNativeBuildMetadata = (value) => {
       return parseNativeBuildMetadataLayout(metadata, 1);
     case 2:
       return parseNativeBuildMetadataLayout(metadata, 2);
+    case 3:
+      return parseNativeBuildMetadataLayout(metadata, 3);
   }
 };
 

@@ -707,11 +707,20 @@ void test("binds one native helper into SBOM, notices, and the root release mani
   }
 });
 
-void test("accepts an exact protocol-v2 native helper release manifest", async () => {
+/** @param {2 | 3} protocolVersion */
+const assertProtocolRelease = async (protocolVersion) => {
   const root = makeProject("1.0.0");
   try {
-    await buildNativeRelease(root, 2, missingMacosReleaseEvidence);
+    await buildNativeRelease(
+      root,
+      protocolVersion,
+      missingMacosReleaseEvidence,
+    );
     assertNativeReleaseEvidence(root, missingMacosReleaseEvidence);
+    assert.equal(
+      verifyBuiltReleaseManifest(root).nativeArtifacts[0]?.protocolVersion,
+      protocolVersion,
+    );
     const nativeComponent = readNativeComponent(join(root, "dist", "bin"));
     assert.ok(nativeComponent);
     const properties = /** @type {Array<Record<string, unknown>>} */ (
@@ -721,12 +730,19 @@ void test("accepts an exact protocol-v2 native helper release manifest", async (
       ({ name }) => name === "maia:protocol-version",
     );
     assert.deepEqual(protocolProperties, [
-      { name: "maia:protocol-version", value: "2" },
+      { name: "maia:protocol-version", value: String(protocolVersion) },
     ]);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
-});
+};
+
+void test("accepts an exact protocol-v2 native helper release manifest", () =>
+  assertProtocolRelease(2));
+
+// The Node's process-host builds write protocol 3 (services/node/scripts).
+void test("accepts an exact protocol-v3 native helper release manifest", () =>
+  assertProtocolRelease(3));
 
 void test("rejects unsupported native helper protocol versions", () => {
   [0, 4].forEach(assertUnsupportedProtocolVersion);
