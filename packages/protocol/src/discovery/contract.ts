@@ -18,7 +18,9 @@ import {
   MAX_DISCOVERY_WINDOW_DAYS as maxdiscoverywindowdaysValue,
   MAX_HISTORY_PAGE_SIZE as maxhistorypagesizeValue,
   MAX_HISTORY_TEXT_CHARACTERS as maxhistorytextcharactersValue,
+  MAX_T3_IMPORT_KEYBINDINGS as maxt3importkeybindingsValue,
   MAX_T3_IMPORT_PROJECTS as maxt3importprojectsValue,
+  MAX_T3_IMPORT_SCRIPTS as maxt3importscriptsValue,
   sessionAdoptConfirmParametersEffectSchema,
   sessionAdoptConfirmResultEffectSchema,
   sessionAdoptPreviewParametersEffectSchema,
@@ -134,5 +136,7 @@ export const MAX_DISCOVERY_WINDOW_DAYS: number = maxdiscoverywindowdaysValue;
 export const MAX_HISTORY_PAGE_SIZE: number = maxhistorypagesizeValue;
 export const MAX_HISTORY_TEXT_CHARACTERS: number =
   maxhistorytextcharactersValue;
+export const MAX_T3_IMPORT_KEYBINDINGS: number = maxt3importkeybindingsValue;
 export const MAX_T3_IMPORT_PROJECTS: number = maxt3importprojectsValue;
+export const MAX_T3_IMPORT_SCRIPTS: number = maxt3importscriptsValue;
 export const T3_SUPPORTED_SCHEMA_VERSION: 54 = t3supportedschemaversionValue;

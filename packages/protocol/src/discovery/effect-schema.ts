@@ -262,8 +262,10 @@ export const sessionAdoptPreviewParametersEffectSchema = Schema.Struct({
   commandId: id,
   executor: nativeExecutorEffectSchema,
   nativeId: nativeSessionIdEffectSchema,
-  /** Runs the adopted Session here; defaults to the session's own directory. */
-  workingDirectory: Schema.optional(absolutePath),
+  /**
+   * The Session runs in this Workspace's primary checkout, which must share
+   * the native session's Git common directory.
+   */
   workspaceId: id,
 });
 

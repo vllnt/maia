@@ -82,9 +82,7 @@ const parseAdoptPreview = (
       result.executor === parameters.executor &&
       result.nativeId === parameters.nativeId &&
       result.workspaceId === parameters.workspaceId &&
-      result.attestEnded === (parameters.attestEnded === true) &&
-      (parameters.workingDirectory === undefined ||
-        result.workingDirectory === parameters.workingDirectory),
+      result.attestEnded === (parameters.attestEnded === true),
   );
   return result;
 };
