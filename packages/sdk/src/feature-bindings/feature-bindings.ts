@@ -92,6 +92,16 @@ export const SDK_FEATURE_BINDINGS = [
   },
   {
     client: "local-node",
+    method: "session.archive",
+    operation: "archiveSession",
+  },
+  {
+    client: "local-node",
+    method: "session.diff",
+    operation: "diffSession",
+  },
+  {
+    client: "local-node",
     method: "session.observe",
     operation: "observeSessions",
   },

@@ -813,6 +813,7 @@ export {
   runtimeProbeResultSchema,
   sessionArchiveParametersSchema,
   sessionArchiveResultSchema,
+  sessionAttachFrameSchema,
   sessionBaseRefSchema,
   sessionCreateParametersSchema,
   sessionCreateResultSchema,
