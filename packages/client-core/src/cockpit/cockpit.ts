@@ -127,6 +127,10 @@ const publish = (ref: Ref, change: (state: CockpitState) => CockpitState) =>
     };
   });
 
+/**
+ * A Node that answered, even with a refusal, counts as reached; a request
+ * that got no answer marks it unreachable, with its reason.
+ */
 const recorded = <TValue>(
   deps: CockpitDependencies,
   effect: Effect.Effect<TValue, CockpitError>,
@@ -135,7 +139,12 @@ const recorded = <TValue>(
     Effect.tap(() => Effect.ignore(deps.registry.recordContact(deps.nodeId))),
     Effect.tapError((error) =>
       Effect.ignore(
-        deps.registry.recordFailure(deps.nodeId, error.code ?? error.reason),
+        error.reason === "offline" || error.reason === "outcome_unknown"
+          ? deps.registry.recordFailure(
+              deps.nodeId,
+              error.detail ?? error.code ?? error.reason,
+            )
+          : deps.registry.recordContact(deps.nodeId),
       ),
     ),
   );

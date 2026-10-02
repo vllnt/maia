@@ -40,10 +40,10 @@ platform transport; React components only render its state.
 | `terminal`, `terminal-unavailable` | Live terminal client and its explicit unavailable state                                                                                                          |
 | `interaction`, `interaction-view`  | Record-only questions and answers, with recovery of unknown outcomes                                                                                             |
 | `presentation`, `portfolio`        | Bounded Workspace, Project and Session list reads                                                                                                                |
-| `cockpit`                          | Work cockpit: one bounded index, one change feed, attention, lists, launcher search, single or bulk Session creation over the SDK batch and first-run onboarding |
+| `cockpit`                          | Work cockpit per Node and a combined view: one bounded index, one change feed, attention, lists, launcher search, single or bulk Session creation over the SDK batch and first-run onboarding |
 | `session-view`                     | Focused Session detail: live items over `session.attach`, recent turns, summary, diff and a send, interrupt and wait composer                                    |
 | `commands`                         | The keyboard command registry: stable IDs, rebindable keymap, conflicts                                                                                          |
-| `node-registry`                    | The Nodes a client addresses, with ready, stale, offline or unknown health                                                                                       |
+| `node-registry`                    | The local and registered remote Nodes a client addresses: connecting, ready, stale or unreachable (with ssh's reason)                         |
 | `session-attach`                   | The SDK's Session attach reducer, re-exported unchanged                                                                                                          |
 
 - **Deadlines and uncertainty.** Every request gets a unique message ID from

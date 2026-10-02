@@ -8,6 +8,8 @@ export {
   DEFAULT_STALE_AFTER,
   LOCAL_NODE,
   makeNodeRegistry,
+  NODE_CONNECTING,
   NodeRegistryError,
   projectNodeHealth,
+  remoteNodeEntry,
 } from "./node-registry.js";

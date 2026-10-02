@@ -1,6 +1,8 @@
 import type { Container, ContainerProjectSummary, Session } from "@maiaos/sdk";
 import { Effect, Ref } from "effect";
 
+import type { NodeEntry } from "../node-registry/index.js";
+
 import { type CockpitClient, type CockpitError, read } from "./client.js";
 
 /** A Workspace (portfolio container) and the Projects it groups. */
@@ -26,6 +28,8 @@ export type PortfolioIndex = {
   readonly coverage: "complete" | "truncated";
   readonly nodeId: string;
   readonly projects: ReadonlyMap<string, IndexedProject>;
+  /** In a view over more than one Node: the Node each Session belongs to. */
+  readonly sessionNodes?: ReadonlyMap<string, NodeEntry>;
   readonly sessions: ReadonlyMap<string, Session>;
   readonly workspaces: ReadonlyMap<string, IndexedWorkspace>;
 };

@@ -1,18 +1,27 @@
 import { Clock, Data, Duration, Effect, Stream, SubscriptionRef } from "effect";
 
-/** One Node the client can address; the label names its host for people. */
+/**
+ * One Node the client can address; the label names it for people. A remote
+ * Node also carries the SSH host its local Node registered.
+ */
 export type NodeEntry = {
+  readonly address?: string;
   readonly hostLabel: string;
   readonly kind: "local" | "remote";
   readonly nodeId: string;
 };
 
 /**
- * What the client knows from its own exchanges: `ready` after a recent successful
- * exchange, `stale` when that exchange is older than the freshness window,
- * `offline` when the latest exchange failed and `unknown` before any.
+ * What the client knows from its own exchanges: `connecting` before any
+ * answer or while the bridge to a remote Node is still opening, `ready`
+ * after a recent successful exchange, `stale` when that exchange is older
+ * than the freshness window and `unreachable` when the latest exchange
+ * failed, with its reason.
  */
-export type NodeHealth = "offline" | "ready" | "stale" | "unknown";
+export type NodeHealth = "connecting" | "ready" | "stale" | "unreachable";
+
+/** The failure code of a request that waited for a remote bridge to open. */
+export const NODE_CONNECTING = "node_connecting";
 
 export type NodeView = NodeEntry & {
   readonly health: NodeHealth;
@@ -37,26 +46,40 @@ export class NodeRegistryError extends Data.TaggedError("NodeRegistryError")<{
 
 export const DEFAULT_STALE_AFTER = Duration.seconds(30);
 
-/** The Desktop's own Node; remote Nodes join once pairing exists (P6). */
+/** The Desktop's own Node. */
 export const LOCAL_NODE: NodeEntry = {
   hostLabel: "This computer",
   kind: "local",
   nodeId: "local",
 };
 
+/**
+ * A Node the local Node registered (`maia node add`). Requests name it by its
+ * registered name; the view shows its host but never sends it.
+ */
+export const remoteNodeEntry = (record: {
+  readonly host: string;
+  readonly name: string;
+}): NodeEntry => ({
+  address: record.host,
+  hostLabel: record.name,
+  kind: "remote",
+  nodeId: `remote:${record.name}`,
+});
+
 export const projectNodeHealth = (
   record: NodeRecord,
   now: number,
   staleAfterMillis: number,
 ): NodeHealth => {
-  const { lastContactAt, lastFailureAt } = record;
+  const { lastContactAt, lastFailure, lastFailureAt } = record;
   if (lastContactAt === undefined && lastFailureAt === undefined)
-    return "unknown";
+    return "connecting";
   if (
     lastFailureAt !== undefined &&
     (lastContactAt === undefined || lastFailureAt >= lastContactAt)
   )
-    return "offline";
+    return lastFailure === NODE_CONNECTING ? "connecting" : "unreachable";
   return lastContactAt !== undefined && now - lastContactAt > staleAfterMillis
     ? "stale"
     : "ready";
@@ -102,7 +125,10 @@ export type NodeRegistry = {
     nodeId: string,
     instanceId?: string,
   ) => Effect.Effect<void, NodeRegistryError>;
-  /** Records a failed exchange with a bounded reason code. */
+  /**
+   * Records a failed exchange with a bounded reason: a code, or the last
+   * line ssh printed for a remote Node.
+   */
   readonly recordFailure: (
     nodeId: string,
     reason: string,

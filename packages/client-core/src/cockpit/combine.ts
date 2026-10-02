@@ -1,0 +1,111 @@
+import type { Session } from "@maiaos/sdk";
+
+import type { NodeEntry } from "../node-registry/index.js";
+
+import { deriveAttention, type SessionRuntime } from "./attention.js";
+import type { CockpitState } from "./cockpit.js";
+import type {
+  IndexedProject,
+  IndexedWorkspace,
+  PortfolioIndex,
+} from "./portfolio-index.js";
+
+/** One Node's cockpit state, as its own cockpit publishes it. */
+export type NodeCockpitState = {
+  readonly node: NodeEntry;
+  readonly state: CockpitState;
+};
+
+/** The node ID of the combined view; no single Node answers for it. */
+export const ALL_NODES = "all";
+
+type Keyed<TValue> = readonly (readonly [string, TValue])[];
+
+/** The first Node keeps an ID; the view drops and reports a later copy. */
+const firstWins = <TValue>(
+  lists: readonly Keyed<TValue>[],
+): { readonly collided: boolean; readonly map: Map<string, TValue> } => {
+  const entries = lists.flat();
+  const map = new Map(entries.toReversed());
+  return { collided: map.size < entries.length, map };
+};
+
+const combinedStatus = (
+  parts: readonly NodeCockpitState[],
+): Pick<CockpitState, "error" | "status"> => {
+  if (parts.some(({ state }) => state.status === "ready"))
+    return { status: "ready" };
+  const failed = parts.find(({ state }) => state.status === "error");
+  if (
+    failed === undefined ||
+    parts.some(({ state }) => state.status === "loading")
+  )
+    return { status: "loading" };
+  return {
+    ...(failed.state.error === undefined ? {} : { error: failed.state.error }),
+    status: "error",
+  };
+};
+
+/** Every Node's records side by side, each Session tagged with its Node. */
+const combineIndexes = (parts: readonly NodeCockpitState[]): PortfolioIndex => {
+  const sessions = firstWins<Session>(
+    parts.map(({ state }) => [...state.index.sessions]),
+  );
+  const projects = firstWins<IndexedProject>(
+    parts.map(({ state }) => [...state.index.projects]),
+  );
+  const workspaces = firstWins<IndexedWorkspace>(
+    parts.map(({ state }) => [...state.index.workspaces]),
+  );
+  const collided =
+    sessions.collided || projects.collided || workspaces.collided;
+  return {
+    coverage:
+      collided ||
+      parts.some(({ state }) => state.index.coverage === "truncated")
+        ? "truncated"
+        : "complete",
+    nodeId: ALL_NODES,
+    projects: projects.map,
+    sessionNodes: firstWins<NodeEntry>(
+      parts.map(({ node, state }) =>
+        [...state.index.sessions.keys()].map((id) => [id, node] as const),
+      ),
+    ).map,
+    sessions: sessions.map,
+    workspaces: workspaces.map,
+  };
+};
+
+/**
+ * One view over every Node's cockpit: their Workspaces, Projects and
+ * Sessions side by side, each Session labelled with its Node so actions go
+ * back to that Node. Node IDs are random, so they do not collide in
+ * practice; if one does, the first Node keeps it and the view reports
+ * itself truncated instead of merging two records.
+ */
+export const combineCockpits = (
+  parts: readonly NodeCockpitState[],
+): CockpitState => {
+  const index = combineIndexes(parts);
+  const runtimes = new Map<string, SessionRuntime>(
+    parts.flatMap(({ node, state }) =>
+      [...state.runtimes].filter(
+        ([id]) => index.sessionNodes?.get(id) === node,
+      ),
+    ),
+  );
+  return {
+    ...combinedStatus(parts),
+    attention: deriveAttention(index.sessions.values(), runtimes),
+    index,
+    runtimeCoverage: parts.some(
+      ({ state }) => state.runtimeCoverage === "partial",
+    )
+      ? "partial"
+      : "complete",
+    runtimes,
+    version: parts.reduce((total, { state }) => total + state.version, 0),
+  };
+};

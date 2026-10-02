@@ -27,6 +27,8 @@ export type PortfolioListAction =
 export type PortfolioRow = {
   readonly executor?: string;
   readonly health?: SessionRuntime["health"];
+  /** The Session's Node, named in a view over more than one Node. */
+  readonly node?: string;
   readonly projectId: string;
   readonly projectName: string;
   readonly sessionId: string;
@@ -92,11 +94,13 @@ export const describeRow = (
 ): PortfolioRow => {
   const project = index.projects.get(session.projectId);
   const runtime = runtimes.get(session.id);
+  const node = index.sessionNodes?.get(session.id);
   return {
     ...(session.executor === undefined
       ? {}
       : { executor: session.executor.kind }),
     ...(runtime === undefined ? {} : { health: runtime.health }),
+    ...(node === undefined ? {} : { node: node.hostLabel }),
     projectId: session.projectId,
     projectName: project?.name ?? session.projectId,
     sessionId: session.id,
@@ -116,6 +120,7 @@ const matchesText = (row: PortfolioRow, text: string): boolean =>
     row.projectName,
     row.state,
     row.executor ?? "",
+    row.node ?? "",
     ...row.workspaceNames,
   ]
     .join(" ")

@@ -8,6 +8,7 @@ export {
   changeFromFrame,
   hasRunningTurn,
   NodeChanges,
+  pollingNodeChangesLayer,
   unavailableNodeChangesLayer,
   watchSessionList,
 } from "./live.js";

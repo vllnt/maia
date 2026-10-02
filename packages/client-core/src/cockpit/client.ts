@@ -91,7 +91,10 @@ export type CockpitErrorReason =
 export class CockpitError extends Data.TaggedError("CockpitError")<{
   /** The Node's protocol error code when it refused the request. */
   readonly code?: string;
-  /** The Node's own explanation of a refusal, which often names the fix. */
+  /**
+   * The Node's own explanation of a refusal, which often names the fix, or
+   * why a remote Node is unreachable, such as the last line ssh printed.
+   */
   readonly detail?: string;
   readonly message: string;
   readonly operation: string;
@@ -105,10 +108,23 @@ const REQUEST_DEADLINE = "5500 millis";
  */
 const CONFIRMATION_DEADLINE = "150 seconds";
 
-const nativeReason = (error: MaiaClientError): unknown => {
+const nativeField = (error: MaiaClientError, field: string): unknown => {
   const cause: unknown = error.cause;
   return cause !== null && typeof cause === "object"
-    ? Reflect.get(cause, "reason")
+    ? Reflect.get(cause, field)
+    : undefined;
+};
+
+const nativeReason = (error: MaiaClientError): unknown =>
+  nativeField(error, "reason");
+
+const MAX_DETAIL_LENGTH = 240;
+
+/** The native bridge's bounded reason text, never an envelope or credential. */
+const nativeDetail = (error: MaiaClientError): string | undefined => {
+  const detail = nativeField(error, "detail");
+  return typeof detail === "string" && detail !== ""
+    ? detail.slice(0, MAX_DETAIL_LENGTH)
     : undefined;
 };
 
@@ -156,6 +172,22 @@ const refusedBy = (operation: string, error: MaiaClientError): CockpitError =>
     reason: "refused",
   });
 
+/** A remote Node whose bridge is opening or failed, with ssh's reason. */
+const remoteFailure = (
+  operation: string,
+  code: string,
+  error: MaiaClientError,
+): CockpitError => {
+  const detail = nativeDetail(error);
+  return new CockpitError({
+    code,
+    ...(detail === undefined ? {} : { detail }),
+    message: message("offline"),
+    operation,
+    reason: "offline",
+  });
+};
+
 const fromClientError = (
   operation: string,
   error: MaiaClientError,
@@ -167,6 +199,8 @@ const fromClientError = (
     return failure(operation, "sheet_busy", "confirmation_unavailable");
   if (native === "request_denied" || native === "credential_invalid")
     return failure(operation, "denied");
+  if (native === "node_connecting" || native === "node_unreachable")
+    return remoteFailure(operation, native, error);
   const code = error.remoteError?.code ?? error.code;
   if (code === "outcome_unknown") return failure(operation, "outcome_unknown");
   if (code === "authentication_failed" || code === "authorization_failed")

@@ -4,15 +4,19 @@ import test from "node:test";
 import { Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
-import { LOCAL_NODE, makeNodeRegistry } from "./node-registry.js";
+import {
+  LOCAL_NODE,
+  makeNodeRegistry,
+  NODE_CONNECTING,
+  remoteNodeEntry,
+} from "./node-registry.js";
 
-const remote = {
-  hostLabel: "vps-master",
-  kind: "remote",
-  nodeId: "vps",
-} as const;
+const remote = remoteNodeEntry({
+  host: "deploy@vps.example",
+  name: "vps-master",
+});
 
-void test("health is unknown, ready, stale and offline only from real exchanges", () =>
+void test("health is connecting, ready, stale and unreachable only from real exchanges", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const registry = yield* makeNodeRegistry(
@@ -24,30 +28,40 @@ void test("health is unknown, ready, stale and offline only from real exchanges"
           nodes.map((node) => `${node.hostLabel}:${node.health}`),
         );
       assert.deepEqual(yield* health(), [
-        "This computer:unknown",
-        "vps-master:unknown",
+        "This computer:connecting",
+        "vps-master:connecting",
       ]);
       yield* TestClock.adjust("1 second");
       yield* registry.recordContact("local", "instance_one");
       assert.deepEqual(yield* health(), [
         "This computer:ready",
-        "vps-master:unknown",
+        "vps-master:connecting",
       ]);
       yield* TestClock.adjust("31 seconds");
       assert.deepEqual(yield* health(), [
         "This computer:stale",
-        "vps-master:unknown",
+        "vps-master:connecting",
       ]);
-      yield* registry.recordFailure("vps", "offline");
+      yield* registry.recordFailure(remote.nodeId, NODE_CONNECTING);
+      assert.equal((yield* registry.nodes)[1]?.health, "connecting");
+      const refused =
+        "ssh: connect to host vps.example port 22: Connection refused";
+      yield* registry.recordFailure(remote.nodeId, refused);
       yield* registry.recordFailure("local", "timed_out");
       const nodes = yield* registry.nodes;
       assert.deepEqual(
         nodes.map((node) => [node.health, node.lastFailure, node.instanceId]),
         [
-          ["offline", "timed_out", "instance_one"],
-          ["offline", "offline", undefined],
+          ["unreachable", "timed_out", "instance_one"],
+          ["unreachable", refused, undefined],
         ],
       );
+      assert.deepEqual(remote, {
+        address: "deploy@vps.example",
+        hostLabel: "vps-master",
+        kind: "remote",
+        nodeId: "remote:vps-master",
+      });
       yield* TestClock.adjust("1 second");
       yield* registry.recordContact("local", "instance_two");
       const local = (yield* registry.nodes)[0];
@@ -77,7 +91,7 @@ void test("watch reports a Node turning stale with no exchange and skips repeats
         yield* registry.recordContact("local", "instance_one");
         yield* TestClock.adjust("20 seconds");
         yield* Fiber.interrupt(fiber);
-        assert.deepEqual(seen, ["unknown", "ready", "stale"]);
+        assert.deepEqual(seen, ["connecting", "ready", "stale"]);
       }),
     ).pipe(Effect.provide(TestClock.layer())),
   ));

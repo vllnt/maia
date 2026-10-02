@@ -386,3 +386,24 @@ void test("one unreadable Project leaves a partial copy, not a failed load", () 
       }),
     ).pipe(Effect.provide(TestClock.layer())),
   ));
+
+void test("a Node that refuses was still reached; only an unanswered read makes it unreachable", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { cockpit, node, registry } = yield* setup();
+        yield* ready(cockpit);
+        node.failNext("session.observe", "saturated");
+        yield* cockpit.reload;
+        assert.equal((yield* registry.nodes)[0]?.health, "ready");
+        yield* TestClock.adjust("1 second");
+        node.loseNext("session.observe");
+        yield* cockpit.reload;
+        const [local] = yield* registry.nodes;
+        assert.deepEqual(
+          [local?.health, local?.lastFailure],
+          ["unreachable", "outcome_unknown"],
+        );
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
+  ));

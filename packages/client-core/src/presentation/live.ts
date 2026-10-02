@@ -40,6 +40,18 @@ export const unavailableNodeChangesLayer = Layer.succeed(NodeChanges, {
   watch: () => Stream.empty,
 });
 
+/**
+ * For a Node without an observation stream (a remote Node over the SSH
+ * bridge), the cockpit reloads its snapshot every `every`.
+ */
+export const pollingNodeChangesLayer = (every: Duration.Input) =>
+  Layer.succeed(NodeChanges, {
+    watch: () =>
+      Stream.tick(every).pipe(
+        Stream.map((): NodeChange => ({ kind: "resync" })),
+      ),
+  });
+
 /** Commits and snapshots are the frames that can leave a view stale. */
 export const changeFromFrame = (
   frame: NodeApiObservationFrame,
