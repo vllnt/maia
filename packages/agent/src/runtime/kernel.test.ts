@@ -247,3 +247,32 @@ void test("bounds find and grep before they run", async () => {
     assert.equal(oversized?.block, true);
   });
 });
+
+void test("names an unnamed standalone session from its first request", async () => {
+  await withKernel({ standalone: true }, async (fixture) => {
+    const manager = fixture.session.sessionManager;
+    manager.appendMessage({ content: "ok", role: "user", timestamp: 1 });
+    manager.appendMessage({
+      content: [
+        { text: "Fix the OAuth callback race. Then test it.", type: "text" },
+      ],
+      role: "user",
+      timestamp: 2,
+    });
+    await fixture.session.extensionRunner.emit({ type: "agent_settled" });
+    assert.equal(manager.getSessionName(), "Fix the OAuth Callback Race");
+    manager.appendSessionInfo("Chosen by the user");
+    await fixture.session.extensionRunner.emit({ type: "agent_settled" });
+    assert.equal(manager.getSessionName(), "Chosen by the user");
+  });
+  await withKernel({ durableSessionId: "managed-3" }, async (fixture) => {
+    const manager = fixture.session.sessionManager;
+    manager.appendMessage({
+      content: "Fix the OAuth race",
+      role: "user",
+      timestamp: 1,
+    });
+    await fixture.session.extensionRunner.emit({ type: "agent_settled" });
+    assert.equal(manager.getSessionName(), undefined);
+  });
+});

@@ -288,6 +288,7 @@ void test("keeps Pi's built-ins and every hostile profile file out of local maia
       "<inline:3>",
       "<inline:4>",
       "<inline:5>",
+      "<inline:6>",
     ],
     fetchAttempts: [],
     mcpServerStarted: false,
