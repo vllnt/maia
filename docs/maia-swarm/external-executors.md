@@ -95,7 +95,9 @@ no subscription and records no usage or limit window.
   user configuration mixes in. Maia adds `-c` overrides for a `maia-gateway`
   `model_provider` (`base_url` = `<gateway>/v1`, `env_key` =
   `MAIA_GATEWAY_API_KEY`, `wire_api = "responses"`) and the Session's
-  `model`, and passes the key in `MAIA_GATEWAY_API_KEY` alone. Maia writes no
+  `model`, and passes the key in `MAIA_GATEWAY_API_KEY` alone;
+  `shell_environment_policy.exclude` keeps that variable out of every command
+  Codex runs. Maia writes no
   `config.toml`, so the key reaches no file Codex reads.
 
 ## Gateway Connections
@@ -108,7 +110,11 @@ Tool7, that holds its own accounts and models.
   it. The Node keeps the key in `<root>/gateway-key` (regular file, mode
   `0600`, one hard link, read without following a symbolic link) inside the
   Connection's Maia-managed root; the database, journal, receipts, events,
-  logs and command output never carry it.
+  logs and command output never carry it. The Node writes the key to a
+  temporary file, syncs it and links it into place, so a reader never sees a
+  partial key and a second store keeps the first. If the key cannot be stored
+  after the record was, the error names the command id; running the same
+  command with `--command-id <id>` finishes the gateway.
 - `maia connection models <connection>` (MCP `connection_models_list`) reads
   `/v1/models` once, at most 1 MiB in 10 seconds, without following a
   redirect, and accepts the OpenAI and Anthropic list forms.

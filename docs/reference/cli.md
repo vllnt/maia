@@ -220,7 +220,7 @@ catalog itself is planned with R10
 … connection disable <connection-id> --expected-revision <revision> [--command-id <id>]
 … connection limit <connection-id> --max-sessions <1..16> --expected-revision <revision> [--command-id <id>]
 … connection usage <connection-id> [--refresh]
-… login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>]
+… login gateway --name <name> --base-url <url> --api-key-stdin [--max-sessions <1..16>] [--command-id <id>]
 … connection models <connection-id>
 … integration <codex|claude-code> plan
 … integration <codex|claude-code> status
@@ -256,7 +256,9 @@ catalog itself is planned with R10
 - `login gateway` stores a [gateway Connection](../maia-swarm/external-executors.md#gateway-connections):
   the base URL (`https://`, or `http://` to a loopback host, without
   credentials, query or trailing slash) and the API key read from stdin. The
-  key never appears in output. `connection models` lists the model ids the
+  key never appears in output; leave `/v1` out of the URL. After a failure
+  that names a command id, rerun with `--command-id <id>` to finish the same
+  gateway. `connection models` lists the model ids the
   gateway serves. A gateway has no usage or sign-in; `connection disable`
   removes it reversibly.
 - `integration <codex|claude-code> plan` records the exact executable path,
