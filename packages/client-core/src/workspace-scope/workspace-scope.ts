@@ -25,9 +25,14 @@ export type {
 export const WORKSPACE_SCOPE_SCHEMA_VERSION = 1;
 export const MAX_WORKSPACE_SCOPE_KEY_BYTES = 512;
 
+/**
+ * `empty`: the Node answered that it has no active Workspace context yet, as
+ * on a fresh Node; that is a state to start from, not a failure.
+ */
 export type WorkspaceScopeErrorReason =
   | "bounds_exceeded"
   | "cancelled"
+  | "empty"
   | "offline"
   | "outcome_unknown"
   | "protocol_rejected"
@@ -170,6 +175,14 @@ const makeWorkspaceScope = (input: {
     },
   });
 
+/** A fresh Node answers that no active Workspace context exists yet. */
+const noActiveContext = (
+  error: MaiaClientError,
+  operation: WorkspaceScopeOperation,
+): boolean =>
+  operation === "workspace.context.show" &&
+  error.remoteError?.code === "resource_not_found";
+
 const errorReason = (
   error: unknown,
   operation: WorkspaceScopeOperation,
@@ -193,6 +206,7 @@ const errorReason = (
     )
       return "protocol_rejected";
     if (error.code === "cancelled") return "cancelled";
+    if (noActiveContext(error, operation)) return "empty";
   }
   return operation === "workspace.select" ? "outcome_unknown" : "offline";
 };

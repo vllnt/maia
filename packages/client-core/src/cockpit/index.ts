@@ -49,6 +49,30 @@ export {
 export type { CommandAvailability, LauncherResult } from "./launcher.js";
 export { MAX_LAUNCHER_RESULTS, searchLauncher } from "./launcher.js";
 export type {
+  Adoptability,
+  Adoption,
+  AdoptionChoice,
+  CliDetection,
+  DiscoveredRow,
+  DiscoveryView,
+  Onboarding,
+  OnboardingState,
+  Pending,
+  ProposedProject,
+  Registration,
+  VendorAccount,
+  VendorSignIn,
+} from "./onboarding.js";
+export {
+  firstSessionReady,
+  isConfirmableAdoption,
+  makeOnboarding,
+  MAX_ADOPTION_BATCH,
+  MAX_REGISTRATION_BATCH,
+  projectAccounts,
+  projectDiscovery,
+} from "./onboarding.js";
+export type {
   CockpitOverview,
   OverviewGroup,
   OverviewGroupId,

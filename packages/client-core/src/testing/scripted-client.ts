@@ -3,7 +3,7 @@ import {
   type LocalNodeClient,
   MAIA_PROTOCOL_VERSION,
 } from "@maiaos/sdk";
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
 
 /** One request as the transport received it, after SDK validation. */
 export type ScriptedRequest = {
@@ -50,6 +50,23 @@ const success = (correlationId: string, result: unknown) => ({
   protocolVersion: MAIA_PROTOCOL_VERSION,
 });
 
+/** A scripted answer the Node gives as a protocol error, not a transport failure. */
+export class ScriptedRefusal extends Data.TaggedError("ScriptedRefusal")<{
+  readonly code: string;
+  readonly message: string;
+}> {}
+
+const refusal = (correlationId: string, error: ScriptedRefusal) => ({
+  correlationId,
+  kind: "response",
+  messageId: `response_${correlationId}`,
+  payload: {
+    error: { code: error.code, message: error.message, retryable: false },
+    ok: false,
+  },
+  protocolVersion: MAIA_PROTOCOL_VERSION,
+});
+
 /**
  * The real SDK client over a scripted protocol transport, so request
  * validation, correlation, response decoding and error normalization run
@@ -61,7 +78,13 @@ export const scriptedClient = (answer: ScriptedAnswer): LocalNodeClient =>
       Effect.runPromise(
         Effect.suspend(() =>
           answer(scriptedRequest(envelope, options?.signal)),
-        ).pipe(Effect.map((result) => success(envelope.messageId, result))),
+        ).pipe(
+          Effect.map((result) => success(envelope.messageId, result)),
+          Effect.catchIf(
+            (error) => error instanceof ScriptedRefusal,
+            (error) => Effect.succeed(refusal(envelope.messageId, error)),
+          ),
+        ),
         { signal: options?.signal },
       ),
   });

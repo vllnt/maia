@@ -26,6 +26,7 @@ export type CommandId =
   | "turn.interrupt"
   | "turn.wait"
   | "view.attention"
+  | "view.onboarding"
   | "view.portfolio"
   | "work.toggleMaximized";
 
@@ -127,6 +128,13 @@ export const COMMANDS: readonly CommandDefinition[] = [
     id: "view.portfolio",
     section: "Navigate",
     title: "Show all Sessions",
+  },
+  {
+    context: "list",
+    defaultChords: ["3"],
+    id: "view.onboarding",
+    section: "Navigate",
+    title: "Get started: Node, accounts and import",
   },
   {
     context: "list",

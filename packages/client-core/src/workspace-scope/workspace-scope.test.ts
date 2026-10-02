@@ -13,6 +13,7 @@ import { Deferred, Effect } from "effect";
 import {
   type ScriptedAnswer,
   scriptedClient,
+  ScriptedRefusal,
 } from "../testing/scripted-client.js";
 
 import {
@@ -389,4 +390,32 @@ void test("active scope and unavailable implementation fail closed", async () =>
       assert.equal(error.reason, "unavailable");
     }),
   );
+});
+
+void test("a Node without an active Workspace context reads as empty, a lost answer as offline", async () => {
+  const refused = (code: string) =>
+    makeWorkspaceScopeService(
+      scriptedClient(() =>
+        Effect.fail(new ScriptedRefusal({ code, message: "No context." })),
+      ),
+    );
+  const fresh = await Effect.runPromise(
+    Effect.flip(refused("resource_not_found").refresh()),
+  );
+  assert.deepEqual(
+    [fresh.reason, fresh.operation],
+    ["empty", "workspace.context.show"],
+  );
+  const corrupt = await Effect.runPromise(
+    Effect.flip(refused("storage_corrupt").refresh()),
+  );
+  assert.equal(corrupt.reason, "offline");
+  const lost = await Effect.runPromise(
+    Effect.flip(
+      makeWorkspaceScopeService(
+        scriptedClient(() => Effect.fail(new Error("socket closed"))),
+      ).refresh(),
+    ),
+  );
+  assert.equal(lost.reason, "offline");
 });

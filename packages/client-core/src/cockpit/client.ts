@@ -1,20 +1,24 @@
 import { type LocalNodeClient, MaiaClientError } from "@maiaos/sdk";
-import { Data, Effect } from "effect";
+import { Data, type Duration, Effect } from "effect";
 
 import { nextCompactId } from "../id-generator/index.js";
 
-/** The SDK operations the cockpit, creation and Session detail use. */
+/** The SDK operations the cockpit, creation, Session detail and onboarding use. */
 export type CockpitClient = Pick<
   LocalNodeClient,
+  | "confirmSessionAdopt"
   | "createSession"
   | "getReceipt"
   | "interruptTurn"
   | "listConnections"
   | "listContainers"
+  | "listDiscoveredSessions"
   | "listSessionEvents"
   | "listSessions"
   | "listWorkspaces"
   | "observeSessions"
+  | "previewSessionAdopt"
+  | "registerProject"
   | "sendTurn"
   | "showContainer"
   | "showSession"
@@ -25,14 +29,18 @@ export type CockpitClient = Pick<
 >;
 
 /**
- * Every Node operation the cockpit, creation and Session detail send. Each
- * request names one of them, so a test can hold the Desktop allowlist
- * against this list.
+ * Every Node operation the cockpit, creation, Session detail and onboarding
+ * send. Each request names one of them, so a test can hold the Desktop
+ * allowlist against this list.
  */
 export const COCKPIT_OPERATIONS = [
   "connection.list",
   "container.list",
   "container.show",
+  "discovery.sessions.list",
+  "project.register",
+  "session.adopt.confirm",
+  "session.adopt.preview",
   "session.create",
   "session.events.list",
   "session.list",
@@ -53,7 +61,9 @@ export type CockpitOperation = (typeof COCKPIT_OPERATIONS)[number];
  * Why a request did not succeed. `refused` carries the Node's protocol code
  * (for example `saturated` when an account has no free Session slot);
  * `declined` means a person declined the native confirmation and nothing was
- * sent; `outcome_unknown` means a mutation may have committed and must be
+ * sent; `sheet_busy` means another native confirmation was open or none was
+ * available, so the Node got nothing and the same request may run again;
+ * `outcome_unknown` means a mutation may have committed and must be
  * reconciled with its original command ID.
  */
 export type CockpitErrorReason =
@@ -63,17 +73,25 @@ export type CockpitErrorReason =
   | "offline"
   | "outcome_unknown"
   | "refused"
+  | "sheet_busy"
   | "unavailable";
 
 export class CockpitError extends Data.TaggedError("CockpitError")<{
   /** The Node's protocol error code when it refused the request. */
   readonly code?: string;
+  /** The Node's own explanation of a refusal, which often names the fix. */
+  readonly detail?: string;
   readonly message: string;
   readonly operation: string;
   readonly reason: CockpitErrorReason;
 }> {}
 
 const REQUEST_DEADLINE = "5500 millis";
+/**
+ * A confirmation waits for a person in the native sheet, which declines
+ * itself after two minutes; the Node deadline starts after approval.
+ */
+const CONFIRMATION_DEADLINE = "150 seconds";
 
 const nativeReason = (error: MaiaClientError): unknown => {
   const cause: unknown = error.cause;
@@ -96,6 +114,8 @@ const message = (reason: CockpitErrorReason): string => {
       return "The Node may have applied this change; reconcile it with the same command.";
     case "refused":
       return "The Node refused this request.";
+    case "sheet_busy":
+      return "Another confirmation is open or none is available; nothing was sent. Try again.";
     case "unavailable":
       return "This operation is not available on this client or Node.";
   }
@@ -113,6 +133,17 @@ const failure = (
     reason,
   });
 
+/** A Node refusal keeps the Node's own explanation. */
+const refusedBy = (operation: string, error: MaiaClientError): CockpitError =>
+  new CockpitError({
+    ...(error.remoteError === undefined
+      ? {}
+      : { code: error.remoteError.code, detail: error.remoteError.message }),
+    message: message("refused"),
+    operation,
+    reason: "refused",
+  });
+
 const fromClientError = (
   operation: string,
   error: MaiaClientError,
@@ -121,7 +152,7 @@ const fromClientError = (
   if (native === "confirmation_declined")
     return failure(operation, "declined", "confirmation_declined");
   if (native === "confirmation_unavailable")
-    return failure(operation, "refused", "confirmation_unavailable");
+    return failure(operation, "sheet_busy", "confirmation_unavailable");
   if (native === "request_denied" || native === "credential_invalid")
     return failure(operation, "denied");
   const code = error.remoteError?.code ?? error.code;
@@ -138,7 +169,7 @@ const fromClientError = (
     return failure(operation, "invalid", code);
   return error.remoteError === undefined
     ? failure(operation, "offline", code)
-    : failure(operation, "refused", code);
+    : refusedBy(operation, error);
 };
 
 export const toCockpitError = (
@@ -156,10 +187,10 @@ type RequestOptions = {
   readonly signal: AbortSignal;
 };
 
-/** A read: a fresh message ID, the client deadline and bounded errors. */
-export const read = <T>(
+const send = <T>(
   operation: CockpitOperation,
   request: (options: RequestOptions) => Promise<T>,
+  deadline: Duration.Input,
 ): Effect.Effect<T, CockpitError> =>
   Effect.flatMap(nextCompactId("cockpit"), (messageId) =>
     Effect.tryPromise({
@@ -168,9 +199,27 @@ export const read = <T>(
     }),
   ).pipe(
     Effect.timeoutOrElse({
-      duration: REQUEST_DEADLINE,
+      duration: deadline,
       orElse: () => Effect.fail(failure(operation, "offline", "timed_out")),
     }),
+  );
+
+/** A read: a fresh message ID, the client deadline and bounded errors. */
+export const read = <T>(
+  operation: CockpitOperation,
+  request: (options: RequestOptions) => Promise<T>,
+): Effect.Effect<T, CockpitError> => send(operation, request, REQUEST_DEADLINE);
+
+const unknownOnTimeout = <T>(
+  operation: CockpitOperation,
+  effect: Effect.Effect<T, CockpitError>,
+): Effect.Effect<T, CockpitError> =>
+  effect.pipe(
+    Effect.catchIf(
+      (error) =>
+        error.code === "timed_out" || error.code === "deadline_exceeded",
+      () => Effect.fail(failure(operation, "outcome_unknown")),
+    ),
   );
 
 /**
@@ -181,13 +230,17 @@ export const mutate = <T>(
   operation: CockpitOperation,
   request: (options: RequestOptions) => Promise<T>,
 ): Effect.Effect<T, CockpitError> =>
-  read(operation, request).pipe(
-    Effect.catchIf(
-      (error) =>
-        error.code === "timed_out" || error.code === "deadline_exceeded",
-      () => Effect.fail(failure(operation, "outcome_unknown")),
-    ),
-  );
+  unknownOnTimeout(operation, read(operation, request));
+
+/**
+ * A mutation behind the native confirmation sheet: the client waits as long
+ * as the sheet may stay open, and a timeout is `outcome_unknown` as above.
+ */
+export const confirmMutation = <T>(
+  operation: CockpitOperation,
+  request: (options: RequestOptions) => Promise<T>,
+): Effect.Effect<T, CockpitError> =>
+  unknownOnTimeout(operation, send(operation, request, CONFIRMATION_DEADLINE));
 
 export const unavailable = (operation: string): CockpitError =>
   failure(operation, "unavailable");
