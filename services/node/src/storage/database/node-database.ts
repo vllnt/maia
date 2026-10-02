@@ -124,6 +124,10 @@ import {
   type ProviderPoolStore,
 } from "../../provider/index.js";
 import {
+  makeRunLedgerStore,
+  type RunLedgerStore,
+} from "../../run-ledger/index.js";
+import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -601,6 +605,8 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
       readonly parameters: LiveTerminalControllerRequestParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<LiveTerminalControllerRequestResult, NodeRuntimeError>;
+    /** The Run ledger over executor Sessions (S19). */
+    readonly runLedger: RunLedgerStore;
     readonly sendTurn: (input: {
       readonly actorId: string;
       readonly parameters: TurnSendParameters;
@@ -1872,17 +1878,8 @@ const releaseResource = (
     Effect.andThen(releaseDatabase(input.database, input.paths.databasePath)),
   );
 
-const resourceCore = (
-  input: ResourceCoreInput,
-  observation: ObservationCommitResource,
-) => ({
-  commit: makeCommit(input.database, input.semaphore),
-  findCommand: makeCommandReader(input.database),
-  getReceipt: makeReceiptReader(input.database),
-  health: databaseHealth(input.schemaVersion),
-  listEvents: makeEventReader(input.database),
-  listObservationRecords: makeObservationRecordReader(input.database),
-  listReceipts: makeReceiptLister(input.database),
+/** Stores that own a domain's tables and serialize writes on the Node semaphore. */
+const resourceStores = (input: ResourceCoreInput) => ({
   makePortLeaseStore: (nodeEpoch: string) =>
     makePortLeaseStore({
       database: input.database,
@@ -1895,6 +1892,24 @@ const resourceCore = (
       semaphore: input.semaphore,
       store,
     }),
+  runLedger: makeRunLedgerStore({
+    database: input.database,
+    semaphore: input.semaphore,
+  }),
+});
+
+const resourceCore = (
+  input: ResourceCoreInput,
+  observation: ObservationCommitResource,
+) => ({
+  ...resourceStores(input),
+  commit: makeCommit(input.database, input.semaphore),
+  findCommand: makeCommandReader(input.database),
+  getReceipt: makeReceiptReader(input.database),
+  health: databaseHealth(input.schemaVersion),
+  listEvents: makeEventReader(input.database),
+  listObservationRecords: makeObservationRecordReader(input.database),
+  listReceipts: makeReceiptLister(input.database),
   observationCommits: observation.signal,
   readEventJournalSnapshot: makeEventJournalSnapshotReader(
     input.database,

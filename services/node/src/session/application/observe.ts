@@ -1,5 +1,7 @@
 import {
   DEFAULT_SESSION_STALL_AFTER_SECONDS,
+  type Session,
+  type SessionAttention,
   type SessionObservation,
   type SessionObserveParameters,
   type SessionObserveResult,
@@ -13,13 +15,29 @@ import type {
   RuntimeTurnObservation,
 } from "../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 
 const MAX_OBSERVED_SESSIONS = 64;
 
 type RuntimeView = NonNullable<SessionObservation["runtime"]>;
 type ObservedRuntime = RuntimeView["runtime"];
 
+/** The durable facts behind a Session's attention value. */
+export type SessionAttentionFacts = {
+  /** A recorded external question for the Session is still open. */
+  readonly openQuestion: boolean;
+  /** A Run ledger dispatch on the Session waits for settlement: its turns ended. */
+  readonly settledUnreviewed: boolean;
+  readonly state: Session["state"];
+};
+
 export type SessionObserveServices = {
+  readonly attention?: (
+    sessionIds: readonly string[],
+  ) => Effect.Effect<
+    ReadonlyMap<string, SessionAttentionFacts>,
+    NodeRuntimeError
+  >;
   readonly executors?: ExecutorRuntimes;
   readonly pi?: PiManagedRuntimeService;
 };
@@ -132,11 +150,39 @@ const select = (
   return [...new Set(sessionIds)].map((id) => bySession.get(id) ?? id);
 };
 
+/**
+ * The most urgent reason to look at a Session now, or none: a failed Session,
+ * then a pending approval, an open question, a stalled turn and last a
+ * settled Run ledger dispatch nobody reviewed.
+ */
+export const sessionAttention = (
+  facts: SessionAttentionFacts | undefined,
+  health?: RuntimeView["health"],
+): SessionAttention | undefined => {
+  if (facts?.state === "failed") return "failed";
+  if (facts?.state === "waiting-approval") return "approval_pending";
+  if (facts?.openQuestion === true) return "question";
+  if (health === "stalled") return "stalled";
+  if (facts?.settledUnreviewed === true) return "settled_unreviewed";
+  return undefined;
+};
+
+const withAttention = (
+  item: SessionObservation,
+  facts: ReadonlyMap<string, SessionAttentionFacts>,
+): SessionObservation => {
+  const attention = sessionAttention(
+    facts.get(item.sessionId),
+    item.runtime?.health,
+  );
+  return attention === undefined ? item : { ...item, attention };
+};
+
 /** Reads live runtime state; durable Session truth stays in session.show. */
 export const observeSessions = Effect.fn("Session.observe")(function* (
   services: SessionObserveServices,
   parameters: SessionObserveParameters,
-): Effect.fn.Return<SessionObserveResult> {
+): Effect.fn.Return<SessionObserveResult, NodeRuntimeError> {
   const now = yield* Clock.currentTimeMillis;
   const stallAfterSeconds =
     parameters.stallAfterSeconds ?? DEFAULT_SESSION_STALL_AFTER_SECONDS;
@@ -150,8 +196,12 @@ export const observeSessions = Effect.fn("Session.observe")(function* (
             sessionId: item.live.sessionId,
           },
   );
+  const facts =
+    services.attention === undefined || items.length === 0
+      ? new Map<string, SessionAttentionFacts>()
+      : yield* services.attention(items.map((item) => item.sessionId));
   return {
-    items,
+    items: items.map((item) => withAttention(item, facts)),
     method: "session.observe",
     observedAt: iso(now),
     stallAfterSeconds,

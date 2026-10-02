@@ -85,6 +85,11 @@ import {
   type ProviderPoolService,
 } from "../provider/index.js";
 import {
+  executeRunLedgerRequest,
+  isRunLedgerRequest,
+  type RunLedgerRequest,
+} from "../run-ledger/index.js";
+import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
@@ -457,7 +462,8 @@ type RegistryControlRequest = Exclude<
       | `integration.${string}`
       | `interaction.${string}`
       | `port.lease.${string}`
-      | `presentation.${string}`;
+      | `presentation.${string}`
+      | `run.ledger.${string}`;
   }
 >;
 
@@ -877,7 +883,8 @@ type NonContextControlRequest = Exclude<
       | `connection.${string}`
       | `interaction.${string}`
       | `port.lease.${string}`
-      | `presentation.${string}`;
+      | `presentation.${string}`
+      | `run.ledger.${string}`;
   }
 >;
 const executeNonContextRequest = (
@@ -910,14 +917,15 @@ const executeNonContextRequest = (
 };
 
 type OperatorRecordRequest =
-  ConnectionRequest | InteractionRequest | PortLeaseRequest;
+  ConnectionRequest | InteractionRequest | PortLeaseRequest | RunLedgerRequest;
 
 const isOperatorRecordRequest = (
   request: LocalControlRequest,
 ): request is OperatorRecordRequest =>
   isInteractionRequest(request) ||
   isConnectionRequest(request) ||
-  isPortLeaseRequest(request);
+  isPortLeaseRequest(request) ||
+  isRunLedgerRequest(request);
 
 /** Operator record domains share one authentication gate before storage. */
 const executeOperatorRecordRequest = (
@@ -927,6 +935,8 @@ const executeOperatorRecordRequest = (
 ): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
   if (isPortLeaseRequest(request))
     return executePortLeaseRequest(services, request, invocationCredential);
+  if (isRunLedgerRequest(request))
+    return executeRunLedgerRequest(services, request, invocationCredential);
   return isConnectionRequest(request)
     ? executeConnectionRequest(services, request, invocationCredential)
     : executeInteractionRequest(services, request, invocationCredential);

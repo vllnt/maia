@@ -1,0 +1,504 @@
+import type {
+  RunLedgerTaskDispatchParameters,
+  RunLedgerTaskSettleParameters,
+} from "@maiaos/protocol";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+
+import type { RunLedgerResult } from "./contract.js";
+import {
+  createConnection,
+  FAIL_MARKER,
+  HANG_MARKER,
+  ledger,
+  registerWorkspace,
+  sessionRevision,
+  startExecutorSession,
+  type Swarm,
+  turnRequest,
+  unique,
+  waitAnyTurn,
+  withSwarm,
+} from "./testing/swarm.js";
+
+type Method = RunLedgerResult["method"];
+const expectMethod = <TMethod extends Method>(
+  result: RunLedgerResult,
+  method: TMethod,
+): Extract<RunLedgerResult, { readonly method: TMethod }> => {
+  if (result.method !== method) throw new Error(`Expected ${method}.`);
+  return result as Extract<RunLedgerResult, { readonly method: TMethod }>;
+};
+
+const DIAMOND_DEPENDENCIES: Readonly<Record<string, readonly string[]>> = {
+  b: ["a"],
+  c: ["a"],
+  d: ["b", "c"],
+};
+
+/** a → (b, c) → d, plus an independent e. */
+const diamond = (objectives: Partial<Record<string, string>> = {}) =>
+  ["a", "b", "c", "d", "e"].map((clientKey) => ({
+    clientKey,
+    dependsOn: [...(DIAMOND_DEPENDENCIES[clientKey] ?? [])],
+    objective: objectives[clientKey] ?? `Task ${clientKey}.`,
+  }));
+
+const createRun = (
+  swarm: Swarm,
+  input: {
+    readonly commandId?: string;
+    readonly tasks?: ReturnType<typeof diamond>;
+    readonly workspaceId: string;
+  },
+) =>
+  Effect.map(
+    ledger(swarm, {
+      method: "run.ledger.create",
+      parameters: {
+        commandId: input.commandId ?? unique("command_create"),
+        tasks: input.tasks ?? diamond(),
+        workspaceId: input.workspaceId,
+      },
+    }),
+    (result) => expectMethod(result, "run.ledger.create"),
+  );
+
+const taskByKey = (swarm: Swarm, runId: string, clientKey: string) =>
+  Effect.map(
+    ledger(swarm, { method: "run.ledger.task.list", parameters: { runId } }),
+    (result) => {
+      const task = expectMethod(result, "run.ledger.task.list").items.find(
+        (item) => item.clientKey === clientKey,
+      );
+      if (task === undefined) throw new Error(`No Task ${clientKey}.`);
+      return task;
+    },
+  );
+
+const dispatch = (swarm: Swarm, parameters: RunLedgerTaskDispatchParameters) =>
+  Effect.map(
+    ledger(swarm, { method: "run.ledger.task.dispatch", parameters }),
+    (result) => expectMethod(result, "run.ledger.task.dispatch"),
+  );
+
+const settle = (swarm: Swarm, parameters: RunLedgerTaskSettleParameters) =>
+  Effect.map(
+    ledger(swarm, { method: "run.ledger.task.settle", parameters }),
+    (result) => expectMethod(result, "run.ledger.task.settle"),
+  );
+
+const dispatchKey = (
+  swarm: Swarm,
+  input: {
+    readonly clientKey: string;
+    readonly commandId?: string;
+    readonly runId: string;
+    readonly sessionId: string;
+  },
+) =>
+  Effect.gen(function* () {
+    const task = yield* taskByKey(swarm, input.runId, input.clientKey);
+    return yield* dispatch(swarm, {
+      commandId: input.commandId ?? unique("command_dispatch"),
+      expectedSessionRevision: yield* sessionRevision(swarm, input.sessionId),
+      expectedTaskRevision: task.revision,
+      runId: input.runId,
+      sessionId: input.sessionId,
+      taskId: task.id,
+    });
+  });
+
+const errorCode = <TValue, TError extends { readonly code: string }>(
+  effect: Effect.Effect<TValue, TError>,
+) => Effect.map(Effect.flip(effect), (error) => error.code);
+
+const setUp = (swarm: Swarm) =>
+  Effect.gen(function* () {
+    const { workspaceId } = yield* registerWorkspace(swarm, unique("ledger"));
+    const connectionId = yield* createConnection(swarm, "codex-cli");
+    return { connectionId, workspaceId };
+  });
+
+describe("Run ledger creation and the ready set", () => {
+  it("records the graph and lists exactly the unblocked Tasks", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { workspaceId } = yield* setUp(swarm);
+        const commandId = unique("command_create");
+        const created = yield* createRun(swarm, { commandId, workspaceId });
+        const replayed = yield* createRun(swarm, { commandId, workspaceId });
+        const ready = expectMethod(
+          yield* ledger(swarm, {
+            method: "run.ledger.task.list",
+            parameters: { ready: true, runId: created.run.id },
+          }),
+          "run.ledger.task.list",
+        );
+        const listed = expectMethod(
+          yield* ledger(swarm, {
+            method: "run.ledger.list",
+            parameters: { limit: 10, workspaceId },
+          }),
+          "run.ledger.list",
+        );
+        return {
+          conflict: yield* errorCode(
+            createRun(swarm, {
+              commandId,
+              tasks: diamond({ a: "Other." }),
+              workspaceId,
+            }),
+          ),
+          created,
+          listed,
+          missingWorkspace: yield* errorCode(
+            createRun(swarm, { workspaceId: "workspace_missing" }),
+          ),
+          ready,
+          replayed,
+        };
+      }),
+    );
+    expect(outcome.created.delivery).toBe("new");
+    expect(outcome.created.run).toMatchObject({
+      state: "open",
+      taskCounts: { active: 0, blocked: 3, ready: 2, stopped: 0, succeeded: 0 },
+    });
+    expect(outcome.replayed.delivery).toBe("duplicate");
+    expect(outcome.replayed.run.id).toBe(outcome.created.run.id);
+    expect(outcome.replayed.receipt.receiptId).toBe(
+      outcome.created.receipt.receiptId,
+    );
+    expect(outcome.ready.items.map((task) => task.clientKey)).toEqual([
+      "a",
+      "e",
+    ]);
+    expect(outcome.listed.items.map((run) => run.id)).toEqual([
+      outcome.created.run.id,
+    ]);
+    expect(outcome.conflict).toBe("storage_conflict");
+    expect(outcome.missingWorkspace).toBe("resource_not_found");
+  });
+});
+
+describe("Run ledger dispatch", () => {
+  it("queues the brief as a turn in one transaction and replays a retried command", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { connectionId, workspaceId } = yield* setUp(swarm);
+        const sessionId = yield* startExecutorSession(swarm, {
+          connectionId,
+          workspaceId,
+        });
+        const run = yield* createRun(swarm, { workspaceId });
+        const task = yield* taskByKey(swarm, run.run.id, "a");
+        const parameters = {
+          commandId: unique("command_dispatch"),
+          expectedSessionRevision: yield* sessionRevision(swarm, sessionId),
+          expectedTaskRevision: task.revision,
+          runId: run.run.id,
+          sessionId,
+          taskId: task.id,
+        };
+        const first = yield* dispatch(swarm, parameters);
+        const retried = yield* dispatch(swarm, parameters);
+        yield* waitAnyTurn(swarm, [first.turn.id]);
+        const turnReceipt = yield* swarm.database.listReceipts({
+          limit: 32,
+          method: "turn.send",
+        });
+        return {
+          first,
+          prompts: [...swarm.prompts],
+          retried,
+          task,
+          turnReceipt,
+        };
+      }),
+    );
+    expect(outcome.first).toMatchObject({
+      delivery: "new",
+      dispatch: { ordinal: 1, state: "active" },
+      receipt: { aggregateRevision: "2", target: { type: "run_ledger_task" } },
+      task: { revision: "2", state: "active" },
+      turn: { input: { text: "Task a.", type: "text" }, state: "queued" },
+    });
+    expect(outcome.retried.delivery).toBe("duplicate");
+    expect(outcome.retried.dispatch.id).toBe(outcome.first.dispatch.id);
+    expect(outcome.retried.turn.id).toBe(outcome.first.turn.id);
+    expect(outcome.prompts).toEqual(["Task a."]);
+    expect(outcome.turnReceipt.items).toHaveLength(1);
+  });
+
+  it("refuses blocked, active, stale, busy and foreign dispatches with typed errors", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { connectionId, workspaceId } = yield* setUp(swarm);
+        const [sessionId, otherSessionId] = yield* Effect.all([
+          startExecutorSession(swarm, { connectionId, workspaceId }),
+          startExecutorSession(swarm, { connectionId, workspaceId }),
+        ]);
+        const foreign = yield* registerWorkspace(swarm, unique("other"));
+        const foreignSession = yield* startExecutorSession(swarm, {
+          connectionId,
+          workspaceId: foreign.workspaceId,
+        });
+        const run = yield* createRun(swarm, {
+          tasks: diamond({ a: `Hold ${HANG_MARKER}` }),
+          workspaceId,
+        });
+        const runId = run.run.id;
+        const blocked = yield* errorCode(
+          dispatchKey(swarm, { clientKey: "b", runId, sessionId }),
+        );
+        const used = unique("command_dispatch");
+        yield* dispatchKey(swarm, {
+          clientKey: "a",
+          commandId: used,
+          runId,
+          sessionId,
+        });
+        const active = yield* errorCode(
+          dispatchKey(swarm, {
+            clientKey: "a",
+            runId,
+            sessionId: otherSessionId,
+          }),
+        );
+        const e = yield* taskByKey(swarm, runId, "e");
+        const stale = yield* errorCode(
+          dispatch(swarm, {
+            commandId: unique("command_dispatch"),
+            expectedSessionRevision: yield* sessionRevision(
+              swarm,
+              otherSessionId,
+            ),
+            expectedTaskRevision: "2",
+            runId,
+            sessionId: otherSessionId,
+            taskId: e.id,
+          }),
+        );
+        return {
+          active,
+          blocked,
+          busy: yield* errorCode(
+            dispatchKey(swarm, { clientKey: "e", runId, sessionId }),
+          ),
+          foreign: yield* errorCode(
+            dispatchKey(swarm, {
+              clientKey: "e",
+              runId,
+              sessionId: foreignSession,
+            }),
+          ),
+          reused: yield* errorCode(
+            dispatchKey(swarm, {
+              clientKey: "e",
+              commandId: used,
+              runId,
+              sessionId: otherSessionId,
+            }),
+          ),
+          stale,
+          unsettled: yield* errorCode(
+            Effect.flatMap(taskByKey(swarm, runId, "a"), (task) =>
+              settle(swarm, {
+                commandId: unique("command_settle"),
+                evidence: "Too early.",
+                expectedTaskRevision: task.revision,
+                outcome: "failed",
+                runId,
+                sessionId,
+                taskId: task.id,
+              }),
+            ),
+          ),
+        };
+      }),
+    );
+    expect(outcome).toEqual({
+      active: "run_task_not_ready",
+      blocked: "run_task_not_ready",
+      busy: "storage_conflict",
+      foreign: "storage_conflict",
+      reused: "storage_conflict",
+      stale: "storage_conflict",
+      unsettled: "run_turn_unsettled",
+    });
+  });
+});
+
+describe("Run ledger settlement", () => {
+  it("records outcome, Session, turn and evidence and stops a Task after three failed dispatches", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { connectionId, workspaceId } = yield* setUp(swarm);
+        const sessionId = yield* startExecutorSession(swarm, {
+          connectionId,
+          workspaceId,
+        });
+        const run = yield* createRun(swarm, {
+          tasks: diamond({ a: `Always ${FAIL_MARKER}` }),
+          workspaceId,
+        });
+        const runId = run.run.id;
+        const attempt = Effect.gen(function* () {
+          const sent = yield* dispatchKey(swarm, {
+            clientKey: "a",
+            runId,
+            sessionId,
+          });
+          yield* waitAnyTurn(swarm, [sent.turn.id]);
+          const succeededOnFailure = yield* errorCode(
+            settle(swarm, {
+              commandId: unique("command_settle"),
+              evidence: "Claims success.",
+              expectedTaskRevision: sent.task.revision,
+              outcome: "succeeded",
+              runId,
+              sessionId,
+              taskId: sent.task.id,
+            }),
+          );
+          const commandId = unique("command_settle");
+          const parameters = {
+            commandId,
+            evidence: `Turn ${sent.turn.id} failed.`,
+            expectedTaskRevision: sent.task.revision,
+            outcome: "failed" as const,
+            runId,
+            sessionId,
+            taskId: sent.task.id,
+          };
+          const settled = yield* settle(swarm, parameters);
+          const replayed = yield* settle(swarm, parameters);
+          return {
+            replayed,
+            settled,
+            succeededOnFailure,
+            turnId: sent.turn.id,
+          };
+        });
+        const attempts = [yield* attempt, yield* attempt, yield* attempt];
+        const a = yield* taskByKey(swarm, runId, "a");
+        return {
+          a,
+          attempts,
+          fourth: yield* errorCode(
+            dispatchKey(swarm, { clientKey: "a", runId, sessionId }),
+          ),
+          notActive: yield* errorCode(
+            settle(swarm, {
+              commandId: unique("command_settle"),
+              evidence: "Nothing to settle.",
+              expectedTaskRevision: a.revision,
+              outcome: "failed",
+              runId,
+              sessionId,
+              taskId: a.id,
+            }),
+          ),
+          shown: expectMethod(
+            yield* ledger(swarm, {
+              method: "run.ledger.task.show",
+              parameters: { runId, taskId: a.id },
+            }),
+            "run.ledger.task.show",
+          ),
+        };
+      }),
+    );
+    const [first, second, third] = outcome.attempts;
+    expect(first?.succeededOnFailure).toBe("storage_conflict");
+    expect(first?.settled.task).toMatchObject({
+      failedDispatches: 1,
+      revision: "3",
+      state: "ready",
+    });
+    expect(first?.replayed.delivery).toBe("duplicate");
+    expect(first?.replayed.task.revision).toBe("3");
+    expect(second?.settled.task.state).toBe("ready");
+    expect(third?.settled.task).toMatchObject({
+      failedDispatches: 3,
+      revision: "7",
+      state: "stopped",
+    });
+    expect(outcome.fourth).toBe("run_task_not_ready");
+    expect(outcome.notActive).toBe("run_task_not_active");
+    expect(outcome.shown.task.dispatches).toEqual(
+      outcome.attempts.map((attempt, index): unknown =>
+        expect.objectContaining({
+          evidence: `Turn ${attempt.turnId} failed.`,
+          ordinal: index + 1,
+          settledTurnId: attempt.turnId,
+          state: "failed",
+          turnId: attempt.turnId,
+        }),
+      ),
+    );
+    expect(outcome.shown.task.objective).toBe(`Always ${FAIL_MARKER}`);
+  });
+
+  it("settles on a later turn of the dispatch Session and rejects another Session's", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { connectionId, workspaceId } = yield* setUp(swarm);
+        const [sessionId, otherSessionId] = yield* Effect.all([
+          startExecutorSession(swarm, { connectionId, workspaceId }),
+          startExecutorSession(swarm, { connectionId, workspaceId }),
+        ]);
+        const run = yield* createRun(swarm, { workspaceId });
+        const sent = yield* dispatchKey(swarm, {
+          clientKey: "a",
+          runId: run.run.id,
+          sessionId,
+        });
+        const followUp = yield* turnRequest(swarm, {
+          method: "turn.send",
+          parameters: {
+            commandId: unique("command_turn"),
+            expectedRevision: yield* sessionRevision(swarm, sessionId),
+            input: { text: "Also run the tests.", type: "text" },
+            sessionId,
+          },
+        });
+        if (followUp.method !== "turn.send") throw new Error("turn.send");
+        yield* waitAnyTurn(swarm, [followUp.turn.id]);
+        yield* waitAnyTurn(swarm, [sent.turn.id]);
+        const base = {
+          evidence: "Built and tested.",
+          expectedTaskRevision: sent.task.revision,
+          outcome: "succeeded" as const,
+          runId: run.run.id,
+          taskId: sent.task.id,
+        };
+        return {
+          otherSession: yield* errorCode(
+            settle(swarm, {
+              ...base,
+              commandId: unique("command_settle"),
+              sessionId: otherSessionId,
+            }),
+          ),
+          settled: yield* settle(swarm, {
+            ...base,
+            commandId: unique("command_settle"),
+            sessionId,
+            turnId: followUp.turn.id,
+          }),
+        };
+      }),
+    );
+    expect(outcome.otherSession).toBe("storage_conflict");
+    expect(outcome.settled.task.state).toBe("succeeded");
+    expect(outcome.settled.task.dispatches.at(-1)).toMatchObject({
+      evidence: "Built and tested.",
+      state: "succeeded",
+    });
+    expect(outcome.settled.task.dispatches.at(-1)?.settledTurnId).not.toBe(
+      outcome.settled.task.dispatches.at(-1)?.turnId,
+    );
+  });
+});

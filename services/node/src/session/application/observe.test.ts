@@ -7,7 +7,12 @@ import type {
   RuntimeSessionObservation,
 } from "../../harness/conversation/index.js";
 
-import { describeRuntime, observeSessions } from "./observe.js";
+import {
+  describeRuntime,
+  observeSessions,
+  sessionAttention,
+  type SessionAttentionFacts,
+} from "./observe.js";
 
 const live = (
   patch: Partial<RuntimeSessionObservation> = {},
@@ -127,5 +132,102 @@ describe("session.observe", () => {
       "session_new",
     ]);
     expect(result.items[0]?.runtime?.runtime).toBe("claude-code");
+  });
+});
+
+const facts = (
+  state: SessionAttentionFacts["state"],
+  patch: Partial<SessionAttentionFacts> = {},
+): SessionAttentionFacts => ({
+  openQuestion: false,
+  settledUnreviewed: false,
+  state,
+  ...patch,
+});
+
+describe("Session attention", () => {
+  it("matches every Session state, most urgent first", () => {
+    const byState: readonly (readonly [
+      SessionAttentionFacts["state"],
+      string | undefined,
+    ])[] = [
+      ["failed", "failed"],
+      ["idle", undefined],
+      ["interrupted", undefined],
+      ["recovering", undefined],
+      ["running", undefined],
+      ["starting", undefined],
+      ["stopped", undefined],
+      ["stopping", undefined],
+      ["waiting-approval", "approval_pending"],
+    ];
+    byState.forEach(([state, expected]) => {
+      expect(sessionAttention(facts(state))).toBe(expected);
+    });
+    expect(sessionAttention(facts("running"), "stalled")).toBe("stalled");
+    expect(sessionAttention(facts("running"), "working")).toBeUndefined();
+    expect(
+      sessionAttention(facts("running", { openQuestion: true }), "stalled"),
+    ).toBe("question");
+    expect(
+      sessionAttention(
+        facts("running", { settledUnreviewed: true }),
+        "stalled",
+      ),
+    ).toBe("stalled");
+    expect(
+      sessionAttention(facts("stopped", { settledUnreviewed: true })),
+    ).toBe("settled_unreviewed");
+    expect(
+      sessionAttention(
+        facts("failed", { openQuestion: true, settledUnreviewed: true }),
+      ),
+    ).toBe("failed");
+    expect(
+      sessionAttention(facts("waiting-approval", { openQuestion: true })),
+    ).toBe("approval_pending");
+    expect(sessionAttention(undefined, "stalled")).toBe("stalled");
+    expect(sessionAttention(undefined, "working")).toBeUndefined();
+  });
+
+  it("adds attention to live and parked Sessions from the durable facts", async () => {
+    const asked: string[][] = [];
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(1_000_000);
+        return yield* observeSessions(
+          {
+            attention: (sessionIds) =>
+              Effect.sync(() => {
+                asked.push([...sessionIds]);
+                return new Map([
+                  ["session_codex", facts("running")],
+                  [
+                    "session_done",
+                    facts("running", { settledUnreviewed: true }),
+                  ],
+                  ["session_failed", facts("failed")],
+                ]);
+              }),
+            executors: (kind) =>
+              kind === "codex-cli" ? executor([live()]) : undefined,
+          },
+          {
+            sessionIds: ["session_codex", "session_failed", "session_done"],
+            stallAfterSeconds: 60,
+          },
+        );
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(asked).toEqual([
+      ["session_codex", "session_failed", "session_done"],
+    ]);
+    expect(
+      result.items.map((item) => [item.sessionId, item.attention]),
+    ).toEqual([
+      ["session_codex", "stalled"],
+      ["session_failed", "failed"],
+      ["session_done", "settled_unreviewed"],
+    ]);
   });
 });

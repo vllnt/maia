@@ -32,6 +32,7 @@ export {
   turnSendRequestDigest,
 } from "./request-digest.js";
 export {
+  queueTurnInCurrentTransaction,
   sendAuthorizedTurn,
   sendTurn,
   turnSendResultFromCommand,

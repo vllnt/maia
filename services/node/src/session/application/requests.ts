@@ -449,7 +449,10 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
       case "session.list":
         return yield* services.database.listSessions(request.parameters);
       case "session.observe":
-        return yield* observeSessions(services, request.parameters);
+        return yield* observeSessions(
+          { ...services, attention: services.database.runLedger.attention },
+          request.parameters,
+        );
       case "session.resume":
         return yield* resumeSessionRequest(services, request);
       case "session.show":

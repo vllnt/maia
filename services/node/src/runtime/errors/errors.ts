@@ -2,6 +2,7 @@ import {
   HOLD_ADMISSION_ERROR_CODE,
   INTERACTION_EXPIRED_ERROR_CODE,
   PORT_LEASE_ERROR_CODES,
+  RUN_LEDGER_ERROR_CODES,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -25,6 +26,7 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   "path_invalid",
   ...PORT_LEASE_ERROR_CODES,
   "resource_cleanup_failed",
+  ...RUN_LEDGER_ERROR_CODES,
   "repository_invalid",
   "repository_unavailable",
   "resource_not_found",

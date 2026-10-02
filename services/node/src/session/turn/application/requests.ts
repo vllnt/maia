@@ -183,6 +183,25 @@ export const wakeQueuedTurn = Effect.fn("Turn.wakeQueued")(
       ),
 );
 
+/**
+ * Wakes the Session's runtime for a turn queued outside turn.send, such as a
+ * Run ledger dispatch. The turn stays queued when no runtime answers.
+ */
+export const wakeSessionTurns = Effect.fn("Turn.wakeSession")(function* (
+  services: TurnRequestServices,
+  sessionId: string,
+) {
+  yield* selectTurnRuntime(services, sessionId).pipe(
+    Effect.flatMap((runtime) => wakeQueuedTurn(runtime, sessionId)),
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "maia.node.turn_wakeup_unavailable",
+        new Map<string, unknown>([["code", error.code]]),
+      ),
+    ),
+  );
+});
+
 const sendTurnRequest = Effect.fn("Turn.send")(function* (
   services: TurnRequestServices,
   request: Extract<TurnRequest, { readonly method: "turn.send" }>,

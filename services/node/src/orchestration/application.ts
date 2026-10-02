@@ -13,9 +13,10 @@ import {
 } from "../runtime/errors/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 
-type OrchestrationRequest = Extract<
-  LocalNodeRequestPayload,
-  { readonly method: `run.${string}` }
+/** The local-v1 terminal Run; the Run ledger has its own scope. */
+type OrchestrationRequest = Exclude<
+  Extract<LocalNodeRequestPayload, { readonly method: `run.${string}` }>,
+  { readonly method: `run.ledger.${string}` }
 >;
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";

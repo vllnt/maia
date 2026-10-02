@@ -21,6 +21,7 @@ import {
 } from "../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
+  commitCommandInCurrentTransaction,
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
@@ -371,6 +372,36 @@ export const sendTurn = (
   rawInput: SendTurnInput,
   recordedAt: string,
 ): TurnSendResult => sendTurnStored(database, rawInput, { recordedAt });
+
+/**
+ * Queues a turn inside the caller's open transaction, with its own turn.send
+ * receipt and event, so a Run ledger dispatch records the turn and the
+ * dispatch atomically. The caller derives the turn's command id.
+ */
+export const queueTurnInCurrentTransaction = (
+  database: DatabaseSync,
+  rawInput: SendTurnInput,
+  recordedAt: string,
+): Turn => {
+  const parameters = turnSendParametersSchema.parse(rawInput.parameters);
+  const input = { ...rawInput, parameters };
+  const session = requireReadySession(database, parameters, recordedAt);
+  requirePendingCapacity(database, session.id);
+  const turn = makeQueuedTurn(parameters, session, recordedAt);
+  const result = commitCommandInCurrentTransaction(
+    database,
+    makeSendCommand({ command: input, session, turn }),
+    recordedAt,
+  );
+  if (result.duplicate)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The derived turn command id was already used.",
+    );
+  insertTurn(database, turn, parameters.commandId);
+  advanceSessionRevision(database, session, turn);
+  return turn;
+};
 
 export const turnSendResultFromCommand = (
   commandId: string,

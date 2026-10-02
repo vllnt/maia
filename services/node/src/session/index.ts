@@ -2,6 +2,7 @@ export {
   executeSessionRequest,
   reconcileSessionActivations,
   type SessionActivationServices,
+  type SessionAttentionFacts,
   type SessionRequestServices,
 } from "./application/index.js";
 export {
@@ -42,6 +43,7 @@ export {
 export {
   executeTurnRequest,
   wakeQueuedTurn,
+  wakeSessionTurns,
 } from "./turn/application/index.js";
 export {
   acknowledgeTurnInterrupt,
@@ -56,6 +58,7 @@ export {
   listManagedPiHistory,
   markTurnRunning,
   prepareTurnInterrupt,
+  queueTurnInCurrentTransaction,
   readTurnInterrupt,
   reconcileInFlightTurnInterrupts,
   reconcileInFlightTurns,

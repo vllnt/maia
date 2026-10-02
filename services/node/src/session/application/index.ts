@@ -3,7 +3,12 @@ export {
   scheduleNewSessionActivation,
   type SessionActivationServices,
 } from "./activation.js";
-export { observeSessions, type SessionObserveServices } from "./observe.js";
+export {
+  observeSessions,
+  sessionAttention,
+  type SessionAttentionFacts,
+  type SessionObserveServices,
+} from "./observe.js";
 export {
   endStoppedSessionRuntime,
   executeSessionRequest,

@@ -1,1 +1,5 @@
-export { executeTurnRequest, wakeQueuedTurn } from "./requests.js";
+export {
+  executeTurnRequest,
+  wakeQueuedTurn,
+  wakeSessionTurns,
+} from "./requests.js";
