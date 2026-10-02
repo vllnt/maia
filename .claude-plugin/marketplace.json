@@ -2,13 +2,13 @@
   "name": "maiaos",
   "owner": { "name": "Maia" },
   "metadata": {
-    "description": "Maia plugins that let Claude Code coordinate Maia Node Sessions."
+    "description": "Maia plugins that let Claude Code and Codex coordinate Maia Node Sessions."
   },
   "plugins": [
     {
       "name": "maia",
       "source": "./plugins/maia",
-      "description": "Coordinate Maia Node Sessions (Codex CLI and Claude Code workers) from Claude Code through the maia CLI."
+      "description": "Coordinate Maia Node Sessions (Codex CLI and Claude Code workers) from Claude Code or Codex through the maia MCP tools and CLI."
     }
   ]
 }

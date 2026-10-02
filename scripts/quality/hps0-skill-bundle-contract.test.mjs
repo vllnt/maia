@@ -75,6 +75,52 @@ void test("the shipped Claude Code plugin Skill claims only registered commands"
   assert.deepEqual(result.findings, []);
 });
 
+/** @param {string} relativePath @returns {unknown} */
+const readRepositoryJson = (relativePath) =>
+  JSON.parse(readFileSync(join(repositoryRoot, relativePath), "utf8"));
+
+/**
+ * Claude Code and Codex (0.160 and later) both install the plugin from this
+ * marketplace: Codex reads `.claude-plugin/marketplace.json` and the plugin's
+ * `.mcp.json` in the `mcpServers` form, so one package serves both brains.
+ */
+const MARKETPLACE = {
+  metadata: {
+    description:
+      "Maia plugins that let Claude Code and Codex coordinate Maia Node Sessions.",
+  },
+  name: "maiaos",
+  owner: { name: "Maia" },
+  plugins: [
+    {
+      description:
+        "Coordinate Maia Node Sessions (Codex CLI and Claude Code workers) from Claude Code or Codex through the maia MCP tools and CLI.",
+      name: "maia",
+      source: "./plugins/maia",
+    },
+  ],
+};
+
+void test("the maia plugin installs in Claude Code and Codex with the maia mcp server", () => {
+  assert.deepEqual(
+    readRepositoryJson(".claude-plugin/marketplace.json"),
+    MARKETPLACE,
+  );
+  const manifest = readRepositoryJson(
+    "plugins/maia/.claude-plugin/plugin.json",
+  );
+  assert.ok(isPlainObject(manifest));
+  assert.equal(manifest.name, "maia");
+  assert.deepEqual(readRepositoryJson("plugins/maia/.mcp.json"), {
+    mcpServers: { maia: { args: ["mcp"], command: "maia" } },
+  });
+  assert.ok(
+    existsSync(
+      join(repositoryRoot, "plugins/maia/skills/maia-orchestration/SKILL.md"),
+    ),
+  );
+});
+
 void test("SKILL.md frontmatter allows only name and description", () => {
   const cli = readFileSync(join(fixtureRoot, "maia-cli/SKILL.md"), "utf8");
   const parsed = parseSkillFrontmatter(cli);
