@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 
 import { icon } from "../theme";
@@ -31,7 +32,14 @@ export function Icon({
   strokeWidth = icon.strokeWidth,
 }: IconProps) {
   return (
-    <Svg {...iconFrameProps({ color, size, strokeWidth })}>
+    <Svg
+      {...iconFrameProps({
+        color,
+        platform: Platform.OS === "web" ? "web" : "native",
+        size,
+        strokeWidth,
+      })}
+    >
       {iconGlyphs[glyph].map((shape: IconShape) => (
         <IconShapeElement key={JSON.stringify(shape)} shape={shape} />
       ))}

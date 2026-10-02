@@ -12,23 +12,28 @@ const shapeOnGrid = (shape: IconShape) => {
   return [shape.cx - shape.r, shape.cx + shape.r].every(onGrid);
 };
 
+const frame = {
+  fill: "none",
+  height: 20,
+  stroke: "currentColor",
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  strokeWidth: 2,
+  viewBox: "0 0 24 24",
+  width: 20,
+} as const;
+
 void test("icon glyphs stay decorative and draw on the 24-unit grid", () => {
-  assert.deepEqual(
-    iconFrameProps({ color: "currentColor", size: 20, strokeWidth: 2 }),
-    {
-      accessibilityElementsHidden: true,
-      [ariaHiddenProperty]: true,
-      fill: "none",
-      height: 20,
-      importantForAccessibility: "no-hide-descendants",
-      stroke: "currentColor",
-      strokeLinecap: "round",
-      strokeLinejoin: "round",
-      strokeWidth: 2,
-      viewBox: "0 0 24 24",
-      width: 20,
-    },
-  );
+  const input = { color: "currentColor", size: 20, strokeWidth: 2 } as const;
+  assert.deepEqual(iconFrameProps({ ...input, platform: "web" }), {
+    ...frame,
+    [ariaHiddenProperty]: true,
+  });
+  assert.deepEqual(iconFrameProps({ ...input, platform: "native" }), {
+    ...frame,
+    accessibilityElementsHidden: true,
+    importantForAccessibility: "no-hide-descendants",
+  });
   assert.deepEqual(Object.keys(iconGlyphs).toSorted(), [
     "circleSlash",
     "loaderCircle",

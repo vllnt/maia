@@ -54,19 +54,25 @@ const ariaHiddenProperty = "aria-hidden" as const;
 
 /**
  * Root SVG attributes of a decorative glyph. The control or heading beside it
- * carries the label, so the glyph stays out of the accessibility tree.
+ * carries the label, so the glyph stays out of the accessibility tree: through
+ * `aria-hidden` in the DOM, and through the native accessibility props, which
+ * a DOM element does not accept, on iOS and Android.
  */
 export function iconFrameProps(input: {
   readonly color: string;
+  readonly platform: "native" | "web";
   readonly size: number;
   readonly strokeWidth: number;
 }) {
   return {
-    accessibilityElementsHidden: true,
-    [ariaHiddenProperty]: true,
+    ...(input.platform === "web"
+      ? { [ariaHiddenProperty]: true }
+      : {
+          accessibilityElementsHidden: true,
+          importantForAccessibility: "no-hide-descendants" as const,
+        }),
     fill: "none",
     height: input.size,
-    importantForAccessibility: "no-hide-descendants",
     stroke: input.color,
     strokeLinecap: "round",
     strokeLinejoin: "round",
