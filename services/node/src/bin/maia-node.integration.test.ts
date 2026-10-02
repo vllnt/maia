@@ -24,6 +24,7 @@ import {
   nodeApiReadyRecordSchema,
   projectRegisterResultSchema,
   receiptGetResultSchema,
+  sessionAttachFrameSchema,
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
@@ -643,6 +644,73 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     });
     const shutdown = await callShutdownThroughSdk(node);
     expect(shutdown).toMatchObject({ accepted: true, method: "node.shutdown" });
+    expect(await waitForExit(node.child)).toBe(0);
+  });
+
+  it("attaches the built CLI to a Session item stream on the exact built node", async () => {
+    const node = await startNode();
+    const root = await initializeGitRepository(node.root, "attach");
+    const commandId = "command_integration_attach_project";
+    const added = runBuiltCli(node, [
+      "project",
+      "add",
+      root,
+      "--name",
+      "Attach",
+      "--command-id",
+      commandId,
+      "--json",
+    ]);
+    expect(added.code, added.stderr).toBe(0);
+    const receipt = parseLastJsonLine(
+      runBuiltCli(node, ["receipt", "show", commandId, "--json"]).stdout,
+    );
+    const workspaceId = /"workspace":\{[^}]*?"id":"([^"]+)"/u.exec(
+      JSON.stringify(receipt),
+    )?.[1];
+    expect(workspaceId).toBeDefined();
+    const created = runBuiltCli(node, [
+      "session",
+      "create",
+      workspaceId ?? "",
+      "--json",
+    ]);
+    expect(created.code, created.stderr).toBe(0);
+    const sessionId = /"sessionId":"([^"]+)"/u.exec(
+      JSON.stringify(parseLastJsonLine(created.stdout)),
+    )?.[1];
+    expect(sessionId).toBeDefined();
+    const attached = runBuiltCli(node, [
+      "session",
+      "attach",
+      sessionId ?? "",
+      "--no-follow",
+      "--json",
+    ]);
+    expect(attached.code, attached.stderr).toBe(0);
+    const frames = attached.stdout
+      .trim()
+      .split("\n")
+      .map((line) => sessionAttachFrameSchema.parse(JSON.parse(line)));
+    expect(frames.map((frame) => frame.kind)).toEqual([
+      "attached",
+      "synchronized",
+    ]);
+    expect(frames[0]?.data).toMatchObject({
+      epoch: node.ready.instanceId,
+      mode: "snapshot",
+      sessionId,
+    });
+    const missing = runBuiltCli(node, [
+      "session",
+      "attach",
+      "session_missing",
+      "--no-follow",
+      "--json",
+    ]);
+    expect(missing.code).toBe(66);
+    expect(missing.stderr).toContain("resource_not_found");
+    await callShutdownThroughSdk(node);
     expect(await waitForExit(node.child)).toBe(0);
   });
 
