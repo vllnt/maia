@@ -544,8 +544,8 @@ void test("a declined sheet stops the batch and sends nothing more", () =>
       const state = yield* onboarding.current;
       assert.deepEqual(
         state.adoptions.map((entry) => entry.stage),
-        // The SDK cannot tell a declined sheet from a lost answer.
-        ["unknown", "previewed"],
+        // The SDK keeps a declined sheet apart from a lost answer.
+        ["declined", "previewed"],
       );
       assert.equal(
         fake.calls.filter((call) => call.method === "session.adopt.confirm")
