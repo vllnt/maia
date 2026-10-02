@@ -36,6 +36,15 @@ import {
   connectionStateSetResultEffectSchema,
   connectionUsageShowResultEffectSchema,
 } from "./result-effect-schema.js";
+import {
+  connectionDetectParametersEffectSchema,
+  connectionDetectResultEffectSchema,
+  connectionSystemConfirmParametersEffectSchema,
+  connectionSystemConfirmResultEffectSchema,
+  connectionSystemPreviewParametersEffectSchema,
+  connectionSystemPreviewResultEffectSchema,
+  detectedExecutorEffectSchema,
+} from "./system-effect-schema.js";
 
 export const connectionExecutorSchema = makeEffectRuntimeSchema(
   connectionExecutorEffectSchema,
@@ -175,6 +184,49 @@ export const connectionModelsListResultSchema = makeEffectRuntimeSchema(
 );
 export type ConnectionModelsListResult = InferRuntimeSchema<
   typeof connectionModelsListResultSchema
+>;
+
+export const detectedExecutorSchema = makeEffectRuntimeSchema(
+  detectedExecutorEffectSchema,
+);
+export type DetectedExecutor = InferRuntimeSchema<
+  typeof detectedExecutorSchema
+>;
+export const connectionDetectParametersSchema = makeEffectRuntimeSchema(
+  connectionDetectParametersEffectSchema,
+);
+export type ConnectionDetectParameters = InferRuntimeSchema<
+  typeof connectionDetectParametersSchema
+>;
+export const connectionDetectResultSchema = makeEffectRuntimeSchema(
+  connectionDetectResultEffectSchema,
+);
+export type ConnectionDetectResult = InferRuntimeSchema<
+  typeof connectionDetectResultSchema
+>;
+export const connectionSystemPreviewParametersSchema = makeEffectRuntimeSchema(
+  connectionSystemPreviewParametersEffectSchema,
+);
+export type ConnectionSystemPreviewParameters = InferRuntimeSchema<
+  typeof connectionSystemPreviewParametersSchema
+>;
+export const connectionSystemPreviewResultSchema = makeEffectRuntimeSchema(
+  connectionSystemPreviewResultEffectSchema,
+);
+export type ConnectionSystemPreviewResult = InferRuntimeSchema<
+  typeof connectionSystemPreviewResultSchema
+>;
+export const connectionSystemConfirmParametersSchema = makeEffectRuntimeSchema(
+  connectionSystemConfirmParametersEffectSchema,
+);
+export type ConnectionSystemConfirmParameters = InferRuntimeSchema<
+  typeof connectionSystemConfirmParametersSchema
+>;
+export const connectionSystemConfirmResultSchema = makeEffectRuntimeSchema(
+  connectionSystemConfirmResultEffectSchema,
+);
+export type ConnectionSystemConfirmResult = InferRuntimeSchema<
+  typeof connectionSystemConfirmResultSchema
 >;
 
 // Keep public declarations independent of the private Effect schema module.

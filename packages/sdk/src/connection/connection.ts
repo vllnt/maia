@@ -3,6 +3,8 @@ import type {
   ConnectionCapacitySetResult,
   ConnectionCreateParameters,
   ConnectionCreateResult,
+  ConnectionDetectParameters,
+  ConnectionDetectResult,
   ConnectionGatewayCreateParameters,
   ConnectionGatewayCreateResult,
   ConnectionListParameters,
@@ -15,6 +17,10 @@ import type {
   ConnectionShowResult,
   ConnectionStateSetParameters,
   ConnectionStateSetResult,
+  ConnectionSystemConfirmParameters,
+  ConnectionSystemConfirmResult,
+  ConnectionSystemPreviewParameters,
+  ConnectionSystemPreviewResult,
   ConnectionUsageShowParameters,
   ConnectionUsageShowResult,
 } from "@maiaos/protocol";
@@ -28,6 +34,11 @@ import type {
 import { makeConnectionOperations } from "./effect.js";
 
 export type ConnectionClient = {
+  /** Creates the confirmed system-default Connections and approves their executables. */
+  readonly confirmSystemConnections: (
+    parameters: ConnectionSystemConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionSystemConfirmResult>;
   readonly createConnection: (
     parameters: ConnectionCreateParameters,
     options: LocalNodeRequestOptions,
@@ -37,6 +48,11 @@ export type ConnectionClient = {
     parameters: ConnectionGatewayCreateParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionGatewayCreateResult>;
+  /** Reads the installed Claude Code and Codex CLIs as the Node sees them. */
+  readonly detectConnections: (
+    parameters: ConnectionDetectParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionDetectResult>;
   readonly listConnectionModels: (
     parameters: ConnectionModelsListParameters,
     options: LocalNodeRequestOptions,
@@ -45,6 +61,11 @@ export type ConnectionClient = {
     parameters: ConnectionListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionListResult>;
+  /** What setup would create or reuse, bound to a short-lived proof. */
+  readonly previewSystemConnections: (
+    parameters: ConnectionSystemPreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ConnectionSystemPreviewResult>;
   readonly setConnectionCapacity: (
     parameters: ConnectionCapacitySetParameters,
     options: LocalNodeRequestOptions,
@@ -83,6 +104,10 @@ export {
   connectionCreateParametersSchema,
   type ConnectionCreateResult,
   connectionCreateResultSchema,
+  type ConnectionDetectParameters,
+  connectionDetectParametersSchema,
+  type ConnectionDetectResult,
+  connectionDetectResultSchema,
   type ConnectionExecutor,
   connectionExecutorSchema,
   type ConnectionGatewayCreateParameters,
@@ -112,12 +137,22 @@ export {
   connectionStateSetParametersSchema,
   type ConnectionStateSetResult,
   connectionStateSetResultSchema,
+  type ConnectionSystemConfirmParameters,
+  connectionSystemConfirmParametersSchema,
+  type ConnectionSystemConfirmResult,
+  connectionSystemConfirmResultSchema,
+  type ConnectionSystemPreviewParameters,
+  connectionSystemPreviewParametersSchema,
+  type ConnectionSystemPreviewResult,
+  connectionSystemPreviewResultSchema,
   type ConnectionUsage,
   connectionUsageSchema,
   type ConnectionUsageShowParameters,
   connectionUsageShowParametersSchema,
   type ConnectionUsageShowResult,
   connectionUsageShowResultSchema,
+  type DetectedExecutor,
+  detectedExecutorSchema,
   MAX_CONNECTION_MODELS,
   MAX_CONNECTION_PAGE_SIZE,
   MAX_CONNECTION_SESSIONS,

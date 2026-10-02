@@ -95,6 +95,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "voice.managed-turn.confirm",
       "turn.send",
       "project.create.confirm",
+      "connection.system.confirm",
       "interaction.respond",
       "terminal.create",
       "terminal.input.write",

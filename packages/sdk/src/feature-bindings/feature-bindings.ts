@@ -177,6 +177,21 @@ export const SDK_FEATURE_BINDINGS = [
   },
   {
     client: "local-node",
+    method: "connection.detect",
+    operation: "detectConnections",
+  },
+  {
+    client: "local-node",
+    method: "connection.system.preview",
+    operation: "previewSystemConnections",
+  },
+  {
+    client: "local-node",
+    method: "connection.system.confirm",
+    operation: "confirmSystemConnections",
+  },
+  {
+    client: "local-node",
     method: "connection.list",
     operation: "listConnections",
   },

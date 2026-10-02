@@ -3,6 +3,7 @@ import {
   connectionCapacitySetResultSchema,
   type ConnectionCreateParameters,
   connectionCreateResultSchema,
+  connectionDetectResultSchema,
   type ConnectionGatewayCreateParameters,
   connectionGatewayCreateResultSchema,
   type ConnectionListParameters,
@@ -15,6 +16,10 @@ import {
   connectionShowResultSchema,
   type ConnectionStateSetParameters,
   connectionStateSetResultSchema,
+  type ConnectionSystemConfirmParameters,
+  connectionSystemConfirmResultSchema,
+  type ConnectionSystemPreviewParameters,
+  connectionSystemPreviewResultSchema,
   type ConnectionUsageShowParameters,
   connectionUsageShowResultSchema,
 } from "@maiaos/protocol";
@@ -146,6 +151,54 @@ const parseLoginStart = (
   return result;
 };
 
+const parseSystemPreview = (
+  value: unknown,
+  input: ConnectionSystemPreviewParameters,
+) => {
+  const result = connectionSystemPreviewResultSchema.parse(value);
+  requireMatch(result.commandId === input.commandId);
+  return result;
+};
+const parseSystemConfirm = (
+  value: unknown,
+  input: ConnectionSystemConfirmParameters,
+) => {
+  const result = connectionSystemConfirmResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.inputDigest === input.inputDigest,
+  );
+  return result;
+};
+
+/** Detect the installed vendor CLIs, then preview and confirm using them as they are. */
+const makeSystemOperations = <TError>(
+  read: LocalNodeEffectRequester<TError>,
+  mutate: LocalNodeEffectRequester<TError>,
+): Pick<
+  EffectClient<ConnectionClient, TError>,
+  "confirmSystemConnections" | "detectConnections" | "previewSystemConnections"
+> => ({
+  confirmSystemConnections: (parameters, options) =>
+    mutate(
+      { method: "connection.system.confirm", parameters },
+      { parse: (value) => parseSystemConfirm(value, parameters) },
+      options,
+    ),
+  detectConnections: (parameters, options) =>
+    read(
+      { method: "connection.detect", parameters },
+      { parse: (value) => connectionDetectResultSchema.parse(value) },
+      options,
+    ),
+  previewSystemConnections: (parameters, options) =>
+    read(
+      { method: "connection.system.preview", parameters },
+      { parse: (value) => parseSystemPreview(value, parameters) },
+      options,
+    ),
+});
+
 const makeConnectionReads = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): Pick<
@@ -240,5 +293,6 @@ export const makeConnectionOperations = <TError>(
     ...makeConnectionRecordMutations(verified),
     ...makeConnectionAccessMutations(verified),
     ...makeGatewayOperations<MaiaClientError | TError>(request, verified),
+    ...makeSystemOperations<MaiaClientError | TError>(request, verified),
   };
 };

@@ -67,6 +67,12 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
+      "Detect the installed Claude Code and Codex CLIs on this Node: binary path and version, sign-in kind (vendor-login, custom-endpoint with its host, none or unknown), the system-default account and whether the executable is approved. Reads nothing secret; a person runs maia setup to use them.",
+    operation: "connection.detect",
+    readOnly: true,
+  },
+  {
+    description:
       "List the models a gateway Connection serves, read from the gateway now. Pass an id as model to session_create with that connectionId.",
     operation: "connection.models.list",
     readOnly: true,

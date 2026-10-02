@@ -30,17 +30,20 @@ const connectionConfigRootKindEffectSchema = Schema.Literals([
   "maia-managed",
   "system-default",
 ]);
-const connectionNameEffectSchema = Schema.String.check(
+export const connectionNameEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9-]{0,62}$/u),
 );
-const connectionStateEffectSchema = Schema.Literals(["disabled", "enabled"]);
-const connectionSessionLimitEffectSchema = Schema.Int.check(
+export const connectionStateEffectSchema = Schema.Literals([
+  "disabled",
+  "enabled",
+]);
+export const connectionSessionLimitEffectSchema = Schema.Int.check(
   Schema.isBetween({ maximum: MAX_CONNECTION_SESSIONS, minimum: 1 }),
 );
 export const connectionRevisionEffectSchema =
   aggregateRevisionEffectSchema.check(Schema.isPattern(/^[1-9]\d*$/u));
 
-const absolutePath = Schema.String.check(
+export const connectionAbsolutePathEffectSchema = Schema.String.check(
   Schema.isBetweenLength(2, 4096),
   Schema.makeFilter(
     (value) =>
@@ -49,7 +52,10 @@ const absolutePath = Schema.String.check(
   ),
 );
 const connectionConfigRootEffectSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("maia-managed"), path: absolutePath }),
+  Schema.Struct({
+    kind: Schema.Literal("maia-managed"),
+    path: connectionAbsolutePathEffectSchema,
+  }),
   Schema.Struct({ kind: Schema.Literal("system-default") }),
 ]);
 

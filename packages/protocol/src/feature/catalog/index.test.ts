@@ -82,6 +82,7 @@ test("gates exactly the consequential and destructive catalog operations nativel
     [
       ["turn.send", "consequential"],
       ["project.create.confirm", "consequential"],
+      ["connection.system.confirm", "consequential"],
       ["interaction.respond", "consequential"],
       ["terminal.create", "consequential"],
       ["terminal.input.write", "consequential"],

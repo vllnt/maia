@@ -9,6 +9,8 @@ import type {
   ConnectionCapacitySetResult,
   ConnectionCreateParameters,
   ConnectionCreateResult,
+  ConnectionDetectParameters,
+  ConnectionDetectResult,
   ConnectionGatewayCreateParameters,
   ConnectionGatewayCreateResult,
   ConnectionListParameters,
@@ -21,6 +23,10 @@ import type {
   ConnectionShowResult,
   ConnectionStateSetParameters,
   ConnectionStateSetResult,
+  ConnectionSystemConfirmParameters,
+  ConnectionSystemConfirmResult,
+  ConnectionSystemPreviewParameters,
+  ConnectionSystemPreviewResult,
   ConnectionUsageShowParameters,
   ConnectionUsageShowResult,
 } from "../connection/index.js";
@@ -348,6 +354,7 @@ type LocalNodeRequest<TMethod extends string, TParameters> = {
 export type LocalNodeRequestPayload =
   | LocalNodeRequest<"connection.capacity.set", ConnectionCapacitySetParameters>
   | LocalNodeRequest<"connection.create", ConnectionCreateParameters>
+  | LocalNodeRequest<"connection.detect", ConnectionDetectParameters>
   | LocalNodeRequest<
       "connection.gateway.create",
       ConnectionGatewayCreateParameters
@@ -357,6 +364,14 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"connection.models.list", ConnectionModelsListParameters>
   | LocalNodeRequest<"connection.show", ConnectionShowParameters>
   | LocalNodeRequest<"connection.state.set", ConnectionStateSetParameters>
+  | LocalNodeRequest<
+      "connection.system.confirm",
+      ConnectionSystemConfirmParameters
+    >
+  | LocalNodeRequest<
+      "connection.system.preview",
+      ConnectionSystemPreviewParameters
+    >
   | LocalNodeRequest<"connection.usage.show", ConnectionUsageShowParameters>
   | LocalNodeRequest<
       "container.create.confirm",
@@ -779,12 +794,15 @@ export type LocalNodeSuccessResult =
   | AgentPermissionPreviewResult
   | ConnectionCapacitySetResult
   | ConnectionCreateResult
+  | ConnectionDetectResult
   | ConnectionGatewayCreateResult
   | ConnectionListResult
   | ConnectionLoginStartResult
   | ConnectionModelsListResult
   | ConnectionShowResult
   | ConnectionStateSetResult
+  | ConnectionSystemConfirmResult
+  | ConnectionSystemPreviewResult
   | ConnectionUsageShowResult
   | ContainerCreateConfirmResult
   | ContainerCreatePreviewResult

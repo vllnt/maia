@@ -86,9 +86,13 @@ export const RECEIPT_LIST_FILTER_METHODS = [
 ] as const satisfies readonly LocalNodeRequestMethod[];
 
 export const RECEIPT_LIST_NON_FILTER_METHODS = [
+  "connection.detect",
   "connection.list",
   "connection.models.list",
   "connection.show",
+  // System setup returns the connection.create and integration.apply receipts it caused.
+  "connection.system.confirm",
+  "connection.system.preview",
   "connection.usage.show",
   "container.list",
   "container.show",
