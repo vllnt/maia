@@ -39,6 +39,8 @@ fn main() {
             "node_request",
             "node_cancel",
             "node_status",
+            "node_lifecycle_status",
+            "node_lifecycle_start",
             "observation_subscribe",
             "observation_cancel",
             "voice_realtime_token",

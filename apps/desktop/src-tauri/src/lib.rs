@@ -1,27 +1,49 @@
 mod native_confirmation;
 mod node_bridge;
+mod node_lifecycle;
 mod node_methods;
 mod observation_bridge;
 mod os_microphone;
 mod renderer_origin;
 mod voice_bridge;
 
+use tauri::Manager;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let profile = node_bridge::DesktopNodeProfile::resolve();
     tauri::Builder::default()
-        .manage(node_bridge::DesktopNodeContext::discover())
+        .manage(node_bridge::DesktopNodeContext::new(&profile))
+        .manage(node_lifecycle::NodeLifecycle::new(&profile))
         .manage(voice_bridge::DesktopVoiceContext::discover())
         .manage(observation_bridge::ObservationRegistry::default())
         .manage(native_confirmation::NativeConfirmationGate::default())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                handle
+                    .state::<node_lifecycle::NodeLifecycle>()
+                    .start()
+                    .await;
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             node_bridge::node_request,
             node_bridge::node_cancel,
             node_bridge::node_status,
+            node_lifecycle::node_lifecycle_status,
+            node_lifecycle::node_lifecycle_start,
             observation_bridge::observation_subscribe,
             observation_bridge::observation_cancel,
             voice_bridge::voice_realtime_token,
             os_microphone::microphone_permission
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run Maia Desktop");
+        .build(tauri::generate_context!())
+        .expect("failed to build Maia Desktop")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<node_lifecycle::NodeLifecycle>().shutdown();
+            }
+        });
 }

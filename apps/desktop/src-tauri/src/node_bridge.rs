@@ -318,17 +318,46 @@ impl RequestRegistry {
     }
 }
 
+/// The local Node profile this Desktop process serves, chosen once at launch.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DesktopNodeProfile {
+    /// The validated profile name, or `None` when `MAIA_DESKTOP_PROFILE` is invalid.
+    pub(crate) name: Option<String>,
+    pub(crate) descriptor_path: Option<PathBuf>,
+}
+
+impl DesktopNodeProfile {
+    /// `MAIA_DESKTOP_PROFILE` selects a named profile; the default is `default`.
+    pub fn resolve() -> Self {
+        let name = match env::var("MAIA_DESKTOP_PROFILE") {
+            Ok(value) => valid_profile_name(&value).then_some(value),
+            Err(env::VarError::NotPresent) => Some(DEFAULT_PROFILE.to_owned()),
+            Err(env::VarError::NotUnicode(_)) => None,
+        };
+        let descriptor_path = name.as_deref().and_then(descriptor_path_for_profile);
+        Self {
+            name,
+            descriptor_path,
+        }
+    }
+}
+
 pub struct DesktopNodeContext {
     descriptor_path: Option<PathBuf>,
     requests: Arc<Mutex<RequestRegistry>>,
 }
 
 impl DesktopNodeContext {
-    pub fn discover() -> Self {
+    pub fn new(profile: &DesktopNodeProfile) -> Self {
         Self {
-            descriptor_path: default_descriptor_path(),
+            descriptor_path: profile.descriptor_path.clone(),
             requests: Arc::new(Mutex::new(RequestRegistry::default())),
         }
+    }
+
+    #[cfg(test)]
+    pub fn discover() -> Self {
+        Self::new(&DesktopNodeProfile::resolve())
     }
 
     /// Reads the validated descriptor and credential for one observation.
@@ -829,6 +858,44 @@ async fn exchange_node_status(
     Ok(response)
 }
 
+/// A ready Node's identity, proven by an authenticated `node.status` that
+/// matches its private connection descriptor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ReadyNode {
+    pub(crate) instance_id: String,
+    pub(crate) pid: u32,
+    pub(crate) profile: String,
+}
+
+/// Probes the profile's descriptor and Node without renderer involvement.
+pub(crate) async fn probe_ready_node(descriptor_path: &Path) -> Result<ReadyNode, BridgeError> {
+    let snapshot = read_node_api_snapshot(descriptor_path)?;
+    let client = build_node_api_client()?;
+    let probe = serde_json::json!({
+        "kind": "request",
+        "messageId": "desktop_lifecycle_probe",
+        "payload": { "method": "node.status", "parameters": {} },
+        "protocolVersion": PROTOCOL_VERSION
+    });
+    let deadline = Instant::now() + Duration::from_millis(MAX_DEADLINE_MS);
+    let response = send_node_api_http_request(
+        &client,
+        &snapshot,
+        &probe,
+        &ActiveRequest::new(),
+        deadline,
+        HttpRequestPhase::Status,
+        MAX_STATUS_RESPONSE_BYTES,
+    )
+    .await?;
+    validate_status_result(&response, &probe, &snapshot.descriptor)?;
+    Ok(ReadyNode {
+        instance_id: snapshot.descriptor.instance_id.clone(),
+        pid: snapshot.descriptor.pid,
+        profile: snapshot.descriptor.profile.clone(),
+    })
+}
+
 fn status_preflight_envelope(envelope: &Value) -> Result<Value, BridgeError> {
     let actual_id = envelope
         .get("messageId")
@@ -1314,8 +1381,33 @@ fn remaining(deadline: Instant, dispatched: bool) -> Result<Duration, BridgeErro
         })
 }
 
+const DEFAULT_PROFILE: &str = "default";
+const MAX_PROFILE_BYTES: usize = 64;
+
+/// The Node's profile name grammar.
+pub(crate) fn valid_profile_name(value: &str) -> bool {
+    value.len() <= MAX_PROFILE_BYTES
+        && value
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+/// The Node's private runtime directory name for a profile of this user.
 #[cfg(unix)]
-fn default_descriptor_path() -> Option<PathBuf> {
+fn profile_directory_name(profile: &str) -> String {
+    let uid = unsafe { libc::geteuid() };
+    Sha256::digest(format!("{uid}:{profile}").as_bytes())[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+#[cfg(unix)]
+fn descriptor_path_for_profile(profile: &str) -> Option<PathBuf> {
     if let Some(path) = env::var_os("MAIA_DESKTOP_NODE_DESCRIPTOR_PATH") {
         let path = PathBuf::from(path);
         return path.is_absolute().then_some(path);
@@ -1330,16 +1422,15 @@ fn default_descriptor_path() -> Option<PathBuf> {
     } else {
         env::temp_dir().join(format!("maia-{uid}"))
     };
-    let hash = Sha256::digest(format!("{uid}:default").as_bytes());
-    let profile_hash = hash[..8]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    Some(runtime_root.join(profile_hash).join("connection.json"))
+    Some(
+        runtime_root
+            .join(profile_directory_name(profile))
+            .join("connection.json"),
+    )
 }
 
 #[cfg(not(unix))]
-fn default_descriptor_path() -> Option<PathBuf> {
+fn descriptor_path_for_profile(_profile: &str) -> Option<PathBuf> {
     None
 }
 
@@ -1381,7 +1472,9 @@ fn validate_node_api_descriptor(
         && descriptor.kind == NODE_API_KIND
         && descriptor.lifecycle == "ready"
         && descriptor.lifecycle_owner == "desktop"
-        && descriptor.profile == "default"
+        && valid_profile_name(&descriptor.profile)
+        && parent.file_name().and_then(|name| name.to_str())
+            == Some(profile_directory_name(&descriptor.profile).as_str())
         && descriptor.protocol_version == "maia.protocol/v1alpha1"
         && descriptor.schema_version == NODE_API_SCHEMA_VERSION
         && descriptor.pid > 0
@@ -1414,7 +1507,7 @@ fn validate_loopback_origin(origin: &str) -> Option<u16> {
 fn discovery_invalid() -> BridgeError {
     BridgeError::new(
         BridgeErrorReason::DiscoveryInvalid,
-        "The local Maia connection descriptor does not match the default profile.",
+        "The local Maia connection descriptor does not match its profile.",
     )
 }
 
@@ -1585,8 +1678,12 @@ mod tests {
             .expect("clock")
             .as_nanos();
         let fixture_id = NEXT_FIXTURE_ID.fetch_add(1, Ordering::Relaxed);
-        let root =
+        let outer =
             Path::new("/var/tmp").join(format!("mdns-{}-{nonce}-{fixture_id}", std::process::id()));
+        fs::create_dir(&outer).expect("create node status fixture container");
+        fs::set_permissions(&outer, fs::Permissions::from_mode(0o700))
+            .expect("private fixture container");
+        let root = outer.join(profile_directory_name("default"));
         fs::create_dir(&root).expect("create node status fixture root");
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
             .expect("private fixture root");
@@ -1640,6 +1737,8 @@ mod tests {
         fs::remove_file(&fixture.descriptor_path).expect("remove descriptor");
         fs::remove_file(fixture.root.join("auth.token")).expect("remove credential");
         fs::remove_dir(&fixture.root).expect("remove fixture root");
+        fs::remove_dir(fixture.root.parent().expect("fixture container"))
+            .expect("remove fixture container");
     }
 
     fn status_envelope() -> Value {
@@ -2333,6 +2432,50 @@ mod tests {
             );
             write_node_api_descriptor(&fixture.descriptor_path, &fixture.root, 43_123);
         }
+        remove_node_api_fixture(&fixture);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn named_profile_descriptors_bind_to_their_runtime_directory() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fixture = node_api_fixture(43_124);
+        let set_profile = |path: &Path, profile: &str| {
+            let mut descriptor: Value =
+                serde_json::from_slice(&fs::read(path).expect("descriptor")).expect("JSON");
+            descriptor["profile"] = json!(profile);
+            fs::write(path, serde_json::to_vec(&descriptor).expect("encode")).expect("write");
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).expect("private");
+        };
+        set_profile(&fixture.descriptor_path, "work");
+        assert_eq!(
+            read_node_api_descriptor(&fixture.descriptor_path)
+                .expect_err("profile outside its directory")
+                .reason,
+            BridgeErrorReason::DiscoveryInvalid
+        );
+        let outer = fixture.root.parent().expect("container").to_path_buf();
+        let named = outer.join(profile_directory_name("work"));
+        fs::create_dir(&named).expect("named root");
+        fs::set_permissions(&named, fs::Permissions::from_mode(0o700)).expect("private root");
+        fs::write(named.join("auth.token"), format!("{}\n", fixture.token)).expect("token");
+        fs::set_permissions(named.join("auth.token"), fs::Permissions::from_mode(0o600))
+            .expect("private token");
+        write_node_api_descriptor(&named.join("connection.json"), &named, 43_124);
+        set_profile(&named.join("connection.json"), "work");
+        assert_eq!(
+            read_node_api_descriptor(&named.join("connection.json"))
+                .expect("named profile descriptor")
+                .profile,
+            "work"
+        );
+        assert!(valid_profile_name("work.dev_1-a"));
+        for invalid in ["", "-work", "../work", "work/x", &"a".repeat(65)] {
+            assert!(!valid_profile_name(invalid), "{invalid}");
+        }
+        fs::remove_dir_all(&named).expect("remove named root");
+        set_profile(&fixture.descriptor_path, "default");
         remove_node_api_fixture(&fixture);
     }
 
@@ -3236,7 +3379,7 @@ mod tests {
 
     #[test]
     fn default_descriptor_matches_the_node_profile_locator() {
-        let path = default_descriptor_path().expect("unix descriptor path");
+        let path = descriptor_path_for_profile(DEFAULT_PROFILE).expect("unix descriptor path");
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
             Some("connection.json")

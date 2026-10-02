@@ -64,6 +64,8 @@ const assertMainCapability = (capability) => {
     "allow-node-request",
     "allow-node-cancel",
     "allow-node-status",
+    "allow-node-lifecycle-status",
+    "allow-node-lifecycle-start",
     "allow-observation-subscribe",
     "allow-observation-cancel",
     "allow-voice-realtime-token",
@@ -84,6 +86,8 @@ const DESKTOP_COMMANDS = [
   "node_request",
   "node_cancel",
   "node_status",
+  "node_lifecycle_status",
+  "node_lifecycle_start",
   "observation_subscribe",
   "observation_cancel",
   "voice_realtime_token",
@@ -98,12 +102,17 @@ const desktopRustSources = () =>
     "src/renderer_origin.rs",
     "src/node_bridge.rs",
     "src/native_confirmation.rs",
+    "src/node_lifecycle.rs",
     "src/observation_bridge.rs",
     "src/voice_bridge.rs",
     "src/os_microphone.rs",
   ]
     .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
     .join("\n");
+
+/** @param {string} relative */
+const readTauriSource = (relative) =>
+  readFileSync(resolve(tauriRoot, relative), "utf8");
 
 /** @param {string} relative */
 const readRepositorySource = (relative) =>
@@ -246,11 +255,15 @@ void test("keeps production content local and denies executable web content", ()
   assert.equal(objectValue(configuration.bundle).active, false);
 });
 
-void test("registers only bounded transports and no plugin or sidecar", () => {
+void test("registers only bounded transports and no plugin or bundled sidecar", () => {
   const rustSources = desktopRustSources();
   const buildSource = readFileSync(resolve(tauriRoot, "build.rs"), "utf8");
-  assert.doesNotMatch(rustSources, /\.plugin\(|sidecar/u);
-  assert.doesNotMatch(rustSources.replace(buildSource, ""), /Command::new/u);
+  const lifecycle = readTauriSource("src/node_lifecycle.rs");
+  assert.doesNotMatch(rustSources, /\.plugin\(|externalBin|sidecar\(/u);
+  assert.doesNotMatch(
+    rustSources.replace(buildSource, "").replace(lifecycle, ""),
+    /Command::new/u,
+  );
   assert.match(buildSource, /clang/u);
   assert.deepEqual(
     [
@@ -269,6 +282,18 @@ void test("registers only bounded transports and no plugin or sidecar", () => {
     DESKTOP_COMMANDS,
   );
   assertReviewedRendererLocalNodeMethods(rustSources);
+});
+
+void test("starts only the configured maia-node and never installs a service", () => {
+  const lifecycle = readTauriSource("src/node_lifecycle.rs");
+  assert.deepEqual(
+    [...lifecycle.matchAll(/Command::new\(([^)]*)\)/gu)].map(
+      (match) => match[1],
+    ),
+    ["executable"],
+  );
+  assert.match(lifecycle, /\.args\(\["--desktop", "--profile", profile\]\)/u);
+  assert.doesNotMatch(lifecycle, /launchctl|LaunchAgent|systemctl/u);
 });
 
 void test("routes every reviewed renderer operation through authenticated Node API HTTP", () => {

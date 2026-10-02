@@ -8,6 +8,8 @@
     "allow-node-request",
     "allow-node-cancel",
     "allow-node-status",
+    "allow-node-lifecycle-status",
+    "allow-node-lifecycle-start",
     "allow-observation-subscribe",
     "allow-observation-cancel",
     "allow-voice-realtime-token",
