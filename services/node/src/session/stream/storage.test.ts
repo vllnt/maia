@@ -1,0 +1,176 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  appendSessionStreamRecords,
+  listSessionStreamRecords,
+  listSessionStreamTail,
+  measureSessionStreamRange,
+  readSessionStreamHead,
+  readSessionStreamItemStarts,
+  sessionStreamSessionExists,
+  settleDanglingSessionStreams,
+} from "./storage.js";
+import {
+  makeStreamTestStore,
+  seedStreamSession,
+  streamRecord,
+} from "./testing/fixture.js";
+
+const message = { kind: "message", role: "assistant", text: "Hi" } as const;
+
+const history = [
+  streamRecord(1, { turnId: "turn_01", type: "turn.started" }),
+  streamRecord(2, {
+    item: message,
+    itemId: "item_2",
+    turnId: "turn_01",
+    type: "item.started",
+  }),
+  streamRecord(4, {
+    item: message,
+    itemId: "item_2",
+    status: "completed",
+    turnId: "turn_01",
+    type: "item.completed",
+  }),
+  streamRecord(5, {
+    status: "completed",
+    turnId: "turn_01",
+    type: "turn.completed",
+  }),
+  streamRecord(6, { turnId: "turn_02", type: "turn.started" }),
+  streamRecord(7, {
+    item: message,
+    itemId: "item_7",
+    turnId: "turn_02",
+    type: "item.started",
+  }),
+];
+
+const setup = () => {
+  const { database } = makeStreamTestStore(["session_stream"]);
+  appendSessionStreamRecords(database, history);
+  return database;
+};
+
+describe("Session stream storage", () => {
+  it("keeps durable records in owner order and refuses live-only deltas", () => {
+    const database = setup();
+    expect(
+      appendSessionStreamRecords(database, [
+        streamRecord(8, {
+          delta: "x",
+          itemId: "item_7",
+          turnId: "turn_02",
+          type: "item.delta",
+        }),
+      ]),
+    ).toBe(0);
+    expect(readSessionStreamHead(database, "session_stream")).toBe(7);
+    expect(readSessionStreamHead(database, "session_other")).toBe(0);
+    expect(
+      listSessionStreamRecords(database, {
+        afterSequence: 2,
+        limit: 10,
+        sessionId: "session_stream",
+        throughSequence: 6,
+      }).map((record) => record.sequence),
+    ).toEqual([4, 5, 6]);
+  });
+
+  it("rolls back a whole batch when one record conflicts", () => {
+    const database = setup();
+    expect(() =>
+      appendSessionStreamRecords(database, [
+        streamRecord(8, { turnId: "turn_03", type: "turn.started" }),
+        streamRecord(7, { turnId: "turn_03", type: "turn.started" }),
+      ]),
+    ).toThrow();
+    expect(readSessionStreamHead(database, "session_stream")).toBe(7);
+    expect(() =>
+      database
+        .prepare(
+          "UPDATE session_stream_records SET turn_id = 'x' WHERE sequence = 1",
+        )
+        .run(),
+    ).toThrow(/immutable/u);
+  });
+
+  it("measures a replay range and reads a bounded tail plus open item starts", () => {
+    const database = setup();
+    const range = {
+      afterSequence: 0,
+      sessionId: "session_stream",
+      throughSequence: 7,
+    };
+    const measured = measureSessionStreamRange(database, range);
+    expect(measured.records).toBe(6);
+    expect(measured.bytes).toBeGreaterThan(0);
+    expect(
+      listSessionStreamTail(database, {
+        limit: 3,
+        maximumBytes: 1_000_000,
+        sessionId: "session_stream",
+        throughSequence: 7,
+      }).map((record) => record.sequence),
+    ).toEqual([5, 6, 7]);
+    expect(
+      listSessionStreamTail(database, {
+        limit: 10,
+        maximumBytes: 1,
+        sessionId: "session_stream",
+        throughSequence: 7,
+      }),
+    ).toEqual([]);
+    expect(
+      readSessionStreamItemStarts(database, "session_stream", [
+        "item_2",
+        "item_7",
+      ]).map((record) => record.sequence),
+    ).toEqual([2, 7]);
+  });
+
+  it("settles items and turns a crashed epoch left open, once", () => {
+    const database = setup();
+    expect(
+      settleDanglingSessionStreams(database, {
+        epoch: "instance_new",
+        recordedAt: "2026-10-02T10:00:00.000Z",
+      }),
+    ).toBe(2);
+    const settled = listSessionStreamRecords(database, {
+      afterSequence: 7,
+      limit: 10,
+      sessionId: "session_stream",
+      throughSequence: 100,
+    });
+    expect(settled).toMatchObject([
+      {
+        epoch: "instance_new",
+        itemId: "item_7",
+        sequence: 8,
+        status: "incomplete",
+        type: "item.completed",
+      },
+      {
+        sequence: 9,
+        status: "interrupted",
+        turnId: "turn_02",
+        type: "turn.completed",
+      },
+    ]);
+    expect(
+      settleDanglingSessionStreams(database, {
+        epoch: "instance_newer",
+        recordedAt: "2026-10-02T10:00:00.000Z",
+      }),
+    ).toBe(0);
+  });
+
+  it("answers whether the attached Session exists", () => {
+    const database = setup();
+    seedStreamSession(database, "session_second");
+    expect(sessionStreamSessionExists(database, "session_second")).toBe(true);
+    expect(sessionStreamSessionExists(database, "session_missing")).toBe(false);
+  });
+});

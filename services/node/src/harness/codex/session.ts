@@ -8,6 +8,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import type { SessionItemSink } from "../../session/stream/index.js";
 import {
   conversationProcessUsage,
   type ConversationPromptRun,
@@ -17,6 +18,7 @@ import {
 } from "../conversation/index.js";
 import { resolveGatewayLaunch } from "../gateway/index.js";
 
+import { CodexItemStream } from "./items.js";
 import {
   type CodexRpcRecord,
   CodexSessionChannel,
@@ -80,6 +82,7 @@ export type CodexExecutorDependencies = {
 type OpenInput = {
   readonly activation: ExecutorSessionActivationInput;
   readonly dependencies: CodexExecutorDependencies;
+  readonly items?: SessionItemSink;
 };
 
 const privateDirectory = (path: string) =>
@@ -255,6 +258,7 @@ type PromptContext = {
   readonly dependencies: CodexExecutorDependencies;
   /** A gateway keeps its own quotas, so its Connection records no limit. */
   readonly gateway: boolean;
+  readonly items?: CodexItemStream;
   readonly threadId: string;
 };
 
@@ -277,6 +281,17 @@ const recordAccountLimit = (context: PromptContext) =>
 const recordLimit = (context: PromptContext) =>
   context.gateway ? Effect.void : recordAccountLimit(context);
 
+/** The item stream reads every turn record before the turn's own handler. */
+const observedBy =
+  (
+    items: CodexItemStream | undefined,
+    handler: (record: CodexRpcRecord) => void,
+  ) =>
+  (record: CodexRpcRecord): void => {
+    items?.observe(record);
+    handler(record);
+  };
+
 const startTurn = (
   context: PromptContext,
   input: { readonly message: string; readonly requestId: string },
@@ -287,13 +302,14 @@ const startTurn = (
     settled: Deferred.makeUnsafe(),
   };
   const startId = context.channel.nextId();
+  const handler = turnRouteHandler(state, deferreds, startId);
   const route = context.channel.route({
     budget: codexTurnBudget,
     onFailure: (failure) => {
       Deferred.doneUnsafe(deferreds.accepted, failure);
       Deferred.doneUnsafe(deferreds.settled, failure);
     },
-    onRecord: turnRouteHandler(state, deferreds, startId),
+    onRecord: observedBy(context.items, handler),
   });
   context.channel.send({
     id: startId,
@@ -386,6 +402,24 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   return { gateway: gateway !== undefined, owned };
 });
 
+const promptContext = ({
+  channel,
+  gateway,
+  input: { items, ...input },
+  threadId,
+}: {
+  readonly channel: CodexSessionChannel;
+  readonly gateway: boolean;
+  readonly input: OpenInput;
+  readonly threadId: string;
+}): PromptContext => ({
+  ...input,
+  channel,
+  gateway,
+  ...(items === undefined ? {} : { items: new CodexItemStream(items) }),
+  threadId,
+});
+
 /** Opens one Codex app-server thread for a durable Maia Session. */
 export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   input: OpenInput,
@@ -398,7 +432,7 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   );
   const threadId = yield* openThread(channel, input.activation);
   channel.startIdle();
-  const context = { ...input, channel, gateway, threadId };
+  const context = promptContext({ channel, gateway, input, threadId });
   return {
     binding: { runtimeSessionId: threadId, runtimeThreadId: threadId },
     executableVersion,

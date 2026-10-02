@@ -1,0 +1,265 @@
+import {
+  MAX_SESSION_ITEM_DIFF_BYTES,
+  MAX_SESSION_ITEM_EXTENSION_BYTES,
+  MAX_SESSION_ITEM_FIELD_BYTES,
+  MAX_SESSION_ITEM_FILE_CHANGES,
+  MAX_SESSION_ITEM_OUTPUT_BYTES,
+  MAX_SESSION_ITEM_PATH_BYTES,
+  MAX_SESSION_ITEM_TEXT_BYTES,
+  type SessionItem,
+  type SessionItemExtension,
+} from "@maiaos/protocol";
+
+const character = (code: number): string => String.fromCodePoint(code);
+const ESCAPE = character(27);
+const BELL = character(7);
+const controlRange = (from: number, to: number): string =>
+  `${character(from)}-${character(to)}`;
+// Built from code points: CSI and OSC sequences, then a lone escape.
+const TERMINAL_SEQUENCE = new RegExp(
+  `${ESCAPE}\\[[0-?]*[ -/]*[@-~]|${ESCAPE}\\][^${BELL}${ESCAPE}]*(?:${BELL}|${ESCAPE}\\\\)?|${ESCAPE}`,
+  "gu",
+);
+// Every C0 and C1 control character except tab (9) and line feed (10).
+const CONTROL = new RegExp(
+  `[${controlRange(0, 8)}${controlRange(11, 31)}${controlRange(127, 159)}]`,
+  "gu",
+);
+
+/**
+ * Text a viewer can show and a JSON frame can carry within its bound: line
+ * feeds and tabs stay, terminal sequences and other control characters go.
+ */
+export const sanitizeStreamText = (value: string): string =>
+  value
+    .replaceAll("\r\n", "\n")
+    .replaceAll(TERMINAL_SEQUENCE, "")
+    .replaceAll(CONTROL, "");
+
+export const utf8ByteLength = (value: string): number =>
+  Buffer.byteLength(value, "utf8");
+
+const CONTINUATION_MASK = 192;
+const CONTINUATION = 128;
+
+/** A UTF-8 character spans at most four bytes, so a boundary is near. */
+const isBoundary = (bytes: Uint8Array, index: number): boolean =>
+  index <= 0 ||
+  index >= bytes.length ||
+  ((bytes[index] ?? 0) & CONTINUATION_MASK) !== CONTINUATION;
+
+/** The longest prefix of `value` within `maximumBytes`, cut at a character boundary. */
+export const utf8Prefix = (value: string, maximumBytes: number): string => {
+  if (utf8ByteLength(value) <= maximumBytes) return value;
+  const bytes = Buffer.from(value, "utf8");
+  const cut =
+    [0, 1, 2, 3]
+      .map((offset) => maximumBytes - offset)
+      .find((index) => isBoundary(bytes, index)) ?? 0;
+  return bytes.subarray(0, Math.max(0, cut)).toString("utf8");
+};
+
+/** The longest suffix of `value` within `maximumBytes`, cut at a character boundary. */
+export const utf8Suffix = (value: string, maximumBytes: number): string => {
+  const length = utf8ByteLength(value);
+  if (length <= maximumBytes) return value;
+  const bytes = Buffer.from(value, "utf8");
+  const start =
+    [0, 1, 2, 3]
+      .map((offset) => length - maximumBytes + offset)
+      .find((index) => isBoundary(bytes, index)) ?? length;
+  return bytes.subarray(start).toString("utf8");
+};
+
+type Bounded = { readonly text: string; readonly truncated: boolean };
+
+export const boundStreamText = (
+  value: string,
+  maximumBytes: number,
+): Bounded => {
+  const sanitized = sanitizeStreamText(value);
+  const text = utf8Prefix(sanitized, maximumBytes);
+  return { text, truncated: text.length < sanitized.length };
+};
+
+type Truncation = { truncated: boolean };
+
+const field = (
+  value: string,
+  maximumBytes: number,
+  truncation: Truncation,
+): string => {
+  const bounded = boundStreamText(value, maximumBytes);
+  if (bounded.truncated) truncation.truncated = true;
+  return bounded.text;
+};
+
+const optionalField = (
+  value: string | undefined,
+  maximumBytes: number,
+  truncation: Truncation,
+): { readonly value?: string } =>
+  value === undefined ? {} : { value: field(value, maximumBytes, truncation) };
+
+const truncatedFlag = (truncation: Truncation, previous?: true) =>
+  truncation.truncated || previous === true ? { truncated: true as const } : {};
+
+const boundFileChanges = (
+  item: Extract<SessionItem, { readonly kind: "file_change" }>,
+  truncation: Truncation,
+): SessionItem => {
+  if (item.changes.length > MAX_SESSION_ITEM_FILE_CHANGES)
+    truncation.truncated = true;
+  let diffBudget = MAX_SESSION_ITEM_DIFF_BYTES;
+  const changes = item.changes
+    .slice(0, MAX_SESSION_ITEM_FILE_CHANGES)
+    .map((change) => {
+      const path = field(change.path, MAX_SESSION_ITEM_PATH_BYTES, truncation);
+      const diff =
+        change.diff === undefined
+          ? undefined
+          : field(change.diff, diffBudget, truncation);
+      diffBudget -= diff === undefined ? 0 : utf8ByteLength(diff);
+      return {
+        change: change.change,
+        ...(diff === undefined || diff.length === 0 ? {} : { diff }),
+        path: path.length === 0 ? "?" : path,
+      };
+    });
+  return {
+    changes,
+    kind: "file_change",
+    ...truncatedFlag(truncation, item.truncated),
+  };
+};
+
+const boundCommand = (
+  item: Extract<SessionItem, { readonly kind: "command" }>,
+  truncation: Truncation,
+): SessionItem => {
+  const output = optionalField(
+    item.output,
+    MAX_SESSION_ITEM_OUTPUT_BYTES,
+    truncation,
+  );
+  return {
+    command: field(item.command, MAX_SESSION_ITEM_FIELD_BYTES, truncation),
+    ...(item.exitCode === undefined ? {} : { exitCode: item.exitCode }),
+    kind: "command",
+    ...(output.value === undefined ? {} : { output: output.value }),
+    ...truncatedFlag(truncation, item.truncated),
+  };
+};
+
+const boundToolCall = (
+  item: Extract<SessionItem, { readonly kind: "tool_call" }>,
+  truncation: Truncation,
+): SessionItem => {
+  const toolArguments = optionalField(
+    item.arguments,
+    MAX_SESSION_ITEM_FIELD_BYTES,
+    truncation,
+  );
+  const output = optionalField(
+    item.output,
+    MAX_SESSION_ITEM_OUTPUT_BYTES,
+    truncation,
+  );
+  const name = field(item.name, 256, truncation);
+  return {
+    ...(toolArguments.value === undefined
+      ? {}
+      : { arguments: toolArguments.value }),
+    kind: "tool_call",
+    name: name.length === 0 ? "tool" : name,
+    ...(output.value === undefined ? {} : { output: output.value }),
+    ...truncatedFlag(truncation, item.truncated),
+  };
+};
+
+type TextualItem = Extract<
+  SessionItem,
+  { readonly kind: "approval_request" | "error" | "message" | "reasoning" }
+>;
+
+const boundTextual = (
+  item: TextualItem,
+  truncation: Truncation,
+): SessionItem => {
+  if (item.kind === "approval_request")
+    return {
+      ...(item.decision === undefined ? {} : { decision: item.decision }),
+      kind: "approval_request",
+      summary: field(item.summary, MAX_SESSION_ITEM_FIELD_BYTES, truncation),
+    };
+  if (item.kind === "error") {
+    const message = field(item.message, 1024, truncation);
+    return {
+      kind: "error",
+      message: message.length === 0 ? "Error" : message,
+      ...(item.retrying === undefined ? {} : { retrying: item.retrying }),
+    };
+  }
+  const text = field(item.text, MAX_SESSION_ITEM_TEXT_BYTES, truncation);
+  const flag = truncatedFlag(truncation, item.truncated);
+  return item.kind === "message"
+    ? { kind: "message", role: item.role, text, ...flag }
+    : { kind: "reasoning", text, ...flag };
+};
+
+/**
+ * Applies every vocabulary bound to an adapter's item, so a record always
+ * decodes and fits one attach frame.
+ */
+export const boundSessionItem = (item: SessionItem): SessionItem => {
+  const truncation: Truncation = { truncated: false };
+  switch (item.kind) {
+    case "command":
+      return boundCommand(item, truncation);
+    case "tool_call":
+      return boundToolCall(item, truncation);
+    case "file_change":
+      return boundFileChanges(item, truncation);
+    case "usage":
+      return item;
+    case "approval_request":
+    case "error":
+    case "message":
+    case "reasoning":
+      return boundTextual(item, truncation);
+  }
+};
+
+/** A harness extension that fits its bound, or none. */
+export const boundExtension = (
+  extension: SessionItemExtension | undefined,
+): { readonly extension?: SessionItemExtension } =>
+  extension === undefined ||
+  utf8ByteLength(JSON.stringify(extension)) > MAX_SESSION_ITEM_EXTENSION_BYTES
+    ? {}
+    : { extension };
+
+/** The text a delta appends to: a message or summary, or tool or command output. */
+export const streamedText = (item: SessionItem): string => {
+  switch (item.kind) {
+    case "message":
+    case "reasoning":
+      return item.text;
+    case "command":
+    case "tool_call":
+      return item.output ?? "";
+    case "approval_request":
+      return item.summary;
+    case "error":
+      return item.message;
+    case "file_change":
+    case "usage":
+      return "";
+  }
+};
+
+/** The streamed-text bound of an item kind. */
+export const streamedTextBound = (kind: SessionItem["kind"]): number =>
+  kind === "command" || kind === "tool_call"
+    ? MAX_SESSION_ITEM_OUTPUT_BYTES
+    : MAX_SESSION_ITEM_TEXT_BYTES;

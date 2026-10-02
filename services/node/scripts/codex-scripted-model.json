@@ -1,0 +1,454 @@
+{
+  "description": "Scripted Responses API replies for record-codex-app-server.mjs: one reply per model request, a held partial reply, or a rejection.",
+  "scenarios": {
+    "command": {
+      "prompt": "Read the README and summarize it.",
+      "replies": [
+        [
+          {
+            "item": {
+              "id": "rs_1",
+              "summary": [],
+              "type": "reasoning"
+            },
+            "output_index": 0,
+            "type": "response.output_item.added"
+          },
+          {
+            "item_id": "rs_1",
+            "output_index": 0,
+            "part": {
+              "text": "",
+              "type": "summary_text"
+            },
+            "summary_index": 0,
+            "type": "response.reasoning_summary_part.added"
+          },
+          {
+            "delta": "**Reading** the ",
+            "item_id": "rs_1",
+            "output_index": 0,
+            "summary_index": 0,
+            "type": "response.reasoning_summary_text.delta"
+          },
+          {
+            "delta": "README",
+            "item_id": "rs_1",
+            "output_index": 0,
+            "summary_index": 0,
+            "type": "response.reasoning_summary_text.delta"
+          },
+          {
+            "content_index": 0,
+            "delta": "RAW-REASONING-SENTINEL",
+            "item_id": "rs_1",
+            "output_index": 0,
+            "type": "response.reasoning_text.delta"
+          },
+          {
+            "item": {
+              "content": [
+                {
+                  "text": "RAW-REASONING-SENTINEL",
+                  "type": "reasoning_text"
+                }
+              ],
+              "encrypted_content": "ENCRYPTED-REASONING-SENTINEL",
+              "id": "rs_1",
+              "summary": [
+                {
+                  "text": "**Reading** the README",
+                  "type": "summary_text"
+                }
+              ],
+              "type": "reasoning"
+            },
+            "output_index": 0,
+            "type": "response.output_item.done"
+          },
+          {
+            "item": {
+              "arguments": "",
+              "call_id": "call_1",
+              "id": "fc_call_1",
+              "name": "exec_command",
+              "type": "function_call"
+            },
+            "output_index": 1,
+            "type": "response.output_item.added"
+          },
+          {
+            "item": {
+              "arguments": "{\"cmd\":\"for line in one two three; do echo $line; sleep 0.3; done\",\"yield_time_ms\":5000}",
+              "call_id": "call_1",
+              "id": "fc_call_1",
+              "name": "exec_command",
+              "type": "function_call"
+            },
+            "output_index": 1,
+            "type": "response.output_item.done"
+          },
+          {
+            "response": {
+              "id": "resp_1",
+              "usage": {
+                "input_tokens": 120,
+                "input_tokens_details": {
+                  "cached_tokens": 20
+                },
+                "output_tokens": 18,
+                "output_tokens_details": {
+                  "reasoning_tokens": 6
+                },
+                "total_tokens": 138
+              }
+            },
+            "type": "response.completed"
+          }
+        ],
+        [
+          {
+            "item": {
+              "content": [],
+              "id": "msg_2",
+              "role": "assistant",
+              "type": "message"
+            },
+            "output_index": 0,
+            "type": "response.output_item.added"
+          },
+          {
+            "delta": "The README ",
+            "item_id": "msg_2",
+            "output_index": 0,
+            "type": "response.output_text.delta"
+          },
+          {
+            "delta": "says ",
+            "item_id": "msg_2",
+            "output_index": 0,
+            "type": "response.output_text.delta"
+          },
+          {
+            "delta": "hello.",
+            "item_id": "msg_2",
+            "output_index": 0,
+            "type": "response.output_text.delta"
+          },
+          {
+            "item": {
+              "content": [
+                {
+                  "text": "The README says hello.",
+                  "type": "output_text"
+                }
+              ],
+              "id": "msg_2",
+              "role": "assistant",
+              "type": "message"
+            },
+            "output_index": 0,
+            "type": "response.output_item.done"
+          },
+          {
+            "response": {
+              "id": "resp_2",
+              "usage": {
+                "input_tokens": 120,
+                "input_tokens_details": {
+                  "cached_tokens": 20
+                },
+                "output_tokens": 18,
+                "output_tokens_details": {
+                  "reasoning_tokens": 6
+                },
+                "total_tokens": 138
+              }
+            },
+            "type": "response.completed"
+          }
+        ]
+      ]
+    },
+    "file-change": {
+      "prompt": "Add a notes file.",
+      "replies": [
+        [
+          {
+            "item": {
+              "call_id": "call_patch",
+              "id": "ctc_call_patch",
+              "input": "",
+              "name": "apply_patch",
+              "type": "custom_tool_call"
+            },
+            "output_index": 0,
+            "type": "response.output_item.added"
+          },
+          {
+            "item": {
+              "call_id": "call_patch",
+              "id": "ctc_call_patch",
+              "input": "*** Begin Patch\n*** Add File: notes.txt\n+first note\n*** End Patch\n",
+              "name": "apply_patch",
+              "type": "custom_tool_call"
+            },
+            "output_index": 0,
+            "type": "response.output_item.done"
+          },
+          {
+            "response": {
+              "id": "resp_1",
+              "usage": {
+                "input_tokens": 120,
+                "input_tokens_details": {
+                  "cached_tokens": 20
+                },
+                "output_tokens": 18,
+                "output_tokens_details": {
+                  "reasoning_tokens": 6
+                },
+                "total_tokens": 138
+              }
+            },
+            "type": "response.completed"
+          }
+        ],
+        [
+          {
+            "item": {
+              "content": [],
+              "id": "msg_2",
+              "role": "assistant",
+              "type": "message"
+            },
+            "output_index": 0,
+            "type": "response.output_item.added"
+          },
+          {
+            "delta": "Added ",
+            "item_id": "msg_2",
+            "output_index": 0,
+            "type": "response.output_text.delta"
+          },
+          {
+            "delta": "notes.txt.",
+            "item_id": "msg_2",
+            "output_index": 0,
+            "type": "response.output_text.delta"
+          },
+          {
+            "item": {
+              "content": [
+                {
+                  "text": "Added notes.txt.",
+                  "type": "output_text"
+                }
+              ],
+              "id": "msg_2",
+              "role": "assistant",
+              "type": "message"
+            },
+            "output_index": 0,
+            "type": "response.output_item.done"
+          },
+          {
+            "response": {
+              "id": "resp_2",
+              "usage": {
+                "input_tokens": 120,
+                "input_tokens_details": {
+                  "cached_tokens": 20
+                },
+                "output_tokens": 18,
+                "output_tokens_details": {
+                  "reasoning_tokens": 6
+                },
+                "total_tokens": 138
+              }
+            },
+            "type": "response.completed"
+          }
+        ]
+      ],
+      "sandbox": "workspace-write"
+    },
+    "failure": {
+      "prompt": "Say hello.",
+      "reject": "The scripted model rejected the request."
+    },
+    "interrupt": {
+      "prompt": "Write a long answer.",
+      "held": [
+        {
+          "item": {
+            "content": [],
+            "id": "msg_hold",
+            "role": "assistant",
+            "type": "message"
+          },
+          "output_index": 0,
+          "type": "response.output_item.added"
+        },
+        {
+          "delta": "This ",
+          "item_id": "msg_hold",
+          "output_index": 0,
+          "type": "response.output_text.delta"
+        },
+        {
+          "delta": "answer ",
+          "item_id": "msg_hold",
+          "output_index": 0,
+          "type": "response.output_text.delta"
+        },
+        {
+          "delta": "is ",
+          "item_id": "msg_hold",
+          "output_index": 0,
+          "type": "response.output_text.delta"
+        }
+      ]
+    },
+    "message": {
+      "prompt": "Say hello.",
+      "replies": [
+        [
+          {
+            "item": {
+              "id": "rs_1",
+              "summary": [],
+              "type": "reasoning"
+            },
+            "output_index": 0,
+            "type": "response.output_item.added"
+          },
+          {
+            "item_id": "rs_1",
+            "output_index": 0,
+            "part": {
+              "text": "",
+              "type": "summary_text"
+            },
+            "summary_index": 0,
+            "type": "response.reasoning_summary_part.added"
+          },
+          {
+            "delta": "**Reading** the ",
+            "item_id": "rs_1",
+            "output_index": 0,
+            "summary_index": 0,
+            "type": "response.reasoning_summary_text.delta"
+          },
+          {
+            "delta": "README",
+            "item_id": "rs_1",
+            "output_index": 0,
+            "summary_index": 0,
+            "type": "response.reasoning_summary_text.delta"
+          },
+          {
+            "content_index": 0,
+            "delta": "RAW-REASONING-SENTINEL",
+            "item_id": "rs_1",
+            "output_index": 0,
+            "type": "response.reasoning_text.delta"
+          },
+          {
+            "item": {
+              "content": [
+                {
+                  "text": "RAW-REASONING-SENTINEL",
+                  "type": "reasoning_text"
+                }
+              ],
+              "encrypted_content": "ENCRYPTED-REASONING-SENTINEL",
+              "id": "rs_1",
+              "summary": [
+                {
+                  "text": "**Reading** the README",
+                  "type": "summary_text"
+                }
+              ],
+              "type": "reasoning"
+            },
+            "output_index": 0,
+            "type": "response.output_item.done"
+          },
+          {
+            "item": {
+              "content": [],
+              "id": "msg_1",
+              "role": "assistant",
+              "type": "message"
+            },
+            "output_index": 0,
+            "type": "response.output_item.added"
+          },
+          {
+            "delta": "Hel",
+            "item_id": "msg_1",
+            "output_index": 0,
+            "type": "response.output_text.delta"
+          },
+          {
+            "delta": "lo ",
+            "item_id": "msg_1",
+            "output_index": 0,
+            "type": "response.output_text.delta"
+          },
+          {
+            "delta": "from ",
+            "item_id": "msg_1",
+            "output_index": 0,
+            "type": "response.output_text.delta"
+          },
+          {
+            "delta": "Codex",
+            "item_id": "msg_1",
+            "output_index": 0,
+            "type": "response.output_text.delta"
+          },
+          {
+            "delta": ".",
+            "item_id": "msg_1",
+            "output_index": 0,
+            "type": "response.output_text.delta"
+          },
+          {
+            "item": {
+              "content": [
+                {
+                  "text": "Hello from Codex.",
+                  "type": "output_text"
+                }
+              ],
+              "id": "msg_1",
+              "role": "assistant",
+              "type": "message"
+            },
+            "output_index": 0,
+            "type": "response.output_item.done"
+          },
+          {
+            "response": {
+              "id": "resp_1",
+              "usage": {
+                "input_tokens": 120,
+                "input_tokens_details": {
+                  "cached_tokens": 20
+                },
+                "output_tokens": 18,
+                "output_tokens_details": {
+                  "reasoning_tokens": 6
+                },
+                "total_tokens": 138
+              }
+            },
+            "type": "response.completed"
+          }
+        ]
+      ]
+    }
+  }
+}

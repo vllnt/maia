@@ -1,0 +1,195 @@
+import {
+  MAX_SESSION_ITEM_TEXT_BYTES,
+  MAX_SESSION_OPEN_ITEMS,
+  type SessionStreamRecord,
+  sessionStreamRecordSchema,
+} from "@maiaos/protocol";
+import { describe, expect, it } from "vitest";
+
+import { SessionStreamState } from "./state.js";
+
+const recordedAt = "2026-10-02T10:00:00.000Z";
+
+const makeState = (lastSequence = 0) =>
+  new SessionStreamState({
+    epoch: "instance_test",
+    lastSequence,
+    now: () => recordedAt,
+    sessionId: "session_test",
+  });
+
+const shape = (records: readonly SessionStreamRecord[]) =>
+  records.map((record) => `${String(record.sequence)}:${record.type}`);
+
+const message = (text: string) =>
+  ({ kind: "message", role: "assistant", text }) as const;
+
+describe("Session stream state", () => {
+  it("orders started, coalesced deltas and completed records under one owner sequence", () => {
+    const state = makeState(4);
+    state.turnStarted("turn_01");
+    state.itemStarted({ item: message(""), key: "msg" });
+    state.itemDelta({ key: "msg", text: "Hel" });
+    state.itemDelta({ key: "msg", text: "lo" });
+    const live = state.drain();
+    state.itemCompleted({
+      item: message("Hello"),
+      key: "msg",
+      status: "completed",
+    });
+    state.turnCompleted("completed");
+    const rest = state.drain();
+    expect(shape(live)).toEqual([
+      "5:turn.started",
+      "6:item.started",
+      "7:item.delta",
+    ]);
+    expect(live[2]).toMatchObject({ delta: "Hello", itemId: "item_6" });
+    expect(shape(rest)).toEqual(["8:item.completed", "9:turn.completed"]);
+    expect(
+      [...live, ...rest].map((record) =>
+        sessionStreamRecordSchema.parse(record),
+      ),
+    ).toEqual([...live, ...rest]);
+    expect(shape(state.durable)).toEqual([
+      "5:turn.started",
+      "6:item.started",
+      "8:item.completed",
+      "9:turn.completed",
+    ]);
+  });
+
+  it("flushes pending deltas before any later record so their order holds", () => {
+    const state = makeState();
+    state.turnStarted("turn_01");
+    state.itemStarted({ item: message(""), key: "a" });
+    state.itemDelta({ key: "a", text: "first" });
+    state.itemStarted({
+      item: { command: "ls", kind: "command" },
+      key: "b",
+    });
+    expect(shape(state.drain())).toEqual([
+      "1:turn.started",
+      "2:item.started",
+      "3:item.delta",
+      "4:item.started",
+    ]);
+  });
+
+  it("publishes each open item's text so a late viewer starts from it", () => {
+    const state = makeState();
+    state.turnStarted("turn_01");
+    state.itemStarted({ item: message(""), key: "msg" });
+    state.itemDelta({ key: "msg", text: "partial" });
+    expect(state.position()).toEqual({ openItems: [], sequence: 0 });
+    state.drain();
+    state.itemDelta({ key: "msg", text: " more" });
+    expect(state.position()).toEqual({
+      openItems: [
+        {
+          itemId: "item_2",
+          kind: "message",
+          sequence: 3,
+          text: "partial",
+          turnId: "turn_01",
+        },
+      ],
+      sequence: 3,
+    });
+  });
+
+  it("drops items reported outside a turn and closes what a turn leaves open", () => {
+    const state = makeState();
+    state.itemStarted({ item: message(""), key: "idle" });
+    state.turnStarted("turn_01");
+    state.itemStarted({ item: message(""), key: "msg" });
+    state.itemDelta({ key: "msg", text: "cut off" });
+    state.turnCompleted("interrupted");
+    const records = state.drain();
+    expect(shape(records)).toEqual([
+      "1:turn.started",
+      "2:item.started",
+      "3:item.delta",
+      "4:item.completed",
+      "5:turn.completed",
+    ]);
+    expect(records[3]).toMatchObject({
+      item: message("cut off"),
+      status: "interrupted",
+    });
+  });
+
+  it("closes the oldest open item when a Session holds too many", () => {
+    const state = makeState();
+    state.turnStarted("turn_01");
+    Array.from({ length: MAX_SESSION_OPEN_ITEMS + 1 }, (_, index) => {
+      state.itemStarted({ item: message(""), key: `item${String(index)}` });
+      return index;
+    });
+    const completed = state
+      .drain()
+      .filter((record) => record.type === "item.completed");
+    expect(completed).toHaveLength(1);
+    expect(completed[0]).toMatchObject({
+      itemId: "item_2",
+      status: "incomplete",
+    });
+  });
+
+  it("bounds streamed text, marks it truncated and keeps it when completion omits it", () => {
+    const state = makeState();
+    state.turnStarted("turn_01");
+    state.itemStarted({
+      item: { command: "cat big", kind: "command" },
+      key: "c",
+    });
+    state.itemDelta({
+      key: "c",
+      text: "x".repeat(MAX_SESSION_ITEM_TEXT_BYTES),
+    });
+    state.itemDelta({ key: "c", text: "never" });
+    state.itemCompleted({
+      item: { command: "cat big", exitCode: 0, kind: "command" },
+      key: "c",
+      status: "completed",
+    });
+    const completed = state
+      .drain()
+      .find((record) => record.type === "item.completed");
+    expect(completed).toMatchObject({
+      item: { exitCode: 0, kind: "command", truncated: true },
+    });
+    expect(
+      completed?.type === "item.completed" && completed.item.kind === "command"
+        ? completed.item.output?.length
+        : 0,
+    ).toBe(16_384);
+    expect(sessionStreamRecordSchema.safeParse(completed).success).toBe(true);
+  });
+
+  it("names an item completed without a start by its own sequence", () => {
+    const state = makeState(10);
+    state.turnStarted("turn_01");
+    state.itemCompleted({
+      item: message("done"),
+      key: "late",
+      status: "completed",
+    });
+    expect(state.drain()[1]).toMatchObject({
+      itemId: "item_12",
+      sequence: 12,
+      type: "item.completed",
+    });
+  });
+
+  it("closes an open turn when the runtime ends", () => {
+    const state = makeState();
+    state.turnStarted("turn_01");
+    state.close();
+    state.close();
+    expect(shape(state.drain())).toEqual([
+      "1:turn.started",
+      "2:turn.completed",
+    ]);
+  });
+});

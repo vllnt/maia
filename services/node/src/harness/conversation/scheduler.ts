@@ -1,4 +1,4 @@
-import type { Turn } from "@maiaos/protocol";
+import type { SessionTurnStatus, Turn } from "@maiaos/protocol";
 import {
   Clock,
   Deferred,
@@ -8,6 +8,7 @@ import {
   FiberSet,
   Option,
   Queue,
+  Result,
   type Scope,
   Semaphore,
 } from "effect";
@@ -20,6 +21,11 @@ import {
   makeSessionRuntimeAdmission,
   type SessionRuntimeAdmission,
 } from "../../session/runtime/index.js";
+import type {
+  SessionItemSink,
+  SessionStreamHub,
+  SessionStreamIngest,
+} from "../../session/stream/index.js";
 import type {
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
@@ -78,6 +84,8 @@ export type ConversationRuntimeApplication<
   readonly executableVersion: string;
   readonly openConversation: (input: {
     readonly activation: TActivation;
+    /** Where the adapter reports its native items, when the Node streams them. */
+    readonly items?: SessionItemSink;
   }) => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>;
   /** Stable name for supervision logs. */
   readonly runtimeName: string;
@@ -96,11 +104,9 @@ export type ConversationRuntimeService<
   readonly stopSession: (sessionId: string) => Effect.Effect<boolean>;
 };
 
-type OpenConversation = () => Effect.Effect<
-  SessionConversation,
-  NodeRuntimeError,
-  Scope.Scope
->;
+type OpenConversation = (
+  items?: SessionItemSink,
+) => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>;
 type ActivationPlan = {
   readonly open: OpenConversation;
   readonly requestIdFor: (turnId: string) => string;
@@ -108,6 +114,8 @@ type ActivationPlan = {
 
 type LiveTurn = {
   readonly activation: ConversationActivation;
+  /** Set when an interrupt starts, so the stream records how the turn ended. */
+  interrupting: boolean;
   readonly interruptOutcome: Deferred.Deferred<
     "acknowledged",
     NodeRuntimeError
@@ -136,12 +144,14 @@ type SchedulerState = {
   /** Stable runtime name for supervision logs. */
   readonly runtimeName: string;
   readonly sharedAdmission: SessionRuntimeAdmission;
+  readonly streams?: Pick<SessionStreamHub, "openIngest">;
   readonly wakeups: Map<string, Queue.Queue<boolean>>;
 };
 
 type TurnContext = {
   readonly activation: ConversationActivation;
   readonly conversation: SessionConversation;
+  readonly ingest?: SessionStreamIngest;
   readonly requestIdFor: (turnId: string) => string;
   readonly state: SchedulerState;
 };
@@ -206,6 +216,7 @@ const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
 ) {
   const live: LiveTurn = {
     activation: context.activation,
+    interrupting: false,
     interruptOutcome: yield* Deferred.make<"acknowledged", NodeRuntimeError>(),
     prompt,
     runtimeTurnId: prompt.requestId,
@@ -240,10 +251,53 @@ const persistSettlement = (
         turnId: live.turn.id,
       });
 
+const streamTurn = (
+  holder: { readonly ingest?: SessionStreamIngest },
+  report: (ingest: SessionStreamIngest) => void,
+): Effect.Effect<void> => {
+  const ingest = holder.ingest;
+  return ingest === undefined
+    ? Effect.void
+    : Effect.sync(() => {
+        report(ingest);
+      });
+};
+
+const settledTurnStatus = (
+  live: LiveTurn,
+  settled: Result.Result<ConversationSettlement, NodeRuntimeError>,
+): SessionTurnStatus => {
+  if (live.interrupting) return "interrupted";
+  return Result.isSuccess(settled) && settled.success.responseText.length > 0
+    ? "completed"
+    : "failed";
+};
+
+const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
+  context: TurnContext,
+  live: LiveTurn,
+) {
+  const settled = yield* Effect.result(live.prompt.settled);
+  yield* streamTurn(context, (ingest) => {
+    ingest.turnCompleted(settledTurnStatus(live, settled));
+  });
+  if (live.settled) return;
+  live.settled = true;
+  context.state.liveTurns.delete(context.activation.sessionId);
+  if (settled._tag === "Failure") {
+    yield* failTurn(context.activation, live.turn, settled.failure);
+    return;
+  }
+  yield* persistSettlement(context, live, settled.success);
+});
+
 const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
   context: TurnContext,
   turn: Turn,
 ) {
+  yield* streamTurn(context, (ingest) => {
+    ingest.turnStarted(turn.id);
+  });
   const opened = yield* Effect.result(
     context.conversation.prompt({
       message: turn.input.text,
@@ -251,19 +305,14 @@ const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
     }),
   );
   if (opened._tag === "Failure") {
+    yield* streamTurn(context, (ingest) => {
+      ingest.turnCompleted("failed");
+    });
     yield* failTurn(context.activation, turn, opened.failure);
     return;
   }
   const live = yield* registerLiveTurn(context, turn, opened.success);
-  const settled = yield* Effect.result(live.prompt.settled);
-  if (live.settled) return;
-  live.settled = true;
-  context.state.liveTurns.delete(context.activation.sessionId);
-  if (settled._tag === "Failure") {
-    yield* failTurn(context.activation, turn, settled.failure);
-    return;
-  }
-  yield* persistSettlement(context, live, settled.success);
+  yield* settleTurn(context, live);
 });
 
 const drainNextTurn = Effect.fn("Conversation.drainNextTurn")(function* (
@@ -290,6 +339,7 @@ const runTurnWorker = (context: TurnContext, wake: Queue.Queue<boolean>) =>
 
 type ActivationRun = {
   readonly activation: ConversationActivation;
+  readonly ingest?: SessionStreamIngest;
   readonly plan: ActivationPlan;
   readonly state: SchedulerState;
   readonly wake: Queue.Queue<boolean>;
@@ -298,7 +348,7 @@ type ActivationRun = {
 const runActivation = Effect.fn("Conversation.runActivation")(function* (
   run: ActivationRun,
 ) {
-  const conversation = yield* run.plan.open();
+  const conversation = yield* run.plan.open(run.ingest?.items);
   run.state.conversations.set(run.activation.sessionId, {
     conversation,
     startedAt: yield* Clock.currentTimeMillis,
@@ -315,6 +365,7 @@ const runActivation = Effect.fn("Conversation.runActivation")(function* (
       {
         activation: run.activation,
         conversation,
+        ...(run.ingest === undefined ? {} : { ingest: run.ingest }),
         requestIdFor: run.plan.requestIdFor,
         state: run.state,
       },
@@ -345,6 +396,9 @@ const failLiveTurn = Effect.fn("Conversation.failLiveTurn")(function* (
   const live = run.state.liveTurns.get(run.activation.sessionId);
   if (live === undefined || live.settled) return;
   live.settled = true;
+  yield* streamTurn(run, (ingest) => {
+    ingest.turnCompleted("failed");
+  });
   yield* failTurn(run.activation, live.turn, failure);
   yield* Deferred.fail(live.interruptOutcome, interruptFailure());
 });
@@ -403,6 +457,30 @@ const cleanupActivation = Effect.fn("Conversation.cleanupActivation")(
   },
 );
 
+/** A Session without a stream still runs; its viewers see durable history. */
+const openStreamIngest = (
+  state: SchedulerState,
+  sessionId: string,
+): Effect.Effect<
+  { readonly ingest?: SessionStreamIngest },
+  never,
+  Scope.Scope
+> =>
+  state.streams === undefined
+    ? Effect.succeed({})
+    : state.streams.openIngest(sessionId).pipe(
+        Effect.map((ingest) => ({ ingest })),
+        Effect.catch((error) =>
+          Effect.logWarning(
+            `maia.node.${state.runtimeName}_stream_unavailable`,
+            new Map<string, unknown>([
+              ["code", error.code],
+              ["sessionId", sessionId],
+            ]),
+          ).pipe(Effect.as({})),
+        ),
+      );
+
 const startActivation = Effect.fn("Conversation.startActivation")(function* (
   state: SchedulerState,
   activation: ConversationActivation,
@@ -410,7 +488,8 @@ const startActivation = Effect.fn("Conversation.startActivation")(function* (
 ) {
   const wake = yield* Queue.dropping<boolean>(1);
   state.wakeups.set(activation.sessionId, wake);
-  yield* runScheduledActivation({ activation, plan, state, wake });
+  const stream = yield* openStreamIngest(state, activation.sessionId);
+  yield* runScheduledActivation({ activation, ...stream, plan, state, wake });
 });
 
 const schedule = (
@@ -495,6 +574,7 @@ const interrupt = Effect.fn("Conversation.interrupt")(function* (
   if (live?.runtimeTurnId !== input.runtimeTurnId || live.settled) {
     return yield* Effect.fail(unavailableTurn());
   }
+  live.interrupting = true;
   const aborted = yield* Effect.result(abortLiveTurn(live));
   if (aborted._tag === "Failure") {
     yield* Deferred.fail(live.interruptOutcome, aborted.failure);
@@ -547,6 +627,7 @@ const makeSchedulerState = Effect.fn("Conversation.makeSchedulerState")(
     readonly executableVersion: string;
     readonly fibers: FiberSet.FiberSet<unknown, NodeRuntimeError>;
     readonly runtimeName: string;
+    readonly streams?: Pick<SessionStreamHub, "openIngest">;
   }): Effect.fn.Return<SchedulerState> {
     return {
       activations: new Map(),
@@ -559,6 +640,7 @@ const makeSchedulerState = Effect.fn("Conversation.makeSchedulerState")(
       runtimeName: input.runtimeName,
       sharedAdmission:
         input.admission ?? (yield* makeSessionRuntimeAdmission()),
+      ...(input.streams === undefined ? {} : { streams: input.streams }),
       wakeups: new Map(),
     };
   },
@@ -571,9 +653,14 @@ const serviceFor = <TActivation extends ConversationActivation>(
 ): ConversationRuntimeService<TActivation> => ({
   activateSession: (activation: TActivation) =>
     schedule(state, activation, {
-      open: () =>
+      open: (items) =>
         (activation.prepare ?? Effect.void).pipe(
-          Effect.andThen(application.openConversation({ activation })),
+          Effect.andThen(
+            application.openConversation({
+              activation,
+              ...(items === undefined ? {} : { items }),
+            }),
+          ),
         ),
       requestIdFor,
     }),
@@ -594,6 +681,8 @@ export const makeConversationRuntimeService = <
   options: {
     readonly admission?: SessionRuntimeAdmission;
     readonly requestIdFor: (turnId: string) => string;
+    /** The Node's item streams; a runtime without an adapter passes none. */
+    readonly streams?: Pick<SessionStreamHub, "openIngest">;
   },
 ): Effect.Effect<ConversationRuntimeService<TActivation>, never, Scope.Scope> =>
   Effect.gen(function* () {
@@ -606,6 +695,7 @@ export const makeConversationRuntimeService = <
       executableVersion: application.executableVersion,
       fibers,
       runtimeName: application.runtimeName,
+      ...(options.streams === undefined ? {} : { streams: options.streams }),
     });
     return serviceFor(state, application, options.requestIdFor);
   });

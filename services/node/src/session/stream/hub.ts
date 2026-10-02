@@ -1,0 +1,571 @@
+import {
+  MAX_SESSION_ATTACH_BATCH_RECORDS,
+  MAX_SESSION_ATTACH_REPLAY_BYTES,
+  MAX_SESSION_ATTACH_REPLAY_RECORDS,
+  type SessionStreamRecord,
+  type SessionTurnStatus,
+} from "@maiaos/protocol";
+import {
+  type Cause,
+  Clock,
+  Data,
+  DateTime,
+  Duration,
+  Effect,
+  Metric,
+  Queue,
+  type Scope,
+} from "effect";
+
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+
+import type { SessionStreamDatabaseOperations } from "./database-operations.js";
+import {
+  SESSION_ATTACH_QUEUE_BYTES,
+  SESSION_ATTACH_QUEUE_RECORDS,
+  SESSION_STREAM_DURABLE_BATCH_RECORDS,
+  SESSION_STREAM_DURABLE_PERIOD_MILLISECONDS,
+  SESSION_STREAM_LIVE_COALESCE_MILLISECONDS,
+  SESSION_STREAM_MAX_PENDING_DURABLE_RECORDS,
+} from "./policy.js";
+import {
+  type SessionItemSink,
+  type SessionStreamPosition,
+  SessionStreamState,
+} from "./state.js";
+
+/** One active Session's writer: the scheduler reports turns, the adapter items. */
+export type SessionStreamIngest = {
+  readonly items: SessionItemSink;
+  readonly turnCompleted: (status: SessionTurnStatus) => void;
+  readonly turnStarted: (turnId: string) => void;
+};
+
+/** An attachment fell further behind than its queue bounds allow. */
+export class SessionAttachOverflow extends Data.TaggedError(
+  "SessionAttachOverflow",
+) {}
+
+type QueuedRecord = {
+  readonly bytes: number;
+  readonly record: SessionStreamRecord;
+};
+
+type Subscriber = {
+  bytes: number;
+  readonly queue: Queue.Queue<QueuedRecord, Cause.Done | SessionAttachOverflow>;
+};
+
+type Entry = {
+  ingests: number;
+  readonly state: SessionStreamState;
+  readonly subscribers: Set<Subscriber>;
+};
+
+export type SessionStreamCatchUp = {
+  readonly mode: "replay" | "snapshot";
+  readonly records: readonly SessionStreamRecord[];
+};
+
+/** One attachment: the position it synchronizes to, its catch-up and its live records. */
+export type SessionStreamAttachment = {
+  /**
+   * Records after `afterSequence` up to the position, or, without a cursor or
+   * past the replay bounds, a bounded snapshot the client restarts from.
+   */
+  readonly catchUp: (
+    afterSequence?: number,
+  ) => Effect.Effect<SessionStreamCatchUp, NodeRuntimeError>;
+  readonly position: SessionStreamPosition;
+  /** The next 1 to 64 live records after the position, in sequence order. */
+  readonly take: Effect.Effect<
+    readonly SessionStreamRecord[],
+    Cause.Done | SessionAttachOverflow
+  >;
+};
+
+export type SessionStreamHub = {
+  readonly attach: (
+    sessionId: string,
+  ) => Effect.Effect<SessionStreamAttachment, NodeRuntimeError, Scope.Scope>;
+  /** The Node instance that assigns sequences; a new epoch means a restart. */
+  readonly epoch: string;
+  readonly openIngest: (
+    sessionId: string,
+  ) => Effect.Effect<SessionStreamIngest, NodeRuntimeError, Scope.Scope>;
+};
+
+export type SessionStreamStore = Pick<
+  SessionStreamDatabaseOperations,
+  | "appendSessionStreamRecords"
+  | "listSessionStreamRecords"
+  | "listSessionStreamTail"
+  | "measureSessionStreamRange"
+  | "readSessionStreamHead"
+  | "readSessionStreamItemStarts"
+  | "settleDanglingSessionStreams"
+>;
+
+const durableCommits = Metric.counter(
+  "maia_node_session_stream_durable_commits_total",
+);
+const durableDrops = Metric.counter(
+  "maia_node_session_stream_durable_drops_total",
+);
+const attachOverflows = Metric.counter(
+  "maia_node_session_stream_attach_overflows_total",
+);
+
+const recordBytes = (record: SessionStreamRecord): number =>
+  Buffer.byteLength(JSON.stringify(record), "utf8");
+
+const uniqueBySequence = (
+  records: readonly SessionStreamRecord[],
+): SessionStreamRecord[] =>
+  [
+    ...new Map(records.map((record) => [record.sequence, record])).values(),
+  ].sort((left, right) => left.sequence - right.sequence);
+
+type HubContext = {
+  readonly durableWake: Queue.Queue<true>;
+  readonly entries: Map<string, Entry>;
+  readonly epoch: string;
+  /** The last sequence each Session used in this epoch, kept after its entry retires. */
+  readonly lastAssigned: Map<string, number>;
+  readonly liveWake: Queue.Queue<true>;
+  readonly now: () => string;
+  readonly pendingLive: Set<Entry>;
+  readonly store: SessionStreamStore;
+};
+
+const removeIdle = (context: HubContext, entry: Entry): void => {
+  if (
+    entry.ingests > 0 ||
+    entry.subscribers.size > 0 ||
+    entry.state.durable.length > 0 ||
+    entry.state.dirty
+  )
+    return;
+  context.lastAssigned.set(entry.state.sessionId, entry.state.lastAssigned);
+  if (context.entries.get(entry.state.sessionId) === entry)
+    context.entries.delete(entry.state.sessionId);
+};
+
+const markDirty = (context: HubContext, entry: Entry): void => {
+  context.pendingLive.add(entry);
+  Queue.offerUnsafe(context.liveWake, true);
+  if (entry.state.durable.length > 0)
+    Queue.offerUnsafe(context.durableWake, true);
+};
+
+const overflow = (entry: Entry, subscriber: Subscriber) =>
+  Effect.gen(function* () {
+    entry.subscribers.delete(subscriber);
+    yield* Queue.fail(subscriber.queue, new SessionAttachOverflow());
+    yield* Metric.update(attachOverflows, 1);
+  });
+
+/** Offers each record to every attachment without waiting; a full one must resync. */
+const publish = (entry: Entry, records: readonly SessionStreamRecord[]) =>
+  Effect.gen(function* () {
+    if (records.length === 0 || entry.subscribers.size === 0) return;
+    const queued = records.map((record) => ({
+      bytes: recordBytes(record),
+      record,
+    }));
+    const bytes = queued.reduce((total, next) => total + next.bytes, 0);
+    const overflowed = [...entry.subscribers].filter((subscriber) => {
+      if (
+        Queue.sizeUnsafe(subscriber.queue) + queued.length >
+          SESSION_ATTACH_QUEUE_RECORDS ||
+        subscriber.bytes + bytes > SESSION_ATTACH_QUEUE_BYTES
+      )
+        return true;
+      subscriber.bytes += bytes;
+      queued.forEach((next) => Queue.offerUnsafe(subscriber.queue, next));
+      return false;
+    });
+    yield* Effect.forEach(overflowed, (subscriber) =>
+      overflow(entry, subscriber),
+    );
+  });
+
+const publishPending = (context: HubContext) =>
+  Effect.gen(function* () {
+    const entries = [...context.pendingLive];
+    context.pendingLive.clear();
+    yield* Effect.forEach(entries, (entry) => {
+      const records = entry.state.drain();
+      if (entry.state.durable.length > 0)
+        Queue.offerUnsafe(context.durableWake, true);
+      return publish(entry, records).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            removeIdle(context, entry);
+          }),
+        ),
+      );
+    });
+  });
+
+const takeDurableBatch = (context: HubContext) => {
+  const taken = new Map<Entry, number>();
+  let room = SESSION_STREAM_DURABLE_BATCH_RECORDS;
+  const records = [...context.entries.values()].flatMap((entry) => {
+    const count = Math.min(room, entry.state.durable.length);
+    room -= count;
+    if (count > 0) taken.set(entry, count);
+    return entry.state.durable.slice(0, count);
+  });
+  return { records, taken };
+};
+
+/** Keeps memory bounded while the store keeps failing, and counts the loss. */
+const dropOverflowingPending = (context: HubContext) =>
+  Effect.forEach([...context.entries.values()], (entry) => {
+    const excess =
+      entry.state.durable.length - SESSION_STREAM_MAX_PENDING_DURABLE_RECORDS;
+    if (excess <= 0) return Effect.void;
+    entry.state.durable.splice(0, excess);
+    return Effect.logError(
+      "maia.node.session_stream_durable_records_dropped",
+      new Map<string, unknown>([
+        ["records", excess],
+        ["sessionId", entry.state.sessionId],
+      ]),
+    ).pipe(Effect.andThen(Metric.update(durableDrops, excess)));
+  });
+
+/** One transaction for every Session's pending durable records. */
+const commitPending = (context: HubContext) =>
+  Effect.gen(function* () {
+    const { records, taken } = takeDurableBatch(context);
+    if (records.length === 0) return;
+    const committed = yield* Effect.result(
+      context.store.appendSessionStreamRecords(records),
+    );
+    if (committed._tag === "Failure") {
+      yield* Effect.logWarning(
+        "maia.node.session_stream_commit_failed",
+        new Map<string, unknown>([["code", committed.failure.code]]),
+      );
+      yield* dropOverflowingPending(context);
+      yield* Queue.offer(context.durableWake, true);
+      return;
+    }
+    yield* Metric.update(durableCommits, 1);
+    taken.forEach((count, entry) => {
+      entry.state.durable.splice(0, count);
+      removeIdle(context, entry);
+    });
+    if (
+      [...context.entries.values()].some(
+        (entry) => entry.state.durable.length > 0,
+      )
+    )
+      yield* Queue.offer(context.durableWake, true);
+  });
+
+const liveLane = (context: HubContext) =>
+  Effect.forever(
+    Queue.take(context.liveWake).pipe(
+      Effect.andThen(
+        Effect.sleep(
+          Duration.millis(SESSION_STREAM_LIVE_COALESCE_MILLISECONDS),
+        ),
+      ),
+      Effect.andThen(publishPending(context)),
+    ),
+  );
+
+const durableLane = (context: HubContext) =>
+  Effect.forever(
+    Queue.take(context.durableWake).pipe(
+      Effect.andThen(
+        Effect.sleep(
+          Duration.millis(SESSION_STREAM_DURABLE_PERIOD_MILLISECONDS),
+        ),
+      ),
+      Effect.andThen(commitPending(context)),
+    ),
+  );
+
+/** At shutdown, publishes what remains and commits every pending record it can. */
+const drainAll = (context: HubContext) =>
+  Effect.gen(function* () {
+    context.entries.forEach((entry) => {
+      entry.state.close();
+      context.pendingLive.add(entry);
+    });
+    yield* publishPending(context);
+    const attempts = Math.ceil(
+      ([...context.entries.values()].reduce(
+        (total, entry) => total + entry.state.durable.length,
+        0,
+      ) +
+        1) /
+        SESSION_STREAM_DURABLE_BATCH_RECORDS,
+    );
+    yield* Effect.forEach(
+      Array.from({ length: attempts }),
+      () => commitPending(context),
+      { discard: true },
+    );
+  });
+
+const headFor = (context: HubContext, sessionId: string) =>
+  context.store
+    .readSessionStreamHead(sessionId)
+    .pipe(
+      Effect.map((head) =>
+        Math.max(head, context.lastAssigned.get(sessionId) ?? 0),
+      ),
+    );
+
+/**
+ * Runs `use` on the Session's entry in one synchronous step, so no lane can
+ * retire the entry between the lookup and the registration.
+ */
+const withEntry = <TValue>(
+  context: HubContext,
+  sessionId: string,
+  use: (entry: Entry) => TValue,
+) =>
+  Effect.gen(function* () {
+    const head = context.entries.has(sessionId)
+      ? 0
+      : yield* headFor(context, sessionId);
+    return yield* Effect.sync(() => {
+      const existing = context.entries.get(sessionId);
+      if (existing !== undefined) return use(existing);
+      const entry: Entry = {
+        ingests: 0,
+        state: new SessionStreamState({
+          epoch: context.epoch,
+          lastSequence: head,
+          now: context.now,
+          sessionId,
+        }),
+        subscribers: new Set(),
+      };
+      context.entries.set(sessionId, entry);
+      return use(entry);
+    });
+  });
+
+const ingestFor = (context: HubContext, entry: Entry): SessionStreamIngest => {
+  const after = (): void => {
+    markDirty(context, entry);
+  };
+  return {
+    items: {
+      itemCompleted: (input) => {
+        entry.state.itemCompleted(input);
+        after();
+      },
+      itemDelta: (input) => {
+        entry.state.itemDelta(input);
+        after();
+      },
+      itemStarted: (input) => {
+        entry.state.itemStarted(input);
+        after();
+      },
+    },
+    turnCompleted: (status) => {
+      entry.state.turnCompleted(status);
+      after();
+    },
+    turnStarted: (turnId) => {
+      entry.state.turnStarted(turnId);
+      after();
+    },
+  };
+};
+
+const openIngest = (context: HubContext, sessionId: string) =>
+  Effect.acquireRelease(
+    withEntry(context, sessionId, (entry) => {
+      entry.ingests += 1;
+      return entry;
+    }),
+    (entry) =>
+      Effect.sync(() => {
+        entry.state.close();
+        entry.ingests -= 1;
+        markDirty(context, entry);
+      }),
+  ).pipe(Effect.map((entry) => ingestFor(context, entry)));
+
+type Captured = {
+  readonly pending: readonly SessionStreamRecord[];
+  readonly position: SessionStreamPosition;
+};
+
+type CatchUpInput = {
+  readonly captured: Captured;
+  readonly context: HubContext;
+  readonly sessionId: string;
+};
+
+const replay = (
+  { captured, context, sessionId }: CatchUpInput,
+  afterSequence: number,
+) =>
+  Effect.gen(function* () {
+    const throughSequence = captured.position.sequence;
+    const range = { afterSequence, sessionId, throughSequence };
+    const pending = captured.pending.filter(
+      (record) =>
+        record.sequence > afterSequence && record.sequence <= throughSequence,
+    );
+    const stored = yield* context.store.measureSessionStreamRange(range);
+    const bytes = pending.reduce(
+      (total, record) => total + recordBytes(record),
+      stored.bytes,
+    );
+    if (
+      stored.records + pending.length > MAX_SESSION_ATTACH_REPLAY_RECORDS ||
+      bytes > MAX_SESSION_ATTACH_REPLAY_BYTES
+    )
+      return;
+    const records = yield* context.store.listSessionStreamRecords({
+      ...range,
+      limit: MAX_SESSION_ATTACH_REPLAY_RECORDS,
+    });
+    return uniqueBySequence([...records, ...pending]);
+  });
+
+/** The `item.started` records of open items a snapshot tail no longer holds. */
+const missingOpenStarts = (
+  { captured, context, sessionId }: CatchUpInput,
+  tail: readonly SessionStreamRecord[],
+) => {
+  const present = new Set(
+    tail.flatMap((record) =>
+      record.type === "item.started" ? [record.itemId] : [],
+    ),
+  );
+  const missing = captured.position.openItems
+    .map((item) => item.itemId)
+    .filter((itemId) => !present.has(itemId));
+  const pending = captured.pending.filter(
+    (record) =>
+      record.type === "item.started" && missing.includes(record.itemId),
+  );
+  return context.store
+    .readSessionStreamItemStarts(sessionId, missing)
+    .pipe(Effect.map((stored) => [...stored, ...pending]));
+};
+
+/** The newest bounded records, plus the start of every item still open. */
+const snapshot = (input: CatchUpInput) =>
+  Effect.gen(function* () {
+    const throughSequence = input.captured.position.sequence;
+    const stored = yield* input.context.store.listSessionStreamTail({
+      limit: MAX_SESSION_ATTACH_REPLAY_RECORDS,
+      maximumBytes: MAX_SESSION_ATTACH_REPLAY_BYTES,
+      sessionId: input.sessionId,
+      throughSequence,
+    });
+    const tail = uniqueBySequence([
+      ...stored,
+      ...input.captured.pending.filter(
+        (record) => record.sequence <= throughSequence,
+      ),
+    ]).slice(-MAX_SESSION_ATTACH_REPLAY_RECORDS);
+    const starts = yield* missingOpenStarts(input, tail);
+    return uniqueBySequence([...starts, ...tail]);
+  });
+
+const catchUp =
+  (input: CatchUpInput) =>
+  (
+    afterSequence?: number,
+  ): Effect.Effect<SessionStreamCatchUp, NodeRuntimeError> =>
+    Effect.gen(function* () {
+      const replayed =
+        afterSequence === undefined
+          ? undefined
+          : yield* replay(input, afterSequence);
+      if (replayed !== undefined) return { mode: "replay", records: replayed };
+      return { mode: "snapshot", records: yield* snapshot(input) };
+    });
+
+const takeFrom = (subscriber: Subscriber) =>
+  Queue.takeBetween(subscriber.queue, 1, MAX_SESSION_ATTACH_BATCH_RECORDS).pipe(
+    Effect.map((queued) => {
+      queued.forEach((next) => {
+        subscriber.bytes -= next.bytes;
+      });
+      return queued.map((next) => next.record);
+    }),
+  );
+
+const attach = (context: HubContext, sessionId: string) =>
+  Effect.gen(function* () {
+    const queue = yield* Queue.make<
+      QueuedRecord,
+      Cause.Done | SessionAttachOverflow
+    >({ capacity: SESSION_ATTACH_QUEUE_RECORDS });
+    const subscriber: Subscriber = { bytes: 0, queue };
+    const captured = yield* Effect.acquireRelease(
+      withEntry(context, sessionId, (entry) => {
+        entry.subscribers.add(subscriber);
+        return {
+          entry,
+          pending: [...entry.state.durable],
+          position: entry.state.position(),
+        };
+      }),
+      ({ entry }) =>
+        Effect.sync(() => {
+          entry.subscribers.delete(subscriber);
+          removeIdle(context, entry);
+        }).pipe(Effect.andThen(Queue.shutdown(queue))),
+    );
+    return {
+      catchUp: catchUp({ captured, context, sessionId }),
+      position: captured.position,
+      take: takeFrom(subscriber),
+    } satisfies SessionStreamAttachment;
+  });
+
+/**
+ * The Node's Session item streams: one writer per Session assigns the owner
+ * sequence; a live lane publishes coalesced records to bounded attachment
+ * queues, and a durable lane commits finished records in batched transactions.
+ * Before any Session streams, it settles what a crashed epoch left open.
+ */
+export const makeSessionStreamHub = Effect.fn("SessionStream.makeHub")(
+  function* (input: {
+    readonly epoch: string;
+    readonly store: SessionStreamStore;
+  }): Effect.fn.Return<SessionStreamHub, NodeRuntimeError, Scope.Scope> {
+    const clock = yield* Clock.Clock;
+    const now = (): string =>
+      DateTime.formatIso(DateTime.makeUnsafe(clock.currentTimeMillisUnsafe()));
+    yield* input.store.settleDanglingSessionStreams({
+      epoch: input.epoch,
+      recordedAt: now(),
+    });
+    const context: HubContext = {
+      durableWake: yield* Queue.dropping<true>(1),
+      entries: new Map(),
+      epoch: input.epoch,
+      lastAssigned: new Map(),
+      liveWake: yield* Queue.dropping<true>(1),
+      now,
+      pendingLive: new Set(),
+      store: input.store,
+    };
+    yield* Effect.addFinalizer(() => drainAll(context));
+    yield* Effect.forkScoped(liveLane(context));
+    yield* Effect.forkScoped(durableLane(context));
+    return {
+      attach: (sessionId) => attach(context, sessionId),
+      epoch: input.epoch,
+      openIngest: (sessionId) => openIngest(context, sessionId),
+    };
+  },
+);

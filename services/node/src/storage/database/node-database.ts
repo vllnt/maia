@@ -178,6 +178,10 @@ import {
   showSession,
 } from "../../session/storage/record/index.js";
 import {
+  makeSessionStreamDatabaseOperations,
+  type SessionStreamDatabaseOperations,
+} from "../../session/stream/index.js";
+import {
   acknowledgeTurnInterrupt,
   claimNextQueuedTurn,
   claimPreparedTurnInterrupt,
@@ -325,6 +329,7 @@ export type NodeDatabaseResource = ClaudeCodeIntegrationDatabaseOperations &
   SessionCredentialDatabaseOperations &
   AgentPermissionDatabaseOperations &
   SessionMailboxDatabaseOperations &
+  SessionStreamDatabaseOperations &
   VoicePiRelayDatabaseOperations & {
     readonly acknowledgeLiveTerminalCreate: (input: {
       readonly commandId: string;
@@ -1971,6 +1976,7 @@ const makeContextOperations = (
   ...makeOrchestrationOperations(database, semaphore),
   ...makeSessionOperations(database, semaphore),
   ...makeSessionLifecycleDatabaseOperations(database, semaphore),
+  ...makeSessionStreamDatabaseOperations(database, semaphore),
   sessionWorktrees: makeSessionWorktreeStore(database, semaphore),
   ...makeAgentPermissionDatabaseOperations(database, semaphore),
   ...makeVoicePiRelayDatabaseOperations(database, semaphore),

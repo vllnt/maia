@@ -7,6 +7,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { SessionRuntimeAdmission } from "../../session/runtime/index.js";
+import type { SessionStreamHub } from "../../session/stream/index.js";
 import {
   type ExecutorRuntimeService,
   type ExecutorSessionActivationInput,
@@ -49,16 +50,26 @@ export const authorizedCodexExecutable = (
     };
   });
 
-/** Codex CLI vendor executor: one app-server thread per durable Session. */
+/**
+ * Codex CLI vendor executor: one app-server thread per durable Session, its
+ * items streamed to attached viewers when the Node passes its streams.
+ */
 export const makeCodexExecutorRuntime = (
   dependencies: CodexExecutorDependencies,
-  options: { readonly admission?: SessionRuntimeAdmission } = {},
+  options: {
+    readonly admission?: SessionRuntimeAdmission;
+    readonly streams?: Pick<SessionStreamHub, "openIngest">;
+  } = {},
 ): Effect.Effect<ExecutorRuntimeService, never, Scope.Scope> =>
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
       executableVersion: "codex-app-server",
-      openConversation: ({ activation }) =>
-        openCodexConversation({ activation, dependencies }),
+      openConversation: ({ activation, items }) =>
+        openCodexConversation({
+          activation,
+          dependencies,
+          ...(items === undefined ? {} : { items }),
+        }),
       runtimeName: "codex_session",
     },
     {
@@ -66,5 +77,6 @@ export const makeCodexExecutorRuntime = (
         ? {}
         : { admission: options.admission }),
       requestIdFor: turnRequestId,
+      ...(options.streams === undefined ? {} : { streams: options.streams }),
     },
   );
