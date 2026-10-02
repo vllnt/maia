@@ -9,5 +9,6 @@ export {
   type CliSuccessResult,
   type CliVersionResult,
   makeCli,
+  makeCliDependencies,
   runCli,
 } from "./cli/index.js";
