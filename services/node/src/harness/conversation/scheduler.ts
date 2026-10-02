@@ -30,11 +30,17 @@ import type {
   RuntimeSessionObservation,
 } from "./observation.js";
 
-/** Activation fields every runtime shares; each runtime adds its own selection. */
+/**
+ * Activation fields every runtime shares; each runtime adds its own selection.
+ * `prepare` runs once before the runtime opens, inside the activation fiber,
+ * such as a coding Session's Project setup.
+ */
 export type ConversationActivation = Omit<
   PiManagedSessionActivationInput,
   "provider"
->;
+> & {
+  readonly prepare?: Effect.Effect<void, NodeRuntimeError>;
+};
 
 /** Terminal outcome of one accepted prompt, already mapped to Node errors. */
 export type ConversationSettlement = {
@@ -565,7 +571,10 @@ const serviceFor = <TActivation extends ConversationActivation>(
 ): ConversationRuntimeService<TActivation> => ({
   activateSession: (activation: TActivation) =>
     schedule(state, activation, {
-      open: () => application.openConversation({ activation }),
+      open: () =>
+        (activation.prepare ?? Effect.void).pipe(
+          Effect.andThen(application.openConversation({ activation })),
+        ),
       requestIdFor,
     }),
   interruptRunningTurn: (input) => interrupt(state.liveTurns, input),

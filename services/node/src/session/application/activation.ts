@@ -22,12 +22,20 @@ export type SessionActivationRuntime = {
   readonly stateDirectory?: string;
 };
 
+/** Prepares a coding Session's worktree before its runtime opens. */
+export type SessionWorktreePreparation = {
+  readonly prepare: (
+    sessionId: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+};
+
 export type SessionActivationServices = {
   readonly database: NodeDatabaseResource;
   readonly executors?: ExecutorRuntimes;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
   readonly runtime: SessionActivationRuntime;
+  readonly worktrees?: SessionWorktreePreparation;
 };
 
 type PiActivationRequest = Parameters<
@@ -199,6 +207,28 @@ const executorUnavailable = () =>
     "The Session executor runtime is not enabled by this node.",
   );
 
+/**
+ * A coding Session prepares its own worktree inside the activation fiber; a
+ * Node without the worktree service fails it closed rather than launching a
+ * writer on an unprepared tree.
+ */
+const worktreePreparation = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+): { readonly prepare?: Effect.Effect<void, NodeRuntimeError> } => {
+  if (activation.access === "read") return {};
+  return {
+    prepare:
+      services.worktrees?.prepare(activation.sessionId) ??
+      Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "Coding Sessions are not enabled by this node.",
+        ),
+      ),
+  };
+};
+
 const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   function* (
     services: SessionActivationServices,
@@ -211,6 +241,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
     if (executor === undefined || runtime === undefined)
       return yield* Effect.fail(executorUnavailable());
     return yield* runtime.activateSession({
+      access: activation.access,
       activationAttemptId: `${activation.status}:${activation.updatedAt}`,
       commandId: activation.commandId,
       executor,
@@ -218,6 +249,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
         services.runtime.stateDirectory ?? services.runtime.runtimeDirectory,
       onFailed: makeActivationFailureCallback(services, activation),
       onStarted: makeActivationStartedCallback(services, activation),
+      ...worktreePreparation(services, activation),
       request,
       sessionId: activation.sessionId,
       turns: makePiTurnOperations(services, activation),

@@ -29,6 +29,23 @@ export const codexReadOnlyProfileArguments: readonly string[] = [
 ];
 
 /**
+ * Maia's coding worker profile, verified against the same decoys: the
+ * reading profile with the worktree writable. Codex still cannot read or
+ * write other folders, sibling worktrees, account roots or credentials, and
+ * the network stays off.
+ */
+export const codexWriteProfileArguments: readonly string[] = [
+  "-c",
+  'permissions.maia-write.extends=":read-only"',
+  "-c",
+  'permissions.maia-write.filesystem={":root"="deny",":minimal"="read",":workspace_roots"={"."="write"}}',
+  "-c",
+  'default_permissions="maia-write"',
+  "-c",
+  "mcp_servers={}",
+];
+
+/**
  * Vendor capabilities a worker never gets: each runs outside the permission
  * profile, reaches the network, or reads other projects' memory.
  */
@@ -57,12 +74,15 @@ const tomlKey = (name: string): string =>
  */
 export const codexWorkerArguments = (
   disabledMcpServers: readonly string[],
+  access: ExecutorSessionActivationInput["access"] = "read",
 ): readonly string[] => [
   ...CODEX_WORKER_DISABLED_FEATURES.flatMap((feature) => [
     "--disable",
     feature,
   ]),
-  ...codexReadOnlyProfileArguments,
+  ...(access === "write"
+    ? codexWriteProfileArguments
+    : codexReadOnlyProfileArguments),
   "-c",
   'web_search="disabled"',
   ...disabledMcpServers.flatMap((name) => [
@@ -135,18 +155,6 @@ export const codexSessionHomeDirectory = (activation: SessionPaths): string =>
     "home",
   );
 
-const appServerArguments = (
-  prefix: readonly string[],
-  disabledMcpServers: readonly string[],
-  gateway: GatewayLaunch | undefined,
-): readonly string[] => [
-  ...prefix,
-  "app-server",
-  "--stdio",
-  ...codexWorkerArguments(disabledMcpServers),
-  ...(gateway === undefined ? [] : codexGatewayArguments(gateway)),
-];
-
 type LaunchInput = {
   readonly activation: ExecutorSessionActivationInput;
   readonly base: Readonly<NodeJS.ProcessEnv>;
@@ -183,12 +191,16 @@ const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
   ...input.sessionCredential,
 });
 
+const appServerArguments = (input: LaunchInput): readonly string[] => [
+  ...input.prefixArguments,
+  "app-server",
+  "--stdio",
+  ...codexWorkerArguments(input.disabledMcpServers, input.activation.access),
+  ...(input.gateway === undefined ? [] : codexGatewayArguments(input.gateway)),
+];
+
 export const codexSessionLaunch = (input: LaunchInput): CodexSessionLaunch => ({
-  arguments_: appServerArguments(
-    input.prefixArguments,
-    input.disabledMcpServers,
-    input.gateway,
-  ),
+  arguments_: appServerArguments(input),
   environment: launchEnvironment(input),
   executable: input.executable,
   owner: {

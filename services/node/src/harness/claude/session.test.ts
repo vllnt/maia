@@ -8,7 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 import type {
@@ -216,6 +216,7 @@ const activation = (
   root: string,
   request?: ExecutorSessionActivationInput["request"],
 ): ExecutorSessionActivationInput => ({
+  access: "read",
   activationAttemptId: "launching:attempt",
   commandId: "command_claude_session",
   executor: { connectionId: "connection_claude", kind: "claude-code" },
@@ -407,6 +408,67 @@ describe("Claude Code Session conversation", () => {
     });
     expect(request.readDenials).toEqual(readDenials);
     expect(request.owner.kind).toBe("claude-code-session");
+  });
+
+  it("gives a coding worker the editors and a sandboxed Bash confined to its worktree", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+    const query = context.dependencies.query;
+    const options = (access: ExecutorSessionActivationInput["access"]) =>
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: { ...activation(context.root), access },
+            dependencies: {
+              ...context.dependencies,
+              query: (request) => {
+                seen.push(request.options);
+                return query(request);
+              },
+            },
+          }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        ),
+      ).then(() => seen.at(-1));
+    const reading = await options("read");
+    expect(reading?.tools).toEqual(["Glob", "Grep", "Read"]);
+    expect(reading?.sandbox).toBeUndefined();
+    const coding = await options("write");
+    expect(coding?.tools).toEqual([
+      "Glob",
+      "Grep",
+      "Read",
+      "Bash",
+      "Edit",
+      "NotebookEdit",
+      "Write",
+    ]);
+    expect(coding?.allowedTools).toEqual(coding?.tools);
+    const temporary = join(
+      context.root,
+      "state",
+      "harness",
+      "claude",
+      "session_claude",
+      "tmp",
+    );
+    expect(coding?.sandbox).toEqual({
+      allowUnsandboxedCommands: false,
+      autoAllowBashIfSandboxed: true,
+      enabled: true,
+      failIfUnavailable: true,
+      filesystem: {
+        allowRead: [directory, temporary],
+        allowWrite: [directory, temporary],
+        denyRead: [
+          "/home/maia",
+          join(context.root, "state"),
+          dirname(directory),
+        ],
+      },
+      network: { allowedDomains: [] },
+    });
+    expect(coding?.settingSources).toEqual([]);
+    expect(coding?.permissionMode).toBe("dontAsk");
   });
 
   it("closes an idle Session whose message stream is still waiting", async () => {

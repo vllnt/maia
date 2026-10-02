@@ -13,7 +13,12 @@ export type ExecutorSelection = {
   readonly model?: string;
 };
 
+/**
+ * `write` is a coding Session: the worker may write inside its own worktree
+ * and nowhere else; `read` keeps Maia's reading worker profile.
+ */
 export type ExecutorSessionActivationInput = ConversationActivation & {
+  readonly access: "read" | "write";
   readonly executor: ExecutorSelection;
 };
 

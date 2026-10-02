@@ -181,7 +181,7 @@ const plannedEnvironment = Effect.fn("ClaudeSession.plannedEnvironment")(
   },
 );
 
-/** Maia's read profile around the planned environment and the bridge's spawner. */
+/** Maia's worker profile around the planned environment and the bridge's spawner. */
 const queryOptions = (
   input: OpenInput,
   launch: {
@@ -198,6 +198,7 @@ const queryOptions = (
     environment: launch.environment,
     executable: launch.executable,
     guard: launch.turns.guard({
+      access: input.activation.access,
       realpath,
       worktree: worktree ?? input.activation.workingDirectory,
     }),

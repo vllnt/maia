@@ -183,6 +183,7 @@ const activation = (
   root: string,
   resume?: ExecutorSessionActivationInput["request"],
 ): ExecutorSessionActivationInput => ({
+  access: "read",
   activationAttemptId: "launching:attempt",
   commandId: "command_codex_session",
   executor: { connectionId: "connection_01", kind: "codex-cli" },
@@ -259,6 +260,26 @@ const withConversation = <TValue>(
       ),
     ).then((value) => ({ harness, value })),
   );
+
+/** The app-server arguments one launch of this access used. */
+const launchArguments = async (
+  access: ExecutorSessionActivationInput["access"],
+): Promise<string[]> => {
+  const { dependencies, harness } = await setup("mcp");
+  await Effect.runPromise(
+    Effect.scoped(
+      openCodexConversation({
+        activation: { ...activation(harness.root), access },
+        dependencies,
+      }),
+    ),
+  );
+  return (
+    JSON.parse(await readFile(`${harness.log}.launch`, "utf8")) as {
+      argv: string[];
+    }
+  ).argv;
+};
 
 describe("Codex app-server Session conversation", () => {
   it("launches the account's app-server and settles a turn with the final message", async () => {
@@ -345,6 +366,24 @@ describe("Codex app-server Session conversation", () => {
       ]),
     );
     expect(launch.argv[launch.argv.indexOf("hooks") - 1]).toBe("--disable");
+  });
+
+  it("runs a reading worker on maia-read and a coding worker on maia-write", async () => {
+    const [reading, coding] = await Promise.all([
+      launchArguments("read"),
+      launchArguments("write"),
+    ]);
+    expect(reading).toContain('default_permissions="maia-read"');
+    expect(reading.join(" ")).not.toContain("maia-write");
+    expect(coding).toEqual(
+      expect.arrayContaining([
+        'permissions.maia-write.extends=":read-only"',
+        'permissions.maia-write.filesystem={":root"="deny",":minimal"="read",":workspace_roots"={"."="write"}}',
+        'default_permissions="maia-write"',
+        'web_search="disabled"',
+      ]),
+    );
+    expect(coding.join(" ")).not.toContain("maia-read");
   });
 
   it("ends the Session when Codex starts an MCP server anyway", async () => {

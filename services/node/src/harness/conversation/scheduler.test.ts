@@ -50,6 +50,7 @@ const activation = (
       Effect.asVoid,
     );
   return {
+    access: "read",
     activationAttemptId: "launching:attempt_executor",
     commandId: "command_executor",
     executor: { connectionId: "connection_01", kind: "codex-cli" },

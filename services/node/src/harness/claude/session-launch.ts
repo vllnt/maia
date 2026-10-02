@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import type {
   HookCallback,
@@ -22,7 +22,7 @@ import {
   type GatewayLaunch,
 } from "../gateway/index.js";
 
-import { READ_ONLY_TOOLS } from "./policy.js";
+import { toolsFor } from "./policy.js";
 
 const inheritedKeys = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
 
@@ -117,9 +117,56 @@ export const claudeSessionEnvironment = (input: {
   ]);
 
 /**
- * Maia's Claude read profile: no filesystem settings, hooks or MCP; Claude
- * gets Read, Grep and Glob, and the PreToolUse guard confines each call to
- * the worktree.
+ * The Bash sandbox of a coding worker: commands write to the worktree and
+ * the Session's private temp and nowhere else, cannot read the user's home, the Node's
+ * state (other accounts' roots) or sibling worktrees, reach no network, and
+ * can never run outside the sandbox. Claude's own tools stay under the
+ * PreToolUse guard instead.
+ */
+export const claudeWorkerSandbox = (input: {
+  readonly activation: ExecutorSessionActivationInput;
+  readonly home?: string;
+}): NonNullable<Options["sandbox"]> => {
+  const worktree = input.activation.workingDirectory;
+  const temporary = claudeSessionTemporaryDirectory(input.activation);
+  return {
+    allowUnsandboxedCommands: false,
+    autoAllowBashIfSandboxed: true,
+    enabled: true,
+    failIfUnavailable: true,
+    filesystem: {
+      allowRead: [worktree, temporary],
+      allowWrite: [worktree, temporary],
+      denyRead: [
+        ...(input.home === undefined ? [] : [input.home]),
+        input.activation.nodePrivateRoot,
+        dirname(worktree),
+      ],
+    },
+    network: { allowedDomains: [] },
+  };
+};
+
+/** A coding worker's Bash runs in its sandbox; a reading worker has no Bash. */
+const sandboxFor = (
+  activation: ExecutorSessionActivationInput,
+  environment: Record<string, string>,
+): Pick<Options, "sandbox"> => {
+  if (activation.access !== "write") return {};
+  const home = environment.HOME;
+  return {
+    sandbox: claudeWorkerSandbox({
+      activation,
+      ...(home === undefined ? {} : { home }),
+    }),
+  };
+};
+
+/**
+ * Maia's Claude worker profiles: no filesystem settings, hooks or MCP. A
+ * reading worker gets Read, Grep and Glob; a coding worker also gets the
+ * editors and Bash in its sandbox. The PreToolUse guard confines each call
+ * to the worktree.
  */
 export const claudeSessionOptions = (input: {
   readonly activation: ExecutorSessionActivationInput;
@@ -129,7 +176,7 @@ export const claudeSessionOptions = (input: {
   readonly sessionUuid: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
 }): Options => ({
-  allowedTools: [...READ_ONLY_TOOLS],
+  allowedTools: [...toolsFor(input.activation.access)],
   cwd: input.activation.workingDirectory,
   env: input.environment,
   hooks: Object.fromEntries([["PreToolUse", [{ hooks: [input.guard] }]]]),
@@ -137,10 +184,11 @@ export const claudeSessionOptions = (input: {
   mcpServers: {},
   pathToClaudeCodeExecutable: input.executable,
   permissionMode: "dontAsk",
+  ...sandboxFor(input.activation, input.environment),
   settingSources: [],
   spawnClaudeCodeProcess: input.spawn,
   strictMcpConfig: true,
-  tools: [...READ_ONLY_TOOLS],
+  tools: [...toolsFor(input.activation.access)],
   ...(input.activation.request.kind === "resume"
     ? { resume: input.sessionUuid }
     : { sessionId: input.sessionUuid }),

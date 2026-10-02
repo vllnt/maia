@@ -73,6 +73,7 @@ describe("Claude read-only worker tool policy", () => {
       read("../other/secret"),
       read("/work/repository-sibling/a"),
       read("escape"),
+      read("~/.ssh/id_ed25519"),
       {},
       read(42),
     ];
@@ -93,5 +94,90 @@ describe("Claude read-only worker tool policy", () => {
       decide("Grep", { glob: "/etc/*", pattern: "root" }),
       decide("Grep", { glob: "../*", pattern: "root" }),
     ]).toEqual([false, false, false, false, false, false]);
+  });
+});
+
+/** A coding worker: the worktree has a symlinked folder that points outside. */
+const codingLinks = new Map([
+  ["/work/repo", "/work/repo"],
+  ["/work/repo/out", "/etc"],
+  ["/work/repo/src", "/work/repo/src"],
+]);
+
+const decideCoding = (tool: string, toolInput: unknown) =>
+  guardToolUse({
+    access: "write",
+    realpath: (path) => codingLinks.get(path),
+    tool,
+    toolInput,
+    worktree,
+  }).allowed;
+
+const write = (path: unknown) =>
+  Object.fromEntries([
+    ["content", "x"],
+    ["file_path", path],
+  ]);
+
+describe("Claude coding worker tool policy", () => {
+  it("allows the editors and sandboxed Bash inside the worktree", () => {
+    expect([
+      decideCoding("Write", write("src/new.ts")),
+      decideCoding("Write", write("/work/repo/docs/new/deep.md")),
+      decideCoding("Edit", write("src/index.ts")),
+      decideCoding(
+        "NotebookEdit",
+        Object.fromEntries([["notebook_path", "notes.ipynb"]]),
+      ),
+      decideCoding("Bash", { command: "pnpm test" }),
+      decideCoding("Read", read("src/index.ts")),
+    ]).toEqual([true, true, true, true, true, true]);
+  });
+
+  it("denies writes that leave the worktree lexically, by traversal or through a link", () => {
+    const inputs = [
+      write("/etc/passwd"),
+      write("../sibling/file.ts"),
+      write("src/../../escape.ts"),
+      write("/work/repository-sibling/a.ts"),
+      write("out/new-file"),
+      write("out/nested/new-file"),
+      write("~/.zshrc"),
+      write(""),
+      write(42),
+      {},
+    ];
+    expect(inputs.map((input) => decideCoding("Write", input))).toEqual(
+      inputs.map(() => false),
+    );
+    expect(decideCoding("Edit", write("out/hosts"))).toBe(false);
+  });
+
+  it("keeps Git metadata Maia's: no edit to .git anywhere", () => {
+    expect([
+      decideCoding("Write", write(".git")),
+      decideCoding("Write", write(".git/config")),
+      decideCoding("Edit", write("vendor/lib/.git/HEAD")),
+      decideCoding("Write", write(".github/workflows/ci.yml")),
+    ]).toEqual([false, false, false, true]);
+  });
+
+  it("refuses Bash outside the sandbox and every tool a coding worker lacks", () => {
+    expect([
+      decideCoding("Bash", {
+        command: "cat ~/.ssh/id_ed25519",
+        dangerouslyDisableSandbox: true,
+      }),
+      decideCoding("WebFetch", { url: "https://example.com" }),
+      decideCoding("Agent", { prompt: "x" }),
+      decideCoding("mcp__x__y", {}),
+    ]).toEqual([false, false, false, false]);
+  });
+
+  it("keeps a reading worker away from the editors and Bash", () => {
+    expect([
+      decide("Write", write("src/new.ts")),
+      decide("Bash", { command: "ls" }),
+    ]).toEqual([false, false]);
   });
 });

@@ -78,6 +78,7 @@ export class ClaudeTurns {
 
   /** The PreToolUse hook that keeps every call inside the worktree. */
   guard(input: {
+    readonly access: "read" | "write";
     readonly realpath: Realpath;
     readonly worktree: string;
   }): HookCallback {
@@ -85,6 +86,7 @@ export class ClaudeTurns {
       if (event.hook_event_name !== "PreToolUse")
         return Promise.resolve({ continue: true });
       const decision = guardToolUse({
+        access: input.access,
         realpath: input.realpath,
         tool: event.tool_name,
         toolInput: event.tool_input,
