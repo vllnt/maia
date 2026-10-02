@@ -1,7 +1,7 @@
 # Codex and Claude Code usability audit
 
 Status: audit of 2 October 2026 on `f1868f8`, with the quick wins it found
-fixed. It asks one question: how fast does a newcomer get from a checkout to
+fixed ([decision](../decisions.md#d-070)). It asks one question: how fast does a newcomer get from a checkout to
 Claude Code or Codex driving a fan-out of Codex and Claude Code workers through
 Maia, and where does a person or an LLM brain get stuck?
 

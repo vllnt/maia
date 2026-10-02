@@ -11,7 +11,7 @@ consequences and links. The date is the commit or document that recorded the
 decision. "Planned" names the roadmap slice that implements it.
 
 Areas: direction and architecture (D-001–D-013); workers, containment and
-accounts (D-014–D-025); orchestration and CLI (D-026–D-034); agent, context
+accounts (D-014–D-025); orchestration and CLI (D-026–D-034, D-070); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041); home,
 release and compatibility (D-042–D-044); telemetry and voice data
 (D-045–D-048); clients (D-049–D-056); packaging and code quality
@@ -1390,3 +1390,45 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
 - **Links:** [port record](./maia-agent/pi-harness-port.md),
   [Agent architecture](./maia-agent/architecture.md#resource-loading),
   [roadmap](../ROADMAP.md#r11--replace-the-daily-pi-harness).
+
+<a id="d-070"></a>
+
+## D-070 One coordinator plugin for Claude Code and Codex, held to a measured MCP budget (2026-10-02) — status: accepted
+
+- **Decision:** owner-directed usability pass for Codex and Claude Code
+  swarms.
+  - The `maia` plugin (`plugins/maia`, listed by
+    `.claude-plugin/marketplace.json`) is the only coordinator package for
+    both brains: Codex 0.160 and later install it from the same marketplace
+    with its Skill and `maia mcp` server. Without the plugin command, Codex
+    takes a `[mcp_servers.maia]` entry and a linked Skill.
+  - The `maia-orchestration` Skill leads with the MCP tools and states which
+    result carries each next revision; Node errors name the field, the
+    current revision, the account state or the next step through the
+    existing `message`, never new fields.
+  - One end-to-end test drives the Skill's loop through the built `maia mcp`
+    against an in-process Node whose Codex and Claude Code executors are
+    fakes, and fails when the loop needs more tool calls, a result grows past
+    its byte budget or a step slows down. The fakes enter through
+    `runDesktopNodeWithExecutors`, which the package entry does not export,
+    so the `maia-node` executable never contains them; the test checks both.
+- **Why:** owner direction to pilot Codex and Claude Code swarms quickly. The
+  audit found that Codex already reads the Claude Code marketplace, so a
+  second package would only add drift; and that the brain's cost lives in
+  round trips and result size, which only a test through the real MCP server
+  measures.
+- **Rejected:** a separate `.codex-plugin` package or `agents/openai.yaml`
+  (Codex reads the existing files; HPS0 keeps that file absent); fake vendor
+  executables speaking the Codex app-server and Claude stream protocols (large
+  fakes of third-party protocols for no extra coverage of Maia); enabling the
+  fakes in the built Node behind a test-mode variable (they would ship in the
+  executable); new structured hint fields in the error shape (it stays
+  stable).
+- **Consequences:** a change that adds a round trip or bloats a coordinator
+  result fails `coordinator-mcp.integration.test.ts`; raising its budget
+  records the reason in the
+  [usability audit](./maia-swarm/usability-audit.md). Error message texts
+  changed; codes, retryability and JSON shapes did not.
+- **Links:** [usability audit](./maia-swarm/usability-audit.md),
+  [vendor executors](./maia-swarm/external-executors.md#coordinator-plugin-and-maia-mcp),
+  [roadmap S4a](../ROADMAP.md#v1-external-brain-and-vendor-executors).
