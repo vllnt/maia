@@ -1,0 +1,170 @@
+import { basename } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { Deferred, Effect, Fiber, FileSystem } from "effect";
+import { constVoid } from "effect/Function";
+
+import {
+  type RunDesktopNodeOptions,
+  runDesktopNodeWithExecutors,
+} from "../application/index.js";
+import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/index.js";
+
+import {
+  createInteractionTestRepository,
+  interactionCliResult,
+  interactionTestProfile,
+  runInteractionTestCli,
+} from "./built-interaction.js";
+import { makeFakeExecutorRuntimes } from "./fake-executors.js";
+
+export const nodeBundle = fileURLToPath(
+  new URL("../../dist/bin/maia-node.mjs", import.meta.url),
+);
+const releaseManifest = fileURLToPath(
+  new URL("../../dist/bin/maia-node.release.json", import.meta.url),
+);
+
+type Release = {
+  readonly artifacts: readonly {
+    readonly path: string;
+    readonly role: string;
+    readonly sha256: string;
+  }[];
+};
+
+/**
+ * The test process host the built interaction tests use: the macOS native
+ * host of this build, or the cooperative Linux fixture.
+ */
+const processHostOptions: Effect.Effect<
+  {
+    readonly environment: readonly (readonly [string, string])[];
+    readonly options: Partial<
+      Pick<
+        RunDesktopNodeOptions,
+        "nativeProcessHostIdentity" | "nodeExecutablePath"
+      >
+    >;
+  },
+  unknown,
+  FileSystem.FileSystem
+> = Effect.gen(function* () {
+  if (process.platform === "linux")
+    return {
+      environment: [["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"]],
+      options: {},
+    };
+  const fs = yield* FileSystem.FileSystem;
+  const release = JSON.parse(
+    yield* fs.readFileString(releaseManifest),
+  ) as Release;
+  const helper = release.artifacts.find(
+    (artifact) => artifact.role === "native-helper",
+  );
+  if (helper === undefined)
+    return yield* Effect.fail(new Error("No native process host built."));
+  return {
+    environment: [],
+    options: {
+      nativeProcessHostIdentity: {
+        basename: basename(helper.path),
+        protocolVersion: PROCESS_HOST_PROTOCOL_VERSION,
+        sha256: helper.sha256,
+        targetTriple: "darwin-arm64" as const,
+      },
+      nodeExecutablePath: nodeBundle,
+    },
+  };
+});
+
+/** Sets test-mode variables for the in-process Node and restores them after. */
+const withTestMode = (variables: readonly (readonly [string, string])[]) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const all = [["MAIA_NODE_TEST_MODE", "1"], ...variables] as const;
+      const previous = all.map(([name]) => [name, process.env[name]] as const);
+      all.forEach(([name, value]) => {
+        process.env[name] = value;
+      });
+      return previous;
+    }),
+    (previous) =>
+      Effect.sync(() => {
+        previous.forEach(([name, value]) => {
+          if (value === undefined) Reflect.deleteProperty(process.env, name);
+          else process.env[name] = value;
+        });
+      }),
+  );
+
+/** Node output that resolves `ready` once the Node API reports readiness. */
+const readinessIo = (ready: Deferred.Deferred<true>) => {
+  const stdout = { text: "" };
+  return {
+    stderr: constVoid,
+    stdout: (text: string) => {
+      stdout.text += text;
+      if (stdout.text.includes('"maia.node-api.ready"'))
+        Deferred.doneUnsafe(ready, Effect.succeed(true));
+    },
+  };
+};
+
+/** A whole Node in this process whose vendor executors are the fakes. */
+export const startFakeExecutorNode = (root: string) =>
+  Effect.gen(function* () {
+    const host = yield* processHostOptions;
+    yield* withTestMode(host.environment);
+    const ready = yield* Deferred.make<true>();
+    const node = yield* Effect.acquireRelease(
+      runDesktopNodeWithExecutors(
+        {
+          ...host.options,
+          io: readinessIo(ready),
+          profile: interactionTestProfile,
+          runtimeRootOverride: root,
+          version: "0.0.0-coordinator-test",
+        },
+        makeFakeExecutorRuntimes,
+      ).pipe(Effect.forkChild),
+      Fiber.interrupt,
+    );
+    yield* Deferred.await(ready).pipe(
+      Effect.raceFirst(
+        Fiber.join(node).pipe(
+          Effect.andThen(
+            Effect.fail(new Error("Node ended before readiness.")),
+          ),
+        ),
+      ),
+      Effect.timeout("8 seconds"),
+    );
+  });
+
+/** What a person does once: add the repository and two accounts. */
+export const setUpAsPerson = (root: string) =>
+  Effect.gen(function* () {
+    const repository = yield* createInteractionTestRepository(root);
+    interactionCliResult(
+      yield* runInteractionTestCli(root, ["project", "add", repository]),
+    );
+    yield* Effect.forEach(
+      [
+        ["codex-1", "codex-cli"],
+        ["claude-1", "claude-code"],
+      ] as const,
+      ([name, executor]) =>
+        runInteractionTestCli(root, [
+          "connection",
+          "create",
+          "--name",
+          name,
+          "--executor",
+          executor,
+          "--root",
+          "maia-managed",
+        ]).pipe(Effect.map(interactionCliResult)),
+      { discard: true },
+    );
+  });

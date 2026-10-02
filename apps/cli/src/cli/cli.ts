@@ -707,6 +707,7 @@ const makeDefaultCliDependencies = (
       names: [
         "acknowledgeAttachedSessionDelivery",
         "archiveSession",
+        "awaitSessionRunning",
         "attachSession",
         "checkAttachedSessionInbox",
         "applyExecutionRelocation",
@@ -719,7 +720,9 @@ const makeDefaultCliDependencies = (
         "reconcileExecutionRelocation",
         "listSessions",
         "observeSessions",
+        "planSessions",
         "resumeSession",
+        "runSessions",
         "sendAttachedSessionMessage",
         "showExecutionRelocation",
         "showSession",
