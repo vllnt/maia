@@ -86,6 +86,10 @@ const immutableContainerActionPattern =
   /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/u;
 const immutableContainerImagePattern = /^[^@\s]+@sha256:[0-9a-f]{64}$/u;
 const zodPackageAliasPattern = /^npm:zod(?:@|$)/u;
+const tscCommandPattern = /(?:^|[\s&;|(/])tsc(?=$|[\s&;|)])/u;
+const typeScriptPackageNames = ["typescript", "@typescript/native"];
+const typeScriptApiAliasPrefix = "npm:@typescript/typescript6@";
+const typeScriptCompilerAliasPrefix = "npm:typescript@7.";
 const localDockerfilePattern =
   /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))(?:.*\/)?Dockerfile$/u;
 const maximumActionPolicyBytes = 64 * 1024;
@@ -530,6 +534,55 @@ const inspectZodDependency = (path, manifest) => {
     : [];
 };
 
+/** The dependency sections whose packages link bins. @param {PackageManifest} manifest */
+const installedDependencySections = (manifest) => [
+  manifest.dependencies,
+  manifest.devDependencies,
+  manifest.optionalDependencies,
+];
+
+/** @param {PackageManifest} manifest */
+const declaresTypeScriptOutsideCatalog = (manifest) =>
+  installedDependencySections(manifest).some((dependencies) =>
+    typeScriptPackageNames.some(
+      (name) =>
+        dependencies?.[name] !== undefined && dependencies[name] !== "catalog:",
+    ),
+  );
+
+/** @param {PackageManifest} manifest */
+const runsTscWithoutCompiler = (manifest) =>
+  Object.values(manifest.scripts ?? {}).some((script) =>
+    tscCommandPattern.test(script),
+  ) &&
+  !installedDependencySections(manifest).some(
+    (dependencies) => dependencies?.["@typescript/native"] === "catalog:",
+  );
+
+/**
+ * Keeps one `tsc` in every package (D-063): the catalog's TypeScript 7 alias
+ * links it, and the catalog's `typescript` links `tsc6` instead.
+ * @param {string} path @param {PackageManifest} manifest
+ */
+const inspectTypeScriptDependencies = (path, manifest) => [
+  ...(runsTscWithoutCompiler(manifest)
+    ? [
+        finding(
+          path,
+          "runs tsc, so it must declare @typescript/native through the catalog",
+        ),
+      ]
+    : []),
+  ...(declaresTypeScriptOutsideCatalog(manifest)
+    ? [
+        finding(
+          path,
+          "must declare typescript and @typescript/native only through the catalog",
+        ),
+      ]
+    : []),
+];
+
 /** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
 const inspectManifest = (entry) => {
   if (entry.path !== "package.json" && !manifestPattern.test(entry.path)) {
@@ -537,7 +590,10 @@ const inspectManifest = (entry) => {
   }
   const manifest = parseManifest(entry);
   const lintFindings = inspectLintScript(entry.path, manifest.scripts?.lint);
-  const dependencyFindings = inspectZodDependency(entry.path, manifest);
+  const dependencyFindings = [
+    ...inspectZodDependency(entry.path, manifest),
+    ...inspectTypeScriptDependencies(entry.path, manifest),
+  ];
   if (entry.path !== "package.json") {
     return [...lintFindings, ...dependencyFindings];
   }
@@ -806,16 +862,44 @@ const inspectActionDocument = (path, document, inspectReferences) => {
     : inspectReferences(path, document.contents);
 };
 
+/** @param {unknown} root @param {string} name */
+const catalogReference = (root, name) => {
+  const value = mappingValue(mappingValue(root, "catalog"), name);
+  return isScalar(value) ? String(value.value) : undefined;
+};
+
 /** @param {string} path @param {unknown} root */
-const inspectCatalogReferences = (path, root) =>
-  containsWorkspaceZodAuthority(root)
+const inspectTypeScriptCatalog = (path, root) => {
+  const api = catalogReference(root, "typescript");
+  const compiler = catalogReference(root, "@typescript/native");
+  return [
+    ...(api === undefined || api.startsWith(typeScriptApiAliasPrefix)
+      ? []
+      : [
+          finding(
+            path,
+            "catalog typescript must alias @typescript/typescript6, whose only bin is tsc6",
+          ),
+        ]),
+    ...(compiler === undefined ||
+    compiler.startsWith(typeScriptCompilerAliasPrefix)
+      ? []
+      : [finding(path, "catalog @typescript/native must alias typescript@7")]),
+  ];
+};
+
+/** @param {string} path @param {unknown} root */
+const inspectCatalogReferences = (path, root) => [
+  ...(containsWorkspaceZodAuthority(root)
     ? [
         finding(
           path,
           "must not add Zod dependency authority; use Effect Schema",
         ),
       ]
-    : [];
+    : []),
+  ...inspectTypeScriptCatalog(path, root),
+];
 
 /** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
 const inspectWorkspaceCatalog = ({ content, path }) => {

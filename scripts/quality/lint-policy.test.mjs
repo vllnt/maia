@@ -349,6 +349,82 @@ void test("rejects Zod package and named-catalog aliases", () => {
   );
 });
 
+void test("takes tsc from the catalog's TypeScript 7 alias", () => {
+  const lint = '"lint":"eslint src --max-warnings 0"';
+  assert.deepEqual(
+    inspectLintPolicy([
+      {
+        content: `{"devDependencies":{"typescript":"6.0.3"},"scripts":{${lint},"typecheck":"tsc --noEmit"}}`,
+        path: "apps/expo/package.json",
+      },
+      {
+        content: `{"dependencies":{"@typescript/native":"npm:typescript@7.0.2"},"scripts":{${lint},"test":"tsc6 --noEmit && tscx"}}`,
+        path: "packages/pinned/package.json",
+      },
+      {
+        content:
+          'packages: []\ncatalog:\n  "@typescript/native": 7.0.2\n  typescript: 6.0\n',
+        path: "pnpm-workspace.yaml",
+      },
+    ]),
+    [
+      "apps/expo/package.json: runs tsc, so it must declare @typescript/native through the catalog",
+      "apps/expo/package.json: must declare typescript and @typescript/native only through the catalog",
+      "packages/pinned/package.json: must declare typescript and @typescript/native only through the catalog",
+      "pnpm-workspace.yaml: catalog typescript must alias @typescript/typescript6, whose only bin is tsc6",
+      "pnpm-workspace.yaml: catalog @typescript/native must alias typescript@7",
+    ],
+  );
+});
+
+/** @param {string} typecheck */
+const typeCheckScriptFindings = (typecheck) =>
+  inspectLintPolicy([
+    {
+      content: JSON.stringify({
+        scripts: { lint: "eslint src --max-warnings 0", typecheck },
+      }),
+      path: "packages/example/package.json",
+    },
+  ]).length;
+
+void test("recognizes each script form that runs tsc", () => {
+  const runs = [
+    "npx tsc",
+    "pnpm exec tsc --noEmit",
+    "next lint &&tsc",
+    "(tsc)",
+    "tsc&&next build",
+    "node_modules/.bin/tsc",
+  ];
+  const other = ["tsc6 --noEmit", "tscx", "vue-tsc", "node scripts/tsc.mjs"];
+  assert.deepEqual(runs.map(typeCheckScriptFindings), [1, 1, 1, 1, 1, 1]);
+  assert.deepEqual(other.map(typeCheckScriptFindings), [0, 0, 0, 0]);
+});
+
+void test("accepts the side-by-side TypeScript 7 and TypeScript 6 API pins", () => {
+  assert.deepEqual(
+    inspectLintPolicy([
+      {
+        content:
+          '{"devDependencies":{"@typescript/native":"catalog:","typescript":"catalog:"},"scripts":{"build":"rm -rf dist && tsc --project tsconfig.build.json","lint":"eslint src --max-warnings 0"}}',
+        path: "packages/compiled/package.json",
+      },
+      {
+        content:
+          '{"dependencies":{"@typescript/native":"catalog:"},"scripts":{"lint":"eslint src --max-warnings 0","start":"tsc --watch"}}',
+        path: "packages/watched/package.json",
+      },
+      {
+        content:
+          'packages: []\ncatalog:\n  "@typescript/native": npm:typescript@7.0.2\n  typescript: npm:@typescript/typescript6@6.0.2\n',
+        path: "pnpm-workspace.yaml",
+      },
+    ]),
+    [],
+  );
+});
+
 void test("rejects YAML aliases in workspace dependency policy", () => {
   assert.deepEqual(
     inspectLintPolicy([
