@@ -145,15 +145,18 @@ void test("command claims are honest against the node-operation registry", () =>
   });
 });
 
-const HELP_INDEX_BUDGET_BYTES = 2688;
+// S11: the import family grows the index to 2,751 bytes.
+const HELP_INDEX_BUDGET_BYTES = 2816;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
 // S19: the Run ledger's six usages grow the run page to 3,662 bytes.
 const HELP_RUN_FAMILY_BUDGET_BYTES = 3712;
 // S18 `--role` and S5 coding Sessions grow the session page to 3,494 bytes.
-const HELP_SESSION_FAMILY_BUDGET_BYTES = 3584;
+// S11: session adopt, adopt-confirm and history grow the session page to
+// 3,999 bytes.
+const HELP_SESSION_FAMILY_BUDGET_BYTES = 4096;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
-const CANONICAL_HELP_USAGE_COUNT = 150;
+const CANONICAL_HELP_USAGE_COUNT = 156;
 const HELP_FAMILY_NAMES = [
   "context",
   "execution",
@@ -180,6 +183,7 @@ const HELP_FAMILY_NAMES = [
   "login",
   "port",
   "hold",
+  "import",
 ];
 const ABSENT_HELP_FRAGMENTS = [
   "observer",

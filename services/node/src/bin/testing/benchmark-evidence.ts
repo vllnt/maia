@@ -43,11 +43,11 @@ export const CLI_STATUS_P95_BUDGET_MS = 150;
  * The Node bundle measured 3,037,358 bytes on 2 October 2026 (Effect 4.0.0,
  * D-065); the ceiling leaves about 10% headroom. Raised from 3,264 KiB for
  * S11: session discovery (its scope, the Agent SDK's session readers and
- * Effect's Node file system) adds about 108 KB; after S18 the bundle measures
- * 3,374,476 bytes, above that ceiling; 3,328 KiB leaves about 33 KiB.
+ * Effect's Node file system) adds about 108 KB; after S18 and S5 the bundle
+ * measures 3,421,116 bytes, above that ceiling; 3,392 KiB leaves about 51 KiB.
  * scripts/startup-budget.mjs enforces the same value.
  */
-export const NODE_BUNDLE_MAX_BYTES = 3328 * 1024;
+export const NODE_BUNDLE_MAX_BYTES = 3392 * 1024;
 export const SDK_STATUS_P95_BUDGET_MS = 150;
 export const STARTUP_PHASES = [
   "profile_paths",

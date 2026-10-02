@@ -31,18 +31,21 @@ const CLI_BIN_PATH = fileURLToPath(
 );
 const PROCESS_MAX_BUFFER_BYTES = 65_536;
 const PROCESS_TIMEOUT_MS = 5000;
-const HELP_INDEX_BUDGET_BYTES = 2688;
+// S11: the import family grows the index to 2,751 bytes.
+const HELP_INDEX_BUDGET_BYTES = 2816;
 const HELP_FAMILY_BUDGET_BYTES = 2048;
 // S5: `--base`, `session diff` and `session archive` grow the session page
 // to 3,494 bytes after S18 added `--role`.
-const HELP_SESSION_FAMILY_BUDGET_BYTES = 3584;
+// S11: session adopt, adopt-confirm and history grow the session page to
+// 3,999 bytes.
+const HELP_SESSION_FAMILY_BUDGET_BYTES = 4096;
 const HELP_EXECUTION_FAMILY_BUDGET_BYTES = 4096;
 // S19: the Run ledger's six usages grow the run page from 2,540 to 3,662 bytes.
 const HELP_RUN_FAMILY_BUDGET_BYTES = 3712;
 const HELP_TERMINAL_FAMILY_BUDGET_BYTES = 3584;
 const HELP_ERROR_BUDGET_BYTES = 768;
 const STABLE_REGISTRY_DIGEST =
-  "sha256:9a9ee55a01c37b1442ffaff519888d39ee1b0b051f4b4a470a17944262a71230";
+  "sha256:acc677337ea124afc4e38d70a3c42372d6d72414658bbdc43d1d0024c4123f9b";
 const ABSENT_HELP_FRAGMENTS = [
   "observer",
   "controller renew",
@@ -78,7 +81,7 @@ const familyBudget = (family: string): number => {
 };
 
 void test("keeps the canonical usage rows in HELP_USAGE order", () => {
-  assert.equal(HELP_USAGE.length, 150);
+  assert.equal(HELP_USAGE.length, 156);
   assert.deepEqual(HELP_USAGE, [
     ...AGENT_HELP_USAGE,
     ...CLI_NODE_OPERATION_USAGE,
@@ -109,7 +112,7 @@ void test("classifies every usage from the executable node-operation registry", 
     ),
   );
 
-  assert.equal(inventoryByUsage.size, 140);
+  assert.equal(inventoryByUsage.size, 146);
   assert.deepEqual(
     HELP_USAGE.map((usage) => helpUsageAvailability(usage)),
     HELP_USAGE.map((usage) => {
@@ -180,7 +183,7 @@ void test("projects a classified JSON index without a usage dump", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    150,
+    156,
   );
   assert.equal(
     result.commands.find((command) => command.name === "agent")
@@ -195,7 +198,7 @@ void test("projects a classified JSON index without a usage dump", () => {
   assert.equal(
     result.commands.find((command) => command.name === "session")
       ?.candidateUsageCount,
-    14,
+    17,
   );
   assert.equal(
     result.commands.find((command) => command.name === "turn")

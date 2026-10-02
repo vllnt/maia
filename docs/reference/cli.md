@@ -445,7 +445,7 @@ Emergency holds (S20) on exact Projects and accounts.
 
 Find the Claude Code, Codex and Tool3 sessions on this machine, read their
 past messages, adopt an ended one as a Maia Session, and import T3 projects
-(S11, [decision](../decisions.md#d-076)).
+(S11, [decision](../decisions.md#d-078)).
 
 ```text
 … import scan [--source claude,codex,t3] [--since <days>d] [--root <path>] [--include-content] [--limit <1..100>] [--cursor <cursor>]

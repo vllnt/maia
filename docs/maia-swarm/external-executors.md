@@ -524,7 +524,7 @@ the bootstrap and the Node API through the SSH stdio bridge
 ([decision](../decisions.md#d-072)); it is not a control protocol of its own.
 
 **Discovery and adoption (S11, source candidate,
-[D-076](../decisions.md#d-076)).** `discovery.sessions.list` reads Claude
+[D-078](../decisions.md#d-078)).** `discovery.sessions.list` reads Claude
 Code sessions through the Agent SDK, Codex threads through `codex app-server`
 `thread/list` (state database only) and Tool3's state database read-only on
 its pinned schema, then dedupes on (executor, native ID) and groups by Git

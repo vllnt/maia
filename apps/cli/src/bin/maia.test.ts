@@ -48,14 +48,17 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // Reviewed for S18 (D-074): after S24 and S19, the Session credential
 // connection, Project guard commands and `session create --role` take the
 // package 216 bytes past the 5% trigger; this review approves 6,000 bytes.
-const APPROVED_PACKED_BYTES = 302_159 + 23_784 + 6000;
+// Reviewed for S11 (D-078): session discovery, adoption and T3 import add
+// 8,864 packed bytes (346,682 to 355,546), approved here.
+const APPROVED_PACKED_BYTES = 302_159 + 23_784 + 6000 + 8864;
 const APPROVED_ENTRY_COUNT = 71;
 // S16 port leases add eight packed entries and 2,916 standalone bytes; S20
 // emergency holds add six entries and 2,228 standalone bytes; S24 gateway
 // login adds two entries (login/gateway); the S19 Run ledger adds twelve
 // entries; S18 Project guards add eight (client, commands, input, output);
 // S5 coding Sessions add six.
-const SLICE_ENTRY_DELTA = 132;
+// S11 discovery adds ten entries (import/*).
+const SLICE_ENTRY_DELTA = 142;
 // R0a source organization: the scope entry files (index.js and index.d.ts)
 // that cross-scope imports load add 60 entries and 784 standalone bytes; the
 // S18 project-guard scope and its output entry add four.
@@ -97,9 +100,11 @@ const EFFECT_ENTRY_DELTA = 12;
 // packed and 1,035,953 unpacked bytes and the standalone by 2,896 bytes. S5
 // (D-075): coding Session diff, archive and `--base`, their MCP tools and the
 // diff output grow it to 346,682 packed and 1,049,045 unpacked bytes and the
-// standalone by 2,572 bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 346_682;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 1_049_045;
+// standalone by 2,572 bytes. S11 (D-078): the import family, session adopt
+// and history and two MCP reads grow it to 355,546 packed and 1,077,557
+// unpacked bytes and the standalone by 5,740 bytes.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 355_546;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 1_077_557;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -111,14 +116,16 @@ const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // one compressed bundle, so loading the family on demand saves nothing; its
 // 2,896 bytes are 2,128 above that ceiling, which leaves 1,968 bytes. Raised
 // from 296 KiB for S5 (D-075): its 2,572 bytes are 604 above that ceiling,
-// which leaves 420 bytes; the session family already loads on demand.
-const STANDALONE_CEILING_BYTES = 297 * 1024;
+// which leaves 420 bytes; the session family already loads on demand. Raised
+// from 297 KiB for S11 (D-078): the protocol schemas, SDK binding and import
+// family add 5,740 bytes, 5,320 above that ceiling; 306 KiB leaves 3,896.
+const STANDALONE_CEILING_BYTES = 306 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 303_708;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 309_448;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "3da86886ec67faf6bde0ba14867d2b967a706dd91f2ff1feee3107a8057953a6";
+  "c748fe11b4aa95a7e6b12cc266dcc3ca055cae6824de54793a3815c2c733f423";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
@@ -351,7 +358,7 @@ void test("keeps the current standalone footprint within its ceiling", () => {
   assert.equal(sha256(standalone), CURRENT_PRODUCT_STANDALONE_SHA256);
   assert.ok(standalone.byteLength <= STANDALONE_CEILING_BYTES);
   assert.equal(STANDALONE_COMPARISON_SHA256.length, 64);
-  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 56_081);
+  assert.equal(STANDALONE_CEILING_BYTES - STANDALONE_COMPARISON_BYTES, 65_297);
   assert.ok(STANDALONE_COMPARISON_BYTES <= STANDALONE_CEILING_BYTES);
   assert.deepEqual(
     ABSENT_STANDALONE_FRAGMENTS.filter((fragment) =>
@@ -385,7 +392,7 @@ void test("keeps Node clients off the startup and help paths", () => {
 
 void test("freezes help without a skill or guidance family", () => {
   const familyNames = HELP_FAMILY_NAMES as readonly string[];
-  assert.equal(HELP_USAGE.length, 150);
+  assert.equal(HELP_USAGE.length, 156);
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.filter((family) => familyNames.includes(family)),
     [],
@@ -401,7 +408,7 @@ void test("freezes help without a skill or guidance family", () => {
         total + command.implementedUsageCount + command.candidateUsageCount,
       0,
     ),
-    150,
+    156,
   );
   assert.deepEqual(
     ABSENT_HELP_FAMILIES.map((family) => rejectAbsentHelpFamily(family)),
