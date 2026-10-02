@@ -6,6 +6,7 @@ import {
   type InstalledRelease,
   type InstallManifest,
   MANIFEST_SCHEMA,
+  MAX_MANIFEST_RELEASES,
 } from "./manifest.js";
 import { PROFILE_PATTERN, RELEASE_ID_PATTERN } from "./quote.js";
 
@@ -246,14 +247,46 @@ const seedManifest = (facts: HostFacts, profile: string): InstallManifest => ({
   unit: unitNameFor(profile),
 });
 
+/**
+ * The listed releases worth keeping listed: each one whose directory the
+ * probe found, and one the probe did not find (a failed install) while it
+ * alone names a runtime directory the probe found, so that runtime stays
+ * listed until pruning removes it. Pruning drops the rest, so failed
+ * installs do not pile up in the manifest.
+ */
+const listedOnDisk = (
+  releases: readonly InstalledRelease[],
+  facts: HostFacts,
+  installed: InstalledRelease,
+): readonly InstalledRelease[] => {
+  const present = releases.filter((release) =>
+    facts.versions.includes(release.id),
+  );
+  const listedRuntimes = new Set([
+    installed.runtime,
+    ...present.map((release) => release.runtime),
+  ]);
+  return releases.filter(
+    (release, index) =>
+      present.includes(release) ||
+      (facts.runtimes.includes(release.runtime) &&
+        !listedRuntimes.has(release.runtime) &&
+        releases.findIndex((other) => other.runtime === release.runtime) ===
+          index),
+  );
+};
+
 /** `base` with `installed` recorded last; which release runs stays the same. */
 const stagedFrom = (
   base: InstallManifest,
   installed: InstalledRelease,
+  facts: HostFacts,
 ): InstallManifest => ({
   ...base,
   releases: [
-    ...base.releases.filter((release) => release.id !== installed.id),
+    ...listedOnDisk(base.releases, facts, installed).filter(
+      (release) => release.id !== installed.id,
+    ),
     installed,
   ],
 });
@@ -459,6 +492,7 @@ const manifestsFor = (input: {
   const staged = stagedFrom(
     input.current ?? seedManifest(input.facts, input.request.profile),
     installed,
+    input.facts,
   );
   const manifest = nextManifest({
     ...(input.current === undefined ? {} : { current: input.current }),
@@ -504,6 +538,19 @@ const buildPlan = (input: {
   };
 };
 
+/** The manifest holds at most 16 releases; a plan past that stops before any write. */
+const releaseCountBlockers = (plan: InstallPlan): readonly Blocker[] =>
+  plan.stagedManifest.releases.length > MAX_MANIFEST_RELEASES
+    ? [
+        {
+          code: "too_many_releases",
+          message: `${plan.root}/install.json would list ${String(plan.stagedManifest.releases.length)} releases on disk, more than ${String(MAX_MANIFEST_RELEASES)}.`,
+          remedy:
+            "Uninstall (it keeps the profile's state), then install again.",
+        },
+      ]
+    : [];
+
 /**
  * A deterministic plan: the same facts, request and artifacts always yield
  * the same plan. A host that cannot hold hard containment gets every blocker
@@ -515,14 +562,16 @@ export const planInstall = (input: {
   readonly request: InstallRequest;
 }): PlanOutcome => {
   const identity = identify(input.facts, input.artifacts);
+  const plan = buildPlan({ ...input, identity });
   const blockers = [
     ...requestBlockers(input.request, input.artifacts),
     ...assessHost(input.facts, input.request.profile),
     ...diskBlockers(input.facts, uploadSize(identity, input.artifacts)),
+    ...releaseCountBlockers(plan),
   ];
   return blockers.length > 0
     ? { _tag: "Blocked", blockers }
-    : { _tag: "Ready", plan: buildPlan({ ...input, identity }) };
+    : { _tag: "Ready", plan };
 };
 
 export type RollbackOutcome =

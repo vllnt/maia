@@ -27,6 +27,7 @@ export type BlockerCode =
   | "root_invalid"
   | "systemd_too_old"
   | "systemd_user_unavailable"
+  | "too_many_releases"
   | "tools_missing"
   | "unit_foreign"
   | "unsupported_architecture"

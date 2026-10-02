@@ -164,6 +164,60 @@ describe("install plan", () => {
     ]);
   });
 
+  it("drops releases a failed install left listed without a directory", () => {
+    const first = ready(supportedFacts({ root }));
+    const active = first.manifest.releases[0];
+    if (active === undefined) throw new TypeError("no release");
+    const gone = { id: "0.0.9-aaaaaaaaaaaa", runtime: active.runtime };
+    const lone = { id: "0.0.8-bbbbbbbbbbbb", runtime: "node-dddddddddddd" };
+    const manifest = {
+      ...first.manifest,
+      releases: [gone, lone, active],
+    };
+    const facts = supportedFacts({
+      manifest: writeInstallManifest(manifest),
+      root,
+      rootState: "maia",
+      runtimes: [active.runtime, lone.runtime],
+      versions: [active.id],
+    });
+    const next = ready(facts, artifacts("0.1.0"));
+    expect(ids(next.stagedManifest)).toEqual([
+      lone.id,
+      active.id,
+      next.release.id,
+    ]);
+    expect(ids(next.manifest)).toEqual([active.id, next.release.id]);
+    expect(next.prune).toEqual({
+      releases: [gone.id, lone.id],
+      runtimes: [lone.runtime],
+    });
+  });
+
+  it("stops before any write when the manifest would list too many releases", () => {
+    const releases = Array.from({ length: 16 }, (_, index) => ({
+      id: `0.0.${String(index)}-aaaaaaaaaaaa`,
+      runtime: "node-cccccccccccc",
+    }));
+    const facts = installed({
+      active: releases[15]?.id ?? "",
+      createdRoot: true,
+      profile: "dev-s10",
+      releases,
+      schema: "maia.remote-install/v1",
+      unit: "maia-node-dev-s10.service",
+    });
+    const outcome = planInstall({
+      artifacts: artifacts("0.1.0"),
+      facts,
+      request,
+    });
+    expect(outcome).toMatchObject({
+      _tag: "Blocked",
+      blockers: [{ code: "too_many_releases" }],
+    });
+  });
+
   it("adopts the kept state of an uninstalled profile", () => {
     const retained = installed({
       createdRoot: true,

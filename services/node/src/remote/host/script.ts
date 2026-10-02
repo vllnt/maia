@@ -423,6 +423,7 @@ export const renderActivateScript = (
     ...lockedPrologue(step),
     ...verifyInstalled(activeRelease(step.manifest)),
     ...unitLocation(step.service),
+    "holds_lock",
     ...writeLauncher(step.service),
     ...writeUnit(step.service, step.description),
     ...writeManifest(step.manifest),

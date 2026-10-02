@@ -137,7 +137,9 @@ export const withInstallLock = <TValue, TError, TContext>(
 > =>
   lockNonce.pipe(
     Effect.flatMap((nonce) =>
-      runStep("Lock", renderLockScript({ ...lock, nonce })).pipe(
+      Effect.uninterruptible(
+        runStep("Lock", renderLockScript({ ...lock, nonce })),
+      ).pipe(
         Effect.andThen(use(nonce)),
         Effect.ensuring(
           runStep(
