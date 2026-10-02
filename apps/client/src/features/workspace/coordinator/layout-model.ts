@@ -6,11 +6,10 @@ export type CoordinatorChromeState = {
   readonly inspectorSection: "automations" | "details";
   readonly inspectorTab: InspectorTabId;
   readonly sidebarOpen: boolean;
-  /**
-   * The voice coordinator shows beside the cockpit (wide) or over it
-   * (compact); closed, it stays mounted so a voice Session survives.
-   */
-  readonly voiceOpen: boolean;
+  /** The work panel fills the shell; the chat stays mounted behind it. */
+  readonly workMaximized: boolean;
+  /** Compact layouts show the work panel as a full-screen sheet. */
+  readonly workOpen: boolean;
 };
 
 type CoordinatorChromeAction =
@@ -22,7 +21,8 @@ type CoordinatorChromeAction =
   | { readonly type: "close-drawers" }
   | { readonly type: "toggle-inspector" }
   | { readonly type: "toggle-sidebar" }
-  | { readonly type: "toggle-voice" };
+  | { readonly type: "toggle-work" }
+  | { readonly type: "toggle-work-maximized" };
 
 export const COORDINATOR_WIDE_MIN_WIDTH = 1200;
 
@@ -36,22 +36,36 @@ export const createCoordinatorChromeState = (
   inspectorSection: "details",
   inspectorTab: "project",
   sidebarOpen: false,
-  voiceOpen: false,
+  workMaximized: false,
+  workOpen: false,
 });
+
+const reduceWork = (
+  state: CoordinatorChromeState,
+  type: "toggle-work" | "toggle-work-maximized",
+): CoordinatorChromeState =>
+  type === "toggle-work"
+    ? {
+        ...state,
+        inspectorOpen: false,
+        sidebarOpen: false,
+        workOpen: !state.workOpen,
+      }
+    : { ...state, workMaximized: !state.workMaximized };
 
 export const reduceCoordinatorChrome = (
   state: CoordinatorChromeState,
   action: CoordinatorChromeAction,
 ): CoordinatorChromeState => {
-  if (action.type === "toggle-voice")
+  if (action.type === "toggle-work" || action.type === "toggle-work-maximized")
+    return reduceWork(state, action.type);
+  if (action.type === "close-drawers")
     return {
       ...state,
       inspectorOpen: false,
       sidebarOpen: false,
-      voiceOpen: !state.voiceOpen,
+      workOpen: false,
     };
-  if (action.type === "close-drawers")
-    return { ...state, inspectorOpen: false, sidebarOpen: false };
   return reduceDrawers(state, action);
 };
 
@@ -59,7 +73,7 @@ const reduceDrawers = (
   state: CoordinatorChromeState,
   action: Exclude<
     CoordinatorChromeAction,
-    { readonly type: "close-drawers" | "toggle-voice" }
+    { readonly type: "close-drawers" | "toggle-work" | "toggle-work-maximized" }
   >,
 ): CoordinatorChromeState => {
   if (action.type === "set-inspector-section")
@@ -84,11 +98,10 @@ const reduceDrawers = (
   };
 };
 
-/** The cockpit fills the shell, so Projects is a drawer at every width. */
 export const coordinatorSidebarVisible = (
-  _density: CoordinatorDensity,
+  density: CoordinatorDensity,
   state: CoordinatorChromeState,
-): boolean => state.sidebarOpen;
+): boolean => density === "wide" || state.sidebarOpen;
 
 export const coordinatorInspectorVisible = (
   _density: CoordinatorDensity,

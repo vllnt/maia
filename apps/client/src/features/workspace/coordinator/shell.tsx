@@ -1,7 +1,7 @@
 import { type ReactNode, useReducer } from "react";
 
 import type { WorkspaceScope } from "@maiaos/client-core/workspace-scope";
-import { styled, View } from "@tamagui/core";
+import { styled, Text, View } from "@tamagui/core";
 import { useWindowDimensions } from "react-native";
 
 import { Button, IconButton, semanticLabelProps } from "../../../ui/atoms";
@@ -33,18 +33,31 @@ const ShellRow = styled(View, {
   name: "CoordinatorShellRow",
 });
 
-/** The voice coordinator's width beside the cockpit on wide layouts. */
-const VOICE_COLUMN_WIDTH = 420;
+const ChatColumn = styled(View, {
+  flex: 1,
+  minHeight: 0,
+  minWidth: 0,
+  name: "CoordinatorChat",
+});
+
+const WorkColumn = styled(View, {
+  borderLeftColor: "$border",
+  borderLeftWidth: 1,
+  flex: 1,
+  minHeight: 0,
+  minWidth: 0,
+  name: "CoordinatorWork",
+});
 
 const CompactBar = styled(View, {
   alignItems: "center",
   backgroundColor: "$background",
   flexDirection: "row",
   gap: "$space2",
-  justifyContent: "flex-end",
+  minHeight: "$commandDock",
   name: "CoordinatorCompactBar",
   paddingHorizontal: "$space4",
-  paddingTop: "$space2",
+  paddingVertical: "$space2",
 });
 
 const DrawerScrim = styled(View, {
@@ -66,39 +79,11 @@ type ChromeDispatch = (
   action: Parameters<typeof reduceCoordinatorChrome>[1],
 ) => void;
 
-/**
- * The voice coordinator: beside the cockpit when wide, over it when
- * compact. Closed, it stays mounted and hidden, so a running voice Session
- * and its scope-keyed conversation survive.
- */
-function CoordinatorChat({
-  children,
-  density,
-  open,
-}: {
-  readonly children: ReactNode;
-  readonly density: CoordinatorDensity;
-  readonly open: boolean;
-}) {
-  const wide = density === "wide";
+function CoordinatorChat({ children }: { readonly children: ReactNode }) {
   return (
-    <View
-      backgroundColor="$background"
-      borderLeftColor="$border"
-      borderLeftWidth={wide ? 1 : 0}
-      bottom={wide ? undefined : 0}
-      display={open ? "flex" : "none"}
-      left={wide ? undefined : 0}
-      minHeight={0}
-      position={wide ? "relative" : "absolute"}
-      right={wide ? undefined : 0}
-      role="region"
-      top={wide ? undefined : 0}
-      width={wide ? VOICE_COLUMN_WIDTH : undefined}
-      {...semanticLabelProps("Coordinator chat")}
-    >
+    <ChatColumn role="region" {...semanticLabelProps("Coordinator chat")}>
       {children}
-    </View>
+    </ChatColumn>
   );
 }
 
@@ -160,20 +145,81 @@ function CompactDrawer({
   );
 }
 
+/** Wide layouts maximize the work panel; compact ones open it as a sheet. */
+function WorkToggle({
+  chrome,
+  density,
+  dispatch,
+}: {
+  readonly chrome: CoordinatorChromeState;
+  readonly density: CoordinatorDensity;
+  readonly dispatch: ChromeDispatch;
+}) {
+  if (density === "compact")
+    return (
+      <Button
+        onPress={() => {
+          dispatch({ type: "toggle-work" });
+        }}
+        variant={chrome.workOpen ? "secondary" : "ghost"}
+      >
+        Work
+      </Button>
+    );
+  return (
+    <Button
+      onPress={() => {
+        dispatch({ type: "toggle-work-maximized" });
+      }}
+      variant={chrome.workMaximized ? "secondary" : "ghost"}
+    >
+      {chrome.workMaximized ? "Restore chat" : "Maximize work"}
+    </Button>
+  );
+}
+
+/** Escape stays with the cockpit (back from a Session); the button closes. */
+function WorkSheet({ onClose }: { readonly onClose: () => void }) {
+  return (
+    <CompactDrawer
+      accessibilityLabel="Work"
+      align="full"
+      closeLabel="Close work"
+      escapeCloses={false}
+      onClose={onClose}
+    >
+      <View flex={1} minHeight={0} width="100%">
+        <CockpitPanel />
+      </View>
+    </CompactDrawer>
+  );
+}
+
+/** The wide work column; maximizing hides the chat without unmounting it. */
+function WideWork({ dispatch }: { readonly dispatch: ChromeDispatch }) {
+  return (
+    <WorkColumn role="region" {...semanticLabelProps("Work")}>
+      <CockpitPanel
+        onToggleMaximized={() => {
+          dispatch({ type: "toggle-work-maximized" });
+        }}
+      />
+    </WorkColumn>
+  );
+}
+
 type ChromeProps = {
   readonly chrome: CoordinatorChromeState;
+  readonly contextLabel: string;
   readonly density: CoordinatorDensity;
   readonly dispatch: ChromeDispatch;
   readonly inspector: ReactNode;
   readonly sidebar: ReactNode;
 };
 
-/**
- * Projects, voice and the inspector, as small controls above the cockpit;
- * Projects and the inspector open as drawers.
- */
 function CoordinatorChrome({
   chrome,
+  contextLabel,
   density,
   dispatch,
   inspector,
@@ -185,36 +231,39 @@ function CoordinatorChrome({
   return (
     <View>
       <CompactBar>
-        <Button
-          onPress={() => {
-            dispatch({ type: "toggle-sidebar" });
-          }}
-          size="compact"
-          variant="ghost"
+        {density === "compact" ? (
+          <Button
+            onPress={() => {
+              dispatch({ type: "toggle-sidebar" });
+            }}
+            variant="ghost"
+          >
+            Projects
+          </Button>
+        ) : undefined}
+        <Text
+          color="$mutedForeground"
+          flex={1}
+          fontSize="$caption"
+          minWidth={0}
+          numberOfLines={2}
         >
-          Projects
-        </Button>
-        <Button
-          onPress={() => {
-            dispatch({ type: "toggle-voice" });
-          }}
-          pressed={chrome.voiceOpen}
-          size="compact"
-          variant={chrome.voiceOpen ? "secondary" : "ghost"}
-        >
-          {chrome.voiceOpen ? "Hide voice" : "Voice"}
-        </Button>
+          {contextLabel}
+        </Text>
+        <WorkToggle chrome={chrome} density={density} dispatch={dispatch} />
         <Button
           onPress={() => {
             dispatch({ type: "toggle-inspector" });
           }}
-          size="compact"
           variant={chrome.inspectorOpen ? "secondary" : "ghost"}
         >
           Inspector
         </Button>
       </CompactBar>
-      {coordinatorSidebarVisible(density, chrome) ? (
+      {density === "compact" && chrome.workOpen ? (
+        <WorkSheet onClose={close} />
+      ) : undefined}
+      {density === "compact" && coordinatorSidebarVisible(density, chrome) ? (
         <CompactDrawer
           accessibilityLabel="Projects and workspaces"
           align="start"
@@ -282,24 +331,23 @@ export function CoordinatorShell({
     <View flex={1} minHeight={0} minWidth={0}>
       <CoordinatorChrome
         chrome={chrome}
+        contextLabel={scope?.workspace.name ?? "No Workspace context"}
         density={density}
         dispatch={dispatch}
         inspector={inspector}
         sidebar={sidebar}
       />
       <ShellRow role="region" {...semanticLabelProps("Coordinator workspace")}>
+        {density === "wide" && !chrome.workMaximized ? sidebar : undefined}
         <View
+          display={density === "wide" && chrome.workMaximized ? "none" : "flex"}
           flex={1}
           minHeight={0}
           minWidth={0}
-          role="region"
-          {...semanticLabelProps("Work")}
         >
-          <CockpitPanel />
+          <CoordinatorChat>{children}</CoordinatorChat>
         </View>
-        <CoordinatorChat density={density} open={chrome.voiceOpen}>
-          {children}
-        </CoordinatorChat>
+        {density === "wide" ? <WideWork dispatch={dispatch} /> : undefined}
         {density === "wide" && coordinatorInspectorVisible(density, chrome)
           ? inspector
           : undefined}

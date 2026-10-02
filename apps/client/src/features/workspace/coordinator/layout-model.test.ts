@@ -17,11 +17,12 @@ void test("wide panes do not become open drawers when resized", () => {
     inspectorSection: "details",
     inspectorTab: "project",
     sidebarOpen: false,
-    voiceOpen: false,
+    workMaximized: false,
+    workOpen: false,
   });
 });
 
-void test("the cockpit stays full-width until a drawer opens", () => {
+void test("compact density keeps chat full-width until a drawer opens", () => {
   assert.equal(
     projectCoordinatorDensity(COORDINATOR_WIDE_MIN_WIDTH - 1),
     "compact",
@@ -40,7 +41,7 @@ void test("the cockpit stays full-width until a drawer opens", () => {
 
 void test("resize preserves at most one drawer across every chrome action", () => {
   const state = createCoordinatorChromeState("wide");
-  assert.equal(coordinatorSidebarVisible("wide", state), false);
+  assert.equal(coordinatorSidebarVisible("wide", state), true);
   assert.equal(coordinatorInspectorVisible("wide", state), false);
   assert.equal(
     coordinatorInspectorVisible(
@@ -68,8 +69,8 @@ void test("resize preserves at most one drawer across every chrome action", () =
   assert.equal(closed.sidebarOpen || closed.inspectorOpen, false);
 });
 
-void test("the voice column and the inspector leave the cockpit 480px", () => {
-  assert.ok(COORDINATOR_WIDE_MIN_WIDTH - 420 - 300 >= 480);
+void test("three panes retain at least 600px for conversation", () => {
+  assert.ok(COORDINATOR_WIDE_MIN_WIDTH - 292 - 300 >= 600);
 });
 
 void test("inspector section survives close and reopen", () => {
@@ -97,19 +98,19 @@ void test("inspector tab selection opens the inspector", () => {
   assert.equal(next.inspectorTab, "workspace");
 });
 
-void test("voice opens beside the cockpit, closes the drawers and survives them", () => {
+void test("the work panel opens as one sheet on compact layouts and maximizes on wide ones", () => {
   const compact = createCoordinatorChromeState("compact");
   const opened = reduceCoordinatorChrome(
     reduceCoordinatorChrome(compact, { type: "toggle-sidebar" }),
-    { type: "toggle-voice" },
+    { type: "toggle-work" },
   );
-  assert.deepEqual([opened.voiceOpen, opened.sidebarOpen], [true, false]);
+  assert.deepEqual([opened.workOpen, opened.sidebarOpen], [true, false]);
   assert.equal(
-    reduceCoordinatorChrome(opened, { type: "close-drawers" }).voiceOpen,
-    true,
-  );
-  assert.equal(
-    reduceCoordinatorChrome(opened, { type: "toggle-voice" }).voiceOpen,
+    reduceCoordinatorChrome(opened, { type: "close-drawers" }).workOpen,
     false,
   );
+  const maximized = reduceCoordinatorChrome(compact, {
+    type: "toggle-work-maximized",
+  });
+  assert.equal(maximized.workMaximized, true);
 });
