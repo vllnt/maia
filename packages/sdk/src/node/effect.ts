@@ -3,6 +3,12 @@ export {
   type LocalNodeEffectClient,
 } from "../client/effect.js";
 export {
+  awaitSessionRunningEffect,
+  createSessionsEffect,
+  planSessionCreationEffect,
+  type SessionCreationEffectClient,
+} from "../session-creation/effect.js";
+export {
   attachSessionEffect,
   type SessionAttachEffectOptions,
 } from "./attach.js";

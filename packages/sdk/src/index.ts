@@ -165,6 +165,14 @@ export {
   MAX_INTERACTION_RESULT_BYTES,
 } from "./interaction/index.js";
 export {
+  type ChangedAggregate,
+  type NodeChange,
+  type NodeChangesRelayEvent,
+  type NodeChangesSubscribe,
+  type NodeChangesTransport,
+  watchNodeChanges,
+} from "./node-changes/index.js";
+export {
   makePortLeaseClient,
   MAX_PORT_LEASE_COUNT,
   MAX_PORT_LEASE_PAGE_SIZE,
@@ -268,6 +276,9 @@ export {
 } from "./remote-node/index.js";
 export {
   type CancellationSignal,
+  classifyClientError,
+  type ClientErrorClass,
+  type ClientErrorKind,
   createMaiaClient,
   type LocalNodeRequestOptions,
   type MaiaClient,
@@ -316,6 +327,23 @@ export {
   runLedgerTaskShowResultSchema,
   type RunLedgerTaskSummary,
 } from "./run-ledger/index.js";
+export {
+  awaitSessionRunning,
+  createSessions,
+  MAX_SESSION_CREATION_TASKS,
+  type NewIdentifier,
+  orderExecutionWorkspaces,
+  planSessionCreation,
+  type SessionCreationClient,
+  type SessionCreationInput,
+  type SessionCreationItem,
+  type SessionCreationOperation,
+  type SessionCreationOutcome,
+  type SessionCreationPlan,
+  type SessionCreationRefusal,
+  type SessionCreationStage,
+  type SessionCreationTemplate,
+} from "./session-creation/index.js";
 export {
   initialSessionAttachView,
   isNewSessionRecord,

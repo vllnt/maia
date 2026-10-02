@@ -1,0 +1,489 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+
+import {
+  awaitSessionRunning,
+  createSessions,
+  MaiaClientError,
+  MAX_SESSION_CREATION_TASKS,
+  orderExecutionWorkspaces,
+  planSessionCreation,
+  type Session,
+  sessionCreateResultSchema,
+  type SessionCreationClient,
+  type SessionCreationOutcome,
+  sessionShowResultSchema,
+  sessionStartResultSchema,
+  turnSendResultSchema,
+  type Workspace,
+  workspaceListResultSchema,
+} from "../index.js";
+
+import { awaitSessionRunningWith } from "./effect.js";
+
+const at = "2026-10-02T12:00:00.000Z";
+
+const workspace = (
+  id: string,
+  patch: Partial<Pick<Workspace, "kind" | "name" | "state">> = {},
+) => ({
+  createdAt: at,
+  id,
+  kind: "git-worktree" as const,
+  name: id,
+  projectId: "project_alpha",
+  revision: "1",
+  schemaVersion: 1 as const,
+  state: "ready" as const,
+  updatedAt: at,
+  ...patch,
+});
+
+const receipt = (commandId: string, method: string, target: string) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId,
+  createdAt: at,
+  eventCursor: "1",
+  method,
+  receiptId: `receipt_${commandId}`,
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: target, type: method.startsWith("turn") ? "turn" : "session" },
+  updatedAt: at,
+});
+
+type Fault = (call: {
+  readonly commandId?: string;
+  readonly method: string;
+}) => "after" | "before" | undefined;
+
+const lost = () =>
+  new MaiaClientError("outcome_unknown", "The answer was lost.");
+
+/**
+ * A Node in memory with the idempotency the real one has: a command ID it
+ * already committed returns its first result as a duplicate. A Session runs
+ * after two reads, or fails when its ID is in `failing`.
+ */
+const makeNode = (fault?: Fault) => {
+  const sessions = new Map<string, Session>();
+  const committed = new Map<string, unknown>();
+  const turns: string[] = [];
+  const calls: string[] = [];
+  const reads = new Map<string, number>();
+  const failing = new Set<string>();
+  let inFlight = 0;
+  let peak = 0;
+  const once = async <TResult>(
+    method: string,
+    commandId: string | undefined,
+    commit: () => TResult,
+  ): Promise<TResult> => {
+    calls.push(`${method}:${commandId ?? ""}`);
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+    await Promise.resolve();
+    inFlight -= 1;
+    const injected = fault?.({
+      ...(commandId === undefined ? {} : { commandId }),
+      method,
+    });
+    if (injected === "before") throw lost();
+    const prior =
+      commandId === undefined ? undefined : committed.get(commandId);
+    const result = (prior ?? commit()) as TResult;
+    if (commandId !== undefined) committed.set(commandId, result);
+    if (injected === "after") throw lost();
+    return prior === undefined
+      ? result
+      : ({ ...(result as object), delivery: "duplicate" } as TResult);
+  };
+  const bump = (session: Session, state: Session["state"]): Session => {
+    const next = {
+      ...session,
+      revision: String(Number(session.revision) + 1),
+      state,
+    };
+    sessions.set(session.id, next);
+    return next;
+  };
+  const requireSession = (sessionId: string): Session => {
+    const session = sessions.get(sessionId);
+    if (session === undefined) throw new Error(`No ${sessionId}.`);
+    return session;
+  };
+  const client: SessionCreationClient = {
+    createSession: (parameters) =>
+      once("session.create", parameters.commandId, () => {
+        const id = `session_${String(sessions.size + 1)}`;
+        const session = {
+          createdAt: at,
+          id,
+          projectId: "project_alpha",
+          revision: "1",
+          schemaVersion: 4 as const,
+          state: "idle" as const,
+          updatedAt: at,
+          workspaceId: parameters.workspaceId,
+          workspaceRevision: "1",
+        };
+        sessions.set(id, session);
+        return sessionCreateResultSchema.parse({
+          delivery: "new",
+          method: "session.create",
+          receipt: receipt(parameters.commandId, "session.create", id),
+          session,
+        });
+      }),
+    listWorkspaces: (parameters) =>
+      once("workspace.list", undefined, () =>
+        workspaceListResultSchema.parse({
+          items: [
+            workspace("workspace_starting", { state: "provisioning" }),
+            workspace("workspace_branch"),
+            workspace("workspace_main", { kind: "local-main", name: "main" }),
+          ].filter((item) => item.projectId === parameters.projectId),
+          method: "workspace.list",
+        }),
+      ),
+    sendTurn: (parameters) =>
+      once("turn.send", parameters.commandId, () => {
+        const session = requireSession(parameters.sessionId);
+        if (session.revision !== parameters.expectedRevision)
+          throw new MaiaClientError("remote_error", "Stale.", {
+            remoteError: {
+              code: "revision_conflict",
+              message: "Stale.",
+              retryable: false,
+            },
+          });
+        const turnId = `turn_${String(turns.length + 1)}`;
+        turns.push(turnId);
+        const next = bump(session, "running");
+        return turnSendResultSchema.parse({
+          delivery: "new",
+          method: "turn.send",
+          receipt: receipt(parameters.commandId, "turn.send", turnId),
+          turn: {
+            createdAt: at,
+            id: turnId,
+            input: parameters.input,
+            revision: "1",
+            schemaVersion: 1,
+            sessionId: session.id,
+            sessionRevision: next.revision,
+            state: "queued",
+            updatedAt: at,
+          },
+        });
+      }),
+    showSession: (parameters) =>
+      once("session.show", undefined, () => {
+        const session = requireSession(parameters.sessionId);
+        const count = (reads.get(session.id) ?? 0) + 1;
+        reads.set(session.id, count);
+        const shown =
+          session.state === "starting" && count >= 2
+            ? bump(session, failing.has(session.id) ? "failed" : "running")
+            : session;
+        return sessionShowResultSchema.parse({
+          method: "session.show",
+          session: shown,
+        });
+      }),
+    startSession: (parameters) =>
+      once("session.start", parameters.commandId, () => {
+        const session = requireSession(parameters.sessionId);
+        return sessionStartResultSchema.parse({
+          delivery: "new",
+          method: "session.start",
+          receipt: receipt(parameters.commandId, "session.start", session.id),
+          session: bump(session, "starting"),
+        });
+      }),
+  };
+  return { calls, client, failing, peak: () => peak, turns };
+};
+
+const ids = () => {
+  let next = 0;
+  return (prefix: "command" | "request") => {
+    next += 1;
+    return `${prefix}_${String(next)}`;
+  };
+};
+
+const stages = (outcomes: readonly SessionCreationOutcome[]) =>
+  outcomes.map((outcome) => outcome.stage);
+
+void test("a plan splits lines, refuses oversized and surplus ones, and mints IDs once", async () => {
+  const node = makeNode();
+  const lines = [
+    "  first task ",
+    "",
+    "x".repeat(16 * 1024 + 1),
+    ...Array.from(
+      { length: MAX_SESSION_CREATION_TASKS },
+      (_, index) => `task ${String(index)}`,
+    ),
+  ];
+  const plan = await planSessionCreation(
+    node.client,
+    {
+      session: { executor: "codex-cli" },
+      split: "lines",
+      text: lines.join("\r\n"),
+      workspaceId: "workspace_named",
+    },
+    { newId: ids() },
+  );
+  assert.equal(plan.workspaceId, "workspace_named");
+  assert.equal(plan.items.length, MAX_SESSION_CREATION_TASKS);
+  assert.deepEqual(plan.items[0], {
+    commands: { create: "command_1", send: "command_2", start: "command_3" },
+    index: 0,
+    line: 1,
+    task: "first task",
+  });
+  assert.deepEqual(plan.refusals, [
+    { line: 3, reason: "too_long" },
+    { line: 35, reason: "over_batch_limit" },
+  ]);
+  assert.deepEqual(node.calls, []);
+});
+
+void test("without a Workspace a plan takes the Project's ready main checkout", async () => {
+  const node = makeNode();
+  const plan = await planSessionCreation(
+    node.client,
+    {
+      projectId: "project_alpha",
+      session: { executor: "claude-code" },
+      split: "whole",
+      text: "",
+    },
+    { newId: ids() },
+  );
+  assert.equal(plan.workspaceId, "workspace_main");
+  assert.deepEqual(
+    plan.items.map((item) => item.task),
+    [undefined],
+  );
+  await assert.rejects(
+    planSessionCreation(
+      node.client,
+      {
+        projectId: "project_alpha",
+        session: {},
+        split: "lines",
+        text: "go",
+        workspaceId: "workspace_starting",
+      },
+      { newId: ids() },
+    ),
+    (error) =>
+      error instanceof MaiaClientError && error.code === "invalid_request",
+  );
+  await assert.rejects(
+    planSessionCreation(
+      node.client,
+      {
+        session: {},
+        split: "lines",
+        text: " \n ",
+        workspaceId: "workspace_main",
+      },
+      { newId: ids() },
+    ),
+    /at least one task/u,
+  );
+  assert.deepEqual(
+    orderExecutionWorkspaces([
+      workspace("workspace_b", { name: "b" }),
+      workspace("workspace_main", { kind: "local-main", name: "z" }),
+      workspace("workspace_a", { name: "a" }),
+      workspace("workspace_failed", { state: "failed" }),
+    ]).map((item) => item.id),
+    ["workspace_main", "workspace_a", "workspace_b"],
+  );
+});
+
+void test("each task becomes a running Session whose first turn is that task, four at a time", async () => {
+  const node = makeNode();
+  const newId = ids();
+  const text = Array.from({ length: 6 }, (_, index) => `task ${String(index)}`);
+  const plan = await planSessionCreation(
+    node.client,
+    {
+      session: { executor: "codex-cli" },
+      split: "lines",
+      text: text.join("\n"),
+      workspaceId: "workspace_main",
+    },
+    { newId },
+  );
+  const reported: (readonly string[])[] = [];
+  const outcomes = await createSessions(node.client, plan, {
+    newId,
+    onProgress: (current) => reported.push(stages(current)),
+  });
+  assert.deepEqual(
+    stages(outcomes),
+    Array.from({ length: 6 }, () => "sent"),
+  );
+  assert.equal(node.turns.length, 6);
+  assert.ok(node.peak() <= 4);
+  assert.deepEqual(
+    reported[0],
+    Array.from({ length: 6 }, () => "pending"),
+  );
+  assert.deepEqual(outcomes[0]?.sent.send?.input, {
+    text: "task 0",
+    type: "text",
+  });
+  assert.equal(outcomes[0]?.sent.send?.commandId, plan.items[0]?.commands.send);
+});
+
+void test("a retry replays only unsettled items with the same IDs and never sends a turn twice", async () => {
+  const faults = new Map<string, "after" | "before">();
+  const node = makeNode((call) => {
+    const fault = faults.get(`${call.method}:${call.commandId ?? ""}`);
+    faults.delete(`${call.method}:${call.commandId ?? ""}`);
+    return fault;
+  });
+  const newId = ids();
+  const plan = await planSessionCreation(
+    node.client,
+    {
+      session: { executor: "codex-cli" },
+      split: "lines",
+      text: "one\ntwo\nthree",
+      workspaceId: "workspace_main",
+    },
+    { newId },
+  );
+  const [first, second, third] = plan.items;
+  if (first === undefined || second === undefined || third === undefined)
+    throw new Error("Three items.");
+  faults.set(`turn.send:${second.commands.send}`, "after");
+  faults.set(`session.create:${third.commands.create}`, "before");
+  const firstRun = await createSessions(node.client, plan, { newId });
+  assert.deepEqual(stages(firstRun), ["sent", "unknown", "unknown"]);
+  assert.deepEqual(firstRun[1]?.error, {
+    code: "outcome_unknown",
+    kind: "outcome_unknown",
+    operation: "turn.send",
+  });
+  assert.equal(node.turns.length, 2);
+
+  const before = node.calls.length;
+  const retried = await createSessions(node.client, plan, {
+    newId,
+    previous: firstRun,
+  });
+  assert.deepEqual(stages(retried), ["sent", "sent", "sent"]);
+  assert.equal(node.turns.length, 3);
+  assert.deepEqual(
+    retried.map((outcome) => outcome.turnId),
+    [firstRun[0]?.turnId, "turn_2", "turn_3"],
+  );
+  const replayed = node.calls.slice(before);
+  assert.equal(
+    replayed.some((call) => call.includes(first.commands.create)),
+    false,
+  );
+  assert.deepEqual(
+    replayed.filter((call) => call.startsWith("turn.send")),
+    [`turn.send:${second.commands.send}`, `turn.send:${third.commands.send}`],
+  );
+  assert.deepEqual(retried[1]?.sent.send, firstRun[1]?.sent.send);
+});
+
+void test("a Session that fails to start is refused with its state, and a task-less item settles once started", async () => {
+  const node = makeNode();
+  const newId = ids();
+  const plan = await planSessionCreation(
+    node.client,
+    {
+      session: {},
+      split: "lines",
+      text: "doomed",
+      workspaceId: "workspace_main",
+    },
+    { newId },
+  );
+  node.failing.add("session_1");
+  const [refused] = await createSessions(node.client, plan, { newId });
+  assert.equal(refused?.stage, "refused");
+  assert.deepEqual(refused?.error, {
+    code: "session_failed",
+    kind: "refused",
+    operation: "session.show",
+  });
+  assert.equal(node.turns.length, 0);
+
+  const empty = await planSessionCreation(
+    node.client,
+    { session: {}, split: "whole", text: "", workspaceId: "workspace_main" },
+    { newId },
+  );
+  const [started] = await createSessions(node.client, empty, { newId });
+  assert.equal(started?.stage, "started");
+  const again = await createSessions(node.client, empty, {
+    newId,
+    previous: started === undefined ? [] : [started],
+  });
+  assert.deepEqual(again, [started]);
+});
+
+void test("awaitSessionRunning resolves to the running Session, or to the last state at the deadline", async () => {
+  const node = makeNode();
+  const newId = ids();
+  const created = await node.client.createSession(
+    {
+      commandId: "command_a",
+      expectedRevision: "0",
+      workspaceId: "workspace_main",
+    },
+    { messageId: "request_a" },
+  );
+  await node.client.startSession(
+    {
+      commandId: "command_b",
+      expectedRevision: created.session.revision,
+      sessionId: created.session.id,
+    },
+    { messageId: "request_b" },
+  );
+  const running = await awaitSessionRunning(node.client, created.session.id, {
+    deadlineMilliseconds: 10_000,
+    newId,
+  });
+  assert.equal(running.state, "running");
+
+  const parked = {
+    method: "session.show" as const,
+    session: { ...created.session, state: "starting" as const },
+  };
+  const last = await Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        awaitSessionRunningWith(
+          { showSession: () => Effect.succeed(parked) },
+          parked.session.id,
+          {
+            deadlineMilliseconds: 5000,
+            nextId: (prefix) => Effect.sync(() => newId(prefix)),
+          },
+        ),
+      );
+      yield* TestClock.adjust("6 seconds");
+      return yield* Fiber.join(fiber);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+  assert.equal(last.state, "starting");
+});
