@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Effect } from "effect";
+import { type Duration, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+
+import type {
+  LiveTerminalControllerLease,
+  LiveTerminalSession,
+} from "../client/index.ts";
 
 import { terminalMutationAuthority } from "./command.ts";
 import {
@@ -13,6 +19,69 @@ import {
   revokeTerminalSessionAuthority,
   serializeTerminalMutation,
 } from "./resources.ts";
+
+const capability = {
+  assumption: "cooperative_unsandboxed_local_user_code_may_include_automation",
+  hardContainment: false,
+  limits: {
+    cpuTime: "unavailable",
+    memory: "unavailable",
+    processCount: "unavailable",
+    survivorCleanup: "unavailable",
+    wallTime: "cooperative",
+  },
+  measurementSources: {
+    host: "process_host",
+    knownMembers: "darwin_descendant_snapshot",
+  },
+  releaseQualified: false,
+  revocationPolicyRevision: "adr-009-local-user-interactive-terminal/v1",
+  sourceCandidate: true,
+  tier: "local_user_interactive_terminal",
+} as const;
+const lease: LiveTerminalControllerLease = {
+  capability,
+  epoch: "1",
+  expiresAt: "2099-01-01T00:00:00.000Z",
+  id: "controller_01",
+  revision: "1",
+  state: "active",
+  terminalGeneration: 1,
+  terminalId: "terminal_01",
+};
+const session: LiveTerminalSession = {
+  capability,
+  chunkHead: "0",
+  cleanup: { semantic: "known_identity_members", state: "pending" },
+  createdAt: "2026-08-11T22:00:00.000Z",
+  eventHead: "1",
+  generation: 1,
+  id: "terminal_01",
+  mutationHead: "1",
+  projectId: "project_01",
+  revision: "41",
+  schemaVersion: "maia.terminal-session/v1alpha1",
+  state: "running",
+  updatedAt: "2026-08-11T22:00:00.000Z",
+  viewport: { columns: 120, rows: 40 },
+  workspaceId: "workspace_01",
+  workspaceRevision: "1",
+};
+
+/** Runs both mutations at once while the test clock passes `after`. */
+const runConcurrently = (
+  mutations: readonly Effect.Effect<void>[],
+  after: Duration.Input,
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const both = yield* Effect.forkChild(
+        Effect.all(mutations, { concurrency: "unbounded" }),
+      );
+      yield* TestClock.adjust(after);
+      yield* Fiber.join(both);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
 
 void test("terminal mutation admission is bounded before serialized dispatch", () => {
   const resources = createTerminalSessionResources();
@@ -46,9 +115,7 @@ void test("terminal mutations observe the revision advanced by prior serialized 
       observedRevision = resources.terminalRevision ?? "";
     }),
   );
-  await Effect.runPromise(
-    Effect.all([first, second], { concurrency: "unbounded" }),
-  );
+  await runConcurrently([first, second], "5 millis");
   assert.equal(observedRevision, "2");
 });
 
@@ -72,11 +139,8 @@ void test("unknown mutation revocation fences queued work before it can reuse a 
   const resources = createTerminalSessionResources();
   const controller = new AbortController();
   resources.abort = controller;
-  resources.controller = {
-    expiresAt: "2099-01-01T00:00:00.000Z",
-    state: "active",
-  } as never;
-  resources.session = { revision: "41", state: "running" } as never;
+  resources.controller = lease;
+  resources.session = session;
   resources.terminalRevision = "42";
   resources.resizePending = { columns: 90, rows: 30 };
   resources.resizeRunning = true;
@@ -98,9 +162,8 @@ void test("unknown mutation revocation fences queued work before it can reuse a 
         terminalMutationAuthority(resources) !== undefined;
     }),
   );
-  await Effect.runPromise(
-    Effect.all([unknown, queued], { concurrency: "unbounded" }),
-  );
+  assert.notEqual(terminalMutationAuthority(resources), undefined);
+  await runConcurrently([unknown, queued], "5 millis");
 
   assert.equal(queuedAuthorityObserved, false);
   assert.equal(resources.abort, undefined);

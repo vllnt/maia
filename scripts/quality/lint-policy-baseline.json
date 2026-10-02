@@ -341,7 +341,6 @@
       "apps/cli/src/session/commands.test.ts": 2,
       "apps/cli/src/status/output/compact.test.ts": 1,
       "apps/cli/src/turn/turn.test.ts": 3,
-      "apps/client/src/features/terminal/client/port.test.ts": 2,
       "services/node/src/agent/definition-resolver.test.ts": 1,
       "services/node/src/application/control-request.test.ts": 3,
       "services/node/src/harness/application/requests.test.ts": 2,
