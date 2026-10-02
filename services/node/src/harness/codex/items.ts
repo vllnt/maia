@@ -304,8 +304,9 @@ export class CodexItemStream {
       case "error":
         this.#error(parameters);
         return;
+      case "turn/started":
       case "turn/completed":
-        this.#turnCompleted();
+        this.#turnBoundary(record.method);
     }
   }
 
@@ -366,10 +367,11 @@ export class CodexItemStream {
     };
   }
 
-  #turnCompleted(): void {
+  /** A turn that ended without turn/completed leaves no usage behind. */
+  #turnBoundary(method: "turn/completed" | "turn/started"): void {
     const usage = this.#usage;
     this.#usage = undefined;
-    if (usage === undefined) return;
+    if (usage === undefined || method === "turn/started") return;
     const item = usageDifference(usage.baseline, usage.latest);
     const key = "codex.usage";
     this.sink.itemStarted({ item, key });

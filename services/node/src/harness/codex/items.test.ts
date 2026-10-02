@@ -228,6 +228,53 @@ describe("Codex app-server item adapter (recorded fixtures)", () => {
   });
 });
 
+const usage = (total: number, last: number) => ({
+  method: "thread/tokenUsage/updated",
+  params: {
+    tokenUsage: {
+      last: {
+        cachedInputTokens: 0,
+        inputTokens: last,
+        outputTokens: 0,
+        reasoningOutputTokens: 0,
+        totalTokens: last,
+      },
+      total: {
+        cachedInputTokens: 0,
+        inputTokens: total,
+        outputTokens: 0,
+        reasoningOutputTokens: 0,
+        totalTokens: total,
+      },
+    },
+  },
+});
+
+describe("Codex token usage", () => {
+  it("counts only the current turn after a turn that never completed", async () => {
+    const records = await streamTurn((items) =>
+      Effect.sync(() => {
+        const stream = new CodexItemStream(items);
+        [
+          { method: "turn/started", params: {} },
+          usage(100, 100),
+          { method: "turn/started", params: {} },
+          usage(130, 30),
+          { method: "turn/completed", params: {} },
+        ].forEach((record) => {
+          stream.observe(classifyCodexRecord(record));
+        });
+        return "completed" as const;
+      }),
+    );
+    expect(
+      completedItems(records).map((record) =>
+        record.item.kind === "usage" ? record.item.inputTokens : undefined,
+      ),
+    ).toEqual([30]);
+  });
+});
+
 // Replays a recording as `codex app-server`: the handshake, then the fixture's
 // turn notifications after turn/start, and the rest after turn/interrupt.
 const REPLAY_DRIVER = `
