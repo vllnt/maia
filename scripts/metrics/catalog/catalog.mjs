@@ -1,0 +1,426 @@
+/**
+ * Every metric Maia tracks: what it measures, its owner, unit and better
+ * direction, its noise class, and the change that warns or fails. This
+ * catalog is the source of truth; docs/benchmarks.md lists the same IDs and
+ * a tooling test keeps the two in step.
+ *
+ * Noise classes: `exact` values repeat for the same source on the same
+ * platform (bytes, counts), so any change is real; `timing` values are wall
+ * time, compared with repeated samples on one machine and nowhere else.
+ */
+
+/**
+ * @typedef {"dx" | "health" | "node" | "observation" | "size" | "startup"} Suite
+ * @typedef {"bytes" | "count" | "min" | "ms" | "percent" | "s"} Unit
+ * @typedef {"higher" | "lower"} Direction
+ * @typedef {"exact" | "timing"} Noise
+ * @typedef {"export" | "job" | "package"} SubjectKind
+ */
+
+/**
+ * A change counts when the head is worse by at least `absolute` units and
+ * by at least `relative` of the base value.
+ * @typedef {Readonly<{ absolute: number; relative: number }>} Threshold
+ */
+
+/**
+ * @typedef {Readonly<{
+ *   description: string;
+ *   direction: Direction;
+ *   fail?: Threshold;
+ *   id: string;
+ *   noise: Noise;
+ *   owner: string;
+ *   perPlatform?: true;
+ *   status: "collected" | "planned";
+ *   subject?: SubjectKind;
+ *   suite: Suite;
+ *   unit: Unit;
+ *   warn?: Threshold;
+ * }>} MetricDefinition
+ */
+
+/** @typedef {Partial<MetricDefinition> & Readonly<{ description: string; owner: string }>} MetricFields */
+
+/** @type {ReadonlyArray<Suite>} */
+export const suites = Object.freeze([
+  "size",
+  "health",
+  "startup",
+  "node",
+  "observation",
+  "dx",
+]);
+
+/** What `pnpm metrics` runs without `--suite`: seconds, not minutes. */
+export const defaultSuites = Object.freeze(
+  /** @type {ReadonlyArray<Suite>} */ (["size", "health", "startup"]),
+);
+
+/** @type {Readonly<Record<Suite, string>>} */
+export const suiteDescriptions = Object.freeze({
+  dx: "developer loop durations (check:quality, tooling tests, typecheck per package)",
+  health: "codebase health counts (dependencies, baselines, tests)",
+  node: "existing Node benchmarks (startup budget, port lease, hold admission)",
+  observation: "the S12a observation benchmark (about four minutes)",
+  size: "artifact, package, bundle, declaration and install sizes",
+  startup: "CLI cold start",
+});
+
+const sizeWarn = { absolute: 1024, relative: 0.005 };
+const sizeFail = { absolute: 16 * 1024, relative: 0.05 };
+const bundleWarn = { absolute: 4096, relative: 0.01 };
+const bundleFail = { absolute: 64 * 1024, relative: 0.05 };
+const anyIncrease = { absolute: 1, relative: 0 };
+const fastTiming = { absolute: 2, relative: 0.05 };
+const benchmarkTiming = { absolute: 0.5, relative: 0.1 };
+const durationTiming = { absolute: 1, relative: 0.1 };
+
+/** @param {string} id @param {MetricFields} fields @returns {MetricDefinition} */
+const bytes = (id, fields) => ({
+  direction: "lower",
+  fail: sizeFail,
+  id,
+  noise: "exact",
+  status: "collected",
+  suite: "size",
+  unit: "bytes",
+  warn: sizeWarn,
+  ...fields,
+});
+
+/** @param {string} id @param {MetricFields} fields @returns {MetricDefinition} */
+const count = (id, fields) => ({
+  direction: "lower",
+  id,
+  noise: "exact",
+  status: "collected",
+  suite: "health",
+  unit: "count",
+  warn: anyIncrease,
+  ...fields,
+});
+
+/** @param {string} id @param {MetricFields} fields @returns {MetricDefinition} */
+const timing = (id, fields) => ({
+  direction: "lower",
+  id,
+  noise: "timing",
+  status: "collected",
+  suite: "node",
+  unit: "ms",
+  warn: benchmarkTiming,
+  ...fields,
+});
+
+const node = "services/node";
+const owners = "package owners";
+const tooling = "quality tooling";
+
+/** @type {ReadonlyArray<MetricDefinition>} */
+const sizeMetrics = [
+  bytes("cli.standalone.bytes", {
+    description: "Standalone CLI bundle, apps/cli/dist/bin/maia.mjs",
+    owner: "apps/cli",
+  }),
+  bytes("node.standalone.bytes", {
+    description: "Standalone Node bundle, services/node/dist/bin/maia-node.mjs",
+    owner: node,
+  }),
+  bytes("package.pack.bytes", {
+    description: "npm pack tarball of a public package",
+    owner: "release",
+    perPlatform: true,
+    subject: "package",
+  }),
+  bytes("package.pack.unpacked_bytes", {
+    description: "Unpacked npm pack contents of a public package",
+    owner: "release",
+    perPlatform: true,
+    subject: "package",
+  }),
+  count("package.pack.files", {
+    description: "Files in the npm pack of a public package",
+    owner: "release",
+    perPlatform: true,
+    subject: "package",
+    suite: "size",
+  }),
+  bytes("client.web.js.bytes", {
+    description: "Every web JavaScript bundle of the client export",
+    fail: bundleFail,
+    owner: "apps/client",
+    warn: bundleWarn,
+  }),
+  bytes("client.web.js.gzip_bytes", {
+    description: "The same bundles after gzip level 9",
+    fail: { absolute: 32 * 1024, relative: 0.05 },
+    owner: "apps/client",
+    warn: { absolute: 2048, relative: 0.01 },
+  }),
+  bytes("client.web.entry.bytes", {
+    description: "The web entry bundle the browser loads first",
+    fail: bundleFail,
+    owner: "apps/client",
+    warn: bundleWarn,
+  }),
+  count("client.web.js.files", {
+    description: "Web JavaScript bundles (chunks) of the client export",
+    owner: "apps/client",
+    suite: "size",
+  }),
+  count("protocol.declarations.files", {
+    description:
+      "Declaration files a protocol export reaches; its build enforces a ceiling",
+    owner: "packages/protocol",
+    subject: "export",
+    suite: "size",
+  }),
+  bytes("protocol.declarations.bytes", {
+    description: "Bytes of the declaration graph a protocol export reaches",
+    owner: "packages/protocol",
+    subject: "export",
+    warn: { absolute: 1024, relative: 0.01 },
+  }),
+  bytes("repository.install.bytes", {
+    description: "Installed package files under node_modules/.pnpm",
+    fail: { absolute: 32 * 1024 * 1024, relative: 0.05 },
+    owner: "repository",
+    perPlatform: true,
+    warn: { absolute: 1024 * 1024, relative: 0.01 },
+  }),
+  count("repository.lockfile.packages", {
+    description: "Package versions in pnpm-lock.yaml",
+    fail: { absolute: 20, relative: 0 },
+    owner: "repository",
+    suite: "size",
+  }),
+];
+
+/** @type {ReadonlyArray<MetricDefinition>} */
+const healthMetrics = [
+  count("dependencies.production", {
+    description: "dependencies and optionalDependencies of a package",
+    fail: anyIncrease,
+    owner: owners,
+    subject: "package",
+  }),
+  count("dependencies.development", {
+    description: "devDependencies of a package",
+    fail: anyIncrease,
+    owner: owners,
+    subject: "package",
+  }),
+  count("source.baseline.entries", {
+    description: "(rule, path) entries in the source-organization baseline",
+    fail: anyIncrease,
+    owner: tooling,
+  }),
+  count("source.baseline.occurrences", {
+    description: "Violations the source-organization baseline suppresses",
+    fail: anyIncrease,
+    owner: tooling,
+  }),
+  count("lint.baseline.findings", {
+    description: "Legacy lint-policy findings in the baseline",
+    fail: anyIncrease,
+    owner: tooling,
+  }),
+  count("tests.files", {
+    description: "Test files of a package",
+    direction: "higher",
+    owner: owners,
+    subject: "package",
+  }),
+  count("tests.declared", {
+    description: "Test cases declared in source (test( and it( calls)",
+    direction: "higher",
+    owner: owners,
+    subject: "package",
+  }),
+  count("tests.skipped", {
+    description: "Skipped and todo tests declared in source",
+    owner: owners,
+    subject: "package",
+  }),
+  count("tests.conditional", {
+    description:
+      "Tests that run under a condition (runIf, skipIf, skip: <expression>)",
+    owner: owners,
+    subject: "package",
+  }),
+  count("tests.flaky.known", {
+    description: "Tests named as flaky with their cause (R0b TQ0)",
+    owner: owners,
+    status: "planned",
+  }),
+  count("tests.owned_mocks", {
+    description: "Mocks of owned code outside the allow-list (R0b TQ0, TQ1)",
+    owner: owners,
+    status: "planned",
+    subject: "package",
+  }),
+  count("effect.gaps", {
+    description: "Non-Effect orchestration outside boundary adapters (R0b EF1)",
+    owner: owners,
+    status: "planned",
+    subject: "package",
+  }),
+  count("coverage.lines", {
+    description: "Line coverage per package (R0b TQ0, TQ2)",
+    direction: "higher",
+    owner: owners,
+    status: "planned",
+    subject: "package",
+    unit: "percent",
+  }),
+];
+
+/** @type {ReadonlyArray<MetricDefinition>} */
+const runtimeMetrics = [
+  timing("cli.start.version.ms", {
+    description: "One `maia --version` process, spawn to exit",
+    owner: "apps/cli",
+    suite: "startup",
+    warn: fastTiming,
+  }),
+  timing("cli.start.help.ms", {
+    description: "One `maia help` process, spawn to exit",
+    owner: "apps/cli",
+    suite: "startup",
+    warn: fastTiming,
+  }),
+  timing("node.start.bootstrap.p95.ms", {
+    description:
+      "Node process start to bootstrap, p95 of 30 starts (startup budget)",
+    owner: node,
+  }),
+  timing("node.start.readiness.p95.ms", {
+    description: "Node start to authenticated readiness, p95 of 30 starts",
+    owner: node,
+  }),
+  timing("node.start.database.p95.ms", {
+    description:
+      "The `database` startup phase (SQLite open and migrate), p95 of 30 starts",
+    owner: node,
+  }),
+  timing("node.request.status.p95.ms", {
+    description: "Authenticated loopback status read through the SDK, p95",
+    owner: node,
+  }),
+  timing("node.request.cli_status.p95.ms", {
+    description: "`maia status` against a running Node, p95",
+    owner: "apps/cli",
+  }),
+  timing("node.request.mutation.p95.ms", {
+    description:
+      "An accepted authenticated loopback mutation, p95 (needs a Node benchmark)",
+    owner: node,
+    status: "planned",
+  }),
+  timing("port_lease.acquire.p95.ms", {
+    description: "S16 port lease grant on a file database, p95 of 1,000 cycles",
+    owner: node,
+  }),
+  timing("hold.admission.p95.ms", {
+    description: "S20 held admission rejection in process, p95 of 30 trials",
+    owner: node,
+  }),
+  timing("hold.admission_http.p95.ms", {
+    description:
+      "S20 held admission rejection over authenticated HTTP from the built CLI, p95 of 20",
+    owner: node,
+  }),
+  timing("hold.fence.p95.ms", {
+    description: "S20 stop fence including runtime end, p95 of 30 trials",
+    owner: node,
+  }),
+  timing("observation.commit_to_subscriber.p95.ms", {
+    description: "S12a commit to subscriber after idle gaps, p95 of 100",
+    owner: node,
+    suite: "observation",
+  }),
+  timing("observation.idle_cpu.percent", {
+    description:
+      "S12a Node CPU over 60 idle seconds with every observation slot subscribed",
+    owner: node,
+    suite: "observation",
+    unit: "percent",
+    warn: { absolute: 0.2, relative: 0.25 },
+  }),
+];
+
+/** @param {string} id @param {MetricFields} fields @returns {MetricDefinition} */
+const developerTiming = (id, fields) =>
+  timing(id, { suite: "dx", unit: "s", warn: durationTiming, ...fields });
+
+/** @type {ReadonlyArray<MetricDefinition>} */
+const developerMetrics = [
+  developerTiming("dx.check_quality.s", {
+    description: "`pnpm check:quality` as run, Turborepo cache included",
+    owner: tooling,
+  }),
+  developerTiming("dx.test_tooling.s", {
+    description: "`pnpm test:tooling`",
+    owner: tooling,
+  }),
+  developerTiming("dx.typecheck_tooling.s", {
+    description: "`pnpm typecheck:tooling`",
+    owner: tooling,
+  }),
+  developerTiming("dx.typecheck.s", {
+    description: "Typecheck of one package without the Turborepo cache",
+    owner: owners,
+    subject: "package",
+  }),
+  developerTiming("dx.test.s", {
+    description: "Test suite of one package (from CI job timings)",
+    owner: owners,
+    status: "planned",
+    subject: "package",
+  }),
+  developerTiming("dx.ci.job.minutes", {
+    description: "Billed minutes of one CI job (Actions API)",
+    owner: tooling,
+    status: "planned",
+    subject: "job",
+    unit: "min",
+  }),
+  developerTiming("dx.hook.pre_commit.s", {
+    description: "The pre-commit hook as developers run it",
+    owner: tooling,
+    status: "planned",
+  }),
+  developerTiming("dx.hook.pre_push.s", {
+    description: "The pre-push hook as developers run it",
+    owner: tooling,
+    status: "planned",
+  }),
+];
+
+/** @type {ReadonlyArray<MetricDefinition>} */
+export const metricCatalog = Object.freeze([
+  ...sizeMetrics,
+  ...healthMetrics,
+  ...runtimeMetrics,
+  ...developerMetrics,
+]);
+
+const byId = new Map(metricCatalog.map((metric) => [metric.id, metric]));
+
+/** @param {string} id @returns {MetricDefinition | undefined} */
+export const findMetric = (id) => byId.get(id);
+
+/** @param {string} value @returns {ReadonlyArray<Suite>} */
+export const parseSuites = (value) => {
+  const names = value === "all" ? suites : value.split(",");
+  const unknown = names.filter(
+    (name) => !suites.includes(/** @type {Suite} */ (name)),
+  );
+  if (unknown.length > 0) {
+    throw new Error(
+      `Unknown suite ${unknown.join(", ")}; use all or ${suites.join(", ")}.`,
+    );
+  }
+  return /** @type {ReadonlyArray<Suite>} */ (names);
+};

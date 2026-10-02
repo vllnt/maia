@@ -1,0 +1,288 @@
+# Benchmarks and codebase metrics
+
+Status: source candidate for the first slice ([decision](./decisions.md#d-063)):
+`pnpm metrics`, `pnpm metrics:compare` and the CI `metrics` job on pushes to
+main. Rows marked planned in the catalog are not collected yet; the
+[roadmap](../ROADMAP.md#m0--continuous-measurement) owns their order.
+
+Every change to Maia should show what it did to size, speed and codebase
+health, better or worse, and a regression should ask for a decision instead
+of slipping in. The codebase measures itself: the catalog below is code
+(`scripts/metrics/catalog/catalog.mjs`), every snapshot is a JSON file, and
+the policy that fails or warns is the same locally and in CI.
+
+## Commands
+
+```sh
+pnpm metrics                                # size, health, startup -> .artifacts/metrics/<sha>.json
+pnpm metrics --suite node,observation       # the existing Node benchmarks (minutes)
+pnpm metrics --suite all --build            # every suite, after building
+pnpm metrics:compare                        # HEAD against its merge base with origin/main, same machine
+pnpm metrics:compare --base origin/main~3 --runs 20
+pnpm metrics:compare --snapshot <file>      # against a stored snapshot, as CI does
+```
+
+`pnpm metrics` writes `.artifacts/metrics/<sha>.json` (`<sha>-dirty.json`
+for an uncommitted tree; ignored by Git) and prints a table. A later run of
+other suites on the same revision and machine adds to that snapshot.
+`pnpm metrics:compare` builds the base in a temporary worktree under the
+system temp directory (installed from the shared pnpm store, built through
+this checkout's Turborepo cache), measures both trees on this machine, prints
+the comparison, writes `compare-<base>-<head>.json` beside the snapshots,
+and removes the worktree, also on Ctrl-C (`--keep-worktree` keeps it). Every
+subprocess gets a throwaway `MAIA_HOME`; nothing touches a running Node or
+`~/.maia`. The command exits 1 when a metric fails its policy.
+
+Wall time on a busy machine is noisy: both commands say so when the load
+average passes 70% of the CPUs. Compare wall time with
+`pnpm metrics:compare` only, never across machines or runs.
+
+## What the large projects do, and what we take
+
+| Practice                                                                                                 | Seen in                                                                                                                                                                                                                                                                                        | Here                                                                            |
+| -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Gate on metrics that machine load cannot move (instruction counts, bytes, type counts); trend wall time. | [rustc-perf](https://github.com/rust-lang/rustc-perf/blob/master/collector/README.md), [CodSpeed](https://codspeed.io/docs/instruments/cpu), [TypeScript](https://github.com/microsoft/TypeScript/wiki/Performance), [Deno](https://github.com/denoland/benchmark_data)                        | `exact` metrics gate; `timing` metrics trend in CI.                             |
+| Compare base and head on one machine, interleaved, after a warm-up.                                      | [Node.js compare.js](https://github.com/nodejs/node/blob/main/doc/contributing/writing-and-running-benchmarks.md), [TypeScript perf bot](https://github.com/microsoft/typescript-benchmarking), [Effect bundle job](https://github.com/Effect-TS/effect/blob/main/.github/workflows/check.yml) | `pnpm metrics:compare` alternates base-head and head-base rounds.               |
+| Require significance, and stricter when many metrics are compared.                                       | [Node.js](https://github.com/nodejs/node/blob/main/doc/contributing/writing-and-running-benchmarks.md) (Welch's t-test, two stars), [rustc-perf](https://github.com/rust-lang/rustc-perf/blob/master/docs/comparison-analysis.md) (IQR fence)                                                  | Welch's t-test, p < 0.01, a minimum effect per metric, a 95% interval.          |
+| A threshold per metric, matched to its noise.                                                            | [rustc-perf triage](https://github.com/rust-lang/rustc-perf/blob/main/triage/README.md), [Bencher](https://bencher.dev/docs/explanation/thresholds/)                                                                                                                                           | `warn` and `fail` in the catalog.                                               |
+| Shared CI runners vary by 10-20%; gate wall time on dedicated hardware or not at all.                    | [github-action-benchmark](https://github.com/benchmark-action/github-action-benchmark), [rustc-perf deployment](https://github.com/rust-lang/rustc-perf/blob/main/docs/deployment.md), [Bun](https://github.com/oven-sh/bun/issues/13810)                                                      | CI never fails on wall time.                                                    |
+| Accept a regression explicitly, never by quietly raising a threshold.                                    | [rustc](https://github.com/rust-lang/rust/pull/140748) (`perf-regression-triaged`), [CodSpeed](https://codspeed.io/docs/features/performance-checks)                                                                                                                                           | A `Metrics-Accepted` commit trailer.                                            |
+| Keep history as plain JSON, without a service.                                                           | [Deno](https://github.com/denoland/benchmark_data), [github-action-benchmark](https://github.com/benchmark-action/github-action-benchmark)                                                                                                                                                     | JSON snapshots; Actions artifacts in CI.                                        |
+| Check every merge after it lands, with a named triage owner.                                             | [rustc-perf triage](https://github.com/rust-lang/rustc-perf/blob/main/triage/README.md)                                                                                                                                                                                                        | Every push to main; each metric names an owner.                                 |
+| Size budgets per artifact, compressed size included.                                                     | [size-limit](https://github.com/ai/size-limit), [Effect](https://github.com/Effect-TS/effect/blob/main/.github/workflows/bundle-comment.yml)                                                                                                                                                   | Raw and gzip client bundles, standalone and pack sizes, with no new dependency. |
+
+## Catalog
+
+Owner names the code that owns the number. Noise: `exact` values repeat
+for the same source on one platform, so any change is real; `per platform`
+values (packs with native binaries, installed packages) compare only on the
+same platform; `timing` values are wall time. Warn and fail thresholds count
+a change when it is worse by both amounts. Wall time warns only when the
+change is also significant (p < 0.01) on one machine, and never fails.
+
+### Suite `size`
+
+| Metric                                    | Measures                                                                  | Owner             | Unit  | Better | Noise               | Warn             | Fail            |
+| ----------------------------------------- | ------------------------------------------------------------------------- | ----------------- | ----- | ------ | ------------------- | ---------------- | --------------- |
+| `cli.standalone.bytes`                    | Standalone CLI bundle, apps/cli/dist/bin/maia.mjs                         | apps/cli          | bytes | lower  | exact               | +1 KiB and +0.5% | +16 KiB and +5% |
+| `node.standalone.bytes`                   | Standalone Node bundle, services/node/dist/bin/maia-node.mjs              | services/node     | bytes | lower  | exact               | +1 KiB and +0.5% | +16 KiB and +5% |
+| `package.pack.bytes` per package          | npm pack tarball of a public package                                      | release           | bytes | lower  | exact, per platform | +1 KiB and +0.5% | +16 KiB and +5% |
+| `package.pack.unpacked_bytes` per package | Unpacked npm pack contents of a public package                            | release           | bytes | lower  | exact, per platform | +1 KiB and +0.5% | +16 KiB and +5% |
+| `package.pack.files` per package          | Files in the npm pack of a public package                                 | release           | count | lower  | exact, per platform | +1               |                 |
+| `client.web.js.bytes`                     | Every web JavaScript bundle of the client export                          | apps/client       | bytes | lower  | exact               | +4 KiB and +1%   | +64 KiB and +5% |
+| `client.web.js.gzip_bytes`                | The same bundles after gzip level 9                                       | apps/client       | bytes | lower  | exact               | +2 KiB and +1%   | +32 KiB and +5% |
+| `client.web.entry.bytes`                  | The web entry bundle the browser loads first                              | apps/client       | bytes | lower  | exact               | +4 KiB and +1%   | +64 KiB and +5% |
+| `client.web.js.files`                     | Web JavaScript bundles (chunks) of the client export                      | apps/client       | count | lower  | exact               | +1               |                 |
+| `protocol.declarations.files` per export  | Declaration files a protocol export reaches; its build enforces a ceiling | packages/protocol | count | lower  | exact               | +1               |                 |
+| `protocol.declarations.bytes` per export  | Bytes of the declaration graph a protocol export reaches                  | packages/protocol | bytes | lower  | exact               | +1 KiB and +1%   | +16 KiB and +5% |
+| `repository.install.bytes`                | Installed package files under node_modules/.pnpm                          | repository        | bytes | lower  | exact, per platform | +1 MiB and +1%   | +32 MiB and +5% |
+| `repository.lockfile.packages`            | Package versions in pnpm-lock.yaml                                        | repository        | count | lower  | exact               | +1               | +20             |
+
+### Suite `health`
+
+| Metric                                 | Measures                                                               | Owner           | Unit    | Better | Noise | Warn       | Fail |
+| -------------------------------------- | ---------------------------------------------------------------------- | --------------- | ------- | ------ | ----- | ---------- | ---- |
+| `dependencies.production` per package  | dependencies and optionalDependencies of a package                     | package owners  | count   | lower  | exact | +1         | +1   |
+| `dependencies.development` per package | devDependencies of a package                                           | package owners  | count   | lower  | exact | +1         | +1   |
+| `source.baseline.entries`              | (rule, path) entries in the source-organization baseline               | quality tooling | count   | lower  | exact | +1         | +1   |
+| `source.baseline.occurrences`          | Violations the source-organization baseline suppresses                 | quality tooling | count   | lower  | exact | +1         | +1   |
+| `lint.baseline.findings`               | Legacy lint-policy findings in the baseline                            | quality tooling | count   | lower  | exact | +1         | +1   |
+| `tests.files` per package              | Test files of a package                                                | package owners  | count   | higher | exact | +1         |      |
+| `tests.declared` per package           | Test cases declared in source (test( and it( calls)                    | package owners  | count   | higher | exact | +1         |      |
+| `tests.skipped` per package            | Skipped and todo tests declared in source                              | package owners  | count   | lower  | exact | +1         |      |
+| `tests.conditional` per package        | Tests that run under a condition (runIf, skipIf, skip: <expression>)   | package owners  | count   | lower  | exact | +1         |      |
+| `tests.flaky.known`                    | Tests named as flaky with their cause (R0b TQ0) (planned)              | package owners  | count   | lower  | exact | +1         |      |
+| `tests.owned_mocks` per package        | Mocks of owned code outside the allow-list (R0b TQ0, TQ1) (planned)    | package owners  | count   | lower  | exact | +1         |      |
+| `effect.gaps` per package              | Non-Effect orchestration outside boundary adapters (R0b EF1) (planned) | package owners  | count   | lower  | exact | +1         |      |
+| `coverage.lines` per package           | Line coverage per package (R0b TQ0, TQ2) (planned)                     | package owners  | percent | higher | exact | +1 percent |      |
+
+### Suite `startup`
+
+| Metric                 | Measures                                    | Owner    | Unit | Better | Noise  | Warn                    | Fail |
+| ---------------------- | ------------------------------------------- | -------- | ---- | ------ | ------ | ----------------------- | ---- |
+| `cli.start.version.ms` | One `maia --version` process, spawn to exit | apps/cli | ms   | lower  | timing | +2 ms and +5%, p < 0.01 |      |
+| `cli.start.help.ms`    | One `maia help` process, spawn to exit      | apps/cli | ms   | lower  | timing | +2 ms and +5%, p < 0.01 |      |
+
+### Suite `node`
+
+| Metric                           | Measures                                                                            | Owner         | Unit | Better | Noise  | Warn                       | Fail |
+| -------------------------------- | ----------------------------------------------------------------------------------- | ------------- | ---- | ------ | ------ | -------------------------- | ---- |
+| `node.start.bootstrap.p95.ms`    | Node process start to bootstrap, p95 of 30 starts (startup budget)                  | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.start.readiness.p95.ms`    | Node start to authenticated readiness, p95 of 30 starts                             | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.start.database.p95.ms`     | The `database` startup phase (SQLite open and migrate), p95 of 30 starts            | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.request.status.p95.ms`     | Authenticated loopback status read through the SDK, p95                             | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.request.cli_status.p95.ms` | `maia status` against a running Node, p95                                           | apps/cli      | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `node.request.mutation.p95.ms`   | An accepted authenticated loopback mutation, p95 (needs a Node benchmark) (planned) | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `port_lease.acquire.p95.ms`      | S16 port lease grant on a file database, p95 of 1,000 cycles                        | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `hold.admission.p95.ms`          | S20 held admission rejection in process, p95 of 30 trials                           | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `hold.admission_http.p95.ms`     | S20 held admission rejection over authenticated HTTP from the built CLI, p95 of 20  | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+| `hold.fence.p95.ms`              | S20 stop fence including runtime end, p95 of 30 trials                              | services/node | ms   | lower  | timing | +0.5 ms and +10%, p < 0.01 |      |
+
+### Suite `observation`
+
+| Metric                                    | Measures                                                                  | Owner         | Unit    | Better | Noise  | Warn                            | Fail |
+| ----------------------------------------- | ------------------------------------------------------------------------- | ------------- | ------- | ------ | ------ | ------------------------------- | ---- |
+| `observation.commit_to_subscriber.p95.ms` | S12a commit to subscriber after idle gaps, p95 of 100                     | services/node | ms      | lower  | timing | +0.5 ms and +10%, p < 0.01      |      |
+| `observation.idle_cpu.percent`            | S12a Node CPU over 60 idle seconds with every observation slot subscribed | services/node | percent | lower  | timing | +0.2 percent and +25%, p < 0.01 |      |
+
+### Suite `dx`
+
+| Metric                       | Measures                                                  | Owner           | Unit | Better | Noise  | Warn                      | Fail |
+| ---------------------------- | --------------------------------------------------------- | --------------- | ---- | ------ | ------ | ------------------------- | ---- |
+| `dx.check_quality.s`         | `pnpm check:quality` as run, Turborepo cache included     | quality tooling | s    | lower  | timing | +1 s and +10%, p < 0.01   |      |
+| `dx.test_tooling.s`          | `pnpm test:tooling`                                       | quality tooling | s    | lower  | timing | +1 s and +10%, p < 0.01   |      |
+| `dx.typecheck_tooling.s`     | `pnpm typecheck:tooling`                                  | quality tooling | s    | lower  | timing | +1 s and +10%, p < 0.01   |      |
+| `dx.typecheck.s` per package | Typecheck of one package without the Turborepo cache      | package owners  | s    | lower  | timing | +1 s and +10%, p < 0.01   |      |
+| `dx.test.s` per package      | Test suite of one package (from CI job timings) (planned) | package owners  | s    | lower  | timing | +1 s and +10%, p < 0.01   |      |
+| `dx.ci.job.minutes` per job  | Billed minutes of one CI job (Actions API) (planned)      | quality tooling | min  | lower  | timing | +1 min and +10%, p < 0.01 |      |
+| `dx.hook.pre_commit.s`       | The pre-commit hook as developers run it (planned)        | quality tooling | s    | lower  | timing | +1 s and +10%, p < 0.01   |      |
+| `dx.hook.pre_push.s`         | The pre-push hook as developers run it (planned)          | quality tooling | s    | lower  | timing | +1 s and +10%, p < 0.01   |      |
+
+## Snapshot `maia.metrics/v1`
+
+One measurement run of one revision on one machine, validated with Effect
+Schema (`scripts/metrics/snapshot/snapshot.mjs`). Metric metadata stays in
+the catalog, so a snapshot is small and today's catalog reads an old one. A
+measurement is exact (`value`), sampled (`samples` and their median as
+`value`) or unavailable (`status` and the `reason`, with the fix).
+
+```json
+{
+  "schema": "maia.metrics/v1",
+  "createdAt": "2026-10-02T02:58:07.512Z",
+  "source": { "revision": "<40 hex>", "dirty": false },
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v24.19.0",
+    "cpuModel": "Apple M2 Max",
+    "cpuCount": 12,
+    "memoryBytes": 34359738368,
+    "loadAverage": [14.1, 16.2, 13.6],
+    "ci": false
+  },
+  "suites": ["size", "health", "startup"],
+  "measurements": [
+    { "metric": "cli.standalone.bytes", "value": 259640 },
+    { "metric": "tests.files", "subject": "@maiaos/cli", "value": 51 },
+    { "metric": "cli.start.help.ms", "samples": [64.1, 66.0], "value": 65.05 },
+    {
+      "metric": "node.start.bootstrap.p95.ms",
+      "status": "unavailable",
+      "reason": "test:startup-budget:built wrote no evidence: ..."
+    }
+  ]
+}
+```
+
+A new field or meaning needs `maia.metrics/v2`.
+
+## History
+
+- **Locally:** `.artifacts/metrics/`, ignored by Git, one file per revision.
+- **In CI:** each passing `metrics` job uploads its snapshot as the
+  `maia-metrics-baseline` artifact (kept 90 days). The next run asks the
+  Actions API for the newest such artifact whose commit is an ancestor of
+  HEAD, downloads it and compares. A failed job uploads no baseline, so its
+  regression stays in scope until a commit fixes or accepts it, as
+  change-scope keeps a failed run's changes in scope.
+- **Why artifacts, not a branch or a service:** exact metrics can be measured
+  again from any commit, so Git already holds their full history; a snapshot
+  only saves the rebuild. Wall time never compares across runs. Artifacts need
+  no write permission, add nothing to the repository and no service. A
+  durable `metrics` branch for long-term dashboards is an
+  [open decision](#open-decisions).
+
+## Comparison
+
+- **Exact metrics:** head minus base; `relative` is that change over the
+  base. A worse change passes a threshold when it reaches both its absolute
+  and its relative amount.
+- **Timing metrics, same machine** (`--base`): one warm-up of each tree, then
+  `--runs` rounds that alternate base-head and head-base, so drift in load
+  falls on both sides. Welch's t-test compares the means; the report shows the
+  means, the change, its 95% confidence interval relative to the base, the
+  p-value and Node.js-style stars. A change counts when p < 0.01 and it passes
+  the metric's `warn` threshold. One sample per side gives `insufficient`.
+- **Timing metrics, stored snapshot** (CI): `trend`, never a verdict.
+- **Per-platform metrics** across platforms: `not comparable`.
+- Other verdicts: `new`, `removed`, `unavailable` (with both reasons) and
+  `trend` for a metric the catalog no longer has.
+
+## Regression policy
+
+| Where                  | Fails (blocks)                                                                                                                                                            | Warns                                                                 | Trends only             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------- |
+| pre-commit, pre-push   | nothing new: hooks stay fast; the existing absolute budgets keep running where they already run (CLI size locks in its tests, protocol declaration ceilings in its build) |                                                                       |                         |
+| CI, push to main       | an exact metric past `fail`: a new dependency, a larger lint or source-organization baseline, an artifact past its fail size, 20 more lockfile packages                   | an exact metric past `warn` (a GitHub annotation and the job summary) | wall time (CLI startup) |
+| `pnpm metrics:compare` | the same as CI, and the command exits 1                                                                                                                                   | the same, plus significant wall-time regressions on this machine      |                         |
+
+**Triage.** A failing `metrics` job turns main red with an annotation per
+metric. The metric's owner (catalog) either fixes it or accepts it in a
+commit on main that explains why:
+
+```text
+build(cli): bundle the coordinator MCP server
+
+Metrics-Accepted: cli.standalone.bytes The MCP server loads on demand (S4c)
+Metrics-Accepted: dependencies.production[@maiaos/cli] D-063 approved
+```
+
+A key without `[subject]` accepts every subject of that metric. The next run
+compares with the last passing baseline, sees the trailer in the range and
+passes; the baseline then moves. Accepting a warning is optional. Thresholds
+change only in a reviewed catalog commit.
+
+## CI job and its cost
+
+The `metrics` job runs after the quality job on pushes to main whose change
+selects any package (change-scope's `packages` output), so documentation-only
+pushes skip it; pull requests do not run it yet. It installs, restores the
+measured builds from the Turborepo cache, finds and downloads the baseline,
+runs `size`, `health` and `startup`, and uploads the report (30 days) and, when
+it passes, the next baseline (90 days).
+
+Estimated from today's CI step timings (pnpm and Node setup about 30 s,
+install 40-100 s, cache restore a few seconds) plus about 40 s of
+measurement: 2.5-4 minutes of wall time, billed as 3-4 Linux minutes per run
+(GitHub rounds each job up to a minute). The repository is private, so these
+count against the plan's minutes at the Linux rate; macOS minutes cost ten
+times as much, and this job never uses macOS. A full CI run today bills about
+55 minutes (the macOS job alone 20), so the job adds about 6%. Running the
+same steps inside the quality job would bill about 1 minute instead, at the
+cost of delaying every test job by that minute; a separate job keeps CI
+feedback as fast as before.
+
+## Limits
+
+- Test counts are static: a `test.each` table counts once, a test built in a
+  loop not at all. They trend; they never fail.
+- `test:startup-budget:built` fails before measuring on macOS arm64 today:
+  `scripts/lib/release-manifest-verifier.mjs` accepts native build metadata
+  protocol versions 1 and 2, and the build writes 3. Its Node startup metrics
+  stay unavailable until that is fixed. The Node bundle (2,999,442 bytes) is
+  also above that script's own 1,835,008-byte ceiling.
+- The port-lease and hold benchmarks have no package script; the runner
+  calls the Node package's Vitest with a file filter (`port-lease/benchmark`,
+  `hold/application`, `built-cli-hold`) until Node adds scripts after its
+  source migration.
+- The observation benchmark builds the Node's dependencies itself and takes
+  about four minutes.
+
+## Open decisions
+
+These need the owner's approval (a new service, permission or dependency):
+
+- **Durable history:** a `metrics` orphan branch that CI appends to, for
+  dashboards past 90 days. Needs `contents: write` in CI.
+- **Pull-request comments** with the comparison. Needs `pull-requests: write`
+  and a `workflow_run` workflow for forks.
+- **Hosted services:** [CodSpeed](https://codspeed.io/pricing) (instruction
+  counts in CI; a GitHub App and an npm plugin),
+  [Bencher](https://bencher.dev/docs/explanation/thresholds/) (cloud, or a
+  service to run), RelativeCI or bundlewatch (hosted bundle history).
+- **New dependencies:** size-limit for bundle budgets; Vitest `bench`
+  (already installed, but Vitest 5 changed its API) for micro-benchmarks.
+- **A dedicated benchmark runner** (self-hosted, tuned like rustc-perf's) to
+  gate wall time.
+- **A weekly triage owner** who reads the trends, as rustc does.

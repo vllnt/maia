@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+
+import {
+  cliStartSamples,
+  jsonLines,
+  startupEvidenceSamples,
+  typecheckSamples,
+} from "./runtime.mjs";
+
+/** @param {import("node:test").TestContext} context */
+const createRoot = (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-runtime-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  return root;
+};
+
+void test("reads the JSON lines a benchmark prints between other output", () => {
+  const output = [
+    " RUN  v4.1.10 /repo/services/node",
+    '{"budgetMs":10,"cycles":1000,"p50Ms":0.9,"p95Ms":1.5}',
+    "  {not json}",
+    "[1,2]",
+    ' {"measure":"hold_admission_rejection","p95Ms":1.1} ',
+    " Test Files  1 passed (1)",
+  ].join("\n");
+  assert.deepEqual(jsonLines(output), [
+    { budgetMs: 10, cycles: 1000, p50Ms: 0.9, p95Ms: 1.5 },
+    { measure: "hold_admission_rejection", p95Ms: 1.1 },
+  ]);
+});
+
+void test("times the built CLI with a throwaway home, or says how to build it", (context) => {
+  const root = createRoot(context);
+  const missing = cliStartSamples({ home: root, root });
+  assert.ok(missing.every((sample) => "status" in sample));
+  const cli = join(root, "apps/cli/dist/bin/maia.mjs");
+  mkdirSync(dirname(cli), { recursive: true });
+  writeFileSync(
+    cli,
+    'if (process.argv[2] === "help") process.exit(process.env.MAIA_HOME === "/fixture-home" ? 0 : 3);\nconsole.log("0.0.0");\n',
+  );
+  const samples = cliStartSamples({ home: "/fixture-home", root });
+  assert.deepEqual(
+    samples.map((sample) => [sample.metric, "value" in sample]),
+    [
+      ["cli.start.version.ms", true],
+      ["cli.start.help.ms", true],
+    ],
+  );
+  samples.forEach((sample) => {
+    assert.ok("value" in sample && sample.value > 0);
+  });
+});
+
+/** @param {number} p95Ms */
+const summary = (p95Ms) => ({ p50Ms: 1, p95Ms });
+
+const evidence = {
+  measurements: {
+    authenticatedReadiness: summary(120),
+    bootstrap: summary(90),
+    cliStatus: summary(70),
+    sdkStatus: summary(8),
+    startupPhases: [
+      { phase: "profile_paths", summary: summary(1) },
+      { phase: "database", summary: summary(30) },
+    ],
+  },
+};
+
+void test("maps startup-budget evidence to the Node startup metrics", () => {
+  assert.deepEqual(startupEvidenceSamples(evidence, "unused"), [
+    { metric: "node.start.bootstrap.p95.ms", value: 90 },
+    { metric: "node.start.readiness.p95.ms", value: 120 },
+    { metric: "node.start.database.p95.ms", value: 30 },
+    { metric: "node.request.status.p95.ms", value: 8 },
+    { metric: "node.request.cli_status.p95.ms", value: 70 },
+  ]);
+  const none = startupEvidenceSamples({}, "the budget failed first");
+  assert.equal(none.length, 5);
+  assert.ok(
+    none.every(
+      (sample) =>
+        "reason" in sample && sample.reason === "the budget failed first",
+    ),
+  );
+});
+
+/**
+ * A Turborepo run summary task that ran from 1 s to 4.5 s.
+ * @param {string} name @param {string} status @param {number} exitCode
+ */
+const task = (name, status, exitCode) => ({
+  cache: { status },
+  execution: { endTime: 4500, exitCode, startTime: 1000 },
+  package: name,
+  task: "typecheck",
+});
+
+void test("reads typecheck seconds per package from a Turborepo run summary", () => {
+  assert.deepEqual(
+    typecheckSamples({
+      tasks: [
+        task("@maiaos/sdk", "MISS", 0),
+        task("@maiaos/cli", "HIT", 0),
+        task("@maiaos/node", "MISS", 1),
+        { ...task("@maiaos/agent", "MISS", 0), task: "build" },
+      ],
+    }),
+    [{ metric: "dx.typecheck.s", subject: "@maiaos/sdk", value: 3.5 }],
+  );
+  assert.deepEqual(typecheckSamples({}), []);
+});

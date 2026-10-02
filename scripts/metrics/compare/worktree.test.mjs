@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+import {
+  initializeFixtureRepository,
+  runIsolatedGit,
+} from "../../lib/process.mjs";
+
+import { defaultBase, resolveCommit, withBaseWorktree } from "./worktree.mjs";
+
+/** @param {string} root @param {string} content */
+const commitFile = (root, content) => {
+  writeFileSync(join(root, "value.txt"), content);
+  runIsolatedGit({ arguments: ["add", "value.txt"], cwd: root });
+  runIsolatedGit({
+    arguments: ["commit", "--quiet", "-m", content],
+    cwd: root,
+  });
+  return runIsolatedGit({ arguments: ["rev-parse", "HEAD"], cwd: root }).trim();
+};
+
+/** @param {import("node:test").TestContext} context */
+const createRepository = (context) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-metrics-worktree-"));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  initializeFixtureRepository(root);
+  return root;
+};
+
+void test("resolves the default base from origin/main", (context) => {
+  const root = createRepository(context);
+  const first = commitFile(root, "first");
+  const second = commitFile(root, "second");
+  assert.equal(resolveCommit(root, "HEAD~1"), first);
+  assert.throws(() => resolveCommit(root, "no-such-ref"), /rev-parse/u);
+  assert.throws(() => defaultBase(root), /origin\/main is unavailable/u);
+  runIsolatedGit({
+    arguments: ["update-ref", "refs/remotes/origin/main", first],
+    cwd: root,
+  });
+  assert.equal(defaultBase(root), first, "where HEAD left origin/main");
+  runIsolatedGit({
+    arguments: ["update-ref", "refs/remotes/origin/main", second],
+    cwd: root,
+  });
+  assert.equal(
+    defaultBase(root),
+    first,
+    "HEAD on origin/main compares with its parent",
+  );
+});
+
+void test("measures the base in a temporary worktree and removes it", (context) => {
+  const root = createRepository(context);
+  const first = commitFile(root, "first");
+  commitFile(root, "second");
+  const kept = withBaseWorktree(
+    { commit: first, keep: false, root },
+    (path) => {
+      assert.equal(readFileSync(join(path, "value.txt"), "utf8"), "first");
+      assert.match(path, /maia-metrics-base-/u);
+      return path;
+    },
+  );
+  assert.equal(existsSync(kept), false);
+  assert.doesNotMatch(
+    runIsolatedGit({ arguments: ["worktree", "list"], cwd: root }),
+    /maia-metrics-base-/u,
+  );
+  assert.throws(() =>
+    withBaseWorktree({ commit: first, keep: false, root }, () => {
+      throw new Error("measurement failed");
+    }),
+  );
+  assert.doesNotMatch(
+    runIsolatedGit({ arguments: ["worktree", "list"], cwd: root }),
+    /maia-metrics-base-/u,
+    "a failed measurement removes the worktree too",
+  );
+});
