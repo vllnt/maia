@@ -13,7 +13,7 @@ instead.
 `packages/*`, `services/*`) except tests (`*.test.*`, `*.spec.*`), `testing/`
 support and declaration files. The site has no `src/`; package `scripts/` and
 repository tooling are out of scope (Effect applies there only to scripts that
-orchestrate processes, by review). Tests have their own rules.
+orchestrate processes, by review). [Tests](./testing.md) have their own rules.
 
 | Rule                    | Reports                                                                                                 | Write instead                                                                                            |
 | ----------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |

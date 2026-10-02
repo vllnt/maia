@@ -198,7 +198,7 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
 ## Quality
 
 - Add tests at the lowest useful boundary and a contract test for every
-  operation.
+  operation, following the [testing policy](./docs/testing.md).
 - Use deterministic clocks, IDs, transports and worker layers in tests.
 - Before handoff, verify formatting, types, tests, generated contracts and
   documentation (`pnpm check:quality`, `pnpm test`; see

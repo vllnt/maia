@@ -487,7 +487,11 @@ void test("reads the workspace catalog from working and staged policy", () => {
   }
 });
 
-const architectureConfigNames = ["sourceOrganization", "effectBoundaries"];
+const architectureConfigNames = [
+  "sourceOrganization",
+  "effectBoundaries",
+  "testQuality",
+];
 
 /** One finding per canonical architecture config the file does not compose. @param {string} path */
 const missingArchitecture = (path) =>
@@ -500,6 +504,7 @@ const architectureImports = (prefix) =>
   [
     ["sourceOrganization", "source-organization"],
     ["effectBoundaries", "effect-boundaries"],
+    ["testQuality", "test-quality"],
   ]
     .map(
       ([name, folder]) =>
@@ -547,8 +552,8 @@ void test("workspace configs require a used canonical architecture import", () =
   [
     `${profile} export default [...nodejs];`,
     `${profile} ${canonical} export default [...nodejs];`,
-    `${profile} import { sourceOrganization, effectBoundaries } from "./relaxed.mjs"; export default [...nodejs, ${architectureElements}];`,
-    `${profile} ${canonical} export default [...nodejs, "sourceOrganization", "effectBoundaries"];`,
+    `${profile} import { sourceOrganization, effectBoundaries, testQuality } from "./relaxed.mjs"; export default [...nodejs, ${architectureElements}];`,
+    `${profile} ${canonical} export default [...nodejs, "sourceOrganization", "effectBoundaries", "testQuality"];`,
   ].forEach((content) => {
     assert.deepEqual(
       inspectLintPolicy([{ content, path }]),
@@ -564,7 +569,7 @@ void test("workspace configs compose every canonical architecture config", () =>
   assert.deepEqual(
     inspectLintPolicy([
       {
-        content: `${profile} ${canonical} export default [...nodejs, sourceOrganization];`,
+        content: `${profile} ${canonical} export default [...nodejs, sourceOrganization, testQuality];`,
         path,
       },
     ]),
@@ -589,6 +594,7 @@ ${architectureImports("../../")}
 export default [
   sourceOrganization,
   effectBoundaries,
+  testQuality,
   {
     ignores: [
       ".next/**",

@@ -1221,4 +1221,5 @@ kill` or killing by name (how a sibling's server dies); glob reservations and
   profile's `@typescript-eslint/no-floating-promises`. Coverage runs on
   request, not on every push.
 - **Links:** [Effect boundaries](./effect.md),
+  [testing policy](./testing.md),
   [roadmap](../ROADMAP.md#r0b--effect-everywhere-minimal-dependencies-and-robust-tests).

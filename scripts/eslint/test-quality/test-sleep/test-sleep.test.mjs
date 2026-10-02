@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  applicationFile,
+  messagesOf,
+  reportsOf,
+  testFile,
+} from "../../effect-boundaries/testing/fixture.mjs";
+
+import { testSleep } from "./test-sleep.mjs";
+
+void test("accepts named hang guards, virtual time and timers inside child scripts", () => {
+  const text = `import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+const withDeadline = <T>(promise: Promise<T>, ms: number) =>
+  Promise.race([promise, new Promise<never>((_, reject) => { setTimeout(() => reject(new Error("late")), ms); })]);
+function hangGuard(child: { kill: () => void }) { return setTimeout(() => child.kill(), 5000); }
+const deadline = setTimeout(() => undefined, 30_000);
+let readinessGuard;
+readinessGuard = setInterval(() => undefined, 1000);
+const script = "setTimeout(() => process.exit(0), 10)";
+const program = Effect.sleep("1 second").pipe(Effect.zipRight(TestClock.adjust("1 second")));
+const setTimeout2 = (f: () => void) => f();
+`;
+  assert.deepEqual(reportsOf(testSleep, testFile(), text), []);
+});
+
+void test("rejects sleeps, timer promises and fake timers in Effect tests", () => {
+  const text = `import { setTimeout as sleep } from "node:timers/promises";
+import { Effect } from "effect";
+await new Promise((resolve) => setTimeout(resolve, 100));
+const timer = setTimeout(() => child.kill("SIGKILL"), 1000);
+globalThis.setInterval(poll, 25);
+vi.useFakeTimers();
+`;
+  assert.deepEqual(reportsOf(testSleep, testFile(), text), [
+    "timerPromises@1",
+    "sleep@3",
+    "sleep@4",
+    "sleep@5",
+    "fakeTimers@6",
+  ]);
+});
+
+void test("fake timers are fine without Effect, and application code is out of scope", () => {
+  assert.deepEqual(
+    reportsOf(testSleep, testFile(), "vi.useFakeTimers();\n"),
+    [],
+  );
+  assert.deepEqual(
+    reportsOf(testSleep, applicationFile(), "setTimeout(f, 1);\n"),
+    [],
+  );
+  assert.match(
+    messagesOf(testSleep, testFile(), "setTimeout(f, 1);\n")[0] ?? "",
+    /^Do not sequence a test with setTimeout: wait on the event itself .+ such as withDeadline \(docs\/testing\.md#time\)\.$/u,
+  );
+});

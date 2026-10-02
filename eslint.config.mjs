@@ -3,6 +3,7 @@ import { turbo } from "@vllnt/eslint-config/turbo";
 
 import { effectBoundaries } from "./scripts/eslint/effect-boundaries/index.mjs";
 import { sourceOrganization } from "./scripts/eslint/source-organization/index.mjs";
+import { testQuality } from "./scripts/eslint/test-quality/index.mjs";
 
 export default [
   {
@@ -19,6 +20,7 @@ export default [
   ...turbo,
   sourceOrganization,
   effectBoundaries,
+  testQuality,
   {
     files: ["services/node/src/storage/migrations/v009-v019/v014.ts"],
     rules: {

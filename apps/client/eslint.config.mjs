@@ -2,6 +2,7 @@ import { react } from "@vllnt/eslint-config/react";
 
 import { effectBoundaries } from "../../scripts/eslint/effect-boundaries/index.mjs";
 import { sourceOrganization } from "../../scripts/eslint/source-organization/index.mjs";
+import { testQuality } from "../../scripts/eslint/test-quality/index.mjs";
 
 export default [
   {
@@ -18,6 +19,7 @@ export default [
   ...react,
   sourceOrganization,
   effectBoundaries,
+  testQuality,
   {
     rules: {
       // This syntax-only rule mistakes Effect.forEach's callback for Array's thisArg.

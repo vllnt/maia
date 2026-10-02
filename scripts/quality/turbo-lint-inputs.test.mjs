@@ -68,8 +68,11 @@ const prepareWorkspace = (root) => {
   );
 };
 
-/** The Effect-boundary rules are lint inputs too. */
-const rulesetPolicies = ["scripts/eslint/effect-boundaries/policy/policy.mjs"];
+/** The Effect-boundary and test-quality rules are lint inputs too. */
+const rulesetPolicies = [
+  "scripts/eslint/effect-boundaries/policy/policy.mjs",
+  "scripts/eslint/test-quality/policy/policy.mjs",
+];
 
 /** @param {string} root @param {Readonly<{ baseline: boolean; config: boolean; rule: boolean }>} changed */
 const setRootInputs = (root, changed) => {

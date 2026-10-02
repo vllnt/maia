@@ -21,6 +21,7 @@ import {
   checkSourceOrganizationBaseline,
   listSourcePaths,
 } from "../eslint/source-organization/index.mjs";
+import { checkTestQuality } from "../eslint/test-quality/index.mjs";
 import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
@@ -381,7 +382,8 @@ const unsupportedIgnores = (content) =>
 
 /**
  * The repository's own ESLint configs, which every ESLint config composes:
- * source organization (D-061) and the R0b Effect-boundary rules.
+ * source organization (D-061) and the R0b Effect-boundary and test-quality
+ * rules.
  */
 const architectureConfigs = [
   {
@@ -392,6 +394,7 @@ const architectureConfigs = [
     module: "scripts/eslint/effect-boundaries/index.mjs",
     name: "effectBoundaries",
   },
+  { module: "scripts/eslint/test-quality/index.mjs", name: "testQuality" },
 ];
 
 /** @param {ts.Statement} statement @param {string} expected @param {string} exported */
@@ -1137,7 +1140,7 @@ export const readLintPolicyBaseline = (root) => {
 
 /**
  * The rule ledgers, which never grow, checked against the whole tree: source
- * organization and Effect boundaries.
+ * organization, Effect boundaries and test quality.
  * @param {string} root
  */
 export const checkRuleLedgers = (root) => {
@@ -1145,6 +1148,7 @@ export const checkRuleLedgers = (root) => {
   return [
     checkSourceOrganizationBaseline({ paths, root }),
     checkEffectBoundaries({ paths, root }),
+    checkTestQuality({ paths, root }),
   ];
 };
 

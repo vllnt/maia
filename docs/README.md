@@ -15,6 +15,8 @@ Current source status lives in the component READMEs and the
 - [Source organization](./source-organization.md): folder and module rules
 - [Effect boundaries](./effect.md): the Effect lint rules, boundary adapters
   and their baseline
+- [Testing policy](./testing.md): real boundaries over mocks, time, coverage
+  and the test-quality rules
 - [Decision log](./decisions.md): why each architectural choice was made
 
 ## Swarm coordination

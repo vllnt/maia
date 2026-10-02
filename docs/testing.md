@@ -1,0 +1,86 @@
+# Testing policy
+
+Status: Implemented for the rules marked **lint**; the rest is review
+([decision](./decisions.md#d-066)). Tests prefer real boundaries over mocks of
+owned code, because a mock can keep a test green while the real path is
+broken. The [`maia-test` ESLint rules](../scripts/eslint/test-quality/index.mjs)
+cover tests and `testing/` support in every workspace `src/`.
+
+## Boundary
+
+Test observable behavior through the owning public interface, at the lowest
+boundary that can fail for the real reason: pure logic as a unit, storage on
+real SQLite (`:memory:` or a temporary file with real migrations), transport
+over real authenticated loopback, a process contract against the built
+executable, and a user journey in `e2e/` on the exported artifact.
+
+## Doubles
+
+Prefer, in order: the real thing, a faithful fake, a stub, a mock. Doubles are
+allowed only for third-party APIs behind an owned adapter, OS and native
+facilities (procfs, signals, `ChildProcess`), and fault injection through a
+narrow typed port the production code already declares.
+
+- **lint** `owned-module-mock`: no `vi.mock`, `vi.doMock` or `mock.module` of
+  a relative, `@/` or `@maiaos/*` module.
+- **lint** `owned-double-cast`: no `as unknown as` into an owned type
+  (`LocalNodeClient`, `CliDependencies`, `NodeDatabaseResource`,
+  `ProcessResourceManagerService` and the like). SDK consumers build the real
+  client with `createLocalNodeClient` over a scripted transport; test invalid
+  input by passing `unknown` to the decoder. Owned aliases of an OS facility
+  are listed with a reason in the
+  [policy object](../scripts/eslint/test-quality/policy/policy.mjs).
+
+A fake shared by several test files lives in the owning scope's `testing/`,
+is owned by the real implementation's owner and passes the same contract
+cases as the live implementation.
+
+## Time
+
+Do not sleep to sequence a test: wait on the event (`Deferred`, `Latch`, a
+stream line, child IPC). Effect code runs under `TestClock`
+(`it.effect`/`it.layer` in Vitest, `TestClock.layer()` with `node:test`) and
+advances it with `TestClock.adjust`. A wall-clock deadline is only a hang
+guard, at least ten times the typical duration, never the assertion.
+
+- **lint** `test-sleep`: no `setTimeout`/`setInterval` call unless the
+  function or handle is named for a hang guard (`withDeadline`, `hangGuard`,
+  `deadline = setTimeout(…)`), no `node:timers/promises`, and no
+  `vi.useFakeTimers` in a file that imports Effect.
+
+## Hermetic runs
+
+The `node:test` preload (`scripts/lib/test-environment.mjs`) points
+`MAIA_HOME` at a throwaway directory and drops every `GIT_*` variable. Tests
+own their temporary directories and never touch `~/.maia`, the developer's
+repository or a non-loopback network.
+
+## Contracts and assertions
+
+Every callable operation has a protocol schema test, an SDK request test over
+a transport, a Node handler test on real SQLite and, where the CLI or SDK
+exposes it, a built-boundary test (`scripts/quality/registry-parity.mjs`).
+Assert outcomes (returned values, rows, receipts, events, emitted bytes); keep
+call assertions for "must not happen" guards.
+
+## Fixtures, snapshots and flakes
+
+Third-party fixtures are recorded from the real API, redacted, committed with
+the vendor version and date, and typed or decoded without casts. Avoid
+snapshots; CI never writes them. No global retries: fix a flaky test within a
+working day, or record it with its cause, owner and exit date.
+
+## Coverage
+
+Planned: line and branch coverage per package, measured and not gated:
+Node's built-in coverage for the `node:test` suites and `@vitest/coverage-v8`
+for protocol and Node. A bug fix includes a test that fails without the fix.
+
+## Baseline
+
+The `testQuality` section of `scripts/quality/lint-policy-baseline.json`
+holds the counts that predate these rules, per `(rule, path)`, and only
+shrinks, like the [Effect baseline](./effect.md#baseline). After a migration,
+run `node scripts/eslint/test-quality/audit/audit.mjs --prune`. The rules read
+syntax: a stub typed some other way or a sleep behind a helper passes them;
+reviewers still check those.

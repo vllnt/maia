@@ -1,5 +1,5 @@
 {
-  "description": "Legacy findings that predate the lint policy, the source-organization rules (D-061) and the R0b Effect-boundary rules. Every list may only shrink; roadmap R0a and R0b migrate them. `node scripts/eslint/<source-organization|effect-boundaries>/audit/audit.mjs --prune` lowers or removes entries of its section and never adds one.",
+  "description": "Legacy findings that predate the lint policy, the source-organization rules (D-061) and the R0b Effect-boundary and test-quality rules. Every list may only shrink; roadmap R0a and R0b migrate them. `node scripts/eslint/<source-organization|effect-boundaries|test-quality>/audit/audit.mjs --prune` lowers or removes entries of its section and never adds one.",
   "findings": [
     "apps/cli/src/cli/cli.ts: inline ESLint configuration comments are forbidden",
     "apps/cli/src/container/client.ts: inline ESLint configuration comments are forbidden",
@@ -338,6 +338,56 @@
       "services/node/src/runtime/process/resource/testing.ts": 1,
       "services/node/src/runtime/process/resource/tree/process-identity.ts": 1,
       "services/node/src/terminal/storage/live/lifecycle.ts": 1
+    }
+  },
+  "testQuality": {
+    "maia-test/owned-double-cast": {
+      "apps/cli/src/cli/cli.test.ts": 1,
+      "apps/cli/src/integration/commands.test.ts": 1,
+      "apps/cli/src/local-node/client.test.ts": 1,
+      "apps/cli/src/login/commands.test.ts": 1,
+      "apps/cli/src/login/login.test.ts": 1,
+      "apps/cli/src/mcp/calls.test.ts": 1,
+      "apps/cli/src/mcp/commands.test.ts": 1,
+      "apps/cli/src/mcp/server.test.ts": 1,
+      "apps/cli/src/port-lease/commands.test.ts": 1,
+      "apps/cli/src/project-workspace/metadata-commands.test.ts": 3,
+      "apps/cli/src/provider/commands.test.ts": 1,
+      "apps/cli/src/session/commands.test.ts": 2,
+      "apps/cli/src/status/output/compact.test.ts": 1,
+      "apps/cli/src/turn/turn.test.ts": 3,
+      "apps/client/src/features/terminal/client/port.test.ts": 2,
+      "packages/client-core/src/node-status/node-status.test.ts": 2,
+      "packages/client-core/src/presentation/live.test.ts": 3,
+      "packages/client-core/src/terminal/terminal.test.ts": 4,
+      "packages/client-core/src/workspace-scope/workspace-scope.test.ts": 5,
+      "services/node/src/agent/definition-resolver.test.ts": 1,
+      "services/node/src/application/control-request.test.ts": 3,
+      "services/node/src/harness/application/requests.test.ts": 2,
+      "services/node/src/harness/conversation/observation.test.ts": 1,
+      "services/node/src/harness/conversation/scheduler.test.ts": 1,
+      "services/node/src/harness/pi-managed/session-launch.test.ts": 1,
+      "services/node/src/harness/pi-managed/session-service.test.ts": 8,
+      "services/node/src/harness/pi-rpc/runtime-probe.integration.test.ts": 1,
+      "services/node/src/harness/pi-rpc/session-service.test.ts": 1,
+      "services/node/src/project-workspace/application/requests.test.ts": 1,
+      "services/node/src/runtime/connection-descriptor.test.ts": 1,
+      "services/node/src/runtime/process/resource/native-manager.integration.test.ts": 1,
+      "services/node/src/testing/pi-managed-operation-channel.ts": 2,
+      "services/node/src/voice/application.test.ts": 1
+    },
+    "maia-test/test-sleep": {
+      "packages/agent/src/extensions/process/manager.test.ts": 1,
+      "packages/agent/src/managed-worker/main.test.ts": 1,
+      "services/node/src/admin-monitor/admin-monitor.integration.test.ts": 1,
+      "services/node/src/admin-monitor/assets.test.ts": 2,
+      "services/node/src/execution/execution.integration.test.ts": 1,
+      "services/node/src/harness/pi-rpc/conversation.test.ts": 1,
+      "services/node/src/hold/hold.integration.test.ts": 1,
+      "services/node/src/project-workspace/repository/inspector.integration.test.ts": 1,
+      "services/node/src/runtime/process/resource/resource.integration.test.ts": 1,
+      "services/node/src/runtime/process/resource/tree/cleanup.test.ts": 1,
+      "services/node/src/session/testing/built-session-node.ts": 1
     }
   }
 }
