@@ -214,6 +214,21 @@ describe("a worker Session's own credential", () => {
             ? listed.result.items
             : undefined,
         ).toHaveLength(1);
+        expect(
+          yield* errorOf(
+            fixture.asSession(worker.credential, {
+              method: "port.lease.list",
+              parameters: {
+                afterCursor:
+                  "lease" in operatorLease
+                    ? (operatorLease.lease as { readonly leaseId: string })
+                        .leaseId
+                    : "",
+                limit: 10,
+              },
+            }),
+          ),
+        ).toBe("port_lease_not_found");
         yield* setGuards(fixture, { maxLeasesPerSession: 1 });
         expect(
           yield* errorOf(

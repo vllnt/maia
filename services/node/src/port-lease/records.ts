@@ -196,13 +196,24 @@ export const heldPorts = (database: DatabaseSync): ReadonlySet<number> =>
       .map((row) => Number(row.key)),
   );
 
+/** A cursor filtered by Session must be that Session's lease, so a page names no other. */
 const afterSequence = (
   database: DatabaseSync,
-  afterCursor: string | undefined,
-): number =>
-  afterCursor === undefined
-    ? 0
-    : requireStoredPortLease(database, afterCursor).sequence;
+  input: Pick<PortLeaseListParameters, "afterCursor" | "sessionId">,
+): number => {
+  if (input.afterCursor === undefined) return 0;
+  const stored = requireStoredPortLease(database, input.afterCursor);
+  if (
+    input.sessionId === undefined ||
+    (stored.lease.owner.kind === "session" &&
+      stored.lease.owner.sessionId === input.sessionId)
+  )
+    return stored.sequence;
+  throw makeNodeRuntimeError(
+    "port_lease_not_found",
+    "The port lease does not exist.",
+  );
+};
 
 /** One page of active leases; the cursor is the last lease id of the page. */
 export const listActivePortLeases = (
@@ -218,7 +229,7 @@ export const listActivePortLeases = (
        ORDER BY leases.sequence LIMIT ?`,
     )
     .all(
-      afterSequence(database, input.afterCursor),
+      afterSequence(database, input),
       input.sessionId ?? nothing,
       input.sessionId ?? nothing,
       input.limit + 1,
