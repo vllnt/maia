@@ -15,6 +15,10 @@ import {
   containerResultEffectSchema,
 } from "../container/effect-schema.js";
 import {
+  discoveryRequestEffectSchema,
+  discoveryResultEffectSchema,
+} from "../discovery/effect-schema.js";
+import {
   aggregateRevisionEffectSchema,
   protocolErrorEffectSchema,
   protocolErrorEnvelopeEffectSchema,
@@ -169,6 +173,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   connectionRequestEffectSchema,
   containerRequestEffectSchema,
   holdRequestEffectSchema,
+  discoveryRequestEffectSchema,
   terminalRequestPayloadEffectSchema,
   turnRequestPayloadEffectSchema,
   voiceRequestPayloadEffectSchema,
@@ -421,6 +426,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof connectionResultEffectSchema,
   typeof containerResultEffectSchema,
   typeof holdResultEffectSchema,
+  typeof discoveryResultEffectSchema,
   typeof terminalSuccessResultEffectSchema,
   typeof turnSuccessResultEffectSchema,
   typeof voiceSuccessResultEffectSchema,
@@ -453,6 +459,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     connectionResultEffectSchema,
     containerResultEffectSchema,
     holdResultEffectSchema,
+    discoveryResultEffectSchema,
     terminalSuccessResultEffectSchema,
     turnSuccessResultEffectSchema,
     voiceSuccessResultEffectSchema,

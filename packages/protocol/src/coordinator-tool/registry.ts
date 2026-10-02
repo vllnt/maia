@@ -91,6 +91,18 @@ const COORDINATOR_TOOLS = [
   },
   {
     description:
+      "List Claude Code, Codex and T3 sessions on this machine that Maia did not start: metadata only (ids, directory, repository, last activity, live or ended), grouped by Git repository. Content fields need includeContentFields. Next page: cursor set to the result nextCursor.",
+    operation: "discovery.sessions.list",
+    readOnly: true,
+  },
+  {
+    description:
+      "Read a bounded page of a native Claude Code or Codex session's past messages (text and summarized tool calls), by adopted Session or native id. Nothing is stored.",
+    operation: "session.history.read",
+    readOnly: true,
+  },
+  {
+    description:
       'Create a Session in a Workspace. Set executor ("codex-cli" or "claude-code") to let the Node pick the account with the most usage left, or connectionId to bind one account; a gateway connectionId also needs executor and may take a model; expectedRevision is "0". Without worktree the worker only reads the Workspace; with worktree.baseRef (a branch, tag or commit) it codes in its own new worktree on branch maia/<workspace-id>. Choose a unique commandId and reuse it to retry.',
     operation: "session.create",
   },

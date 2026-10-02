@@ -39,6 +39,20 @@ import type {
   ContainerShowResult,
 } from "../container/index.js";
 import type {
+  DiscoverySessionsListParameters,
+  DiscoverySessionsListResult,
+  ImportT3ConfirmParameters,
+  ImportT3ConfirmResult,
+  ImportT3PreviewParameters,
+  ImportT3PreviewResult,
+  SessionAdoptConfirmParameters,
+  SessionAdoptConfirmResult,
+  SessionAdoptPreviewParameters,
+  SessionAdoptPreviewResult,
+  SessionHistoryReadParameters,
+  SessionHistoryReadResult,
+} from "../discovery/index.js";
+import type {
   ProtocolEnvelope,
   ProtocolError,
   ProtocolRequestEnvelope,
@@ -355,6 +369,7 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"container.show", ContainerShowParameters>
   | LocalNodeRequest<"context.show", InvocationContextShowParameters>
+  | LocalNodeRequest<"discovery.sessions.list", DiscoverySessionsListParameters>
   | LocalNodeRequest<"execution.catalog.get", ExecutionCatalogGetParameters>
   | LocalNodeRequest<
       "execution.checkpoint.create",
@@ -420,6 +435,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"hold.place.preview", HoldPlacePreviewParameters>
   | LocalNodeRequest<"hold.release.confirm", HoldReleaseConfirmParameters>
   | LocalNodeRequest<"hold.release.preview", HoldReleasePreviewParameters>
+  | LocalNodeRequest<"import.t3.confirm", ImportT3ConfirmParameters>
+  | LocalNodeRequest<"import.t3.preview", ImportT3PreviewParameters>
   | LocalNodeRequest<
       "integration.apply.claude-code",
       IntegrationApplyClaudeCodeParameters
@@ -531,6 +548,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"run.task.list", OrchestrationTaskListParameters>
   | LocalNodeRequest<"run.task.show", OrchestrationTaskShowParameters>
   | LocalNodeRequest<"runtime.probe", RuntimeProbeParameters>
+  | LocalNodeRequest<"session.adopt.confirm", SessionAdoptConfirmParameters>
+  | LocalNodeRequest<"session.adopt.preview", SessionAdoptPreviewParameters>
   | LocalNodeRequest<
       "session.agent-permission.confirm",
       AgentPermissionConfirmParameters
@@ -543,6 +562,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.create", SessionCreateParameters>
   | LocalNodeRequest<"session.diff", SessionDiffParameters>
   | LocalNodeRequest<"session.events.list", SessionEventsListParameters>
+  | LocalNodeRequest<"session.history.read", SessionHistoryReadParameters>
   | LocalNodeRequest<"session.inbox.ack", SessionInboxAckParameters>
   | LocalNodeRequest<"session.inbox.check", SessionInboxCheckParameters>
   | LocalNodeRequest<"session.list", SessionListParameters>
@@ -749,6 +769,7 @@ export type LocalNodeSuccessResult =
   | ContainerRenameConfirmResult
   | ContainerRenamePreviewResult
   | ContainerShowResult
+  | DiscoverySessionsListResult
   | ExecutionRelocationApplyResult
   | ExecutionRelocationPlanResult
   | ExecutionRelocationReconcileResult
@@ -760,6 +781,8 @@ export type LocalNodeSuccessResult =
   | HoldPlacePreviewResult
   | HoldReleaseConfirmResult
   | HoldReleasePreviewResult
+  | ImportT3ConfirmResult
+  | ImportT3PreviewResult
   | InstalledHarnessListResult
   | IntegrationAuthorizationResult
   | InteractionCancelResult
@@ -794,6 +817,9 @@ export type LocalNodeSuccessResult =
   | RunLedgerTaskSettleResult
   | RunLedgerTaskShowResult
   | RuntimeProbeResult
+  | SessionAdoptConfirmResult
+  | SessionAdoptPreviewResult
+  | SessionHistoryReadResult
   | SessionResult
   | TerminalResult
   | TurnResult

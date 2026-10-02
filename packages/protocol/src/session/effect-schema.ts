@@ -124,6 +124,13 @@ export const sessionEffectSchema = Schema.Struct({
 const emptyPayloadEffectSchema = Schema.Record(Schema.String, Schema.Never);
 
 const createdPayloadEffectSchema = Schema.Struct({
+  /** An adopted Session resumes this native Claude Code or Codex session. */
+  adoptedFrom: Schema.optional(
+    Schema.Struct({
+      nativeId: protocolIdentifierEffectSchema,
+      workingDirectory: Schema.Literals(["original", "relocated"]),
+    }),
+  ),
   agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   /** The account the Session binds to, named or picked by the Node. */
   executor: Schema.optional(sessionExecutorEffectSchema),
