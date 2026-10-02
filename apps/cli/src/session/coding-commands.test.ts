@@ -31,6 +31,7 @@ const session = {
   workspaceRevision: "1",
   worktree,
 } as const;
+const skills = [{ digest: "c".repeat(64), name: "maia-worker" }] as const;
 const receipt = (method: string, revision: string) =>
   ({
     actorId: "actor_local_user",
@@ -104,6 +105,17 @@ const runCoding = async (argv: readonly string[]) => {
         calls.push(["diff", input]);
         return { ok: true as const, value: diffResult };
       }),
+    showSession: (sessionId) =>
+      Effect.sync(() => {
+        calls.push(["show", sessionId]);
+        return {
+          ok: true as const,
+          value: {
+            method: "session.show" as const,
+            session: { ...session, worktree: { ...worktree, skills } },
+          },
+        };
+      }),
   });
   const io: CliIo = {
     stderr: (text) => output.push(text),
@@ -141,6 +153,21 @@ void test("session create --base makes a coding Session in its own worktree", as
     created.output,
     "session_coder\tconnection_codex\tworkspace_coder\tmaia/workspace_coder\n",
   );
+});
+
+void test("session show lists the Skills injected into a coding Session with their digests", async () => {
+  const shown = await runCoding(["--json", "session", "show", session.id]);
+  assert.equal(shown.code, 0);
+  assert.deepEqual(shown.calls, [["show", session.id]]);
+  const parsed = JSON.parse(shown.output) as {
+    readonly result: {
+      readonly result: { readonly session: { readonly worktree: unknown } };
+    };
+  };
+  assert.deepEqual(parsed.result.result.session.worktree, {
+    ...worktree,
+    skills,
+  });
 });
 
 void test("session create --base refuses a reading Session and unsafe refs before transport", async () => {
