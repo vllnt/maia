@@ -81,9 +81,12 @@ const EFFECT_ENTRY_DELTA = 12;
 // declarations and the new entries grow the package to 325,943 packed and
 // 960,033 unpacked bytes. The usability pass (next steps in error messages,
 // field names in input errors, clearer coordinator tool descriptions) grows it
-// to 960,883 unpacked bytes and the standalone by 24 bytes.
-const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 325_943;
-const CURRENT_PRODUCT_UNPACKED_BYTES = 960_883;
+// to 960,883 unpacked bytes and the standalone by 24 bytes. S24 (D-071):
+// gateway login, model listing and the gateway Session options grow it to
+// 330,490 packed and 976,734 unpacked bytes and the standalone by 2,256
+// bytes, 1,308 bytes under the ceiling.
+const CURRENT_PRODUCT_PACKED_REFERENCE_BYTES = 330_490;
+const CURRENT_PRODUCT_UNPACKED_BYTES = 976_734;
 const PACK_REVIEW_RELATIVE = 0.05;
 const PACK_REVIEW_ABSOLUTE_BYTES = 64 * 1024;
 // Raised from 256 KiB for Effect 4.0.0 (D-065): the 16,916 bytes it needs
@@ -93,9 +96,9 @@ const STANDALONE_CEILING_BYTES = 288 * 1024;
 const STANDALONE_COMPARISON_BYTES = 248_047;
 const STANDALONE_COMPARISON_SHA256 =
   "905b3a533cd504d9af54c20a31a51d301aad6c4f182cd13899f89442eee23ed7";
-const CURRENT_PRODUCT_STANDALONE_BYTES = 291_348;
+const CURRENT_PRODUCT_STANDALONE_BYTES = 293_604;
 const CURRENT_PRODUCT_STANDALONE_SHA256 =
-  "81aa387457bcede8801683a43cc953caa1476081742930f483a93eec1dac0ad5";
+  "191f7cfdf68311fcbd038ffdaca7fdc95d4040541856aebd99290bdf2b49cb3f";
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =
