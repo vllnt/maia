@@ -49,6 +49,8 @@ export type CreateSessionInput = {
   readonly executor?: SessionCreateParameters["executor"];
   /** A model the gateway connection serves. */
   readonly model?: string;
+  /** What the Session's own credential reaches; the Node defaults to `worker`. */
+  readonly role?: SessionCreateParameters["role"];
   readonly workspaceId: string;
 };
 
@@ -96,6 +98,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
             : { definitionRef: input.definitionRef }),
           ...(input.executor === undefined ? {} : { executor: input.executor }),
           ...(input.model === undefined ? {} : { model: input.model }),
+          ...(input.role === undefined ? {} : { role: input.role }),
           workspaceId: input.workspaceId,
         },
         sessionCreateParametersSchema,

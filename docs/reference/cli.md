@@ -125,17 +125,17 @@ Error codes are lowercase protocol codes (`invalid_argument`,
 `maia: <message>` and, for an unknown outcome, the `maia receipt show` command
 to run.
 
-| Exit | Meaning                                                            |
-| ---: | ------------------------------------------------------------------ |
-|    0 | success                                                            |
-|   64 | usage error: invalid argument or unknown command                   |
-|   66 | resource not found                                                 |
-|   69 | Maia Node unavailable, or an unsupported Node.js runtime           |
-|   70 | other failure                                                      |
-|   74 | deadline exceeded, or `turn wait` ended before turns settled       |
-|   75 | temporary: saturated, held or retryable; try again later           |
-|   76 | outcome unknown: reconcile by command ID                           |
-|   77 | authentication failed, forbidden context override or `role_denied` |
+| Exit | Meaning                                                                |
+| ---: | ---------------------------------------------------------------------- |
+|    0 | success                                                                |
+|   64 | usage error: invalid argument or unknown command                       |
+|   66 | resource not found                                                     |
+|   69 | Maia Node unavailable, or an unsupported Node.js runtime               |
+|   70 | other failure                                                          |
+|   74 | deadline exceeded, or `turn wait` ended before turns settled           |
+|   75 | temporary: saturated, held, a full guard or retryable; try again later |
+|   76 | outcome unknown: reconcile by command ID                               |
+|   77 | authentication failed, forbidden context override or `role_denied`     |
 
 `maia agent` exits 2 on any error it reports itself, and 70 when the Agent
 payload cannot load.
@@ -162,7 +162,7 @@ stands for `maia [--json] [--profile <name>]`.
 … workspace list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … workspace show <workspace-id>
 … workspace repo add <workspace-id> <repository> --expected-revision <revision> [--name <name>] [--command-id <id>]
-… session create <workspace-id> [--command-id <id>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]
+… session create <workspace-id> [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]
 … session list --project <project-id> [--limit <1..100>] [--after <cursor>]
 … session show <session-id>
 … session events <session-id> [--limit <1..32>] [--after <session-cursor>]
@@ -199,6 +199,9 @@ Plus `help`, `version`, `recovery` and the [Agent launch grammar](#agent-launch-
     string tokens; the digest is `sha256:` plus 64 lowercase hex characters.
     They bind metadata only, never activation or provider authority; the Node
     rejects unknown references.
+- `session create --role` sets what the Session's own credential reaches:
+  `worker` (the default) or `orchestrator`
+  ([Session roles and Project guards](#session-roles-and-project-guards)).
 - `session observe` reads live runtime state for every running Session or for
   1–32 named IDs: runtime (`codex-cli`, `claude-code`, `pi`), running turn and
   elapsed time, native activity (record count, last record kind, idle time,
@@ -348,6 +351,37 @@ Advisory port leases (S16 `port` kind).
   reports per port whether something listens on it now (`probes[].inUse`; an
   asterisk in text output). Typed failures: `port_pool_exhausted` (retryable),
   `port_lease_not_found`, `port_lease_expired`, `port_lease_conflict`.
+
+#### Session roles and Project guards
+
+Session-bound worker credentials and fan-out guards (S18).
+
+```text
+… project guard show <project-id>
+… project guard set <project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>]
+```
+
+- One to one with `project.guard.show` (also the MCP tool
+  `project_guard_show`) and `project.guard.set` (human-only, with a receipt,
+  no MCP tool).
+- `show` prints the source (`default` at revision 0 until a person sets the
+  guards, then `project`), the revision and the four limits; JSON output is
+  the lossless result. Defaults: depth 1 (Sessions an operator creates cannot
+  create children), 8 live children per parent, 60 messages per Session per
+  minute and 8 port leases per Session.
+- `set` takes all four limits and replaces the guard at its exact revision;
+  `--command-id` defaults to a fresh one, and an unknown outcome names it for
+  `maia receipt show`.
+- The Node enforces the guards when a Session creates a child, sends a
+  message or leases a port. `guard_live_children_exceeded`,
+  `guard_messages_per_minute_exceeded` and
+  `guard_leases_per_session_exceeded` are retryable (exit 75).
+  `guard_depth_exceeded` is not (exit 70): a person must raise `--max-depth`.
+- A Session's role comes from `session create --role`. With its own
+  credential (see [Global grammar](#global-grammar)) a `worker` reaches
+  `context.show`, `node.status` and its own port leases; an `orchestrator`
+  also reaches `project.guard.show` and `session.create` in its Workspace.
+  Anything else fails with `role_denied` (exit 77).
 
 #### Emergency holds
 

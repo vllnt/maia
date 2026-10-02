@@ -164,6 +164,7 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     assert.equal(names.length, 32);
     assert.ok(names.includes("port_lease_acquire"));
     assert.ok(names.includes("run_ledger_task_settle"));
+    assert.ok(names.includes("project_guard_show"));
     assert.ok(names.includes("turn_send"));
     assert.ok(names.includes("session_events_list"));
     const contents: unknown[] = Array.isArray(status.content)

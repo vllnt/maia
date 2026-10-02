@@ -53,8 +53,9 @@ const APPROVED_ENTRY_COUNT = 71;
 // entries.
 const SLICE_ENTRY_DELTA = 118;
 // R0a source organization: the scope entry files (index.js and index.d.ts)
-// that cross-scope imports load add 60 entries and 784 standalone bytes.
-const SCOPE_ENTRY_DELTA = 60;
+// that cross-scope imports load add 60 entries and 784 standalone bytes; the
+// S18 project-guard scope and its output entry add four.
+const SCOPE_ENTRY_DELTA = 64;
 const OMITTED_BUILD_ENTRY_COUNT = 2;
 // EF2: the process runtime and its deferred Stdio reader (bootstrap/process,
 // bootstrap/stdio), the deferred CLI services (cli/services), the JSON

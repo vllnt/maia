@@ -48,7 +48,7 @@ commands from source candidates; `maia help <family>` shows one family.
 | ----------------------------------------- | ------------------------------------------------------------------------- |
 | `status`, `monitor`                       | Node readiness and health; a one-time loopback URL for the admin monitor  |
 | `login`, `connection`, `integration`      | Sign in worker accounts and model providers, usage, executable approval   |
-| `project`, `workspace`, `container`       | Register repositories, execution Workspaces and Workspace containers      |
+| `project`, `workspace`, `container`       | Register repositories, Project guards, Workspaces and containers          |
 | `session`, `turn`                         | Create, start, observe, stop and resume workers; send, wait and interrupt |
 | `receipt`                                 | Look up the outcome of any mutation by command ID                         |
 | `port`                                    | Advisory loopback port leases for Sessions sharing one machine            |
@@ -121,7 +121,7 @@ and answers are not exposed; the only human-only operation exposed is
 ([setup](../../README.md#4-drive-maia-from-claude-code-or-codex)). An invalid
 argument names the failing field in the error message.
 
-## Inside a worker Session
+## Worker Sessions, roles and guards (source candidate)
 
 A Codex or Claude Code Session that Maia launches gets its own credential in
 `MAIA_SESSION_CREDENTIAL` and the Node's loopback origin in `MAIA_NODE_ORIGIN`,
@@ -131,6 +131,17 @@ and manages its own port leases; an `orchestrator` may also read its Project's
 guards and create child Sessions. Anything else fails with `role_denied`
 (exit 77). Without a valid `MAIA_NODE_ORIGIN` the command fails closed; it
 never falls back to the operator's profile.
+
+```sh
+maia session create <workspace-id> --role orchestrator
+maia project guard show <project-id>
+maia project guard set <project-id> --expected-revision 0 --max-depth 2 \
+  --max-live-children 4 --max-messages-per-minute 60 --max-leases-per-session 8
+```
+
+A person sets a Project's guards; the Node enforces them when a Session
+creates a child, sends a message or leases a port. A full guard exits 75; the
+depth guard exits 70 until a person raises it.
 
 ## Emergency holds (source candidate)
 

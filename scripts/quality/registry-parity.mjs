@@ -60,6 +60,7 @@ const SOURCE_PATHS = {
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
   sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
   sdkPresentation: "packages/sdk/src/presentation/client.ts",
+  sdkProjectGuard: "packages/sdk/src/project-guard/project-guard.ts",
   sdkProjectWorkspace:
     "packages/sdk/src/project-workspace/project-workspace.ts",
   sdkProviderPool: "packages/sdk/src/provider-pool/provider-pool.ts",
@@ -316,6 +317,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkHold: RequiredSource;
  *   sdkInteraction: RequiredSource;
  *   sdkPortLease: RequiredSource;
+ *   sdkProjectGuard: RequiredSource;
  *   sdkRunLedger: RequiredSource;
  *   sdkPresentation: RequiredSource;
  *   sdkFeatureBindings: RequiredSource;
@@ -1742,6 +1744,7 @@ const loadSdkSources = (read) => ({
   sdkInteraction: read(SOURCE_PATHS.sdkInteraction),
   sdkPortLease: read(SOURCE_PATHS.sdkPortLease),
   sdkPresentation: read(SOURCE_PATHS.sdkPresentation),
+  sdkProjectGuard: read(SOURCE_PATHS.sdkProjectGuard),
   sdkProjectWorkspace: read(SOURCE_PATHS.sdkProjectWorkspace),
   sdkProviderPool: read(SOURCE_PATHS.sdkProviderPool),
   sdkRelocation: read(SOURCE_PATHS.sdkRelocation),
@@ -1787,6 +1790,7 @@ const requiredSourceFindings = (sources) =>
     sources.sdkHold,
     sources.sdkInteraction,
     sources.sdkPortLease,
+    sources.sdkProjectGuard,
     sources.sdkRunLedger,
     sources.sdkPresentation,
     sources.sdkFeatureBindings,
@@ -1817,6 +1821,7 @@ const sourcesAreComplete = (sources) =>
   sources.sdkHold.content !== false &&
   sources.sdkInteraction.content !== false &&
   sources.sdkPortLease.content !== false &&
+  sources.sdkProjectGuard.content !== false &&
   sources.sdkRunLedger.content !== false &&
   sources.sdkPresentation.content !== false &&
   sources.sdkFeatureBindings.content !== false &&
@@ -1910,6 +1915,7 @@ const parseAllSdkOperations = (required) => {
     [required.sdkHold, "HoldClient"],
     [required.sdkInteraction, "InteractionClient"],
     [required.sdkPortLease, "PortLeaseClient"],
+    [required.sdkProjectGuard, "ProjectGuardClient"],
     [required.sdkRunLedger, "RunLedgerClient"],
     [required.sdkPresentation, "PresentationClient"],
     [required.sdkProjectWorkspace, "ProjectWorkspaceClient"],

@@ -145,6 +145,11 @@ import {
   isPresentationResult,
 } from "../presentation/output/index.js";
 import {
+  type CliProjectGuardResult,
+  formatProjectGuardResult,
+  isProjectGuardResult,
+} from "../project-guard/output/index.js";
+import {
   type CliProjectMetadataResult,
   formatProjectMetadataResult,
   isProjectMetadataResult,
@@ -658,6 +663,7 @@ export type CliSuccessResult =
   | CliOrchestrationResult
   | CliPortLeaseResult
   | CliPresentationResult
+  | CliProjectGuardResult
   | CliProjectMetadataResult
   | CliProjectResult
   | CliProviderResult
@@ -1094,6 +1100,7 @@ type CliNodeSuccessResult = Exclude<
   | CliLoginResult
   | CliPortLeaseResult
   | CliPresentationResult
+  | CliProjectGuardResult
   | CliProjectMetadataResult
   | CliRunLedgerResult
   | CliStatusResult
@@ -1525,6 +1532,7 @@ const formatHumanSuccess = (result: CliSuccessResult): string => {
   if (isInteractionResult(result)) return formatInteractionResult(result);
   if (isConnectionResult(result)) return formatConnectionResult(result);
   if (isPortLeaseResult(result)) return formatPortLeaseResult(result);
+  if (isProjectGuardResult(result)) return formatProjectGuardResult(result);
   if (isRunLedgerResult(result)) return formatRunLedgerResult(result);
   if (isLoginListResult(result)) return formatLoginList(result);
   if (result.command === "help") return formatHumanHelp(result);
@@ -1591,8 +1599,16 @@ const writeError = (
   context.io.stderr(`maia: ${error.message}\n${recoveryHint}${usage}`);
 };
 
-/** `held` is the protocol's HOLD_ADMISSION_ERROR_CODE; a literal keeps the SDK out of startup. */
+/**
+ * `held` is the protocol's HOLD_ADMISSION_ERROR_CODE and the `guard_*`
+ * codes its retryable SESSION_GUARD_ERROR_CODES; literals keep the SDK out
+ * of startup. `guard_depth_exceeded` is absent and not retryable: a person
+ * must raise the Project's depth guard, so it exits 70 like a conflict.
+ */
 const TEMPORARY_ERROR_CODES: ReadonlySet<string> = new Set([
+  "guard_leases_per_session_exceeded",
+  "guard_live_children_exceeded",
+  "guard_messages_per_minute_exceeded",
   "held",
   "saturated",
 ]);

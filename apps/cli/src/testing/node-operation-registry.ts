@@ -445,6 +445,18 @@ const inventoryRows = [
     "maia [--json] [--profile <name>] project rename-confirm --input-stdin",
   ],
   [
+    1,
+    "project.guard.show",
+    "showProjectGuard",
+    "maia [--json] [--profile <name>] project guard show <project-id>",
+  ],
+  [
+    1,
+    "project.guard.set",
+    "setProjectGuard",
+    "maia [--json] [--profile <name>] project guard set <project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--command-id <id>]",
+  ],
+  [
     0,
     "project.list",
     "listProjects",
@@ -611,7 +623,7 @@ const inventoryRows = [
     0,
     "session.create",
     "createSession",
-    "maia [--json] [--profile <name>] session create <workspace-id> [--command-id <id>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]",
+    "maia [--json] [--profile <name>] session create <workspace-id> [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]",
   ],
   [
     0,

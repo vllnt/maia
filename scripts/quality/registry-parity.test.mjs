@@ -101,6 +101,8 @@ void test("accounts for every operation added since the stale 107 count", () => 
     "port.lease.list",
     "port.lease.release",
     "port.lease.renew",
+    "project.guard.set",
+    "project.guard.show",
   ].forEach((method) => {
     assert.equal(
       report.cases.filter((entry) => entry.method === method).length,

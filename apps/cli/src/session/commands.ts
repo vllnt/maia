@@ -42,6 +42,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--agent-definition",
   "--agent-definition-version",
   "--agent-definition-digest",
+  "--role",
 ]);
 
 const summarizeSessionCreation = (result: SessionCreateResult) => ({
@@ -97,6 +98,7 @@ const readSessionCreateOptions = (
     ...(connectionId === undefined ? {} : { connectionId }),
     ...(executor === undefined ? {} : { executor }),
     ...(model === undefined ? {} : { model }),
+    ...readSessionRole(parsed.options.get("--role")),
     workspaceId,
   };
   const definition = readDefinitionSelection(parsed.options, input);
@@ -117,6 +119,15 @@ const requireOneSelection = (input: CreateSessionInput): void => {
     throw new CliArgumentError(
       "Option '--model' needs '--connection' with a gateway connection.",
     );
+};
+
+/** `--role` bounds what the Session's own credential reaches; the Node defaults to `worker`. */
+const readSessionRole = (
+  value: string | undefined,
+): Pick<CreateSessionInput, "role"> => {
+  if (value === undefined) return {};
+  if (value === "worker" || value === "orchestrator") return { role: value };
+  throw new CliArgumentError("Option '--role' must be worker or orchestrator.");
 };
 
 /** `--executor` lets the Node pick the account with the most usage left. */

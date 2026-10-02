@@ -289,6 +289,12 @@ const HELP_USAGE_ROWS = [
   [candidate, 3, "project create-confirm --input-stdin"],
   [candidate, 3, "project rename-preview --input-stdin"],
   [candidate, 3, "project rename-confirm --input-stdin"],
+  [candidate, 3, "project guard show <project-id>"],
+  [
+    candidate,
+    3,
+    `project guard set <project-id>${expectedRevisionOption} --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64>${commandIdOption}`,
+  ],
   [implemented, 3, `project list${pageOptions}`],
   [implemented, 3, "project show <project-id>"],
   [
@@ -374,7 +380,7 @@ const HELP_USAGE_ROWS = [
   [
     implemented,
     6,
-    `session create <workspace-id>${commandIdOption} [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]`,
+    `session create <workspace-id>${commandIdOption} [--role <worker|orchestrator>] [--connection <connection-id> [--executor <codex-cli|claude-code>] [--model <id>] | --executor <codex-cli|claude-code> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>]`,
   ],
   [
     implemented,

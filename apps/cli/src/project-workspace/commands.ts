@@ -21,6 +21,7 @@ import {
   requirePositionals,
   writeNodeResult,
 } from "../command-line/index.js";
+import { runProjectGuardCommand } from "../project-guard/index.js";
 
 import type {
   AttachRepositoryInput,
@@ -246,10 +247,11 @@ export const runProjectCommand = (
     return runProjectMetadataCommand(tokens, context);
   if (subcommand === "add") return runProjectAdd(rest, context);
   if (subcommand === "context") return runProjectContextCommand(rest, context);
+  if (subcommand === "guard") return runProjectGuardCommand(rest, context);
   if (subcommand === "list") return runProjectList(rest, context);
   if (subcommand === "show") return runProjectShow(rest, context);
   throw new CliArgumentError(
-    "Usage: maia project <add|context|list|show|create-preview|create-confirm|rename-preview|rename-confirm>",
+    "Usage: maia project <add|context|guard|list|show|create-preview|create-confirm|rename-preview|rename-confirm>",
   );
 };
 

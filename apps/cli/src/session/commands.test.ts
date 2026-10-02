@@ -7,6 +7,9 @@ import type { CliDependencies, CliIo } from "../index.js";
 import { makeTestCli, unexpected } from "../testing/cli.js";
 import {
   absentNodeConnector,
+  answeringTransport,
+  scriptedConnection,
+  scriptedConnector,
   scriptedDependencies,
 } from "../testing/scripted-node.js";
 
@@ -1163,4 +1166,64 @@ void test("session observe rejects a stall window outside its bounds before any 
     results.map((result) => [result.code === 0, result.calls.length]),
     invalid.map(() => [false, 0]),
   );
+});
+
+void test("session create --role reaches the Node; another role is refused before it", async () => {
+  const requests: unknown[] = [];
+  const cli = makeTestCli(
+    scriptedDependencies(
+      scriptedConnector(
+        scriptedConnection(
+          answeringTransport(
+            {
+              delivery: "new",
+              method: "session.create",
+              receipt,
+              session,
+            },
+            requests,
+          ),
+        ),
+      ),
+    ),
+  );
+  const created = createIo();
+  assert.equal(
+    await cli(
+      [
+        "--json",
+        "session",
+        "create",
+        session.workspaceId,
+        "--command-id",
+        receipt.commandId,
+        "--role",
+        "orchestrator",
+      ],
+      "0.0.0",
+      created.io,
+    ),
+    0,
+  );
+  assert.deepEqual(requests, [
+    {
+      method: "session.create",
+      parameters: {
+        commandId: receipt.commandId,
+        expectedRevision: "0",
+        role: "orchestrator",
+        workspaceId: session.workspaceId,
+      },
+    },
+  ]);
+  const refused = createIo();
+  assert.equal(
+    await cli(
+      ["--json", "session", "create", session.workspaceId, "--role", "admin"],
+      "0.0.0",
+      refused.io,
+    ),
+    64,
+  );
+  assert.equal(requests.length, 1);
 });

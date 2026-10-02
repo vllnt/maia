@@ -11,6 +11,7 @@ import {
   portLeaseListParametersSchema,
   portLeaseReleaseParametersSchema,
   portLeaseRenewParametersSchema,
+  projectGuardShowParametersSchema,
   projectListParametersSchema,
   projectShowParametersSchema,
   receiptGetParametersSchema,
@@ -134,6 +135,12 @@ export const COORDINATOR_CALLS: ReadonlyMap<
     "port.lease.renew",
     validated(portLeaseRenewParametersSchema, (client, parameters, options) =>
       client.renewPortLease(parameters, options),
+    ),
+  ],
+  [
+    "project.guard.show",
+    validated(projectGuardShowParametersSchema, (client, parameters, options) =>
+      client.showProjectGuard(parameters, options),
     ),
   ],
   [

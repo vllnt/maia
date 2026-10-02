@@ -99,6 +99,7 @@ import type { McpCliDependencies } from "../mcp/index.js";
 import type { makeOrchestrationClient } from "../orchestration/index.js";
 import type { PortLeaseCliDependencies } from "../port-lease/index.js";
 import type { PresentationCliDependencies } from "../presentation/index.js";
+import type { ProjectGuardCliDependencies } from "../project-guard/index.js";
 import type {
   AttachRepositoryInput,
   AttachWorkspaceMembershipInput,
@@ -151,6 +152,7 @@ export type CliDependencies = Partial<
     McpCliDependencies &
     InteractionCliDependencies &
     PortLeaseCliDependencies &
+    ProjectGuardCliDependencies &
     ProjectMetadataCliDependencies &
     RunLedgerCliDependencies
 > & {

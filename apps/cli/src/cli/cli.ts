@@ -428,6 +428,7 @@ const loadPresentation = () => import("../presentation/index.js");
 const loadMcp = () => import("../mcp/index.js");
 const loadPortLease = () => import("../port-lease/index.js");
 const loadRunLedger = () => import("../run-ledger/index.js");
+const loadProjectGuard = () => import("../project-guard/index.js");
 
 const lazyDependencies = <
   TModule,
@@ -718,6 +719,11 @@ const makeDefaultCliDependencies = (
         "showRunLedgerTask",
       ],
     },
+  ),
+  ...lazyDependencies(
+    loadProjectGuard,
+    (module, node) => module.makeProjectGuardClient(node),
+    { ...binding, names: ["setProjectGuard", "showProjectGuard"] },
   ),
   ...lazyDependencies(loadMcp, (module, node) => module.makeMcpClient(node), {
     ...binding,
