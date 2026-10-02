@@ -31,7 +31,6 @@ const draft = (
   mode: "bulk",
   projectId: "project_3",
   text,
-  workspaceId: "workspace_3",
   ...extra,
 });
 
@@ -73,7 +72,7 @@ void test("a preview is the exact bounded list of tasks with fixed command IDs",
       const ids = preview.items.flatMap((item) => Object.values(item.commands));
       assert.equal(new Set(ids).size, ids.length);
       // The account read is the one request that reached the Node.
-      assert.deepEqual(node.calls, ["connection.list"]);
+      assert.deepEqual(node.calls, ["workspace.list", "connection.list"]);
       const empty = yield* Effect.flip(creation.preview(draft("\n  \n")));
       assert.equal(empty.reason, "invalid");
       const wrong = yield* Effect.flip(
@@ -200,4 +199,64 @@ void test("the sheet reads ready Workspaces and the executor's accounts", () =>
         ["account-1"],
       );
     }),
+  ));
+
+void test("a Session without a first message settles as created", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const node = makeFakeNode(fixture);
+      const creation = yield* makeSessionCreation(node.client);
+      const preview = yield* creation.preview(draft("", { mode: "single" }));
+      assert.equal(preview.items[0]?.task, undefined);
+      assert.deepEqual(
+        [preview.workspaceId, preview.workspaceName],
+        ["workspace_3", "local-main 3"],
+      );
+      const { report } = collect();
+      const outcomes = yield* creation.confirm(preview, preview, report);
+      assert.equal(outcomes[0]?.stage, "created");
+      const again = yield* creation.retry(preview, outcomes, report);
+      assert.equal(again[0]?.receipts.length, 2);
+      assert.equal(node.turns.size, 0);
+      const foreign = yield* Effect.flip(
+        creation.preview(draft("a", { workspaceId: "workspace_2" })),
+      );
+      assert.equal(foreign.reason, "invalid");
+    }),
+  ));
+
+void test("committed requests whose answers were lost replay to the same results", () =>
+  Effect.runPromise(
+    Effect.forEach(
+      ["session.create", "session.start", "turn.send"] as const,
+      (method) =>
+        Effect.gen(function* () {
+          const node = makeFakeNode(fixture);
+          const creation = yield* makeSessionCreation(node.client);
+          const { report } = collect();
+          const preview = yield* creation.preview(
+            draft(`after lost ${method}`),
+          );
+          node.loseNext(method);
+          const first = yield* creation.confirm(preview, preview, report);
+          assert.equal(first[0]?.stage, "unknown", method);
+          const second = yield* creation.retry(preview, first, report);
+          const created = [...node.sessions.keys()].filter((id) =>
+            id.startsWith("session_new_"),
+          );
+          // The replay answers from the committed record: one Session, one turn.
+          assert.deepEqual(
+            [
+              second[0]?.stage,
+              second[0]?.receipts.find((receipt) => receipt.method === method)
+                ?.delivery,
+              created.length,
+              node.turns.size,
+            ],
+            ["sent", "duplicate", 1, 1],
+            method,
+          );
+        }),
+      { discard: true },
+    ),
   ));

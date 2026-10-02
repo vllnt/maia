@@ -1,5 +1,5 @@
 import type { Container, ContainerProjectSummary, Session } from "@maiaos/sdk";
-import { Effect } from "effect";
+import { Effect, Ref } from "effect";
 
 import { type CockpitClient, type CockpitError, read } from "./client.js";
 
@@ -235,6 +235,36 @@ const assemble = (
   };
 };
 
+const unreadable: Pages<Session> = { items: [], truncated: true };
+
+/**
+ * Reads every Project's Sessions within one shared budget. A Project whose
+ * read fails leaves the copy partial instead of failing the whole load.
+ */
+const readAllSessions = (
+  client: CockpitClient,
+  projects: ReadonlyMap<string, IndexedProject>,
+  limits: PortfolioLimits,
+) =>
+  Effect.flatMap(Ref.make(limits.sessions), (budget) =>
+    Effect.forEach(
+      [...projects.keys()],
+      (projectId) =>
+        Ref.get(budget).pipe(
+          Effect.flatMap((left) =>
+            left <= 0
+              ? Effect.succeed(unreadable)
+              : readSessions(client, projectId, left),
+          ),
+          Effect.tap((page) =>
+            Ref.update(budget, (left) => left - page.items.length),
+          ),
+          Effect.catch(() => Effect.succeed(unreadable)),
+        ),
+      { concurrency: READ_CONCURRENCY },
+    ),
+  );
+
 /**
  * Loads the bounded portfolio once: Workspaces, their Projects and every
  * Project's Sessions, with a fixed read concurrency. Live updates then
@@ -255,11 +285,7 @@ export const loadPortfolioIndex = (
     );
     const grouped = groupProjects(members);
     const projects = firstProjects(grouped, limits.projects);
-    const sessionPages = yield* Effect.forEach(
-      [...projects.keys()],
-      (projectId) => readSessions(client, projectId, limits.sessions),
-      { concurrency: READ_CONCURRENCY },
-    );
+    const sessionPages = yield* readAllSessions(client, projects, limits);
     return assemble(nodeId, limits, {
       grouped,
       members,
@@ -295,6 +321,26 @@ export const applySessions = (
     ]),
   };
 };
+
+/**
+ * A fresh load merged under the same no-rollback rule: a Session the
+ * cockpit already holds at a newer revision keeps that revision.
+ */
+export const mergeFresher = (
+  previous: PortfolioIndex,
+  fresh: PortfolioIndex,
+): PortfolioIndex => ({
+  ...fresh,
+  sessions: new Map(
+    [...fresh.sessions].map(([id, session]) => {
+      const known = previous.sessions.get(id);
+      return [
+        id,
+        known !== undefined && isNewer(known, session) ? known : session,
+      ];
+    }),
+  ),
+});
 
 /** Whether the index already holds `revision` (or newer) of a Session. */
 export const holdsRevision = (

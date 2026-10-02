@@ -18,17 +18,25 @@ void test("ranks commands, scopes, Projects and in-scope Sessions by exact ID", 
       });
       const index = yield* loadPortfolioIndex(node.client, "local");
       const calls = node.calls.length;
-      const empty = searchLauncher(index, { kind: "all" }, "");
+      const empty = searchLauncher(index, { kind: "all" }, { input: "" });
       assert.ok(empty.some((result) => result.kind === "workspace"));
       assert.ok(!empty.some((result) => result.kind === "session"));
-      const project = searchLauncher(index, { kind: "all" }, "project 3");
+      const project = searchLauncher(
+        index,
+        { kind: "all" },
+        { input: "project 3" },
+      );
       assert.deepEqual(project[0], {
         detail: "Project · Workspace 1",
         kind: "project",
         projectId: "project_3",
         title: "Project 3",
       });
-      const commands = searchLauncher(index, { kind: "all" }, ">new");
+      const commands = searchLauncher(
+        index,
+        { kind: "all" },
+        { input: ">new" },
+      );
       assert.ok(
         commands.length > 0 &&
           commands.every((result) => result.kind === "command"),
@@ -37,15 +45,24 @@ void test("ranks commands, scopes, Projects and in-scope Sessions by exact ID", 
         commands[0]?.kind === "command" && commands[0].commandId,
         "session.new",
       );
-      const archive = searchLauncher(index, { kind: "all" }, ">archive")[0];
-      assert.ok(
-        archive?.kind === "command" && archive.unavailable !== undefined,
+      // Commands that cannot run on this Node or here stay hidden.
+      assert.deepEqual(
+        searchLauncher(index, { kind: "all" }, { input: ">archive" }),
+        [],
+      );
+      assert.deepEqual(
+        searchLauncher(
+          index,
+          { kind: "all" },
+          { available: (id) => id !== "composer.send", input: ">send the" },
+        ),
+        [],
       );
       // A Session jump stays inside the selected scope.
       const inScope = searchLauncher(
         index,
         { kind: "project", projectId: "project_1" },
-        "session_",
+        { input: "session_" },
       );
       const sessions = inScope.filter((result) => result.kind === "session");
       assert.deepEqual(
@@ -53,7 +70,8 @@ void test("ranks commands, scopes, Projects and in-scope Sessions by exact ID", 
         ["session_1_0", "session_1_1"],
       );
       assert.equal(
-        searchLauncher(index, { kind: "all" }, "zzz-no-match").length,
+        searchLauncher(index, { kind: "all" }, { input: "zzz-no-match" })
+          .length,
         0,
       );
       // Searching never reaches the Node.

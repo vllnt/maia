@@ -6,6 +6,7 @@ import {
   type Scope,
   Stream,
   SubscriptionRef,
+  SynchronizedRef,
 } from "effect";
 
 import { nextCompactId } from "../id-generator/index.js";
@@ -30,6 +31,7 @@ import {
   emptyPortfolioIndex,
   holdsRevision,
   loadPortfolioIndex,
+  mergeFresher,
   type PortfolioIndex,
   type PortfolioLimits,
 } from "./portfolio-index.js";
@@ -173,7 +175,7 @@ const loadIndex = (deps: CockpitDependencies, ref: Ref) =>
       onSuccess: (index) =>
         publish(ref, ({ error: _error, ...state }) => ({
           ...state,
-          index,
+          index: mergeFresher(state.index, index),
           status: "ready",
         })),
     }),
@@ -254,17 +256,32 @@ const applyBatch = (
   });
 
 /** One change feed for the whole Node, resubscribed after a loss. */
+/**
+ * One change feed for the whole Node. Each subscription reads the Node
+ * instance again, so a restarted Node or a failed first status read
+ * recovers. The snapshot that opens the first subscription follows the
+ * initial load and does not reload the index a second time.
+ */
 const followChanges = (deps: CockpitDependencies, ref: Ref) =>
   Effect.gen(function* () {
     const changes = yield* NodeChanges;
-    const instanceId = yield* deps.instance;
-    yield* changes.watch(instanceId).pipe(
+    const opening = yield* SynchronizedRef.make(true);
+    yield* Stream.unwrap(
+      Effect.map(deps.instance, (instanceId) => changes.watch(instanceId)),
+    ).pipe(
       Stream.retry(Schedule.spaced(RESUBSCRIBE_AFTER)),
       Stream.repeat(Schedule.spaced(RESUBSCRIBE_AFTER)),
       Stream.groupedWithin(512, COALESCE_WITHIN),
+      Stream.mapEffect((batch) =>
+        SynchronizedRef.getAndSet(opening, false).pipe(
+          Effect.map((first) =>
+            first ? batch.filter((change) => change.kind !== "resync") : batch,
+          ),
+        ),
+      ),
       Stream.runForEach((batch) => applyBatch(deps, ref, batch)),
     );
-  }).pipe(Effect.catch(() => Effect.void));
+  });
 
 /** Runtime health has no committed event, so one call per interval reads it. */
 const followRuntimes = (deps: CockpitDependencies, ref: Ref) =>

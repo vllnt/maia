@@ -44,8 +44,15 @@ const KIND_ORDER: readonly LauncherResult["kind"][] = [
   "session",
 ];
 
-const commandResults = (): readonly LauncherResult[] =>
-  COMMANDS.map((command) => ({
+/** Whether a command can run where the person is now. */
+export type CommandAvailability = (commandId: CommandId) => boolean;
+
+const commandResults = (
+  available: CommandAvailability,
+): readonly LauncherResult[] =>
+  COMMANDS.filter(
+    (command) => command.unavailable === undefined && available(command.id),
+  ).map((command) => ({
     commandId: command.id,
     detail: `Command · ${command.section}`,
     kind: "command",
@@ -98,26 +105,38 @@ const score = (result: LauncherResult, query: string): number => {
   return `${title} ${result.detail.toLowerCase()}`.includes(query) ? 1 : 0;
 };
 
+const candidates = (search: {
+  readonly available: CommandAvailability;
+  readonly commandsOnly: boolean;
+  readonly index: PortfolioIndex;
+  readonly query: string;
+  readonly scope: CockpitScope;
+}): readonly LauncherResult[] =>
+  search.commandsOnly
+    ? commandResults(search.available)
+    : [
+        ...commandResults(search.available),
+        ...portfolioResults(search.index),
+        ...(search.query === ""
+          ? []
+          : sessionResults(search.index, search.scope)),
+      ];
+
 /**
- * Ranked choices for a query. A leading `>` searches commands alone, and a
+ * Ranked choices for a query. Commands that cannot run here, or not on this
+ * Node, stay hidden. A leading `>` searches commands alone, and a
  * Session search stays inside the current scope. Searching reads the
  * client's copy of the index and sends nothing to the Node.
  */
 export const searchLauncher = (
   index: PortfolioIndex,
   scope: CockpitScope,
-  input: string,
+  search: { readonly available?: CommandAvailability; readonly input: string },
 ): readonly LauncherResult[] => {
+  const { available = () => true, input } = search;
   const commandsOnly = input.startsWith(">");
   const query = (commandsOnly ? input.slice(1) : input).trim().toLowerCase();
-  const candidates = commandsOnly
-    ? commandResults()
-    : [
-        ...commandResults(),
-        ...portfolioResults(index),
-        ...(query === "" ? [] : sessionResults(index, scope)),
-      ];
-  return candidates
+  return candidates({ available, commandsOnly, index, query, scope })
     .map((result) => ({
       result,
       score: query === "" ? 1 : score(result, query),

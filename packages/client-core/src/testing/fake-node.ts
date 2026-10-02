@@ -23,6 +23,8 @@ export type FakeNode = {
   readonly client: LocalNodeClient;
   /** Answers the next requests for `method` with this protocol error. */
   readonly failNext: (method: string, code: string, times?: number) => void;
+  /** Commits the next request for `method`, then loses its answer. */
+  readonly loseNext: (method: string) => void;
   readonly observe: Map<string, FakeRuntime>;
   /** `session.show` reads a starting Session needs before it runs. */
   readonly readyAfterShows: { value: number };
@@ -37,7 +39,7 @@ export type FakeFixture = {
   readonly workspaces: number;
 };
 
-type State = Omit<FakeNode, "client" | "failNext"> & {
+type State = Omit<FakeNode, "client" | "failNext" | "loseNext"> & {
   readonly commands: Map<string, object>;
   readonly fixture: FakeFixture;
 };
@@ -513,7 +515,15 @@ const answer = (state: State, failures: Failures, payload: unknown) => {
   const failure = failures.get(method);
   if (failure !== undefined && failure.times > 0) {
     failure.times -= 1;
-    return refusal(failure.code);
+    if (failure.code !== "lost") return refusal(failure.code);
+    run(
+      state,
+      method,
+      typeof parameters === "object" && parameters !== null
+        ? { ...parameters }
+        : {},
+    );
+    return refusal("outcome_unknown");
   }
   return run(
     state,
@@ -523,6 +533,15 @@ const answer = (state: State, failures: Failures, payload: unknown) => {
       : {},
   );
 };
+
+const faults = (failures: Failures) => ({
+  failNext: (method: string, code: string, times = 1) => {
+    failures.set(method, { code, times });
+  },
+  loseNext: (method: string) => {
+    failures.set(method, { code: "lost", times: 1 });
+  },
+});
 
 /** Seeds the fixture; Session 0 of every fifth Project has failed. */
 export const makeFakeNode = (fixture: FakeFixture): FakeNode => {
@@ -550,8 +569,6 @@ export const makeFakeNode = (fixture: FakeFixture): FakeNode => {
           ),
         ),
     }),
-    failNext: (method, code, times = 1) => {
-      failures.set(method, { code, times });
-    },
+    ...faults(failures),
   };
 };

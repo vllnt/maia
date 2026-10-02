@@ -8,6 +8,7 @@ import { makeNodeRegistry } from "../node-registry/index.js";
 import { type NodeChange, NodeChanges } from "../presentation/index.js";
 import { makeFakeNode } from "../testing/fake-node.js";
 
+import { CockpitError } from "./client.js";
 import { type CockpitState, makeCockpit } from "./cockpit.js";
 
 const fixture = {
@@ -260,4 +261,82 @@ void test("closing the scope stops the feed and the runtime reads", () =>
         observed,
       );
     }).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("the feed re-reads the Node instance after a failed first status read", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const node = makeFakeNode(fixture);
+        const queue = yield* Queue.unbounded<NodeChange>();
+        const reads = { count: 0 };
+        const instance = Effect.suspend(() => {
+          reads.count += 1;
+          return reads.count === 1
+            ? Effect.fail(
+                new CockpitError({
+                  message: "down",
+                  operation: "node.status",
+                  reason: "offline",
+                }),
+              )
+            : Effect.succeed("instance_one");
+        });
+        const cockpit = yield* makeCockpit({
+          client: node.client,
+          instance,
+          nodeId: "local",
+          registry: yield* makeNodeRegistry(),
+        }).pipe(Effect.provide(changesLayer(queue)));
+        yield* ready(cockpit);
+        yield* TestClock.adjust("3 seconds");
+        yield* settle;
+        assert.equal(reads.count, 2);
+        const target = node.sessions.get("session_0_1");
+        assert.ok(target);
+        node.sessions.set(target.id, {
+          ...target,
+          revision: "9",
+          state: "failed",
+        });
+        yield* Queue.offer(queue, {
+          aggregateTypes: ["session"],
+          changed: [{ id: target.id, revision: "9", type: "session" }],
+          kind: "records",
+        });
+        yield* settle;
+        yield* TestClock.adjust("200 millis");
+        yield* settle;
+        assert.equal(
+          (yield* cockpit.current).index.sessions.get(target.id)?.state,
+          "failed",
+        );
+        // A reload that reads an older copy never rolls the row back.
+        node.sessions.set(target.id, {
+          ...target,
+          revision: "4",
+          state: "idle",
+        });
+        yield* cockpit.reload;
+        assert.equal(
+          (yield* cockpit.current).index.sessions.get(target.id)?.revision,
+          "9",
+        );
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("one unreadable Project leaves a partial copy, not a failed load", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { cockpit, node } = yield* setup();
+        node.failNext("session.list", "authorization_failed");
+        yield* cockpit.reload;
+        const state = yield* cockpit.current;
+        assert.equal(state.status, "ready");
+        assert.equal(state.index.coverage, "truncated");
+        assert.equal(state.index.projects.size, 6);
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
   ));

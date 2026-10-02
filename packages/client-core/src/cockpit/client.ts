@@ -25,6 +25,31 @@ export type CockpitClient = Pick<
 >;
 
 /**
+ * Every Node operation the cockpit, creation and Session detail send. Each
+ * request names one of them, so a test can hold the Desktop allowlist
+ * against this list.
+ */
+export const COCKPIT_OPERATIONS = [
+  "connection.list",
+  "container.list",
+  "container.show",
+  "session.create",
+  "session.events.list",
+  "session.list",
+  "session.observe",
+  "session.show",
+  "session.start",
+  "session.stop",
+  "turn.interrupt",
+  "turn.send",
+  "turn.show",
+  "turn.wait",
+  "workspace.list",
+] as const;
+
+export type CockpitOperation = (typeof COCKPIT_OPERATIONS)[number];
+
+/**
  * Why a request did not succeed. `refused` carries the Node's protocol code
  * (for example `saturated` when an account has no free Session slot);
  * `declined` means a person declined the native confirmation and nothing was
@@ -133,7 +158,7 @@ type RequestOptions = {
 
 /** A read: a fresh message ID, the client deadline and bounded errors. */
 export const read = <T>(
-  operation: string,
+  operation: CockpitOperation,
   request: (options: RequestOptions) => Promise<T>,
 ): Effect.Effect<T, CockpitError> =>
   Effect.flatMap(nextCompactId("cockpit"), (messageId) =>
@@ -153,7 +178,7 @@ export const read = <T>(
  * Node may have committed it; callers reconcile with the same command ID.
  */
 export const mutate = <T>(
-  operation: string,
+  operation: CockpitOperation,
   request: (options: RequestOptions) => Promise<T>,
 ): Effect.Effect<T, CockpitError> =>
   read(operation, request).pipe(

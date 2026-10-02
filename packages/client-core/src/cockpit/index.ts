@@ -8,8 +8,12 @@ export {
   deriveAttention,
   MAX_ATTENTION_ITEMS,
 } from "./attention.js";
-export type { CockpitClient, CockpitErrorReason } from "./client.js";
-export { CockpitError, mutate, read } from "./client.js";
+export type {
+  CockpitClient,
+  CockpitErrorReason,
+  CockpitOperation,
+} from "./client.js";
+export { COCKPIT_OPERATIONS, CockpitError, mutate, read } from "./client.js";
 export type {
   Cockpit,
   CockpitDependencies,
@@ -41,7 +45,7 @@ export {
   previewCreation,
   previewDigest,
 } from "./creation.js";
-export type { LauncherResult } from "./launcher.js";
+export type { CommandAvailability, LauncherResult } from "./launcher.js";
 export { MAX_LAUNCHER_RESULTS, searchLauncher } from "./launcher.js";
 export type {
   IndexedProject,

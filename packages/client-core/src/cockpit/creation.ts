@@ -39,7 +39,8 @@ export type CreationDraft = {
   readonly mode: "bulk" | "single";
   readonly projectId: string;
   readonly text: string;
-  readonly workspaceId: string;
+  /** A ready execution Workspace of the Project; the main checkout by default. */
+  readonly workspaceId?: string;
 };
 
 /**
@@ -85,6 +86,7 @@ export type CreationPreview = {
   readonly refusals: readonly LineRefusal[];
   readonly warnings: readonly string[];
   readonly workspaceId: string;
+  readonly workspaceName: string;
 };
 
 export type CreationStage =
@@ -167,6 +169,7 @@ const canonical = (preview: Omit<CreationPreview, "digest">): string =>
     preview.dispatch,
     preview.projectId,
     preview.workspaceId,
+    preview.workspaceName,
     preview.executor,
     preview.connection?.connectionId ?? "",
     preview.expiresAt,
@@ -305,8 +308,25 @@ const makeItems = (
   );
 
 /**
+ * The execution Workspace the batch runs in. A named Workspace must be a
+ * ready Workspace of this Project; without a name, the main checkout.
+ */
+const chooseWorkspace = (client: CockpitClient, draft: CreationDraft) =>
+  Effect.flatMap(listExecutionWorkspaces(client, draft.projectId), (ready) => {
+    const chosen =
+      draft.workspaceId === undefined
+        ? ready[0]
+        : ready.find((workspace) => workspace.id === draft.workspaceId);
+    return chosen === undefined
+      ? Effect.fail(
+          invalid("This Project has no ready execution Workspace by that ID."),
+        )
+      : Effect.succeed(chosen);
+  });
+
+/**
  * Builds the exact, bounded batch to confirm. Nothing reaches the Node
- * except one `connection.list` read; this step chooses every command ID, so a
+ * except the `connection.list` and `workspace.list` reads; this step chooses every command ID, so a
  * retry after an unknown outcome reuses it.
  */
 export const previewCreation = (
@@ -317,6 +337,7 @@ export const previewCreation = (
     const { accepted, refusals } = splitLines(draft);
     if (accepted.length === 0)
       return yield* invalid("Add at least one task line.");
+    const workspace = yield* chooseWorkspace(client, draft);
     const connections = yield* readConnections(client, draft.executor);
     const connection = Option.getOrUndefined(
       yield* chooseConnection(connections, draft),
@@ -332,7 +353,8 @@ export const previewCreation = (
       projectId: draft.projectId,
       refusals,
       warnings: capacityWarnings(connection, accepted.length, now),
-      workspaceId: draft.workspaceId,
+      workspaceId: workspace.id,
+      workspaceName: workspace.name,
     };
     return { ...unsigned, digest: previewDigest(canonical(unsigned)) };
   });
@@ -503,7 +525,10 @@ const runItem = (context: ItemContext, item: CreationItem) =>
   Effect.gen(function* () {
     const created = yield* createStep(context, item);
     yield* startStep(context, item, created);
-    if (item.task === undefined) return;
+    if (item.task === undefined) {
+      yield* update(context, (outcome) => ({ ...outcome, stage: "created" }));
+      return;
+    }
     const running = yield* awaitRunning(context, created.id);
     yield* sendStep(context, { ...item, task: item.task }, running);
   }).pipe(

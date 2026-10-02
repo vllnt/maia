@@ -6,7 +6,7 @@ import { Effect } from "effect";
 
 import { type FakeNode, makeFakeNode } from "../testing/fake-node.js";
 
-import { makeSessionView } from "./session-view.js";
+import { makeSessionView, type SessionView } from "./session-view.js";
 import { finalTextTimeline, MAX_TIMELINE_TURNS } from "./timeline.js";
 
 const at = "2026-10-02T10:00:00.000Z";
@@ -106,22 +106,57 @@ void test("send uses the exact revision, clears the draft and keeps an uncertain
     }),
   ));
 
-void test("interrupt targets the running turn at its revision; wait reports settlement", () =>
+/** Lets the detached wait fiber finish against the in-memory Node. */
+const waited = (view: SessionView) =>
+  view.current.pipe(
+    Effect.tap(() => Effect.yieldNow),
+    Effect.repeat({ until: (state) => state.waiting !== true }),
+  );
+
+void test("interrupt confirms the exact open turn; wait runs apart and reports settlement", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const { node, view } = yield* setup();
       addTurn(node, 1, false);
       yield* view.refresh;
       yield* view.wait(2);
+      assert.equal((yield* view.current).waiting, true);
+      yield* waited(view);
       assert.equal((yield* view.current).notice?.kind, "still-running");
       assert.equal(node.calls.filter((call) => call === "turn.wait").length, 2);
       yield* view.interrupt;
+      assert.equal(
+        node.turns.get("turn_seed_1")?.state,
+        "running",
+        "nothing prepared: no request",
+      );
+      yield* view.prepareInterrupt;
+      const pending = (yield* view.current).pendingInterrupt;
+      assert.deepEqual(
+        [pending?.turnId, pending?.expectedRevision],
+        ["turn_seed_1", "2"],
+      );
+      node.failNext("turn.interrupt", "outcome_unknown");
+      yield* view.interrupt;
+      yield* view.cancelInterrupt;
+      assert.equal(
+        (yield* view.current).pendingInterrupt?.commandId,
+        pending?.commandId,
+      );
+      yield* view.interrupt;
       const state = yield* view.current;
       assert.deepEqual(state.notice, { action: "interrupt", kind: "accepted" });
+      assert.equal(state.pendingInterrupt, undefined);
       assert.equal(state.turns[0]?.state, "interrupted");
       const calls = node.calls.length;
-      yield* view.interrupt;
+      yield* view.prepareInterrupt;
+      assert.equal(
+        (yield* view.current).pendingInterrupt,
+        undefined,
+        "no open turn",
+      );
       yield* view.wait();
+      yield* waited(view);
       assert.equal(node.calls.length, calls, "nothing open: no request");
       addTurn(node, 2, true);
       addTurn(node, 3, false);
@@ -134,6 +169,7 @@ void test("interrupt targets the running turn at its revision; wait reports sett
         state: "completed",
       });
       yield* view.wait();
+      yield* waited(view);
       assert.equal((yield* view.current).notice?.kind, "settled");
     }),
   ));
