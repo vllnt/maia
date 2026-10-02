@@ -165,14 +165,20 @@ const createGateway = Effect.fn("Connection.createGateway")(function* (
   );
   yield* ensureConnectionConfigRoot(result);
   if (
-    "connection" in result &&
-    result.connection.configRoot.kind === "maia-managed"
+    result.method !== "connection.gateway.create" ||
+    result.connection.configRoot.kind !== "maia-managed"
   )
-    yield* storeGatewayKey(
-      result.connection.configRoot.path,
-      Redacted.make(request.parameters.apiKey),
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "storage_corrupt",
+        "The gateway record has no Maia-managed root for its key.",
+      ),
     );
-  return result;
+  const keyCustody = yield* storeGatewayKey(
+    result.connection.configRoot.path,
+    Redacted.make(request.parameters.apiKey),
+  );
+  return { ...result, keyCustody };
 });
 
 /** A bounded read of the gateway's model list with its stored key. */

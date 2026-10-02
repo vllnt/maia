@@ -104,6 +104,7 @@ describe("connection.gateway.create", () => {
         gateway: { baseUrl: "https://gateway.example.com" },
       },
       delivery: "new",
+      keyCustody: "stored",
     });
     const keyPath = join(
       accountsDirectory(),
@@ -117,7 +118,7 @@ describe("connection.gateway.create", () => {
     expect(allRows(services.sqlite)).not.toContain(KEY);
     await expect(
       run(services, createGateway("https://gateway.example.com")),
-    ).resolves.toMatchObject({ delivery: "duplicate" });
+    ).resolves.toMatchObject({ delivery: "duplicate", keyCustody: "kept" });
   });
 
   it("lets a retry with the same command id finish a gateway whose key failed to store", async () => {
@@ -131,7 +132,7 @@ describe("connection.gateway.create", () => {
     await chmod(root, 0o700);
     await expect(
       run(services, createGateway("https://gateway.example.com")),
-    ).resolves.toMatchObject({ delivery: "duplicate" });
+    ).resolves.toMatchObject({ delivery: "duplicate", keyCustody: "stored" });
     expect(await readFile(join(root, GATEWAY_KEY_FILE_NAME), "utf8")).toBe(
       `${KEY}\n`,
     );

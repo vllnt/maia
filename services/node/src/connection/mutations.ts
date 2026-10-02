@@ -402,9 +402,12 @@ const mutationResult = (
       ...common,
       method: request.method,
     });
+  // The store never sees the key; the application replaces `keyCustody` with
+  // what the key store did before the result leaves the Node.
   return request.method === "connection.gateway.create"
     ? connectionGatewayCreateResultSchema.parse({
         ...common,
+        keyCustody: "stored",
         method: request.method,
       })
     : revisionedResult(request, common);

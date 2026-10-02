@@ -6,12 +6,14 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection } from "@maiaos/protocol";
 import {
+  Clock,
   Crypto,
   Effect,
   FileSystem,
   Option,
   type PlatformError,
   Redacted,
+  Schedule,
 } from "effect";
 
 import {
@@ -38,7 +40,7 @@ const readFlags = constants.O_RDONLY | noFollow;
 const unsafeKey = (): NodeRuntimeError =>
   makeNodeRuntimeError(
     "configuration_invalid",
-    "The gateway API key is missing or unsafe: run 'maia login gateway' again for a new connection.",
+    "The gateway API key is missing or unsafe, so this gateway connection fails closed: disable it with 'maia connection disable' and run 'maia login gateway' with a new name.",
   );
 const storeFailure = (): NodeRuntimeError =>
   makeNodeRuntimeError(
@@ -133,23 +135,56 @@ const isTemporary = (name: string): boolean =>
 const isAlreadyExists = (error: PlatformError.PlatformError): boolean =>
   error.reason._tag === "AlreadyExists";
 
+/** A store finishes in well under this; an older temporary file is a crash's. */
+const STALE_TEMPORARY_MILLISECONDS = 60_000;
+
+const isStale = (
+  fileSystem: FileSystem.FileSystem,
+  path: string,
+  now: number,
+) =>
+  fileSystem.stat(path).pipe(
+    Effect.map((info) =>
+      Option.match(info.mtime, {
+        onNone: () => false,
+        onSome: (modified) =>
+          now - modified.getTime() > STALE_TEMPORARY_MILLISECONDS,
+      }),
+    ),
+    Effect.orElseSucceed(() => false),
+  );
+
 /**
- * Removes temporary files an interrupted store left behind, so a key linked
- * before a crash has one hard link again and reads.
+ * Removes temporary files a crashed store left behind, so a key linked
+ * before the crash has one hard link again and reads. A recent temporary
+ * file belongs to a store still running and stays.
  */
 const removeStaleTemporaries = (
   fileSystem: FileSystem.FileSystem,
   root: string,
 ) =>
-  fileSystem.readDirectory(root).pipe(
-    Effect.flatMap((names) =>
-      Effect.forEach(
-        names.filter(isTemporary),
-        (name) => fileSystem.remove(join(root, name)),
-        { discard: true },
-      ),
-    ),
-    Effect.mapError(storeFailure),
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const names = yield* fileSystem.readDirectory(root);
+    yield* Effect.forEach(
+      names.filter(isTemporary).map((name) => join(root, name)),
+      (path) =>
+        isStale(fileSystem, path, now).pipe(
+          Effect.flatMap((stale) =>
+            stale ? fileSystem.remove(path) : Effect.void,
+          ),
+        ),
+      { discard: true },
+    );
+  }).pipe(Effect.mapError(storeFailure));
+
+/**
+ * A concurrent store holds a second link to the key until it removes its
+ * temporary file, so a read retries briefly before it fails closed.
+ */
+const readSettledKey = (root: string) =>
+  readGatewayKey(root).pipe(
+    Effect.retry({ schedule: Schedule.spaced("25 millis"), times: 8 }),
   );
 
 const writeTemporary = (path: string, key: Redacted.Redacted) =>
@@ -209,7 +244,7 @@ export const storeGatewayKey = Effect.fn("GatewayKey.store")(
     const fileSystem = yield* FileSystem.FileSystem;
     yield* removeStaleTemporaries(fileSystem, root);
     const stored = yield* linkNewKey(root, key);
-    yield* readGatewayKey(root);
+    yield* readSettledKey(root);
     return stored ? ("stored" as const) : ("kept" as const);
   },
   Effect.provide([NodeFileSystem.layer, NodeCrypto.layer]),

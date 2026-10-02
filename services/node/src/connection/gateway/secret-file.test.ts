@@ -8,6 +8,7 @@ import {
   rm,
   stat,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -89,11 +90,39 @@ describe("gateway key custody", () => {
     const temporary = join(root, `${GATEWAY_KEY_FILE_NAME}.crashed.tmp`);
     await writeFile(temporary, `${KEY}\n`, { mode: 0o600 });
     await link(temporary, join(root, GATEWAY_KEY_FILE_NAME));
+    const crashedAt = new Date(Date.now() - 5 * 60_000);
+    await utimes(temporary, crashedAt, crashedAt);
     await expect(read()).rejects.toMatchObject({
       code: "configuration_invalid",
     });
     await expect(store("gw_retry_key_0123456789")).resolves.toBe("kept");
     await expect(read()).resolves.toBe(KEY);
+    expect(await readdir(root)).toEqual([GATEWAY_KEY_FILE_NAME]);
+  });
+
+  it("leaves a running store's recent temporary file alone", async () => {
+    const running = join(root, `${GATEWAY_KEY_FILE_NAME}.running.tmp`);
+    await writeFile(running, "partial", { mode: 0o600 });
+    await expect(store(KEY)).resolves.toBe("stored");
+    const names = await readdir(root);
+    expect(names.toSorted()).toEqual(
+      [
+        GATEWAY_KEY_FILE_NAME,
+        `${GATEWAY_KEY_FILE_NAME}.running.tmp`,
+      ].toSorted(),
+    );
+  });
+
+  it("settles eight concurrent stores of one command on one key", async () => {
+    const keys = Array.from(
+      { length: 8 },
+      (_, index) => `gw_concurrent_key_${String(index)}_0123456789`,
+    );
+    const results = await Promise.all(keys.map((key) => store(key)));
+    expect(results.filter((result) => result === "stored")).toHaveLength(1);
+    expect(results.filter((result) => result === "kept")).toHaveLength(7);
+    const winner = keys[results.indexOf("stored")];
+    await expect(read()).resolves.toBe(winner);
     expect(await readdir(root)).toEqual([GATEWAY_KEY_FILE_NAME]);
   });
 

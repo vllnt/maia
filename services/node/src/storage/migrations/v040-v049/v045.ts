@@ -19,21 +19,53 @@ ALTER TABLE session_executor_bindings ADD COLUMN model TEXT CHECK (
 );
 `;
 
+/**
+ * The URL's authority: the text after the scheme up to the first `/`. The
+ * check mirrors the protocol's canonical-URL rule coarsely (printable, no
+ * query, fragment or userinfo; http to localhost, 127.x or [::1]); the
+ * protocol's `isGatewayBaseUrl` stays the precise guard.
+ */
+const authorityAfter = (offset: number): string =>
+  `substr(substr(base_url, ${String(offset)}), 1, instr(substr(base_url, ${String(offset)}) || '/', '/') - 1)`;
+const secureAuthority = authorityAfter("https://".length + 1);
+const loopbackAuthority = authorityAfter("http://".length + 1);
+
 export const migrationFortyFiveSql = `
 CREATE TABLE connection_gateways (
   connection_id TEXT PRIMARY KEY NOT NULL
     REFERENCES connections(connection_id) ON DELETE RESTRICT,
   base_url TEXT NOT NULL CHECK (
     length(base_url) BETWEEN 9 AND 2048
-    AND (
-      base_url GLOB 'https://?*'
-      OR base_url = 'http://localhost'
-      OR base_url GLOB 'http://localhost[:/]*'
-      OR base_url GLOB 'http://127.[0-9]*'
-      OR base_url GLOB 'http://[[]::1]*'
-    )
+    AND base_url NOT GLOB '*[^!-~]*'
+    AND base_url NOT GLOB '*[?#]*'
     AND base_url NOT GLOB '*/'
     AND base_url NOT GLOB '*/v1'
+    AND (
+      (
+        base_url GLOB 'https://*'
+        AND ${secureAuthority} != ''
+        AND ${secureAuthority} NOT GLOB '*@*'
+      )
+      OR (
+        base_url GLOB 'http://*'
+        AND (
+          ${loopbackAuthority} = 'localhost'
+          OR ${loopbackAuthority} = '[::1]'
+          OR (
+            ${loopbackAuthority} GLOB 'localhost:[0-9]*'
+            AND ${loopbackAuthority} NOT GLOB 'localhost:*[^0-9]*'
+          )
+          OR (
+            ${loopbackAuthority} GLOB '[[]::1]:[0-9]*'
+            AND ${loopbackAuthority} NOT GLOB '[[]::1]:*[^0-9]*'
+          )
+          OR (
+            ${loopbackAuthority} GLOB '127.[0-9]*'
+            AND ${loopbackAuthority} NOT GLOB '*[^0-9.:]*'
+          )
+        )
+      )
+    )
   ),
   created_at TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;

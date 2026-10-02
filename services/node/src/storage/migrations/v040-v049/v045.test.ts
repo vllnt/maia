@@ -58,6 +58,25 @@ describe("v45 gateway Connections", () => {
     database.close();
   });
 
+  it("accepts the base URLs the protocol accepts", () => {
+    const database = openAt(45);
+    [
+      "https://gateway.example.com",
+      "https://openrouter.ai/api",
+      "https://gateway.example.com:8443/team/@scope",
+      "http://localhost",
+      "http://localhost:8317",
+      "http://127.0.0.1:8317",
+      "http://127.10.0.1",
+      "http://[::1]:4000",
+    ].forEach((baseUrl, index) => {
+      const id = `connection_ok${String(index)}`;
+      insertConnection(database, id, "maia-managed");
+      expect(() => markGateway(database, id, baseUrl)).not.toThrow();
+    });
+    database.close();
+  });
+
   it("refuses a system-default marker, other schemes, and any change or deletion", () => {
     const database = openAt(45);
     insertConnection(database, "connection_system", "system-default");
@@ -69,6 +88,15 @@ describe("v45 gateway Connections", () => {
       "ftp://gateway.example.com",
       "http://gateway.example.com",
       "http://localhost.evil.example",
+      "http://127.0.0.1.evil.com",
+      "http://localhost:x@evil.com",
+      "http://localhost:80@evil.com",
+      "http://[::1]@evil.com",
+      "http://127.0.0.1@evil.com",
+      "https://user@gateway.example.com",
+      "https://?x",
+      "https://",
+      "https://gateway.example.com/a b",
       "https://gateway.example.com/",
       "https://gateway.example.com/v1",
     ].forEach((baseUrl) => {
