@@ -9,6 +9,7 @@ import type {
 
 import {
   CONNECTION_FEATURE,
+  DISCOVERY_FEATURE,
   INTERACTION_FEATURE,
   PRESENTATION_FEATURE,
   PROJECT_WORKSPACE_FEATURE,
@@ -27,6 +28,7 @@ const features: readonly MaiaFeatureDescriptor[] = [
   RUN_FEATURE,
   PRESENTATION_FEATURE,
   TERMINAL_FEATURE,
+  DISCOVERY_FEATURE,
 ];
 const operations: readonly MaiaFeatureOperationDescriptor[] = features.flatMap(
   (feature) => feature.operations,
@@ -46,7 +48,7 @@ test("versions every catalog feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(operations.length, 49);
+  assert.equal(operations.length, 52);
   assert.equal(
     operations.every(
       ({ policy, projections, sdk }) =>
@@ -85,6 +87,7 @@ test("gates exactly the consequential and destructive catalog operations nativel
       ["terminal.input.write", "consequential"],
       ["terminal.session.signal", "destructive"],
       ["terminal.session.close", "destructive"],
+      ["session.adopt.confirm", "consequential"],
     ],
   );
   assert.equal(

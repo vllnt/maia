@@ -315,6 +315,21 @@ export const SDK_FEATURE_BINDINGS = [
     method: "terminal.session.close",
     operation: "closeTerminal",
   },
+  {
+    client: "local-node",
+    method: "discovery.sessions.list",
+    operation: "listDiscoveredSessions",
+  },
+  {
+    client: "local-node",
+    method: "session.adopt.preview",
+    operation: "previewSessionAdopt",
+  },
+  {
+    client: "local-node",
+    method: "session.adopt.confirm",
+    operation: "confirmSessionAdopt",
+  },
 ] as const satisfies readonly RegisteredFeatureSdkBinding[];
 
 type BindingOperationExists<TBinding extends RegisteredFeatureSdkBinding> =

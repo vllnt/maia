@@ -4,6 +4,7 @@ import { VOICE_FEATURE } from "../voice/index.js";
 
 import {
   CONNECTION_FEATURE,
+  DISCOVERY_FEATURE,
   INTERACTION_FEATURE,
   PRESENTATION_FEATURE,
   PROJECT_WORKSPACE_FEATURE,
@@ -46,6 +47,7 @@ type RegisteredFeatures = readonly [
   typeof RUN_FEATURE,
   typeof PRESENTATION_FEATURE,
   typeof TERMINAL_FEATURE,
+  typeof DISCOVERY_FEATURE,
 ];
 type RegisteredFeatureOperations = readonly [
   ...(typeof VOICE_FEATURE)["operations"],
@@ -58,6 +60,7 @@ type RegisteredFeatureOperations = readonly [
   ...(typeof RUN_FEATURE)["operations"],
   ...(typeof PRESENTATION_FEATURE)["operations"],
   ...(typeof TERMINAL_FEATURE)["operations"],
+  ...(typeof DISCOVERY_FEATURE)["operations"],
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -71,6 +74,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   RUN_FEATURE,
   PRESENTATION_FEATURE,
   TERMINAL_FEATURE,
+  DISCOVERY_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export const MAIA_FEATURE_OPERATIONS: RegisteredFeatureOperations = [
@@ -84,6 +88,7 @@ export const MAIA_FEATURE_OPERATIONS: RegisteredFeatureOperations = [
   ...RUN_FEATURE.operations,
   ...PRESENTATION_FEATURE.operations,
   ...TERMINAL_FEATURE.operations,
+  ...DISCOVERY_FEATURE.operations,
 ] as const;
 
 export type MaiaRegisteredFeature = (typeof MAIA_FEATURE_REGISTRY)[number];

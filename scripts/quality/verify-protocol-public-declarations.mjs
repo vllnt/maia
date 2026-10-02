@@ -26,8 +26,10 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * the discovery scope entry and its contract two more (S11), and the S12b
  * Session item stream scope (index, contract, policy) three more, and the S14
  * remote Node scope entry and its contract two more, so the package entry
- * measures 121. Raise a ceiling together with its measured
- * value and reason; a new export key needs its own ceiling.
+ * measures 121. The discovery descriptor that exposes onboarding's scan and
+ * adoption to Desktop adds one file to the feature registry (29). Raise a
+ * ceiling together with its measured value and reason; a new export key
+ * needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
@@ -35,7 +37,7 @@ export const maximumGraphFilesByExport =
       ["."]: 121,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
-      ["./feature-registry"]: 28,
+      ["./feature-registry"]: 29,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

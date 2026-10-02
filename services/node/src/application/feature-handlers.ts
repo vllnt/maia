@@ -5,6 +5,7 @@ import type {
 } from "@maiaos/protocol/feature-registry";
 
 import { executeConnectionRequest } from "../connection/index.js";
+import { executeDiscoveryRequest } from "../discovery/index.js";
 import { executeInteractionRequest } from "../interaction/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePresentationRequest } from "../presentation/index.js";
@@ -67,6 +68,10 @@ const connectionOperations = (
   services: ExecutorServices<typeof executeConnectionRequest>,
   request: FeatureRequest<typeof executeConnectionRequest, "connection">,
 ) => executeConnectionRequest(services, request);
+const discoveryOperations = (
+  services: ExecutorServices<typeof executeDiscoveryRequest>,
+  request: FeatureRequest<typeof executeDiscoveryRequest, "discovery">,
+) => executeDiscoveryRequest(services, request);
 const interactionOperations = (
   services: ExecutorServices<typeof executeInteractionRequest>,
   request: FeatureRequest<typeof executeInteractionRequest, "interaction">,
@@ -91,6 +96,7 @@ const liveTerminalOperations = (
 export const NODE_FEATURE_HANDLERS = {
   connection: connectionOperations,
   container: containerOperations,
+  discovery: discoveryOperations,
   interaction: interactionOperations,
   presentation: presentationOperations,
   projectMetadata: projectMetadataOperations,

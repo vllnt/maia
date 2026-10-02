@@ -1,4 +1,5 @@
 export { CONNECTION_FEATURE } from "./connection.js";
+export { DISCOVERY_FEATURE } from "./discovery.js";
 export { INTERACTION_FEATURE } from "./interaction.js";
 export { PRESENTATION_FEATURE } from "./presentation.js";
 export { PROJECT_WORKSPACE_FEATURE } from "./project-workspace.js";
