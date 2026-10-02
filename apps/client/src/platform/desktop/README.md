@@ -67,6 +67,14 @@ The voice adapter maps native errors to a small Maia-owned vocabulary and never
 returns raw native detail. Neither adapter logs request envelopes, terminal
 content, tokens, or credentials.
 
+`dictation.ts` adapts the `dictation_start`, `dictation_finish` and
+`dictation_cancel` commands into client-core's `DictationEngine`: one Effect
+stream per session over a Tauri Channel. Every event is validated against a
+closed schema (malformed or oversized events fail the stream); closing the
+stream before its final or error event cancels the native session. Dictation
+reaches no Node and receives text and a level, never audio. Outside the
+Desktop host the engine reports `engine_unavailable`.
+
 `microphone-permission.ts` owns the `microphone_permission` command used
 by the web voice-input projection before browser capture. It returns only
 `authorized`, `denied`, `unavailable`, or `not_required` outside the Desktop

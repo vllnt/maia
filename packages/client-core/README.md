@@ -45,6 +45,7 @@ platform transport; React components only render its state.
 | `commands`                         | The keyboard command registry: stable IDs, rebindable keymap, conflicts                                                                                                                       |
 | `node-registry`                    | The local and registered remote Nodes a client addresses: connecting, ready, stale or unreachable (with ssh's reason)                                                                         |
 | `session-attach`                   | The SDK's Session attach reducer, re-exported unchanged                                                                                                                                       |
+| `dictation`                        | Composer dictation state: listening, partial text at the caret, cancel, language                                                                                                              |
 
 - **Deadlines and uncertainty.** Every request gets a unique message ID from
   the package `IdGenerator` (Effect `Random` by default) and a 5.5-second

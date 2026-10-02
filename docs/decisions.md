@@ -14,7 +14,7 @@ Areas: direction and architecture (D-001–D-013); workers, containment and
 accounts (D-014–D-025, D-075, D-084, D-090, D-097, D-098, D-101); orchestration and CLI (D-026–D-034, D-070, D-073, D-074, D-077, D-078, D-081, D-082, D-083); agent, context
 and retention (D-035–D-038, D-069); configuration and Skills (D-039–D-041, D-087, D-105); home,
 release and compatibility (D-042–D-044, D-072, D-080, D-085); telemetry and voice data
-(D-045–D-048); clients (D-049–D-056, D-076, D-079); packaging and code quality
+(D-045–D-048); clients (D-049–D-056, D-076, D-079, D-089); packaging and code quality
 (D-057–D-059, D-061–D-068); execution authorizations (D-060).
 
 <a id="d-001"></a>
@@ -2582,3 +2582,37 @@ coordinator`, and the Node admits the coordinator tool operations and
 - **Links:** [worker Skill at launch](./maia-node/harness-configuration.md#worker-skill-at-launch),
   [coding Sessions](./maia-swarm/external-executors.md#coding-sessions),
   [D-087](#d-087), [D-101](#d-101).
+
+<a id="d-089"></a>
+
+## D-089 Composer dictation is on-device platform input with no Node operation (2026-10-03) — status: accepted
+
+- **Decision:** the Desktop composer and task dock offer dictation through
+  macOS `SFSpeechRecognizer` with `requiresOnDeviceRecognition`. Three
+  native commands (`dictation_start`, `dictation_finish`,
+  `dictation_cancel`) serve the trusted main window. The bridge admits one
+  session at a time and the locales `auto`, `en-US` and `fr-FR`. It sends a
+  level, partial and final text of at most 4 KiB on a Channel, and listening
+  ends 2 s after the last new words or at 60 s. Recognized text enters the
+  draft at the caret, as typing does, and leaves only through the existing
+  send (`turn.send`, or New Session's confirmation). Client-core owns the
+  presentation state. Other platforms report dictation as unavailable.
+- **Why:** the owner asked for a ChatGPT-style dictation button. The October
+  2026 spike measured the first partial at about 550 ms and the final at
+  about 50 ms after the audio, exact in English and French, with no account
+  and no network. A dictated draft is reviewed before sending, like a typed
+  one, so it needs no Node authority.
+- **Rejected:** OpenAI transcription (needs a Platform API key, not a
+  ChatGPT sign-in); Codex app-server realtime (experimental, a transcript
+  only at the end of speech, and it starts Codex turns without Maia's
+  confirmation); a Node `voice.transcribe` operation (it would move audio
+  into the Node for no gain); a server fallback when the local model is
+  missing.
+- **Consequences:** no audio is written or sent, and nothing is persisted
+  but the draft text. The language choice resets when the cockpit
+  remounts. macOS checks the launching app's Info.plist, so dictation works
+  only from the bundled `.app`; `pnpm dev:desktop` from a terminal cannot
+  dictate. The CLI gets no dictation command. The realtime voice bridge is
+  unchanged.
+- **Links:** [Desktop README](../apps/desktop/README.md#dictation),
+  [roadmap S46](../ROADMAP.md#v1-external-brain-and-vendor-executors).

@@ -57,7 +57,10 @@ an overview grouping Sessions into Needs attention, Active & queued and Idle &
 stopped with totals and statistics, attention and all-Session lists, a `mod+K`
 launcher, keyboard triage, a command dock that opens New Session with a typed
 task, a focused Session detail with a composer, and single and bulk Session
-creation ([decision](../../docs/decisions.md#d-079)). A Node without an
+creation ([decision](../../docs/decisions.md#d-079)). Both docks offer
+on-device dictation on Desktop (macOS): a microphone, `mod+shift+D` and
+Escape, with partial text shown in place and the final text placed at the
+caret ([decision](../../docs/decisions.md#d-083)). A Node without an
 active Workspace context shows Get started instead of an error, and the Work
 panel opens on first-run onboarding for an empty Node (also a tab, the
 launcher and the `3` key): Node status, accounts with the terminal commands

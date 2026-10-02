@@ -75,7 +75,10 @@ Verified in source; not release-qualified:
   Rust. Consequential and destructive operations need the user's answer in a
   native macOS sheet that the renderer cannot answer, except `turn.send` and
   `terminal.input.write`, which go straight to the Node as from the CLI
-  (D-076).
+  (D-076). Three more commands, `dictation_start`, `dictation_finish` and
+  `dictation_cancel`, never reach the Node: they run macOS on-device speech
+  recognition into the composer draft, keep no audio and add no operation
+  (D-083).
 - Desktop uses the profile's running Node or starts and supervises
   `maia-node --desktop` as its child; it never installs a service.
 - Voice: Rust mints a 60-second Vercel AI Gateway client token; the renderer

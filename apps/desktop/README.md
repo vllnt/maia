@@ -54,11 +54,12 @@ Without the key, text works and microphone startup fails closed.
   `apps/client/dist`; no remote document is configured. A strict content
   security policy allows only local transports and the exact Vercel AI Gateway
   WebSocket.
-- **Narrow native bridge.** Eleven Tauri commands (`node_request`,
+- **Narrow native bridge.** Fourteen Tauri commands (`node_request`,
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, `observation_subscribe`, `observation_cancel`,
   `session_attach`, `session_detach`, `voice_realtime_token`,
-  `microphone_permission`) and no plugins.
+  `microphone_permission`, and the three
+  [dictation](#dictation) commands) and no plugins.
   `node_request` admits only the 72 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
@@ -126,6 +127,46 @@ Without the key, text works and microphone startup fails closed.
   ssh's last line. The bridge carries no observation stream yet, so the
   cockpit reloads a remote Node every 15 seconds. Desktop never adds a Node;
   the cockpit shows the `maia node add` command.
+
+## Dictation
+
+The microphone in the Session composer and the task dock turns speech into
+draft text ([D-089](../../docs/decisions.md#d-089)). Press it, or
+`mod+shift+D` in the field, to start; press it again to stop, or pause for 2
+seconds; Escape cancels and keeps the draft as it was. The field shows the
+words as you speak and takes no typing until the final text lands at the
+caret. Nothing is sent: the text leaves through the dock's own send, exactly
+like typed text. The `Auto`/`EN`/`FR` button picks the next session's
+language (`auto` follows the system language).
+
+- **On device only.** `native/macos_dictation.m` runs `SFSpeechRecognizer`
+  with `requiresOnDeviceRecognition`; a language without a local model fails
+  as `language_unsupported`, never through a server. Microphone buffers go
+  to the recognizer and nowhere else; no audio is written, stored or sent.
+- **Bridge.** `src/dictation_bridge.rs` admits `dictation_start(locale,
+events)`, `dictation_finish` and `dictation_cancel` from the trusted main
+  window, one session at a time, locales `auto`, `en-US` and `fr-FR`. Events
+  on the Channel are `level` (0 to 1, about 15 per second), `partial` (the
+  whole transcript so far), `ended` (`silence` or the 60-second `limit`),
+  `final` and `error` (`permission_denied`, `no_microphone`,
+  `engine_unavailable`, `language_unsupported`); text is cut at 4 KiB.
+- **Permissions.** The first use asks for Speech Recognition and Microphone
+  access. A denial shows a status under the dock and typing keeps working;
+  allow Maia again in System Settings › Privacy & Security.
+- **Run it as the app.** macOS reads the usage strings from the launching
+  app's Info.plist, so dictation works only from the bundled `Maia.app`
+  (`build:app` below). `pnpm dev:desktop` started from a terminal cannot
+  dictate: macOS attributes the request to the terminal.
+- **Live check.** An ignored test builds a small fixture app around the real
+  shim, feeds it two `say` clips and compares them with the spike baseline
+  (first partial about 550 ms, final about 50 ms after the audio, English and
+  French exact). It asks once for Speech Recognition permission:
+
+  ```sh
+  MAIA_LIVE_DICTATION=1 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml \
+    dictation_live -- --ignored --nocapture
+  tccutil reset SpeechRecognition dev.maia.desktop.dictation-fixture
+  ```
 
 ## Node lifecycle
 
