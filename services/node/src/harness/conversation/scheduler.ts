@@ -343,6 +343,20 @@ const failLiveTurn = Effect.fn("Conversation.failLiveTurn")(function* (
   yield* Deferred.fail(live.interruptOutcome, interruptFailure());
 });
 
+/** A turn the ledger cannot fail must not keep the Session from failing. */
+const failLiveTurnOrLog = (run: ActivationRun, failure: NodeRuntimeError) =>
+  failLiveTurn(run, failure).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        `maia.node.${run.state.runtimeName}_live_turn_failure_unrecorded`,
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", run.activation.sessionId],
+        ]),
+      ),
+    ),
+  );
+
 const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
   function* (run: ActivationRun) {
     const started = { value: false };
@@ -362,7 +376,7 @@ const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
           ["started", started.value],
         ]),
       );
-      yield* failLiveTurn(run, outcome.failure);
+      yield* failLiveTurnOrLog(run, outcome.failure);
       yield* run.activation.onFailed(
         started.value ? "runtime_exited" : "activation_failed",
       );
@@ -472,7 +486,7 @@ const interrupt = Effect.fn("Conversation.interrupt")(function* (
   input: { readonly runtimeTurnId: string; readonly sessionId: string },
 ) {
   const live = liveTurns.get(input.sessionId);
-  if (live?.runtimeTurnId !== input.runtimeTurnId) {
+  if (live?.runtimeTurnId !== input.runtimeTurnId || live.settled) {
     return yield* Effect.fail(unavailableTurn());
   }
   const aborted = yield* Effect.result(abortLiveTurn(live));
@@ -480,8 +494,8 @@ const interrupt = Effect.fn("Conversation.interrupt")(function* (
     yield* Deferred.fail(live.interruptOutcome, aborted.failure);
     return yield* Effect.fail(interruptFailure());
   }
-  live.settled = true;
-  liveTurns.delete(input.sessionId);
+  if (liveTurns.get(input.sessionId) === live)
+    liveTurns.delete(input.sessionId);
   yield* Deferred.succeed(live.interruptOutcome, "acknowledged");
   return { acknowledged: true as const };
 });
