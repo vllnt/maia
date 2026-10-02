@@ -70,7 +70,11 @@ export type CodexExecutorDependencies = {
    */
   readonly sessionCredential?: (
     sessionId: string,
-  ) => Effect.Effect<Readonly<Record<string, string>>, NodeRuntimeError>;
+  ) => Effect.Effect<
+    Readonly<Record<string, string>>,
+    NodeRuntimeError,
+    Scope.Scope
+  >;
 };
 
 type OpenInput = {

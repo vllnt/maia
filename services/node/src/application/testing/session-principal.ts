@@ -9,7 +9,7 @@ import {
   localNodeStatusResultSchema,
   MAIA_PROTOCOL_VERSION,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Exit, Scope } from "effect";
 
 import {
   makePortLeaseService,
@@ -159,6 +159,16 @@ const makeTestLeases = (database: NodeDatabaseResource) =>
     store: database.makePortLeaseStore("instance_s18"),
   });
 
+/** Credentials that resolve for the Sessions `run` marks as holding a runtime. */
+const makeTestCredentials = (database: NodeDatabaseResource) =>
+  Effect.gen(function* () {
+    const active = new Set<string>();
+    const credentials = yield* makeSessionCredentials(database, {
+      activeSessions: Effect.sync(() => new Set(active)),
+    });
+    return { active, credentials };
+  });
+
 type Credentials = Effect.Success<ReturnType<typeof makeSessionCredentials>>;
 
 /** The executor the Node API runs for a Session credential, over these services. */
@@ -187,6 +197,7 @@ const sessionExecutor = (input: {
   });
 
 type HelperInput = {
+  readonly active: Set<string>;
   readonly credentials: Credentials;
   readonly execute: ReturnType<typeof sessionExecutor>;
   readonly raw: DatabaseSync;
@@ -209,15 +220,23 @@ const asSession =
 
 const sessionHelpers = (input: HelperInput) => ({
   asSession: asSession(input),
+  /** A launch in its own scope; `end` closes it as the runtime's end would. */
   launch: (sessionId: string) =>
-    input.credentials
-      .launchEnvironment(sessionId)
-      .pipe(
-        Effect.map((environment) =>
-          Buffer.from(environment.MAIA_SESSION_CREDENTIAL ?? "", "base64url"),
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const environment = yield* input.credentials
+        .launchEnvironment(sessionId)
+        .pipe(Scope.provide(scope));
+      return {
+        credential: Buffer.from(
+          environment.MAIA_SESSION_CREDENTIAL ?? "",
+          "base64url",
         ),
-      ),
+        end: Scope.close(scope, Exit.void),
+      };
+    }),
   run: (sessionId: string) => {
+    input.active.add(sessionId);
     input.raw
       .prepare(
         "UPDATE sessions SET state = 'running', revision = revision + 1 WHERE session_id = ?",
@@ -238,7 +257,7 @@ export const sessionPrincipalFixture = Effect.gen(function* () {
   const registered = yield* registerProject(database);
   const portLeases = yield* makeTestLeases(database);
   const services = controlServices(database, root, portLeases);
-  const credentials = yield* makeSessionCredentials(database);
+  const { active, credentials } = yield* makeTestCredentials(database);
   yield* credentials.publishOrigin("http://127.0.0.1:41999");
   const execute = sessionExecutor({
     credentials,
@@ -247,7 +266,7 @@ export const sessionPrincipalFixture = Effect.gen(function* () {
     services,
   });
   return {
-    ...sessionHelpers({ credentials, execute, raw }),
+    ...sessionHelpers({ active, credentials, execute, raw }),
     credentials,
     database,
     operator: (request: Parameters<typeof executeLocalControlRequest>[1]) =>

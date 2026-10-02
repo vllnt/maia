@@ -84,7 +84,7 @@ it.effect(
           ),
         );
       fixture.run(sessionId);
-      const credential = (yield* fixture.launch(sessionId)).toString(
+      const credential = (yield* fixture.launch(sessionId)).credential.toString(
         "base64url",
       );
       const connection = yield* connectSessionNodeApiEffect({
@@ -143,7 +143,7 @@ it.effect(
           ),
         );
       fixture.run(sessionId);
-      const credential = (yield* fixture.launch(sessionId)).toString(
+      const credential = (yield* fixture.launch(sessionId)).credential.toString(
         "base64url",
       );
       const refused: readonly (readonly (readonly [string, string])[])[] = [

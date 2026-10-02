@@ -897,17 +897,19 @@ const acquirePortLeases = Effect.fn("DesktopNode.acquirePortLeases")(function* (
 
 /**
  * What a Session runtime holds and gives back when its scope closes: port
- * leases end with an ended Session, and its credential with every runtime.
+ * leases end with an ended Session; its credential, minted in the launch
+ * scope, ends with that scope and resolves while the Session holds a
+ * runtime slot and at no other time.
  */
 const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
   function* (input: RuntimeInput, database: NodeDatabaseResource) {
     const portLeases = yield* acquirePortLeases(input, database);
-    const sessionCredentials = yield* makeSessionCredentials(database);
     const sessionAdmission = yield* makeSessionRuntimeAdmission({
-      afterRelease: (sessionId) =>
-        portLeases
-          .releaseEndedSession(sessionId)
-          .pipe(Effect.andThen(sessionCredentials.revokeEnded(sessionId))),
+      afterRelease: portLeases.releaseEndedSession,
+    });
+    // A launch scope revokes its own credential before admission frees its slot.
+    const sessionCredentials = yield* makeSessionCredentials(database, {
+      activeSessions: sessionAdmission.activeSessions,
     });
     yield* Effect.forkScoped(
       portLeases.runReconciliation(sessionAdmission.activeSessions),

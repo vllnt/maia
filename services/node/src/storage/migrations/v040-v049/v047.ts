@@ -23,7 +23,7 @@ CREATE TABLE session_credentials (
   ),
   state TEXT NOT NULL CHECK (state IN ('active', 'revoked')),
   end_reason TEXT CHECK (end_reason IN (
-    'expired', 'node_restarted', 'replaced', 'runtime_ended'
+    'node_restarted', 'replaced', 'runtime_ended'
   )),
   issued_at TEXT NOT NULL,
   expires_at TEXT NOT NULL CHECK (expires_at > issued_at),

@@ -39,7 +39,7 @@ const launched = (fixture: Fixture, commandId: string, role?: "orchestrator") =>
   Effect.gen(function* () {
     const sessionId = yield* createSession(fixture, commandId, role);
     fixture.run(sessionId);
-    return { credential: yield* fixture.launch(sessionId), sessionId };
+    return { ...(yield* fixture.launch(sessionId)), sessionId };
   });
 
 const setGuards = (
@@ -391,7 +391,7 @@ describe("credential lifetime", () => {
           "authentication_failed",
         );
         fixture.run(worker.sessionId);
-        yield* fixture.credentials.revokeEnded(worker.sessionId);
+        yield* worker.end;
         expect(yield* errorOf(fixture.asSession(worker.credential, show))).toBe(
           "authentication_failed",
         );

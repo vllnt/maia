@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
-import { Effect, Fiber, Semaphore } from "effect";
+import { Effect, Exit, Fiber, Scope, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
@@ -63,18 +63,29 @@ const fixture = Effect.gen(function* () {
     database,
     yield* Semaphore.make(1),
   );
-  const credentials = yield* makeSessionCredentials(operations);
-  const launch = (sessionId: string) =>
-    credentials.launchEnvironment(sessionId).pipe(
-      Effect.map((environment) => ({
+  const active = new Set<string>();
+  const credentials = yield* makeSessionCredentials(operations, {
+    activeSessions: Effect.sync(() => new Set(active)),
+  });
+  /** A launch in its own scope, closed by `end`, as a runtime's would be. */
+  const launchIn = (sessionId: string) =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      active.add(sessionId);
+      const environment = yield* credentials
+        .launchEnvironment(sessionId)
+        .pipe(Scope.provide(scope));
+      return {
+        end: Scope.close(scope, Exit.void),
         environment,
         raw: Buffer.from(
           environment.MAIA_SESSION_CREDENTIAL ?? "",
           "base64url",
         ),
-      })),
-    );
-  return { credentials, database, launch };
+      };
+    });
+  const launch = launchIn;
+  return { active, credentials, database, launch, launchIn };
 });
 
 const resolveCode = (
@@ -133,7 +144,7 @@ it.effect(
 );
 
 it.effect(
-  "a relaunch replaces the credential, and the runtime's end revokes it",
+  "a relaunch replaces the credential, and only the launch's own scope end revokes it",
   () =>
     Effect.gen(function* () {
       const { credentials, database, launch } = yield* fixture;
@@ -144,10 +155,12 @@ it.effect(
       expect(yield* resolveCode(credentials, first.raw)).toBe(
         "authentication_failed",
       );
+      // The earlier runtime's late cleanup must not touch the relaunch's credential.
+      yield* first.end;
       expect((yield* credentials.resolve(second.raw)).sessionId).toBe(
         sessionId,
       );
-      yield* credentials.revokeEnded(sessionId);
+      yield* second.end;
       expect(yield* resolveCode(credentials, second.raw)).toBe(
         "authentication_failed",
       );
@@ -214,5 +227,17 @@ it.effect("a Session that ended gets no credential, so its launch fails", () =>
         .prepare("SELECT COUNT(*) AS count FROM session_credentials")
         .get(),
     ).toEqual({ count: 0 });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("resolves only while the Session holds a runtime slot", () =>
+  Effect.gen(function* () {
+    const { active, credentials, database, launch } = yield* fixture;
+    yield* credentials.publishOrigin(origin);
+    const sessionId = createRunning(database, "command_worker");
+    const { raw } = yield* launch(sessionId);
+    expect((yield* credentials.resolve(raw)).sessionId).toBe(sessionId);
+    active.delete(sessionId);
+    expect(yield* resolveCode(credentials, raw)).toBe("authentication_failed");
   }).pipe(Effect.scoped),
 );

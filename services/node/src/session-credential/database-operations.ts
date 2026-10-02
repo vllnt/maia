@@ -24,7 +24,7 @@ export type SessionCredentialDatabaseOperations = {
   ) => Effect.Effect<SessionPrincipal, NodeRuntimeError>;
   readonly revokeAllSessionCredentials: Effect.Effect<number, NodeRuntimeError>;
   readonly revokeSessionCredential: (
-    sessionId: string,
+    credentialId: string,
   ) => Effect.Effect<number, NodeRuntimeError>;
 };
 
@@ -52,8 +52,8 @@ export const makeSessionCredentialDatabaseOperations = (
     Effect.void,
     (recordedAt) => revokeAllSessionCredentials(database, recordedAt),
   ),
-  revokeSessionCredential: (sessionId) =>
+  revokeSessionCredential: (credentialId) =>
     wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
-      revokeSessionCredential(database, sessionId, recordedAt),
+      revokeSessionCredential(database, credentialId, recordedAt),
     ),
 });

@@ -13,7 +13,7 @@ import { readSessionLineage } from "../session-guard/index.js";
 const LIVE_STATES = `('interrupted', 'recovering', 'running', 'starting', 'waiting-approval')`;
 
 export type SessionCredentialEndReason =
-  "expired" | "node_restarted" | "replaced" | "runtime_ended";
+  "node_restarted" | "replaced" | "runtime_ended";
 
 /** The principal a Session credential resolves to; the Node stamps every field. */
 export type SessionPrincipal = {
@@ -128,17 +128,21 @@ export const issueSessionCredential = (
     return role;
   });
 
-/** Ends the active credential of a Session whose runtime ended. */
+/** Ends the one credential a closed launch scope minted, if still active. */
 export const revokeSessionCredential = (
   database: DatabaseSync,
-  sessionId: string,
+  credentialId: string,
   recordedAt: string,
 ): number =>
-  revokeSessionActive(database, {
-    reason: "runtime_ended",
-    recordedAt,
-    sessionId,
-  });
+  Number(
+    database
+      .prepare(
+        `UPDATE session_credentials
+         SET state = 'revoked', end_reason = 'runtime_ended', revoked_at = ?
+         WHERE state = 'active' AND credential_id = ?`,
+      )
+      .run(recordedAt, credentialId).changes,
+  );
 
 /** Node start: no runtime survived the previous Node, so no credential does. */
 export const revokeAllSessionCredentials = (
