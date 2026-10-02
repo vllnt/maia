@@ -75,9 +75,13 @@ export const pruneOne = Effect.fn("SessionWorktree.pruneOne")(function* (
   record: SessionWorktreeRecord,
 ) {
   const { latestOperation } = yield* input.worktrees.status(record.workspaceId);
+  const identity = yield* input.database.readExecutionWorktreeIdentity(
+    record.workspaceId,
+  );
   if (
     latestOperation.kind !== "remove" ||
-    latestOperation.state !== "succeeded"
+    latestOperation.state !== "succeeded" ||
+    identity.lifecycleState !== "removed"
   )
     return yield* removeWorktree(input, record);
   yield* input.database.sessionWorktrees.recordRemoved({

@@ -224,6 +224,23 @@ const branchTip = (context: SessionGit, rootPath: string) =>
   );
 
 /**
+ * Whether the branch tip is this Session's own snapshot, so a retried
+ * archive after a crash still reports the commit it made.
+ */
+const headIsSnapshot = (
+  context: SessionGit,
+  rootPath: string,
+  message: string,
+): Effect.Effect<boolean, NodeRuntimeError> =>
+  requireGit(
+    context,
+    { args: ["log", "-1", "--format=%an%x00%ae%x00%s", "HEAD"], rootPath },
+    "Git could not read the branch tip.",
+  ).pipe(
+    Effect.map((line) => line.trimEnd() === `Maia\0maia@localhost\0${message}`),
+  );
+
+/**
  * Commits every uncommitted, non-ignored change of a stopped coding Session to
  * its own branch, so archive keeps the work; answers the branch tip.
  */
@@ -248,9 +265,11 @@ export const snapshotWorktree = Effect.fn("SessionWorktree.snapshot")(
     );
     const dirty = status.length > 0;
     if (dirty) yield* commitEverything(context, input);
+    const committed =
+      dirty || (yield* headIsSnapshot(context, input.rootPath, input.message));
     return {
       branchRevision: yield* branchTip(context, input.rootPath),
-      snapshot: dirty ? ("committed" as const) : ("clean" as const),
+      snapshot: committed ? ("committed" as const) : ("clean" as const),
     };
   },
 );

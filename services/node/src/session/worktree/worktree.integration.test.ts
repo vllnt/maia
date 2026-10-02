@@ -385,6 +385,24 @@ describe("coding Session worktrees", () => {
     expect(await Effect.runPromise(fixture.service.pruneDue)).toBe(0);
   });
 
+  it("reports the snapshot it made when an archive is retried after a crash", async () => {
+    const fixture = await fixtureWith();
+    const session = await createCoding(fixture);
+    const root = await worktreeRoot(fixture, session.workspaceId);
+    await writeFile(join(root, "work.txt"), "done\n", "utf8");
+    const record = await Effect.runPromise(
+      fixture.database.sessionWorktrees.read(session.id),
+    );
+    if (record === undefined) throw new Error("No worktree record.");
+    const first = await Effect.runPromise(fixture.service.snapshot(record));
+    const archived = await archive(fixture, session.id, session.revision);
+    if (archived.method !== "session.archive") throw new Error("No archive.");
+    expect(archived.archive).toMatchObject({
+      branchRevision: first.branchRevision,
+      snapshot: "committed",
+    });
+  });
+
   it("never prunes an archived worktree that changed after its snapshot", async () => {
     const fixture = await fixtureWith();
     const session = await createCoding(fixture);

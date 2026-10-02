@@ -117,6 +117,12 @@ export const claudeSessionEnvironment = (input: {
   ]);
 
 /**
+ * Where people and mounted volumes keep their files: denied whatever `HOME`
+ * says, so a worker never reads another checkout or account root there.
+ */
+const USER_ROOTS = ["/Users", "/home", "/root", "/Volumes", "/mnt", "/media"];
+
+/**
  * The Bash sandbox of a coding worker: commands write to the worktree and
  * the Session's private temp and nowhere else, cannot read the user's home, the Node's
  * state (other accounts' roots) or sibling worktrees, reach no network, and
@@ -138,9 +144,13 @@ export const claudeWorkerSandbox = (input: {
       allowRead: [worktree, temporary],
       allowWrite: [worktree, temporary],
       denyRead: [
-        ...(input.home === undefined ? [] : [input.home]),
-        input.activation.nodePrivateRoot,
-        dirname(worktree),
+        ...new Set([
+          ...(input.home === undefined ? [] : [input.home]),
+          ...USER_ROOTS,
+          input.activation.nodePrivateRoot,
+          dirname(worktree),
+          dirname(dirname(worktree)),
+        ]),
       ],
     },
     network: { allowedDomains: [] },
