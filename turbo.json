@@ -83,7 +83,10 @@
     },
     "@maiaos/node#build": {
       "dependsOn": ["^build"],
-      "env": ["MAIA_NPM_CANARY_VERSION"],
+      "env": [
+        "MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST",
+        "MAIA_NPM_CANARY_VERSION"
+      ],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/lib/**"],
       "outputs": ["dist/**"]
     },

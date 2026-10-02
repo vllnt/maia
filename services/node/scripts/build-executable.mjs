@@ -15,6 +15,7 @@ import {
 import {
   buildLinuxProcessHost,
   linuxProcessHostTarget,
+  placePrebuiltLinuxProcessHost,
 } from "./build-linux-process-host.mjs";
 import { buildDarwinProcessHost } from "./build-process-host.mjs";
 import { buildWindowsProcessHost } from "./build-windows-process-host.mjs";
@@ -34,7 +35,14 @@ const localNativeTarget = () => {
   if (platform() === "win32" && arch() === "x64") return "win32-x64";
   return linuxProcessHostTarget();
 };
-const nativeTarget = localNativeTarget();
+/**
+ * A linux-x64 helper compiled on a Linux host; with it, any checkout bundles
+ * a linux-x64 Node for `maia-node remote install` (docs/operations.md).
+ */
+const prebuiltLinuxProcessHost =
+  process.env.MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST;
+const nativeTarget =
+  prebuiltLinuxProcessHost === undefined ? localNativeTarget() : "linux-x64";
 const processHostBasename =
   nativeTarget === undefined
     ? undefined
@@ -64,6 +72,12 @@ const missingWindowsReleaseEvidence = [
   "windows-msvc-runtime-license-review",
 ];
 const buildNativeProcessHost = async () => {
+  if (prebuiltLinuxProcessHost !== undefined) {
+    return placePrebuiltLinuxProcessHost(
+      prebuiltLinuxProcessHost,
+      processHostPath,
+    );
+  }
   if (nativeTarget === "darwin-arm64") {
     return buildDarwinProcessHost(processHostPath);
   }
